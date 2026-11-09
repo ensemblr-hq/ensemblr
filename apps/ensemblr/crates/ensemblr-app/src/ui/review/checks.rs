@@ -1,15 +1,15 @@
-//! The Checks tab (plan §1.7, §3.3): the pull request pinned at the top,
-//! over one virtualized list of section rows. Its one question is "can
-//! this be merged, and if not, what's in the way?", so it leads with the
-//! pull request's title, its pill and its one next action (Merge… is the
-//! needs-you move, DL §2.3), held in place while the rest scrolls, with a
-//! hairline under it once something scrolls beneath; its tools sit on the
-//! tab line. The list starts with what stays on this Machine, then the
-//! title and description editor; then what shipping turns on: the checks failing first,
-//! the branch with Push and Commit and push, the conflicts and the preview;
-//! then the todos, and the comments last, unresolved first as compact rows
-//! that open one at a time. A refresh that failed says so with its time; it never
-//! shows stale green. The feed follows only while this tab shows.
+//! The Checks tab (plan §1.7, §3.3, ADR 0149): a status band pinned at the
+//! top, over one virtualized list of section rows. Its one question is
+//! "can this be merged, and if not, what's in the way?", so the band leads
+//! with the pull request's number, its state and its one next action
+//! (Merge… is the needs-you move, DL §2.3), tinted green or red, with the
+//! other actions in its menu; Refresh sits on the tab line. The list runs
+//! the pull request's title and description, the editor, Git status with
+//! Push and Commit and push, the conflicts, the checks failing first, the
+//! comments unresolved first as one-line rows that open one at a time,
+//! then the todos. A refresh that failed says so under the band with its
+//! time; it never shows stale green. The feed follows only while this tab
+//! shows.
 
 mod rows;
 
@@ -51,13 +51,11 @@ pub(crate) struct ChecksTab {
     rows: Vec<ChecksRow>,
     laid: Option<u64>,
     list: ListState,
-    /// Something has scrolled under the pinned pull request.
-    scrolled: Rc<Cell<bool>>,
     /// Rows run on past the panel's foot.
     below: Rc<Cell<bool>>,
     fields: Option<Fields>,
     /// The title and description editor is open over an existing pull
-    /// request, whose title the head already shows.
+    /// request, whose title its details row already shows.
     editing: bool,
     /// The folds the user opened.
     opened: checks::Opened,
@@ -71,21 +69,15 @@ impl ChecksTab {
     /// The tab for `review`.
     pub(crate) fn new(review: Entity<ReviewState>, cx: &mut Context<'_, Self>) -> Self {
         let list = ListState::new(0, ListAlignment::Top, px(OVERDRAW));
-        let scrolled = Rc::new(Cell::new(false));
         let below = Rc::new(Cell::new(false));
-        let (tab, seen, watched) = (cx.entity().downgrade(), scrolled.clone(), list.clone());
-        let seen_below = below.clone();
+        let (tab, watched, seen_below) = (cx.entity().downgrade(), list.clone(), below.clone());
         list.set_scroll_handler(move |_, _, cx| {
             // The list holds its own state while it calls this, so its
             // offset is read once it lets go.
-            let (tab, seen, watched) = (tab.clone(), seen.clone(), watched.clone());
-            let seen_below = seen_below.clone();
+            let (tab, watched, seen_below) = (tab.clone(), watched.clone(), seen_below.clone());
             cx.defer(move |cx| {
-                let top = watched.logical_scroll_top();
-                let now = top.item_ix > 0 || top.offset_in_item > px(0.);
                 let under = more_below(&watched);
-                let moved = seen.replace(now) != now;
-                if seen_below.replace(under) != under || moved {
+                if seen_below.replace(under) != under {
                     let _gone = tab.update(cx, |_, cx| cx.notify());
                 }
             });
@@ -95,7 +87,6 @@ impl ChecksTab {
             rows: Vec::new(),
             laid: None,
             list,
-            scrolled,
             below,
             fields: None,
             editing: false,
@@ -167,7 +158,6 @@ impl ChecksTab {
         match fold {
             checks::Fold::Passed(_) => self.opened.passed = !self.opened.passed,
             checks::Fold::Resolved(_) => self.opened.resolved = !self.opened.resolved,
-            checks::Fold::Details { .. } => self.opened.details = !self.opened.details,
         }
         self.laid = None;
         cx.notify();
@@ -178,7 +168,6 @@ impl ChecksTab {
         match fold {
             checks::Fold::Passed(_) => self.opened.passed,
             checks::Fold::Resolved(_) => self.opened.resolved,
-            checks::Fold::Details { .. } => self.opened.details,
         }
     }
 
@@ -324,26 +313,14 @@ impl Render for ChecksTab {
         let tab = cx.entity().downgrade();
         let rows = self.rows.clone();
         let checks = self.review.read(cx).shown().checks.clone();
-        let head = rows::pull(&cx.entity(), &self.review, checks.as_deref(), cx);
-        let top = self.list.logical_scroll_top();
-        let scrolled = top.item_ix > 0 || top.offset_in_item > px(0.);
-        self.scrolled.set(scrolled);
+        let head = rows::pinned(&self.review, checks.as_deref(), window, cx);
         // Rows run on under the panel's foot: the last one fades there
         // rather than being cut.
         let below = more_below(&self.list);
         self.below.set(below);
         v_flex()
             .size_full()
-            .child({
-                // The hairline shows once a row slides under the head; its
-                // room is kept either way, so nothing shifts.
-                let pinned = parts::hairline_bottom(gpui::div().flex_none(), window, cx);
-                if scrolled {
-                    pinned.child(head)
-                } else {
-                    pinned.border_color(gpui::transparent_black()).child(head)
-                }
-            })
+            .child(head)
             .child(
                 // A wrapper, which a probe can mark: the scenes scroll it.
                 gpui::div()

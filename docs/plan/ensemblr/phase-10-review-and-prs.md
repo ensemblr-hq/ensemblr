@@ -32,8 +32,10 @@ From inside the app, the user sees what a workspace changed, leaves comments, an
   - GitHub threads are pulled in with `gh api`.
   - **Add comment to chat** sends one; **Add all to chat** sends at most 10, unresolved only.
   - Comments are events.
+- **Look of the Changes and Checks tabs.** Both follow Ensemblr 0.2's layout, at the owner's request (ADR 0149, amending ADR 0103 for these two tabs): the Changes tab's controls on the tab strip, mono paths and square status marks; the Checks tab's status band, then the pull request, Git status, Conflicts, Checks, Comments and Your todos.
 - **Checks tab.**
   - Contents: checks, comments, **Your todos**, git status (ahead and behind), conflicts, and a deployment preview link when one exists. All of it comes from `gh pr view --json` and `gh pr checks`.
+  - A branch nothing protects has no required checks: `gh pr checks --required` exits 1 saying "no required checks reported", which reads as an empty list, never as a failure that blocks the merge.
   - Refresh fast while checks are pending and slowly otherwise.
   - The PR state refreshes every 120 seconds, and at once when the daemon sees `gh pr create` in an agent's tool call or a terminal command line (Ensemblr 0.2 ADR 0035).
 - **PR actions through `gh`, with no GitHub token stored** (Ensemblr 0.2 ADR 0013).

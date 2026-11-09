@@ -36,14 +36,23 @@ pub(crate) fn commit(commit: &CommitInfo) -> String {
     format!("{short} {subject}{cut}")
 }
 
-/// Flat or by folder.
-pub(crate) const FLAT: &str = "Flat";
-/// By folder.
-pub(crate) const FOLDERS: &str = "Folders";
-
-/// How many of the files are viewed.
-pub(crate) fn viewed(seen: u32, of: u32) -> String {
-    format!("{seen} of {of} viewed")
+/// The uncommitted changes, on the strip's chip that leaves them.
+pub(crate) const UNCOMMITTED_SHORT: &str = "Uncommitted";
+/// The source menu's button.
+pub(crate) const CHOOSE_SOURCE: &str = "Choose changes to show";
+/// The chip that goes back to All changes.
+pub(crate) const SHOW_ALL: &str = "Show all changes";
+/// The grouping toggle, while the list is flat.
+pub(crate) const GROUP_BY_FOLDER: &str = "Group by folder";
+/// The grouping toggle, while the list is by folder.
+pub(crate) const SHOW_AS_LIST: &str = "Show as a list";
+/// A row's Viewed toggle, by what clicking it does.
+pub(crate) const fn mark_viewed(viewed: bool) -> &'static str {
+    if viewed {
+        "Mark not viewed"
+    } else {
+        "Mark viewed"
+    }
 }
 
 /// A group's heading.
@@ -107,10 +116,11 @@ pub(crate) const fn degraded(problem: ChangesProblem) -> &'static str {
     }
 }
 
-/// No changes in the source shown.
-pub(crate) const NO_CHANGES: &str = "No changes yet. Edits show here as they're made.";
-/// No uncommitted changes.
-pub(crate) const NOTHING_UNCOMMITTED: &str = "Nothing uncommitted. Everything is in a commit.";
+/// No changes in the source shown: the title and its line.
+pub(crate) const NO_CHANGES: (&str, &str) = ("No changes yet", "Edits show here as they're made.");
+/// No uncommitted changes: the title and its line.
+pub(crate) const NOTHING_UNCOMMITTED: (&str, &str) =
+    ("Nothing uncommitted", "Everything is in a commit.");
 /// The list is on its way.
 pub(crate) const LOADING: &str = "Reading the changes…";
 

@@ -19,6 +19,36 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-09 · Changes and Checks look (TSC-312)
+- **Decision:** The Checks tab's status band (pull request chip, state, next action) is the tab's pinned head, not a band above the right panel's tab strip as in Ensemblr 0.2.
+- **Why:** the right panel's tab strip shares one 36 px row with the chat tabs, and the pull request's feed is followed only while Checks shows; a band on every tab would poll `gh` for Workspaces nobody is looking at. The title band (design language §3.2) was the other home, but it changes every view's chrome.
+- **How to undo:** move `rows::pull` out of `ChecksTab` into `RightPanel` above the strip and follow the checks feed on every tab. About half a day.
+- **ADR:** 0149.
+
+### 2026-11-09 · Changes and Checks look (TSC-312)
+- **Decision:** A modified file's square mark is muted, and a pull request whose checks are running has no tint, where 0.2 drew both amber. Ready and merged tint green, failing red.
+- **Why:** ADR 0138 keeps yellow for agents; an amber mark in the file list would read as needs-you.
+- **How to undo:** `parts::change_mark` and the band's tint in the Checks rows; minutes.
+- **ADR:** 0149.
+
+### 2026-11-09 · Changes and Checks look (TSC-312)
+- **Decision:** The Changes rows lose their Viewed checkbox; a viewed row dims to half opacity with a tick, and under the pointer its end becomes one 28 px button that marks it viewed or not. The "N of M viewed" count is gone, and viewed rows keep their place instead of sinking to the bottom as in 0.2.
+- **Why:** 0.2's rows have no checkbox; 0.2 set Viewed from the diff, which this app's diff header doesn't offer yet, so the row keeps one mouse affordance. Sorting on toggle would move the row out from under the pointer.
+- **How to undo:** `ensemblr-app`'s `ui/review/changes/row.rs` and `changes/tools.rs`; an hour.
+- **ADR:** 0149.
+
+### 2026-11-09 · Changes and Checks look (TSC-312)
+- **Decision:** Rows stay 28 px (0.2: 32), line counts are 12 px mono (0.2: 11), and the row's renamed-from note is dropped.
+- **Why:** the app's tests hold every control to a 28 px hit floor, every gap to the spacing scale and no text under 12 px; the design language sets file rows at 28. The diff header still names a rename's old path.
+- **How to undo:** the sizes in `ui/review/changes/row.rs`; minutes, plus the tests' floors.
+- **ADR:** 0149.
+
+### 2026-11-09 · Changes and Checks look (TSC-312)
+- **Decision:** The Checks tab follows 0.2's section order: the pull request, Git status, Conflicts, Checks, Comments, Your todos. The "Not in this merge" callout and the folded Details (branch and preview) become the always-open Git status section, with Commit and push or Push on the line they act on.
+- **Why:** the owner asked for 0.2's look, and the order is most of it. Failing checks no longer lead the list, but the status band above it names a failing pull request and offers Fix errors.
+- **How to undo:** `model::review::checks::rows` and its tests; an hour.
+- **ADR:** 0149.
+
 ### 2026-11-08 · Board and issue marks (TSC-312)
 - **Decision:** An issue in a `started` state whose name contains "review", in any case, wears In review's green check; every other `started` state wears In progress's yellow ring.
 - **Why:** the owner asked issues to wear the Board's column marks, and Linear has no review type: "In Review" is a `started` state, the one agents move issues to.

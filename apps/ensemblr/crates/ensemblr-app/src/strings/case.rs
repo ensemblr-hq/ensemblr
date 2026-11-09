@@ -95,6 +95,8 @@ fn menu_labels() -> Vec<&'static str> {
             trackers::UNASSIGNED,
             trackers::sort(Sort::Priority),
             super::review::MENU_PULL_REQUEST,
+            super::review::checks::MENU_UPDATE_PR,
+            super::review::checks::OPEN_ON_GITHUB,
             // An app's submenu under Open in…, built per target.
             "Open In",
         ])

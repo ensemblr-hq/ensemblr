@@ -51,6 +51,12 @@ pub(super) fn scenes() -> Vec<Surface> {
         surface("surface-review-source", on("review-changes"), |d| {
             d.click("changes-source");
         }),
+        surface("surface-review-source-chip", on("review-changes"), |d| {
+            // Uncommitted changes, the menu's second row: the ⋮ turns into
+            // a chip that goes back to All changes.
+            d.click("changes-source");
+            d.click_below("changes-source", 49.);
+        }),
         // The snapshot has no daemon, so the summary can't be made: the
         // dialog closes and the reason shows under Merge… with Try again.
         surface("surface-review-merge", on("review-checks-ready"), |d| {
@@ -77,8 +83,9 @@ pub(super) fn scenes() -> Vec<Surface> {
             dialog(d, |d| {
                 d.click("changes-source");
                 // All changes, Uncommitted | Commits, two commits |
-                // Discard All Uncommitted Changes….
-                d.click_below("changes-source", 168.);
+                // Discard All Uncommitted Changes…, opening under the
+                // strip's ⋮.
+                d.click_below("changes-source", 177.);
             });
         }),
     ]

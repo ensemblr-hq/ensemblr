@@ -26,7 +26,7 @@ pub(crate) const fn section(section: Section) -> &'static str {
         Section::Checks => "Checks",
         Section::Comments => "Comments",
         Section::Todos => "Your todos",
-        Section::Branch => "Branch",
+        Section::Branch => "Git status",
         Section::Conflicts => "Conflicts",
     }
 }
@@ -79,11 +79,8 @@ pub(crate) fn branches(number: u64, head: &str, base: &str) -> String {
     format!("#{number} \u{b7} {head} \u{2192} {base}")
 }
 
-/// No pull request yet.
-pub(crate) const NO_PR: &str = "No pull request yet.";
-/// What the editor is for, with no pull request.
-pub(crate) const NO_PR_NEXT: &str =
-    "Write a title and description, or leave them empty and the agent writes them.";
+/// The status band with no pull request.
+pub(crate) const NO_PR: &str = "No pull request";
 /// The repository isn't on GitHub.
 pub(crate) const NOT_GITHUB: &str =
     "This repository isn't on GitHub, so there's no pull request to follow.";
@@ -109,18 +106,12 @@ pub(crate) fn refresh_failed(problem: RefreshProblem, since: &str) -> String {
 
 /// The buttons.
 pub(crate) const CREATE_PR: &str = "Create pull request";
-/// A draft instead.
-pub(crate) const CREATE_DRAFT: &str = "Create draft";
-/// On GitHub's own page.
-pub(crate) const CREATE_MANUALLY: &str = "Create on GitHub";
 /// The open pull request, with the editor's words.
 pub(crate) const UPDATE_PR: &str = "Update pull request";
 /// Out of draft.
 pub(crate) const MARK_READY: &str = "Mark ready";
 /// The merge dialog.
 pub(crate) const MERGE: &str = "Merge…";
-/// A Review Session.
-pub(crate) const REVIEW: &str = "Review";
 /// The failing checks, to the agent.
 pub(crate) const FIX: &str = "Fix errors";
 /// The conflicts, to the agent.
@@ -128,14 +119,16 @@ pub(crate) const RESOLVE: &str = "Resolve conflicts";
 /// Ask GitHub now.
 pub(crate) const REFRESH: &str = "Refresh";
 pub(crate) const EDIT_PR: &str = "Edit title and description";
-/// The pull request on GitHub.
+/// The pull request on GitHub, as a tooltip and as a menu row.
 pub(crate) const OPEN_ON_GITHUB: &str = "Open on GitHub";
-/// A check's page.
-pub(crate) const DETAILS: &str = "Details";
+/// The status band's menu of the actions its button doesn't show.
+pub(crate) const MORE_ACTIONS: &str = "More actions";
+/// That menu's row for Update pull request.
+pub(crate) const MENU_UPDATE_PR: &str = "Update Pull Request";
 /// The comments, to the chat.
 pub(crate) const ADD_ALL: &str = "Add all to chat";
 /// Push.
-pub(crate) const PUSH: &str = "Push branch";
+pub(crate) const PUSH: &str = "Push";
 /// Commit and push.
 pub(crate) const COMMIT_PUSH: &str = "Commit and push";
 /// The deployment preview.
@@ -145,6 +138,10 @@ pub(crate) const OPEN_PREVIEW: &str = "Open preview";
 
 /// The new todo's field.
 pub(crate) const TODO_PLACEHOLDER: &str = "Add a todo";
+/// A todo's toggle, while it isn't done.
+pub(crate) const TODO_DONE: &str = "Mark done";
+/// A todo's toggle, once it is done.
+pub(crate) const TODO_UNDONE: &str = "Mark not done";
 /// A todo's remove button.
 pub(crate) const REMOVE_TODO: &str = "Remove";
 
@@ -173,9 +170,9 @@ pub(crate) struct MergeFacts<'a> {
     pub(crate) unresolved: usize,
 }
 
-/// The merge decision in one place, above the pull request's actions:
-/// what blocks it or what it merges, then what it leaves open. Local work
-/// the merge won't carry is the callout's beside Merge, said once.
+/// The merge decision in one place, under the pull request's title: what
+/// blocks it or what it merges, then what it leaves open. Local work the
+/// merge won't carry is Git status's.
 pub(crate) fn merge_summary(facts: &MergeFacts<'_>) -> (String, Option<String>) {
     let plural = |n: usize, one: &str, many: &str| {
         if n == 1 {
@@ -227,29 +224,6 @@ pub(crate) fn merge_summary(facts: &MergeFacts<'_>) -> (String, Option<String>) 
         })
     });
     (verdict, details)
-}
-
-/// Local work a merge won't carry, `None` when there is none:
-/// `3 uncommitted files and 1 unpushed commit`.
-fn excluded_parts(files: u32, commits: u32) -> Option<String> {
-    let files = match files {
-        0 => None,
-        1 => Some("1 uncommitted file".to_owned()),
-        n => Some(format!("{n} uncommitted files")),
-    };
-    let commits = match commits {
-        0 => None,
-        1 => Some("1 unpushed commit".to_owned()),
-        n => Some(format!("{n} unpushed commits")),
-    };
-    let parts: Vec<String> = [files, commits].into_iter().flatten().collect();
-    (!parts.is_empty()).then(|| parts.join(" and "))
-}
-
-/// What the pull request leaves out, beside its merge controls: local work
-/// a merge won't carry; `None` when there is none.
-pub(crate) fn excluded(files: u32, commits: u32) -> Option<String> {
-    excluded_parts(files, commits).map(|parts| format!("Not in this merge: {parts}."))
 }
 
 /// Commits the upstream doesn't have.
@@ -313,22 +287,11 @@ pub(crate) fn fold(fold: crate::model::review::checks::Fold) -> String {
         Fold::Passed(count) => format!("{count} passed or skipped"),
         Fold::Resolved(1) => "1 resolved thread".to_owned(),
         Fold::Resolved(count) => format!("{count} resolved threads"),
-        Fold::Details { preview: false } => "Branch".to_owned(),
-        Fold::Details { preview: true } => "Branch and preview".to_owned(),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_merge_says_what_local_work_it_leaves_out() {
-        assert_eq!(super::excluded(0, 0), None);
-        assert_eq!(
-            super::excluded(3, 1).as_deref(),
-            Some("Not in this merge: 3 uncommitted files and 1 unpushed commit.")
-        );
-    }
-
     use crate::model::review::checks::Tally;
 
     #[test]

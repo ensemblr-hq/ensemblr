@@ -1,28 +1,30 @@
-//! A comment thread in the Checks tab: a compact row (author, place and a
-//! three-line excerpt) that opens, one at a time, to its whole body and its
-//! actions.
+//! A comment thread in the Checks tab: one 28 px line (its author and an
+//! excerpt) that opens, one at a time, to its whole body and its actions.
 
 use ensemblr_client::ReviewView;
 use ensemblr_core::review::anchor::Placement;
 use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    div,
+    div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 
 use super::super::ChecksTab;
+use super::provider_mark;
 use crate::command::review::ReviewCommand;
 use crate::model::review::checks::excerpt;
 use crate::state::review::{ReviewState, ThreadRef};
 use crate::strings::review::checks as words;
 use crate::strings::review::surface;
+use crate::ui::reveal::Reveal;
 use crate::ui::review::{commands, menus, parts};
 
 /// One of Ensemblr's comments.
@@ -106,19 +108,18 @@ struct Note {
     path: Option<ensemblr_core::RepoPath>,
 }
 
-/// How many lines a compact thread's words take before the ellipsis.
-const PREVIEW_LINES: usize = 3;
+/// The widest an author's name grows before it is cut.
+const AUTHOR_MOST: f32 = 112.;
 
-/// A thread's row: compact, its caption over a three-line excerpt; or, the
-/// open one, its whole body and its actions. A click opens or closes it,
-/// a right click opens its menu.
+/// A thread's row: one 28 px line, its author and an excerpt; or, the open
+/// one, that line over its whole body and its actions. A click opens or
+/// closes it, a right click opens its menu.
 fn note_row(
     tab: &Entity<ChecksTab>,
     review: &Entity<ReviewState>,
     note: &Note,
     cx: &App,
 ) -> AnyElement {
-    let muted = ensemblr_ui::ink::meta(cx);
     let expanded = tab.read(cx).is_expanded(&note.thread);
     let (toggle, menu, hover) = (tab.clone(), tab.clone(), review.clone());
     let (opened, thread, hovered) = (
@@ -126,35 +127,22 @@ fn note_row(
         note.thread.clone(),
         note.thread.clone(),
     );
-    let body = if expanded {
-        note.body.clone()
-    } else {
-        excerpt(&note.body)
-    };
-    let actions = expanded.then(|| actions(review, note, cx));
+    let group = SharedString::from(format!("thread-row-{}", note.id));
     v_flex()
         .id(ElementId::from(SharedString::from(note.id.clone())))
+        .group(group.clone())
         .probe(format!("thread-{}", note.author))
         .mx_1()
-        .mb_1()
         .px_2()
-        .py_1()
-        .gap_1()
         .rounded_md()
         .cursor_pointer()
         .hover(|style| style.bg(parts::hover_fill(cx)))
-        .when(expanded, |row| row.py_2().bg(parts::hover_fill(cx)))
-        .child(caption(note, muted, cx))
-        .child(
-            div()
-                .text_body()
-                .when(!expanded, |body| {
-                    body.line_clamp(PREVIEW_LINES).text_ellipsis()
-                })
-                .when(note.resolved, |body| body.text_color(muted))
-                .child(body),
-        )
-        .children(actions)
+        .when(expanded, |row| row.pb_2().bg(parts::hover_fill(cx)))
+        .child(line(review, note, expanded, group, cx))
+        .when(expanded, |row| {
+            row.child(div().text_small().child(note.body.clone()))
+                .child(actions(review, note, cx))
+        })
         .on_hover(move |hovering, _, cx| {
             if *hovering {
                 hover.update(cx, |review, _| review.set_thread(hovered.clone()));
@@ -174,39 +162,95 @@ fn note_row(
         .into_any_element()
 }
 
-/// Who and where, as a muted caption over the words, with the thread's
-/// pills.
-fn caption(note: &Note, muted: gpui::Hsla, cx: &App) -> AnyElement {
+/// The thread's line: its author's mark and name, then its words run
+/// together (its place, once it is open), its pills, and under the
+/// pointer Add to chat and Open diff.
+fn line(
+    review: &Entity<ReviewState>,
+    note: &Note,
+    expanded: bool,
+    group: SharedString,
+    cx: &App,
+) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let text = if expanded {
+        div()
+            .font_family(cx.theme().mono_font_family.clone())
+            .child(note.place.clone())
+    } else {
+        div()
+            .when(note.resolved, gpui::Styled::line_through)
+            .child(excerpt(&note.body))
+    };
     h_flex()
+        .h(px(parts::ROW))
         .gap_2()
         .text_small()
-        .text_color(muted)
+        .child(author_mark(note, cx))
         .child(
             div()
                 .flex_none()
-                .font_weight(FontWeight::MEDIUM)
+                .max_w(px(AUTHOR_MOST))
+                .truncate()
+                .font_weight(FontWeight::SEMIBOLD)
+                .when(note.resolved, |author| author.text_color(muted))
                 .child(note.author.clone()),
         )
-        .children(note.path.as_ref().map(|path| {
-            gpui_component::Icon::new(ensemblr_ui::file_icon::file(path.file_name()))
-                .size(gpui::px(ensemblr_ui::icon_size::META))
-                .flex_none()
-        }))
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .font_family(cx.theme().mono_font_family.clone())
-                .child(note.place.clone()),
-        )
-        .child(div().flex_1())
+        .child(text.flex_1().min_w_0().truncate().text_color(muted))
         .when(note.outdated, |row| {
             row.child(parts::pill(parts::Tone::Neutral, words::OUTDATED, cx))
         })
         .when(note.resolved, |row| {
             row.child(parts::pill(parts::Tone::Finished, words::RESOLVED, cx))
         })
+        .child(Reveal::new(
+            SharedString::from(format!("thread-tools-{}", note.id)),
+            group,
+            hover_tools(review, note),
+        ))
         .into_any_element()
+}
+
+/// Who wrote it, as a mark: GitHub's provider mark, or Ensemblr's speech
+/// bubble.
+fn author_mark(note: &Note, cx: &App) -> AnyElement {
+    if matches!(note.thread, ThreadRef::Github(_)) {
+        return provider_mark(cx).into_any_element();
+    }
+    Icon::default()
+        .path("icons/message-square.svg")
+        .size_3p5()
+        .flex_none()
+        .text_color(cx.theme().muted_foreground)
+        .into_any_element()
+}
+
+/// Add to chat and Open diff, shown under the pointer; their clicks are
+/// theirs, not the row's.
+fn hover_tools(review: &Entity<ReviewState>, note: &Note) -> impl IntoElement {
+    let (chat, thread) = (review.clone(), note.thread.clone());
+    let to_chat = Button::new(SharedString::from(format!("thread-chat-{}", note.id)))
+        .ghost()
+        .dense()
+        .icon(Icon::default().path("icons/message-square-plus.svg"))
+        .tip(surface::TO_CHAT)
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            commands::on_thread(ReviewCommand::AddCommentToChat, &chat, &thread, window, cx);
+        });
+    let diff = note.path.clone().map(|path| {
+        let review = review.clone();
+        Button::new(SharedString::from(format!("thread-diff-{}", note.id)))
+            .ghost()
+            .dense()
+            .icon(Icon::default().path("icons/file-diff.svg"))
+            .tip(surface::OPEN_DIFF)
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                commands::on_file(ReviewCommand::OpenDiff, &review, path.clone(), window, cx);
+            })
+    });
+    h_flex().flex_none().child(to_chat).children(diff)
 }
 
 /// A thread action's button label, in sentence case: the same words as

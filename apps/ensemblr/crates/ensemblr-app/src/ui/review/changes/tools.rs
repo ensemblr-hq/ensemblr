@@ -1,0 +1,202 @@
+//! The Changes tab's tools at the tab strip's end: the grouping toggle,
+//! then the source menu while All changes shows, or a chip naming the
+//! source picked that goes back to All changes.
+
+use ensemblr_client::DiscardScope;
+use ensemblr_core::review::DiffSource;
+use ensemblr_ui::menu::{Menu, Row};
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::tooltip::Tipped as _;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Anchor, AnyElement, App, Entity, IntoElement, ParentElement as _, SharedString, Styled as _,
+    Window, div, px,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::menu::DropdownMenu as _;
+use gpui_component::{ActiveTheme as _, Icon, IconName, Selectable as _, h_flex};
+
+use super::super::menus;
+use super::ChangesTab;
+use crate::command::review::ReviewCommand;
+use crate::model::review::changes::Grouping;
+use crate::state::review::ReviewState;
+use crate::strings::review::panel as words;
+
+/// The widest the source chip grows before its label is cut.
+const CHIP_MOST: f32 = 160.;
+
+/// The tools for the tab strip's end while Changes shows; none before a
+/// Workspace shows.
+pub(crate) fn tools(tab: &Entity<ChangesTab>, cx: &App) -> Option<AnyElement> {
+    let review = tab.read(cx).review.clone();
+    let state = review.read(cx);
+    let workspace = state.shown().workspace?;
+    let (grouping, source) = (state.view().grouping, state.view().source);
+    let source_tool = if source == DiffSource::AllChanges {
+        source_menu(&review, workspace, cx).into_any_element()
+    } else {
+        chip(&review, workspace, source, cx)
+    };
+    Some(
+        h_flex()
+            .gap_1()
+            .child(grouping_toggle(&review, workspace, grouping))
+            .child(source_tool)
+            .into_any_element(),
+    )
+}
+
+/// A click that sets the view's source to `source`.
+fn set_source(
+    review: &Entity<ReviewState>,
+    workspace: ensemblr_core::WorkspaceId,
+    source: DiffSource,
+) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static {
+    let review = review.clone();
+    move |_, _, cx| {
+        review.update(cx, |review, cx| {
+            review.update_view(workspace, |view| view.source = source, cx);
+        });
+    }
+}
+
+/// Flat or by folder: one icon that shows what a click turns it to.
+fn grouping_toggle(
+    review: &Entity<ReviewState>,
+    workspace: ensemblr_core::WorkspaceId,
+    grouping: Grouping,
+) -> impl IntoElement {
+    let folders = grouping == Grouping::Folders;
+    let (icon, tip, next) = if folders {
+        ("icons/list.svg", words::SHOW_AS_LIST, Grouping::Flat)
+    } else {
+        (
+            "icons/list-tree.svg",
+            words::GROUP_BY_FOLDER,
+            Grouping::Folders,
+        )
+    };
+    let review = review.clone();
+    Button::new("changes-grouping")
+        .probe("changes-grouping")
+        .ghost()
+        .dense()
+        .icon(Icon::default().path(icon))
+        .selected(folders)
+        .tip(tip)
+        .on_click(move |_, _, cx| {
+            review.update(cx, |review, cx| {
+                review.update_view(workspace, |view| view.grouping = next, cx);
+            });
+        })
+}
+
+/// The source picked other than All changes: its short name, a click
+/// going back to All changes.
+fn chip(
+    review: &Entity<ReviewState>,
+    workspace: ensemblr_core::WorkspaceId,
+    source: DiffSource,
+    cx: &App,
+) -> AnyElement {
+    let (label, mono): (SharedString, bool) = match source {
+        DiffSource::Commit { commit } => (
+            commit
+                .to_string()
+                .chars()
+                .take(7)
+                .collect::<String>()
+                .into(),
+            true,
+        ),
+        DiffSource::Uncommitted | DiffSource::AllChanges => {
+            (words::UNCOMMITTED_SHORT.into(), false)
+        }
+    };
+    let mono_font = cx.theme().mono_font_family.clone();
+    Button::new("changes-source")
+        .probe("changes-source")
+        .outline()
+        .dense()
+        .max_w(px(CHIP_MOST))
+        .icon(Icon::new(IconName::Close).size_3())
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .when(mono, |label| label.font_family(mono_font))
+                .child(label),
+        )
+        .tip(words::SHOW_ALL)
+        .on_click(set_source(review, workspace, DiffSource::AllChanges))
+        .into_any_element()
+}
+
+/// The source menu: All changes, Uncommitted, the branch's commits, and
+/// Discard all uncommitted….
+fn source_menu(
+    review: &Entity<ReviewState>,
+    workspace: ensemblr_core::WorkspaceId,
+    cx: &App,
+) -> impl IntoElement {
+    let state = review.read(cx);
+    let commits = state.shown().commits.clone();
+    let source = state.view().source;
+    let review = review.clone();
+    Button::new("changes-source")
+        .probe("changes-source")
+        .ghost()
+        .dense()
+        .icon(IconName::EllipsisVertical)
+        .tip(words::CHOOSE_SOURCE)
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
+            let set = |source| set_source(&review, workspace, source);
+            let mut rows = Menu::new()
+                .row(
+                    Row::new(words::ALL_CHANGES)
+                        .checked(source == DiffSource::AllChanges)
+                        .on_click(set(DiffSource::AllChanges)),
+                )
+                .row(
+                    Row::new(words::UNCOMMITTED)
+                        .checked(source == DiffSource::Uncommitted)
+                        .on_click(set(DiffSource::Uncommitted)),
+                );
+            if !commits.is_empty() {
+                rows = rows.heading(words::COMMITS);
+                for info in &commits {
+                    let commit = DiffSource::Commit { commit: info.id };
+                    rows = rows.row(
+                        Row::new(words::commit(info))
+                            .checked(source == commit)
+                            .on_click(set(commit)),
+                    );
+                }
+            }
+            rows.row(discard_row(&review, cx)).build(menu, window, cx)
+        })
+}
+
+/// Discard all uncommitted…, live only while there is something to
+/// discard.
+fn discard_row(review: &Entity<ReviewState>, cx: &App) -> Row {
+    let id = crate::command::CommandId::Review(ReviewCommand::DiscardAllUncommitted);
+    let live = crate::command::availability(id, &menus::ctx(review, cx)).is_live();
+    let review = review.clone();
+    crate::ui::destructive::menu_row(
+        Row::new(crate::strings::commands::label(id))
+            .shortcut(crate::command::action(id))
+            .disabled(!live)
+            .on_click(move |_, window, cx| {
+                super::super::dialogs::discard(
+                    review.clone(),
+                    DiscardScope::AllUncommitted,
+                    None,
+                    window,
+                    cx,
+                );
+            }),
+    )
+}
