@@ -170,7 +170,9 @@ async fn a_queued_message_keeps_its_attachments() {
         .unwrap();
 
     assert_eq!(sent, Disposition::Queue);
-    follow.until(|view| view.summary.queued == 1).await;
+    follow
+        .until(|view| view.summary.queued == 1 && view.detail.queue.len() == 1)
+        .await;
     let queued = |parked| {
         vec![QueuedMessage {
             prompt_id: None,

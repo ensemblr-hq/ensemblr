@@ -67,7 +67,9 @@ async fn queued_messages_wait_and_go_one_per_turn() {
     let third = world.client.send_message(session, "third").await.unwrap();
 
     assert_eq!((second, third), (Disposition::Queue, Disposition::Queue));
-    follow.until(|view| view.summary.queued == 2).await;
+    follow
+        .until(|view| view.summary.queued == 2 && view.detail.queue.len() == 2)
+        .await;
     assert_eq!(
         follow.view.detail.queue,
         queued(&["second", "third"], false)
@@ -161,7 +163,9 @@ async fn a_stop_holds_the_queue() {
         )
         .await
         .unwrap();
-    follow.until(|view| view.summary.queued == 2).await;
+    follow
+        .until(|view| view.summary.queued == 2 && view.detail.queue.len() == 2)
+        .await;
     assert_eq!(follow.view.detail.queue, queued(&["sooner", "later"], true));
     world.shutdown().await;
 }
@@ -219,7 +223,9 @@ async fn a_prompt_sent_under_an_id_is_recorded_with_it_through_the_queue() {
         .unwrap();
 
     assert_eq!(sent, Disposition::Queue);
-    follow.until(|view| view.summary.queued == 1).await;
+    follow
+        .until(|view| view.summary.queued == 1 && view.detail.queue.len() == 1)
+        .await;
     assert_eq!(follow.view.detail.queue[0].prompt_id, Some(id));
     follow
         .until(|view| prompts(&view.entries).len() == 2 && view.summary.queued == 0)
