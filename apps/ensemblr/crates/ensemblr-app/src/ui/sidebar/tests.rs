@@ -131,8 +131,18 @@ fn crowded_window(
     width: f32,
     height: f32,
 ) -> &mut gpui::VisualTestContext {
+    crowded_app_window(cx, width, height).1
+}
+
+/// [`crowded_window`] and the app it shows.
+fn crowded_app_window(
+    cx: &mut TestAppContext,
+    width: f32,
+    height: f32,
+) -> (Entity<AppState>, &mut gpui::VisualTestContext) {
     cx.update(|cx| ensemblr_ui::theme::init_with(ensemblr_ui::theme::Look::Ensemblr, cx));
     let app = cx.new(|_| crate::ui::snapshots::fixtures::crowded());
+    let shown = app.clone();
     let layout = cx.new(|_| Layout::in_memory());
     layout.update(cx, |layout, cx| {
         layout.update(|saved| saved.open.sidebar = true, cx);
@@ -160,7 +170,38 @@ fn crowded_window(
     window.update(|window, cx| {
         let _drawn = window.draw(cx);
     });
-    window
+    (shown, window)
+}
+
+/// A click at a row's top right, where its change stats sit and the pin
+/// and menu cover them under the pointer, selects the row: only the two
+/// buttons keep a press to themselves.
+#[gpui::test]
+fn a_click_beside_the_row_actions_selects_the_row(cx: &mut TestAppContext) {
+    let (app, window) = crowded_app_window(cx, 1440., 900.);
+    let selected = window.update(|_, cx| app.read(cx).selected().map(|id| id.to_string()));
+    let (id, at) = ensemblr_ui::probe::names()
+        .iter()
+        .find_map(|name| {
+            let id = name.strip_prefix("workspace-")?;
+            let row = ensemblr_ui::probe::bounds(name)?;
+            let pin = ensemblr_ui::probe::bounds(&format!("pin-{id}"))?;
+            // A row in full view that isn't selected yet.
+            let on_screen = row.top() > gpui::px(0.) && row.bottom() < gpui::px(700.);
+            (on_screen && selected.as_deref() != Some(id)).then(|| {
+                (
+                    id.to_owned(),
+                    gpui::point(pin.left() - gpui::px(4.), row.top() + gpui::px(4.)),
+                )
+            })
+        })
+        .expect("an unselected Workspace row drew");
+
+    window.simulate_click(at, gpui::Modifiers::none());
+    window.run_until_parked();
+
+    let now = window.update(|_, cx| app.read(cx).selected().map(|id| id.to_string()));
+    assert_eq!(now, Some(id));
 }
 
 /// Whether `inner` lies wholly inside `outer`, to a hair.

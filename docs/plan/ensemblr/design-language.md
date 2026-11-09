@@ -441,11 +441,14 @@ Top, as Concierge's: a raised **New workspace** button (flex, + icon, ⌘N) and 
 button that filters workspaces. Then **Board**, **History**, **Needs you** (bell, count in needs
 text 600, ⌘J; hidden at 0). Then the Projects, virtualized:
 
-- Project header, 28: chevron, name 13/600, workspace count 12 secondary; + on hover.
+- Project header, 28: chevron, name 13/600, workspace count 12 secondary only while folded over
+  at least one Workspace; + on hover.
 - Pinned group above the projects; the pin glyph shows on hover only.
-- Workspace row, 44, Concierge's row shape (`rounded_md`, 7% selected, 4.2% hover): line 1 the
-  mark, the name (13/500, 600 unread), change stats right (12 secondary, `tnum`); line 2 the last
-  line (12 secondary) indented to the name.
+- Workspace row, 44, Concierge's row shape (`rounded_md`, 7% selected, 4.2% hover), laid out as
+  Ensemblr 0.2's: line 1 the mark, the name on one line (13/500, 600 selected; unread is the accent
+  dot after it), change stats right (12, the diff's green and red, `tnum`); line 2 the branch (12
+  secondary) indented to the name, or another Machine's lease. The agent's last line is in the
+  name's tooltip. Under the pointer the pin and menu cover the ends of both lines on the row's fill.
 - Footer, 40, no rule (Concierge's): the health mark and one phrase naming the worst problem
   ("Ready", "Daemon not running", "Claude Code not signed in"), then Settings and Help. A click on
   the phrase opens a popover with the daemon and each Harness. The Compute queue panel sits above it
@@ -460,7 +463,8 @@ height and traffic lights, Linux window controls, raised buttons on the chrome, 
 
 Departs, with the reason: chrome tint floors and a darker secondary (worst-case contrast, §2.2); no
 brand colour on ring, caret, selection or links (blue means needs-you, amber is Concierge's);
-two-line 44 px workspace rows (the last line is how fifty agents are watched); the right panel, dock
+two-line 44 px workspace rows (name and change stats, then the branch, as 0.2's; the mark says what
+each agent is doing); the right panel, dock
 and board inside the panel; deeper status hues than Concierge's (3:1 on blurred chrome).
 
 ### 3.7 Changes to ADR 0116's starting frame (reasons for the phase file)

@@ -19,6 +19,18 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-09 · Sidebar Workspace rows like 0.2's (TSC-312)
+- **Decision:** A sidebar Workspace row is laid out as Ensemblr 0.2's was. Line 1 has the mark, the name cut to one line with an ellipsis, the unread dot, and the change stats `+a −r` in the diff's green and red at the line's end. Line 2 has the branch in the secondary ink, or another Machine's lease while one holds the Workspace. A long name no longer takes both lines, and the agent's last line moves to the name's tooltip, under the whole name. The pin and menu sit on the row's own fill, which fades in over the ends of both lines, so under the pointer they cover the stats and the end of the branch. The lines no longer keep an empty 60 px gutter for them. A row the keyboard is on takes the hover fill. Below a 252 px sidebar the stats leave the row, as §3.5 of the design language already said. The mark's icons and colours, the Project headers and the Board card are unchanged.
+- **Why:** the owner asked for rows closer to 0.2's and sent screenshots of both apps. For this change the owner allowed reading 0.2's `src/` (`workspace-sidebar-item/`), which ADR 0103 otherwise forbids. Only the visual layout came from it: what each line shows, the stats' colours and where they sit. The GPUI code is new. The mark keeps ADR 0138's colours (blue only for Needs you, muted git states) instead of 0.2's green pull request icon, since the screenshots don't ask to reopen that ADR.
+- **How to undo:** `workspace_row`, `title_line`, `second_line` and `glyphs` in `ensemblr-app`'s `ui/sidebar/rows.rs`, and `change_stats_in_color` in `ui/review/parts.rs`. The width check for two-line names was `ui/sidebar/fit.rs`, deleted here. About an hour.
+- **ADR:** none.
+
+### 2026-11-09 · Sidebar Workspace rows like 0.2's (TSC-312)
+- **Decision:** A Project header shows its Workspace count only while it is folded and the count isn't 0. An unfolded header and a folded empty one show no number.
+- **Why:** the owner asked for the count only on folded Projects, after a screenshot of a column of headers each reading 0. Unfolded, the rows show how many there are. A folded empty Project hides nothing, so its 0 would be the same noise.
+- **How to undo:** the `.when(facts.collapsed && count > 0, ..)` in `project_header`, `ensemblr-app`'s `ui/sidebar/rows.rs`. Minutes.
+- **ADR:** none.
+
 ### 2026-11-08 · Board and issue marks (TSC-312)
 - **Decision:** An issue in a `started` state whose name contains "review", in any case, wears In review's green check; every other `started` state wears In progress's yellow ring.
 - **Why:** the owner asked issues to wear the Board's column marks, and Linear has no review type: "In Review" is a `started` state, the one agents move issues to.

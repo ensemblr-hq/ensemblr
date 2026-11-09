@@ -78,16 +78,20 @@ fn machine_icon() -> Icon {
     Icon::new(gpui::assets::IconName::Monitor)
 }
 
-/// A sidebar row's and a Board card's second line: who has the
-/// Workspace while it isn't here, else its status, never the branch.
+/// A Board card's second line: who has the Workspace while it isn't
+/// here, else its status, never the branch.
 pub(crate) fn status_line(app: &AppState, summary: &WorkspaceSummary, cx: &App) -> gpui::Div {
     lease_line(app, summary, cx)
         .unwrap_or_else(|| crate::ui::sidebar::rows::status_line(summary, cx))
 }
 
 /// Where another Machine holds the Workspace, that, with the machine's
-/// mark.
-fn lease_line(app: &AppState, summary: &WorkspaceSummary, cx: &App) -> Option<gpui::Div> {
+/// mark: a sidebar row's and a Board card's second line meanwhile.
+pub(crate) fn lease_line(
+    app: &AppState,
+    summary: &WorkspaceSummary,
+    cx: &App,
+) -> Option<gpui::Div> {
     let text = app.sync().lease(summary.id).and_then(line)?;
     let muted = cx.theme().muted_foreground;
     Some(
