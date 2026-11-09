@@ -1,7 +1,10 @@
-//! The row under the field: attach, the model and thinking picker (ghost
-//! buttons with a chevron, DL §4.1), the send key's hint, the context
-//! gauge and its popover, Stop while a turn runs, and
-//! Send, whose tooltip says what a plain click does now.
+//! The row under the field, Concierge's: attach, how it runs (Plan and
+//! AFK), the model and thinking picker (ghost buttons with a chevron, DL
+//! §4.1), and at the right the context gauge and its popover, the
+//! microphone, Stop while a turn runs, and Send, whose tooltip says what a
+//! plain click does now. Under the frame, the quiet line of where the chat
+//! works: its Connectors, then its linked directories and the folder
+//! button.
 
 use ensemblr_core::followup::SendHow;
 use ensemblr_ui::composer_frame::{CONTROL_GAP, GROUP_GAP};
@@ -10,8 +13,8 @@ use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Anchor, App, Context, Div, FontFeatures, FontWeight, IntoElement, ParentElement as _,
-    Styled as _, Window, div, px,
+    Anchor, App, Context, Div, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
@@ -23,21 +26,13 @@ use crate::model::chat::composer::fullness;
 use crate::state::chat::composer::ComposerState;
 use crate::strings::chat::composer as words;
 
-/// The gauge's bar: short and flat, so it reads as a level and never as
-/// the working spinner a ring with an arc looks like beside Send. Its
-/// percentage beside it says what it measures.
-const BAR_WIDTH: f32 = 16.;
-
-/// The gauge's bar's height.
-const BAR_HEIGHT: f32 = 4.;
-
 /// The gauge's popover's width.
 const GAUGE_WIDTH: f32 = 260.;
 
 impl ComposerView {
-    /// The row of buttons, Concierge's sizes and spacing: what goes in
-    /// (attachments, linked folders, Connectors), how it runs (Plan and
-    /// AFK, then the model), and, at the right, the gauge, Stop and Send.
+    /// The row of buttons, Concierge's sizes and spacing: attach, how it
+    /// runs (Plan and AFK, then the model), and, at the right, the gauge,
+    /// the microphone, Stop and Send.
     pub(super) fn toolbar(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
         let _ = window;
         h_flex()
@@ -52,36 +47,13 @@ impl ComposerView {
                     .gap_x(px(GROUP_GAP))
                     .gap_y(px(CONTROL_GAP))
                     .child(
-                        h_flex()
-                            .flex_none()
-                            .gap(px(CONTROL_GAP))
-                            .child(
-                                Button::new("composer-attach")
-                                    .ghost()
-                                    .icon(Icon::new(gpui::assets::IconName::Paperclip))
-                                    .tip(Tip::new(words::ATTACH).rising())
-                                    .on_click(|_, window, cx| {
-                                        window.dispatch_action(Box::new(AttachFile), cx);
-                                    }),
-                            )
-                            .children(crate::ui::agent::files::attach_button(
-                                &self.state,
-                                &self.attach_lift,
-                                Self::overlay_probe(true, cx).into_any_element(),
-                                cx,
-                            ))
-                            .children(self.microphone(cx))
-                            .children(crate::ui::agent::connectors::trigger(
-                                &self.state,
-                                &self.connectors_lift,
-                                Self::overlay_probe(true, cx).into_any_element(),
-                                self.connectors_open,
-                                cx.listener(|this, open: &bool, _, cx| {
-                                    this.connectors_open = *open;
-                                    cx.notify();
-                                }),
-                                cx,
-                            )),
+                        Button::new("composer-attach")
+                            .ghost()
+                            .icon(Icon::new(gpui::assets::IconName::Paperclip))
+                            .tip(Tip::new(words::ATTACH).rising())
+                            .on_click(|_, window, cx| {
+                                window.dispatch_action(Box::new(AttachFile), cx);
+                            }),
                     )
                     // How it runs, after a hairline from what goes in.
                     .children(crate::ui::agent::modes::toggles(&self.state, cx).map(
@@ -108,6 +80,7 @@ impl ComposerView {
                     .when_some(self.facts.gauge.clone(), |row, gauge| {
                         row.child(self.gauge(gauge, cx))
                     })
+                    .children(self.microphone(cx))
                     .when(self.facts.running, |row| {
                         let stopping = self.state.clone();
                         row.child(
@@ -120,6 +93,45 @@ impl ComposerView {
                         )
                     })
                     .child(self.send_button(cx)),
+            )
+    }
+
+    /// The quiet line under the frame, as Concierge's Task context: the
+    /// Session's Connectors, then, after a hairline, its linked
+    /// directories and the folder button. Small muted text whose controls
+    /// show only under the pointer; every panel it opens sits just above
+    /// the button that opened it.
+    pub(super) fn footer(&self, cx: &Context<'_, Self>) -> impl IntoElement {
+        let connectors = crate::ui::agent::connectors::trigger(
+            &self.state,
+            &self.connectors_lift,
+            self.connectors_open,
+            cx.listener(|this, open: &bool, _, cx| {
+                this.connectors_open = *open;
+                cx.notify();
+            }),
+            cx,
+        );
+        h_flex()
+            .id("composer-footer")
+            .w_full()
+            .flex_wrap()
+            .gap_x_3()
+            .gap_y_1()
+            .text_small()
+            .text_color(cx.theme().muted_foreground)
+            .when_some(connectors, |line, connectors| {
+                line.child(connectors)
+                    .child(ensemblr_ui::composer_frame::line_rule(cx))
+            })
+            .child(
+                h_flex()
+                    .max_w_full()
+                    .min_w_0()
+                    .flex_wrap()
+                    .gap_1()
+                    .children(crate::ui::agent::files::linked_chips(&self.state, cx))
+                    .child(crate::ui::agent::files::attach_button(&self.state, cx)),
             )
     }
 
@@ -166,57 +178,30 @@ impl ComposerView {
             }))
     }
 
-    /// The gauge: a short bar that fills with the context window, its
-    /// share beside it ("71%"), all in the muted ink so it never outweighs
-    /// Stop or Send, and its popover. It shows only once there is usage
-    /// (`shows_gauge`).
+    /// The gauge: Concierge's ring (`ensemblr_ui::context_ring`), which
+    /// fills with the context window and takes the accent, its share
+    /// beside it, once the window is mostly full; and its popover. It
+    /// shows only once there is usage (`shows_gauge`).
     fn gauge(&self, gauge: Gauge, cx: &Context<'_, Self>) -> impl IntoElement {
         let share = gauge.usage.map(fullness);
         let percent = share.map(percent);
-        let muted = cx.theme().muted_foreground;
-        let bar = div()
-            .relative()
-            .flex_none()
-            .w(px(BAR_WIDTH))
-            .h(px(BAR_HEIGHT))
-            .rounded_full()
-            .bg(muted.opacity(0.25))
-            .when_some(share, |bar, share| {
-                #[expect(clippy::cast_possible_truncation, reason = "a share from 0 to 1")]
-                let share = share.clamp(0., 1.) as f32;
-                bar.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top_0()
-                        .h_full()
-                        // Never thinner than its own round end.
-                        .w(px((BAR_WIDTH * share).max(BAR_HEIGHT)))
-                        .rounded_full()
-                        .bg(muted),
-                )
-            });
-        let meter = h_flex()
-            .gap(px(ensemblr_ui::space::TIGHT))
-            .child(bar)
-            .children(percent.map(|percent| {
-                div()
-                    .text_small()
-                    .text_color(muted)
-                    .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
-                    .child(words::percent(percent))
-            }));
-        let popover = ensemblr_ui::chrome::overlay(Popover::new("composer-gauge"), cx)
+        let label = words::gauge(percent);
+        let meter = ensemblr_ui::context_ring::meter(
+            share.unwrap_or(0.),
+            percent.map(words::percent).unwrap_or_default(),
+            label.clone().into(),
+            cx,
+        );
+        ensemblr_ui::chrome::overlay(Popover::new("composer-gauge"), cx)
             .anchor(Anchor::BottomRight)
-            .offset(self.gauge_lift.offset())
-            .child(Self::overlay_probe(true, cx))
+            .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
             .trigger(
                 Button::new("composer-gauge-button")
                     .ghost()
                     .dense()
                     .compact()
-                    .tip(Tip::new(words::gauge(percent)).rising())
-                    .accessibility_label(words::gauge(percent))
+                    .tip(Tip::new(label.clone()).rising())
+                    .accessibility_label(label)
                     .child(meter),
             )
             .open(self.gauge_open)
@@ -224,11 +209,7 @@ impl ComposerView {
                 this.gauge_open = *open;
                 cx.notify();
             }))
-            .content(move |_, _, cx| gauge_panel(&gauge, cx));
-        div()
-            .relative()
-            .child(popover)
-            .child(self.gauge_lift.trigger())
+            .content(move |_, _, cx| gauge_panel(&gauge, cx))
     }
 }
 

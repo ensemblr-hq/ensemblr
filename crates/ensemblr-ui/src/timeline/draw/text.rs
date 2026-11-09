@@ -11,7 +11,8 @@ use gpui_component::text::{TextView, TextViewStyle};
 use super::Column;
 use crate::markdown;
 use crate::timeline::actions::TextPart;
-use crate::timeline::model::Id;
+use crate::timeline::chips;
+use crate::timeline::model::{Id, Prompt};
 use crate::type_ramp::TypeRamp as _;
 
 /// `text`, `part` of the line `id`.
@@ -50,6 +51,23 @@ pub(super) fn text(
             .plugin(markdown::Answer)
             .into_any_element(),
     }
+}
+
+/// A prompt's words `marked` with its tokens as chips, for an app that
+/// draws no text of its own: the chips show its files, and open nothing.
+pub(super) fn chipped(id: &Id, prompt: &Prompt, marked: &chips::Marked, cx: &App) -> AnyElement {
+    let key = ElementId::from(SharedString::from(format!(
+        "{}-{}",
+        part_name(TextPart::Prompt),
+        id.key
+    )));
+    let files = prompt.attachments.iter().map(chips::Chip::from).collect();
+    TextView::markdown(key, marked.markdown.clone())
+        .selectable(true)
+        .style(verbatim_style(cx))
+        .text_color(cx.theme().secondary_foreground)
+        .plugin(chips::Chips::new(id.key.clone(), files, None))
+        .into_any_element()
 }
 
 /// The name a part's element is keyed by.

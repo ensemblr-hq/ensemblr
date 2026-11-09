@@ -13,7 +13,7 @@ use ensemblr_core::{HarnessId, SessionId};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 
-use super::{RestorePoint, linked_row, why_not};
+use super::{RestorePoint, link_offer, why_not};
 use crate::model::agent::files::Blocked;
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::runtime::{self, Io};
@@ -174,14 +174,14 @@ fn a_folder_outside_the_workspace_offers_link_directory(cx: &mut TestAppContext)
         cx.update(|_, cx| files(cx).and_then(|files| files.offer(tab)).is_some())
     });
     let offered = cx.update(|_, cx| files(cx).and_then(|files| files.offer(tab)).cloned());
-    let shown = cx.update(|_, cx| linked_row(&composer, cx).is_some());
+    let shown = cx.update(|_, cx| link_offer(&composer, cx).is_some());
     cx.update(|window, cx| link(&composer, vec![outside.clone()], window, cx));
     cx.run_until_parked();
     let linked = cx.update(|_, cx| composer.read(cx).draft(cx).linked);
     let still = cx.update(|_, cx| files(cx).and_then(|files| files.offer(tab)).is_some());
 
     assert_eq!(offered.as_ref(), Some(&outside));
-    assert!(shown, "the offer shows under the chips");
+    assert!(shown, "the offer shows over the field");
     assert_eq!(linked, std::slice::from_ref(&outside), "the draft links it");
     assert!(!still, "linking it takes the offer away");
     assert_eq!(

@@ -75,9 +75,24 @@ thread_local! {
 }
 
 /// Records `top` as `window`'s composer top edge, as the composer paints.
-pub fn composer_top(top: Pixels, window: &Window) {
+fn composer_top(top: Pixels, window: &Window) {
     let id = window.window_handle().window_id();
     COMPOSER_TOPS.with_borrow_mut(|tops| tops.insert(id, top));
+}
+
+/// A probe to lay over the composer's frame (it fills its parent, which
+/// must be `relative`): its toolbar's [`Tip::rising`] tips open above
+/// this edge.
+#[must_use]
+pub fn composer_edge() -> impl IntoElement {
+    gpui::canvas(
+        |bounds: gpui::Bounds<Pixels>, window, _| composer_top(bounds.origin.y, window),
+        |_, (), _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 /// The tip's top for `origin`, `height` tall: above the composer, ending

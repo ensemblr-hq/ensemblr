@@ -28,7 +28,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, v_flex};
 pub(crate) use self::dialog::{show_picker, show_restore};
 #[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use self::linked::open_menu;
-pub(crate) use self::linked::{attach_button, linked_row, menu_open};
+pub(crate) use self::linked::{attach_button, link_offer, linked_chips};
 use crate::command::agent::{AgentCommand, AttachFolder, RestoreCheckpoint};
 use crate::model::agent::files::{Blocked, blocked};
 use crate::state::agent::files::{files, pick_to_attach, pick_to_link, set_pending, take_pending};

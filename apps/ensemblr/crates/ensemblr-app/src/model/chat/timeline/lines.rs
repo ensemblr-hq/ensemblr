@@ -29,6 +29,7 @@ use ensemblr_ui::timeline::{Entry, Id, Line};
 use gpui::SharedString;
 
 pub(crate) use self::calls::input_text;
+pub(crate) use self::entries::{attachment as prompt_file, inline as token_ranges};
 pub(crate) use self::live::{LiveBlock, UnderWay, live_lines};
 
 use super::Row;

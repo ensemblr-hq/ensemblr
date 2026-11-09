@@ -1,9 +1,9 @@
-//! The composer's attach-and-link button beside Attach File (a ghost
-//! icon button whose menu has Attach Folder…, Link Directory… and the
-//! directories linked lately), and the row under the chips that shows the
-//! tab's linked directories, apart from what is attached, so a link kept
-//! across sends doesn't look unsent (Ensemblr 0.2 ADR 0047 §6), with the
-//! offer to link a folder the Workspace doesn't hold.
+//! The composer's folders, in the quiet line under it as Concierge's Task
+//! context has them: the tab's linked directories, apart from what is
+//! attached, so a link kept across sends doesn't look unsent (Ensemblr 0.2
+//! ADR 0047 §6), then the attach-and-link button (its menu has Attach
+//! Folder…, Link Directory… and the directories linked lately). Over the
+//! field, the offer to link a folder the Workspace doesn't hold.
 
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -23,7 +23,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::PopupMenu;
 use gpui_component::popover::Popover;
-use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 
 use crate::command::agent::AgentCommand;
 use crate::model::agent::files::shown_path;
@@ -54,31 +54,26 @@ fn home() -> Option<&'static Path> {
     HOME.as_deref()
 }
 
-/// The composer's button beside Attach File: Attach Folder…, Link
-/// Directory… and the Recent submenu.
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "step 0's seam answers an Option, None until drawn"
-)]
-pub(crate) fn attach_button(
-    composer: &Entity<ComposerState>,
-    lift: &ensemblr_ui::model_picker::Lift,
-    probe: AnyElement,
-    cx: &App,
-) -> Option<AnyElement> {
+/// The quiet line's folder button: Attach Folder…, Link Directory… and the
+/// Recent submenu, its menu just above the button. The menu's surface is
+/// the composer's, so it opens in a raised popover frame: over the
+/// composer, a bare menu would blend into it. Labelled while no
+/// directory is linked, as Concierge's Add Folder is beside no Folder.
+pub(crate) fn attach_button(composer: &Entity<ComposerState>, cx: &App) -> AnyElement {
     let tab = composer.read(cx).tab();
     let open = files(cx).and_then(|files| files.menu(tab)).cloned();
+    let labelled = linked_of(composer.read(cx), cx).0.is_empty();
     let composer = composer.clone();
-    let popover = Popover::new("composer-attach-more")
-        .appearance(false)
+    let popover = ensemblr_ui::chrome::overlay(Popover::new("composer-attach-more"), cx)
+        .p_0()
         .overlay_closable(false)
         .anchor(Anchor::BottomLeft)
-        .offset(lift.offset())
-        .child(probe)
+        .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
         .trigger(
-            Button::new("composer-attach-more-button")
-                .ghost()
+            ensemblr_ui::composer_frame::quiet(Button::new("composer-attach-more-button"), cx)
+                .dense()
                 .icon(Icon::new(gpui::assets::IconName::FolderPlus))
+                .when(labelled, |button| button.label(words::ADD))
                 .tip(ensemblr_ui::tooltip::Tip::new(words::MENU).rising())
                 .probe("composer-attach-more-button"),
         )
@@ -93,19 +88,7 @@ pub(crate) fn attach_button(
         .when_some(open, |popover, menu| {
             popover.content(move |_, _, _| menu.clone())
         });
-    Some(
-        div()
-            .relative()
-            .child(popover)
-            .child(lift.trigger())
-            .into_any_element(),
-    )
-}
-
-/// Whether the attach menu of `composer`'s tab is open.
-pub(crate) fn menu_open(composer: &Entity<ComposerState>, cx: &App) -> bool {
-    let tab = composer.read(cx).tab();
-    files(cx).is_some_and(|files| files.menu(tab).is_some())
+    div().flex_none().child(popover).into_any_element()
 }
 
 /// Opens the attach menu of `composer`'s tab, the recent directories as
@@ -196,21 +179,18 @@ fn items(
     rows.build(menu.min_w(px(MENU_MIN)).max_w(px(MENU_MAX)), window, cx)
 }
 
-/// The labelled row of the open tab's linked directories under the chips
-/// ("Linked: ~/code/sibling ×"), with "applies on next send" while
-/// pending, and the offer to link a folder the Workspace doesn't hold.
-pub(crate) fn linked_row(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyElement> {
-    let state = composer.read(cx);
-    let (dirs, pending) = linked_of(state, cx);
-    let offer = files(cx)
-        .and_then(|files| files.offer(state.tab()))
-        .cloned();
-    if dirs.is_empty() && offer.is_none() {
+/// The open tab's linked directories for the quiet line under the
+/// composer ("Linked ~/code/sibling ×"), with "applies on next send" while
+/// pending; nothing while none is linked.
+pub(crate) fn linked_chips(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyElement> {
+    let (dirs, pending) = linked_of(composer.read(cx), cx);
+    if dirs.is_empty() {
         return None;
     }
     let muted = cx.theme().muted_foreground;
-    let row = (!dirs.is_empty()).then(|| {
+    Some(
         h_flex()
+            .min_w_0()
             .flex_wrap()
             .items_center()
             .gap_1()
@@ -238,15 +218,20 @@ pub(crate) fn linked_row(composer: &Entity<ComposerState>, cx: &App) -> Option<A
                         .child(words::PENDING),
                 )
             })
-    });
+            .into_any_element(),
+    )
+}
+
+/// Over the field, the offer to link a folder the Workspace doesn't hold,
+/// while there is one.
+pub(crate) fn link_offer(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyElement> {
+    let folder = files(cx)
+        .and_then(|files| files.offer(composer.read(cx).tab()))
+        .cloned()?;
     Some(
-        v_flex()
+        div()
             .px_1()
-            .gap_1()
-            .children(row)
-            .when_some(offer, |column, folder| {
-                column.child(offer_row(composer, folder, cx))
-            })
+            .child(offer_row(composer, folder, cx))
             .into_any_element(),
     )
 }

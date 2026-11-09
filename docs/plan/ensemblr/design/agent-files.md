@@ -1,8 +1,8 @@
 # Checkpoints, attachments and linked directories (phase 11, part C)
 
 The views phase 11's part C adds to the chat tab: the attach-and-link
-button beside Attach File, the linked row under the chips, the offer to
-link a folder the Workspace doesn't hold, the prompt's Restore item, the
+button and the linked directories in the quiet line under the composer,
+the offer to link a folder the Workspace doesn't hold, the prompt's Restore item, the
 checkpoint picker and the restore dialog. The tokens, type and component
 states are in [`../design-language.md`](../design-language.md) (ADR 0119);
 this note records only what these views decide and what the taste review
@@ -13,8 +13,12 @@ changed. The code is in `apps/ensemblr/crates/ensemblr-app`:
 
 ## The attach-and-link button
 
-A ghost icon button (folder with a plus) sits right after Attach File in
-the composer's toolbar. Its menu has Attach Folder…, Link Directory…, then
+A quiet button (folder with a plus, "Add Folder" while nothing is linked)
+sits in the quiet line under the composer, after the Connectors, as
+Concierge's Add Folder sits in its Task context line. Its menu opens just
+above the button, over the composer, in a raised popover frame so it
+doesn't blend into the composer's surface. It has Attach Folder…, Link
+Directory…, then
 a Recent heading over the directories linked lately, by any chat, newest
 first, ten at most. A recent directory the tab already links is ticked, and
 picking it unlinks it. The plan asked for a Recent submenu; the list sits
@@ -33,9 +37,10 @@ and the composer then offers to link it.
 ## The linked row
 
 Linked directories are not attachments: they stay from send to send. So
-they get their own row under the chips and the tray, labelled "Linked",
-and a retained link doesn't look like something waiting to be sent
-(Ensemblr 0.2 ADR 0047 §6). Each directory is a chip as tall as a token
+they sit apart from the field, in the quiet line under the composer before
+the folder button, labelled "Linked", and a retained link doesn't look like
+something waiting to be sent (Ensemblr 0.2 ADR 0047 §6). The offer to link
+a folder outside the Workspace stays over the field. Each directory is a chip as tall as a token
 (22), with a folder icon, its path in `mono.small` with the home folder as
 `~`, and Unlink. While a turn runs, a change waits for the next send and
 the row ends with "Applies on the next send".

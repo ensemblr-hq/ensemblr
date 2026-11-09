@@ -1,5 +1,5 @@
 //! The composer's Connectors panel (ADR 0145): a plug and the count of
-//! the Session's Connectors among the composer's controls, opening the
+//! the Session's Connectors in the quiet line under the composer, opening the
 //! shared panel (`ensemblr_ui::connectors`) upward, grouped by where each
 //! comes from, each with its status and its setting for this Session.
 //! Every word through `strings::agent::connectors`.
@@ -7,6 +7,7 @@
 use ensemblr_client::McpServerInfo;
 use ensemblr_core::connector::{ConnectorKind, ConnectorSetting, ConnectorSource, ConnectorStatus};
 use ensemblr_ui::connectors::{self as panel, GLYPH, Row};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::{note, rules};
@@ -19,7 +20,7 @@ use gpui::{
     AnyElement, App, Entity, Hsla, IntoElement as _, ParentElement as _, SharedString, Styled as _,
     Window, div,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Icon, IconName, v_flex};
 
 use crate::model::agent::connectors::Connectors;
@@ -36,15 +37,14 @@ const SETTINGS: [ConnectorSetting; 3] = ConnectorSetting::ALL;
 pub(crate) fn trigger(
     composer: &Entity<ComposerState>,
     lift: &ensemblr_ui::model_picker::Lift,
-    probe: AnyElement,
     open: bool,
     on_open_change: impl Fn(&bool, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Option<AnyElement> {
     let facts = state::facts(composer, cx)?;
     let count = facts.listed.then(|| facts.count());
-    let button = Button::new("composer-connectors")
-        .ghost()
+    let button = ensemblr_ui::composer_frame::quiet(Button::new("composer-connectors"), cx)
+        .dense()
         .icon(GLYPH)
         .when_some(count, |button, count| button.label(count.to_string()))
         .tip(ensemblr_ui::tooltip::Tip::new(words::count_tip(count)).rising())
@@ -59,8 +59,7 @@ pub(crate) fn trigger(
             on_open_change,
             move |window, cx| content(&composer_for_content, rising.top(), window, cx),
         )
-        .offset(lift.offset())
-        .child(probe),
+        .offset(gpui::px(ensemblr_ui::parts::POPOVER_OFFSET)),
         cx,
     );
     Some(

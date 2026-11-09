@@ -150,6 +150,10 @@ pub struct Prompt {
     /// Files sent with it, then the ones it mentions: pictures as
     /// thumbnails, the rest as chips.
     pub attachments: Vec<Attachment>,
+    /// Where the first of `attachments` sit in `text`, each as the bytes
+    /// its token covers: drawn as a chip there ([`super::chips`]), not
+    /// under the bubble.
+    pub inline: Vec<std::ops::Range<usize>>,
     /// Who sent it, when it isn't the user here: a shared chat's other
     /// people.
     pub sender: Option<SharedString>,

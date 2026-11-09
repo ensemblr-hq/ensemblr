@@ -146,20 +146,13 @@ pub fn overlay<E: Styled>(popover: E, cx: &App) -> E {
     }
 }
 
-/// How tall the fade is where content ends above an open popup.
+/// How tall the fade is where a list ends above what covers its foot.
 pub const OVERLAY_FADE: f32 = crate::space::CARD;
 
-/// A fade into the background over the last [`OVERLAY_FADE`] of what
-/// scrolls above a popup, laid at that content's bottom edge, so a line
-/// running under the popup dissolves instead of being sliced. It takes no
-/// clicks.
-#[must_use]
-pub fn overlay_fade(cx: &App) -> gpui::Div {
-    fade_into(cx.theme().background)
-}
-
-/// [`overlay_fade`] into `background`: for a list that ends on another surface,
-/// such as the sidebar's chrome, above whatever covers its foot.
+/// A fade into `background` over the last [`OVERLAY_FADE`] of a list that
+/// ends on that surface, such as the sidebar's chrome, laid at the list's
+/// bottom edge above whatever covers its foot, so a line running under it
+/// dissolves instead of being sliced. It takes no clicks.
 #[must_use]
 pub fn fade_into(background: Hsla) -> gpui::Div {
     div()
