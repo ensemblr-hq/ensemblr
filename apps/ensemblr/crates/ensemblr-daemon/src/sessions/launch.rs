@@ -13,7 +13,7 @@ use ensemblr_base::ThinkingLevel;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::env::{WorkspaceVars, is_inherited_ensemblr, workspace_env};
 use ensemblr_harness::{PermissionMode, SettingSource, SpawnSettings};
-use ensemblr_protocol::Failure;
+use ensemblr_protocol::{Failure, WorkState};
 
 use crate::settings;
 use crate::shared::Shared;
@@ -120,8 +120,15 @@ fn workspace_vars(shared: &Shared, workspace: WorkspaceId) -> Result<(PathBuf, V
         .workspaces
         .get(&workspace)
         .ok_or(Failure::UnknownWorkspace { workspace })?;
-    if entry.workspace.lifecycle != ensemblr_core::Lifecycle::Live {
+    if entry.workspace.lifecycle != ensemblr_core::Lifecycle::Live
+        || entry.work == WorkState::Missing
+    {
         return Err(Failure::NoLiveWorkspace);
+    }
+    // Archiving stops its Harnesses; none may start again in a worktree
+    // that is going (ADR 0154).
+    if matches!(entry.work, WorkState::Archiving | WorkState::Deleting) {
+        return Err(Failure::WorkspaceBusy { workspace });
     }
     let vars = WorkspaceVars {
         name: entry.workspace.name.as_str(),

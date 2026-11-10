@@ -635,17 +635,27 @@ pub(crate) fn descendants(shared: &Shared, session: SessionId) -> Vec<SessionId>
     found
 }
 
-/// Logs that `workspace`'s running Sessions keep running through what is
-/// done to it: phase 5 doesn't stop them.
-pub(crate) fn keep_running(shared: &Shared, workspace: WorkspaceId) {
-    let running: Vec<_> = lock(&shared.sessions.running).keys().copied().collect();
-    let affected = running
-        .into_iter()
-        .filter_map(|session| shared.live.hub.session(session))
-        .filter(|feed| feed.summary().workspace == workspace)
-        .count();
-    if affected > 0 {
-        tracing::warn!(%workspace, sessions = affected, "the Workspace's Sessions keep running");
+/// How long archiving or deleting waits for one Session's Harness to stop.
+const STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Stops the Harness of each of `workspace`'s running Sessions without
+/// closing them (ADR 0154): no agent writes into a worktree that is going.
+/// Their next message, once the Workspace is restored, resumes them.
+pub(crate) async fn stop_workspace(shared: &Shared, workspace: WorkspaceId) {
+    let sessions: Vec<SessionId> = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .map(|entry| entry.workspace.sessions.keys().copied().collect())
+        .unwrap_or_default();
+    for session in sessions {
+        if tokio::time::timeout(STOP_WAIT, stop(shared, session))
+            .await
+            .is_err()
+        {
+            tracing::warn!(%workspace, %session, "a Session's Harness didn't stop in time");
+        }
     }
 }
 

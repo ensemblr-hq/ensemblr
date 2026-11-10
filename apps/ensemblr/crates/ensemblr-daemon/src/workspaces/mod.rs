@@ -98,6 +98,29 @@ fn git_dirs(worktree: &Path) -> Option<(PathBuf, PathBuf)> {
     Some((git_dir, common_dir))
 }
 
+/// Whether `path` holds a git checkout: its `.git` leads to a git
+/// directory. A folder git half removed has none, and is `Missing`.
+pub(crate) fn is_worktree(path: &Path) -> bool {
+    git_dirs(path).is_some()
+}
+
+/// Clears what came back into an archived Workspace's folder after its
+/// archive removed it: a build or a log that outlived the teardown.
+pub(crate) fn sweep_archived(shared: &Shared) {
+    let residue: Vec<PathBuf> = shared
+        .state
+        .records()
+        .workspaces
+        .values()
+        .filter(|entry| entry.workspace.lifecycle == Lifecycle::Archived)
+        .map(|entry| entry.place.path.clone())
+        .filter(|path| path.exists())
+        .collect();
+    for path in residue {
+        sweep(shared, &path);
+    }
+}
+
 /// `workspace` got its first detail subscriber: run its setup script unless
 /// its fingerprint is unchanged.
 pub(crate) fn opened(shared: &Arc<Shared>, workspace: WorkspaceId) {

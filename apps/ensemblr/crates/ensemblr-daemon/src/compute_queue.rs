@@ -379,6 +379,21 @@ pub(crate) fn session_ended(shared: &Arc<Shared>, session: SessionId) {
     }
 }
 
+/// `workspace` is being archived or deleted: its jobs are cancelled, so no
+/// build writes into a worktree that is going.
+pub(crate) fn workspace_closed(shared: &Arc<Shared>, workspace: WorkspaceId) {
+    let mut cancelled = false;
+    for job in &mut lock(&shared.agent.queue.inner).jobs {
+        if job.view.workspace == workspace {
+            cancelled |= stop(job);
+        }
+    }
+    if cancelled {
+        pump(shared);
+        changed(shared);
+    }
+}
+
 /// The daemon stops: every job's process group is signalled.
 pub(crate) fn stopping(shared: &Shared) {
     for job in &mut lock(&shared.agent.queue.inner).jobs {

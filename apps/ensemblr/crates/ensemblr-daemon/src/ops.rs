@@ -65,15 +65,9 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         Request::SetPinned { workspace, pinned } => {
             workspaces::set_pinned(shared, workspace, pinned)
         }
-        Request::ArchiveWorkspace { workspace } => {
-            sessions::keep_running(shared, workspace);
-            workspaces::archive(shared, workspace).await
-        }
+        Request::ArchiveWorkspace { workspace } => workspaces::archive(shared, workspace).await,
         Request::RestoreWorkspace { workspace } => workspaces::restore(shared, workspace).await,
-        Request::DeleteWorkspace { workspace } => {
-            sessions::keep_running(shared, workspace);
-            workspaces::delete(shared, workspace).await
-        }
+        Request::DeleteWorkspace { workspace } => workspaces::delete(shared, workspace).await,
         Request::WriteScripts { workspace, scripts } => {
             settings::write_scripts(shared, workspace, &scripts).await
         }
@@ -143,6 +137,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     sessions::started(shared);
     terminals::started(shared);
     review::started(shared);
+    workspaces::sweep_archived(shared);
     log_strays(shared);
     user_config::follow(shared);
     settings_ops::started(shared);

@@ -75,16 +75,39 @@ pub(crate) async fn archive(
     if entry.workspace.lifecycle == Lifecycle::Archived {
         return Err(Failure::AlreadyArchived);
     }
-    setup::stop(shared, workspace);
     workspaces::set_work(shared, workspace, WorkState::Archiving);
+    quiesce(shared, workspace).await;
     let archived = archive_live(shared, &entry, &root, &project_slug).await;
     if archived.is_err() {
-        workspaces::set_work(shared, workspace, entry.work);
+        workspaces::set_work(shared, workspace, settled(&entry));
         if let Ok(git) = workspaces::git(shared, workspace) {
             shared.live.worktree_changed(workspace, Some(&git));
         }
     }
     archived
+}
+
+/// What `entry` is once archiving or deleting it failed. Past `git worktree
+/// remove` its checkout may be gone all the same: a live one is then
+/// `Missing`, which restores or archives again, never `Ready` with no git.
+fn settled(entry: &WorkspaceEntry) -> WorkState {
+    if entry.workspace.lifecycle == Lifecycle::Live && !workspaces::is_worktree(&entry.place.path) {
+        WorkState::Missing
+    } else {
+        entry.work
+    }
+}
+
+/// Stops everything that writes into `workspace`'s worktree before it goes
+/// (ADR 0154): its setup script, its Sessions' Harnesses, its
+/// compute-queue jobs, its terminals, whose scrollback lands in
+/// `.context/` first, and their control token (phase 12, closes CT-06).
+async fn quiesce(shared: &Arc<Shared>, workspace: WorkspaceId) {
+    setup::stop(shared, workspace);
+    crate::sessions::stop_workspace(shared, workspace).await;
+    crate::compute_queue::workspace_closed(shared, workspace);
+    terminals::close_workspace(shared, workspace).await;
+    crate::control::launch::workspace_closed(shared, workspace);
 }
 
 async fn archive_live(
@@ -94,12 +117,8 @@ async fn archive_live(
     project_slug: &str,
 ) -> Result<Response, Failure> {
     let workspace = entry.workspace.id;
-    let present = entry.place.path.is_dir();
+    let present = workspaces::is_worktree(&entry.place.path);
     let layers = settings::workspace_layers(shared, workspace)?;
-    // Their scrollback goes into `.context/` before it is kept.
-    terminals::close_workspace(shared, workspace).await;
-    // Its terminals' control token goes with them (phase 12, closes CT-06).
-    crate::control::launch::workspace_closed(shared, workspace);
     let mut notices = Vec::new();
     if present {
         notices.extend(archive_script(shared, entry, &layers).await);
@@ -111,12 +130,12 @@ async fn archive_live(
     let kept = if present {
         keep(shared, entry, root, &layers, &directory, delete_branch).await
     } else {
-        Ok((None, None))
+        left_snapshot(root, workspace, delete_branch).map(|snapshot| (snapshot, None))
     };
     let (snapshot, files_dir) = kept.inspect_err(|_| {
         let _gone = std::fs::remove_dir_all(&directory);
     })?;
-    let bytes_reclaimed = if present {
+    let bytes_reclaimed = if entry.place.path.is_dir() {
         let measured = entry.place.path.clone();
         tokio::task::spawn_blocking(move || files::dir_size(&measured))
             .await
@@ -124,7 +143,10 @@ async fn archive_live(
     } else {
         0
     };
-    remove(shared, entry, root, delete_branch).await?;
+    if let Err(failure) = remove(shared, entry, root, delete_branch).await {
+        let _gone = std::fs::remove_dir_all(&directory);
+        return Err(failure);
+    }
     let row = ArchiveRow {
         directory,
         snapshot_ref: snapshot,
@@ -336,6 +358,18 @@ async fn keep(
     Ok((snapshot, Some(files_dir)))
 }
 
+/// The archive ref an earlier attempt took before it lost the worktree,
+/// for a Workspace archived with no checkout to snapshot; none when the
+/// branch goes.
+fn left_snapshot(
+    root: &Path,
+    workspace: WorkspaceId,
+    delete_branch: bool,
+) -> Result<Option<String>, Failure> {
+    let name = snapshot_ref(workspace);
+    Ok((!delete_branch && base::exists(root, &name)?).then_some(name))
+}
+
 /// Commits the worktree's uncommitted and untracked work onto its branch
 /// tip, and pins it at the Workspace's archive ref.
 async fn take_snapshot(
@@ -377,8 +411,16 @@ pub(super) async fn remove(
     let path = &entry.place.path;
     let git_lock = shared.state.project_lock(entry.workspace.project);
     let _held = git_lock.lock().await;
-    if path.join(".git").exists() {
-        cli::worktree_remove(config, root, path).await?;
+    if workspaces::is_worktree(path)
+        && let Err(failure) = cli::worktree_remove(config, root, path).await
+    {
+        // git drops the checkout's `.git` and its admin folder even when a
+        // write into the folder fails the rest: past that there is no
+        // worktree to keep, only residue to sweep.
+        if workspaces::is_worktree(path) {
+            return Err(failure);
+        }
+        tracing::warn!(%failure, "git removed the worktree but not all of its folder");
     }
     workspaces::sweep(shared, path);
     if let Err(failure) = cli::worktree_prune(config, root).await {
@@ -402,11 +444,9 @@ pub(crate) async fn delete(
 ) -> Result<Response, Failure> {
     let _held = shared.state.workspace_lock(workspace)?;
     let (entry, root, _) = current(shared, workspace)?;
-    setup::stop(shared, workspace);
     workspaces::set_work(shared, workspace, WorkState::Deleting);
     shared.live.worktree_changed(workspace, None);
-    terminals::close_workspace(shared, workspace).await;
-    crate::control::launch::workspace_closed(shared, workspace);
+    quiesce(shared, workspace).await;
     let removed = async {
         remove(
             shared,
@@ -424,7 +464,7 @@ pub(crate) async fn delete(
     }
     .await;
     if let Err(failure) = removed {
-        workspaces::set_work(shared, workspace, entry.work);
+        workspaces::set_work(shared, workspace, settled(&entry));
         return Err(failure);
     }
     if let Some(archive) = &entry.archive
