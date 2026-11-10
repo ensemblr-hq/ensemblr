@@ -8,10 +8,10 @@ use ensemblr_harness::CliVersion;
 /// checked against. An older one is offered an update.
 pub const OLDEST_SUPPORTED: CliVersion = CliVersion::new(2, 1, 290);
 
-/// The releases the protocol was checked against: Claude Code 2.1.29x.
-/// Move it when the fixtures and the live smoke test move to a newer CLI.
+/// The releases the protocol was checked against: Claude Code 2.1.290
+/// through 2.1.319. Move it when the fixtures and the live smoke test move to a newer CLI.
 pub const TESTED_VERSIONS: RangeInclusive<CliVersion> =
-    OLDEST_SUPPORTED..=CliVersion::new(2, 1, 299);
+    OLDEST_SUPPORTED..=CliVersion::new(2, 1, 319);
 
 /// Whether `version` is inside [`TESTED_VERSIONS`].
 #[must_use]
@@ -33,12 +33,12 @@ mod tests {
     use super::{TESTED_VERSIONS, is_outdated, is_tested};
 
     #[test]
-    fn only_the_2_1_29x_releases_count_as_tested() {
+    fn only_the_2_1_290_to_319_releases_count_as_tested() {
         assert!(is_tested(CliVersion::new(2, 1, 290)));
-        assert!(is_tested(CliVersion::new(2, 1, 292)));
         assert!(is_tested(CliVersion::new(2, 1, 299)));
+        assert!(is_tested(CliVersion::new(2, 1, 319)));
         assert!(!is_tested(CliVersion::new(2, 1, 289)));
-        assert!(!is_tested(CliVersion::new(2, 1, 300)));
+        assert!(!is_tested(CliVersion::new(2, 1, 320)));
         assert!(!is_tested(CliVersion::new(3, 0, 0)));
         assert_eq!(TESTED_VERSIONS.start().to_string(), "2.1.290");
     }
