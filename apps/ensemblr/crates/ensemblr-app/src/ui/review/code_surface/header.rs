@@ -225,8 +225,13 @@ fn view_menu(
 /// The toolbar.
 fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement {
     let prefs: Prefs = review.read(cx).prefs();
-    let diff = doc.content_is_diff();
-    let markdown = !diff && language::is_markdown(&doc.title());
+    // A picture shows no rows: the text's toggles have nothing to act on.
+    let picture = doc.shown_picture(prefs.source).is_some();
+    let diff = doc.content_is_diff() && !picture;
+    // Markdown and an SVG show a preview of their text, or the text.
+    let markdown =
+        !doc.content_is_diff() && (language::is_markdown(&doc.title()) || doc.picture_has_source());
+    let source = !picture && (!markdown || prefs.source);
     let split_on = prefs.split && doc.can_split();
     let compact = doc.width() > 0. && doc.width() < COMPACT_UNDER;
     let viewed = doc.path().and_then(|path| {
@@ -264,10 +269,10 @@ fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement 
         // A Markdown preview draws prose: wrap and hidden characters are the
         // source's. On a narrow surface they fold into one View menu, so
         // the file's name and folder keep their room.
-        .when(compact && (diff || !markdown || prefs.source), |bar| {
-            bar.child(view_menu(prefs, diff, !markdown || prefs.source, review))
+        .when(compact && (diff || source), |bar| {
+            bar.child(view_menu(prefs, diff, source, review))
         })
-        .when(!compact && (!markdown || prefs.source), |bar| {
+        .when(!compact && source, |bar| {
             bar.child(toggle("surface-wrap", Icon::default().path("icons/wrap-text.svg"), words::WRAP, prefs.wrap, ReviewCommand::ToggleWrap, review, cx))
                 .child(toggle("surface-hidden", IconName::Eye, words::HIDDEN, prefs.hidden, ReviewCommand::ToggleHiddenChars, review, cx))
         })

@@ -644,5 +644,22 @@ pub(crate) fn notes_content() -> Content {
     }
 }
 
+/// A pasted picture as a file the daemon read: binary, no text.
+pub(crate) fn picture_content() -> Content {
+    Content::File {
+        answer: Box::new(TextAnswer {
+            hash: ContentHash::from_bytes([0x88; 20]),
+            text: None,
+            bytes: 67_482,
+            lines: 0,
+            truncated: false,
+            outside: false,
+            resolved: None,
+        }),
+        lines: None,
+        root: None,
+    }
+}
+
 /// The source each diff scene reads.
 pub(crate) const SOURCE: DiffSource = DiffSource::AllChanges;

@@ -1,10 +1,12 @@
 //! Naming a Workspace: a user rename, which renames only a branch the
 //! Workspace cut (ADR 0043 §6), the provisional name from the first prompt
-//! (Ensemblr 0.2 ADR 0050), an agent's branch name (phase 6's
+//! (Ensemblr 0.2 ADR 0050) and then from its generated title, both a few
+//! words long (ADR 0152), an agent's branch name (phase 6's
 //! `SetBranchName`), and its pin. Its Board column is `board`'s.
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use ensemblr_core::branch::{self, BranchRename};
 use ensemblr_core::events::{NamedBy, WorkspaceEvent};
@@ -34,23 +36,19 @@ fn current(shared: &Shared, workspace: WorkspaceId) -> Result<(Workspace, PathBu
     Ok((entry.workspace.clone(), root))
 }
 
-/// A branch name for `text` under the Workspace's prefix, not taken by
-/// any other branch; `None` when nothing usable is left of `text`, or it
-/// comes to the branch the Workspace has.
+/// A branch name for `slug` under the Workspace's prefix, not taken by
+/// any other branch; `None` when it comes to the branch the Workspace has.
 async fn derive_branch(
     shared: &Shared,
     workspace: &Workspace,
     root: &std::path::Path,
-    text: &str,
+    slug: &str,
 ) -> Result<Option<BranchName>, Failure> {
-    let Some(slug) = naming::slug(text) else {
-        return Ok(None);
-    };
     let layers = settings::workspace_layers(shared, workspace.id)?;
     let prefix = workspaces::prefix(shared, &layers).await;
     let mut taken = workspaces::taken(shared, workspace.project, root, None)?;
     taken.branches.remove(workspace.branch.as_str());
-    let name = naming::with_prefix(&prefix, &naming::allocate(&slug, &taken));
+    let name = naming::with_prefix(&prefix, &naming::allocate(slug, &taken));
     Ok(BranchName::new(name)
         .ok()
         .filter(|name| *name != workspace.branch))
@@ -108,9 +106,12 @@ async fn new_branch(
 ) -> Result<Option<BranchName>, Failure> {
     let asked = match (explicit, name) {
         (Some(branch), _) => Some(BranchRename::Explicit(branch)),
-        (None, Some(name)) => derive_branch(shared, current, root, name.as_str())
-            .await?
-            .map(BranchRename::Derived),
+        (None, Some(name)) => match naming::slug(name.as_str()) {
+            Some(slug) => derive_branch(shared, current, root, &slug)
+                .await?
+                .map(BranchRename::Derived),
+            None => None,
+        },
         (None, None) => None,
     };
     let renamed = match asked {
@@ -170,9 +171,9 @@ pub(crate) async fn propose_name(
 
 /// Names `workspace` from `prompt`, with no model involved, while it still
 /// carries its placeholder and cut its branch: its name and its branch
-/// both follow the prompt, and an agent may still name it. Otherwise it
-/// keeps its name, with [`Notice::NameKept`]. The caller holds the
-/// Workspace's lock, so two namers can't race.
+/// both take a few words of the prompt (ADR 0152), and an agent may still
+/// name it. Otherwise it keeps its name, with [`Notice::NameKept`]. The
+/// caller holds the Workspace's lock, so two namers can't race.
 pub(super) async fn provisional(
     shared: &Shared,
     workspace: WorkspaceId,
@@ -182,23 +183,78 @@ pub(super) async fn provisional(
     if !naming::may_name_provisionally(&current) {
         return Ok(vec![Notice::NameKept]);
     }
-    let Some(derived) = derive_branch(shared, &current, &root, prompt).await? else {
+    let Some(brief) = naming::brief(prompt) else {
         return Ok(vec![Notice::NameKept]);
     };
-    let new_branch = branch::rename_branch(&current, BranchRename::Derived(derived))?;
+    name_briefly(shared, &current, &root, brief).await?;
+    Ok(Vec::new())
+}
+
+/// How often [`retitle`] tries a Workspace another operation holds, and
+/// how long it waits between tries.
+const RETITLE_TRIES: u32 = 30;
+const RETITLE_PAUSE: Duration = Duration::from_millis(100);
+
+/// Names `workspace` again from `title`, its first Session's generated
+/// title (ADR 0152), unless the user or an agent named it meanwhile, or
+/// its branch was pushed: the title can come a minute or two late. The
+/// title can land while the first message's naming holds the Workspace,
+/// so a busy Workspace is tried again for a few seconds.
+pub(crate) async fn retitle(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    title: &str,
+) -> Result<(), Failure> {
+    let mut tries = 1;
+    let _held = loop {
+        match shared.state.workspace_lock(workspace) {
+            Err(Failure::WorkspaceBusy { .. }) if tries < RETITLE_TRIES => {
+                tries += 1;
+                tokio::time::sleep(RETITLE_PAUSE).await;
+            }
+            held => break held?,
+        }
+    };
+    let (current, root) = current(shared, workspace)?;
+    if !naming::may_name(&current)
+        || cli::has_upstream(&shared.config, &root, current.branch.as_str()).await?
+    {
+        return Ok(());
+    }
+    match naming::brief(title) {
+        Some(brief) => name_briefly(shared, &current, &root, brief).await,
+        None => Ok(()),
+    }
+}
+
+/// Gives `current` the automatic name `brief`, and its cut branch the
+/// same words; an agent may still name it after.
+async fn name_briefly(
+    shared: &Shared,
+    current: &Workspace,
+    root: &std::path::Path,
+    brief: naming::Brief,
+) -> Result<(), Failure> {
+    let new_branch = match derive_branch(shared, current, root, &brief.slug).await? {
+        Some(derived) => branch::rename_branch(current, BranchRename::Derived(derived))?,
+        None => None,
+    };
+    if new_branch.is_none() && brief.name == current.name {
+        return Ok(());
+    }
     if let Some(new_branch) = &new_branch {
-        rename_in_git(shared, &current, &root, new_branch).await?;
+        rename_in_git(shared, current, root, new_branch).await?;
     }
     let event = WorkspaceEvent::Named {
-        name: naming::display_name(prompt),
+        name: Some(brief.name),
         branch: new_branch.clone(),
         by: NamedBy::Provisional,
     };
-    workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+    workspaces::record(shared, current.id, &event, |_| Ok(()))?;
     if new_branch.is_some() {
-        branch_moved(shared, workspace);
+        branch_moved(shared, current.id);
     }
-    Ok(Vec::new())
+    Ok(())
 }
 
 /// Records the event `change` makes of the Workspace's record, if any,

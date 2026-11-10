@@ -1,7 +1,7 @@
 //! One chat tab: its icon, a chat bubble that turns into a spinner while
 //! the agent works and a glyph in the needs or failed hue when it waits or
 //! failed, and its label (one weight; the accent's dot while unread), the close button
-//! on hover and on the open tab, the 2 px ink line under the open one; a
+//! under the pointer or the keyboard, the 2 px ink line under the open one; a
 //! click opens it, a double click or its menu renames it, a drag moves it
 //! (`MoveSession`, a 2 px ink bar where it would land). And the menus: "N
 //! more"'s tabs, and a tab's own Rename and Close. A preview tab (phase 10)
@@ -10,7 +10,6 @@
 use ensemblr_core::SessionId;
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
 use ensemblr_ui::menu::{Menu, Row};
-use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tab_strip;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
@@ -23,7 +22,7 @@ use gpui::{
 };
 use gpui_component::input::{Escape, Input, InputState};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 
 use super::{PreviewFacts, TabFacts, TabStrip};
 use crate::model::chat::TabKey;
@@ -75,6 +74,7 @@ pub(super) fn tab(
 ) -> AnyElement {
     let key = facts.key;
     let group = SharedString::from(format!("chat-tab-{index}"));
+    let editing = renaming.is_some();
     let label = if let Some(input) = renaming {
         rename_field(&input, strip)
     } else {
@@ -104,16 +104,12 @@ pub(super) fn tab(
             move |_, window, cx| super::close::ask_to_close(&tabs, key, window, cx)
         },
     )
-    .shown(active || focus.keyboard);
-    // The tab in front keeps room for its ×, which always shows; a tab
-    // behind keeps none, its × lying over its label's tail under the
-    // pointer.
-    let close = if active { close.in_room() } else { close };
+    .shown(focus.keyboard);
     let element = element
         .probe(format!("chat-tab-{index}"))
         .debug_selector(move || format!("chat-tab-{index}"))
         .group(group.clone())
-        .w(px(shown_width(facts.width, active)))
+        .w(px(facts.width))
         .aria_label(name)
         .when_some(tint, gpui::Styled::bg)
         .child(
@@ -121,7 +117,8 @@ pub(super) fn tab(
                 .unwrap_or_else(|| tab_icon(chat_icon(), facts.mark, ink(active, cx), cx)),
         )
         .child(label)
-        .child(close)
+        // No × over the name being edited.
+        .when(!editing, |tab| tab.child(close))
         .when(active, |tab| tab.child(tab_strip::underline(cx)))
         .when_some(facts.tooltip.clone(), |tab, tooltip| {
             tab.tip(tooltip.clone())
@@ -207,11 +204,7 @@ pub(super) fn preview_tab(
             move |_, _, cx| tabs.update(cx, |tabs, cx| tabs.close_preview(at, cx))
         },
     )
-    .shown(active || focus.keyboard);
-    // The tab in front keeps room for its ×, which always shows; a tab
-    // behind keeps none, its × lying over its label's tail under the
-    // pointer.
-    let close = if active { close.in_room() } else { close };
+    .shown(focus.keyboard);
     let tip = if facts.kept {
         Tip::code(path.clone())
     } else {
@@ -221,7 +214,7 @@ pub(super) fn preview_tab(
         .group(group.clone())
         .probe(format!("preview-tab-{at}"))
         .debug_selector(move || format!("preview-tab-{at}"))
-        .w(px(shown_width(facts.width, active)))
+        .w(px(facts.width))
         .aria_label(words::preview(&facts.label, facts.kept))
         .child(
             ensemblr_ui::file_icon::file_at(std::path::Path::new(&*facts.path))
@@ -251,16 +244,6 @@ pub(super) fn preview_tab(
         .into_any_element()
 }
 
-/// A tab's width on screen: its measured width, and in front the room its
-/// × keeps (`tab_strip::close_room`).
-pub(super) fn shown_width(width: f32, active: bool) -> f32 {
-    if active {
-        width + tab_strip::CLOSE_ROOM
-    } else {
-        width
-    }
-}
-
 /// A chat tab's icon at rest.
 pub(super) fn chat_icon() -> Icon {
     Icon::default().path("icons/message-square.svg")
@@ -287,7 +270,8 @@ fn label(facts: &TabFacts, active: bool, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// The name being edited: ↵ names the tab, ⎋ or leaving keeps its name.
+/// The name being edited, in the label's place and type with no box of its
+/// own: ↵ names the tab, ⎋ or leaving keeps its name.
 fn rename_field(input: &Entity<InputState>, strip: &WeakEntity<TabStrip>) -> AnyElement {
     let strip = strip.clone();
     div()
@@ -297,7 +281,14 @@ fn rename_field(input: &Entity<InputState>, strip: &WeakEntity<TabStrip>) -> Any
             let _gone = strip.update(cx, |strip, cx| strip.finish_rename(None, cx));
             cx.stop_propagation();
         })
-        .child(Input::new(input).dense())
+        .child(
+            Input::new(input)
+                .appearance(false)
+                .small()
+                .px_0()
+                .text_body()
+                .font_weight(gpui::FontWeight::MEDIUM),
+        )
         .into_any_element()
 }
 
