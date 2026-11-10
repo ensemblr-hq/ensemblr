@@ -207,9 +207,8 @@ pub fn file(name: &str) -> FileIcon {
 /// `license.txt` do, `licensekey.tsx` doesn't.
 fn starts_a_word(name: &str, prefix: &str) -> bool {
     const BREAKS: [char; 3] = ['.', '-', '_'];
-    name.strip_prefix(prefix).is_some_and(|rest| {
-        prefix.ends_with(BREAKS) || rest.is_empty() || rest.starts_with(BREAKS)
-    })
+    name.strip_prefix(prefix)
+        .is_some_and(|rest| prefix.ends_with(BREAKS) || rest.is_empty() || rest.starts_with(BREAKS))
 }
 
 /// What a prefix's names may end in and keep its icon. A name ending in
