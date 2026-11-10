@@ -19,6 +19,18 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-10 13:40 · Live sidebar stats (TSC-312)
+- **Decision:** The daemon watches every live Workspace from its own start, or from the Workspace's creation or restore, until the worktree goes. Before, it watched only the Workspaces a detail subscriber had open. This reverses phase 4's "one watcher per open workspace, dropped when it closes". A Workspace nobody has open still waits for one of two turns before a full recompute.
+- **Why:** the owner saw the sidebar's `+a −r` move only for the Workspace on screen. The others kept the stats worked out once while their agents went on editing. Watching them also hands a push from any Workspace to the PR monitor at once, so the git mark follows. The other option was a recompute after each agent tool call, which would miss terminal edits and pushes and run a full status per call. The cost is one inotify watch per directory git doesn't ignore in each worktree: about 600 for this repository, against a default limit of 524,288 on current kernels, and one FSEvents stream per worktree on macOS. A commit shows under every Workspace's `refs/heads` in the Project, so each of them recomputes, two at a time.
+- **How to undo:** `Worker::step` and `started` in `ensemblr-daemon`'s `live.rs`, and its call in `ops::started`. About an hour.
+- **ADR:** none; ADR 0108's rules on bounded watching still hold.
+
+### 2026-11-10 13:40 · Sidebar row gap (TSC-312)
+- **Decision:** Workspace rows in the sidebar sit 6 px apart, 2 px more than the shared nav row's gap, which Board, History and both Settings navs keep.
+- **Why:** the owner asked for the gap between Workspaces to be a notch bigger. The next step on the spacing scale, 8 px, would double it.
+- **How to undo:** `WORKSPACE_GAP` in `ensemblr-app`'s `ui/sidebar/rows.rs`. Minutes.
+- **ADR:** none.
+
 ### 2026-11-10 13:20 · Backlog cards (TSC-326)
 - **Decision:** An issue card's first line ends with where the issue comes from: "Linear · <project>", its team key when it has no project, or "GitHub · <repository>" without the owner, so it stays whole on a narrow card. The card no longer names the repository or counts the repositories that take it ("28 repositories").
 - **Why:** the user couldn't tell a Linear card from a GitHub one, or which Linear project it belonged to, and the count said nothing when every repository takes every issue. Linear's team name isn't fetched and the key already starts the identifier, so the project comes first. A Linear logo in the lead was the other option, but the icon set has none and the lead already shows the issue's state.

@@ -1,7 +1,10 @@
 //! What clients see change: the hub of subscribers, the one file watcher
-//! and the change stats of every open Workspace (ADR 0108). A Workspace
-//! opens with its first detail subscriber and closes with its last
-//! (phase 4, Builder D).
+//! and the change stats of every live Workspace (ADR 0108). Every live
+//! Workspace is watched from the daemon's start, or its creation, until its
+//! worktree goes, so the sidebar and the Board show each one's changes as
+//! they happen, not only the one on screen. A Workspace opens with its
+//! first detail subscriber, which the lifecycle hears of (phase 4,
+//! Builder D).
 //!
 //! Each Workspace the live side is busy with has a worker: one task that
 //! takes its jobs in order (open, close, the lifecycle's changes, the
@@ -15,7 +18,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
-use ensemblr_core::{Lifecycle, WorkspaceId};
+use ensemblr_core::WorkspaceId;
 use ensemblr_protocol::{Failure, RequestId, Response, WatchProblem, WatchState};
 use tokio::runtime::Handle;
 use tokio::sync::{Semaphore, mpsc, watch};
@@ -31,7 +34,8 @@ use crate::watch::{Batch, Sink, Watch};
 use crate::{review, sessions, settings_ops, terminals, workspaces};
 
 /// How many Workspaces nobody has open may have their changes worked out
-/// at once, so a new summaries subscriber doesn't take every core.
+/// at once, so the daemon's start, or a commit every Workspace of a
+/// Project sees, doesn't take every core.
 const CLOSED_AT_ONCE: usize = 2;
 
 /// The live side of the daemon.
@@ -60,7 +64,8 @@ struct Inner {
 enum Job {
     /// Its first detail subscriber came.
     Open(WorkspaceGit),
-    /// Its last detail subscriber left.
+    /// Its last detail subscriber left: it stays watched, and its Changes
+    /// panel's sources go.
     Close,
     /// A daemon operation changed what git sees, or removes the worktree.
     Changed(Option<WorkspaceGit>),
@@ -107,7 +112,7 @@ impl Live {
     /// A daemon operation changed what git sees in `workspace`: create,
     /// rename, archive, restore, delete. `None` means its worktree is going
     /// or gone, and the watcher lets go of it; `Some` means it is there:
-    /// watch it again if it is open, and work out its changes once.
+    /// watch it, and work out its changes again.
     pub(crate) fn worktree_changed(&self, workspace: WorkspaceId, git: Option<&WorkspaceGit>) {
         match git {
             Some(git) => self.inner.send(workspace, Job::Changed(Some(git.clone()))),
@@ -132,21 +137,26 @@ impl Live {
     }
 }
 
+/// The daemon's state is open: every live Workspace whose worktree is
+/// there is watched from now on.
+pub(crate) fn started(shared: &Arc<Shared>) {
+    let live = &shared.live;
+    live.attach(shared);
+    let ids: Vec<WorkspaceId> = shared.state.records().workspaces.keys().copied().collect();
+    for workspace in ids {
+        // `git` refuses an archived Workspace and a missing worktree.
+        if let Ok(git) = workspaces::git(shared, workspace) {
+            live.inner.send(workspace, Job::Changed(Some(git)));
+        }
+    }
+}
+
 /// Opens a summaries subscription → `WorkspacesSubscribed`, Sessions'
-/// summaries included. Live Workspaces whose changes nobody has worked out
-/// yet get them worked out once.
+/// summaries included.
 pub(crate) fn subscribe_workspaces(shared: &Arc<Shared>, subscriber: Subscriber) -> Response {
     let live = &shared.live;
     live.attach(shared);
     let (projects, workspaces, sessions) = live.hub.subscribe_summaries(subscriber);
-    for summary in &workspaces {
-        if summary.lifecycle == Lifecycle::Live
-            && summary.changes.is_none()
-            && let Ok(git) = workspaces::git(shared, summary.id)
-        {
-            live.inner.send(summary.id, Job::Changed(Some(git)));
-        }
-    }
     Response::WorkspacesSubscribed {
         projects,
         workspaces,
@@ -316,10 +326,7 @@ impl Worker {
     }
 
     async fn step(&mut self, plan: Plan) {
-        let wanted = self
-            .git
-            .clone()
-            .filter(|_| self.inner.hub.followed(self.workspace));
+        let wanted = self.git.clone();
         if self.watched.is_some() && self.watched != wanted {
             self.close().await;
         }
@@ -398,11 +405,12 @@ impl Worker {
         self.inner.hub.put_watch(workspace, WatchState::Closed);
     }
 
-    /// Works out everything again, and keeps it while watched.
+    /// Works out everything again, and keeps it while watched. A Workspace
+    /// nobody has open waits for its turn.
     async fn recompute(&mut self, git: WorkspaceGit) {
         let inner = Arc::clone(&self.inner);
         let watched = self.watched.is_some();
-        let _turn = if watched {
+        let _turn = if inner.hub.followed(self.workspace) {
             None
         } else {
             inner.closed.acquire().await.ok()
@@ -472,9 +480,10 @@ mod tests {
     use std::fs;
     use std::time::Duration;
 
+    use ensemblr_core::WorkspaceId;
     use ensemblr_core::paths::Places;
     use ensemblr_protocol::{
-        FileStatus, RequestId, ServerFrame, Update, WatchState, WorkspaceDetail,
+        ChangeTotals, FileStatus, RequestId, ServerFrame, Update, WatchState, WorkspaceDetail,
     };
     use tokio::sync::mpsc;
     use tokio::time::timeout;
@@ -599,15 +608,35 @@ mod tests {
         open.live.stop();
     }
 
+    /// Waits until the hub's changes for `id` are what `wanted` takes.
+    async fn changes_within(
+        live: &Live,
+        id: WorkspaceId,
+        within: Duration,
+        wanted: impl Fn(&ChangeTotals) -> bool,
+    ) {
+        timeout(within, async {
+            while !live.hub.changes(id).is_some_and(|changes| wanted(&changes)) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the changes didn't come");
+    }
+
     #[tokio::test(flavor = "multi_thread")]
-    async fn the_last_follower_leaving_closes_the_watch() {
+    async fn the_last_follower_leaving_keeps_the_watch_until_the_worktree_goes() {
         let open = open().await;
         let id = workspace_id(1);
 
         let unfollowed = open.live.hub.disconnected(ConnectionId(1));
         assert_eq!(unfollowed, [id]);
         open.live.unfollowed(unfollowed);
+        fs::write(open.repo.git.worktree.join("a.txt"), "one\n").unwrap();
+        changes_within(&open.live, id, WITHIN, |changes| changes.files == 1).await;
+        assert!(open.live.inner.watch.is_open(id));
 
+        open.live.worktree_changed(id, None);
         timeout(EVENTUALLY, async {
             while super::lock(&open.live.inner.workers).contains_key(&id) {
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -643,24 +672,19 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_closed_workspace_gets_its_changes_worked_out_once() {
+    async fn a_workspace_nobody_has_open_shows_an_edit_within_a_second() {
         let places = tempfile::tempdir().unwrap();
         let live = Live::start(&Config::new(Places::under(places.path()))).unwrap();
         let repo = repo("bach");
         let id = workspace_id(1);
         live.hub.put_workspace(detail(id, "bach"));
-        fs::write(repo.git.worktree.join("a.txt"), "one\n").unwrap();
 
         live.worktree_changed(id, Some(&repo.git));
+        changes_within(&live, id, EVENTUALLY, |changes| changes.files == 0).await;
+        fs::write(repo.git.worktree.join("a.txt"), "one\n").unwrap();
 
-        timeout(EVENTUALLY, async {
-            while live.hub.changes(id).is_none() {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("no changes were worked out");
-        assert_eq!(live.hub.changes(id).unwrap().files, 1);
+        changes_within(&live, id, WITHIN, |changes| changes.files == 1).await;
+        assert!(!live.hub.followed(id));
         live.worktree_changed(id, None);
         live.stop();
     }

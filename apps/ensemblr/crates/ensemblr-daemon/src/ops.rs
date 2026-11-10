@@ -134,11 +134,12 @@ pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Res
 }
 
 /// Runs once the daemon's state is open: tells the hub every Project,
-/// Workspace and Session, and marks a live Workspace whose worktree is gone
-/// `Missing`.
+/// Workspace and Session, marks a live Workspace whose worktree is gone
+/// `Missing`, and watches every other live one.
 pub(crate) fn started(shared: &Arc<Shared>) {
     projects::publish_all(shared);
     workspaces::publish_all(shared);
+    crate::live::started(shared);
     sessions::started(shared);
     terminals::started(shared);
     review::started(shared);

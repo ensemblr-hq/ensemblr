@@ -11,6 +11,9 @@
 //! - It sits centred top to bottom, measured as it draws ([`place`]),
 //!   with a shadow the window frame lays under it; a [`Kind::Search`]
 //!   keeps the top it sets, so its field stays put as results change.
+//! - It fades in where it rests and out from there ([`fade`]), never
+//!   sliding: a dialog that moved as it opened would be measured on the
+//!   move, and re-centre itself on every frame of the slide.
 //! - [`Size`] is a dialog's width, 440, 560 or 720, never wider than the
 //!   window allows ([`width`]); [`PADDING`] is its inset.
 //! - Its body keeps [`RING_ROOM`] above its first control and below its
@@ -27,12 +30,13 @@
 
 use std::rc::Rc;
 
+use gpui::base::motion::Transition;
 use gpui::{
     AnyElement, App, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
     SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariant};
-use gpui_component::dialog::{AlertDialog, Dialog};
+use gpui_component::dialog::{AlertDialog, Dialog, DialogEntrance};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex};
 
 use crate::parts::Dense as _;
@@ -116,6 +120,17 @@ fn edge(cx: &App) -> Hsla {
     }
 }
 
+/// The fade every dialog enters and leaves with, as gpui-component plays
+/// [`DialogEntrance::Fade`]: the theme's normal duration on its entering
+/// curve, both ways. What lies under a dialog (the window frame's dim and
+/// shadow) fades on it too, so it comes and goes with the dialog.
+#[must_use]
+pub fn fade(cx: &App) -> Transition {
+    let motion = cx.theme().motion_tokens();
+    let easing = motion.easing_enter.clone();
+    Transition::new(motion.duration_normal).ease(move |t| easing.sample(t).clamp(0., 1.))
+}
+
 /// A dialog's title `text`, with the close × as a button beside it when
 /// `kind` has one. The dialog sets it in its one title style.
 fn title(text: SharedString, kind: Kind) -> AnyElement {
@@ -185,6 +200,7 @@ pub fn open_with(
         let dialog = dialog
             .width(wide)
             .margin_top(spot.top(wide, window))
+            .entrance(DialogEntrance::Fade)
             .p(px(PADDING))
             .bg(surface(cx))
             .border_color(edge(cx))
@@ -217,6 +233,7 @@ pub fn open_alert(
             // An alert takes no top of its own; its box moves from the
             // tenth down gpui-component puts it at.
             .mt(spot.top(wide, window) - spot.default_top(window))
+            .entrance(DialogEntrance::Fade)
             .p(px(PADDING))
             .bg(surface(cx))
             .border_color(edge(cx))
