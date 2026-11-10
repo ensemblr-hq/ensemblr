@@ -47,6 +47,29 @@ Escape but paints nothing, and the frame's plugin layer dims the window's
 own shape while a dialog is open. Sheets read the same colour, so a sheet
 opens without a dim.
 
+A dialog enters with `DialogEntrance::SlideDown` unless told otherwise:
+for 250 ms its top is its resting top times the fade's progress, so it
+drops in from the window's top and climbs back up as it closes. Anything
+that measures the dialog as it draws measures it on the move. `dialog::place`
+centres a dialog on the height it measured, so under the slide every frame
+moved the centre the dialog was sliding to: it jittered in and out, and
+showed above its place before it settled (gpui-component 0.9.1). Every
+dialog opens with `DialogEntrance::Fade` instead, which draws it where it
+rests from the first frame, at opacity 0 on that frame, so the frame that
+measures it never shows.
+
+Layout snaps what it draws to the device's pixel grid (half a logical
+pixel at scale 2), so a dialog whose centred top fell between two pixels
+measured a pixel taller or shorter by turns, and moved a pixel on every
+redraw after it settled: a caret's blink or a hover was enough.
+`dialog::place` rounds the top to the grid before it lays the dialog out.
+
+`has_active_dialog` turns false as the exit
+begins, while the dialog is still fading out, so the frame's dim and
+shadow follow the dialog's own fade (`dialog::fade`) rather than that
+flag. Snapshot tests reduce motion, which skips every entrance; a test of
+the motion advances the test clock between draws.
+
 A `Popover` paints above the dialog layer. A dialog opened from a button
 inside an open popover, such as the question before removing something,
 comes up behind the popover's panel, which covers its buttons. Hide the

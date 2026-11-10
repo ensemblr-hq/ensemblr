@@ -105,7 +105,8 @@ fn rename_opens_with_the_name_ready_to_type_over(cx: &mut TestAppContext) {
 }
 
 /// Board, History and the Workspace rows take the shared nav row's frame,
-/// gap and fills, as Settings' nav does.
+/// gap and fills, as Settings' nav does; the Workspace rows' gap is a
+/// notch more than it.
 #[test]
 fn sidebar_rows_draw_the_shared_nav_row() {
     let nav = include_str!("nav.rs");

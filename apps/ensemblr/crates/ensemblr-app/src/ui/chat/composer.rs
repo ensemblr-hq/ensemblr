@@ -73,7 +73,8 @@ pub(crate) struct ComposerHeight {
     reason = "independent facts the toolbar reads, not one state"
 )]
 struct Facts {
-    /// A turn runs or waits for the user: Stop shows.
+    /// A turn runs or waits for the user: Send turns into Stop while
+    /// there's nothing to send.
     running: bool,
     /// What a plain Send does now.
     disposition: Option<Disposition>,

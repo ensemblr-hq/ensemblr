@@ -25,6 +25,18 @@ Newest first.
 - **How to undo:** restore `crates/ensemblr-ui/src/file_icon.rs` and the Lucide SVGs from before this change, drop `assets/file-icons/`, and turn `FileIcon` and `Glyph` back into `IconName` at the callers. About two hours.
 - **ADR:** 0153.
 
+### 2026-11-10 13:40 · Live sidebar stats (TSC-312)
+- **Decision:** The daemon watches every live Workspace from its own start, or from the Workspace's creation or restore, until the worktree goes. Before, it watched only the Workspaces a detail subscriber had open. This reverses phase 4's "one watcher per open workspace, dropped when it closes". A Workspace nobody has open still waits for one of two turns before a full recompute.
+- **Why:** the owner saw the sidebar's `+a −r` move only for the Workspace on screen. The others kept the stats worked out once while their agents went on editing. Watching them also hands a push from any Workspace to the PR monitor at once, so the git mark follows. The other option was a recompute after each agent tool call, which would miss terminal edits and pushes and run a full status per call. The cost is one inotify watch per directory git doesn't ignore in each worktree: about 600 for this repository, against a default limit of 524,288 on current kernels, and one FSEvents stream per worktree on macOS. A commit shows under every Workspace's `refs/heads` in the Project, so each of them recomputes, two at a time.
+- **How to undo:** `Worker::step` and `started` in `ensemblr-daemon`'s `live.rs`, and its call in `ops::started`. About an hour.
+- **ADR:** none; ADR 0108's rules on bounded watching still hold.
+
+### 2026-11-10 13:40 · Sidebar row gap (TSC-312)
+- **Decision:** Workspace rows in the sidebar sit 6 px apart, 2 px more than the shared nav row's gap, which Board, History and both Settings navs keep.
+- **Why:** the owner asked for the gap between Workspaces to be a notch bigger. The next step on the spacing scale, 8 px, would double it.
+- **How to undo:** `WORKSPACE_GAP` in `ensemblr-app`'s `ui/sidebar/rows.rs`. Minutes.
+- **ADR:** none.
+
 ### 2026-11-10 · Pictures in the code surface (TSC-312)
 - **Decision:** A picture file (png, jpg, gif, webp, bmp, svg, tiff, ico) opened from a chip, All files or Changes shows as its picture, shrunk to fit and never enlarged. An SVG file gets Markdown's Preview and Source switch. A binary picture's diff shows the worktree's picture under the sizes notice. A commit's diff, a deleted picture and an SVG's diff show as before. A pasted picture's chip now shows its file's name (`ensemblr-paste-<pid>-<n>.png`), which is also the name the store keeps and the preview tab's title. It used to say "Pasted image.png".
 - **Why:** the user asked for it, which replaces phase 10's rule that images render only inside the Markdown preview. The app draws the file at the path the daemon resolved, as the Markdown preview does. A commit's side and a deleted side are blobs the daemon doesn't hand over, so they get no picture without a protocol change.

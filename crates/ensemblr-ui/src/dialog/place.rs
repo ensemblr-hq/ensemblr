@@ -4,8 +4,12 @@
 //! height itself, so a dialog can't be centred before it is drawn. Each
 //! open dialog has a [`Spot`]: zero-height marks at the end of its body and
 //! in its footer record how far down it reaches as it is laid out, and the
-//! next frame sets its top from that height. The first frame guesses; a
-//! changed height asks for one more frame.
+//! next frame sets its top from that height. The first frame guesses, but
+//! draws the dialog still transparent as its fade begins, so the guess
+//! never shows; a changed height asks for one more frame. The marks measure
+//! the dialog where it rests, which holds only while it never slides, and
+//! the same height wherever it rests only while its top is on the device's
+//! pixel grid, where layout snaps what the marks see.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -132,12 +136,14 @@ impl Spot {
     }
 
     /// The top this dialog, `width` wide, takes in `window`: centred on its
-    /// last measured height, a tenth down before it has one.
+    /// last measured height, a tenth down before it has one, and on the
+    /// window's pixel grid either way.
     pub(super) fn top(self, width: Pixels, window: &Window) -> Pixels {
         let room = room(window);
         let top = MEASURES
             .with_borrow(|all| all.get(&self).and_then(height))
             .map_or(room / 10., |height| centred(room, height));
+        let top = on_pixel_grid(top, window.scale_factor());
         let paddings = gpui_component::window_paddings(window);
         let inside = window.viewport_size().width - paddings.left - paddings.right;
         let left = paddings.left + (inside - width) / 2.;
@@ -289,6 +295,13 @@ fn height(measure: &Measure) -> Option<Pixels> {
     Some((lowest - top).max(px(0.)))
 }
 
+/// `top` on the device's pixel grid at `scale`. Layout snaps what it draws
+/// to that grid, so a dialog placed between two pixels measured a pixel
+/// taller or shorter by turns, and re-centred itself on every redraw.
+fn on_pixel_grid(top: Pixels, scale: f32) -> Pixels {
+    px((f32::from(top) * scale).round() / scale)
+}
+
 /// The top that centres `height` in `room`, at least [`EDGE`] down; a
 /// dialog taller than the room keeps [`EDGE`] and gpui-component clamps it.
 fn centred(room: Pixels, height: Pixels) -> Pixels {
@@ -314,12 +327,20 @@ fn update(spot: Spot, change: impl FnOnce(&mut Measure)) {
 mod tests {
     use gpui::px;
 
-    use super::{EDGE, Measure, centred, height};
+    use super::{EDGE, Measure, centred, height, on_pixel_grid};
 
     #[test]
     fn a_dialog_is_centred_in_the_room_it_has() {
         assert_eq!(centred(px(900.), px(200.)), px(350.));
         assert_eq!(centred(px(600.), px(580.)), px(EDGE));
+    }
+
+    #[test]
+    fn a_dialog_top_lands_on_a_device_pixel() {
+        assert_eq!(on_pixel_grid(px(487.25), 2.), px(487.5));
+        assert_eq!(on_pixel_grid(px(486.875), 2.), px(487.));
+        assert_eq!(on_pixel_grid(px(487.25), 1.), px(487.));
+        assert_eq!(on_pixel_grid(px(350.), 1.5), px(350.));
     }
 
     #[test]

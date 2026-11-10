@@ -63,6 +63,16 @@ pub fn line_rule(cx: &App) -> Div {
         .bg(cx.theme().border)
 }
 
+/// Whether the toolbar's last button is Stop rather than Send: Send and
+/// Stop share one icon-only button, which stops a `running` turn only
+/// while there is no `draft` (typed text, an attachment, or a message
+/// still on its way). With a draft it sends, so a follow-up still goes
+/// out mid-turn.
+#[must_use]
+pub const fn shows_stop(running: bool, draft: bool) -> bool {
+    running && !draft
+}
+
 /// The frame: the raised surface, its edge, radius, shadow and padding.
 /// The app adds its id, its drop target and its children.
 #[must_use]
@@ -105,4 +115,17 @@ pub fn drop_cue<T: 'static>(lit: bool, cx: &App) -> Div {
         .child(DROP)
         .opacity(if lit { 1. } else { 0. })
         .drag_over::<T>(|style, _, _, _| style.opacity(1.))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shows_stop;
+
+    #[test]
+    fn stop_takes_sends_place_only_while_a_turn_runs_with_nothing_to_send() {
+        assert!(shows_stop(true, false));
+        assert!(!shows_stop(true, true), "a draft mid-turn still sends");
+        assert!(!shows_stop(false, false));
+        assert!(!shows_stop(false, true));
+    }
 }

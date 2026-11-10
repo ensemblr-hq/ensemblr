@@ -335,3 +335,87 @@ async fn subscriptions_through_the_socket_follow_a_workspace_until_it_is_deleted
 
     daemon.shutdown().await;
 }
+
+/// Waits for a summary of `workspace` with `files` changed files.
+async fn wait_for_files(
+    subscription: &mut WorkspacesSubscription,
+    workspace: WorkspaceId,
+    files: u32,
+) {
+    wait_for(subscription, |event| {
+        matches!(event, WorkspacesEvent::WorkspaceChanged(summary)
+            if summary.id == workspace
+                && summary.changes.is_some_and(|changes| changes.files == files))
+    })
+    .await;
+}
+
+/// The one worktree under `places`.
+fn only_worktree(places: &Places) -> PathBuf {
+    let first = |directory: PathBuf| fs::read_dir(directory).unwrap().next().unwrap().unwrap();
+    first(first(places.workspaces()).path()).path()
+}
+
+/// The sidebar's view: a Workspace nobody has open has each edit in its
+/// summary, from its creation and again after the daemon restarts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workspace_nobody_has_open_shows_its_edits_in_its_summary() {
+    let directory = tempfile::tempdir().unwrap();
+    let bin = directory.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    fs::write(bin.join("gh"), FAKE_GH).unwrap();
+    fs::set_permissions(bin.join("gh"), fs::Permissions::from_mode(0o755)).unwrap();
+    let source = repository(directory.path());
+    let config = || Config {
+        gh: bin.join("gh"),
+        git_env: GIT_ENV
+            .iter()
+            .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+            .collect(),
+        harnesses: false,
+        ..Config::new(Places::under(&directory.path().join("next")))
+    };
+    let daemon = Daemon::start(config()).await.unwrap();
+    let client = Client::connect(daemon.socket(), "summaries test")
+        .await
+        .unwrap();
+    let mut summaries = client.subscribe_workspaces().await.unwrap();
+    let project = client.add_project(&source).await.unwrap();
+    let id = client
+        .create_workspace(NewWorkspace {
+            id: None,
+            project: project.id,
+            source: SourceRequest::DefaultBranch,
+            base: None,
+            name: None,
+            prompt: None,
+        })
+        .await
+        .unwrap()
+        .summary
+        .id;
+    let worktree = only_worktree(&Places::under(&directory.path().join("next")));
+    // Each edit comes after the first stats, so only a watch can see it.
+    wait_for_files(&mut summaries, id, 0).await;
+
+    fs::write(worktree.join("one.txt"), "one\n").unwrap();
+    wait_for_files(&mut summaries, id, 1).await;
+    drop(summaries);
+    daemon.shutdown().await;
+
+    let daemon = Daemon::start(config()).await.unwrap();
+    let client = Client::connect(daemon.socket(), "summaries test")
+        .await
+        .unwrap();
+    let mut summaries = client.subscribe_workspaces().await.unwrap();
+    let worked_out = summaries
+        .workspaces()
+        .iter()
+        .any(|summary| summary.id == id && summary.changes.is_some_and(|c| c.files == 1));
+    if !worked_out {
+        wait_for_files(&mut summaries, id, 1).await;
+    }
+    fs::write(worktree.join("two.txt"), "two\n").unwrap();
+    wait_for_files(&mut summaries, id, 2).await;
+    daemon.shutdown().await;
+}

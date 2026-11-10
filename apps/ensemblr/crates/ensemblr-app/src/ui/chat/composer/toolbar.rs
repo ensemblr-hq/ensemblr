@@ -1,10 +1,10 @@
 //! The row under the field, Concierge's: attach, how it runs (Plan and
 //! AFK), the model and thinking picker (ghost buttons with a chevron, DL
 //! §4.1), and at the right the context gauge and its popover, the
-//! microphone, Stop while a turn runs, and Send, whose tooltip says what a
-//! plain click does now. Under the frame, the quiet line of where the chat
-//! works: its Connectors, then its linked directories and the folder
-//! button.
+//! microphone, and Send, whose tooltip says what a plain click does now and
+//! which turns into Stop while a turn runs with nothing to send. Under the
+//! frame, the quiet line of where the chat works: its Connectors, then its
+//! linked directories and the folder button.
 
 use ensemblr_core::followup::SendHow;
 use ensemblr_ui::composer_frame::{CONTROL_GAP, GROUP_GAP};
@@ -32,7 +32,7 @@ const GAUGE_WIDTH: f32 = 260.;
 impl ComposerView {
     /// The row of buttons, Concierge's sizes and spacing: attach, how it
     /// runs (Plan and AFK, then the model), and, at the right, the gauge,
-    /// the microphone, Stop and Send.
+    /// the microphone and Send or Stop.
     pub(super) fn toolbar(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
         let _ = window;
         h_flex()
@@ -81,19 +81,28 @@ impl ComposerView {
                         row.child(self.gauge(gauge, cx))
                     })
                     .children(self.microphone(cx))
-                    .when(self.facts.running, |row| {
-                        let stopping = self.state.clone();
-                        row.child(
-                            Button::new("composer-stop")
-                                .outline()
-                                .icon(IconName::Square)
-                                .label(words::STOP)
-                                .tip(Tip::new(words::STOP_TOOLTIP).rising())
-                                .on_click(move |_, _, cx| stopping.update(cx, ComposerState::stop)),
-                        )
-                    })
-                    .child(self.send_button(cx)),
+                    .child(self.send_or_stop(cx)),
             )
+    }
+
+    /// Send and Stop in one icon-only button: Stop while a turn runs and
+    /// there's nothing to send, Send otherwise.
+    fn send_or_stop(&self, cx: &Context<'_, Self>) -> Button {
+        let state = self.state.read(cx);
+        // A message on its way keeps Send and its spinner up.
+        let draft = state.is_sending()
+            || !state.tray().is_empty()
+            || !self.input.read(cx).value().trim().is_empty();
+        if !ensemblr_ui::composer_frame::shows_stop(self.facts.running, draft) {
+            return self.send_button(cx);
+        }
+        let stopping = self.state.clone();
+        Button::new("composer-send")
+            .primary()
+            .icon(IconName::Square)
+            .accessibility_label(words::STOP)
+            .tip(Tip::new(words::STOP_TOOLTIP).rising())
+            .on_click(move |_, _, cx| stopping.update(cx, ComposerState::stop))
     }
 
     /// The quiet line under the frame, as Concierge's Task context: the
@@ -137,7 +146,7 @@ impl ComposerView {
 
     /// Send: what a plain click does now in its tooltip; held while the
     /// field is empty, a send is on its way or a plan waits.
-    fn send_button(&self, cx: &Context<'_, Self>) -> impl IntoElement {
+    fn send_button(&self, cx: &Context<'_, Self>) -> Button {
         let state = self.state.read(cx);
         let empty = self.input.read(cx).value().trim().is_empty() && state.tray().is_empty();
         let locked = state.plan_waits(cx);
@@ -150,8 +159,8 @@ impl ComposerView {
         Button::new("composer-send")
             .primary_action(can_send, cx)
             .icon(IconName::ArrowUp)
-            .label(words::SEND)
-            // The keys live here, not in the toolbar's own line.
+            .accessibility_label(words::SEND)
+            // The keys live here and not in the toolbar's own line.
             .tip(
                 Tip::new(if locked {
                     crate::strings::agent::modes::LOCKED.to_owned()
