@@ -34,8 +34,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::Cutover(_)
         | Request::Settings(_)
         | Request::ListBranches { .. }
-        | Request::ListPullRequests { .. }
-        | Request::ContinueWorkspace { .. } => Err(Failure::Unsupported),
+        | Request::ListPullRequests { .. } => Err(Failure::Unsupported),
         Request::ListProjects => Ok(projects::list(shared)),
         Request::AddProject { path } => projects::add(shared, path).await,
         Request::CloneProject {
@@ -68,6 +67,9 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         }
         Request::ArchiveWorkspace { workspace } => workspaces::archive(shared, workspace).await,
         Request::RestoreWorkspace { workspace } => workspaces::restore(shared, workspace).await,
+        Request::ContinueWorkspace { workspace } => {
+            workspaces::continue_on(shared, workspace).await
+        }
         Request::DeleteWorkspace { workspace } => workspaces::delete(shared, workspace).await,
         Request::WriteScripts { workspace, scripts } => {
             settings::write_scripts(shared, workspace, &scripts).await

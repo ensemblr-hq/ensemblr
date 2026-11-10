@@ -2,10 +2,11 @@
 //! its pill, the branch against its upstream and base, the conflicts, the
 //! deployment preview and the last refresh's failure.
 
+use std::str::FromStr as _;
 use std::sync::Arc;
 
 use ensemblr_core::WorkspaceId;
-use ensemblr_core::review::pr;
+use ensemblr_core::review::{CommitId, pr};
 use ensemblr_protocol::{ChecksView, GitStatusView, ReviewUpdate};
 use gix::ObjectId;
 
@@ -38,6 +39,7 @@ fn git_status(facts: &Facts) -> GitStatusView {
     let Ok((head, _)) = read::head(&repo) else {
         return status;
     };
+    status.head = CommitId::from_str(&head.to_string()).ok();
     if let Ok(upstream) = read::resolve(&repo, &facts.tracking_ref()) {
         status.upstream = Some(format!("{}/{}", facts.remote, facts.branch));
         status.unpushed = read::ahead_behind(&repo, head, upstream).map_or(0, |(ahead, _)| ahead);

@@ -20,7 +20,10 @@ use crate::shared::Shared;
 use crate::workspaces;
 
 /// The Workspace's record and its Project's checkout.
-fn current(shared: &Shared, workspace: WorkspaceId) -> Result<(Workspace, PathBuf), Failure> {
+pub(super) fn current(
+    shared: &Shared,
+    workspace: WorkspaceId,
+) -> Result<(Workspace, PathBuf), Failure> {
     let records = shared.state.records();
     let entry = records
         .workspaces
@@ -73,7 +76,7 @@ async fn rename_in_git(
 }
 
 /// Tells the watcher the Workspace's branch moved.
-fn branch_moved(shared: &Shared, workspace: WorkspaceId) {
+pub(super) fn branch_moved(shared: &Shared, workspace: WorkspaceId) {
     if let Ok(git) = workspaces::git(shared, workspace) {
         shared.live.worktree_changed(workspace, Some(&git));
     }

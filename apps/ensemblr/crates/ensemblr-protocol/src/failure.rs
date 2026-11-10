@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{
-    BranchName, HarnessId, Holder, NameProblem, ProjectId, Refusal, SessionId, WorkspaceId,
+    BranchName, HarnessId, Holder, NameProblem, ProjectId, Refusal, RepoPath, SessionId,
+    WorkspaceId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -266,6 +267,17 @@ pub enum Failure {
     /// The Workspace isn't archived.
     #[error("the Workspace isn't archived")]
     NotArchived,
+    /// Continuing needs the Workspace's pull request merged; it has none,
+    /// or it is open or closed (ADR 0156).
+    #[error("the Workspace's pull request hasn't merged")]
+    NotMerged,
+    /// Continuing would rewrite files with uncommitted changes, so nothing
+    /// changed: commit or discard them, then continue again (ADR 0156).
+    #[error("continuing would overwrite uncommitted changes to {} files", .files.len())]
+    UncommittedWouldBeOverwritten {
+        /// The files.
+        files: Vec<RepoPath>,
+    },
     /// Archiving couldn't keep something, so it removed nothing.
     #[error("couldn't keep the Workspace's {what:?}, so nothing was removed")]
     CaptureFailed {

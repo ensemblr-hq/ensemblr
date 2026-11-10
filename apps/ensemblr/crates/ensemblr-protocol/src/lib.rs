@@ -97,7 +97,7 @@ pub use integrations::{
 };
 pub use media::{BlockReason, Media, MediaProblem, MediaRequest};
 pub use message::{ClientFrame, Outcome, RequestId, ServerFrame, Update};
-pub use notice::{KeptBecause, Notice, RefreshSkip};
+pub use notice::{ForkedBecause, KeptBecause, Notice, RefreshSkip};
 pub use request::{NewWorkspace, Request, SourceRequest};
 pub use response::Response;
 pub use review::*;

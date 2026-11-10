@@ -1,6 +1,7 @@
 //! Workspaces: create, adopt or refuse, copy files, run setup, name,
-//! rename, move on the Board, archive, restore and delete (phase 4,
-//! Builder C). What `live` asks of the lifecycle is here too.
+//! rename, move on the Board, archive, restore, delete (phase 4,
+//! Builder C) and continue after a merge (ADR 0156). What `live` asks of
+//! the lifecycle is here too.
 
 mod archive;
 mod base;
@@ -11,6 +12,7 @@ mod names;
 mod restore;
 mod setup;
 mod sources;
+mod successor;
 #[cfg(test)]
 mod tests;
 
@@ -38,6 +40,7 @@ pub(crate) use names::{propose_name, rename, retitle, set_branch_name, set_pinne
 pub(crate) use restore::restore;
 pub(crate) use setup::stop_all as stop_setups;
 pub(crate) use sources::{branches, pull_requests};
+pub(crate) use successor::continue_on;
 
 use crate::git::{WorkspaceGit, read};
 use crate::settings::{self, LayerData};

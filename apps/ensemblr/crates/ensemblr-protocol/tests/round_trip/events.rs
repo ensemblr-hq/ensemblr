@@ -11,6 +11,7 @@ const fn notice_tag(notice: &Notice) -> &'static str {
         Notice::ArchiveScriptFailed { .. } => "archive_script_failed",
         Notice::ArchivedChangesNotApplied => "archived_changes_not_applied",
         Notice::NameKept => "name_kept",
+        Notice::ForkedFromHead { .. } => "forked_from_head",
         // Phase 15's own tags: `settings_round_trip.rs` checks them.
         Notice::Settings(_) => "settings",
     }
@@ -32,6 +33,9 @@ fn every_notice_reads_back_as_it_was_written() {
             Notice::ArchiveScriptFailed { status: Some(2) },
             Notice::ArchivedChangesNotApplied,
             Notice::NameKept,
+            Notice::ForkedFromHead {
+                reason: ForkedBecause::ReplayConflicted,
+            },
         ],
         "code",
         notice_tag,
