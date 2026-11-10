@@ -7,6 +7,7 @@ use ensemblr_core::{BoardColumn, WorkspaceId};
 use gpui::{AnyWindowHandle, Context, Task};
 
 use super::{AppState, changed};
+use crate::model::work_state::Busy;
 
 impl AppState {
     /// Moves `workspace` to `column`, before `before` there or last.
@@ -66,56 +67,68 @@ impl AppState {
         )
     }
 
-    /// Archives `workspace`: keeps its work, removes its worktree.
+    /// Archives `workspace`: keeps its work, removes its worktree. It shows
+    /// as archiving from the moment the user confirms.
     pub(crate) fn archive(
-        &self,
+        &mut self,
         workspace: WorkspaceId,
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
-        self.request(
-            move |client| async move {
-                client
-                    .archive_workspace(workspace)
-                    .await
-                    .map(|archived| (Some(archived.summary), archived.notices))
-            },
-            window,
-            cx,
-        )
+        let request = move |app: &Self, cx: &mut Context<'_, Self>| {
+            app.request(
+                move |client| async move {
+                    client
+                        .archive_workspace(workspace)
+                        .await
+                        .map(|archived| (Some(archived.summary), archived.notices))
+                },
+                window,
+                cx,
+            )
+        };
+        self.held(workspace, Busy::Archiving, request, cx)
     }
 
-    /// Puts archived `workspace`'s worktree back.
+    /// Puts `workspace`'s worktree back: an archived one's, or a live one's
+    /// that went missing. It shows as restoring from the moment it's asked.
     pub(crate) fn restore(
-        &self,
+        &mut self,
         workspace: WorkspaceId,
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
-        self.request(
-            move |client| async move { client.restore_workspace(workspace).await.map(changed) },
-            window,
-            cx,
-        )
+        let request = move |app: &Self, cx: &mut Context<'_, Self>| {
+            app.request(
+                move |client| async move { client.restore_workspace(workspace).await.map(changed) },
+                window,
+                cx,
+            )
+        };
+        self.held(workspace, Busy::Restoring, request, cx)
     }
 
-    /// Deletes `workspace` for good; the summaries say it's gone.
+    /// Deletes `workspace` for good; the summaries say it's gone. It shows
+    /// as deleting from the moment the user confirms.
     pub(crate) fn delete(
-        &self,
+        &mut self,
         workspace: WorkspaceId,
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
-        self.request(
-            move |client| async move {
-                client
-                    .delete_workspace(workspace)
-                    .await
-                    .map(|()| (None, Vec::new()))
-            },
-            window,
-            cx,
-        )
+        let request = move |app: &Self, cx: &mut Context<'_, Self>| {
+            app.request(
+                move |client| async move {
+                    client
+                        .delete_workspace(workspace)
+                        .await
+                        .map(|()| (None, Vec::new()))
+                },
+                window,
+                cx,
+            )
+        };
+        self.held(workspace, Busy::Deleting, request, cx)
     }
 
     /// Opens the checkout at `path` as a Project.

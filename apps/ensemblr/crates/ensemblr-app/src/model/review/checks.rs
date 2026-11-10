@@ -8,6 +8,8 @@
 use ensemblr_client::{ChecksView, ReviewView};
 use ensemblr_core::review::pr::{Check, CheckState, PrPill, PrState};
 
+use crate::command::review::ReviewCommand;
+
 /// A section of the tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Section {
@@ -28,8 +30,11 @@ pub(crate) enum Section {
 pub(crate) enum Next {
     /// The repository isn't on GitHub: nothing.
     NotGithub,
-    /// No pull request yet, or the last was merged or closed.
+    /// No pull request yet, or the last was closed unmerged.
     Create,
+    /// It was merged: the work is done, so archive the Workspace (Ensemblr
+    /// 0.2 offers it rather than doing it while archive-on-merge is off).
+    Archive,
     /// A draft: take it out of draft first.
     MarkReady,
     /// Its checks still run: wait, or merge anyway from the dialog.
@@ -146,16 +151,128 @@ pub(crate) fn next(checks: &ChecksView) -> Next {
     let conflicting =
         !checks.conflicts.in_progress.is_empty() || !checks.conflicts.against_base.is_empty();
     match (&checks.pr, checks.pill) {
-        (None, _) | (_, Some(PrPill::Merged | PrPill::Closed)) => Next::Create,
-        (Some(pr), _) if matches!(pr.state, PrState::Merged { .. } | PrState::Closed) => {
-            Next::Create
-        }
+        (None, _) => Next::Create,
+        (_, Some(PrPill::Merged)) => Next::Archive,
+        (Some(pr), _) if matches!(pr.state, PrState::Merged { .. }) => Next::Archive,
+        _ if closed(checks) => Next::Create,
         (_, Some(PrPill::Draft)) => Next::MarkReady,
         _ if conflicting => Next::Resolve,
         (_, Some(PrPill::Failing)) => Next::Fix,
         (_, Some(PrPill::Checking)) => Next::Wait,
         _ => Next::Merge,
     }
+}
+
+/// Whether `checks`' pull request was closed without being merged.
+fn closed(checks: &ChecksView) -> bool {
+    checks.pill == Some(PrPill::Closed)
+        || checks
+            .pr
+            .as_ref()
+            .is_some_and(|pr| matches!(pr.state, PrState::Closed))
+}
+
+/// What the band's action slot shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Primary {
+    /// The next action's button.
+    Act(Next),
+    /// A spinner: one of the Workspace's agents is inside a turn, and
+    /// nothing merges under it (Ensemblr 0.2).
+    AgentsWorking,
+}
+
+/// The band's action slot for `next`, while the Workspace's agents are
+/// `working` or not; nothing outside GitHub.
+pub(crate) const fn primary(next: Next, working: bool) -> Option<Primary> {
+    match next {
+        Next::NotGithub => None,
+        _ if working => Some(Primary::AgentsWorking),
+        next => Some(Primary::Act(next)),
+    }
+}
+
+/// Whether `command` waits while the Workspace's agents work: merging and
+/// changing the pull request.
+pub(crate) const fn waits_for_agents(command: ReviewCommand) -> bool {
+    matches!(
+        command,
+        ReviewCommand::MergePr
+            | ReviewCommand::CreateOrUpdatePr
+            | ReviewCommand::CreateDraftPr
+            | ReviewCommand::CreatePrManually
+            | ReviewCommand::MarkPrReady
+    )
+}
+
+/// A row of the band's ⋮ menu: what its button doesn't show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Extra {
+    /// Update the open pull request.
+    Update,
+    /// A fresh pull request, after the last was merged.
+    Create,
+    /// One of the review commands.
+    Run(ReviewCommand),
+    /// Archive the Workspace, as the sidebar's Archive… does.
+    Archive,
+}
+
+impl Extra {
+    /// The review command it runs, if it runs one.
+    pub(crate) const fn command(self) -> Option<ReviewCommand> {
+        match self {
+            Self::Update | Self::Create => Some(ReviewCommand::CreateOrUpdatePr),
+            Self::Run(command) => Some(command),
+            Self::Archive => None,
+        }
+    }
+
+    /// Whether it waits while the Workspace's agents are `working`.
+    pub(crate) fn waits(self, working: bool) -> bool {
+        working && self.command().is_some_and(waits_for_agents)
+    }
+}
+
+/// The band's ⋮ menu for `checks`: what its button doesn't show. The
+/// pull request's number opens it on GitHub, so the menu doesn't.
+pub(crate) fn extras(checks: &ChecksView) -> Vec<Extra> {
+    let next = next(checks);
+    let open = checks
+        .pr
+        .as_ref()
+        .is_some_and(|pr| matches!(pr.state, PrState::Draft | PrState::Open));
+    let mut rows = Vec::new();
+    if open {
+        rows.push(Extra::Update);
+        rows.push(Extra::Run(ReviewCommand::ReviewChanges));
+        if !matches!(next, Next::Merge | Next::Wait) {
+            rows.push(Extra::Run(ReviewCommand::MergePr));
+        }
+    }
+    match next {
+        Next::Create => {
+            rows.extend([
+                Extra::Run(ReviewCommand::CreateDraftPr),
+                Extra::Run(ReviewCommand::CreatePrManually),
+            ]);
+            if closed(checks) {
+                rows.push(Extra::Archive);
+            }
+        }
+        Next::Archive => rows.extend([
+            Extra::Create,
+            Extra::Run(ReviewCommand::CreateDraftPr),
+            Extra::Run(ReviewCommand::CreatePrManually),
+        ]),
+        Next::NotGithub
+        | Next::MarkReady
+        | Next::Wait
+        | Next::Fix
+        | Next::Resolve
+        | Next::Merge => {}
+    }
+    rows
 }
 
 /// The tab's rows, for `checks` and `review`, with the folds `open` opened.
@@ -382,8 +499,10 @@ mod tests {
 
     use super::testing::{check, view};
     use super::{
-        ChecksRow, Expanded, Fold, Next, Opened, Section, excerpt, next, ordered, rows, tally,
+        ChecksRow, Expanded, Extra, Fold, Next, Opened, Primary, Section, excerpt, extras, next,
+        ordered, primary, rows, tally,
     };
+    use crate::command::review::ReviewCommand;
 
     #[test]
     fn failing_checks_lead_and_are_tallied() {
@@ -409,7 +528,8 @@ mod tests {
         assert_eq!(at(PrState::Draft, PrPill::Draft), Next::MarkReady);
         assert_eq!(at(PrState::Open, PrPill::Failing), Next::Fix);
         assert_eq!(at(PrState::Open, PrPill::Checking), Next::Wait);
-        assert_eq!(at(PrState::Merged { at: 1 }, PrPill::Merged), Next::Create);
+        assert_eq!(at(PrState::Merged { at: 1 }, PrPill::Merged), Next::Archive);
+        assert_eq!(at(PrState::Closed, PrPill::Closed), Next::Create);
         assert_eq!(next(&ChecksView::default()), Next::NotGithub);
         let none = ChecksView {
             github: true,
@@ -419,6 +539,66 @@ mod tests {
         let mut conflicting = view(PrState::Open, PrPill::Ready, Vec::new());
         conflicting.conflicts.against_base = vec![RepoPath::parse("a.rs").unwrap()];
         assert_eq!(next(&conflicting), Next::Resolve);
+    }
+
+    #[test]
+    fn the_menu_holds_what_the_bands_button_does_not() {
+        let ready = view(PrState::Open, PrPill::Ready, Vec::new());
+        assert_eq!(
+            extras(&ready),
+            [Extra::Update, Extra::Run(ReviewCommand::ReviewChanges)]
+        );
+        let draft = view(PrState::Draft, PrPill::Draft, Vec::new());
+        assert!(extras(&draft).contains(&Extra::Run(ReviewCommand::MergePr)));
+        let none = ChecksView {
+            github: true,
+            ..ChecksView::default()
+        };
+        assert_eq!(
+            extras(&none),
+            [
+                Extra::Run(ReviewCommand::CreateDraftPr),
+                Extra::Run(ReviewCommand::CreatePrManually),
+            ]
+        );
+        assert_eq!(extras(&ChecksView::default()), Vec::<Extra>::new());
+    }
+
+    #[test]
+    fn a_merged_pr_offers_archiving_and_a_fresh_pr() {
+        let merged = view(PrState::Merged { at: 1 }, PrPill::Merged, Vec::new());
+        assert_eq!(next(&merged), Next::Archive);
+        assert_eq!(
+            extras(&merged),
+            [
+                Extra::Create,
+                Extra::Run(ReviewCommand::CreateDraftPr),
+                Extra::Run(ReviewCommand::CreatePrManually),
+            ]
+        );
+        // Closed unmerged: Create PR stays the action, Archive… joins the menu.
+        let closed = view(PrState::Closed, PrPill::Closed, Vec::new());
+        assert_eq!(next(&closed), Next::Create);
+        assert_eq!(extras(&closed).last(), Some(&Extra::Archive));
+    }
+
+    #[test]
+    fn while_agents_work_a_spinner_holds_the_action_and_pr_changes_wait() {
+        assert_eq!(primary(Next::Merge, false), Some(Primary::Act(Next::Merge)));
+        assert_eq!(primary(Next::Merge, true), Some(Primary::AgentsWorking));
+        assert_eq!(primary(Next::Archive, true), Some(Primary::AgentsWorking));
+        assert_eq!(primary(Next::NotGithub, true), None);
+        for extra in [
+            Extra::Update,
+            Extra::Create,
+            Extra::Run(ReviewCommand::MergePr),
+            Extra::Run(ReviewCommand::CreateDraftPr),
+        ] {
+            assert!(extra.waits(true), "{extra:?}");
+            assert!(!extra.waits(false), "{extra:?}");
+        }
+        assert!(!Extra::Archive.waits(true));
+        assert!(!Extra::Run(ReviewCommand::ReviewChanges).waits(true));
     }
 
     #[test]

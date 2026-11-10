@@ -1,0 +1,118 @@
+//! What waits while a Workspace is being archived, restored, deleted or
+//! made (`model::work_state`): the commands that would change it, start
+//! its agents, terminals or scripts, or touch its pull request. Reading,
+//! moving it on the Board and stopping what runs stay live.
+
+use super::agent::AgentCommand;
+use super::review::ReviewCommand;
+use super::terminals::TerminalCommand;
+use super::{Availability, CommandId, Ctx, DisabledReason};
+
+/// `id` disabled while the Workspace it acts on is busy; `None` when that
+/// isn't the case, and the tables decide.
+pub(super) fn waits(id: CommandId, ctx: &Ctx) -> Option<Availability> {
+    let busy = ctx
+        .selected
+        .and_then(|workspace| ctx.busy.get(&workspace))?;
+    waits_while_busy(id).then_some(Availability::Disabled(DisabledReason::Busy(*busy)))
+}
+
+/// Whether `id` waits while its Workspace is busy.
+const fn waits_while_busy(id: CommandId) -> bool {
+    matches!(
+        id,
+        CommandId::RenameWorkspace
+            | CommandId::ArchiveWorkspace
+            | CommandId::RestoreWorkspace
+            | CommandId::DeleteWorkspace
+            | CommandId::Terminal(
+                TerminalCommand::NewTerminal
+                    | TerminalCommand::RunOrStopDefaultScript
+                    | TerminalCommand::RestartRunScript
+                    | TerminalCommand::RunSetupScript,
+            )
+            | CommandId::Review(
+                ReviewCommand::PushBranch
+                    | ReviewCommand::CommitAndPush
+                    | ReviewCommand::CreateOrUpdatePr
+                    | ReviewCommand::CreateDraftPr
+                    | ReviewCommand::CreatePrManually
+                    | ReviewCommand::MarkPrReady
+                    | ReviewCommand::MergePr
+                    | ReviewCommand::ResolveConflicts
+                    | ReviewCommand::FixErrors
+                    | ReviewCommand::ReviewChanges
+                    | ReviewCommand::DiscardAllUncommitted
+                    | ReviewCommand::DiscardFile
+                    | ReviewCommand::AddAllCommentsToChat,
+            )
+            | CommandId::Agent(
+                AgentCommand::ApprovePlan
+                    | AgentCommand::RefinePlan
+                    | AgentCommand::HandOffPlan
+                    | AgentCommand::RestoreCheckpoint,
+            )
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::review::ReviewCommand;
+    use super::super::terminals::TerminalCommand;
+    use super::super::{Availability, CommandId, Ctx, DisabledReason, availability};
+    use crate::model::work_state::Busy;
+    use crate::model::workspaces::testing::workspace_id;
+    use crate::state::app::AppState;
+    use crate::state::layout::SavedLayout;
+
+    fn on(busy: Option<Busy>) -> Ctx {
+        let ctx = Ctx::for_model_test(&AppState::offline(), &SavedLayout::default(), true)
+            .for_workspace(workspace_id(1));
+        Ctx {
+            connected: true,
+            busy: busy
+                .map(|busy| (workspace_id(1), busy))
+                .into_iter()
+                .collect(),
+            ..ctx
+        }
+    }
+
+    #[test]
+    fn a_busy_workspace_s_commands_wait_and_say_why() {
+        let archiving = on(Some(Busy::Archiving));
+        for id in [
+            CommandId::ArchiveWorkspace,
+            CommandId::RenameWorkspace,
+            CommandId::Terminal(TerminalCommand::NewTerminal),
+            CommandId::Review(ReviewCommand::MergePr),
+        ] {
+            assert_eq!(
+                availability(id, &archiving),
+                Availability::Disabled(DisabledReason::Busy(Busy::Archiving)),
+                "{id:?}"
+            );
+        }
+        // Moving it, copying its branch and stopping what runs don't wait.
+        for id in [
+            CommandId::CopyBranchName,
+            CommandId::PinWorkspace,
+            CommandId::Terminal(TerminalCommand::StopRunScript),
+        ] {
+            assert!(
+                !matches!(
+                    availability(id, &archiving),
+                    Availability::Disabled(DisabledReason::Busy(_))
+                ),
+                "{id:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn another_workspace_or_a_settled_one_does_not_wait() {
+        assert!(availability(CommandId::ArchiveWorkspace, &on(None)).is_live());
+        let other = on(Some(Busy::Deleting)).for_workspace(workspace_id(2));
+        assert!(availability(CommandId::ArchiveWorkspace, &other).is_live());
+    }
+}

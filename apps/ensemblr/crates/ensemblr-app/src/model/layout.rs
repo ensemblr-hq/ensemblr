@@ -73,6 +73,18 @@ pub(crate) fn both_fit(window_width: f32, sidebar_width: f32) -> bool {
     window_width >= sidebar_width + INSET + EDGES + RIGHT_MIN + HAIRLINE + CENTRE_MIN
 }
 
+/// Whether the right panel shows in a window `window_width` wide, the
+/// sidebar `sidebar_width` wide, each open or not: when both are open but
+/// don't fit, the sidebar wins. While it doesn't, the pull request's band
+/// sits at the chat tab strip's end instead.
+pub(crate) fn right_shows(
+    window_width: f32,
+    sidebar_width: f32,
+    (sidebar_open, right_open): (bool, bool),
+) -> bool {
+    right_open && (!sidebar_open || both_fit(window_width, sidebar_width))
+}
+
 /// The regions of a window `window_width` by `window_height`, with the
 /// sidebar `sidebar_width` wide, and the sidebar and the right panel open
 /// as the layout says. When both are open but don't fit, the sidebar shows
@@ -89,7 +101,7 @@ pub(crate) fn regions(
     right_width: Option<f32>,
     roomy: bool,
 ) -> Regions {
-    let right_open = right_open && (!sidebar_open || both_fit(window_width, sidebar_width));
+    let right_open = right_shows(window_width, sidebar_width, (sidebar_open, right_open));
     let sidebar = sidebar_open.then_some(sidebar_width);
     let left = sidebar.unwrap_or(INSET);
     let inner = window_width - left - INSET - EDGES;
@@ -143,7 +155,7 @@ pub(crate) fn dock_dragged(window_height: f32, pointer_y: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{DOCK_MIN, Regions, both_fit, dock_dragged, dock_height, regions};
+    use super::{DOCK_MIN, Regions, both_fit, dock_dragged, dock_height, regions, right_shows};
     use crate::state::layout::SIDEBAR_WIDTH;
 
     /// A window's width and height, then its centre, right panel, timeline
@@ -184,6 +196,15 @@ mod tests {
         assert!(both_fit(1141., SIDEBAR_WIDTH));
         // A wider sidebar needs a wider window to share it.
         assert!(!both_fit(1141., 300.));
+    }
+
+    #[test]
+    fn the_right_panel_shows_when_open_and_it_fits_beside_the_sidebar() {
+        assert!(right_shows(1141., SIDEBAR_WIDTH, (true, true)));
+        assert!(right_shows(960., SIDEBAR_WIDTH, (false, true)));
+        // Open, but the sidebar takes its turn: the band moves to the chat.
+        assert!(!right_shows(1140., SIDEBAR_WIDTH, (true, true)));
+        assert!(!right_shows(1600., SIDEBAR_WIDTH, (true, false)));
     }
 
     #[test]

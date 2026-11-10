@@ -1,19 +1,21 @@
-//! The Checks tab (plan §1.7, §3.3, ADR 0150): a status band pinned at the
-//! top, over one virtualized list of section rows. Its one question is
-//! "can this be merged, and if not, what's in the way?", so the band leads
-//! with the pull request's number, its state and its one next action
-//! (Merge… is the needs-you move, DL §2.3), tinted green or red, with the
-//! other actions in its menu; Refresh sits on the tab line. The list runs
-//! the pull request's title and description, the editor, Git status with
-//! Push and Commit and push, the conflicts, the checks failing first, the
-//! comments unresolved first as one-line rows that open one at a time,
-//! then the todos. A refresh that failed says so under the band with its
-//! time; it never shows stale green. The feed follows only while this tab
-//! shows.
+//! The Checks tab (plan §1.7, §3.3, ADR 0150): one virtualized list of
+//! section rows under the pull request's status band, which sits over the
+//! right panel's tab strip whichever tab shows ([`pinned`]), and at the
+//! chat tab strip's end while the panel is closed ([`compact`]). Its one
+//! question is "can this be merged, and if not, what's in the way?", so
+//! the band leads with the pull request's number, its state and its one
+//! next action (Merge… is the needs-you move, DL §2.3), tinted green or
+//! red, with the other actions in its menu; Refresh sits on the tab line.
+//! The list runs the pull request's title and description, the editor,
+//! Git status with Push and Commit and push, the conflicts, the checks
+//! failing first, the comments unresolved first as one-line rows that open
+//! one at a time, then the todos. A refresh that failed says so under the
+//! band with its time; it never shows stale green. The feed follows while
+//! the right panel is open, for the band.
 
 mod rows;
 
-pub(crate) use rows::tools;
+pub(crate) use rows::{compact, pinned, tools};
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -312,15 +314,12 @@ impl Render for ChecksTab {
         let (title, body, todo) = self.fields(window, cx);
         let tab = cx.entity().downgrade();
         let rows = self.rows.clone();
-        let checks = self.review.read(cx).shown().checks.clone();
-        let head = rows::pinned(&self.review, checks.as_deref(), window, cx);
         // Rows run on under the panel's foot: the last one fades there
         // rather than being cut.
         let below = more_below(&self.list);
         self.below.set(below);
         v_flex()
             .size_full()
-            .child(head)
             .child(
                 // A wrapper, which a probe can mark: the scenes scroll it.
                 gpui::div()

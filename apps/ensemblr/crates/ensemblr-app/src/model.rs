@@ -37,6 +37,7 @@ pub(crate) mod sync;
 pub(crate) mod terminal;
 pub(crate) mod trackers;
 pub(crate) mod tray;
+pub(crate) mod work_state;
 pub(crate) mod workspace_mark;
 pub(crate) mod workspaces;
 

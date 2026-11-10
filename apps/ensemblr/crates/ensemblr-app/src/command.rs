@@ -23,6 +23,7 @@
 //!   shortcut reference alone lists (phase 15).
 
 pub(crate) mod agent;
+mod busy;
 pub(crate) mod chat;
 pub(crate) mod cutover;
 pub(crate) mod handlers;
@@ -35,6 +36,8 @@ mod shell;
 pub(crate) mod sync;
 pub(crate) mod terminals;
 
+use std::collections::BTreeMap;
+
 use ensemblr_core::{BoardColumn, WorkspaceId};
 use gpui::{Action, App, actions};
 
@@ -42,6 +45,7 @@ use crate::model::agent::AgentCtx;
 use crate::model::chat::ChatCtx;
 use crate::model::integrations::IntegrationsCtx;
 use crate::model::sync::SyncCtx;
+use crate::model::work_state::Busy;
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
 use crate::state::layout::SavedLayout;
@@ -750,6 +754,9 @@ pub(crate) struct Ctx {
     pub(crate) sync: SyncCtx,
     /// What phase 14's commands depend on.
     pub(crate) integrations: IntegrationsCtx,
+    /// The Workspaces being archived, restored, deleted or made: what acts
+    /// on one waits (`busy`).
+    pub(crate) busy: BTreeMap<WorkspaceId, Busy>,
 }
 
 impl Ctx {
@@ -787,6 +794,7 @@ impl Ctx {
             sync: SyncCtx::of(app),
             integrations,
             chat,
+            busy: app.busy_workspaces(),
         }
     }
 
@@ -849,6 +857,8 @@ pub(crate) enum DisabledReason {
     NoPlan,
     /// Turns run in the selected Workspace (phase 11).
     TurnsRunning,
+    /// The Workspace is being archived, restored, deleted or made.
+    Busy(Busy),
     /// Why a sync command can't run (phase 16).
     Sync(sync::SyncReason),
     /// Why a phase 14 command can't run.
@@ -861,6 +871,9 @@ pub(crate) enum DisabledReason {
 /// offers it with no window and whatever the state; run where it can't do
 /// its work, it says why.
 pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
+    if let Some(waits) = busy::waits(id, ctx) {
+        return waits;
+    }
     match id {
         CommandId::Terminal(command) => terminals::availability(command, ctx),
         CommandId::Review(command) => review::availability(command, ctx),

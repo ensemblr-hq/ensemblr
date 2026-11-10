@@ -30,6 +30,7 @@ use crate::model::daemon_down::{DaemonDown, next_wait};
 use crate::model::linear::LinearModel;
 use crate::model::sidebar;
 use crate::model::switch::Recent;
+use crate::model::work_state::{Busy, Pending, Standing, standing};
 use crate::model::workspaces::{Changed, Everything, Store};
 use crate::model::{Connection, View};
 use crate::runtime::Io;
@@ -143,6 +144,9 @@ pub(crate) struct AppState {
     /// The Project History shows the archive of, from its header's menu;
     /// `None` for every Project's.
     history_project: Option<ProjectId>,
+    /// The Workspaces the user confirmed an archive, a restore or a delete
+    /// of, until the daemon answers (`model::work_state`).
+    pending: Pending,
 }
 
 impl fmt::Debug for AppState {
@@ -258,6 +262,49 @@ impl AppState {
             View::Linear | View::Cutover | View::Settings(_) | View::Onboarding => None,
         };
         target.filter(|id| self.store.live().any(|workspace| workspace.id == *id))
+    }
+
+    /// Where `workspace` stands: busy while the daemon works on it or the
+    /// user's request is on its way, missing without its worktree.
+    pub(crate) fn standing(&self, workspace: WorkspaceId) -> Standing {
+        self.store
+            .workspace(workspace)
+            .map_or(Standing::Ready, |summary| {
+                standing(summary.state, self.pending.get(workspace))
+            })
+    }
+
+    /// Every busy Workspace, live or archived, and what it waits for.
+    pub(crate) fn busy_workspaces(&self) -> BTreeMap<WorkspaceId, Busy> {
+        self.store
+            .workspaces()
+            .filter_map(|summary| {
+                let busy = standing(summary.state, self.pending.get(summary.id)).busy()?;
+                Some((summary.id, busy))
+            })
+            .collect()
+    }
+
+    /// Holds `workspace` busy with `busy` until `request` is answered.
+    fn held(
+        &mut self,
+        workspace: WorkspaceId,
+        busy: Busy,
+        request: impl FnOnce(&Self, &mut Context<'_, Self>) -> Task<bool>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<bool> {
+        self.pending.hold(workspace, busy);
+        cx.notify();
+        let answer = request(self, cx);
+        cx.spawn(async move |this, cx| {
+            let done = answer.await;
+            let _gone = this.update(cx, |app, cx| {
+                if app.pending.settle(workspace) {
+                    cx.notify();
+                }
+            });
+            done
+        })
     }
 
     /// A cached Workspace's model: Copy Path reads its folder (phase 15).

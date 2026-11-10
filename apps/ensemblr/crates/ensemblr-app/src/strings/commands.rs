@@ -170,6 +170,7 @@ pub(crate) const fn reason(reason: DisabledReason) -> &'static str {
         DisabledReason::Integrations(why) => super::integrations::reason(why),
         DisabledReason::NoPlan => "No plan is waiting for review in this tab.",
         DisabledReason::TurnsRunning => "Wait for this Workspace's agents to finish.",
+        DisabledReason::Busy(busy) => super::work_state::waits(busy),
     }
 }
 

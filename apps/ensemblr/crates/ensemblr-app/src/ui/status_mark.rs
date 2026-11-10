@@ -16,8 +16,10 @@ use ensemblr_ui::tooltip::Tipped as _;
 pub(crate) use ensemblr_ui::status_mark::{SIZE, tone_color as color};
 
 use crate::model::status::{TabGlyph, shape, tab_glyph, tone};
+use crate::model::work_state::Standing;
 use crate::model::workspace_mark::{WorkspaceMark, workspace_mark};
 use crate::strings::sidebar as words;
+use crate::strings::work_state as work_words;
 
 /// A tab's icon (the dock's, the chat strip's).
 pub(crate) const TAB_ICON: f32 = 14.;
@@ -49,6 +51,40 @@ pub(crate) fn of_workspace(summary: &WorkspaceSummary) -> (WorkspaceMark, Shared
     let mark = workspace_mark(summary.activity.mark, summary.pr, summary.lifecycle);
     let said = words::workspace_mark_name(mark, summary.pr_number);
     (mark, said.into())
+}
+
+/// The spinner a busy Workspace's row and card show in its mark's place.
+pub(crate) fn busy_glyph(cx: &App) -> AnyElement {
+    use gpui_component::ActiveTheme as _;
+    ensemblr_ui::status_mark::glyph(
+        ensemblr_ui::status_mark::Shape::Working,
+        SIZE,
+        cx.theme().muted_foreground,
+    )
+}
+
+/// The line a busy or missing Workspace's row, card and History row show
+/// in place of their second: what runs, or that its worktree is gone;
+/// `None` while it is ready.
+pub(crate) fn work_line(standing: Standing, cx: &App) -> Option<gpui::Div> {
+    use ensemblr_ui::type_ramp::TypeRamp as _;
+    use gpui_component::ActiveTheme as _;
+    let (text, ink) = match standing {
+        Standing::Ready => return None,
+        Standing::Busy(busy) => (work_words::doing(busy), cx.theme().muted_foreground),
+        Standing::Missing => (
+            work_words::MISSING,
+            ensemblr_ui::theme::hues(cx).failed_text,
+        ),
+    };
+    Some(
+        div()
+            .w_full()
+            .truncate()
+            .text_small()
+            .text_color(ink)
+            .child(text),
+    )
 }
 
 /// A Workspace's `mark`, drawn.

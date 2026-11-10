@@ -25,6 +25,7 @@ mod panels;
 #[cfg(test)]
 mod tests;
 mod title_band;
+mod work_state;
 
 use ensemblr_ui::chrome;
 use ensemblr_ui::title_bar::Chrome;
@@ -49,6 +50,7 @@ use crate::command::{
     CommandId, Ctx, Dismiss, NextRegion, PreviousRegion, WINDOW_CONTEXT, handlers, menus,
 };
 use crate::model::layout::{self, Regions};
+use crate::model::work_state::Standing;
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
 use crate::state::layout::{Layout, SavedWindow};
@@ -380,7 +382,8 @@ impl MainWindow {
     }
 
     /// The content panel: the centre and the right panel side by side,
-    /// and the dock under both.
+    /// and the dock under both. Over the open Workspace while it is busy, a
+    /// cover; over its centre while its worktree is gone, a banner.
     fn panel(
         &self,
         regions: Regions,
@@ -389,20 +392,34 @@ impl MainWindow {
         window: &Window,
         cx: &Context<'_, Self>,
     ) -> impl IntoElement {
+        let shown = self.app.read(cx).selected().filter(|_| workspace);
+        let standing = shown.map(|id| (id, self.app.read(cx).standing(id)));
+        let missing = standing
+            .filter(|(_, standing)| *standing == Standing::Missing)
+            .map(|(id, _)| work_state::missing(&self.app, id, cx));
+        let busy = standing.and_then(|(_, standing)| standing.busy());
         v_flex()
             .size_full()
+            .relative()
             .child(
                 h_flex()
                     .flex_1()
                     .min_h_0()
                     .child(
-                        div()
+                        v_flex()
                             .id("centre")
                             .track_focus(self.areas.of(Area::Centre))
                             .flex_1()
                             .min_w_0()
                             .h_full()
-                            .child(self.centre(ctx, cx)),
+                            .children(missing)
+                            .child(
+                                div()
+                                    .w_full()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .child(self.centre(ctx, cx)),
+                            ),
                     )
                     .when_some(regions.right_panel, |row, width| {
                         row.child(
@@ -437,6 +454,7 @@ impl MainWindow {
                         .child(panels::dock_edge(self.layout.clone(), cx)),
                 )
             })
+            .when_some(busy, |panel, busy| panel.child(work_state::cover(busy, cx)))
     }
 }
 

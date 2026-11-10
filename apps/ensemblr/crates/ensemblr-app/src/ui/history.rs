@@ -6,6 +6,7 @@
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
@@ -22,6 +23,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 use crate::command::menus::{Entry, entries};
 use crate::command::{Availability, CommandId, Ctx, MenuPlace, availability, handlers};
 use crate::model::Connection;
+use crate::model::work_state::{Busy, Standing};
 use crate::model::workspaces::Store;
 use crate::state::app::AppState;
 use crate::state::layout::SavedLayout;
@@ -96,6 +98,8 @@ pub(crate) struct HistoryView {
     rows: Rc<[Row]>,
     /// What the rows were made for: the actions follow the connection.
     made_for: Option<MadeFor>,
+    /// The Workspaces being restored or deleted when it last drew.
+    busy: BTreeMap<WorkspaceId, Busy>,
     _subscription: Subscription,
 }
 
@@ -106,16 +110,24 @@ impl HistoryView {
         let state = app.read(cx);
         let made_for = made_for(state);
         let rows = rows(state.store(), made_for.2).into();
+        let busy = state.busy_workspaces();
         Self {
             app,
             rows,
             made_for: Some(made_for),
+            busy,
             _subscription: subscription,
         }
     }
 
-    /// Works the rows out again if the summaries or the connection changed.
+    /// Works the rows out again if the summaries or the connection changed,
+    /// and draws again when a Workspace starts or stops being busy.
     fn refresh(&mut self, cx: &mut Context<'_, Self>) {
+        let busy = self.app.read(cx).busy_workspaces();
+        if busy != self.busy {
+            self.busy = busy;
+            cx.notify();
+        }
         let app = self.app.read(cx);
         let made_for = made_for(app);
         if self.made_for == Some(made_for) {
@@ -277,6 +289,16 @@ fn history_row(
 fn row_body(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl IntoElement + use<> {
     let muted = ensemblr_ui::ink::meta(cx);
     let group = SharedString::from(format!("history-row-{}", row.id));
+    // Being restored or deleted: a spinner and what runs, in place of where
+    // it came from; its actions wait (`command::busy`).
+    let busy = ctx.busy.get(&row.id).copied();
+    let work = busy.map(|busy| {
+        h_flex()
+            .min_w_0()
+            .gap_2()
+            .child(crate::ui::status_mark::busy_glyph(cx))
+            .children(crate::ui::status_mark::work_line(Standing::Busy(busy), cx))
+    });
     h_flex()
         .group(group.clone())
         .w_full()
@@ -296,24 +318,27 @@ fn row_body(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl Into
                         .font_weight(FontWeight::MEDIUM)
                         .child(row.name.clone()),
                 )
-                .child(
-                    h_flex()
-                        .min_w_0()
-                        .gap_2()
-                        .text_small()
-                        .text_color(muted)
-                        .when_some(row.project.clone(), |line, project| {
-                            line.child(div().flex_none().child(project))
-                                .child(div().flex_none().child("·"))
-                        })
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .font_family(cx.theme().mono_font_family.clone())
-                                .child(row.branch.clone()),
-                        ),
-                ),
+                .children(work)
+                .when(busy.is_none(), |column| {
+                    column.child(
+                        h_flex()
+                            .min_w_0()
+                            .gap_2()
+                            .text_small()
+                            .text_color(muted)
+                            .when_some(row.project.clone(), |line, project| {
+                                line.child(div().flex_none().child(project))
+                                    .child(div().flex_none().child("·"))
+                            })
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_family(cx.theme().mono_font_family.clone())
+                                    .child(row.branch.clone()),
+                            ),
+                    )
+                }),
         )
         .child(
             h_flex().flex_none().gap_1().children(

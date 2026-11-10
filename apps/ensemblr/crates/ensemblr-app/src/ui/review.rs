@@ -26,4 +26,4 @@ mod right_panel;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use right_panel::RightPanel;
+pub(crate) use right_panel::{RightPanel, agents_working};

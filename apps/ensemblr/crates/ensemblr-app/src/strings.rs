@@ -30,6 +30,7 @@ pub(crate) mod sidebar;
 pub(crate) mod sync;
 pub(crate) mod terminals;
 pub(crate) mod tray;
+pub(crate) mod work_state;
 
 #[cfg(test)]
 mod case;

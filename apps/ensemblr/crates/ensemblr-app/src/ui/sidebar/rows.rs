@@ -518,6 +518,7 @@ fn workspace_row(
     };
     let unread = matches!(status::weight(activity.unread), Weight::Unread);
     let name: SharedString = summary.name.as_str().to_owned().into();
+    let standing = app.standing(id);
     let (mark, said) = crate::ui::status_mark::of_workspace(summary);
     let hover_group: SharedString = format!("row-{id}").into();
     let group = if pinned {
@@ -573,7 +574,13 @@ fn workspace_row(
         // pointer would give it.
         .when(!selected && (targeted || keyboard), |row| row.bg(hover))
         .when(!selected, |row| row.hover(|style| style.bg(hover)))
-        .child(title_line(summary, (mark, said), (weight, unread), stats, cx))
+        .child(title_line(
+            summary,
+            (mark, said, standing.busy()),
+            (weight, unread),
+            stats,
+            cx,
+        ))
         .child(second_line(app, summary, cx))
         .child(glyphs)
         // The press gives the row the keyboard (`taking_focus`), inside the
@@ -605,18 +612,29 @@ fn workspace_row(
     Some(row)
 }
 
-/// A row's first line: its mark, its name cut to one line, the unread dot
-/// and `stats` at the line's end. The name's tooltip gives it whole, with
-/// what the agent last said.
+/// A row's first line: its mark, a spinner while it is `busy`, its name
+/// cut to one line, the unread dot and `stats` at the line's end. The
+/// name's tooltip gives it whole, with what the agent last said.
 fn title_line(
     summary: &ensemblr_client::WorkspaceSummary,
-    (mark, said): (crate::model::workspace_mark::WorkspaceMark, SharedString),
+    (mark, said, busy): (
+        crate::model::workspace_mark::WorkspaceMark,
+        SharedString,
+        Option<crate::model::work_state::Busy>,
+    ),
     (weight, unread): (FontWeight, bool),
     stats: Option<gpui::Div>,
     cx: &App,
 ) -> gpui::Div {
     let id = summary.id;
     let name: SharedString = summary.name.as_str().to_owned().into();
+    let (glyph, said) = match busy {
+        Some(busy) => (
+            crate::ui::status_mark::busy_glyph(cx),
+            crate::strings::work_state::doing(busy).into(),
+        ),
+        None => (crate::ui::status_mark::workspace_glyph(mark, cx), said),
+    };
     h_flex()
         .w_full()
         .gap_2()
@@ -628,7 +646,7 @@ fn title_line(
                 .flex()
                 .justify_center()
                 .tip(said)
-                .child(crate::ui::status_mark::workspace_glyph(mark, cx)),
+                .child(glyph),
         )
         .child(
             div()
@@ -670,28 +688,31 @@ const _: () = assert!(ACTION_INSET == ensemblr_ui::nav_row::INSET);
 /// the text it covers trails off rather than being cut.
 const ACTION_FADE: f32 = 16.;
 
-/// A row's second line under its name: its branch in the secondary ink,
+/// A row's second line under its name: what is happening to it while it is
+/// busy or its worktree is gone, else its branch in the secondary ink,
 /// whole in its tooltip, or who has the Workspace while another Machine
 /// does (phase 16).
 fn second_line(app: &AppState, summary: &ensemblr_client::WorkspaceSummary, cx: &App) -> gpui::Div {
-    let line = crate::ui::sync::lease_line(app, summary, cx).map_or_else(
-        || {
-            let branch: SharedString = summary.branch.as_str().to_owned().into();
-            div()
-                .id(ElementId::from(SharedString::from(format!(
-                    "branch-{}",
-                    summary.id
-                ))))
-                .w_full()
-                .truncate()
-                .text_small()
-                .text_color(cx.theme().muted_foreground)
-                .tip(Tip::code(branch.clone()))
-                .child(branch)
-                .into_any_element()
-        },
-        IntoElement::into_any_element,
-    );
+    let work = crate::ui::status_mark::work_line(app.standing(summary.id), cx)
+        .map(IntoElement::into_any_element);
+    let line = work.or_else(|| {
+        crate::ui::sync::lease_line(app, summary, cx).map(IntoElement::into_any_element)
+    });
+    let line = line.unwrap_or_else(|| {
+        let branch: SharedString = summary.branch.as_str().to_owned().into();
+        div()
+            .id(ElementId::from(SharedString::from(format!(
+                "branch-{}",
+                summary.id
+            ))))
+            .w_full()
+            .truncate()
+            .text_small()
+            .text_color(cx.theme().muted_foreground)
+            .tip(Tip::code(branch.clone()))
+            .child(branch)
+            .into_any_element()
+    });
     h_flex()
         .w_full()
         .pl(px(SLOT + 7.5))
