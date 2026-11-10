@@ -425,6 +425,18 @@ pub(crate) async fn remote_url(
     read_line(config, repo, ["config", "--get", &key]).await
 }
 
+/// Whether `branch` tracks a branch on a remote, as a pushed one does.
+pub(crate) async fn has_upstream(
+    config: &Config,
+    repo: &Path,
+    branch: &str,
+) -> Result<bool, Failure> {
+    let key = format!("branch.{branch}.merge");
+    Ok(read_line(config, repo, ["config", "--get", &key])
+        .await?
+        .is_some())
+}
+
 /// The branch `refs/remotes/<remote>/HEAD` points at, without `<remote>/`.
 pub(crate) async fn remote_head(
     config: &Config,

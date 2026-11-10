@@ -341,14 +341,14 @@ async fn the_first_prompt_names_a_cut_workspace_once() {
         panic!("{first:?}");
     };
     assert!(notices.is_empty(), "{notices:?}");
-    assert_eq!(summary.name.as_str(), "Add a dark mode toggle");
-    assert_eq!(summary.branch.as_str(), "octocat/add-a-dark-mode-toggle");
+    assert_eq!(summary.name.as_str(), "Add dark mode toggle");
+    assert_eq!(summary.branch.as_str(), "octocat/add-dark-mode-toggle");
     assert!(summary.naming.provisional && !summary.naming.named && !summary.naming.placeholder);
     let Response::Workspace { summary, notices } = second else {
         panic!("{second:?}");
     };
     assert_eq!(notices, [Notice::NameKept]);
-    assert_eq!(summary.name.as_str(), "Add a dark mode toggle");
+    assert_eq!(summary.name.as_str(), "Add dark mode toggle");
     let Response::Workspace { summary, notices } = after_user else {
         panic!("{after_user:?}");
     };
@@ -365,7 +365,7 @@ async fn the_first_prompt_names_a_cut_workspace_once() {
         &[
             "rev-parse",
             "--verify",
-            "refs/heads/octocat/add-a-dark-mode-toggle"
+            "refs/heads/octocat/add-dark-mode-toggle"
         ]
     ));
     daemon.close();
@@ -403,8 +403,8 @@ async fn an_issue_names_its_workspace_from_its_title() {
     .await;
 
     assert_eq!(summary.ownership, Ownership::Cut);
-    assert_eq!(summary.name.as_str(), "Fix the login page");
-    assert_eq!(summary.branch.as_str(), "octocat/fix-the-login-page");
+    assert_eq!(summary.name.as_str(), "Fix login page");
+    assert_eq!(summary.branch.as_str(), "octocat/fix-login-page");
     assert_eq!(missing, Err(Failure::IssueNotFound { number: 13 }));
     daemon.close();
 }

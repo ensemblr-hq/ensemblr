@@ -68,6 +68,77 @@ fn places(socket: &std::path::Path) -> ensemblr_core::paths::Places {
     }
 }
 
+/// A preview of the worktree file at `path`.
+fn file_preview(path: &str) -> Preview {
+    Preview::File {
+        workspace: workspace_id(1),
+        file: ensemblr_client::FileRef::Workspace {
+            path: ensemblr_core::RepoPath::parse(path).unwrap(),
+        },
+    }
+}
+
+/// A file read as `text`, `None` for a binary one.
+fn file_content(text: Option<&str>) -> Content {
+    Content::File {
+        answer: Box::new(ensemblr_client::TextAnswer {
+            hash: ensemblr_core::review::ContentHash::from_bytes([0x42; 20]),
+            text: text.map(str::to_owned),
+            bytes: 2048,
+            lines: 1,
+            truncated: false,
+            outside: false,
+            resolved: None,
+        }),
+        lines: text.map(|text| crate::model::review::text::Lines::new(text.into())),
+        root: None,
+    }
+}
+
+#[gpui::test]
+fn a_picture_file_shows_its_picture_and_an_svg_its_text_with_source_on(cx: &mut TestAppContext) {
+    let (_, review) = offline(cx);
+    let picture = |path: &str, text: Option<&str>, cx: &mut TestAppContext| {
+        let shown = format!("/w/{path}");
+        cx.new(|cx| {
+            let mut doc =
+                CodeDoc::offline(review.clone(), file_preview(path), file_content(text), cx);
+            doc.set_picture(shown.into());
+            doc
+        })
+    };
+    let png = picture("shot.png", None, cx);
+    let svg = picture("logo.svg", Some("<svg/>"), cx);
+    let text = cx.new(|cx| {
+        CodeDoc::offline(
+            review,
+            file_preview("notes.txt"),
+            file_content(Some("hi")),
+            cx,
+        )
+    });
+    png.read_with(cx, |doc, _| {
+        assert_eq!(
+            doc.shown_picture(false),
+            Some(std::path::Path::new("/w/shot.png"))
+        );
+        assert!(
+            doc.shown_picture(true).is_some(),
+            "a binary picture has no source"
+        );
+        assert!(!doc.picture_has_source());
+    });
+    svg.read_with(cx, |doc, _| {
+        assert!(doc.shown_picture(false).is_some());
+        assert!(
+            doc.shown_picture(true).is_none(),
+            "Source shows an SVG's text"
+        );
+        assert!(doc.picture_has_source());
+    });
+    text.read_with(cx, |doc, _| assert!(doc.shown_picture(false).is_none()));
+}
+
 #[gpui::test]
 fn every_row_is_one_item_of_the_list(cx: &mut TestAppContext) {
     let (_, review) = offline(cx);

@@ -38,7 +38,7 @@ async fn the_first_message_names_the_session_and_the_workspace_once() {
     assert_eq!(second.name.as_deref(), Some("Something else entirely"));
     assert_ne!(named.name, placeholder);
     assert!(
-        named.branch.as_str().contains("fix-the-parser"),
+        named.branch.as_str().ends_with("fix-parser"),
         "{}",
         named.branch
     );
