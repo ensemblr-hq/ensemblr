@@ -44,8 +44,6 @@ pub(crate) const FEWER_ATTACHMENTS: &str = "Show fewer";
 pub(crate) const DISMISS: &str = "Dismiss";
 /// A token's mark while the daemon stores it.
 pub(crate) const STORING: &str = "Attaching…";
-/// The name a pasted picture is attached under, before its extension.
-pub(crate) const PASTED_PICTURE: &str = "Pasted image";
 /// The tray's name for a long paste.
 pub(crate) const PASTED_TEXT: &str = "Pasted text.txt";
 
