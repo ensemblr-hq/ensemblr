@@ -151,7 +151,6 @@ pub(crate) struct CodeDoc {
     /// File mode shows those markers in place of the diff.
     showing_markers: bool,
     tasks: Vec<Task<()>>,
-    words_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -189,7 +188,6 @@ impl CodeDoc {
             markers: None,
             showing_markers: false,
             tasks: Vec::new(),
-            words_task: None,
             _subscriptions: subscriptions,
         };
         doc.load(cx);

@@ -239,7 +239,18 @@ impl EventEmitter<KeepPreview> for ReviewState {}
 impl ReviewState {
     /// The review side for `app`'s selection.
     pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
-        let subscriptions = vec![cx.observe(&app, |this, _, cx| this.reconcile(cx))];
+        let this = cx.weak_entity();
+        // Updated only when reconciling changes something: AppState
+        // notifies with every daemon update, and gpui-fast takes an update
+        // of an entity a notified view read, as a scrolled code surface is
+        // on every frame, for a change, and draws its rows afresh.
+        let subscriptions = vec![App::observe(cx, &app, move |_, cx| {
+            if let Some(this) = this.upgrade()
+                && this.read(cx).wants_reconcile(cx)
+            {
+                this.update(cx, Self::reconcile);
+            }
+        })];
         let mut state = Self {
             app,
             layout: None,
@@ -434,6 +445,32 @@ impl ReviewState {
         self.layout
             .as_ref()
             .is_some_and(|layout| layout.read(cx).saved().open.right_panel)
+    }
+
+    /// Whether [`Self::reconcile`] would change anything: the Workspace
+    /// shown, or a feed to start or stop, or All files to list.
+    fn wants_reconcile(&self, cx: &App) -> bool {
+        let workspace = Self::shown_workspace(self.app.read(cx));
+        if workspace != self.shown.workspace {
+            return true;
+        }
+        let Some(workspace) = workspace else {
+            return false;
+        };
+        let wants = |view: &PanelView| {
+            let checks = self.panel_open(cx) && view.tab == PanelTab::Checks;
+            !self
+                .follows
+                .changes
+                .as_ref()
+                .is_some_and(|(followed, _)| *followed == view.source)
+                || self.follows.review.is_none()
+                || checks != self.follows.checks.is_some()
+                || (view.tab == PanelTab::AllFiles && !view.tree.has(None))
+        };
+        self.views
+            .get(&workspace)
+            .map_or_else(|| wants(&PanelView::default()), wants)
     }
 
     /// Starts and stops the feeds for what shows now: Changes and Review

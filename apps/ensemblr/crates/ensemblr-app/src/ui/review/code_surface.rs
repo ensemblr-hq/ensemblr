@@ -75,8 +75,15 @@ impl CodeSurface {
             cx.observe(&review, |_, _, cx| cx.notify()),
         ];
         let weak = doc.downgrade();
+        // The words' ask waits here, not in the doc: the wheel leaves it be.
+        let mut words: Option<gpui::Task<()>> = None;
         doc.read(cx).list().set_scroll_handler(move |event, _, cx| {
-            let _gone = weak.update(cx, |doc, cx| doc.scrolled(event.visible_range.clone(), cx));
+            if let Some(doc) = weak.upgrade()
+                && let Some(task) = CodeDoc::scrolled(&doc, event.visible_range.clone(), cx)
+            {
+                // A newer scroll drops the last one before it asks.
+                let _dropped = words.replace(task);
+            }
         });
         review.update(cx, |review, _| review.set_active(&doc));
         Self {

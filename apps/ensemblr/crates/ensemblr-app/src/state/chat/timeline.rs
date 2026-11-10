@@ -675,12 +675,21 @@ impl SessionTimeline {
         let this = cx.weak_entity();
         self.list.set_scroll_handler(move |event, _, cx| {
             // The list is borrowed while it calls this: the timeline only
-            // notes the event here and reads pages later.
-            let _gone = this.update(cx, |timeline, cx| timeline.scrolled(event, cx));
+            // notes the event here and reads pages later. Updated only when
+            // the event changes what it notes: gpui-fast takes a wheel that
+            // updated an entity for a change, and draws the rows again
+            // rather than scrolling the ones it drew.
+            if let Some(timeline) = this.upgrade()
+                && timeline.read(cx).scroll_changes(event)
+            {
+                timeline.update(cx, |timeline, cx| timeline.scrolled(event, cx));
+            }
         });
     }
 
-    fn scrolled(&mut self, event: &ListScrollEvent, cx: &mut Context<'_, Self>) {
+    /// The window's rows `event` shows, and whether the timeline follows
+    /// the bottom after it.
+    fn scroll_view(&self, event: &ListScrollEvent) -> (Range<usize>, bool) {
         let lead = usize::from(self.shown.older);
         let rows = self.window.rows().len();
         let start = event.visible_range.start.saturating_sub(lead).min(rows);
@@ -689,9 +698,20 @@ impl SessionTimeline {
             .end
             .saturating_sub(lead)
             .clamp(start, rows);
-        self.visible = Some(start..end);
-        self.stalled = false;
         let following = !event.is_scrolled && self.window.attached();
+        (start..end, following)
+    }
+
+    /// Whether `event` changes what [`Self::scrolled`] notes.
+    fn scroll_changes(&self, event: &ListScrollEvent) -> bool {
+        let (visible, following) = self.scroll_view(event);
+        self.stalled || self.visible.as_ref() != Some(&visible) || following != self.following
+    }
+
+    fn scrolled(&mut self, event: &ListScrollEvent, cx: &mut Context<'_, Self>) {
+        let (visible, following) = self.scroll_view(event);
+        self.visible = Some(visible);
+        self.stalled = false;
         if following != self.following {
             self.following = following;
             if following {
