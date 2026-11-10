@@ -366,6 +366,16 @@ const EXTRA: &[(&str, &[u8])] = &[
         "icons/arrow-right-left.svg",
         include_bytes!("../assets/icons/arrow-right-left.svg"),
     ),
+    // A merged pull request's Continue, and a deployment preview no known
+    // provider hosts.
+    (
+        "icons/fast-forward.svg",
+        include_bytes!("../assets/icons/fast-forward.svg"),
+    ),
+    (
+        "icons/globe.svg",
+        include_bytes!("../assets/icons/globe.svg"),
+    ),
     (
         "icons/square-kanban.svg",
         include_bytes!("../assets/icons/square-kanban.svg"),

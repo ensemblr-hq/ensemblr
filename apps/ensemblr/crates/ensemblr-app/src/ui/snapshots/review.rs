@@ -1,7 +1,9 @@
 //! Builder C's scenes (plan §3.5): the right panel's three tabs (All files
 //! with folders open, Changes flat and by folder with every status and the
-//! Conflicts group, Checks running, failing, ready, refresh-failed, with no
-//! pull request and with gh missing), the diff unified and split with
+//! Conflicts group, Checks running, failing, ready, merged, refresh-failed,
+//! with no pull request, with gh missing and while an agent works), a
+//! missing worktree's banner,
+//! the diff unified and split with
 //! threads, a composer and a resolved thread, File mode, the Markdown
 //! preview with its frontmatter and the Outside workspace badge, a pasted
 //! picture taller than the surface, shrunk to fit, the merge
@@ -57,6 +59,11 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("review-checks-ready", |c, w, cx| {
             checks(c, w, cx, data::checks(PrPill::Ready))
         }),
+        scene("review-checks-merged", |c, w, cx| {
+            checks(c, w, cx, data::merged())
+        }),
+        scene("review-checks-agents-working", agents_working),
+        scene("review-missing-worktree", missing_worktree),
         scene("review-checks-refresh-failed", |c, w, cx| {
             checks(c, w, cx, data::refresh_failed())
         }),
@@ -113,7 +120,19 @@ fn window(
     window: &mut Window,
     cx: &mut App,
 ) -> (Entity<MainWindow>, Entity<ReviewState>) {
-    let app = cx.new(|_| fixtures::crowded());
+    window_of(fixtures::crowded(), chrome, panel, tab, window, cx)
+}
+
+/// [`window`] over `app`.
+fn window_of(
+    app: crate::state::app::AppState,
+    chrome: Chrome,
+    panel: bool,
+    tab: PanelTab,
+    window: &mut Window,
+    cx: &mut App,
+) -> (Entity<MainWindow>, Entity<ReviewState>) {
+    let app = cx.new(|_| app);
     let fits = both_fit(window);
     let layout = cx.new(|_| Layout::in_memory());
     layout.update(cx, |layout, cx| {
@@ -216,18 +235,56 @@ fn changes_empty(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
     main.into()
 }
 
+/// The Checks tab over `checks`, no agent at work in the Workspace, so
+/// the title band's PR band shows its buttons.
 fn checks(
     chrome: Chrome,
     w: &mut Window,
     cx: &mut App,
     checks: ensemblr_client::ChecksView,
 ) -> AnyView {
-    let (main, review) = window(chrome, true, PanelTab::Checks, w, cx);
+    checks_in(fixtures::idle_selected(), chrome, w, cx, checks)
+}
+
+/// A ready PR while the Workspace's agent works: a spinner holds the PR
+/// band's action.
+fn agents_working(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    checks_in(
+        fixtures::crowded(),
+        chrome,
+        w,
+        cx,
+        data::checks(PrPill::Ready),
+    )
+}
+
+/// The Checks tab of `app`'s selected Workspace over `checks`.
+fn checks_in(
+    app: crate::state::app::AppState,
+    chrome: Chrome,
+    w: &mut Window,
+    cx: &mut App,
+    checks: ensemblr_client::ChecksView,
+) -> AnyView {
+    let (main, review) = window_of(app, chrome, true, PanelTab::Checks, w, cx);
     review.update(cx, |review, cx| {
         review.receive_changes(data::quiet_changes(), cx);
         review.receive_checks(Box::new(checks), cx);
     });
     main.into()
+}
+
+/// The selected Workspace's worktree gone: the banner over the chat tabs,
+/// the hairline under it, and its pull request's band still in the title
+/// band.
+fn missing_worktree(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    checks_in(
+        fixtures::missing_worktree(),
+        chrome,
+        w,
+        cx,
+        data::checks(PrPill::Checking),
+    )
 }
 
 /// A surface scene: the window, its panel as `panel` says on Changes,

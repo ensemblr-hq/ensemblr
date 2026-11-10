@@ -1,7 +1,7 @@
 //! What each daemon notice code says (phase 7, Builder B): what went
 //! differently from what was asked, without failing. One arm per code.
 
-use ensemblr_client::{KeptBecause, Notice, RefreshSkip};
+use ensemblr_client::{ForkedBecause, KeptBecause, Notice, RefreshSkip};
 
 /// What `notice` says, in a toast.
 pub(crate) fn of(notice: &Notice) -> String {
@@ -29,7 +29,22 @@ pub(crate) fn of(notice: &Notice) -> String {
                 .to_owned()
         }
         Notice::NameKept => "The Workspace kept its name.".to_owned(),
+        Notice::ForkedFromHead { reason } => format!(
+            "The new branch starts from this one and keeps the previous base: {}.",
+            forked_because(*reason)
+        ),
         Notice::Settings(notice) => super::settings::notice(notice),
+    }
+}
+
+/// Why Continue kept the previous base.
+const fn forked_because(reason: ForkedBecause) -> &'static str {
+    match reason {
+        ForkedBecause::BaseUnresolved => "the base branch couldn't be fetched",
+        ForkedBecause::Diverged => "the branch holds commits the merged PR doesn't",
+        ForkedBecause::ReplayConflicted => {
+            "the commits made after the PR's head conflicted with the new base"
+        }
     }
 }
 

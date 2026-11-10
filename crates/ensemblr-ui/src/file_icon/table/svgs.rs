@@ -69,6 +69,7 @@ pub(in crate::file_icon) const SVGS: &[Svg] = &[
     svg!("jest"),
     svg!("next", light),
     svg!("vercel", light),
+    svg!("netlify", light),
     svg!("webpack"),
     svg!("docker"),
     svg!("dependabot"),

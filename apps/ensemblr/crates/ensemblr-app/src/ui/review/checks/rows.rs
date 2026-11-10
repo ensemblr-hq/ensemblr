@@ -37,7 +37,7 @@ mod details;
 mod head;
 mod thread;
 
-pub(crate) use head::{compact, pinned};
+pub(crate) use head::head;
 
 /// The fields rows draw.
 pub(super) struct Inputs<'a> {

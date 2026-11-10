@@ -297,6 +297,17 @@ pub(crate) fn checks(pill: PrPill) -> ChecksView {
     checks
 }
 
+/// Merged, the worktree still on its head with nothing uncommitted (so the
+/// band has no ⋮), its preview on Vercel.
+pub(crate) fn merged() -> ChecksView {
+    let mut checks = checks(PrPill::Merged);
+    checks.git.uncommitted = 0;
+    checks.git.unpushed = 0;
+    checks.git.head = checks.pr.as_ref().map(|pr| pr.head);
+    checks.deployment = Some("https://ensemblr-git-phil-review-diff.vercel.app".to_owned());
+    checks
+}
+
 /// Ready, but GitHub couldn't be asked for 14 minutes.
 pub(crate) fn refresh_failed() -> ChecksView {
     let mut checks = checks(PrPill::Open);

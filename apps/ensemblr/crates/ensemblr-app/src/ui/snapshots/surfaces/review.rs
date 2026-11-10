@@ -58,7 +58,8 @@ pub(super) fn scenes() -> Vec<Surface> {
             d.click_below("changes-source", 49.);
         }),
         // The snapshot has no daemon, so the summary can't be made: the
-        // dialog closes and the reason shows under Merge… with Try again.
+        // dialog closes and the reason shows at the Checks tab's top with
+        // Try again.
         surface("surface-review-merge", on("review-checks-ready"), |d| {
             d.click("pr-merge");
         }),

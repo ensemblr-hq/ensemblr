@@ -21,6 +21,8 @@ pub enum Tone {
     Failed,
     /// Finished.
     Finished,
+    /// A merged pull request: Ensemblr 0.2's purple.
+    Merged,
 }
 
 /// How strongly a tone's ink tints its fill.
@@ -40,6 +42,7 @@ pub fn colors(tone: Tone, cx: &App) -> (Hsla, Hsla) {
         Tone::Needs => hues.attention_text,
         Tone::Failed => hues.failed_text,
         Tone::Finished => hues.finished_text,
+        Tone::Merged => hues.merged,
     };
     (ink.opacity(TINT), ink)
 }

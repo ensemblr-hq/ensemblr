@@ -10,7 +10,7 @@ use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
-    div, px,
+    Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
@@ -75,10 +75,14 @@ pub(super) fn cover(busy: Busy, cx: &App) -> impl IntoElement {
 }
 
 /// The banner over the centre while `workspace`'s worktree is gone:
-/// Restore, the one action, and Archive as an icon.
+/// Restore, the one action, in the neutral primary, and Archive as an
+/// icon. It keeps the same room
+/// above and below it, and the hairline under it is the chat tab strip's
+/// top edge while it shows.
 pub(super) fn missing(
     app: &Entity<AppState>,
     workspace: WorkspaceId,
+    window: &Window,
     cx: &App,
 ) -> impl IntoElement {
     let (restore, archive) = (app.clone(), app.clone());
@@ -94,9 +98,8 @@ pub(super) fn missing(
                 .font_weight(FontWeight::MEDIUM)
                 .child(words::MISSING),
         )
-        .child(
+        .child(crate::ui::review::parts::neutral_primary(
             Button::new("missing-restore")
-                .primary()
                 .dense()
                 .flex_none()
                 .label(crate::strings::commands::label(CommandId::RestoreWorkspace))
@@ -104,7 +107,9 @@ pub(super) fn missing(
                 .on_click(move |_, window, cx| {
                     handlers::run(CommandId::RestoreWorkspace, &restore, workspace, window, cx);
                 }),
-        )
+            true,
+            cx,
+        ))
         .child(
             Button::new("missing-archive")
                 .ghost()
@@ -116,9 +121,6 @@ pub(super) fn missing(
                     handlers::run(CommandId::ArchiveWorkspace, &archive, workspace, window, cx);
                 }),
         );
-    div()
-        .flex_none()
-        .px_3()
-        .pt_2()
+    crate::ui::review::parts::hairline_bottom(div().flex_none().px_3().py_2(), window, cx)
         .child(crate::ui::review::parts::failed_banner(body, cx))
 }

@@ -44,6 +44,17 @@ pub struct Hues {
     pub diff_add: Hsla,
     /// A diff's removed side.
     pub diff_remove: Hsla,
+    /// A merged pull request, Ensemblr 0.2's purple: its band, chip and
+    /// words. The same in every palette, since its words and the merge
+    /// mark always say it too.
+    pub merged: Hsla,
+}
+
+/// The merged purple: `oklch(0.5 0.2 304)` in light mode, `oklch(0.76
+/// 0.19 304)` in dark mode, clipped to sRGB. Both read as text at 4.5:1
+/// on the chrome, the panel and the merged band's tint.
+const fn merged(dark: bool) -> u32 {
+    if dark { 0x00cc_8eff } else { 0x007d_37bd }
 }
 
 /// [`Hues`] as `0xrrggbb`, as the design language writes them.
@@ -152,6 +163,7 @@ impl Palette {
             finished_text: color(hex.finished_text),
             diff_add: color(hex.diff_add),
             diff_remove: color(hex.diff_remove),
+            merged: color(merged(dark)),
         }
     }
 
@@ -412,6 +424,28 @@ mod tests {
                             "{palette:?} {dark}: #{mark:06x} on #{surface:06x} is {ratio:.2}"
                         );
                     }
+                }
+            }
+        }
+    }
+
+    /// The merged purple is text: 4.5:1 on the panel's surface and the
+    /// chrome painted opaque, and on the merged band's 18% tint over each.
+    #[test]
+    fn the_merged_purple_reads_as_text_on_its_band() {
+        for dark in [false, true] {
+            let colors = ensemblr_colors(dark);
+            let ink = super::merged(dark);
+            for surface in [
+                hex_of(&colors, "background"),
+                hex_of(&colors, "sidebar.background"),
+            ] {
+                for under in [surface, super::mix(surface, ink, 18)] {
+                    let ratio = contrast(ink, under);
+                    assert!(
+                        ratio >= 4.5,
+                        "{dark}: #{ink:06x} on #{under:06x} is {ratio:.2}"
+                    );
                 }
             }
         }

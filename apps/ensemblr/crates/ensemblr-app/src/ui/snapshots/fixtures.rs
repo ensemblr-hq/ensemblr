@@ -303,6 +303,37 @@ pub(crate) fn crowded() -> AppState {
     welcome().selecting(workspace_id(SELECTED))
 }
 
+/// [`crowded`] with no agent at work in the selected Workspace, so its PR
+/// band shows its buttons rather than the agents' spinner.
+pub(crate) fn idle_selected() -> AppState {
+    selected_as(|_| {})
+}
+
+/// [`idle_selected`] with the selected Workspace's worktree gone: its
+/// banner over the chat tabs.
+pub(crate) fn missing_worktree() -> AppState {
+    selected_as(|workspace| workspace.state = ensemblr_client::WorkState::Missing)
+}
+
+/// [`crowded`] with the selected Workspace idle, then as `change` makes it.
+fn selected_as(change: impl Fn(&mut WorkspaceSummary)) -> AppState {
+    let selected = workspace_id(SELECTED);
+    with_workspaces(
+        workspaces()
+            .into_iter()
+            .map(|mut workspace| {
+                if workspace.id == selected {
+                    workspace.activity.mark = Mark::Idle;
+                    workspace.activity.running = 0;
+                    change(&mut workspace);
+                }
+                workspace
+            })
+            .collect(),
+    )
+    .selecting(selected)
+}
+
 /// [`crowded`] with nothing selected: the welcome screen beside the full
 /// sidebar.
 pub(crate) fn welcome() -> AppState {

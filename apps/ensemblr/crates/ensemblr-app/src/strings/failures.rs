@@ -65,6 +65,8 @@ fn refused(failure: &Failure) -> String {
         | Failure::NoLiveWorkspace
         | Failure::AlreadyArchived
         | Failure::NotArchived
+        | Failure::NotMerged
+        | Failure::UncommittedWouldBeOverwritten { .. }
         | Failure::CaptureFailed { .. }
         | Failure::ProjectHasWorkspaces { .. } => request(failure),
         Failure::NotARepository { .. }
@@ -154,6 +156,14 @@ fn request(failure: &Failure) -> String {
         Failure::NoLiveWorkspace => "That Workspace has no worktree.".to_owned(),
         Failure::AlreadyArchived => "That Workspace is archived already.".to_owned(),
         Failure::NotArchived => "That Workspace isn't archived.".to_owned(),
+        Failure::NotMerged => {
+            "That Workspace's PR hasn't merged, so there's nothing to continue from.".to_owned()
+        }
+        Failure::UncommittedWouldBeOverwritten { files } => format!(
+            "Continuing would overwrite uncommitted changes to {}. Commit or discard them, \
+             then continue again.",
+            named(files)
+        ),
         Failure::CaptureFailed { .. } => {
             "The Workspace's work couldn't be kept, so nothing was removed.".to_owned()
         }
@@ -161,6 +171,29 @@ fn request(failure: &Failure) -> String {
             format!("The Project still has {count} live Workspaces.")
         }
         _ => ANY.to_owned(),
+    }
+}
+
+/// How many files a toast names before it counts the rest.
+const NAMED_FILES: usize = 3;
+
+/// `files` in a sentence: up to [`NAMED_FILES`] of them, then how many
+/// more.
+fn named(files: &[ensemblr_core::RepoPath]) -> String {
+    let shown: Vec<&str> = files
+        .iter()
+        .take(NAMED_FILES)
+        .map(ensemblr_core::RepoPath::as_str)
+        .collect();
+    let rest = files.len().saturating_sub(NAMED_FILES);
+    match (shown.as_slice(), rest) {
+        ([], _) => "some files".to_owned(),
+        ([one], 0) => (*one).to_owned(),
+        (shown, 0) => match shown.split_last() {
+            Some((last, first)) => format!("{} and {last}", first.join(", ")),
+            None => String::new(),
+        },
+        (shown, rest) => format!("{} and {rest} more", shown.join(", ")),
     }
 }
 
@@ -299,5 +332,23 @@ mod tests {
         for failure in failures {
             assert_ne!(refused(&failure), ANY, "{failure:?}");
         }
+    }
+
+    #[test]
+    fn a_refused_continue_names_the_files_in_the_way() {
+        let path = |path: &str| ensemblr_core::RepoPath::parse(path).unwrap();
+        let two = Failure::UncommittedWouldBeOverwritten {
+            files: vec![path("src/a.rs"), path("README.md")],
+        };
+        assert!(
+            refused(&two).contains("to src/a.rs and README.md."),
+            "{}",
+            refused(&two)
+        );
+        let five = Failure::UncommittedWouldBeOverwritten {
+            files: ["a", "b", "c", "d", "e"].map(path).to_vec(),
+        };
+        assert!(refused(&five).contains("to a, b, c and 2 more."));
+        assert_ne!(refused(&Failure::NotMerged), ANY);
     }
 }

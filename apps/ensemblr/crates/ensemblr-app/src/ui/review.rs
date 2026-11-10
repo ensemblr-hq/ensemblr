@@ -22,8 +22,9 @@ pub(crate) mod markdown_preview;
 pub(crate) mod menus;
 pub(crate) mod palette;
 pub(crate) mod parts;
+pub(crate) mod pr_band;
 mod right_panel;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use right_panel::{RightPanel, agents_working};
+pub(crate) use right_panel::RightPanel;

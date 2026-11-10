@@ -1,6 +1,7 @@
 //! What is happening to a Workspace that the user has to wait out, as
-//! plain data: the daemon's `WorkState`, and the archive, restore or delete
-//! the user confirmed a moment ago whose answer hasn't come back. While it
+//! plain data: the daemon's `WorkState`, and the archive, restore, delete
+//! or continue the user confirmed a moment ago whose answer hasn't come
+//! back. While it
 //! is busy its rows and card say so with a spinner, the open Workspace is
 //! covered, and its commands wait; with its worktree gone, it offers
 //! Restore and Archive.
@@ -21,6 +22,9 @@ pub(crate) enum Busy {
     Restoring,
     /// It is being deleted.
     Deleting,
+    /// Its pull request merged, and it is moving onto a new branch from
+    /// its updated base (ADR 0156).
+    Continuing,
 }
 
 /// Where a Workspace stands for the views that show it.
