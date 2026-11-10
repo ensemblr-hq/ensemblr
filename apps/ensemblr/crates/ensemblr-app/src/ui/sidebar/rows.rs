@@ -37,6 +37,10 @@ use crate::strings::sidebar as words;
 /// The slot a header's chevron and a row's mark sit in, so names line up.
 pub(super) const SLOT: f32 = 14.;
 
+/// The room above each Workspace row: a notch more than the nav row's
+/// gap, so the two-line rows read apart.
+const WORKSPACE_GAP: f32 = ensemblr_ui::nav_row::GAP + 2.;
+
 /// What shows instead of the list, if anything: a skeleton while
 /// connecting, the empty sidebar, or no match. With no daemon the centre
 /// says what failed, with Retry, and the footer names it; on the Workspace
@@ -178,7 +182,7 @@ pub(super) fn row(
                 // A gap above each row, so neighbours' fills never touch;
                 // a Project's header keeps its larger gap above.
                 Some(row) => div()
-                    .pt(px(ensemblr_ui::nav_row::GAP))
+                    .pt(px(WORKSPACE_GAP))
                     .child(row.reachable_by(&focus).taking_focus())
                     .into_any_element(),
                 None => div().h(px(ROW_HEIGHT)).into_any_element(),
