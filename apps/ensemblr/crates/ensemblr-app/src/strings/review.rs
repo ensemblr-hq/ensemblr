@@ -134,6 +134,9 @@ pub(crate) fn label(command: ReviewCommand) -> &'static str {
 /// Mark Viewed's item on a file already viewed.
 pub(crate) const MARK_NOT_VIEWED: &str = "Mark Not Viewed";
 
+/// Keep Preview Tab Open's item in a row's menu, which opens that row.
+pub(crate) const KEEP_OPEN: &str = "Keep Open";
+
 /// What a review failure says, in a toast.
 pub(crate) fn failure(failure: &ReviewFailure) -> String {
     match failure {

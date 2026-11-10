@@ -2,7 +2,7 @@
 //! of 28 px rows, listed a page at a time as folders open; ignored
 //! entries dimmed; a large folder (`node_modules`) doesn't open by itself;
 //! a folder's unlisted rest is one "N more" row that lists the next page.
-//! A click opens a file, or a folder; a right click offers Attach to chat.
+//! A click opens a file, or a folder; a right click its menu (`menus`).
 
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;

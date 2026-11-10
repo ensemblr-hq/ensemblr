@@ -6,7 +6,7 @@
 
 use ensemblr_client::ClientError;
 use ensemblr_client::settings::{LaunchEnv, OpenTarget, OpenTargets};
-use ensemblr_core::WorkspaceId;
+use ensemblr_core::{RepoPath, WorkspaceId};
 use gpui::{Context, Entity, Subscription, Task};
 use gpui_component::menu::PopupMenu;
 
@@ -134,11 +134,13 @@ impl OpenIn {
         .detach();
     }
 
-    /// Opens `workspace` in the target at `index`, or in the primary: the
-    /// target becomes the primary. Resolves to the daemon's refusal, if any.
+    /// Opens `workspace`, or `path` inside it, in the target at `index`, or
+    /// in the primary: the target becomes the primary. Resolves to the
+    /// daemon's refusal, if any.
     pub(crate) fn open(
         &mut self,
         workspace: WorkspaceId,
+        path: Option<RepoPath>,
         index: Option<usize>,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<(), ClientError>> {
@@ -155,7 +157,8 @@ impl OpenIn {
         };
         self.primary = Some(target.clone());
         cx.notify();
-        let asked = io.run(async move { client.open_in(workspace, target, launch_env()).await });
+        let asked =
+            io.run(async move { client.open_in(workspace, path, target, launch_env()).await });
         cx.background_executor()
             .spawn(async move { asked.await.unwrap_or(Err(ClientError::Disconnected)) })
     }

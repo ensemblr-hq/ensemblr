@@ -177,9 +177,18 @@ pub(super) fn run(
         return;
     };
     match command {
-        SettingsCommand::OpenInPrimary => open_in::launch(&state, workspace, None, window, cx),
+        SettingsCommand::OpenInPrimary => {
+            open_in::launch(&state, workspace, None, None, window, cx);
+        }
         SettingsCommand::OpenInTarget(index) => {
-            open_in::launch(&state, workspace, Some(usize::from(index)), window, cx);
+            open_in::launch(
+                &state,
+                workspace,
+                None,
+                Some(usize::from(index)),
+                window,
+                cx,
+            );
         }
         SettingsCommand::OpenInMenu => open_in::show_menu(app, &state, workspace, window, cx),
         SettingsCommand::CopyWorkspacePath => open_in::copy_path(app, workspace, window, cx),

@@ -367,6 +367,23 @@ pub(crate) fn on_file(
     }
 }
 
+/// A row menu's Keep Open: `path` opened by `open`, Open Diff or Open
+/// File, then kept as a tab of its own rather than the preview tab.
+pub(crate) fn keep_open(
+    open: ReviewCommand,
+    review: &Entity<ReviewState>,
+    path: RepoPath,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    // With nothing opened, Keep would keep whatever preview is in front.
+    if review.read(cx).shown().workspace.is_none() {
+        return;
+    }
+    on_file(open, review, path, window, cx);
+    review.update(cx, |_, cx| cx.emit(KeepPreview));
+}
+
 /// Runs a thread command on `thread`.
 pub(crate) fn on_thread(
     command: ReviewCommand,

@@ -166,9 +166,10 @@ async fn tool_requests(
         SettingsRequest::ListOpenTargets { rescan } => open_in::list(shared, rescan).await,
         SettingsRequest::OpenIn {
             workspace,
+            path,
             target,
             launch,
-        } => open_in::open(shared, workspace, &target, launch).await,
+        } => open_in::open(shared, workspace, path.as_ref(), &target, launch).await,
         SettingsRequest::ListGhOwners => quick_start::owners(shared).await,
         SettingsRequest::ListGhRepositories { owner } => {
             quick_start::repositories(shared, owner).await

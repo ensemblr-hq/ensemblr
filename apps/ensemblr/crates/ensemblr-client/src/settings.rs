@@ -13,7 +13,7 @@ use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::paths::Places;
 use ensemblr_core::root::{RootInfo, RootVerdict};
 use ensemblr_core::setup::{CheckId, SetupReport};
-use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_core::{ProjectId, RepoPath, WorkspaceId};
 pub use ensemblr_protocol::settings::*;
 use ensemblr_protocol::{Notice, ProjectInfo, Request, Response, Update};
 
@@ -196,7 +196,8 @@ impl Client {
         })
     }
 
-    /// Opens `workspace`'s folder in `target`, which becomes the primary.
+    /// Opens `workspace`'s folder, or `path` inside it, in `target`, which
+    /// becomes the primary.
     ///
     /// # Errors
     ///
@@ -205,11 +206,13 @@ impl Client {
     pub async fn open_in(
         &self,
         workspace: WorkspaceId,
+        path: Option<RepoPath>,
         target: String,
         launch: LaunchEnv,
     ) -> Result<(), ClientError> {
         let request = SettingsRequest::OpenIn {
             workspace,
+            path,
             target,
             launch,
         };

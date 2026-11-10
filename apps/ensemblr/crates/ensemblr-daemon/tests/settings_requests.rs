@@ -54,6 +54,7 @@ async fn every_settings_request_is_answered() {
         SettingsRequest::ListOpenTargets { rescan: false },
         SettingsRequest::OpenIn {
             workspace,
+            path: None,
             target: "none.desktop".to_owned(),
             launch: LaunchEnv::default(),
         },

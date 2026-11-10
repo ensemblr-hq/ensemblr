@@ -379,7 +379,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     ),
     command(
         ReviewCommand::DiscardFile,
-        &[(MenuPlace::File, FILE_GROUP), (CHANGE_ROW, 2)],
+        &[(MenuPlace::File, FILE_GROUP), (CHANGE_ROW, 4)],
         Keys::None,
         Scope::Window,
     ),
@@ -388,12 +388,6 @@ pub(crate) const COMMANDS: &[Command] = &[
         &[(MenuPlace::File, FILE_GROUP)],
         Keys::None,
         Scope::Workspace,
-    ),
-    command(
-        ReviewCommand::KeepPreviewTabOpen,
-        &[(MenuPlace::File, FILE_GROUP)],
-        Keys::Global("shift-secondary-o"),
-        Scope::Window,
     ),
     command(
         ReviewCommand::ShowAllFiles,
@@ -451,7 +445,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     ),
     command(
         ReviewCommand::ToggleViewed,
-        &[(MenuPlace::View, VIEW_DIFF), (CHANGE_ROW, 2)],
+        &[(MenuPlace::View, VIEW_DIFF), (CHANGE_ROW, 3)],
         Keys::None,
         Scope::Window,
     ),
@@ -485,15 +479,28 @@ pub(crate) const COMMANDS: &[Command] = &[
         Keys::None,
         Scope::Window,
     ),
+    // A Changes row opens the file beside Open in ▸, its diff being its
+    // View; All files has only the file.
     command(
         ReviewCommand::OpenFile,
-        &[(CHANGE_ROW, 0), (FILE_ROW, 0)],
+        &[(CHANGE_ROW, 2), (FILE_ROW, 0)],
         Keys::None,
+        Scope::Window,
+    ),
+    // After both Opens: in a row's menu, Keep Open follows the one it keeps.
+    command(
+        ReviewCommand::KeepPreviewTabOpen,
+        &[
+            (MenuPlace::File, FILE_GROUP),
+            (CHANGE_ROW, 0),
+            (FILE_ROW, 0),
+        ],
+        Keys::Global("shift-secondary-o"),
         Scope::Window,
     ),
     command(
         ReviewCommand::CopyPath,
-        &[(CHANGE_ROW, 3), (FILE_ROW, 2)],
+        &[(CHANGE_ROW, 2), (FILE_ROW, 2)],
         Keys::None,
         Scope::Window,
     ),
