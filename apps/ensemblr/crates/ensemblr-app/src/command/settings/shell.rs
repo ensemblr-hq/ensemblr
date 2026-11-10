@@ -139,7 +139,8 @@ pub(crate) fn open_repo(
     show(app, route, cx);
 }
 
-/// Shows `project`'s Repository settings, from its header's menu.
+/// Shows `project`'s Repository settings, from its header's menu or its
+/// header's settings button.
 pub(crate) fn open_project_settings(app: &Entity<AppState>, project: ProjectId, cx: &mut App) {
     let route = Route {
         pane: SettingsPane::RepoEnvironment,

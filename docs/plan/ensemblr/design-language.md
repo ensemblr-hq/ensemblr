@@ -442,7 +442,8 @@ button that filters workspaces. Then **Board**, **History**, **Needs you** (bell
 text 600, ⌘J; hidden at 0). Then the Projects, virtualized:
 
 - Project header, 28: chevron, name 13/600, workspace count 12 secondary only while folded over
-  at least one Workspace; + on hover.
+  at least one Workspace; +. On hover, Repository settings (gear) and Create Workspace from…
+  (link) sit before the + on the hover fill, which fades in over the name's end and the count.
 - Pinned group above the projects; the pin glyph shows on hover only.
 - Workspace row, 44, Concierge's row shape (`rounded_md`, 7% selected, 4.2% hover), laid out as
   Ensemblr 0.2's: line 1 the mark, the name on one line (13/500, 600 selected; unread is the accent

@@ -9,6 +9,7 @@
 
 pub(crate) mod dialogs;
 mod footer;
+mod header_actions;
 mod keys;
 pub(crate) mod menu;
 pub(crate) mod nav;

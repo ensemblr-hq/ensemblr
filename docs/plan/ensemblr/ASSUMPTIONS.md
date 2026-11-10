@@ -19,6 +19,12 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-10 · A Project header's settings and Create from… on hover (TSC-312)
+- **Decision:** While the pointer or the keyboard is on a Project header, two buttons show before its +: Repository settings (gear) and Create Workspace from… (link), as in 0.2. They sit on the header's hover fill, which fades in over the name's end and the count the way a Workspace row's pin and menu do, so a header at rest looks as it did. A header the keyboard is on now takes the hover fill, as a Workspace row does. The + stays visible at rest.
+- **Why:** the user asked for 0.2's hover buttons back and sent a screenshot of them. Laying the buttons out in the header's row would have pushed the folded count away from the name and shortened every name at rest. The link icon matches the screenshot; the header menu's Create from… item keeps its branch icon.
+- **How to undo:** `apps/ensemblr/crates/ensemblr-app/src/ui/sidebar/header_actions.rs` and its call in `project_header` in `rows.rs`. Ten minutes.
+- **ADR:** none.
+
 ### 2026-11-10 · The daemon's git and gh use the login shell's SSH agent (TSC-312)
 - **Decision:** The daemon asks the user's login shell for `SSH_AUTH_SOCK` and `SSH_AGENT_PID` once, when it starts. Every git, gh and archive process it starts then gets them, and so do the terminals unless a layer sets its own. If the shell names no socket, the daemon's agent stays.
 - **Why:** the app's systemd unit starts the daemon with the desktop session's agent. On a NixOS machine with gpg-agent's SSH support that is gpg-agent, which asks for the key's passphrase whenever its cache expires, while the shell's agent (keychain) holds the key unlocked and the Sessions and terminals already use it. Creating a Workspace, pushing or syncing the base after a merge could each bring up a pinentry dialog, and `NO_ASKPASS` can't stop it because the dialog is the agent's. Ensemblr 0.2 ran its own git and gh with the login shell's environment. Copying that whole environment was the other option, but it would also bring the shell's `GIT_*` variables into the daemon's git.
