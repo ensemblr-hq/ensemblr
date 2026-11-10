@@ -17,7 +17,7 @@ Speed is why Ensemblr is being rewritten. Once several agents run at once, Ensem
 | Cold start | window interactive within 500 ms with the daemon running; daemon ready within 200 ms |
 | Idle, window visible, nothing streaming | at most 1% of one core, app and daemon together |
 | CPU during the scenario | daemon at most 50%, app at most 60% of one core |
-| Memory with 50 sessions loaded | daemon at most 250 MB, app at most 400 MB resident |
+| Memory with 50 sessions loaded | daemon at most 250 MB, app at most 600 MB resident (raised by ADR 0151) |
 | Memory over a 30-minute soak after warm-up | grows at most 5% |
 | Daemon to app update latency | p99 at most 20 ms |
 

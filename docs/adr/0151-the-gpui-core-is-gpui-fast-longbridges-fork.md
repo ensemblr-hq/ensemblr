@@ -30,6 +30,10 @@ A linker map of a debug Concierge build shows what reaches the binary from `gpui
 
 A view that reads anything GPUI does not track must be notified, as a cached view already had to be. The shared clock is an entity whose tick notifies the views that read the time (`crates/ensemblr-ui/src/clock.rs`). Writing a global does not schedule a frame, and an entity updated or notified while a window draws counts as changed on every frame. So a canvas in prepaint reads before it writes and writes only when the value differs, and nothing updates an entity or a global on every frame. `docs/gpui.md` has the details and the places we changed.
 
+### The app's memory budget
+
+Retained views and retained layout stay in memory between frames. Under ADR 0108's 50-session scenario the app peaks at about 510 MB resident on `gpui-fast`, against 355 MB on `gpui-pre` 0.3.12 with the same code, so the extra 150 MB or so is the fork's. Most of it comes with the bench's diff steps. ADR 0108's budget for the app moves from 400 MB to 600 MB. The daemon's 250 MB and the 5% growth limit over the soak stay as they were.
+
 ## Considered options
 
 - Stay on stock `gpui-pre`. Nothing new to trust and nothing to change, but every frame keeps building the whole tree. It stays the fallback: dropping the `gpui-fast` feature returns to it.
