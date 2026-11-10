@@ -19,6 +19,12 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-10 · The daemon's git and gh use the login shell's SSH agent (TSC-312)
+- **Decision:** The daemon asks the user's login shell for `SSH_AUTH_SOCK` and `SSH_AGENT_PID` once, when it starts. Every git, gh and archive process it starts then gets them, and so do the terminals unless a layer sets its own. If the shell names no socket, the daemon's agent stays.
+- **Why:** the app's systemd unit starts the daemon with the desktop session's agent. On a NixOS machine with gpg-agent's SSH support that is gpg-agent, which asks for the key's passphrase whenever its cache expires, while the shell's agent (keychain) holds the key unlocked and the Sessions and terminals already use it. Creating a Workspace, pushing or syncing the base after a merge could each bring up a pinentry dialog, and `NO_ASKPASS` can't stop it because the dialog is the agent's. Ensemblr 0.2 ran its own git and gh with the login shell's environment. Copying that whole environment was the other option, but it would also bring the shell's `GIT_*` variables into the daemon's git.
+- **How to undo:** `adopt_login_agent` and `ssh_agent` in `apps/ensemblr/crates/ensemblr-daemon/src/spawn.rs`, the call in `daemon.rs`, `Config::ssh_agent`, and the `agent` parameter of `build` in `terminals/env.rs`. Half an hour.
+- **ADR:** none.
+
 ### 2026-11-10 · Archiving stops the Workspace's agents (TSC-312)
 - **Decision:** Archiving or deleting a Workspace stops its Sessions' Harnesses without closing them, cancels its compute-queue jobs, and only then removes the worktree. An agent mid-turn loses that turn and resumes after a restore.
 - **Why:** `short-names` broke because its agent's build kept writing `target/` while git removed the worktree. Refusing to archive while an agent works would block archive-on-merge, which runs when a merge is noticed; closing the Sessions would end every chat tab of a restored Workspace.

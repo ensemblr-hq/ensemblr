@@ -42,6 +42,7 @@ fn a_terminal_gets_the_reserved_variables_and_none_of_the_daemons_own() {
         &BTreeMap::new(),
         Some("/login/bin".into()),
         OsStr::new("/daemon/bin"),
+        &[],
         reserved(),
     );
 
@@ -60,11 +61,39 @@ fn a_layer_sets_what_it_names_but_never_a_reserved_variable() {
         (PORT.to_owned(), "1".to_owned()),
     ]);
 
-    let env = build(&variables, None, OsStr::new("/daemon/bin"), reserved());
+    let env = build(&variables, None, OsStr::new("/daemon/bin"), &[], reserved());
 
     assert_eq!(value(&env, "PORT_HINT"), Some(OsStr::new("1")));
     assert_eq!(value(&env, PORT), Some(OsStr::new("41007")));
     assert_eq!(value(&env, "PATH"), Some(OsStr::new("/daemon/bin")));
+}
+
+#[test]
+fn a_terminal_gets_the_login_shells_ssh_agent_unless_a_layer_names_one() {
+    let agent: Vec<Var> = vec![
+        ("SSH_AUTH_SOCK".into(), Some("/agent.sock".into())),
+        ("SSH_AGENT_PID".into(), None),
+    ];
+    let named = BTreeMap::from([("SSH_AUTH_SOCK".to_owned(), "/mine.sock".to_owned())]);
+
+    let env = build(
+        &BTreeMap::new(),
+        None,
+        OsStr::new("/daemon/bin"),
+        &agent,
+        reserved(),
+    );
+    let overridden = build(&named, None, OsStr::new("/daemon/bin"), &agent, reserved());
+
+    assert_eq!(
+        value(&env, "SSH_AUTH_SOCK"),
+        Some(OsStr::new("/agent.sock"))
+    );
+    assert!(removed(&env, "SSH_AGENT_PID"));
+    assert_eq!(
+        value(&overridden, "SSH_AUTH_SOCK"),
+        Some(OsStr::new("/mine.sock"))
+    );
 }
 
 /// A fake login shell in `root` that counts its runs and says its `PATH`
@@ -93,7 +122,7 @@ async fn a_path_in_any_layer_even_empty_keeps_the_login_shell_from_starting() {
     let set = BTreeMap::from([("PATH".to_owned(), String::new())]);
 
     let login = unless_set(&set, || paths.get(&shell, root.path())).await;
-    let env = build(&set, login, OsStr::new("/daemon/bin"), reserved());
+    let env = build(&set, login, OsStr::new("/daemon/bin"), &[], reserved());
 
     assert_eq!(value(&env, "PATH"), Some(OsStr::new("")));
     assert_eq!(runs(&counted), 0);

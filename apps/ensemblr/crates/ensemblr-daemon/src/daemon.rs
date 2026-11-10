@@ -105,6 +105,13 @@ impl Daemon {
                 return Err(error);
             }
         };
+        // The login shell's startup files are the user's: only a daemon that
+        // runs their own programs starts it. Off the start's path, as it can
+        // take seconds.
+        if shared.config.harnesses {
+            let config = shared.config.clone();
+            tokio::spawn(async move { crate::spawn::adopt_login_agent(&config).await });
+        }
         let (stopping, stopping_receiver) = watch::channel(false);
         let stop = Arc::new(watch::channel(false).0);
         let server = Server {

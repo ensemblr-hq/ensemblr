@@ -78,10 +78,7 @@ impl fmt::Debug for Located {
 ///
 /// [`LocateError::NotFound`] when none of those has an executable `name`.
 pub async fn locate_program(name: &str) -> Result<Located, LocateError> {
-    let shell = env::var_os("SHELL")
-        .filter(|shell| !shell.is_empty())
-        .map_or_else(|| PathBuf::from(DEFAULT_SHELL), PathBuf::from);
-    let environment = login_environment(&shell, SHELL_TIMEOUT).await;
+    let environment = user_login_environment().await;
     tracing::debug!(
         variables = environment.len(),
         "read the login shell's environment"
@@ -140,6 +137,17 @@ pub async fn find_quickly(name: &str) -> Option<PathBuf> {
         .filter(|directory| directory.is_absolute())
         .collect();
     find_executable(name, &directories).await
+}
+
+/// The environment the user's login shell, `SHELL`'s, sets up, as
+/// [`locate_program`] reads it: the whole of it, else its `PATH` alone,
+/// else nothing when the shell won't say in time. The values can be
+/// secrets.
+pub async fn user_login_environment() -> Vec<(OsString, OsString)> {
+    let shell = env::var_os("SHELL")
+        .filter(|shell| !shell.is_empty())
+        .map_or_else(|| PathBuf::from(DEFAULT_SHELL), PathBuf::from);
+    login_environment(&shell, SHELL_TIMEOUT).await
 }
 
 /// The login shell's environment, or its `PATH` alone when it ran but

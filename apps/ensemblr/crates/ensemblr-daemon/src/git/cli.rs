@@ -328,7 +328,9 @@ pub(crate) enum FetchFailed {
 /// the fetch instead of opening a passphrase dialog. Every fetch runs in
 /// the background, for a base refresh or a handover, never because the
 /// user asked for one. Not in `spawn::QUIET`: terminals strip those, and a
-/// terminal keeps the user's own `GIT_ASKPASS`.
+/// terminal keeps the user's own `GIT_ASKPASS`. An agent's own dialog,
+/// such as gpg-agent's pinentry, isn't ssh's to stop: what keeps git off
+/// that one is `spawn::adopt_login_agent`.
 const NO_ASKPASS: [(&str, &str); 2] = [("GIT_ASKPASS", ""), ("SSH_ASKPASS_REQUIRE", "never")];
 
 /// The `git fetch` of `branch` from `remote` into its remote-tracking ref.
