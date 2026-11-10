@@ -103,8 +103,9 @@ pub(crate) fn change_mark(status: &ChangeStatus, cx: &App) -> Icon {
 }
 
 /// A file's path in mono: in a flat list its folder in the meta ink, cut
-/// with an ellipsis at its end, then its name in full in the foreground;
-/// `folder` none, the name alone. A deleted file is struck through.
+/// with an ellipsis at its end, then its name in the foreground, cut too
+/// only once the folder is gone; `folder` none, the name alone. A deleted
+/// file is struck through.
 pub(crate) fn path_cell(folder: Option<&str>, name: &str, deleted: bool, cx: &App) -> Div {
     h_flex()
         .flex_1()
@@ -122,8 +123,13 @@ pub(crate) fn path_cell(folder: Option<&str>, name: &str, deleted: bool, cx: &Ap
             )
         })
         .child(
+            // Never shrinks, so the folder gives way first, but no wider
+            // than the cell, so a long name ends in an ellipsis rather than
+            // running under the row's numbers.
             div()
                 .flex_none()
+                .max_w_full()
+                .truncate()
                 .text_color(cx.theme().foreground)
                 .child(name.to_owned()),
         )
