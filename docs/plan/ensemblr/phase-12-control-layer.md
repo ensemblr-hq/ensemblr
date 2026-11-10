@@ -36,7 +36,7 @@ Agents drive Ensemblr through the same tools they use today, from all three Harn
   - Plan Mode denials come from `ensemblr-policy`.
 - **Guardrails.** Start from 0.2's defaults, configurable in `config.json`:
   - depth 2;
-  - 20 spawns per root tree for its lifetime, and 10 a minute;
+  - no lifetime cap on spawns per root tree unless `config.json` sets one (ADR 0157; 0.2 had 20), and 10 a minute;
   - 8 terminals open at once, and 10 starts a minute;
   - 6 queued jobs, and 20 enqueues a minute;
   - 10 Concierge messages a session, and 3 a minute;
