@@ -8,7 +8,6 @@
 //! is its file's name, italic until kept; a double click keeps it.
 
 use ensemblr_core::SessionId;
-use ensemblr_core::activity::Mark;
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
@@ -30,7 +29,7 @@ use super::{PreviewFacts, TabFacts, TabStrip};
 use crate::model::chat::TabKey;
 use crate::state::chat::tabs::TabsModel;
 use crate::strings::chat::tabs as words;
-use crate::ui::status_mark::tab_icon;
+use crate::ui::status_mark::{TAB_ICON, tab_icon};
 
 /// The widest a name in "N more" gets before it is cut short.
 const MORE_LABEL: f32 = 256.;
@@ -224,14 +223,10 @@ pub(super) fn preview_tab(
         .debug_selector(move || format!("preview-tab-{at}"))
         .w(px(shown_width(facts.width, active)))
         .aria_label(words::preview(&facts.label, facts.kept))
-        .child(tab_icon(
-            Icon::new(ensemblr_ui::file_icon::file_at(std::path::Path::new(
-                &*facts.path,
-            ))),
-            Mark::Idle,
-            ink(active, cx),
-            cx,
-        ))
+        .child(
+            ensemblr_ui::file_icon::file_at(std::path::Path::new(&*facts.path))
+                .render(px(TAB_ICON)),
+        )
         .child(
             // Italic until kept: the next file opened takes its place.
             tab_strip::label(facts.label.clone(), active, cx)

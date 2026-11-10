@@ -19,7 +19,7 @@ use gpui::{
     UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use gpui_component::input::{Input, InputEvent, InputState, MoveDown, MoveUp};
-use gpui_component::{ActiveTheme as _, Icon, WindowExt as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 
 use super::{commands, parts};
 use crate::command::review::ReviewCommand;
@@ -225,7 +225,7 @@ impl FileSearch {
                 row.hover(|style| style.bg(parts::hover_fill(cx)))
             })
             .when(!found.dir, gpui::Styled::cursor_pointer)
-            .child(Icon::new(icon).size_3p5())
+            .child(icon.render(px(14.)))
             .child(
                 div()
                     .min_w_0()

@@ -4,7 +4,6 @@
 //! `prompt-links` scene: prompts whose links are live.
 
 use ensemblr_ui::timeline::{Changes, Entry, FileLines, FileTile, Line, TileChange, TileKind};
-use gpui::assets::IconName as Lucide;
 
 use super::fixtures::{self, chart, line};
 
@@ -38,8 +37,9 @@ fn picture(n: usize, name: &str) -> FileTile {
     )
 }
 
-/// A file that isn't a picture.
-fn file(name: &str, detail: &str, icon: Lucide) -> FileTile {
+/// A file that isn't a picture, with its type's icon.
+fn file(name: &str, detail: &str) -> FileTile {
+    let icon = ensemblr_ui::file_icon::file(name);
     tile(name, detail, TileKind::File { icon, lines: None })
 }
 
@@ -97,16 +97,8 @@ pub(super) fn twelve(all: bool) -> Vec<Line> {
     gone.missing = true;
     gone.marker = Some("gone-output");
     tiles.insert(2, gone);
-    tiles.push(file(
-        "sizes.csv",
-        "Created · CSV · 412 bytes",
-        Lucide::FileSpreadsheet,
-    ));
-    let mut report = file(
-        "brand-guide.pdf",
-        "Changed · PDF · 2.1 MB",
-        Lucide::FileText,
-    );
+    tiles.push(file("sizes.csv", "Created · CSV · 412 bytes"));
+    let mut report = file("brand-guide.pdf", "Changed · PDF · 2.1 MB");
     report.change = TileChange::Changed;
     tiles.push(report);
     turn("11 files created, 1 changed", tiles, all)
@@ -118,18 +110,14 @@ pub(super) fn many() -> Vec<Line> {
         .map(|n| picture(n, &format!("sym-{n}.png")))
         .collect();
     tiles.extend((0..4).map(|n| {
-        let mut notes = file(
-            &format!("notes-{n}.md"),
-            "Created · Markdown · 1 KB",
-            Lucide::FileText,
-        );
+        let mut notes = file(&format!("notes-{n}.md"), "Created · Markdown · 1 KB");
         if let TileKind::File { lines, .. } = &mut notes.kind {
             *lines = Some(FileLines::Folded);
         }
         notes
     }));
     for name in ["index.html", "styles.css"] {
-        let mut changed = file(name, "Changed · 4 KB", Lucide::FileCode);
+        let mut changed = file(name, "Changed · 4 KB");
         changed.change = TileChange::Changed;
         tiles.push(changed);
     }

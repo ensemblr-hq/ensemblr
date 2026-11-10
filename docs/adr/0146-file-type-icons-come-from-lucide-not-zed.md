@@ -1,5 +1,7 @@
 # File type icons come from Lucide, not Zed
 
+Partly superseded by ADR 0153. File type icons are Material Icon Theme's, in colour and with logos, drawn through the same `ensemblr_ui::file_icon`. Zed's icons still never come here. The text below is kept as the record of the earlier decision.
+
 Ensemblr's file tree drew the same outline file for every file and a plain folder for every folder. The owner asked for proper file type icons and suggested taking Zed's. Ensemblr and the shared crates go public under Apache-2.0, and no GPL code or asset may enter them (ADR 0103), so where the icons come from is a licence question first.
 
 Zed keeps its file type icons in [`assets/icons/file_icons/`](https://github.com/zed-industries/zed/tree/main/assets/icons/file_icons) and maps names to them in its `file_icons` crate. Both the [`assets`](https://github.com/zed-industries/zed/blob/main/crates/assets/Cargo.toml) crate that embeds them and the [`file_icons`](https://github.com/zed-industries/zed/blob/main/crates/file_icons/Cargo.toml) crate declare `GPL-3.0-or-later`, and Zed's README says its source is GPL-3.0-or-later except for components marked Apache-2.0. The one licence notice in that tree, [`assets/icons/LICENSES`](https://github.com/zed-industries/zed/blob/main/assets/icons/LICENSES), is Lucide's ISC licence and covers the UI icons Zed drew from Lucide, not the file icons. The file icons were added piece by piece by Zed's team and contributors, and many are language and tool logos (Rust, Nix, Docker, GitHub), which carry trademark terms on top of copyright.

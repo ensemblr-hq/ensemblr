@@ -30,6 +30,9 @@ use crate::ui::sidebar::menu::OpenMenu;
 /// How far a level indents.
 const INDENT: f32 = 14.;
 
+/// How strongly an ignored entry's icon shows: dimmed with its name.
+const IGNORED: f32 = 0.5;
+
 /// The All files tab.
 pub(crate) struct FilesTab {
     review: Entity<ReviewState>,
@@ -204,10 +207,8 @@ impl FilesTab {
                     .children(chevron.map(|chevron| Icon::new(chevron).size_3p5())),
             )
             .child(
-                div()
-                    .flex_none()
-                    .text_color(muted)
-                    .child(Icon::new(icon).size_3p5()),
+                icon.render(px(14.))
+                    .when(entry.ignored, |icon| icon.opacity(IGNORED)),
             )
             .child(
                 div()

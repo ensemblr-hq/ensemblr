@@ -11,7 +11,7 @@ use gpui::{
     AnyElement, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::{ProjectView, clickable, failed, loading};
 use crate::model::projects::screen::{OutputRow, output_rows};
@@ -75,11 +75,7 @@ impl ProjectView {
             .py_2()
             .rounded_md()
             .tip(Tip::code(full_path.clone()))
-            .child(
-                file_icon(&output.path)
-                    .small()
-                    .text_color(theme.muted_foreground),
-            )
+            .child(file_icon(&output.path, ensemblr_ui::icon_size::INLINE))
             .child(
                 v_flex()
                     .flex_1()

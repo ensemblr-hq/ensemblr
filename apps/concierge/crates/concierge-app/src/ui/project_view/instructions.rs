@@ -16,7 +16,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::text::TextView;
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use super::memory::confirm_delete;
 use super::{ProjectView, clickable, failed, loading};
@@ -152,7 +152,6 @@ impl ProjectView {
     /// for every file but the index. A click opens it in the user's
     /// editor, and a right click opens the menu files have everywhere.
     fn memory_row(&self, file: &MemoryFile, cx: &Context<'_, Self>) -> AnyElement {
-        let theme = cx.theme();
         let file_name = file
             .path
             .file_name()
@@ -167,11 +166,7 @@ impl ProjectView {
             .gap_3()
             .px_3()
             .py_3()
-            .child(
-                file_icon(&file.path)
-                    .small()
-                    .text_color(theme.muted_foreground),
-            )
+            .child(file_icon(&file.path, ensemblr_ui::icon_size::INLINE))
             .child(
                 v_flex()
                     .flex_1()

@@ -13,9 +13,10 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::text::TextView;
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::Column;
+use crate::file_icon::{FileIcon, Glyph};
 use crate::focus::{Reach as _, Reachable};
 use crate::markdown;
 use crate::parts::{Dense as _, file_name};
@@ -116,10 +117,8 @@ pub(super) fn chip(id: &str, file: &Attachment, cx: &App) -> AnyElement {
         .text_small()
         .text_color(cx.theme().secondary_foreground)
         .child(
-            Icon::new(file.icon)
-                .xsmall()
-                .flex_none()
-                .text_color(cx.theme().muted_foreground),
+            file.icon
+                .render(px(crate::icon_size::META), cx.theme().muted_foreground),
         )
         .child(
             div()
@@ -163,7 +162,7 @@ pub(super) fn picture_tile(
             .h(px(height))
             .child(picture(
                 picture_of,
-                gpui::assets::IconName::FileImage,
+                gpui::assets::IconName::FileImage.into(),
                 Corners::Top,
                 width / height,
                 cx,
@@ -201,7 +200,7 @@ pub(super) fn file_card(
     column: &Column,
     id: &Id,
     (n, file): (usize, &FileTile),
-    (icon, lines): (gpui::assets::IconName, Option<&FileLines>),
+    (icon, lines): (FileIcon, Option<&FileLines>),
     cx: &mut App,
 ) -> AnyElement {
     let card: ElementId = SharedString::from(format!("output-file-{}-{n}", id.key)).into();
@@ -240,11 +239,7 @@ pub(super) fn file_card(
                         .justify_center()
                         .rounded_md()
                         .bg(cx.theme().muted)
-                        .child(
-                            Icon::new(icon)
-                                .small()
-                                .text_color(cx.theme().muted_foreground),
-                        ),
+                        .child(icon.render(px(crate::icon_size::INLINE))),
                 )
                 .child(
                     v_flex()
@@ -497,7 +492,7 @@ enum Corners {
 /// `icon` until it is read or when it can't be.
 fn picture(
     picture: Option<&Picture>,
-    icon: gpui::assets::IconName,
+    icon: Glyph,
     corners: Corners,
     shape: f32,
     cx: &App,
@@ -522,11 +517,7 @@ fn picture(
         None => h_flex()
             .size_full()
             .justify_center()
-            .child(
-                Icon::new(icon)
-                    .large()
-                    .text_color(cx.theme().muted_foreground),
-            )
+            .child(icon.render(px(crate::icon_size::HERO), cx.theme().muted_foreground))
             .into_any_element(),
     }
 }

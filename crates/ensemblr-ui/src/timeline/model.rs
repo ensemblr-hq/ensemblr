@@ -236,8 +236,9 @@ pub struct Attachment {
     pub is_picture: bool,
     /// Whether the prompt mentions it rather than carries it.
     pub mentioned: bool,
-    /// Its kind's glyph, from the app's file kinds.
-    pub icon: gpui::assets::IconName,
+    /// Its kind's glyph: a file type's icon, or the UI's for what isn't a
+    /// file.
+    pub icon: crate::file_icon::Glyph,
 }
 
 /// A picture to draw: a thumbnail the app read.

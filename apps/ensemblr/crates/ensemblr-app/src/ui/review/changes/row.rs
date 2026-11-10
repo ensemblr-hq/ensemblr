@@ -111,11 +111,7 @@ impl ChangesTab {
             .hover(|style| style.bg(parts::hover_fill(cx)))
             .cursor_pointer()
             .child(Icon::new(chevron).size_3().flex_none())
-            .child(
-                Icon::new(ensemblr_ui::file_icon::folder(name, !collapsed))
-                    .size_3p5()
-                    .flex_none(),
-            )
+            .child(ensemblr_ui::file_icon::folder(name, !collapsed).render(px(14.)))
             .child(folder_label(label, cx))
             .on_mouse_down(MouseButton::Right, {
                 let path = path.clone();
@@ -178,12 +174,7 @@ impl ChangesTab {
                 if selected { style } else { style.bg(hover) }
             })
             .cursor_pointer()
-            .child(
-                Icon::new(ensemblr_ui::file_icon::file(&name))
-                    .size_3p5()
-                    .flex_none()
-                    .text_color(cx.theme().muted_foreground),
-            )
+            .child(ensemblr_ui::file_icon::file(&name).render(px(14.)))
             .child(parts::path_cell(
                 folder.as_deref(),
                 &name,

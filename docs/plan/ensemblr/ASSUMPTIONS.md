@@ -19,6 +19,12 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-10 · Colourful file type icons (TSC-312)
+- **Decision:** File type icons are Material Icon Theme's (MIT), logos included, drawn in their own colours in both apps, in place of ADR 0146's muted Lucide glyphs.
+- **Why:** the owner asked for a more colourful pack like Ensemblr 0.2's and was away. 0.2's tree looks like vscode-icons, whose icons are CC BY-SA and whose brand icons have terms it doesn't list; Material is MIT throughout and close to that look. Showing a technology's logo beside its own files is how every editor's file icons use those marks; ADR 0146 asked for each mark's policy to be checked, and that wasn't done one by one.
+- **How to undo:** restore `crates/ensemblr-ui/src/file_icon.rs` and the Lucide SVGs from before this change, drop `assets/file-icons/`, and turn `FileIcon` and `Glyph` back into `IconName` at the callers. About two hours.
+- **ADR:** 0153.
+
 ### 2026-11-09 · Changes and Checks look (TSC-312)
 - **Decision:** The Checks tab's status band (pull request chip, state, next action) is the tab's pinned head, not a band above the right panel's tab strip as in Ensemblr 0.2.
 - **Why:** the right panel's tab strip shares one 36 px row with the chat tabs, and the pull request's feed is followed only while Checks shows; a band on every tab would poll `gh` for Workspaces nobody is looking at. The title band (design language §3.2) was the other home, but it changes every view's chrome.

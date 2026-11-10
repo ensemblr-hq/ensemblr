@@ -67,8 +67,8 @@ pub enum TileKind {
     Picture(Option<Picture>),
     /// Any other file: its icon, and for a text file its first lines.
     File {
-        /// The icon's glyph, from the app's file kinds.
-        icon: gpui::assets::IconName,
+        /// The file type's icon.
+        icon: crate::file_icon::FileIcon,
         /// Its first lines, when it is a text file.
         lines: Option<FileLines>,
     },
