@@ -21,7 +21,7 @@ use gpui_component::text::{
     InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
     markdown_ast,
 };
-use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, h_flex};
 
 use crate::focus::Reach as _;
 use crate::markdown::verbatim;
@@ -159,7 +159,7 @@ pub struct Chip {
     /// The file.
     pub path: PathBuf,
     /// Its kind's glyph.
-    pub icon: gpui::assets::IconName,
+    pub icon: crate::file_icon::Glyph,
 }
 
 impl From<&Attachment> for Chip {
@@ -260,10 +260,8 @@ impl MarkdownPlugin for Chips {
             .text_color(cx.theme().foreground)
             .tip(Tip::code(chip.path.display().to_string()))
             .child(
-                Icon::new(chip.icon)
-                    .small()
-                    .flex_none()
-                    .text_color(cx.theme().muted_foreground),
+                chip.icon
+                    .render(px(crate::icon_size::INLINE), cx.theme().muted_foreground),
             )
             .child(
                 div()

@@ -14,7 +14,6 @@ use ensemblr_ui::timeline::{
     Working,
 };
 use gpui::RenderImage;
-use gpui::assets::IconName as Lucide;
 use image::{Frame, RgbaImage};
 
 /// A line keyed `key`.
@@ -197,7 +196,7 @@ pub(super) fn prompts() -> Vec<Line> {
                     picture: None,
                     is_picture: false,
                     mentioned: false,
-                    icon: Lucide::FileSpreadsheet,
+                    icon: ensemblr_ui::file_icon::file("bank-march.csv").into(),
                 }],
                 sender: Some("ada@example.com".into()),
                 ..Prompt::default()
@@ -527,7 +526,7 @@ pub(super) fn tiles() -> Line {
         "draft.pdf",
         "Missing",
         TileKind::File {
-            icon: Lucide::FileScan,
+            icon: ensemblr_ui::file_icon::file("draft.pdf"),
             lines: None,
         },
     );
@@ -553,7 +552,7 @@ pub(super) fn tiles() -> Line {
                     "totals.csv",
                     "Created · CSV · 96 bytes",
                     TileKind::File {
-                        icon: Lucide::FileSpreadsheet,
+                        icon: ensemblr_ui::file_icon::file("totals.csv"),
                         lines: Some(FileLines::Lines(
                             lines.iter().map(|line| (*line).into()).collect(),
                         )),

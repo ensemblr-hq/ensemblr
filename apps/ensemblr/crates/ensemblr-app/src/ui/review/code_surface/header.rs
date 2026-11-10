@@ -139,12 +139,7 @@ pub(super) fn header(
             h_flex()
                 .min_w_0()
                 .gap_2()
-                .child(
-                    Icon::new(glyph)
-                        .size_3p5()
-                        .flex_none()
-                        .text_color(cx.theme().muted_foreground),
-                )
+                .child(glyph.render(px(14.)))
                 .child(
                     div()
                         .flex_none()

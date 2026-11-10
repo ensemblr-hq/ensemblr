@@ -11,7 +11,7 @@ use gpui::{
     AnyElement, App, ClickEvent, ElementId, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
-use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, IconName, h_flex};
 
 use crate::ui::parts::{file_icon, file_name};
 
@@ -54,12 +54,7 @@ pub(crate) fn attachment_chip(
         .text_small()
         .text_color(cx.theme().secondary_foreground)
         .tip(Tip::code(tooltip.clone()))
-        .child(
-            file_icon(path)
-                .xsmall()
-                .flex_none()
-                .text_color(cx.theme().muted_foreground),
-        )
+        .child(file_icon(path, ensemblr_ui::icon_size::META))
         .child(
             div()
                 .max_w(px(NAME_WIDTH))

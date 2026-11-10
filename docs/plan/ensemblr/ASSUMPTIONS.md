@@ -19,6 +19,12 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-10 · Colourful file type icons (TSC-312)
+- **Decision:** File type icons are Material Icon Theme's (MIT), logos included, drawn in their own colours in both apps, in place of ADR 0146's muted Lucide glyphs.
+- **Why:** the owner asked for a more colourful pack like Ensemblr 0.2's and was away. 0.2's tree looks like vscode-icons, whose icons are CC BY-SA and whose brand icons have terms it doesn't list; Material is MIT throughout and close to that look. Showing a technology's logo beside its own files is how every editor's file icons use those marks; ADR 0146 asked for each mark's policy to be checked, and that wasn't done one by one.
+- **How to undo:** restore `crates/ensemblr-ui/src/file_icon.rs` and the Lucide SVGs from before this change, drop `assets/file-icons/`, and turn `FileIcon` and `Glyph` back into `IconName` at the callers. About two hours.
+- **ADR:** 0153.
+
 ### 2026-11-10 13:40 · Live sidebar stats (TSC-312)
 - **Decision:** The daemon watches every live Workspace from its own start, or from the Workspace's creation or restore, until the worktree goes. Before, it watched only the Workspaces a detail subscriber had open. This reverses phase 4's "one watcher per open workspace, dropped when it closes". A Workspace nobody has open still waits for one of two turns before a full recompute.
 - **Why:** the owner saw the sidebar's `+a −r` move only for the Workspace on screen. The others kept the stats worked out once while their agents went on editing. Watching them also hands a push from any Workspace to the PR monitor at once, so the git mark follows. The other option was a recompute after each agent tool call, which would miss terminal edits and pushes and run a full status per call. The cost is one inotify watch per directory git doesn't ignore in each worktree: about 600 for this repository, against a default limit of 524,288 on current kernels, and one FSEvents stream per worktree on macOS. A commit shows under every Workspace's `refs/heads` in the Project, so each of them recomputes, two at a time.

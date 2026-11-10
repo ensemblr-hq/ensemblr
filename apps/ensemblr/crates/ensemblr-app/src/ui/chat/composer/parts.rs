@@ -3,7 +3,7 @@
 //! previews, the queue's strip, the problem strip and the popup over the field.
 
 use ensemblr_client::{FileMatch, IndexState, QueuedMessage};
-use ensemblr_core::attachment::AttachmentKind;
+use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_ui::nested::{self, Inner};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
@@ -75,6 +75,24 @@ fn kind_icon(kind: AttachmentKind) -> Icon {
     }
 }
 
+/// A token's icon: a file's or a folder's type in its own colours, any
+/// other kind's glyph muted, a plain file while it attaches.
+fn token_icon(attachment: Option<&Attachment>, cx: &App) -> AnyElement {
+    match attachment.map(|attachment| (attachment.kind, &attachment.name)) {
+        Some((AttachmentKind::File, name)) => ensemblr_ui::file_icon::file(name)
+            .render(px(TOKEN_ICON))
+            .into_any_element(),
+        Some((AttachmentKind::Folder, name)) => ensemblr_ui::file_icon::folder(name, false)
+            .render(px(TOKEN_ICON))
+            .into_any_element(),
+        other => other
+            .map_or_else(|| Icon::new(IconName::File), |(kind, _)| kind_icon(kind))
+            .size(px(TOKEN_ICON))
+            .text_color(cx.theme().muted_foreground)
+            .into_any_element(),
+    }
+}
+
 /// What a click on a token does, past its ×: its file opens in a preview
 /// tab, or comes to the front ([`crate::ui::chat::attachment`]).
 pub(super) fn token_click(
@@ -117,16 +135,7 @@ pub(super) fn token_renderer(
             || token.token().label().clone(),
             |attachment| attachment.name.clone().into(),
         );
-        let icon = attachment.as_ref().map_or_else(
-            || Icon::new(IconName::File),
-            |attachment| match attachment.kind {
-                AttachmentKind::File => Icon::new(ensemblr_ui::file_icon::file(&attachment.name)),
-                AttachmentKind::Folder => {
-                    Icon::new(ensemblr_ui::file_icon::folder(&attachment.name, false))
-                }
-                kind => kind_icon(kind),
-            },
-        );
+        let icon = token_icon(attachment.as_ref(), cx);
         let input = input.clone();
         let remove = id.clone();
         // A click on the chip, past its ×, opens its file (`token_click`).
@@ -170,10 +179,7 @@ pub(super) fn token_renderer(
             } else {
                 cx.theme().foreground
             })
-            .child(
-                icon.size(px(TOKEN_ICON))
-                    .text_color(cx.theme().muted_foreground),
-            )
+            .child(icon)
             .child(div().min_w_0().truncate().child(name))
             .when(storing, |chip| {
                 chip.child(div().text_small().child(words::STORING))
@@ -645,13 +651,12 @@ fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::S
                 })
             })
             .child(
-                Icon::new(if found.dir {
+                if found.dir {
                     ensemblr_ui::file_icon::folder_at(&found.path, false)
                 } else {
                     ensemblr_ui::file_icon::file_at(&found.path)
-                })
-                .size(px(14.))
-                .text_color(cx.theme().muted_foreground),
+                }
+                .render(px(14.)),
             )
             .child(matched(found, cx)),
         PopupItem::Command(command) => row

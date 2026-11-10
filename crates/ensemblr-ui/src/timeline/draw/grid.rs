@@ -132,8 +132,6 @@ fn is_document(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use gpui::assets::IconName;
-
     use super::*;
     use crate::timeline::draw::READING_WIDTH;
     use crate::timeline::draw::tiles::TILE;
@@ -150,7 +148,7 @@ mod tests {
                 TileKind::Picture(None)
             } else {
                 TileKind::File {
-                    icon: IconName::File,
+                    icon: crate::file_icon::file(name),
                     lines: None,
                 }
             },

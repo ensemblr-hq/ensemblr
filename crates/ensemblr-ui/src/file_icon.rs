@@ -1,399 +1,266 @@
-//! The icon for a file or folder, from its name: one glyph per kind, the
-//! way Zed's file icons work, drawn from Lucide (ISC licence,
-//! `assets/icons/LICENSE-LUCIDE`). Zed's own file icons are GPL and never
-//! come here (ADR 0144). Both apps draw a file through this: Ensemblr's
-//! file tree, Go to File, diff header and attachments, and the timeline's
-//! chips and file grid in both.
+//! The icon for a file or folder, from its name, in colour: Material Icon
+//! Theme's, from its 5.40.0 release (MIT,
+//! `assets/file-icons/LICENSE-MATERIAL-ICON-THEME`, ADR 0153). Both apps
+//! draw a file through this: Ensemblr's file tree, Go to File, diff header
+//! and attachments, and the timeline's chips and file grid in both.
 //!
-//! A file's exact name wins over its extension, so `Cargo.toml` reads as a
-//! manifest and `Cargo.lock` as a lock file; names and extensions compare
+//! A file's exact name wins over a prefix, and a prefix over its extension
+//! when the name ends in what that prefix's files do ([`Ends`]): `README.md`
+//! is a readme, `copying.rs` is Rust. Of its extensions the longest known one
+//! wins, so `index.d.ts` can read apart from `index.ts`. Names compare
 //! without case. Anything unknown is a plain file.
+//!
+//! GPUI's `svg()` paints a single colour, and `img()` rasterizes an SVG at
+//! twice its own size and resamples it, which blurs a 14 px icon. So each
+//! icon is rasterized here once at its exact size in device pixels, for the
+//! theme's light or dark variant, kept, and drawn one to one.
+
+mod table;
+
+use std::collections::HashMap;
+use std::sync::Arc;
 
 use gpui::assets::IconName;
+use gpui::{
+    AnyElement, App, DevicePixels, Global, Hsla, ImageCacheError, ImageSource, Img,
+    IntoElement as _, Pixels, RenderImage, Styled as _, SvgSize, img, size,
+};
+use gpui_component::{ActiveTheme as _, Icon};
 
-macro_rules! svg {
-    ($name:literal) => {
-        (
-            concat!("icons/", $name, ".svg"),
-            include_bytes!(concat!("../assets/icons/", $name, ".svg")),
-        )
-    };
+use table::{EXTENSIONS, FOLDERS, NAMES, PREFIXES, SVGS};
+
+/// The plain file, for any name the tables don't know.
+const FILE: &str = "file";
+
+/// A folder with no icon of its own, closed and open.
+const FOLDER: (&str, &str) = ("folder", "folder-open");
+
+/// One of Material Icon Theme's icons, by its name there: `rust`,
+/// `folder-src-open`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FileIcon(&'static str);
+
+impl FileIcon {
+    /// The icon's name in Material Icon Theme.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        self.0
+    }
+
+    /// The icon `side` wide and tall, in its own colours. It stays the same
+    /// size whatever the text around it.
+    #[must_use]
+    pub fn render(self, side: Pixels) -> Img {
+        img(ImageSource::Custom(Arc::new(move |window, cx| {
+            let light = !cx.theme().is_dark();
+            Some(raster(
+                self,
+                device_side(side, window.scale_factor()),
+                light,
+                cx,
+            ))
+        })))
+        .size(side)
+        .flex_none()
+    }
+
+    /// The SVG drawn for the light theme or the dark one, and whether it is
+    /// the light theme's own. An icon with no light variant draws its one
+    /// SVG in both.
+    fn svg(self, light: bool) -> Option<(&'static [u8], bool)> {
+        let (_, dark, light_svg) = SVGS.iter().find(|(name, _, _)| *name == self.0)?;
+        Some(match light_svg {
+            Some(bytes) if light => (*bytes, true),
+            _ => (*dark, false),
+        })
+    }
 }
 
-/// The Lucide icons this module draws that neither gpui-kit's default
-/// bundle nor `assets::EXTRA` serves, by the path an `Icon` asks for.
-pub(crate) const SVGS: &[(&str, &[u8])] = &[
-    svg!("file-cog"),
-    svg!("file-diff"),
-    svg!("file-digit"),
-    svg!("file-key"),
-    svg!("file-lock"),
-    svg!("file-terminal"),
-    svg!("folder-check"),
-    svg!("folder-code"),
-    svg!("folder-cog"),
-    svg!("folder-git-2"),
-    svg!("scale"),
-    svg!("snowflake"),
-];
+/// A glyph a row shows for an item: one of the UI's own icons, drawn in the
+/// tint around it, or a file type's, drawn in its own colours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Glyph {
+    /// One of the UI's icons.
+    Icon(IconName),
+    /// A file type's icon.
+    File(FileIcon),
+}
 
-/// Whole file names, lower-cased, and their glyphs.
-const NAMES: &[(&[&str], IconName)] = &[
-    (
-        &[
-            "cargo.lock",
-            "flake.lock",
-            "package-lock.json",
-            "yarn.lock",
-            "pnpm-lock.yaml",
-            "bun.lock",
-            "bun.lockb",
-            "gemfile.lock",
-            "poetry.lock",
-            "uv.lock",
-            "composer.lock",
-            "go.sum",
-        ],
-        IconName::FileLock,
-    ),
-    (
-        &[
-            "cargo.toml",
-            "package.json",
-            "pyproject.toml",
-            "go.mod",
-            "gemfile",
-            "composer.json",
-            "deno.json",
-        ],
-        IconName::Package,
-    ),
-    (
-        &[
-            "dockerfile",
-            "containerfile",
-            ".dockerignore",
-            "compose.yml",
-            "compose.yaml",
-            "docker-compose.yml",
-            "docker-compose.yaml",
-        ],
-        IconName::Container,
-    ),
-    (
-        &["agents.md", "claude.md", "gemini.md", ".cursorrules"],
-        IconName::Bot,
-    ),
-    (
-        &[
-            "justfile",
-            ".justfile",
-            "makefile",
-            "gnumakefile",
-            "procfile",
-            ".envrc",
-        ],
-        IconName::FileTerminal,
-    ),
-    (
-        &[
-            ".gitignore",
-            ".gitattributes",
-            ".gitmodules",
-            ".git-blame-ignore-revs",
-            ".mailmap",
-        ],
-        IconName::GitBranch,
-    ),
-    (
-        &[".editorconfig", "rust-toolchain", "rust-toolchain.toml"],
-        IconName::FileCog,
-    ),
-    (&[".env"], IconName::FileKey),
-];
+impl From<IconName> for Glyph {
+    fn from(icon: IconName) -> Self {
+        Self::Icon(icon)
+    }
+}
 
-/// Names that start so, lower-cased: `LICENSE-APACHE`, `README.md`.
-const PREFIXES: &[(&str, IconName)] = &[
-    ("license", IconName::Scale),
-    ("licence", IconName::Scale),
-    ("copying", IconName::Scale),
-    ("readme", IconName::BookOpen),
-    (".env.", IconName::FileKey),
-];
+impl From<gpui_component::IconName> for Glyph {
+    fn from(icon: gpui_component::IconName) -> Self {
+        Self::Icon(icon.into())
+    }
+}
 
-/// Extensions, lower-cased, and their glyphs.
-const EXTENSIONS: &[(&[&str], IconName)] = &[
-    (
-        &[
-            "rs", "py", "js", "mjs", "cjs", "ts", "mts", "cts", "tsx", "jsx", "go", "c", "h", "cc",
-            "cpp", "cxx", "hpp", "hh", "java", "kt", "kts", "swift", "rb", "php", "lua", "zig",
-            "ex", "exs", "erl", "hs", "ml", "scala", "dart", "cs", "fs", "jl", "elm", "clj",
-            "gleam", "vue", "svelte", "astro", "html", "htm", "css", "scss", "sass", "less", "sql",
-            "scad", "wgsl", "glsl", "proto", "graphql", "gql", "ipynb",
-        ],
-        IconName::FileCode,
-    ),
-    (&["nix"], IconName::Snowflake),
-    (
-        &["sh", "bash", "zsh", "fish", "nu", "ps1", "bat", "cmd"],
-        IconName::FileTerminal,
-    ),
-    (
-        &[
-            "json", "jsonc", "json5", "jsonl", "ndjson", "xml", "plist", "db", "sqlite", "parquet",
-        ],
-        IconName::FileBraces,
-    ),
-    (
-        &["toml", "yaml", "yml", "ini", "cfg", "conf", "properties"],
-        IconName::FileCog,
-    ),
-    (
-        &[
-            "md", "markdown", "mdx", "rst", "adoc", "txt", "text", "log", "org",
-        ],
-        IconName::FileText,
-    ),
-    (
-        &["doc", "docx", "odt", "rtf", "pages", "tex", "epub"],
-        IconName::FilePen,
-    ),
-    (
-        &[
-            "png", "jpg", "jpeg", "gif", "webp", "avif", "heic", "heif", "bmp", "tif", "tiff",
-            "svg", "ico", "raw", "cr2", "nef", "dng",
-        ],
-        IconName::FileImage,
-    ),
-    (
-        &[
-            "mp3", "wav", "flac", "ogg", "oga", "opus", "m4a", "aac", "aiff", "wma",
-        ],
-        IconName::FileMusic,
-    ),
-    (
-        &["mp4", "mov", "mkv", "webm", "avi", "m4v", "wmv", "flv"],
-        IconName::FileVideoCamera,
-    ),
-    (&["pdf"], IconName::FileScan),
-    (
-        &["xls", "xlsx", "ods", "csv", "tsv", "numbers"],
-        IconName::FileSpreadsheet,
-    ),
-    // `key` is Keynote's: a private key is usually a `.pem`.
-    (&["ppt", "pptx", "odp", "key"], IconName::Presentation),
-    (
-        &[
-            "zip", "tar", "gz", "tgz", "bz2", "xz", "zst", "7z", "rar", "dmg", "iso", "jar", "deb",
-            "rpm",
-        ],
-        IconName::FileArchive,
-    ),
-    (&["ttf", "otf", "woff", "woff2"], IconName::FileType),
-    (&["diff", "patch"], IconName::FileDiff),
-    (&["lock"], IconName::FileLock),
-    (
-        &["pem", "crt", "cer", "pub", "asc", "gpg", "p12"],
-        IconName::FileKey,
-    ),
-    (
-        &["exe", "dll", "so", "dylib", "wasm", "o", "a", "bin"],
-        IconName::FileDigit,
-    ),
-];
+impl From<FileIcon> for Glyph {
+    fn from(icon: FileIcon) -> Self {
+        Self::File(icon)
+    }
+}
 
-/// Folder names, lower-cased, that have a glyph of their own, open or not.
-const FOLDERS: &[(&[&str], IconName)] = &[
-    (&[".git", ".github", ".gitlab"], IconName::FolderGit2),
-    (&["src"], IconName::FolderCode),
-    (
-        &["test", "tests", "__tests__", "spec"],
-        IconName::FolderCheck,
-    ),
-    (
-        &[
-            ".config",
-            ".cargo",
-            ".vscode",
-            ".zed",
-            ".idea",
-            ".claude",
-            ".ensemblr",
-        ],
-        IconName::FolderCog,
-    ),
-];
+impl Glyph {
+    /// The glyph `side` wide and tall: a UI icon in `tint`, a file type's in
+    /// its own colours.
+    #[must_use]
+    pub fn render(self, side: Pixels, tint: Hsla) -> AnyElement {
+        match self {
+            Self::Icon(icon) => Icon::new(icon)
+                .size(side)
+                .flex_none()
+                .text_color(tint)
+                .into_any_element(),
+            Self::File(icon) => icon.render(side).into_any_element(),
+        }
+    }
+}
 
-fn find(table: &[(&[&str], IconName)], key: &str) -> Option<IconName> {
+/// Every icon drawn so far, by its name, whether the theme was light, and
+/// its side in device pixels.
+#[derive(Default)]
+struct Rasters(HashMap<(&'static str, bool, i32), Arc<RenderImage>>);
+
+impl Global for Rasters {}
+
+/// A side of `side` on a display of `scale`, in whole device pixels.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "an icon's side is a few dozen device pixels"
+)]
+fn device_side(side: Pixels, scale: f32) -> DevicePixels {
+    DevicePixels((side.as_f32() * scale).round() as i32)
+}
+
+/// `icon` rasterized `side` wide and tall for the light theme or the dark
+/// one: the one kept from before, else a new one, kept.
+fn raster(
+    icon: FileIcon,
+    side: DevicePixels,
+    light: bool,
+    cx: &mut App,
+) -> Result<Arc<RenderImage>, ImageCacheError> {
+    let key = (icon.0, light, side.0);
+    if let Some(image) = cx.default_global::<Rasters>().0.get(&key) {
+        return Ok(image.clone());
+    }
+    let Some((bytes, _)) = icon.svg(light) else {
+        return Err(ImageCacheError::Asset(
+            format!("no SVG for the file icon {}", icon.0).into(),
+        ));
+    };
+    let renderer = cx.svg_renderer();
+    let image = renderer
+        .parse_svg(bytes)
+        .and_then(|svg| renderer.render_parsed(&svg, SvgSize::Size(size(side, side))))
+        .inspect_err(|error| tracing::warn!(icon = icon.0, %error, "a file icon didn't draw"))?;
+    cx.default_global::<Rasters>().0.insert(key, image.clone());
+    Ok(image)
+}
+
+/// The icon in `table` whose keys hold `key`.
+fn find(table: &[(&[&str], &'static str)], key: &str) -> Option<FileIcon> {
     table
         .iter()
         .find(|(keys, _)| keys.contains(&key))
-        .map(|(_, glyph)| *glyph)
+        .map(|(_, icon)| FileIcon(icon))
 }
 
-/// The glyph for a file named `name` (its last path component).
+/// The icon for a file named `name` (its last path component).
 #[must_use]
-pub fn file(name: &str) -> IconName {
+pub fn file(name: &str) -> FileIcon {
     let name = name.to_ascii_lowercase();
-    if let Some(glyph) = find(NAMES, &name) {
-        return glyph;
+    if let Some(icon) = find(NAMES, &name) {
+        return icon;
     }
-    if let Some((_, glyph)) = PREFIXES.iter().find(|(prefix, _)| name.starts_with(prefix)) {
-        return *glyph;
-    }
-    // A leading dot starts a name, not an extension: `.bashrc` has none.
-    let extension = name
+    // The last extension, if the tables know it: a prefix yields to it
+    // unless its files end so.
+    let last = name
         .rsplit_once('.')
-        .filter(|(stem, _)| !stem.is_empty())
+        .filter(|(stem, extension)| !stem.is_empty() && find(EXTENSIONS, extension).is_some())
         .map(|(_, extension)| extension);
-    if let Some(glyph) = extension.and_then(|extension| find(EXTENSIONS, extension)) {
-        return glyph;
+    let prefixed = PREFIXES.iter().find(|(prefix, _, ends)| {
+        starts_a_word(&name, prefix) && last.is_none_or(|extension| ends.allow(extension))
+    });
+    if let Some((_, icon, _)) = prefixed {
+        return FileIcon(icon);
     }
-    if name.starts_with('.') && name.ends_with("rc") {
-        return IconName::FileCog;
+    // Each dot after the first character starts a longer extension than the
+    // next: `index.d.ts` is tried as `d.ts`, then `ts`. A leading dot starts
+    // a name, not an extension: `.bashrc` has none.
+    let extension = name
+        .char_indices()
+        .skip(1)
+        .filter(|(_, c)| *c == '.')
+        .find_map(|(at, _)| find(EXTENSIONS, &name[at + 1..]));
+    if let Some(icon) = extension {
+        return icon;
     }
-    IconName::File
+    FileIcon(FILE)
 }
 
-/// The glyph for the file at `path`, from its last component.
+/// Whether `name` starts with `prefix` as a word: `LICENSE-APACHE` and
+/// `license.txt` do, `licensekey.tsx` doesn't.
+fn starts_a_word(name: &str, prefix: &str) -> bool {
+    const BREAKS: [char; 3] = ['.', '-', '_'];
+    name.strip_prefix(prefix)
+        .is_some_and(|rest| prefix.ends_with(BREAKS) || rest.is_empty() || rest.starts_with(BREAKS))
+}
+
+/// What a prefix's names may end in and keep its icon. A name ending in
+/// any other extension the tables know takes that extension's icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ends {
+    /// Prose: `README.md`, `LICENSE.txt`; `LICENSE-APACHE` has no extension.
+    Prose,
+    /// A tool's config: `vite.config.ts`, `tsconfig.build.json`.
+    Config,
+}
+
+impl Ends {
+    /// Whether a name of this kind may end in `extension`.
+    fn allow(self, extension: &str) -> bool {
+        let allowed: &[&str] = match self {
+            Self::Prose => &["md", "markdown", "txt", "rst", "adoc"],
+            Self::Config => &[
+                "json", "jsonc", "json5", "js", "mjs", "cjs", "ts", "mts", "cts", "yaml", "yml",
+                "toml",
+            ],
+        };
+        allowed.contains(&extension)
+    }
+}
+
+/// The icon for the file at `path`, from its last component.
 #[must_use]
-pub fn file_at(path: &std::path::Path) -> IconName {
+pub fn file_at(path: &std::path::Path) -> FileIcon {
     path.file_name()
         .and_then(|name| name.to_str())
-        .map_or(IconName::File, file)
+        .map_or(FileIcon(FILE), file)
 }
 
-/// The glyph for a folder named `name`: its own if it has one, else an
-/// open or closed folder.
+/// The icon for a folder named `name`: its own if it has one, else a plain
+/// folder, open or closed.
 #[must_use]
-pub fn folder(name: &str, open: bool) -> IconName {
-    find(FOLDERS, &name.to_ascii_lowercase()).unwrap_or(if open {
-        IconName::FolderOpen
-    } else {
-        IconName::Folder
-    })
+pub fn folder(name: &str, open: bool) -> FileIcon {
+    let name = name.to_ascii_lowercase();
+    let (closed, opened) = FOLDERS
+        .iter()
+        .find(|(keys, _)| keys.contains(&name.as_str()))
+        .map_or(FOLDER, |(_, icons)| *icons);
+    FileIcon(if open { opened } else { closed })
 }
 
-/// The glyph for the folder at `path`, from its last component.
+/// The icon for the folder at `path`, from its last component.
 #[must_use]
-pub fn folder_at(path: &std::path::Path, open: bool) -> IconName {
+pub fn folder_at(path: &std::path::Path, open: bool) -> FileIcon {
     let name = path.file_name().and_then(|name| name.to_str());
     folder(name.unwrap_or_default(), open)
 }
 
 #[cfg(test)]
-mod tests {
-    use gpui::AssetSource as _;
-    use gpui::assets::IconName;
-
-    use super::{EXTENSIONS, FOLDERS, NAMES, PREFIXES, file, file_at, folder, folder_at};
-    use crate::assets::Assets;
-
-    #[test]
-    fn exact_names_win_over_their_extension() {
-        assert_eq!(file("Cargo.toml"), IconName::Package);
-        assert_eq!(file("Cargo.lock"), IconName::FileLock);
-        assert_eq!(file("flake.lock"), IconName::FileLock);
-        assert_eq!(file("flake.nix"), IconName::Snowflake);
-        assert_eq!(file("package.json"), IconName::Package);
-        assert_eq!(file("AGENTS.md"), IconName::Bot);
-        assert_eq!(file("CLAUDE.md"), IconName::Bot);
-        assert_eq!(file("rust-toolchain.toml"), IconName::FileCog);
-        assert_eq!(file("Dockerfile"), IconName::Container);
-    }
-
-    #[test]
-    fn dot_files_match_by_whole_name() {
-        assert_eq!(file(".gitignore"), IconName::GitBranch);
-        assert_eq!(file(".gitattributes"), IconName::GitBranch);
-        assert_eq!(file(".envrc"), IconName::FileTerminal);
-        assert_eq!(file(".editorconfig"), IconName::FileCog);
-        assert_eq!(file(".env"), IconName::FileKey);
-        assert_eq!(file(".env.local"), IconName::FileKey);
-        assert_eq!(file(".npmrc"), IconName::FileCog);
-        assert_eq!(file(".dockerignore"), IconName::Container);
-    }
-
-    #[test]
-    fn prefixes_cover_licences_and_readmes() {
-        assert_eq!(file("LICENSE"), IconName::Scale);
-        assert_eq!(file("LICENSE-APACHE"), IconName::Scale);
-        assert_eq!(file("licence.txt"), IconName::Scale);
-        assert_eq!(file("README.md"), IconName::BookOpen);
-        assert_eq!(file("readme"), IconName::BookOpen);
-    }
-
-    #[test]
-    fn extensions_ignore_case() {
-        assert_eq!(file("main.rs"), IconName::FileCode);
-        assert_eq!(file("App.TSX"), IconName::FileCode);
-        assert_eq!(file("deny.toml"), IconName::FileCog);
-        assert_eq!(file("ci.yml"), IconName::FileCog);
-        assert_eq!(file("GLOSSARY.md"), IconName::FileText);
-        assert_eq!(file("Scan.JPEG"), IconName::FileImage);
-        assert_eq!(file("totals.csv"), IconName::FileSpreadsheet);
-        assert_eq!(file("build.sh"), IconName::FileTerminal);
-        assert_eq!(file("schema.json"), IconName::FileBraces);
-        assert_eq!(file("fix.patch"), IconName::FileDiff);
-        assert_eq!(file("archive.tar.gz"), IconName::FileArchive);
-    }
-
-    #[test]
-    fn anything_unknown_is_a_plain_file() {
-        assert_eq!(file("notes.zzz"), IconName::File);
-        assert_eq!(file("no-extension"), IconName::File);
-        assert_eq!(file(".hidden"), IconName::File);
-        assert_eq!(file(""), IconName::File);
-        assert_eq!(file_at(std::path::Path::new("/")), IconName::File);
-    }
-
-    #[test]
-    fn a_path_takes_its_last_component() {
-        assert_eq!(
-            file_at(std::path::Path::new("crates/ensemblr-ui/Cargo.toml")),
-            IconName::Package
-        );
-    }
-
-    #[test]
-    fn folders_open_and_close_unless_they_have_their_own() {
-        assert_eq!(folder("apps", false), IconName::Folder);
-        assert_eq!(folder("apps", true), IconName::FolderOpen);
-        assert_eq!(folder(".github", true), IconName::FolderGit2);
-        assert_eq!(folder("SRC", false), IconName::FolderCode);
-        assert_eq!(folder("tests", false), IconName::FolderCheck);
-        assert_eq!(folder(".cargo", false), IconName::FolderCog);
-        assert_eq!(
-            folder_at(std::path::Path::new("crates/ensemblr-ui/src"), true),
-            IconName::FolderCode
-        );
-    }
-
-    #[test]
-    fn every_glyph_is_one_the_assets_serve() {
-        let glyphs = NAMES
-            .iter()
-            .chain(EXTENSIONS)
-            .chain(FOLDERS)
-            .map(|(_, glyph)| *glyph)
-            .chain(PREFIXES.iter().map(|(_, glyph)| *glyph))
-            .chain([IconName::File, IconName::Folder, IconName::FolderOpen]);
-        for glyph in glyphs {
-            let path = glyph.path();
-            assert!(Assets.load(&path).is_ok_and(|svg| svg.is_some()), "{path}");
-        }
-    }
-
-    #[test]
-    fn tables_are_lower_case() {
-        let keys = NAMES
-            .iter()
-            .chain(EXTENSIONS)
-            .chain(FOLDERS)
-            .flat_map(|(keys, _)| keys.iter().copied())
-            .chain(PREFIXES.iter().map(|(prefix, _)| *prefix));
-        for key in keys {
-            assert_eq!(key, key.to_ascii_lowercase(), "{key}");
-        }
-    }
-}
+mod tests;

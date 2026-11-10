@@ -8,12 +8,13 @@ use std::path::Path;
 /// A ghost in muted ink, for a quiet line such as the Task's context under
 /// its composer, as Ensemblr's composer draws its own.
 pub(crate) use ensemblr_ui::composer_frame::quiet;
+use ensemblr_ui::file_icon::FileIcon;
 pub(crate) use ensemblr_ui::parts::{
     attention_card, file_name, heading, keycap, muted, no_answer, no_text_selection,
 };
 use gpui::assets::IconName as Lucide;
 use gpui::{
-    App, Bounds, Hsla, IntoElement, PathBuilder, Pixels, Styled as _, canvas, hsla, point, px,
+    App, Bounds, Hsla, Img, IntoElement, PathBuilder, Pixels, Styled as _, canvas, hsla, point, px,
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName};
 
@@ -106,14 +107,15 @@ pub(crate) const SIDEBAR_GLYPH: Lucide = Lucide::PanelLeft;
 /// SVG must be one `crate::ui::assets` serves, or the icon draws nothing.
 pub(crate) const OUTPUTS_GLYPH: Lucide = Lucide::PanelRight;
 
-/// The icon for the file at `path`, from `ensemblr_ui::file_icon`, which
-/// Ensemblr's views draw too.
-pub(crate) fn file_icon(path: &Path) -> Icon {
-    Icon::new(file_glyph_of(path))
+/// The icon for the file at `path`, `side` px wide, from
+/// `ensemblr_ui::file_icon`, which Ensemblr's views draw too: in the file
+/// type's own colours.
+pub(crate) fn file_icon(path: &Path, side: f32) -> Img {
+    file_glyph_of(path).render(px(side))
 }
 
-/// The glyph of the file at `path`.
-pub(crate) fn file_glyph_of(path: &Path) -> Lucide {
+/// The icon of the file at `path`.
+pub(crate) fn file_glyph_of(path: &Path) -> FileIcon {
     ensemblr_ui::file_icon::file_at(path)
 }
 

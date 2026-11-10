@@ -980,6 +980,17 @@ scales them down, and passes an `Arc<RenderImage>` to `img`. A
 `SvgRenderer::render_parsed` with `SvgSize::Size` scales to the width it
 is given and keeps the SVG's shape, up to 8192 pixels a side.
 
+`svg()` and `Icon` paint an SVG as an alpha mask in one colour, so a
+coloured SVG goes through `img`. `img("icons/x.svg")` rasterizes it at
+twice the SVG's own size whatever the display's scale, and the GPU
+resamples that to the element's size without mipmaps: a 32 px icon drawn
+at 14 px on a 1x display comes out ragged. `ensemblr_ui::file_icon`
+rasterizes each icon at its side times `window.scale_factor()` in device
+pixels with `cx.svg_renderer()`, keeps the `Arc<RenderImage>` per icon and
+side (the sprite atlas is keyed by the image's id, so a new image every
+frame would fill it), and hands it to `img(ImageSource::Custom(..))`.
+`paint_image` honours an element's `opacity`.
+
 Corner radii set on an `img` round the picture itself. A box with rounded
 corners and `overflow_hidden` doesn't clip a picture inside it, as
 "Rounded corners" says.

@@ -180,11 +180,7 @@ fn file_row(file: &FileMatch, cx: &App) -> impl IntoElement {
         .min_w_0()
         .gap_2()
         .text_body()
-        .child(
-            file_icon(&file.path)
-                .small()
-                .text_color(cx.theme().muted_foreground),
-        )
+        .child(file_icon(&file.path, ensemblr_ui::icon_size::INLINE))
         .child(
             div()
                 .flex_1()

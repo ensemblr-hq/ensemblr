@@ -243,11 +243,7 @@ fn file_row(
                 .hover(|style| style.bg(Fill::Quiet.color(cx)))
         })
         .tip(Tip::code(full_path.clone()))
-        .child(
-            file_icon(path)
-                .small()
-                .text_color(cx.theme().muted_foreground),
-        )
+        .child(file_icon(path, ensemblr_ui::icon_size::INLINE))
         .child(
             v_flex()
                 .min_w_0()

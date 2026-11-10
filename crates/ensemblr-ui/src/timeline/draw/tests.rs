@@ -478,11 +478,11 @@ fn a_token_in_a_prompt_draws_as_a_chip_in_its_words_not_under_them(cx: &mut Test
         picture: None,
         is_picture: false,
         mentioned: false,
-        icon: gpui::assets::IconName::Folder,
+        icon: crate::file_icon::folder(".claude", false).into(),
     };
     let notes = Attachment {
         path: "/w/notes.md".into(),
-        icon: gpui::assets::IconName::FileText,
+        icon: crate::file_icon::file("notes.md").into(),
         ..folder.clone()
     };
     let prompt = Prompt {
