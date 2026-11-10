@@ -3,7 +3,8 @@
 //! alike (no Harness's own title request, phase 6 Q10), until the Text
 //! generation model's title replaces it (`titles`, ADR 0147); and the
 //! first message of a Workspace names the Workspace provisionally, once,
-//! as phase 4's `ProposeName` does.
+//! as phase 4's `ProposeName` does, then its title names it again
+//! (ADR 0152).
 
 use std::sync::Arc;
 
@@ -50,7 +51,7 @@ pub(super) fn first_message(
     }
     // A slash command is no subject to title.
     if !text.trim_start().starts_with('/') {
-        super::titles::generate(shared, workspace, session, text, name);
+        super::titles::generate(shared, workspace, session, text, name, first && nameable);
     }
     if first && nameable {
         let naming = Arc::clone(shared);

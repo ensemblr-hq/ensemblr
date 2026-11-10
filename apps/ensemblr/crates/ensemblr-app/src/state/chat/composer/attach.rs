@@ -84,16 +84,16 @@ impl ComposerState {
     }
 
     /// Attaches a pasted picture: written to a temporary file off the UI
-    /// thread, which the daemon stores and removes.
+    /// thread, which the daemon stores and removes. Its chip shows the
+    /// file's name, the one the store keeps and its preview tab shows.
     pub(crate) fn attach_picture(&mut self, image: Image, cx: &mut Context<'_, Self>) {
-        let extension = extension(image.format);
-        let name = format!("{}.{extension}", words::PASTED_PICTURE);
-        let id = self.token(None, &name, cx);
         let file = std::env::temp_dir().join(format!(
-            "ensemblr-paste-{}-{}.{extension}",
+            "ensemblr-paste-{}-{}.{}",
             std::process::id(),
-            PASTED.fetch_add(1, Ordering::Relaxed)
+            PASTED.fetch_add(1, Ordering::Relaxed),
+            extension(image.format)
         ));
+        let id = self.token(None, &file_name(&file), cx);
         let written = cx
             .background_executor()
             .spawn(async move { std::fs::write(&file, &image.bytes).map(|()| file) });

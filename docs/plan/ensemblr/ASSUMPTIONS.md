@@ -31,6 +31,12 @@ Newest first.
 - **How to undo:** `ui/integrations/trackers/repository.rs` and `choose` in `ui/integrations/trackers.rs`; an hour.
 - **ADR:** none.
 
+### 2026-11-10 · Pictures in the code surface (TSC-312)
+- **Decision:** A picture file (png, jpg, gif, webp, bmp, svg, tiff, ico) opened from a chip, All files or Changes shows as its picture, shrunk to fit and never enlarged. An SVG file gets Markdown's Preview and Source switch. A binary picture's diff shows the worktree's picture under the sizes notice. A commit's diff, a deleted picture and an SVG's diff show as before. A pasted picture's chip now shows its file's name (`ensemblr-paste-<pid>-<n>.png`), which is also the name the store keeps and the preview tab's title. It used to say "Pasted image.png".
+- **Why:** the user asked for it, which replaces phase 10's rule that images render only inside the Markdown preview. The app draws the file at the path the daemon resolved, as the Markdown preview does. A commit's side and a deleted side are blobs the daemon doesn't hand over, so they get no picture without a protocol change.
+- **How to undo:** `CodeDoc::picture` and `load::pictured` in `state/review/code_doc/`, `picture` in `ui/review/code_surface.rs`, the toolbar's `picture` flag in its header, and `attach_picture`'s token name. About an hour.
+- **ADR:** none.
+
 ### 2026-11-09 · Changes and Checks look (TSC-312)
 - **Decision:** The Checks tab's status band (pull request chip, state, next action) is the tab's pinned head, not a band above the right panel's tab strip as in Ensemblr 0.2.
 - **Why:** the right panel's tab strip shares one 36 px row with the chat tabs, and the pull request's feed is followed only while Checks shows; a band on every tab would poll `gh` for Workspaces nobody is looking at. The title band (design language §3.2) was the other home, but it changes every view's chrome.
@@ -2118,6 +2124,8 @@ Newest first.
 - Comments can sit on removed lines (the old side) in the app. The Control layer's `lineNumber`
   stays on the new side, as in 0.2.
 - Images render only inside the Markdown preview. Any other binary file shows its sizes.
+  Superseded on 2026-11-10: a picture file shows as its picture (see "Pictures in the code
+  surface").
 - The close-out runs when a pull request the log recorded as open is seen merged, even after
   downtime. The first sight of one that was merged before Ensemblr knew it closes nothing out.
 - An `UNKNOWN` mergeability carries the last verdict for the same head commit for at most 10

@@ -6,9 +6,11 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ensemblr_client::{ClientError, ConflictKind, FileDiff, FileRef, TextAnswer, TextRef};
-use ensemblr_core::review::ContentHash;
+use ensemblr_client::{
+    ClientError, ConflictKind, FileDiff, FileRef, TextAnswer, TextMeta, TextRef,
+};
 use ensemblr_core::review::anchor::Side;
+use ensemblr_core::review::{ContentHash, DiffSource};
 use ensemblr_core::{RepoPath, WorkspaceId};
 use gpui::{AppContext as _, Context};
 
@@ -67,11 +69,21 @@ impl CodeDoc {
     /// Takes in what was read: its texts go to the cache, and its sides
     /// come from there.
     fn take(&mut self, read: Read, cx: &mut Context<'_, Self>) {
+        let picture = match &read {
+            Read::Diff { picture, .. } | Read::File { picture, .. } => picture.clone(),
+        };
+        if let Some(path) = &picture {
+            // GPUI keeps a path's first picture for good: drop it, so a
+            // file the agent drew again shows as it is now.
+            gpui::ImageSource::from(path.clone()).remove_asset(cx);
+        }
+        self.picture = picture;
         let content = match read {
             Read::Diff {
                 diff,
                 conflict,
                 markers,
+                ..
             } => {
                 for side in &diff.texts {
                     TextCache::put(side.hash, Arc::from(side.text.as_str()), cx);
@@ -97,7 +109,7 @@ impl CodeDoc {
                 }
                 content
             }
-            Read::File { answer, root } => {
+            Read::File { answer, root, .. } => {
                 let lines = answer
                     .text
                     .as_deref()
@@ -230,10 +242,12 @@ enum Read {
         diff: Box<FileDiff>,
         conflict: Option<ConflictKind>,
         markers: Option<ContentHash>,
+        picture: Option<PathBuf>,
     },
     File {
         answer: Box<TextAnswer>,
         root: Option<PathBuf>,
+        picture: Option<PathBuf>,
     },
 }
 
@@ -246,11 +260,21 @@ async fn read(
 ) -> Result<Read, ClientError> {
     match preview {
         Preview::Diff { source, path, .. } => {
-            let diff = client.read_file_diff(workspace, source, path, have).await?;
+            // Only the worktree's side is a file to draw; a commit's is a blob.
+            let worktree = !matches!(source, DiffSource::Commit { .. });
+            let diff = client
+                .read_file_diff(workspace, source, path.clone(), have)
+                .await?;
+            let picture = if worktree && pictured(&path, &diff.new) {
+                resolved(&client, workspace, &path).await
+            } else {
+                None
+            };
             Ok(Read::Diff {
                 diff,
                 conflict: None,
                 markers: None,
+                picture,
             })
         }
         Preview::Conflict { path, .. } => {
@@ -259,6 +283,7 @@ async fn read(
                 markers: conflict.worktree,
                 conflict: Some(conflict.kind),
                 diff: Box::new(conflict.diff),
+                picture: None,
             })
         }
         Preview::File { file, .. } => {
@@ -268,19 +293,43 @@ async fn read(
                 }
                 _ => None,
             };
+            let file = match file {
+                // A picture is drawn from where it is on this Machine: asked
+                // as a path the daemon resolves, it answers with that too.
+                FileRef::Workspace { path } if language::is_image(path.as_str()) => {
+                    FileRef::External {
+                        path: PathBuf::from(path.as_str()),
+                    }
+                }
+                file => file,
+            };
+            let image = match &file {
+                FileRef::Workspace { path } => language::is_image(path.as_str()),
+                FileRef::External { path } => language::is_image(&path.to_string_lossy()),
+            };
             let answer = client.read_text(workspace, TextRef::File { file }).await?;
+            let picture = answer.resolved.clone().filter(|_| image);
             let root = match markdown {
                 Some(path) => root_of(&client, workspace, &path).await,
                 None => None,
             };
-            Ok(Read::File { answer, root })
+            Ok(Read::File {
+                answer,
+                root,
+                picture,
+            })
         }
     }
 }
 
-/// Where the worktree is on this Machine: the document's own path less
-/// its repository path, asked as a path the daemon resolves.
-async fn root_of(
+/// Whether a diff of `path` whose new side is `new` shows as a picture: a
+/// picture format, binary, that still exists. An SVG's text diff stays one.
+fn pictured(path: &RepoPath, new: &TextMeta) -> bool {
+    language::is_image(path.as_str()) && new.binary && new.hash.is_some()
+}
+
+/// Where `path` is on this Machine, asked as a path the daemon resolves.
+async fn resolved(
     client: &ensemblr_client::Client,
     workspace: WorkspaceId,
     path: &RepoPath,
@@ -292,7 +341,17 @@ async fn root_of(
         .read_text(workspace, TextRef::File { file })
         .await
         .ok()?;
-    let resolved = answer.resolved?;
+    answer.resolved
+}
+
+/// Where the worktree is on this Machine: the document's own path less
+/// its repository path.
+async fn root_of(
+    client: &ensemblr_client::Client,
+    workspace: WorkspaceId,
+    path: &RepoPath,
+) -> Option<PathBuf> {
+    let resolved = resolved(client, workspace, path).await?;
     let mut root = resolved.as_path();
     for _ in path.as_str().split('/') {
         root = root.parent()?;
@@ -319,5 +378,33 @@ fn diff_content(
         },
         conflict,
         markers,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::TextMeta;
+    use ensemblr_core::RepoPath;
+    use ensemblr_core::review::ContentHash;
+
+    use super::pictured;
+
+    fn side(binary: bool, exists: bool) -> TextMeta {
+        TextMeta {
+            hash: exists.then(|| ContentHash::from_bytes([1; 20])),
+            binary,
+            ..TextMeta::default()
+        }
+    }
+
+    #[test]
+    fn a_binary_pictures_diff_shows_the_picture_while_it_exists() {
+        let png = RepoPath::parse("assets/shot.png").unwrap();
+        assert!(pictured(&png, &side(true, true)));
+        assert!(!pictured(&png, &side(true, false)), "a deleted picture");
+        let svg = RepoPath::parse("assets/logo.svg").unwrap();
+        assert!(!pictured(&svg, &side(false, true)), "an SVG's diff is text");
+        let blob = RepoPath::parse("assets/data.bin").unwrap();
+        assert!(!pictured(&blob, &side(true, true)));
     }
 }
