@@ -8,7 +8,7 @@ use gpui::{
     SharedString, Styled as _, div, px, rems,
 };
 use gpui_component::scroll::ScrollableElement as _;
-use gpui_component::text::{TextView, TextViewStyle};
+use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::model::question::{PreviewStyle, unwrapped};
@@ -107,13 +107,14 @@ fn preview_text(focus: usize, text: &str, cx: &App) -> AnyElement {
             .child(
                 TextView::markdown(("question-preview-text", focus), text)
                     .style(
-                        TextViewStyle::default()
+                        markdown::text_style(ensemblr_ui::type_ramp::BODY)
                             .paragraph_gap(rems(0.5))
                             .heading_font_size(|level, base| match level {
                                 1 | 2 => base,
                                 _ => base - px(1.),
                             }),
                     )
+                    .inline_code_style(markdown::inline_code())
                     // Tables on the pane's own surface, not on a box of their own.
                     .markdown_extensions(markdown::pane_tables()),
             )

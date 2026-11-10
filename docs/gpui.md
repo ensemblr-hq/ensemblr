@@ -863,6 +863,25 @@ retained mode asks of a view:
 - A test that draws a frame where nothing changed gets the last frame
   back: no row renders and no measuring canvas prepaints. Notify the view
   first, as a real change would, or keep what the last frame measured.
+- gpui-base 0.9 restyled Markdown. Three of the changes are single values,
+  and every style we build sets them back to 0.7's.
+  `ensemblr_ui::markdown::text_style` keeps 1 rem between paragraphs (0.9
+  uses 0.75). `code_box` keeps a code block's `p_3`, no border, and the
+  line height of the text around it; 0.9 pads the block 16 by 14 px,
+  borders it and sets its lines at 1.6 times the code's size. A refinement
+  can't inherit a line height, so the caller names its type-ramp step.
+  `TextView::inline_code_style` with `markdown::inline_code` keeps 2 px on
+  each side of inline code (0.9 uses 4). Headings (their gaps and line
+  heights), list markers (now a muted, right-aligned column) and block
+  quotes were redrawn as well. gpui-component's `TextViewStyle` passes
+  only a heading's size through to gpui-base, so those keep 0.9's look. A
+  `TextView` given no style gets all of 0.9's.
+- A menu row is `1.625rem` tall with `0.5rem` of padding (0.7: 26 px and
+  8 px), so at our 15 px rem a row is 24.4 px. No setting changes it.
+  `menu_fit::ITEM` still counts 26 px, which errs toward scrolling.
+- Text wraps at Unicode line-break opportunities (`icu_segmenter`), as
+  gpui-pre 0.3.12 does too. A path now breaks after a `/` or a `-`; 0.3.8
+  broke between words and otherwise anywhere.
 
 ## Rows wider than their pane
 

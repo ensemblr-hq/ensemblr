@@ -12,7 +12,7 @@ use gpui::{
     StyledImage as _, div, img, px, rems,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::text::{TextView, TextViewStyle};
+use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::Column;
@@ -420,13 +420,14 @@ fn document_lines(
                 TextView::markdown((card.clone(), "formatted"), text.clone())
                     // Headings stay small: the card's name is above them.
                     .style(
-                        TextViewStyle::default()
+                        markdown::text_style(crate::type_ramp::BODY)
                             .paragraph_gap(rems(0.5))
                             .heading_font_size(|level, base| match level {
                                 1 | 2 => base + px(1.),
                                 _ => base,
                             }),
                     )
+                    .inline_code_style(markdown::inline_code())
                     .markdown_extensions(markdown::pane_tables()),
             )
             .into_any_element()

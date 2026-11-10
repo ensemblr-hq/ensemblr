@@ -10,7 +10,7 @@ use gpui::{
     Styled as _, div, transparent_black,
 };
 use gpui_component::clipboard::Clipboard;
-use gpui_component::text::{TextView, TextViewStyle};
+use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::{Column, frame};
@@ -135,7 +135,10 @@ fn text_block(id: &Id, name: &'static str, text: &SharedString, cx: &App) -> Div
     div().min_w_0().child(
         TextView::markdown(frame::element_id(name, id), markdown::fenced(&shown))
             .selectable(true)
-            .style(TextViewStyle::default().code_block(block)),
+            .style(
+                markdown::text_style(crate::type_ramp::SMALL)
+                    .code_block(markdown::code_box_with(crate::type_ramp::SMALL, &block)),
+            ),
     )
 }
 

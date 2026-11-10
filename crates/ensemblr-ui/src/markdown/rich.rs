@@ -121,7 +121,7 @@ impl Answers {
 impl TextViewPlugin for Answers {
     fn setup(self, view: TextView) -> TextView {
         let extensions = self.extensions();
-        super::styled(view).markdown_extensions(extensions)
+        super::styled(view, crate::type_ramp::READING).markdown_extensions(extensions)
     }
 }
 
@@ -172,7 +172,7 @@ pub(super) struct Plain;
 impl TextViewPlugin for Plain {
     fn setup(self, view: TextView) -> TextView {
         static PLAIN: LazyLock<MarkdownExtensions> = LazyLock::new(|| guard(super::tables()));
-        super::styled(view).markdown_extensions(PLAIN.clone())
+        super::styled(view, crate::type_ramp::READING).markdown_extensions(PLAIN.clone())
     }
 }
 

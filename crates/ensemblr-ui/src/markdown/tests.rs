@@ -71,9 +71,9 @@ const STRIP: f32 = 0.;
 const FIRST_ROW: f32 = 12. + STRIP;
 
 /// A point in the header's first cell, and one in the first cell of the
-/// second row, in [`AROUND`].
-const IN_HEADER: (f32, f32) = (40., 50. + STRIP);
-const IN_ROW: (f32, f32) = (40., 80. + STRIP);
+/// second row, in [`AROUND`], under its first paragraph and a 1 rem gap.
+const IN_HEADER: (f32, f32) = (40., 54. + STRIP);
+const IN_ROW: (f32, f32) = (40., 84. + STRIP);
 
 /// Past the end of everything, nearer the table's last row than the last
 /// line of text.

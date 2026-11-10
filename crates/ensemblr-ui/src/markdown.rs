@@ -23,6 +23,7 @@ mod verbatim;
 
 use std::sync::LazyLock;
 
+use gpui::{Refineable as _, StyleRefinement, Styled as _};
 use gpui_component::text::{MarkdownExtensions, TextView, TextViewPlugin, TextViewStyle};
 
 pub use self::rich::{
@@ -31,22 +32,65 @@ pub use self::rich::{
 };
 use self::table::Surface;
 pub use self::verbatim::{fenced, verbatim};
+use crate::type_ramp::{BODY, READING, Step};
 
-/// The style every `TextView` of Claude's text starts from: headings on
-/// the type ramp, h1 and h2 at its title, the rest at its heading, and code
-/// blocks with room for their header.
-fn style() -> TextViewStyle {
+/// The gap between two paragraphs, in rem: gpui-base 0.7's default, which
+/// 0.9 cut to 0.75.
+pub const PARAGRAPH_GAP: f32 = 1.;
+
+/// A code block's box as gpui-base 0.7 drew it: `p_3` on every side, no
+/// border, and the line height of the text around it, `line`'s. gpui-base
+/// 0.9 pads it 16 by 14 px, borders it and sets its lines 1.6 times the
+/// code's size; a refinement can't inherit, so the caller names its step.
+#[must_use]
+pub fn code_box(line: Step) -> StyleRefinement {
+    StyleRefinement::default()
+        .p_3()
+        .border_0()
+        .line_height(gpui::px(line.line))
+}
+
+/// An inline code span's box as gpui-base 0.7 drew it: 2 px each side,
+/// which 0.9 made 4. Set it with `TextView::inline_code_style`; the top and
+/// bottom stay gpui-base's own.
+#[must_use]
+pub fn inline_code() -> StyleRefinement {
+    StyleRefinement::default().px(gpui::px(2.))
+}
+
+/// `code_box(line)` with `style` over it.
+#[must_use]
+pub fn code_box_with(line: Step, style: &StyleRefinement) -> StyleRefinement {
+    let mut block = code_box(line);
+    block.refine(style);
+    block
+}
+
+/// What every Markdown style starts from in place of
+/// `TextViewStyle::default()`: [`PARAGRAPH_GAP`] between blocks and
+/// [`code_box`] for `line`, so text looks as it did on gpui-base 0.7.
+#[must_use]
+pub fn text_style(line: Step) -> TextViewStyle {
     TextViewStyle::default()
+        .paragraph_gap(gpui::rems(PARAGRAPH_GAP))
+        .code_block(code_box(line))
+}
+
+/// The style every `TextView` of Claude's text starts from, in text set at
+/// `line`: headings on the type ramp, h1 and h2 at its title, the rest at
+/// its heading, and code blocks with room for their header.
+fn style(line: Step) -> TextViewStyle {
+    text_style(line)
         .heading_font_size(|level, _| gpui::px(heading_size(false, level)))
-        .code_block(verbatim::block_style())
+        .code_block(code_box_with(line, &verbatim::block_style()))
 }
 
 /// [`style`] for text under a title of its own: every heading at the
 /// ramp's heading step, so the page's title stays a clear step above.
 fn titled_style() -> TextViewStyle {
-    TextViewStyle::default()
+    text_style(READING)
         .heading_font_size(|_, _| gpui::px(heading_size(true, 1)))
-        .code_block(verbatim::block_style())
+        .code_block(code_box_with(READING, &verbatim::block_style()))
 }
 
 /// The gap between two blocks of a long document in a pane: a heading
@@ -57,11 +101,12 @@ pub const PANE_GAP: f32 = 1.;
 
 /// The style of a long Markdown document in a pane of a screen that has
 /// its own header, such as an Automation's prompt or a Project's
-/// instructions: headings stay near the body's size, so the header stays
-/// the biggest text on the screen, and [`PANE_GAP`] between blocks.
+/// instructions, set at `line`: headings stay near the body's size, so the
+/// header stays the biggest text on the screen, and [`PANE_GAP`] between
+/// blocks.
 #[must_use]
-pub fn pane_style() -> TextViewStyle {
-    TextViewStyle::default()
+pub fn pane_style(line: Step) -> TextViewStyle {
+    text_style(line)
         .paragraph_gap(gpui::rems(PANE_GAP))
         .heading_font_size(|level, base| match level {
             1 | 2 => base + gpui::px(1.),
@@ -78,22 +123,36 @@ const fn heading_size(titled: bool, level: u8) -> f32 {
     }
 }
 
-/// `view` in [`style`], its code blocks' headers by `verbatim::header`.
-fn styled(view: TextView) -> TextView {
-    view.style(style()).code_block_actions(verbatim::header)
+/// `view` in [`style`] for text set at `line`, its code blocks' headers by
+/// `verbatim::header`.
+fn styled(view: TextView, line: Step) -> TextView {
+    view.style(style(line))
+        .inline_code_style(inline_code())
+        .code_block_actions(verbatim::header)
 }
 
-/// An agent's answer, whichever Harness wrote it: [`style`], with its
-/// tables drawn by [`tables`], its code blocks' headers by
-/// `verbatim::header`, and the rich pieces on by default ([`Shown`]), every
-/// picture a placeholder. [`Answers`] resolves pictures and picks the
+/// An agent's answer, whichever Harness wrote it, in reading text:
+/// [`style`], with its tables drawn by [`tables`], its code blocks' headers
+/// by `verbatim::header`, and the rich pieces on by default ([`Shown`]),
+/// every picture a placeholder. [`Answers`] resolves pictures and picks the
 /// pieces.
 #[derive(Debug)]
 pub struct Answer;
 
 impl TextViewPlugin for Answer {
     fn setup(self, view: TextView) -> TextView {
-        styled(view).markdown_extensions(rich::defaults())
+        styled(view, READING).markdown_extensions(rich::defaults())
+    }
+}
+
+/// [`Answer`] in body text, such as a command's output or Claude's
+/// thinking: its code blocks keep that text's line height.
+#[derive(Debug)]
+pub struct BodyAnswer;
+
+impl TextViewPlugin for BodyAnswer {
+    fn setup(self, view: TextView) -> TextView {
+        styled(view, BODY).markdown_extensions(rich::defaults())
     }
 }
 
@@ -105,6 +164,7 @@ pub struct Titled;
 impl TextViewPlugin for Titled {
     fn setup(self, view: TextView) -> TextView {
         view.style(titled_style())
+            .inline_code_style(inline_code())
             .code_block_actions(verbatim::header)
             .markdown_extensions(rich::defaults())
     }
