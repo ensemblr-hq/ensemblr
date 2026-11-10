@@ -315,7 +315,7 @@ impl CreateFrom {
                         glyph: if issue.key.source() == IssueSource::Github {
                             Icon::new(IconName::Github)
                         } else {
-                            Icon::default().path("icons/list-checks.svg")
+                            Icon::default().path("icons/linear.svg")
                         },
                         lead: Some(format!("[{}]", issue.identifier).into()),
                         title: issue.title.clone().into(),
