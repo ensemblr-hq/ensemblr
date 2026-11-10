@@ -153,7 +153,7 @@ pub(super) fn nav(app: &AppState, cx: &App) -> impl IntoElement {
         .when(app.linear().connected(), |nav| {
             nav.child(nav_row(
                 "nav-linear",
-                Icon::default().path("icons/list-checks.svg"),
+                Icon::default().path("icons/linear.svg"),
                 words::LINEAR,
                 (view == View::Linear, live),
                 ShowLinear.boxed_clone(),

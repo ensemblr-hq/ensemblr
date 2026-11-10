@@ -2,7 +2,8 @@
 //! file and panel icons it leaves out (ISC licence,
 //! `assets/icons/LICENSE-LUCIDE`), the Claude and Codex marks from Lobe
 //! Icons (MIT licence, `assets/icons/LICENSE-LOBE-ICONS`), Pi's mark
-//! from pi.dev, and Ensemblr's symbolic mark, the 2026-11 brand's
+//! from pi.dev, Linear's mark from Simple Icons (CC0-1.0), padded to sit
+//! on Lucide's grid, and Ensemblr's symbolic mark, the 2026-11 brand's
 //! two-line e (ADR 0137), which only Ensemblr draws. The state marks'
 //! pull request ready to merge is Lucide's git-pull-request with a check
 //! for its base circle, drawn here from Lucide's own paths.
@@ -31,6 +32,16 @@ const EXTRA: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/codex.svg"),
     ),
     ("icons/pi.svg", include_bytes!("../assets/icons/pi.svg")),
+    (
+        "icons/linear.svg",
+        include_bytes!("../assets/icons/linear.svg"),
+    ),
+    // A Project header's Create Workspace from…, and a held message's wait.
+    ("icons/link.svg", include_bytes!("../assets/icons/link.svg")),
+    (
+        "icons/clock.svg",
+        include_bytes!("../assets/icons/clock.svg"),
+    ),
     (
         "icons/unfold-vertical.svg",
         include_bytes!("../assets/icons/unfold-vertical.svg"),
@@ -476,7 +487,10 @@ impl AssetSource for Assets {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use gpui::AssetSource as _;
+    use gpui::assets::IconName;
 
     use super::{Assets, EXTRA};
 
@@ -486,5 +500,68 @@ mod tests {
             assert!(Assets.load(path).unwrap().is_some(), "{path}");
         }
         assert!(Assets.load("icons/file-text.svg").unwrap().is_some());
+    }
+
+    /// gpui-kit names every Lucide icon but bundles only some, and an icon
+    /// it leaves out draws nothing: the public side's views name none of
+    /// those.
+    #[test]
+    fn every_icon_a_view_names_loads() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut missing = Vec::new();
+        for dir in ["crates", "apps/ensemblr/crates"] {
+            missing_under(&root.join(dir), &mut missing);
+        }
+        assert!(
+            missing.is_empty(),
+            "gpui-kit's default bundle leaves these out; add them to `EXTRA`:\n{}",
+            missing.join("\n")
+        );
+    }
+
+    /// The icons the `.rs` files under `dir` name that don't load, as
+    /// `file: path`. Only the code before a file's own tests counts.
+    fn missing_under(dir: &Path, missing: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                missing_under(&path, missing);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                let source = std::fs::read_to_string(&path).unwrap();
+                let code = source.split("#[cfg(test)]").next().unwrap_or(&source);
+                for icon in named_icons(code) {
+                    if Assets.load(&icon).unwrap().is_none() {
+                        missing.push(format!("{}: {icon}", path.display()));
+                    }
+                }
+            }
+        }
+    }
+
+    /// The icon paths `code` names: by `assets::IconName::Variant`, and as
+    /// `"icons/<name>.svg"` literals.
+    fn named_icons(code: &str) -> Vec<String> {
+        let by_name = code.split("assets::IconName::").skip(1).filter_map(|rest| {
+            let end = rest
+                .find(|c: char| !c.is_ascii_alphanumeric())
+                .unwrap_or(rest.len());
+            IconName::ALL
+                .iter()
+                .find(|icon| format!("{icon:?}") == rest[..end])
+                .map(|icon| icon.path().to_string())
+        });
+        let by_path = code.split("\"icons/").skip(1).filter_map(|rest| {
+            let name = &rest[..rest.find('"')?];
+            let svg = Path::new(name).extension().is_some_and(|ext| ext == "svg");
+            (svg && !name.contains('{')).then(|| format!("icons/{name}"))
+        });
+        by_name.chain(by_path).collect()
+    }
+
+    #[test]
+    fn an_icon_is_named_by_its_variant_and_by_its_path() {
+        let code = "Icon::new(gpui::assets::IconName::Link).path(\"icons/linear.svg\")\
+                    .path(\"icons/hicolor/48x48/apps/zed.png\") format!(\"icons/{name}.svg\")";
+        assert_eq!(named_icons(code), ["icons/link.svg", "icons/linear.svg"]);
     }
 }

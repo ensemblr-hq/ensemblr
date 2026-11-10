@@ -19,6 +19,12 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-10 · Linear's logomark in the nav and in Create from (TSC-312)
+- **Decision:** The sidebar's Linear row shows Linear's logomark instead of Lucide's `list-checks`, as the user asked. Linear issues in Create from show it too, beside GitHub issues' GitHub mark. The file is Simple Icons' (CC0-1.0) with its path untouched. Its viewBox is widened to 30 so the disc spans about 19 of Lucide's 24 units, and it takes its neighbours' muted tint.
+- **Why:** the user's request overrides the 2026-11-07 choice below. Linear's brand page asks that its files not be altered and prefers monochrome use, so the path stays as drawn and the tint is one colour. The Claude and Codex marks already sit in the same Apache-2.0 tree. Rendered beside Board and History at 16 px, the unpadded disc looked larger than both; a 3-unit pad matched them. Create from's `list-checks` stood in for the same missing logo, so it changed with the nav's.
+- **How to undo:** `crates/ensemblr-ui/assets/icons/linear.svg`, its `EXTRA` entry in `crates/ensemblr-ui/src/assets.rs`, and the `icons/linear.svg` paths in `ui/sidebar/nav.rs` and `ui/create_from.rs`. Minutes.
+- **ADR:** none.
+
 ### 2026-11-10 · A Project header's settings and Create from… on hover (TSC-312)
 - **Decision:** While the pointer or the keyboard is on a Project header, two buttons show before its +: Repository settings (gear) and Create Workspace from… (link), as in 0.2. They sit on the header's hover fill, which fades in over the name's end and the count the way a Workspace row's pin and menu do, so a header at rest looks as it did. A header the keyboard is on now takes the hover fill, as a Workspace row does. The + stays visible at rest.
 - **Why:** the user asked for 0.2's hover buttons back and sent a screenshot of them. Laying the buttons out in the header's row would have pushed the folded count away from the name and shortened every name at rest. The link icon matches the screenshot; the header menu's Create from… item keeps its branch icon.
@@ -222,7 +228,7 @@ Newest first.
 - **ADR:** none.
 
 ### 2026-11-07 · UI climb 3, round 12: the sidebar's Linear row (TSC-312)
-- **Decision:** The sidebar's top nav shows a Linear row under Board and History only while a Linear account is on this computer (signed in or due to sign in again). With none, there is no row and no connect state: Settings → Integrations and the View menu's Go to Linear (⌘⇧L, Ctrl+Shift+L) stay the way in. Its icon is Lucide's `list-checks`, which already marks Linear issues in Create from, not Linear's logomark.
+- **Decision:** The sidebar's top nav shows a Linear row under Board and History only while a Linear account is on this computer (signed in or due to sign in again). With none, there is no row and no connect state: Settings → Integrations and the View menu's Go to Linear (⌘⇧L, Ctrl+Shift+L) stay the way in. Its icon is Lucide's `list-checks`, which already marks Linear issues in Create from, not Linear's logomark. Superseded on 2026-11-10: the user asked for the logomark.
 - **Why:** a connect row would sit in every user's nav for an integration many never use, and the Issues view can do nothing without an account. Linear's brand guidelines (https://linear.app/brand) call its graphics proprietary, forbid altering them or combining them with other graphics without written consent, and want monochrome use in their own two colours; a nav icon tinted like its neighbours would alter it, and bundling the file would put a proprietary asset into the Apache-2.0 tree.
 - **How to undo:** `ui/sidebar/nav.rs`'s `.when(app.linear().connected(), ..)`; drop the condition and give the row a connect action when none is connected, about an hour with its scene.
 - **ADR:** none.
