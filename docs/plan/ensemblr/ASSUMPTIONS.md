@@ -25,10 +25,16 @@ Newest first.
 - **How to undo:** `quiesce` in `apps/ensemblr/crates/ensemblr-daemon/src/workspaces/archive.rs`, `sessions::stop_workspace` and `compute_queue::workspace_closed`. About half an hour.
 - **ADR:** 0154.
 
-### 2026-11-10 · A merged PR offers Archive, not Continue (TSC-312)
-- **Decision:** The PR band's action on a merged PR is Archive…, with a fresh PR in its menu. Ensemblr 0.2's other merged-PR action, Continue onto a `-v<n>` successor branch, isn't built.
-- **Why:** the owner asked for the archive button and 0.2's header states while away. Continue needs a daemon operation of its own (fetch the base, branch, replay later commits), a separate piece of work.
-- **How to undo:** `Next::Archive` in `apps/ensemblr/crates/ensemblr-app/src/model/review/checks.rs`. Ten minutes; adding Continue is a day or so.
+### 2026-11-10 · Continue moves the card back and allows adopted Workspaces (TSC-312)
+- **Decision:** A merged PR's band offers Continue and Archive… (ADR 0156). After Continue, a card in Done moves to In progress; an adopted Workspace may continue and stays marked Adopted; a base that can't be fetched forks the successor from `HEAD` with a notice.
+- **Why:** 0.2's guide doesn't say where the card goes or whether adopted Workspaces continue. A continued Workspace is being worked on again, so Done would be wrong; refusing adopted ones would leave them with Archive only, and keeping them Adopted means Ensemblr never deletes the successor it cut.
+- **How to undo:** `apps/ensemblr/crates/ensemblr-daemon/src/workspaces/successor.rs`. About fifteen minutes each.
+- **ADR:** 0156.
+
+### 2026-11-10 · The PR band lives in the title band, with a neutral action (TSC-312)
+- **Decision:** The PR band moved from above the right panel's tabs into the title band, and every action button on a tint (the band's, the Missing banner's Restore) is the neutral primary instead of the accent blue. Green and red tints stay at 12%; merged purple takes 0.2's 18%.
+- **Why:** the owner disliked the misaligned tab strips and the blue button on green, and asked for a taste pass. At 18% the light red text falls to 4.43:1, under the 4.5:1 minimum.
+- **How to undo:** `apps/ensemblr/crates/ensemblr-app/src/ui/review/pr_band.rs` and `ui/main_window/title_band.rs`. An hour.
 - **ADR:** 0155.
 
 ### 2026-11-10 · "Agents working" means inside a turn (TSC-312)

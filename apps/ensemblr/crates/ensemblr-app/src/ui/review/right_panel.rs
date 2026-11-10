@@ -1,8 +1,7 @@
-//! The right panel (DL §3.1; plan §3.3): the pull request's status band
-//! over a 36 px strip of three tabs, All files, Changes and Checks, on the
-//! shared tab strip, and the tab that shows. The band shows whichever tab
-//! is in front, for a GitHub repository; outside GitHub its one line shows
-//! on Checks alone. Each tab is a view of its own, so a change to the
+//! The right panel (DL §3.1; plan §3.3): a 36 px strip of three tabs, All
+//! files, Changes and Checks, on the shared tab strip, in line with the
+//! chat's, and the tab that shows. The pull request's band sits in the
+//! title band (ADR 0155). Each tab is a view of its own, so a change to the
 //! Checks tab draws nothing in Changes. The tab is remembered per
 //! Workspace. The Changes tab counts its files; the Checks tab wears the
 //! pull request's mark.
@@ -30,8 +29,6 @@ pub(crate) struct RightPanel {
     files: Entity<FilesTab>,
     changes: Entity<ChangesTab>,
     checks: Entity<ChecksTab>,
-    /// The band last drew with the Workspace's agents inside a turn.
-    working: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -41,23 +38,12 @@ impl RightPanel {
         let files = cx.new(|cx| FilesTab::new(review.clone(), cx));
         let changes = cx.new(|cx| ChangesTab::new(review.clone(), cx));
         let checks = cx.new(|cx| ChecksTab::new(review.clone(), cx));
-        let app = review.read(cx).app().clone();
-        let subscriptions = vec![
-            cx.observe(&review, |_, _, cx| cx.notify()),
-            // Every daemon update notifies the app: draw again only when
-            // the band's spinner comes or goes.
-            cx.observe(&app, |this: &mut Self, _, cx| {
-                if agents_working(&this.review, cx) != this.working {
-                    cx.notify();
-                }
-            }),
-        ];
+        let subscriptions = vec![cx.observe(&review, |_, _, cx| cx.notify())];
         Self {
             review,
             files,
             changes,
             checks,
-            working: false,
             _subscriptions: subscriptions,
         }
     }
@@ -101,16 +87,6 @@ impl RightPanel {
     }
 }
 
-/// Whether one of the shown Workspace's agents is inside a turn: the band's
-/// action waits.
-pub(crate) fn agents_working(review: &Entity<ReviewState>, cx: &gpui::App) -> bool {
-    let state = review.read(cx);
-    state
-        .shown()
-        .workspace
-        .is_some_and(|workspace| state.app().read(cx).store().turns_running(workspace))
-}
-
 /// The pull request's pill: the Checks tab's view of it, else the
 /// summary's.
 fn pill(review: &Entity<ReviewState>, cx: &gpui::App) -> Option<ensemblr_core::review::pr::PrPill> {
@@ -131,8 +107,7 @@ fn pill(review: &Entity<ReviewState>, cx: &gpui::App) -> Option<ensemblr_core::r
 }
 
 impl Render for RightPanel {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        self.working = agents_working(&self.review, cx);
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let state = self.review.read(cx);
         if state.shown().workspace.is_none() {
             return v_flex()
@@ -157,14 +132,8 @@ impl Render for RightPanel {
             PanelTab::Changes => self.changes.clone().into_any_element(),
             PanelTab::Checks => self.checks.clone().into_any_element(),
         };
-        // Outside GitHub the band's one line says so on Checks alone.
-        let checks = self.review.read(cx).shown().checks.clone();
-        let band = (shown == PanelTab::Checks
-            || checks.as_ref().is_none_or(|checks| checks.github))
-        .then(|| super::checks::pinned(&self.review, checks.as_deref(), self.working, window, cx));
         v_flex()
             .size_full()
-            .children(band)
             .child(
                 tab_strip::strip("right-panel-tabs", cx)
                     .children(tabs)

@@ -200,6 +200,15 @@ pub(super) const NAMES: &[(&[&str], &str)] = &[
     ),
     (
         &[
+            "netlify.json",
+            "netlify.yml",
+            "netlify.yaml",
+            "netlify.toml",
+        ],
+        "netlify",
+    ),
+    (
+        &[
             ".dockerignore",
             ".containerignore",
             "compose.yaml",

@@ -26,6 +26,7 @@ mod view;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ensemblr_core::review::pr::PrSnapshot;
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_core::{Lifecycle, WorkspaceId};
 use ensemblr_protocol::{Failure, GithubThreads, Response, ReviewRequest, ReviewResponse};
@@ -288,6 +289,44 @@ fn runs_pr_command(line: &str) -> bool {
         matches!(window, [gh, "pr", verb]
             if (*gh == "gh" || gh.ends_with("/gh")) && PR_VERBS.contains(verb))
     })
+}
+
+/// The pull request `workspace` saw last, as stored: Continue reads that
+/// it merged, and at which head (ADR 0156).
+pub(crate) fn last_pr(shared: &Shared, workspace: WorkspaceId) -> Option<PrSnapshot> {
+    refresh::load(shared, workspace);
+    shared
+        .review
+        .github
+        .inner
+        .with(workspace, |watched| watched.stored.snapshot.clone())
+}
+
+/// `workspace` moved onto a successor branch (ADR 0156): once a refresh
+/// of the old branch in flight has ended, forget the pull request and the
+/// threads it saw, so the pill, the summary and Checks show none until
+/// the new branch has its own. The poller asks GitHub by branch, so it
+/// never finds the old one again.
+pub(crate) async fn left_branch(shared: &Arc<Shared>, workspace: WorkspaceId) {
+    let inner = &shared.review.github.inner;
+    let held = inner.refresh_lock(workspace);
+    let _held = held.lock().await;
+    let now = facts::now();
+    let stored = store::Stored {
+        fetched_at: Some(now),
+        threads_at: Some(now),
+        ..store::Stored::default()
+    };
+    inner.with(workspace, |watched| {
+        *watched = monitor::Watched {
+            loaded: true,
+            stored: stored.clone(),
+            last_started: watched.last_started,
+            ..monitor::Watched::default()
+        };
+    });
+    store::save(shared, workspace, &stored);
+    refresh::put(shared, workspace, true).await;
 }
 
 /// `workspace`'s GitHub threads, as last read.

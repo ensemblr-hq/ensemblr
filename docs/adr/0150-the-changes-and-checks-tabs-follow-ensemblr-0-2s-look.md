@@ -1,6 +1,6 @@
 # The Changes and Checks tabs follow Ensemblr 0.2's look
 
-Amended by ADR 0155: the PR band sits above the All files, Changes and Checks tabs instead of inside Checks, with a compact copy in the chat tab strip while the right panel is closed. A merged PR's action is Archive…, and a spinner holds the action while the Workspace's agents work.
+Amended by ADR 0155: the PR band leaves the Checks tab for the title band, its action button is neutral, a merged PR is purple and offers Continue and Archive…, and a spinner holds the actions while the Workspace's agents work. The Checks tab keeps the merge and refresh failures at its top.
 
 ADR 0103 made Ensemblr 0.2's layouts no source for the new app, and ADR 0116 designed its UI from scratch. The right panel's Changes and Checks tabs came out denser in places and looser in others than 0.2's: a toolbar row over the files, a status letter and a checkbox on every file row, large section headings, and comments that wrap to three lines. The owner asked for both tabs to look like they did in 0.2, and allowed reading 0.2's React source to get there.
 

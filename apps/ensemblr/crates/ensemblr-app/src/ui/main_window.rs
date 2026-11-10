@@ -172,13 +172,17 @@ impl MainWindow {
         let subscriptions = vec![
             cx.observe(&app, |_, _, cx| cx.notify()),
             cx.observe(&layout, |_, _, cx| cx.notify()),
-            // Checks shown or left: the right panel's width may follow.
+            // Checks shown or left: the right panel's width may follow. The
+            // pull request changed: the title band's PR band follows.
             cx.observe(&review, {
-                let mut checks = false;
+                let mut seen = None;
                 move |_, review, cx| {
-                    let now = review.read(cx).view().tab == crate::model::review::PanelTab::Checks;
-                    if now != checks {
-                        checks = now;
+                    let now = (
+                        review.read(cx).view().tab == crate::model::review::PanelTab::Checks,
+                        crate::ui::review::pr_band::seen(&review, cx),
+                    );
+                    if seen.as_ref() != Some(&now) {
+                        seen = Some(now);
                         cx.notify();
                     }
                 }
@@ -396,7 +400,7 @@ impl MainWindow {
         let standing = shown.map(|id| (id, self.app.read(cx).standing(id)));
         let missing = standing
             .filter(|(_, standing)| *standing == Standing::Missing)
-            .map(|(id, _)| work_state::missing(&self.app, id, cx));
+            .map(|(id, _)| work_state::missing(&self.app, id, window, cx));
         let busy = standing.and_then(|(_, standing)| standing.busy());
         v_flex()
             .size_full()

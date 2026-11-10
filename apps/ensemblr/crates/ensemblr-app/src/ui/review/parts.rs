@@ -1,6 +1,7 @@
 //! Small pieces the review views share: the status pill (DL §2.3), a
 //! panel row's frame, a section heading, change stats, a status letter,
-//! the pull request's mark, a failure banner, and a tab that follows the review.
+//! the pull request's mark, a failure banner, the neutral primary on a
+//! tint, and a tab that follows the review.
 
 use ensemblr_client::ChangeTotals;
 use ensemblr_core::activity::Mark;
@@ -15,8 +16,8 @@ use gpui::{
     App, Context, Div, Entity, FontFeatures, FontWeight, Hsla, IntoElement, ParentElement as _,
     SharedString, Styled as _, Subscription, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
+use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex};
 
 use super::palette;
 use crate::model::status::{shape, tone};
@@ -29,10 +30,12 @@ pub(crate) const ROW: f32 = ensemblr_ui::space::rows::DENSE;
 pub(crate) use ensemblr_ui::pill::{Tone, pill};
 
 /// The tone a pull request's pill wears: ready to merge is a success,
-/// in green; the attention yellow stays the agents' (ADR 0138).
+/// in green; the attention yellow stays the agents' (ADR 0138). Merged is
+/// Ensemblr 0.2's purple.
 pub(crate) const fn pr_tone(pill: PrPill) -> Tone {
     match pill {
-        PrPill::Ready | PrPill::Merged => Tone::Finished,
+        PrPill::Merged => Tone::Merged,
+        PrPill::Ready => Tone::Finished,
         PrPill::Failing => Tone::Failed,
         PrPill::Draft | PrPill::Open | PrPill::Checking | PrPill::Closed => Tone::Neutral,
     }
@@ -236,6 +239,40 @@ pub(crate) fn subtle(button: Button, cx: &App) -> Div {
         .flex_none()
         .font_weight(FontWeight::NORMAL)
         .child(button.ghost().text_color(cx.theme().muted_foreground))
+}
+
+/// How much of the ink the neutral primary keeps under the pointer, and
+/// pressed (shadcn's `bg-primary/90`).
+const PRIMARY_HOVER: f32 = 0.9;
+const PRIMARY_PRESSED: f32 = 0.8;
+
+/// `button` as the primary on a tinted band or banner, the PR band's and
+/// the Missing banner's: neutral, never the accent, so no blue sits on a
+/// tint. The ink fills it under a label in the surface's colour (Ensemblr
+/// 0.2's shadcn primary), lighter under the pointer; while it can't act,
+/// it takes the shared off look ([`ensemblr_ui::state::disabled_primary`]).
+pub(crate) fn neutral_primary(button: Button, on: bool, cx: &App) -> Button {
+    if !on {
+        let (fill, ink) = ensemblr_ui::state::disabled_primary(cx);
+        return button
+            .disabled(true)
+            .bg(fill)
+            .border_color(fill)
+            .text_color(ink);
+    }
+    let theme = cx.theme();
+    let (fill, ink) = (theme.foreground, theme.background);
+    // A custom variant fills at a fifth of its colour: the fill is set on
+    // the button itself, as `chrome::raised` sets its own.
+    button
+        .custom(
+            ButtonCustomVariant::new(cx)
+                .color(fill)
+                .foreground(ink)
+                .hover(fill.opacity(PRIMARY_HOVER))
+                .active(fill.opacity(PRIMARY_PRESSED)),
+        )
+        .bg(fill)
 }
 
 /// How much of the failed hue a failure banner's edge keeps.

@@ -22,10 +22,16 @@ use crate::shared::Shared;
 /// The name of the Review action's Session.
 const REVIEW_SESSION: &str = "Review";
 
-/// The pull request the log linked, if any.
-fn linked(shared: &Shared, workspace: WorkspaceId) -> Option<PrRef> {
-    shared.review.records.read(workspace, |state| {
-        state.pr.as_ref().map(|record| record.pr.clone())
+/// The pull request the log linked, if any, while it is still the
+/// branch's: a Workspace continued onto a successor (ADR 0156) leaves its
+/// merged one behind.
+fn linked(shared: &Shared, facts: &Facts) -> Option<PrRef> {
+    shared.review.records.read(facts.workspace, |state| {
+        state
+            .pr
+            .as_ref()
+            .filter(|record| record.pr.head == facts.branch)
+            .map(|record| record.pr.clone())
     })
 }
 
@@ -86,7 +92,7 @@ pub(in crate::review) async fn send(
 
 /// `action`'s prompt for `facts`' Workspace.
 fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> String {
-    let pr = linked(shared, facts.workspace);
+    let pr = linked(shared, facts);
     let co_author = shared.state.user_config().git.co_author_ensemblr;
     // Yours over the committed text, then config.json's (phase 15).
     let steering = ensemblr_core::layers::prompts::resolved(&facts.layers.layers());
@@ -161,7 +167,7 @@ pub(in crate::review) async fn compare_url(
 ) -> Result<ReviewResponse, Failure> {
     let facts = facts::live(shared, workspace)?;
     let repo = refresh::repo(shared, &facts).await?;
-    let base = linked(shared, workspace)
+    let base = linked(shared, &facts)
         .map(|pr| pr.base.as_str().to_owned())
         .or_else(|| facts.base_name());
     let url = match base {
@@ -194,7 +200,7 @@ pub(in crate::review) async fn mark_ready(
                 .as_ref()
                 .map(|snapshot| snapshot.pr.number)
         })
-        .or_else(|| linked(shared, workspace).map(|pr| pr.number))
+        .or_else(|| linked(shared, &facts).map(|pr| pr.number))
         .ok_or(Failure::Review(ReviewFailure::NoPullRequest))?;
     fetch::pr_ready(&shared.config, &facts.worktree, &repo, number).await?;
     if let Err(failure) = refresh(shared, workspace, false).await {

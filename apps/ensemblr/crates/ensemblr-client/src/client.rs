@@ -342,6 +342,16 @@ impl Client {
         self.changed(Request::RestoreWorkspace { workspace }).await
     }
 
+    /// Moves a Workspace whose pull request merged onto a numbered
+    /// successor branch (ADR 0156).
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn continue_workspace(&self, workspace: WorkspaceId) -> Result<Changed, ClientError> {
+        self.changed(Request::ContinueWorkspace { workspace }).await
+    }
+
     /// Deletes a Workspace for good: its archive, worktree, cut branch and
     /// record.
     ///

@@ -133,6 +133,13 @@ pub enum Request {
         /// The Workspace.
         workspace: WorkspaceId,
     },
+    /// Move a Workspace whose pull request merged onto a numbered successor
+    /// branch, forked from its freshly fetched Base branch → `Workspace`
+    /// (ADR 0156).
+    ContinueWorkspace {
+        /// The Workspace.
+        workspace: WorkspaceId,
+    },
     /// Delete a Workspace for good: its archive, worktree, cut branch and
     /// record → `Done`. The CLI asks for `--yes` before it sends this.
     DeleteWorkspace {

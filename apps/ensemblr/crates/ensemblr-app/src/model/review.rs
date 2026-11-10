@@ -8,6 +8,7 @@
 
 pub(crate) mod changes;
 pub(crate) mod checks;
+pub(crate) mod deployment;
 pub(crate) mod diff_rows;
 pub(crate) mod files;
 pub(crate) mod language;

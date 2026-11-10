@@ -67,7 +67,8 @@ fn target(request: &Request) -> Option<Target<'_>> {
         Request::Terminal(TerminalRequest::Start { workspace, .. })
         | Request::Agent(AgentRequest::RestoreCheckpoint { workspace, .. })
         | Request::ArchiveWorkspace { workspace }
-        | Request::RestoreWorkspace { workspace } => Some(Target::Workspace(*workspace)),
+        | Request::RestoreWorkspace { workspace }
+        | Request::ContinueWorkspace { workspace } => Some(Target::Workspace(*workspace)),
         _ => None,
     }
 }

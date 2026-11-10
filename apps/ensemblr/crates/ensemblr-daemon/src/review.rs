@@ -40,6 +40,9 @@ use crate::shared::Shared;
 use crate::stats::Stats;
 use crate::watch::Batch;
 
+// Continue (ADR 0156) reads the merged pull request and leaves it behind.
+pub(crate) use github::{last_pr, left_branch};
+
 /// Phase 10's local tables, never synced (ADR 0113): where each comment
 /// sits on this Machine, the last pull request snapshot and GitHub's
 /// threads per Workspace, and each Project's GitHub repository facts.

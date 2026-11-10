@@ -79,9 +79,7 @@ pub(crate) fn branches(number: u64, head: &str, base: &str) -> String {
     format!("#{number} \u{b7} {head} \u{2192} {base}")
 }
 
-/// The status band with no pull request.
-pub(crate) const NO_PR: &str = "No PR";
-/// The repository isn't on GitHub.
+/// The repository isn't on GitHub: the Checks tab's first line.
 pub(crate) const NOT_GITHUB: &str = "Not on GitHub: no PR to follow";
 /// The tab is on its way.
 pub(crate) const LOADING: &str = "Asking GitHub…";
@@ -126,6 +124,23 @@ pub(crate) const MORE_ACTIONS: &str = "More";
 pub(crate) const MENU_UPDATE_PR: &str = "Update PR";
 /// The spinner in the action's place while the Workspace's agents work.
 pub(crate) const AGENTS_WORKING: &str = "Agents working: merging waits for them";
+/// A merged PR's first action (ADR 0156).
+pub(crate) const CONTINUE: &str = "Continue";
+/// Continue, in its tooltip.
+pub(crate) const CONTINUE_TIP: &str = "Keep working here, on a new branch from the updated base";
+
+/// The PR band's preview chip, in its tooltip: the provider by name where
+/// its URL says which.
+pub(crate) const fn open_preview(
+    provider: crate::model::review::deployment::Provider,
+) -> &'static str {
+    use crate::model::review::deployment::Provider;
+    match provider {
+        Provider::Vercel => "Open Vercel preview",
+        Provider::Netlify => "Open Netlify preview",
+        Provider::Other => OPEN_PREVIEW,
+    }
+}
 
 /// A row of the band's ⋮ menu, in the menus' Title Case, short.
 pub(crate) fn menu_row(extra: crate::model::review::checks::Extra) -> &'static str {

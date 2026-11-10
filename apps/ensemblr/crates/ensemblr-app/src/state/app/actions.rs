@@ -1,5 +1,5 @@
 //! What the app asks of a Workspace: its Board column, pin, name, archive,
-//! restore and delete, and adding a Project.
+//! restore, continue and delete, and adding a Project.
 
 use std::path::PathBuf;
 
@@ -106,6 +106,30 @@ impl AppState {
             )
         };
         self.held(workspace, Busy::Restoring, request, cx)
+    }
+
+    /// Moves `workspace`, whose pull request merged, onto a numbered
+    /// successor branch forked from its freshly fetched base (ADR 0156). It
+    /// shows as continuing from the moment it's asked.
+    pub(crate) fn continue_workspace(
+        &mut self,
+        workspace: WorkspaceId,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<bool> {
+        let request = move |app: &Self, cx: &mut Context<'_, Self>| {
+            app.request(
+                move |client| async move {
+                    client
+                        .continue_workspace(workspace)
+                        .await
+                        .map(changed)
+                },
+                window,
+                cx,
+            )
+        };
+        self.held(workspace, Busy::Continuing, request, cx)
     }
 
     /// Deletes `workspace` for good; the summaries say it's gone. It shows

@@ -32,6 +32,21 @@ pub enum KeptBecause {
     Adopted,
 }
 
+/// Why a continued Workspace's successor forked from its `HEAD`, keeping
+/// the previous base, instead of from the freshly fetched Base branch
+/// (ADR 0156).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ForkedBecause {
+    /// The Base branch couldn't be known or fetched.
+    BaseUnresolved,
+    /// The branch holds commits the merged pull request hasn't, besides
+    /// the ones after its head.
+    Diverged,
+    /// Replaying the commits made after the pull request's head conflicted.
+    ReplayConflicted,
+}
+
 /// Something that went differently.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(tag = "code", rename_all = "snake_case")]
@@ -71,6 +86,13 @@ pub enum Notice {
     /// The Workspace couldn't be named that way, so it kept its name.
     #[error("the Workspace kept its name")]
     NameKept,
+    /// A continued Workspace's successor forked from its `HEAD`, keeping
+    /// the previous base.
+    #[error("forked from HEAD, keeping the previous base ({reason:?})")]
+    ForkedFromHead {
+        /// Why.
+        reason: ForkedBecause,
+    },
     /// Phase 15's.
     #[serde(untagged)]
     #[error(transparent)]

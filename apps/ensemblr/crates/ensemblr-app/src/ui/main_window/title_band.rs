@@ -1,7 +1,8 @@
 //! What the title band holds (the design language, §3.2): the sidebar's
 //! toggle, on Linux the menu that stands in for the menu bar, the mark,
-//! where the user is, and the right panel's toggle. The band's geometry,
-//! moves and window controls are `ensemblr_ui::title_bar`'s.
+//! where the user is, the linked issue, the pull request's band (ADR
+//! 0155), Open in and the right panel's toggle. The band's geometry, moves
+//! and window controls are `ensemblr_ui::title_bar`'s.
 
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::title_bar::{Chrome, TitleBar};
@@ -78,9 +79,20 @@ impl MainWindow {
             Some(issue) => band.trailing(issue),
             None => band,
         };
-        // Open in, while a Workspace shows (phase 15, Builder B).
         let shown = self.app.read(cx);
-        let open_in = (shown.connection() == Connection::Ready && shown.view() == View::Workspace)
+        let workspace_shows =
+            shown.connection() == Connection::Ready && shown.view() == View::Workspace;
+        // The Workspace's next action: its pull request's band, on GitHub
+        // (the design language §3.2; ADR 0155).
+        let band = match workspace_shows
+            .then(|| crate::ui::review::pr_band::band(&self.review, width, cx))
+            .flatten()
+        {
+            Some(pr) => band.trailing(pr),
+            None => band,
+        };
+        // Open in, while a Workspace shows (phase 15, Builder B).
+        let open_in = workspace_shows
             .then(|| shown.target())
             .flatten()
             .and_then(|workspace| crate::ui::open_in::button(&self.app, workspace, cx));

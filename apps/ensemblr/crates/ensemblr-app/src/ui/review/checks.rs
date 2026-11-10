@@ -1,21 +1,18 @@
 //! The Checks tab (plan §1.7, §3.3, ADR 0150): one virtualized list of
-//! section rows under the pull request's status band, which sits over the
-//! right panel's tab strip whichever tab shows ([`pinned`]), and at the
-//! chat tab strip's end while the panel is closed ([`compact`]). Its one
-//! question is "can this be merged, and if not, what's in the way?", so
-//! the band leads with the pull request's number, its state and its one
-//! next action (Merge… is the needs-you move, DL §2.3), tinted green or
-//! red, with the other actions in its menu; Refresh sits on the tab line.
-//! The list runs the pull request's title and description, the editor,
-//! Git status with Push and Commit and push, the conflicts, the checks
-//! failing first, the comments unresolved first as one-line rows that open
-//! one at a time, then the todos. A refresh that failed says so under the
-//! band with its time; it never shows stale green. The feed follows while
-//! the right panel is open, for the band.
+//! section rows. Its one question is "can this be merged, and if not,
+//! what's in the way?"; the pull request's band answers it in the title
+//! band (`ui::review::pr_band`, ADR 0155) with its number, its state and
+//! its next action, and Refresh sits on the tab line. The list runs the
+//! pull request's title and description, the editor, Git status with Push
+//! and Commit and push, the conflicts, the checks failing first, the
+//! comments unresolved first as one-line rows that open one at a time,
+//! then the todos. Over the list, a merge that couldn't be prepared and a
+//! refresh that failed say so, the refresh with its time: the tab never
+//! shows stale green ([`head`]).
 
 mod rows;
 
-pub(crate) use rows::{compact, pinned, tools};
+pub(crate) use rows::{head, tools};
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -320,6 +317,7 @@ impl Render for ChecksTab {
         self.below.set(below);
         v_flex()
             .size_full()
+            .children(head(&self.review, cx))
             .child(
                 // A wrapper, which a probe can mark: the scenes scroll it.
                 gpui::div()

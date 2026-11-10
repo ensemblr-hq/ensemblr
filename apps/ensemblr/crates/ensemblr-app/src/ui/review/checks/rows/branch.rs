@@ -163,6 +163,7 @@ mod tests {
             upstream: Some("origin/x".to_owned()),
             ahead: 6,
             behind: 1,
+            head: None,
         }
     }
 

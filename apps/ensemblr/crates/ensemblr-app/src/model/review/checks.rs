@@ -9,6 +9,7 @@ use ensemblr_client::{ChecksView, ReviewView};
 use ensemblr_core::review::pr::{Check, CheckState, PrPill, PrState};
 
 use crate::command::review::ReviewCommand;
+use crate::model::work_state::Busy;
 
 /// A section of the tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,7 +34,8 @@ pub(crate) enum Next {
     /// No pull request yet, or the last was closed unmerged.
     Create,
     /// It was merged: the work is done, so archive the Workspace (Ensemblr
-    /// 0.2 offers it rather than doing it while archive-on-merge is off).
+    /// 0.2 offers it rather than doing it while archive-on-merge is off),
+    /// or continue it on a new branch from the updated base (ADR 0156).
     Archive,
     /// A draft: take it out of draft first.
     MarkReady,
@@ -175,21 +177,37 @@ fn closed(checks: &ChecksView) -> bool {
 /// What the band's action slot shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Primary {
-    /// The next action's button.
+    /// The next action's buttons.
     Act(Next),
     /// A spinner: one of the Workspace's agents is inside a turn, and
     /// nothing merges under it (Ensemblr 0.2).
     AgentsWorking,
+    /// A spinner: the Workspace itself is being continued, archived,
+    /// restored or deleted, and its commands wait (`model::work_state`).
+    Busy(Busy),
 }
 
 /// The band's action slot for `next`, while the Workspace's agents are
-/// `working` or not; nothing outside GitHub.
-pub(crate) const fn primary(next: Next, working: bool) -> Option<Primary> {
-    match next {
-        Next::NotGithub => None,
+/// `working` or not and the Workspace is `busy` or not; nothing outside
+/// GitHub. The Workspace's own work wins: it is what the user asked for.
+pub(crate) const fn primary(next: Next, working: bool, busy: Option<Busy>) -> Option<Primary> {
+    match (next, busy) {
+        (Next::NotGithub, _) => None,
+        (_, Some(busy)) => Some(Primary::Busy(busy)),
         _ if working => Some(Primary::AgentsWorking),
-        next => Some(Primary::Act(next)),
+        (next, None) => Some(Primary::Act(next)),
     }
+}
+
+/// Whether the Workspace holds work its merged pull request doesn't:
+/// uncommitted files, or a `HEAD` past the pull request's head. An unread
+/// `HEAD` counts as new work, so a fresh pull request stays on offer.
+pub(crate) fn new_work(checks: &ChecksView) -> bool {
+    checks.git.uncommitted > 0
+        || checks
+            .pr
+            .as_ref()
+            .is_none_or(|pr| checks.git.head != Some(pr.head))
 }
 
 /// Whether `command` waits while the Workspace's agents work: merging and
@@ -234,8 +252,10 @@ impl Extra {
     }
 }
 
-/// The band's ⋮ menu for `checks`: what its button doesn't show. The
-/// pull request's number opens it on GitHub, so the menu doesn't.
+/// The band's ⋮ menu for `checks`: what its buttons don't show. The
+/// pull request's number opens it on GitHub, so the menu doesn't. A merged
+/// pull request offers a fresh one only while there is [`new_work`] to
+/// make it from; with nothing in it, the band draws no ⋮.
 pub(crate) fn extras(checks: &ChecksView) -> Vec<Extra> {
     let next = next(checks);
     let open = checks
@@ -260,12 +280,13 @@ pub(crate) fn extras(checks: &ChecksView) -> Vec<Extra> {
                 rows.push(Extra::Archive);
             }
         }
-        Next::Archive => rows.extend([
+        Next::Archive if new_work(checks) => rows.extend([
             Extra::Create,
             Extra::Run(ReviewCommand::CreateDraftPr),
             Extra::Run(ReviewCommand::CreatePrManually),
         ]),
-        Next::NotGithub
+        Next::Archive
+        | Next::NotGithub
         | Next::MarkReady
         | Next::Wait
         | Next::Fix
@@ -495,14 +516,16 @@ pub(crate) mod testing {
 mod tests {
     use ensemblr_client::{ChecksView, ReviewView};
     use ensemblr_core::RepoPath;
+    use ensemblr_core::review::CommitId;
     use ensemblr_core::review::pr::{CheckState, PrPill, PrState};
 
     use super::testing::{check, view};
     use super::{
-        ChecksRow, Expanded, Extra, Fold, Next, Opened, Primary, Section, excerpt, extras, next,
-        ordered, primary, rows, tally,
+        ChecksRow, Expanded, Extra, Fold, Next, Opened, Primary, Section, excerpt, extras,
+        new_work, next, ordered, primary, rows, tally,
     };
     use crate::command::review::ReviewCommand;
+    use crate::model::work_state::Busy;
 
     #[test]
     fn failing_checks_lead_and_are_tallied() {
@@ -564,18 +587,20 @@ mod tests {
         assert_eq!(extras(&ChecksView::default()), Vec::<Extra>::new());
     }
 
+    /// A merged pull request whose head the worktree still sits on, with
+    /// nothing uncommitted: nothing a fresh pull request could hold.
+    fn merged_and_clean() -> ChecksView {
+        let mut merged = view(PrState::Merged { at: 1 }, PrPill::Merged, Vec::new());
+        merged.git.head = merged.pr.as_ref().map(|pr| pr.head);
+        merged
+    }
+
     #[test]
-    fn a_merged_pr_offers_archiving_and_a_fresh_pr() {
-        let merged = view(PrState::Merged { at: 1 }, PrPill::Merged, Vec::new());
+    fn a_merged_pr_with_nothing_new_offers_no_fresh_pr() {
+        let merged = merged_and_clean();
         assert_eq!(next(&merged), Next::Archive);
-        assert_eq!(
-            extras(&merged),
-            [
-                Extra::Create,
-                Extra::Run(ReviewCommand::CreateDraftPr),
-                Extra::Run(ReviewCommand::CreatePrManually),
-            ]
-        );
+        assert!(!new_work(&merged));
+        assert_eq!(extras(&merged), Vec::<Extra>::new());
         // Closed unmerged: Create PR stays the action, Archive… joins the menu.
         let closed = view(PrState::Closed, PrPill::Closed, Vec::new());
         assert_eq!(next(&closed), Next::Create);
@@ -583,11 +608,40 @@ mod tests {
     }
 
     #[test]
+    fn a_merged_pr_offers_a_fresh_pr_for_new_work() {
+        let fresh = [
+            Extra::Create,
+            Extra::Run(ReviewCommand::CreateDraftPr),
+            Extra::Run(ReviewCommand::CreatePrManually),
+        ];
+        let mut uncommitted = merged_and_clean();
+        uncommitted.git.uncommitted = 2;
+        let mut committed = merged_and_clean();
+        committed.git.head = Some(CommitId::from_bytes([9; 20]));
+        // A HEAD that couldn't be read may hold work: the rows stay.
+        let mut unread = merged_and_clean();
+        unread.git.head = None;
+        for merged in [uncommitted, committed, unread] {
+            assert!(new_work(&merged), "{:?}", merged.git);
+            assert_eq!(extras(&merged), fresh, "{:?}", merged.git);
+        }
+    }
+
+    #[test]
     fn while_agents_work_a_spinner_holds_the_action_and_pr_changes_wait() {
-        assert_eq!(primary(Next::Merge, false), Some(Primary::Act(Next::Merge)));
-        assert_eq!(primary(Next::Merge, true), Some(Primary::AgentsWorking));
-        assert_eq!(primary(Next::Archive, true), Some(Primary::AgentsWorking));
-        assert_eq!(primary(Next::NotGithub, true), None);
+        assert_eq!(
+            primary(Next::Merge, false, None),
+            Some(Primary::Act(Next::Merge))
+        );
+        assert_eq!(
+            primary(Next::Merge, true, None),
+            Some(Primary::AgentsWorking)
+        );
+        assert_eq!(
+            primary(Next::Archive, true, None),
+            Some(Primary::AgentsWorking)
+        );
+        assert_eq!(primary(Next::NotGithub, true, None), None);
         for extra in [
             Extra::Update,
             Extra::Create,
@@ -599,6 +653,20 @@ mod tests {
         }
         assert!(!Extra::Archive.waits(true));
         assert!(!Extra::Run(ReviewCommand::ReviewChanges).waits(true));
+    }
+
+    #[test]
+    fn while_the_workspace_itself_is_busy_its_spinner_holds_the_action() {
+        assert_eq!(
+            primary(Next::Archive, false, Some(Busy::Continuing)),
+            Some(Primary::Busy(Busy::Continuing))
+        );
+        // What the user asked for wins over the agents' turn.
+        assert_eq!(
+            primary(Next::Merge, true, Some(Busy::Archiving)),
+            Some(Primary::Busy(Busy::Archiving))
+        );
+        assert_eq!(primary(Next::NotGithub, false, Some(Busy::Deleting)), None);
     }
 
     #[test]
