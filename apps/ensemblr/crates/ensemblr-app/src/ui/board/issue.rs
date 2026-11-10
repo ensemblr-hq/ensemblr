@@ -36,27 +36,18 @@ pub(super) struct DraggedIssue {
 #[derive(Clone)]
 struct Face {
     issue: TrackerIssue,
-    project: String,
+    origin: String,
     pending: bool,
 }
 
 fn face(view: &BoardView, index: u32, cx: &App) -> Option<Face> {
-    let app = view.app.read(cx);
+    let backlog = &view.app.read(cx).trackers.backlog;
     let index = usize::try_from(index).ok()?;
-    let issue = app.trackers.backlog.issues().get(index)?.clone();
-    let project = match issue.takers.as_slice() {
-        [project] => app
-            .store()
-            .project(*project)
-            .map(|project| project.name.as_str().to_owned())
-            .unwrap_or_default(),
-        [] => String::new(),
-        projects => format!("{} repositories", projects.len()),
-    };
-    let pending = app.trackers.backlog.pending.as_ref() == Some(&issue.key);
+    let issue = backlog.issues().get(index)?.clone();
+    let pending = backlog.pending.as_ref() == Some(&issue.key);
     Some(Face {
+        origin: words::origin(&issue),
         issue,
-        project,
         pending,
     })
 }
@@ -113,8 +104,8 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
         .border_color(cx.theme().border)
         .bg(cx.theme().background)
         .text_color(cx.theme().foreground)
-        // The tracker's icon and the number above the title; the Project
-        // at the line's end.
+        // The tracker's icon and the number above the title; where the
+        // issue comes from at the line's end.
         .child(
             h_flex()
                 .min_w_0()
@@ -134,7 +125,7 @@ fn surface(face: &Face, cx: &App) -> gpui::Div {
                         .min_w_0()
                         .truncate()
                         .text_right()
-                        .child(face.project.clone()),
+                        .child(face.origin.clone()),
                 ),
         )
         .child(

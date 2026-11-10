@@ -1,7 +1,8 @@
 //! Phase 14's Backlog scenes: mixed Tracker issue cards, stale cached
-//! GitHub data with its banner, and New Workspace's Issues tab; and climb
+//! GitHub data with its banner, and New Workspace's Issues tab; climb
 //! 3's: Linear issues of three teams, so the toolbar offers the team
-//! facet, and the Backlog refreshing, Refresh's icon turning.
+//! facet, and the Backlog refreshing, Refresh's icon turning; and the
+//! repository choice for an issue several repositories take.
 
 use ensemblr_client::WorkspacesEvent;
 use ensemblr_client::integrations::{SourceFreshness, SourceProblem, TrackerSource, TrackersEvent};
@@ -33,6 +34,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("new-workspace-issues", picker),
         scene("backlog-teams", teams),
         scene("backlog-refreshing", refreshing),
+        scene("backlog-choose-repository", choose_repository),
     ]
 }
 
@@ -92,6 +94,8 @@ struct Held {
     issues: Vec<TrackerIssue>,
     failed: bool,
     refreshing: bool,
+    /// The Projects, by name, numbered from 1.
+    projects: &'static [&'static str],
 }
 
 /// The three GitHub issues every Backlog scene starts from.
@@ -125,6 +129,7 @@ fn window(
         issues: github_issues(),
         failed,
         refreshing: false,
+        projects: &["ensemblr"],
     };
     window_holding(held, chrome, window, cx)
 }
@@ -139,12 +144,16 @@ fn window_holding(
         issues,
         failed,
         refreshing,
+        projects,
     } = held;
     let app = cx.new(|_| AppState::offline());
     app.update(cx, |app, cx| {
         app.receive(
             Feed::Event(WorkspacesEvent::Resubscribed {
-                projects: vec![project(1, "ensemblr")],
+                projects: (1..)
+                    .zip(projects)
+                    .map(|(n, name)| project(n, name))
+                    .collect(),
                 workspaces: Vec::new(),
                 sessions: Vec::new(),
                 harnesses: Vec::new(),
@@ -203,12 +212,34 @@ fn picker(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyView {
     main.into()
 }
 
+/// An issue three repositories take, dropped on a working well: the
+/// dialog asks only which of them.
+fn choose_repository(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyView {
+    let mut issues = team_issues();
+    let key = issues.get_mut(3).map(|issue| {
+        issue.takers = vec![project_id(1), project_id(2), project_id(3)];
+        issue.key.clone()
+    });
+    let held = Held {
+        issues,
+        failed: false,
+        refreshing: false,
+        projects: &["ensemblr", "concierge", "website"],
+    };
+    let (app, main) = window_holding(held, chrome, window_handle, cx);
+    window_handle.defer(cx, move |window, cx| {
+        crate::ui::integrations::trackers::choose(&app, key, window, cx);
+    });
+    main.into()
+}
+
 /// Linear issues of three teams: the toolbar offers the team facet.
 pub(super) fn teams(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyView {
     let held = Held {
         issues: team_issues(),
         failed: false,
         refreshing: false,
+        projects: &["ensemblr"],
     };
     window_holding(held, chrome, window_handle, cx).1.into()
 }
@@ -220,6 +251,7 @@ fn refreshing(chrome: Chrome, window_handle: &mut Window, cx: &mut App) -> AnyVi
         issues: team_issues(),
         failed: false,
         refreshing: true,
+        projects: &["ensemblr"],
     };
     window_holding(held, chrome, window_handle, cx).1.into()
 }

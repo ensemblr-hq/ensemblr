@@ -3,6 +3,7 @@
 //! Workspace dialog's Issues tab.
 
 use ensemblr_client::integrations::{IntegrationsFailure, IntegrationsNotice, SourceProblem};
+use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 
 use crate::model::trackers::{Banner, Sort, SourceFacet};
 
@@ -115,6 +116,32 @@ pub(crate) const fn priority(priority: u8) -> &'static str {
 pub(crate) const NO_TRACKERS: &str =
     "No issues yet. Connect Linear in Settings, or add a GitHub repository.";
 
+/// Where a card's issue comes from: its tracker, then its Linear project,
+/// else its team's key, or its GitHub repository's name, short enough to
+/// stay whole on a narrow card.
+pub(crate) fn origin(issue: &TrackerIssue) -> String {
+    let (tracker, place) = match &issue.key {
+        TrackerKey::Linear { .. } => (
+            source(SourceFacet::Linear),
+            issue
+                .project_name
+                .as_deref()
+                .or_else(|| issue.team.as_ref().map(|team| team.key.as_str())),
+        ),
+        TrackerKey::Github { repo, .. } => (
+            source(SourceFacet::Github),
+            Some(
+                repo.rsplit_once('/')
+                    .map_or(repo.as_str(), |(_, name)| name),
+            ),
+        ),
+    };
+    place.map_or_else(
+        || tracker.to_owned(),
+        |place| format!("{tracker} \u{b7} {place}"),
+    )
+}
+
 /// The card menu's.
 pub(crate) const OPEN_IN_LINEAR: &str = "Open in Linear";
 /// The card menu's.
@@ -128,8 +155,6 @@ pub(crate) const CREATING: &str = "Creating Workspace…";
 
 /// The repository choice's title.
 pub(crate) const CHOOSE_REPOSITORY: &str = "Which repository is this for?";
-/// The repository choice's explanation.
-pub(crate) const CHOOSE_REPOSITORY_WHY: &str = "More than one repository takes this issue.";
 
 /// The Issues dialog's title.
 pub(crate) const PICKER_TITLE: &str = "New Workspace from issue";
@@ -159,8 +184,9 @@ pub(crate) fn picker_count(count: usize) -> String {
 #[cfg(test)]
 mod tests {
     use ensemblr_client::integrations::SourceProblem;
+    use ensemblr_core::integrations::TrackerKey;
 
-    use super::{banner, priority};
+    use super::{banner, origin, priority};
     use crate::model::trackers::Banner;
 
     #[test]
@@ -180,5 +206,20 @@ mod tests {
         assert!(banner(&three).starts_with("3 sources couldn't be read"));
         assert_eq!(priority(1), "Urgent");
         assert_eq!(priority(0), "No priority");
+    }
+
+    #[test]
+    fn a_card_names_its_tracker_and_the_linear_project_or_team_or_github_repository_name() {
+        let mut issue = crate::ui::create_from::testing::long_backlog().remove(0);
+        assert_eq!(origin(&issue), "Linear \u{b7} Long Lane Website");
+        issue.project_name = None;
+        assert_eq!(origin(&issue), "Linear \u{b7} AA");
+        issue.team = None;
+        assert_eq!(origin(&issue), "Linear");
+        issue.key = TrackerKey::Github {
+            repo: "ensemblr-hq/ensemblr".to_owned(),
+            number: 42,
+        };
+        assert_eq!(origin(&issue), "GitHub \u{b7} ensemblr");
     }
 }

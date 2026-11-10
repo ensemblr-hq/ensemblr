@@ -19,6 +19,18 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-10 13:20 · Backlog cards (TSC-326)
+- **Decision:** An issue card's first line ends with where the issue comes from: "Linear · <project>", its team key when it has no project, or "GitHub · <repository>" without the owner, so it stays whole on a narrow card. The card no longer names the repository or counts the repositories that take it ("28 repositories").
+- **Why:** the user couldn't tell a Linear card from a GitHub one, or which Linear project it belonged to, and the count said nothing when every repository takes every issue. Linear's team name isn't fetched and the key already starts the identifier, so the project comes first. A Linear logo in the lead was the other option, but the icon set has none and the lead already shows the issue's state.
+- **How to undo:** `strings::integrations::trackers::origin` and `face` in `ui/board/issue.rs`; minutes.
+- **ADR:** none.
+
+### 2026-11-10 13:20 · Backlog cards (TSC-326)
+- **Decision:** Dragging an issue that several repositories take to a working well, or choosing Create Workspace from Issue… on one, opens a small dialog listing only those repositories, with Cancel and Create. No repository is chosen until the user picks one. The Issues dialog with its search, Assignee filter and issue list opens from New Workspace from Issue, and for an issue one repository takes.
+- **Why:** the user asked for a repository selector and nothing else. Preselecting the first of many repositories would let Create put the Workspace in an arbitrary one.
+- **How to undo:** `ui/integrations/trackers/repository.rs` and `choose` in `ui/integrations/trackers.rs`; an hour.
+- **ADR:** none.
+
 ### 2026-11-09 · Changes and Checks look (TSC-312)
 - **Decision:** The Checks tab's status band (pull request chip, state, next action) is the tab's pinned head, not a band above the right panel's tab strip as in Ensemblr 0.2.
 - **Why:** the right panel's tab strip shares one 36 px row with the chat tabs, and the pull request's feed is followed only while Checks shows; a band on every tab would poll `gh` for Workspaces nobody is looking at. The title band (design language §3.2) was the other home, but it changes every view's chrome.

@@ -38,7 +38,6 @@ pub(crate) struct IssuePicker {
     project: Option<ProjectId>,
     assignee: AssigneeFilter,
     selected: Option<TrackerKey>,
-    choosing_repository: bool,
     _changed: Subscription,
 }
 
@@ -67,10 +66,6 @@ impl IssuePicker {
                     .next()
                     .map(|project| project.id)
             });
-        let choosing_repository = selected
-            .as_ref()
-            .and_then(|key| app.read(cx).trackers.backlog.issue(key))
-            .is_some_and(|issue| issue.takers.len() > 1);
         Self {
             app,
             search,
@@ -78,7 +73,6 @@ impl IssuePicker {
             project,
             assignee: AssigneeFilter::Anyone,
             selected,
-            choosing_repository,
             _changed: changed,
         }
     }
@@ -248,10 +242,6 @@ pub(super) fn show(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<IssuePicker> {
-    let choosing_repository = selected
-        .as_ref()
-        .and_then(|key| app.read(cx).trackers.backlog.issue(key))
-        .is_some_and(|issue| issue.takers.len() > 1);
     let view = cx.new(|cx| IssuePicker::new(app.clone(), selected, window, cx));
     let shown = view.clone();
     // It has Cancel beside Create: no ×.
@@ -260,14 +250,7 @@ pub(super) fn show(
         ensemblr_ui::dialog::Size::Large,
         window,
         cx,
-        move |dialog, _, _| {
-            let title = if choosing_repository {
-                words::CHOOSE_REPOSITORY
-            } else {
-                words::PICKER_TITLE
-            };
-            (title.into(), dialog.child(shown.clone()))
-        },
+        move |dialog, _, _| (words::PICKER_TITLE.into(), dialog.child(shown.clone())),
     );
     view
 }
@@ -320,14 +303,6 @@ impl Render for IssuePicker {
         v_flex()
             .w_full()
             .gap_3()
-            .when(self.choosing_repository, |dialog| {
-                dialog.child(
-                    div()
-                        .text_body()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(words::CHOOSE_REPOSITORY_WHY),
-                )
-            })
             .child(
                 h_flex()
                     .gap_2()
