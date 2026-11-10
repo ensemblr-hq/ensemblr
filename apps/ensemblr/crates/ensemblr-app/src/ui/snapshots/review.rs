@@ -186,8 +186,16 @@ fn changes(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
 
 fn changes_folders(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
     let (main, review) = window(chrome, true, PanelTab::Changes, w, cx);
+    // A compact chain too long for the panel, to show it gives up its start.
+    let mut list = data::quiet_changes();
+    list.files.push(crate::model::review::changes::testing::file(
+        "apps/ensemblr/crates/ensemblr-app/src/ui/chat/composer/toolbar.rs",
+        ensemblr_core::review::ChangeStatus::Modified,
+        29,
+        20,
+    ));
     review.update(cx, |review, cx| {
-        review.receive_changes(data::quiet_changes(), cx);
+        review.receive_changes(list, cx);
         review.update_view(
             workspace_id(fixtures::SELECTED),
             |view| view.grouping = Grouping::Folders,

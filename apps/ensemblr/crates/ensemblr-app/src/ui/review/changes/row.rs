@@ -11,9 +11,9 @@ use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, ElementId, FontWeight, InteractiveElement as _, IntoElement,
-    MouseButton, MouseDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _,
-    Styled as _, div, px,
+    AnyElement, App, Context, ElementId, FontWeight, HighlightStyle, InteractiveElement as _,
+    IntoElement, MouseButton, MouseDownEvent, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledText, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
@@ -56,22 +56,34 @@ pub(super) fn heading(group: changes::Group, count: u32, cx: &App) -> AnyElement
         .into_any_element()
 }
 
-/// A folder's label in mono, its segments joined by quiet slashes.
+/// A folder's label in mono, its segments joined by quiet slashes. A
+/// compact chain too long for the row gives up its start, so the deepest
+/// folder, the one its files sit in, stays in view.
 fn folder_label(label: &str, cx: &App) -> impl IntoElement {
-    let slash = ensemblr_ui::ink::meta(cx).opacity(SLASH_OPACITY);
-    let mut cell = h_flex()
-        .min_w_0()
-        .overflow_hidden()
-        .text_small()
-        .font_family(cx.theme().mono_font_family.clone())
-        .text_color(cx.theme().foreground);
+    let slash = HighlightStyle {
+        color: Some(ensemblr_ui::ink::meta(cx).opacity(SLASH_OPACITY)),
+        ..HighlightStyle::default()
+    };
+    let mut text = String::new();
+    let mut slashes = Vec::new();
     for (at, segment) in label.trim_end_matches('/').split('/').enumerate() {
         if at > 0 {
-            cell = cell.child(div().flex_none().px_1().text_color(slash).child("/"));
+            let start = text.len();
+            text.push_str(" / ");
+            slashes.push((start..text.len(), slash));
         }
-        cell = cell.child(div().flex_none().child(segment.to_owned()));
+        text.push_str(segment);
     }
-    cell
+    div()
+        .flex_1()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_ellipsis_start()
+        .text_small()
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_color(cx.theme().foreground)
+        .child(StyledText::new(text).with_highlights(slashes))
 }
 
 impl ChangesTab {
