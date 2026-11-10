@@ -29,18 +29,6 @@ pub(crate) const ROW: f32 = ensemblr_ui::space::rows::DENSE;
 
 pub(crate) use ensemblr_ui::pill::{Tone, pill};
 
-/// The tone a pull request's pill wears: ready to merge is a success,
-/// in green; the attention yellow stays the agents' (ADR 0138). Merged is
-/// Ensemblr 0.2's purple.
-pub(crate) const fn pr_tone(pill: PrPill) -> Tone {
-    match pill {
-        PrPill::Merged => Tone::Merged,
-        PrPill::Ready => Tone::Finished,
-        PrPill::Failing => Tone::Failed,
-        PrPill::Draft | PrPill::Open | PrPill::Checking | PrPill::Closed => Tone::Neutral,
-    }
-}
-
 /// The 12 px mark a pull request's state draws beside its pill or tab,
 /// when it has one: running checks turn, a failure is the crossed circle,
 /// ready is the pull request with a check, in green.

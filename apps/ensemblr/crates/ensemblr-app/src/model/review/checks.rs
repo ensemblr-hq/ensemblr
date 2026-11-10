@@ -199,6 +199,62 @@ pub(crate) const fn primary(next: Next, working: bool, busy: Option<Busy>) -> Op
     }
 }
 
+/// The PR band's colour, picked as Ensemblr 0.2 picks its header's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BandTone {
+    /// Nothing to flag: an open, draft or closed PR, or none yet.
+    Neutral,
+    /// Amber: checks run, or work isn't committed or pushed yet.
+    Pending,
+    /// Red: checks fail, or the branch conflicts with its base.
+    Blocked,
+    /// Green: ready to merge.
+    Ready,
+    /// Purple: merged.
+    Merged,
+}
+
+/// The band's colour for `checks`. Merged wins; then uncommitted or
+/// unpushed work, which the PR doesn't have yet; then conflicts; then the
+/// PR's checks. With no PR, only conflicts colour it.
+pub(crate) fn band_tone(checks: &ChecksView) -> BandTone {
+    let conflicting =
+        !checks.conflicts.in_progress.is_empty() || !checks.conflicts.against_base.is_empty();
+    let Some(pr) = &checks.pr else {
+        return if conflicting {
+            BandTone::Blocked
+        } else {
+            BandTone::Neutral
+        };
+    };
+    if checks.pill == Some(PrPill::Merged) || matches!(pr.state, PrState::Merged { .. }) {
+        return BandTone::Merged;
+    }
+    if checks.git.uncommitted > 0 || checks.git.unpushed > 0 {
+        return BandTone::Pending;
+    }
+    if conflicting {
+        return BandTone::Blocked;
+    }
+    match checks.pill {
+        Some(PrPill::Ready) => BandTone::Ready,
+        Some(PrPill::Checking) => BandTone::Pending,
+        Some(PrPill::Failing) => BandTone::Blocked,
+        Some(PrPill::Draft | PrPill::Open | PrPill::Closed | PrPill::Merged) | None => {
+            BandTone::Neutral
+        }
+    }
+}
+
+/// Whether the PR band shows for `checks`: on GitHub, with a pull request,
+/// or with something to make one from (uncommitted files, or commits not
+/// on the base or not pushed). A Workspace level with its base shows none.
+pub(crate) fn band_shows(checks: &ChecksView) -> bool {
+    let git = &checks.git;
+    checks.github
+        && (checks.pr.is_some() || git.uncommitted > 0 || git.ahead > 0 || git.unpushed > 0)
+}
+
 /// Whether the Workspace holds work its merged pull request doesn't:
 /// uncommitted files, or a `HEAD` past the pull request's head. An unread
 /// `HEAD` counts as new work, so a fresh pull request stays on offer.
@@ -521,8 +577,8 @@ mod tests {
 
     use super::testing::{check, view};
     use super::{
-        ChecksRow, Expanded, Extra, Fold, Next, Opened, Primary, Section, excerpt, extras,
-        new_work, next, ordered, primary, rows, tally,
+        BandTone, ChecksRow, Expanded, Extra, Fold, Next, Opened, Primary, Section, band_shows,
+        band_tone, excerpt, extras, new_work, next, ordered, primary, rows, tally,
     };
     use crate::command::review::ReviewCommand;
     use crate::model::work_state::Busy;
@@ -562,6 +618,46 @@ mod tests {
         let mut conflicting = view(PrState::Open, PrPill::Ready, Vec::new());
         conflicting.conflicts.against_base = vec![RepoPath::parse("a.rs").unwrap()];
         assert_eq!(next(&conflicting), Next::Resolve);
+    }
+
+    #[test]
+    fn the_band_is_amber_while_checks_run_or_work_waits_and_red_when_blocked() {
+        let at = |state, pill| band_tone(&view(state, pill, Vec::new()));
+        assert_eq!(at(PrState::Open, PrPill::Checking), BandTone::Pending);
+        assert_eq!(at(PrState::Open, PrPill::Failing), BandTone::Blocked);
+        assert_eq!(at(PrState::Open, PrPill::Ready), BandTone::Ready);
+        assert_eq!(at(PrState::Open, PrPill::Open), BandTone::Neutral);
+        assert_eq!(at(PrState::Draft, PrPill::Draft), BandTone::Neutral);
+        assert_eq!(
+            at(PrState::Merged { at: 1 }, PrPill::Merged),
+            BandTone::Merged
+        );
+        let mut unpushed = view(PrState::Open, PrPill::Ready, Vec::new());
+        unpushed.git.unpushed = 1;
+        assert_eq!(band_tone(&unpushed), BandTone::Pending);
+        let mut conflicting = view(PrState::Open, PrPill::Ready, Vec::new());
+        conflicting.conflicts.against_base = vec![RepoPath::parse("a.rs").unwrap()];
+        assert_eq!(band_tone(&conflicting), BandTone::Blocked);
+        conflicting.pr = None;
+        assert_eq!(band_tone(&conflicting), BandTone::Blocked);
+    }
+
+    #[test]
+    fn the_band_hides_without_a_pr_or_work_to_make_one_from() {
+        let level = ChecksView {
+            github: true,
+            ..ChecksView::default()
+        };
+        assert!(!band_shows(&level));
+        let mut dirty = level.clone();
+        dirty.git.uncommitted = 1;
+        assert!(band_shows(&dirty));
+        let mut ahead = level.clone();
+        ahead.git.ahead = 2;
+        assert!(band_shows(&ahead));
+        let merged = view(PrState::Merged { at: 1 }, PrPill::Merged, Vec::new());
+        assert!(band_shows(&merged));
+        assert!(!band_shows(&ChecksView::default()));
     }
 
     #[test]

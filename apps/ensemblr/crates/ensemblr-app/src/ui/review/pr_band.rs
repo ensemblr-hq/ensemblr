@@ -31,7 +31,9 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable
 use super::{commands, parts};
 use crate::command::review::ReviewCommand;
 use crate::command::{CommandId, handlers};
-use crate::model::review::checks::{Next, Primary, extras, next, primary};
+use crate::model::review::checks::{
+    BandTone, Next, Primary, band_shows, band_tone, extras, next, primary,
+};
 use crate::model::review::deployment::Provider;
 use crate::state::app::AppState;
 use crate::state::review::ReviewState;
@@ -71,19 +73,20 @@ const PRESSED_TINT: f32 = 0.24;
 const PR_ICON: &str = "icons/git-pull-request.svg";
 
 /// The band for `review`'s Workspace in a window `width` wide; nothing
-/// outside GitHub or before GitHub answered.
+/// outside GitHub, before GitHub answered, or with no PR and nothing to
+/// make one from ([`band_shows`]).
 pub(crate) fn band(review: &Entity<ReviewState>, width: f32, cx: &App) -> Option<AnyElement> {
     let state = review.read(cx);
     let checks = state
         .shown()
         .checks
         .as_deref()
-        .filter(|checks| checks.github)?;
+        .filter(|checks| band_shows(checks))?;
     let workspace = state.shown().workspace?;
     let app = state.app().read(cx);
     let working = app.store().turns_running(workspace);
     let busy = app.standing(workspace).busy();
-    let tone = checks.pill.map_or(parts::Tone::Neutral, parts::pr_tone);
+    let tone = ui_tone(band_tone(checks));
     let state_words = checks.pr.as_ref().and(checks.pill).map(words::pill);
     let shows_words = width >= WORDS_FROM;
     let (fill, edge) = frame(tone, cx);
@@ -125,7 +128,7 @@ pub(crate) fn band(review: &Entity<ReviewState>, width: f32, cx: &App) -> Option
                         .whitespace_nowrap()
                         .text_body()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(state_ink(checks.pill, cx))
+                        .text_color(state_ink(checks.pill, tone, cx))
                         .child(said),
                 )
             })
@@ -150,7 +153,8 @@ fn frame(tone: parts::Tone, cx: &App) -> (Hsla, Hsla) {
         parts::Tone::Merged => (hues.merged.opacity(MERGED_TINT), hues.merged.opacity(EDGE)),
         parts::Tone::Finished => (hues.finished.opacity(TINT), hues.finished.opacity(EDGE)),
         parts::Tone::Failed => (hues.failed.opacity(TINT), hues.failed.opacity(EDGE)),
-        parts::Tone::Neutral | parts::Tone::Needs => (
+        parts::Tone::Needs => (hues.attention.opacity(TINT), hues.attention.opacity(EDGE)),
+        parts::Tone::Neutral => (
             ensemblr_ui::chrome::raised_fill_color(cx),
             ensemblr_ui::chrome::raised_edge(cx),
         ),
@@ -164,15 +168,28 @@ fn tone_ink(tone: parts::Tone, cx: &App) -> Hsla {
         parts::Tone::Merged => hues.merged,
         parts::Tone::Finished => hues.finished_text,
         parts::Tone::Failed => hues.failed_text,
-        parts::Tone::Neutral | parts::Tone::Needs => cx.theme().foreground,
+        parts::Tone::Needs => hues.attention_text,
+        parts::Tone::Neutral => cx.theme().foreground,
     }
 }
 
-/// The state's ink: its tone's, but muted once closed.
-fn state_ink(pill: Option<PrPill>, cx: &App) -> Hsla {
+/// The band's [`BandTone`] as the shared tones draw it: amber is the
+/// attention hue (ADR 0138).
+const fn ui_tone(tone: BandTone) -> parts::Tone {
+    match tone {
+        BandTone::Neutral => parts::Tone::Neutral,
+        BandTone::Pending => parts::Tone::Needs,
+        BandTone::Blocked => parts::Tone::Failed,
+        BandTone::Ready => parts::Tone::Finished,
+        BandTone::Merged => parts::Tone::Merged,
+    }
+}
+
+/// The state's ink: the band's tone's, but muted once closed.
+fn state_ink(pill: Option<PrPill>, tone: parts::Tone, cx: &App) -> Hsla {
     match pill {
         Some(PrPill::Closed) => cx.theme().muted_foreground,
-        pill => tone_ink(pill.map_or(parts::Tone::Neutral, parts::pr_tone), cx),
+        _ => tone_ink(tone, cx),
     }
 }
 
