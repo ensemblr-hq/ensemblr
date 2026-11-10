@@ -351,6 +351,60 @@ async fn the_settings_writer_keeps_the_rest_of_the_file_and_refuses_a_broken_one
     daemon.close();
 }
 
+/// What an archive that lost a race with a running build left (ADR 0154):
+/// git took the worktree's `.git` and admin folder, the build's output
+/// stayed, and the snapshot that attempt took is still at the archive ref.
+#[tokio::test]
+async fn a_worktree_git_half_removed_is_missing_and_archives_with_the_snapshot_it_left() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+    let (summary, _) = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::DefaultBranch),
+    )
+    .await
+    .unwrap();
+    let worktree = fixture.worktree(&summary);
+    fs::write(worktree.join("notes.txt"), "untracked\n").unwrap();
+    git_out(&worktree, &["add", "-A"]);
+    git_out(&worktree, &["commit", "-qm", "snapshot"]);
+    let snapshot = format!("refs/ensemblr/archived/{}", summary.id);
+    git_out(&worktree, &["update-ref", &snapshot, "HEAD"]);
+    git_out(&worktree, &["reset", "-q", "HEAD^"]);
+    daemon.close();
+    let dot_git = fs::read_to_string(worktree.join(".git")).unwrap();
+    let admin = worktree.join(dot_git.trim().strip_prefix("gitdir:").unwrap().trim());
+    fs::remove_dir_all(admin).unwrap();
+    fs::remove_file(worktree.join(".git")).unwrap();
+    fs::create_dir_all(worktree.join("target")).unwrap();
+    fs::write(worktree.join("target/out"), "built\n").unwrap();
+
+    let daemon = fixture.open();
+    let missing = list(&daemon, false).await;
+    let archived = archive(&daemon, summary.id).await;
+
+    assert_eq!(missing[0].state, WorkState::Missing);
+    let (bytes, _) = archived.unwrap();
+    assert!(bytes > 0);
+    assert!(!worktree.exists());
+    assert_eq!(list(&daemon, true).await[0].lifecycle, Lifecycle::Archived);
+    let restored = daemon
+        .request(Request::RestoreWorkspace {
+            workspace: summary.id,
+        })
+        .await;
+    assert!(
+        matches!(&restored, Ok(Response::Workspace { notices, .. }) if notices.is_empty()),
+        "{restored:?}"
+    );
+    assert_eq!(
+        git_out(&worktree, &["status", "--porcelain"]),
+        "?? notes.txt"
+    );
+    daemon.close();
+}
+
 #[tokio::test]
 async fn a_live_workspace_whose_worktree_went_missing_comes_back_from_its_branch() {
     let fixture = Fixture::new();

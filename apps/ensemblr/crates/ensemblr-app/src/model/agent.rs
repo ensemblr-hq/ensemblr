@@ -34,18 +34,7 @@ impl AgentCtx {
                 .is_some_and(|summary| summary.state == SessionState::AwaitingPlanReview),
             _ => false,
         };
-        let turns_running = workspace.is_some_and(|workspace| {
-            store.sessions.values().any(|summary| {
-                summary.workspace == workspace
-                    && matches!(
-                        summary.state,
-                        SessionState::Starting
-                            | SessionState::Running
-                            | SessionState::AwaitingApproval
-                            | SessionState::AwaitingAnswer
-                    )
-            })
-        });
+        let turns_running = workspace.is_some_and(|workspace| store.turns_running(workspace));
         Self {
             plan_pending,
             turns_running,

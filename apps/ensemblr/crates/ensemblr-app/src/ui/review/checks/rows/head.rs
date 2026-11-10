@@ -1,11 +1,16 @@
-//! The Checks tab's status band, pinned over its rows (ADR 0150): tinted
-//! for the pull request's tone, its number as a chip that opens it on
-//! GitHub, its state, the one next action and a menu of the rest; under it
-//! a merge that couldn't be prepared and a refresh that failed. The tab
-//! strip's tool is Refresh.
+//! The pull request's status band (ADR 0150), over the right panel's tab
+//! strip whichever tab shows: tinted for the pull request's tone, its
+//! number as a chip that opens it on GitHub, its state, the one next action
+//! and a ⋮ menu of the rest; under it a merge that couldn't be prepared and
+//! a refresh that failed. While the Workspace's agents work, a spinner
+//! holds the action's place, and the menu's merge and pull request rows
+//! wait. With the right panel closed, [`compact`] puts the chip, the
+//! state's mark, the action and the menu at the chat tab strip's end, from
+//! the same model (`model::review::checks`). The Checks tab's strip tool is
+//! Refresh.
 
 use ensemblr_client::{ChecksView, RefreshProblem};
-use ensemblr_core::review::pr::{PrPill, PrSnapshot, PrState};
+use ensemblr_core::review::pr::{PrPill, PrSnapshot};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
@@ -14,16 +19,17 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::button;
-use crate::command::CommandId;
 use crate::command::review::ReviewCommand;
-use crate::model::review::checks::{Next, next};
+use crate::command::{CommandId, handlers};
+use crate::model::review::checks::{Next, Primary, extras, next, primary};
 use crate::state::review::ReviewState;
 use crate::strings::review::{self as review_words, checks as words};
 use crate::ui::review::{commands, parts};
@@ -36,11 +42,15 @@ const BAND_TINT: f32 = 0.12;
 const CHIP_TINT: f32 = 0.10;
 /// How much of it the chip's edge keeps.
 const CHIP_EDGE: f32 = 0.35;
+/// The pull request icon on Create PR and Mark ready.
+const PR_ICON: &str = "icons/git-pull-request.svg";
 
-/// The band and the banners under it: the tab's pinned head.
-pub(in crate::ui::review::checks) fn pinned(
+/// The band and the banners under it, over the right panel's tab strip.
+/// `working`: one of the Workspace's agents is inside a turn.
+pub(crate) fn pinned(
     review: &Entity<ReviewState>,
     checks: Option<&ChecksView>,
+    working: bool,
     window: &Window,
     cx: &App,
 ) -> AnyElement {
@@ -65,7 +75,7 @@ pub(in crate::ui::review::checks) fn pinned(
                 .text_color(cx.theme().muted_foreground)
                 .child(words::NOT_GITHUB),
         ),
-        Some(checks) => status(band, review, checks, cx),
+        Some(checks) => status(band, review, checks, working, cx),
     };
     let banners: Vec<AnyElement> = merge_failed(review, cx)
         .into_iter()
@@ -75,9 +85,36 @@ pub(in crate::ui::review::checks) fn pinned(
         .flex_none()
         .child(band)
         .when(!banners.is_empty(), |head| {
-            head.child(v_flex().px_3().pt_2().gap_2().children(banners))
+            head.child(v_flex().px_3().py_2().gap_2().children(banners))
         })
         .into_any_element()
+}
+
+/// The band's essentials at the chat tab strip's end, while the right
+/// panel is closed (Ensemblr 0.2's header button): the chip, the state's
+/// mark, the action or the agents' spinner, and the ⋮ menu. Nothing outside
+/// GitHub or before GitHub answered.
+pub(crate) fn compact(
+    review: &Entity<ReviewState>,
+    checks: &ChecksView,
+    working: bool,
+    cx: &App,
+) -> Option<AnyElement> {
+    if !checks.github {
+        return None;
+    }
+    let tone = checks.pill.map_or(parts::Tone::Neutral, parts::pr_tone);
+    Some(
+        h_flex()
+            .flex_none()
+            .gap_1()
+            .items_center()
+            .children(checks.pr.as_ref().map(|pr| chip(pr, tone, cx)))
+            .child(state_mark(checks.pill, cx))
+            .children(action(review, checks, working, cx))
+            .children(more(review, checks, working))
+            .into_any_element(),
+    )
 }
 
 /// A muted status in the band, where the pull request's would be.
@@ -97,6 +134,7 @@ fn status(
     band: gpui::Div,
     review: &Entity<ReviewState>,
     checks: &ChecksView,
+    working: bool,
     cx: &App,
 ) -> gpui::Div {
     let tone = checks.pill.map_or(parts::Tone::Neutral, parts::pr_tone);
@@ -115,8 +153,8 @@ fn status(
     band.when_some(tint(tone, cx), gpui::Styled::bg)
         .children(checks.pr.as_ref().map(|pr| chip(pr, tone, cx)))
         .child(state)
-        .children(next_button(review, checks, cx))
-        .children(more(review, checks, cx))
+        .children(action(review, checks, working, cx))
+        .children(more(review, checks, working))
 }
 
 /// The band's fill for `tone`: green or red, else none.
@@ -139,6 +177,24 @@ fn status_ink(pill: Option<PrPill>, cx: &App) -> Hsla {
         Some(PrPill::Closed) => cx.theme().muted_foreground,
         Some(PrPill::Draft | PrPill::Open | PrPill::Checking) | None => cx.theme().foreground,
     }
+}
+
+/// The state as the sidebar's pull request mark, its words in the
+/// tooltip: the compact copy's stand-in for the band's state.
+fn state_mark(pill: Option<PrPill>, cx: &App) -> AnyElement {
+    let said: SharedString = pill.map_or(words::NO_PR, words::pill).into();
+    let mark = crate::model::workspace_mark::workspace_mark(
+        ensemblr_core::activity::Mark::Idle,
+        pill,
+        ensemblr_core::Lifecycle::Live,
+    );
+    div()
+        .id("pr-state")
+        .flex_none()
+        .px_1()
+        .tip(said)
+        .child(crate::ui::status_mark::workspace_glyph(mark, cx))
+        .into_any_element()
 }
 
 /// The pull request's number in a chip of its tone; a click opens it on
@@ -188,24 +244,33 @@ fn chip(pr: &PrSnapshot, tone: parts::Tone, cx: &App) -> impl IntoElement {
         .on_click(move |_, _, cx| cx.open_url(&url))
 }
 
-/// The one next action: primary, but Merge… outlined while the checks run.
-/// Merge… has no icon: the merge glyph is the merged state's mark.
-fn next_button(review: &Entity<ReviewState>, checks: &ChecksView, cx: &App) -> Option<Button> {
-    const PR: &str = "icons/git-pull-request.svg";
-    let next = next(checks);
+/// The action slot: the one next action, primary but Merge… outlined while
+/// the checks run, or a spinner while the Workspace's agents work. Merge…
+/// has no icon: the merge glyph is the merged state's mark.
+fn action(
+    review: &Entity<ReviewState>,
+    checks: &ChecksView,
+    working: bool,
+    cx: &App,
+) -> Option<AnyElement> {
+    let next = match primary(next(checks), working)? {
+        Primary::AgentsWorking => return Some(agents_working(cx)),
+        Primary::Act(next) => next,
+    };
     let (id, label, command, icon) = match next {
         Next::NotGithub => return None,
+        Next::Archive => return archive_button(review, cx),
         Next::Create => (
             "pr-create",
             words::CREATE_PR,
             ReviewCommand::CreateOrUpdatePr,
-            Some(PR),
+            Some(PR_ICON),
         ),
         Next::MarkReady => (
             "pr-ready",
             words::MARK_READY,
             ReviewCommand::MarkPrReady,
-            Some(PR),
+            Some(PR_ICON),
         ),
         Next::Fix => ("pr-fix", words::FIX, ReviewCommand::FixErrors, None),
         Next::Resolve => (
@@ -219,61 +284,63 @@ fn next_button(review: &Entity<ReviewState>, checks: &ChecksView, cx: &App) -> O
     let button = button(id, label, command, review, cx)
         .flex_none()
         .when_some(icon, |button, icon| button.icon(Icon::default().path(icon)));
-    Some(if next == Next::Wait {
-        button.outline()
-    } else {
-        button.primary()
-    })
-}
-
-/// A row of the band's menu.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Extra {
-    /// Runs a command.
-    Run(&'static str, ReviewCommand),
-    /// Opens the pull request on GitHub.
-    Open(String),
-}
-
-/// The actions the band's button doesn't show.
-fn extras(checks: &ChecksView) -> Vec<Extra> {
-    let label = |command| crate::strings::commands::label(CommandId::Review(command));
-    let next = next(checks);
-    let open = checks
-        .pr
-        .as_ref()
-        .is_some_and(|pr| matches!(pr.state, PrState::Draft | PrState::Open));
-    let mut rows = Vec::new();
-    if open {
-        rows.push(Extra::Run(
-            words::MENU_UPDATE_PR,
-            ReviewCommand::CreateOrUpdatePr,
-        ));
-        rows.push(Extra::Run(
-            label(ReviewCommand::ReviewChanges),
-            ReviewCommand::ReviewChanges,
-        ));
-        if !matches!(next, Next::Merge | Next::Wait) {
-            rows.push(Extra::Run(
-                label(ReviewCommand::MergePr),
-                ReviewCommand::MergePr,
-            ));
+    Some(
+        if next == Next::Wait {
+            button.outline()
+        } else {
+            button.primary()
         }
-    }
-    if next == Next::Create {
-        for command in [
-            ReviewCommand::CreateDraftPr,
-            ReviewCommand::CreatePrManually,
-        ] {
-            rows.push(Extra::Run(label(command), command));
-        }
-    }
-    rows.extend(checks.pr.as_ref().map(|pr| Extra::Open(pr.pr.url.clone())));
-    rows
+        .into_any_element(),
+    )
 }
 
-/// The band's ⋮: the rest of the pull request's actions.
-fn more(review: &Entity<ReviewState>, checks: &ChecksView, _: &App) -> Option<impl IntoElement> {
+/// The spinner in the action's place while the Workspace's agents work:
+/// nobody merges under a running agent (Ensemblr 0.2).
+fn agents_working(cx: &App) -> AnyElement {
+    div()
+        .id("pr-agents-working")
+        .probe("pr-agents-working")
+        .flex_none()
+        .h(px(parts::ROW))
+        .px_2()
+        .flex()
+        .items_center()
+        .tip(words::AGENTS_WORKING)
+        .child(ensemblr_ui::status_mark::spinner(
+            14.,
+            cx.theme().muted_foreground,
+        ))
+        .into_any_element()
+}
+
+/// Archive…, the merged pull request's action: the sidebar's dialog.
+fn archive_button(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement> {
+    let state = review.read(cx);
+    let workspace = state.shown().workspace?;
+    let app = state.app().clone();
+    Some(
+        Button::new("pr-archive")
+            .probe("pr-archive")
+            .primary()
+            .dense()
+            .flex_none()
+            .icon(Icon::default().path("icons/archive.svg"))
+            .label(crate::strings::commands::label(CommandId::ArchiveWorkspace))
+            .on_click(move |_, window, cx| {
+                handlers::run(CommandId::ArchiveWorkspace, &app, workspace, window, cx);
+            })
+            .into_any_element(),
+    )
+}
+
+/// The band's ⋮: the rest of the pull request's actions. A row waits while
+/// a request is on its way, and a merge or pull request row while the
+/// Workspace's agents are `working`.
+fn more(
+    review: &Entity<ReviewState>,
+    checks: &ChecksView,
+    working: bool,
+) -> Option<impl IntoElement> {
     let extras = extras(checks);
     if extras.is_empty() {
         return None;
@@ -288,18 +355,28 @@ fn more(review: &Entity<ReviewState>, checks: &ChecksView, _: &App) -> Option<im
             .icon(IconName::EllipsisVertical)
             .tip(words::MORE_ACTIONS)
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
-                let busy = review.read(cx).busy();
-                let rows = extras.iter().map(|extra| match extra.clone() {
-                    Extra::Run(label, command) => {
+                let state = review.read(cx);
+                let busy = state.busy();
+                // Archive… runs as the sidebar's menu runs it, once the
+                // menu's click is over.
+                let run = crate::ui::sidebar::menu::runner(state.app().clone());
+                let workspace = state.shown().workspace;
+                let rows = extras.iter().map(|&extra| {
+                    let row = Row::new(words::menu_row(extra));
+                    if let Some(command) = extra.command() {
                         let review = review.clone();
-                        Row::new(label)
-                            .disabled(busy)
+                        row.disabled(busy || extra.waits(working))
                             .on_click(move |_, window, cx| {
                                 commands::run(command, &review, window, cx);
                             })
-                    }
-                    Extra::Open(url) => {
-                        Row::new(words::OPEN_ON_GITHUB).on_click(move |_, _, cx| cx.open_url(&url))
+                    } else {
+                        let run = std::rc::Rc::clone(&run);
+                        row.disabled(workspace.is_none())
+                            .on_click(move |_, window, cx| {
+                                if let Some(workspace) = workspace {
+                                    run(CommandId::ArchiveWorkspace, workspace, window, cx);
+                                }
+                            })
                     }
                 });
                 Menu::new().rows(rows).build(menu, window, cx)
@@ -343,7 +420,8 @@ fn merge_failed(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement> {
     Some(parts::failed_banner(body, cx).into_any_element())
 }
 
-/// A refresh that failed, with since when: the tab never shows stale green.
+/// A refresh that failed, with since when: the band never shows stale
+/// green.
 fn refresh_failed(checks: &ChecksView, cx: &App) -> Option<AnyElement> {
     let failure = checks.failure?;
     let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
@@ -367,8 +445,8 @@ fn refresh_failed(checks: &ChecksView, cx: &App) -> Option<AnyElement> {
     Some(parts::failed_banner(body, cx).into_any_element())
 }
 
-/// The tab strip's tool while Checks shows: Refresh. The band's chip and
-/// menu open the pull request on GitHub.
+/// The tab strip's tool while Checks shows: Refresh. The band's chip opens
+/// the pull request on GitHub.
 pub(crate) fn tools(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement> {
     let checks = review.read(cx).shown().checks.clone()?;
     if !checks.github {
@@ -387,51 +465,4 @@ pub(crate) fn tools(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement
             })
             .into_any_element(),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use ensemblr_client::ChecksView;
-    use ensemblr_core::review::pr::{PrPill, PrState};
-
-    use super::{Extra, extras};
-    use crate::command::review::ReviewCommand;
-    use crate::model::review::checks::testing::view;
-
-    fn commands(checks: &ChecksView) -> Vec<Option<ReviewCommand>> {
-        extras(checks)
-            .into_iter()
-            .map(|extra| match extra {
-                Extra::Run(_, command) => Some(command),
-                Extra::Open(_) => None,
-            })
-            .collect()
-    }
-
-    #[test]
-    fn the_menu_holds_what_the_bands_button_does_not() {
-        let ready = view(PrState::Open, PrPill::Ready, Vec::new());
-        assert_eq!(
-            commands(&ready),
-            [
-                Some(ReviewCommand::CreateOrUpdatePr),
-                Some(ReviewCommand::ReviewChanges),
-                None,
-            ]
-        );
-        let draft = view(PrState::Draft, PrPill::Draft, Vec::new());
-        assert!(commands(&draft).contains(&Some(ReviewCommand::MergePr)));
-        let none = ChecksView {
-            github: true,
-            ..ChecksView::default()
-        };
-        assert_eq!(
-            commands(&none),
-            [
-                Some(ReviewCommand::CreateDraftPr),
-                Some(ReviewCommand::CreatePrManually),
-            ]
-        );
-        assert_eq!(extras(&ChecksView::default()), Vec::<Extra>::new());
-    }
 }

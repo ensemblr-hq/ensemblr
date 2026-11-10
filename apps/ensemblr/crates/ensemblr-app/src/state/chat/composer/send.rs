@@ -38,6 +38,11 @@ impl ComposerState {
         if self.sending {
             return;
         }
+        // The daemon refuses it too; the draft stays to send once it settles.
+        if let Some(busy) = self.app.read(cx).standing(self.workspace).busy() {
+            self.say(crate::strings::work_state::waits(busy), cx);
+            return;
+        }
         if self.plan_waits(cx) {
             self.say(crate::strings::agent::modes::LOCKED, cx);
             return;

@@ -254,7 +254,7 @@ fn recheck_missing(shared: &Shared) {
         for entry in records.workspaces.values_mut() {
             if entry.workspace.lifecycle == Lifecycle::Live
                 && entry.work == WorkState::Ready
-                && !entry.place.path.is_dir()
+                && !workspaces::is_worktree(&entry.place.path)
             {
                 entry.work = WorkState::Missing;
                 changed = true;

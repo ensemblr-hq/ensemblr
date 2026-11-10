@@ -9,6 +9,7 @@
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::Mark;
 use ensemblr_ui::state::Fill;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -60,6 +61,8 @@ struct Face {
     id: WorkspaceId,
     name: SharedString,
     mark: (WorkspaceMark, SharedString),
+    /// What it waits for while it is busy: a spinner takes the mark's place.
+    busy: Option<crate::model::work_state::Busy>,
     unread: bool,
     second: gpui::Div,
     project: SharedString,
@@ -68,14 +71,18 @@ struct Face {
 }
 
 fn face(app: &Entity<AppState>, id: WorkspaceId, cx: &App) -> Option<Face> {
-    let store = app.read(cx).store();
+    let state = app.read(cx);
+    let store = state.store();
     let summary = store.workspace(id)?;
+    let standing = state.standing(id);
     Some(Face {
         id,
         name: summary.name.as_str().to_owned().into(),
         mark: crate::ui::status_mark::of_workspace(summary),
+        busy: standing.busy(),
         unread: summary.activity.unread,
-        second: crate::ui::sync::status_line(app.read(cx), summary, cx),
+        second: crate::ui::status_mark::work_line(standing, cx)
+            .unwrap_or_else(|| crate::ui::sync::status_line(state, summary, cx)),
         branch: summary.branch.as_str().to_owned().into(),
         project: store
             .project(summary.project)
@@ -84,6 +91,21 @@ fn face(app: &Entity<AppState>, id: WorkspaceId, cx: &App) -> Option<Face> {
             .into(),
         stats: crate::ui::review::parts::change_stats(summary.changes.as_ref(), cx),
     })
+}
+
+/// A card's mark under `id`'s prefix: the spinner while it is busy, saying
+/// what for, else its Workspace's mark.
+fn mark(face: &Face, id: &str, cx: &App) -> AnyElement {
+    let id = format!("{id}-{}", face.id);
+    match face.busy {
+        Some(busy) => div()
+            .id(SharedString::from(id))
+            .flex_none()
+            .tip(crate::strings::work_state::doing(busy))
+            .child(crate::ui::status_mark::busy_glyph(cx))
+            .into_any_element(),
+        None => workspace_status_mark(id, face.mark.clone(), cx),
+    }
 }
 
 /// A card's surface: the name on up to two lines, the agent's last line on
@@ -114,11 +136,7 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
                 .items_start()
                 .gap_2()
                 // The mark sits on the first line's centre.
-                .child(div().pt(px(4.)).child(workspace_status_mark(
-                    format!("card-mark-{}", face.id),
-                    face.mark.clone(),
-                    cx,
-                )))
+                .child(div().pt(px(4.)).child(mark(&face, "card-mark", cx)))
                 .child(
                     div()
                         .flex_1()
@@ -309,11 +327,7 @@ pub(super) fn compact(
                 .when(selected, |row| {
                     row.bg(Fill::Selected.color(cx)).shadow(selected_edge(cx))
                 })
-                .child(workspace_status_mark(
-                    format!("list-mark-{}", face.id),
-                    face.mark.clone(),
-                    cx,
-                ))
+                .child(mark(&face, "list-mark", cx))
                 .child(div().flex_1().min_w_0().truncate().child(face.name.clone()))
                 .when(face.unread, |row| {
                     row.child(ensemblr_ui::tab_strip::unread_dot(cx))

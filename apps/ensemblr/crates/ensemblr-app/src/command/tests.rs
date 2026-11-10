@@ -157,6 +157,7 @@ pub(crate) fn contexts() -> Vec<(&'static str, Ctx)> {
         agent: crate::model::agent::AgentCtx::default(),
         sync: crate::model::sync::SyncCtx::default(),
         integrations: crate::model::integrations::IntegrationsCtx::default(),
+        busy: BTreeMap::new(),
     };
     vec![
         (

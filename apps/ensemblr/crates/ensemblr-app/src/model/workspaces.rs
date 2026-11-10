@@ -67,17 +67,31 @@ impl Store {
     /// How many Sessions run a turn or wait for the user: what "Stop all
     /// agents and quit" would stop.
     pub(crate) fn running_sessions(&self) -> u32 {
-        let running = self.sessions.values().filter(|session| {
-            matches!(
-                session.state,
-                SessionState::Starting
-                    | SessionState::Running
-                    | SessionState::AwaitingApproval
-                    | SessionState::AwaitingAnswer
-            )
-        });
+        let running = self
+            .sessions
+            .values()
+            .filter(|session| in_turn(&session.state));
         u32::try_from(running.count()).unwrap_or(u32::MAX)
     }
+
+    /// Whether one of `workspace`'s agents runs a turn or waits for the
+    /// user inside one: nothing merges under it.
+    pub(crate) fn turns_running(&self, workspace: WorkspaceId) -> bool {
+        self.sessions_of(workspace)
+            .any(|session| in_turn(&session.state))
+    }
+}
+
+/// Whether a Session in `state` is inside a turn: starting, running, or
+/// waiting for the user to answer.
+const fn in_turn(state: &SessionState) -> bool {
+    matches!(
+        state,
+        SessionState::Starting
+            | SessionState::Running
+            | SessionState::AwaitingApproval
+            | SessionState::AwaitingAnswer
+    )
 }
 
 /// Everything at once, as a subscription starts from.
@@ -427,5 +441,30 @@ mod tests {
         };
         store.apply(WorkspacesEvent::WorkspaceChanged(waiting));
         assert_eq!(store.needs_you(), 1);
+    }
+
+    #[test]
+    fn a_workspace_s_turns_run_while_one_of_its_sessions_is_inside_one() {
+        use ensemblr_client::{SessionState, SessionSummary};
+        use ensemblr_core::{HarnessId, SessionId};
+
+        let session = |n: u128, workspace: u128, state| {
+            SessionSummary::new(
+                SessionId::from_uuid(uuid::Uuid::from_u128(n)),
+                workspace_id(workspace),
+                HarnessId::ClaudeCode,
+                None,
+                state,
+            )
+        };
+        let mut store = store();
+        store.apply(WorkspacesEvent::SessionsChanged(vec![
+            session(1, 1, SessionState::Idle),
+            session(2, 1, SessionState::AwaitingPlanReview),
+            session(3, 2, SessionState::AwaitingApproval),
+        ]));
+        assert!(!store.turns_running(workspace_id(1)));
+        assert!(store.turns_running(workspace_id(2)));
+        assert_eq!(store.running_sessions(), 1);
     }
 }

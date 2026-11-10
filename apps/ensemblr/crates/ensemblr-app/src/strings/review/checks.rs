@@ -80,10 +80,9 @@ pub(crate) fn branches(number: u64, head: &str, base: &str) -> String {
 }
 
 /// The status band with no pull request.
-pub(crate) const NO_PR: &str = "No pull request";
+pub(crate) const NO_PR: &str = "No PR";
 /// The repository isn't on GitHub.
-pub(crate) const NOT_GITHUB: &str =
-    "This repository isn't on GitHub, so there's no pull request to follow.";
+pub(crate) const NOT_GITHUB: &str = "Not on GitHub: no PR to follow";
 /// The tab is on its way.
 pub(crate) const LOADING: &str = "Asking GitHub…";
 
@@ -105,15 +104,15 @@ pub(crate) fn refresh_failed(problem: RefreshProblem, since: &str) -> String {
 }
 
 /// The buttons.
-pub(crate) const CREATE_PR: &str = "Create pull request";
+pub(crate) const CREATE_PR: &str = "Create PR";
 /// The open pull request, with the editor's words.
 pub(crate) const UPDATE_PR: &str = "Update pull request";
 /// Out of draft.
 pub(crate) const MARK_READY: &str = "Mark ready";
 /// The merge dialog.
 pub(crate) const MERGE: &str = "Merge…";
-/// The failing checks, to the agent.
-pub(crate) const FIX: &str = "Fix errors";
+/// The failing checks, to the agent: the band says they fail beside it.
+pub(crate) const FIX: &str = "Fix";
 /// The conflicts, to the agent.
 pub(crate) const RESOLVE: &str = "Resolve conflicts";
 /// Ask GitHub now.
@@ -122,9 +121,26 @@ pub(crate) const EDIT_PR: &str = "Edit title and description";
 /// The pull request on GitHub, as a tooltip and as a menu row.
 pub(crate) const OPEN_ON_GITHUB: &str = "Open on GitHub";
 /// The status band's menu of the actions its button doesn't show.
-pub(crate) const MORE_ACTIONS: &str = "More actions";
+pub(crate) const MORE_ACTIONS: &str = "More";
 /// That menu's row for Update pull request.
-pub(crate) const MENU_UPDATE_PR: &str = "Update Pull Request";
+pub(crate) const MENU_UPDATE_PR: &str = "Update PR";
+/// The spinner in the action's place while the Workspace's agents work.
+pub(crate) const AGENTS_WORKING: &str = "Agents working: merging waits for them";
+
+/// A row of the band's ⋮ menu, in the menus' Title Case, short.
+pub(crate) fn menu_row(extra: crate::model::review::checks::Extra) -> &'static str {
+    use crate::command::CommandId;
+    use crate::command::review::ReviewCommand;
+    use crate::model::review::checks::Extra;
+    match extra {
+        Extra::Update => MENU_UPDATE_PR,
+        Extra::Create => "Create PR",
+        Extra::Run(ReviewCommand::CreateDraftPr) => "Create Draft PR…",
+        Extra::Run(ReviewCommand::CreatePrManually) => "Create PR on GitHub",
+        Extra::Run(command) => crate::strings::commands::label(CommandId::Review(command)),
+        Extra::Archive => crate::strings::commands::label(CommandId::ArchiveWorkspace),
+    }
+}
 /// The comments, to the chat.
 pub(crate) const ADD_ALL: &str = "Add all to chat";
 /// Push.

@@ -570,6 +570,10 @@ pub(crate) fn availability(command: ReviewCommand, ctx: &Ctx) -> Availability {
     if !ctx.connected {
         return Disabled(DisabledReason::Disconnected);
     }
+    // Nothing merges, and the pull request doesn't change, under a turn.
+    if ctx.agent.turns_running && crate::model::review::checks::waits_for_agents(command) {
+        return Disabled(DisabledReason::TurnsRunning);
+    }
     match pull_request(command, ctx.review.pr) {
         Some(reason) => Disabled(DisabledReason::Review(reason)),
         None if needs_changes(command) && ctx.review.files == Some(0) => {

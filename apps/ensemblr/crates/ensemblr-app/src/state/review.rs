@@ -206,8 +206,7 @@ pub(crate) struct MergeFailure {
 /// The review side of one Main window.
 pub(crate) struct ReviewState {
     app: Entity<AppState>,
-    /// The Main window's layout: whether the right panel is open decides
-    /// whether Checks is followed. None until `laid_out_by`.
+    /// The Main window's layout. None until `laid_out_by`.
     layout: Option<Entity<Layout>>,
     /// The chat agent actions go to.
     chat: Option<SessionId>,
@@ -290,8 +289,7 @@ impl ReviewState {
         self.in_flight > 0
     }
 
-    /// Follows the Main window's `layout`: Checks is followed only while
-    /// the right panel is open on its tab.
+    /// Follows the Main window's `layout`.
     #[must_use]
     pub(crate) fn laid_out_by(
         mut self,
@@ -458,14 +456,13 @@ impl ReviewState {
             return false;
         };
         let wants = |view: &PanelView| {
-            let checks = self.panel_open(cx) && view.tab == PanelTab::Checks;
             !self
                 .follows
                 .changes
                 .as_ref()
                 .is_some_and(|(followed, _)| *followed == view.source)
                 || self.follows.review.is_none()
-                || checks != self.follows.checks.is_some()
+                || self.follows.checks.is_none()
                 || (view.tab == PanelTab::AllFiles && !view.tree.has(None))
         };
         self.views
@@ -474,7 +471,8 @@ impl ReviewState {
     }
 
     /// Starts and stops the feeds for what shows now: Changes and Review
-    /// while a Workspace shows, Checks while its tab shows too.
+    /// and Checks while a Workspace shows: the status band shows on every
+    /// tab, and in the chat tab strip while the panel is closed.
     fn reconcile(&mut self, cx: &mut Context<'_, Self>) {
         let workspace = Self::shown_workspace(self.app.read(cx));
         if workspace != self.shown.workspace {
@@ -493,8 +491,10 @@ impl ReviewState {
         let view = self.views.get(&workspace).cloned().unwrap_or_default();
         self.follow_changes(workspace, view.source, cx);
         self.follow_review(workspace, cx);
-        let checks = self.panel_open(cx) && view.tab == PanelTab::Checks;
-        self.follow_checks(workspace, checks, cx);
+        // The status band sits over every tab, and at the chat tab strip's
+        // end while the panel is closed: Checks follows while a Workspace
+        // shows.
+        self.follow_checks(workspace, true, cx);
         if view.tab == PanelTab::AllFiles && !view.tree.has(None) {
             self.list_directory(workspace, None, 0, cx);
         }

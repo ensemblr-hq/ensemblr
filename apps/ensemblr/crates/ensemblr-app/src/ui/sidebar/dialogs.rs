@@ -94,8 +94,12 @@ struct Confirm {
 }
 
 /// The request a confirmed dialog sends.
-type Request =
-    fn(&AppState, WorkspaceId, Option<AnyWindowHandle>, &mut Context<'_, AppState>) -> Task<bool>;
+type Request = fn(
+    &mut AppState,
+    WorkspaceId,
+    Option<AnyWindowHandle>,
+    &mut Context<'_, AppState>,
+) -> Task<bool>;
 
 /// Asks before archiving `workspace`, then archives it.
 pub(crate) fn archive(

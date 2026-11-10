@@ -138,7 +138,7 @@ impl State {
                 continue;
             }
             let live = workspace.lifecycle == Lifecycle::Live;
-            let work = if live && !place.path.is_dir() {
+            let work = if live && !crate::workspaces::is_worktree(&place.path) {
                 WorkState::Missing
             } else {
                 WorkState::Ready

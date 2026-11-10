@@ -89,6 +89,58 @@ async fn a_session_resumes_the_same_conversation_after_a_restart() {
     world.shutdown().await;
 }
 
+/// ADR 0154: no agent writes into a worktree that is being archived.
+#[tokio::test(flavor = "multi_thread")]
+async fn archiving_stops_a_sessions_harness_and_restoring_resumes_it() {
+    let journal = FakeJournal::default();
+    let config = FakeConfig {
+        journal: Some(journal.clone()),
+        ..fake(50.0)
+    };
+    let world = World::new(config, None).await;
+    let session = world.open("hello", "go").await.id;
+    world.follow(session).await.until_idle().await;
+
+    world
+        .client
+        .archive_workspace(world.workspace)
+        .await
+        .unwrap();
+    let refused = world.client.send_message(session, "too soon").await;
+    world
+        .client
+        .restore_workspace(world.workspace)
+        .await
+        .unwrap();
+    world.client.send_message(session, "again").await.unwrap();
+    world
+        .follow(session)
+        .await
+        .until(|view| !view.entries.is_empty())
+        .await;
+
+    assert!(
+        matches!(refused, Err(ClientError::Daemon(Failure::NoLiveWorkspace))),
+        "{refused:?}"
+    );
+    let starts: Vec<_> = journal
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            FakeCall::Start(start) => Some(start),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        starts,
+        [
+            SessionStart::New(own(session)),
+            SessionStart::Resume(own(session))
+        ]
+    );
+    world.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_missing_conversation_fails_resume_and_never_starts_fresh() {
     let config = FakeConfig {

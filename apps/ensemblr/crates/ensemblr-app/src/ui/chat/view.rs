@@ -18,6 +18,7 @@
 //! area instead, made when the tab comes to the front and dropped when it
 //! goes, so a preview tab behind holds no rows.
 
+mod pr;
 mod run;
 
 use std::collections::VecDeque;
@@ -31,7 +32,7 @@ use gpui::{
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
     Subscription, Window, div, px,
 };
-use gpui_component::{ActiveTheme as _, v_flex};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::command::chat::Recover;
 use crate::model::View;
@@ -68,6 +69,11 @@ pub(crate) struct ChatTabsView {
     focus_next: bool,
     /// Where review's Add to chat and agent actions go (phase 10).
     review: Option<Entity<ReviewState>>,
+    /// The Main window's layout: with the right panel hidden, the pull
+    /// request's band sits at the tab strip's end (`pr`).
+    layout: Entity<Layout>,
+    /// Follows the review side for the compact band (`pr`).
+    pr_watch: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -124,6 +130,8 @@ impl ChatTabsView {
             window: None,
             focus_next: false,
             review: None,
+            layout: layout.clone(),
+            pr_watch: None,
             _subscriptions: subscriptions,
         };
         this.follow_selection(cx);
@@ -236,6 +244,7 @@ impl ChatTabsView {
             }
         })
         .detach();
+        self.pr_watch = Some(Self::watch_pr(&review, cx));
         self.review = Some(review);
         self.aim_review(cx);
     }
@@ -606,10 +615,18 @@ impl Render for ChatTabsView {
         let Some(shown) = self.shown.as_ref() else {
             return root;
         };
-        let strip = div()
+        // With the right panel hidden, the pull request's band at its end.
+        let strip = h_flex()
             .h(px(STRIP_HEIGHT))
             .flex_none()
-            .child(region(shown.strip.clone()));
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(region(shown.strip.clone())),
+            )
+            .children(self.pr_compact(window, cx));
         let card = match (&shown.slot, &shown.timeline) {
             (Slot::Approval { .. } | Slot::Question, Some((_, _, card))) => {
                 Some(card.clone().into_any_element())

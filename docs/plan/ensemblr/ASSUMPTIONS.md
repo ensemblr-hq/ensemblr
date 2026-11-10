@@ -19,6 +19,24 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-10 · Archiving stops the Workspace's agents (TSC-312)
+- **Decision:** Archiving or deleting a Workspace stops its Sessions' Harnesses without closing them, cancels its compute-queue jobs, and only then removes the worktree. An agent mid-turn loses that turn and resumes after a restore.
+- **Why:** `short-names` broke because its agent's build kept writing `target/` while git removed the worktree. Refusing to archive while an agent works would block archive-on-merge, which runs when a merge is noticed; closing the Sessions would end every chat tab of a restored Workspace.
+- **How to undo:** `quiesce` in `apps/ensemblr/crates/ensemblr-daemon/src/workspaces/archive.rs`, `sessions::stop_workspace` and `compute_queue::workspace_closed`. About half an hour.
+- **ADR:** 0154.
+
+### 2026-11-10 · A merged PR offers Archive, not Continue (TSC-312)
+- **Decision:** The PR band's action on a merged PR is Archive…, with a fresh PR in its menu. Ensemblr 0.2's other merged-PR action, Continue onto a `-v<n>` successor branch, isn't built.
+- **Why:** the owner asked for the archive button and 0.2's header states while away. Continue needs a daemon operation of its own (fetch the base, branch, replay later commits), a separate piece of work.
+- **How to undo:** `Next::Archive` in `apps/ensemblr/crates/ensemblr-app/src/model/review/checks.rs`. Ten minutes; adding Continue is a day or so.
+- **ADR:** 0155.
+
+### 2026-11-10 · "Agents working" means inside a turn (TSC-312)
+- **Decision:** The PR band shows a spinner instead of its action while one of the Workspace's Sessions is starting, running, or waiting for an approval or an answer. A plan waiting for review doesn't count, and Archive… in the menu stays usable.
+- **Why:** 0.2's docs don't say which states hold the button. A plan waiting for review is the agent waiting for the user, who may well want to merge or archive instead.
+- **How to undo:** `in_turn` in `apps/ensemblr/crates/ensemblr-app/src/model/workspaces.rs`. Five minutes.
+- **ADR:** 0155.
+
 ### 2026-11-10 · A mode switched on mid-turn reaches the turn (TSC-323)
 - **Decision:** When the user switches AFK or Plan Mode on while a turn runs, the daemon steers that mode's blocks into the turn (`ensemblr_policy::brief::switched_block`), after a line saying they hold for the work in hand. Switching a mode off sends nothing, and so does switching one on while no turn runs: the next turn's preamble carries it, as before.
 - **Why:** in the Workspace `short-names` the user switched AFK on mid-turn, right after answering a question. The blocks rode only on a turn's start, so the agent finished that turn without the delivery loop (no review, no commit, no pull request) until the user typed "Create PR". Ensemblr 0.2's ADR 0060 has the gate read the mode live, which the gate here already does, and says nothing about telling a turn that runs. The other option, a queued follow-up turn, would add a turn the user never sent. A Harness that can't take a Steer at that moment (Codex in some turns) gets the blocks at its next turn.
