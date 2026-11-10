@@ -9,11 +9,12 @@ back to Linear or GitHub.
 ## Issue cards
 
 An issue uses the existing 80 px card surface, border, radius and spacing. Its
-first line starts with the identifier in the mono face at 12 px, then the title
-in 14/500. The second line names the source, priority and Assignee. The third
-names the repository, or says how many repositories can take the issue. This
-replaces a Workspace card's activity mark and change count; the source is the
-only added accent.
+first line starts with a Linear issue's state mark or GitHub's icon and the
+identifier in the mono face at 12 px. It ends with where the issue comes from:
+“Linear · <project>” (the team key when there is no project) or
+“GitHub · <repository>”, the repository's name without its owner. The title follows in 14/500, then priority and
+Assignee. This replaces a Workspace card's activity mark and change count; the
+source is the only added accent.
 
 A click selects the card for the command table. A double click opens its page.
 The context menu offers Open in Linear or GitHub, Create Workspace from Issue…,
@@ -23,8 +24,9 @@ one 26 px row.
 ## Making work
 
 Dragging an issue to In progress, In review or Done makes a Workspace. If one
-repository takes it, creation begins immediately. If several do, the Issues
-dialog asks which repository. While the daemon creates it, the issue card says
+repository takes it, creation begins immediately. If several do, a small
+dialog lists only those repositories with Cancel and Create, and nothing is
+chosen until the user picks one. While the daemon creates it, the issue card says
 “Creating workspace…”. The daemon remains the authority: a refusal clears the
 pending state, while success opens the new Workspace with the issue attachment
 and prompt in its first draft.

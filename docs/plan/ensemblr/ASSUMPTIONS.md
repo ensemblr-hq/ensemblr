@@ -37,6 +37,18 @@ Newest first.
 - **How to undo:** `WORKSPACE_GAP` in `ensemblr-app`'s `ui/sidebar/rows.rs`. Minutes.
 - **ADR:** none.
 
+### 2026-11-10 13:20 · Backlog cards (TSC-326)
+- **Decision:** An issue card's first line ends with where the issue comes from: "Linear · <project>", its team key when it has no project, or "GitHub · <repository>" without the owner, so it stays whole on a narrow card. The card no longer names the repository or counts the repositories that take it ("28 repositories").
+- **Why:** the user couldn't tell a Linear card from a GitHub one, or which Linear project it belonged to, and the count said nothing when every repository takes every issue. Linear's team name isn't fetched and the key already starts the identifier, so the project comes first. A Linear logo in the lead was the other option, but the icon set has none and the lead already shows the issue's state.
+- **How to undo:** `strings::integrations::trackers::origin` and `face` in `ui/board/issue.rs`; minutes.
+- **ADR:** none.
+
+### 2026-11-10 13:20 · Backlog cards (TSC-326)
+- **Decision:** Dragging an issue that several repositories take to a working well, or choosing Create Workspace from Issue… on one, opens a small dialog listing only those repositories, with Cancel and Create. No repository is chosen until the user picks one. The Issues dialog with its search, Assignee filter and issue list opens from New Workspace from Issue, and for an issue one repository takes.
+- **Why:** the user asked for a repository selector and nothing else. Preselecting the first of many repositories would let Create put the Workspace in an arbitrary one.
+- **How to undo:** `ui/integrations/trackers/repository.rs` and `choose` in `ui/integrations/trackers.rs`; an hour.
+- **ADR:** none.
+
 ### 2026-11-10 · Pictures in the code surface (TSC-312)
 - **Decision:** A picture file (png, jpg, gif, webp, bmp, svg, tiff, ico) opened from a chip, All files or Changes shows as its picture, shrunk to fit and never enlarged. An SVG file gets Markdown's Preview and Source switch. A binary picture's diff shows the worktree's picture under the sizes notice. A commit's diff, a deleted picture and an SVG's diff show as before. A pasted picture's chip now shows its file's name (`ensemblr-paste-<pid>-<n>.png`), which is also the name the store keeps and the preview tab's title. It used to say "Pasted image.png".
 - **Why:** the user asked for it, which replaces phase 10's rule that images render only inside the Markdown preview. The app draws the file at the path the daemon resolved, as the Markdown preview does. A commit's side and a deleted side are blobs the daemon doesn't hand over, so they get no picture without a protocol change.
