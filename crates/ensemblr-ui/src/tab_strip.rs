@@ -12,12 +12,11 @@
 //! fill follows the corner.
 //!
 //! A tab is as wide as its icon and label: it keeps no room for a ×. A
-//! tab that closes lays [`Close`] over its right end, shown on the tab in
-//! front always and on another under the pointer or the keyboard: the ×
-//! over a short fade of the tab's own fill, so the label's tail dissolves
-//! under it and no tab changes width. The controls after the tabs (+,
-//! "N more") sit in [`control_slot`]s, [`CONTROL_GAP`] after the last tab,
-//! on the labels' centre line.
+//! tab that closes lays [`Close`] over its right end, shown under the
+//! pointer or the keyboard: the × over a short fade of the tab's own fill,
+//! so the label's tail dissolves under it and no tab changes width. The
+//! controls after the tabs (+, "N more") sit in [`control_slot`]s,
+//! [`CONTROL_GAP`] after the last tab, on the labels' centre line.
 
 use std::rc::Rc;
 
@@ -58,18 +57,15 @@ pub const FADE: f32 = crate::space::STACK;
 /// that runs into the × stops showing.
 pub const CLOSE_GAP: f32 = crate::space::TIGHT;
 
-/// The room a tab whose × always shows (the one in front) adds after its
+/// The room a tab whose × always shows (the dock's open one) adds after its
 /// padding, so its × sits after its label with [`CLOSE_GAP`] between them
 /// and covers none of it: in a tab `parent` px tall with `pad` on each
-/// side. A tab behind adds none; its × lies over its label's tail, faded,
+/// side. Another adds none; its × lies over its label's tail, faded,
 /// only while the pointer or the keyboard is on it.
 #[must_use]
 pub const fn close_room(parent: f32, pad: f32) -> f32 {
     CLOSE_GAP + nested::size(parent) + nested::inset(parent) - pad
 }
-
-/// [`close_room`] for a strip tab.
-pub const CLOSE_ROOM: f32 = close_room(TAB_CONTENT, TAB_PAD);
 
 /// The gap after the last tab, before + or "N more", and between them.
 pub const CONTROL_GAP: f32 = crate::space::INLINE;
@@ -231,8 +227,8 @@ type OnClose = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// A tab's ×, laid over its right end: the fade, [`CLOSE_GAP`], then the
 /// ×'s box with the [`nested::inset`] of its parent on every side, the
-/// trailing one included. Shown while `shown` (the tab in front, or the
-/// keyboard on the tab), under the pointer on the tab's `group`, and while
+/// trailing one included. Shown while `shown` (the keyboard on the tab, or
+/// the dock's open tab), under the pointer on the tab's `group`, and while
 /// the keyboard is on the × itself; clear, not hidden, otherwise, so Tab
 /// still reaches it.
 #[derive(IntoElement)]
@@ -591,7 +587,7 @@ mod tests {
             strip("strip", cx).child(
                 tab("roomy", true, cx)
                     .group(group.clone())
-                    .pr(px(TAB_PAD + CLOSE_ROOM))
+                    .pr(px(TAB_PAD + close_room(TAB_CONTENT, TAB_PAD)))
                     .debug_selector(|| "roomy".to_owned())
                     .child(label("Terminal", true, cx).debug_selector(|| "roomy-label".to_owned()))
                     .child(
