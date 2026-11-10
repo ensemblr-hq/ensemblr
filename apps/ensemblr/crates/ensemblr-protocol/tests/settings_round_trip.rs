@@ -26,8 +26,8 @@ use ensemblr_core::setup::{
     SetupReport,
 };
 use ensemblr_core::{
-    Diagnostic, DiagnosticCode, Format, HarnessId, ProjectId, ProjectName, SessionId, Severity,
-    WorkspaceId,
+    Diagnostic, DiagnosticCode, Format, HarnessId, ProjectId, ProjectName, RepoPath, SessionId,
+    Severity, WorkspaceId,
 };
 use ensemblr_protocol::settings::{
     AppFacts, CloneLine, ConfigDiagnostic, ConfigSnapshot, DiffLine, DiffLineKind, FileState,
@@ -325,6 +325,7 @@ fn every_settings_request_reads_back_through_the_shared_enum() {
         SettingsRequest::ListOpenTargets { rescan: true },
         SettingsRequest::OpenIn {
             workspace: workspace(),
+            path: Some(RepoPath::parse("src/main.rs").unwrap()),
             target: "dev.zed.Zed.desktop".to_owned(),
             launch: LaunchEnv {
                 activation_token: Some("token".to_owned()),

@@ -20,11 +20,11 @@ use linux as platform;
 #[cfg(target_os = "macos")]
 use macos as platform;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ensemblr_core::desktop_entry::{DesktopEntry, TargetKind};
-use ensemblr_core::{Lifecycle, WorkspaceId};
+use ensemblr_core::{Lifecycle, RepoPath, WorkspaceId};
 use ensemblr_protocol::settings::{LaunchEnv, OpenTarget, SettingsFailure, SettingsResponse};
 use ensemblr_protocol::{Failure, Response};
 
@@ -167,8 +167,8 @@ pub(crate) async fn list(shared: &Arc<Shared>, rescan: bool) -> Result<Response,
     }))
 }
 
-/// Opens `workspace`'s folder in `target`, which becomes the primary →
-/// `Done`.
+/// Opens `workspace`'s folder, or `path` inside it, in `target`, which
+/// becomes the primary → `Done`.
 ///
 /// # Errors
 ///
@@ -177,6 +177,7 @@ pub(crate) async fn list(shared: &Arc<Shared>, rescan: bool) -> Result<Response,
 pub(crate) async fn open(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
+    path: Option<&RepoPath>,
     target: &str,
     launch: LaunchEnv,
 ) -> Result<Response, Failure> {
@@ -201,14 +202,15 @@ pub(crate) async fn open(
         .iter()
         .find(|found| found.target.id == target)
         .ok_or_else(unknown)?;
+    let (opened, start) = place(&folder, path, chosen.target.kind).await;
     let argv = if chosen.entry.terminal {
         let terminal = terminal(shared, &found).ok_or_else(unknown)?;
-        platform::in_terminal(terminal, chosen, &folder)
+        platform::in_terminal(terminal, chosen, &opened)
     } else {
-        platform::argv(chosen, &folder)
+        platform::argv(chosen, &opened)
     };
     let env = environment(&launch);
-    platform::launch(&shared.config, &argv, &folder, &env).await?;
+    platform::launch(&shared.config, &argv, &start, &env).await?;
     let id = chosen.target.id.clone();
     if let Err(error) = shared
         .state
@@ -218,6 +220,34 @@ pub(crate) async fn open(
         tracing::warn!(%error, "couldn't keep the Open in primary");
     }
     Ok(Response::Done)
+}
+
+/// What a target of `kind` opens for `path` inside `folder`, and the
+/// folder it starts in. An editor opens the entry itself from `folder`; a
+/// terminal or a file manager, or an editor given an entry that is gone (a
+/// deleted file's row), opens the folder the entry is, else the one it sat
+/// in, else `folder`. With no `path`, both are `folder`.
+async fn place(folder: &Path, path: Option<&RepoPath>, kind: TargetKind) -> (PathBuf, PathBuf) {
+    let Some(path) = path else {
+        return (folder.to_path_buf(), folder.to_path_buf());
+    };
+    let entry = folder.join(path.as_str());
+    let found = tokio::fs::metadata(&entry).await.ok();
+    if kind == TargetKind::Editor && found.is_some() {
+        return (entry, folder.to_path_buf());
+    }
+    let parent = entry.parent().unwrap_or(folder).to_path_buf();
+    let dir = if found.is_some_and(|metadata| metadata.is_dir()) {
+        entry
+    } else if tokio::fs::metadata(&parent)
+        .await
+        .is_ok_and(|metadata| metadata.is_dir())
+    {
+        parent
+    } else {
+        folder.to_path_buf()
+    };
+    (dir.clone(), dir)
 }
 
 /// The terminal a `Terminal=true` program runs in: the primary if it is
@@ -255,9 +285,52 @@ fn environment(launch: &LaunchEnv) -> Vec<(String, String)> {
 
 #[cfg(test)]
 mod tests {
+    use ensemblr_core::RepoPath;
+    use ensemblr_core::desktop_entry::TargetKind;
     use ensemblr_protocol::settings::LaunchEnv;
 
-    use super::environment;
+    use super::{environment, place};
+
+    #[tokio::test]
+    async fn an_editor_opens_the_file_and_the_others_the_folder_it_sits_in() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        tokio::fs::create_dir_all(root.join("src/ui"))
+            .await
+            .unwrap();
+        tokio::fs::write(root.join("src/main.rs"), "fn main() {}")
+            .await
+            .unwrap();
+        let path = |text: &str| RepoPath::parse(text).unwrap();
+        let both = |dir: std::path::PathBuf| (dir.clone(), dir);
+
+        assert_eq!(
+            place(root, Some(&path("src/main.rs")), TargetKind::Editor).await,
+            (root.join("src/main.rs"), root.to_path_buf())
+        );
+        assert_eq!(
+            place(root, Some(&path("src/main.rs")), TargetKind::Terminal).await,
+            both(root.join("src"))
+        );
+        assert_eq!(
+            place(root, Some(&path("src/ui")), TargetKind::FileManager).await,
+            both(root.join("src/ui"))
+        );
+        // A deleted file: an editor gets the folder it sat in; one gone
+        // with it leaves the Workspace's.
+        assert_eq!(
+            place(root, Some(&path("src/old.rs")), TargetKind::Editor).await,
+            both(root.join("src"))
+        );
+        assert_eq!(
+            place(root, Some(&path("gone/old.rs")), TargetKind::Terminal).await,
+            both(root.to_path_buf())
+        );
+        assert_eq!(
+            place(root, None, TargetKind::Editor).await,
+            both(root.to_path_buf())
+        );
+    }
 
     #[test]
     fn only_the_display_variables_reach_a_launched_program() {

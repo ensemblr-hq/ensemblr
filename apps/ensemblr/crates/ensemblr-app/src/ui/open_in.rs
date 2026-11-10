@@ -11,8 +11,8 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::path::Path;
 
 use ensemblr_client::settings::OpenTarget;
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::desktop_entry::TargetKind;
+use ensemblr_core::{RepoPath, WorkspaceId};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
@@ -115,7 +115,7 @@ pub(crate) fn button(
                 // With nothing found, the menu says so and offers to look
                 // again, where a launch could only fail.
                 if open_in.read(cx).primary().is_some() {
-                    launch(&open_in, workspace, None, window, cx);
+                    launch(&open_in, workspace, None, None, window, cx);
                 } else {
                     show_menu(&app, &open_in, workspace, window, cx);
                 }
@@ -180,6 +180,7 @@ fn menu_frame(
             launch(
                 &open_in,
                 workspace,
+                None,
                 Some(usize::from(picked.index)),
                 window,
                 cx,
@@ -268,33 +269,16 @@ fn items(
                     continue;
                 };
                 let open_in = shown.open_in.clone();
-                rows.item_with_icon(
-                    PopupMenuItem::element(move |_, cx| {
-                        h_flex()
-                            .w_full()
-                            .gap_2()
-                            .child(target_icon(&target, cx))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(target.name.clone()),
-                            )
-                            .when_some(key, |row, key| {
-                                row.child(
-                                    div()
-                                        .flex_none()
-                                        .text_small()
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child(key.to_string()),
-                                )
-                            })
-                    })
-                    .on_click(move |_, window, cx| {
-                        launch(&open_in, workspace, Some(usize::from(index)), window, cx);
-                    }),
-                )
+                rows.item_with_icon(target_item(target, key).on_click(move |_, window, cx| {
+                    launch(
+                        &open_in,
+                        workspace,
+                        None,
+                        Some(usize::from(index)),
+                        window,
+                        cx,
+                    );
+                }))
             }
         };
     }
@@ -311,6 +295,85 @@ fn items(
                 }),
         )
         .build(menu, window, cx)
+}
+
+/// A target's item: its icon, its name and, when it has one, its number
+/// key.
+fn target_item(target: OpenTarget, key: Option<char>) -> PopupMenuItem {
+    PopupMenuItem::element(move |_, cx| {
+        h_flex()
+            .w_full()
+            .gap_2()
+            .child(target_icon(&target, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(target.name.clone()),
+            )
+            .when_some(key, |row, key| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .text_small()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(key.to_string()),
+                )
+            })
+    })
+}
+
+/// `rows` with Open in ▸ for `path` in `workspace`, as a Changes or All
+/// files row's menu has it: every target, kinds apart, each opening `path`
+/// there. The number keys live in the title band's menu only, so these
+/// rows show none.
+pub(crate) fn path_submenu(
+    rows: Menu,
+    workspace: WorkspaceId,
+    path: &RepoPath,
+    window: &mut Window,
+    cx: &mut App,
+) -> Menu {
+    let Some(open_in) = Prefs::get(cx).map(|prefs| prefs.open_in.clone()) else {
+        return rows;
+    };
+    let (targets, primary) = {
+        let state = open_in.read(cx);
+        (
+            state.targets().to_vec(),
+            state.primary_id().map(str::to_owned),
+        )
+    };
+    let path = path.clone();
+    let icon = Some(Icon::new(IconName::ExternalLink));
+    rows.submenu(words::OPEN_IN, icon, window, cx, move |mut rows| {
+        if targets.is_empty() {
+            return rows.row(Row::new(words::NONE_FOUND).disabled(true));
+        }
+        for entry in entries(&targets, primary.as_deref()) {
+            rows = match entry {
+                Entry::Separator => rows.separator(),
+                Entry::Target { index, .. } => {
+                    let Some(target) = targets.get(usize::from(index)).cloned() else {
+                        continue;
+                    };
+                    let (open_in, path) = (open_in.clone(), path.clone());
+                    rows.item_with_icon(target_item(target, None).on_click(move |_, window, cx| {
+                        launch(
+                            &open_in,
+                            workspace,
+                            Some(path.clone()),
+                            Some(usize::from(index)),
+                            window,
+                            cx,
+                        );
+                    }))
+                }
+            };
+        }
+        rows
+    })
 }
 
 /// A menu row with a glyph in the targets' icon column, so every row's
@@ -334,16 +397,17 @@ fn glyph_row(icon: IconName, label: &'static str, cx: &App) -> impl IntoElement 
         .child(label)
 }
 
-/// Opens `workspace` in target `index`, or the primary, saying in a toast
-/// when it didn't start.
+/// Opens `workspace`, or `path` inside it, in target `index`, or the
+/// primary, saying in a toast when it didn't start.
 pub(crate) fn launch(
     open_in: &Entity<OpenIn>,
     workspace: WorkspaceId,
+    path: Option<RepoPath>,
     index: Option<usize>,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let opened = open_in.update(cx, |open_in, cx| open_in.open(workspace, index, cx));
+    let opened = open_in.update(cx, |open_in, cx| open_in.open(workspace, path, index, cx));
     let handle = window.window_handle();
     cx.spawn(async move |cx| {
         if let Err(error) = opened.await {

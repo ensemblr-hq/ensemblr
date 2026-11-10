@@ -211,7 +211,7 @@ pub(crate) async fn open_in(
             .filter_map(|name| Some(((*name).to_owned(), std::env::var(name).ok()?)))
             .collect(),
     };
-    client.open_in(workspace, target, launch).await?;
+    client.open_in(workspace, None, target, launch).await?;
     Ok(())
 }
 

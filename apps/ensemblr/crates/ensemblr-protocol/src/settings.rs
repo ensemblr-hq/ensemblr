@@ -22,7 +22,7 @@ use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::paths::Places;
 use ensemblr_core::root::{RootInfo, RootProblem, RootVerdict};
 use ensemblr_core::setup::{CheckId, SetupReport};
-use ensemblr_core::{DiagnosticCode, ProjectId, WorkspaceId};
+use ensemblr_core::{DiagnosticCode, ProjectId, RepoPath, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
 pub use config::{AppFacts, ConfigDiagnostic, ConfigSnapshot, FileState};
@@ -100,11 +100,13 @@ pub enum SettingsRequest {
         /// Look for them again rather than answer from the cache.
         rescan: bool,
     },
-    /// Open a Workspace's folder in a target, which becomes the primary →
-    /// `Done`.
+    /// Open a Workspace's folder, or a file or folder inside it, in a
+    /// target, which becomes the primary → `Done`.
     OpenIn {
         /// The Workspace.
         workspace: WorkspaceId,
+        /// What inside it to open; `None` for its folder.
+        path: Option<RepoPath>,
         /// The target's id.
         target: String,
         /// The app's display, for the launched program.

@@ -2,18 +2,21 @@
 //! and a thread's, laid out from the command table's `MenuPlace::Review`
 //! places, so they name each command as every other menu does. Each item
 //! acts on its own row or thread, as a Workspace menu's items do; one that
-//! can't run now is disabled. The code surface's row menu adds Copy Line
-//! and Copy Hunk, read while the menu is built (`docs/gpui.md` §Text
-//! selection).
+//! can't run now is disabled. A row's menu has 0.2's: its icons, Keep Open,
+//! which opens the row in a tab of its own, and Open in ▸ above Copy Path,
+//! every Open in target opening the row's file or folder. The code
+//! surface's row menu adds Copy Line and Copy Hunk, read while the menu is
+//! built (`docs/gpui.md` §Text selection).
 
 use std::rc::Rc;
 
-use ensemblr_core::RepoPath;
+use ensemblr_core::{RepoPath, WorkspaceId};
 use ensemblr_ui::menu::{Menu, Row};
 use gpui::{App, Context, Entity, Window};
 use gpui_component::menu::PopupMenu;
+use gpui_component::{Icon, IconName};
 
-use super::commands::{on_file, on_thread};
+use super::commands::{keep_open, on_file, on_thread};
 use crate::command::menus::{Entry, entries};
 use crate::command::review::{ReviewCommand, ReviewPlace};
 use crate::command::{CommandId, Ctx, MenuPlace, action, availability};
@@ -25,20 +28,24 @@ use crate::strings::commands::label;
 type Pick = Rc<dyn Fn(ReviewCommand, &mut Window, &mut App)>;
 
 /// A toggle's item reads what picking it does next: Mark Viewed or Mark
-/// Not Viewed, Resolve or Reopen.
+/// Not Viewed, Resolve or Reopen. Keep Preview Tab Open, in a row's menu,
+/// reads Keep Open.
 pub(crate) fn item_label(command: ReviewCommand, on: bool) -> &'static str {
     match (command, on) {
         (ReviewCommand::ToggleViewed, true) => crate::strings::review::MARK_NOT_VIEWED,
         (ReviewCommand::ResolveComment, true) => crate::strings::review::surface::REOPEN,
+        (ReviewCommand::KeepPreviewTabOpen, _) => crate::strings::review::KEEP_OPEN,
         _ => label(CommandId::Review(command)),
     }
 }
 
-/// `menu` with `place`'s items, each running `pick` and showing its
-/// command's chord; disabled where `ctx` says so.
+/// `menu` with `place`'s items, each running `pick` and showing its icon
+/// and its command's chord; disabled where `ctx` says so. With `open_in`,
+/// Open in ▸ for that Workspace's path sits just above Copy Path, as 0.2's
+/// does.
 #[expect(
     clippy::too_many_arguments,
-    reason = "the menu, its place and the window it fits in"
+    reason = "the menu, its place, the path Open in opens and the window it fits in"
 )]
 fn items(
     menu: PopupMenu,
@@ -47,31 +54,67 @@ fn items(
     pick: &Pick,
     skip: impl Fn(ReviewCommand) -> bool,
     on: bool,
-    window: &Window,
-    cx: &App,
+    open_in: Option<(WorkspaceId, &RepoPath)>,
+    window: &mut Window,
+    cx: &mut App,
 ) -> PopupMenu {
     let mut rows = Menu::new();
     for entry in shown(place, &skip) {
-        rows = match entry {
+        match entry {
             Entry::Command(CommandId::Review(command)) => {
-                let pick = Rc::clone(pick);
-                let id = CommandId::Review(command);
-                let row = Row::new(item_label(command, on))
-                    .shortcut(action(id))
-                    .disabled(!availability(id, ctx).is_live())
-                    .on_click(move |_, window, cx| pick(command, window, cx));
-                rows.row(if destroys(command) {
-                    crate::ui::destructive::menu_row(row)
-                } else {
-                    row
-                })
+                if command == ReviewCommand::CopyPath
+                    && let Some((workspace, path)) = open_in
+                {
+                    rows = crate::ui::open_in::path_submenu(rows, workspace, path, window, cx);
+                }
+                rows = rows.row(row(command, place, ctx, pick, on));
             }
-            Entry::Separator => rows.separator(),
+            Entry::Separator => rows = rows.separator(),
             // The bar's own entries never sit in a panel's menu.
-            _ => rows,
-        };
+            _ => {}
+        }
     }
     rows.build(menu, window, cx)
+}
+
+/// `command`'s item in `place`'s menu.
+fn row(command: ReviewCommand, place: ReviewPlace, ctx: &Ctx, pick: &Pick, on: bool) -> Row {
+    let pick = Rc::clone(pick);
+    let id = CommandId::Review(command);
+    let row = Row::new(item_label(command, on))
+        .icon_opt(icon(command, place))
+        .disabled(!availability(id, ctx).is_live())
+        .on_click(move |_, window, cx| pick(command, window, cx));
+    // Its chord keeps the preview in front, not this row: it shows none.
+    let row = if command == ReviewCommand::KeepPreviewTabOpen {
+        row
+    } else {
+        row.shortcut(action(id))
+    };
+    if destroys(command) {
+        crate::ui::destructive::menu_row(row)
+    } else {
+        row
+    }
+}
+
+/// The icon `command`'s item shows in `place`'s menu, as 0.2's row menus
+/// have them: the row's own view an eye, so a Changes row's Open File is
+/// a file.
+fn icon(command: ReviewCommand, place: ReviewPlace) -> Option<Icon> {
+    let path = |path: &'static str| Some(Icon::default().path(path));
+    match command {
+        ReviewCommand::OpenFile if place == ReviewPlace::ChangeRow => {
+            Some(IconName::FileText.into())
+        }
+        ReviewCommand::OpenDiff | ReviewCommand::OpenFile => Some(IconName::Eye.into()),
+        ReviewCommand::KeepPreviewTabOpen => path("icons/pin.svg"),
+        ReviewCommand::AttachToChat | ReviewCommand::AttachDiffToChat => {
+            path("icons/paperclip.svg")
+        }
+        ReviewCommand::CopyPath => Some(IconName::Copy.into()),
+        _ => None,
+    }
 }
 
 /// Whether `command` destroys work: its item wears the danger ink.
@@ -111,7 +154,17 @@ pub(crate) fn ctx(review: &Entity<ReviewState>, cx: &App) -> Ctx {
     Ctx::of(state.app().read(cx), saved, true, cx)
 }
 
-/// A Changes row's menu, for `path`.
+/// What a row's item does: Keep Open opens the row with `open` and keeps
+/// its tab; every other command acts on the row's path.
+fn row_pick(review: &Entity<ReviewState>, path: &RepoPath, open: ReviewCommand) -> Pick {
+    let (review, path) = (review.clone(), path.clone());
+    Rc::new(move |command, window, cx| match command {
+        ReviewCommand::KeepPreviewTabOpen => keep_open(open, &review, path.clone(), window, cx),
+        command => on_file(command, &review, path.clone(), window, cx),
+    })
+}
+
+/// A Changes row's menu, for `path`: its View is its diff.
 pub(crate) fn change_row(
     menu: PopupMenu,
     review: &Entity<ReviewState>,
@@ -121,10 +174,8 @@ pub(crate) fn change_row(
 ) -> PopupMenu {
     let ctx = ctx(review, cx);
     let viewed = viewed(review, &path, cx);
-    let review = review.clone();
-    let pick: Pick = Rc::new(move |command, window, cx| {
-        on_file(command, &review, path.clone(), window, cx);
-    });
+    let workspace = review.read(cx).shown().workspace;
+    let pick = row_pick(review, &path, ReviewCommand::OpenDiff);
     items(
         menu,
         ReviewPlace::ChangeRow,
@@ -132,27 +183,33 @@ pub(crate) fn change_row(
         &pick,
         |_| false,
         viewed,
+        workspace.map(|workspace| (workspace, &path)),
         window,
         cx,
     )
 }
 
-/// An All files row's menu, for `path`; a folder has no Open.
+/// An All files row's menu, for `path`; a folder has no Open and no Keep
+/// Open.
 pub(crate) fn file_row(
     menu: PopupMenu,
     review: &Entity<ReviewState>,
     path: RepoPath,
     folder: bool,
-    window: &Window,
+    window: &mut Window,
     cx: &mut Context<'_, PopupMenu>,
 ) -> PopupMenu {
     let ctx = ctx(review, cx);
     let viewed = viewed(review, &path, cx);
-    let review = review.clone();
-    let pick: Pick = Rc::new(move |command, window, cx| {
-        on_file(command, &review, path.clone(), window, cx);
-    });
-    let skip = move |command| folder && command == ReviewCommand::OpenFile;
+    let workspace = review.read(cx).shown().workspace;
+    let pick = row_pick(review, &path, ReviewCommand::OpenFile);
+    let skip = move |command| {
+        folder
+            && matches!(
+                command,
+                ReviewCommand::OpenFile | ReviewCommand::KeepPreviewTabOpen
+            )
+    };
     items(
         menu,
         ReviewPlace::FileRow,
@@ -160,6 +217,7 @@ pub(crate) fn file_row(
         &pick,
         skip,
         viewed,
+        workspace.map(|workspace| (workspace, &path)),
         window,
         cx,
     )
@@ -171,7 +229,7 @@ pub(crate) fn thread(
     menu: PopupMenu,
     review: &Entity<ReviewState>,
     thread: ThreadRef,
-    window: &Window,
+    window: &mut Window,
     cx: &mut Context<'_, PopupMenu>,
 ) -> PopupMenu {
     let ctx = ctx(review, cx);
@@ -206,6 +264,7 @@ pub(crate) fn thread(
         &pick,
         skip,
         resolved,
+        None,
         window,
         cx,
     )
@@ -224,7 +283,56 @@ fn viewed(review: &Entity<ReviewState>, path: &RepoPath, cx: &App) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{Entry, ReviewPlace, destroys, item_label, shown};
+    use crate::command::CommandId;
     use crate::command::review::ReviewCommand;
+
+    /// `place`'s commands as laid out, `None` for a separator.
+    fn laid(place: ReviewPlace) -> Vec<Option<ReviewCommand>> {
+        shown(place, &|_| false)
+            .into_iter()
+            .map(|entry| match entry {
+                Entry::Command(CommandId::Review(command)) => Some(command),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_rows_menu_views_keeps_and_attaches_then_opens_elsewhere_as_0_2s_does() {
+        use ReviewCommand::{
+            AttachDiffToChat, AttachToChat, CopyPath, DiscardFile, KeepPreviewTabOpen, OpenDiff,
+            OpenFile, ToggleViewed,
+        };
+        assert_eq!(
+            laid(ReviewPlace::ChangeRow),
+            [
+                Some(OpenDiff),
+                Some(KeepPreviewTabOpen),
+                None,
+                Some(AttachDiffToChat),
+                Some(AttachToChat),
+                None,
+                Some(OpenFile),
+                Some(CopyPath),
+                None,
+                Some(ToggleViewed),
+                None,
+                Some(DiscardFile),
+            ]
+        );
+        assert_eq!(
+            laid(ReviewPlace::FileRow),
+            [
+                Some(OpenFile),
+                Some(KeepPreviewTabOpen),
+                None,
+                Some(AttachToChat),
+                None,
+                Some(CopyPath),
+            ]
+        );
+        assert_eq!(item_label(KeepPreviewTabOpen, false), "Keep Open");
+    }
 
     #[test]
     fn a_toggles_item_reads_what_picking_it_does_next() {

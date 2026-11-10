@@ -19,6 +19,7 @@ use support::{Fixture, add_project, create, new_workspace};
 fn open(workspace: WorkspaceId, target: &str) -> Request {
     Request::Settings(SettingsRequest::OpenIn {
         workspace,
+        path: None,
         target: target.to_owned(),
         launch: LaunchEnv::default(),
     })
