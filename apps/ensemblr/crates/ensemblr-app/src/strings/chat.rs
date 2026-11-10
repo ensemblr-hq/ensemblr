@@ -1,11 +1,13 @@
 //! The chat tabs' words (phase 8): each module is one part's (the phase 8
 //! contracts): `timeline` (B) the rows, the cards and every failure's and
 //! notice's sentence; `composer` (C) the composer, attachments and the
-//! queue; `tabs` (C) the strip and the notifications. Here: the chat tab
+//! queue; `tabs` (C) the strip and the notifications; `sub_agent` a
+//! sub-agent's tab, which has no composer. Here: the chat tab
 //! commands' labels and what an attachment failure says.
 
 pub(crate) mod composer;
 pub(crate) mod pictures;
+pub(crate) mod sub_agent;
 pub(crate) mod tabs;
 pub(crate) mod timeline;
 

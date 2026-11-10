@@ -259,7 +259,8 @@ pub(crate) const COMMANDS: &[Command] = &[
 
 /// Whether `id` can run in `ctx`: in the Main window, on a selected
 /// Workspace's chat tabs, connected; Stop only while the open tab's turn
-/// runs.
+/// runs; the composer's commands never on a sub-agent's tab, which has
+/// none.
 pub(crate) fn availability(id: ChatTabCommand, ctx: &Ctx) -> Availability {
     use Availability::{Disabled, Live};
     let shown = if !ctx.window_open {
@@ -272,6 +273,9 @@ pub(crate) fn availability(id: ChatTabCommand, ctx: &Ctx) -> Availability {
         Live
     };
     match id {
+        _ if shown.is_live() && ctx.chat.sub_agent && on_composer(id) => {
+            Disabled(DisabledReason::SubAgent)
+        }
         ChatTabCommand::Stop if shown.is_live() && !ctx.chat.running => {
             Disabled(DisabledReason::NoTurn)
         }
@@ -280,6 +284,22 @@ pub(crate) fn availability(id: ChatTabCommand, ctx: &Ctx) -> Availability {
         }
         _ => shown,
     }
+}
+
+/// Whether `id` acts through the open tab's composer: sending, stopping,
+/// focusing it, its model and its attachments.
+const fn on_composer(id: ChatTabCommand) -> bool {
+    matches!(
+        id,
+        ChatTabCommand::Send
+            | ChatTabCommand::SendNow
+            | ChatTabCommand::Queue
+            | ChatTabCommand::Stop
+            | ChatTabCommand::FocusComposer
+            | ChatTabCommand::ToggleModelPicker
+            | ChatTabCommand::CycleThinking
+            | ChatTabCommand::AttachFile
+    )
 }
 
 /// The action `id` dispatches.
@@ -359,6 +379,7 @@ mod tests {
                 ))),
                 running: true,
                 closed: true,
+                sub_agent: false,
             },
             ..selected.clone()
         };
@@ -378,5 +399,47 @@ mod tests {
                 "{id:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_sub_agents_tab_runs_no_composer_command_and_every_tab_command() {
+        use crate::command::{Availability, DisabledReason};
+
+        let contexts = contexts();
+        let selected = &contexts[3].1;
+        let sub_agent = crate::command::Ctx {
+            chat: ChatCtx {
+                active: Some(TabKey::Session(SessionId::from_uuid(
+                    uuid::Uuid::from_u128(9),
+                ))),
+                running: true,
+                closed: true,
+                sub_agent: true,
+            },
+            ..selected.clone()
+        };
+        for command in COMMANDS {
+            let CommandId::ChatTab(id) = command.id else {
+                continue;
+            };
+            let composer = matches!(
+                id,
+                ChatTabCommand::Send
+                    | ChatTabCommand::SendNow
+                    | ChatTabCommand::Queue
+                    | ChatTabCommand::Stop
+                    | ChatTabCommand::FocusComposer
+                    | ChatTabCommand::ToggleModelPicker
+                    | ChatTabCommand::CycleThinking
+                    | ChatTabCommand::AttachFile
+            );
+            let expected = if composer {
+                Availability::Disabled(DisabledReason::SubAgent)
+            } else {
+                Availability::Live
+            };
+            assert_eq!(availability(id, &sub_agent), expected, "{id:?}");
+        }
+        assert_ne!(reason(DisabledReason::SubAgent).trim(), "");
     }
 }

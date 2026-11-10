@@ -12,6 +12,10 @@
 //!
 //! After the chat tabs come its preview tabs (phase 10): files and diffs
 //! review opened, one of them in front of the chat tab while it shows.
+//!
+//! A sub-agent's tab has no composer (`model::chat::sub_agent`): none is
+//! made for it, so nothing can send to it, until the user promotes it and
+//! its summary comes back at depth 0.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -21,10 +25,13 @@ use ensemblr_core::{SessionId, WorkspaceId};
 use gpui::{AppContext as _, Context, Entity, EventEmitter, SharedString, Subscription};
 
 use crate::model::chat::previews::Previews;
+use crate::model::chat::sub_agent::shows_composer;
 use crate::model::chat::{TabKey, tabs};
 use crate::state::app::{AppState, Feed};
 use crate::state::chat::composer::ComposerState;
 use crate::state::chat::timeline::{Recorded, SessionTimeline};
+use crate::state::config::ConfigModel;
+use crate::state::prefs::Prefs;
 use crate::state::review::Preview;
 use crate::strings::failures;
 
@@ -62,6 +69,11 @@ pub(crate) struct TabsModel {
     suspended: bool,
     /// Sessions the daemon was asked to mark read, until it answers.
     reading: HashSet<SessionId>,
+    /// Sub-agents the daemon was asked to promote, until it answers.
+    promoting: HashSet<SessionId>,
+    /// The models' catalogue, followed once a sub-agent's tab opened: its
+    /// strip names the model as the catalogue does.
+    catalogue: Option<Subscription>,
     /// The preview tabs, and the one in front of the chat tab.
     previews: Previews,
     _subscriptions: Vec<Subscription>,
@@ -73,7 +85,8 @@ struct Open {
     /// A Session tab's timeline; a draft tab's shows its first prompt on
     /// its way, until the tab becomes its Session's.
     timeline: Option<Entity<SessionTimeline>>,
-    composer: Entity<ComposerState>,
+    /// Its composer; none on a sub-agent's tab.
+    composer: Option<Entity<ComposerState>>,
     /// The timeline's recorded prompts, whose echoes `AppState` lets go.
     _recorded: Option<Subscription>,
 }
@@ -96,6 +109,8 @@ impl TabsModel {
             focused: false,
             suspended: false,
             reading: HashSet::new(),
+            promoting: HashSet::new(),
+            catalogue: None,
             previews: Previews::default(),
             _subscriptions: subscriptions,
         };
@@ -123,9 +138,43 @@ impl TabsModel {
         self.open.as_ref().and_then(|open| open.timeline.as_ref())
     }
 
-    /// The open tab's composer.
+    /// The open tab's composer; none on a sub-agent's tab.
     pub(crate) fn composer(&self) -> Option<&Entity<ComposerState>> {
-        self.open.as_ref().map(|open| &open.composer)
+        self.open.as_ref().and_then(|open| open.composer.as_ref())
+    }
+
+    /// Whether the daemon was asked to promote `session` and hasn't
+    /// answered yet.
+    pub(crate) fn is_promoting(&self, session: SessionId) -> bool {
+        self.promoting.contains(&session)
+    }
+
+    /// Promotes the sub-agent `session` to an Orchestrator: its summary
+    /// comes back at depth 0 and its tab gets a composer; a refusal is
+    /// told.
+    pub(crate) fn promote(&mut self, session: SessionId, cx: &mut Context<'_, Self>) {
+        if self.promoting.contains(&session) {
+            return;
+        }
+        let Some(working) = self.client_work(cx, move |client| async move {
+            client.promote_session(session).await
+        }) else {
+            return;
+        };
+        self.promoting.insert(session);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let answer = working.await;
+            this.update(cx, |this, cx| {
+                this.promoting.remove(&session);
+                match answer {
+                    Ok(summary) => this.changed(summary, cx),
+                    Err(error) => cx.emit(TabsEvent::Failed(failures::of(&error).into())),
+                }
+                cx.notify();
+            })
+        })
+        .detach();
     }
 
     /// Brings `key`'s tab to the front: its timeline and composer, the open
@@ -326,9 +375,55 @@ impl TabsModel {
         } else if changed {
             cx.notify();
         }
+        self.follow_depth(cx);
         self.clear_unread(cx);
         self.take_back(cx);
         self.show_echoes(cx);
+    }
+
+    /// Gives the open tab a composer once its Session takes messages (a
+    /// sub-agent promoted), and takes it away while it doesn't.
+    fn follow_depth(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(open) = self.open.as_ref() else {
+            return;
+        };
+        let (key, timeline, has) = (open.key, open.timeline.clone(), open.composer.is_some());
+        let wanted = shows_composer(key, self.app.read(cx).store());
+        if !wanted {
+            self.follow_catalogue(cx);
+        }
+        if wanted == has {
+            return;
+        }
+        let composer = wanted.then(|| self.new_composer(key, timeline, cx));
+        if let Some(open) = self.open.as_mut() {
+            open.composer = composer;
+        }
+        cx.notify();
+    }
+
+    /// Asks for the models' catalogue, once, and draws again when it
+    /// arrives: a sub-agent's strip names its model from it.
+    fn follow_catalogue(&mut self, cx: &mut Context<'_, Self>) {
+        if self.catalogue.is_some() {
+            return;
+        }
+        let Some(config) = Prefs::get(cx).map(|prefs| prefs.config.clone()) else {
+            return;
+        };
+        self.catalogue = Some(cx.observe(&config, |_, _, cx| cx.notify()));
+        config.update(cx, ConfigModel::load_catalogue);
+    }
+
+    /// A composer for `key`'s tab, with `timeline`.
+    fn new_composer(
+        &self,
+        key: TabKey,
+        timeline: Option<Entity<SessionTimeline>>,
+        cx: &mut Context<'_, Self>,
+    ) -> Entity<ComposerState> {
+        let (app, workspace) = (self.app.clone(), self.workspace);
+        cx.new(|cx| ComposerState::new(app, workspace, key, timeline, cx))
     }
 
     /// Hands the open tab's composer a message refused while another
@@ -337,13 +432,16 @@ impl TabsModel {
         let Some(open) = self.open.as_ref().filter(|_| !self.suspended) else {
             return;
         };
+        // A sub-agent's tab keeps it until it has a composer.
+        let Some(composer) = open.composer.clone() else {
+            return;
+        };
         let key = open.key;
         let given = self
             .app
             .update(cx, |app, _| app.chat_mut().given_back.remove(&key));
         if let Some((message, why)) = given {
-            open.composer
-                .update(cx, |composer, cx| composer.take_back(message, why, cx));
+            composer.update(cx, |composer, cx| composer.take_back(message, why, cx));
         }
     }
 
@@ -353,8 +451,11 @@ impl TabsModel {
             TabKey::Session(session) => self.new_timeline(session, cx),
             TabKey::Draft(_) => None,
         };
-        let (app, workspace) = (self.app.clone(), self.workspace);
-        let composer = cx.new(|cx| ComposerState::new(app, workspace, key, timeline.clone(), cx));
+        let composer = shows_composer(key, self.app.read(cx).store())
+            .then(|| self.new_composer(key, timeline.clone(), cx));
+        if composer.is_none() {
+            self.follow_catalogue(cx);
+        }
         let recorded = timeline
             .as_ref()
             .map(|timeline| self.retire_recorded(timeline, cx));
@@ -558,12 +659,15 @@ impl TabsModel {
         timeline: Entity<SessionTimeline>,
         cx: &mut Context<'_, Self>,
     ) {
+        let Some(key) = self.active() else {
+            return;
+        };
+        let composer = shows_composer(key, self.app.read(cx).store())
+            .then(|| self.new_composer(key, Some(timeline.clone()), cx));
         let Some(open) = self.open.as_mut() else {
             return;
         };
-        let (app, workspace, key) = (self.app.clone(), self.workspace, open.key);
-        let shown = timeline.clone();
-        open.composer = cx.new(|cx| ComposerState::new(app, workspace, key, Some(shown), cx));
+        open.composer = composer;
         open.timeline = Some(timeline);
         self.show_echoes(cx);
         cx.notify();

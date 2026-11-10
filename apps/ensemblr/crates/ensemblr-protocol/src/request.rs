@@ -235,6 +235,14 @@ pub enum Request {
         /// The model id; `None` for the Harness's default.
         model: Option<String>,
     },
+    /// Promote a sub-agent to an Orchestrator → `Session`: a turn that
+    /// runs stops, its Harness restarts as a root on the next message,
+    /// and the Session that spawned it no longer owns it. An Orchestrator
+    /// answers as it is.
+    PromoteSession {
+        /// The Session.
+        session: SessionId,
+    },
     /// Change a Session's thinking level → `Session`.
     SetSessionThinking {
         /// The Session.

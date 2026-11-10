@@ -512,14 +512,7 @@ pub const HIDDEN: &[(SettingId, HiddenWhy)] = &[
 /// consumer takes it off, and the app's `inert_settings_are_listed` test
 /// holds the list honest. It assumes phases 8, 9, 10 and 11 merged with
 /// phase 15.
-pub const INERT: &[SettingId] = &[
-    S::Language,
-    S::AutomaticUpdates,
-    S::AllowCrossRuntimeDelegation,
-    S::DelegationInitiative,
-    S::RoleAssignments,
-    S::ClaudeSubagentMode,
-];
+pub const INERT: &[SettingId] = &[S::Language, S::AutomaticUpdates];
 
 #[cfg(test)]
 mod tests {

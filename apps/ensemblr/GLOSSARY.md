@@ -97,6 +97,10 @@ _Avoid_: Sub-orchestrator
 A Session at depth 2, or any sub-agent whose lineage can't be proven. It does work and delegates nothing.
 _Avoid_: Worker, Child
 
+**Promote**:
+What the user does to make a Manager or a Leaf an Orchestrator. Its tab, read-only until then, gets a composer, and the Session that started it no longer owns it (ADR 0157).
+_Avoid_: Take over, Detach
+
 **Plan Mode**:
 A per-chat mode in which the agent only reads and plans. It fails closed: a call the daemon can't classify is blocked. The plan is saved under `.context/plans/`.
 _Avoid_: Read only (that is a Permission mode)

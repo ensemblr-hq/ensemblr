@@ -181,6 +181,16 @@ impl Client {
             .await
     }
 
+    /// Promotes a sub-agent to an Orchestrator: its tab gets a composer,
+    /// and the Session that spawned it no longer owns it.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn promote_session(&self, session: SessionId) -> Result<SessionSummary, ClientError> {
+        self.session(Request::PromoteSession { session }).await
+    }
+
     /// Names a Session's chat tab.
     ///
     /// # Errors

@@ -51,7 +51,7 @@ A refused or failed call answers `{ok: false, code, error}`; `error` says what t
 | `invalid-args` | The arguments don't fit the tool: an unknown or missing key, a wrong type, a rule between fields. The message names the keys it takes. |
 | `denied-scope` | You may not use this tool, or not on that target: your role withholds it, the mode does (Plan Mode, AFK), or the target is outside what you may reach. |
 | `denied-permission` | The Workspace's Permission mode refused it, or the user declined. |
-| `denied-quota` | A budget of your tree is spent: sub-agents started, terminals open, jobs unfinished. Closing things doesn't refund the spawn budget. |
+| `denied-quota` | A limit of your tree is reached: its depth, terminals open, jobs unfinished, or a lifetime spawn cap the user set in config.json. |
 | `denied-rate` | Too many in the last minute. Wait, then try once more. |
 | `not-found` | What you named doesn't exist, or isn't available in this build. |
 | `conflict` | It collides with something already there, such as a run script holding its slot. |

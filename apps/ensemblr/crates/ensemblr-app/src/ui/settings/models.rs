@@ -1,8 +1,9 @@
 //! Models: the model and thinking level new Sessions and Reviews open on,
 //! the model that names chat tabs (`text_generation`, ADR 0147), which
-//! models the pickers hide (virtualized), and delegation (phase 15 §1.2,
-//! Builder C).
+//! models the pickers hide (virtualized), and delegation with its roles
+//! (`roles`) (phase 15 §1.2, Builder C).
 
+mod roles;
 mod text_generation;
 
 #[cfg(any(test, feature = "ui-snapshots"))]
@@ -655,7 +656,7 @@ impl Render for ModelsPane {
         );
         let text_generation = self.text_generation(cx);
         let visibility = self.visibility(cx);
-        let delegation = self.form.group(GroupId::Delegation, window, cx);
+        let delegation = self.delegation(window, cx);
         stack(vec![
             sessions,
             review,

@@ -26,7 +26,7 @@ Each tool lists:
 
 Op `spawnChatTab`. Gate: write, spawn. Withheld from sub-agents; the Concierge; roots that delegate through their Harness.
 
-Opens an empty chat tab in your Workspace, with `title` if you pass one, and answers its `chatTabId`. The tab holds no Session until `ensemblr_start_conversation` starts one in it with that `chatTabId`. Start a sub-agent with `ensemblr_start_conversation` alone unless you need the tab first: this spends your tree's spawn budget like a sub-agent does.
+Opens an empty chat tab in your Workspace, with `title` if you pass one, and answers its `chatTabId`. The tab holds no Session until `ensemblr_start_conversation` starts one in it with that `chatTabId`. Start a sub-agent with `ensemblr_start_conversation` alone unless you need the tab first: it counts toward the spawns a minute like a sub-agent does.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -36,7 +36,7 @@ Opens an empty chat tab in your Workspace, with `title` if you pass one, and ans
 
 Op `startConversation`. Gate: write, spawn. Withheld from Leaves; roots that delegate through their Harness. Blocks.
 
-Starts a Session in a new chat tab and sends it `prompt`: a sub-agent of yours, one level down, unless you pass `peer: true`. Answers `{chatTabId, agentSessionId}`; keep both, for `ensemblr_wait_for_agents`, `ensemblr_send_follow_up` and `ensemblr_close_tab`. Give it a short `title`. Leaving out `model` keeps it on your model; `ensemblr_list_models` lists the ones you may name, and `thinkingLevel` must be on the chosen model's ladder. With `wait: true` it blocks until the sub-agent's first turn ends and adds `result` (`completed`, `timeout` or `interrupted`), `report` (its last message) and `reportTruncated`; without it, collect the report with `ensemblr_wait_for_agents`. `peer: true` opens a second Orchestrator in your Workspace: it needs a `title`, refuses `wait`, and always asks the user first. A model of the frontier tier asks the user first too. Every start spends your tree's spawn budget, which closing a tab doesn't refund; `denied-quota` and `denied-rate` mean it is spent for now.
+Starts a Session in a new chat tab and sends it `prompt`: a sub-agent of yours, one level down, unless you pass `peer: true`. Answers `{chatTabId, agentSessionId}`; keep both, for `ensemblr_wait_for_agents`, `ensemblr_send_follow_up` and `ensemblr_close_tab`. Give it a short `title`. Leaving out `model` keeps it on your model; `ensemblr_list_models` lists the ones you may name, and `thinkingLevel` must be on the chosen model's ladder. With `wait: true` it blocks until the sub-agent's first turn ends and adds `result` (`completed`, `timeout` or `interrupted`), `report` (its last message) and `reportTruncated`; without it, collect the report with `ensemblr_wait_for_agents`. `peer: true` opens a second Orchestrator in your Workspace: it needs a `title`, refuses `wait`, and always asks the user first. A model of the frontier tier asks the user first too. Every start counts toward your tree's spawns a minute, and `denied-rate` means wait a minute; `denied-quota` means you are at the deepest level, or past a lifetime cap the user set.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -55,7 +55,7 @@ Starts a Session in a new chat tab and sends it `prompt`: a sub-agent of yours, 
 
 Op `sendFollowUp`. Gate: write. Withheld from Leaves; roots that delegate through their Harness. Blocks.
 
-Sends `prompt` to a Session you started (`agentSessionId`). It never cuts into a running turn: it waits in that Session's queue and starts when the turn ends. Answers `{agentSessionId, delivered}`, where `delivered` is `started` or `queued`; with `wait: true` it blocks until that turn ends and adds `result` (`completed`, `timeout` or `interrupted`), `report` and `reportTruncated`. A stopped sub-agent of yours resumes with its history. Another Orchestrator's sub-agent, or a stopped root, is refused with `denied-scope`; a closed chat tab can't be reopened in this build and answers `not-found`.
+Sends `prompt` to a Session you started (`agentSessionId`). It skips that Session's queue: a running turn takes it at once, as a steer, and an idle Session starts a turn with it. Answers `{agentSessionId, delivered}`, where `delivered` is `steered`, `started`, or `queued` when the Harness can't take a steer now and the message waits for the turn to end; with `wait: true` it blocks until the turn that took it ends and adds `result` (`completed`, `timeout` or `interrupted`), `report` and `reportTruncated`. A stopped sub-agent of yours resumes with its history. Another Orchestrator's sub-agent, or a stopped root, is refused with `denied-scope`; a closed chat tab can't be reopened in this build and answers `not-found`.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -210,7 +210,7 @@ Cancels a compute-queue job of your Workspace, waiting or running, by `jobId`, a
 
 Op `openTab`. Gate: write, spawn. Withheld from sub-agents; the Concierge.
 
-Opens a view in the user's window: a file (`variant: "file"` with `filePath`), a file's diff (`"diff"` with `filePath`), or a comment (`"comment"` with `commentBody`). `filePath` is relative to the Workspace's root and stays inside it. Answers `{chatTabId}` for the view, and succeeds with a note when no window is open. Spends your tree's spawn budget.
+Opens a view in the user's window: a file (`variant: "file"` with `filePath`), a file's diff (`"diff"` with `filePath`), or a comment (`"comment"` with `commentBody`). `filePath` is relative to the Workspace's root and stays inside it. Answers `{chatTabId}` for the view, and succeeds with a note when no window is open. Counts as a spawn.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -456,7 +456,7 @@ Marks review comments of your Workspace resolved by `commentIds`, one to 50. Res
 
 Op `startReview`. Gate: write, spawn. Withheld from sub-agents; the Concierge; roots that delegate through their Harness.
 
-Opens your Workspace's review Session over your change, as the Review button does, on the model and instructions the user set for reviews, with `title` if you pass one. Only when the user asked for a review. Answers `{chatTabId, agentSessionId, reused, message}`; a second call hands back the same review (`reused: true`). The review is a root of its own: `ensemblr_wait_for_agents` waits on it only when you name it in `targets`. It shares your checkout, so don't write while it works; you stay the one who commits, and `ensemblr_send_follow_up` sends its findings back to it to fix. A review can't open a review. Spends your tree's spawn budget; refused while planning.
+Opens your Workspace's review Session over your change, as the Review button does, on the model and instructions the user set for reviews, with `title` if you pass one. Only when the user asked for a review. Answers `{chatTabId, agentSessionId, reused, message}`; a second call hands back the same review (`reused: true`). The review is a root of its own: `ensemblr_wait_for_agents` waits on it only when you name it in `targets`. It shares your checkout, so don't write while it works; you stay the one who commits, and `ensemblr_send_follow_up` sends its findings back to it to fix. A review can't open a review. Counts as a spawn; refused while planning.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |

@@ -22,6 +22,10 @@
 //! - [`restored_block`]: the user restored the workspace's files to
 //!   before turn N. Once.
 //!
+//! [`on_request_block`] goes after them, from the daemon, when the user
+//! set `app.models.delegationInitiative` to `on-request`: a root that
+//! isn't AFK delegates only when the user asks.
+//!
 //! [`switched_block`] is the one block sent mid-turn: Plan Mode's or AFK's
 //! blocks when the user switches that mode on while a turn runs, which
 //! the daemon steers into the turn.
@@ -80,6 +84,7 @@ const DELIVERY: &str = include_str!("brief/delivery.md");
 const DELEGATION_ENSEMBLR: &str = include_str!("brief/delegation-ensemblr.md");
 const DELEGATION_NATIVE: &str = include_str!("brief/delegation-native.md");
 const DELIVERY_SUB_AGENT: &str = include_str!("brief/delivery-sub-agent.md");
+const ON_REQUEST: &str = include_str!("brief/on-request.md");
 
 /// What opens the preamble in the text a Harness is sent.
 pub const OPEN: &str = "<ensemblr-context>\nFrom Ensemblr, the app this conversation runs in, \
@@ -171,6 +176,22 @@ pub fn delivery_block(facts: &BriefFacts<'_>) -> Option<String> {
             )
         }
         Role::Manager | Role::Leaf => render(DELIVERY_SUB_AGENT, facts.spelling),
+    })
+}
+
+/// Agents delegate "When asked" (`app.models.delegationInitiative`): a root works
+/// alone until the user asks it to delegate. Advisory: a spawn the user
+/// asked for and one the agent chose look the same to the gate. `None`
+/// for a sub-agent, whose spawns its role bounds already, and under AFK,
+/// where nobody is there to ask.
+#[must_use]
+pub fn on_request_block(facts: &BriefFacts<'_>) -> Option<String> {
+    (facts.role == Role::Root && !facts.modes.normalized().afk).then(|| {
+        let how = match facts.mechanism {
+            Mechanism::Ensemblr => "don't call `{tool:start_conversation}`",
+            Mechanism::Native => "don't use your Harness's own sub-agent tool",
+        };
+        render(&ON_REQUEST.replace("{how}", how), facts.spelling)
     })
 }
 

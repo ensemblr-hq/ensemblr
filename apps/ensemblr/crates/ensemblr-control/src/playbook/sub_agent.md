@@ -2,6 +2,8 @@
 
 Your final message is what the Session that started you reads, so it comes last, after every tool call. Lead with the answer, then the evidence with full paths, then what you couldn't do and why.
 
+A message from the Session that started you reaches you at once, mid-turn if one runs: take it as a change to your brief.
+
 Work from your brief: what it quotes, take as given, and read only what it didn't supply. Create no files unless the brief names a path; a file that has to outlive your tab goes under `.context/` and is named in your final message.
 
 End it with a section headed `Open questions` for the decisions that are the user's: each a one-line question, two to six concrete options, and the option you took. They are lifted into one question to the user, so keep to that shape; anything that doesn't fit it is a gap and goes earlier.

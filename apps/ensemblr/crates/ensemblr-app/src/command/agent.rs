@@ -160,10 +160,14 @@ pub(crate) fn availability(id: AgentCommand, ctx: &Ctx) -> Availability {
         live => connected(live),
     };
     match id {
+        // The composer's own controls: a sub-agent's tab has none.
         AgentCommand::TogglePlanMode
         | AgentCommand::ToggleAfkMode
         | AgentCommand::AttachFolder
-        | AgentCommand::LinkDirectory => shown,
+        | AgentCommand::LinkDirectory => match shown {
+            Live if ctx.chat.sub_agent => Disabled(DisabledReason::SubAgent),
+            shown => shown,
+        },
         AgentCommand::ApprovePlan
         | AgentCommand::RefinePlan
         | AgentCommand::HandOffPlan
@@ -259,5 +263,35 @@ mod tests {
             Availability::Disabled(DisabledReason::TurnsRunning)
         );
         assert!(availability(AgentCommand::TogglePlanMode, &running).is_live());
+    }
+
+    #[test]
+    fn a_sub_agents_tab_offers_no_composer_control_and_still_answers_its_plan() {
+        let contexts = contexts();
+        let selected = &contexts[3].1;
+        let sub_agent = Ctx {
+            chat: crate::model::chat::ChatCtx {
+                sub_agent: true,
+                ..selected.chat
+            },
+            agent: AgentCtx {
+                plan_pending: true,
+                turns_running: false,
+            },
+            ..selected.clone()
+        };
+        for id in [
+            AgentCommand::TogglePlanMode,
+            AgentCommand::ToggleAfkMode,
+            AgentCommand::AttachFolder,
+            AgentCommand::LinkDirectory,
+        ] {
+            assert_eq!(
+                availability(id, &sub_agent),
+                Availability::Disabled(DisabledReason::SubAgent),
+                "{id:?}"
+            );
+        }
+        assert!(availability(AgentCommand::ApprovePlan, &sub_agent).is_live());
     }
 }

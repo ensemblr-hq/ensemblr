@@ -210,6 +210,14 @@ pub enum WorkspaceEvent {
         /// The Session.
         session: SessionId,
     },
+    /// The user promoted a sub-agent to an Orchestrator: it is a root of
+    /// its own from now on, with a composer, and the Session that spawned
+    /// it no longer owns it. A Machine that predates it keeps the
+    /// sub-agent.
+    SessionPromoted {
+        /// The Session.
+        session: SessionId,
+    },
     /// A Session's chat tab moved among its Workspace's (phase 8).
     SessionMoved {
         /// The Session.
@@ -412,6 +420,7 @@ fn session_changed(
     | WorkspaceEvent::SessionRead { session, .. }
     | WorkspaceEvent::SessionClosed { session, .. }
     | WorkspaceEvent::SessionReopened { session }
+    | WorkspaceEvent::SessionPromoted { session }
     | WorkspaceEvent::SessionMoved { session, .. }) = event
     else {
         return sessions;
@@ -439,6 +448,7 @@ fn session_changed(
             record.closed_at = None;
         }
         WorkspaceEvent::SessionMoved { rank, .. } => record.rank.clone_from(rank),
+        WorkspaceEvent::SessionPromoted { .. } => record.lineage = Lineage::ROOT,
         _ => {}
     }
     sessions
@@ -620,6 +630,43 @@ mod tests {
             ))
         );
         assert_eq!(workspace.sessions.len(), 1);
+    }
+
+    #[test]
+    fn a_promoted_sub_agent_becomes_a_root_of_its_own() {
+        let parent = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70".parse().unwrap();
+        let session = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d72".parse().unwrap();
+        let leaf = Lineage::spawned(
+            parent,
+            Some(&Lineage::spawned(
+                parent,
+                Some(&Lineage::ROOT),
+                true,
+                crate::control::SpawnKind::Child,
+            )),
+            true,
+            crate::control::SpawnKind::Child,
+        );
+        assert_eq!(leaf.depth, 2);
+        let opened = WorkspaceEvent::SessionOpened {
+            session,
+            harness: HarnessId::Fake,
+            model: None,
+            thinking: None,
+            harness_session: None,
+            branch_of: None,
+            modes: SessionModes::OFF,
+            lineage: leaf,
+        };
+
+        let workspace = fold(&[
+            created(),
+            opened,
+            WorkspaceEvent::SessionPromoted { session },
+        ])
+        .unwrap();
+
+        assert_eq!(workspace.sessions[&session].lineage, Lineage::ROOT);
     }
 
     #[test]

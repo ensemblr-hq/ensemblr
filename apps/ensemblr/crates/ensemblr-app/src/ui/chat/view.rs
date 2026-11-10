@@ -14,6 +14,10 @@
 //! room under its last row. The card that replaces it is laid out in the
 //! column as it is: nothing streams while the agent waits for the user.
 //!
+//! A sub-agent's tab has no composer: its read-only strip
+//! (`ui::chat::sub_agent`) is laid out in the column in its place, as the
+//! card is, and swaps for the composer once the user promotes it.
+//!
 //! A preview tab in front (phase 10) shows its code surface over the whole
 //! area instead, made when the tab comes to the front and dropped when it
 //! goes, so a preview tab behind holds no rows.
@@ -528,7 +532,8 @@ impl ChatTabsView {
     /// state, with the composer's height free under it.
     fn timeline_area(&self, shown: &Shown, composer: bool, cx: &Context<'_, Self>) -> AnyElement {
         let waits = crate::ui::control::waits(shown.tabs.read(cx).workspace(), cx);
-        let room = if shown.slot == Slot::Composer && !waits {
+        // A sub-agent's strip is laid out under the timeline: no room kept.
+        let room = if shown.slot == Slot::Composer && !waits && shown.composer.is_some() {
             shown.composer_height.height
         } else {
             0.
@@ -629,6 +634,11 @@ impl Render for ChatTabsView {
             .as_ref()
             .map(|(_, view)| view.clone())
             .filter(|_| card.is_none() && !self.branching(shown, cx));
+        // A sub-agent's tab has none: its strip takes the place.
+        let read_only = card
+            .is_none()
+            .then(|| crate::ui::chat::sub_agent::strip_of(&self.app, &shown.tabs, cx))
+            .flatten();
         root.child(strip)
             .child(
                 div()
@@ -641,6 +651,7 @@ impl Render for ChatTabsView {
                     }),
             )
             .when_some(card, |column, card| column.child(card_slot(card)))
+            .when_some(read_only, |column, strip| column.child(card_slot(strip)))
     }
 }
 

@@ -245,8 +245,13 @@ impl ComposerView {
     }
 }
 
-/// The control's label: the model's name, then the level it runs at.
-fn label(entry: Option<&ModelEntry>, model: Option<&str>, level: Option<ThinkingLevel>) -> String {
+/// The control's label: the model's name, then the level it runs at. A
+/// sub-agent's strip says the same (`ui::chat::sub_agent`).
+pub(in crate::ui::chat) fn label(
+    entry: Option<&ModelEntry>,
+    model: Option<&str>,
+    level: Option<ThinkingLevel>,
+) -> String {
     let Some(entry) = entry else {
         return model.unwrap_or(words::DEFAULT_MODEL).to_owned();
     };

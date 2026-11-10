@@ -197,6 +197,15 @@ const DESCRIPTIONS: &[(S, &str)] = &[
     ),
     (S::HiddenModels, "Uncheck the models you never pick."),
     (
+        S::AllowCrossRuntimeDelegation,
+        "Lets a sub-agent run on another Harness's model when its brief names one. One that \
+         names none stays on its parent's Harness.",
+    ),
+    (
+        S::RoleAssignments,
+        "Agents see each model's roles when they choose one for a sub-agent.",
+    ),
+    (
         S::TextGenerationModel,
         "Names Chat tabs from their first message, apart from the Session's own model.",
     ),
@@ -391,7 +400,11 @@ const OPTION_LINES: &[(S, &str, &str)] = &[
         "automatic",
         "Agents hand work to others when it helps.",
     ),
-    (S::DelegationInitiative, "on-request", "Only when you ask."),
+    (
+        S::DelegationInitiative,
+        "on-request",
+        "Agents do the work themselves until you ask them to delegate. AFK ignores it.",
+    ),
     (
         S::ClaudeSubagentMode,
         "ensemblr",
@@ -442,13 +455,6 @@ pub(crate) const SET_IN_CONFIG: &str = "Set in config.json";
 /// What an inert setting shows in place of its control.
 pub(crate) const INERT: &str = "Not available yet";
 
-/// An inert setting that says so in one sentence, as its whole row.
-pub(crate) const fn inert_sentence(id: S) -> Option<&'static str> {
-    match id {
-        S::DelegationInitiative => Some("Agents can't delegate yet."),
-        _ => None,
-    }
-}
 /// The tooltips on a number's − and + buttons.
 pub(crate) const LESS: &str = "Decrease";
 pub(crate) const MORE: &str = "Increase";
@@ -763,6 +769,9 @@ pub(crate) const NOTICES: &str =
 
 /// Models' words.
 pub(crate) mod text_generation;
+
+/// Delegation's roles.
+pub(crate) mod roles;
 
 pub(crate) mod models {
     use ensemblr_core::ThinkingLevel;

@@ -13,7 +13,9 @@ use crate::diagnostics::{DiagnosticCode, Notes, ValueKind, child};
 pub struct ControlConfig {
     /// `maxDepth`, 1 or 2 (default 2): the deepest a delegation tree goes.
     pub max_depth: u8,
-    /// `spawnsPerTree` (20): spawns a root tree may make in its lifetime.
+    /// `spawnsPerTree`: spawns a root tree may make in its lifetime. No cap
+    /// unless config.json sets one (ADR 0157; Ensemblr 0.2's default was
+    /// 20): `spawnsPerMinute` and the depth bound a runaway tree.
     pub spawns_per_tree: u32,
     /// `spawnsPerMinute` (10).
     pub spawns_per_minute: u32,
@@ -39,7 +41,7 @@ impl Default for ControlConfig {
     fn default() -> Self {
         Self {
             max_depth: crate::control::MAX_DEPTH,
-            spawns_per_tree: 20,
+            spawns_per_tree: u32::MAX,
             spawns_per_minute: 10,
             terminals_open: 8,
             terminal_starts_per_minute: 10,

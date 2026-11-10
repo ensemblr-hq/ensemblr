@@ -18,6 +18,15 @@ use crate::shared::Shared;
 
 const T0: i64 = 1_800_000_000_000;
 
+/// `app.agentControl` with 0.2's lifetime cap of 20 spawns a tree, which
+/// a user sets in config.json; the default has none (ADR 0157).
+fn capped() -> ControlConfig {
+    ControlConfig {
+        spawns_per_tree: 20,
+        ..ControlConfig::default()
+    }
+}
+
 fn open(top: &Path) -> Arc<Shared> {
     Shared::open(Config {
         harnesses: false,
@@ -37,7 +46,7 @@ fn ask(spend: Spend, key: &str) -> Ask<'_> {
 }
 
 fn code(shared: &Shared, ask: Ask<'_>, now: i64) -> Result<super::Reservation, Option<Code>> {
-    reserve(shared, ask, &ControlConfig::default(), now).map_err(|envelope| Some(envelope.code))
+    reserve(shared, ask, &capped(), now).map_err(|envelope| Some(envelope.code))
 }
 
 #[tokio::test]

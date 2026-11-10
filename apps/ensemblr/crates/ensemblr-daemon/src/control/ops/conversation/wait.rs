@@ -339,8 +339,11 @@ fn take_signal(shared: &Shared, target: SessionId) -> Option<Signal> {
         .remove(&target)
 }
 
-/// `send_follow_up`: the message waits in the target's queue for its turn
-/// to end, or starts one; a stopped sub-agent of the sender's resumes.
+/// `send_follow_up`: the message skips the target's queue: a turn that
+/// runs takes it as a Steer, else it starts one; a stopped sub-agent of
+/// the sender's resumes. A Harness that can't take a Steer now queues it
+/// (`delivered: "queued"`). With `wait`, the report is of the turn that
+/// took it.
 pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendFollowUp) -> Reply {
     let target = scope::session_id(&args.agent_session_id)?;
     let (workspace, record) = scope::recorded(shared, origin, target)?;
@@ -369,24 +372,27 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
             tool(origin, "start_conversation")
         )));
     }
-    let next = shared.control.conversations.started(target) + 1;
+    let running = shared.control.conversations.started(target);
     let sent = sessions::send(
         shared,
         target,
         Message::text(args.prompt),
-        (SendHow::Queue, None),
+        (SendHow::Steer, None),
     )
     .await
     .map_err(|failure| failed(origin, &failure))?;
-    let delivered = match sent {
+    let (delivered, turn) = match sent {
+        Response::Sent {
+            disposition: Disposition::Steer,
+        } => ("steered", running),
         Response::Sent {
             disposition: Disposition::Queue,
-        } => "queued",
-        _ => "started",
+        } => ("queued", running + 1),
+        _ => ("started", running + 1),
     };
     let mut answer = json!({ "agentSessionId": scope::id(target), "delivered": delivered });
     if args.wait == Some(true) {
-        merge(&mut answer, turn_report(shared, origin, target, next).await);
+        merge(&mut answer, turn_report(shared, origin, target, turn).await);
     }
     Ok(answer)
 }

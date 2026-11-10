@@ -31,16 +31,34 @@ const fn spent(lifetime: u32, last_minute: u32, held: u32) -> Counts {
 }
 
 #[test]
-fn the_twenty_first_spawn_in_a_tree_and_the_eleventh_in_a_minute_are_refused() {
+fn a_tree_spawns_without_a_lifetime_cap_but_the_eleventh_in_a_minute_is_refused() {
     assert_eq!(code(Spend::Spawn, spent(19, 9, 0), 0), None);
-    assert_eq!(
-        code(Spend::Spawn, spent(20, 0, 0), 0),
-        Some(Code::DeniedQuota)
-    );
+    assert_eq!(code(Spend::Spawn, spent(1_000, 0, 0), 0), None);
     assert_eq!(
         code(Spend::Spawn, spent(10, 10, 0), 0),
         Some(Code::DeniedRate)
     );
+}
+
+#[test]
+fn a_lifetime_cap_set_in_config_refuses_the_spawn_past_it() {
+    let capped = ControlConfig {
+        spawns_per_tree: 20,
+        ..ControlConfig::default()
+    };
+    let refused = |lifetime| {
+        check(
+            Spend::Spawn,
+            &spent(lifetime, 0, 0),
+            0,
+            &capped,
+            Spelling::Mcp,
+        )
+        .err()
+        .map(|envelope| envelope.code)
+    };
+    assert_eq!(refused(19), None);
+    assert_eq!(refused(20), Some(Code::DeniedQuota));
 }
 
 #[test]

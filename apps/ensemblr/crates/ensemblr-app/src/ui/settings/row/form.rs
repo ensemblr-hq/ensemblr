@@ -79,6 +79,7 @@ pub(crate) fn control_of(id: SettingId) -> Control {
         | S::TextGenerationThinkingLevel
         | S::TitleInstructions
         | S::HiddenModels
+        | S::RoleAssignments
         | S::Environment
         | S::ClaudeExecutablePath
         | S::CodexExecutablePath
@@ -300,14 +301,6 @@ impl Form {
         cx: &App,
     ) -> AnyElement {
         let state = self.state(row, cx);
-        // An inert setting with a sentence of its own says it whole, with no
-        // "Not available yet" beside it.
-        if state.off == Some(Off::Inert)
-            && let Some(sentence) = words::inert_sentence(row.id)
-        {
-            let state = RowState { off: None, ..state };
-            return setting_row_over(sentence, None, div().into_any_element(), &state, extra, cx);
-        }
         let key = row.id.key();
         let control = div()
             .debug_selector(move || format!("control-{key}"))
@@ -521,7 +514,7 @@ impl Form {
 
 /// What went wrong with a radio setting, under its box, on the words'
 /// inset as the heading over the box is.
-fn problem_note(problem: SharedString, cx: &App) -> AnyElement {
+pub(crate) fn problem_note(problem: SharedString, cx: &App) -> AnyElement {
     note(problem, cx)
         .px(px(ensemblr_ui::space::CARD))
         .text_color(ensemblr_ui::theme::hues(cx).failed_text)

@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::control::{Delegation, Lineage};
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::followup::SendHow;
@@ -346,12 +347,33 @@ pub(crate) fn preamble(shared: &Shared, session: SessionId) -> Option<String> {
         linked: &facts.linked,
         restored: crate::checkpoints::take_restored(shared, session),
     };
-    crate::integrations::linear::directive(
+    let preamble = crate::integrations::linear::directive(
         shared,
         session,
         &brief,
         ensemblr_policy::brief::preamble(&brief),
-    )
+    );
+    on_request(shared, &brief, preamble)
+}
+
+/// `preamble` with "When asked"'s block after it, when the user set
+/// `app.models.delegationInitiative` to `on-request` and `brief` holds
+/// it (a root, not AFK).
+fn on_request(shared: &Shared, brief: &BriefFacts<'_>, preamble: Option<String>) -> Option<String> {
+    let asked_only = crate::user_config::resolved(shared)
+        .into_iter()
+        .find(|setting| setting.id == SettingId::DelegationInitiative)
+        .is_some_and(|setting| setting.value.as_str() == Some("on-request"));
+    let Some(block) = asked_only
+        .then(|| ensemblr_policy::brief::on_request_block(brief))
+        .flatten()
+    else {
+        return preamble;
+    };
+    Some(match preamble {
+        Some(preamble) => format!("{preamble}\n\n{block}"),
+        None => block,
+    })
 }
 
 /// Sends `session` `message` as the user would (`SendMessage`): Approve's
