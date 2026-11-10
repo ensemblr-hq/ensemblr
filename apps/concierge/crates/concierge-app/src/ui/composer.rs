@@ -29,6 +29,7 @@ use gpui_component::input::{
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
+use ensemblr_ui::composer_frame::shows_stop;
 use ensemblr_ui::grow::GrowCap;
 
 use crate::model::composer::{Edit, placeholder, position_of};
@@ -479,7 +480,8 @@ impl Composer {
 impl Composer {
     /// Attach, the Harness, the Account and the model, why some choices wait while
     /// Claude uses the computer, the context window meter, the microphone,
-    /// Stop and Send.
+    /// and Send, which turns into Stop while the Task works with nothing to
+    /// send.
     fn buttons(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let task = self.task.read(cx);
         let working = task
@@ -487,7 +489,11 @@ impl Composer {
             .is_some_and(|info| info.status == TaskStatus::Working);
         let sending = task.is_sending();
         let held_back = task.outside_session(cx);
-        let can_send = self.state.read(cx).can_send(cx);
+        let composer = self.state.read(cx);
+        let can_send = composer.can_send(cx);
+        // A message on its way keeps Send and its spinner up.
+        let draft =
+            sending || !composer.text().trim().is_empty() || !composer.attachments().is_empty();
         let state = self.state.clone();
         let stopping = self.task.clone();
         let view = cx.entity().downgrade();
@@ -551,22 +557,20 @@ impl Composer {
                             .as_ref()
                             .and_then(|dictation| voice::microphone(dictation, cx.entity_id(), cx)),
                     )
-                    .when(working, |row| {
-                        row.child(
-                            Button::new("stop")
-                                .outline()
-                                .icon(IconName::Square)
-                                .label("Stop")
-                                .on_click(move |_, _, cx| {
-                                    stopping.update(cx, TaskModel::interrupt);
-                                }),
-                        )
-                    })
-                    .child(
+                    .child(if shows_stop(working, draft) {
+                        Button::new("send")
+                            .primary()
+                            .icon(IconName::Square)
+                            .accessibility_label("Stop")
+                            .tip("Stop")
+                            .on_click(move |_, _, cx| {
+                                stopping.update(cx, TaskModel::interrupt);
+                            })
+                    } else {
                         Button::new("send")
                             .primary_action(can_send || sending, cx)
                             .icon(IconName::ArrowUp)
-                            .label("Send")
+                            .accessibility_label("Send")
                             .tip({
                                 let style = shortcuts::key_style(cx);
                                 format!("{}. {}", key.hint_in(style), key.detail_in(style))
@@ -575,8 +579,8 @@ impl Composer {
                             .on_click(move |_, _, cx| {
                                 // The view is gone only when its window closed.
                                 let _gone = view.update(cx, |this, cx| this.send(cx));
-                            }),
-                    ),
+                            })
+                    }),
             )
     }
 }
