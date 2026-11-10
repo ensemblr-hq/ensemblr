@@ -41,26 +41,89 @@ pub fn tab_title(text: &str) -> Option<String> {
 /// "don't" is `dont`. A first word longer than [`SLUG_MAX`] is cut.
 #[must_use]
 pub fn slug(text: &str) -> Option<String> {
+    let words: Vec<String> = words(text).map(|word| word.to_ascii_lowercase()).collect();
+    let slug = fit(&words, usize::MAX, SLUG_MAX).join("-");
+    (!slug.is_empty()).then_some(slug)
+}
+
+/// The most words an automatic Workspace name keeps (ADR 0152).
+pub const BRIEF_WORDS: usize = 4;
+
+/// The longest automatic branch slug, in characters (ADR 0152).
+pub const BRIEF_MAX: usize = 24;
+
+/// Words that say little in a name, dropped from an automatic one unless
+/// nothing else is left.
+const FILLER: &[&str] = &[
+    "a", "about", "all", "also", "am", "an", "and", "any", "are", "as", "at", "be", "been", "but",
+    "by", "can", "could", "do", "does", "for", "from", "get", "has", "have", "here", "i", "im",
+    "in", "into", "is", "it", "its", "just", "lets", "me", "my", "need", "of", "on", "or", "our",
+    "please", "really", "so", "some", "that", "the", "them", "there", "these", "this", "those",
+    "to", "very", "want", "was", "we", "were", "with", "would", "you", "your",
+];
+
+/// A Workspace's automatic name and the slug of its branch, made of the
+/// same words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Brief {
+    /// The display name: the words as written, joined by spaces.
+    pub name: WorkspaceName,
+    /// The words in lower case, joined by `-`.
+    pub slug: String,
+}
+
+/// A short automatic name from `text`, a first message or its generated
+/// title (ADR 0152): the first line with something on it, its filler
+/// words dropped, then at most [`BRIEF_WORDS`] words whose slug fits in
+/// [`BRIEF_MAX`] characters. "Add a dark mode toggle to the settings
+/// page" is "Add dark mode toggle", `add-dark-mode-toggle`. `None` when
+/// nothing usable is left.
+#[must_use]
+pub fn brief(text: &str) -> Option<Brief> {
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+    let all: Vec<String> = words(line).collect();
+    let telling: Vec<String> = all
+        .iter()
+        .filter(|word| !FILLER.contains(&word.to_ascii_lowercase().as_str()))
+        .cloned()
+        .collect();
+    let kept = fit(
+        if telling.is_empty() { &all } else { &telling },
+        BRIEF_WORDS,
+        BRIEF_MAX,
+    );
+    let name = WorkspaceName::new(kept.join(" ")).ok()?;
+    let slug = kept.join("-").to_ascii_lowercase();
+    Some(Brief { name, slug })
+}
+
+/// The runs of ASCII letters and digits in `text`, as written, with
+/// apostrophes dropped, so "don't" is `dont`.
+fn words(text: &str) -> impl Iterator<Item = String> + '_ {
     let apostrophe = |c: char| matches!(c, '\'' | '\u{2019}');
-    let words = text
-        .split(|c: char| !(c.is_ascii_alphanumeric() || apostrophe(c)))
-        .map(|word| word.replace(apostrophe, "").to_ascii_lowercase())
-        .filter(|word| !word.is_empty());
-    let mut slug = String::new();
-    for word in words {
-        let separator = usize::from(!slug.is_empty());
-        if slug.len() + separator + word.len() > SLUG_MAX {
-            if slug.is_empty() {
-                slug = word.chars().take(SLUG_MAX).collect();
+    text.split(move |c: char| !(c.is_ascii_alphanumeric() || apostrophe(c)))
+        .map(move |word| word.replace(apostrophe, ""))
+        .filter(|word| !word.is_empty())
+}
+
+/// The first of `words`, at most `count` of them, that fit in `max`
+/// characters joined by one separator each; a first word longer than
+/// `max` is cut to it. The words are ASCII, so bytes are characters.
+fn fit(words: &[String], count: usize, max: usize) -> Vec<String> {
+    let mut kept: Vec<String> = Vec::new();
+    let mut length = 0;
+    for word in words.iter().take(count) {
+        let longer = length + usize::from(!kept.is_empty()) + word.len();
+        if longer > max {
+            if kept.is_empty() {
+                kept.push(word.chars().take(max).collect());
             }
             break;
         }
-        if separator == 1 {
-            slug.push('-');
-        }
-        slug.push_str(&word);
+        length = longer;
+        kept.push(word.clone());
     }
-    (!slug.is_empty()).then_some(slug)
+    kept
 }
 
 /// `label`, from a pull request or an issue, as a display name: allowed
@@ -248,6 +311,44 @@ mod tests {
             slug("Add a dark mode toggle to the settings page").as_deref(),
             Some("add-a-dark-mode-toggle-to-the-settings")
         );
+    }
+
+    #[test]
+    fn a_brief_name_keeps_a_few_telling_words_of_the_first_line() {
+        let brief = |text| super::brief(text).map(|b| (b.name.as_str().to_owned(), b.slug));
+        let pair = |name: &str, slug: &str| Some((name.to_owned(), slug.to_owned()));
+
+        assert_eq!(
+            brief("Add a dark mode toggle to the settings page"),
+            pair("Add dark mode toggle", "add-dark-mode-toggle")
+        );
+        assert_eq!(
+            brief("\n Fix the parser\nIt drops the last token."),
+            pair("Fix parser", "fix-parser")
+        );
+        assert_eq!(
+            brief("Noticed a lot of issues with dialogs in the settings window"),
+            pair("Noticed lot issues", "noticed-lot-issues")
+        );
+        assert_eq!(
+            brief("Don\u{2019}t crash"),
+            pair("Dont crash", "dont-crash")
+        );
+    }
+
+    #[test]
+    fn a_brief_name_of_only_filler_keeps_the_filler() {
+        assert_eq!(super::brief("do it").unwrap().slug, "do-it");
+    }
+
+    #[test]
+    fn a_brief_name_never_passes_its_limits() {
+        let long = super::brief(&format!("{} tail", "x".repeat(30))).unwrap();
+        let many = super::brief("one two three four five six").unwrap();
+
+        assert_eq!(long.slug, "x".repeat(super::BRIEF_MAX));
+        assert_eq!(many.slug, "one-two-three-four");
+        assert_eq!(super::brief("日本語 -- "), None);
     }
 
     #[test]

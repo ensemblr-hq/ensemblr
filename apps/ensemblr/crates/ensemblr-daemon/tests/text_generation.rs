@@ -1,7 +1,8 @@
 //! A Session's title from the Text generation model (ADR 0147): the
 //! setting's model titles the tab, a model that fails falls back to the
 //! Session's own, a tool call is refused, and with no model to ask the
-//! first line stays.
+//! first line stays. The first Session's title names its Workspace too
+//! (ADR 0152).
 
 #[allow(
     dead_code,
@@ -13,7 +14,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ensemblr_fake_harness::{FakeConfig, Script};
-use support::sessions::{World, fake};
+use support::sessions::{World, eventually, fake};
 
 /// Text generation models: one that titles, one that tries a tool first.
 const TITLERS: [(&str, &str); 2] = [
@@ -58,6 +59,74 @@ async fn the_text_generation_model_titles_a_session() {
         .until(|view| view.summary.name.as_deref() == Some("Speed up the parser"))
         .await;
 
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_sessions_title_names_the_workspace_briefly() {
+    let world = World::new(titling(), Some(&with_model("fake/title"))).await;
+    world.open("hello", PROMPT).await;
+
+    let named = eventually(async || {
+        let workspace = world
+            .client
+            .list_workspaces(None, false)
+            .await
+            .unwrap()
+            .remove(0);
+        (workspace.name.as_str() == "Speed up parser").then_some(workspace)
+    })
+    .await;
+
+    assert!(
+        named.branch.as_str().ends_with("speed-up-parser"),
+        "{}",
+        named.branch
+    );
+    assert!(named.naming.provisional && !named.naming.named);
+    assert!(support::git_ok(
+        &world.fixture.root,
+        &[
+            "rev-parse",
+            "--verify",
+            &format!("refs/heads/{}", named.branch)
+        ]
+    ));
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_title_never_renames_a_pushed_branch() {
+    let world = World::new(titling(), Some(&with_model("fake/title"))).await;
+    let branch = world.client.list_workspaces(None, false).await.unwrap()[0]
+        .branch
+        .clone();
+    // As a push with --set-upstream leaves it; a rename carries it along.
+    let key = format!("branch.{branch}.merge");
+    assert!(support::git_ok(
+        &world.fixture.root,
+        &["config", &key, "refs/heads/elsewhere"]
+    ));
+    let session = world.open("hello", PROMPT).await.id;
+
+    let mut follow = world.follow(session).await;
+    follow
+        .until(|view| view.summary.name.as_deref() == Some("Speed up the parser"))
+        .await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+    let workspace = world
+        .client
+        .list_workspaces(None, false)
+        .await
+        .unwrap()
+        .remove(0);
+    assert_ne!(workspace.name.as_str(), "Speed up parser");
+    assert!(
+        !workspace.branch.as_str().ends_with("speed-up-parser"),
+        "{}",
+        workspace.branch
+    );
     world.shutdown().await;
 }
 
