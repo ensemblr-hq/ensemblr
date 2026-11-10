@@ -3,7 +3,8 @@
 //! Conflicts group, Checks running, failing, ready, refresh-failed, with no
 //! pull request and with gh missing), the diff unified and split with
 //! threads, a composer and a resolved thread, File mode, the Markdown
-//! preview with its frontmatter and the Outside workspace badge, the merge
+//! preview with its frontmatter and the Outside workspace badge, a pasted
+//! picture taller than the surface, shrunk to fit, the merge
 //! dialog with and without blockers, the discard dialog, the conflict
 //! view, Go to File and the empty Changes tab, at every size, light and
 //! dark, in both chromes, from fixture data alone.
@@ -75,6 +76,7 @@ pub(super) fn scenes() -> Vec<Scene> {
             diff_toggles(c, w, cx, true)
         }),
         scene("review-markdown", markdown),
+        scene("review-picture", picture),
         scene("review-conflict", conflict),
         scene("review-merge", |c, w, cx| merge(c, w, cx, Vec::new())),
         scene("review-merge-blocked", |c, w, cx| {
@@ -349,6 +351,50 @@ fn markdown(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
         data::notes_content(),
         |_, _, _, _| {},
     )
+}
+
+/// A pasted picture opened from its chip: taller than the surface, so it
+/// shows shrunk to fit, the binary notice above it.
+fn picture(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    let path = ".context/attachments/ab/ensemblr-paste-1-0.png";
+    let preview = Preview::File {
+        workspace: workspace_id(fixtures::SELECTED),
+        file: FileRef::Workspace {
+            path: ensemblr_core::RepoPath::parse(path).unwrap_or_else(|_| panic!("a path")),
+        },
+    };
+    surface(
+        chrome,
+        w,
+        cx,
+        true,
+        preview,
+        data::picture_content(),
+        |_, doc, _, cx| doc.update(cx, |doc, _| doc.set_picture(tall_picture())),
+    )
+}
+
+/// A picture three times as tall as wide, written once per run.
+fn tall_picture() -> std::path::PathBuf {
+    static FILE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    FILE.get_or_init(|| {
+        let path = std::env::temp_dir().join("ensemblr-ui-snapshots-tall.png");
+        let (width, height) = (400, 1200);
+        let picture = image::RgbaImage::from_fn(width, height, |x, y| {
+            let band = u8::try_from(y * 6 / height).unwrap_or(0);
+            let edge = x < 16 || x >= width - 16 || y < 16 || y >= height - 16;
+            if edge {
+                image::Rgba([40, 40, 48, 255])
+            } else {
+                image::Rgba([90 + band * 25, 150, 220 - band * 20, 255])
+            }
+        });
+        if let Err(error) = picture.save(&path) {
+            panic!("couldn't write the scene's picture: {error}");
+        }
+        path
+    })
+    .clone()
 }
 
 fn conflict(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {

@@ -70,9 +70,22 @@ pub(crate) fn is_markdown(path: &str) -> bool {
     of(path) == "markdown"
 }
 
+/// The picture formats GPUI draws, by extension, lower case.
+const PICTURES: [&str; 10] = [
+    "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "tif", "tiff", "ico",
+];
+
+/// Whether the file at `path` is a picture: it opens as one, not as text.
+pub(crate) fn is_image(path: &str) -> bool {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    name.rsplit_once('.').is_some_and(|(stem, extension)| {
+        !stem.is_empty() && PICTURES.contains(&extension.to_ascii_lowercase().as_str())
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{TEXT, is_markdown, of};
+    use super::{TEXT, is_image, is_markdown, of};
 
     #[test]
     fn a_file_is_known_by_its_name_then_its_extension() {
@@ -97,5 +110,15 @@ mod tests {
     fn markdown_opens_as_a_preview() {
         assert!(is_markdown("docs/guide.markdown"));
         assert!(!is_markdown("docs/guide.txt"));
+    }
+
+    #[test]
+    fn a_picture_is_known_by_its_extension() {
+        assert!(is_image(".context/attachments/ab/ensemblr-paste-1-2.png"));
+        assert!(is_image("/home/me/Shot.JPEG"));
+        assert!(is_image("icons/logo.svg"));
+        assert!(!is_image("src/png.rs"));
+        assert!(!is_image(".png"));
+        assert!(!is_image("README"));
     }
 }
