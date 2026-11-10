@@ -34,7 +34,8 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::Cutover(_)
         | Request::Settings(_)
         | Request::ListBranches { .. }
-        | Request::ListPullRequests { .. } => Err(Failure::Unsupported),
+        | Request::ListPullRequests { .. }
+        | Request::ContinueWorkspace { .. } => Err(Failure::Unsupported),
         Request::ListProjects => Ok(projects::list(shared)),
         Request::AddProject { path } => projects::add(shared, path).await,
         Request::CloneProject {

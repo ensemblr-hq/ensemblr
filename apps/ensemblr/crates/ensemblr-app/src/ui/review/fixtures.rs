@@ -253,6 +253,7 @@ fn git() -> GitStatusView {
         upstream: Some("origin/phil/review-diff".to_owned()),
         ahead: 6,
         behind: 1,
+        head: None,
     }
 }
 

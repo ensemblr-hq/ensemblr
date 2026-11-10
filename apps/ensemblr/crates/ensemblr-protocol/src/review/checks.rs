@@ -122,6 +122,10 @@ pub struct GitStatusView {
     pub ahead: u32,
     /// Commits behind it.
     pub behind: u32,
+    /// The worktree's `HEAD`, which says whether there is work past a
+    /// merged pull request's head; `None` when it couldn't be read.
+    #[serde(default)]
+    pub head: Option<ensemblr_core::review::CommitId>,
 }
 
 /// Everything the Checks tab shows but the comments and todos.

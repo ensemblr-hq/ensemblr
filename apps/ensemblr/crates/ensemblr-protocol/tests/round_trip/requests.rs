@@ -19,6 +19,7 @@ tag_fn! {
         Request::SetPinned { .. } => "set_pinned",
         Request::ArchiveWorkspace { .. } => "archive_workspace",
         Request::RestoreWorkspace { .. } => "restore_workspace",
+        Request::ContinueWorkspace { .. } => "continue_workspace",
         Request::DeleteWorkspace { .. } => "delete_workspace",
         Request::WriteScripts { .. } => "write_scripts",
         Request::WriteInfisical { .. } => "write_infisical",
