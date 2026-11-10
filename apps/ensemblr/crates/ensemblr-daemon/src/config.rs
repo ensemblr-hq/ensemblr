@@ -5,6 +5,7 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use ensemblr_core::paths::Places;
@@ -28,6 +29,12 @@ pub struct Config {
     /// Variables every `git` command gets on top, such as tests'
     /// `GIT_AUTHOR_*`, `GIT_COMMITTER_*` and `GIT_CONFIG_GLOBAL`.
     pub git_env: Vec<(OsString, OsString)>,
+    /// The SSH agent the user's login shell uses, as variables to set
+    /// (`Some`) or remove (`None`), which every child `spawn::command`
+    /// starts and every terminal gets once `spawn::adopt_login_agent` has
+    /// asked. Unset until then, and in a daemon that runs none of the
+    /// user's own programs.
+    pub ssh_agent: Arc<OnceLock<Vec<(OsString, Option<OsString>)>>>,
     /// The fake Harness, which runs the `fake/<script>` models (phase 5).
     /// `None`, the default, refuses them with `harness_unavailable`;
     /// `main.rs` sets it only under `ENSEMBLR_NEXT_FAKE_HARNESS=1`
@@ -60,6 +67,7 @@ impl Config {
             git: PathBuf::from("git"),
             gh: PathBuf::from("gh"),
             git_env: Vec::new(),
+            ssh_agent: Arc::default(),
             fake: None,
             harnesses: true,
             integrations: crate::IntegrationsConfig::default(),

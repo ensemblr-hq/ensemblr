@@ -4,7 +4,8 @@
 //!
 //! 1. every inherited `ENSEMBLR_*` goes, and so do the variables phase 4's
 //!    `spawn::command` adds for the daemon's own git and gh, which would
-//!    stop a script's `git` asking for a password;
+//!    stop a script's `git` asking for a password; the login shell's SSH
+//!    agent comes in instead of the daemon's, as `spawn::command` gives it;
 //! 2. Infisical's values for the Workspace's Secrets link, resolved live
 //!    as the process launches (phase 14); then `config.json`'s
 //!    `environment`, its repository rules' or defaults'
@@ -54,7 +55,8 @@ pub(crate) async fn environment(
     let secrets = secrets::for_process(shared, workspace).await;
     let variables = layered(secrets, variables(&layers));
     let login = unless_set(&variables, || login_path::get(shared, &worktree)).await;
-    let env = build(&variables, login, &shared.config.path, reserved);
+    let agent = shared.config.ssh_agent.get().map_or(&[][..], Vec::as_slice);
+    let env = build(&variables, login, &shared.config.path, agent, reserved);
     Some((worktree, env))
 }
 
@@ -109,11 +111,13 @@ fn layered(secrets: Layers, plain: BTreeMap<String, String>) -> BTreeMap<String,
 }
 
 /// The environment from `variables`, the worktree's `login_path`, the
-/// daemon's `fallback` `PATH` and the `reserved` variables.
+/// daemon's `fallback` `PATH`, the login shell's SSH `agent` and the
+/// `reserved` variables.
 pub(super) fn build(
     variables: &BTreeMap<String, String>,
     login_path: Option<OsString>,
     fallback: &OsStr,
+    agent: &[Var],
     reserved: Vec<(&'static str, OsString)>,
 ) -> Vec<Var> {
     let inherited = std::env::vars_os()
@@ -126,7 +130,11 @@ pub(super) fn build(
         .iter()
         .filter(|(name, _)| !is_inherited_ensemblr(OsStr::new(name.as_str())))
         .map(|(name, value)| (OsString::from(name), Some(OsString::from(value))));
-    let mut env: Vec<Var> = inherited.chain(daemon_only).chain(layered).collect();
+    let mut env: Vec<Var> = inherited
+        .chain(daemon_only)
+        .chain(agent.iter().cloned())
+        .chain(layered)
+        .collect();
     if !variables.contains_key("PATH") {
         let path = login_path.unwrap_or_else(|| fallback.to_owned());
         env.push(("PATH".into(), Some(path)));

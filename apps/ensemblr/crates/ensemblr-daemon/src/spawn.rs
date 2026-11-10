@@ -5,12 +5,13 @@
 //! environment of its own that has none of [`QUIET`].
 //!
 //! Every child loses every inherited `ENSEMBLR_*` variable, Ensemblr 0.2's
-//! control token among them, gets the daemon's `PATH`, and can't stop to
-//! ask for a password. The rest of the environment passes through, because
-//! commands such as `nix develop` need it. A Workspace's processes get
+//! control token among them, gets the daemon's `PATH` and the login
+//! shell's SSH agent ([`adopt_login_agent`]), and can't stop to ask for a
+//! password. The rest of the environment passes through, because commands
+//! such as `nix develop` need it. A Workspace's processes get
 //! `ensemblr_core::env::workspace_env` on top.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::process::Stdio;
 
 use ensemblr_core::env::is_inherited_ensemblr;
@@ -35,9 +36,13 @@ const SHELL: &str = "sh";
 /// What the shell runs: its first positional parameter, as a script.
 const EVAL: &str = "eval \"$1\"";
 
+/// The variables that say which SSH agent `ssh` asks for keys: its socket
+/// first.
+const SSH_AGENT: [&str; 2] = ["SSH_AUTH_SOCK", "SSH_AGENT_PID"];
+
 /// A command for `program` with the daemon's environment: no inherited
-/// `ENSEMBLR_*`, `config`'s `PATH`, [`QUIET`], nothing on standard input,
-/// and killed when dropped.
+/// `ENSEMBLR_*`, `config`'s `PATH`, its SSH agent once known, [`QUIET`],
+/// nothing on standard input, and killed when dropped.
 pub(crate) fn command(config: &Config, program: impl AsRef<OsStr>) -> Command {
     let mut command = Command::new(program);
     std::env::vars_os()
@@ -45,12 +50,59 @@ pub(crate) fn command(config: &Config, program: impl AsRef<OsStr>) -> Command {
         .for_each(|(name, _)| {
             command.env_remove(name);
         });
+    for (name, value) in config.ssh_agent.get().into_iter().flatten() {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
     command
         .env("PATH", &config.path)
         .envs(QUIET)
         .stdin(Stdio::null())
         .kill_on_drop(true);
     command
+}
+
+/// Asks the user's login shell which SSH agent it uses, and hands that one
+/// to every child [`command`] starts from then on. The daemon inherits the
+/// desktop session's agent, which can be another: on NixOS with gpg-agent's
+/// SSH support, gpg-agent's, which asks for a key's passphrase each time
+/// its cache runs out while the shell's agent holds the key unlocked. The
+/// Sessions and the terminals already run with the shell's; Ensemblr 0.2
+/// ran its own git and gh with it too.
+///
+/// shortcut: asked once per daemon run, so an agent restarted on another
+/// socket counts from the next start.
+pub(crate) async fn adopt_login_agent(config: &Config) {
+    let agent = ssh_agent(&ensemblr_harness::user_login_environment().await);
+    match agent.first() {
+        Some((_, Some(socket))) => {
+            tracing::info!(socket = %socket.display(), "git and gh use the login shell's SSH agent");
+        }
+        _ => tracing::info!("the login shell names no SSH agent; git and gh keep the daemon's"),
+    }
+    let _first = config.ssh_agent.set(agent);
+}
+
+/// The SSH agent `environment` names, as variables to set or remove so that
+/// the socket and the process never disagree; nothing when it names no
+/// socket.
+fn ssh_agent(environment: &[(OsString, OsString)]) -> Vec<(OsString, Option<OsString>)> {
+    let value = |wanted: &str| {
+        environment
+            .iter()
+            .find(|(name, _)| name == wanted)
+            .map(|(_, value)| value.clone())
+            .filter(|value| !value.is_empty())
+    };
+    if value(SSH_AGENT[0]).is_none() {
+        return Vec::new();
+    }
+    SSH_AGENT
+        .iter()
+        .map(|&name| (OsString::from(name), value(name)))
+        .collect()
 }
 
 /// A command that runs `script`, a repository's own setup or archive
@@ -88,7 +140,7 @@ mod tests {
 
     use ensemblr_core::paths::Places;
 
-    use super::{command, script};
+    use super::{command, script, ssh_agent};
     use crate::config::Config;
 
     fn config() -> Config {
@@ -113,6 +165,39 @@ mod tests {
         }
         assert!(envs.contains(&(OsStr::new("PATH"), Some(OsStr::new("/nowhere/bin")))));
         assert!(envs.contains(&(OsStr::new("GIT_TERMINAL_PROMPT"), Some(OsStr::new("0")))));
+    }
+
+    #[test]
+    fn a_child_uses_the_login_shells_ssh_agent_once_it_is_known() {
+        let config = config();
+        let before = command(&config, "git");
+        config
+            .ssh_agent
+            .set(ssh_agent(&[("SSH_AUTH_SOCK".into(), "/agent.sock".into())]))
+            .unwrap();
+        let after = command(&config, "git");
+        let envs: Vec<_> = after.as_std().get_envs().collect();
+
+        assert!(
+            !before
+                .as_std()
+                .get_envs()
+                .any(|(name, _)| name == "SSH_AUTH_SOCK")
+        );
+        assert!(envs.contains(&(OsStr::new("SSH_AUTH_SOCK"), Some(OsStr::new("/agent.sock")))));
+        // The daemon's own agent process isn't the shell's socket's.
+        assert!(envs.contains(&(OsStr::new("SSH_AGENT_PID"), None)));
+    }
+
+    #[test]
+    fn a_login_shell_without_an_agent_socket_changes_nothing() {
+        let environment = [
+            ("SSH_AUTH_SOCK".into(), "".into()),
+            ("SSH_AGENT_PID".into(), "42".into()),
+        ];
+
+        assert!(ssh_agent(&environment).is_empty());
+        assert!(ssh_agent(&[]).is_empty());
     }
 
     #[tokio::test]

@@ -67,7 +67,7 @@ pub use event::{
     result_image, starts_subagent,
 };
 pub use ledger::{GroupLedger, Registration};
-pub use locate::{Located, find_quickly, locate_program, login_path};
+pub use locate::{Located, find_quickly, locate_program, login_path, user_login_environment};
 pub use mcp::{
     McpServerConfig, McpServerState, McpServerStatus, McpTool, mcp_servers, mcp_tool_prefix,
 };
