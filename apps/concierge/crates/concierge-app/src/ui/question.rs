@@ -301,12 +301,17 @@ impl QuestionCard {
     /// Notes the card's size, and draws it again when it changed. `inside`
     /// is the box inside the card's border, which the measuring element
     /// fills.
-    fn measured(&mut self, inside: Bounds<Pixels>, cx: &mut Context<'_, Self>) {
+    /// The card's size around `inside`, its border included.
+    fn outer(&self, inside: Bounds<Pixels>) -> Size<Pixels> {
         let border = match self.placement {
             Placement::MainWindow => px(2. * CARD_BORDER),
             Placement::QuickPanel => px(0.),
         };
-        let size = Size::new(inside.size.width + border, inside.size.height + border);
+        Size::new(inside.size.width + border, inside.size.height + border)
+    }
+
+    fn measured(&mut self, inside: Bounds<Pixels>, cx: &mut Context<'_, Self>) {
+        let size = self.outer(inside);
         if self.size != size {
             self.size = size;
             cx.notify();
@@ -349,7 +354,13 @@ impl Render for QuestionCard {
         let view = cx.entity().downgrade();
         let measure = canvas(
             move |bounds, _, cx| {
-                let _gone = view.update(cx, |card, cx| card.measured(bounds, cx));
+                // Read before writing: gpui-fast draws every view that read
+                // the card again after it is updated, changed or not.
+                if let Some(view) = view.upgrade()
+                    && view.read(cx).size != view.read(cx).outer(bounds)
+                {
+                    view.update(cx, |card, cx| card.measured(bounds, cx));
+                }
             },
             |_, (), _, _| {},
         )

@@ -67,3 +67,40 @@ fn a_region_draws_again_only_when_its_own_view_notifies(cx: &mut TestAppContext)
     assert!(draws.get() > shell_at, "the shell didn't draw again");
     assert_eq!((left.get(), right.get()), (left_at + 1, right_at));
 }
+
+/// A blur leaves the window with no keyboard, so no window command reaches
+/// its handler; the window takes the keyboard back as it next draws, and
+/// the palette opens. The bench blurs between its steps.
+#[gpui::test]
+fn the_palette_opens_after_the_window_lost_the_keyboard(cx: &mut TestAppContext) {
+    use gpui::base::Root;
+    use gpui_component::WindowExt;
+
+    use crate::command::settings::ShowPalette;
+    use crate::state::layout::Layout;
+    use crate::state::prefs::Prefs;
+    use crate::ui::main_window::MainWindow;
+
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|_| crate::ui::snapshots::fixtures::crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    cx.update(|cx| Prefs::offline(&app, cx));
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let chrome = ensemblr_ui::title_bar::Chrome::of(window);
+        let main = cx.new(|cx| MainWindow::new(app.clone(), layout.clone(), chrome, window, cx));
+        Root::new(main, window, cx)
+    });
+    window.run_until_parked();
+
+    window.update(Window::blur);
+    window.run_until_parked();
+
+    let live = window.update(|window, cx| window.is_action_available(&ShowPalette, cx));
+    assert!(live, "the window never took the keyboard back");
+    window.update(|window, cx| window.dispatch_action(Box::new(ShowPalette), cx));
+    window.run_until_parked();
+    assert!(
+        window.update(WindowExt::has_active_dialog),
+        "the palette didn't open"
+    );
+}

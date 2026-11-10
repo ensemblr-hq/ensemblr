@@ -10,7 +10,7 @@ use ensemblr_client::{HunkWords, NewComment};
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::rows::{FILE_MODE, GAP_STEP};
 use ensemblr_ui::grow::GrowCap;
-use gpui::{AppContext as _, Context, Window};
+use gpui::{App, AppContext as _, Context, Entity, Task, Window};
 use gpui_component::input::TextareaState;
 
 use super::{COMPOSER_LINE, CodeDoc, Composer, Content, slot_mut};
@@ -214,21 +214,28 @@ impl CodeDoc {
         }
     }
 
-    /// The rows `visible` show now: once the scroll rests, the changed
-    /// words of the hunks a screen either side are asked for.
-    pub(crate) fn scrolled(&mut self, visible: Range<usize>, cx: &mut Context<'_, Self>) {
-        let Some(hunks) = self.hunks_near(visible) else {
-            return;
-        };
-        let review = self.review.clone();
-        let workspace = Some(self.workspace());
-        let Content::Diff { diff, .. } = &self.content else {
-            return;
+    /// The rows `visible` of `doc` show now: once the scroll rests, the
+    /// changed words of the hunks a screen either side are asked for. The
+    /// task that asks, when there is one, goes to the caller, which drops it
+    /// for a newer scroll's. It only reads `doc`: gpui-fast takes a wheel
+    /// that updated an entity for a change, and draws the rows again
+    /// rather than scrolling the ones it drew.
+    pub(crate) fn scrolled(
+        doc: &Entity<Self>,
+        visible: Range<usize>,
+        cx: &mut App,
+    ) -> Option<Task<()>> {
+        let state = doc.read(cx);
+        let hunks = state.hunks_near(visible)?;
+        let review = state.review.clone();
+        let workspace = Some(state.workspace());
+        let Content::Diff { diff, .. } = &state.content else {
+            return None;
         };
         let key = diff.key;
+        let this = doc.downgrade();
         let timer = cx.background_executor().timer(WORDS_AFTER);
-        // A newer scroll drops this one before it asks.
-        self.words_task = Some(cx.spawn(async move |this, cx| {
+        Some(cx.spawn(async move |cx| {
             timer.await;
             let marked = this.update(cx, |doc, _| doc.asked.extend(hunks.clone()));
             if marked.is_err() {
@@ -247,7 +254,7 @@ impl CodeDoc {
                 return;
             };
             let _gone = this.update(cx, |doc, cx| doc.take_words(words, cx));
-        }));
+        }))
     }
 
     /// Takes in hunks' changed words.

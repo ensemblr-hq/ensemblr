@@ -436,6 +436,21 @@ impl TabStrip {
     }
 }
 
+/// Keeps where the strip's tabs were laid out, `at`. Written only when the
+/// tabs moved: gpui-fast draws every view that read the strip again after
+/// it is written.
+fn keep_placed(
+    strip: &gpui::WeakEntity<TabStrip>,
+    at: Vec<(TabKey, Bounds<Pixels>)>,
+    cx: &mut gpui::App,
+) {
+    if let Some(strip) = strip.upgrade()
+        && strip.read(cx).placed != at
+    {
+        strip.update(cx, |this, _| this.placed = at);
+    }
+}
+
 /// Where a tab's menu opens: at the tab's bottom-left corner, below the
 /// strip, or at `pointer` for a tab not placed yet.
 fn menu_place(
@@ -507,7 +522,7 @@ impl Render for TabStrip {
             // The first child is the measuring canvas; the chat tabs follow.
             .on_children_prepainted(move |bounds, _, cx| {
                 let at = shown_keys.iter().copied().zip(bounds.into_iter().skip(1));
-                let _gone = placed.update(cx, |this, _| this.placed = at.collect());
+                keep_placed(&placed, at.collect(), cx);
             })
             .id("chat-tab-strip")
             .key_context(crate::command::chat::CHAT_TABS_CONTEXT)

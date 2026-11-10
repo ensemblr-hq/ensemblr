@@ -108,7 +108,7 @@ impl TableState {
     /// while the pointer rests on the table: a drag from the text around it
     /// doesn't reach them, and copies the table whole from the message's own
     /// text, in its place. A drag that started in a cell drops them once it
-    /// leaves the table.
+    /// leaves the table, which ends the selection (gpui-base 0.9).
     fn armed(&mut self, inside: bool, held: bool) -> bool {
         let armed = if held { self.armed && inside } else { inside };
         let changed = armed != self.armed;

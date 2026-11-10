@@ -9,7 +9,7 @@ use gpui_component::ThemeMode;
 
 use super::surfaces::{Opened, render_each};
 use super::surfaces_menus::open_task;
-use crate::ui::parts::now_ms;
+use crate::state::now_ms;
 
 const DAY: u64 = 24 * 60 * 60 * 1000;
 

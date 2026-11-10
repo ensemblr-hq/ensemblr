@@ -46,9 +46,10 @@ pub(super) fn text(
             .selectable(true)
             .plugin(column.answers())
             .into_any_element(),
+        // Both sit in body text, under their label.
         TextPart::Printed | TextPart::Thinking => TextView::markdown(key, text.clone())
             .selectable(true)
-            .plugin(markdown::Answer)
+            .plugin(markdown::BodyAnswer)
             .into_any_element(),
     }
 }
@@ -94,5 +95,6 @@ pub fn verbatim_style(cx: &App) -> TextViewStyle {
         .font_family(cx.theme().mono_font_family.clone())
         .text_small()
         .text_color(cx.theme().secondary_foreground);
-    TextViewStyle::default().code_block(block)
+    markdown::text_style(crate::type_ramp::SMALL)
+        .code_block(markdown::code_box_with(crate::type_ramp::SMALL, &block))
 }

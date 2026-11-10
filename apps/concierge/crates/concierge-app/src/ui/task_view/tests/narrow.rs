@@ -6,7 +6,7 @@
 
 use concierge_client::{PermissionPrompt, TaskStatus};
 use gpui::{
-    Bounds, Entity, Modifiers, Pixels, ScrollDelta, ScrollWheelEvent, TestAppContext, TouchPhase,
+    Bounds, Entity, Modifiers, Pixels, ScrollDelta, ScrollEvent, TestAppContext, TouchPhase,
     VisualTestContext, point, px, size,
 };
 
@@ -178,11 +178,12 @@ fn beside_outputs_opened_in_a_narrow_window_the_wheel_scrolls_the_last_icon_into
     let over = before.strip.center();
     cx.simulate_mouse_move(over, None, Modifiers::none());
     draw(cx);
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: over,
         delta: ScrollDelta::Pixels(point(px(0.), px(-2000.))),
         modifiers: Modifiers::none(),
         touch_phase: TouchPhase::Moved,
+        ..Default::default()
     });
     draw(cx);
 

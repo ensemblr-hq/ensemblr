@@ -8,7 +8,7 @@ all-features = true
 yanked = "deny"
 ignore = [
   # Unmaintained, not vulnerable, and reached only through GPUI and
-  # gpui-component (ADR 0005, 0015). Drop each once a GPUI bump leaves it.
+  # gpui-component (ADR 0005, 0015, 0151). Drop each once a GPUI bump leaves it.
   { id = "RUSTSEC-2024-0384", reason = "instant, through gpui-component" },
   { id = "RUSTSEC-2024-0436", reason = "paste, through GPUI" },
   { id = "RUSTSEC-2025-0134", reason = "rustls-pemfile, through GPUI's HTTP client" },
@@ -42,10 +42,8 @@ exceptions = [
   { crate = "ksni", allow = ["Unlicense"] },
   { crate = "enum-iterator", allow = ["0BSD"] },
   { crate = "enum-iterator-derive", allow = ["0BSD"] },
-  { crate = "hexf-parse", allow = ["CC0-1.0"] },
   { crate = "notify", allow = ["CC0-1.0"] },
   { crate = "tiny-keccak", allow = ["CC0-1.0"] },
-  { crate = "libbz2-rs-sys", allow = ["bzip2-1.0.6"] },
   # Dictation (ADR 0027): whisper.cpp's bindings, and the root certificates
   # the model's download checks against, which are Mozilla's data.
   { crate = "whisper-rs", allow = ["Unlicense"] },
@@ -69,6 +67,7 @@ allow-wildcard-paths = true
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# No git sources: GPUI comes from crates.io as an exact `gpui-pre` snapshot of
-# a Zed commit, pinned through gpui-kit (ADR 0015).
+# No git sources: GPUI's core comes from crates.io as gpui-fast (Longbridge's
+# fork), selected through gpui-kit, with the gpui-pre snapshots pinned exactly
+# (ADR 0015, 0151).
 allow-git = []

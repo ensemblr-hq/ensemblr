@@ -30,14 +30,10 @@ use crate::ui::parts::quiet;
 /// Every row fits in it, so the menu is never wider.
 const ROWS_WIDTH: f32 = 270.;
 
-/// The menu's `max_w`, which gpui-component also reads to choose a side
-/// for a submenu: it opens one on the right unless the menu's left edge,
-/// as it measures it, plus its `max_w` would run past the window, and
-/// never asks how wide the submenu is (`update_submenu_menu_anchor` in
-/// `popup_menu.rs`). It measures from 4 px in, and a submenu on the right
-/// starts 4 px past the menu's right edge, so the menu's width plus the
-/// submenu's is exactly where that submenu would end: it opens on the
-/// right when it fits there, and on the left when it doesn't.
+/// The menu's `max_w`: its rows and a submenu beside them. gpui-component
+/// chooses a submenu's side from the submenu's own width since 0.9
+/// (`update_submenu_menu_anchor` in `popup_menu.rs`): on the right when
+/// it fits there, on the left when it doesn't.
 const SUBMENU_REACH: f32 = ROWS_WIDTH + SUBMENU_WIDTH;
 
 /// The glyph of the button. Its SVG must be one `crate::ui::assets`

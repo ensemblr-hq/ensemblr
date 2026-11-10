@@ -9,8 +9,8 @@ use ensemblr_core::timeline::TimelineSeq;
 use gpui::base::Root;
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, Entity, IntoElement as _, Modifiers, Pixels,
-    ScrollDelta, ScrollWheelEvent, Styled as _, TestAppContext, TouchPhase, VisualTestContext,
-    Window, div, point, px, size,
+    ScrollDelta, ScrollEvent, Styled as _, TestAppContext, TouchPhase, VisualTestContext, Window,
+    div, point, px, size,
 };
 
 use ensemblr_client::{SessionChange, TimelinePage};
@@ -92,11 +92,12 @@ fn top(timeline: &Entity<SessionTimeline>, cx: &VisualTestContext) -> usize {
 
 /// Turns the wheel by `dy` over the middle of the window: up when positive.
 fn wheel(dy: f32, cx: &mut VisualTestContext) {
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: point(px(WIDTH / 2.), px(HEIGHT / 2.)),
         delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
         modifiers: Modifiers::default(),
         touch_phase: TouchPhase::Moved,
+        ..Default::default()
     });
     draw(cx);
 }
@@ -111,6 +112,9 @@ fn only_the_rows_in_view_are_rendered(cx: &mut TestAppContext) {
     feed(&shown, view(entries(1..=500), Vec::new(), false), cx);
     let mut cx = open(&shown, cx);
     DRAWN.with(|drawn| drawn.set(0));
+    // A frame where nothing changed is drawn from the last one and renders
+    // no row, so the timeline changes first, as when an entry streams in.
+    shown.update(&mut cx, |_, cx| cx.notify());
     draw(&mut cx);
     let drawn = DRAWN.with(Cell::get);
     assert!(drawn > 0, "nothing was drawn");

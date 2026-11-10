@@ -16,7 +16,7 @@ use crate::ui::main_window::MainWindow;
 
 /// Presses and lets go of `key`: GPUI clicks a focused row on the release,
 /// which `simulate_keystrokes` doesn't send.
-fn press(key: &str, cx: &mut VisualTestContext) {
+fn press(key: &'static str, cx: &mut VisualTestContext) {
     cx.simulate_keystrokes(key);
     cx.simulate_event(KeyUpEvent {
         keystroke: Keystroke::parse(key).unwrap(),

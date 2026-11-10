@@ -12,7 +12,7 @@ use ensemblr_ui::title_bar::Chrome;
 use gpui::{
     AnyView, AnyWindowHandle, App, Bounds, HeadlessAppContext, InputEvent, Keystroke, Modifiers,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta,
-    ScrollWheelEvent, TouchPhase, Window, px,
+    ScrollEvent, TouchPhase, Window, px,
 };
 use gpui_component::WindowExt as _;
 
@@ -283,11 +283,12 @@ impl<'a> Driver<'a> {
     pub(super) fn scroll_down(&mut self, name: &str, by: f32) {
         let at = self.centre(name);
         self.move_to(at);
-        self.dispatch(ScrollWheelEvent {
+        self.dispatch(ScrollEvent {
             position: at,
             delta: ScrollDelta::Pixels(Point::new(px(0.), px(-by))),
             modifiers: Modifiers::default(),
             touch_phase: TouchPhase::Moved,
+            ..Default::default()
         });
     }
 
@@ -295,11 +296,12 @@ impl<'a> Driver<'a> {
     fn page_up(&mut self, area: Bounds<Pixels>) {
         let at = area.center();
         self.move_to(at);
-        self.dispatch(ScrollWheelEvent {
+        self.dispatch(ScrollEvent {
             position: at,
             delta: ScrollDelta::Pixels(Point::new(px(0.), area.size.height)),
             modifiers: Modifiers::default(),
             touch_phase: TouchPhase::Moved,
+            ..Default::default()
         });
     }
 
@@ -327,11 +329,12 @@ impl<'a> Driver<'a> {
             };
             let at = area.center();
             self.move_to(at);
-            self.dispatch(ScrollWheelEvent {
+            self.dispatch(ScrollEvent {
                 position: at,
                 delta: ScrollDelta::Pixels(Point::new(px(0.), by)),
                 modifiers: Modifiers::default(),
                 touch_phase: TouchPhase::Moved,
+                ..Default::default()
             });
         }
         panic!(
@@ -369,7 +372,7 @@ impl<'a> Driver<'a> {
 
     /// Types `keys`, space-separated keystrokes as GPUI writes them
     /// (`down`, `enter`, `cmd-k`, `a`); the window must change by the end.
-    pub(super) fn keys(&mut self, keys: &str) {
+    pub(super) fn keys(&mut self, keys: &'static str) {
         self.changing(&format!("the keys {keys:?}"), |driver| {
             for key in keys.split_whitespace() {
                 driver.press(key);
@@ -395,7 +398,7 @@ impl<'a> Driver<'a> {
     }
 
     /// Types one keystroke, `key`, as GPUI writes it.
-    fn press(&mut self, key: &str) {
+    fn press(&mut self, key: &'static str) {
         let name = self.name;
         let keystroke = Keystroke::parse(key)
             .unwrap_or_else(|error| panic!("{name}: {key:?} isn't a keystroke: {error}"));

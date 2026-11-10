@@ -4,8 +4,8 @@
 use std::path::Path;
 
 use gpui::{
-    AppContext as _, Modifiers, PlatformInput, ScrollDelta, ScrollWheelEvent, TouchPhase, point,
-    px, size,
+    AppContext as _, Modifiers, PlatformInput, ScrollDelta, ScrollEvent, TouchPhase, point, px,
+    size,
 };
 use gpui_component::{Theme, ThemeMode};
 
@@ -32,11 +32,12 @@ fn render(scrolled: bool, mode: ThemeMode, path: &Path) {
     if scrolled {
         cx.update_window(window.into(), |_, window, cx| {
             window.dispatch_event(
-                PlatformInput::ScrollWheel(ScrollWheelEvent {
+                PlatformInput::Scroll(ScrollEvent {
                     position: point(px(120.), px(240.)),
                     delta: ScrollDelta::Pixels(point(px(0.), px(-120.))),
                     modifiers: Modifiers::default(),
                     touch_phase: TouchPhase::Moved,
+                    ..Default::default()
                 }),
                 cx,
             );

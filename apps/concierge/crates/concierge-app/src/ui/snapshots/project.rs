@@ -17,8 +17,8 @@ use super::connectors::scoped;
 use super::{HOUR, automations, headless_app, project_id, projects, task, task_id, tasks};
 use crate::model::projects::screen::ProjectTab;
 use crate::state::app::ListFeed;
+use crate::state::now_ms;
 use crate::ui::main_window::MainWindow;
-use crate::ui::parts::now_ms;
 
 /// As tall as the Main window's other scenes.
 const HEIGHT: f32 = 820.;

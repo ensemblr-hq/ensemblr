@@ -87,9 +87,10 @@ fn mark_path(
 pub(crate) const NEEDS_YOU_EDGE: f32 = 0.55;
 
 /// The time now, as the daemon counts it (`crate::state::now_ms`), for the
-/// schedule lines' "Next Run in…".
-pub(crate) fn utc_now() -> chrono::DateTime<chrono::Utc> {
-    let ms = i64::try_from(now_ms()).unwrap_or(i64::MAX);
+/// schedule lines' "Next Run in…". The view drawing it is drawn again on
+/// the clock's tick, as [`now_ms`] says.
+pub(crate) fn utc_now(cx: &App) -> chrono::DateTime<chrono::Utc> {
+    let ms = i64::try_from(now_ms(cx)).unwrap_or(i64::MAX);
     chrono::DateTime::from_timestamp_millis(ms).unwrap_or_default()
 }
 
@@ -127,7 +128,14 @@ pub(crate) fn trigger_icon(kind: TriggerKind) -> Icon {
     }
 }
 
-pub(crate) use crate::state::now_ms;
+/// The time now, as the daemon counts it (`crate::state::now_ms`), for a
+/// view to show. Reading it makes the view depend on the clock's tick
+/// (`ensemblr_ui::clock::tick`), so "2m ago" moves on while nothing else in
+/// the window draws.
+pub(crate) fn now_ms(cx: &App) -> u64 {
+    ensemblr_ui::clock::watch(cx);
+    crate::state::now_ms()
+}
 
 #[cfg(test)]
 mod tests {

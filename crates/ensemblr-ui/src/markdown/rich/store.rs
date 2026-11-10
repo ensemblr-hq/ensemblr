@@ -60,17 +60,30 @@ pub(crate) fn media(
         return media;
     }
     let key: Key = (resolver.scope(), reference.to_owned().into(), link);
-    let store = cx.default_global::<Store>();
-    if let Some(view) = view {
-        let views = store.shown_in.entry(key.clone()).or_default();
-        if !views.contains(&view) {
-            views.push(view);
-        }
+    // Read first: this runs as views draw, and gpui-fast draws every view
+    // that read a global again after a write, whatever was written. So the
+    // store is written only for a view or a reference it hasn't seen.
+    let store = cx.try_global::<Store>();
+    let answer = store
+        .and_then(|store| store.slots.get(&key))
+        .map(|slot| match slot {
+            Slot::Known(media) => media.clone(),
+            Slot::Asking | Slot::Waiting => Media::Pending,
+        });
+    let unseen = view.filter(|view| {
+        !store
+            .and_then(|store| store.shown_in.get(&key))
+            .is_some_and(|views| views.contains(view))
+    });
+    if let Some(view) = unseen {
+        cx.default_global::<Store>()
+            .shown_in
+            .entry(key.clone())
+            .or_default()
+            .push(view);
     }
-    match store.slots.get(&key) {
-        Some(Slot::Known(media)) => return media.clone(),
-        Some(Slot::Asking | Slot::Waiting) => return Media::Pending,
-        None => {}
+    if let Some(answer) = answer {
+        return answer;
     }
     let asked = resolver.resolve(reference, link, cx);
     ask(key, asked, cx);

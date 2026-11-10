@@ -26,7 +26,7 @@ impl AccountPane {
         busy: bool,
         cx: &Context<'_, Self>,
     ) -> Vec<AnyElement> {
-        let machines = machine_rows(machines, now_ms());
+        let machines = machine_rows(machines, now_ms(cx));
         if machines.is_empty() {
             return vec![
                 div()

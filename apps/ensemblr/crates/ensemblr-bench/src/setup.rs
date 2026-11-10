@@ -37,6 +37,13 @@ const DEFAULT_PARENT: &str = "/var/tmp";
 /// real `gh` and the network are never touched.
 const GH: &str = "#!/bin/sh\n# ensemblr-bench's stand-in for gh.\nif [ \"$1 $2\" = \"api user\" ]; then echo bench; exit 0; fi\nexit 2\n";
 
+/// The root's `config.json`: the setup wizard done, as for a returning
+/// user. Left unset, the wizard opens whenever the daemon's config lands,
+/// and landing after the bench selects its Workspace it covers the chat
+/// for the whole run.
+const CONFIG: &str =
+    r#"{ "schemaVersion": 1, "app": { "onboarding": { "completedAt": "2026-01-01T00:00:00Z" } } }"#;
+
 /// Every `git` gets these, the daemon's included, so the user's config
 /// can't sign, prompt or run hooks.
 const GIT_ENV: [(&str, &str); 6] = [
@@ -103,8 +110,8 @@ pub(crate) fn guard(parent: &Path, home: &Path) -> Result<(), BenchError> {
     }
 }
 
-/// The temporary root: the daemon's places (`ENSEMBLR_NEXT_DIRS`), `bin/gh`
-/// and the repos under `src/`.
+/// The temporary root: the daemon's places (`ENSEMBLR_NEXT_DIRS`), with
+/// [`CONFIG`] as their `config.json`, `bin/gh` and the repos under `src/`.
 #[derive(Debug)]
 pub(crate) struct Root {
     dir: TempDir,
@@ -133,6 +140,10 @@ impl Root {
         fs::write(bin.join("gh"), GH).map_err(|error| setup_failed("bin/gh", &error))?;
         fs::set_permissions(bin.join("gh"), fs::Permissions::from_mode(0o755))
             .map_err(|error| setup_failed("bin/gh", &error))?;
+        let places = Places::under(root.path());
+        fs::create_dir_all(&places.config_dir)
+            .and_then(|()| fs::write(places.config_file(), CONFIG))
+            .map_err(|error| setup_failed("config.json", &error))?;
         Ok(root)
     }
 
@@ -625,5 +636,24 @@ mod tests {
         assert_eq!(other.code(), Some(2));
         drop(root);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_roots_config_has_the_setup_wizard_done() {
+        use ensemblr_core::config::{parse, resolve::resolve_raw, spec::SettingId};
+        use ensemblr_core::paths::Places;
+        use std::fs;
+
+        let parent = tempfile::tempdir().unwrap();
+        let root = Root::create(Some(parent.path())).unwrap();
+
+        let text = fs::read_to_string(Places::under(root.path()).config_file()).unwrap();
+        let loaded = parse(&text).unwrap();
+        assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
+        let done = resolve_raw(&loaded.raw)
+            .into_iter()
+            .find(|resolved| resolved.id == SettingId::OnboardingCompletedAt)
+            .unwrap();
+        assert!(done.value.is_string(), "{:?}", done.value);
     }
 }

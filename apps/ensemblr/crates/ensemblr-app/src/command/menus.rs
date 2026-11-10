@@ -627,8 +627,10 @@ mod tests {
         assert!(runs_on_workspace_row(CommandId::OpenWorkspace));
     }
 
-    #[test]
-    fn every_context_chord_including_edits_and_submenus_uses_no_menu_accelerator() {
+    #[gpui::test]
+    fn every_context_chord_including_edits_and_submenus_uses_no_menu_accelerator(
+        cx: &mut gpui::TestAppContext,
+    ) {
         let ids = BAR
             .into_iter()
             .flat_map(|(_, place)| entries(place.unwrap_or(MenuPlace::Edit)))
@@ -643,8 +645,9 @@ mod tests {
                 Some(Keys::Context(..))
             ) {
                 let command = find(id).expect("a menu command is in the table");
-                let binding =
-                    super::super::keys::binding(command).expect("a context command has a binding");
+                let binding = cx
+                    .update(|cx| super::super::keys::binding(command, cx))
+                    .expect("a context command has a binding");
                 assert!(
                     !binding
                         .action()

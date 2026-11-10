@@ -107,7 +107,7 @@ impl DiagnosticsPane {
                 fact("Version", diagnostics.version.clone(), cx),
                 fact(
                     "Running for",
-                    human_duration(now_ms().saturating_sub(diagnostics.started)),
+                    human_duration(now_ms(cx).saturating_sub(diagnostics.started)),
                     cx,
                 ),
                 fact("Process", format!("pid {}", diagnostics.pid), cx),
@@ -421,7 +421,7 @@ impl DiagnosticsPane {
                     .label("Copy diagnostics")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.model
-                            .update(cx, |model, cx| model.copy_report(now_ms(), cx));
+                            .update(cx, |model, cx| model.copy_report(now_ms(cx), cx));
                     })),
             )
             .child(

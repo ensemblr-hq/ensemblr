@@ -31,9 +31,9 @@ use gpui_component::{Theme, ThemeMode};
 use crate::model::automations::tabs::AutomationTab;
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, ListFeed};
+use crate::state::now_ms;
 use crate::state::task::TaskFeed;
 use crate::ui::main_window::{MainWindow, confirm_delete_task};
-use crate::ui::parts::now_ms;
 
 mod accounts;
 mod approval;
@@ -596,11 +596,12 @@ fn scroll_the_prompt(
     settle(main, cx);
     cx.update_window(window, |_, window, cx| {
         window.dispatch_event(
-            gpui::PlatformInput::ScrollWheel(gpui::ScrollWheelEvent {
+            gpui::PlatformInput::Scroll(gpui::ScrollEvent {
                 position: gpui::point(px(640.), px(420.)),
                 delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-280.))),
                 modifiers: gpui::Modifiers::default(),
                 touch_phase: gpui::TouchPhase::Moved,
+                ..Default::default()
             }),
             cx,
         );

@@ -127,7 +127,7 @@ impl AutomationView {
         let invalid = error.is_some();
         // A turned-off Automation's schedule starts nothing until it is on.
         let enabled = saved.is_none_or(|info| info.enabled);
-        let line = schedule_line(&draft.schedule, enabled, utc_now(), &Local);
+        let line = schedule_line(&draft.schedule, enabled, utc_now(cx), &Local);
         let theme = cx.theme();
         let simple =
             draft.schedule.trim().is_empty() || SimpleSchedule::parse(&draft.schedule).is_some();

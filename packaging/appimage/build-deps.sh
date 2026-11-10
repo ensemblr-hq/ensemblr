@@ -58,7 +58,9 @@ if ! command -v rustup >/dev/null; then
     # and the checksum from the `.sha256` file next to the binary.
     rustup_version=1.29.1
     rustup_sha256=dda7234360b7f578ca8b0ddcb80145646fa61a67c1720a5abc7051b35c9fcb71
-    rustup_init=$(mktemp)
+    # rustup reads what to be from its file name, so keep it rustup-init.
+    rustup_dir=$(mktemp -d)
+    rustup_init=$rustup_dir/rustup-init
     curl --proto '=https' --tlsv1.2 --fail --silent --show-error --output "$rustup_init" \
         "https://static.rust-lang.org/rustup/archive/$rustup_version/x86_64-unknown-linux-gnu/rustup-init"
     if ! echo "$rustup_sha256  $rustup_init" | sha256sum --check --quiet; then
@@ -68,6 +70,7 @@ if ! command -v rustup >/dev/null; then
     chmod +x "$rustup_init"
     "$rustup_init" -y --no-modify-path --profile minimal --default-toolchain none
     rm -f "$rustup_init"
+    rmdir "$rustup_dir"
     # shellcheck source=/dev/null
     . "$HOME/.cargo/env"
 fi

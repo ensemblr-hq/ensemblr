@@ -168,8 +168,9 @@ mod tests {
     }
 
     /// The name of the action `keys` runs, if any.
-    fn action_on(keys: &str, cx: &mut TestAppContext) -> Option<&'static str> {
-        let keystroke = Keystroke::parse(keys).unwrap();
+    fn action_on(keys: &'static str, cx: &mut TestAppContext) -> Option<&'static str> {
+        let os = cx.update(|cx| cx.platform_info().os);
+        let keystroke = Keystroke::parse_with_os(keys, os).unwrap();
         cx.update(|cx| {
             let keymap = cx.key_bindings();
             let keymap = keymap.borrow();

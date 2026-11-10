@@ -18,8 +18,8 @@ use std::time::{Duration, Instant};
 use ensemblr_core::SessionId;
 use gpui::base::Root;
 use gpui::{
-    AsyncApp, Entity, Modifiers, PlatformInput, ScrollDelta, ScrollWheelEvent, TouchPhase,
-    WindowHandle, point, px,
+    AsyncApp, Entity, Modifiers, PlatformInput, ScrollDelta, ScrollEvent, TouchPhase, WindowHandle,
+    point, px,
 };
 
 use super::report::{Phase, Stats, Step};
@@ -218,11 +218,12 @@ async fn fling(
             reason = "a frame's scroll is a few hundred pixels"
         )]
         let delta = point(px(0.), px(step as f32));
-        let event = PlatformInput::ScrollWheel(ScrollWheelEvent {
+        let event = PlatformInput::Scroll(ScrollEvent {
             position: at,
             delta: ScrollDelta::Pixels(delta),
             modifiers: Modifiers::default(),
             touch_phase: TouchPhase::Moved,
+            ..Default::default()
         });
         cx.update(|cx| {
             main.update(cx, |_, window, cx| {

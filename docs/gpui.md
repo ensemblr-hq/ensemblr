@@ -437,9 +437,13 @@ button held (`TableState::armed`); a drag that started in a cell drops
 them once it leaves the table. Selecting in one cell, or from one cell
 into another, works, in reading order. A selection of the text around a
 table never reaches the cells and copies the whole table in its place, a
-line per row and a tab between cells (the node's `text`). A drag from the
-text into a cell stops at the table, and a drag from a cell out of the
-table takes no cell. `ui::markdown::tests` pins each case. "Copy table",
+line per row and a tab between cells (the node's `text`). A plugin's block
+is atomic in gpui-base 0.9.1 (`custom_block_is_selected`, `text/node.rs`),
+so a drag from the text into a cell takes the whole table, as a drag over
+it does. A drag from a cell out of the table selects nothing: the cells
+leave selections when the pointer leaves, and gpui-base drops a selection
+once the view holding one of its ends stops taking part
+(`endpoint_departed`, `text_selection.rs`). `ui::markdown::tests` pins each case. "Copy table",
 in the box's corner while the pointer is over it, copies the table as
 Markdown.
 
@@ -816,6 +820,68 @@ frame, so they draw again in a clean frame and their caches record them
 GPUI refreshes the whole window when the input modality changes from the
 pointer to the keyboard. The first keystroke after a click draws every
 cached view once. The keys after it draw only the view that changed.
+
+## gpui-kit 0.9.1 and gpui-fast
+
+gpui-kit and gpui-component 0.9.1 sit on gpui-pre 0.3.12 and run on the
+`gpui-fast` 0.1.14 core (ADR 0151). What broke in the move, and what
+retained mode asks of a view:
+
+- A keystroke is a `&'static str`, and `Keystroke::parse` and
+  `KeyBinding::new` reject `secondary-`, which needs an OS to resolve.
+  `KeyBinding::load` takes `cx: &App` as its last argument and reads the
+  platform's keyboard mapper and OS from it, so building a binding needs a
+  context. `ensemblr_ui::keys::binding` does it and returns `None` for a
+  chord that doesn't parse. A test that parses a chord with `secondary-`
+  uses `Keystroke::parse_with_os`. A chord parsed without one was dropped
+  silently, and only a test noticed.
+- `ScrollWheelEvent` is `ScrollEvent`, with a `source` field: build one
+  with `..Default::default()`. `on_scroll_wheel` is `on_scroll` and
+  `PlatformInput::ScrollWheel` is `PlatformInput::Scroll`.
+- `ThemeConfig` is `#[non_exhaustive]`. Build one from its default and set
+  fields; a struct literal doesn't compile outside gpui-component.
+- A submenu opens on the side its drawn width fits, measured against the
+  viewport. Before its first draw it uses the menu's own width. `max_w` no
+  longer decides it.
+- Retained mode: a view that hasn't changed isn't rendered at all, so
+  anything its render reads that GPUI doesn't track has to notify it.
+  Writing a global doesn't schedule a frame; notifying an entity does. The
+  clock is an entity for that reason (`ensemblr_ui::clock::tick`, ten
+  seconds), and a view that shows the time calls `clock::watch(cx)` as it
+  renders, which `now_ms(cx)` does. A `canvas` in prepaint reads what it
+  would write and writes only when the value differs: a write on every
+  frame, including `cx.global_mut` and `Entity::update` while the window
+  draws, counts as a change and builds every reader again on the next
+  frame. The timeline's rail watch lives in the parent view, not in the
+  rail. Run with
+  `GPUI_VIEW_RETENTION=0` to tell a stale view from any other bug.
+- A scroll box at its end doesn't move for a wheel on gpui-fast, where
+  stock GPUI added the wheel to its offset and clamped it at layout. So a
+  handler can't tell whether the box moved by subtracting the wheel's
+  distance: `nested_scroll::Contain::watch` notes the offset before the
+  handlers run, and `wheel` compares against it.
+- A test that draws a frame where nothing changed gets the last frame
+  back: no row renders and no measuring canvas prepaints. Notify the view
+  first, as a real change would, or keep what the last frame measured.
+- gpui-base 0.9 restyled Markdown. Three of the changes are single values,
+  and every style we build sets them back to 0.7's.
+  `ensemblr_ui::markdown::text_style` keeps 1 rem between paragraphs (0.9
+  uses 0.75). `code_box` keeps a code block's `p_3`, no border, and the
+  line height of the text around it; 0.9 pads the block 16 by 14 px,
+  borders it and sets its lines at 1.6 times the code's size. A refinement
+  can't inherit a line height, so the caller names its type-ramp step.
+  `TextView::inline_code_style` with `markdown::inline_code` keeps 2 px on
+  each side of inline code (0.9 uses 4). Headings (their gaps and line
+  heights), list markers (now a muted, right-aligned column) and block
+  quotes were redrawn as well. gpui-component's `TextViewStyle` passes
+  only a heading's size through to gpui-base, so those keep 0.9's look. A
+  `TextView` given no style gets all of 0.9's.
+- A menu row is `1.625rem` tall with `0.5rem` of padding (0.7: 26 px and
+  8 px), so at our 15 px rem a row is 24.4 px. No setting changes it.
+  `menu_fit::ITEM` still counts 26 px, which errs toward scrolling.
+- Text wraps at Unicode line-break opportunities (`icu_segmenter`), as
+  gpui-pre 0.3.12 does too. A path now breaks after a `/` or a `-`; 0.3.8
+  broke between words and otherwise anywhere.
 
 ## Rows wider than their pane
 

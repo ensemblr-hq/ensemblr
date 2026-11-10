@@ -3,7 +3,7 @@
 //! every action but Quit to the Main window while the user is in it.
 
 use ensemblr_ui::timeline::rail::{NextPrompt, PreviousPrompt, Step};
-use gpui::{Context, DummyKeyboardMapper, KeyBinding, KeyDownEvent, Window};
+use gpui::{App, Context, KeyBinding, KeyDownEvent, Window};
 use gpui_component::WindowExt as _;
 
 use super::{
@@ -15,7 +15,7 @@ use crate::state::app::AppState;
 
 /// The binding of `command` to `keys`, in GPUI's text, with its action, for
 /// every window. `None` when GPUI doesn't take the keystroke.
-pub(crate) fn key_binding(command: Command, keys: &str) -> Option<KeyBinding> {
+pub(crate) fn key_binding(command: Command, keys: &str, cx: &App) -> Option<KeyBinding> {
     let action: Box<dyn gpui::Action> = match command {
         Command::NewChat => Box::new(NewChat),
         Command::OpenSettings => Box::new(OpenSettings),
@@ -28,7 +28,7 @@ pub(crate) fn key_binding(command: Command, keys: &str) -> Option<KeyBinding> {
         Command::ToggleOutputs => Box::new(ToggleOutputs),
         Command::Quit => Box::new(Quit),
     };
-    KeyBinding::load(keys, action, None, false, None, &DummyKeyboardMapper)
+    KeyBinding::load(keys, action, None, false, None, cx)
         .inspect_err(|error| tracing::warn!(%error, "GPUI refused a shortcut"))
         .ok()
 }

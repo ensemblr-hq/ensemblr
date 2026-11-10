@@ -28,8 +28,8 @@ use ensemblr_ui::parts::SmallText as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, FontWeight, Hsla,
-    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Pixels, Render,
-    SharedString, Styled as _, Subscription, Window, actions, div, px,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
+    Styled as _, Subscription, Window, actions, div, px,
 };
 use gpui_component::clipboard::Clipboard;
 use gpui_component::input::{EditorState, InputEvent, InputState};
@@ -81,14 +81,17 @@ pub(crate) const FIELD_INSET: f32 = 11.;
 /// tabs, while the keyboard is anywhere in the screen; ⌘ takes Ctrl's
 /// place on macOS. They aren't among the shortcuts Settings rebinds.
 pub(crate) fn bind_keys(cx: &mut App) {
-    let context = Some(KEY_CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new("secondary-s", SaveAutomation, context),
-        KeyBinding::new("secondary-1", ShowPromptTab, context),
-        KeyBinding::new("secondary-2", ShowSettingsTab, context),
-        KeyBinding::new("secondary-3", ShowConnectorsTab, context),
-        KeyBinding::new("secondary-4", ShowRunsTab, context),
-    ]);
+    cx.bind_keys(ensemblr_ui::keys::bindings(
+        KEY_CONTEXT,
+        [
+            ("secondary-s", Box::new(SaveAutomation)),
+            ("secondary-1", Box::new(ShowPromptTab)),
+            ("secondary-2", Box::new(ShowSettingsTab)),
+            ("secondary-3", Box::new(ShowConnectorsTab)),
+            ("secondary-4", Box::new(ShowRunsTab)),
+        ],
+        cx,
+    ));
 }
 
 /// The keys that save, as this platform writes them: the Save button's

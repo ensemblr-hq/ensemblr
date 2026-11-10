@@ -187,7 +187,7 @@ fn a_point_names_its_cell_and_its_half() {
     assert_eq!(cell_at(9000., 0., 8., 16., size).1, 79);
 }
 
-fn keystroke(chord: &str) -> Keystroke {
+fn keystroke(chord: &'static str) -> Keystroke {
     Keystroke::parse(chord).unwrap()
 }
 
@@ -250,7 +250,7 @@ fn keys_become_terminal_keys_with_their_modifiers() {
 
 #[test]
 fn plain_text_goes_through_the_input_handler() {
-    let printable = |chord: &str, mac: bool| is_printable(&keystroke(chord), mac);
+    let printable = |chord: &'static str, mac: bool| is_printable(&keystroke(chord), mac);
     assert!(printable("a->a", false));
     assert!(printable("shift-a->A", false));
     assert!(printable("space-> ", false));

@@ -172,7 +172,7 @@ fn intercept(
 ) -> Subscription {
     let (model, focus) = (model.clone(), focus.clone());
     let handle = window.window_handle();
-    let passing = passing_chords();
+    let passing = passing_chords(cx);
     cx.intercept_keystrokes(move |event, window, cx| {
         if window.window_handle() != handle || !focus.is_focused(window) {
             return;
@@ -306,7 +306,11 @@ impl Render for TerminalView {
                     cell: geometry.cell_px(),
                     palette: look.palette,
                 };
-                model.update(cx, |model, _| model.fit(fit));
+                // Updated only for a new fit: gpui-fast draws every view
+                // that read the model again after it is updated.
+                if model.read(cx).fitted() != Some(fit) {
+                    model.update(cx, |model, _| model.fit(fit));
+                }
                 let screen = model.read(cx).screen();
                 let prepared = paint::prepare(bounds, geometry, screen, &look, window, &shared);
                 (prepared, geometry.cell.height)
@@ -330,7 +334,7 @@ impl Render for TerminalView {
             .on_mouse_move(cx.listener(Self::moved))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::release))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::middle))
-            .on_scroll_wheel(cx.listener(Self::scrolled))
+            .on_scroll(cx.listener(Self::scrolled))
             .on_modifiers_changed(cx.listener(Self::modifiers))
             // Before the grid: a probe after a full-height child lands below it.
             .probe("terminal")

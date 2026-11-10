@@ -11,7 +11,7 @@ use gpui_component::{Theme, ThemeMode};
 
 use super::{headless_app, projects, tasks};
 use crate::state::app::ListFeed;
-use crate::ui::parts::now_ms;
+use crate::state::now_ms;
 use crate::ui::share_picker::{HEIGHT, SharePicker, WIDTH};
 
 /// What the picker shows.

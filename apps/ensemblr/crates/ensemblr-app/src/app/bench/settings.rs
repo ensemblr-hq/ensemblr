@@ -10,9 +10,10 @@ use ensemblr_core::WorkspaceId;
 use ensemblr_core::setup::SettingsPane;
 use gpui::base::Root;
 use gpui::{App, AppContext as _, AsyncApp, Entity, Keystroke, WindowHandle};
+use gpui_component::WindowExt as _;
 
 use super::report::{Phase, Stats, Step};
-use super::{Frames, count, monotonic_ns, ms_of, ns_ms};
+use super::{Frames, count, monotonic_ns, ms_of, ns_ms, until};
 use crate::command::Dismiss;
 use crate::command::settings::{OpenSettingsPane, ShowPalette};
 use crate::state::app::AppState;
@@ -118,9 +119,22 @@ async fn palette(
     if let Some(workspace) = workspace {
         cx.update(|cx| app.update(cx, |app, cx| app.select(workspace, cx)));
     }
+    // The step before blurred the window, which takes the keyboard back as
+    // it next draws; until then a window action reaches no handler.
+    let live = |window: &mut gpui::Window, cx: &mut App| {
+        window.is_action_available(&ShowPalette, cx).then_some(())
+    };
+    until(main, PATIENCE, cx, live)
+        .await?
+        .ok_or("the palette's command never came live in the Main window")?;
     in_window(cx, &|window, cx| {
         window.dispatch_action(Box::new(ShowPalette), cx);
     })?;
+    until(main, PATIENCE, cx, |window, cx| {
+        window.has_active_dialog(cx).then_some(())
+    })
+    .await?
+    .ok_or("the palette didn't open")?;
     cx.background_executor()
         .timer(Duration::from_millis(200))
         .await;

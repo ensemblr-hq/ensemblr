@@ -1,7 +1,7 @@
 //! The shortcuts' owner: what it binds in GPUI's keymap as the shortcuts
 //! change, and what it keeps in the file.
 
-use gpui::{Entity, KeyBinding, Keystroke, TestAppContext, actions};
+use gpui::{App, Entity, KeyBinding, Keystroke, OperatingSystem, TestAppContext, actions};
 
 use super::{ShortcutsModel, send_key, start};
 use crate::model::shortcuts::{Command, KeyStyle, Keys, SendKey, Shortcuts};
@@ -11,18 +11,19 @@ actions!(shortcuts_test, [First, Second, Other]);
 
 /// Binds New Chat and Quit to test actions of their own, and the rest to
 /// one more.
-#[expect(clippy::unnecessary_wraps, reason = "it is a `Binder`")]
-fn binder(command: Command, keys: &str) -> Option<KeyBinding> {
-    match command {
-        Command::NewChat => Some(KeyBinding::new(keys, First, None)),
-        Command::Quit => Some(KeyBinding::new(keys, Second, None)),
-        _ => Some(KeyBinding::new(keys, Other, None)),
-    }
+fn binder(command: Command, keys: &str, cx: &App) -> Option<KeyBinding> {
+    let action: Box<dyn gpui::Action> = match command {
+        Command::NewChat => Box::new(First),
+        Command::Quit => Box::new(Second),
+        _ => Box::new(Other),
+    };
+    KeyBinding::load(keys, action, None, false, None, cx).ok()
 }
 
 /// The name of the action `keys` runs, if any.
-fn action_on(keys: &str, cx: &mut TestAppContext) -> Option<String> {
-    let keystroke = Keystroke::parse(keys).unwrap();
+fn action_on(keys: &'static str, cx: &mut TestAppContext) -> Option<String> {
+    let os = cx.update(|cx| cx.platform_info().os);
+    let keystroke = Keystroke::parse_with_os(keys, os).unwrap();
     cx.update(|cx| {
         let keymap = cx.key_bindings();
         let keymap = keymap.borrow();
@@ -46,7 +47,11 @@ fn gpui_takes_every_default_in_either_style() {
     for style in [KeyStyle::Linux, KeyStyle::Mac] {
         for command in Command::ALL {
             let text = command.default_keys_in(style).to_gpui();
-            let keystroke = Keystroke::parse(&text)
+            let os = match style {
+                KeyStyle::Linux => OperatingSystem::Linux,
+                KeyStyle::Mac => OperatingSystem::Mac,
+            };
+            let keystroke = Keystroke::parse_with_os(&text, os)
                 .unwrap_or_else(|error| panic!("{text} in {style:?}: {error}"));
             // The main modifier is Ctrl on Linux and Command on a Mac, whatever
             // the machine the test runs on.
@@ -113,7 +118,11 @@ fn moving_back_to_a_keystroke_binds_it_again(cx: &mut TestAppContext) {
 #[gpui::test]
 fn bindings_of_others_on_the_same_keys_survive_a_rebind(cx: &mut TestAppContext) {
     // As gpui-component's own bindings do.
-    cx.update(|cx| cx.bind_keys([KeyBinding::new("secondary-j", Other, None)]));
+    cx.update(|cx| {
+        let other =
+            KeyBinding::load("secondary-j", Box::new(Other), None, false, None, cx).unwrap();
+        cx.bind_keys([other]);
+    });
     let model = started(None, cx);
     model.update(cx, |model, cx| {
         model.rebind(Command::NewChat, keys("secondary-j"), cx);

@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnchoredPositionMode, AnyElement, ClickEvent, Context, FontWeight, Hsla,
+    AnchoredPositionMode, AnyElement, App, ClickEvent, Context, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
     Styled as _, anchored, canvas, deferred, div, point, px,
 };
@@ -49,16 +49,16 @@ const CARD_MARGIN: f32 = crate::space::INLINE;
 /// How many lines of the reply the card shows.
 const REPLY_LINES: usize = 3;
 
-/// The rail of `rail`'s prompts, or nothing where it doesn't show, always
-/// with a watch that redraws it once the probe has measured a new frame.
+/// The rail of `rail`'s prompts, or nothing where it doesn't show. The view
+/// it sits in puts [`watch`] beside it, which redraws it once the probe has
+/// measured a new frame.
 pub(super) fn rail(rail: &Rail, cx: &mut Context<'_, Rail>) -> AnyElement {
     let root = div()
         .absolute()
         .top_0()
         .bottom_0()
         .left_0()
-        .w(px(RAIL_WIDTH))
-        .child(watch(rail, cx));
+        .w(px(RAIL_WIDTH));
     let count = rail.prompts.len();
     let Some((width, height)) = rail.drawn.size.filter(|(width, _)| shows(count, *width)) else {
         return root.into_any_element();
@@ -80,13 +80,17 @@ pub(super) fn rail(rail: &Rail, cx: &mut Context<'_, Rail>) -> AnyElement {
     .into_any_element()
 }
 
-/// A zero-size canvas, painted after the list, that notices when the
-/// probe measured something other than what this render drew from: the
-/// rail renders before the list lays out, so it would be a frame behind.
-fn watch(rail: &Rail, cx: &Context<'_, Rail>) -> impl IntoElement {
-    let drawn = rail.drawn;
-    let probe = rail.probe.clone();
-    let this = cx.entity().downgrade();
+/// A zero-size canvas, painted after the list, that redraws `rail` when
+/// its probe measured something other than what the rail last drew from:
+/// the rail renders before the list lays out, so it would be a frame
+/// behind. The view the list is in puts it after the list, not the rail
+/// itself: that view draws again whenever the list moves, while gpui-fast
+/// draws the rail from the last frame until something it read changes,
+/// and the probe isn't an entity.
+pub fn watch(rail: &Entity<Rail>, cx: &App) -> impl IntoElement {
+    let drawn = rail.read(cx).drawn;
+    let probe = rail.read(cx).probe.clone();
+    let this = rail.downgrade();
     canvas(
         move |_, _, cx| {
             let now = Drawn {

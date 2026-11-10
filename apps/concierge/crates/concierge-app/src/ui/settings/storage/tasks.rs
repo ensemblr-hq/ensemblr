@@ -40,7 +40,7 @@ pub(super) fn tasks(
     cx: &App,
 ) -> AnyElement {
     let listed = model.read(cx).listed();
-    let now = now_ms();
+    let now = now_ms(cx);
     let mut rows: Vec<AnyElement> = selection_row(model, locked, cx).into_iter().collect();
     for task in listed {
         rows.push(task_row(task, model, now, locked, cx));

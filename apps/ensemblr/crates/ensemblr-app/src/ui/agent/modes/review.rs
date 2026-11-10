@@ -22,7 +22,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::DropdownMenu as _;
-use gpui_component::text::{TextView, TextViewStyle};
+use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 
 use crate::model::agent::modes::{Review, body, clamped};
@@ -293,7 +293,10 @@ pub(crate) fn plan_card(
                     .selectable(true)
                     .plugin(ensemblr_ui::markdown::Answer)
                     // The card's title outranks the plan's own headings.
-                    .style(TextViewStyle::default().heading_font_size(|_, _| px(ensemblr_ui::type_ramp::READING.size))),
+                    .style(
+                        ensemblr_ui::markdown::text_style(ensemblr_ui::type_ramp::READING)
+                            .heading_font_size(|_, _| px(ensemblr_ui::type_ramp::READING.size)),
+                    ),
             )
             .into_any_element()
     };

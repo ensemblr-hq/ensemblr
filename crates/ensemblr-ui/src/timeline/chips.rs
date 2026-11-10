@@ -104,15 +104,14 @@ fn swap_marks(markdown: &str, shown: &str, tokens: &[Range<usize>]) -> Marked {
             };
         }
         let mut rest = line;
-        while let Some(start) = rest.find(OPEN) {
-            out.push_str(&rest[..start]);
-            let after = &rest[start + OPEN.len_utf8()..];
-            let Some(end) = after.find(CLOSE) else {
-                out.push_str(&rest[start..]);
-                rest = "";
+        while let Some((before, after)) = rest.split_once(OPEN) {
+            out.push_str(before);
+            let Some((number, tail)) = after.split_once(CLOSE) else {
+                out.push(OPEN);
+                rest = after;
                 break;
             };
-            let n: Option<usize> = after[..end].parse().ok();
+            let n: Option<usize> = number.parse().ok();
             let text = n
                 .and_then(|n| tokens.get(n))
                 .and_then(|range| shown.get(range.clone()))
@@ -129,7 +128,7 @@ fn swap_marks(markdown: &str, shown: &str, tokens: &[Range<usize>]) -> Marked {
                 }
                 _ => out.push_str(text),
             }
-            rest = &after[end + CLOSE.len_utf8()..];
+            rest = tail;
         }
         out.push_str(rest);
     }
@@ -141,14 +140,14 @@ fn swap_marks(markdown: &str, shown: &str, tokens: &[Range<usize>]) -> Marked {
 
 /// `text` with every punctuation mark escaped, as a link's text.
 fn escaped(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() * 2);
-    for c in text.chars() {
-        if c.is_ascii_punctuation() {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
+    text.chars()
+        .flat_map(|c| {
+            c.is_ascii_punctuation()
+                .then_some('\\')
+                .into_iter()
+                .chain([c])
+        })
+        .collect()
 }
 
 /// Opens a chip's file.

@@ -34,7 +34,7 @@ impl ProjectView {
         let show_archived = self.model.read(cx).shows_archived();
         let archived = archived_count(app.tasks(), project);
         let shown = project_tasks(app.tasks(), project, show_archived);
-        let now = now_ms();
+        let now = now_ms(cx);
         let count = shown.len();
         let list = if shown.is_empty() {
             muted("No Tasks in this Project yet. New Task starts one.", cx).into_any_element()

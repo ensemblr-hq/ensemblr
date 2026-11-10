@@ -237,7 +237,7 @@ impl MainWindow {
         let app = self.app.read(cx);
         let selection = app.selection();
         let connected = app.connected();
-        let now = now_ms();
+        let now = now_ms(cx);
         let mut rows: Vec<AnyElement> = Vec::new();
         let new_here = group.is_none_or(|(_, new_here)| new_here);
         if new_here && matches!(selection, Some(Selection::NewAutomation(_))) {

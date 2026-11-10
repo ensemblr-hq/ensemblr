@@ -31,7 +31,7 @@ impl ProjectView {
     pub(super) fn automations_section(&self, cx: &Context<'_, Self>) -> AnyElement {
         let app = self.app.read(cx);
         let project = self.project(cx);
-        let now = now_ms();
+        let now = now_ms(cx);
         let shown = project_automations(app.automations(), project);
         let list = if shown.is_empty() {
             muted("No Automations run in this Project yet.", cx).into_any_element()

@@ -42,18 +42,31 @@ mod window_server {
     pub(crate) const fn connect(_: &Window, _: &mut App) {}
 
     /// Whether what is behind a window shows through, blurred: unless the
-    /// user asked macOS to reduce transparency.
-    pub(crate) fn available(_: &App) -> bool {
+    /// user asked macOS to reduce transparency. As [`refresh`] last saw it,
+    /// so a view that asks is drawn again when the answer changes.
+    pub(crate) fn available(cx: &App) -> bool {
+        cx.try_global::<Seen>()
+            .and_then(|seen| seen.0)
+            .unwrap_or_else(blurs)
+    }
+
+    /// Whether macOS blurs now, asked of the system.
+    fn blurs() -> bool {
         !NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency()
     }
 
-    /// Whether [`available`] changed since it was last asked here.
+    /// Whether [`available`] changed since it was last asked here. It runs
+    /// as each window draws, so it writes [`Seen`] only when the answer
+    /// changed: gpui-fast draws every view that read a global again after a
+    /// write, whatever was written.
     pub(crate) fn refresh(cx: &mut App) -> bool {
-        let now = available(cx);
-        let seen = cx.default_global::<Seen>();
-        let changed = seen.0.is_some_and(|before| before != now);
-        seen.0 = Some(now);
-        changed
+        let now = blurs();
+        let before = cx.try_global::<Seen>().and_then(|seen| seen.0);
+        if before == Some(now) {
+            return false;
+        }
+        cx.set_global(Seen(Some(now)));
+        before.is_some()
     }
 
     /// The blur behind one window: the whole of it, so there is no region to

@@ -370,14 +370,15 @@ fn configs(
         .into_iter()
         .map(|config| {
             let dark = config.mode.is_dark();
-            ThemeConfig {
-                highlight: highlight(dark)
-                    .or(config.highlight)
-                    .or_else(|| fallback(dark)),
-                font_family: font.cloned(),
-                mono_font_family: mono.cloned(),
-                ..config
-            }
+            // `ThemeConfig` is non-exhaustive from gpui-component 0.9, so it
+            // can't be rebuilt with `..config`.
+            let mut themed = config;
+            themed.highlight = highlight(dark)
+                .or(themed.highlight)
+                .or_else(|| fallback(dark));
+            themed.font_family = font.cloned();
+            themed.mono_font_family = mono.cloned();
+            themed
         })
         .collect()
 }

@@ -326,7 +326,11 @@ async fn an_mcp_server_that_fails_in_the_sandbox_leaves_one_notice_sending_the_u
     assert!(notices[0].contains("\"notes\""), "{}", notices[0]);
     assert!(notices[0].contains("sandbox.json"), "{}", notices[0]);
     assert!(notices[0].contains("Folder access"), "{}", notices[0]);
-    assert!(notices[0].contains("under Connectors"), "{}", notices[0]);
+    assert!(
+        notices[0].contains("Settings > Connectors"),
+        "{}",
+        notices[0]
+    );
     let remedies: Vec<&NoticeRemedy> = history
         .iter()
         .filter_map(|entry| match &entry.kind {

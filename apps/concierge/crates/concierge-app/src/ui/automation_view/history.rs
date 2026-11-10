@@ -36,7 +36,7 @@ impl AutomationView {
             Some(id) => {
                 let app = self.app.read(cx);
                 if app.automations().has_runs(id) {
-                    let rows = run_rows(app.automations().runs(id), app.tasks(), now_ms());
+                    let rows = run_rows(app.automations().runs(id), app.tasks(), now_ms(cx));
                     if rows.is_empty() {
                         muted(NO_RUNS, cx).into_any_element()
                     } else {

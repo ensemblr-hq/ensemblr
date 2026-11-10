@@ -97,10 +97,10 @@ impl AutomationView {
         let info = model.id().and_then(|id| app.automations().get(id));
         let enabled = info.is_none_or(|info| info.enabled);
         let command = terminal_command(&draft.name, model.id(), app.automations());
-        let line = trigger_line(draft, enabled, &command, utc_now(), &Local);
+        let line = trigger_line(draft, enabled, &command, utc_now(cx), &Local);
         let last = info
             .and_then(|info| info.last_run)
-            .map(|last| format!("Last Run {}", relative(last, now_ms())));
+            .map(|last| format!("Last Run {}", relative(last, now_ms(cx))));
         let name_error = model
             .field_error(Field::Name)
             .map(|error| error.to_string());

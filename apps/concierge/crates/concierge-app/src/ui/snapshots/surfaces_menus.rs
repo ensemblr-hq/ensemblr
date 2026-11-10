@@ -94,7 +94,8 @@ fn sidebar_scene(scene: Scene, mode: ThemeMode) -> Opened {
         Scene::TaskRow => opened.right_click(230., 421.),
         Scene::TaskRowMove => {
             opened.right_click(230., 421.);
-            opened.hover(300., 537.);
+            // Move to Project's middle, whether a row is 26 px or 1.625 rem.
+            opened.hover(300., 525.);
         }
         Scene::ProjectRow => opened.right_click(230., 251.),
         Scene::ProjectActions => {

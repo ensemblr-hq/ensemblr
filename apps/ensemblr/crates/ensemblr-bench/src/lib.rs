@@ -251,7 +251,7 @@ pub enum Budget {
     AppSwitchP99,
     /// The app's mean CPU in its busiest stream step: at most 60%.
     AppCpuLoad,
-    /// The app's peak RSS over its run: at most 400 MB.
+    /// The app's peak RSS over its run: at most 600 MB (ADR 0151).
     AppRssLoad,
     /// The app and the daemon together over the idle window: at most 1%.
     AppDaemonCpuIdle,
@@ -412,7 +412,7 @@ impl Budget {
             Self::AppTranscriptFirstPaint | Self::AppDiffOpenFirstPaint => 150.0,
             Self::AppSwitchP99 | Self::AppSettingsOpenP99 => 100.0,
             Self::AppCpuLoad => 60.0,
-            Self::AppRssLoad => 400.0,
+            Self::AppRssLoad => 600.0,
             Self::AppTerminalFramesHidden => 0.0,
             Self::AppCpuHiddenTerminals => 0.3,
         }

@@ -222,6 +222,11 @@ impl TerminalModel {
         self.link.as_ref().is_some_and(|link| link.pump.is_some())
     }
 
+    /// What the terminal was last fitted to, if anything.
+    pub(crate) const fn fitted(&self) -> Option<Fit> {
+        self.fit
+    }
+
     /// Shows it at `fit`: subscribes the first time, then asks the daemon
     /// to resize; new colours subscribe again, as the daemon takes them
     /// only then. Called from the view's prepaint, so at most once a frame.

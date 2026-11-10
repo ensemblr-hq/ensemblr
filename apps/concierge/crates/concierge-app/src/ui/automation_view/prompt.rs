@@ -139,7 +139,8 @@ impl AutomationView {
                             )
                             .child(
                                 TextView::markdown("automation-prompt-text", text)
-                                    .style(markdown::pane_style())
+                                    .style(markdown::pane_style(ensemblr_ui::type_ramp::READING))
+                                    .inline_code_style(markdown::inline_code())
                                     .markdown_extensions(markdown::pane_tables()),
                             ),
                     ),

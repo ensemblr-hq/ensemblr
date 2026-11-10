@@ -394,6 +394,15 @@ impl QuickPanel {
     }
 
     /// Notes how tall `part` was drawn, and draws again when it changed.
+    /// What `part` measured last.
+    const fn measure_of(&self, part: Part) -> Pixels {
+        match part {
+            Part::Above => self.measured.above,
+            Part::Answer => self.measured.answer,
+            Part::Hint => self.measured.hint,
+        }
+    }
+
     fn measured(&mut self, part: Part, height: Pixels, cx: &mut Context<'_, Self>) {
         let slot = match part {
             Part::Above => &mut self.measured.above,
@@ -412,9 +421,14 @@ impl QuickPanel {
         let view = cx.entity().downgrade();
         canvas(
             move |bounds, _, cx| {
-                let _gone = view.update(cx, |panel, cx| {
-                    panel.measured(part, bounds.size.height, cx);
-                });
+                // Read before writing: gpui-fast draws every view that read
+                // the panel again after it is updated, changed or not.
+                let height = bounds.size.height;
+                if let Some(view) = view.upgrade()
+                    && view.read(cx).measure_of(part) != height
+                {
+                    view.update(cx, |panel, cx| panel.measured(part, height, cx));
+                }
             },
             |_, (), _, _| {},
         )
