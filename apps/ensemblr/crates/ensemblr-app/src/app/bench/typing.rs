@@ -11,7 +11,7 @@ use gpui::base::Root;
 use gpui::{App, AppContext as _, AsyncApp, Entity, Keystroke, WindowHandle};
 
 use super::report::{Phase, Stats, Step};
-use super::{Frames, KEYS, count, monotonic_ns, ns_ms};
+use super::{Frames, KEYS, count, monotonic_ns, ns_ms, until};
 use crate::ui::chat::composer::ComposerView;
 use crate::ui::main_window::MainWindow;
 
@@ -24,6 +24,9 @@ const LINE: usize = 80;
 /// Long prefill can resize the field over two frames. It is fixture setup,
 /// so it must be on screen before the first measured key is dispatched.
 const PREFILL_SETTLE: Duration = Duration::from_millis(50);
+
+/// How long the chat tabs get to draw the open tab's composer.
+const COMPOSER_PATIENCE: Duration = Duration::from_secs(2);
 
 /// Plays `step`, a `ComposerTyping`.
 pub(super) async fn play(
@@ -49,7 +52,7 @@ pub(super) async fn play(
         cx.update_window(main.into(), |_, window, cx| act(window, cx))
             .map_err(|error| error.to_string())
     };
-    let composer = composer(main, cx)?;
+    let composer = composer(main, cx).await?;
     let draft = prefill(usize::try_from(*prefill_chars).unwrap_or(usize::MAX));
     let filled = Instant::now();
     in_window(cx, &|window, cx| {
@@ -110,16 +113,19 @@ pub(super) async fn play(
     })
 }
 
-/// The composer of the tab on screen.
-fn composer(main: WindowHandle<Root>, cx: &mut AsyncApp) -> Result<Entity<ComposerView>, String> {
-    cx.update(|cx| {
-        main.update(cx, |root, _, cx| {
-            let view = root.view().clone().downcast::<MainWindow>().ok()?;
-            let chat = view.read(cx).chat().clone();
-            chat.read(cx).composer().cloned()
-        })
+/// The composer of the tab on screen, once the chat tabs drew it: they
+/// make it as they render, so a tab opened since their last frame has none.
+async fn composer(
+    main: WindowHandle<Root>,
+    cx: &mut AsyncApp,
+) -> Result<Entity<ComposerView>, String> {
+    until(main, COMPOSER_PATIENCE, cx, |window, cx| {
+        let root = window.root::<Root>().flatten()?;
+        let view = root.read(cx).view().clone().downcast::<MainWindow>().ok()?;
+        let chat = view.read(cx).chat().clone();
+        chat.read(cx).composer().cloned()
     })
-    .map_err(|error| error.to_string())?
+    .await?
     .ok_or_else(|| "no composer is on screen".to_owned())
 }
 

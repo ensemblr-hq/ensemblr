@@ -315,6 +315,27 @@ async fn stream(
     })
 }
 
+/// What `ready` finds in `main` within `patience`, if it finds it. The
+/// window draws meanwhile, so what its next frame does has happened: the
+/// keyboard coming back after a blur, a view made in its parent's render.
+async fn until<T>(
+    main: WindowHandle<Root>,
+    patience: Duration,
+    cx: &mut AsyncApp,
+    ready: impl Fn(&mut gpui::Window, &mut App) -> Option<T>,
+) -> Result<Option<T>, String> {
+    let deadline = Instant::now() + patience;
+    loop {
+        let found = cx
+            .update_window(main.into(), |_, window, cx| ready(window, cx))
+            .map_err(|error| error.to_string())?;
+        if found.is_some() || Instant::now() > deadline {
+            return Ok(found);
+        }
+        cx.background_executor().timer(STARTING_POLL).await;
+    }
+}
+
 /// Waits `duration`, draining frames meanwhile.
 async fn wait(duration: Duration, frames: &mut Frames, cx: &mut AsyncApp) {
     let end = Instant::now() + duration;
