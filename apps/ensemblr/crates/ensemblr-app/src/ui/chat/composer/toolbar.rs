@@ -187,39 +187,45 @@ impl ComposerView {
             }))
     }
 
-    /// The gauge: Concierge's ring (`ensemblr_ui::context_ring`), which
-    /// fills with the context window and takes the accent, its share
-    /// beside it, once the window is mostly full; and its popover. It
-    /// shows only once there is usage (`shows_gauge`).
+    /// The gauge ([`gauge_popover`]), its popover open as the composer
+    /// keeps it. It shows only once there is usage (`shows_gauge`).
     fn gauge(&self, gauge: Gauge, cx: &Context<'_, Self>) -> impl IntoElement {
-        let share = gauge.usage.map(fullness);
-        let percent = share.map(percent);
-        let label = words::gauge(percent);
-        let meter = ensemblr_ui::context_ring::meter(
-            share.unwrap_or(0.),
-            percent.map(words::percent).unwrap_or_default(),
-            label.clone().into(),
-            cx,
-        );
-        ensemblr_ui::chrome::overlay(Popover::new("composer-gauge"), cx)
-            .anchor(Anchor::BottomRight)
-            .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
-            .trigger(
-                Button::new("composer-gauge-button")
-                    .ghost()
-                    .dense()
-                    .compact()
-                    .tip(Tip::new(label.clone()).rising())
-                    .accessibility_label(label)
-                    .child(meter),
-            )
+        gauge_popover(gauge, cx)
             .open(self.gauge_open)
             .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                 this.gauge_open = *open;
                 cx.notify();
             }))
-            .content(move |_, _, cx| gauge_panel(&gauge, cx))
     }
+}
+
+/// The gauge: Concierge's ring (`ensemblr_ui::context_ring`), which fills
+/// with the context window and takes the accent, its share beside it, once
+/// the window is mostly full; and its popover, which opens on its own
+/// unless the caller holds it open. A sub-agent's strip shows it too.
+pub(in crate::ui::chat) fn gauge_popover(gauge: Gauge, cx: &App) -> Popover {
+    let share = gauge.usage.map(fullness);
+    let percent = share.map(percent);
+    let label = words::gauge(percent);
+    let meter = ensemblr_ui::context_ring::meter(
+        share.unwrap_or(0.),
+        percent.map(words::percent).unwrap_or_default(),
+        label.clone().into(),
+        cx,
+    );
+    ensemblr_ui::chrome::overlay(Popover::new("composer-gauge"), cx)
+        .anchor(Anchor::BottomRight)
+        .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
+        .trigger(
+            Button::new("composer-gauge-button")
+                .ghost()
+                .dense()
+                .compact()
+                .tip(Tip::new(label.clone()).rising())
+                .accessibility_label(label)
+                .child(meter),
+        )
+        .content(move |_, _, cx| gauge_panel(&gauge, cx))
 }
 
 /// The gauge's popover: tokens used of the window and the share.

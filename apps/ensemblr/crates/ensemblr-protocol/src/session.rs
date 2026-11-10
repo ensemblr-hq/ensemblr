@@ -64,6 +64,12 @@ pub struct SessionSummary {
     /// recorded the time.
     #[serde(default)]
     pub closed_at: Option<i64>,
+    /// Where it sits in its delegation tree: 0 for an Orchestrator or a
+    /// chat the user opened, 1 for a Manager, 2 for a Leaf. A sub-agent's
+    /// tab has no composer until the user promotes it
+    /// (`Request::PromoteSession`).
+    #[serde(default)]
+    pub depth: u8,
 }
 
 impl SessionSummary {
@@ -91,6 +97,7 @@ impl SessionSummary {
             rank: String::new(),
             modes: SessionModes::OFF,
             closed_at: None,
+            depth: 0,
         }
     }
 }

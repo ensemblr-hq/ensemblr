@@ -164,6 +164,7 @@ pub(crate) const fn reason(reason: DisabledReason) -> &'static str {
         DisabledReason::NoChatTabs => "Works in a Workspace's Chat tabs.",
         DisabledReason::NoTurn => "No turn is running in this tab.",
         DisabledReason::NoClosedTab => "No tab was closed in this Workspace.",
+        DisabledReason::SubAgent => super::chat::sub_agent::NO_COMPOSER,
         DisabledReason::Terminal(reason) => super::terminals::reason(reason),
         DisabledReason::Review(reason) => super::review::reason(reason),
         DisabledReason::Sync(why) => super::sync::reason(why),

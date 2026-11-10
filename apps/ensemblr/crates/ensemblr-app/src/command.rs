@@ -849,6 +849,8 @@ pub(crate) enum DisabledReason {
     NoTurn,
     /// No chat tab of the shown Workspace was closed.
     NoClosedTab,
+    /// The open chat tab is a sub-agent's, which has no composer.
+    SubAgent,
     /// Why a terminal command can't run (phase 9, `terminals`).
     Terminal(terminals::TerminalReason),
     /// Why a review command can't run (phase 10).

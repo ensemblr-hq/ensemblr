@@ -1,9 +1,11 @@
 //! The requests that change a Session's record or stop it: stop the turn,
-//! close, reopen, move to another model or thinking level, rename, mark read. Each
+//! close, reopen, move to another model or thinking level, promote a
+//! sub-agent, rename, mark read. Each
 //! records its event and puts the change in the Session's summary; a
 //! running Session's Harness is told through its actor.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use ensemblr_base::ThinkingLevel;
 use ensemblr_core::events::WorkspaceEvent;
@@ -199,6 +201,58 @@ pub(super) async fn set_model(
     changed(shared, workspace, session, &event, |summary| {
         summary.model = model;
     })
+}
+
+/// The longest a promotion waits for a running Harness to let go before
+/// it answers.
+const RETIRE_WAIT: Duration = Duration::from_secs(5);
+
+/// How often a promotion looks whether the Harness has let go.
+const RETIRE_POLL: Duration = Duration::from_millis(50);
+
+/// `PromoteSession`: a sub-agent becomes an Orchestrator → `Session`.
+/// Recorded first, so whatever starts its Harness from here on gives it a
+/// root's token and playbook; a running Harness stops its turn, holds the
+/// queue and lets go, so the next message starts it again as a root. Only
+/// then does its summary say so, and its tab get a composer. The Session
+/// that spawned it no longer owns it. An Orchestrator answers as it is.
+pub(super) async fn promote(shared: &Arc<Shared>, session: SessionId) -> Result<Response, Failure> {
+    let (workspace, record) = open_record(shared, session)?;
+    let feed = shared
+        .live
+        .hub
+        .session(session)
+        .ok_or(Failure::UnknownSession { session })?;
+    if record.lineage.depth == 0 {
+        return Ok(Response::Session {
+            summary: feed.summary(),
+        });
+    }
+    let event = WorkspaceEvent::SessionPromoted { session };
+    workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+    retire(shared, session).await;
+    feed.update_summary(&shared.live.hub, |summary| summary.depth = 0);
+    Ok(Response::Session {
+        summary: feed.summary(),
+    })
+}
+
+/// Lets `session`'s Harness go, if it runs: its turn stopped first.
+async fn retire(shared: &Shared, session: SessionId) {
+    let Some(commands) = shared.sessions.commands(session) else {
+        return;
+    };
+    if let Err(failure) = super::command(session, &commands, |done| Command::Retire { done }).await
+    {
+        // A Harness that can't be told is ending already.
+        tracing::warn!(%session, ?failure, "couldn't stop a promoted Session's turn");
+        return;
+    }
+    // shortcut: polls for the actor's end, bounded; a Harness that never ends its stopped turn keeps a sub-agent's token until it does.
+    let deadline = tokio::time::Instant::now() + RETIRE_WAIT;
+    while shared.sessions.commands(session).is_some() && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(RETIRE_POLL).await;
+    }
 }
 
 /// `SetSessionThinking` → `Session`. A running Harness is told a level;

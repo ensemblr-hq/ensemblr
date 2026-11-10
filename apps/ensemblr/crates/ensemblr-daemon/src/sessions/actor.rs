@@ -95,6 +95,10 @@ pub(crate) enum Command {
     /// Phase 12's `close_tab`: stop now if no turn runs (`true`), else
     /// show closed, let the turn finish and stop then (`false`).
     CloseWhenIdle { done: oneshot::Sender<bool> },
+    /// A promotion: stop the turn that runs and hold the queue, then let
+    /// the Harness go once the turn has ended, so the next message starts
+    /// it again with the Session's lineage as it is now.
+    Retire { done: Reply<()> },
     /// Phase 12's `ask_user_question`: Questions in the question slot,
     /// answered through `reply`.
     Ask {
@@ -157,7 +161,12 @@ pub(crate) fn spawn(
         resumable: spawn.resumable,
         unkept: Vec::new(),
     };
-    let actor = Actor { session, out, gate };
+    let actor = Actor {
+        session,
+        out,
+        gate,
+        retiring: false,
+    };
     actor.detail(spawn.can_branch);
     crate::connectors::starting(shared, spawn.id, spawn.harness, &spawn.worktree);
     let id = spawn.id;
@@ -180,6 +189,8 @@ pub(super) struct Actor {
     pub(super) session: HarnessSession,
     pub(super) out: Publisher,
     pub(super) gate: Gate,
+    /// It lets its Harness go once no turn runs (`Command::Retire`).
+    retiring: bool,
 }
 
 /// Everything the actor keeps but its Harness session and its gate.
@@ -261,6 +272,9 @@ impl Actor {
             }
             if self.gate.closing && !self.out.turn_open {
                 break Ending::Finished(None);
+            }
+            if self.retiring && !self.out.turn_open {
+                break Ending::Dropped;
             }
         };
         let Self {
@@ -345,6 +359,11 @@ impl Actor {
             Command::Brief { text, done } => {
                 self.brief(&text).await;
                 let _gone = done.send(Ok(()));
+            }
+            Command::Retire { done } => {
+                let stopped = self.interrupt().await;
+                self.retiring = stopped.is_ok();
+                let _gone = done.send(stopped);
             }
             Command::CloseWhenIdle { done } => {
                 self.gate.closing = true;

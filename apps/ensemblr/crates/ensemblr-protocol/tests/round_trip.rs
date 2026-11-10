@@ -89,6 +89,7 @@ fn session_summary(state: SessionState) -> SessionSummary {
         unread: 2,
         last_line: "Reading the module".to_owned(),
         queued: 1,
+        depth: 1,
         context: Some(ContextUsage {
             used: 12_000,
             window: 200_000,

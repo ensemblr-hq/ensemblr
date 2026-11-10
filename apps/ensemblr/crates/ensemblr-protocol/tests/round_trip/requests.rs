@@ -36,6 +36,7 @@ tag_fn! {
         Request::BranchSession { .. } => "branch_session",
         Request::SetSessionModel { .. } => "set_session_model",
         Request::SetSessionThinking { .. } => "set_session_thinking",
+        Request::PromoteSession { .. } => "promote_session",
         Request::RenameSession { .. } => "rename_session",
         Request::MarkRead { .. } => "mark_read",
         Request::AnswerApproval { .. } => "answer_approval",
@@ -189,6 +190,7 @@ fn every_phase_6_request_reads_back_as_it_was_written() {
                 session: session(),
                 thinking: Some(ThinkingLevel::Max),
             },
+            Request::PromoteSession { session: session() },
             Request::RenameSession {
                 session: session(),
                 name: "Parser".to_owned(),

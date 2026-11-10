@@ -222,10 +222,10 @@ impl ConfigModel {
         .detach();
     }
 
-    /// `id`'s list of strings as shown: the change on its way, else the
-    /// daemon's; empty before either.
-    pub(crate) fn strings(&self, id: SettingId) -> Vec<String> {
-        let value = match self.changes.get(&id) {
+    /// `id`'s value as shown: the change on its way, else the daemon's;
+    /// `None` before either, or for a change that removes it.
+    pub(crate) fn value(&self, id: SettingId) -> Option<Value> {
+        match self.changes.get(&id) {
             Some(change) => change.value.clone(),
             None => self.snapshot().and_then(|snapshot| {
                 snapshot
@@ -234,8 +234,13 @@ impl ConfigModel {
                     .find(|resolved| resolved.id == id)
                     .map(|resolved| resolved.value.clone())
             }),
-        };
-        value
+        }
+    }
+
+    /// `id`'s list of strings as shown: the change on its way, else the
+    /// daemon's; empty before either.
+    pub(crate) fn strings(&self, id: SettingId) -> Vec<String> {
+        self.value(id)
             .as_ref()
             .and_then(Value::as_array)
             .map(|items| {

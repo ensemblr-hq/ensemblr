@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::plan::{PlanRecord, PlanState};
 use ensemblr_policy::brief::{
-    BriefFacts, Mechanism, compose_turn, delivery_block, preamble, switched_block,
+    BriefFacts, Mechanism, compose_turn, delivery_block, on_request_block, preamble, switched_block,
 };
 use ensemblr_policy::{Role, Spelling};
 
@@ -355,4 +355,33 @@ fn a_mode_switched_on_mid_turn_brings_its_blocks_and_says_they_hold_now() {
         child.contains("the delivery loop is theirs"),
         "a sub-agent gets its own body: {child}"
     );
+}
+
+#[test]
+fn only_a_root_that_isnt_afk_is_told_to_delegate_only_when_asked() {
+    let root = on_request_block(&facts(SessionModes::OFF, Role::Root, Mechanism::Ensemblr));
+    let root = root.unwrap_or_default();
+    assert!(root.contains("When asked"), "{root}");
+    assert!(root.contains("`ensemblr_start_conversation`"), "{root}");
+    assert!(
+        !root.contains("{how}") && !root.contains("{tool:"),
+        "{root}"
+    );
+
+    let native = on_request_block(&facts(SessionModes::OFF, Role::Root, Mechanism::Native));
+    let native = native.unwrap_or_default();
+    assert!(native.contains("own sub-agent tool"), "{native}");
+    assert!(!native.contains("ensemblr_"), "{native}");
+
+    for (modes, role) in [
+        (AFK, Role::Root),
+        (SessionModes::OFF, Role::Manager),
+        (SessionModes::OFF, Role::Leaf),
+    ] {
+        assert_eq!(
+            on_request_block(&facts(modes, role, Mechanism::Ensemblr)),
+            None,
+            "{role:?}"
+        );
+    }
 }

@@ -9,11 +9,13 @@
 //!   latest control; its `row` and `empty` modules are B's;
 //! - `attention` (B): the approval and question cards;
 //! - `composer` (C): the composer;
+//! - `sub_agent`: the read-only strip in a sub-agent's composer's place;
 //! - `tabs` (C): the tab strip.
 
 pub(crate) mod attachment;
 pub(crate) mod attention;
 pub(crate) mod composer;
+mod sub_agent;
 pub(crate) mod tabs;
 pub(crate) mod timeline;
 pub(crate) mod view;

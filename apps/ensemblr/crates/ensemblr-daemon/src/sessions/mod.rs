@@ -299,6 +299,7 @@ async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Resp
         Request::SetSessionThinking { session, thinking } => {
             edit::set_thinking(shared, session, thinking).await
         }
+        Request::PromoteSession { session } => edit::promote(shared, session).await,
         Request::RenameSession { session, name } => edit::rename(shared, session, &name),
         Request::MarkRead { session } => edit::mark_read(shared, session).await,
         Request::AnswerApproval {

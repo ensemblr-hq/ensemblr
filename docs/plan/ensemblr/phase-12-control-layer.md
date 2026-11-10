@@ -3,7 +3,7 @@
 - Linear: [TSC-324](https://linear.app/theswisscheese/issue/TSC-324)
 - Milestone: M4 Agents and control
 - Depends on: [phase 6](phase-06-agent-sessions.md), [phase 9](phase-09-terminals.md)
-- ADRs: 0104, 0105, 0107, 0108, 0110, 0111, 0121, 0122
+- ADRs: 0104, 0105, 0107, 0108, 0110, 0111, 0121, 0122, 0157
 - Ensemblr 0.2 ADRs, read for behaviour only: 0040, 0049, 0053, 0059, 0069, 0075, 0080, 0085
 - Crates: `ensemblr-control` (new, in `apps/ensemblr/crates/`), `ensemblr-policy`, `ensemblr-daemon`, `ensemblr-protocol`; assets for the Pi extension, the `ensemblr` skill and the playbooks
 
@@ -58,6 +58,11 @@ Agents drive Ensemblr through the same tools they use today, from all three Harn
   - Content: the roles (Sage, Coder, Builder, Grunt, Explorer), when to delegate, how to ask questions, the role playbook, and the per-turn preamble.
   - Delivery: Claude Code gets them through `--plugin-dir` and a system prompt append; Codex through MCP `instructions`; Pi through `--skill`.
   - Nothing is installed into the user's own setup (Ensemblr 0.2 ADR 0053).
+- **Sub-agents the user watches, and can take over** (ADR 0157, added after review).
+  - A Manager's or a Leaf's tab has no composer: a read-only strip shows its model, thinking level and context. Promote to Orchestrator (`Request::PromoteSession`) stops its turn, restarts its Harness as a root on the next message, and gives the tab its composer.
+  - `send_follow_up` skips the target's queue: a running turn takes it as a steer.
+  - No lifetime cap on a tree's spawns unless config.json sets one; the depth and 10 spawns a minute still hold. Managers are told to use Leaves.
+  - The Delegation settings take effect in Settings → Models: cross-Harness delegation, a model picker per advisory role, and Agents delegate "When asked", a per-turn block for a root that isn't AFK.
 - **Benchmark.** 50 fake agents each call a read tool once a second. Read dispatch takes under 5 ms at p99, and the app's frame budget holds.
 
 ## Done when

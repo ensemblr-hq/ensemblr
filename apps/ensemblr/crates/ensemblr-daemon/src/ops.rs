@@ -86,6 +86,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::BranchSession { .. }
         | Request::SetSessionModel { .. }
         | Request::SetSessionThinking { .. }
+        | Request::PromoteSession { .. }
         | Request::RenameSession { .. }
         | Request::MarkRead { .. }
         | Request::AnswerApproval { .. }

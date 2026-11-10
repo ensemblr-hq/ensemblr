@@ -20,6 +20,9 @@ mod picker;
 mod toolbar;
 mod voice;
 
+pub(super) use picker::label as model_label;
+pub(super) use toolbar::gauge_popover;
+
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
@@ -98,8 +101,8 @@ struct Facts {
 
 /// What the gauge and its popover say.
 #[derive(Debug, Clone, Default, PartialEq)]
-struct Gauge {
-    usage: Option<ContextUsage>,
+pub(super) struct Gauge {
+    pub(super) usage: Option<ContextUsage>,
 }
 
 /// One tab's composer.

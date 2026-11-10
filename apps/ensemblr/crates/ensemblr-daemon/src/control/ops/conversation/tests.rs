@@ -32,6 +32,8 @@ use crate::config::Config;
 use crate::shared::Shared;
 use crate::{ops, sessions, spawn, workspaces};
 
+mod delegation;
+
 const PATIENCE: Duration = Duration::from_secs(30);
 
 /// How much faster than real time the fake plays: `long`'s pause lasts a

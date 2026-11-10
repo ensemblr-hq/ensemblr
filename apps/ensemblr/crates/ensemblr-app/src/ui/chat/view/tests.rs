@@ -3,6 +3,7 @@
 //! reads, and what the tabs keep meanwhile.
 
 mod close;
+mod sub_agent;
 
 use std::cell::RefCell;
 use std::rc::Rc;

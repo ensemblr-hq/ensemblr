@@ -8,7 +8,9 @@
 //!   the caret opens;
 //! - `draft` (C): a tab's draft;
 //! - `tabs` (C): a Workspace's tabs: their order, what fits the strip,
-//!   going to one.
+//!   going to one;
+//! - `sub_agent`: whether a tab takes messages, which a sub-agent's
+//!   doesn't until it is promoted.
 //!
 //! The types here are what the parts share. [`ChatTabs`] is the app's own
 //! state of every Workspace's tabs, kept in `AppState` (Concierge ADR 0043,
@@ -23,6 +25,7 @@ pub(crate) mod draft;
 pub(crate) mod echo;
 pub(crate) mod failure;
 pub(crate) mod previews;
+pub(crate) mod sub_agent;
 pub(crate) mod tabs;
 pub(crate) mod timeline;
 
@@ -180,6 +183,9 @@ pub(crate) struct ChatCtx {
     pub(crate) running: bool,
     /// A tab of it was closed: Reopen Closed Tab brings one back.
     pub(crate) closed: bool,
+    /// The open tab is a sub-agent's: it has no composer to send from
+    /// (`sub_agent`).
+    pub(crate) sub_agent: bool,
 }
 
 impl ChatCtx {
@@ -203,10 +209,12 @@ impl ChatCtx {
         };
         let closed =
             workspace.is_some_and(|workspace| !closed::closed(store, tabs, workspace).is_empty());
+        let sub_agent = active.is_some_and(|tab| !sub_agent::shows_composer(tab, store));
         Self {
             active,
             running,
             closed,
+            sub_agent,
         }
     }
 }
