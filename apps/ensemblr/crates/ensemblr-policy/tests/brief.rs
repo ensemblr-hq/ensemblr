@@ -8,7 +8,9 @@ use std::path::PathBuf;
 
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::plan::{PlanRecord, PlanState};
-use ensemblr_policy::brief::{BriefFacts, Mechanism, compose_turn, delivery_block, preamble};
+use ensemblr_policy::brief::{
+    BriefFacts, Mechanism, compose_turn, delivery_block, preamble, switched_block,
+};
 use ensemblr_policy::{Role, Spelling};
 
 /// Phase 12's 54 MCP tools less ADR 0141's three, `ensemblr_<op>` without
@@ -325,5 +327,32 @@ fn each_block_speaks_only_when_it_holds_in_order() {
     assert!(
         !preamble(&both).unwrap().contains("AFK is on"),
         "both on is Plan Mode"
+    );
+}
+
+#[test]
+fn a_mode_switched_on_mid_turn_brings_its_blocks_and_says_they_hold_now() {
+    assert_eq!(
+        switched_block(&facts(SessionModes::OFF, Role::Root, Mechanism::Native)),
+        None
+    );
+
+    let away = switched_block(&facts(AFK, Role::Root, Mechanism::Ensemblr)).unwrap();
+    assert!(away.starts_with("The user switched this mode on while you were working."));
+    assert!(away.contains("AFK is on"), "{away}");
+    assert!(
+        away.contains("open pull request"),
+        "the delivery loop: {away}"
+    );
+    assert!(!away.contains("Plan Mode is on"));
+
+    let planning = switched_block(&facts(PLAN, Role::Root, Mechanism::Native)).unwrap();
+    assert!(planning.contains("Plan Mode is on"), "{planning}");
+    assert!(!planning.contains("AFK"));
+
+    let child = switched_block(&facts(AFK, Role::Leaf, Mechanism::Native)).unwrap();
+    assert!(
+        child.contains("the delivery loop is theirs"),
+        "a sub-agent gets its own body: {child}"
     );
 }

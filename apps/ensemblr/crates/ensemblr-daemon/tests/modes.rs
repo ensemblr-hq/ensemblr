@@ -65,14 +65,14 @@ async fn toggling_one_mode_turns_the_other_off() {
     let changed: Vec<_> = notices(&follow.view.entries)
         .into_iter()
         .filter_map(|notice| match notice {
-            SessionNotice::ModesChanged { modes } => Some(modes),
+            SessionNotice::ModesChanged { modes, before } => Some((before, modes)),
             _ => None,
         })
         .collect();
     assert_eq!(
         changed,
-        [planning, away, off],
-        "a change that changes nothing isn't noted"
+        [(SessionModes::OFF, planning), (planning, away), (away, off)],
+        "each notes what it changed from; a change that changes nothing isn't noted"
     );
     world.shutdown().await;
 }
@@ -95,7 +95,7 @@ async fn a_planning_workspace_gets_a_provisional_name() {
     })
     .await;
     assert!(
-        named.branch.as_str().contains("plan-the-parser"),
+        named.branch.as_str().contains("plan-parser-rewrite"),
         "{}",
         named.branch
     );

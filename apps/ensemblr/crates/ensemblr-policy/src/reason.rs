@@ -32,11 +32,13 @@ pub const AFK_QUESTION: &str = "The user is away (AFK is on), so Ensemblr won't 
      to them. Decide it yourself: take the most defensible reading, act on it, and list the \
      assumption in your final message under a heading **Assumptions**. Don't ask again.";
 
-/// A write outside the Workspace, or another always-ask action, while AFK
-/// is on: refused rather than approved or left waiting (Q4).
-pub const AFK_OUTSIDE: &str = "The user is away (AFK is on), and this needs their confirmation: \
-     it writes outside the workspace or changes the app's settings. Ensemblr refused it. Leave \
-     it for the user and say so in your report.";
+/// A write outside the Workspace while AFK is on: refused rather than
+/// approved or left waiting (Q4), pointing a scratch file at `.context/`.
+pub const AFK_OUTSIDE: &str = "The user is away (AFK is on), and this writes outside the \
+     workspace, which needs their confirmation, so Ensemblr refused it. Put a scratch file \
+     (notes, a log, a script, output to keep) under the workspace's `.context/` folder instead \
+     of `/tmp`: git ignores it and nothing needs confirming. If the change belongs outside the \
+     workspace, leave it for the user and say so in your report.";
 
 /// AFK's history deny list.
 pub const AFK_HISTORY: &str = "AFK never merges, rewrites published history, or answers review \

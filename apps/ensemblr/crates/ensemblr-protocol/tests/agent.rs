@@ -306,6 +306,7 @@ fn every_phase_11_notice_reads_back_under_its_code() {
                     plan: true,
                     afk: false,
                 },
+                before: SessionModes::OFF,
             },
             "modes_changed",
         ),
