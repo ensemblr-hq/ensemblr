@@ -267,6 +267,14 @@ fn row_actions_sit_inside_their_rows(cx: &mut TestAppContext) {
                 inside(add, header),
                 "at {width}x{height}, Project {id}'s + {add:?} leaves its header {header:?}"
             );
+            for what in ["settings", "create-from"] {
+                let action = ensemblr_ui::probe::bounds(&format!("project-{what}-{id}"))
+                    .unwrap_or_else(|| panic!("Project {id}'s {what} draws"));
+                assert!(
+                    inside(action, header) && action.right() <= add.left(),
+                    "at {width}x{height}, Project {id}'s {what} {action:?} leaves its header {header:?} or overlaps its + {add:?}"
+                );
+            }
         }
         assert!(headers >= 1, "at {width}x{height} no Project header drew");
         window.update(|window, _| window.remove_window());
@@ -419,6 +427,38 @@ fn a_projects_plus_sits_inside_its_header_evenly(cx: &mut TestAppContext) {
     assert_eq!(plus.top() - header.top(), inset);
     assert_eq!(header.bottom() - plus.bottom(), inset);
     assert_eq!(header.right() - plus.right(), inset);
+}
+
+/// A Project header's settings button shows that Project's Repository
+/// settings, and the click stays with the button: the header doesn't fold.
+#[gpui::test]
+fn a_projects_settings_button_opens_its_repository_settings(cx: &mut TestAppContext) {
+    use crate::model::workspaces::testing::project_id;
+    let (app, sidebar) = sidebar(cx);
+    let layout = sidebar.read_with(cx, |sidebar, _| sidebar.layout.clone());
+    let (_, window) = cx.add_window_view(move |_, _| SidebarHost(sidebar));
+    window.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    let id = project_id(1);
+    let gear: &'static str = format!("project-settings-{id}").leak();
+    let at = window
+        .debug_bounds(gear)
+        .expect("its settings button draws")
+        .center();
+
+    window.simulate_click(at, gpui::Modifiers::none());
+    window.run_until_parked();
+
+    let route = crate::model::settings::Route {
+        pane: ensemblr_core::setup::SettingsPane::RepoEnvironment,
+        project: Some(id),
+    };
+    assert_eq!(
+        app.read_with(cx, |app, _| app.view()),
+        crate::model::View::Settings(route)
+    );
+    assert!(!is_folded(&layout, cx), "the header keeps its fold");
 }
 
 /// A sidebar drawn in a window over two Projects: Workspaces 1, 2 and 3

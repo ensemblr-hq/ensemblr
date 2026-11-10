@@ -355,8 +355,9 @@ fn project_mark(
 }
 
 /// A Project's header: its mark ([`project_mark`]), its name, its count
-/// while folded over some Workspaces, and +, which makes a Workspace in
-/// this Project and says so. A click
+/// while folded over some Workspaces, Repository settings and Create
+/// Workspace from… while hovered ([`super::header_actions`]), and +, which
+/// makes a Workspace in this Project and says so. A click
 /// folds it, a right click opens its menu, dragging it orders the
 /// Projects.
 fn project_header(
@@ -367,6 +368,8 @@ fn project_header(
     let (id, ix, count) = (facts.id, facts.ix, facts.count);
     let group = SharedString::from(format!("project-{id}"));
     let mark = project_mark(sidebar, &facts, group.clone(), cx);
+    let actions =
+        super::header_actions::actions(&sidebar.app, id, (&group, facts.keyboard), hover_fill(cx));
     let app = sidebar.app.read(cx);
     let name: SharedString = app
         .store()
@@ -390,7 +393,11 @@ fn project_header(
         .probe(group.clone())
         .group(group)
         .cursor_pointer()
-        .when(targeted, |header| header.bg(hover_fill(cx)))
+        // The keyboard's header takes the pointer's fill, which its actions
+        // sit on, as a Workspace row does.
+        .when(targeted || facts.keyboard, |header| {
+            header.bg(hover_fill(cx))
+        })
         .hover(|style| style.bg(hover_fill(cx)))
         .child(mark)
         .child(div().flex_1().min_w_0().truncate().child(name.clone()))
@@ -406,6 +413,7 @@ fn project_header(
                     .child(count.to_string()),
             )
         })
+        .child(actions)
         .child(
             div()
                 .id(ElementId::from(SharedString::from(format!(
