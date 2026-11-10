@@ -5,7 +5,9 @@
 //! wrapped pieces replace the hint once measured. The gutter stays put
 //! while the text scrolls sideways, each split column on its own; split pairs
 //! old and new from 900 px; wrap cuts by columns; File mode is the whole
-//! file. A Markdown file shows its preview unless Source is on.
+//! file. A Markdown file shows its preview unless Source is on; a picture
+//! file shows its picture, an SVG's text with Source on, and a binary
+//! picture's diff the worktree's picture.
 //!
 //! Phase 8's tab strip hosts one for each preview tab
 //! ([`CodeSurface::new`]); the snapshots build one from a fixture document.
@@ -21,9 +23,9 @@ use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable, Font,
-    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    ParentElement as _, Pixels, Point, Render, ScrollDelta, ScrollEvent, Styled as _, Subscription,
-    Window, canvas, div, list, px, relative,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ObjectFit,
+    ParentElement as _, Pixels, Point, Render, ScrollDelta, ScrollEvent, Styled as _,
+    StyledImage as _, Subscription, Window, canvas, div, img, list, px, relative,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::{Icon, IconName, h_flex, v_flex};
@@ -352,10 +354,16 @@ impl CodeSurface {
         match doc.content() {
             Content::Loading => return parts::quiet(words::LOADING, cx).pt_3().into_any_element(),
             Content::Failed(why) => return parts::quiet(why.clone(), cx).pt_3().into_any_element(),
-            Content::File { .. } if language::is_markdown(&doc.title()) && !prefs.source => {
-                return markdown_preview::preview(&self.review, doc, cx);
-            }
             _ => {}
+        }
+        if let Some(path) = doc.shown_picture(prefs.source) {
+            return picture(path);
+        }
+        if matches!(doc.content(), Content::File { .. })
+            && language::is_markdown(&doc.title())
+            && !prefs.source
+        {
+            return markdown_preview::preview(&self.review, doc, cx);
         }
         if doc.rows().is_empty() {
             let empty = if doc.content_is_diff() {
@@ -367,6 +375,30 @@ impl CodeSurface {
         }
         self.rows(window, cx)
     }
+}
+
+/// The picture at `path`, centred in the body, shrunk to fit it and
+/// never grown. Placed absolutely, so the box is the body's whatever the
+/// picture's shape: in the flow taffy would make it at least its width
+/// over the picture's ratio tall (`docs/gpui.md` §Images).
+fn picture(path: &std::path::Path) -> AnyElement {
+    div()
+        .debug_selector(|| "surface-picture".to_owned())
+        .flex_1()
+        .min_h_0()
+        .size_full()
+        .p_4()
+        .child(
+            div().relative().size_full().child(
+                img(path.to_path_buf())
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .object_fit(ObjectFit::ScaleDown),
+            ),
+        )
+        .into_any_element()
 }
 
 /// How wide one side's text area is.

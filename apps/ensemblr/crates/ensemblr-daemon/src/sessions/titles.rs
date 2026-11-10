@@ -45,13 +45,15 @@ struct Ask {
 }
 
 /// Titles `session` from its first message `text` in the background,
-/// replacing `provisional`, the first-line name it has now.
+/// replacing `provisional`, the first-line name it has now. With
+/// `names_workspace`, the title names the Workspace too (ADR 0152).
 pub(super) fn generate(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     session: SessionId,
     text: &str,
     provisional: String,
+    names_workspace: bool,
 ) {
     let asks = asks(shared, workspace, session);
     if asks.is_empty() {
@@ -66,6 +68,12 @@ pub(super) fn generate(
             match ask_once(&shared, &ask, &prompt).await {
                 Ok(name) => {
                     super::naming::rename_if(&shared, workspace, session, &provisional, &name);
+                    if names_workspace
+                        && let Err(failure) =
+                            crate::workspaces::retitle(&shared, workspace, &name).await
+                    {
+                        tracing::warn!(%workspace, ?failure, "couldn't name a Workspace from its title");
+                    }
                     return;
                 }
                 Err(why) => tracing::warn!(

@@ -14,7 +14,7 @@ mod load;
 
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_client::{ConflictKind, FileDiff, FileRef, TextAnswer, TextMeta};
@@ -150,6 +150,8 @@ pub(crate) struct CodeDoc {
     markers: Option<Lines>,
     /// File mode shows those markers in place of the diff.
     showing_markers: bool,
+    /// A picture file's place on this Machine, as the daemon resolved it.
+    picture: Option<PathBuf>,
     tasks: Vec<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -187,6 +189,7 @@ impl CodeDoc {
             retried: false,
             markers: None,
             showing_markers: false,
+            picture: None,
             tasks: Vec::new(),
             _subscriptions: subscriptions,
         };
@@ -208,6 +211,13 @@ impl CodeDoc {
         doc.tasks.clear();
         doc.receive(content, cx);
         doc
+    }
+
+    /// Draws the picture at `path`: snapshots' and view tests' way to a
+    /// picture without a daemon.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn set_picture(&mut self, path: PathBuf) {
+        self.picture = Some(path);
     }
 
     /// Its Workspace.
@@ -247,6 +257,21 @@ impl CodeDoc {
     /// Whether it shows a diff, two sides, rather than a file.
     pub(crate) const fn content_is_diff(&self) -> bool {
         matches!(self.content, Content::Diff { .. })
+    }
+
+    /// Whether it is a picture file with text too, an SVG: it shows the
+    /// picture or, with Source on, the text.
+    pub(crate) fn picture_has_source(&self) -> bool {
+        self.picture.is_some() && self.lines(Side::New).is_some()
+    }
+
+    /// The picture the body draws in place of rows: a picture file's,
+    /// unless it has text and `source` asks for that.
+    pub(crate) fn shown_picture(&self, source: bool) -> Option<&Path> {
+        if source && self.picture_has_source() {
+            return None;
+        }
+        self.picture.as_deref()
     }
 
     /// The rows, as laid out.
