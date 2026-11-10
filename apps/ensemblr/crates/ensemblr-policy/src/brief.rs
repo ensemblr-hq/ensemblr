@@ -22,6 +22,10 @@
 //! - [`restored_block`]: the user restored the workspace's files to
 //!   before turn N. Once.
 //!
+//! [`switched_block`] is the one block sent mid-turn: Plan Mode's or AFK's
+//! blocks when the user switches that mode on while a turn runs, which
+//! the daemon steers into the turn.
+//!
 //! A brief that can't be built is sent empty: enforcement never depends on
 //! it (Ensemblr 0.2 ADR 0044 §2).
 
@@ -169,6 +173,24 @@ pub fn delivery_block(facts: &BriefFacts<'_>) -> Option<String> {
         Role::Manager | Role::Leaf => render(DELIVERY_SUB_AGENT, facts.spelling),
     })
 }
+
+/// What a turn that runs is told when the user switches Plan Mode or AFK
+/// on during it: the blocks of the modes on now, after a line saying they
+/// hold from here on. The preamble rides only on a turn's start, so a run
+/// the user left mid-turn would otherwise finish without them. `None` with
+/// both off.
+#[must_use]
+pub fn switched_block(facts: &BriefFacts<'_>) -> Option<String> {
+    let blocks: Vec<String> = [plan_block, afk_block, delivery_block]
+        .iter()
+        .filter_map(|block| block(facts))
+        .collect();
+    (!blocks.is_empty()).then(|| format!("{SWITCHED}\n\n{}", blocks.join("\n\n")))
+}
+
+/// What opens [`switched_block`].
+const SWITCHED: &str = "The user switched this mode on while you were working. It holds from \
+                        now on, for the work in hand, not only for their next message.";
 
 /// The linked directories' block, every turn while there are some.
 #[must_use]

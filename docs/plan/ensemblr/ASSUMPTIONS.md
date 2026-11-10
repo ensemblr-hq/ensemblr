@@ -19,6 +19,12 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-10 · A mode switched on mid-turn reaches the turn (TSC-323)
+- **Decision:** When the user switches AFK or Plan Mode on while a turn runs, the daemon steers that mode's blocks into the turn (`ensemblr_policy::brief::switched_block`), after a line saying they hold for the work in hand. Switching a mode off sends nothing, and so does switching one on while no turn runs: the next turn's preamble carries it, as before.
+- **Why:** in the Workspace `short-names` the user switched AFK on mid-turn, right after answering a question. The blocks rode only on a turn's start, so the agent finished that turn without the delivery loop (no review, no commit, no pull request) until the user typed "Create PR". Ensemblr 0.2's ADR 0060 has the gate read the mode live, which the gate here already does, and says nothing about telling a turn that runs. The other option, a queued follow-up turn, would add a turn the user never sent. A Harness that can't take a Steer at that moment (Codex in some turns) gets the blocks at its next turn.
+- **How to undo:** drop `tell_turn` in `apps/ensemblr/crates/ensemblr-daemon/src/sessions/modes.rs`, `Command::Brief` and `Actor::brief` in `sessions/actor.rs`, and `switched_block` in `ensemblr-policy`. About twenty minutes.
+- **ADR:** none.
+
 ### 2026-11-10 · Colourful file type icons (TSC-312)
 - **Decision:** File type icons are Material Icon Theme's (MIT), logos included, drawn in their own colours in both apps, in place of ADR 0146's muted Lucide glyphs.
 - **Why:** the owner asked for a more colourful pack like Ensemblr 0.2's and was away. 0.2's tree looks like vscode-icons, whose icons are CC BY-SA and whose brand icons have terms it doesn't list; Material is MIT throughout and close to that look. Showing a technology's logo beside its own files is how every editor's file icons use those marks; ADR 0146 asked for each mark's policy to be checked, and that wasn't done one by one.

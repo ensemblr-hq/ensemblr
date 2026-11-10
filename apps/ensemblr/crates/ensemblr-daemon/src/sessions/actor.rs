@@ -89,6 +89,9 @@ pub(crate) enum Command {
         entries: Vec<EntryKind>,
         done: Reply<()>,
     },
+    /// Phase 11: the blocks of a mode the user switched on mid-turn
+    /// (`ensemblr_policy::brief::switched_block`), for the turn that runs.
+    Brief { text: String, done: Reply<()> },
     /// Phase 12's `close_tab`: stop now if no turn runs (`true`), else
     /// show closed, let the turn finish and stop then (`false`).
     CloseWhenIdle { done: oneshot::Sender<bool> },
@@ -339,6 +342,10 @@ impl Actor {
                 self.record_entries(entries).await;
                 let _gone = done.send(Ok(()));
             }
+            Command::Brief { text, done } => {
+                self.brief(&text).await;
+                let _gone = done.send(Ok(()));
+            }
             Command::CloseWhenIdle { done } => {
                 self.gate.closing = true;
                 self.publish_gate();
@@ -466,6 +473,21 @@ impl Actor {
                     session: self.out.id,
                 })
             }
+        }
+    }
+
+    /// Steers `text`, a mode's blocks, into the turn that runs, set apart as
+    /// a preamble; the timeline has the mode change's notice already. With
+    /// no turn running nothing is sent: the next turn's preamble has them.
+    /// A Harness that can't take it now gets it at the next turn the same
+    /// way.
+    async fn brief(&mut self, text: &str) {
+        if !self.out.turn_open {
+            return;
+        }
+        let text = ensemblr_policy::brief::compose_turn(Some(text), "");
+        if let Err(error) = self.session.steer(&text).await {
+            tracing::info!(session = %self.out.id, %error, "a mode change waits for the next turn");
         }
     }
 

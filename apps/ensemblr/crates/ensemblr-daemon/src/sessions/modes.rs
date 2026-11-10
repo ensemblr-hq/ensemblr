@@ -5,8 +5,9 @@
 //! Session's [`Modes`] snapshot, kept current on every event, never the
 //! records' lock (ADR 0108's hot path).
 //!
-//! It also gathers each turn's preamble facts ([`preamble`]) and refuses a
-//! message while a plan waits ([`check_send`]). [`note`] records what a
+//! It also gathers each turn's preamble facts ([`preamble`]), steers a mode
+//! switched on mid-turn into the turn that runs ([`tell_turn`]), and
+//! refuses a message while a plan waits ([`check_send`]). [`note`] records what a
 //! request decided (a mode change, a plan's decision) in the Session's
 //! timeline, through its actor when one runs.
 
@@ -28,11 +29,13 @@ use ensemblr_core::timeline::{EntryKind, SessionNotice};
 use ensemblr_core::{HarnessId, SessionId};
 use ensemblr_policy::brief::{
     BriefFacts, Mechanism, afk_block, delivery_block, linked_block, plan_block, refinement_block,
+    switched_block,
 };
 use ensemblr_policy::{Role, Spelling};
 use ensemblr_protocol::{AgentFailure, AgentResponse, Failure, NewSession, Response};
 
 pub(crate) use self::note::note;
+use super::actor::Command;
 use crate::shared::Shared;
 use crate::state::lock;
 use crate::workspaces;
@@ -219,7 +222,10 @@ pub(crate) async fn set(
     let event = WorkspaceEvent::Mode(ModeEvent::ModesChanged { session, modes });
     workspaces::record(shared, workspace, &event, |_| Ok(()))?;
     let mut entries = vec![EntryKind::Notice {
-        notice: SessionNotice::ModesChanged { modes },
+        notice: SessionNotice::ModesChanged {
+            modes,
+            before: record.modes,
+        },
     }];
     let waiting = record
         .plan
@@ -233,7 +239,38 @@ pub(crate) async fn set(
     }
     changed(shared, session, modes, waiting && !modes.plan);
     note(shared, session, entries).await;
+    if (modes.afk && !record.modes.afk) || (modes.plan && !record.modes.plan) {
+        tell_turn(shared, session).await;
+    }
     Ok(Response::Agent(AgentResponse::Modes { modes }))
+}
+
+/// A mode was switched on: `session`'s actor, if one runs, steers the
+/// mode's blocks into the turn it runs, so a run the user left mid-turn
+/// carries on under it rather than finishing without it (the gate already
+/// reads the change live).
+async fn tell_turn(shared: &Shared, session: SessionId) {
+    let Some(commands) = shared.sessions.commands(session) else {
+        return;
+    };
+    let Some(facts) = read_facts(shared, session) else {
+        return;
+    };
+    let brief = BriefFacts {
+        modes: facts.modes,
+        role: facts.role,
+        spelling: Spelling::of(facts.harness),
+        mechanism: facts.mechanism,
+        plan: None,
+        approved: None,
+        linked: &[],
+        restored: None,
+    };
+    let Some(text) = switched_block(&brief) else {
+        return;
+    };
+    // An actor that stopped meanwhile has no turn to tell.
+    let _stopped = super::command(session, &commands, |done| Command::Brief { text, done }).await;
 }
 
 /// `session`'s modes are `modes` now, and with `settled` its plan no longer

@@ -262,6 +262,10 @@ pub enum SessionNotice {
     ModesChanged {
         /// Its modes now.
         modes: SessionModes,
+        /// Its modes before, so the divider names only what changed: an
+        /// entry recorded before it was kept reads both off.
+        #[serde(default)]
+        before: SessionModes,
     },
 }
 

@@ -5,6 +5,7 @@
 //! 0115).
 
 use ensemblr_core::HarnessId;
+use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::{ApprovalAnswer, AskReason, RefuseReason};
 use ensemblr_core::timeline::{SessionNotice, TurnFailure};
 
@@ -93,13 +94,23 @@ pub(crate) const fn notice(notice: SessionNotice) -> &'static str {
         }
         SessionNotice::CheckpointRestored { .. } => "Files restored to an earlier checkpoint",
         SessionNotice::LinkedDirectoriesApplied => "Linked directories updated",
-        // Both modes' states after the change: they exclude each other, so
-        // turning one on turns the other off.
-        SessionNotice::ModesChanged { modes } => match (modes.plan, modes.afk) {
-            (true, _) => "Switched to Plan Mode · AFK off",
-            (false, true) => "Switched to AFK · Plan Mode off",
-            (false, false) => "Plan Mode and AFK off",
-        },
+        SessionNotice::ModesChanged { modes, before } => mode_change(modes, before),
+    }
+}
+
+/// A mode divider: what the change turned on, and the other mode only
+/// when this change turned it off (they exclude each other). An entry
+/// with no `before` reads both off.
+const fn mode_change(now: SessionModes, before: SessionModes) -> &'static str {
+    let (now, before) = (now.normalized(), before.normalized());
+    match (now.plan, now.afk, before.plan, before.afk) {
+        (true, _, _, true) => "Switched to Plan Mode · AFK off",
+        (true, ..) => "Switched to Plan Mode",
+        (false, true, true, _) => "Switched to AFK · Plan Mode off",
+        (false, true, ..) => "Switched to AFK",
+        (false, false, true, _) => "Plan Mode off",
+        (false, false, false, true) => "AFK off",
+        (false, false, false, false) => "Plan Mode and AFK off",
     }
 }
 
@@ -331,17 +342,31 @@ mod tests {
     use super::{failure, failure_next, notice};
 
     #[test]
-    fn a_mode_divider_says_both_modes_after_the_change() {
-        let divider = |plan, afk| {
-            notice(SessionNotice::ModesChanged {
-                modes: SessionModes { plan, afk },
-            })
+    fn a_mode_divider_names_the_other_mode_only_when_the_change_turned_it_off() {
+        const OFF: SessionModes = SessionModes::OFF;
+        const PLAN: SessionModes = SessionModes {
+            plan: true,
+            afk: false,
         };
-        assert_eq!(divider(true, false), "Switched to Plan Mode · AFK off");
-        assert_eq!(divider(false, true), "Switched to AFK · Plan Mode off");
-        assert_eq!(divider(false, false), "Plan Mode and AFK off");
+        const AFK: SessionModes = SessionModes {
+            plan: false,
+            afk: true,
+        };
+        let divider = |modes, before| notice(SessionNotice::ModesChanged { modes, before });
+        assert_eq!(divider(AFK, OFF), "Switched to AFK");
+        assert_eq!(divider(AFK, PLAN), "Switched to AFK · Plan Mode off");
+        assert_eq!(divider(PLAN, OFF), "Switched to Plan Mode");
+        assert_eq!(divider(PLAN, AFK), "Switched to Plan Mode · AFK off");
+        assert_eq!(divider(OFF, AFK), "AFK off");
+        assert_eq!(divider(OFF, PLAN), "Plan Mode off");
+        // An entry recorded before `before` was kept.
+        assert_eq!(divider(OFF, OFF), "Plan Mode and AFK off");
         // Both on stands as Plan Mode alone.
-        assert_eq!(divider(true, true), "Switched to Plan Mode · AFK off");
+        let both = SessionModes {
+            plan: true,
+            afk: true,
+        };
+        assert_eq!(divider(both, AFK), "Switched to Plan Mode · AFK off");
     }
 
     #[test]

@@ -15,7 +15,9 @@ mod modes_support;
 use std::cell::Cell;
 
 use ensemblr_client::SessionState;
+use ensemblr_core::modes::ModeChange;
 use ensemblr_core::permission::{PermissionMode, RefuseReason};
+use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal};
 use modes_support::{AWAY, fake_with, open, ran, refused, text};
 use serde_json::json;
 use support::sessions::{Follow, World, fake};
@@ -99,6 +101,57 @@ async fn a_question_while_afk_is_refused_and_never_waits() {
         [("AskUserQuestion", RefuseReason::Afk)]
     );
     assert_eq!(follow.view.detail.questions.len(), 0);
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn afk_switched_on_mid_turn_is_steered_into_the_turn_that_runs() {
+    let journal = FakeJournal::default();
+    let config = FakeConfig {
+        journal: Some(journal.clone()),
+        ..fake(50.0)
+    };
+    let world = World::new(config, None).await;
+    let steers = || -> Vec<String> {
+        journal
+            .calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                FakeCall::Steer { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect()
+    };
+    let idle = world.open("hello", "hi").await.id;
+    world.follow(idle).await.until_idle().await;
+    let working = world.open("long", "work").await.id;
+    world
+        .follow(working)
+        .await
+        .until(|view| view.summary.state == SessionState::Running)
+        .await;
+
+    for (session, change) in [
+        (idle, ModeChange::Afk(true)),
+        (working, ModeChange::Afk(true)),
+        (working, ModeChange::Afk(false)),
+    ] {
+        world
+            .client
+            .set_session_modes(session, change)
+            .await
+            .unwrap();
+    }
+
+    let steered = steers();
+    assert_eq!(
+        steered.len(),
+        1,
+        "only the switch on, into a running turn: {steered:?}"
+    );
+    assert!(steered[0].starts_with("<ensemblr-context>"), "{steered:?}");
+    assert!(steered[0].contains("AFK is on"), "{steered:?}");
+    assert!(steered[0].contains("delivery loop"), "{steered:?}");
     world.shutdown().await;
 }
 

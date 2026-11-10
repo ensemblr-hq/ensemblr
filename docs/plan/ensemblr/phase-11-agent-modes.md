@@ -25,6 +25,8 @@ Unattended work is safe. Plan Mode can't write and fails closed. AFK carries a c
   - It refuses `ask_user_question` with instructions: act on your best reading and record the assumption. Phase 12 serves `ask_user_question`, so that refusal arrives with it.
   - It auto-approves only prompts that the Approval required mode would ask about. It refuses peer spawns, frontier-model spawns and merges.
   - Children inherit it, and it can't be on together with Plan Mode. The tab strip is tinted while it's on.
+  - Switched on while a turn runs, its blocks are steered into that turn, as Plan Mode's are. The timeline's divider names only what changed: "Switched to AFK" adds "Plan Mode off" only when Plan Mode was on.
+  - A write outside the Workspace is refused with a pointer to `.context/`, which every Session's playbook names as the place for scratch files instead of `/tmp`.
 - **Delivery loop.** Write the playbook fresh from Ensemblr 0.2 ADRs 0061, 0064, 0068 and 0084. The loop runs plan, build, review, review rounds, push, open the PR, then watch checks.
   - The reviewer can be the agent itself or a delegated one.
   - The short path is chosen by evidence, not by the size of the change.
