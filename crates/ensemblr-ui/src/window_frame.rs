@@ -22,11 +22,13 @@
 //!
 //! An open dialog dims the window. gpui-component's backdrop would cover the
 //! whole surface, shadow and corners included, so the theme leaves it
-//! transparent and [`Frame`]'s layer dims the window's own shape instead.
+//! transparent and [`Frame`]'s layer dims the window's own shape instead,
+//! fading in and out with the dialog.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
+use gpui::base::motion::Presence;
 use gpui::base::{Root, RootPlugin};
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, Context, Corners, CursorStyle, Decorations, Div, Edges,
@@ -196,6 +198,9 @@ struct Frame {
     /// Whether attaching was tried. Once per window: a surface takes one
     /// background effect.
     tried_blur: Cell<bool>,
+    /// Whether the dialog dim showed last frame, fading in, held, or
+    /// fading out after its dialog closed.
+    dimmed: bool,
 }
 
 impl Frame {
@@ -203,6 +208,7 @@ impl Frame {
         Self {
             blur: RefCell::new(None),
             tried_blur: Cell::new(false),
+            dimmed: false,
         }
     }
 
@@ -228,7 +234,7 @@ impl Render for Frame {
     // The Root's layers render once the Root itself has, so unlike the hooks
     // below this can read the window's dialogs.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        dialog_dim(window, cx)
+        dialog_dim(&mut self.dimmed, window, cx)
     }
 }
 
@@ -303,13 +309,27 @@ fn corners(tiling: Tiling) -> Corners<Pixels> {
 }
 
 /// While a dialog is open, the window's shape, dimmed: over the view, and
-/// under the dialog, which GPUI draws after everything else. Nothing for a
-/// window without a look of its own, or with no dialog open.
-fn dialog_dim(window: &mut Window, cx: &mut App) -> AnyElement {
-    if !window.has_active_dialog(cx) {
+/// under the dialog, which GPUI draws after everything else. It fades in
+/// as the dialog does and out as the last one closes, on the dialog's own
+/// fade ([`crate::dialog::fade`]), so neither pops ahead of the other; the
+/// shadow fades with it. `dimmed` says whether it showed last frame.
+/// Nothing for a window without a look of its own, or with no dialog open
+/// or fading out.
+fn dialog_dim(dimmed: &mut bool, window: &mut Window, cx: &mut App) -> AnyElement {
+    let open = window.has_active_dialog(cx);
+    // A fade sampled first while absent would run its whole length with
+    // nothing to show, so it starts with the first dialog.
+    let fade = (open || *dimmed).then(|| {
+        Presence::new(DIM_FADE, open)
+            .transition(crate::dialog::fade(cx))
+            .sample(window, cx)
+    });
+    let fade = fade.filter(|fade| fade.should_render());
+    *dimmed = fade.is_some();
+    let Some(fade) = fade else {
         crate::dialog::forget_shown(window);
         return gpui::Empty.into_any_element();
-    }
+    };
     let Some(look) = look(window, cx) else {
         return gpui::Empty.into_any_element();
     };
@@ -337,8 +357,12 @@ fn dialog_dim(window: &mut Window, cx: &mut App) -> AnyElement {
         .rounded_bl(radii.bottom_left)
         .rounded_br(radii.bottom_right)
         .children(shadow)
+        .opacity(fade.progress)
         .into_any_element()
 }
+
+/// The dialog dim's fade, one per window.
+const DIM_FADE: &str = "dialog-dim-fade";
 
 /// The corners of the box the Root's layers fill, at `scale`: a bare
 /// window's card, the whole surface of a window the desktop decorates, or
@@ -643,10 +667,13 @@ fn side(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use gpui::base::Root;
     use gpui::{
-        AppContext as _, Bounds, Context, Corners, Decorations, IntoElement, Point, Render,
-        Styled as _, TestAppContext, Tiling, VisualTestContext, Window, div, hsla, point, px, size,
+        AppContext as _, Bounds, Context, Corners, Decorations, IntoElement, ParentElement as _,
+        Point, Render, Styled as _, TestAppContext, Tiling, VisualTestContext, Window, div, hsla,
+        point, px, size,
     };
     use gpui_component::WindowExt;
 
@@ -715,14 +742,59 @@ mod tests {
         cx.debug_bounds("dialog-dim")
     }
 
-    #[gpui::test]
-    fn an_open_dialog_dims_the_framed_window_until_it_closes(cx: &mut TestAppContext) {
+    /// Lets every dialog fade play out, then draws twice: once for what
+    /// finished to go, once for the window as it is then.
+    fn after_the_fades(cx: &mut VisualTestContext) -> Option<Bounds<gpui::Pixels>> {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.update(|window, _| window.refresh());
+        dim_after_drawing(cx);
+        dim_after_drawing(cx)
+    }
+
+    /// A framed window over nothing, with the theme the dialogs read.
+    fn framed(cx: &mut TestAppContext) -> &mut VisualTestContext {
         cx.update(crate::theme::init);
         let (_, cx) = cx.add_window_view(|window, cx| {
             super::round(window, cx);
             let view = cx.new(|_| Blank);
             Root::new(view, window, cx)
         });
+        cx
+    }
+
+    #[gpui::test]
+    fn a_dialog_fades_in_where_it_rests_without_sliding(cx: &mut TestAppContext) {
+        let cx = framed(cx);
+        cx.update(|window, cx| {
+            crate::dialog::open(
+                crate::dialog::Kind::Info,
+                crate::dialog::Size::Small,
+                window,
+                cx,
+                |dialog, _, _| ("Shortcuts".into(), dialog.child("Every key, one list.")),
+            );
+        });
+        // The first frame measures the dialog, still transparent; it rests
+        // from the second on, every frame of its fade. Each frame renders
+        // the dialog again, as the fade's animation frames do in the app.
+        dim_after_drawing(cx);
+        let mut tops = Vec::new();
+        for _ in 0..12 {
+            cx.executor().advance_clock(Duration::from_millis(20));
+            cx.update(|window, _| window.refresh());
+            dim_after_drawing(cx);
+            tops.push(cx.debug_bounds("dialog-0").map(|surface| surface.top()));
+        }
+        assert!(tops[0].is_some());
+        assert!(tops.iter().all(|top| *top == tops[0]), "{tops:?}");
+        after_the_fades(cx);
+        let rest = cx.debug_bounds("dialog-0").map(|surface| surface.top());
+        assert_eq!(rest, tops[0], "it rests where it faded in");
+    }
+
+    #[gpui::test]
+    fn an_open_dialog_dims_the_framed_window_until_it_closes(cx: &mut TestAppContext) {
+        let cx = framed(cx);
         assert_eq!(dim_after_drawing(cx), None);
 
         cx.update(|window, cx| {
@@ -732,19 +804,17 @@ mod tests {
         // whole surface.
         let surface = cx.update(|window, _| Bounds::new(Point::default(), window.viewport_size()));
         assert_eq!(dim_after_drawing(cx), Some(surface));
+        assert_eq!(after_the_fades(cx), Some(surface));
 
+        // The dim fades out with the dialog, then goes.
         cx.update(WindowExt::close_dialog);
-        assert_eq!(dim_after_drawing(cx), None);
+        assert_eq!(dim_after_drawing(cx), Some(surface));
+        assert_eq!(after_the_fades(cx), None);
     }
 
     #[gpui::test]
     fn two_stacked_dialogs_leave_the_shadow_with_the_newer_one(cx: &mut TestAppContext) {
-        cx.update(crate::theme::init);
-        let (_, cx) = cx.add_window_view(|window, cx| {
-            super::round(window, cx);
-            let view = cx.new(|_| Blank);
-            Root::new(view, window, cx)
-        });
+        let cx = framed(cx);
         cx.update(|window, cx| {
             crate::dialog::open_alert(crate::dialog::Size::Medium, window, cx, |alert, _, _| {
                 alert.title("Discard all uncommitted changes?")
@@ -775,12 +845,7 @@ mod tests {
 
     #[gpui::test]
     fn a_closed_dialog_leaves_no_shadow_for_the_next_one(cx: &mut TestAppContext) {
-        cx.update(crate::theme::init);
-        let (_, cx) = cx.add_window_view(|window, cx| {
-            super::round(window, cx);
-            let view = cx.new(|_| Blank);
-            Root::new(view, window, cx)
-        });
+        let cx = framed(cx);
         cx.update(|window, cx| {
             crate::dialog::open_alert(crate::dialog::Size::Small, window, cx, |alert, _, _| {
                 alert.title("Discard all uncommitted changes?")
@@ -794,7 +859,7 @@ mod tests {
         );
 
         cx.update(WindowExt::close_dialog);
-        dim_after_drawing(cx);
+        after_the_fades(cx);
         assert_eq!(cx.update(|window, _| crate::dialog::shown(window)), None);
 
         // A dialog opened past the shared openers gets no shadow at all,
