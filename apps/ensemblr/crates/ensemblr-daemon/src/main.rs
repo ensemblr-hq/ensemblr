@@ -168,12 +168,16 @@ async fn serve(places: Places, detached: bool, product: Product) -> Result<(), M
     let integrations = integrations(fake.is_some(), product);
     let environment = product.channel.spec().environment;
     let refusal_file = places.refusal_file();
+    let base = Config::new(places);
     let config = Config {
         product,
         fake,
         harnesses: env::var_os(environment.harnesses).is_none_or(|value| value != "0"),
         integrations,
-        ..Config::new(places)
+        // A launchd agent's PATH has neither Homebrew nor Nix: without
+        // them `gh` reads as missing on a Mac that has it.
+        path: ensemblr_harness::with_install_directories(&base.path),
+        ..base
     };
     let daemon = match Daemon::start(config).await {
         Ok(daemon) => daemon,

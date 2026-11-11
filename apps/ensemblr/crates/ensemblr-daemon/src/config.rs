@@ -22,8 +22,10 @@ pub struct Config {
     pub product: Product,
     /// Where it keeps everything (ADR 0106).
     pub places: Places,
-    /// The `PATH` every child gets. Phase 9 replaces it with the login
-    /// shell's.
+    /// The `PATH` every child gets: this process's, to which the daemon's
+    /// binary appends where installers, Nix and Homebrew put programs
+    /// (`ensemblr_harness::with_install_directories`). Terminals get the
+    /// login shell's instead.
     pub path: OsString,
     /// The `git` program.
     pub git: PathBuf,
