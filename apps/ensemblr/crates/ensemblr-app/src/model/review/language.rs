@@ -1,6 +1,7 @@
 //! A file's language, by its name: the gpui-component grammar the code
 //! surface highlights it with (phase 10 Q11's list; `ensemblr-ui`'s
-//! `code-grammars`). A name the table doesn't know is plain text.
+//! `code-grammars`, which also registers Nix). A name the table doesn't
+//! know is plain text.
 
 /// Whole file names first: they say more than an extension.
 const NAMES: [(&str, &str); 6] = [
@@ -13,7 +14,7 @@ const NAMES: [(&str, &str); 6] = [
 ];
 
 /// Extensions, lower case.
-const EXTENSIONS: [(&str, &str); 26] = [
+const EXTENSIONS: [(&str, &str); 27] = [
     ("rs", "rust"),
     ("js", "javascript"),
     ("mjs", "javascript"),
@@ -40,6 +41,7 @@ const EXTENSIONS: [(&str, &str); 26] = [
     ("css", "css"),
     ("html", "html"),
     ("htm", "html"),
+    ("nix", "nix"),
 ];
 
 /// Plain text: no grammar.
@@ -96,6 +98,8 @@ mod tests {
         assert_eq!(of("notes/README.md"), "markdown");
         assert_eq!(of("scripts/build.sh"), "bash");
         assert_eq!(of("styles/site.css"), "css");
+        assert_eq!(of("nix/devshell.nix"), "nix");
+        assert_eq!(of("flake.nix"), "nix");
     }
 
     #[test]
@@ -103,7 +107,6 @@ mod tests {
         assert_eq!(of("Makefile"), TEXT);
         assert_eq!(of(".env"), TEXT);
         assert_eq!(of("archive.tar.zst"), TEXT);
-        assert_eq!(of("nix/devshell.nix"), TEXT);
     }
 
     #[test]

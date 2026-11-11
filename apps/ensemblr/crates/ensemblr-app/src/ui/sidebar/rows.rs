@@ -1,7 +1,8 @@
-//! The sidebar's list: Project headers, the pinned group and Workspace
-//! rows (two lines, 44 px: the mark, the name and the change stats, then
-//! the branch), and what shows instead while connecting, without a
-//! daemon, with no Project or when the filter matches nothing.
+//! The sidebar's list: the pinned group's and the Projects' headers, each
+//! Project's header and the Workspace rows (two lines, 44 px: the mark,
+//! the name and the change stats, then the branch), and what shows instead
+//! while connecting, without a daemon, with no Project or when the filter
+//! matches nothing.
 
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
@@ -151,7 +152,23 @@ pub(super) fn row(
     cx: &mut Context<'_, Sidebar>,
 ) -> AnyElement {
     let row = match sidebar.rows.get(ix).copied() {
-        Some(Row::PinnedHeader) => pinned_header(cx),
+        Some(Row::PinnedHeader) => group_header(
+            "pinned",
+            Icon::new(gpui::assets::IconName::Pin),
+            words::PINNED,
+            cx,
+        ),
+        // Room above, as a Project has, so it reads apart from the pinned
+        // rows.
+        Some(Row::ProjectsHeader) => div()
+            .pt_2()
+            .child(group_header(
+                "projects",
+                Icon::new(IconName::Folder),
+                words::PROJECTS,
+                cx,
+            ))
+            .into_any_element(),
         Some(Row::ProjectHeader {
             id,
             count,
@@ -230,17 +247,18 @@ fn header(id: ElementId, cx: &App) -> gpui::Stateful<gpui::Div> {
         .text_color(cx.theme().muted_foreground)
 }
 
-/// The pinned group's header.
-fn pinned_header(cx: &App) -> AnyElement {
-    header(ElementId::from("pinned"), cx)
+/// The pinned group's or the Projects' header: its icon and its label.
+fn group_header(id: &'static str, icon: Icon, label: &'static str, cx: &App) -> AnyElement {
+    header(ElementId::from(id), cx)
         .child(
-            div().flex_none().w(px(SLOT)).flex().justify_center().child(
-                Icon::new(gpui::assets::IconName::Pin)
-                    .size(px(13.))
-                    .text_color(cx.theme().muted_foreground),
-            ),
+            div()
+                .flex_none()
+                .w(px(SLOT))
+                .flex()
+                .justify_center()
+                .child(icon.size(px(13.)).text_color(cx.theme().muted_foreground)),
         )
-        .child(div().flex_1().min_w_0().truncate().child(words::PINNED))
+        .child(div().flex_1().min_w_0().truncate().child(label))
         .into_any_element()
 }
 

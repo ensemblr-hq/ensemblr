@@ -6,7 +6,9 @@
 //! which answers from the cache and queues a miss. [`theme::init_with`]
 //! installs it, and it installs itself again after every theme change.
 //! Which languages colour is the `code-grammars` feature's; without it only
-//! Markdown and JSON do.
+//! Markdown and JSON do. With it, [`HighlightCache::install`] also registers
+//! the grammars gpui-component doesn't bundle (Nix), for every highlighter
+//! in the process: answers' code blocks and Ensemblr's diffs and previews.
 //!
 //! Every colour comes from the theme's code highlight, lifted where it
 //! must be to 4.5:1 on the code block's surface, the theme's `muted`
@@ -169,6 +171,7 @@ impl HighlightCache {
             _filled: filled,
             _theme: theme,
         });
+        register_grammars();
         Self::reinstall(cx);
     }
 
@@ -221,6 +224,30 @@ impl HighlightCache {
         cx.update_global::<Self, _>(|_, _| {});
     }
 }
+
+/// Registers the grammars gpui-component doesn't bundle with its language
+/// registry, by the names code blocks and the code surface ask for: Nix,
+/// with its `''…''` shell scripts coloured as bash.
+#[cfg(feature = "code-grammars")]
+fn register_grammars() {
+    use gpui_component::highlighter::{GrammarConfig, LanguageRegistry};
+
+    LanguageRegistry::singleton().register(
+        "nix",
+        &GrammarConfig::new(
+            "nix",
+            tree_sitter_nix::LANGUAGE.into(),
+            vec!["bash".into()],
+            tree_sitter_nix::HIGHLIGHTS_QUERY,
+            tree_sitter_nix::INJECTIONS_QUERY,
+            "",
+        ),
+    );
+}
+
+/// Without `code-grammars` there is nothing to register.
+#[cfg(not(feature = "code-grammars"))]
+fn register_grammars() {}
 
 /// What the installed highlighter answers for `block`: its highlights when
 /// the cache has them; otherwise nothing, and the block is queued.

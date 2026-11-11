@@ -104,6 +104,9 @@ tikv-jemallocator = "0.7.0"
 # tikv-jemallocator already pull in.
 tikv-jemalloc-sys = "0.7.1"
 tree-sitter = "0.26.13"
+# Nix's grammar, which gpui-component doesn't bundle: `ensemblr-ui`
+# registers it with gpui-component's highlighter (`code-grammars`).
+tree-sitter-nix = "0.3.0"
 # The Ensemblr daemon's terminals (phase 9, ADR 0114): a PTY each, and the
 # grid it feeds. alacritty_terminal is pinned exactly, as its grid and damage
 # change between minors; no `serde`.
