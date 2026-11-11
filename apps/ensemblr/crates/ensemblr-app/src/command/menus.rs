@@ -102,7 +102,11 @@ const fn submenu(place: MenuPlace, id: CommandId) -> Option<&'static str> {
     }
     match id {
         CommandId::MoveToColumn(_) => Some(words::MOVE_TO),
-        CommandId::Review(command) => review::submenu(command),
+        // The menu bar files them under Pull Request and Changes; a row's
+        // or a thread's own menu lists them flat.
+        CommandId::Review(command) if !matches!(place, MenuPlace::Review(_)) => {
+            review::submenu(command)
+        }
         CommandId::Settings(SettingsCommand::OpenSettingsPane(_)) => {
             Some(settings_words::SETTINGS_SUBMENU)
         }

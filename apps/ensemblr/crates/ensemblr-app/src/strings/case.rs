@@ -95,7 +95,11 @@ fn menu_labels() -> Vec<&'static str> {
             trackers::UNASSIGNED,
             trackers::sort(Sort::Priority),
             super::review::MENU_PULL_REQUEST,
+            super::review::KEEP_OPEN,
             super::review::checks::MENU_UPDATE_PR,
+            super::review::checks::menu_row(crate::model::review::checks::Extra::Run(
+                crate::command::review::ReviewCommand::CreateDraftPr,
+            )),
             super::review::checks::OPEN_ON_GITHUB,
             // An app's submenu under Open in…, built per target.
             "Open In",
@@ -234,14 +238,16 @@ fn every_string_keeps_the_glossarys_capitals() {
 }
 
 /// Names that keep their own capitals in a sentence-case label: themes,
-/// and another product's feature.
-const NAMED: [&str; 6] = [
+/// other products and another product's feature.
+const NAMED: [&str; 8] = [
     "One Dark Pro",
     "One Light",
     "Mocha and Latte",
     "Dark and Light",
     "Universal Auth",
     "Match System",
+    "Vercel",
+    "Netlify",
 ];
 
 #[test]
@@ -255,11 +261,11 @@ fn every_other_short_label_is_sentence_case() {
         proper.extend(ensemblr_ui::source_scan::glossary_words(&root.join(glossary)).unwrap());
     }
     // A term keeps its capital in its plural and possessive too, and the
-    // Settings window and a byte count's unit are names.
+    // Settings window, the History view and a byte count's unit are names.
     let proper: Vec<String> = proper
         .iter()
         .flat_map(|word| ["", "s", "es", "'s", "s'"].map(|end| format!("{word}{end}")))
-        .chain(["Settings", "B"].map(str::to_owned))
+        .chain(["Settings", "History", "B"].map(str::to_owned))
         .collect();
     let proper: Vec<&str> = proper.iter().map(String::as_str).collect();
     let menus = menu_labels();

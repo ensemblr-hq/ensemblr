@@ -99,9 +99,9 @@ impl ChangesTab {
             cx,
             move |menu, window, cx| {
                 if folder {
-                    menus::file_row(menu, &review, path, true, window, cx)
+                    menus::file_row(menu, &review, &path, true, window, cx)
                 } else {
-                    menus::change_row(menu, &review, path, window, cx)
+                    menus::change_row(menu, &review, &path, window, cx)
                 }
             },
             |this: &mut Self, cx| {

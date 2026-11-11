@@ -217,7 +217,7 @@ fn chip(
         .probe("pr-chip")
         .flex_none()
         .h(px(ACTION))
-        .px_1p5()
+        .px_2()
         .gap_1()
         .rounded(cx.theme().radius)
         .text_color(ink)
@@ -440,7 +440,7 @@ fn more(
         Button::new("pr-more")
             .probe("pr-more")
             .ghost()
-            .small()
+            .small() // under the floor: 24 px, as the band's other actions
             .size(px(ACTION))
             .flex_none()
             .icon(IconName::EllipsisVertical)

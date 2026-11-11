@@ -372,6 +372,39 @@ fn project_mark(
         .into_any_element()
 }
 
+/// A Project header's +, which makes a Workspace in Project `id`, named
+/// `name`, through `app`, and turns while `creating`.
+fn add_workspace(
+    id: ProjectId,
+    name: &str,
+    creating: bool,
+    app: gpui::Entity<AppState>,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(ElementId::from(SharedString::from(format!(
+            "project-new-{id}"
+        ))))
+        .flex_none()
+        .probe(format!("project-add-{id}"))
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .child(
+            // Inside the header with one inset on every side; its hit
+            // target still the 28 px floor.
+            Inner::icon(
+                ElementId::from(SharedString::from(format!("project-add-{id}"))),
+                IconName::Plus,
+                ensemblr_ui::nested::size(HEADER_HEIGHT),
+            )
+            .selector(format!("project-add-{id}"))
+            .busy(creating)
+            .tip(words::new_in(name))
+            .on_click(move |_, window, cx| {
+                let handle = Some(window.window_handle());
+                app.update(cx, |app, cx| app.create_workspace(id, handle, cx).detach());
+            }),
+        )
+}
+
 /// A Project's header: its mark ([`project_mark`]), its name, its count
 /// while folded over some Workspaces, Repository settings and Create
 /// Workspace from… while hovered ([`super::header_actions`]), and +, which
@@ -432,31 +465,7 @@ fn project_header(
             )
         })
         .child(actions)
-        .child(
-            div()
-                .id(ElementId::from(SharedString::from(format!(
-                    "project-new-{id}"
-                ))))
-                .flex_none()
-                .probe(format!("project-add-{id}"))
-                .on_click(|_, _, cx| cx.stop_propagation())
-                .child(
-                    // Inside the header with one inset on every side; its
-                    // hit target still the 28 px floor.
-                    Inner::icon(
-                        ElementId::from(SharedString::from(format!("project-add-{id}"))),
-                        IconName::Plus,
-                        ensemblr_ui::nested::size(HEADER_HEIGHT),
-                    )
-                    .selector(format!("project-add-{id}"))
-                    .busy(creating)
-                    .tip(words::new_in(&name))
-                    .on_click(move |_, window, cx| {
-                        let handle = Some(window.window_handle());
-                        creator.update(cx, |app, cx| app.create_workspace(id, handle, cx).detach());
-                    }),
-                ),
-        )
+        .child(add_workspace(id, &name, creating, creator))
         .on_click(move |_, _, cx| {
             fold.update(cx, |layout, cx| {
                 layout.update(

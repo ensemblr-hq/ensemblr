@@ -12,6 +12,9 @@ use ensemblr_core::paths::Places;
 use ensemblr_core::product::Product;
 use ensemblr_fake_harness::FakeConfig;
 
+/// Environment variables to set (`Some`) or remove (`None`).
+pub(crate) type EnvChanges = Vec<(OsString, Option<OsString>)>;
+
 /// The daemon's configuration.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -34,7 +37,7 @@ pub struct Config {
     /// starts and every terminal gets once `spawn::adopt_login_agent` has
     /// asked. Unset until then, and in a daemon that runs none of the
     /// user's own programs.
-    pub ssh_agent: Arc<OnceLock<Vec<(OsString, Option<OsString>)>>>,
+    pub ssh_agent: Arc<OnceLock<EnvChanges>>,
     /// The fake Harness, which runs the `fake/<script>` models (phase 5).
     /// `None`, the default, refuses them with `harness_unavailable`;
     /// `main.rs` sets it only under `ENSEMBLR_NEXT_FAKE_HARNESS=1`
