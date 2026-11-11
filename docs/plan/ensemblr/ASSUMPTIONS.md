@@ -19,6 +19,12 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-11 · A Workspace's PR mark agrees with the PR band (TSC-312)
+- **Decision:** The sidebar's pull request mark takes the band's colours (amber while checks run, green when ready, red for failing checks or conflicts) and learns GitHub's conflicts through a new `PrPill::Conflicting`. A row shows only what GitHub knows. Uncommitted files and unpushed commits show in the band, which now says so in words and offers Update PR as its action. The band's Checks view is sent again on every worktree change while it shows. An open pull request whose merge GitHub hasn't worked out is asked about every 30 seconds instead of every two minutes.
+- **Why:** the owner reported a ready pull request drawn yellow beside a green band, a conflict the sidebar didn't show, and rows that only caught up once opened. Showing the worktree's own state on every row would cost a status walk per Workspace per file change, and showing it only on the open row would make rows change colour on a switch. ADR 0159 has the options.
+- **How to undo:** `ensemblr-core`'s `review::pr` (`PrPill::Conflicting`, `unsettled`, `TierFacts::unsettled`), `ensemblr-daemon`'s `review::github::worktree_changed`, `ensemblr-app`'s `model::workspace_mark` and `model::review::checks` (`BandWords`, `Next::Update`). About an hour.
+- **ADR:** 0159.
+
 ### 2026-11-11 13:00 · Phase 12 (TSC-324), focus requests
 - **Decision:** An agent's `open_tab`, `focus_tab`, `focus_dock_tab` and `focus_panel`, and the Checks pull after a comment op, act only in the Workspace on screen; for any other Workspace the app drops them and leaves the user where they are. The Concierge Bridge's `focus_workspace` and `create_workspace` still select their Workspace. The daemon still answers `focused: true` whenever an app is connected.
 - **Why:** the user asked that an agent never switch them to another Workspace, since they may be typing. A dropped request loses nothing the user needs: the agent's work is in that Workspace when they go there. Concierge's two ops exist to show a Workspace the user asked Concierge for, so they keep switching. The daemon can't tell what the app shows (ADR 0105), so its answer stays as it was.

@@ -618,7 +618,9 @@ const fn needs_changes(command: ReviewCommand) -> bool {
 const fn pull_request(command: ReviewCommand, pr: Option<PrPill>) -> Option<ReviewReason> {
     let open = matches!(
         pr,
-        Some(PrPill::Open | PrPill::Checking | PrPill::Failing | PrPill::Ready)
+        Some(
+            PrPill::Open | PrPill::Checking | PrPill::Failing | PrPill::Conflicting | PrPill::Ready
+        )
     );
     match (command, pr) {
         (ReviewCommand::CreateDraftPr | ReviewCommand::CreatePrManually, _) if open => {

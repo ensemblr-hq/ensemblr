@@ -5,7 +5,7 @@ use ensemblr_client::{RefreshProblem, ReviewView};
 use ensemblr_core::review::comment::CommentAuthor;
 use ensemblr_core::review::pr::{CheckState, PrPill};
 
-use crate::model::review::checks::{Section, Tally};
+use crate::model::review::checks::{BandWords, Section, Tally};
 
 /// A pull request's pill (DL §2.3).
 pub(crate) const fn pill(pill: PrPill) -> &'static str {
@@ -14,9 +14,21 @@ pub(crate) const fn pill(pill: PrPill) -> &'static str {
         PrPill::Open => "Open",
         PrPill::Checking => "Checks running",
         PrPill::Failing => "Checks failing",
+        PrPill::Conflicting => "Conflicts",
         PrPill::Ready => "Ready to merge",
         PrPill::Merged => "Merged",
         PrPill::Closed => "Closed",
+    }
+}
+
+/// The PR band's state words: the work the pull request doesn't have
+/// yet, as Ensemblr 0.2's header said it, or the pill's.
+pub(crate) const fn band_words(words: BandWords) -> &'static str {
+    match words {
+        BandWords::Uncommitted => "Uncommitted changes",
+        BandWords::Unpushed => "Changes not pushed",
+        BandWords::Conflicts => "Conflicts",
+        BandWords::Pill(said) => pill(said),
     }
 }
 
@@ -120,8 +132,8 @@ pub(crate) const EDIT_PR: &str = "Edit title and description";
 pub(crate) const OPEN_ON_GITHUB: &str = "Open on GitHub";
 /// The status band's menu of the actions its button doesn't show.
 pub(crate) const MORE_ACTIONS: &str = "More";
-/// That menu's row for Update pull request.
-pub(crate) const MENU_UPDATE_PR: &str = "Update PR";
+/// The band's button and its menu's row for Update pull request.
+pub(crate) const SHORT_UPDATE_PR: &str = "Update PR";
 /// The spinner in the action's place while the Workspace's agents work.
 pub(crate) const AGENTS_WORKING: &str = "Agents working: merging waits for them";
 /// A merged PR's first action (ADR 0156).
@@ -148,7 +160,7 @@ pub(crate) fn menu_row(extra: crate::model::review::checks::Extra) -> &'static s
     use crate::command::review::ReviewCommand;
     use crate::model::review::checks::Extra;
     match extra {
-        Extra::Update => MENU_UPDATE_PR,
+        Extra::Update => SHORT_UPDATE_PR,
         Extra::Create => "Create PR",
         Extra::Run(ReviewCommand::CreateDraftPr) => "Create Draft PR…",
         Extra::Run(ReviewCommand::CreatePrManually) => "Create PR on GitHub",

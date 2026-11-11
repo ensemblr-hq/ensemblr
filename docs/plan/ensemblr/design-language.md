@@ -54,7 +54,7 @@ Concierge is a calm chat, Ensemblr is the room you sit in for eight hours while 
 so its insides are denser: two-line workspace rows that show each agent's last line, a board, a
 diff, a terminal dock. Concierge's accent is its amber; Ensemblr has no brand colour on its chrome.
 Its one saturated hue is blue, and blue means one thing: **an agent is waiting for you** (an
-approval, a question, a plan to review, a pull request ready to merge, a password prompt). Status is
+approval, a question, a plan to review, a password prompt). Status is
 carried by shape first (an icon per state, ADR 0138), so it is colour-blind
 safe by construction. Nothing moves except what is working, at 8 frames a second, in step, so fifty
 spinners cost one cheap redraw (ADR 0108).
@@ -165,7 +165,7 @@ Workspace shows its git state instead. ADR 0138 has the icons, which replace the
 | --- | --- | --- | --- | --- | --- |
 | Idle | No turn running, nothing unread | Git state at rest (ADR 0138), dashed circle elsewhere | `#6e6a63` | `#8f8b84` | None |
 | Working | A turn is running | Lucide loader-circle, turning | text | text | Arc turns, 8 fps cap, 1.2 s a turn, synced |
-| Needs you | Approval, question, plan review, PR ready, password prompt | Bell (PR ready: pull request with a check), attention yellow | `#8a6a00` | `#f2c230` | None |
+| Needs you | Approval, question, plan review, password prompt | Bell, attention yellow | `#8a6a00` | `#f2c230` | None |
 | Failed | Last turn failed (rate limit, crash, refusal) | Crossed circle; stopped: circle with a square, muted | `#c4242a` | `#f0646c` | None |
 | Finished | Last turn finished and is unread | Check, muted | `#6e6a63` | `#8f8b84` | None; becomes Idle once read |
 
@@ -181,9 +181,11 @@ Pills (Concierge's shape: `rounded_full`, 20 tall, 12/500): tint = status over s
 Unread is not a second mark: an unread row or tab sets its name in 600 instead of 500, and its
 accessible name says "unread". It shows only for a chat the user talks to (depth 0) once its turn
 has ended, asked something or failed: never while a turn runs, and never for a sub-agent, which
-also lends its Workspace only Working or Idle (ADR 0158). Pull requests use the same machine: no PR shows nothing; Draft and
-Open are neutral pills; checks running is neutral with the Working mark; failing is Failed; **ready
-to merge is Needs you** (the next move is the user's); merged is Finished.
+also lends its Workspace only Working or Idle (ADR 0158). Pull requests use the same machine: no PR
+shows nothing; Draft and Open are neutral pills; checks running is neutral with the Working mark;
+failing is Failed; ready to merge is Finished; merged is Finished. A Workspace's git mark takes the
+PR band's colours instead (ADR 0159): amber while checks run, green when ready, red for failing
+checks or conflicts.
 
 Concierge's `warning.*` keys stay as they are for gpui-component's own widgets; Ensemblr's views
 never use warning. A setup check that warns is a neutral pill with words.

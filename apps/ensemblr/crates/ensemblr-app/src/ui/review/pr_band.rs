@@ -32,7 +32,7 @@ use super::{commands, parts};
 use crate::command::review::ReviewCommand;
 use crate::command::{CommandId, handlers};
 use crate::model::review::checks::{
-    BandTone, Next, Primary, band_shows, band_tone, extras, next, primary,
+    BandTone, BandWords, Next, Primary, band_shows, band_tone, band_words, extras, next, primary,
 };
 use crate::model::review::deployment::Provider;
 use crate::state::app::AppState;
@@ -87,7 +87,8 @@ pub(crate) fn band(review: &Entity<ReviewState>, width: f32, cx: &App) -> Option
     let working = app.store().turns_running(workspace);
     let busy = app.standing(workspace).busy();
     let tone = ui_tone(band_tone(checks));
-    let state_words = checks.pr.as_ref().and(checks.pill).map(words::pill);
+    let standing = band_words(checks);
+    let state_words = standing.map(words::band_words);
     let shows_words = width >= WORDS_FROM;
     let (fill, edge) = frame(tone, cx);
     let to = Target {
@@ -128,7 +129,7 @@ pub(crate) fn band(review: &Entity<ReviewState>, width: f32, cx: &App) -> Option
                         .whitespace_nowrap()
                         .text_body()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(state_ink(checks.pill, tone, cx))
+                        .text_color(state_ink(standing, tone, cx))
                         .child(said),
                 )
             })
@@ -186,9 +187,9 @@ const fn ui_tone(tone: BandTone) -> parts::Tone {
 }
 
 /// The state's ink: the band's tone's, but muted once closed.
-fn state_ink(pill: Option<PrPill>, tone: parts::Tone, cx: &App) -> Hsla {
-    match pill {
-        Some(PrPill::Closed) => cx.theme().muted_foreground,
+fn state_ink(said: Option<BandWords>, tone: parts::Tone, cx: &App) -> Hsla {
+    match said {
+        Some(BandWords::Pill(PrPill::Closed)) => cx.theme().muted_foreground,
         _ => tone_ink(tone, cx),
     }
 }
@@ -320,6 +321,12 @@ fn actions(to: &Target<'_>, slot: Option<Primary>, cx: &App) -> Vec<AnyElement> 
         Next::Create => (
             "pr-create",
             words::CREATE_PR,
+            ReviewCommand::CreateOrUpdatePr,
+            Some(PR_ICON),
+        ),
+        Next::Update => (
+            "pr-update",
+            words::SHORT_UPDATE_PR,
             ReviewCommand::CreateOrUpdatePr,
             Some(PR_ICON),
         ),

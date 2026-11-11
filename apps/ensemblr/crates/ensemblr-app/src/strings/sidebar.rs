@@ -134,6 +134,7 @@ fn git_name(git: Git, number: Option<u64>) -> String {
         Git::Open => format!("{pr} open"),
         Git::Checking => format!("{pr} open · checks running"),
         Git::Failing => format!("{pr} open · checks failing"),
+        Git::Conflicting => format!("{pr} open · conflicts with its base"),
         Git::Ready => format!("{pr} open · ready to merge"),
         Git::Merged => format!("{pr} merged"),
         Git::Closed => format!("{pr} closed"),

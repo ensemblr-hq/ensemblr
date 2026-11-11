@@ -4,7 +4,8 @@
 //!
 //! Needs you comes before working, working before a failed turn, and a
 //! failed turn before the git state. A finished, unread turn shows the git
-//! state: unread is a weight, never a mark.
+//! state: unread is a weight, never a mark. The git state takes the PR
+//! band's colours, so the row and the band agree (ADR 0159).
 
 use ensemblr_core::activity::Mark;
 use ensemblr_core::review::pr::PrPill;
@@ -25,6 +26,8 @@ pub(crate) enum Git {
     Checking,
     /// An open pull request with a failed check.
     Failing,
+    /// An open pull request GitHub says conflicts with its base.
+    Conflicting,
     /// An open pull request GitHub can merge now: the user should act.
     Ready,
     /// Merged.
@@ -69,22 +72,25 @@ const fn git(pr: Option<PrPill>, lifecycle: Lifecycle) -> Git {
         (Some(PrPill::Open), _) => Git::Open,
         (Some(PrPill::Checking), _) => Git::Checking,
         (Some(PrPill::Failing), _) => Git::Failing,
+        (Some(PrPill::Conflicting), _) => Git::Conflicting,
         (Some(PrPill::Ready), _) => Git::Ready,
     }
 }
 
 impl WorkspaceMark {
-    /// Its icon and colour: muted for the git state, the accent only for a
-    /// pull request ready to merge, the red only for failing checks.
+    /// Its icon and colour, the PR band's for the same state (ADR 0159):
+    /// amber while checks run, green when ready to merge, red when a check
+    /// fails or it conflicts, muted for the rest.
     pub(crate) const fn look(self) -> (Shape, Tone) {
         match self {
             Self::Agent(mark) => (shape(&mark), tone(&mark)),
             Self::Git(git) => match git {
                 Git::Branch => (Shape::Branch, Tone::Idle),
                 Git::Draft => (Shape::PullRequestDraft, Tone::Idle),
-                Git::Open | Git::Checking => (Shape::PullRequest, Tone::Idle),
-                Git::Failing => (Shape::Failed, Tone::Failed),
-                Git::Ready => (Shape::PullRequestReady, Tone::Needs),
+                Git::Open => (Shape::PullRequest, Tone::Idle),
+                Git::Checking => (Shape::PullRequest, Tone::Needs),
+                Git::Failing | Git::Conflicting => (Shape::Failed, Tone::Failed),
+                Git::Ready => (Shape::PullRequestReady, Tone::Finished),
                 Git::Merged => (Shape::Merged, Tone::Idle),
                 Git::Closed => (Shape::PullRequestClosed, Tone::Idle),
                 Git::Done => (Shape::Finished, Tone::Idle),
@@ -128,7 +134,7 @@ mod tests {
     }
 
     #[test]
-    fn each_git_state_takes_its_own_icon_and_only_ready_takes_the_accent() {
+    fn each_git_state_takes_the_pr_bands_colour() {
         let cases = [
             (None, LIVE, Shape::Branch, Tone::Idle),
             (
@@ -138,13 +144,19 @@ mod tests {
                 Tone::Idle,
             ),
             (Some(PrPill::Open), LIVE, Shape::PullRequest, Tone::Idle),
-            (Some(PrPill::Checking), LIVE, Shape::PullRequest, Tone::Idle),
+            (
+                Some(PrPill::Checking),
+                LIVE,
+                Shape::PullRequest,
+                Tone::Needs,
+            ),
             (Some(PrPill::Failing), LIVE, Shape::Failed, Tone::Failed),
+            (Some(PrPill::Conflicting), LIVE, Shape::Failed, Tone::Failed),
             (
                 Some(PrPill::Ready),
                 LIVE,
                 Shape::PullRequestReady,
-                Tone::Needs,
+                Tone::Finished,
             ),
             (Some(PrPill::Merged), LIVE, Shape::Merged, Tone::Idle),
             (

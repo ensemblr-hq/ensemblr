@@ -92,6 +92,10 @@ pub(super) struct Watched {
     pub(super) extras: BTreeMap<Instant, Extra>,
     /// When the last refresh started.
     pub(super) last_started: Option<Instant>,
+    /// The Checks view is being sent again after a worktree change.
+    pub(super) resending: bool,
+    /// Another worktree change came while it was.
+    pub(super) resend_again: bool,
 }
 
 impl Watched {
@@ -157,6 +161,7 @@ impl Watched {
                 .as_ref()
                 .map(|snapshot| snapshot.state.clone()),
             checking: self.checking(now),
+            unsettled: self.stored.snapshot.as_ref().is_some_and(pr::unsettled),
             pushed_at: self.pushed_at,
             now,
         }

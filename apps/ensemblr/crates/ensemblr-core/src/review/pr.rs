@@ -175,11 +175,14 @@ pub enum PrPill {
     Draft,
     /// Open: neutral.
     Open,
-    /// Its checks run: neutral, with the Working mark.
+    /// Its checks run: amber, as the PR band (ADR 0159).
     Checking,
     /// A check failed: Failed.
     Failing,
-    /// Ready to merge: Needs you.
+    /// GitHub says it conflicts with its base: Failed, as the PR band
+    /// (ADR 0159).
+    Conflicting,
+    /// Ready to merge: green, as the PR band (ADR 0159).
     Ready,
     /// Merged: Finished.
     Merged,
@@ -237,6 +240,8 @@ pub struct TierFacts {
     pub state: Option<PrState>,
     /// Its checks run ([`checking`]).
     pub checking: bool,
+    /// GitHub hasn't worked out whether it can merge ([`unsettled`]).
+    pub unsettled: bool,
     /// When its branch was last pushed, as the remote-tracking ref moving
     /// showed it.
     pub pushed_at: Option<i64>,
@@ -292,7 +297,18 @@ pub const fn failed(check: &Check) -> bool {
     matches!(check.state, CheckState::Fail | CheckState::Cancelled)
 }
 
-/// The pill `snapshot` shows; `None` with no pull request.
+/// Whether GitHub hasn't yet worked out if `snapshot` can merge: it
+/// answers `UNKNOWN` lazily, after a push or once its base moves, and
+/// settles within seconds.
+#[must_use]
+pub fn unsettled(snapshot: &PrSnapshot) -> bool {
+    snapshot.state == PrState::Open
+        && (snapshot.mergeable == Mergeable::Unknown
+            || snapshot.merge_state == MergeStateStatus::Unknown)
+}
+
+/// The pill `snapshot` shows; `None` with no pull request. Conflicts come
+/// before failing checks, as the PR band's tone puts them.
 #[must_use]
 pub fn pill(snapshot: Option<&PrSnapshot>, checking: bool) -> Option<PrPill> {
     let snapshot = snapshot?;
@@ -300,6 +316,12 @@ pub fn pill(snapshot: Option<&PrSnapshot>, checking: bool) -> Option<PrPill> {
         PrState::Merged { .. } => PrPill::Merged,
         PrState::Closed => PrPill::Closed,
         PrState::Draft => PrPill::Draft,
+        PrState::Open
+            if snapshot.mergeable == Mergeable::Conflicting
+                || snapshot.merge_state == MergeStateStatus::Dirty =>
+        {
+            PrPill::Conflicting
+        }
         PrState::Open if snapshot.checks.iter().any(failed) => PrPill::Failing,
         PrState::Open if checking => PrPill::Checking,
         PrState::Open
@@ -326,7 +348,8 @@ pub const fn close_out_due(recorded: Option<&PrState>, observed: &PrState) -> bo
 }
 
 /// How long until the daemon asks GitHub about a Workspace again: [`FAST`]
-/// while its checks run or within [`CHECKS_EXPECTED_MS`] of a push, [`SLOW`]
+/// while its checks run, while GitHub hasn't worked out whether it can
+/// merge ([`unsettled`]), or within [`CHECKS_EXPECTED_MS`] of a push, [`SLOW`]
 /// for an open or draft pull request and for a pushed branch with none
 /// yet, and `None`, no timer at all, for a branch with no upstream, a
 /// merged or closed pull request, an archived Workspace or a remote that
@@ -342,7 +365,7 @@ pub fn tier(facts: &TierFacts) -> Option<Duration> {
     let pushed_lately = facts
         .pushed_at
         .is_some_and(|pushed| facts.now - pushed <= CHECKS_EXPECTED_MS);
-    Some(if facts.checking || pushed_lately {
+    Some(if facts.checking || facts.unsettled || pushed_lately {
         FAST
     } else {
         SLOW
