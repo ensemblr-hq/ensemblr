@@ -1,7 +1,7 @@
 //! The tab strip's words (phase 8, Builder C): "New chat", "N more",
 //! Closed tabs, the tooltip (Harness · model · level · context), rename,
-//! how many queued messages closing a tab dropped, and each Session's
-//! notification.
+//! why a working sub-agent's tab can't close, how many queued messages
+//! closing a tab dropped, and each Session's notification.
 
 use ensemblr_client::SessionSummary;
 use ensemblr_core::timeline::TurnFailure;
@@ -16,6 +16,9 @@ pub(crate) const NEW_CHAT: &str = "New chat";
 pub(crate) const NEW_TAB: &str = "New Chat tab";
 /// A tab's close button.
 pub(crate) const CLOSE: &str = "Close tab";
+/// A working sub-agent's tab menu says this beside its Close row, which
+/// can't be picked until the sub-agent is idle.
+pub(crate) const CLOSE_WORKING: &str = "Working";
 /// A tab's menu: rename.
 pub(crate) const RENAME: &str = "Rename…";
 /// The strip's accessible name.

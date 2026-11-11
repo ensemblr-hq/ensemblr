@@ -1,11 +1,17 @@
-//! One chat tab: its icon, a chat bubble that turns into a spinner while
-//! the agent works and a glyph in the needs or failed hue when it waits or
-//! failed, and its label (one weight; the accent's dot while unread), the close button
-//! under the pointer or the keyboard, the 2 px ink line under the open one; a
-//! click opens it, a double click or its menu renames it, a drag moves it
-//! (`MoveSession`, a 2 px ink bar where it would land). And the menus: "N
-//! more"'s tabs, and a tab's own Rename and Close. A preview tab (phase 10)
-//! is its file's name, italic until kept; a double click keeps it.
+//! One chat tab: its icon, its kind's (a chat's bubble, a Manager's bot, a
+//! Leaf's leaf) that turns into a spinner while the agent works and a glyph
+//! in the needs or failed hue when it waits or failed, and its label (one
+//! weight; the accent's dot while unread), the close button under the
+//! pointer or the keyboard, the 2 px ink line under the open one; a click
+//! opens it, a double click or its menu renames it, a drag moves it
+//! (`MoveSession`, a 2 px ink bar where it would land). A sub-agent's tab
+//! that isn't open is its icon alone, named by its tooltip, with no ×: a
+//! click there opens it. Open, it has a × unless the sub-agent works. It
+//! is neither dragged nor dropped on. A tab that starts a group of its own
+//! sets a hairline divider off in the room before it. And the menus: "N more"'s tabs, and a tab's own
+//! Rename and Close, which a working sub-agent's lacks. A preview tab
+//! (phase 10) is its file's name, italic until kept; a double click keeps
+//! it.
 
 use ensemblr_core::SessionId;
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
@@ -17,8 +23,8 @@ use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Render, SharedString,
+    AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, Pixels, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use gpui_component::input::{Escape, Input, InputState};
@@ -27,8 +33,11 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 
 use super::{PreviewFacts, TabFacts, TabStrip};
 use crate::model::chat::TabKey;
+use crate::model::chat::sub_agent::Kind;
+use crate::model::chat::tabs::{DIVIDER_HEIGHT, DIVIDER_ROOM};
 use crate::state::chat::tabs::TabsModel;
 use crate::strings::chat::tabs as words;
+use crate::ui::chat::sub_agent::kind_icon;
 use crate::ui::status_mark::{TAB_ICON, tab_icon};
 
 /// The widest a name in "N more" gets before it is cut short.
@@ -62,20 +71,42 @@ impl Render for DraggedTab {
     }
 }
 
-/// The tab of `facts`, the `index`th, open when `active`, its name being
-/// edited in `renaming`.
+/// Where a tab sits in the strip.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Place {
+    /// It is the open tab.
+    pub(super) active: bool,
+    /// It shows its label: it is open, or its name is being edited. A
+    /// sub-agent's tab is its icon alone otherwise.
+    pub(super) expanded: bool,
+    /// It is the first tab, which sits in the panel's rounded corner.
+    pub(super) corner: bool,
+    /// A group divider goes before it, a hairline this wide.
+    pub(super) divider: Option<Pixels>,
+}
+
+/// The tab of `facts`, the `index`th, at `place`, its name being edited in
+/// `renaming`.
 pub(super) fn tab(
     index: usize,
     facts: &TabFacts,
-    (active, corner, focus): (bool, bool, Focus<'_>),
+    (place, focus): (Place, Focus<'_>),
     renaming: Option<Entity<InputState>>,
     tabs: &Entity<TabsModel>,
     strip: &WeakEntity<TabStrip>,
     cx: &App,
 ) -> AnyElement {
+    let Place {
+        active,
+        expanded,
+        corner,
+        divider,
+    } = place;
     let key = facts.key;
     let group = SharedString::from(format!("chat-tab-{index}"));
     let editing = renaming.is_some();
+    // A sub-agent's tab at rest: its icon alone, named by its tooltip.
+    let icon_only = !expanded && facts.kind != Kind::Chat;
     let label = if let Some(input) = renaming {
         rename_field(&input, strip)
     } else {
@@ -110,19 +141,25 @@ pub(super) fn tab(
         .probe(format!("chat-tab-{index}"))
         .debug_selector(move || format!("chat-tab-{index}"))
         .group(group.clone())
-        .w(px(facts.width))
+        .w(px(facts.drawn_width(expanded)))
         .aria_label(name)
         .when_some(tint, gpui::Styled::bg)
+        .when_some(divider, |tab, line| {
+            tab.ml(px(DIVIDER_ROOM)).child(group_divider(line, cx))
+        })
         .child(
-            crate::ui::agent::modes::afk_mark(facts.mark, facts.modes, cx)
-                .unwrap_or_else(|| tab_icon(chat_icon(), facts.mark, ink(active, cx), cx)),
+            crate::ui::agent::modes::afk_mark(facts.mark, facts.modes, cx).unwrap_or_else(|| {
+                tab_icon(kind_icon(facts.kind), facts.mark, ink(active, cx), cx)
+            }),
         )
-        .child(label)
-        // No × over the name being edited.
-        .when(!editing, |tab| tab.child(close))
+        .when(!icon_only, |tab| tab.child(label))
+        // No × over the name being edited, none while a sub-agent works, and
+        // none over a sub-agent's icon alone, where a click opens it.
+        .when(!editing && facts.closable && !icon_only, |tab| tab.child(close))
         .when(active, |tab| tab.child(tab_strip::underline(cx)))
-        .when_some(facts.tooltip.clone(), |tab, tooltip| {
-            tab.tip(tooltip.clone())
+        .when(icon_only, |tab| tab.tip(Tip::new(facts.label.clone())))
+        .when_some(facts.tooltip.clone().filter(|_| !icon_only), |tab, tooltip| {
+            tab.tip(tooltip)
         })
         .on_click({
             let (tabs, strip) = (tabs.clone(), strip.clone());
@@ -144,7 +181,9 @@ pub(super) fn tab(
                 let _gone = strip.update(cx, |strip, cx| strip.open_tab_menu(key, at, window, cx));
             }
         });
-    let TabKey::Session(session) = key else {
+    // A draft tab, and a sub-agent's tab, which stays under its root: neither
+    // is dragged nor takes a drop.
+    let (TabKey::Session(session), Kind::Chat) = (key, facts.kind) else {
         return element.reachable_by(focus.handle).into_any_element();
     };
     let dragged = DraggedTab {
@@ -245,9 +284,21 @@ pub(super) fn preview_tab(
         .into_any_element()
 }
 
-/// A chat tab's icon at rest.
-pub(super) fn chat_icon() -> Icon {
-    Icon::default().path("icons/message-square.svg")
+/// The divider before a tab that starts a group: a hairline `line` wide,
+/// [`DIVIDER_HEIGHT`] tall in the border colour, centred on the labels' line
+/// in the room the tab's margin keeps ([`DIVIDER_ROOM`]). It lies outside the
+/// tab's own box, so the strip's tab bounds stay the tabs'.
+fn group_divider(line: Pixels, cx: &App) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .h_full()
+        .left(px(-DIVIDER_ROOM / 2.) - line / 2.)
+        // The labels' line sits the underline's room above the tab's middle.
+        .pb(px(tab_strip::UNDERLINE))
+        .flex()
+        .items_center()
+        .child(div().w(line).h(px(DIVIDER_HEIGHT)).bg(cx.theme().border))
 }
 
 /// A tab's ink: the open tab's, else secondary.
@@ -312,7 +363,7 @@ pub(super) fn more_menu(
                         .w_full()
                         .gap_2()
                         .child(tab_icon(
-                            chat_icon(),
+                            kind_icon(facts.kind),
                             facts.mark,
                             cx.theme().muted_foreground,
                             cx,
@@ -334,7 +385,8 @@ pub(super) fn more_menu(
         .build(menu.min_w(px(200.)).max_w(px(320.)), window, cx)
 }
 
-/// A tab's own menu: Rename (a Session's) and Close, with Close's chord.
+/// A tab's own menu: Rename (a Session's) and Close, with Close's chord;
+/// Close can't be picked on a sub-agent that works.
 pub(super) fn tab_menu(
     menu: PopupMenu,
     key: TabKey,
@@ -357,17 +409,21 @@ pub(super) fn tab_menu(
         }
         TabKey::Draft(_) => Menu::new(),
     };
+    let closable = tabs.read(cx).can_close(key, cx);
     let tabs = tabs.clone();
     let close = crate::command::chat::ChatTabCommand::CloseTab;
-    rows.row(
-        Row::new(crate::strings::chat::label(close))
-            .icon(IconName::Close)
-            .shortcut(crate::command::action(crate::command::CommandId::ChatTab(
-                close,
-            )))
-            .on_click(move |_, window, cx| super::close::ask_to_close(&tabs, key, window, cx)),
-    )
-    .build(menu, window, cx)
+    let row = Row::new(crate::strings::chat::label(close))
+        .icon(IconName::Close)
+        .shortcut(crate::command::action(crate::command::CommandId::ChatTab(
+            close,
+        )))
+        .on_click(move |_, window, cx| super::close::ask_to_close(&tabs, key, window, cx));
+    let row = if closable {
+        row
+    } else {
+        row.unavailable(words::CLOSE_WORKING)
+    };
+    rows.row(row).build(menu, window, cx)
 }
 
 /// The strip's room after its last control: a Session tab dropped there

@@ -345,7 +345,7 @@ the OS (§6 Q7). Reduce transparency is already read on macOS by `background_blu
 ┌ frame (radius 12) · chrome, blurred ─────────────────────────────────────────────┐
 │ title band 36: [lights 76 | toggle] breadcrumb · branch     Create PR · Open in · Search · ⨯ │
 │ sidebar 252                 ┌ content panel (inset 6, radius 9, 0.78) ────────────────┐ │
-│ [+ New workspace] [⌕]       │ chat tabs 36                     │ All files·Changes·Checks│ │
+│ [+ New workspace] [⌕]       │ chat tabs 36                     │ Agents·Files·Changes·Chk│ │
 │ Board                       │ timeline (≤ 720, bottom-anchored) │                        │ │
 │ History                     │                                  │                        │ │
 │ ◆ Needs you        2  ⌘J    │ composer (xl radius, opaque)     │                        │ │
@@ -500,7 +500,7 @@ never hidden (ADR 0116). All labels go through the strings module (ADR 0115).
 | Sidebar nav row (28) | 7 | icon 16 secondary, label 13 | 4.2% ink | 10% ink | 7% ink pill, `rounded_md` | n/a | |
 | Project header (28) | 7 | §3.5 | 4.2% ink | 10% ink | n/a | n/a | drag to reorder; the header under the pointer shows a 2 px `drag.border` line on the edge the dragged one lands at |
 | Workspace row (44) | 7 | §3.5 | 4.2% ink; pin and menu glyphs appear | 10% ink | 7% ink | archived: History only | drag within its project or within the pinned group, with the same landing line; context menu from the command table |
-| Chat tab (36) | 8 | mark, label 13 secondary, 96 to 220 wide | hover surface, close × | | label ink, 2 px ink underline on the strip's hairline (Concierge's underline `TabBar`) | n/a | unread 600; overflow into a "N more" menu |
+| Chat tab (36) | 8 | mark, label 13 secondary, 96 to 220 wide; a sub-agent's not open: its bot or leaf icon alone, 38 wide (ADR 0160) | hover surface, close × (none on a working sub-agent or an icon alone) | | label ink, 2 px ink underline on the strip's hairline (Concierge's underline `TabBar`) | n/a | unread 600; an Orchestrator's sub-agents follow it, a hairline between groups; overflow into a "N more" menu |
 | Panel and dock tabs | 7, 9, 10 | the same tab, no close | | | | | dock tabs 24 tall in the 28 bar |
 | Button, primary | all | `primary` fill, label 13/500, `theme.radius` | `primary.hover` | `primary.active` | | `secondary` fill, `disabled` label | one per view |
 | Button, secondary (inside the panel) | all | surface, `control` border | hover surface | `secondary.active` | `secondary` fill (toggles) | `disabled` label | |

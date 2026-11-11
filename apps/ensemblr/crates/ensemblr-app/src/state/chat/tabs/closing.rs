@@ -1,6 +1,7 @@
 //! Closing a tab and bringing a closed one back: the tab goes at once and
 //! the daemon is told after (a refusal brings it back), and the Closed
-//! tabs list reopens a Session in front.
+//! tabs list reopens a Session in front. A sub-agent's tab doesn't close
+//! while it works (`tabs::closable`): every way of closing one asks here.
 
 use ensemblr_client::SessionSummary;
 use ensemblr_core::SessionId;
@@ -12,6 +13,22 @@ use crate::strings::chat::tabs as words;
 use crate::strings::failures;
 
 impl TabsModel {
+    /// Whether `key`'s tab can close now: a draft tab's always, a Session's
+    /// unless it is a sub-agent still working (`tabs::closable`). A Session
+    /// whose summary hasn't arrived can.
+    pub(crate) fn can_close(&self, key: TabKey, cx: &gpui::App) -> bool {
+        match key {
+            TabKey::Session(session) => self
+                .app
+                .read(cx)
+                .store()
+                .sessions
+                .get(&session)
+                .is_none_or(tabs::closable),
+            TabKey::Draft(_) => true,
+        }
+    }
+
     /// What closing `key`'s tab would lose: a running turn, its queue, or
     /// text not sent.
     pub(crate) fn close_loss(&self, key: TabKey, cx: &gpui::App) -> Option<tabs::CloseLoss> {
@@ -35,8 +52,12 @@ impl TabsModel {
     /// Closes `key`'s tab at once: it goes, the tab after it opens (a new
     /// draft tab when it was the last), all in one update; then a
     /// Session's is closed in the daemon, its queue going, and comes back
-    /// if the daemon refuses.
+    /// if the daemon refuses. Nothing happens to a sub-agent's tab while it
+    /// works ([`Self::can_close`]).
     pub(crate) fn close(&mut self, key: TabKey, cx: &mut Context<'_, Self>) {
+        if !self.can_close(key, cx) {
+            return;
+        }
         let next = tabs::after_close(&self.order, key);
         self.order.retain(|tab| *tab != key);
         let workspace = self.workspace;

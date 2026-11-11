@@ -1,7 +1,7 @@
 //! The Closed tabs button at the strip's far right, shown while the
 //! Workspace has closed tabs: a history icon whose list names each, newest
-//! first, with its kind's icon, its name cut short, when it closed and a
-//! restore icon. A row reopens its Session in a tab, last, and brings it
+//! first, with its kind's icon (a chat's bubble, a Manager's bot, a Leaf's
+//! leaf), its name cut short, when it closed and a restore icon. A row reopens its Session in a tab, last, and brings it
 //! to the front (`TabsModel::reopen`); Reopen Closed Tab (⌘⇧T) reopens the
 //! newest.
 
@@ -19,12 +19,13 @@ use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme as _, Icon, h_flex};
 
 use super::TabStrip;
-use super::tab::chat_icon;
 use crate::command::CommandId;
 use crate::command::chat::ChatTabCommand;
 use crate::model::chat::closed::ClosedTab;
+use crate::model::chat::sub_agent::{Kind, kind};
 use crate::state::chat::tabs::TabsModel;
 use crate::strings::chat::tabs as words;
+use crate::ui::chat::sub_agent::kind_icon;
 use crate::ui::sidebar::nav::tip_with_keys;
 
 /// The room the button takes after the tabs: the strip controls' gap and
@@ -82,7 +83,18 @@ impl TabStrip {
 
     /// Opens the Closed tabs list under its button.
     pub(super) fn open_closed(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let (closed, tabs) = (self.closed.clone(), self.tabs.clone());
+        // Each tab with what its Session is in its delegation tree, as the
+        // summaries say now: a closed Session's summary stays.
+        let store = self.app.read(cx).store();
+        let closed: Vec<(ClosedTab, Kind)> = self
+            .closed
+            .iter()
+            .map(|tab| {
+                let of = store.sessions.get(&tab.session).map_or(Kind::Chat, kind);
+                (tab.clone(), of)
+            })
+            .collect();
+        let tabs = self.tabs.clone();
         let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
             closed_menu(menu, &closed, &tabs, window, cx)
         });
@@ -97,10 +109,11 @@ impl TabStrip {
     }
 }
 
-/// The Closed tabs list: a row per closed tab, newest first.
+/// The Closed tabs list: a row per closed tab, newest first, each with its
+/// kind's icon.
 fn closed_menu(
     menu: PopupMenu,
-    closed: &[ClosedTab],
+    closed: &[(ClosedTab, Kind)],
     tabs: &Entity<TabsModel>,
     window: &Window,
     cx: &App,
@@ -108,8 +121,8 @@ fn closed_menu(
     let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
     closed
         .iter()
-        .fold(Menu::new(), |rows, tab| {
-            let (tabs, session) = (tabs.clone(), tab.session);
+        .fold(Menu::new(), |rows, (tab, kind)| {
+            let (tabs, session, kind) = (tabs.clone(), tab.session, *kind);
             let label: SharedString = tab
                 .name
                 .as_deref()
@@ -121,21 +134,25 @@ fn closed_menu(
                 .closed_at
                 .map(|at| SharedString::from(crate::strings::review::ago(at, now)));
             rows.item_with_icon(
-                PopupMenuItem::element(move |_, cx| row(label.clone(), when.clone(), cx))
+                PopupMenuItem::element(move |_, cx| row(kind, label.clone(), when.clone(), cx))
                     .on_click(move |_, _, cx| tabs.update(cx, |tabs, cx| tabs.reopen(session, cx))),
             )
         })
         .build(menu.min_w(px(240.)).max_w(px(360.)), window, cx)
 }
 
-/// A closed tab's row: its icon, its name, when it closed, and the
+/// A closed tab's row: its kind's icon, its name, when it closed, and the
 /// restore icon.
-fn row(label: SharedString, when: Option<SharedString>, cx: &App) -> gpui::Div {
+fn row(kind: Kind, label: SharedString, when: Option<SharedString>, cx: &App) -> gpui::Div {
     let muted = cx.theme().muted_foreground;
     h_flex()
         .w_full()
         .gap_2()
-        .child(chat_icon().size(px(icon_size::INLINE)).text_color(muted))
+        .child(
+            kind_icon(kind)
+                .size(px(icon_size::INLINE))
+                .text_color(muted),
+        )
         .child(
             div()
                 .flex_1()

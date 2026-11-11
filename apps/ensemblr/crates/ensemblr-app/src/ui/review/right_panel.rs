@@ -1,85 +1,176 @@
-//! The right panel (DL §3.1; plan §3.3): a 36 px strip of three tabs, All
-//! files, Changes and Checks, on the shared tab strip, in line with the
+//! The right panel (DL §3.1; plan §3.3): a 36 px strip of four tabs, Agents,
+//! All files, Changes and Checks, on the shared tab strip, in line with the
 //! chat's, and the tab that shows. The pull request's band sits in the
 //! title band (ADR 0155). Each tab is a view of its own, so a change to the
 //! Checks tab draws nothing in Changes. The tab is remembered per
-//! Workspace. The Changes tab counts its files; the Checks tab wears the
-//! pull request's mark. The shown tab's tools keep their width at the
-//! strip's end; on a narrow panel the tabs' labels are cut short instead.
+//! Workspace. A tab is its icon, its label and what trails it: the Agents
+//! tab counts the Sessions that are open, the Changes tab its files, and the
+//! Checks tab wears the pull request's mark.
+//!
+//! The strip measures itself, and while the panel is too narrow for every
+//! label and the shown tab's tools (`model::review::strip`), the tabs
+//! behind keep their icon and what trails it, named in a tooltip, and the
+//! shown tab keeps its label. The shown tab's tools keep their width at the
+//! strip's end; a panel narrower still cuts the labels short instead.
 
+use ensemblr_core::review::DiffSource;
 use ensemblr_ui::tab_strip;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    AnyElement, App, AppContext as _, Bounds, Context, Entity, IntoElement, ParentElement as _,
+    Pixels, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window, canvas,
+    div, px,
 };
-use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
+use super::agents::AgentsTab;
 use super::changes::ChangesTab;
 use super::checks::ChecksTab;
 use super::files::FilesTab;
 use super::parts;
 use crate::model::review::PanelTab;
+use crate::model::review::strip::{COMPACT_GAP, COMPACT_PAD, Trailing, labels_fit, tools_room};
 use crate::state::review::ReviewState;
 use crate::strings::review::panel as words;
+use crate::ui::chat::view::ChatTabsView;
+use crate::ui::status_mark::TAB_ICON;
 
-/// The right panel: its three tabs and the one that shows.
+/// The right panel: its four tabs and the one that shows.
 pub(crate) struct RightPanel {
     review: Entity<ReviewState>,
+    agents: Entity<AgentsTab>,
     files: Entity<FilesTab>,
     changes: Entity<ChangesTab>,
     checks: Entity<ChecksTab>,
+    /// The strip's width as it last drew; until it has drawn, every tab
+    /// keeps its label.
+    width: f32,
+    /// The Agents tab's count as the strip last drew it.
+    agents_count: usize,
     _subscriptions: Vec<Subscription>,
 }
 
+/// A tab's icon.
+const fn icon(tab: PanelTab) -> &'static str {
+    match tab {
+        PanelTab::Agents => "icons/bot.svg",
+        PanelTab::AllFiles => "icons/folder.svg",
+        PanelTab::Changes => "icons/file-diff.svg",
+        PanelTab::Checks => "icons/list-checks.svg",
+    }
+}
+
 impl RightPanel {
-    /// The panel for `review`.
-    pub(crate) fn new(review: Entity<ReviewState>, cx: &mut Context<'_, Self>) -> Self {
+    /// The panel for `review`, its Agents tab opening Sessions in `chat`.
+    pub(crate) fn new(
+        review: Entity<ReviewState>,
+        chat: Entity<ChatTabsView>,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let agents = cx.new(|cx| AgentsTab::new(review.clone(), chat, cx));
+        let agents_count = agents.read(cx).open_count();
         let files = cx.new(|cx| FilesTab::new(review.clone(), cx));
         let changes = cx.new(|cx| ChangesTab::new(review.clone(), cx));
         let checks = cx.new(|cx| ChecksTab::new(review.clone(), cx));
-        let subscriptions = vec![cx.observe(&review, |_, _, cx| cx.notify())];
+        let subscriptions = vec![
+            cx.observe(&review, |_, _, cx| cx.notify()),
+            // The strip counts the Agents tab's open Sessions: it draws
+            // again when that count changes, not with every line an agent
+            // streams into a row.
+            cx.observe(&agents, |this, agents, cx| {
+                let count = agents.read(cx).open_count();
+                if this.agents_count != count {
+                    this.agents_count = count;
+                    cx.notify();
+                }
+            }),
+        ];
         Self {
             review,
+            agents,
             files,
             changes,
             checks,
+            width: f32::MAX,
+            agents_count,
             _subscriptions: subscriptions,
         }
     }
 
-    /// One tab of the strip.
-    fn tab(&self, tab: PanelTab, shown: PanelTab, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    /// The strip drew `width` wide: which tabs keep their label follows.
+    fn resized(&mut self, width: f32, cx: &mut Context<'_, Self>) {
+        if (self.width - width).abs() > 0.5 {
+            self.width = width;
+            cx.notify();
+        }
+    }
+
+    /// What follows `tab`'s label, and its width: a count, the pull
+    /// request's mark, or nothing.
+    fn trailing(&self, tab: PanelTab, cx: &App) -> (Trailing, Option<AnyElement>) {
+        let state = self.review.read(cx);
+        match tab {
+            PanelTab::Agents => count(self.agents.read(cx).open_count(), cx),
+            PanelTab::Changes => count(
+                state
+                    .shown()
+                    .changes
+                    .as_ref()
+                    .map_or(0, |list| list.files.len()),
+                cx,
+            ),
+            PanelTab::Checks => match pill(&self.review, cx).and_then(parts::pr_mark) {
+                Some((shape, tone)) => (
+                    Trailing::Mark,
+                    Some(ensemblr_ui::status_mark::mark(shape, tone, cx)),
+                ),
+                None => (Trailing::Nothing, None),
+            },
+            PanelTab::AllFiles => (Trailing::Nothing, None),
+        }
+    }
+
+    /// One tab of the strip: its icon, its label unless it gave it up, and
+    /// `trailing`. A tab that gave its label up is named in its tooltip.
+    fn tab(
+        &self,
+        tab: PanelTab,
+        shown: PanelTab,
+        labelled: bool,
+        trailing: Option<AnyElement>,
+        cx: &App,
+    ) -> impl IntoElement {
         let active = tab == shown;
+        let name = words::tab(tab);
+        let compact = !labelled && !active;
         let review = self.review.clone();
-        let state = review.read(cx);
-        let trailing: Option<AnyElement> = match tab {
-            PanelTab::Changes => state
-                .shown()
-                .changes
-                .as_ref()
-                .filter(|list| !list.files.is_empty())
-                .map(|list| {
-                    div()
-                        .text_small()
-                        .font_features(parts::tnum())
-                        .text_color(cx.theme().muted_foreground)
-                        .child(list.files.len().to_string())
-                        .into_any_element()
-                }),
-            PanelTab::Checks => pill(&review, cx)
-                .and_then(parts::pr_mark)
-                .map(|(shape, tone)| ensemblr_ui::status_mark::mark(shape, tone, cx)),
-            PanelTab::AllFiles => None,
+        let workspace = review.read(cx).shown().workspace;
+        let ink = if active {
+            cx.theme().foreground
+        } else {
+            cx.theme().muted_foreground
         };
-        let workspace = state.shown().workspace;
-        tab_strip::tab(words::tab(tab), active, cx)
+        tab_strip::tab(name, active, cx)
+            .aria_label(name)
+            .child(
+                Icon::default()
+                    .path(icon(tab))
+                    .size(px(TAB_ICON))
+                    .text_color(ink)
+                    .flex_none(),
+            )
+            .when(compact, |tab| {
+                tab.px(px(COMPACT_PAD)).gap(px(COMPACT_GAP)).tip(name)
+            })
             // A narrow panel cuts the labels short, so the tools at the
             // strip's end keep their room instead of drawing over the tabs.
-            .flex_shrink(1.)
-            .min_w_0()
-            .child(tab_strip::label(words::tab(tab), active, cx))
+            .when(!compact, |tab| {
+                tab.flex_shrink(1.)
+                    .min_w_0()
+                    .child(tab_strip::label(name, active, cx))
+            })
             .children(trailing)
             .when(active, |tab| tab.child(tab_strip::underline(cx)))
             .on_click(move |_, _, cx| {
@@ -92,9 +183,26 @@ impl RightPanel {
     }
 }
 
+/// A tab's count; nothing for none.
+fn count(n: usize, cx: &App) -> (Trailing, Option<AnyElement>) {
+    if n == 0 {
+        return (Trailing::Nothing, None);
+    }
+    let shown = div()
+        .text_small()
+        .font_features(parts::tnum())
+        .text_color(cx.theme().muted_foreground)
+        .child(n.to_string())
+        .into_any_element();
+    (
+        Trailing::Count(u32::try_from(n).unwrap_or(u32::MAX)),
+        Some(shown),
+    )
+}
+
 /// The pull request's pill: the Checks tab's view of it, else the
 /// summary's.
-fn pill(review: &Entity<ReviewState>, cx: &gpui::App) -> Option<ensemblr_core::review::pr::PrPill> {
+fn pill(review: &Entity<ReviewState>, cx: &App) -> Option<ensemblr_core::review::pr::PrPill> {
     let state = review.read(cx);
     state
         .shown()
@@ -120,27 +228,64 @@ impl Render for RightPanel {
                 .child(parts::quiet(words::NO_WORKSPACE, cx).pt_3())
                 .into_any_element();
         }
-        let shown = state.view().tab;
-        let tabs: Vec<_> = PanelTab::ALL
+        let view = state.view();
+        let shown = view.tab;
+        let facts: Vec<(PanelTab, Trailing, Option<AnyElement>)> = PanelTab::ALL
             .into_iter()
-            .map(|tab| self.tab(tab, shown, cx).into_any_element())
+            .map(|tab| {
+                let (width, element) = self.trailing(tab, cx);
+                (tab, width, element)
+            })
+            .collect();
+        // Every tab keeps its label while they all fit with the shown tab's
+        // tools; else the tabs behind keep their icon.
+        let chip = view.source != DiffSource::AllChanges;
+        let widths: Vec<_> = facts
+            .iter()
+            .map(|(tab, width, _)| (words::tab(*tab), *width))
+            .collect();
+        let labelled = labels_fit(self.width, tools_room(shown, chip), &widths);
+        let tabs: Vec<_> = facts
+            .into_iter()
+            .map(|(tab, _, element)| {
+                self.tab(tab, shown, labelled, element, cx)
+                    .into_any_element()
+            })
             .collect();
         // The shown tab's tools sit at the strip's end: Changes' grouping
         // and source, Checks' pull request.
         let tools = match shown {
             PanelTab::Changes => super::changes::tools(&self.changes, cx),
             PanelTab::Checks => super::checks::tools(&self.checks, cx),
-            PanelTab::AllFiles => None,
+            PanelTab::Agents | PanelTab::AllFiles => None,
         };
         let body = match shown {
+            PanelTab::Agents => self.agents.clone().into_any_element(),
             PanelTab::AllFiles => self.files.clone().into_any_element(),
             PanelTab::Changes => self.changes.clone().into_any_element(),
             PanelTab::Checks => self.checks.clone().into_any_element(),
         };
+        let measured = cx.entity().downgrade();
         v_flex()
             .size_full()
             .child(
                 tab_strip::strip("right-panel-tabs", cx)
+                    // The first child measures the strip.
+                    .child(
+                        canvas(
+                            move |bounds: Bounds<Pixels>, _, cx| {
+                                let width = f32::from(bounds.size.width);
+                                let _gone = measured.update(cx, |this, cx| {
+                                    this.resized(width, cx);
+                                });
+                            },
+                            |_, (), _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    )
                     .children(tabs)
                     .children(tools.map(|tools| {
                         // As wide as the tools at least: the tabs give way.

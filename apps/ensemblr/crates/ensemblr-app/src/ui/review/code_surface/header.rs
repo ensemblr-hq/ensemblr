@@ -32,6 +32,10 @@ use crate::ui::sidebar::nav::tip_with_keys;
 /// The header's height (DL §2.8: the strips are 36).
 pub(super) const HEIGHT: f32 = 36.;
 
+/// How much faster the folder shrinks than the file's name, so a header
+/// too narrow for both cuts the folder away first.
+const FOLDER_GIVES_WAY: f32 = 64.;
+
 /// A toolbar toggle that runs `command`: an icon, named by its tooltip,
 /// lit in the accent while on, as Plan and AFK are.
 fn toggle(
@@ -141,8 +145,11 @@ pub(super) fn header(
                 .gap_2()
                 .child(glyph.render(px(14.)))
                 .child(
+                    // Cut with an ellipsis rather than run under the stats
+                    // and the toolbar, but only once the folder is gone.
                     div()
-                        .flex_none()
+                        .min_w_0()
+                        .truncate()
                         .text_body()
                         .font_weight(FontWeight::MEDIUM)
                         .when(
@@ -154,6 +161,7 @@ pub(super) fn header(
                 .children(dir.map(|dir| {
                     div()
                         .min_w_0()
+                        .flex_shrink(FOLDER_GIVES_WAY)
                         .truncate()
                         .font_family(cx.theme().mono_font_family.clone())
                         .text_small()

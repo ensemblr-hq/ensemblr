@@ -246,8 +246,9 @@ impl ComposerView {
 }
 
 /// The control's label: the model's name, then the level it runs at. A
-/// sub-agent's strip says the same (`ui::chat::sub_agent`).
-pub(in crate::ui::chat) fn label(
+/// sub-agent's strip and a row of the Agents tab say the same
+/// (`ui::chat::sub_agent`, `ui::review::agents`).
+pub(crate) fn label(
     entry: Option<&ModelEntry>,
     model: Option<&str>,
     level: Option<ThinkingLevel>,

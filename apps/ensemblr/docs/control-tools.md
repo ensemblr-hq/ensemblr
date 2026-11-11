@@ -55,7 +55,7 @@ Starts a Session in a new chat tab and sends it `prompt`: a sub-agent of yours, 
 
 Op `sendFollowUp`. Gate: write. Withheld from Leaves; roots that delegate through their Harness. Blocks.
 
-Sends `prompt` to a Session you started (`agentSessionId`). It skips that Session's queue: a running turn takes it at once, as a steer, and an idle Session starts a turn with it. Answers `{agentSessionId, delivered}`, where `delivered` is `steered`, `started`, or `queued` when the Harness can't take a steer now and the message waits for the turn to end; with `wait: true` it blocks until the turn that took it ends and adds `result` (`completed`, `timeout` or `interrupted`), `report` and `reportTruncated`. A stopped sub-agent of yours resumes with its history. Another Orchestrator's sub-agent, or a stopped root, is refused with `denied-scope`; a closed chat tab can't be reopened in this build and answers `not-found`.
+Sends `prompt` to a Session you started (`agentSessionId`). It skips that Session's queue: a running turn takes it at once, as a steer, and an idle Session starts a turn with it. Answers `{agentSessionId, delivered}`, where `delivered` is `steered`, `started`, or `queued` when the Harness can't take a steer now and the message waits for the turn to end; with `wait: true` it blocks until the turn that took it ends and adds `result` (`completed`, `timeout` or `interrupted`), `report` and `reportTruncated`. A stopped sub-agent of yours resumes with its history, and if its chat tab was closed, the tab opens again first and the answer adds `reopened: true`. Another Orchestrator's sub-agent, or a stopped root, is refused with `denied-scope`; a closed chat tab that isn't your own sub-agent's answers `not-found`.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -224,7 +224,7 @@ Opens a view in the user's window: a file (`variant: "file"` with `filePath`), a
 
 Op `focusTab`. Gate: write. Withheld from nobody.
 
-Brings a chat tab of your Workspace to the front of the user's window, by `chatTabId`, and answers `{focused}`. `ensemblr_list_tabs` shows the ids.
+Brings a chat tab of your Workspace to the front of the user's window, by `chatTabId`, and answers `{focused}`. A closed tab of a sub-agent in your own tree (your sub-agent, or one below it) opens again first, and the answer adds `reopened: true`; any other closed tab stays closed and answers `focused: false`. `ensemblr_list_tabs` shows the ids.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |

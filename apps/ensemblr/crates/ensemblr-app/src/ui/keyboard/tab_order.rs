@@ -228,6 +228,32 @@ fn tab_and_shift_tab_reach_every_region_of_the_main_window(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn tab_and_shift_tab_reach_the_rows_of_the_agents_tab(cx: &mut TestAppContext) {
+    let (_, main, cx) = every_region(cx);
+    let review = main.read_with(cx, |main, _| main.review().clone());
+    review.update(cx, |review, cx| {
+        review.update_view(
+            workspace_id(SELECTED),
+            |view| view.tab = PanelTab::Agents,
+            cx,
+        );
+    });
+    draw(cx);
+    let stops = walks_both_ways(cx, 12);
+    let places = places(&stops, &main, cx);
+    // The crowded Workspace has several Sessions, each a row and a stop;
+    // the Agents tab has no tools, so the right panel's stops are its rows.
+    let in_panel = places
+        .iter()
+        .filter(|place| *place == "right panel")
+        .count();
+    assert!(
+        in_panel >= 3,
+        "Tab reached {in_panel} stops in the right panel; it reached {places:?}"
+    );
+}
+
+#[gpui::test]
 fn tab_and_shift_tab_reach_every_control_in_settings(cx: &mut TestAppContext) {
     let (app, _, cx) = every_region(cx);
     app.update(cx, |app, cx| {

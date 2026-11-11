@@ -4,13 +4,15 @@
 //! immediate leaves; nobody waits on an ancestor, on themselves or across
 //! branches of their tree (it would deadlock).
 
+use std::sync::Arc;
+
 use ensemblr_base::ThinkingLevel;
 use ensemblr_control::{Code, Envelope, Origin};
 use ensemblr_core::control::{Lineage, MAX_DEPTH, SpawnKind};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::{HarnessId, SessionId, SessionRecord, WorkspaceId};
 use ensemblr_policy::Role;
-use ensemblr_protocol::{AgentFailure, Failure};
+use ensemblr_protocol::{AgentFailure, Failure, Request};
 
 use crate::sessions;
 use crate::shared::Shared;
@@ -214,13 +216,37 @@ pub(super) fn manager_reaches(
     }
 }
 
+/// Opens `target`'s closed tab again, last among its Workspace's, so its
+/// parent's message resumes it. A tab closed mid-turn still runs that
+/// turn and stops after it, so it opens only once it has stopped.
+pub(super) async fn reopen(
+    shared: &Arc<Shared>,
+    origin: &Origin,
+    target: SessionId,
+) -> Result<(), Envelope> {
+    if shared.sessions.commands(target).is_some() {
+        return Err(Envelope::new(
+            Code::Conflict,
+            format!(
+                "`{target}`'s tab was closed while it worked, and it stops once its turn ends. \
+                 Wait for it with {} naming it in `targets`, then send again to open its tab.",
+                tool(origin, "wait_for_agents")
+            ),
+        ));
+    }
+    sessions::handle(shared, Request::ReopenSession { session: target })
+        .await
+        .map_err(|failure| failed(origin, &failure))?;
+    Ok(())
+}
+
 /// What `failure` tells the model, with what to do instead.
 pub(super) fn failed(origin: &Origin, failure: &Failure) -> Envelope {
     match failure {
         Failure::UnknownSession { session } | Failure::SessionClosed { session } => {
             not_found(format!(
-                "The conversation `{session}` is gone or closed, and a closed tab can't be \
-                 reopened. Start a fresh one with {}.",
+                "The conversation `{session}` is gone or its tab is closed. Only the agent that \
+                 started a sub-agent can open its tab again; otherwise start a fresh one with {}.",
                 tool(origin, "start_conversation")
             ))
         }

@@ -1,5 +1,6 @@
 //! A sub-agent's tab: its read-only strip in the composer's place, no
-//! composer to send from, and the composer once it is promoted.
+//! composer to send from, and the composer once it is promoted; and no
+//! closing it while it works.
 
 use ensemblr_client::{SessionState, SessionSummary};
 use gpui::{TestAppContext, VisualTestContext};
@@ -7,6 +8,7 @@ use serde_json::json;
 
 use super::{connected, fake, offline, run, session, session_id, settle, tabs, window};
 use crate::command::chat::ChatTabCommand;
+use crate::model::chat::TabKey;
 use crate::state::fake_daemon::FakeDaemon;
 
 /// Session 1 at `depth`.
@@ -105,4 +107,53 @@ fn promoting_asks_the_daemon_and_its_answer_gives_the_tab_a_composer(cx: &mut Te
     assert!(!cx.update(|_, cx| tabs.read(cx).is_promoting(session_id(1))));
     assert!(cx.update(|_, cx| chat.read(cx).composer().is_some()));
     assert!(!shows_strip(cx));
+}
+
+#[gpui::test]
+fn a_working_sub_agents_tab_stays_open_however_it_is_closed(cx: &mut TestAppContext) {
+    let manager = |state| SessionSummary {
+        depth: 1,
+        parent: Some(session_id(1)),
+        ..session(2, state, 0)
+    };
+    let app = offline(
+        vec![
+            session(1, SessionState::Idle, 0),
+            manager(SessionState::Running),
+        ],
+        cx,
+    );
+    let (chat, cx) = window(&app, cx);
+    let tabs = tabs(&chat, cx);
+    let (root, sub) = (
+        TabKey::Session(session_id(1)),
+        TabKey::Session(session_id(2)),
+    );
+    // Its tab follows its root's.
+    assert_eq!(
+        cx.update(|_, cx| tabs.read(cx).order().to_vec()),
+        vec![root, sub]
+    );
+    assert!(cx.update(|_, cx| tabs.read(cx).can_close(root, cx)));
+    assert!(!cx.update(|_, cx| tabs.read(cx).can_close(sub, cx)));
+
+    // Close Tab on it, and the model's own close, find it staying.
+    cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.activate(sub, cx)));
+    run(&chat, ChatTabCommand::CloseTab, cx);
+    cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.close(sub, cx)));
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|_, cx| tabs.read(cx).order().to_vec()),
+        vec![root, sub]
+    );
+    assert_eq!(cx.update(|_, cx| tabs.read(cx).active()), Some(sub));
+
+    // Once it is idle it closes, as any tab does.
+    let idle =
+        crate::state::app::Feed::Event(ensemblr_client::WorkspacesEvent::SessionsChanged(vec![
+            manager(SessionState::Idle),
+        ]));
+    cx.update(|_, cx| app.update(cx, |app, cx| app.receive(idle, cx)));
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| tabs.read(cx).can_close(sub, cx)));
 }

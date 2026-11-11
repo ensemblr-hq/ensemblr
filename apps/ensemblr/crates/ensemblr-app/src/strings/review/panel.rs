@@ -1,4 +1,5 @@
 //! The right panel's words: its tabs, All files, Changes and Go to File.
+//! The Agents tab's are in `agents`.
 
 use ensemblr_client::{ChangesProblem, CommitInfo, GitOperation};
 use ensemblr_core::review::ChangeStatus;
@@ -8,8 +9,9 @@ use crate::model::review::changes::Group;
 
 /// A tab's name.
 pub(crate) const fn tab(tab: PanelTab) -> &'static str {
-    let [files, changes, checks] = crate::strings::shell::RIGHT_PANEL_TABS;
+    let [agents, files, changes, checks] = crate::strings::shell::RIGHT_PANEL_TABS;
     match tab {
+        PanelTab::Agents => agents,
         PanelTab::AllFiles => files,
         PanelTab::Changes => changes,
         PanelTab::Checks => checks,

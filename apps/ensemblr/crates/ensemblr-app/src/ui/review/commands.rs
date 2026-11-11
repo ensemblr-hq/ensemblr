@@ -46,6 +46,7 @@ pub(crate) fn run(
                 review.to_chat(DocumentSelection::AllUnresolved, handle, cx);
             });
         }
+        ReviewCommand::ShowAgents => show(review, PanelTab::Agents, window, cx),
         ReviewCommand::ShowAllFiles => show(review, PanelTab::AllFiles, window, cx),
         ReviewCommand::ShowChanges => show(review, PanelTab::Changes, window, cx),
         ReviewCommand::ShowChecks => show(review, PanelTab::Checks, window, cx),
@@ -455,7 +456,7 @@ fn bind<A: Action>(
 }
 
 /// Each command's handler, by its action.
-const BINDS: [(ReviewCommand, Bind); 40] = [
+const BINDS: [(ReviewCommand, Bind); 41] = [
     (ReviewCommand::SearchFiles, bind::<table::SearchFiles>),
     (
         ReviewCommand::KeepPreviewTabOpen,
@@ -489,6 +490,7 @@ const BINDS: [(ReviewCommand, Bind); 40] = [
         ReviewCommand::AddAllCommentsToChat,
         bind::<table::AddAllCommentsToChat>,
     ),
+    (ReviewCommand::ShowAgents, bind::<table::ShowAgents>),
     (ReviewCommand::ShowAllFiles, bind::<table::ShowAllFiles>),
     (ReviewCommand::ShowChanges, bind::<table::ShowChanges>),
     (ReviewCommand::ShowChecks, bind::<table::ShowChecks>),

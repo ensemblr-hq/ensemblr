@@ -59,9 +59,7 @@ subscription. A request acts only in the Workspace on screen:
 
 - a chat tab becomes the open tab;
 - a dock terminal: the dock opens on that terminal's tab;
-- Files, Changes or Checks: the right panel opens on that tab;
-- Agents: there is no Agents panel yet, so the Workspace's chat tabs, which
-  show its agents, come forward;
+- Agents, Files, Changes or Checks: the right panel opens on that tab;
 - a file or a diff opens as a preview tab; a path outside the Workspace
   shows Changes instead;
 - a comment opens Checks, where comments are listed.

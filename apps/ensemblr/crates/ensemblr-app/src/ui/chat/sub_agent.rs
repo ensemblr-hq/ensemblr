@@ -21,17 +21,28 @@ use gpui::{
     div, px,
 };
 use gpui_component::button::Button;
-use gpui_component::{ActiveTheme as _, Disableable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex};
 
 use crate::model::chat::TabKey;
 use crate::model::chat::composer::{find_model, shows_gauge};
-use crate::model::chat::sub_agent::takes_messages;
+use crate::model::chat::sub_agent::{Kind, takes_messages};
 use crate::state::app::AppState;
 use crate::state::chat::tabs::TabsModel;
 use crate::state::prefs::Prefs;
 use crate::strings::chat::sub_agent as words;
 use crate::ui::chat::composer::{Gauge, gauge_popover, model_label};
 use crate::ui::model_picks::mark;
+
+/// The icon of a Session of `kind`, on its tab and its row in the Agents
+/// panel: a chat's bubble, a Manager's bot, a Leaf's leaf.
+pub(crate) fn kind_icon(kind: Kind) -> Icon {
+    let path = match kind {
+        Kind::Chat => "icons/message-square.svg",
+        Kind::Manager => "icons/bot.svg",
+        Kind::Leaf => "icons/leaf.svg",
+    };
+    Icon::default().path(path)
+}
 
 /// The strip of the open tab of `tabs`, while it is a sub-agent's.
 pub(super) fn strip_of(

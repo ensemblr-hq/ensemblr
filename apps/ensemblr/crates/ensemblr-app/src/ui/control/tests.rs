@@ -211,6 +211,28 @@ fn a_focus_request_brings_the_shown_workspaces_panel_forward(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn a_focus_request_for_the_agents_panel_shows_the_agents_tab(cx: &mut TestAppContext) {
+    let (_, layout, main, cx) = crowded_main(cx);
+
+    request(
+        cx,
+        workspace_id(1),
+        FocusTarget::Panel {
+            panel: FocusPanel::Agents,
+        },
+    );
+
+    cx.update(|_, cx| {
+        assert!(
+            layout.read(cx).saved().open.right_panel,
+            "the right panel opened"
+        );
+        let review = main.read(cx).review().read(cx);
+        assert_eq!(review.view().tab, PanelTab::Agents, "on Agents");
+    });
+}
+
+#[gpui::test]
 fn a_focus_request_never_switches_the_user_to_another_workspace(cx: &mut TestAppContext) {
     let (app, layout, main, cx) = crowded_main(cx);
     let before = cx.update(|_, cx| {

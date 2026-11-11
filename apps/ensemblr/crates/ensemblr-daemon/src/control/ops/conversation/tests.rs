@@ -323,14 +323,16 @@ async fn a_root_spawns_a_child_waits_for_its_report_follows_up_and_closes_it() {
     assert!(world.record(child).closed);
     let waited = world.call(&me, Op::WaitForAgents, json!({})).await.unwrap();
     assert_eq!(waited["completed"], json!([]));
-    let refused = world
+    let reopened = world
         .call(
             &me,
             Op::SendFollowUp,
             json!({"agentSessionId": child.to_string(), "prompt": "Still there?"}),
         )
-        .await;
-    assert_eq!(code(&refused), Some(Code::NotFound));
+        .await
+        .unwrap();
+    assert_eq!(reopened["reopened"], true, "{reopened}");
+    assert!(!world.record(child).closed, "its parent opened it again");
     world.close();
 }
 

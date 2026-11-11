@@ -70,6 +70,11 @@ pub struct SessionSummary {
     /// (`Request::PromoteSession`).
     #[serde(default)]
     pub depth: u8,
+    /// The Session that started it, for a sub-agent (depth 1 or 2); `None`
+    /// for a root, a promoted sub-agent included. Its chat tab sits in its
+    /// parent's group, and the Agents panel nests it under its parent.
+    #[serde(default)]
+    pub parent: Option<SessionId>,
 }
 
 impl SessionSummary {
@@ -98,6 +103,7 @@ impl SessionSummary {
             modes: SessionModes::OFF,
             closed_at: None,
             depth: 0,
+            parent: None,
         }
     }
 

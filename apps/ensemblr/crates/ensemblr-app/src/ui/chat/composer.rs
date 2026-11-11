@@ -21,7 +21,7 @@ mod queue;
 mod toolbar;
 mod voice;
 
-pub(super) use picker::label as model_label;
+pub(crate) use picker::label as model_label;
 pub(super) use toolbar::gauge_popover;
 
 use ensemblr_ui::type_ramp::TypeRamp as _;

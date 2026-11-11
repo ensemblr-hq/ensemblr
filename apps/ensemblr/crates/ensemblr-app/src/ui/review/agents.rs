@@ -1,0 +1,292 @@
+//! The Agents tab (ADR 0160): the Workspace's Sessions, open and recently
+//! closed, as the delegation trees they form (`model::agents`). A row is
+//! three lines in a pill: its kind's icon, which the Session's mark
+//! replaces while it works, waits or failed, and its name; its Harness's
+//! mark, the model and level it runs at and, at the end, how full its
+//! context window is; and the last thing it said. Each level of a tree
+//! indents one step, with a guide line down the level's edge, so a Manager's
+//! Leaves read as its own. The row of the open chat tab takes the selected
+//! fill; a closed row is dimmed, says so where the last line would be, and
+//! reopens when clicked.
+//!
+//! A click opens the Session's chat tab, reopening a closed one first
+//! (`TabsModel::reopen`). The tab is a view of its own that follows the app's
+//! Sessions and the Workspace shown, and notifies only when its rows
+//! changed, which is also what the panel's tab count follows.
+
+use ensemblr_core::WorkspaceId;
+use ensemblr_ui::focus::Reach as _;
+use ensemblr_ui::state::Fill;
+use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::type_ramp::TypeRamp as _;
+use ensemblr_ui::{icon_size, space};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, Context, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, px,
+};
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+
+use super::parts;
+use crate::model::agents::{self, AgentRow};
+use crate::model::chat::TabKey;
+use crate::model::chat::composer::find_model;
+use crate::state::prefs::Prefs;
+use crate::state::review::ReviewState;
+use crate::strings::review::agents as words;
+use crate::ui::chat::composer::model_label;
+use crate::ui::chat::sub_agent::kind_icon;
+use crate::ui::chat::view::ChatTabsView;
+use crate::ui::model_picks::mark;
+use crate::ui::status_mark::{TAB_ICON, tab_icon};
+
+/// How far each level of a tree indents; its guide line runs down the
+/// level's last pixel, under its parent's icon.
+const INDENT: f32 = 16.;
+
+/// A row's room from the panel's left and right edges.
+const INSET: f32 = space::TIGHT;
+
+/// A row's room inside its fill, at the sides.
+const PAD: f32 = space::INLINE;
+
+/// The room before the text of a row's second and third lines: under its
+/// name, past its icon.
+const TEXT_INDENT: f32 = TAB_ICON + space::INLINE;
+
+/// What a closed row's content keeps of its ink.
+const CLOSED_OPACITY: f32 = 0.55;
+
+/// The Agents tab.
+pub(crate) struct AgentsTab {
+    review: Entity<ReviewState>,
+    /// Where a click opens a Session's tab: the chat tabs of the Workspace
+    /// shown.
+    chat: Entity<ChatTabsView>,
+    /// The Workspace the rows are of.
+    workspace: Option<WorkspaceId>,
+    rows: Vec<AgentRow>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl AgentsTab {
+    /// The tab for `review`'s Workspace, opening Sessions in `chat`.
+    pub(crate) fn new(
+        review: Entity<ReviewState>,
+        chat: Entity<ChatTabsView>,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let app = review.read(cx).app().clone();
+        let mut subscriptions = vec![
+            // The Workspace shown, and the Sessions and the open tab.
+            cx.observe(&review, |this, _, cx| this.follow(cx)),
+            cx.observe(&app, |this, _, cx| this.follow(cx)),
+        ];
+        // The catalogue names the models the rows run on, once it loads.
+        if let Some(config) = Prefs::get(cx).map(|prefs| prefs.config.clone()) {
+            subscriptions.push(cx.observe(&config, |_, _, cx| cx.notify()));
+        }
+        let mut tab = Self {
+            review,
+            chat,
+            workspace: None,
+            rows: Vec::new(),
+            _subscriptions: subscriptions,
+        };
+        tab.relayout(cx);
+        tab
+    }
+
+    /// How many of its Sessions are open: the panel's tab count.
+    pub(crate) fn open_count(&self) -> usize {
+        agents::open_count(&self.rows)
+    }
+
+    /// Takes in what changed, and redraws only if it changed the rows.
+    fn follow(&mut self, cx: &mut Context<'_, Self>) {
+        if self.relayout(cx) {
+            cx.notify();
+        }
+    }
+
+    /// Works the rows out again for the Workspace shown; whether they are
+    /// other than they were.
+    fn relayout(&mut self, cx: &App) -> bool {
+        let state = self.review.read(cx);
+        let workspace = state.shown().workspace;
+        let rows = workspace
+            .map(|workspace| {
+                let app = state.app().read(cx);
+                agents::rows(app.store(), app.chat(), workspace)
+            })
+            .unwrap_or_default();
+        if self.workspace == workspace && self.rows == rows {
+            return false;
+        }
+        self.workspace = workspace;
+        self.rows = rows;
+        true
+    }
+
+    /// What each row's model line says, from the catalogue once it has
+    /// loaded.
+    fn model_lines(&self, cx: &App) -> Vec<String> {
+        let catalogue = Prefs::get(cx).and_then(|prefs| prefs.config.read(cx).catalogue());
+        self.rows
+            .iter()
+            .map(|row| {
+                let model = row.model.as_deref();
+                let entry = catalogue.and_then(|catalogue| find_model(catalogue, model));
+                model_label(entry, model, row.thinking)
+            })
+            .collect()
+    }
+
+    /// One row: its guides, then its pill.
+    fn row(&self, row: &AgentRow, model: String, workspace: WorkspaceId, cx: &App) -> AnyElement {
+        let theme = cx.theme();
+        let guides = (0..row.depth).map(|_| {
+            div()
+                .w(px(INDENT))
+                .flex_none()
+                .border_r_1()
+                .border_color(theme.border)
+        });
+        // Rows sit TIGHT apart, half of it above and half below each fill,
+        // so the guides run unbroken from row to row.
+        h_flex()
+            .items_stretch()
+            .w_full()
+            .px(px(INSET))
+            .children(guides)
+            .child(self.pill(row, model, workspace, cx))
+            .into_any_element()
+    }
+
+    /// A row's pill: the three lines on the fill that says whether it is
+    /// the open tab, and the click that opens it.
+    fn pill(
+        &self,
+        row: &AgentRow,
+        model: String,
+        workspace: WorkspaceId,
+        cx: &App,
+    ) -> impl IntoElement {
+        let theme = cx.theme();
+        let (foreground, muted) = (theme.foreground, theme.muted_foreground);
+        let (hover, selected) = (Fill::Hover.color(cx), Fill::Selected.color(cx));
+        let icon_ink = if row.open_tab { foreground } else { muted };
+        let name = h_flex()
+            .w_full()
+            .gap_2()
+            .child(tab_icon(kind_icon(row.kind), row.mark, icon_ink, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_body()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(foreground)
+                    .child(SharedString::from(row.name.clone())),
+            );
+        let runs_on = h_flex()
+            .w_full()
+            .pl(px(TEXT_INDENT))
+            .gap_1()
+            .text_small()
+            .text_color(muted)
+            .child(mark(row.harness).icon().size(px(icon_size::META)))
+            .child(div().flex_1().min_w_0().truncate().child(model))
+            .children(row.context.map(|percent| {
+                div()
+                    .flex_none()
+                    .font_features(parts::tnum())
+                    .child(words::context(percent))
+            }));
+        let last: Option<SharedString> = if row.closed {
+            Some(words::CLOSED.into())
+        } else {
+            Some(row.last_line.clone())
+                .filter(|line| !line.is_empty())
+                .map(Into::into)
+        };
+        let said = last.map(|line| {
+            div()
+                .w_full()
+                .pl(px(TEXT_INDENT))
+                .truncate()
+                .text_small()
+                .text_color(muted)
+                .child(line)
+        });
+        let (chat, session, closed) = (self.chat.clone(), row.session, row.closed);
+        v_flex()
+            .id(ElementId::from(SharedString::from(format!(
+                "agent-row-{}",
+                row.session.uuid()
+            ))))
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .my(px(space::TIGHT / 2.))
+            .px(px(PAD))
+            .py(px(space::TIGHT))
+            .rounded_md()
+            .cursor_pointer()
+            .when(row.open_tab, |pill| pill.bg(selected))
+            .when(!row.open_tab, |pill| {
+                pill.hover(move |style| style.bg(hover))
+            })
+            .child(
+                v_flex()
+                    .w_full()
+                    .min_w_0()
+                    .when(row.closed, |lines| lines.opacity(CLOSED_OPACITY))
+                    .child(name)
+                    .child(runs_on)
+                    .children(said),
+            )
+            .when(row.closed, |pill| pill.tip(words::REOPEN))
+            .on_click(move |_, _, cx| {
+                let Some(tabs) = chat.read(cx).current().cloned() else {
+                    return;
+                };
+                if tabs.read(cx).workspace() != workspace {
+                    return;
+                }
+                tabs.update(cx, |tabs, cx| {
+                    if closed {
+                        tabs.reopen(session, cx);
+                    } else {
+                        tabs.activate(TabKey::Session(session), cx);
+                    }
+                });
+            })
+            .reachable()
+    }
+}
+
+impl Render for AgentsTab {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        // A no-op unless a change came since the rows were worked out: a
+        // view drawn before its observer ran still shows the latest.
+        self.relayout(cx);
+        let Some(workspace) = self.workspace.filter(|_| !self.rows.is_empty()) else {
+            return parts::quiet(words::EMPTY, cx).pt_3().into_any_element();
+        };
+        let models = self.model_lines(cx);
+        let mut rows = Vec::with_capacity(self.rows.len());
+        for (row, model) in self.rows.iter().zip(models) {
+            rows.push(self.row(row, model, workspace, cx));
+        }
+        v_flex()
+            .id("agents-tab")
+            .size_full()
+            .overflow_y_scroll()
+            .py_1()
+            .children(rows)
+            .into_any_element()
+    }
+}

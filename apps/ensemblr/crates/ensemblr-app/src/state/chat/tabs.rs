@@ -15,7 +15,8 @@
 //!
 //! A sub-agent's tab has no composer (`model::chat::sub_agent`): none is
 //! made for it, so nothing can send to it, until the user promotes it and
-//! its summary comes back at depth 0.
+//! its summary comes back at depth 0. Its tab follows its root's, and it
+//! doesn't close while it works (`closing`).
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -344,16 +345,25 @@ impl TabsModel {
     /// Follows the summaries and `AppState`'s chat tabs: a tab always, the
     /// one it says is open, its unread cleared while the user sees it.
     fn follow(&mut self, cx: &mut Context<'_, Self>) {
-        let (order, remembered) = {
+        let (order, remembered, arrived) = {
             let app = self.app.read(cx);
             let order = tabs::order(app.store(), app.chat(), self.workspace);
-            let remembered = app
-                .chat()
-                .workspaces
-                .get(&self.workspace)
-                .and_then(|tabs| tabs.active);
-            (order, remembered)
+            let mine = app.chat().workspaces.get(&self.workspace);
+            let remembered = mine.and_then(|tabs| tabs.active);
+            let arrived = mine
+                .and_then(|tabs| tabs.focus_when_open)
+                .map(TabKey::Session)
+                .filter(|key| order.contains(key));
+            (order, arrived.or(remembered), arrived.is_some())
         };
+        if arrived {
+            let workspace = self.workspace;
+            self.app.update(cx, |app, _| {
+                if let Some(tabs) = app.chat_mut().workspaces.get_mut(&workspace) {
+                    tabs.focus_when_open = None;
+                }
+            });
+        }
         if order.is_empty() {
             self.order.clear();
             self.new_tab(cx);
