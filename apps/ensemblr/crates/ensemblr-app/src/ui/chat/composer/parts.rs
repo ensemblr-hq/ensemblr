@@ -398,7 +398,9 @@ pub(super) fn problem(
 }
 
 impl ComposerView {
-    /// The popup over the field, while one is open.
+    /// The popup over the field, while one is open: it rises from the
+    /// frame's top edge, so it covers the notices above rather than
+    /// floating over them.
     pub(super) fn popup(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
         let popup = self.state.read(cx).popup()?.clone();
         let state = self.state.clone();
@@ -420,8 +422,8 @@ impl ComposerView {
         Some(
             div()
                 .absolute()
-                .left(px(24.))
-                .right(px(24.))
+                .left_0()
+                .right_0()
                 .bottom_full()
                 .pb_2()
                 .child(
