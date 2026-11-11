@@ -20,6 +20,25 @@ fn run(n: u128, name: &str) -> ensemblr_client::TerminalInfo {
 }
 
 #[test]
+fn only_losing_the_last_shell_of_the_same_workspace_closes_the_dock() {
+    use super::{last_shell_closed, shells};
+    let (one, two) = (workspace_id(1), workspace_id(2));
+    let shell = |n| terminal(n, TerminalKind::Shell { ordinal: 1 });
+    let with_shell = shells(&facts(one, vec![shell(3)]));
+    let run_only = shells(&facts(one, vec![run(4, "dev")]));
+    assert_eq!(with_shell, (one, 1));
+    assert_eq!(run_only, (one, 0));
+    assert!(last_shell_closed(Some(with_shell), Some(run_only)));
+    // One Shell of two closing leaves the dock open.
+    assert!(!last_shell_closed(Some((one, 2)), Some((one, 1))));
+    // Switching to a Workspace with no Shell, or the first detail arriving.
+    assert!(!last_shell_closed(Some(with_shell), Some((two, 0))));
+    assert!(!last_shell_closed(None, Some(run_only)));
+    // A Workspace that never had one.
+    assert!(!last_shell_closed(Some(run_only), Some(run_only)));
+}
+
+#[test]
 fn a_fresh_dock_has_setup_run_and_a_terminal_yet_to_start() {
     let dock = facts(workspace_id(1), Vec::new());
     let shown: Vec<Shown> = tabs(&dock).iter().map(|tab| tab.shown).collect();

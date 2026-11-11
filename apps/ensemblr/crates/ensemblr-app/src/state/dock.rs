@@ -62,6 +62,9 @@ pub(crate) struct DockState {
     shown: Option<Entity<TerminalModel>>,
     /// The Workspace a Shell was started in for its default Terminal tab.
     starting: Option<WorkspaceId>,
+    /// The selected Workspace's Shells when last seen, so losing the last
+    /// one closes the dock.
+    shells: Option<(WorkspaceId, usize)>,
     /// The user started a terminal: the view gives it the keyboard when it
     /// shows.
     focus_next: bool,
@@ -103,6 +106,7 @@ impl DockState {
             following: None,
             shown: None,
             starting: None,
+            shells: None,
             focus_next: false,
             offline: window.is_none(),
             #[cfg(any(test, feature = "ui-snapshots"))]
@@ -180,6 +184,15 @@ impl DockState {
         if with_shell.is_some() {
             self.starting = with_shell;
         }
+        let shells = self.app.read(cx).dock().map(dock::shells);
+        if dock::last_shell_closed(self.shells, shells) {
+            self.layout.update(cx, |layout, cx| {
+                if layout.saved().open.dock {
+                    layout.update(|saved| saved.open.dock = false, cx);
+                }
+            });
+        }
+        self.shells = shells;
         let (wanted, start) = self.wanted(cx);
         if let Some(workspace) = start {
             self.start_shell(workspace, cx);
