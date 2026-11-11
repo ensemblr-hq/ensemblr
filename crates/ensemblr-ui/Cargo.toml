@@ -20,8 +20,10 @@ nerd-font = []
 # code blocks (`highlight`), and Ensemblr's code surface (phase 10 Q11).
 # Without them only Markdown and JSON colour. `tree-sitter` itself brings
 # JSON. SQL's grammar pins `cc` 1.2,
-# below the 1.6 the workspace locks, so it's left out.
+# below the 1.6 the workspace locks, so it's left out. gpui-component has no
+# Nix grammar, so `highlight` registers `tree-sitter-nix`'s itself.
 code-grammars = [
+  "dep:tree-sitter-nix",
   "gpui-component/tree-sitter-bash",
   "gpui-component/tree-sitter-css",
   "gpui-component/tree-sitter-go",
@@ -50,6 +52,7 @@ sha2 = { workspace = true, optional = true }
 # The channels between the code highlighter and its worker.
 tokio = { workspace = true, features = ["sync"] }
 tracing.workspace = true
+tree-sitter-nix = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 wayland-backend.workspace = true
