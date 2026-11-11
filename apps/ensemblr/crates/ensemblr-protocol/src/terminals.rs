@@ -261,6 +261,10 @@ pub struct TerminalInfo {
     /// It came back after a daemon restart: the history above the rule is
     /// the last run's.
     pub restored: bool,
+    /// The program a Shell runs in its foreground now (`bun`, `vim`), when
+    /// it isn't the Shell itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
 }
 
 /// A Workspace's dock, in its detail.

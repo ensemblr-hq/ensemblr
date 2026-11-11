@@ -17,9 +17,9 @@ diamond, the one blue mark the window allows.
 
 The run script is the dock's face. Its tab carries the icon its
 `.ensemblr/settings.toml` names (one of the 57 from 0.2, all bundled), and
-once the script prints an address it listens on, its header offers
-Open :PORT. Starting or stopping the dev server, the job done most often, is
-one click in that header or one chord.
+once the script prints an address it listens on, the bar offers
+Open :PORT beside its run button. Starting or stopping the dev server, the
+job done most often, is one click on that run button or one chord.
 
 ## The bar
 
@@ -28,10 +28,19 @@ one click in that header or one chord.
 - Each tab is a 24 px pill with its 12 px mark and label: Setup, Run, then
   each Shell. The open tab's label is ink over a 2 px ink
   underline, the others secondary.
+- A Shell's tab is named for the program in its foreground while one runs
+  there (`bun`, `vim`, `timeout`), as a terminal app names it, and is
+  "Terminal", "Terminal 2" and on otherwise, numbered by its place among the
+  Shells, so the numbers close up when one closes. The title the program
+  set reads in the tab's tooltip.
 - The open tab's close button shows while the dock is open, the others' on
   hover. The collapsed bar shows none, since a stray click there would end a
   Shell.
-- New Terminal and the dock's toggle sit at the bar's end.
+- The dock's toggle sits at the bar's start and New Terminal right after
+  the last tab. At the bar's end, Open :PORT while the run script listens,
+  then the run button, both outlined at the bar's 24 px.
+- Dragging the dock's top edge under half its least height collapses it;
+  the height it had is kept for when it opens.
 - A running run script or Shell shows the idle ring, not
   the working arc. Nothing on it is the user's to read, and an arc that
   turns as long as a dev server stays up redraws the window eight times a
@@ -42,10 +51,12 @@ one click in that header or one chord.
 
 ## Script panes
 
-- A header names the state in words ("Running", "Exited with code 1",
-  "Waiting for a password") with the command in mono after it, and ends with what that state
-  offers: Run setup script, Run, Restart, Stop, Open :PORT, and a picker when
-  there are several run scripts. The header repeats no mark; the tab has it.
+- A header is as tall as the bar. It names the script, then its state in
+  muted words ("Running", "Exited with code 1", "Waiting for a password"),
+  in the failed hue when it failed, with the command in mono after it. The
+  Setup header ends with Run setup script or Stop, at the bar's 24 px. The
+  Run header ends with nothing: Run, Stop, Open :PORT and the other scripts
+  are the bar's. The header repeats no mark; the tab has it.
 - The output sits on the terminal's sunken ground and takes no keys and no
   focus.
 - With nothing set in `.ensemblr/settings.toml`, the pane keeps its frame
@@ -62,7 +73,9 @@ one click in that header or one chord.
 - A Shell restored after a daemon restart says "Restored from the previous
   session" above the daemon's dim rule, its old scrollback as history over a
   fresh prompt.
-- A Shell whose program ended offers Restart and Close.
+- A Shell whose program exits closes its tab, as a terminal app's does.
+  One that couldn't start keeps its tab and says why, with Restart and
+  Close.
 
 ## The terminal
 

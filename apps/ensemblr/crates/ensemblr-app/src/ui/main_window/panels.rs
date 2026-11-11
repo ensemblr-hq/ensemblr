@@ -60,8 +60,9 @@ const HANDLE: (f32, f32) = (32., 4.);
 
 /// The dock's top edge, a small handle at its middle: dragging it sets the
 /// dock's height, which the layout keeps for the next start, and opens a
-/// collapsed dock; a double click gives it its share again. Its parent is
-/// positioned.
+/// collapsed dock; dragged to the bottom, it collapses the dock, keeping
+/// the height for when it opens. A double click gives it its share again.
+/// Its parent is positioned.
 pub(super) fn dock_edge(layout: Entity<Layout>, cx: &App) -> impl IntoElement {
     let theme = cx.theme();
     let (handle, hover) = (theme.border, theme.muted_foreground);
@@ -102,8 +103,10 @@ pub(super) fn dock_edge(layout: Entity<Layout>, cx: &App) -> impl IntoElement {
             layout.update(cx, |layout, cx| {
                 layout.update(
                     |saved| {
-                        saved.dock_height = Some(height);
-                        saved.open.dock = true;
+                        if let Some(height) = height {
+                            saved.dock_height = Some(height);
+                        }
+                        saved.open.dock = height.is_some();
                     },
                     cx,
                 );

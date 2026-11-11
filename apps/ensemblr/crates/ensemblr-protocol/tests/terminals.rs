@@ -179,6 +179,7 @@ fn a_frame_update_and_a_terminals_info_read_back() {
             title: Some("vim".into()),
             prompt: None,
             port: None,
+            command: None,
             restored: true,
         },
     });
@@ -591,6 +592,7 @@ fn info(kind: TerminalKind) -> TerminalInfo {
         title: None,
         prompt: None,
         port: None,
+        command: None,
         restored: false,
     }
 }

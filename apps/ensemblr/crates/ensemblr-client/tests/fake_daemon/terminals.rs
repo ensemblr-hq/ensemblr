@@ -30,6 +30,7 @@ fn info() -> TerminalInfo {
         title: None,
         prompt: Some("Password:".into()),
         port: Some(5173),
+        command: None,
         restored: false,
     }
 }

@@ -1,15 +1,16 @@
 //! The dock's and the terminals' scenes (phase 9, Builder C): the dock
-//! collapsed, each tab, colour and wide glyphs, a run with Open :PORT, the
-//! run scripts' menu, a dock dragged taller, the masked password field,
-//! restored history and the empty states, from synthetic frames, never a
-//! PTY.
+//! collapsed, each tab, colour and wide glyphs beside a Shell named for the
+//! program it runs, a run with Open :PORT in the bar, the run scripts'
+//! menu, a dock dragged taller, the masked password field, restored
+//! history, a Shell that couldn't start and the empty states, from
+//! synthetic frames, never a PTY.
 //!
 //! The Workspace on screen is the website Project's "Pricing page copy",
 //! so the output reads as that repository's.
 
 use ensemblr_client::TerminalInfo;
 use ensemblr_core::settings::Scripts;
-use ensemblr_core::terminal::TerminalKind;
+use ensemblr_core::terminal::{SpawnFailure, TerminalKind, TerminalState};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
@@ -161,7 +162,9 @@ fn resized(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 
 fn colours(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let mut facts = busy();
-    facts.dock.terminals.push(shell(4, 2));
+    let mut serving = shell(4, 2);
+    serving.command = Some("bun".to_owned());
+    facts.dock.terminals.push(serving);
     let tab = DockTab::Terminal {
         terminal: terminal_id(3),
     };
@@ -182,18 +185,21 @@ fn password(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     main.into()
 }
 
-/// A Shell whose program exited with an error: how it ended, Restart and
-/// Close over its last output.
+/// A Shell that couldn't start: why, Restart and Close. One whose program
+/// exited closes its tab.
 fn ended(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut broken = shell(3, 1);
+    broken.state = TerminalState::Failed {
+        failure: SpawnFailure::ShellMissing,
+    };
     let facts = facts(
         workspace_id(WORKSPACE),
-        vec![exited(setup_terminal(), 0), exited(shell(3, 1), 1)],
+        vec![exited(setup_terminal(), 0), broken],
     );
     let tab = DockTab::Terminal {
         terminal: terminal_id(3),
     };
-    let outputs = vec![(3, output::colours())];
-    docked(chrome, window, cx, facts, outputs, Some(tab)).into()
+    docked(chrome, window, cx, facts, Vec::new(), Some(tab)).into()
 }
 
 fn restored(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {

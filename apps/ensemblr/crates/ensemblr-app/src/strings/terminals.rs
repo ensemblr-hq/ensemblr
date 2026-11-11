@@ -94,8 +94,8 @@ pub(crate) fn tab(label: &Label) -> String {
         Label::Setup => setup.to_owned(),
         Label::Run => run.to_owned(),
         Label::Shell(1) => terminal.to_owned(),
-        Label::Shell(ordinal) => format!("{terminal} {ordinal}"),
-        Label::Title(title) => title.clone(),
+        Label::Shell(number) => format!("{terminal} {number}"),
+        Label::Command(command) => command.clone(),
     }
 }
 
@@ -140,8 +140,8 @@ pub(crate) const NO_RUN_SCRIPTS: &str = "No Run scripts in";
 /// Where a Repository's scripts are set.
 pub(crate) const SETTINGS_FILE: &str = ".ensemblr/settings.toml";
 
-/// Starts a run script that isn't running, from its pane.
-pub(crate) const START: &str = "Start";
+/// The Setup pane's header names its script.
+pub(crate) const SETUP_NAME: &str = "Setup script";
 
 /// The action an empty Setup or Run pane offers (phase 15's Settings).
 pub(crate) const SET_UP_SCRIPTS: &str = "Set up scripts";

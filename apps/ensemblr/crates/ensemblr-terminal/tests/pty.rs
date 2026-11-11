@@ -247,6 +247,30 @@ fn a_paste_over_the_limit_is_refused_whole() {
 }
 
 #[test]
+fn a_shell_names_the_program_it_runs_in_its_foreground() {
+    let temp = tempfile::tempdir().unwrap();
+    let shell = Program::LoginShell {
+        shell: "/bin/sh".into(),
+    };
+    let terminal = Terminal::spawn(spec(temp.path(), shell, false), quiet()).unwrap();
+    assert_eq!(terminal.status().command, None);
+
+    terminal
+        .input(Input::Text("sleep 30\r".to_owned()))
+        .unwrap();
+    eventually("the shell's tab names sleep", || {
+        terminal.status().command.as_deref() == Some("sleep")
+    });
+    terminal.input(Input::Text("\u{3}".to_owned())).unwrap();
+    eventually("the shell is back in front", || {
+        terminal.status().command.is_none()
+    });
+
+    terminal.stop(StopHow::Hangup);
+    assert!(terminal.wait(PATIENCE));
+}
+
+#[test]
 fn a_missing_shell_is_its_own_failure() {
     let temp = tempfile::tempdir().unwrap();
     let program = Program::Script {

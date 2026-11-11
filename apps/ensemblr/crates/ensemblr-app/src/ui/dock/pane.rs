@@ -1,26 +1,28 @@
-//! What the open tab shows (plan §5.5): a script's header (its state, its
-//! command and what its state offers: Run setup script or Stop for setup,
-//! Open :PORT and Restart for a run script, whose Run and Stop are the
-//! bar's), its output on the terminal's sunken ground or its
-//! empty state; a Shell's notices (restored from the last session, ended)
-//! over the terminal.
+//! What the open tab shows (plan §5.5): a script's header, as tall as the
+//! bar with its controls at the bar's height (its state, its command, and
+//! Run setup script or Stop for setup; a run script's Run, Stop and Open
+//! :PORT are the bar's), its output on the terminal's sunken ground or its
+//! empty state; a Shell's notices (restored from the last session, one
+//! that couldn't start) over the terminal.
 
 use ensemblr_client::{StartTerminal, TerminalInfo};
 use ensemblr_core::WorkspaceId;
+use ensemblr_core::activity::Mark;
 use ensemblr_core::setup::SettingsPane;
 use ensemblr_core::terminal::script_label;
+use ensemblr_ui::nested::{self, InBar as _};
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, Window, div, px,
+    AnyElement, App, ClickEvent, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
+use gpui_component::button::Button;
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
-use super::{DockView, EDGE, prompt, run_icon};
+use super::{BAR, DockView, EDGE, prompt, run_icon};
 use crate::command::settings::open_repo;
 use crate::model::dock::{self, DockFacts, RunActions, SetupAction, Shown};
 use crate::state::app::AppState;
@@ -29,8 +31,9 @@ use crate::state::layout::Layout;
 use crate::strings::terminals as words;
 use crate::ui::terminal::palette::{ColourSet, hsla, palette};
 
-/// A script's header, and an ended Shell's.
-const HEADER: f32 = 32.;
+/// A script's header, and an ended Shell's: the bar's height, so the
+/// dock's rows line up.
+const HEADER: f32 = BAR;
 
 /// A restored Shell's notice.
 const NOTICE: f32 = 24.;
@@ -81,15 +84,17 @@ pub(super) fn pane(
             }),
         Shown::Run => match dock::run_actions(facts) {
             RunActions::SetUp => column.child(empty(&ctx, body, words::NO_RUN_SCRIPTS, cx)),
-            actions => column
-                .child(run_header(&ctx, facts, info, &actions, cx))
-                .child(match (info, &actions) {
-                    (Some(_), _) => output(body),
-                    (None, RunActions::Run { script }) => {
-                        sentence(body, &words::not_running(&script.name), cx)
-                    }
-                    (None, _) => body,
-                }),
+            actions => {
+                column
+                    .child(run_header(&ctx, facts, info, cx))
+                    .child(match (info, &actions) {
+                        (Some(_), _) => output(body),
+                        (None, RunActions::Run { script }) => {
+                            sentence(body, &words::not_running(&script.name), cx)
+                        }
+                        (None, _) => body,
+                    })
+            }
         },
         Shown::Terminal(_) => column
             .when_some(info.filter(|info| info.restored), |column, _| {
@@ -114,13 +119,15 @@ struct Pane<'a> {
 }
 
 impl Pane<'_> {
-    /// A header's row: the mark, then what it holds, a hairline under it.
+    /// A header's row: the mark, then what it holds, a hairline under it;
+    /// its controls end where the bar's do.
     fn header(&self, height: f32, cx: &App) -> Div {
         h_flex()
             .h(px(height))
             .flex_none()
             .w_full()
-            .px(px(EDGE))
+            .pl(px(EDGE))
+            .pr_1()
             .gap_2()
             .border_b(self.line)
             .border_color(cx.theme().border)
@@ -133,24 +140,19 @@ impl Pane<'_> {
         label: &'static str,
         icon: IconName,
         start: StartTerminal,
-    ) -> Button {
+    ) -> impl IntoElement {
         let (app, layout, workspace) = (self.app.clone(), self.layout.clone(), self.workspace);
-        Button::new(id)
-            .outline()
-            .dense()
-            .icon(icon)
-            .label(label)
-            .on_click(move |_, window, cx| {
-                self::start(
-                    &app,
-                    &layout,
-                    workspace,
-                    start.clone(),
-                    After::Select,
-                    window.window_handle(),
-                    cx,
-                );
-            })
+        control(id, label, icon, move |_, window, cx| {
+            self::start(
+                &app,
+                &layout,
+                workspace,
+                start.clone(),
+                After::Select,
+                window.window_handle(),
+                cx,
+            );
+        })
     }
 
     /// A button that stops `info`, closing its tab with `close`.
@@ -161,19 +163,53 @@ impl Pane<'_> {
         icon: IconName,
         info: &TerminalInfo,
         close: bool,
-    ) -> Button {
+    ) -> impl IntoElement {
         let (app, terminal) = (self.app.clone(), info.id);
-        Button::new(id)
-            .outline()
-            .dense()
-            .icon(icon)
-            .label(label)
-            .on_click(move |_, window, cx| stop(&app, terminal, close, window.window_handle(), cx))
+        control(id, label, icon, move |_, window, cx| {
+            stop(&app, terminal, close, window.window_handle(), cx);
+        })
     }
 }
 
-/// A header's state, beside its mark.
-fn state(text: impl Into<SharedString>) -> Div {
+/// A header's control: outlined at the bar's height as the bar's run
+/// button, its click on the zone that reaches the 28 px floor.
+fn control(
+    id: &'static str,
+    label: &'static str,
+    icon: IconName,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    nested::hit_zone(
+        SharedString::from(format!("{id}-zone")),
+        nested::BAR_CONTROL,
+    )
+    .on_click(on_click)
+    .child(
+        Button::new(id)
+            .outline()
+            .in_bar()
+            .icon(icon)
+            .label(label)
+            .debug_selector(move || id.to_owned()),
+    )
+}
+
+/// A header's state, muted beside its name, in the failed hue when the
+/// terminal failed.
+fn state(info: Option<&TerminalInfo>, text: impl Into<SharedString>, cx: &App) -> Div {
+    let ink = match dock::mark(info) {
+        Mark::Failed { .. } => failed(cx),
+        _ => cx.theme().muted_foreground,
+    };
+    div()
+        .flex_none()
+        .text_body()
+        .text_color(ink)
+        .child(text.into())
+}
+
+/// A header's name: the script's, in ink.
+fn name(text: impl Into<SharedString>) -> Div {
     div()
         .flex_none()
         .text_body()
@@ -197,18 +233,21 @@ fn command(text: &str, cx: &App) -> Div {
 fn setup_header(ctx: &Pane<'_>, facts: &DockFacts, info: Option<&TerminalInfo>, cx: &App) -> Div {
     let said = info.map_or_else(|| words::SETUP_NOT_RUN.to_owned(), words::state);
     let action = match (dock::setup_action(facts), info) {
-        (SetupAction::Stop, Some(info)) => {
-            ctx.stops("setup-stop", words::STOP, IconName::Square, info, false)
-        }
-        _ => ctx.starts(
-            "setup-run",
-            words::RUN_SETUP,
-            IconName::Play,
-            StartTerminal::Setup,
-        ),
+        (SetupAction::Stop, Some(info)) => ctx
+            .stops("setup-stop", words::STOP, IconName::Square, info, false)
+            .into_any_element(),
+        _ => ctx
+            .starts(
+                "setup-run",
+                words::RUN_SETUP,
+                IconName::Play,
+                StartTerminal::Setup,
+            )
+            .into_any_element(),
     };
     ctx.header(HEADER, cx)
-        .child(state(said))
+        .child(name(words::SETUP_NAME))
+        .child(state(info, said, cx))
         .child(command(
             facts.scripts.setup.as_deref().unwrap_or_default(),
             cx,
@@ -216,62 +255,25 @@ fn setup_header(ctx: &Pane<'_>, facts: &DockFacts, info: Option<&TerminalInfo>, 
         .child(action)
 }
 
-/// The run header: the script, its state and command, and Open :PORT and
-/// Restart while it runs. Run, Stop and the other scripts are the bar's.
-fn run_header(
-    ctx: &Pane<'_>,
-    facts: &DockFacts,
-    info: Option<&TerminalInfo>,
-    actions: &RunActions,
-    cx: &App,
-) -> Div {
+/// The run header: the script, its state and its command. Run, Stop,
+/// Open :PORT and the other scripts are the bar's.
+fn run_header(ctx: &Pane<'_>, facts: &DockFacts, info: Option<&TerminalInfo>, cx: &App) -> Div {
     let Some(script) = dock::current_script(facts) else {
         return ctx.header(HEADER, cx);
     };
     let said = info.map_or_else(String::new, words::state);
-    let header = ctx
-        .header(HEADER, cx)
+    ctx.header(HEADER, cx)
         .child(
             h_flex()
                 .flex_none()
                 .gap_2()
-                .text_body()
                 .child(Icon::default().path(run_icon(script.icon)).size(px(14.)))
-                .child(script_label(&script.name)),
+                .child(name(script_label(&script.name))),
         )
-        .when(!said.is_empty(), |header| header.child(state(said)))
-        .child(command(&script.command, cx));
-    let RunActions::Running { port, .. } = actions else {
-        // Stopped: start it here, as the Setup pane runs its script.
-        let start = StartTerminal::Run {
-            script: Some(script.name.clone()),
-            restart: false,
-        };
-        let offered = ensemblr_core::terminal::offered_locally(script);
-        return header.child(
-            ctx.starts("run-start", words::START, IconName::Play, start)
-                .debug_selector(|| "run-start".to_owned())
-                .disabled(!offered)
-                .when(!offered, |button| button.tip(words::NOT_AVAILABLE_HERE)),
-        );
-    };
-    let restart = StartTerminal::Run {
-        script: Some(script.name.clone()),
-        restart: true,
-    };
-    header
-        .when_some(*port, |header, port| header.child(open_port(port)))
-        .child(ctx.starts("run-restart", words::RESTART, IconName::RotateCw, restart))
-}
-
-/// Opens the address a run script listens on.
-fn open_port(port: u16) -> Button {
-    Button::new("run-open-port")
-        .ghost()
-        .dense()
-        .icon(IconName::ExternalLink)
-        .label(words::open_port(port))
-        .on_click(move |_, _, cx| cx.open_url(&format!("http://localhost:{port}")))
+        .when(!said.is_empty(), |header| {
+            header.child(state(info, said, cx))
+        })
+        .child(command(&script.command, cx))
 }
 
 /// An empty pane: one sentence naming the settings file in the code face,
@@ -338,17 +340,17 @@ fn notice(ctx: &Pane<'_>, cx: &App) -> Div {
         .child(words::RESTORED)
 }
 
-/// Over a Shell that ended: how, Restart and Close.
+/// Over a Shell that ended and stayed: one that couldn't start (one whose
+/// program exited closes its tab). How, Restart and Close.
 fn ended(ctx: &Pane<'_>, info: &TerminalInfo, cx: &App) -> Div {
     let again = StartTerminal::Shell;
     let (app, terminal) = (ctx.app.clone(), info.id);
     let (layout, workspace) = (ctx.layout.clone(), ctx.workspace);
-    let restart = Button::new("shell-restart")
-        .outline()
-        .dense()
-        .icon(IconName::RotateCw)
-        .label(words::RESTART)
-        .on_click(move |_, window, cx| {
+    let restart = control(
+        "shell-restart",
+        words::RESTART,
+        IconName::RotateCw,
+        move |_, window, cx| {
             let handle = window.window_handle();
             start(
                 &app,
@@ -360,9 +362,10 @@ fn ended(ctx: &Pane<'_>, info: &TerminalInfo, cx: &App) -> Div {
                 cx,
             );
             stop(&app, terminal, true, handle, cx);
-        });
+        },
+    );
     ctx.header(HEADER, cx)
-        .child(state(words::state(info)))
+        .child(state(Some(info), words::state(info), cx))
         .child(div().flex_1())
         .child(restart)
         .child(ctx.stops("shell-close", words::CLOSE, IconName::Close, info, true))

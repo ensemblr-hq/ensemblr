@@ -510,7 +510,7 @@ command = 'i=0; while :; do i=$((i+1)); printf "\033[5;1Hn%s" "$i"; sleep 0.1; d
 }
 
 #[tokio::test]
-async fn a_shell_that_exits_is_reported_ended_to_the_workspaces_follower() {
+async fn a_shell_that_exits_leaves_the_dock_its_workspaces_follower_sees() {
     let (fixture, _) = fixture("");
     let daemon = Daemon::start(fixture.config()).await.unwrap();
     let client = ensemblr_client::Client::connect(daemon.socket(), "terminal tests")
@@ -538,13 +538,11 @@ async fn a_shell_that_exits_is_reported_ended_to_the_workspaces_follower() {
     };
     client.terminal_op(shell.id, exit).await.unwrap();
 
-    let ended = |dock: &ensemblr_protocol::Dock| {
-        dock.terminals
-            .iter()
-            .any(|info| info.id == shell.id && info.state != TerminalState::Running)
-    };
+    // Its tab closes with it, as a terminal app's does.
+    let gone =
+        |dock: &ensemblr_protocol::Dock| dock.terminals.iter().all(|info| info.id != shell.id);
     let mut current = detail.detail().clone();
-    while !ended(&current.dock) {
+    while !gone(&current.dock) {
         match timeout(PATIENCE, detail.next()).await.unwrap().unwrap() {
             ensemblr_client::WorkspaceEvent::Changed(next) => current = *next,
             other => panic!("expected a detail, got {other:?}"),

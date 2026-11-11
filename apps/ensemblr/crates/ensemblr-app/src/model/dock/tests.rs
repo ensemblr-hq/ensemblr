@@ -46,16 +46,17 @@ fn before_its_detail_comes_the_dock_shows_its_three_tabs_idle() {
 }
 
 #[test]
-fn shells_and_agents_follow_setup_and_run_and_close() {
-    let mut titled = terminal(4, TerminalKind::Shell { ordinal: 2 });
-    titled.title = Some("vim pricing.tsx".to_owned());
+fn shells_follow_setup_and_run_named_for_what_runs_in_front_and_close() {
+    let mut editing = terminal(4, TerminalKind::Shell { ordinal: 2 });
+    editing.command = Some("vim".to_owned());
+    editing.title = Some("vim pricing.tsx".to_owned());
     let dock = facts(
         workspace_id(1),
         vec![
             terminal(1, TerminalKind::Setup),
             run(2, "dev-server"),
             terminal(3, TerminalKind::Shell { ordinal: 1 }),
-            titled,
+            editing,
         ],
     );
     let all = tabs(&dock);
@@ -66,9 +67,11 @@ fn shells_and_agents_follow_setup_and_run_and_close() {
             &Label::Setup,
             &Label::Run,
             &Label::Shell(1),
-            &Label::Title("vim pricing.tsx".to_owned()),
+            &Label::Command("vim".to_owned()),
         ]
     );
+    // The title its program set reads in the tooltip.
+    assert_eq!(all[3].tip.as_deref(), Some("vim pricing.tsx"));
     let closes: Vec<bool> = all.iter().map(|tab| tab.closes).collect();
     assert_eq!(closes, [false, false, true, true]);
     let icons: Vec<TabIcon> = all.iter().map(|tab| tab.icon).collect();
@@ -86,6 +89,20 @@ fn shells_and_agents_follow_setup_and_run_and_close() {
     assert_eq!(all[1].mark, Mark::Working);
     assert_eq!(all[2].mark, Mark::Idle);
     assert_eq!(all[3].mark, Mark::Idle);
+}
+
+#[test]
+fn the_shells_numbers_close_up_when_one_closes() {
+    // The first Shell closed: the second and third are numbered 1 and 2.
+    let dock = facts(
+        workspace_id(1),
+        vec![
+            terminal(4, TerminalKind::Shell { ordinal: 2 }),
+            terminal(5, TerminalKind::Shell { ordinal: 3 }),
+        ],
+    );
+    let labels: Vec<Label> = tabs(&dock).into_iter().map(|tab| tab.label).collect();
+    assert_eq!(labels[2..], [Label::Shell(1), Label::Shell(2)]);
 }
 
 #[test]

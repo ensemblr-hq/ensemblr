@@ -19,6 +19,18 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-11 12:30 · Phase 9 (TSC-321), the dock's redesign
+- **Decision:** While a Shell runs a program in its foreground (`bun`, `vim`), its tab shows that program's name; otherwise it is "Terminal N", where N is its place among the Shells. The daemon checks the PTY's foreground job every 500 ms with one `ioctl` and reads the name only when the job changes, from `/proc/<pid>/comm` on Linux and `/bin/ps` on macOS. It sends the name as `TerminalInfo::command`. The title a program sets moves to the tab's tooltip. A Shell whose program exits closes its tab and forgets its saved scrollback; a Shell that couldn't start keeps its tab. Once a Workspace has had a Shell, the default Terminal tab no longer starts one by itself.
+- **Why:** the user asked for VS Code's naming, and for a closed terminal to lose its tab with the numbers closing up. VS Code names an idle shell after the shell itself; "Terminal N" stays here so the numbers the user asked about still show. An exit code can't tell a crash from `exit` after a failed command, so every exit closes the tab.
+- **How to undo:** `foreground_loop` and `pty::process_name` in `ensemblr-terminal`, `registry::on_status` in `ensemblr-daemon`, `model::dock::tabs` and `state::dock::sync` in `ensemblr-app`. About an hour.
+- **ADR:** none.
+
+### 2026-11-11 12:30 · Phase 9 (TSC-321), the dock's redesign
+- **Decision:** Open :PORT moves from the Run header into the bar, outlined beside the run button. The Run header loses Start and Restart, since the run button starts and stops the script. New Terminal sits right after the last tab. Script headers are 28 px tall like the bar, with 24 px controls whose right edge lines up with the bar's. Dragging the dock's edge below half its least height (80 px) collapses it and keeps its height for next time.
+- **Why:** the user asked for Open in the bar in the run button's style, no second Start or Restart, a visual pass over the dock, and a drag to the bottom that collapses it. VS Code's panel also snaps closed at about half its least height.
+- **How to undo:** `ui/dock/bar.rs`, `ui/dock/pane.rs`, `model::layout::dock_dragged` and `ui/main_window/panels.rs` in `ensemblr-app`. About an hour.
+- **ADR:** none.
+
 ### 2026-11-11 · A Projects header below the pinned group, and Nix highlighting (TSC-312)
 - **Decision:** The sidebar lists a Projects header above the first Project, drawn like Pinned's with a folder icon, but only while the pinned group is listed, a filter's result included. With nothing pinned, the Projects start the list as before. The header takes no keyboard stop. Nix files (`.nix`) are coloured in diffs and previews, and so are `nix` blocks in answers, by `tree-sitter-nix` 0.3 (MIT), which `ensemblr-ui`'s `code-grammars` registers with gpui-component's language registry. A derivation's `''…''` phases and scripts are coloured as bash. `flake.lock` stays JSON.
 - **Why:** the user asked for the header to set the Projects apart from the pinned Workspaces. With no pinned group there is nothing to set apart, and the row would only push the list down. gpui-component bundles no Nix grammar, but its registry takes one at run time, so it needs no fork.
