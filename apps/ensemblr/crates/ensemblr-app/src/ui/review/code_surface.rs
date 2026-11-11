@@ -7,13 +7,14 @@
 //! while the text scrolls sideways, each split column on its own; split pairs
 //! old and new from 900 px; wrap cuts by columns; File mode is the whole
 //! file. A Markdown file shows its preview unless Source is on; a picture
-//! file shows its picture, an SVG's text with Source on, and a binary
-//! picture's diff the worktree's picture.
+//! file shows its picture, which zooms and pans ([`picture`]), an SVG's
+//! text with Source on, and a binary picture's diff the worktree's picture.
 //!
 //! Phase 8's tab strip hosts one for each preview tab
 //! ([`CodeSurface::new`]); the snapshots build one from a fixture document.
 
 pub(crate) mod header;
+mod picture;
 mod row;
 mod runs;
 mod thread;
@@ -24,9 +25,9 @@ use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable, Font,
-    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ObjectFit,
-    ParentElement as _, Pixels, Point, Render, ScrollDelta, ScrollEvent, Styled as _,
-    StyledImage as _, Subscription, Window, canvas, div, img, list, px, relative,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    ParentElement as _, Pixels, Point, Render, ScrollDelta, ScrollEvent, ScrollHandle, Styled as _,
+    Subscription, Window, canvas, div, list, px, relative,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::{Icon, IconName, h_flex, v_flex};
@@ -54,6 +55,10 @@ pub(crate) struct CodeSurface {
     /// The body's left edge in the window, measured each frame: which
     /// split column the wheel is over.
     left: std::rc::Rc<std::cell::Cell<f32>>,
+    /// Where a Markdown preview is scrolled to.
+    markdown: ScrollHandle,
+    /// A picture file's zoom.
+    picture: picture::Viewer,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -96,6 +101,8 @@ impl CodeSurface {
             menu: None,
             grow: GrowCap::new(1),
             left: std::rc::Rc::default(),
+            markdown: ScrollHandle::new(),
+            picture: picture::Viewer::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -380,14 +387,17 @@ impl CodeSurface {
             Content::Failed(why) => return parts::quiet(why.clone(), cx).pt_3().into_any_element(),
             _ => {}
         }
-        if let Some(path) = doc.shown_picture(prefs.source) {
-            return picture(path);
+        if let Some(path) = doc
+            .shown_picture(prefs.source)
+            .map(std::path::Path::to_path_buf)
+        {
+            return picture::picture(&self.picture, &path, cx);
         }
         if matches!(doc.content(), Content::File { .. })
             && language::is_markdown(&doc.title())
             && !prefs.source
         {
-            return markdown_preview::preview(&self.review, doc, cx);
+            return markdown_preview::preview(&self.review, doc, &self.markdown, cx);
         }
         if doc.rows().is_empty() {
             let empty = if doc.content_is_diff() {
@@ -399,30 +409,6 @@ impl CodeSurface {
         }
         self.rows(window, cx)
     }
-}
-
-/// The picture at `path`, centred in the body, shrunk to fit it and
-/// never grown. Placed absolutely, so the box is the body's whatever the
-/// picture's shape: in the flow taffy would make it at least its width
-/// over the picture's ratio tall (`docs/gpui.md` §Images).
-fn picture(path: &std::path::Path) -> AnyElement {
-    div()
-        .debug_selector(|| "surface-picture".to_owned())
-        .flex_1()
-        .min_h_0()
-        .size_full()
-        .p_4()
-        .child(
-            div().relative().size_full().child(
-                img(path.to_path_buf())
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .object_fit(ObjectFit::ScaleDown),
-            ),
-        )
-        .into_any_element()
 }
 
 /// How wide one side's text area is.
