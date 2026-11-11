@@ -86,6 +86,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("review-picture", picture),
         scene("review-conflict", conflict),
         scene("review-merge", |c, w, cx| merge(c, w, cx, Vec::new())),
+        scene("review-merge-preparing", merge_preparing),
         scene("review-merge-blocked", |c, w, cx| {
             merge(
                 c,
@@ -492,6 +493,20 @@ fn merge(chrome: Chrome, w: &mut Window, cx: &mut App, blockers: Vec<Blocker>) -
     let dialog = cx.new(|_| MergeDialog::showing(review, preview));
     // After the window's root exists: a dialog lives on it. It opens as the
     // app opens it, so it sits and looks as it does there.
+    w.defer(cx, move |window, cx| {
+        crate::ui::review::dialogs::show_merge(dialog, window, cx);
+    });
+    main.into()
+}
+
+/// The merge dialog while GitHub is asked: the summary's layout, with
+/// bars where its answers go.
+fn merge_preparing(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    let (main, review) = window(chrome, true, PanelTab::Checks, w, cx);
+    review.update(cx, |review, cx| {
+        review.receive_checks(Box::new(data::checks(PrPill::Ready)), cx);
+    });
+    let dialog = cx.new(|_| MergeDialog::preparing(review));
     w.defer(cx, move |window, cx| {
         crate::ui::review::dialogs::show_merge(dialog, window, cx);
     });

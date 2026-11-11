@@ -1,5 +1,6 @@
 //! The review dialogs (plan §3.3; DL §4: 560 wide): Merge in two steps,
-//! its summary and then the merge itself; Discard with its counts and its
+//! its summary and then the merge itself, opening at its summary's size
+//! with bars where GitHub's answers go; Discard with its counts and its
 //! re-confirm when the files changed meanwhile; Reply; Delete comment.
 //! Escape or Cancel does nothing; the frame dims the window behind them.
 
@@ -7,15 +8,16 @@ use ensemblr_client::{ClientError, DiscardPreview, DiscardScope, Failure, Review
 use ensemblr_core::review::CommentId;
 use ensemblr_core::review::comment::CommentAuthor;
 use ensemblr_core::review::merge::{MergeMethod, MergePreview};
+use ensemblr_core::review::pr::{PrRef, PrSnapshot};
 use ensemblr_ui::grow::GrowCap;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::PrimaryAction as _;
 use ensemblr_ui::tooltip::Tipped as _;
-use ensemblr_ui::type_ramp::TypeRamp as _;
+use ensemblr_ui::type_ramp::{self, TypeRamp as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
@@ -82,7 +84,7 @@ pub(crate) fn show_merge(view: Entity<MergeDialog>, window: &mut Window, cx: &mu
                 words::MERGE_FAILED.into()
             } else {
                 shown
-                    .number()
+                    .number(cx)
                     .map_or_else(|| words::MERGE.to_owned(), words::merge_title)
                     .into()
             };
@@ -146,21 +148,42 @@ impl MergeDialog {
         }
     }
 
+    /// The dialog waiting for its summary, asking nobody: snapshots' and
+    /// tests' way in.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn preparing(review: Entity<ReviewState>) -> Self {
+        Self {
+            review,
+            window: None,
+            step: MergeStep::Preparing,
+            method: MergeMethod::default(),
+            ticked: false,
+        }
+    }
+
     /// Where it stands.
     #[cfg(test)]
     pub(crate) const fn step(&self) -> &MergeStep {
         &self.step
     }
 
-    /// The pull request's number, once known from the panel.
-    fn number(&self) -> Option<u64> {
+    /// The pull request's number: the summary's, and the panel's while the
+    /// summary is on its way, so the title never changes as it lands.
+    fn number(&self, cx: &App) -> Option<u64> {
         match &self.step {
             MergeStep::Summary(preview) | MergeStep::Merging(preview) => Some(preview.pr.number),
-            MergeStep::Preparing | MergeStep::Failed(_) => None,
+            MergeStep::Preparing => self.shown_pr(cx).map(|pr| pr.pr.number),
+            MergeStep::Failed(_) => None,
         }
     }
 
-    fn receive(
+    /// The pull request as the panel behind the dialog shows it.
+    fn shown_pr<'a>(&self, cx: &'a App) -> Option<&'a PrSnapshot> {
+        self.review.read(cx).shown().checks.as_ref()?.pr.as_ref()
+    }
+
+    /// Takes in GitHub's `answer`: the summary, or why there is none.
+    pub(crate) fn receive(
         &mut self,
         answer: Result<Box<MergePreview>, ClientError>,
         cx: &mut Context<'_, Self>,
@@ -249,21 +272,7 @@ impl MergeDialog {
 
     /// The summary's rows.
     fn summary(preview: &MergePreview, cx: &App) -> AnyElement {
-        let row = |label: &'static str, value: AnyElement| {
-            h_flex()
-                .items_start()
-                .gap_3()
-                .min_h(px(24.))
-                .child(
-                    div()
-                        .w(px(112.))
-                        .flex_none()
-                        .text_body()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(label),
-                )
-                .child(div().flex_1().min_w_0().text_body().child(value))
-        };
+        let row = |label: &'static str, value: AnyElement| summary_row(label, value, cx);
         let tally = checks_words::tally(tally(&preview.checks));
         let checks = if tally.is_empty() {
             checks_words::empty(crate::model::review::checks::Section::Checks).to_owned()
@@ -291,19 +300,8 @@ impl MergeDialog {
             .child(words::archive(preview.after.archive));
         v_flex()
             .gap_1()
-            .child(div().pb_2().text_heading().child(preview.title.clone()))
-            .child(row(
-                words::BRANCH,
-                div()
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .text_small()
-                    .child(checks_words::branches(
-                        preview.pr.number,
-                        preview.pr.head.as_str(),
-                        preview.pr.base.as_str(),
-                    ))
-                    .into_any_element(),
-            ))
+            .child(heading(preview.title.clone()))
+            .child(row(words::BRANCH, branch(&preview.pr, cx)))
             .child(row(words::CHECKS, div().child(checks).into_any_element()))
             .child(row(
                 words::COMMENTS,
@@ -318,6 +316,49 @@ impl MergeDialog {
                     .into_any_element(),
             ))
             .child(row(words::AFTER, after.into_any_element()))
+            .into_any_element()
+    }
+
+    /// The summary's rows while GitHub is asked, laid out as they will be
+    /// so the dialog opens at the size it keeps: the pull request the
+    /// panel shows, and a bar for each value the summary brings. The card,
+    /// the base and the Workspace always say what follows; a linked issue
+    /// adds its line.
+    fn waiting_summary(&self, cx: &App) -> AnyElement {
+        let row = |label: &'static str, value: AnyElement| summary_row(label, value, cx);
+        let shown = self
+            .shown_pr(cx)
+            .map(|pr| (pr.title.clone(), pr.pr.clone()));
+        let issue = self.review.read(cx).app().read(cx).linked_issue(cx);
+        let after = AFTER_BARS
+            .into_iter()
+            .take(3 + usize::from(issue.is_some()))
+            .map(|width| bar(type_ramp::BODY.line, width, cx));
+        v_flex()
+            .gap_1()
+            .child(shown.as_ref().map_or_else(
+                || {
+                    div()
+                        .pb_2()
+                        .child(bar(type_ramp::HEADING.line, 280., cx))
+                        .into_any_element()
+                },
+                |(title, _)| heading(title.clone()),
+            ))
+            .child(row(
+                words::BRANCH,
+                shown.as_ref().map_or_else(
+                    || bar(type_ramp::SMALL.line, 260., cx),
+                    |(_, pr)| branch(pr, cx),
+                ),
+            ))
+            .child(row(words::CHECKS, bar(type_ramp::BODY.line, 72., cx)))
+            .child(row(words::COMMENTS, bar(type_ramp::BODY.line, 104., cx)))
+            .child(row(words::TODOS, bar(type_ramp::BODY.line, 64., cx)))
+            .child(row(
+                words::AFTER,
+                v_flex().gap_1().children(after).into_any_element(),
+            ))
             .into_any_element()
     }
 
@@ -368,13 +409,15 @@ impl MergeDialog {
     }
 
     /// Cancel and Merge, on the right; with blockers, the override first.
+    /// With no summary yet, Merge waits and what it waits for shows first.
     fn footer(
         &self,
-        preview: &MergePreview,
+        preview: Option<&MergePreview>,
         merging: bool,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        let check = confirm(preview, self.ticked);
+        let check = preview.map(|preview| confirm(preview, self.ticked));
+        let allowed = check.as_ref().is_some_and(Confirm::allowed);
         let ok = Button::new("merge-confirm")
             .dense()
             .label(if merging {
@@ -382,23 +425,24 @@ impl MergeDialog {
             } else {
                 words::MERGE
             })
-            .disabled(merging || !check.allowed())
+            .disabled(merging || !allowed)
             .map(|button| {
-                if check.danger() {
+                if check.as_ref().is_some_and(Confirm::danger) {
                     button.with_variant(ButtonVariant::Danger)
                 } else {
-                    button.primary_action(!merging && check.allowed(), cx)
+                    button.primary_action(!merging && allowed, cx)
                 }
             })
             .on_click(cx.listener(|dialog, _, window, cx| dialog.confirm(window, cx)));
         let ok = match &check {
-            Confirm::Refused(blocker) => ok.tip(words::blocker(blocker)),
+            Some(Confirm::Refused(blocker)) => ok.tip(words::blocker(blocker)),
             _ => ok,
         };
         h_flex()
             .pt_3()
             .gap_2()
-            .when(matches!(check, Confirm::Override { .. }), |row| {
+            .when(check.is_none(), |row| row.child(asking(cx)))
+            .when(matches!(check, Some(Confirm::Override { .. })), |row| {
                 row.child(
                     Checkbox::new("merge-override")
                         .checked(self.ticked)
@@ -427,7 +471,11 @@ impl Render for MergeDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let (preview, merging) = match &self.step {
             MergeStep::Preparing => {
-                return parts::quiet(words::PREPARING, cx).px_0().into_any_element();
+                return body()
+                    .child(self.waiting_summary(cx))
+                    .child(method_row(waiting_picker(cx), cx))
+                    .child(self.footer(None, false, cx))
+                    .into_any_element();
             }
             MergeStep::Failed(why) => {
                 return unavailable(
@@ -439,26 +487,128 @@ impl Render for MergeDialog {
             MergeStep::Summary(preview) => (preview.clone(), false),
             MergeStep::Merging(preview) => (preview.clone(), true),
         };
-        v_flex()
-            .gap_1()
+        body()
             .child(Self::summary(&preview, cx))
             .children(Self::blockers(&preview, cx))
-            .child(
-                h_flex()
-                    .pt_2()
-                    .gap_3()
-                    .child(
-                        div()
-                            .w(px(112.))
-                            .text_body()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(words::METHOD),
-                    )
-                    .child(self.method_picker(&preview, cx)),
-            )
-            .child(self.footer(&preview, merging, cx))
+            .child(method_row(self.method_picker(&preview, cx), cx))
+            .child(self.footer(Some(&preview), merging, cx))
             .into_any_element()
     }
+}
+
+/// The debug selector of the merge dialog's body, for tests to measure.
+pub(crate) const MERGE_BODY: &str = "merge-dialog-body";
+
+/// The merge dialog's body, in each step that shows its summary.
+fn body() -> gpui::Div {
+    v_flex().gap_1().debug_selector(|| MERGE_BODY.to_owned())
+}
+
+/// The width of the summary's labels.
+const LABEL: f32 = 112.;
+
+/// A summary row: `label` on the left, `value` beside it.
+fn summary_row(label: &'static str, value: AnyElement, cx: &App) -> gpui::Div {
+    h_flex()
+        .items_start()
+        .gap_3()
+        .min_h(px(24.))
+        .child(
+            div()
+                .w(px(LABEL))
+                .flex_none()
+                .text_body()
+                .text_color(cx.theme().muted_foreground)
+                .child(label),
+        )
+        .child(div().flex_1().min_w_0().text_body().child(value))
+}
+
+/// The Method row: its label, and `picker` beside it.
+fn method_row(picker: AnyElement, cx: &App) -> gpui::Div {
+    h_flex()
+        .pt_2()
+        .gap_3()
+        .child(
+            div()
+                .w(px(LABEL))
+                .text_body()
+                .text_color(cx.theme().muted_foreground)
+                .child(words::METHOD),
+        )
+        .child(picker)
+}
+
+/// The pull request's title over the rows.
+fn heading(title: impl Into<SharedString>) -> AnyElement {
+    div()
+        .pb_2()
+        .text_heading()
+        .child(title.into())
+        .into_any_element()
+}
+
+/// The Branch row's value: the number and where it merges.
+fn branch(pr: &PrRef, cx: &App) -> AnyElement {
+    div()
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_small()
+        .child(checks_words::branches(
+            pr.number,
+            pr.head.as_str(),
+            pr.base.as_str(),
+        ))
+        .into_any_element()
+}
+
+/// A flat bar `width` wide where a line `line` tall will be (the design
+/// language's Loading: no shimmer, no shift).
+fn bar(line: f32, width: f32, cx: &App) -> AnyElement {
+    h_flex()
+        .h(px(line))
+        .child(
+            div()
+                .h(px(10.))
+                .w(px(width))
+                .rounded_sm()
+                .bg(cx.theme().skeleton),
+        )
+        .into_any_element()
+}
+
+/// The widths of the After merging lines' bars, longest line first.
+const AFTER_BARS: [f32; 4] = [180., 240., 210., 200.];
+
+/// The methods' place while the repository's are on their way: a bar
+/// where each button's label will be, at the buttons' height.
+fn waiting_picker(cx: &App) -> AnyElement {
+    h_flex()
+        .h(px(ensemblr_ui::parts::DENSE_CONTROL))
+        .gap_6()
+        .px_3()
+        .children([48., 88., 48.].map(|width| bar(DENSE_LABEL, width, cx)))
+        .into_any_element()
+}
+
+/// A dense button's label line.
+const DENSE_LABEL: f32 = type_ramp::SMALL.line;
+
+/// What Merge waits for, where the override would sit: the spinner and
+/// the line saying GitHub is being asked.
+fn asking(cx: &App) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    h_flex()
+        .min_w_0()
+        .gap_2()
+        .text_small()
+        .text_color(muted)
+        .child(
+            div()
+                .flex_none()
+                .child(ensemblr_ui::status_mark::spinner(12., muted)),
+        )
+        .child(div().min_w_0().truncate().child(words::PREPARING))
+        .into_any_element()
 }
 
 /// A dialog that couldn't get what it shows: why, with the failed mark, and

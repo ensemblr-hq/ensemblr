@@ -8,12 +8,14 @@ use std::rc::Rc;
 
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::merge::Blocker;
+use ensemblr_core::review::pr::{CheckState, PrPill, PrState};
 use gpui::{AppContext as _, Entity, TestAppContext};
 use serde_json::{Value, json};
 
 use super::commands::on_file;
-use super::dialogs::{MergeDialog, MergeStep};
+use super::dialogs::{MERGE_BODY, MergeDialog, MergeStep};
 use crate::command::review::ReviewCommand;
+use crate::model::review::checks::testing::check;
 use crate::model::review::diff_rows::DiffRow;
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
 use crate::runtime::{self, Io};
@@ -205,6 +207,42 @@ fn the_merge_dialog_takes_two_steps_and_the_override_first(cx: &mut TestAppConte
     dialog.read_with(window, |dialog, _| {
         assert!(matches!(dialog.step(), MergeStep::Merging(_)));
     });
+}
+
+#[gpui::test]
+fn the_merge_dialog_waits_at_the_height_its_summary_takes(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let (_, review) = offline(cx);
+    // The panel behind the dialog shows the pull request the summary is of.
+    let checks = crate::model::review::checks::testing::view(
+        PrState::Open,
+        PrPill::Ready,
+        vec![
+            check("lint", CheckState::Pass),
+            check("test (linux)", CheckState::Pass),
+        ],
+    );
+    review.update(cx, |review, cx| review.receive_checks(Box::new(checks), cx));
+    let made = Rc::new(RefCell::new(None));
+    let kept = Rc::clone(&made);
+    let (_, window) = cx.add_window_view(move |window, cx| {
+        let dialog = cx.new(|_| MergeDialog::preparing(review));
+        *kept.borrow_mut() = Some(dialog.clone());
+        gpui::base::Root::new(dialog, window, cx)
+    });
+    let dialog: Entity<MergeDialog> = made.borrow_mut().take().unwrap();
+    window.run_until_parked();
+    let waiting = window.debug_bounds(MERGE_BODY).unwrap().size;
+
+    let preview = crate::model::review::merge::testing::preview(Vec::new());
+    dialog.update(window, |dialog, cx| {
+        dialog.receive(Ok(Box::new(preview)), cx)
+    });
+    window.run_until_parked();
+    dialog.read_with(window, |dialog, _| {
+        assert!(matches!(dialog.step(), MergeStep::Summary(_)));
+    });
+    assert_eq!(window.debug_bounds(MERGE_BODY).unwrap().size, waiting);
 }
 
 #[gpui::test]
