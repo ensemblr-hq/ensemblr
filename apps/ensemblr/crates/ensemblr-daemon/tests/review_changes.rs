@@ -2,8 +2,9 @@
 //! when" #1): a Workspace with two commits, staged, unstaged and untracked
 //! edits, a staged rename and then a rebase stopped on a conflict lists
 //! each source right; the feed follows an edit within a second, Viewed
-//! marks included; discard confirms against its token; `git merge-tree`
-//! names the conflicts against the base.
+//! marks included; All files hears an entry come or go, an ignored one
+//! too; discard confirms against its token; `git merge-tree` names the
+//! conflicts against the base.
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -21,8 +22,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use ensemblr_client::{
-    ChangeList, Client, ClientError, ConflictKind, DiscardScope, Failure, FeedEvent, GitOperation,
-    NewWorkspace, ReviewFailure, SourceRequest, WatchState, WorkspaceEvent,
+    ChangeList, Client, ClientError, ConflictKind, DiscardScope, Failure, FeedEvent, FilesFeed,
+    GitOperation, NewWorkspace, ReviewFailure, SourceRequest, WatchState, WorkspaceEvent,
 };
 use ensemblr_core::review::{ChangeStatus, CommitId, DiffSource, Lines};
 use ensemblr_core::{RepoPath, WorkspaceId};
@@ -333,6 +334,35 @@ async fn the_changes_feed_follows_an_edit_within_a_second_and_viewed_marks_hold_
         "a file that changes again loses its mark"
     );
     world.daemon.shutdown().await;
+}
+
+/// Waits for `feed`'s next update.
+async fn moved(feed: &mut FilesFeed) {
+    match timeout(PATIENCE, feed.next())
+        .await
+        .expect("no files update came")
+        .unwrap()
+    {
+        FeedEvent::Changed(()) | FeedEvent::Resubscribed(()) => {}
+        FeedEvent::Disconnected => panic!("the feed dropped"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_files_feed_hears_an_entry_come_and_go_an_ignored_one_too() {
+    let world = world().await;
+    let _detail = watch(&world).await;
+    let mut files = world.client.subscribe_files(world.workspace).await.unwrap();
+
+    // Git ignores it, so no change list moves: only All files hears of it.
+    fs::write(world.worktree.join("secret.txt"), "shh\n").unwrap();
+    moved(&mut files).await;
+
+    fs::create_dir(world.worktree.join("notes")).unwrap();
+    moved(&mut files).await;
+
+    fs::remove_dir(world.worktree.join("notes")).unwrap();
+    moved(&mut files).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

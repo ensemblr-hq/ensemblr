@@ -1,10 +1,10 @@
-//! Review's three subscriptions (step 0): a Workspace's change list for one
-//! source, its comments and todos, and its Checks tab. Each holds the
-//! latest value per [`Topic`]; [`Feeds::put`] replaces it and marks its
-//! followers, and a flush at most once per [`FRAME`] sends each follower
-//! the value as it is then. A follower whose client's queue is full keeps
-//! its mark for the next flush, so a slow client gets the latest value,
-//! never a backlog (ADR 0108), the hub's rule.
+//! Review's four subscriptions (step 0): a Workspace's change list for one
+//! source, its files moving, its comments and todos, and its Checks tab.
+//! Each holds the latest value per [`Topic`]; [`Feeds::put`] replaces it
+//! and marks its followers, and a flush at most once per [`FRAME`] sends
+//! each follower the value as it is then. A follower whose client's queue
+//! is full keeps its mark for the next flush, so a slow client gets the
+//! latest value, never a backlog (ADR 0108), the hub's rule.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -23,6 +23,8 @@ use crate::state::lock;
 pub(crate) enum Topic {
     /// A Workspace's change list for one source.
     Changes(WorkspaceId, DiffSource),
+    /// A Workspace's files and folders, for All files.
+    Files(WorkspaceId),
     /// A Workspace's comments and todos.
     Review(WorkspaceId),
     /// A Workspace's Checks tab.
@@ -33,9 +35,10 @@ impl Topic {
     /// The Workspace it is about.
     pub(crate) const fn workspace(&self) -> WorkspaceId {
         match self {
-            Self::Changes(workspace, _) | Self::Review(workspace) | Self::Checks(workspace) => {
-                *workspace
-            }
+            Self::Changes(workspace, _)
+            | Self::Files(workspace)
+            | Self::Review(workspace)
+            | Self::Checks(workspace) => *workspace,
         }
     }
 }

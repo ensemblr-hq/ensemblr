@@ -1,6 +1,6 @@
-//! Phase 10's subscriptions: a change list, a review, a Checks tab. Each is
-//! a [`Feed`] of the whole value, the latest per frame, that survives a
-//! dropped connection as the other subscriptions do.
+//! Phase 10's subscriptions: a change list, a worktree's files, a review, a
+//! Checks tab. Each is a [`Feed`] of the whole value, the latest per frame,
+//! that survives a dropped connection as the other subscriptions do.
 
 use std::fmt;
 
@@ -38,6 +38,10 @@ pub struct Feed<T> {
 
 /// A change list.
 pub type ChangesFeed = Feed<ChangeList>;
+
+/// A Workspace's files and folders moving: each value says only that one
+/// appeared, went or was renamed.
+pub type FilesFeed = Feed<()>;
 
 /// A Workspace's comments and todos.
 pub type ReviewFeed = Feed<Box<ReviewView>>;

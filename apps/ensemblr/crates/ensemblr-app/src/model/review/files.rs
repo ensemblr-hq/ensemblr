@@ -66,11 +66,6 @@ impl FileTree {
         listing.more = page.more;
     }
 
-    /// Whether `dir` has been listed.
-    pub(crate) fn has(&self, dir: Option<&RepoPath>) -> bool {
-        self.listings.contains_key(&dir.cloned())
-    }
-
     /// How many entries of `dir` are listed: the next page's offset.
     pub(crate) fn listed(&self, dir: Option<&RepoPath>) -> u32 {
         self.listings.get(&dir.cloned()).map_or(0, |listing| {

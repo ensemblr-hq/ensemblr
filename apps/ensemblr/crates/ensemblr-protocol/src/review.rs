@@ -9,9 +9,11 @@
 //!   (Builder B's side).
 //! - `request`, `response`, `failure`: the sub-enums.
 //!
-//! Three requests open subscriptions: [`ReviewRequest::SubscribeChanges`],
-//! [`ReviewRequest::SubscribeReview`] and [`ReviewRequest::SubscribeChecks`].
-//! Each update carries the whole value, the latest per frame (ADR 0108). A
+//! Four requests open subscriptions: [`ReviewRequest::SubscribeChanges`],
+//! [`ReviewRequest::SubscribeFiles`], [`ReviewRequest::SubscribeReview`]
+//! and [`ReviewRequest::SubscribeChecks`]. Each update carries the whole
+//! value, the latest per frame (ADR 0108); a files one says only that the
+//! worktree's entries moved. A
 //! subscription doesn't open the Workspace: the app follows its detail
 //! too, which keeps its watcher running.
 

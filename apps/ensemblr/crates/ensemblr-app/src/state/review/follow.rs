@@ -12,7 +12,7 @@ use ensemblr_core::{RepoPath, WorkspaceId};
 use gpui::{Context, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::ReviewState;
+use super::{Follows, ReviewState};
 use crate::model::review::files::PAGE;
 use crate::runtime::Io;
 
@@ -88,23 +88,64 @@ impl ReviewState {
         shows: bool,
         cx: &mut Context<'_, Self>,
     ) {
+        self.follow_while(
+            shows,
+            |follows| &mut follows.checks,
+            move |client| async move { client.subscribe_checks(workspace).await },
+            ReviewState::receive_checks,
+            cx,
+        );
+    }
+
+    /// Follows `workspace`'s files while All files `shows`, and stops
+    /// otherwise; its first value and every one after list the tree again.
+    pub(super) fn follow_files(
+        &mut self,
+        workspace: WorkspaceId,
+        shows: bool,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.follow_while(
+            shows,
+            |follows| &mut follows.files,
+            move |client| async move { client.subscribe_files(workspace).await },
+            ReviewState::files_moved,
+            cx,
+        );
+    }
+
+    /// Runs the feed `open` opens, held in `slot`, while `shows`, handing
+    /// each value to `apply`; drops it otherwise, which ends it.
+    fn follow_while<T, F>(
+        &mut self,
+        shows: bool,
+        slot: fn(&mut Follows) -> &mut Option<Task<()>>,
+        open: impl FnOnce(Client) -> F + Send + 'static,
+        apply: fn(&mut ReviewState, T, &mut Context<'_, ReviewState>),
+        cx: &mut Context<'_, Self>,
+    ) where
+        T: Clone + Send + 'static,
+        F: Future<Output = Result<Feed<T>, ClientError>> + Send + 'static,
+    {
         if !shows {
-            self.follows.checks = None;
+            *slot(&mut self.follows) = None;
             return;
         }
-        if self.follows.checks.is_some() {
+        if slot(&mut self.follows).is_some() {
             return;
         }
         let Some((client, io)) = self.wire(cx) else {
             return;
         };
-        self.follows.checks = Some(follow(
-            &io,
-            client,
-            move |client| async move { client.subscribe_checks(workspace).await },
-            ReviewState::receive_checks,
-            cx,
-        ));
+        *slot(&mut self.follows) = Some(follow(&io, client, open, apply, cx));
+    }
+
+    /// The worktree's entries moved, or All files began to follow them:
+    /// lists what shows again.
+    fn files_moved(&mut self, (): (), cx: &mut Context<'_, Self>) {
+        if let Some(workspace) = self.shown.workspace {
+            self.relist(workspace, cx);
+        }
     }
 
     /// The branch's commits, for the source menu.
@@ -145,8 +186,9 @@ impl ReviewState {
         .detach();
     }
 
-    /// Lists the root and every open folder again: the worktree changed.
-    pub(super) fn relist(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
+    /// Lists the root and every open folder again: the worktree's entries
+    /// moved.
+    fn relist(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
         let open: Vec<RepoPath> = self
             .views
             .get(&workspace)

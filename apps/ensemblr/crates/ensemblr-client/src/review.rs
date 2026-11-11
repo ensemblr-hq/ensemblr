@@ -1,5 +1,5 @@
 //! [`Client`]'s review, diff and pull request requests (phase 10): one
-//! method per `ReviewRequest`, and the three subscriptions as [`Feed`]s.
+//! method per `ReviewRequest`, and the four subscriptions as [`Feed`]s.
 
 mod feed;
 
@@ -17,7 +17,7 @@ use ensemblr_protocol::{
     ReviewRequest, ReviewResponse, ReviewUpdate, TextAnswer, TextRef,
 };
 
-pub use feed::{ChangesFeed, ChecksFeed, Feed, FeedEvent, ReviewFeed};
+pub use feed::{ChangesFeed, ChecksFeed, Feed, FeedEvent, FilesFeed, ReviewFeed};
 
 use crate::client::Client;
 use crate::error::ClientError;
@@ -80,6 +80,22 @@ impl Client {
                 ReviewUpdate::Changes { list } => Some(list),
                 _ => None,
             },
+        )
+        .await
+    }
+
+    /// Follows `workspace`'s files and folders appearing, going and being
+    /// renamed; hold it only while All files shows.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn subscribe_files(&self, workspace: WorkspaceId) -> Result<FilesFeed, ClientError> {
+        Feed::open(
+            self,
+            ReviewRequest::SubscribeFiles { workspace },
+            |response| matches!(response, ReviewResponse::FilesSubscribed).then_some(()),
+            |update| matches!(update, ReviewUpdate::Files).then_some(()),
         )
         .await
     }

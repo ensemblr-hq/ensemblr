@@ -66,7 +66,9 @@ impl FilesTab {
         self.laid = Some(revision);
     }
 
-    /// Opens a folder, listing it the first time; a file opens in a tab.
+    /// Opens a folder, listing it again: a closed one isn't kept current, so
+    /// it shows what it last held until the new page comes. A file opens
+    /// in a tab.
     fn activate(&self, entry: &DirEntry, cx: &mut Context<'_, Self>, window: &mut Window) {
         let review = self.review.clone();
         if entry.kind != DirEntryKind::Directory {
@@ -86,7 +88,7 @@ impl FilesTab {
         review.update(cx, |review, cx| {
             let mut opened = false;
             review.update_view(workspace, |view| opened = view.tree.toggle(&dir), cx);
-            if opened && !review.view().tree.has(Some(&dir)) {
+            if opened {
                 review.list_directory(workspace, Some(dir), 0, cx);
             }
         });

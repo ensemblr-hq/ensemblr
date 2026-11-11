@@ -61,6 +61,8 @@ pub enum ReviewResponse {
         /// The page.
         listing: DirListing,
     },
+    /// A files subscription opened: list what shows.
+    FilesSubscribed,
     /// The Workspace's conflicts.
     Conflicts {
         /// The conflicts.
@@ -150,6 +152,9 @@ pub enum ReviewUpdate {
         /// The list as it is now.
         list: ChangeList,
     },
+    /// A files subscription's worktree: an entry appeared, went or was
+    /// renamed since the last update, so list what shows again.
+    Files,
     /// A review subscription's comments and todos.
     Review {
         /// As they are now.

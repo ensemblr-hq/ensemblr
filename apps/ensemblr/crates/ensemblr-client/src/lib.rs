@@ -104,8 +104,8 @@ pub use ensemblr_protocol::{DictationProblem, DictationStatus, SpeechModel};
 pub use ensemblr_protocol::{Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp};
 pub use error::ClientError;
 pub use review::{
-    ActionSent, ChangesFeed, ChecksFeed, Discarded, Documents, Feed, FeedEvent, Resolved,
-    ReviewFeed,
+    ActionSent, ChangesFeed, ChecksFeed, Discarded, Documents, Feed, FeedEvent, FilesFeed,
+    Resolved, ReviewFeed,
 };
 pub use start::{connect_or_start, daemon_program};
 pub use subscription::{
