@@ -367,7 +367,7 @@ Names your Workspace and its branch with `name` (at most 120 characters), once. 
 
 Op `setSummary`. Gate: write. Withheld from callers without a chat tab; the Concierge.
 
-Records what this Session has covered: a `title` (at most 80 characters) and a `summary` (at most 4000). Longer fields are cut, not refused. Answers `{capturedAtOrdinal, message, truncated?}`. Keep it current as the work moves.
+Records what this Session has covered: a `title` (at most 80 characters) and a `summary` (at most 4000). Longer fields are cut, not refused. Ensemblr also saves it in your Workspace as `.context/summaries/<session id>.md`, one file per Session that each call replaces, so a later chat of the Workspace can attach it. Answers `{capturedAtOrdinal, path?, message, truncated?}`: `path` is that file, relative to the Workspace, and is left out when the file couldn't be saved. Keep it current as the work moves.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |

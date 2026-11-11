@@ -331,6 +331,12 @@ impl ChatTabsView {
         if let Some(TabKey::Session(session)) = tabs.read(cx).active() {
             review.update(cx, |review, cx| review.set_chat_target(Some(session), cx));
         }
+        // The panel's rows mark the preview tab in front, none behind a chat.
+        // Updated only when it changed, as `ReviewState::new` explains.
+        let front = tabs.read(cx).previews().shown_preview().cloned();
+        if review.read(cx).front() != front.as_ref() {
+            review.update(cx, |review, cx| review.set_front(front, cx));
+        }
     }
 
     /// Says `text` in a toast in its window, as a failure when `failed`.

@@ -32,6 +32,7 @@ use ensemblr_core::{Lifecycle, WorkspaceId};
 use ensemblr_protocol::{Failure, GithubThreads, Response, ReviewRequest, ReviewResponse};
 use serde_json::Value;
 
+pub(crate) use actions::retarget;
 pub(in crate::review) use fetch::{failure as gh_failure, pr_merge};
 pub(in crate::review) use refresh::{refresh, repo};
 

@@ -18,6 +18,7 @@ mod keys;
 mod parts;
 mod picker;
 mod queue;
+mod suggestions;
 mod toolbar;
 mod voice;
 
@@ -93,6 +94,9 @@ struct Facts {
     parked: bool,
     /// `app.dictation.enabled`: the microphone shows.
     dictation: bool,
+    /// The chat has no message yet: a draft tab, or a Session whose
+    /// timeline opened empty. It suggests earlier chats' summaries.
+    fresh: bool,
     /// The Session's Connectors, so a list that arrives later redraws
     /// the trigger.
     connectors: Option<crate::model::agent::connectors::Connectors>,
@@ -431,6 +435,10 @@ impl ComposerView {
                 .unwrap_or_default(),
             parked: detail.is_some_and(|detail| detail.queue.iter().any(|queued| queued.parked)),
             dictation: preferences.dictation,
+            fresh: state.timeline().is_none_or(|timeline| {
+                let timeline = timeline.read(cx);
+                timeline.summary().is_some() && timeline.rows().is_empty()
+            }),
             connectors: crate::state::agent::connectors::facts(&self.state, cx),
             secrets: app.secrets_notice(state.workspace()).map(str::to_owned),
         }
@@ -531,8 +539,8 @@ impl ComposerView {
     }
 
     /// The column it draws, top down: the plan bar, the notices, the
-    /// queue, the tray and the offer, then the frame with the quiet line
-    /// under it, measured as it paints.
+    /// queue, the tray, the offer and an empty chat's suggestions, then
+    /// the frame with the quiet line under it, measured as it paints.
     fn stack(&self, window: &Window, cx: &Context<'_, Self>) -> gpui::Div {
         let measured = cx.entity().downgrade();
         v_flex()
@@ -557,6 +565,7 @@ impl ComposerView {
             ))
             .children(parts::tray(&self.state, self.tray_room(), cx))
             .children(crate::ui::agent::files::link_offer(&self.state, cx))
+            .children(self.suggestions(cx))
             .child(
                 v_flex()
                     .w_full()

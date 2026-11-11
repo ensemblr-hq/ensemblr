@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use ensemblr_client::{AttachmentSource, FileMatch};
+use ensemblr_client::{AttachmentSource, FileMatch, SavedSummary};
 use ensemblr_core::attachment::{self, AttachmentKind};
 use gpui::{Context, Image, ImageFormat, SharedString};
 use gpui_component::input::InlineToken;
@@ -59,6 +59,23 @@ impl ComposerState {
         let name = file_name(&found.path);
         let id = self.token(Some(range), &name, cx);
         let source = AttachmentSource::Workspace { path: found.path };
+        self.store(id, Goes::Field, source, cx);
+    }
+
+    /// Attaches a saved Session summary, a file of the Workspace's under
+    /// `.context/summaries/`, as a token at the caret named after its
+    /// title; nothing while it is in the field or on its way there, so a
+    /// double click attaches it once.
+    pub(crate) fn attach_summary(&mut self, summary: &SavedSummary, cx: &mut Context<'_, Self>) {
+        if self.attached_paths(cx).contains(&summary.path) {
+            return;
+        }
+        let id = self.token(None, &summary.title, cx);
+        self.summaries_storing
+            .insert(id.clone(), summary.path.clone());
+        let source = AttachmentSource::Workspace {
+            path: summary.path.clone(),
+        };
         self.store(id, Goes::Field, source, cx);
     }
 
@@ -182,6 +199,7 @@ impl ComposerState {
                 Some(Ok(attachment)) => {
                     match into {
                         Goes::Field => {
+                            this.summaries_storing.remove(&id);
                             this.attached.insert(id, Some(attachment));
                         }
                         Goes::Tray => {
@@ -224,6 +242,7 @@ impl ComposerState {
         match into {
             Goes::Field => {
                 self.attached.remove(id);
+                self.summaries_storing.remove(id);
                 cx.emit(ComposerEvent::Untoken(id.clone()));
             }
             Goes::Tray => self.tray.retain(|item| item.id != *id),

@@ -32,9 +32,9 @@ const RUN_SLACK: Duration = Duration::from_secs(60);
 /// How often the report file is looked for.
 const LOOK_EVERY: Duration = Duration::from_millis(250);
 
-/// The fewest frames a second a stream step may draw: half the Working
-/// mark's 8 fps, which runs whenever an agent works. Fewer means the
-/// window wasn't on screen.
+/// The fewest frames a second a stream step may draw: well under the
+/// Working mark's 30 fps (ADR 0161), which runs whenever an agent works.
+/// Fewer means the window wasn't on screen.
 const FEWEST_FRAMES_PER_S: f64 = 4.0;
 
 /// What the app plays.

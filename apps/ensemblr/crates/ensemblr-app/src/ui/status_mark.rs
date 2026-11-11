@@ -1,7 +1,7 @@
 //! The 12 px mark a row, a card, a tab and the landing card show (phase 7,
 //! Builder B; the design language, §2.3), drawn by `ensemblr_ui`'s marks,
 //! which Concierge shares (ADR 0129, ADR 0138): an icon per state, the
-//! working arc synced at 8 frames a second.
+//! working arc synced at 30 frames a second (ADR 0161).
 
 use ensemblr_client::WorkspaceSummary;
 use ensemblr_core::activity::Mark;

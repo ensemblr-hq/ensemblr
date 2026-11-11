@@ -60,6 +60,9 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         Request::SetPinned { workspace, pinned } => {
             workspaces::set_pinned(shared, workspace, pinned)
         }
+        Request::SetBase { workspace, base } => {
+            workspaces::set_base(shared, workspace, &base).await
+        }
         Request::ArchiveWorkspace { workspace } => workspaces::archive(shared, workspace).await,
         Request::RestoreWorkspace { workspace } => workspaces::restore(shared, workspace).await,
         Request::ContinueWorkspace { workspace } => {

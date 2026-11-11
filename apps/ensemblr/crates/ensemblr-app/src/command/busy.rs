@@ -22,6 +22,7 @@ const fn waits_while_busy(id: CommandId) -> bool {
     matches!(
         id,
         CommandId::RenameWorkspace
+            | CommandId::ChangeBaseBranch
             | CommandId::ArchiveWorkspace
             | CommandId::RestoreWorkspace
             | CommandId::DeleteWorkspace

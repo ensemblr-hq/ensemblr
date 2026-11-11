@@ -160,3 +160,29 @@ async fn a_questionnaire_is_answered_through_the_client() {
     assert!(!failed && answer.contains("pest"), "{answer}");
     world.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_summary_is_saved_in_the_workspace_and_listed_for_a_new_chat() {
+    let summary = control(
+        "set_summary",
+        &serde_json::json!({"title": "Parser fixed", "summary": "Rewrote the lexer."}),
+    );
+    let world = World::new(with(&[("summary", &summary)]), None).await;
+    let session = world.open("summary", "Summarise.").await.id;
+    let mut follow = world.follow(session).await;
+
+    follow.until_idle().await;
+
+    let [(answer, failed)] = results(&follow).try_into().unwrap();
+    assert!(!failed, "{answer}");
+    assert!(answer.contains(".context/summaries/"), "{answer}");
+    let listed = world.client.list_summaries(world.workspace).await.unwrap();
+    let [saved] = listed.try_into().unwrap();
+    assert_eq!(saved.session, Some(session));
+    assert_eq!(saved.title, "Parser fixed");
+    assert_eq!(
+        saved.path,
+        Path::new(".context/summaries").join(format!("{session}.md"))
+    );
+    world.shutdown().await;
+}

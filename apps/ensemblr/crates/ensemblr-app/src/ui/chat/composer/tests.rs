@@ -1,14 +1,15 @@
 //! The composer's keys and its drawing (phase 8, part C): Enter by the send
 //! key, a token taken whole, the tray a delete never reaches, Escape on the
-//! popup first, and a keystroke that draws the composer alone.
+//! popup first, a keystroke that draws the composer alone, and saved
+//! summaries offered by what the field holds now.
 
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
 use ensemblr_client::{
-    LeaseView, MachineApp, MachineView, OrphanedRef, SessionDetail, SessionState, SyncOverview,
-    SyncStatus, WorkspaceSyncView,
+    LeaseView, MachineApp, MachineView, OrphanedRef, SavedSummary, SessionDetail, SessionState,
+    SyncOverview, SyncStatus, WorkspaceSyncView,
 };
 use ensemblr_core::MachineId;
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
@@ -591,4 +592,92 @@ fn every_sessions_footer_has_the_connectors_button(cx: &mut TestAppContext) {
             "no Connectors button for {harness:?} {state:?}"
         );
     }
+}
+
+/// A saved summary of another chat of Workspace 1.
+fn parser_summary() -> SavedSummary {
+    SavedSummary {
+        session: Some(session_id(9)),
+        title: "Fixed the parser".to_owned(),
+        captured_at: 1_000,
+        path: PathBuf::from(".context/summaries/parser.md"),
+    }
+}
+
+/// A fake daemon that lists `summary` as the Workspace's one saved
+/// summary, and stores it as the Workspace file it is.
+fn summaries_fake(summary: &SavedSummary) -> FakeDaemon {
+    let listed = serde_json::to_value(vec![summary.clone()]).unwrap();
+    let attachment = serde_json::to_value(Attachment {
+        kind: AttachmentKind::File,
+        name: "parser.md".to_owned(),
+        path: summary.path.clone(),
+        bytes: 120,
+        preview: None,
+    })
+    .unwrap();
+    fake(Vec::new(), move |request| {
+        match request["chat_tab"].as_str() {
+            Some("list_summaries") => Some(json!({"ok": {
+                "type": "chat_tab", "chat_tab": "summaries", "summaries": listed.clone(),
+            }})),
+            Some("store_attachment") => Some(json!({"ok": {
+                "type": "chat_tab", "chat_tab": "attached", "attachment": attachment.clone(),
+            }})),
+            _ => None,
+        }
+    })
+}
+
+#[gpui::test]
+fn a_summary_deleted_from_the_field_is_offered_again(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let summary = parser_summary();
+    let fake = summaries_fake(&summary);
+    let (app, _runtime) = connected(&fake, 0, cx);
+    let (chat, cx) = window(&app, cx);
+    let view = composer(&chat, cx);
+    let state = cx.update(|_, cx| view.read(cx).state().clone());
+    let offered =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| state.read(cx).summary_choices(cx));
+    settle(cx, |cx| offered(cx) == [summary.clone()]);
+
+    cx.update(|_, cx| state.update(cx, |state, cx| state.attach_summary(&summary, cx)));
+    settle(cx, |cx| draft(&app, &chat, cx).message.tokens.len() == 1);
+    let while_attached = offered(cx);
+    // The space after the token, then the token whole.
+    cx.simulate_keystrokes("backspace backspace");
+    cx.run_until_parked();
+
+    assert!(while_attached.is_empty(), "offered while in the field");
+    assert_eq!(field(&chat, cx), "");
+    assert_eq!(offered(cx), [summary]);
+}
+
+#[gpui::test]
+fn a_summary_clicked_twice_before_it_is_stored_is_attached_once(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let summary = parser_summary();
+    let fake = summaries_fake(&summary);
+    let (app, _runtime) = connected(&fake, 0, cx);
+    let (chat, cx) = window(&app, cx);
+    let view = composer(&chat, cx);
+    let state = cx.update(|_, cx| view.read(cx).state().clone());
+    settle(cx, |cx| {
+        cx.update(|_, cx| !state.read(cx).summary_choices(cx).is_empty())
+    });
+
+    // Two clicks, nothing run between them: the first store can't answer.
+    cx.update(|_, cx| state.update(cx, |state, cx| state.attach_summary(&summary, cx)));
+    cx.update(|_, cx| state.update(cx, |state, cx| state.attach_summary(&summary, cx)));
+    settle(cx, |cx| draft(&app, &chat, cx).message.tokens.len() == 1);
+
+    let tokens = cx.update(|_, cx| view.read(cx).input().read(cx).tokens().len());
+    let stored = fake
+        .requests("chat_tab")
+        .into_iter()
+        .filter(|request| request["chat_tab"] == "store_attachment")
+        .count();
+    assert_eq!(tokens, 1, "one token in the field");
+    assert_eq!(stored, 1, "one store asked for");
 }

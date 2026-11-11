@@ -1,5 +1,5 @@
-//! What the app asks of a Workspace: its Board column, pin, name, archive,
-//! restore, continue and delete, and adding a Project.
+//! What the app asks of a Workspace: its Board column, pin, Base branch,
+//! name, archive, restore, continue and delete, and adding a Project.
 
 use std::path::PathBuf;
 
@@ -41,6 +41,22 @@ impl AppState {
     ) -> Task<bool> {
         self.request(
             move |client| async move { client.set_pinned(workspace, pinned).await.map(changed) },
+            window,
+            cx,
+        )
+    }
+
+    /// Sets `workspace`'s Base branch: what its diff compares against and a
+    /// new pull request opens into. Its worktree stays as it is.
+    pub(crate) fn set_base(
+        &self,
+        workspace: WorkspaceId,
+        base: String,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<bool> {
+        self.request(
+            move |client| async move { client.set_base(workspace, base).await.map(changed) },
             window,
             cx,
         )

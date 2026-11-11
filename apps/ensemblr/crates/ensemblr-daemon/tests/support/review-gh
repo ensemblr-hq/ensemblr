@@ -14,6 +14,7 @@
 #                             with `merge-<n>.queued` it stays as it is, and
 #                             `merge-<n>.refused` is printed as its error
 #   pr-<branch>.ready.json    what `pr ready <n>` puts there
+#   edit-<n>.fail             printed as `pr edit <n>`'s error
 #   threads-<n>.json          `api graphql` for <n>; none: no threads
 #   deployments.json          `api repos/…/deployments…`; none: `[]`
 #   statuses.json             `api repos/…/statuses…`
@@ -54,6 +55,10 @@ case "$1 $2" in
 "pr ready")
     branch="$(cat "$state/branch-$3")"
     cp "$state/pr-$branch.ready.json" "$state/pr-$branch.json"
+    exit 0
+    ;;
+"pr edit")
+    if [ -f "$state/edit-$3.fail" ]; then cat "$state/edit-$3.fail" >&2; exit 1; fi
     exit 0
     ;;
 "issue close")

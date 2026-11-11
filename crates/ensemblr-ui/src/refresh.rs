@@ -1,7 +1,7 @@
 //! A refresh button whose own icon turns while its work runs. gpui-
 //! component's `Button::loading` swaps the icon for a separate spinner;
 //! this keeps the button's icon, size, tooltip and focus ring and only
-//! turns the icon, on the state marks' synced 8 frames a second
+//! turns the icon, on the state marks' synced 30 frames a second
 //! ([`status_mark`](crate::status_mark)). Under reduced motion it holds
 //! still, set an eighth of a turn off upright, so a refresh under way
 //! still shows. A click while it turns does nothing, as a loading

@@ -473,6 +473,7 @@ fn workspace_icon(id: CommandId, pinned: bool) -> Option<Icon> {
         CommandId::PinWorkspace if pinned => path("icons/pin-off.svg"),
         CommandId::PinWorkspace => path("icons/pin.svg"),
         CommandId::RenameWorkspace => path("icons/pencil.svg"),
+        CommandId::ChangeBaseBranch => path("icons/git-merge.svg"),
         CommandId::CopyBranchName => path("icons/git-branch.svg"),
         CommandId::Settings(SettingsCommand::CopyWorkspacePath) => Some(IconName::Folder.into()),
         CommandId::Settings(SettingsCommand::OpenRepoSettings) => Some(IconName::Settings.into()),

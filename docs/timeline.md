@@ -248,21 +248,24 @@ the components take them as text. The Markdown plugin is renamed from
 
 ## The rail of prompts
 
-A thin column of ticks in the history's left gutter, one per prompt the user
-wrote, for getting back to an earlier turn without scrolling through its work.
-It is `ensemblr_ui::timeline::rail`, and it is the same in both apps.
+A thin column of ticks against the history's left edge, one per prompt the
+user wrote, for getting back to an earlier turn without scrolling through its
+work. It is `ensemblr_ui::timeline::rail`, and it is the same in both apps.
+It shows whenever it has room, not only on hover.
 
 - **Ticks.** Each tick is a 2 px line on a 12 px row (`space::STACK`), so
   ticks sit 12 px apart. The rows touch, so each tick's hit target fills the
   room between it and its neighbours, and hovering anywhere on the rail lands
-  on a tick. The rail is 24 px wide and starts at the history's edge. It stays inside the
-  gutter, outside the reading column that tables keep to (ADR 0135), and never
-  shifts the column.
-  - The tick of the prompt the reader is at is 16 px long, in the strong ink.
+  on a tick. The rail is 24 px wide and sits 4 px in from the history's left
+  edge (`space::TIGHT`) at every width. It stays at least 8 px clear of the
+  reading column that tables keep to (ADR 0135) and never shifts the column.
+  - The tick of the prompt the reader is at is 16 px long, in the accent.
     That prompt is the last one that starts at or above the viewport's top,
     with 24 px of slack for the room above a prompt.
   - The others are 9 px long, in the secondary ink at half strength. Under
     increased contrast they take the secondary ink whole, which holds 7:1.
+    While the pointer is on the rail, or a jump from the keyboard shows its
+    card, they also take the secondary ink whole.
   - The ticks around the current one are magnified a little, falling off
     with distance: right beside it, 12 px long and 30% of the way from the
     resting ink to the strong ink; two away, 10.5 px and 15%. The rest stay
@@ -287,9 +290,14 @@ It is `ensemblr_ui::timeline::rail`, and it is the same in both apps.
   scroll. Previous Prompt and Next Prompt do the same from the keyboard and
   show the card of the prompt they land on for 1.6 s. Previous first goes
   back to the top of the turn the reader is in, then to the prompt before.
+- **Where it sits.** The ticks centre on the history's height, level with
+  the middle of what the reader is reading and away from the tab strip above
+  and the composer and Jump to latest below.
 - **When it hides.** The rail draws nothing with fewer than two prompts, or
-  when the reading column's left edge sits less than 48 px from the history's
-  edge. In Concierge that is a history narrower than 816 px.
+  when the reading column's left edge sits less than 36 px from the history's
+  edge (`rail::CLEARANCE`: the 4 px inset, the rail's 24 px and 8 px of clear
+  room). With the column at its widest, 720 px, that is a history narrower
+  than 792 px.
 - **Keys.** Concierge's Alt+Up and Alt+Down already belong to Previous Task
   and Next Task, and ⌘⇧↑ selects text in a field on a Mac. The prompt
   commands are Ctrl+Shift+Up and Ctrl+Shift+Down on Linux, ⌃⌘↑ and ⌃⌘↓ on

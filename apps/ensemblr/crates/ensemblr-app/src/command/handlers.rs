@@ -15,13 +15,13 @@ use gpui::{
 };
 
 use super::{
-    ArchiveWorkspace, CardMenu, CloseWindow, CommandId, CopyBranchName, CreateWorkspaceFrom, Ctx,
-    DeleteWorkspace, JumpToNeedsYou, Minimize, MoveCardDown, MoveCardLeft, MoveCardRight,
-    MoveCardUp, MoveToColumn, MoveWorkspaceDown, MoveWorkspaceUp, NewWorkspace, NextWorkspace,
-    OpenProject, OpenWorkspace, OpenWorkspaceById, PinWorkspace, PreviousWorkspace,
-    RenameWorkspace, RestoreWorkspace, Retry, SearchWorkspaces, SelectDown, SelectLeft,
-    SelectRight, SelectUp, ShowBoard, ShowHistory, ShowMainWindow, ShowShortcuts, ToggleDock,
-    ToggleRightPanel, ToggleSidebar, Zoom, availability,
+    ArchiveWorkspace, CardMenu, ChangeBaseBranch, CloseWindow, CommandId, CopyBranchName,
+    CreateWorkspaceFrom, Ctx, DeleteWorkspace, JumpToNeedsYou, Minimize, MoveCardDown,
+    MoveCardLeft, MoveCardRight, MoveCardUp, MoveToColumn, MoveWorkspaceDown, MoveWorkspaceUp,
+    NewWorkspace, NextWorkspace, OpenProject, OpenWorkspace, OpenWorkspaceById, PinWorkspace,
+    PreviousWorkspace, RenameWorkspace, RestoreWorkspace, Retry, SearchWorkspaces, SelectDown,
+    SelectLeft, SelectRight, SelectUp, ShowBoard, ShowHistory, ShowMainWindow, ShowShortcuts,
+    ToggleDock, ToggleRightPanel, ToggleSidebar, Zoom, availability,
 };
 use crate::model::View;
 use crate::model::board::Direction;
@@ -235,6 +235,17 @@ fn workspace(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
     let a = app.clone();
     let root = on(
         root,
+        CommandId::ChangeBaseBranch,
+        ctx,
+        move |_: &ChangeBaseBranch, window, cx| {
+            if let Some(workspace) = target(&a, cx) {
+                run(CommandId::ChangeBaseBranch, &a, workspace, window, cx);
+            }
+        },
+    );
+    let a = app.clone();
+    let root = on(
+        root,
         CommandId::ArchiveWorkspace,
         ctx,
         move |_: &ArchiveWorkspace, window, cx| {
@@ -321,6 +332,10 @@ pub(crate) fn run(
         }
         CommandId::RenameWorkspace => {
             dialogs::rename(app.clone(), &summary, window, cx);
+        }
+        // An archived Workspace has no worktree whose base could change.
+        CommandId::ChangeBaseBranch if summary.lifecycle == ensemblr_core::Lifecycle::Live => {
+            crate::ui::base_picker::open(app, workspace, window, cx);
         }
         CommandId::ArchiveWorkspace => dialogs::archive(app.clone(), &summary, window, cx),
         CommandId::RestoreWorkspace => {

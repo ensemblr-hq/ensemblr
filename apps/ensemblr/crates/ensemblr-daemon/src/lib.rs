@@ -86,6 +86,7 @@ mod spawn;
 mod state;
 mod stats;
 mod store;
+mod summaries;
 mod sync;
 mod terminals;
 #[doc(hidden)]

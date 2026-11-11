@@ -64,7 +64,7 @@ pub use agent::{
 };
 pub use chat_tab::{
     AttachmentProblem, AttachmentSource, ChatTabRequest, ChatTabResponse, FileMatch, IndexState,
-    SEARCH_MAX,
+    SEARCH_MAX, SavedSummary,
 };
 pub use control::{
     ConfirmationKind, ControlFailure, ControlRequest, ControlResponse, ControlStatus,

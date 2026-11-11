@@ -1,6 +1,6 @@
 //! [`Client`]'s chat tab requests (phase 8): sending a message with its
 //! attachments, storing an attachment, the `@` file search, a page after a
-//! point, and moving a tab.
+//! point, moving a tab, and a Workspace's saved Session summaries.
 
 use std::path::PathBuf;
 
@@ -11,7 +11,7 @@ use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{
     AttachmentSource, ChatTabRequest, ChatTabResponse, FileMatch, IndexState, Request, Response,
-    SessionSummary, TimelinePage,
+    SavedSummary, SessionSummary, TimelinePage,
 };
 
 use crate::client::Client;
@@ -139,6 +139,23 @@ impl Client {
     ) -> Result<SessionSummary, ClientError> {
         let request = ChatTabRequest::MoveSession { session, before };
         self.session(Request::ChatTab(request)).await
+    }
+
+    /// The Session summaries saved in `workspace`'s `.context/summaries/`,
+    /// newest first.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn list_summaries(
+        &self,
+        workspace: WorkspaceId,
+    ) -> Result<Vec<SavedSummary>, ClientError> {
+        let request = ChatTabRequest::ListSummaries { workspace };
+        match self.request(Request::ChatTab(request)).await? {
+            Response::ChatTab(ChatTabResponse::Summaries { summaries }) => Ok(summaries),
+            _ => Err(ClientError::Unexpected),
+        }
     }
 
     /// The `limit` entries of a Session's timeline after `after`, oldest

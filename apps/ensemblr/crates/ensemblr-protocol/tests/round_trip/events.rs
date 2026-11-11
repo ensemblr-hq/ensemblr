@@ -278,6 +278,7 @@ const fn chat_tab_tag(request: &ChatTabRequest) -> &'static str {
         ChatTabRequest::StoreAttachment { .. } => "store_attachment",
         ChatTabRequest::SearchFiles { .. } => "search_files",
         ChatTabRequest::MoveSession { .. } => "move_session",
+        ChatTabRequest::ListSummaries { .. } => "list_summaries",
     }
 }
 
@@ -298,6 +299,9 @@ fn every_chat_tab_request_and_answer_reads_back_as_it_was_written() {
         ChatTabRequest::MoveSession {
             session: session(),
             before: None,
+        },
+        ChatTabRequest::ListSummaries {
+            workspace: workspace(),
         },
     ];
     for request in requests {
@@ -335,6 +339,15 @@ fn every_chat_tab_request_and_answer_reads_back_as_it_was_written() {
         state: IndexState::Capped { cap: 200_000 },
     });
     round_trip(&matches, "chat_tab", "file_matches");
+    let summaries = Response::ChatTab(ChatTabResponse::Summaries {
+        summaries: vec![SavedSummary {
+            session: Some(session()),
+            title: "Fixed the parser".to_owned(),
+            captured_at: 1_700_000_000_000,
+            path: PathBuf::from(".context/summaries/a.md"),
+        }],
+    });
+    round_trip(&summaries, "chat_tab", "summaries");
     round_trip(
         &AttachmentProblem::Unreadable {
             path: PathBuf::from("/tmp/gone.png"),

@@ -288,6 +288,20 @@ pub(in crate::review) async fn pr_ready(
     output(ran, ReviewGh::PrReady).map(|_| ())
 }
 
+/// `gh pr edit <number> --base <base>`, `base` as GitHub names it (`main`).
+pub(in crate::review) async fn pr_edit_base(
+    config: &Config,
+    dir: &Path,
+    repo: &Repo,
+    number: u64,
+    base: &str,
+) -> Result<(), Failure> {
+    let (number, slug) = (number.to_string(), repo.slug());
+    let args = ["pr", "edit", &number, "--repo", &slug, "--base", base];
+    let ran = run::gh(config, Some(dir), args, ReviewGh::PrEdit).await?;
+    output(ran, ReviewGh::PrEdit).map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{failure, retry_after};

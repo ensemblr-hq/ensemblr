@@ -15,8 +15,9 @@
 //! here work from there. End is the Jump to latest command's chord; `PgUp`,
 //! `PgDn` and Home scroll, as a text view's keys do, and aren't commands.
 //!
-//! The shared rail (`ensemblr_ui::timeline::rail`) sits in the left gutter
-//! with a tick per prompt; Previous and Next Prompt jump between them.
+//! The shared rail (`ensemblr_ui::timeline::rail`) sits against the
+//! timeline's left edge, wherever it clears the reading column, with a tick
+//! per prompt; Previous and Next Prompt jump between them.
 
 mod column;
 pub(crate) mod empty;

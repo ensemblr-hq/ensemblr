@@ -1,6 +1,7 @@
 //! What the Create from… dialog lists: a Project's branches, read from its
 //! root clone without fetching, and its open pull requests from the fake
-//! `gh`; and a branch only the remote has, duplicated or adopted.
+//! `gh`; a branch only the remote has, duplicated or adopted; and a
+//! Workspace's Base branch moved to another of them.
 
 #[allow(
     dead_code,
@@ -205,6 +206,86 @@ async fn a_branch_only_the_remote_has_is_duplicated_or_adopted_tracking_it() {
     assert_eq!(
         git_out(&worktree, &["rev-parse", "--abbrev-ref", "@{upstream}"]),
         "origin/feature"
+    );
+    daemon.close();
+}
+
+async fn set_base(
+    daemon: &InProcess,
+    workspace: ensemblr_core::WorkspaceId,
+    base: &str,
+) -> Result<Option<String>, Failure> {
+    match daemon
+        .request(Request::SetBase {
+            workspace,
+            base: base.to_owned(),
+        })
+        .await?
+    {
+        Response::Workspace { summary, .. } => {
+            Ok(summary.base.map(|base| base.as_str().to_owned()))
+        }
+        other => panic!("SetBase answered {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_base_moves_to_any_branch_there_and_leaves_the_worktree_alone() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+    let (created, _) = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::DefaultBranch),
+    )
+    .await
+    .unwrap();
+    let worktree = fixture.worktree(&created);
+    let head = git_out(&worktree, &["rev-parse", "HEAD"]);
+
+    let remote_only = set_base(&daemon, created.id, "feature").await;
+    let local_only = set_base(&daemon, created.id, "work").await;
+    let tracking = set_base(&daemon, created.id, "origin/main").await;
+    let nowhere = set_base(&daemon, created.id, "nowhere").await;
+    let own = set_base(&daemon, created.id, created.branch.as_str()).await;
+    let listed = match daemon
+        .request(Request::ListWorkspaces {
+            project: Some(project.id),
+            archived: false,
+        })
+        .await
+        .unwrap()
+    {
+        Response::Workspaces { workspaces } => workspaces,
+        other => panic!("ListWorkspaces answered {other:?}"),
+    };
+
+    assert_eq!(remote_only, Ok(Some("feature".to_owned())));
+    assert_eq!(local_only, Ok(Some("work".to_owned())));
+    assert_eq!(tracking, Ok(Some("origin/main".to_owned())));
+    assert_eq!(
+        nowhere,
+        Err(Failure::BranchNotFound {
+            branch: ensemblr_core::BranchName::new("nowhere").unwrap()
+        })
+    );
+    assert_eq!(
+        own,
+        Err(Failure::InvalidBranchName {
+            branch: created.branch.to_string()
+        })
+    );
+    assert_eq!(
+        listed[0]
+            .base
+            .as_ref()
+            .map(ensemblr_core::BaseBranch::as_str),
+        Some("origin/main")
+    );
+    assert_eq!(git_out(&worktree, &["rev-parse", "HEAD"]), head);
+    assert_eq!(
+        git_out(&worktree, &["rev-parse", "--abbrev-ref", "HEAD"]),
+        created.branch.as_str()
     );
     daemon.close();
 }

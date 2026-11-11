@@ -38,7 +38,7 @@ repository.
 | Board columns | min 224 | min 212 (the 252 sidebar and panel inset take width); stats moved off line 1 so names don't truncate |
 | ADR (now 0119) | "drawn in ink and grey" | Concierge as the family baseline, blur with tint floors, blue for needs-you (§7) |
 
-Unchanged: status by shape, the 8 fps synced working mark, blue only for "needs you", Board not
+Unchanged: status by shape, the synced working mark (30 fps since ADR 0161), blue only for "needs you", Board not
 Dashboard, minimum window 960 × 600, the dock spanning centre and right panel, contrast checks,
 colour-blind sets, Escape layering, the component inventory.
 
@@ -56,7 +56,7 @@ diff, a terminal dock. Concierge's accent is its amber; Ensemblr has no brand co
 Its one saturated hue is blue, and blue means one thing: **an agent is waiting for you** (an
 approval, a question, a plan to review, a password prompt). Status is
 carried by shape first (an icon per state, ADR 0138), so it is colour-blind
-safe by construction. Nothing moves except what is working, at 8 frames a second, in step, so fifty
+safe by construction. Nothing moves except what is working, at 30 frames a second, in step (ADR 0161), so fifty
 spinners cost one cheap redraw (ADR 0108).
 
 **The idea sentence** (taste skill, app run): *in Ensemblr, the agents that need you become the only
@@ -164,7 +164,7 @@ Workspace shows its git state instead. ADR 0138 has the icons, which replace the
 | State | Daemon meaning | Icon (12 px slot) | Light | Dark | Motion |
 | --- | --- | --- | --- | --- | --- |
 | Idle | No turn running, nothing unread | Git state at rest (ADR 0138), dashed circle elsewhere | `#6e6a63` | `#8f8b84` | None |
-| Working | A turn is running | Lucide loader-circle, turning | text | text | Arc turns, 8 fps cap, 1.2 s a turn, synced |
+| Working | A turn is running | Lucide loader-circle, turning | text | text | Arc turns, 30 fps cap, 1.2 s a turn, synced |
 | Needs you | Approval, question, plan review, password prompt | Bell, attention yellow | `#8a6a00` | `#f2c230` | None |
 | Failed | Last turn failed (rate limit, crash, refusal) | Crossed circle; stopped: circle with a square, muted | `#c4242a` | `#f0646c` | None |
 | Finished | Last turn finished and is unread | Check, muted | `#6e6a63` | `#8f8b84` | None; becomes Idle once read |
@@ -327,7 +327,7 @@ are transparent and the panel is inset; a popover paints above dialogs (hide it 
 | Menu, popover, tooltip open | 100 ms ease out | opacity only; close instant |
 | Dialog, palette open | 140 ms ease out | opacity; the frame's dim fades with it |
 | Toast in / out | 140 / 100 ms | opacity |
-| Working mark | 1.2 s a turn, linear | `Animation::new(1.2 s).repeat_synced().with_max_fps(8.)` |
+| Working mark | 1.2 s a turn, linear | `Animation::new(1.2 s).repeat_synced().with_max_fps(30.)` (ADR 0161) |
 | Resize and collapse of regions | 0 ms | a layout animation relayouts the window every frame |
 | Tooltip delay | 500 ms first, 0 ms between neighbours | |
 | Spinner delay | 300 ms | |
@@ -625,5 +625,5 @@ This file is `docs/plan/ensemblr/design-language.md`, referenced from phases 7 t
 
 The decision this file serves is `docs/adr/0119-ensemblr-wears-concierges-frame-and-its-one-colour-means-an-agent-needs-you.md`:
 Concierge's look as the family baseline with its code shared in `ensemblr-ui`, blur with tint
-floors, blue only for needs you, state as a shape first, working marks at 8 fps in step, and the
+floors, blue only for needs you, state as a shape first, working marks in step (30 fps, ADR 0161), and the
 960 × 600 minimum window.

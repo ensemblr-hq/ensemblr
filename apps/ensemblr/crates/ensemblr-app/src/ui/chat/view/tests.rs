@@ -577,6 +577,49 @@ fn a_preview_shows_its_code_surface_in_front_of_the_chat_until_a_chat_tab_comes_
 }
 
 #[gpui::test]
+fn the_panels_selected_file_follows_the_preview_tab_in_front(cx: &mut TestAppContext) {
+    let app = offline(Vec::new(), cx);
+    let (chat, cx) = window(&app, cx);
+    let review = cx.update(|_, cx| {
+        let layout = cx.new(|_| Layout::in_memory());
+        cx.new(|cx| ReviewState::new(app.clone(), cx).laid_out_by(layout, cx))
+    });
+    cx.update(|_, cx| chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx)));
+    let diff = |path: &str| Preview::Diff {
+        workspace: workspace_id(1),
+        source: ensemblr_core::review::DiffSource::AllChanges,
+        path: ensemblr_core::RepoPath::parse(path).unwrap(),
+    };
+    let front = |cx: &mut VisualTestContext| cx.update(|_, cx| review.read(cx).front().cloned());
+
+    cx.update(|_, cx| review.update(cx, |review, cx| review.open(diff("src/a.rs"), cx)));
+    cx.run_until_parked();
+    assert_eq!(front(cx), Some(diff("src/a.rs")));
+    cx.update(|_, cx| review.update(cx, |_, cx| cx.emit(KeepPreview)));
+    cx.update(|_, cx| review.update(cx, |review, cx| review.open(diff("src/b.rs"), cx)));
+    cx.run_until_parked();
+    assert_eq!(front(cx), Some(diff("src/b.rs")));
+
+    // Another preview tab in front takes the selection with it.
+    let tabs = tabs(&chat, cx);
+    cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.show_preview(0, cx)));
+    cx.run_until_parked();
+    assert_eq!(front(cx), Some(diff("src/a.rs")));
+
+    // Behind a chat tab, no file is selected.
+    run(&chat, ChatTabCommand::GoToTab(1), cx);
+    assert_eq!(front(cx), None);
+
+    // Closing the preview tab in front lets the selection go.
+    cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.show_preview(1, cx)));
+    cx.run_until_parked();
+    assert_eq!(front(cx), Some(diff("src/b.rs")));
+    cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.close_preview(1, cx)));
+    cx.run_until_parked();
+    assert_eq!(front(cx), None);
+}
+
+#[gpui::test]
 fn a_preview_tab_that_goes_drops_its_surface_and_document(cx: &mut TestAppContext) {
     let app = offline(Vec::new(), cx);
     let (chat, cx) = window(&app, cx);

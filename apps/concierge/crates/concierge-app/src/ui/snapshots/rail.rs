@@ -1,6 +1,7 @@
 //! The history's rail of prompts (`ensemblr_ui::timeline::rail`): a few
-//! prompts at rest, the rail hidden; the same with the pointer on the
-//! rail's strip, the last one current; the same with the pointer on a tick
+//! prompts at rest, the ticks soft against the left edge; the same with the
+//! pointer on the rail's strip, the ticks lifted and the last one current;
+//! the same with the pointer on a tick
 //! and its card showing; a long conversation scrolled to its middle, the
 //! ticks that fit around the current one and the cut ends faded; and a
 //! window too narrow for the rail, which draws none.

@@ -19,6 +19,18 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-11 · A Workspace's Base branch can change, and its open pull request follows (TSC-312)
+- **Decision:** `SetBase` changes a live Workspace's Base branch to any branch that exists locally or on the remote, except its own, and leaves the worktree alone. When the stored pull request is open or a draft, the daemon first runs `gh pr edit <n> --base <branch>` and records the change only once that succeeds; a `gh` failure refuses `SetBase` and the base stays. The title band's chip and a new Change Base Branch… command open the picker. The protocol is at 18.
+- **Why:** the plan didn't cover changing a base after creation. Changing it under an open pull request would split the diff, the ahead and behind count and the post-merge base sync between two branches. Retargeting won over refusing while a pull request is open, which would send the user to GitHub and back.
+- **How to undo:** drop `Request::SetBase`, `review::retarget` and `fetch::pr_edit_base` in the daemon, `ReviewGh::PrEdit` in the protocol, and the picker and `ChangeBaseBranch` command in the app. About an hour.
+- **ADR:** 0163.
+
+### 2026-11-11 · Session summaries are saved in the Workspace and offered to new chats (TSC-312)
+- **Decision:** each `set_summary` also writes `.context/summaries/<session id>.md` in the Workspace's worktree, one file per Session, and the answer names its `path`. `ChatTabRequest::ListSummaries` lists them newest first, and the composer offers them in its attach menu and as an empty chat's suggestions, without the chat's own Session's or one already in its draft. Saving is best effort.
+- **Why:** a new chat started without what the Workspace's earlier chats had done, though their agents had written it down. A file under `.context/` attaches like any Workspace path, travels with a handover and stays out of git.
+- **How to undo:** drop the daemon's `summaries` module and its call in `control/ops/conversation/record.rs`, `ListSummaries` and `SavedSummary` in the protocol, and the composer's summaries state and the menu and suggestion views in the app. Under an hour.
+- **ADR:** 0162.
+
 ### 2026-11-11 · The PR band's hovers come from the shared state tokens (TSC-312)
 - **Decision:** The PR band's chips and Continue take their hover and press from a new shared token, `ensemblr_ui::state::tint(hue)`: the hue at `LIT_ALPHA` (0.14) under the pointer and twice that pressed. `danger_tint` is now that token in the danger colour. Continue's press goes from 0.24 to 0.28 of the merged purple. The neutral primary on the PR band and the Missing banner takes its fills from `state::neutral_primary_fills`, at the same 90% and 80% as before.
 - **Why:** `just check` failed on master: `ensemblr-ui`'s scan rejects a hover or press fill made outside `ensemblr_ui::state`, and these came in with #149 and #150. The PR band's hover was already the danger tint's strength, so one token covers both. The press now matches the danger tint's instead of keeping a third strength of its own.

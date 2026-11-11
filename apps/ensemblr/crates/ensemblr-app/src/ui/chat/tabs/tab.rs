@@ -4,14 +4,17 @@
 //! weight; the accent's dot while unread), the close button under the
 //! pointer or the keyboard, the 2 px ink line under the open one; a click
 //! opens it, a double click or its menu renames it, a drag moves it
-//! (`MoveSession`, a 2 px ink bar where it would land). A sub-agent's tab
+//! (`MoveSession`): dropped on a tab's first half it lands before that
+//! tab's group, on its second half after it, and a 2 px ink bar on that
+//! edge shows where, only where the drop would move it. A sub-agent's tab
 //! that isn't open is its icon alone, named by its tooltip, with no ×: a
 //! click there opens it. Open, it has a × unless the sub-agent works. It
-//! is neither dragged nor dropped on. A tab that starts a group of its own
-//! sets a hairline divider off in the room before it. And the menus: "N more"'s tabs, and a tab's own
-//! Rename and Close, which a working sub-agent's lacks. A preview tab
-//! (phase 10) is its file's name, italic until kept; a double click keeps
-//! it.
+//! isn't dragged, and inside its group takes no drop. A tab that starts a
+//! group of its own sets a hairline divider off in the room before it. And
+//! the menus: "N more"'s tabs, and a tab's own Rename and Close, which a
+//! working sub-agent's lacks. A preview tab (phase 10) is its file's name,
+//! italic until kept; a double click keeps it, and a drag moves it among
+//! the preview tabs the same way.
 
 use ensemblr_core::SessionId;
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
@@ -34,7 +37,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 use super::{PreviewFacts, TabFacts, TabStrip};
 use crate::model::chat::TabKey;
 use crate::model::chat::sub_agent::Kind;
-use crate::model::chat::tabs::{DIVIDER_HEIGHT, DIVIDER_ROOM};
+use crate::model::chat::tabs::{DIVIDER_HEIGHT, DIVIDER_ROOM, DropTarget, Side};
 use crate::state::chat::tabs::TabsModel;
 use crate::strings::chat::tabs as words;
 use crate::ui::chat::sub_agent::kind_icon;
@@ -55,20 +58,102 @@ pub(super) struct DraggedTab {
 
 impl Render for DraggedTab {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        div()
-            .max_w(px(220.))
-            .px_2()
-            .py_1()
-            .rounded_md()
-            .truncate()
-            .text_body()
-            .bg(cx.theme().popover)
-            .text_color(cx.theme().popover_foreground)
-            .border_1()
-            .border_color(cx.theme().border)
-            .shadow_md()
-            .child(self.label.clone())
+        drag_chip(self.label.clone(), cx)
     }
+}
+
+/// The `from`th preview tab being dragged to another place among them.
+#[derive(Debug, Clone)]
+struct DraggedPreview {
+    from: usize,
+    label: SharedString,
+}
+
+impl Render for DraggedPreview {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        drag_chip(self.label.clone(), cx)
+    }
+}
+
+/// What follows the pointer while a tab is dragged: its label on a chip.
+fn drag_chip(label: SharedString, cx: &App) -> Div {
+    div()
+        .max_w(px(220.))
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .truncate()
+        .text_body()
+        .bg(cx.theme().popover)
+        .text_color(cx.theme().popover_foreground)
+        .border_1()
+        .border_color(cx.theme().border)
+        .shadow_md()
+        .child(label)
+}
+
+/// One half of a tab, `side`, as a drop target for a dragged `T`: a 2 px
+/// ink bar on that half's outer edge, where the tab would land, while
+/// `lands` says a drop there moves it; `dropped` does the move. It lies
+/// over the tab and blocks none of its clicks.
+fn drop_half<T: 'static>(
+    side: Side,
+    lands: impl Fn(&T, &App) -> bool + 'static,
+    dropped: impl Fn(&T, &mut App) + 'static,
+    cx: &App,
+) -> Div {
+    let ink = cx.theme().foreground;
+    let half = div().absolute().top_0().bottom_0().w_1_2();
+    let half = match side {
+        Side::Before => half.left_0(),
+        Side::After => half.right_0(),
+    };
+    half.can_drop(move |dragged, _, cx| {
+        dragged
+            .downcast_ref::<T>()
+            .is_some_and(|dragged| lands(dragged, cx))
+    })
+    .drag_over::<T>(move |style, _, _, _| match side {
+        Side::Before => style.border_l(px(UNDERLINE)).border_color(ink),
+        Side::After => style.border_r(px(UNDERLINE)).border_color(ink),
+    })
+    .on_drop(move |dragged: &T, _, cx| dropped(dragged, cx))
+}
+
+/// The `side` half of a chat tab that is `target`: a Session's tab dropped
+/// there moves before or after the tab's group (`MoveSession`).
+fn chat_drop(target: DropTarget, side: Side, tabs: &Entity<TabsModel>, cx: &App) -> Div {
+    let tabs = tabs.clone();
+    drop_half(
+        side,
+        move |dragged: &DraggedTab, _| target.landing(dragged.session, side).is_some(),
+        move |dragged: &DraggedTab, cx| {
+            let moved = dragged.session;
+            if let Some(landing) = target.landing(moved, side) {
+                tabs.update(cx, |tabs, cx| tabs.move_tab(moved, landing.before(), cx));
+            }
+        },
+        cx,
+    )
+}
+
+/// The `side` half of the `at`th preview tab: a preview tab dropped there
+/// moves into the gap before or after it.
+fn preview_drop(at: usize, side: Side, tabs: &Entity<TabsModel>, cx: &App) -> Div {
+    let to = match side {
+        Side::Before => at,
+        Side::After => at + 1,
+    };
+    let (asked, moving) = (tabs.clone(), tabs.clone());
+    drop_half(
+        side,
+        move |dragged: &DraggedPreview, cx| asked.read(cx).previews().moves(dragged.from, to),
+        move |dragged: &DraggedPreview, cx| {
+            let from = dragged.from;
+            moving.update(cx, |tabs, cx| tabs.move_preview(from, to, cx));
+        },
+        cx,
+    )
 }
 
 /// Where a tab sits in the strip.
@@ -83,6 +168,30 @@ pub(super) struct Place {
     pub(super) corner: bool,
     /// A group divider goes before it, a hairline this wide.
     pub(super) divider: Option<Pixels>,
+}
+
+/// `element` with the halves a Session's tab that starts a group takes a
+/// drop on, when `drop` says it does: before the group or after it. A drop
+/// always meaning "before" left a tab dropped on its right neighbour where
+/// it was.
+fn drop_halves<E: gpui::ParentElement>(
+    element: E,
+    drop: Option<DropTarget>,
+    corner: bool,
+    tabs: &Entity<TabsModel>,
+    cx: &App,
+) -> E {
+    let Some(target) = drop else {
+        return element;
+    };
+    element
+        .child(
+            // The bar follows the panel's rounded corner, as the tab does.
+            chat_drop(target, Side::Before, tabs, cx).when(corner, |half| {
+                half.rounded_tl(px(ensemblr_ui::chrome::PANEL_RADIUS))
+            }),
+        )
+        .child(chat_drop(target, Side::After, tabs, cx))
 }
 
 /// The tab of `facts`, the `index`th, at `place`, its name being edited in
@@ -181,8 +290,9 @@ pub(super) fn tab(
                 let _gone = strip.update(cx, |strip, cx| strip.open_tab_menu(key, at, window, cx));
             }
         });
-    // A draft tab, and a sub-agent's tab, which stays under its root: neither
-    // is dragged nor takes a drop.
+    let element = drop_halves(element, facts.drop, corner, tabs, cx);
+    // A draft tab, and a sub-agent's tab, which stays under its root, isn't
+    // dragged.
     let (TabKey::Session(session), Kind::Chat) = (key, facts.kind) else {
         return element.reachable_by(focus.handle).into_any_element();
     };
@@ -190,17 +300,8 @@ pub(super) fn tab(
         session,
         label: facts.label.clone(),
     };
-    let ink = cx.theme().foreground;
-    let tabs = tabs.clone();
     element
         .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-        .drag_over::<DraggedTab>(move |style, _, _, _| {
-            style.border_l(px(UNDERLINE)).border_color(ink)
-        })
-        .on_drop(move |dragged: &DraggedTab, _, cx| {
-            let moved = dragged.session;
-            tabs.update(cx, |tabs, cx| tabs.move_tab(moved, Some(session), cx));
-        })
         .reachable_by(focus.handle)
         .into_any_element()
 }
@@ -280,6 +381,16 @@ pub(super) fn preview_tab(
                 });
             }
         })
+        // Dragged among the preview tabs only: they stay after the chat's.
+        .on_drag(
+            DraggedPreview {
+                from: at,
+                label: facts.label.clone(),
+            },
+            |dragged, _, _, cx| cx.new(|_| dragged.clone()),
+        )
+        .child(preview_drop(at, Side::Before, tabs, cx))
+        .child(preview_drop(at, Side::After, tabs, cx))
         .reachable_by(focus.handle)
         .into_any_element()
 }

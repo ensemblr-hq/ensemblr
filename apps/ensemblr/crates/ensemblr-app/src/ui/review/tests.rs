@@ -417,3 +417,43 @@ fn each_split_column_scrolls_sideways_on_its_own(cx: &mut TestAppContext) {
         assert!(doc.offset(Side::New, false).abs() < f32::EPSILON);
     });
 }
+
+#[gpui::test]
+fn the_selected_row_is_the_shown_workspaces_file_in_the_preview_tab_in_front(
+    cx: &mut TestAppContext,
+) {
+    let (_, review) = offline(cx);
+    let front_path = |preview: Option<Preview>, cx: &mut TestAppContext| {
+        review.update(cx, |review, cx| {
+            review.set_front(preview, cx);
+            review.front_path().map(ToString::to_string)
+        })
+    };
+
+    assert_eq!(
+        front_path(Some(diff_preview()), cx).as_deref(),
+        Some("src/state/review.rs")
+    );
+    let file = Preview::File {
+        workspace: workspace_id(1),
+        file: ensemblr_client::FileRef::Workspace {
+            path: ensemblr_core::RepoPath::parse("README.md").unwrap(),
+        },
+    };
+    assert_eq!(front_path(Some(file), cx).as_deref(), Some("README.md"));
+    // A chat tab in front, another Workspace's preview, a file outside the
+    // worktree: no row is selected.
+    assert_eq!(front_path(None, cx), None);
+    let elsewhere = Preview::Conflict {
+        workspace: workspace_id(2),
+        path: ensemblr_core::RepoPath::parse("src/state/review.rs").unwrap(),
+    };
+    assert_eq!(front_path(Some(elsewhere), cx), None);
+    let external = Preview::File {
+        workspace: workspace_id(1),
+        file: ensemblr_client::FileRef::External {
+            path: "/etc/hosts".into(),
+        },
+    };
+    assert_eq!(front_path(Some(external), cx), None);
+}

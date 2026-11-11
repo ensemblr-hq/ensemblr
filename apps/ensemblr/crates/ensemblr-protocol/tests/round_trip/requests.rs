@@ -65,6 +65,7 @@ tag_fn! {
         Request::Media(_) => "media",
         // Round-tripped in `src/dictation.rs`.
         Request::Dictation(_) => "dictation",
+        Request::SetBase { .. } => "set_base",
     }
 }
 #[test]
@@ -232,6 +233,10 @@ fn every_phase_6_request_reads_back_as_it_was_written() {
             Request::SetBranchName {
                 workspace: workspace(),
                 name: "me/parser".to_owned(),
+            },
+            Request::SetBase {
+                workspace: workspace(),
+                base: "origin/develop".to_owned(),
             },
         ],
         "type",

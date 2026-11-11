@@ -1,9 +1,9 @@
-//! The timeline's rail: a thin column of ticks in the history's left
-//! gutter, one per prompt the user wrote, to jump between them. The tick
-//! of the prompt the reader is at is longer and in the strong ink. At rest
-//! the ticks are hidden, so the gutter stays empty: they show while the
-//! pointer is on the rail's strip ([`Rail::wake`]) and while a jump from
-//! the keyboard shows its card.
+//! The timeline's rail: a thin column of ticks against the history's left
+//! edge, vertically centred, one per prompt the user wrote, to jump between
+//! them. The tick of the prompt the reader is at is longer and in the
+//! accent. The ticks always show, in a soft ink at rest; they lift to the
+//! full secondary ink while the pointer is on the rail's strip
+//! ([`Rail::wake`]) and while a jump from the keyboard shows its card.
 //! Hovering a tick previews its prompt and the start of its reply in a
 //! floating card; clicking it scrolls that prompt to the top. Previous and
 //! next prompt go the same way from the keyboard, and show the card for a
@@ -38,7 +38,7 @@ use gpui::{App, Context, IntoElement, Render, Task, Window, actions};
 
 pub use self::draw::watch;
 pub use self::model::{
-    CLEARANCE, MIN_PROMPTS, PITCH, RAIL_WIDTH, RailPrompt, Step, current, falloff, left, shows,
+    CLEARANCE, EDGE, MIN_PROMPTS, PITCH, RAIL_WIDTH, RailPrompt, Step, current, falloff, shows,
     slots, span, strength, target,
 };
 pub use self::probe::Probe;
@@ -67,7 +67,7 @@ pub struct Rail {
     on_jump: OnJump,
     /// The prompt whose tick the pointer is on.
     hovered: Option<usize>,
-    /// Whether the pointer is on the rail's strip.
+    /// Whether the pointer is on the rail's strip: its ticks lift.
     awake: bool,
     /// The prompt a jump from the keyboard landed on, while its card shows.
     previewed: Option<usize>,
@@ -190,7 +190,7 @@ impl Rail {
         }
     }
 
-    /// The pointer came onto the rail's strip, or left it: its ticks show
+    /// The pointer came onto the rail's strip, or left it: its ticks lift
     /// while it is there. Scenes call it to draw the rail awake.
     pub fn wake(&mut self, awake: bool, cx: &mut Context<'_, Self>) {
         if awake != self.awake {
@@ -199,10 +199,10 @@ impl Rail {
         }
     }
 
-    /// Whether its ticks show: the pointer is on the strip or a tick, or a
-    /// jump from the keyboard is showing its card.
+    /// Whether its ticks lift from their resting ink: the pointer is on the
+    /// strip or a tick, or a jump from the keyboard is showing its card.
     #[must_use]
-    pub const fn visible(&self) -> bool {
+    pub const fn lit(&self) -> bool {
         self.awake || self.hovered.is_some() || self.previewed.is_some()
     }
 

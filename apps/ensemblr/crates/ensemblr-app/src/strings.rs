@@ -5,6 +5,7 @@
 
 pub(crate) mod agent;
 pub(crate) mod appearance;
+pub(crate) mod base_picker;
 pub(crate) mod board;
 pub(crate) mod chat;
 pub(crate) mod commands;

@@ -1,14 +1,15 @@
 //! A Project's settings in the app (phase 15, Builder A): read with
 //! `ReadRepoSettings` when a Repository pane opens, written through
 //! `SetPersonalSetting`, `WriteScripts` and the merge's preview, publish
-//! and restore, and read again after every write. It decides nothing: the
+//! and restore, and read again after every write; with the Project's
+//! branches, for Branch from's picker. It decides nothing: the
 //! daemon layers the values and refuses what it won't do.
 
 use std::future::Future;
 use std::path::PathBuf;
 
 use ensemblr_client::settings::{MergePreview, MergeToken, RepoSettingsView};
-use ensemblr_client::{Client, ClientError};
+use ensemblr_client::{BranchInfo, Client, ClientError};
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::settings::Scripts;
 use ensemblr_core::{ProjectId, WorkspaceId};
@@ -73,6 +74,9 @@ pub(crate) struct RepoSettings {
     /// What the last request was refused for, in words.
     failure: Option<String>,
     merge: Merge,
+    /// The Project's branches, for Branch from's picker; empty until the
+    /// daemon answers, or when it couldn't.
+    branches: Vec<BranchInfo>,
 }
 
 impl RepoSettings {
@@ -91,6 +95,7 @@ impl RepoSettings {
         }
         let mut settings = Self::shown(app, project, None);
         settings.load(cx);
+        settings.load_branches(cx);
         settings
     }
 
@@ -109,6 +114,7 @@ impl RepoSettings {
             reads: 0,
             failure: None,
             merge: Merge::Idle,
+            branches: Vec::new(),
         }
     }
 
@@ -164,6 +170,39 @@ impl RepoSettings {
             false,
             cx,
         );
+    }
+
+    /// The Project's branches, as last listed.
+    pub(crate) fn branches(&self) -> &[BranchInfo] {
+        &self.branches
+    }
+
+    /// Lists the Project's branches for Branch from's picker. A failure
+    /// leaves the picker with the default and the user's own value, and is
+    /// logged: the settings themselves still read.
+    fn load_branches(&self, cx: &mut Context<'_, Self>) {
+        let Some(project) = self.project else {
+            return;
+        };
+        let app = self.app.read(cx);
+        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+            return;
+        };
+        let listed = io.run(async move { client.list_branches(project).await });
+        cx.spawn(async move |this, cx| {
+            match listed.await.unwrap_or(Err(ClientError::Disconnected)) {
+                Ok(branches) => {
+                    let _gone = this.update(cx, |this, cx| {
+                        this.branches = branches;
+                        cx.notify();
+                    });
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "couldn't list the Project's branches for Branch from");
+                }
+            }
+        })
+        .detach();
     }
 
     /// Reads `workspace`'s file instead, or the checkout's with `None`.

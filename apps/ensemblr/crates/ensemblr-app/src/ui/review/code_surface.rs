@@ -1,7 +1,8 @@
 //! The code surface (plan §3.2; DL §2.4): one component that shows a
 //! diff, a conflict or a file, read-only. Its rows are a GPUI `list` with
 //! a uniform height hint, so only the rows on screen are built and the
-//! scrollbar is right from the first frame; threads, the composer and
+//! scrollbar, on the pane's right edge with the rows kept clear of it, is
+//! right from the first frame; threads, the composer and
 //! wrapped pieces replace the hint once measured. The gutter stays put
 //! while the text scrolls sideways, each split column on its own; split pairs
 //! old and new from 900 px; wrap cuts by columns; File mode is the whole
@@ -40,6 +41,7 @@ use crate::state::review::{Prefs, Preview, ReviewState, ThreadRef};
 use crate::strings::review::surface as words;
 use crate::ui::sidebar::menu::OpenMenu;
 use ensemblr_ui::grow::GrowCap;
+use ensemblr_ui::scrollbars::{self, GUTTER};
 use row::{NUMBER, PAD, Paint, SIGN};
 
 /// The code surface.
@@ -234,8 +236,28 @@ impl CodeSurface {
         }
     }
 
-    /// The rows' list.
+    /// The rows' list, [`GUTTER`] clear of the pane's right edge, and its
+    /// scrollbar on that edge.
     fn rows(&self, window: &Window, cx: &mut Context<'_, Self>) -> AnyElement {
+        let state = self.doc.read(cx).list().clone();
+        div()
+            .relative()
+            .size_full()
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left_0()
+                    .right(px(GUTTER))
+                    .child(self.row_list(window, cx)),
+            )
+            .child(scrollbars::pane_edge(&state))
+            .into_any_element()
+    }
+
+    /// The rows, built only while on screen.
+    fn row_list(&self, window: &Window, cx: &mut Context<'_, Self>) -> AnyElement {
         let (surface, doc, review) = (cx.entity(), self.doc.clone(), self.review.clone());
         let mono = cx.theme().mono_font_family.clone();
         let focused = self.doc.read(cx).focus().is_focused(window);
@@ -296,8 +318,9 @@ impl CodeSurface {
         .into_any_element()
     }
 
-    /// Measures the surface: its width and the columns a side holds, for
-    /// split and wrap.
+    /// Measures the surface: its rows' width, the body less the
+    /// scrollbar's [`GUTTER`], and the columns a side holds, for split and
+    /// wrap.
     fn measure(&self, cx: &Context<'_, Self>) -> AnyElement {
         let doc = self.doc.downgrade();
         let mono = cx.theme().mono_font_family.clone();
@@ -342,8 +365,9 @@ impl CodeSurface {
         )
         .absolute()
         .top_0()
+        .bottom_0()
         .left_0()
-        .size_full()
+        .right(px(GUTTER))
         .into_any_element()
     }
 

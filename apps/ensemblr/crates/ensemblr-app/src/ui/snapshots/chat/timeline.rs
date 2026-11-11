@@ -317,7 +317,7 @@ fn long(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 }
 
 /// Twelve turns at their end, the pointer on the rail's strip: its ticks
-/// show, the last prompt's longest.
+/// lift from their resting ink, the last prompt's longest.
 fn rail_awake(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let make = |cx: &mut App| {
         timeline(

@@ -1,14 +1,15 @@
 //! The review actions an agent does: the prompt from
 //! `ensemblr_core::review::prompts`, sent to the chat the app picked or to
 //! a new Session (the Review action's on the review model, named
-//! "Review"); and the two the daemon does itself, the compare link for
-//! Create PR manually and Mark ready.
+//! "Review"); and the three the daemon does itself, the compare link for
+//! Create PR manually, Mark ready, and retargeting the pull request when
+//! its Workspace's Base branch changes.
 
 use std::sync::Arc;
 
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::Message;
-use ensemblr_core::review::pr::PrRef;
+use ensemblr_core::review::pr::{PrRef, PrState};
 use ensemblr_core::review::prompts::{self, BriefContext, PromptAction};
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{Failure, NewSession, Request, Response, ReviewFailure, ReviewResponse};
@@ -207,4 +208,37 @@ pub(in crate::review) async fn mark_ready(
         tracing::debug!(%failure, "the refresh after Mark ready failed");
     }
     Ok(Response::Done)
+}
+
+/// `SetBase`'s half on GitHub: the branch's open pull request, as last
+/// seen, moves to `base` (`gh pr edit --base`), and is asked for again
+/// soon. No pull request, a merged or closed one, or one already into
+/// `base` is left alone.
+///
+/// # Errors
+///
+/// What `gh` fails with.
+pub(crate) async fn retarget(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    base: &str,
+) -> Result<(), Failure> {
+    let facts = facts::of(shared, workspace)?;
+    refresh::load(shared, workspace);
+    let open = shared.review.github.inner.with(workspace, |watched| {
+        watched
+            .stored
+            .snapshot
+            .as_ref()
+            .filter(|seen| seen.pr.head == facts.branch && seen.pr.base.as_str() != base)
+            .filter(|seen| matches!(seen.state, PrState::Open | PrState::Draft))
+            .map(|seen| seen.pr.number)
+    });
+    let Some(number) = open else {
+        return Ok(());
+    };
+    let repo = refresh::repo(shared, &facts).await?;
+    fetch::pr_edit_base(&shared.config, &facts.worktree, &repo, number, base).await?;
+    super::poke(shared, workspace);
+    Ok(())
 }

@@ -98,6 +98,25 @@ impl Previews {
         }
     }
 
+    /// Whether moving the `from`th into the gap before the `to`th (`to`
+    /// the count: last) would change the order.
+    pub(crate) fn moves(&self, from: usize, to: usize) -> bool {
+        from < self.tabs.len() && to <= self.tabs.len() && to != from && to != from + 1
+    }
+
+    /// Moves the `from`th into the gap before the `to`th (`to` the count:
+    /// last); the one in front stays in front. Whether anything moved.
+    pub(crate) fn move_tab(&mut self, from: usize, to: usize) -> bool {
+        if !self.moves(from, to) {
+            return false;
+        }
+        let shown = self.shown_preview().cloned();
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(if to > from { to - 1 } else { to }, tab);
+        self.shown = shown.and_then(|shown| self.tabs.iter().position(|tab| tab.preview == shown));
+        true
+    }
+
     /// A chat tab comes to the front; whether a preview was.
     pub(crate) const fn hide(&mut self) -> bool {
         self.shown.take().is_some()
@@ -180,6 +199,39 @@ mod tests {
             ("review.rs".to_owned(), "src/state/review.rs".to_owned())
         );
         assert_eq!(label(&diff("README.md")).0, "README.md");
+    }
+
+    #[test]
+    fn a_preview_tab_moves_into_a_gap_and_the_one_in_front_stays_in_front() {
+        let mut previews = Previews::default();
+        for path in ["a.rs", "b.rs", "c.rs"] {
+            previews.open(diff(path));
+            previews.keep();
+        }
+        previews.show(1);
+        let order = |previews: &Previews| -> Vec<Preview> {
+            files(previews)
+                .into_iter()
+                .map(|(preview, _)| preview)
+                .collect()
+        };
+
+        // a into the gap after c: last.
+        assert!(previews.move_tab(0, 3));
+        assert_eq!(order(&previews), [diff("b.rs"), diff("c.rs"), diff("a.rs")]);
+        assert_eq!(previews.shown_preview(), Some(&diff("b.rs")));
+
+        // a back into the gap before b: first.
+        assert!(previews.move_tab(2, 0));
+        assert_eq!(order(&previews), [diff("a.rs"), diff("b.rs"), diff("c.rs")]);
+        assert_eq!(previews.shown(), Some(1));
+
+        // Into the gap on either side of itself, or out of range: nothing.
+        assert!(!previews.move_tab(1, 1));
+        assert!(!previews.move_tab(1, 2));
+        assert!(!previews.move_tab(3, 0));
+        assert!(!previews.move_tab(0, 4));
+        assert_eq!(order(&previews), [diff("a.rs"), diff("b.rs"), diff("c.rs")]);
     }
 
     #[test]

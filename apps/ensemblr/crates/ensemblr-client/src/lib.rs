@@ -65,6 +65,7 @@ pub use agent::{Linked, QueueFeed, Restored};
 pub use chat_tab::FileMatches;
 pub use client::{Archived, Changed, Client};
 pub use control::{ControlEvent, ControlFeed};
+pub use ensemblr_protocol::SavedSummary;
 pub use ensemblr_protocol::start::StartRefusal;
 pub use ensemblr_protocol::{
     AccountView, Busy, CollaboratorView, LeaseView, MachineApp, MachineView, OrphanedRef,

@@ -161,10 +161,7 @@ pub(crate) const NEW_WORKSPACES: &str = "New Workspaces";
 /// A Git key's label and the line under it.
 pub(crate) const fn git_key(key: RepoKey) -> (&'static str, &'static str) {
     match key {
-        RepoKey::BranchFrom => (
-            "Branch from",
-            "New Workspaces fork from this branch. Empty uses the Project's default branch.",
-        ),
+        RepoKey::BranchFrom => ("Branch from", "New Workspaces fork from this branch."),
         RepoKey::BranchPrefix => (
             "Branch prefix",
             "Starts the name of every branch a Workspace cuts.",
@@ -203,6 +200,21 @@ pub(crate) fn falls_back_to(value: Option<&str>) -> String {
     match value {
         Some(value) if !value.is_empty() => value.to_owned(),
         _ => "Not set".to_owned(),
+    }
+}
+
+/// Branch from's first choice, which leaves it to the layers below: what
+/// they set, else the Project's default branch.
+pub(crate) fn branch_from_default(fallback: Option<&str>) -> (String, &'static str) {
+    match fallback {
+        Some(branch) if !branch.is_empty() => (
+            format!("Default ({branch})"),
+            "Takes the branch from settings.toml or config.json.",
+        ),
+        _ => (
+            "Project's default branch".to_owned(),
+            "The branch the remote names as its default.",
+        ),
     }
 }
 

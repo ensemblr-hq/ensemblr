@@ -1,5 +1,6 @@
 //! The chat tab's requests (phase 8): storing an attachment for its
-//! composer, the `@` file search, and moving the tab among its Workspace's.
+//! composer, the `@` file search, moving the tab among its Workspace's,
+//! and the Workspace's saved Session summaries to attach.
 //! One [`crate::Request::ChatTab`] carries them, and one
 //! [`crate::Response::ChatTab`] the answers that aren't a Session's
 //! summary.
@@ -48,6 +49,14 @@ pub enum ChatTabRequest {
         #[serde(default)]
         before: Option<SessionId>,
     },
+    /// The Session summaries saved in a Workspace's
+    /// `.context/summaries/`, newest first → `ChatTab(Summaries)`. A
+    /// Workspace with none, or whose worktree is gone, answers an empty
+    /// list.
+    ListSummaries {
+        /// The Workspace.
+        workspace: WorkspaceId,
+    },
 }
 
 /// A chat tab's answer.
@@ -66,6 +75,27 @@ pub enum ChatTabResponse {
         /// How far the Workspace's index is.
         state: IndexState,
     },
+    /// A Workspace's saved Session summaries.
+    Summaries {
+        /// Newest first.
+        summaries: Vec<SavedSummary>,
+    },
+}
+
+/// A Session summary an agent recorded with `set_summary`, saved as a
+/// Markdown file in its Workspace's `.context/summaries/`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedSummary {
+    /// The Session it summarises, when the file names one.
+    #[serde(default)]
+    pub session: Option<SessionId>,
+    /// Its title, from the file's `# ` line.
+    pub title: String,
+    /// When it was captured, in milliseconds since the Unix epoch: the
+    /// file's own line, or when it was last written.
+    pub captured_at: i64,
+    /// The file, relative to the worktree, to attach as a Workspace path.
+    pub path: PathBuf,
 }
 
 /// What to attach.

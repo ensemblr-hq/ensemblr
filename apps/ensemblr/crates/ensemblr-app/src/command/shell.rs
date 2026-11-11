@@ -102,6 +102,7 @@ pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         CommandId::CardMenu => window(on_board(on_selection(false))),
         CommandId::PinWorkspace
         | CommandId::RenameWorkspace
+        | CommandId::ChangeBaseBranch
         | CommandId::ArchiveWorkspace
         | CommandId::RestoreWorkspace
         | CommandId::DeleteWorkspace

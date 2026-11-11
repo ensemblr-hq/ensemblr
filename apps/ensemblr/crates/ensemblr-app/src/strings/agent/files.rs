@@ -5,11 +5,18 @@
 use crate::model::agent::files::{Blocked, Undo};
 
 /// The attach-and-link button's tooltip.
-pub(crate) const MENU: &str = "Attach a folder or link a directory";
+pub(crate) const MENU: &str = "Attach a folder or a summary, or link a directory";
 /// The attach-and-link button's label while no directory is linked.
 pub(crate) const ADD: &str = "Add Folder";
 /// The menu's heading over the directories linked lately.
 pub(crate) const RECENT: &str = "Recent";
+/// The menu's heading over the Workspace's saved Session summaries,
+/// shown only when there is one to attach.
+pub(crate) const SUMMARIES: &str = "Summaries";
+/// A summary's row: its title and when it was saved.
+pub(crate) fn summary_row(title: &str, ago: &str) -> String {
+    format!("{title} · {ago}")
+}
 /// The menu's Recent heading with nothing under it.
 pub(crate) const NO_RECENT: &str = "No directories linked yet";
 /// The folder picker's accept button for Attach Folder….

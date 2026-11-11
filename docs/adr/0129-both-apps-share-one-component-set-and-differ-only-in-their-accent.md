@@ -1,5 +1,7 @@
 # Both apps share one component set and differ only in their accent
 
+Status: ADR 0161 raises the working marks from 8 to 30 frames a second, still in step. The rest stands.
+
 ADR 0119 made Concierge's look the family baseline but kept colour off Ensemblr's chrome, and the two apps still draw many of the same things twice: spinners and state marks, menus, dialogs, tooltips, focus rings, notices, cards, headings, pills and the sizes and spacing between them. The owner wants Concierge and Ensemblr to read as one product family that a user can tell apart at a glance, so the parts themselves have to be one set, and the colour is what tells the apps apart.
 
 ## Decision

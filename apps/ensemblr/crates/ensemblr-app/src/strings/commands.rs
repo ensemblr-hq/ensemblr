@@ -10,7 +10,7 @@ use crate::command::{CommandId, DisabledReason};
 
 /// What each command is called, but the columns' and the tray's data
 /// items. A test holds that every command has its words here.
-const LABELS: [(CommandId, &str); 46] = [
+const LABELS: [(CommandId, &str); 47] = [
     (CommandId::NewWorkspace, "New Workspace"),
     (CommandId::CreateWorkspaceFrom, "Create Workspace from…"),
     (CommandId::OpenProject, "Open Project…"),
@@ -27,6 +27,7 @@ const LABELS: [(CommandId, &str); 46] = [
     (CommandId::SearchWorkspaces, "Search Workspaces"),
     (CommandId::PinWorkspace, "Pin"),
     (CommandId::RenameWorkspace, "Rename…"),
+    (CommandId::ChangeBaseBranch, "Change Base Branch…"),
     (CommandId::ArchiveWorkspace, "Archive…"),
     (CommandId::RestoreWorkspace, "Restore"),
     (CommandId::DeleteWorkspace, "Delete…"),

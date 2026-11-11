@@ -1,6 +1,6 @@
 # Ensemblr wears Concierge's frame, and its one colour means an agent needs you
 
-Status: its "State is a shape first" section is superseded by ADR 0138. The marks are icons from the shared set; the rest stands.
+Status: its "State is a shape first" section is superseded by ADR 0138. The marks are icons from the shared set. ADR 0161 raises the working marks' rate from 8 to 30 frames a second; they still move in step. The rest stands.
 
 Ensemblr and Concierge are sibling apps in one workspace (ADR 0102), and the user wants them to look like one family: Ensemblr should share Concierge's translucent, blurred chrome and the rest of its look. ADR 0116 makes Concierge the baseline, asks for colour-blind safe palettes, and leaves the minimum window open. Ensemblr's user also watches up to fifty agents at once (ADR 0108) and has to see which ones are waiting without reading every row. Phases 7 to 15 build every view on what is settled here.
 
