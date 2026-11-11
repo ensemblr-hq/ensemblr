@@ -341,7 +341,7 @@ pub(crate) fn observe(
         .into_iter()
         .filter_map(|topic| match topic {
             Topic::Changes(_, source) => Some(source),
-            Topic::Review(_) | Topic::Checks(_) => None,
+            Topic::Files(_) | Topic::Review(_) | Topic::Checks(_) => None,
         })
         .collect();
     {

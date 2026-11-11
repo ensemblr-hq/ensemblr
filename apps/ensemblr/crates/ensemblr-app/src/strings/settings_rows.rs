@@ -1,5 +1,6 @@
 //! Every You pane's row labels, descriptions and group titles, and the
-//! badges' words (phase 15, Builder C).
+//! badges' words (phase 15, Builder C). The settings' labels and the
+//! lines under them are in `labels`, their choices' names in `options`.
 
 use ensemblr_core::config::spec::{Kind, SettingId as S};
 use ensemblr_core::product::Product;
@@ -8,6 +9,12 @@ use ensemblr_core::{DiagnosticCode, Format, ValueKind};
 
 use crate::model::settings::panes::GroupId;
 use crate::model::settings::rows::{Badge, Off, RowModel};
+
+mod labels;
+mod options;
+
+pub(crate) use labels::{description, label};
+pub(crate) use options::{option, option_line};
 
 /// What a pane is for, under its title.
 pub(crate) const fn pane_line(pane: SettingsPane) -> &'static str {
@@ -94,335 +101,6 @@ pub(crate) const fn group_line(id: GroupId) -> Option<&'static str> {
         GroupId::Colour => Some("Only the status and diff colours change; shapes stay."),
         _ => None,
     }
-}
-
-/// Each setting's label.
-const LABELS: &[(S, &str)] = &[
-    (S::SendShortcut, "Send with"),
-    (S::FollowUpBehavior, "A message sent while an agent works"),
-    (S::Language, "Language agents answer in"),
-    (S::DesktopNotifications, "Notify me when an agent needs me"),
-    (S::NotificationSound, "Play a sound"),
-    (S::AutoConvertLongText, "Attach long pasted text"),
-    (S::AlwaysShowContextUsage, "Always show context use"),
-    (
-        S::CaffeinateWhileRunning,
-        "Keep the computer awake while agents work",
-    ),
-    (S::AutomaticUpdates, "Install updates automatically"),
-    (S::ToolCallCollapse, "Expand tool calls"),
-    (S::DefaultModel, "Model"),
-    (S::DefaultThinkingLevel, "Thinking"),
-    (S::ReviewThinkingLevel, "Thinking"),
-    (S::ReviewModel, "Review model"),
-    (S::TextGenerationModel, "Text generation model"),
-    (S::TextGenerationThinkingLevel, "Thinking"),
-    (S::TitleInstructions, "Title instructions"),
-    (S::HiddenModels, "Models in the pickers"),
-    (S::StarredModels, "Favorite models"),
-    (S::AllowCrossRuntimeDelegation, "Delegate across Harnesses"),
-    (S::DelegationInitiative, "Agents delegate"),
-    (S::RoleAssignments, "Roles"),
-    (S::ClaudeSubagentMode, "Claude Code's sub-agents"),
-    (S::PiReadOnlyTools, "Pi"),
-    (S::PiExecutablePath, "Pi"),
-    (S::ClaudeReadOnlyTools, "Claude Code"),
-    (S::ClaudeExecutablePath, "Claude Code"),
-    (S::BranchPrefixSource, "Branch prefix"),
-    (S::BranchPrefixCustom, "Custom prefix"),
-    (
-        S::RenameWorkspaceOnBranch,
-        "Let agents name the Workspace and branch",
-    ),
-    (S::DeleteLocalBranchOnArchive, "Delete the local branch"),
-    (S::ArchiveAfterMerge, "Archive the Workspace"),
-    (S::UpdateBaseAfterMerge, "Update the base branch"),
-    (S::SetUpstreamOnPush, "Set the upstream on the first push"),
-    (S::CoAuthorEnsemblr, "Credit Ensemblr as a co-author"),
-    (S::Theme, "Theme"),
-    (S::AccessibleColors, "Status colours"),
-    (S::IncreaseContrast, "Increase contrast"),
-    (S::ReduceMotion, "Reduce motion"),
-    (S::CodeTheme, "Code theme"),
-    (S::MonoFont, "Code font"),
-    (S::CodeLigatures, "Ligatures"),
-    (S::MarkdownStyle, "Markdown"),
-    (S::LoadImagesFromWeb, "Load images from the web"),
-    (S::TerminalFont, "Font"),
-    (S::TerminalFontSize, "Size"),
-    (S::TerminalScrollbackMb, "Scrollback"),
-    (S::DictationEnabled, "Dictation"),
-    (S::ConciergeProvider, "Concierge"),
-    (S::ConciergeModel, "Concierge's model"),
-    (S::ConciergeThinkingLevel, "Concierge's thinking"),
-    (S::ConciergeAutoClearAtPercent, "Concierge clears at"),
-    (S::AutoRunAfterSetup, "Start Run scripts after setup"),
-    (S::DeveloperMode, "Developer mode"),
-    (S::QueueEnabled, "Use the Compute queue"),
-    (S::QueueConcurrency, "Commands at once"),
-    (S::QueueNiceness, "Niceness"),
-    (S::QueueExtraPatterns, "Also heavy"),
-    (S::QueueExemptPatterns, "Never heavy"),
-    (S::OnboardingCompletedAt, "Finished"),
-    (S::Environment, "Variables"),
-    (S::PermissionMode, "Default permission mode"),
-    (S::CodexExecutablePath, "Codex"),
-];
-
-/// A setting's label.
-pub(crate) fn label(id: S) -> &'static str {
-    LABELS
-        .iter()
-        .find(|(setting, _)| *setting == id)
-        .map_or("", |(_, label)| label)
-}
-
-/// The lines under the labels that need one.
-const DESCRIPTIONS: &[(S, &str)] = &[
-    (
-        S::AutoConvertLongText,
-        "Text over 5,000 characters becomes an attachment.",
-    ),
-    (
-        S::AlwaysShowContextUsage,
-        "How full the context window is, in the composer.",
-    ),
-    (
-        S::ToolCallCollapse,
-        "Show each tool call's input and output in the timeline.",
-    ),
-    (
-        S::PermissionMode,
-        "What agents may do without asking, unless a Project says otherwise.",
-    ),
-    (S::HiddenModels, "Uncheck the models you never pick."),
-    (
-        S::AllowCrossRuntimeDelegation,
-        "Lets a sub-agent run on another Harness's model when its brief names one. One that \
-         names none stays on its parent's Harness.",
-    ),
-    (
-        S::RoleAssignments,
-        "Agents see each model's roles when they choose one for a sub-agent.",
-    ),
-    (
-        S::TextGenerationModel,
-        "Names Chat tabs from their first message, apart from the Session's own model.",
-    ),
-    (
-        S::TitleInstructions,
-        "Added to the prompt for every new Chat tab's title.",
-    ),
-    (
-        S::RenameWorkspaceOnBranch,
-        "Agents may rename them once they know what the work is.",
-    ),
-    (
-        S::CoAuthorEnsemblr,
-        "Adds a Co-authored-by line to agents' commits.",
-    ),
-    (
-        S::IncreaseContrast,
-        "Stronger borders and text, and opaque chrome without blur.",
-    ),
-    (S::ReduceMotion, "Stops the working marks and fades."),
-    (
-        S::AccessibleColors,
-        "Only the status and diff colours change; shapes stay.",
-    ),
-    (
-        S::LoadImagesFromWeb,
-        "Shows the pictures an answer links to over https. Off, each waits for Load image.",
-    ),
-    (
-        S::CodeLigatures,
-        "Joins characters such as -> and != in code.",
-    ),
-    (
-        S::TerminalScrollbackMb,
-        "How much output each terminal keeps, in MB.",
-    ),
-    (
-        S::QueueNiceness,
-        "From 0, the computer's usual priority, to 19, the lowest.",
-    ),
-    (S::QueueExtraPatterns, "One command pattern a line."),
-    (S::QueueExemptPatterns, "One command pattern a line."),
-    (
-        S::AutoRunAfterSetup,
-        "A Workspace's Run scripts start once its setup finishes.",
-    ),
-    (
-        S::DeveloperMode,
-        "Diagnostics also shows the protocol, raw checks and the log.",
-    ),
-    (
-        S::DictationEnabled,
-        "The microphone in the composer. Speech is turned into text on this computer.",
-    ),
-    (
-        S::OnboardingCompletedAt,
-        "Run it again any time. It changes nothing you set.",
-    ),
-];
-
-/// A setting's line under its label, where it needs one.
-pub(crate) fn description(id: S) -> Option<&'static str> {
-    DESCRIPTIONS
-        .iter()
-        .find(|(setting, _)| *setting == id)
-        .map(|(_, line)| *line)
-}
-
-/// Each choice's name, by setting and value.
-const OPTIONS: &[(S, &str, &str)] = &[
-    (S::Language, "system", "Match system"),
-    (S::Theme, "system", "System"),
-    (S::IncreaseContrast, "system", "System"),
-    (S::ReduceMotion, "system", "System"),
-    (S::SendShortcut, "enter", "Return"),
-    (S::FollowUpBehavior, "steer", "Steer at the next step"),
-    (S::FollowUpBehavior, "queue", "Queue until the turn ends"),
-    (
-        S::FollowUpBehavior,
-        "block",
-        "Disable sending during the turn",
-    ),
-    (S::Language, "en", "English"),
-    (S::Language, "ru", "Russian"),
-    (S::Language, "el", "Greek"),
-    (S::ToolCallCollapse, "collapsed", "Collapsed"),
-    (S::ToolCallCollapse, "expanded", "Expanded"),
-    (S::DelegationInitiative, "automatic", "On their own"),
-    (S::DelegationInitiative, "on-request", "When asked"),
-    (S::ClaudeSubagentMode, "ensemblr", "As Ensemblr Chat tabs"),
-    (S::ClaudeSubagentMode, "native", "As Claude Code's own"),
-    (
-        S::BranchPrefixSource,
-        "github-username",
-        "Your GitHub username",
-    ),
-    (S::BranchPrefixSource, "custom", "Custom"),
-    (S::BranchPrefixSource, "none", "None"),
-    (S::Theme, "light", "Light"),
-    (S::Theme, "dark", "Dark"),
-    (S::AccessibleColors, "default", "Default"),
-    (S::MarkdownStyle, "default", "Default"),
-    (S::AccessibleColors, "protanopia", "Protanopia"),
-    (S::AccessibleColors, "deuteranopia", "Deuteranopia"),
-    (S::AccessibleColors, "tritanopia", "Tritanopia"),
-    (S::IncreaseContrast, "on", "On"),
-    (S::ReduceMotion, "on", "On"),
-    (S::IncreaseContrast, "off", "Off"),
-    (S::ReduceMotion, "off", "Off"),
-    (S::CodeTheme, "catppuccin-mocha", "Catppuccin"),
-    (S::CodeTheme, "catppuccin-latte", "Catppuccin"),
-    (S::CodeTheme, "github-dark", "GitHub"),
-    (S::CodeTheme, "github-light", "GitHub"),
-    (S::CodeTheme, "one-dark-pro", "One Dark Pro"),
-    (S::CodeTheme, "solarized-dark", "Solarized"),
-    (S::MarkdownStyle, "compact", "Compact"),
-    (S::MarkdownStyle, "prose", "Prose"),
-    // The glossary's names, as Repository → Security and the composer say
-    // them.
-    (S::PermissionMode, "workspace-trusted", "Workspace trusted"),
-    (S::PermissionMode, "approval-required", "Approval required"),
-    (S::PermissionMode, "read-only", "Read only"),
-];
-
-/// A choice's name, by the setting and its value in `config.json`.
-pub(crate) fn option(id: S, value: &str) -> &'static str {
-    if (id, value) == (S::SendShortcut, "mod+enter") {
-        return if cfg!(target_os = "macos") {
-            "Command-Return"
-        } else {
-            "Ctrl+Return"
-        };
-    }
-    OPTIONS
-        .iter()
-        .find(|(setting, choice, _)| *setting == id && *choice == value)
-        .map_or("", |(_, _, name)| name)
-}
-
-/// The lines under the choices that need one.
-const OPTION_LINES: &[(S, &str, &str)] = &[
-    (S::BranchPrefixSource, "github-username", "you/fix-login"),
-    (S::BranchPrefixSource, "custom", "Your own, below."),
-    (S::BranchPrefixSource, "none", "fix-login"),
-    (S::Theme, "system", "Use the system setting."),
-    (S::AccessibleColors, "default", "Blue, red and green."),
-    (
-        S::AccessibleColors,
-        "protanopia",
-        "Blue and orange, for red-green.",
-    ),
-    (
-        S::AccessibleColors,
-        "deuteranopia",
-        "Blue and orange, for red-green.",
-    ),
-    (
-        S::AccessibleColors,
-        "tritanopia",
-        "Blue and red, for blue-yellow.",
-    ),
-    (S::IncreaseContrast, "system", "Use the system setting."),
-    (S::ReduceMotion, "system", "Use the system setting."),
-    (
-        S::MarkdownStyle,
-        "default",
-        "Headings and spacing as written.",
-    ),
-    (
-        S::MarkdownStyle,
-        "compact",
-        "Tighter spacing for long answers.",
-    ),
-    (S::MarkdownStyle, "prose", "Wider spacing for reading."),
-    (
-        S::PermissionMode,
-        "workspace-trusted",
-        "Agents edit and run inside the Workspace.",
-    ),
-    (
-        S::PermissionMode,
-        "approval-required",
-        "Agents ask before every change.",
-    ),
-    (
-        S::PermissionMode,
-        "read-only",
-        "Agents read and answer; they change nothing.",
-    ),
-    (
-        S::DelegationInitiative,
-        "automatic",
-        "Agents hand work to others when it helps.",
-    ),
-    (
-        S::DelegationInitiative,
-        "on-request",
-        "Agents do the work themselves until you ask them to delegate. AFK ignores it.",
-    ),
-    (
-        S::ClaudeSubagentMode,
-        "ensemblr",
-        "Each sub-agent gets a tab you can follow.",
-    ),
-    (
-        S::ClaudeSubagentMode,
-        "native",
-        "Claude Code runs them inside its Session.",
-    ),
-];
-
-/// The line under a choice, where it needs one.
-pub(crate) fn option_line(id: S, value: &str) -> &'static str {
-    OPTION_LINES
-        .iter()
-        .find(|(setting, choice, _)| *setting == id && *choice == value)
-        .map_or("", |(_, _, line)| line)
 }
 
 /// A badge's words.
@@ -590,66 +268,6 @@ pub(crate) fn ago(now: u64, at: u64) -> String {
     format!("{count} {unit}{} ago", if count == 1 { "" } else { "s" })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{ago, either, models, unparseable};
-
-    #[test]
-    fn every_setting_has_a_label_and_every_choice_a_name() {
-        use ensemblr_core::config::spec::{HIDDEN, Kind, SettingId};
-
-        for pane in crate::model::settings::Pane::YOU {
-            for group in crate::model::settings::panes::groups(pane) {
-                assert!(!super::group(group.id).is_empty(), "{:?}", group.id);
-            }
-        }
-        for id in SettingId::ALL {
-            assert!(!super::label(*id).is_empty(), "{}", id.key());
-            let hidden = HIDDEN.iter().any(|(hidden, _)| hidden == id);
-            if let Some(Kind::Choice(values)) = id.spec().map(|spec| spec.kind)
-                && !hidden
-            {
-                for value in values {
-                    assert!(
-                        !super::option(*id, value).is_empty(),
-                        "{} {value}",
-                        id.key()
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn an_empty_model_list_with_no_filter_says_none_is_offered() {
-        assert_eq!(models::no_match("  "), "No Harness offers a model yet.");
-        assert_eq!(models::no_match(" opus "), "No model matches “opus”.");
-    }
-
-    #[test]
-    fn times_read_as_words() {
-        assert_eq!(ago(60_000, 30_000), "a moment ago");
-        assert_eq!(ago(12 * 60_000, 0), "12 minutes ago");
-        assert_eq!(ago(61 * 60_000, 0), "1 hour ago");
-        assert_eq!(ago(3 * 1440 * 60_000, 0), "3 days ago");
-    }
-
-    #[test]
-    fn choices_read_as_a_list() {
-        assert_eq!(either(&["A"]), "A");
-        assert_eq!(either(&["A", "B", "C"]), "A, B or C");
-    }
-
-    #[test]
-    fn the_block_error_says_where_and_what_it_uses() {
-        assert_eq!(
-            unparseable(12, 4, Some("3 minutes ago")),
-            "config.json doesn't parse (line 12, column 4). Using the values from 3 minutes \
-             ago; changes can't be saved until it's fixed."
-        );
-    }
-}
-
 /// The folder picker's button, for the root.
 pub(crate) const ROOT_PICK: &str = "Use as root";
 
@@ -665,7 +283,7 @@ pub(crate) fn root_title(shown: &str) -> String {
 }
 
 /// What changing the root does, and doesn't.
-pub(crate) const ROOT_BODY: &str = "New projects and workspaces go there. Existing workspaces \
+pub(crate) const ROOT_BODY: &str = "New Projects and Workspaces go there. Existing Workspaces \
                                     stay where they are. Nothing is moved or deleted.";
 
 /// The managed folders that already hold something there.
@@ -685,7 +303,7 @@ pub(crate) fn root_shared(dirs: &[ensemblr_core::root::ManagedDir]) -> String {
 pub(crate) const ROOT: &str = "Root folder";
 
 /// Under the root row.
-pub(crate) const ROOT_LINE: &str = "Where new projects and workspaces are kept.";
+pub(crate) const ROOT_LINE: &str = "Where new Projects and Workspaces are kept.";
 
 /// The root row's button.
 pub(crate) const CHANGE: &str = "Change…";
@@ -779,7 +397,7 @@ pub(crate) mod models {
     /// The model picker's `null` for new sessions.
     pub(crate) const HARNESS_DEFAULT: &str = "Harness default";
     /// The review model picker's `null`.
-    pub(crate) const SAME_AS_NEW: &str = "Same as new sessions";
+    pub(crate) const SAME_AS_NEW: &str = "Same as new Sessions";
     /// Under a model picker's `null`.
     pub(crate) const NONE_LINE: &str = "Each Harness starts on the model it prefers.";
     /// The thinking picker's `null`.
@@ -940,7 +558,7 @@ pub(crate) mod diagnostics {
 /// Environment's words.
 pub(crate) mod environment {
     /// Under Variables.
-    pub(crate) const LINE: &str = "A project's own variables win over yours.";
+    pub(crate) const LINE: &str = "A Project's own variables win over yours.";
     /// The name field.
     pub(crate) const NAME: &str = "NAME";
     /// The value field.
@@ -967,7 +585,7 @@ pub(crate) mod environment {
     pub(crate) const SECRET_WAITS: &str = "That looks like a secret. Secrets go in the keyring, \
                                            not config.json; they can be added once it's here.";
     /// A name Ensemblr sets.
-    pub(crate) const RESERVED_NAME: &str = "Ensemblr sets that one in every workspace.";
+    pub(crate) const RESERVED_NAME: &str = "Ensemblr sets that one in every Workspace.";
     /// The disclosure.
     pub(crate) const SHOW_DOCUMENTED: &str = "Show documented variables";
     /// A documented variable with no value.
@@ -986,11 +604,11 @@ pub(crate) mod environment {
             "NO_PROXY" => "Hosts, comma-separated, that skip the proxies.",
             "DEBUG" => "The debug selector tools and scripts read.",
             "CI" => "Tells tools they run in continuous integration.",
-            "ENSEMBLR_WORKSPACE_NAME" => "The workspace's name.",
-            "ENSEMBLR_WORKSPACE_PATH" => "The workspace's folder.",
+            "ENSEMBLR_WORKSPACE_NAME" => "The Workspace's name.",
+            "ENSEMBLR_WORKSPACE_PATH" => "The Workspace's folder.",
             "ENSEMBLR_ROOT_PATH" => "Ensemblr's root folder.",
             "ENSEMBLR_DEFAULT_BRANCH" => "The repository's default branch.",
-            "ENSEMBLR_PORT" => "The port this workspace may use.",
+            "ENSEMBLR_PORT" => "The port this Workspace may use.",
             _ => "A provider's key that Ensemblr passes to agents.",
         }
     }
@@ -998,3 +616,65 @@ pub(crate) mod environment {
 
 /// The Shortcuts pane's filter.
 pub(crate) const FILTER_SHORTCUTS: &str = "Filter shortcuts";
+
+// Last in the file: the glossary's case scan reads only what comes before
+// a file's first `#[cfg(test)]`.
+#[cfg(test)]
+mod tests {
+    use super::{ago, either, models, unparseable};
+
+    #[test]
+    fn every_setting_has_a_label_and_every_choice_a_name() {
+        use ensemblr_core::config::spec::{HIDDEN, Kind, SettingId};
+
+        for pane in crate::model::settings::Pane::YOU {
+            for group in crate::model::settings::panes::groups(pane) {
+                assert!(!super::group(group.id).is_empty(), "{:?}", group.id);
+            }
+        }
+        for id in SettingId::ALL {
+            assert!(!super::label(*id).is_empty(), "{}", id.key());
+            let hidden = HIDDEN.iter().any(|(hidden, _)| hidden == id);
+            if let Some(Kind::Choice(values)) = id.spec().map(|spec| spec.kind)
+                && !hidden
+            {
+                for value in values {
+                    assert!(
+                        !super::option(*id, value).is_empty(),
+                        "{} {value}",
+                        id.key()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_empty_model_list_with_no_filter_says_none_is_offered() {
+        assert_eq!(models::no_match("  "), "No Harness offers a model yet.");
+        assert_eq!(models::no_match(" opus "), "No model matches “opus”.");
+    }
+
+    #[test]
+    fn times_read_as_words() {
+        assert_eq!(ago(60_000, 30_000), "a moment ago");
+        assert_eq!(ago(12 * 60_000, 0), "12 minutes ago");
+        assert_eq!(ago(61 * 60_000, 0), "1 hour ago");
+        assert_eq!(ago(3 * 1440 * 60_000, 0), "3 days ago");
+    }
+
+    #[test]
+    fn choices_read_as_a_list() {
+        assert_eq!(either(&["A"]), "A");
+        assert_eq!(either(&["A", "B", "C"]), "A, B or C");
+    }
+
+    #[test]
+    fn the_block_error_says_where_and_what_it_uses() {
+        assert_eq!(
+            unparseable(12, 4, Some("3 minutes ago")),
+            "config.json doesn't parse (line 12, column 4). Using the values from 3 minutes \
+             ago; changes can't be saved until it's fixed."
+        );
+    }
+}

@@ -37,7 +37,7 @@ use std::time::{Duration, Instant};
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_protocol::WatchProblem;
-use notify::event::{AccessKind, AccessMode};
+use notify::event::{AccessKind, AccessMode, ModifyKind};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 use tokio::sync::watch;
 
@@ -65,6 +65,9 @@ pub(crate) struct Batch {
     pub(crate) refs: bool,
     /// Events were lost; work everything out again.
     pub(crate) rescan: bool,
+    /// A file or folder appeared, went or was renamed in a folder git
+    /// doesn't ignore, an ignored one too: All files lists again.
+    pub(crate) entries: bool,
     /// A directory that appeared couldn't be watched.
     pub(crate) problem: Option<WatchProblem>,
 }
@@ -74,6 +77,7 @@ impl Batch {
     pub(crate) fn merge(&mut self, other: Self) {
         self.refs |= other.refs;
         self.rescan |= other.rescan;
+        self.entries |= other.entries;
         self.problem = other.problem.or(self.problem);
         for path in other.paths {
             self.add(path);
@@ -423,20 +427,23 @@ impl Router {
         let registry = Arc::clone(&self.registry);
         let mut registry = lock(&registry);
         let mut refs = HashSet::new();
-        let mut seen: HashMap<WorkspaceId, Vec<PathBuf>> = HashMap::new();
-        for path in round.iter().flat_map(|event| &event.paths) {
-            if *path == self.config {
-                self.touch(Key::Config, now);
-            }
-            refs.extend(
-                registry
-                    .workspaces
-                    .iter()
-                    .filter(|(_, registration)| registration.is_ref(path))
-                    .map(|(id, _)| *id),
-            );
-            if let Some((workspace, relative)) = registry.owner(path) {
-                seen.entry(workspace).or_default().push(relative);
+        let mut seen: HashMap<WorkspaceId, Vec<(PathBuf, bool)>> = HashMap::new();
+        for event in round {
+            let moved = moves_entries(event.kind);
+            for path in &event.paths {
+                if *path == self.config {
+                    self.touch(Key::Config, now);
+                }
+                refs.extend(
+                    registry
+                        .workspaces
+                        .iter()
+                        .filter(|(_, registration)| registration.is_ref(path))
+                        .map(|(id, _)| *id),
+                );
+                if let Some((workspace, relative)) = registry.owner(path) {
+                    seen.entry(workspace).or_default().push((relative, moved));
+                }
             }
         }
         if lost {
@@ -453,13 +460,15 @@ impl Router {
         }
     }
 
-    /// Takes in `paths` that changed in `workspace`'s worktree: drops what
-    /// git ignores and watches directories that appeared.
+    /// Takes in `paths` that changed in `workspace`'s worktree, each with
+    /// whether its event can mean it appeared, went or was renamed: drops
+    /// what git ignores, notes entries that moved in a folder it doesn't,
+    /// and watches directories that appeared.
     fn seen(
         &mut self,
         registry: &mut Registry,
         workspace: WorkspaceId,
-        paths: Vec<PathBuf>,
+        paths: Vec<(PathBuf, bool)>,
         now: Instant,
     ) {
         let Some(registration) = registry.workspaces.get(&workspace) else {
@@ -467,18 +476,30 @@ impl Router {
         };
         let worktree = registration.worktree.clone();
         let generation = registration.generation;
-        let (kept, directories) = {
+        let (kept, entries, directories) = {
             let repo = self.repo(workspace, generation, &worktree);
-            let mut ignores = repo.and_then(|repo| Ignores::new(repo).ok());
+            let mut rules = repo.and_then(|repo| Ignores::new(repo).ok());
+            let mut ignored = |path: &Path, is_dir: bool| {
+                rules
+                    .as_mut()
+                    .is_some_and(|rules| rules.ignores(path, is_dir))
+            };
             let mut kept = Vec::new();
+            let mut entries = false;
             let mut directories = Vec::new();
-            for path in paths {
+            for (path, moved) in paths {
                 let full = worktree.join(&path);
                 let is_dir = fs::symlink_metadata(&full).is_ok_and(|meta| meta.is_dir());
-                if ignores
-                    .as_mut()
-                    .is_some_and(|ignores| ignores.ignores(&path, is_dir))
-                {
+                let skipped = ignored(&path, is_dir);
+                // An ignored entry counts where Linux watches: in the root
+                // or a folder git doesn't ignore, as macOS hears deeper.
+                if moved && !entries {
+                    entries = !skipped
+                        || path.parent().is_none_or(|parent| {
+                            parent.as_os_str().is_empty() || !ignored(parent, true)
+                        });
+                }
+                if skipped {
                     continue;
                 }
                 if is_dir {
@@ -486,7 +507,11 @@ impl Router {
                 }
                 kept.push(path);
             }
-            (kept, platform::created(repo, &worktree, &directories))
+            (
+                kept,
+                entries,
+                platform::created(repo, &worktree, &directories),
+            )
         };
         let problem = match registry.workspaces.get_mut(&workspace) {
             Some(registration) if !directories.is_empty() => {
@@ -494,10 +519,11 @@ impl Router {
             }
             _ => None,
         };
-        if kept.is_empty() && problem.is_none() {
+        if kept.is_empty() && !entries && problem.is_none() {
             return;
         }
         let batch = &mut self.touch(Key::Workspace(workspace), now).batch;
+        batch.entries |= entries;
         batch.problem = problem.or(batch.problem);
         for path in kept {
             batch.add(path);
@@ -572,6 +598,18 @@ impl Router {
                 .is_some_and(|registration| registration.generation == *generation)
         });
     }
+}
+
+/// Whether an event of `kind` can mean an entry appeared, went or was
+/// renamed: an edit doesn't.
+const fn moves_entries(kind: EventKind) -> bool {
+    matches!(
+        kind,
+        EventKind::Any
+            | EventKind::Create(_)
+            | EventKind::Remove(_)
+            | EventKind::Modify(ModifyKind::Name(_))
+    )
 }
 
 /// The event, if it can mean a change: reads don't.
@@ -656,6 +694,30 @@ mod tests {
 
         let batch = naming(&batches, "a.txt");
         assert!(!batch.refs && !batch.rescan);
+    }
+
+    #[test]
+    fn a_new_file_moves_the_entries() {
+        let repo = repo("bach");
+        let watching = watching();
+        let batches = open(&watching.watch, workspace(1), &repo.git);
+
+        fs::write(repo.git.worktree.join("new.txt"), "new\n").unwrap();
+
+        assert!(naming(&batches, "new.txt").entries);
+    }
+
+    #[test]
+    fn an_ignored_folder_appearing_moves_the_entries_but_names_nothing() {
+        let repo = repo("bach");
+        let watching = watching();
+        let batches = open(&watching.watch, workspace(1), &repo.git);
+
+        fs::create_dir(repo.git.worktree.join("target")).unwrap();
+
+        let batch = batches.recv_timeout(WITHIN).expect("no batch came");
+        assert!(batch.entries);
+        assert!(batch.paths.is_empty(), "git ignores it: {:?}", batch.paths);
     }
 
     #[test]

@@ -235,16 +235,11 @@ pub(crate) fn subtle(button: Button, cx: &App) -> Div {
         .child(button.ghost().text_color(cx.theme().muted_foreground))
 }
 
-/// How much of the ink the neutral primary keeps under the pointer, and
-/// pressed (shadcn's `bg-primary/90`).
-const PRIMARY_HOVER: f32 = 0.9;
-const PRIMARY_PRESSED: f32 = 0.8;
-
 /// `button` as the primary on a tinted band or banner, the PR band's and
 /// the Missing banner's: neutral, never the accent, so no blue sits on a
-/// tint. The ink fills it under a label in the surface's colour (Ensemblr
-/// 0.2's shadcn primary), lighter under the pointer; while it can't act,
-/// it takes the shared off look ([`ensemblr_ui::state::disabled_primary`]).
+/// tint ([`ensemblr_ui::state::neutral_primary_fills`]); while it can't
+/// act, it takes the shared off look
+/// ([`ensemblr_ui::state::disabled_primary`]).
 pub(crate) fn neutral_primary(button: Button, on: bool, cx: &App) -> Button {
     if !on {
         let (fill, ink) = ensemblr_ui::state::disabled_primary(cx);
@@ -254,19 +249,18 @@ pub(crate) fn neutral_primary(button: Button, on: bool, cx: &App) -> Button {
             .border_color(fill)
             .text_color(ink);
     }
-    let theme = cx.theme();
-    let (fill, ink) = (theme.foreground, theme.background);
+    let fills = ensemblr_ui::state::neutral_primary_fills(cx);
     // A custom variant fills at a fifth of its colour: the fill is set on
     // the button itself, as `chrome::raised` sets its own.
     button
         .custom(
             ButtonCustomVariant::new(cx)
-                .color(fill)
-                .foreground(ink)
-                .hover(fill.opacity(PRIMARY_HOVER))
-                .active(fill.opacity(PRIMARY_PRESSED)),
+                .color(fills.rest)
+                .foreground(fills.ink)
+                .hover(fills.hover)
+                .active(fills.pressed),
         )
-        .bg(fill)
+        .bg(fills.rest)
 }
 
 /// How much of the failed hue a failure banner's edge keeps.

@@ -16,11 +16,14 @@
 //! - `popup`: the `@` search (after 80 ms, stale answers dropped), `/`
 //!   and `#`;
 //! - `send`: Send, Send now and Queue, Stop, a draft tab's first message,
-//!   a refusal given back, the recoveries, the queue's strip, the model
-//!   and thinking picker.
+//!   a refusal given back, the recoveries;
+//! - `queue`: the queue's strip;
+//! - `model_pick`: the model and thinking picker.
 
 mod attach;
+mod model_pick;
 mod popup;
+mod queue;
 mod send;
 
 use std::collections::HashMap;

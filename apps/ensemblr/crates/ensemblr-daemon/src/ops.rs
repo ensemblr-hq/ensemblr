@@ -35,16 +35,11 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::Settings(_)
         | Request::ListBranches { .. }
         | Request::ListPullRequests { .. } => Err(Failure::Unsupported),
-        Request::ListProjects => Ok(projects::list(shared)),
-        Request::AddProject { path } => projects::add(shared, path).await,
-        Request::CloneProject {
-            repository,
-            destination,
-        } => projects::clone(shared, repository, destination, &|_| {}).await,
-        Request::RemoveProject { project } => projects::remove(shared, project),
-        Request::SetPersonalSetting { project, setting } => {
-            projects::set_personal(shared, project, setting)
-        }
+        request @ (Request::ListProjects
+        | Request::AddProject { .. }
+        | Request::CloneProject { .. }
+        | Request::RemoveProject { .. }
+        | Request::SetPersonalSetting { .. }) => project(shared, request).await,
         Request::ListWorkspaces { project, archived } => {
             Ok(workspaces::list(shared, project, archived))
         }
@@ -101,6 +96,24 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::SetBranchName { .. }
         | Request::Metrics
         | Request::ChatTab(_)) => sessions::handle(shared, request).await,
+    }
+}
+
+/// The answer to a request about Projects: [`handle`] routes them here, so
+/// it stays within rust-doctor's complexity.
+async fn project(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
+    match request {
+        Request::ListProjects => Ok(projects::list(shared)),
+        Request::AddProject { path } => projects::add(shared, path).await,
+        Request::CloneProject {
+            repository,
+            destination,
+        } => projects::clone(shared, repository, destination, &|_| {}).await,
+        Request::RemoveProject { project } => projects::remove(shared, project),
+        Request::SetPersonalSetting { project, setting } => {
+            projects::set_personal(shared, project, setting)
+        }
+        _ => Err(Failure::Unsupported),
     }
 }
 

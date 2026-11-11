@@ -1,8 +1,9 @@
 //! Builder C: the review side of the Main window (plan §3.1): the shown
 //! Workspace's Changes and Review feeds, its Checks feed while that tab
-//! shows, each Workspace's panel tab and source, the code surface's
-//! app-wide toggles, the pull request's title and description as the user
-//! writes them, and the document the code surface's commands act on.
+//! shows and its files feed while All files does, each Workspace's panel
+//! tab and source, the code surface's app-wide toggles, the pull request's
+//! title and description as the user writes them, and the document the
+//! code surface's commands act on.
 //!
 //! Two seams meet phase 8, which builds the chat tabs and the composer in
 //! the same wave, and the orchestrator joins them at the wave-3 merge:
@@ -189,6 +190,7 @@ pub(crate) struct Shown {
 #[derive(Default)]
 struct Follows {
     changes: Option<(DiffSource, Task<()>)>,
+    files: Option<Task<()>>,
     review: Option<Task<()>>,
     checks: Option<Task<()>>,
 }
@@ -457,7 +459,7 @@ impl ReviewState {
     }
 
     /// Whether [`Self::reconcile`] would change anything: the Workspace
-    /// shown, or a feed to start or stop, or All files to list.
+    /// shown, or a feed to start or stop.
     fn wants_reconcile(&self, cx: &App) -> bool {
         let workspace = Self::shown_workspace(self.app.read(cx));
         if workspace != self.shown.workspace {
@@ -474,7 +476,7 @@ impl ReviewState {
                 .is_some_and(|(followed, _)| *followed == view.source)
                 || self.follows.review.is_none()
                 || self.follows.checks.is_none()
-                || (view.tab == PanelTab::AllFiles && !view.tree.has(None))
+                || (view.tab == PanelTab::AllFiles) != self.follows.files.is_some()
         };
         self.views
             .get(&workspace)
@@ -506,20 +508,15 @@ impl ReviewState {
         // end while the panel is closed: Checks follows while a Workspace
         // shows.
         self.follow_checks(workspace, true, cx);
-        if view.tab == PanelTab::AllFiles && !view.tree.has(None) {
-            self.list_directory(workspace, None, 0, cx);
-        }
+        // All files follows the worktree's entries while it shows, so it
+        // lists again when it shows and whenever one appears or goes.
+        self.follow_files(workspace, view.tab == PanelTab::AllFiles, cx);
     }
 
     /// Takes in a change list, from the feed or a fixture.
     pub(crate) fn receive_changes(&mut self, list: ChangeList, cx: &mut Context<'_, Self>) {
-        let refresh = self.view().tab == PanelTab::AllFiles;
         self.shown.changes = Some(list);
         self.shown.revision += 1;
-        if refresh && let Some(workspace) = self.shown.workspace {
-            // The worktree changed: what All files lists may have too.
-            self.relist(workspace, cx);
-        }
         cx.notify();
     }
 

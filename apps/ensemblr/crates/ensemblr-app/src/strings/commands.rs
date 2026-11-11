@@ -153,6 +153,20 @@ const fn column_label(column: BoardColumn) -> &'static str {
 /// Why a command is disabled, for its tooltip and the palette.
 pub(crate) const fn reason(reason: DisabledReason) -> &'static str {
     match reason {
+        DisabledReason::SubAgent => super::chat::sub_agent::NO_COMPOSER,
+        DisabledReason::Terminal(reason) => super::terminals::reason(reason),
+        DisabledReason::Review(reason) => super::review::reason(reason),
+        DisabledReason::Sync(why) => super::sync::reason(why),
+        DisabledReason::Integrations(why) => super::integrations::reason(why),
+        DisabledReason::Busy(busy) => super::work_state::waits(busy),
+        plain => plain_reason(plain),
+    }
+}
+
+/// The words of a reason whose words live here; [`reason`] sends the rest to
+/// their own modules, so each match stays within rust-doctor's complexity.
+const fn plain_reason(plain: DisabledReason) -> &'static str {
+    match plain {
         DisabledReason::Disconnected => "Ensemblr isn't connected to its daemon.",
         DisabledReason::NothingSelected => "Select a Workspace first.",
         DisabledReason::NoWindow => "Open the Ensemblr window first.",
@@ -164,14 +178,11 @@ pub(crate) const fn reason(reason: DisabledReason) -> &'static str {
         DisabledReason::NoChatTabs => "Works in a Workspace's Chat tabs.",
         DisabledReason::NoTurn => "No turn is running in this tab.",
         DisabledReason::NoClosedTab => "No tab was closed in this Workspace.",
-        DisabledReason::SubAgent => super::chat::sub_agent::NO_COMPOSER,
-        DisabledReason::Terminal(reason) => super::terminals::reason(reason),
-        DisabledReason::Review(reason) => super::review::reason(reason),
-        DisabledReason::Sync(why) => super::sync::reason(why),
-        DisabledReason::Integrations(why) => super::integrations::reason(why),
         DisabledReason::NoPlan => "No plan is waiting for review in this tab.",
         DisabledReason::TurnsRunning => "Wait for this Workspace's agents to finish.",
-        DisabledReason::Busy(busy) => super::work_state::waits(busy),
+        // `reason` never sends these here; asking it again keeps every
+        // reason right whoever calls.
+        other => reason(other),
     }
 }
 

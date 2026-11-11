@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 /// The version of the protocol this crate implements. Any change to a
 /// message after the handshake changes it. The daemon accepts only a client
 /// on the same version; both ship together (ADR 0105).
-pub const PROTOCOL_VERSION: u32 = 16;
+pub const PROTOCOL_VERSION: u32 = 17;
 
 /// How long either side waits for the other's half of the handshake.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);

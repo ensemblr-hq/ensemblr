@@ -9,7 +9,7 @@
 //! [`subscribe`]; the daemon tells it what happens through the hooks
 //! below. The phase 10 contracts say which Builder owns each file:
 //!
-//! - this file, `feeds` (the three subscriptions, latest value per frame),
+//! - this file, `feeds` (the four subscriptions, latest value per frame),
 //!   `records` (each Workspace's [`ReviewState`], folded from the log) and
 //!   `run` (starting `git` and `gh`): step 0's;
 //! - `changes` and anything it declares: Builder A (change lists, diffs,
@@ -32,13 +32,16 @@ use std::sync::Arc;
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::timeline::EntryKind;
-use ensemblr_protocol::{Failure, RequestId, Response, ReviewRequest};
+use ensemblr_protocol::{
+    Failure, RequestId, Response, ReviewRequest, ReviewResponse, ReviewUpdate,
+};
 
 use crate::config::Config;
 use crate::outbox::{ConnectionId, Subscriber};
 use crate::shared::Shared;
 use crate::stats::Stats;
 use crate::watch::Batch;
+use crate::workspaces;
 
 // Continue (ADR 0156) reads the merged pull request and leaves it behind.
 pub(crate) use github::{last_pr, left_branch};
@@ -84,7 +87,7 @@ CREATE TABLE repo_github (
 /// What review keeps while the daemon runs.
 #[derive(Debug)]
 pub(crate) struct Review {
-    /// The three subscriptions.
+    /// The four subscriptions.
     pub(crate) feeds: feeds::Feeds,
     /// Each Workspace's review, folded from the log.
     pub(crate) records: records::Records,
@@ -121,6 +124,7 @@ pub(crate) async fn handle(
     match request {
         // The connection sends these to `subscribe`.
         ReviewRequest::SubscribeChanges { .. }
+        | ReviewRequest::SubscribeFiles { .. }
         | ReviewRequest::SubscribeReview { .. }
         | ReviewRequest::SubscribeChecks { .. } => Err(Failure::Unsupported),
         request @ (ReviewRequest::ListCommits { .. }
@@ -152,7 +156,7 @@ pub(crate) async fn handle(
     }
 }
 
-/// Opens one of the three subscriptions: the value as it is now, and the
+/// Opens one of the four subscriptions: the value as it is now, and the
 /// latest per frame after it through `feeds::Feeds`.
 pub(crate) async fn subscribe(
     shared: &Arc<Shared>,
@@ -162,6 +166,14 @@ pub(crate) async fn subscribe(
     let opened = match request {
         ReviewRequest::SubscribeChanges { workspace, source } => {
             changes::subscribe(shared, workspace, source, subscriber).await?
+        }
+        ReviewRequest::SubscribeFiles { workspace } => {
+            workspaces::git(shared, workspace)?;
+            shared
+                .review
+                .feeds
+                .follow(feeds::Topic::Files(workspace), subscriber);
+            ReviewResponse::FilesSubscribed
         }
         ReviewRequest::SubscribeReview { workspace } => {
             comments::subscribe(shared, workspace, subscriber).await?
@@ -202,14 +214,20 @@ pub(crate) fn stopping(shared: &Shared) {
 }
 
 /// `workspace`'s worker saw `batch` and worked its changes out (`stats`,
-/// while it is watched): Changes subscribers, relocation, the PR
-/// monitor's push trigger and the Checks feed hear of it.
+/// while it is watched): All files and Changes subscribers, relocation,
+/// the PR monitor's push trigger and the Checks feed hear of it.
 pub(crate) fn worktree_changed(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     stats: Option<&Stats>,
     batch: &Batch,
 ) {
+    if batch.entries || batch.rescan {
+        shared
+            .review
+            .feeds
+            .put(feeds::Topic::Files(workspace), ReviewUpdate::Files);
+    }
     changes::observe(shared, workspace, stats, batch);
     comments::observe(shared, workspace, batch);
     github::observe(shared, workspace, batch);

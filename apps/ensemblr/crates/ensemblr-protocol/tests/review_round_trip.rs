@@ -230,6 +230,7 @@ const fn request_tag(request: &ReviewRequest) -> &'static str {
         ReviewRequest::PreviewDiscard { .. } => "preview_discard",
         ReviewRequest::Discard { .. } => "discard",
         ReviewRequest::ListDirectory { .. } => "list_directory",
+        ReviewRequest::SubscribeFiles { .. } => "subscribe_files",
         ReviewRequest::ListConflicts { .. } => "list_conflicts",
         ReviewRequest::ReadConflict { .. } => "read_conflict",
         ReviewRequest::SubscribeReview { .. } => "subscribe_review",
@@ -310,6 +311,7 @@ fn every_review_request_reads_back_as_it_was_written() {
                 offset: 500,
                 limit: 500,
             },
+            ReviewRequest::SubscribeFiles { workspace },
             ReviewRequest::ListConflicts { workspace },
             ReviewRequest::ReadConflict {
                 workspace,
@@ -397,6 +399,7 @@ fn every_review_request_reads_back_as_it_was_written() {
 fn a_subscription_request_says_so() {
     let workspace = workspace();
     assert!(ReviewRequest::SubscribeChecks { workspace }.subscribes());
+    assert!(ReviewRequest::SubscribeFiles { workspace }.subscribes());
     assert!(!ReviewRequest::Push { workspace }.subscribes());
 }
 
@@ -410,6 +413,7 @@ const fn response_tag(response: &ReviewResponse) -> &'static str {
         ReviewResponse::DiscardPreview { .. } => "discard_preview",
         ReviewResponse::Discarded { .. } => "discarded",
         ReviewResponse::Directory { .. } => "directory",
+        ReviewResponse::FilesSubscribed => "files_subscribed",
         ReviewResponse::Conflicts { .. } => "conflicts",
         ReviewResponse::Conflict { .. } => "conflict",
         ReviewResponse::ReviewSubscribed { .. } => "review_subscribed",
@@ -530,6 +534,7 @@ fn every_review_response_reads_back_as_it_was_written() {
                     more: 12,
                 },
             },
+            ReviewResponse::FilesSubscribed,
             ReviewResponse::Conflicts {
                 conflicts: ConflictList {
                     against_base: vec![path()],
@@ -603,6 +608,7 @@ fn every_review_response_reads_back_as_it_was_written() {
 const fn update_tag(update: &ReviewUpdate) -> &'static str {
     match update {
         ReviewUpdate::Changes { .. } => "changes",
+        ReviewUpdate::Files => "files",
         ReviewUpdate::Review { .. } => "review",
         ReviewUpdate::Checks { .. } => "checks",
     }
@@ -615,6 +621,7 @@ fn every_review_update_reads_back_as_it_was_written() {
             ReviewUpdate::Changes {
                 list: change_list(),
             },
+            ReviewUpdate::Files,
             ReviewUpdate::Review {
                 view: Box::default(),
             },

@@ -196,7 +196,7 @@ pub fn file(name: &str) -> FileIcon {
         .char_indices()
         .skip(1)
         .filter(|(_, c)| *c == '.')
-        .find_map(|(at, _)| find(EXTENSIONS, &name[at + 1..]));
+        .find_map(|(at, _)| name.get(at + 1..).and_then(|rest| find(EXTENSIONS, rest)));
     if let Some(icon) = extension {
         return icon;
     }

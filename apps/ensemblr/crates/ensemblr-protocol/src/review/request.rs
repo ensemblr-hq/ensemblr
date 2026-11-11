@@ -102,6 +102,14 @@ pub enum ReviewRequest {
         /// The most to list, at most 500.
         limit: u32,
     },
+    /// Follow the worktree's files and folders → `files_subscribed`, then
+    /// a `files` update whenever one appears, goes or is renamed outside
+    /// the folders git ignores, so All files lists again. The app holds it
+    /// only while All files shows.
+    SubscribeFiles {
+        /// The Workspace.
+        workspace: WorkspaceId,
+    },
     /// The Workspace's conflicts → `conflicts`.
     ListConflicts {
         /// The Workspace.
@@ -260,6 +268,7 @@ impl ReviewRequest {
         matches!(
             self,
             Self::SubscribeChanges { .. }
+                | Self::SubscribeFiles { .. }
                 | Self::SubscribeReview { .. }
                 | Self::SubscribeChecks { .. }
         )
