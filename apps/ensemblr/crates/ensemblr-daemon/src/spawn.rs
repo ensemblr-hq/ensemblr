@@ -17,7 +17,7 @@ use std::process::Stdio;
 use ensemblr_core::env::is_inherited_ensemblr;
 use tokio::process::Command;
 
-use crate::config::Config;
+use crate::config::{Config, EnvChanges};
 
 /// What every child gets so that it never prompts or decorates its output.
 /// The terminals' environment takes them out again.
@@ -76,11 +76,10 @@ pub(crate) fn command(config: &Config, program: impl AsRef<OsStr>) -> Command {
 /// socket counts from the next start.
 pub(crate) async fn adopt_login_agent(config: &Config) {
     let agent = ssh_agent(&ensemblr_harness::user_login_environment().await);
-    match agent.first() {
-        Some((_, Some(socket))) => {
-            tracing::info!(socket = %socket.display(), "git and gh use the login shell's SSH agent");
-        }
-        _ => tracing::info!("the login shell names no SSH agent; git and gh keep the daemon's"),
+    if let Some((_, Some(socket))) = agent.first() {
+        tracing::info!(socket = %socket.display(), "git and gh use the login shell's SSH agent");
+    } else {
+        tracing::info!("the login shell names no SSH agent; git and gh keep the daemon's");
     }
     let _first = config.ssh_agent.set(agent);
 }
@@ -88,7 +87,7 @@ pub(crate) async fn adopt_login_agent(config: &Config) {
 /// The SSH agent `environment` names, as variables to set or remove so that
 /// the socket and the process never disagree; nothing when it names no
 /// socket.
-fn ssh_agent(environment: &[(OsString, OsString)]) -> Vec<(OsString, Option<OsString>)> {
+fn ssh_agent(environment: &[(OsString, OsString)]) -> EnvChanges {
     let value = |wanted: &str| {
         environment
             .iter()
@@ -141,7 +140,7 @@ mod tests {
     use ensemblr_core::paths::Places;
 
     use super::{command, script, ssh_agent};
-    use crate::config::Config;
+    use crate::config::{Config, EnvChanges};
 
     fn config() -> Config {
         Config {
@@ -196,8 +195,8 @@ mod tests {
             ("SSH_AGENT_PID".into(), "42".into()),
         ];
 
-        assert!(ssh_agent(&environment).is_empty());
-        assert!(ssh_agent(&[]).is_empty());
+        assert_eq!(ssh_agent(&environment), EnvChanges::new());
+        assert_eq!(ssh_agent(&[]), EnvChanges::new());
     }
 
     #[tokio::test]
