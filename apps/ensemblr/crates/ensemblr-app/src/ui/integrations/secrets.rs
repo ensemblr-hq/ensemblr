@@ -4,6 +4,7 @@ use ensemblr_client::integrations::{InfisicalProblem, KeyringState};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{alert, alert_of, group, note, row, section};
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -104,24 +105,40 @@ pub(crate) fn show_repo_secrets(
 }
 
 /// Above a Workspace's composer: what went wrong with its Secrets at its
-/// last launch, and the Project's Secrets, where it is fixed.
+/// last launch, the Project's Secrets, where it is fixed, and a × that
+/// hides it in this Workspace until the app starts again.
 pub(crate) fn workspace_notice(
     composer: &Entity<crate::state::chat::composer::ComposerState>,
     notice: String,
     cx: &App,
 ) -> AnyElement {
     let state = composer.read(cx);
-    let app = state.app().clone();
+    let (app, workspace) = (state.app().clone(), state.workspace());
     let project = app
         .read(cx)
         .store()
-        .workspace(state.workspace())
+        .workspace(workspace)
         .map(|workspace| workspace.project);
     let fix = Button::new("workspace-secrets-fix")
         .ghost()
         .dense()
         .label(words::OPEN_SECRETS)
-        .on_click(move |_, _, cx| show_repo_secrets(&app, project, cx));
+        .on_click({
+            let app = app.clone();
+            move |_, _, cx| show_repo_secrets(&app, project, cx)
+        });
+    let hide = Button::new("workspace-secrets-hide")
+        .ghost()
+        .dense()
+        .icon(IconName::Close)
+        .tip(words::HIDE_NOTICE)
+        .probe("workspace-secrets-hide")
+        .on_click(move |_, _, cx| {
+            app.update(cx, |app, cx| {
+                app.dismiss_secrets_notice(workspace);
+                cx.notify();
+            });
+        });
     alert_of(
         IconName::Info,
         cx.theme().warning,
@@ -132,7 +149,7 @@ pub(crate) fn workspace_notice(
             .gap_3()
             .child(div().min_w_0().child(notice))
             // Overhangs the text's line, so the icon stays level with it.
-            .child(div().my_neg_1().child(fix)),
+            .child(h_flex().flex_none().my_neg_1().child(fix).child(hide)),
         cx,
     )
 }
