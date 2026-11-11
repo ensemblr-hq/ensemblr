@@ -19,6 +19,12 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-11 · Seven UI fixes: marks, title band, dock, previews (TSC-312)
+- **Decision:** A merged pull request's mark is purple and a conflict has its own merge conflict icon (ADR 0165); a failing check keeps the crossed circle. Open in takes the PR band's corner radius, not the other way round. Closing a Workspace's last Shell closes the dock, whether from its tab, a command or `exit`. A Markdown preview of up to 800 lines scrolls its top and bottom room with the text; a longer one keeps the old virtualized list and its fixed room. A picture zooms with ⌘ or Ctrl and the wheel, or a pinch, up to 8× its fitted size; a drag or a plain scroll pans it once zoomed, and a double click fits it again.
+- **Why:** the owner asked for each fix but left these details open. The band's radius is the larger one and keeps the corners inside it right. Laying out a whole long Markdown file on every scroll frame would risk the frame budget, and GPUI's text view keeps its padding outside the list it virtualizes. `exit` ends the last Shell as surely as its ×.
+- **How to undo:** `ensemblr-ui`'s `status_mark` (`Tone::Merged`, `Shape::Conflict`) and `ensemblr-app`'s `model::workspace_mark`; `ui::open_in` and `ui::review::pr_band::corner`; `model::dock::last_shell_closed` and `state::dock`; `ui::review::markdown_preview` (`WHOLE_UP_TO`); `model::review::zoom` and `ui::review::code_surface::picture`. About an hour each.
+- **ADR:** 0165.
+
 ### 2026-11-11 · Codex's `/` lists its skills, and `/<skill>` loads one
 - **Decision:** a Codex session's slash commands are the enabled skills `skills/list` returns for its directory, each name once, read by the catalogue's probe and again at each session's start. A message line that starts with `/<name>` of one adds a `skill` input to `turn/start` or `turn/steer`; the text goes as typed. Codex's TUI commands (`/compact`, `/review`) aren't listed.
 - **Why:** a new chat with Codex said "This agent hasn't listed any slash commands" while Claude Code's listed the same user's skills. The previous entry made a draft ask the daemon, but Codex's driver listed nothing at all. Skills are what Codex 0.167's app-server can list and load from a message; its TUI commands each need their own request and daemon handling.
