@@ -107,6 +107,7 @@ impl CodexBackend {
             Err(Step::Failed(error)) => return Err(error),
             Err(Step::Exited(why)) => return Err(exited(session, why).await),
         }
+        list_skills(&mut session, &settings.working_directory).await;
         let options = std::mem::take(&mut session.options);
         if let Err(error) = session.stop().await {
             tracing::debug!(%error, "the probe's codex didn't stop cleanly");
@@ -405,6 +406,21 @@ async fn handshake(session: &mut CodexSession) -> Result<(), Step> {
     Ok(())
 }
 
+/// Lists the skills Codex offers in `directory` as the session's slash
+/// commands, for the translator to load the one a message names. A Codex
+/// that can't list them still runs, with none.
+async fn list_skills(session: &mut CodexSession, directory: &Path) {
+    let params = json!({"cwds": [directory.to_string_lossy()]});
+    match session.call("skills/list", params, REQUEST_TIMEOUT).await {
+        Ok(answer) => {
+            let skills = options::skills(&answer);
+            session.options.commands = skills.iter().map(options::Skill::command).collect();
+            session.translator.set_skills(skills);
+        }
+        Err(error) => tracing::warn!(%error, "couldn't list Codex's skills"),
+    }
+}
+
 /// Starts, resumes or forks the session's thread, which names the
 /// session.
 async fn open_thread(
@@ -424,6 +440,8 @@ async fn open_thread(
             tracing::warn!(%error, "Codex didn't take Concierge's Skills; going ahead without them");
         }
     }
+    // After the extra root, so its Skills are among the commands.
+    list_skills(session, &settings.working_directory).await;
     let params = opening.params(settings, mcp_servers);
     let answer = match session.call(opening.method(), params, THREAD_TIMEOUT).await {
         Ok(answer) => answer,
@@ -867,7 +885,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_probe_lists_codexs_models_and_defaults_without_starting_a_thread() {
+    async fn the_probe_lists_codexs_models_defaults_and_skills_without_starting_a_thread() {
         let directory = tempfile::tempdir().unwrap();
         let program = directory.path().join("codex");
         let script = r#"#!/bin/sh
@@ -880,6 +898,7 @@ while IFS= read -r line; do
 	case "$method" in
 	account/read) result='{"account":{"type":"chatgpt"}}' ;;
 	model/list) result='{"data":[{"id":"gpt-sol","displayName":"Sol","isDefault":true,"defaultReasoningEffort":"high","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}]}]}' ;;
+	skills/list) result='{"data":[{"cwd":"/w","errors":[],"skills":[{"name":"review","path":"/w/review/SKILL.md","enabled":true,"scope":"repo","description":"Reviews"}]}]}' ;;
 	*) result='{}' ;;
 	esac
 	printf '{"id":%s,"result":%s}\n' "$id" "$result"
@@ -892,6 +911,8 @@ done
         let offered = backend.offered(directory.path()).await.unwrap();
 
         assert_eq!(default_model(&offered.models), Some("gpt-sol"));
+        let commands: Vec<&str> = offered.commands.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(commands, ["review"]);
         assert_eq!(offered.models[0].default_level(), Some(ThinkingLevel::High));
         let args = fs::read_to_string(directory.path().join("args")).unwrap();
         assert_eq!(args.trim(), "app-server");

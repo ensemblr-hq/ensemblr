@@ -1,9 +1,11 @@
 //! What Codex offers and reports, as Claude Code's shapes: its models from
-//! `model/list`, and its MCP servers from `mcpServerStatus/list`.
+//! `model/list`, its skills from `skills/list`, which the composer offers
+//! as slash commands, and its MCP servers from `mcpServerStatus/list`.
 
 use ensemblr_base::ThinkingLevel;
 use ensemblr_harness::{
     McpServerConfig, McpServerState, McpServerStatus, McpTool, ModelOption, SessionOptions,
+    SlashCommand,
 };
 use serde_json::{Map, Value};
 
@@ -15,7 +17,7 @@ const EFFORT_LEVELS_KEY: &str = "supportedEffortLevels";
 /// The models in `model/list`'s answer that aren't hidden, and which of
 /// them is Codex's default. Their efforts are the ones Concierge has a
 /// [`ThinkingLevel`] for; `ultra`, `minimal` and `none` are left out.
-/// Codex has no slash commands to list.
+/// Its commands come later, from [`skills`].
 ///
 /// shortcut: only the first page is read; follow `nextCursor` if Codex
 /// ever lists more models than fit one.
@@ -65,6 +67,65 @@ pub(crate) fn models(answer: &Value) -> (SessionOptions, Option<String>) {
         commands: Vec::new(),
     };
     (options, default)
+}
+
+/// A skill Codex can load into a turn: what `/<name>` runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Skill {
+    pub(crate) name: String,
+    /// Its `SKILL.md`, which a turn's `skill` input names.
+    pub(crate) path: String,
+    description: String,
+}
+
+impl Skill {
+    /// The skill as the composer lists it.
+    pub(crate) fn command(&self) -> SlashCommand {
+        SlashCommand {
+            name: self.name.clone(),
+            description: self.description.clone(),
+            argument_hint: String::new(),
+            terminal_only: false,
+        }
+    }
+}
+
+/// The enabled skills in `skills/list`'s answer, each name once: the first
+/// Codex lists, which is the nearest scope's (a repository's before the
+/// user's). Each says what it does in its shortest words.
+pub(crate) fn skills(answer: &Value) -> Vec<Skill> {
+    let listed = answer
+        .get("data")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.get("skills").and_then(Value::as_array))
+        .flatten();
+    let mut skills: Vec<Skill> = Vec::new();
+    for skill in listed {
+        let (Some(name), Some(path)) = (text(skill, "name"), text(skill, "path")) else {
+            continue;
+        };
+        let enabled = skill.get("enabled").and_then(Value::as_bool) != Some(false);
+        if !enabled || skills.iter().any(|known| known.name == name) {
+            continue;
+        }
+        let said = |value: Option<&Value>, key| {
+            value
+                .and_then(|value| text(value, key))
+                .filter(|said| !said.trim().is_empty())
+        };
+        let description = said(skill.get("interface"), "shortDescription")
+            .or_else(|| said(Some(skill), "shortDescription"))
+            .or_else(|| said(Some(skill), "description"))
+            .unwrap_or_default();
+        skills.push(Skill {
+            name,
+            path,
+            description,
+        });
+    }
+    skills
 }
 
 /// The servers in `mcpServerStatus/list`'s answer, in its order, with
@@ -149,7 +210,31 @@ mod tests {
     use ensemblr_harness::{McpServerConfig, McpServerState};
     use serde_json::json;
 
-    use super::{mcp_status, models};
+    use super::{mcp_status, models, skills};
+
+    #[test]
+    fn skills_are_listed_once_each_in_their_shortest_words() {
+        let answer = json!({"data": [{"cwd": "/repo", "errors": [], "skills": [
+            {"name": "review", "path": "/repo/.agents/skills/review/SKILL.md", "enabled": true,
+             "scope": "repo", "description": "Reviews the diff in detail",
+             "interface": {"shortDescription": "Reviews the diff"}},
+            {"name": "review", "path": "/home/.codex/skills/review/SKILL.md", "enabled": true,
+             "scope": "user", "description": "Another review"},
+            {"name": "off", "path": "/home/.codex/skills/off/SKILL.md", "enabled": false,
+             "scope": "user", "description": "Turned off"},
+            {"name": "plan", "path": "/home/.codex/skills/plan/SKILL.md", "enabled": true,
+             "scope": "user", "shortDescription": "", "description": "Plans the work"},
+        ]}]});
+
+        let skills = skills(&answer);
+
+        let names: Vec<&str> = skills.iter().map(|skill| skill.name.as_str()).collect();
+        assert_eq!(names, ["review", "plan"]);
+        assert_eq!(skills[0].path, "/repo/.agents/skills/review/SKILL.md");
+        assert_eq!(skills[0].command().description, "Reviews the diff");
+        assert_eq!(skills[1].command().description, "Plans the work");
+        assert_eq!(super::skills(&json!({})), []);
+    }
 
     #[test]
     fn models_offer_the_thinking_levels_concierge_knows() {

@@ -19,6 +19,12 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-11 · Codex's `/` lists its skills, and `/<skill>` loads one
+- **Decision:** a Codex session's slash commands are the enabled skills `skills/list` returns for its directory, each name once, read by the catalogue's probe and again at each session's start. A message line that starts with `/<name>` of one adds a `skill` input to `turn/start` or `turn/steer`; the text goes as typed. Codex's TUI commands (`/compact`, `/review`) aren't listed.
+- **Why:** a new chat with Codex said "This agent hasn't listed any slash commands" while Claude Code's listed the same user's skills. The previous entry made a draft ask the daemon, but Codex's driver listed nothing at all. Skills are what Codex 0.167's app-server can list and load from a message; its TUI commands each need their own request and daemon handling.
+- **How to undo:** `skills` and `Skill` in `ensemblr-codex`'s `options.rs`, `list_skills` and its two callers in `session.rs`, and `Translator::input` in `translate.rs`; half an hour.
+- **ADR:** 0164.
+
 ### 2026-11-11 · A new chat's `/` lists its Harness's slash commands before its Session starts
 - **Decision:** the daemon keeps the slash commands each Harness last listed: per Workspace from its live Sessions' init, and per Harness from the catalogue probe, which also lands in `harness_catalogue.commands` for the next run. A draft's `/` asks for them with `ChatTabRequest::ListCommands`, for its picked Harness, and asks again when that Harness changes. The per-Workspace lists live in memory and go when the Workspace is archived or deleted. An empty list from a Session never replaces a remembered one, as with models.
 - **Why:** a new chat said "This agent hasn't listed any slash commands", so the user's skills (`/ponytail`) were out of reach until the first message. Starting `claude` in the Workspace to list them on the first `/` would cost a Harness start and run the user's SessionStart hooks, so a Workspace that has never had a Session shows the probe's user-level commands, and its project's own appear once a Session there has started.
