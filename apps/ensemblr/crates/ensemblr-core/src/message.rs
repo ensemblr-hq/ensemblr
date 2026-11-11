@@ -13,7 +13,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
-use crate::attachment::Attachment;
+use crate::attachment::{Attachment, AttachmentKind};
 
 ensemblr_base::id! {
     /// The id a client picks for a prompt it sends (r12), so the prompt it
@@ -108,6 +108,37 @@ impl Message {
         if !self.tray.is_empty() && !self.text.is_empty() {
             prompt.push('\n');
         }
+        self.walk(|before, token| {
+            prompt.push_str(before);
+            if let Some(token) = token {
+                prompt.push_str(&block(&token.attachment));
+            }
+        });
+        prompt
+    }
+
+    /// What the user wrote, for naming: the text with every picture's chip
+    /// taken out. A picture's name is the one its screenshot tool gave it,
+    /// a date and a time, never what the message is about; a file's or a
+    /// folder's chip keeps its name, since the user mentioned it. What names a Session and its Workspace reads this. A token that
+    /// doesn't [`check`](Self::check) stays as its text.
+    #[must_use]
+    pub fn own_words(&self) -> String {
+        let mut words = String::with_capacity(self.text.len());
+        self.walk(|before, token| {
+            words.push_str(before);
+            let named = token.filter(|token| token.attachment.kind != AttachmentKind::Image);
+            if let Some(token) = named {
+                words.push_str(self.text.get(byte_range(&token.range)).unwrap_or_default());
+            }
+        });
+        words
+    }
+
+    /// Calls `each` with the text before every token that fits, then that
+    /// token, and last with the text after the last one and no token. A
+    /// token that doesn't fit is left in the text around it.
+    fn walk<'a>(&'a self, mut each: impl FnMut(&'a str, Option<&'a Token>)) {
         let mut copied = 0;
         for token in &self.tokens {
             let range = byte_range(&token.range);
@@ -118,12 +149,10 @@ impl Message {
             ) else {
                 continue;
             };
-            prompt.push_str(before);
-            prompt.push_str(&block(&token.attachment));
+            each(before, Some(token));
             copied = range.end;
         }
-        prompt.push_str(self.text.get(copied..).unwrap_or_default());
-        prompt
+        each(self.text.get(copied..).unwrap_or_default(), None);
     }
 }
 
@@ -202,6 +231,28 @@ mod tests {
              kind=\"file\" name=\"lib.rs\"/> with <attached_file path=\"src/a&lt;b&quot;.rs\" \
              kind=\"file\" name=\"a&lt;b&quot;.rs\"/> please"
         );
+    }
+
+    #[test]
+    fn own_words_leave_out_pictures_names_and_keep_files() {
+        let picture = |range, name: &str| Token {
+            range,
+            attachment: attachment(AttachmentKind::Image, name, ".context/attachments/ab/x.png"),
+        };
+        let text = "shot one.png shot two.png\n\nFix the bug in lib.rs";
+        let message = Message {
+            text: text.to_owned(),
+            tokens: vec![
+                picture(0..12, "shot one.png"),
+                picture(13..25, "shot two.png"),
+                token(42..48, "lib.rs"),
+            ],
+            tray: Vec::new(),
+        };
+
+        assert_eq!(message.check(), Ok(()));
+        assert_eq!(message.own_words(), " \n\nFix the bug in lib.rs");
+        assert_eq!(Message::text("go on").own_words(), "go on");
     }
 
     #[test]

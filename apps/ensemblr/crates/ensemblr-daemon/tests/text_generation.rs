@@ -2,7 +2,8 @@
 //! setting's model titles the tab, a model that fails falls back to the
 //! Session's own, a tool call is refused, and with no model to ask the
 //! first line stays. The first Session's title names its Workspace too
-//! (ADR 0152).
+//! (ADR 0152), and its subscribers hear of it; a picture's name never
+//! names either.
 
 #[allow(
     dead_code,
@@ -13,8 +14,11 @@ mod support;
 use std::path::Path;
 use std::sync::Arc;
 
+use ensemblr_client::{AttachmentSource, NewSession, WorkspacesEvent};
+use ensemblr_core::attachment::AttachmentKind;
+use ensemblr_core::message::{Message, Token};
 use ensemblr_fake_harness::{FakeConfig, Script};
-use support::sessions::{World, eventually, fake};
+use support::sessions::{PATIENCE, World, eventually, fake};
 
 /// Text generation models: one that titles, one that tries a tool first.
 const TITLERS: [(&str, &str); 2] = [
@@ -92,6 +96,88 @@ async fn the_first_sessions_title_names_the_workspace_briefly() {
             &format!("refs/heads/{}", named.branch)
         ]
     ));
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workspace_named_from_its_title_tells_its_subscribers() {
+    let world = World::new(titling(), Some(&with_model("fake/title"))).await;
+    let mut workspaces = world.client.subscribe_workspaces().await.unwrap();
+    world.open("hello", PROMPT).await;
+
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    loop {
+        let event = tokio::time::timeout_at(deadline, workspaces.next())
+            .await
+            .expect("no subscriber heard the title's name")
+            .unwrap();
+        if matches!(&event, WorkspacesEvent::WorkspaceChanged(summary)
+            if summary.name.as_str() == "Speed up parser")
+        {
+            break;
+        }
+    }
+    world.shutdown().await;
+}
+
+/// A PNG's first bytes: enough for the daemon to call it a picture.
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR rest of the picture";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pictures_name_never_names_the_workspace() {
+    let world = World::new(fake(50.0), None).await;
+    let shot = world.fixture.temp.path().join("CleanShot 2026-11-11.png");
+    std::fs::write(&shot, PNG).unwrap();
+    let picture = world
+        .client
+        .store_attachment(
+            world.workspace,
+            AttachmentSource::External {
+                path: shot,
+                remove_after: false,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(picture.kind, AttachmentKind::Image);
+    let message = Message {
+        text: "CleanShot 2026-11-11.png\n\nspeed up the parser".to_owned(),
+        tokens: vec![Token {
+            range: 0..24,
+            attachment: picture,
+        }],
+        tray: Vec::new(),
+    };
+    let session = world
+        .client
+        .open_session(NewSession {
+            prompt_id: None,
+            id: None,
+            workspace: world.workspace,
+            model: Some("fake/hello".to_owned()),
+            thinking: None,
+            prompt: Some(message),
+            modes: None,
+            linked: Vec::new(),
+        })
+        .await
+        .unwrap()
+        .id;
+
+    let named = eventually(async || {
+        let workspace = world
+            .client
+            .list_workspaces(None, false)
+            .await
+            .unwrap()
+            .remove(0);
+        workspace.naming.provisional.then_some(workspace)
+    })
+    .await;
+    assert_eq!(named.name.as_str(), "speed up parser");
+    assert!(named.branch.as_str().ends_with("speed-up-parser"));
+    let tab = world.follow(session).await.view.summary.name;
+    assert_eq!(tab.as_deref(), Some("speed up the parser"));
     world.shutdown().await;
 }
 
