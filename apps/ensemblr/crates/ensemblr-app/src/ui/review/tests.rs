@@ -251,16 +251,20 @@ fn review_answer(request: &Value) -> Value {
     }
 }
 
-#[gpui::test]
-fn the_composer_posts_its_comment_as_add_comments(cx: &mut TestAppContext) {
+/// The review side of an app connected to a fake daemon showing Workspace
+/// 1, whose review requests `review` answers. Keep the runtime alive.
+fn connected(
+    cx: &mut TestAppContext,
+    review: impl Fn(&Value) -> Value + Send + Sync + 'static,
+) -> (FakeDaemon, tokio::runtime::Runtime, Entity<ReviewState>) {
     FakeDaemon::allow(cx);
     cx.update(ensemblr_ui::theme::init);
-    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
         Some("subscribe_workspaces") => crate::state::fake_daemon::subscribed(
             &json!([serde_json::to_value(project(1, "ensemblr")).unwrap()]),
             &json!([serde_json::to_value(workspace(1, 1, "Review the diff")).unwrap()]),
         ),
-        Some("review") => review_answer(request),
+        Some("review") => review(request),
         _ => done(),
     });
     let runtime = runtime::start().unwrap();
@@ -273,6 +277,56 @@ fn the_composer_posts_its_comment_as_add_comments(cx: &mut TestAppContext) {
     app.update(cx, |app, cx| app.select(workspace_id(1), cx));
     let layout = cx.new(|_| Layout::in_memory());
     let review = cx.new(|cx| ReviewState::new(app.clone(), cx).laid_out_by(layout, cx));
+    (fake, runtime, review)
+}
+
+/// The fake's answer to Refresh: `answer`, the rest as `review_answer`.
+fn refresh_answers(answer: Value) -> impl Fn(&Value) -> Value + Send + Sync + 'static {
+    move |request| match request["review"].as_str() {
+        Some("refresh_pull_request") => answer.clone(),
+        _ => review_answer(request),
+    }
+}
+
+/// How many times the app asked the fake to refresh.
+fn refreshes(fake: &FakeDaemon) -> usize {
+    fake.requests("review")
+        .iter()
+        .filter(|request| request["review"] == "refresh_pull_request")
+        .count()
+}
+
+#[gpui::test]
+fn refresh_spins_until_the_daemon_answers_and_a_second_click_sends_nothing(
+    cx: &mut TestAppContext,
+) {
+    let (fake, _runtime, review) = connected(cx, refresh_answers(done()));
+    review.update(cx, |review, cx| {
+        review.refresh(None, cx);
+        review.refresh(None, cx);
+    });
+    assert!(review.read_with(cx, |review, _| review.refreshing()));
+    wait_until(cx, |cx| {
+        review.read_with(cx, |review, _| !review.refreshing())
+    });
+    assert_eq!(refreshes(&fake), 1);
+}
+
+#[gpui::test]
+fn refresh_stops_spinning_when_the_daemon_refuses(cx: &mut TestAppContext) {
+    let refused = json!({"err": {"code": "unsupported"}});
+    let (fake, _runtime, review) = connected(cx, refresh_answers(refused));
+    review.update(cx, |review, cx| review.refresh(None, cx));
+    assert!(review.read_with(cx, |review, _| review.refreshing()));
+    wait_until(cx, |cx| {
+        review.read_with(cx, |review, _| !review.refreshing())
+    });
+    assert_eq!(refreshes(&fake), 1);
+}
+
+#[gpui::test]
+fn the_composer_posts_its_comment_as_add_comments(cx: &mut TestAppContext) {
+    let (fake, _runtime, review) = connected(cx, review_answer);
     let doc = cx.new(|cx| CodeDoc::offline(review, diff_preview(), diff_content(), cx));
     let (_, window) = cx.add_window_view(|_, _| gpui::Empty);
     window.update(|window, cx| {
