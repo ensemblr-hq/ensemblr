@@ -168,14 +168,14 @@ fn row_pick(review: &Entity<ReviewState>, path: &RepoPath, open: ReviewCommand) 
 pub(crate) fn change_row(
     menu: PopupMenu,
     review: &Entity<ReviewState>,
-    path: RepoPath,
+    path: &RepoPath,
     window: &mut Window,
     cx: &mut Context<'_, PopupMenu>,
 ) -> PopupMenu {
     let ctx = ctx(review, cx);
-    let viewed = viewed(review, &path, cx);
+    let viewed = viewed(review, path, cx);
     let workspace = review.read(cx).shown().workspace;
-    let pick = row_pick(review, &path, ReviewCommand::OpenDiff);
+    let pick = row_pick(review, path, ReviewCommand::OpenDiff);
     items(
         menu,
         ReviewPlace::ChangeRow,
@@ -183,7 +183,7 @@ pub(crate) fn change_row(
         &pick,
         |_| false,
         viewed,
-        workspace.map(|workspace| (workspace, &path)),
+        workspace.map(|workspace| (workspace, path)),
         window,
         cx,
     )
@@ -194,15 +194,15 @@ pub(crate) fn change_row(
 pub(crate) fn file_row(
     menu: PopupMenu,
     review: &Entity<ReviewState>,
-    path: RepoPath,
+    path: &RepoPath,
     folder: bool,
     window: &mut Window,
     cx: &mut Context<'_, PopupMenu>,
 ) -> PopupMenu {
     let ctx = ctx(review, cx);
-    let viewed = viewed(review, &path, cx);
+    let viewed = viewed(review, path, cx);
     let workspace = review.read(cx).shown().workspace;
-    let pick = row_pick(review, &path, ReviewCommand::OpenFile);
+    let pick = row_pick(review, path, ReviewCommand::OpenFile);
     let skip = move |command| {
         folder
             && matches!(
@@ -217,7 +217,7 @@ pub(crate) fn file_row(
         &pick,
         skip,
         viewed,
-        workspace.map(|workspace| (workspace, &path)),
+        workspace.map(|workspace| (workspace, path)),
         window,
         cx,
     )
