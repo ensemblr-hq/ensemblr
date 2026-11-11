@@ -96,10 +96,10 @@ pub(crate) const PARKED: &str = "Held: the turn stopped. Resume sends them in or
 pub(crate) const RESUME: &str = "Resume";
 /// A queued message's buttons.
 pub(crate) const EDIT_QUEUED: &str = "Edit";
-/// Move a queued message up.
-pub(crate) const EARLIER: &str = "Move up";
-/// Move a queued message down.
-pub(crate) const LATER: &str = "Move down";
+/// Send a queued message at once, out of its turn.
+pub(crate) const SEND_QUEUED_NOW: &str = "Send now";
+/// A queued message's grip.
+pub(crate) const DRAG_QUEUED: &str = "Drag to reorder";
 
 /// The model picker's button when the tab runs on the Harness's default.
 pub(crate) const DEFAULT_MODEL: &str = "Default model";

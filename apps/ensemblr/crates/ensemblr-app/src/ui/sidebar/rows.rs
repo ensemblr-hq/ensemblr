@@ -295,7 +295,7 @@ const LANDING_LINE: f32 = 2.;
 /// row `at`: a line on the edge the row lands at, as it takes the target's
 /// place ([`crate::model::sidebar::placed`]): below when it comes from
 /// above, above when from below. Drawn when painted, so nothing moves.
-fn landing(style: StyleRefinement, from: usize, at: usize, cx: &App) -> StyleRefinement {
+pub(crate) fn landing(style: StyleRefinement, from: usize, at: usize, cx: &App) -> StyleRefinement {
     let line = px(LANDING_LINE);
     let style = if from < at {
         style.border_b(line)
@@ -312,7 +312,7 @@ impl Render for DraggedRow {
 }
 
 /// What follows the pointer while a row is dragged: its name.
-fn preview(name: SharedString, cx: &App) -> impl IntoElement {
+pub(crate) fn preview(name: SharedString, cx: &App) -> impl IntoElement {
     div()
         .max_w(px(220.))
         .px_2()

@@ -56,6 +56,8 @@ impl SessionTimeline {
             .iter()
             .any(|echo| !self.echoes.iter().any(|known| known.id == echo.id));
         self.echoes = echoes.to_vec();
+        self.listed
+            .retain(|listed| echoes.iter().any(|echo| echo.prompt_id == *listed));
         if sent {
             self.jump_to_latest(cx);
         }
@@ -63,17 +65,32 @@ impl SessionTimeline {
         cx.notify();
     }
 
-    /// The echoes its rows show: a queued one only once it left the queue.
-    pub(super) fn shown_echoes(&self) -> impl Iterator<Item = &Echo> {
-        let queued: Vec<PromptId> = self
-            .detail
+    /// Notes the prompt ids the queue holds now as seen in it, so a queued
+    /// echo shows only once it left the queue, not before it got there.
+    pub(super) fn note_queued(&mut self) {
+        let queued = self.queued_ids();
+        for id in queued {
+            if !self.listed.contains(&id) {
+                self.listed.push(id);
+            }
+        }
+    }
+
+    /// The prompt ids its Session's queue holds now.
+    fn queued_ids(&self) -> Vec<PromptId> {
+        self.detail
             .iter()
             .flat_map(|detail| &detail.queue)
             .filter_map(|queued| queued.prompt_id)
-            .collect();
+            .collect()
+    }
+
+    /// The echoes its rows show: a queued one only once it left the queue.
+    pub(super) fn shown_echoes(&self) -> impl Iterator<Item = &Echo> {
+        let queued = self.queued_ids();
         let at_work = self.at_work();
         self.echoes
             .iter()
-            .filter(move |echo| echo.shows(&queued, at_work))
+            .filter(move |echo| echo.shows(&queued, &self.listed, at_work))
     }
 }
