@@ -114,12 +114,31 @@ pub(crate) fn open(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<CreateFrom> {
-    let view = cx.new(|cx| CreateFrom::new(app.clone(), project, window, cx));
+    open_search(
+        ensemblr_ui::dialog::Size::Large,
+        |view: &CreateFrom| view.search.clone(),
+        window,
+        cx,
+        |window, cx| CreateFrom::new(app.clone(), project, window, cx),
+    )
+}
+
+/// Opens the view `build` makes in a search dialog of `size`, and the
+/// field `search` names in it takes focus.
+pub(crate) fn open_search<V: Render>(
+    size: ensemblr_ui::dialog::Size,
+    search: impl FnOnce(&V) -> Entity<InputState>,
+    window: &mut Window,
+    cx: &mut App,
+    build: impl FnOnce(&mut Window, &mut Context<'_, V>) -> V,
+) -> Entity<V> {
+    let view = cx.new(|cx| build(window, cx));
+    let search = search(view.read(cx));
     let shown = view.clone();
     // A search over results: its field says what it is, Esc closes it.
     ensemblr_ui::dialog::open(
         ensemblr_ui::dialog::Kind::Search,
-        ensemblr_ui::dialog::Size::Large,
+        size,
         window,
         cx,
         // The list runs to the dialog's foot, its own inset the foot's.
@@ -133,11 +152,27 @@ pub(crate) fn open(
     // The dialog takes focus as it opens, and a menu it came from gives it
     // back to what it interrupted as it closes, after this step: the
     // search takes it once both are done.
-    let search = view.read(cx).search.clone();
     window.defer(cx, move |window, cx| {
         search.update(cx, |search, cx| search.focus(window, cx));
     });
     view
+}
+
+/// Moves `selected` `by` rows through a list of `count`, wrapping at
+/// either end, and scrolls the row into view; an empty list stays put.
+pub(crate) fn step_through(
+    selected: &mut usize,
+    by: isize,
+    count: usize,
+    scroll: &UniformListScrollHandle,
+) {
+    if count == 0 {
+        return;
+    }
+    *selected = (selected.cast_signed() + by)
+        .rem_euclid(count.cast_signed())
+        .cast_unsigned();
+    scroll.scroll_to_item(*selected, ScrollStrategy::Nearest);
 }
 
 impl CreateFrom {
@@ -400,15 +435,7 @@ impl CreateFrom {
     }
 
     fn step(&mut self, by: isize, cx: &mut Context<'_, Self>) {
-        let count = self.rows.len();
-        if count == 0 {
-            return;
-        }
-        self.selected = (self.selected.cast_signed() + by)
-            .rem_euclid(count.cast_signed())
-            .cast_unsigned();
-        self.scroll
-            .scroll_to_item(self.selected, ScrollStrategy::Nearest);
+        step_through(&mut self.selected, by, self.rows.len(), &self.scroll);
         cx.notify();
     }
 

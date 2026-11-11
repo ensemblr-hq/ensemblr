@@ -23,6 +23,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt a
 use crate::model::branch_picker::{self, BaseChoice};
 use crate::state::app::AppState;
 use crate::strings::{base_picker as words, failures};
+use crate::ui::create_from::{open_search, step_through};
 use crate::ui::projects::Loaded;
 
 /// A row's height: one line.
@@ -53,27 +54,13 @@ pub(crate) fn open(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<BasePicker> {
-    let view = cx.new(|cx| BasePicker::new(app.clone(), workspace, window, cx));
-    let shown = view.clone();
-    // A search over results: its field says what it is, Esc closes it.
-    ensemblr_ui::dialog::open(
-        ensemblr_ui::dialog::Kind::Search,
+    open_search(
         ensemblr_ui::dialog::Size::Medium,
+        |view: &BasePicker| view.search.clone(),
         window,
         cx,
-        move |dialog, _, _| {
-            (
-                SharedString::default(),
-                ensemblr_ui::dialog::at_foot(dialog).child(shown.clone()),
-            )
-        },
-    );
-    // The dialog takes focus as it opens: the search takes it after.
-    let search = view.read(cx).search.clone();
-    window.defer(cx, move |window, cx| {
-        search.update(cx, |search, cx| search.focus(window, cx));
-    });
-    view
+        |window, cx| BasePicker::new(app.clone(), workspace, window, cx),
+    )
 }
 
 impl BasePicker {
@@ -180,15 +167,7 @@ impl BasePicker {
     }
 
     fn step(&mut self, by: isize, cx: &mut Context<'_, Self>) {
-        let count = self.rows.len();
-        if count == 0 {
-            return;
-        }
-        self.selected = (self.selected.cast_signed() + by)
-            .rem_euclid(count.cast_signed())
-            .cast_unsigned();
-        self.scroll
-            .scroll_to_item(self.selected, ScrollStrategy::Nearest);
+        step_through(&mut self.selected, by, self.rows.len(), &self.scroll);
         cx.notify();
     }
 
