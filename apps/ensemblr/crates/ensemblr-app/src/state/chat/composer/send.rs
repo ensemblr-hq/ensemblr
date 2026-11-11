@@ -2,13 +2,15 @@
 //! behaviour while a turn runs, Send now steers and Queue queues whatever
 //! it says (`SendHow`). Every message shows in its tab's timeline the
 //! moment Send is pressed, a draft tab's first one too, as an echo in
-//! `AppState` (`model::chat::echo`) until the daemon records it; a draft
-//! tab's first message opens its Session with the model and level picked.
+//! `AppState` (`model::chat::echo`) until the daemon records it; one sent
+//! while a turn runs waits for the daemon to say it steered it, so a
+//! queued one goes straight to the queue's strip. A draft tab's first
+//! message opens its Session with the model and level picked.
 //! The field empties the moment a message leaves. One the daemon refuses,
 //! or that can't reach it, stays in the timeline with why, Retry and Edit,
 //! which puts it back after what the draft holds (Concierge ADR 0043).
-//! Here too: Stop, the failure rows' recoveries, the queue's strip, the
-//! model and thinking picker.
+//! Here too: Stop, the failure rows' recoveries, the queue's strip (Send
+//! now, drag to reorder, Edit, Remove), the model and thinking picker.
 
 use ensemblr_client::{ClientError, NewSession, SessionSummary, WorkspacesEvent};
 use ensemblr_core::catalogue::ModelEntry;
@@ -151,18 +153,58 @@ impl ComposerState {
         }
     }
 
-    /// Moves queued message `index` one place earlier, or later.
-    pub(crate) fn move_queued(&mut self, index: usize, earlier: bool, cx: &mut Context<'_, Self>) {
+    /// Moves queued message `from` to place `to`: the one dragged onto a
+    /// row takes its place, the ones between shift one over.
+    pub(crate) fn move_queued(&mut self, from: usize, to: usize, cx: &mut Context<'_, Self>) {
         let mut queue = self.queue(cx);
-        let other = if earlier {
-            index.checked_sub(1)
-        } else {
-            Some(index + 1)
-        };
-        if let Some(other) = other.filter(|other| *other < queue.len() && index < queue.len()) {
-            queue.swap(index, other);
-            self.edit_queue(queue, cx);
+        if from == to || from >= queue.len() || to >= queue.len() {
+            return;
         }
+        let message = queue.remove(from);
+        queue.insert(to, message);
+        self.edit_queue(queue, cx);
+    }
+
+    /// Sends queued message `index` now: it leaves the queue first, so a
+    /// turn that ends meanwhile can't start it too, then steers into the
+    /// turn that runs, or starts one. Its echo stays out of the timeline
+    /// until the daemon records it; a queue that can't be edited keeps it.
+    pub(crate) fn send_queued_now(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        let TabKey::Session(session) = self.tab else {
+            return;
+        };
+        let mut rest = self.queue(cx);
+        if self.sending || index >= rest.len() {
+            return;
+        }
+        let message = rest.remove(index);
+        let tab = self.tab;
+        let echo = self
+            .queued_prompt_id(index, cx)
+            .and_then(|id| self.app.read(cx).chat().echo_sent_as(tab, id));
+        let Some(unqueued) = self.client_run(cx, move |client| async move {
+            client.edit_queue(session, rest).await
+        }) else {
+            self.say(words::NOT_CONNECTED, cx);
+            return;
+        };
+        let first = self.first_state(cx);
+        self.restate(echo, first, cx);
+        self.sending = true;
+        cx.spawn(async move |this, cx| {
+            let unqueued = unqueued.await;
+            let _closed = this.update(cx, |this, cx| {
+                this.sending = false;
+                match unqueued {
+                    Ok(()) => this.send_to(session, message, (SendHow::Steer, echo), cx),
+                    Err(error) => {
+                        this.restate(echo, EchoState::Queued, cx);
+                        this.say(failures::of(&error), cx);
+                    }
+                }
+            });
+        })
+        .detach();
     }
 
     /// Takes queued message `index` back into the draft, to edit.
@@ -314,7 +356,7 @@ impl ComposerState {
         let echo = app.update(cx, |app, cx| {
             let chat = app.chat_mut();
             chat.opening(workspace, number, id);
-            let id = echo_of(chat, tab, message, (echo, prompt_id));
+            let id = echo_of(chat, tab, message, (echo, prompt_id), EchoState::Sending);
             cx.notify();
             id
         });
@@ -351,9 +393,10 @@ impl ComposerState {
         .detach();
     }
 
-    /// Sends `session` `message` as `how` says. It shows at once as an
-    /// echo, the failed echo `echo` again when it is one retried, until the
-    /// daemon records it; a queued one waits in the queue's strip; a
+    /// Sends `session` `message` as `how` says. It shows as an echo, the
+    /// echo `echo` again when it is one retried or sent from the queue,
+    /// until the daemon records it: at once when no turn runs, else once
+    /// the daemon steered it in; a queued one waits in the queue's strip; a
     /// refused one stays, failed, with why.
     fn send_to(
         &mut self,
@@ -372,16 +415,17 @@ impl ComposerState {
             return;
         };
         let (app, tab) = (self.app.clone(), self.tab);
+        let first = self.first_state(cx);
         let echo = app.update(cx, |app, cx| {
-            let id = echo_of(app.chat_mut(), tab, message, (echo, prompt_id));
+            let id = echo_of(app.chat_mut(), tab, message, (echo, prompt_id), first);
             cx.notify();
             id
         });
         self.sending = true;
         cx.spawn(async move |this, cx| {
             let state = match sending.await {
-                // The daemon's prompt takes the echo's place.
-                Ok(Disposition::Start | Disposition::Steer) => None,
+                // It shows until the daemon's prompt takes its place.
+                Ok(Disposition::Start | Disposition::Steer) => Some(EchoState::Sending),
                 Ok(Disposition::Queue) => Some(EchoState::Queued),
                 Ok(Disposition::Refuse) => Some(EchoState::Failed(words::BLOCKED.to_owned())),
                 Err(error) => Some(EchoState::Failed(failures::of(&error))),
@@ -405,18 +449,48 @@ impl ComposerState {
 
     /// Queued message `index` left the queue unsent: its echo goes.
     fn unqueue(&self, index: usize, cx: &mut Context<'_, Self>) {
-        let prompt_id = self
-            .timeline
-            .as_ref()
-            .and_then(|timeline| timeline.read(cx).detail())
-            .and_then(|detail| detail.queue.get(index))
-            .and_then(|queued| queued.prompt_id);
-        if let Some(prompt_id) = prompt_id {
+        if let Some(prompt_id) = self.queued_prompt_id(index, cx) {
             self.app.update(cx, |app, cx| {
                 app.chat_mut().unqueue(prompt_id);
                 cx.notify();
             });
         }
+    }
+
+    /// The prompt id queued message `index` was sent under, if it has one.
+    fn queued_prompt_id(&self, index: usize, cx: &gpui::App) -> Option<PromptId> {
+        self.timeline
+            .as_ref()
+            .and_then(|timeline| timeline.read(cx).detail())
+            .and_then(|detail| detail.queue.get(index))
+            .and_then(|queued| queued.prompt_id)
+    }
+
+    /// Where a message sent now starts out: deciding while a turn runs,
+    /// since the daemon may queue it rather than steer it in, else on its
+    /// way, showing at once.
+    fn first_state(&self, cx: &gpui::App) -> EchoState {
+        let runs = self
+            .timeline
+            .as_ref()
+            .is_some_and(|timeline| timeline.read(cx).at_work());
+        if runs {
+            EchoState::Deciding
+        } else {
+            EchoState::Sending
+        }
+    }
+
+    /// Puts echo `echo`, if there is one, in `state`.
+    fn restate(&self, echo: Option<u64>, state: EchoState, cx: &mut Context<'_, Self>) {
+        let Some(echo) = echo else {
+            return;
+        };
+        self.app.update(cx, |app, cx| {
+            if app.chat_mut().set_echo(echo, state) {
+                cx.notify();
+            }
+        });
     }
 
     /// The prompt id `message` goes under: failed echo `again`'s, when it
@@ -541,20 +615,22 @@ fn opened(
     );
 }
 
-/// `message`, sent from `tab` as `prompt_id`, as its echo: `again`, back
-/// on its way when it is a failed one retried, else a new one; its id.
+/// `message`, sent from `tab` as `prompt_id`, as its echo in `state`:
+/// `again`, back on its way when it is a failed one retried or one sent
+/// from the queue, else a new one; its id.
 fn echo_of(
     chat: &mut ChatTabs,
     tab: TabKey,
     message: Message,
     (again, prompt_id): (Option<u64>, PromptId),
+    state: EchoState,
 ) -> u64 {
     match again {
         Some(id) if chat.echo_mut(id).is_some() => {
-            chat.set_echo(id, EchoState::Sending);
+            chat.set_echo(id, state);
             id
         }
-        _ => chat.echo(tab, message, prompt_id),
+        _ => chat.echo(tab, message, (prompt_id, state)),
     }
 }
 

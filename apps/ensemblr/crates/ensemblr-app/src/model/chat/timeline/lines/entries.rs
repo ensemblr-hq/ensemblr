@@ -219,7 +219,7 @@ fn prompt(row: &EntryRow, facts: &Facts<'_>) -> Entry {
 /// wasn't sent with Retry and Edit.
 pub(super) fn pending(id: u64, message: &Message, state: &EchoState) -> Line {
     let state = match state {
-        EchoState::Sending | EchoState::Queued => PromptState::Sending,
+        EchoState::Sending | EchoState::Deciding | EchoState::Queued => PromptState::Sending,
         EchoState::Failed(reason) => PromptState::Refused {
             reason: reason.clone().into(),
             recoveries: [failure::Recovery::Retry, failure::Recovery::EditPrompt]

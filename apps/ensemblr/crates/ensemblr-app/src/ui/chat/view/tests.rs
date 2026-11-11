@@ -3,6 +3,7 @@
 //! reads, and what the tabs keep meanwhile.
 
 mod close;
+mod queue;
 mod sub_agent;
 
 use std::cell::RefCell;
@@ -226,14 +227,18 @@ fn send_now_steers_and_queue_queues_whatever_the_setting(cx: &mut TestAppContext
             });
         });
     };
+    let steered = ("steer this".to_owned(), EchoState::Sending);
+    let queued = ("queue that".to_owned(), EchoState::Queued);
     set(FollowUp::Queue, cx);
     cx.simulate_input("steer this");
     run(&chat, ChatTabCommand::SendNow, cx);
-    settle(cx, |_| fake.requests("send_message").len() == 1);
+    settle(cx, |cx| echoes(&app, &chat, cx).first() == Some(&steered));
     set(FollowUp::Steer, cx);
     cx.simulate_input("queue that");
     run(&chat, ChatTabCommand::Queue, cx);
-    settle(cx, |_| fake.requests("send_message").len() == 2);
+    settle(cx, |cx| echoes(&app, &chat, cx).last() == Some(&queued));
+    // Steered in, it shows on its way; queued, only the strip shows it.
+    assert_eq!(pending(&chat, cx), ["steer this"]);
 
     let requests = fake.requests("send_message");
     let how = |at: usize| {
@@ -262,6 +267,25 @@ fn echoes(
             .echoes_of(open)
             .iter()
             .map(|echo| (echo.message.text.clone(), echo.state.clone()))
+            .collect()
+    })
+}
+
+/// The prompts on their way the open tab's timeline shows, in order.
+fn pending(chat: &Entity<ChatTabsView>, cx: &mut VisualTestContext) -> Vec<String> {
+    let tabs = tabs(chat, cx);
+    cx.update(|_, cx| {
+        let Some(timeline) = tabs.read(cx).timeline() else {
+            return Vec::new();
+        };
+        timeline
+            .read(cx)
+            .rows()
+            .iter()
+            .filter_map(|row| match row {
+                Row::Pending { message, .. } => Some(message.text.clone()),
+                _ => None,
+            })
             .collect()
     })
 }

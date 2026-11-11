@@ -7,8 +7,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ensemblr_client::{
-    LiveBlock, LiveKind, SessionChange, SessionDetail, SessionState, SessionSummary, SessionView,
-    TimelinePage,
+    LiveBlock, LiveKind, QueuedMessage, SessionChange, SessionDetail, SessionState, SessionSummary,
+    SessionView, TimelinePage,
 };
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
@@ -297,6 +297,59 @@ fn a_failed_echo_keeps_its_row_with_why(cx: &mut TestAppContext) {
         last,
         Some(Row::Pending { state: EchoState::Failed(why), .. }) if why == "Not connected."
     ));
+}
+
+/// The Session's queue, holding the prompts sent as `ids`.
+fn queue_of(ids: &[u128]) -> TimelineFeed {
+    let queue = ids
+        .iter()
+        .map(|id| QueuedMessage {
+            message: Message::text("then this"),
+            prompt_id: Some(prompt_id(*id)),
+            parked: false,
+        })
+        .collect();
+    let detail = SessionDetail {
+        queue,
+        ..SessionDetail::default()
+    };
+    TimelineFeed::Changes(vec![SessionChange::Detail {
+        detail: Box::new(detail),
+    }])
+}
+
+#[gpui::test]
+fn a_prompt_sent_while_a_turn_runs_never_shows_before_its_queue_lets_it_go(
+    cx: &mut TestAppContext,
+) {
+    let timeline =
+        cx.new(|cx| SessionTimeline::offline_known(session(), Some(SessionState::Running), cx));
+    let sent = |state| {
+        [Echo {
+            state,
+            ..echo(8, "then this")
+        }]
+    };
+    timeline.update(cx, |timeline, cx| {
+        timeline.set_echoes(&sent(EchoState::Deciding), cx);
+    });
+    assert_eq!(rows(&timeline, cx), ["live"], "the daemon decides: nowhere");
+    timeline.update(cx, |timeline, cx| {
+        timeline.set_echoes(&sent(EchoState::Queued), cx);
+    });
+    assert_eq!(
+        rows(&timeline, cx),
+        ["live"],
+        "queued, before the strip shows it"
+    );
+    feed(&timeline, queue_of(&[8]), cx);
+    assert_eq!(rows(&timeline, cx), ["live"], "the strip shows it");
+    feed(&timeline, queue_of(&[]), cx);
+    assert_eq!(
+        rows(&timeline, cx),
+        ["pending then this", "live"],
+        "it left the queue: on its way"
+    );
 }
 
 #[gpui::test]

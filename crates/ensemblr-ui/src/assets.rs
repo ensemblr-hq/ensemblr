@@ -291,6 +291,11 @@ const EXTRA: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/rocket.svg"),
     ),
     ("icons/send.svg", include_bytes!("../assets/icons/send.svg")),
+    // A queued message's grip, to drag it to another place.
+    (
+        "icons/grip-vertical.svg",
+        include_bytes!("../assets/icons/grip-vertical.svg"),
+    ),
     (
         "icons/server.svg",
         include_bytes!("../assets/icons/server.svg"),

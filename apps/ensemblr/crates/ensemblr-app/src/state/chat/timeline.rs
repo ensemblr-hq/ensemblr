@@ -36,7 +36,7 @@ use ensemblr_client::{
     SessionView, TimelinePage,
 };
 use ensemblr_core::SessionId;
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_ui::markdown::{Answers, Resolver};
 use ensemblr_ui::timeline::Preset;
@@ -169,6 +169,10 @@ pub(crate) struct SessionTimeline {
     /// Its tab's prompts sent and not yet recorded, as `AppState` keeps
     /// them (`model::chat::echo`).
     echoes: Vec<Echo>,
+    /// The prompt ids of its echoes the Session's queue was seen holding:
+    /// a queued echo shows only once it left the queue, never before it
+    /// got there.
+    listed: Vec<PromptId>,
     /// The echoes the entries folded since the last notify recorded, for
     /// `AppState` to let go ([`Recorded`]).
     retired: Vec<u64>,
@@ -309,6 +313,7 @@ impl SessionTimeline {
             shown: Shown::default(),
             tail: LiveTail::default(),
             echoes: Vec::new(),
+            listed: Vec::new(),
             retired: Vec::new(),
             cache: RenderCache::default(),
             visible: None,
@@ -370,6 +375,7 @@ impl SessionTimeline {
     #[cfg(test)]
     pub(crate) fn set_detail(&mut self, detail: SessionDetail, cx: &mut Context<'_, Self>) {
         self.detail = Some(detail);
+        self.note_queued();
         cx.notify();
     }
 

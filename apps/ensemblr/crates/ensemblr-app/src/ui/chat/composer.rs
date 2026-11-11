@@ -17,6 +17,7 @@
 mod keys;
 mod parts;
 mod picker;
+mod queue;
 mod toolbar;
 mod voice;
 
@@ -548,7 +549,7 @@ impl ComposerView {
             .children(self.facts.secrets.clone().map(|notice| {
                 crate::ui::integrations::secrets::workspace_notice(&self.state, notice, cx)
             }))
-            .children(parts::queue_strip(
+            .children(queue::queue_strip(
                 &self.facts.queue,
                 self.facts.parked,
                 &self.state,

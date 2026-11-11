@@ -29,6 +29,7 @@ impl SessionTimeline {
         let opened = self.opened();
         self.summary = Some(summary);
         self.detail = Some(detail);
+        self.note_queued();
         self.revision += 1;
         self.settle_prompts(&entries);
         if opened && self.window.continues(&entries, earlier) {
@@ -80,6 +81,7 @@ impl SessionTimeline {
                 }
                 SessionChange::Detail { detail } => {
                     self.detail = Some(*detail);
+                    self.note_queued();
                     self.revision += 1;
                 }
             }
