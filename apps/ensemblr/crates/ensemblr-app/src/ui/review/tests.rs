@@ -236,7 +236,7 @@ fn the_merge_dialog_waits_at_the_height_its_summary_takes(cx: &mut TestAppContex
 
     let preview = crate::model::review::merge::testing::preview(Vec::new());
     dialog.update(window, |dialog, cx| {
-        dialog.receive(Ok(Box::new(preview)), cx)
+        dialog.receive(Ok(Box::new(preview)), cx);
     });
     window.run_until_parked();
     dialog.read_with(window, |dialog, _| {
