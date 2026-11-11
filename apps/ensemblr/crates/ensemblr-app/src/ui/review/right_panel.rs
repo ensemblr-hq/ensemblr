@@ -4,7 +4,8 @@
 //! title band (ADR 0155). Each tab is a view of its own, so a change to the
 //! Checks tab draws nothing in Changes. The tab is remembered per
 //! Workspace. The Changes tab counts its files; the Checks tab wears the
-//! pull request's mark.
+//! pull request's mark. The shown tab's tools keep their width at the
+//! strip's end; on a narrow panel the tabs' labels are cut short instead.
 
 use ensemblr_ui::tab_strip;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -74,6 +75,10 @@ impl RightPanel {
         };
         let workspace = state.shown().workspace;
         tab_strip::tab(words::tab(tab), active, cx)
+            // A narrow panel cuts the labels short, so the tools at the
+            // strip's end keep their room instead of drawing over the tabs.
+            .flex_shrink(1.)
+            .min_w_0()
             .child(tab_strip::label(words::tab(tab), active, cx))
             .children(trailing)
             .when(active, |tab| tab.child(tab_strip::underline(cx)))
@@ -138,9 +143,10 @@ impl Render for RightPanel {
                 tab_strip::strip("right-panel-tabs", cx)
                     .children(tabs)
                     .children(tools.map(|tools| {
+                        // As wide as the tools at least: the tabs give way.
                         h_flex()
-                            .flex_1()
-                            .min_w_0()
+                            .flex_grow(1.)
+                            .flex_shrink_0()
                             .justify_end()
                             .pr_2()
                             .child(tools)
