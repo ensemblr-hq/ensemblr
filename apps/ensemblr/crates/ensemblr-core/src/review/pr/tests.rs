@@ -1,7 +1,7 @@
 use super::{
     CHECKS_EXPECTED_MS, Carried, Check, CheckState, FAST, GithubComment, GithubThread,
     MergeStateStatus, Mergeable, PrPill, PrRef, PrSnapshot, PrState, SLOW, TierFacts,
-    carry_mergeable, checking, close_out_due, github_thread_document, pill, tier,
+    carry_mergeable, checking, close_out_due, github_thread_document, pill, tier, unsettled,
 };
 use crate::review::CommitId;
 use crate::review::anchor::Side;
@@ -162,6 +162,32 @@ fn the_pill_follows_the_state_then_failures_then_checks_then_readiness() {
 }
 
 #[test]
+fn a_conflict_github_reports_comes_before_failing_checks_but_not_before_a_draft() {
+    let mut conflicting = snapshot(PrState::Open, vec![check(CheckState::Fail)]);
+    conflicting.mergeable = Mergeable::Conflicting;
+    assert_eq!(pill(Some(&conflicting), true), Some(PrPill::Conflicting));
+    let mut dirty = snapshot(PrState::Open, vec![check(CheckState::Pass)]);
+    dirty.merge_state = MergeStateStatus::Dirty;
+    assert_eq!(pill(Some(&dirty), false), Some(PrPill::Conflicting));
+    conflicting.state = PrState::Draft;
+    assert_eq!(pill(Some(&conflicting), false), Some(PrPill::Draft));
+}
+
+#[test]
+fn an_open_pull_request_is_unsettled_until_github_has_worked_out_its_merge() {
+    let settled = snapshot(PrState::Open, Vec::new());
+    assert!(!unsettled(&settled));
+    let mut state = settled.clone();
+    state.merge_state = MergeStateStatus::Unknown;
+    assert!(unsettled(&state));
+    let mut mergeable = settled.clone();
+    mergeable.mergeable = Mergeable::Unknown;
+    assert!(unsettled(&mergeable));
+    mergeable.state = PrState::Merged { at: 1 };
+    assert!(!unsettled(&mergeable));
+}
+
+#[test]
 fn only_a_pull_request_recorded_open_and_seen_merged_is_due_a_close_out() {
     let merged = PrState::Merged { at: 5 };
     assert!(close_out_due(Some(&PrState::Open), &merged));
@@ -180,6 +206,7 @@ fn facts() -> TierFacts {
         archived: false,
         state: Some(PrState::Open),
         checking: false,
+        unsettled: false,
         pushed_at: None,
         now: NOW,
     }
@@ -205,6 +232,13 @@ fn the_tier_is_fast_while_checks_run_or_after_a_push_and_slow_otherwise() {
     assert_eq!(
         tier(&TierFacts {
             checking: true,
+            ..facts()
+        }),
+        Some(FAST)
+    );
+    assert_eq!(
+        tier(&TierFacts {
+            unsettled: true,
             ..facts()
         }),
         Some(FAST)

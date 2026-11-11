@@ -1,6 +1,6 @@
 # State marks are icons from the shared set
 
-Amended by ADR 0148: the Board's columns and issue states share one set of marks, with In progress in attention yellow and In review in green. Agent, Task and Workspace marks keep the colours below.
+Amended by ADR 0148: the Board's columns and issue states share one set of marks, with In progress in attention yellow and In review in green. Agent, Task and Workspace marks keep the colours below. Amended by ADR 0159: a Workspace's git mark takes the PR band's colour, so checks running is attention yellow, ready to merge is green, and a conflict joins failing checks in red.
 
 ADR 0119 drew state as abstract shapes: a hollow ring for idle, a diamond for needs you, a triangle for failed. In use the ring read as random, and the diamond and triangle had to be learned. The marks are now icons from the shared Lucide set, at the same 12 px, drawn by `ensemblr_ui::status_mark` for both apps. Shape first still holds: each icon is told apart by its outline alone, and the colour-blind palettes still move the hues. This replaces ADR 0119's "State is a shape first" section; the rest of 0119 stands.
 

@@ -1,6 +1,7 @@
 //! Builder C's scenes (plan §3.5): the right panel's three tabs (All files
 //! with folders open, Changes flat and by folder with every status and the
-//! Conflicts group, Checks running, failing, ready, merged, refresh-failed,
+//! Conflicts group, Checks running, failing, ready, ready with work not
+//! yet on the pull request, merged, refresh-failed,
 //! with no pull request, with gh missing and while an agent works), a
 //! missing worktree's banner,
 //! the diff unified and split with
@@ -58,6 +59,9 @@ pub(super) fn scenes() -> Vec<Scene> {
         }),
         scene("review-checks-ready", |c, w, cx| {
             checks(c, w, cx, data::checks(PrPill::Ready))
+        }),
+        scene("review-checks-unshipped", |c, w, cx| {
+            checks(c, w, cx, data::unshipped())
         }),
         scene("review-checks-merged", |c, w, cx| {
             checks(c, w, cx, data::merged())

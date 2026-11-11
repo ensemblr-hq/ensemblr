@@ -277,7 +277,9 @@ pub(crate) fn checks(pill: PrPill) -> ChecksView {
             at: NOW - 5 * MINUTE,
         },
         PrPill::Closed => PrState::Closed,
-        PrPill::Open | PrPill::Checking | PrPill::Failing | PrPill::Ready => PrState::Open,
+        PrPill::Open | PrPill::Checking | PrPill::Failing | PrPill::Conflicting | PrPill::Ready => {
+            PrState::Open
+        }
     };
     match pill {
         PrPill::Checking => {
@@ -291,9 +293,21 @@ pub(crate) fn checks(pill: PrPill) -> ChecksView {
         _ => listed.push(check("docs", CheckState::Skipped)),
     }
     let mut checks = view(state, pill, listed);
-    checks.git = git();
+    checks.git = GitStatusView {
+        uncommitted: 0,
+        unpushed: 0,
+        ..git()
+    };
     checks.deployment = Some("https://pr-482.preview.ensemblr.dev".to_owned());
     checks.fetched_at = Some(NOW - MINUTE);
+    checks
+}
+
+/// A ready pull request the worktree has moved past: three files
+/// uncommitted, two commits unpushed, so the band asks to update it.
+pub(crate) fn unshipped() -> ChecksView {
+    let mut checks = checks(PrPill::Ready);
+    checks.git = git();
     checks
 }
 
@@ -301,8 +315,6 @@ pub(crate) fn checks(pill: PrPill) -> ChecksView {
 /// band has no ⋮), its preview on Vercel.
 pub(crate) fn merged() -> ChecksView {
     let mut checks = checks(PrPill::Merged);
-    checks.git.uncommitted = 0;
-    checks.git.unpushed = 0;
     checks.git.head = checks.pr.as_ref().map(|pr| pr.head);
     checks.deployment = Some("https://ensemblr-git-phil-review-diff.vercel.app".to_owned());
     checks

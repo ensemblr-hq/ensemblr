@@ -36,7 +36,7 @@ pub(crate) fn pr_mark(pill: PrPill) -> Option<(Shape, MarkTone)> {
     let mark = match pill {
         PrPill::Ready => return Some((Shape::PullRequestReady, MarkTone::Finished)),
         PrPill::Checking => Mark::Working,
-        PrPill::Failing => Mark::Failed {
+        PrPill::Failing | PrPill::Conflicting => Mark::Failed {
             failure: TurnFailure::Refusal,
         },
         PrPill::Merged => Mark::Finished,

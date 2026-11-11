@@ -93,6 +93,25 @@ async fn list(world: &World, source: DiffSource) -> ChangeList {
         .clone()
 }
 
+/// `source`'s list once `wanted` takes it. All changes answers from the
+/// watcher's stats, which take an edit made within its debounce window
+/// only with the next batch; the feed then sends the list again.
+async fn list_once(
+    world: &World,
+    source: DiffSource,
+    wanted: impl Fn(&ChangeList) -> bool,
+) -> ChangeList {
+    let mut feed = world
+        .client
+        .subscribe_changes(world.workspace, source)
+        .await
+        .unwrap();
+    if wanted(feed.start()) {
+        return feed.start().clone();
+    }
+    next_list(&mut feed, PATIENCE, wanted).await
+}
+
 fn commit_id(world: &World, revision: &str) -> CommitId {
     git_out(&world.worktree, &["rev-parse", revision])
         .parse()
@@ -118,17 +137,18 @@ async fn every_source_lists_its_files_and_a_stopped_rebase_puts_conflicts_first(
     let renamed = ChangeStatus::Renamed {
         from: path("Cargo.lock"),
     };
-    let all = list(&world, DiffSource::AllChanges).await;
-    assert_eq!(
-        statuses(&all),
-        [
-            ("Moved.lock", renamed.clone()),
-            ("README.md", ChangeStatus::Modified),
-            ("c.txt", ChangeStatus::Added),
-            ("staged.txt", ChangeStatus::Added),
-            ("u.txt", ChangeStatus::Untracked),
-        ]
-    );
+    let every = [
+        ("Moved.lock", renamed.clone()),
+        ("README.md", ChangeStatus::Modified),
+        ("c.txt", ChangeStatus::Added),
+        ("staged.txt", ChangeStatus::Added),
+        ("u.txt", ChangeStatus::Untracked),
+    ];
+    let all = list_once(&world, DiffSource::AllChanges, |list| {
+        statuses(list) == every
+    })
+    .await;
+    assert_eq!(statuses(&all), every);
     let readme = &all.files[1];
     assert_eq!(
         readme.lines,
@@ -176,7 +196,15 @@ async fn every_source_lists_its_files_and_a_stopped_rebase_puts_conflicts_first(
     assert_eq!(subjects, [("two", two), ("one", one)]);
     assert_eq!(commits[0].author, "Test");
 
-    // Upstream changes the same line; the rebase stops on it.
+    a_stopped_rebase_puts_conflicts_first(&world).await;
+    world.daemon.shutdown().await;
+}
+
+/// Commits what `world`'s worktree holds, then upstream changes the same
+/// line of `README.md`, so a rebase onto it stops: All changes and
+/// Uncommitted put the conflict first, and it reads as one in progress.
+async fn a_stopped_rebase_puts_conflicts_first(world: &World) {
+    let tree = &world.worktree;
     git(tree, &["add", "--all"]);
     git(tree, &["commit", "--quiet", "--message", "three"]);
     fs::write(world.fixture.seed.join("README.md"), "demo\nupstream\n").unwrap();
@@ -187,10 +215,14 @@ async fn every_source_lists_its_files_and_a_stopped_rebase_puts_conflicts_first(
         "the rebase stops"
     );
 
-    let all = list(&world, DiffSource::AllChanges).await;
+    let conflicted = ("README.md", ChangeStatus::Conflicted);
+    let all = list_once(world, DiffSource::AllChanges, |list| {
+        statuses(list).first() == Some(&conflicted)
+    })
+    .await;
     assert_eq!(all.operation, Some(GitOperation::Rebase));
-    assert_eq!(statuses(&all)[0], ("README.md", ChangeStatus::Conflicted));
-    let uncommitted = list(&world, DiffSource::Uncommitted).await;
+    assert_eq!(statuses(&all)[0], conflicted);
+    let uncommitted = list(world, DiffSource::Uncommitted).await;
     assert_eq!(
         statuses(&uncommitted)[0],
         ("README.md", ChangeStatus::Conflicted)
@@ -207,7 +239,6 @@ async fn every_source_lists_its_files_and_a_stopped_rebase_puts_conflicts_first(
     assert!(conflict.base.is_some() && conflict.worktree.is_some());
     assert_eq!(conflict.diff.status, ChangeStatus::Conflicted);
     assert_ne!(conflict.diff.hunks.len(), 0);
-    world.daemon.shutdown().await;
 }
 
 /// Opens the Workspace as the app does and waits until it is watched.

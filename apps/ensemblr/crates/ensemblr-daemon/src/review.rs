@@ -202,8 +202,8 @@ pub(crate) fn stopping(shared: &Shared) {
 }
 
 /// `workspace`'s worker saw `batch` and worked its changes out (`stats`,
-/// while it is watched): Changes subscribers, relocation and the PR
-/// monitor's push trigger hear of it.
+/// while it is watched): Changes subscribers, relocation, the PR
+/// monitor's push trigger and the Checks feed hear of it.
 pub(crate) fn worktree_changed(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -213,6 +213,7 @@ pub(crate) fn worktree_changed(
     changes::observe(shared, workspace, stats, batch);
     comments::observe(shared, workspace, batch);
     github::observe(shared, workspace, batch);
+    github::worktree_changed(shared, workspace);
 }
 
 /// A Session of `workspace` recorded `entry`. A tool call that runs one

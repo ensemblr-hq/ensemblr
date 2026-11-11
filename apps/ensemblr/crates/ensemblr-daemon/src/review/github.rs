@@ -46,6 +46,11 @@ use crate::watch::Batch;
 /// for again.
 const STALE: Duration = Duration::from_secs(15);
 
+/// The least time between two sends of the Checks view that worktree
+/// changes ask for: an agent's edits arrive every 100 ms, and each send
+/// counts the uncommitted files again.
+const RESEND_GAP: Duration = Duration::from_secs(1);
+
 /// The pull request commands that change what GitHub says.
 const PR_VERBS: [&str; 5] = ["create", "merge", "ready", "edit", "close"];
 
@@ -228,6 +233,42 @@ pub(crate) fn observe(shared: &Arc<Shared>, workspace: WorkspaceId, batch: &Batc
         });
         if poke_now {
             inner.poke(workspace);
+        }
+    });
+}
+
+/// `workspace`'s worktree changed: while its Checks feed is followed, send
+/// the view again, so the PR band's uncommitted, unpushed and conflicting
+/// work follows edits, commits and pushes rather than the next GitHub
+/// refresh. One send at a time per Workspace; changes that come meanwhile
+/// fold into one more, [`RESEND_GAP`] later.
+pub(crate) fn worktree_changed(shared: &Arc<Shared>, workspace: WorkspaceId) {
+    if !shared.review.feeds.followed(&Topic::Checks(workspace)) {
+        return;
+    }
+    let inner = &shared.review.github.inner;
+    let start = inner.with(workspace, |watched| {
+        if watched.resending {
+            watched.resend_again = true;
+        }
+        !std::mem::replace(&mut watched.resending, true)
+    });
+    if !start {
+        return;
+    }
+    let shared = Arc::clone(shared);
+    tokio::spawn(async move {
+        loop {
+            view::put_checks(&shared, workspace).await;
+            let again = shared.review.github.inner.with(workspace, |watched| {
+                let again = std::mem::take(&mut watched.resend_again);
+                watched.resending = again;
+                again
+            });
+            if !again {
+                return;
+            }
+            tokio::time::sleep(RESEND_GAP).await;
         }
     });
 }

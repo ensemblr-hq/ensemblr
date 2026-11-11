@@ -96,7 +96,7 @@ fn menu_labels() -> Vec<&'static str> {
             trackers::sort(Sort::Priority),
             super::review::MENU_PULL_REQUEST,
             super::review::KEEP_OPEN,
-            super::review::checks::MENU_UPDATE_PR,
+            super::review::checks::SHORT_UPDATE_PR,
             super::review::checks::menu_row(crate::model::review::checks::Extra::Run(
                 crate::command::review::ReviewCommand::CreateDraftPr,
             )),
