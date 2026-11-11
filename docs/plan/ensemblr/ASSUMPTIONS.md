@@ -19,6 +19,30 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-11 · A new chat's `/` lists its Harness's slash commands before its Session starts
+- **Decision:** the daemon keeps the slash commands each Harness last listed: per Workspace from its live Sessions' init, and per Harness from the catalogue probe, which also lands in `harness_catalogue.commands` for the next run. A draft's `/` asks for them with `ChatTabRequest::ListCommands`, for its picked Harness, and asks again when that Harness changes. The per-Workspace lists live in memory and go when the Workspace is archived or deleted. An empty list from a Session never replaces a remembered one, as with models.
+- **Why:** a new chat said "This agent hasn't listed any slash commands", so the user's skills (`/ponytail`) were out of reach until the first message. Starting `claude` in the Workspace to list them on the first `/` would cost a Harness start and run the user's SessionStart hooks, so a Workspace that has never had a Session shows the probe's user-level commands, and its project's own appear once a Session there has started.
+- **How to undo:** `ListCommands` in `ensemblr-protocol`'s and `ensemblr-client`'s `chat_tab.rs`, the commands map in `ensemblr-daemon`'s `sessions/harnesses.rs` and its caller in `sessions/actor.rs`, `forget` in `workspaces/archive.rs`, and `list_commands` in `ensemblr-app`'s `state/chat/composer/popup.rs`; about an hour.
+- **ADR:** none; it follows ADR 0002 and 0003 and the catalogue's Concierge ADR 0094.
+
+### 2026-11-11 · A Workspace's name skips its pictures, and the title's rename reaches the app
+- **Decision:** what names a Session and its Workspace from the first message reads `Message::own_words`, the text with every picture's chip taken out. That covers the tab title, the provisional name and the Text generation prompt. A file's or a folder's chip keeps its name, since the user mentioned it ("Fix the bug in lib.rs"). A message of pictures alone names nothing, and the next message does. `workspaces::retitle` publishes the Workspace after renaming it from the title.
+- **Why:** a first message that opened with four screenshots named the Workspace "CleanShot 2026 11 11". The title renamed it a few seconds later in the daemon and in git, but `retitle` recorded the rename without publishing it, so the sidebar kept the screenshot's name until the app restarted. ADR 0152 already meant a pasted file never to name the branch. Its two steps (first message, then title) stay: naming from the title alone would leave the placeholder up for a minute or two whenever the fallback model is slow.
+- **How to undo:** `Message::own_words` in `ensemblr-core`'s `message.rs`, its caller in `ensemblr-daemon`'s `sessions/open.rs`, and the `publish` line in `workspaces/names.rs`; a few minutes.
+- **ADR:** none; ADR 0152 stands.
+
+### 2026-11-11 · The dock's open tab hides its × until the pointer is on it
+- **Decision:** a Shell's × in the dock shows only under the pointer or the keyboard, over its label's faded tail, on the open tab as on the others. Chat tabs already work this way. `tab_strip::close_room` and `Close::in_room`, which only the dock's open tab used, are gone.
+- **Why:** on macOS the always-shown ×'s opaque box read darker than the translucent panel round it, and the owner asked for the chat tabs' behaviour.
+- **How to undo:** `ensemblr-app`'s `ui/dock/bar.rs`, and the two items back in `ensemblr-ui`'s `tab_strip.rs`; half an hour.
+- **ADR:** none.
+
+### 2026-11-11 · A Workspace's Secrets notice can be hidden until the app restarts
+- **Decision:** the Secrets notice over a Workspace's composer has a ×. It hides that notice, and every later one in that Workspace, for the rest of the app's run. The set lives in `AppState`, in memory; nothing reaches the daemon or disk.
+- **Why:** the owner asked for "until next app launch", and memory clears on restart. The daemon sends the notice again at each launch, so a Workspace whose link gets fixed stops getting one.
+- **How to undo:** `secrets_dismissed` in `state/app.rs` and `state/linear.rs`, and the × in `ui/integrations/secrets.rs`; a few minutes.
+- **ADR:** none.
+
 ### 2026-11-11 · The daemon's children find Homebrew's and Nix's programs (TSC-330)
 - **Decision:** the daemon's binary appends the install directories `ensemblr_harness` already searches for a Harness to the `PATH` every child gets: Homebrew's, Nix's per-user and system profiles, `/usr/local/bin` and the like. They go after the daemon's own entries, and empty entries are dropped.
 - **Why:** on a Mac the launchd agent's `PATH` is `/usr/bin:/bin:/usr/sbin:/sbin`. The setup checks reported `gh` missing and signed out while it worked in every terminal, and every `gh` call the daemon made failed the same way. Asking the login shell for its `PATH` at start would also find programs only the startup files know (mise, `~/bin`), but it takes seconds, races the start's checks and the first `gh` calls, and runs the user's startup files in every daemon. Appending the directories is free and never shadows a program already on the `PATH`.
