@@ -35,6 +35,7 @@ impl Entry {
             prompt: status.prompt,
             port: status.port,
             restored: self.restored,
+            command: status.command,
         }
     }
 }
@@ -106,17 +107,40 @@ pub(super) fn publish_all(shared: &Shared) {
 }
 
 /// What a terminal of `workspace` tells the daemon of its status: the
-/// dock changes, and an ended one gives back its place in the queue.
+/// dock changes, and an ended one gives back its place in the queue. A
+/// Shell whose program exited closes, its tab and saved scrollback with
+/// it, as a terminal app's tab does; one that couldn't start stays to say
+/// why. The daemon stopping drains the registry before it hangs up, so
+/// the Shells it saves are kept.
 pub(super) fn on_status(shared: &Arc<Shared>, workspace: WorkspaceId) -> OnStatus {
     let daemon = Arc::downgrade(shared);
     Arc::new(move |terminal, status| {
         let Some(shared) = daemon.upgrade() else {
             return;
         };
-        if status.state != TerminalState::Running
-            && let Some(entry) = lock(&shared.terminals.registry).get_mut(&terminal)
-        {
-            entry.permit = None;
+        let closed = if status.state == TerminalState::Running {
+            None
+        } else {
+            let mut registry = lock(&shared.terminals.registry);
+            match registry.get_mut(&terminal) {
+                Some(entry)
+                    if entry.kind.is_kept()
+                        && matches!(status.state, TerminalState::Exited { .. }) =>
+                {
+                    registry.remove(&terminal)
+                }
+                Some(entry) => {
+                    entry.permit = None;
+                    None
+                }
+                None => None,
+            }
+        };
+        if let Some(entry) = closed {
+            // What it left running in the background goes with it, as
+            // when its tab's × closes it.
+            entry.terminal.stop(StopHow::Hangup);
+            persist::forget(&shared, workspace, terminal);
         }
         publish(&shared, workspace);
     })

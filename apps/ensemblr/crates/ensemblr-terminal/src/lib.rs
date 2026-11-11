@@ -8,6 +8,9 @@
 //!   line, the address a run script listens on, the window title. It only
 //!   marks the terminal dirty; nothing is encoded for a terminal nobody
 //!   watches, so a hidden one costs its parsing and nothing more.
+//! - A Shell's poller looks at the PTY's foreground job every
+//!   [`FOREGROUND_POLL`] and names the program that leads it while it
+//!   isn't the Shell's own (`bun`, `vim`): the dock's tab shows it.
 //! - A client that shows a terminal holds a [`Watcher`], and its
 //!   connection's flusher asks it for a frame when it flushes: the rows
 //!   that changed since that watcher's last frame, folded from the grid's
@@ -132,6 +135,8 @@ pub struct Status {
     pub prompt: Option<String>,
     /// The port a run script listens on, the first one it printed.
     pub port: Option<u16>,
+    /// The program a Shell runs in its foreground, when it isn't the Shell.
+    pub command: Option<String>,
 }
 
 /// Called on the reader's thread whenever a terminal's [`Status`] changes.
@@ -207,6 +212,9 @@ const WRITE_CHUNK: usize = 32 * 1024;
 const READ_CHUNK: usize = 64 * 1024;
 /// How long the exit waits for the reader to drain what the program wrote.
 const DRAIN: Duration = Duration::from_millis(200);
+/// How often a Shell's foreground job is looked at: one `ioctl`, and the
+/// leader's name read only when the job changed.
+pub const FOREGROUND_POLL: Duration = Duration::from_millis(500);
 
 /// One running terminal. Cheap to clone: clones share it.
 #[derive(Clone)]
@@ -540,7 +548,38 @@ impl Inner {
         thread::Builder::new()
             .name(thread_name("x", self.id))
             .spawn(move || inner.wait_loop(child, &read_done))?;
+        if !self.read_only {
+            let inner = Arc::clone(self);
+            thread::Builder::new()
+                .name(thread_name("f", self.id))
+                .spawn(move || inner.foreground_loop())?;
+        }
         Ok(())
+    }
+
+    /// Names the program in the PTY's foreground while the Shell runs: the
+    /// leader of its foreground group, unless that is the Shell's own.
+    fn foreground_loop(&self) {
+        let mut seen = self.group;
+        while !self.wait(FOREGROUND_POLL) {
+            let leader = lock(&self.master).process_group_leader();
+            if leader == seen {
+                continue;
+            }
+            seen = leader;
+            let command = leader
+                .filter(|leader| Some(*leader) != self.group)
+                .and_then(pty::process_name);
+            let status = {
+                let mut status = lock(&self.status);
+                let changed = status.state == TerminalState::Running && status.command != command;
+                if changed {
+                    status.command = command;
+                }
+                changed.then(|| status.clone())
+            };
+            self.tell(status);
+        }
     }
 
     /// Waits for the program to end, and says so once the reader has
@@ -642,6 +681,7 @@ impl Inner {
             let mut status = lock(&self.status);
             status.state = state;
             status.prompt = None;
+            status.command = None;
             status.clone()
         };
         self.ended.notify_all();

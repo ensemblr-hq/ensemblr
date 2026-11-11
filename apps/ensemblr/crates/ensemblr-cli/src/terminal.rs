@@ -313,6 +313,7 @@ mod tests {
             title: None,
             prompt: None,
             port: None,
+            command: None,
             restored: false,
         }
     }

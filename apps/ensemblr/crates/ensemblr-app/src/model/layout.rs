@@ -146,11 +146,13 @@ pub(crate) fn dock_height(regions: &Regions, dragged: Option<f32>) -> f32 {
 
 /// The dock's height with its top edge dragged to `pointer_y`, in a window
 /// `window_height` tall: its bottom stays on the content panel's, and it
-/// keeps between [`DOCK_MIN`] and its tallest.
-pub(crate) fn dock_dragged(window_height: f32, pointer_y: f32) -> f32 {
+/// keeps between [`DOCK_MIN`] and its tallest. Dragged under half its
+/// least, it collapses: none.
+pub(crate) fn dock_dragged(window_height: f32, pointer_y: f32) -> Option<f32> {
     let bottom = window_height - INSET - EDGES / 2.;
     let tallest = window_height - TITLE_BAND - INSET - EDGES - DOCK_LEAVES;
-    (bottom - pointer_y).min(tallest).max(DOCK_MIN).round()
+    let height = bottom - pointer_y;
+    (height >= DOCK_MIN / 2.).then(|| height.min(tallest).max(DOCK_MIN).round())
 }
 
 #[cfg(test)]
@@ -281,10 +283,18 @@ mod tests {
     #[test]
     fn dragging_the_docks_edge_sets_its_height_from_the_panels_bottom() {
         // 900 tall: the panel's bottom sits 7 px up, at 893.
-        assert!((dock_dragged(900., 593.) - 300.).abs() < f32::EPSILON);
-        assert!((dock_dragged(900., 880.) - DOCK_MIN).abs() < f32::EPSILON);
+        assert_eq!(dock_dragged(900., 593.), Some(300.));
+        assert_eq!(dock_dragged(900., 800.), Some(DOCK_MIN));
         let tallest = regions(1440., 900., SIDEBAR_WIDTH, (true, true), None, false).dock_max;
-        assert!((dock_dragged(900., 0.) - tallest).abs() < f32::EPSILON);
+        assert_eq!(dock_dragged(900., 0.), Some(tallest));
+    }
+
+    #[test]
+    fn dragging_the_docks_edge_to_the_bottom_collapses_it() {
+        // Under half its least, 80 px over the panel's bottom at 893.
+        assert_eq!(dock_dragged(900., 814.), None);
+        assert_eq!(dock_dragged(900., 893.), None);
+        assert_eq!(dock_dragged(900., 813.), Some(DOCK_MIN));
     }
 
     #[test]

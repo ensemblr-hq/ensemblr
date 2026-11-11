@@ -74,10 +74,11 @@ pub(crate) enum Label {
     Setup,
     /// "Run".
     Run,
-    /// "Terminal", or "Terminal 2" and on.
+    /// "Terminal", or "Terminal 2" and on: its place among the Shells,
+    /// so the numbers close up when one closes.
     Shell(u16),
-    /// The title its program set.
-    Title(String),
+    /// The program a Shell runs in its foreground (`bun`, `vim`).
+    Command(String),
 }
 
 /// One tab of the dock's bar.
@@ -93,6 +94,8 @@ pub(crate) struct Tab {
     pub(crate) icon: TabIcon,
     /// It has a close button: a Shell's.
     pub(crate) closes: bool,
+    /// Its tooltip: the title a Shell's program set, when it set one.
+    pub(crate) tip: Option<String>,
 }
 
 /// What a tab's icon shows at rest: what the tab is.
@@ -200,6 +203,7 @@ pub(crate) fn idle_tabs() -> Vec<Tab> {
         mark: Mark::Idle,
         icon,
         closes: false,
+        tip: None,
     };
     vec![
         tab(Shown::Setup, Label::Setup, TabIcon::Setup),
@@ -208,8 +212,9 @@ pub(crate) fn idle_tabs() -> Vec<Tab> {
     ]
 }
 
-/// The dock's tabs: Setup, Run, then each Shell as they started; with no Shell, the default Terminal tab, which starts one when
-/// shown.
+/// The dock's tabs: Setup, Run, then each Shell as they started, named
+/// for the program in its foreground or numbered by its place; with no
+/// Shell, the default Terminal tab, which starts one when shown.
 pub(crate) fn tabs(facts: &DockFacts) -> Vec<Tab> {
     let dock = &facts.dock;
     let mut tabs = vec![
@@ -219,6 +224,7 @@ pub(crate) fn tabs(facts: &DockFacts) -> Vec<Tab> {
             mark: mark(setup_terminal(dock)),
             icon: TabIcon::Setup,
             closes: false,
+            tip: None,
         },
         Tab {
             shown: Shown::Run,
@@ -226,23 +232,25 @@ pub(crate) fn tabs(facts: &DockFacts) -> Vec<Tab> {
             mark: mark(run_terminal(dock)),
             icon: TabIcon::Run(current_script(facts).map_or(RunIcon::Play, |script| script.icon)),
             closes: false,
+            tip: None,
         },
     ];
-    tabs.extend(dock.terminals.iter().filter_map(|info| {
-        let label = match (&info.title, &info.kind) {
-            (Some(title), TerminalKind::Shell { .. }) if !title.trim().is_empty() => {
-                Label::Title(title.clone())
-            }
-            (_, TerminalKind::Shell { ordinal }) => Label::Shell(*ordinal),
-            (_, TerminalKind::Setup | TerminalKind::Run { .. }) => return None,
-        };
-        Some(Tab {
+    let shells = dock
+        .terminals
+        .iter()
+        .filter(|info| matches!(info.kind, TerminalKind::Shell { .. }));
+    tabs.extend(shells.zip(1..).map(|(info, number)| {
+        Tab {
             shown: Shown::Terminal(info.id),
-            label,
+            label: info
+                .command
+                .clone()
+                .map_or(Label::Shell(number), Label::Command),
             mark: mark(Some(info)),
             icon: TabIcon::Shell,
             closes: true,
-        })
+            tip: info.title.clone().filter(|title| !title.trim().is_empty()),
+        }
     }));
     if !dock.terminals.iter().any(|info| info.kind.takes_input()) {
         tabs.push(Tab {
@@ -251,6 +259,7 @@ pub(crate) fn tabs(facts: &DockFacts) -> Vec<Tab> {
             mark: Mark::Idle,
             icon: TabIcon::Shell,
             closes: false,
+            tip: None,
         });
     }
     tabs
@@ -356,6 +365,15 @@ pub(crate) fn run_actions(facts: &DockFacts) -> RunActions {
     current_script(facts).map_or(RunActions::SetUp, |script| RunActions::Run {
         script: script.clone(),
     })
+}
+
+/// The port the run script listens on while it runs: the bar's Open
+/// :PORT.
+pub(crate) fn listening(facts: &DockFacts) -> Option<u16> {
+    match run_actions(facts) {
+        RunActions::Running { port, .. } => port,
+        RunActions::SetUp | RunActions::Run { .. } => None,
+    }
 }
 
 /// Whether `shown` is an empty Setup or Run pane, which says so and offers

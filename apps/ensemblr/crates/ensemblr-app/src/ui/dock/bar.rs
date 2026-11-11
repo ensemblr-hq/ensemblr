@@ -6,22 +6,24 @@
 //! works and a glyph in the needs or failed hue when it waits or failed,
 //! and a Shell's × laid over its end, on the open tab always and on the
 //! others under the pointer; the open tab's label in ink over the shared
-//! strip's 2 px accent underline. New Terminal and the run button at its
-//! end.
+//! strip's 2 px accent underline. New Terminal right after the last tab;
+//! at the bar's end Open :PORT while the run script listens, and the run
+//! button, both outlined at the bar's height.
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_ui::focus::Reach as _;
-use ensemblr_ui::nested::{self, Inner};
+use ensemblr_ui::nested::{self, InBar as _, Inner};
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tab_strip;
-use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::tooltip::{Tip, Tipped};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
+use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 
 use super::{BAR, DockView, run_button, run_icon};
@@ -97,7 +99,6 @@ pub(super) fn bar(
             let current = Some(tab.shown) == selected;
             tab_pill(view, workspace, at, &tab, current, open, cx)
         }))
-        .child(div().flex_1())
         .when_some(workspace, |row, workspace| {
             row.child(
                 Inner::icon("dock-new-terminal", IconName::Plus, TAB)
@@ -111,11 +112,36 @@ pub(super) fn bar(
                     .on_click(cx.listener(move |this, _, _, cx| this.new_shell(workspace, cx))),
             )
         })
+        .child(div().flex_1())
+        .when_some(
+            shown.and_then(|(facts, _)| dock::listening(facts)),
+            |row, port| row.child(open_port(port)),
+        )
         .when_some(
             shown.filter(|(facts, shown)| dock::bar_shows_run_button(facts, *shown, open)),
             |row, (facts, _)| row.child(run_button::run_button(view, facts, open, cx)),
         )
         .text_color(theme.muted_foreground)
+}
+
+/// Opens the address the run script listens on, outlined as the run button
+/// beside it; its click on the zone that reaches the 28 px floor.
+fn open_port(port: u16) -> impl IntoElement {
+    let address = format!("http://localhost:{port}");
+    nested::hit_zone("dock-open-port-zone", TAB)
+        .on_click({
+            let address = address.clone();
+            move |_, _, cx| cx.open_url(&address)
+        })
+        .child(
+            Button::new("dock-open-port")
+                .outline()
+                .in_bar()
+                .icon(IconName::ExternalLink)
+                .label(words::open_port(port))
+                .tip(Tip::code(address))
+                .debug_selector(|| "dock-open-port".to_owned()),
+        )
 }
 
 /// What a tab's icon shows at rest.
@@ -170,11 +196,8 @@ fn tab_pill(
             }
         }))
         .reachable()
-        // A program's title can run past LABEL_MAX; the tooltip reads it
-        // whole.
-        .when(matches!(tab.label, dock::Label::Title(_)), |tab| {
-            tab.tip(label.clone())
-        })
+        // The title a Shell's program set says more than its name.
+        .when_some(tab.tip.clone(), Tipped::tip)
         .child(
             h_flex()
                 .id(SharedString::from(format!("dock-pill-{at}")))

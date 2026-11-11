@@ -24,6 +24,7 @@ pub(crate) fn terminal(n: u128, kind: TerminalKind) -> TerminalInfo {
         title: None,
         prompt: None,
         port: None,
+        command: None,
         restored: false,
     }
 }

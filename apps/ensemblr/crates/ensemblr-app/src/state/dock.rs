@@ -166,6 +166,20 @@ impl DockState {
         if !self.offline {
             self.follow(cx);
         }
+        // A Workspace that has a Shell never gets one by itself again: the
+        // default tab showing after `exit` closed the last mustn't start
+        // another.
+        let with_shell = self.app.read(cx).dock().and_then(|facts| {
+            let any = facts
+                .dock
+                .terminals
+                .iter()
+                .any(|info| info.kind.takes_input());
+            any.then_some(facts.workspace)
+        });
+        if with_shell.is_some() {
+            self.starting = with_shell;
+        }
         let (wanted, start) = self.wanted(cx);
         if let Some(workspace) = start {
             self.start_shell(workspace, cx);

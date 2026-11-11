@@ -148,6 +148,39 @@ fn lost(error: &std::io::Error) -> TerminalState {
     }
 }
 
+/// The name of process `pid`'s program (`bun`, `vim`), as `ps` shows it;
+/// none once it has gone.
+#[cfg(target_os = "linux")]
+pub(crate) fn process_name(pid: i32) -> Option<String> {
+    program_name(&std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?)
+}
+
+/// The name of process `pid`'s program (`bun`, `vim`), as `ps` shows it;
+/// none once it has gone.
+#[cfg(target_os = "macos")]
+pub(crate) fn process_name(pid: i32) -> Option<String> {
+    // shortcut: a `ps` per change of foreground job, not per poll; read
+    // `proc_name` instead if the dock ever names jobs faster.
+    let out = std::process::Command::new("/bin/ps")
+        .args(["-o", "comm=", "-p", &pid.to_string()])
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    program_name(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// A program's name from what `comm` holds: its path's last part, without
+/// a login shell's leading `-`.
+fn program_name(comm: &str) -> Option<String> {
+    let name = comm.trim();
+    let name = name
+        .rsplit('/')
+        .next()
+        .unwrap_or(name)
+        .trim_start_matches('-');
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
 /// Sends `signal` to each of `groups`. One that has gone is no error.
 pub(crate) fn signal(groups: impl IntoIterator<Item = i32>, signal: Signal) {
     for group in groups {
@@ -160,5 +193,18 @@ pub(crate) fn signal(groups: impl IntoIterator<Item = i32>, signal: Signal) {
         {
             tracing::warn!(%error, group, "couldn't signal a terminal's process group");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::program_name;
+
+    #[test]
+    fn a_programs_name_drops_its_path_and_a_login_shells_dash() {
+        assert_eq!(program_name("bun\n").as_deref(), Some("bun"));
+        assert_eq!(program_name("/usr/bin/timeout").as_deref(), Some("timeout"));
+        assert_eq!(program_name("-zsh").as_deref(), Some("zsh"));
+        assert_eq!(program_name(" \n"), None);
     }
 }
