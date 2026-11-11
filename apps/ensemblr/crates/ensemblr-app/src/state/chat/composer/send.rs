@@ -9,19 +9,17 @@
 //! The field empties the moment a message leaves. One the daemon refuses,
 //! or that can't reach it, stays in the timeline with why, Retry and Edit,
 //! which puts it back after what the draft holds (Concierge ADR 0043).
-//! Here too: Stop, the failure rows' recoveries, the queue's strip (Send
-//! now, drag to reorder, Edit, Remove), the model and thinking picker.
+//! Here too: Stop and the failure rows' recoveries; the queue's strip is
+//! `queue`'s, the model and thinking picker `model_pick`'s.
 
 use ensemblr_client::{ClientError, NewSession, SessionSummary, WorkspacesEvent};
-use ensemblr_core::catalogue::ModelEntry;
+use ensemblr_core::SessionId;
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, PromptId};
-use ensemblr_core::{SessionId, ThinkingLevel};
 use gpui::Context;
 use gpui_component::input::InputContent;
 
 use super::{ComposerEvent, ComposerState};
-use crate::model::chat::composer::next_level;
 use crate::model::chat::echo::{EchoState, new_prompt_id};
 use crate::model::chat::failure::Recovery;
 use crate::model::chat::{ChatTabs, TabKey};
@@ -143,182 +141,6 @@ impl ComposerState {
         }
     }
 
-    /// Takes queued message `index` out of the queue.
-    pub(crate) fn remove_queued(&mut self, index: usize, cx: &mut Context<'_, Self>) {
-        let mut queue = self.queue(cx);
-        if index < queue.len() {
-            queue.remove(index);
-            self.unqueue(index, cx);
-            self.edit_queue(queue, cx);
-        }
-    }
-
-    /// Moves queued message `from` to place `to`: the one dragged onto a
-    /// row takes its place, the ones between shift one over.
-    pub(crate) fn move_queued(&mut self, from: usize, to: usize, cx: &mut Context<'_, Self>) {
-        let mut queue = self.queue(cx);
-        if from == to || from >= queue.len() || to >= queue.len() {
-            return;
-        }
-        let message = queue.remove(from);
-        queue.insert(to, message);
-        self.edit_queue(queue, cx);
-    }
-
-    /// Sends queued message `index` now: it leaves the queue first, so a
-    /// turn that ends meanwhile can't start it too, then steers into the
-    /// turn that runs, or starts one. Its echo stays out of the timeline
-    /// until the daemon records it; a queue that can't be edited keeps it.
-    pub(crate) fn send_queued_now(&mut self, index: usize, cx: &mut Context<'_, Self>) {
-        let TabKey::Session(session) = self.tab else {
-            return;
-        };
-        let mut rest = self.queue(cx);
-        if self.sending || index >= rest.len() {
-            return;
-        }
-        let message = rest.remove(index);
-        let tab = self.tab;
-        let echo = self
-            .queued_prompt_id(index, cx)
-            .and_then(|id| self.app.read(cx).chat().echo_sent_as(tab, id));
-        let Some(unqueued) = self.client_run(cx, move |client| async move {
-            client.edit_queue(session, rest).await
-        }) else {
-            self.say(words::NOT_CONNECTED, cx);
-            return;
-        };
-        let first = self.first_state(cx);
-        self.restate(echo, first, cx);
-        self.sending = true;
-        cx.spawn(async move |this, cx| {
-            let unqueued = unqueued.await;
-            let _closed = this.update(cx, |this, cx| {
-                this.sending = false;
-                match unqueued {
-                    Ok(()) => this.send_to(session, message, (SendHow::Steer, echo), cx),
-                    Err(error) => {
-                        this.restate(echo, EchoState::Queued, cx);
-                        this.say(failures::of(&error), cx);
-                    }
-                }
-            });
-        })
-        .detach();
-    }
-
-    /// Takes queued message `index` back into the draft, to edit.
-    pub(crate) fn edit_queued(&mut self, index: usize, cx: &mut Context<'_, Self>) {
-        let mut queue = self.queue(cx);
-        if index < queue.len() {
-            let message = queue.remove(index);
-            self.unqueue(index, cx);
-            self.edit_queue(queue, cx);
-            cx.emit(ComposerEvent::GiveBack(message));
-        }
-    }
-
-    /// Lets a held queue go again.
-    pub(crate) fn resume_queue(&mut self, cx: &mut Context<'_, Self>) {
-        let TabKey::Session(session) = self.tab else {
-            return;
-        };
-        self.work(cx, move |client| async move {
-            client.resume_queue(session).await
-        });
-    }
-
-    /// The model and level the tab runs on: a draft tab's pick, a
-    /// Session's own.
-    pub(crate) fn model(&self, cx: &gpui::App) -> (Option<String>, Option<ThinkingLevel>) {
-        match self.tab {
-            TabKey::Draft(_) => {
-                let draft = self.draft(cx);
-                (draft.model, draft.thinking)
-            }
-            TabKey::Session(session) => self
-                .app
-                .read(cx)
-                .store()
-                .sessions
-                .get(&session)
-                .map(|summary| (summary.model.clone(), summary.thinking))
-                .unwrap_or_default(),
-        }
-    }
-
-    /// Picks `entry` at `level` (`None`: its default).
-    pub(crate) fn pick_model(
-        &mut self,
-        entry: &ModelEntry,
-        level: Option<ThinkingLevel>,
-        cx: &mut Context<'_, Self>,
-    ) {
-        let (model, level) = (entry.id.clone(), level.or(entry.default_level));
-        match self.tab {
-            TabKey::Draft(_) => {
-                let tab = self.tab;
-                self.app.update(cx, |app, _| {
-                    let draft = app.chat_mut().drafts.entry(tab).or_default();
-                    draft.model = Some(model);
-                    draft.thinking = level;
-                });
-                cx.notify();
-            }
-            TabKey::Session(session) => self.summary_work(cx, move |client| async move {
-                let summary = client.set_session_model(session, Some(model)).await?;
-                match level {
-                    Some(level) if summary.thinking != Some(level) => {
-                        client.set_session_thinking(session, Some(level)).await
-                    }
-                    _ => Ok(summary),
-                }
-            }),
-        }
-    }
-
-    /// ⌥T: the next thinking level of the tab's model.
-    pub(crate) fn cycle_thinking(&mut self, cx: &mut Context<'_, Self>) {
-        let (model, level) = self.model(cx);
-        let entry = self.catalogue.as_ref().and_then(|catalogue| {
-            catalogue
-                .groups
-                .iter()
-                .flat_map(|group| &group.models)
-                .find(|entry| {
-                    model
-                        .as_ref()
-                        .map_or(entry.is_default, |model| entry.id == *model)
-                })
-                .cloned()
-        });
-        let Some(entry) = entry else {
-            return;
-        };
-        let next = next_level(&entry.levels, level.or(entry.default_level));
-        if next.is_some() {
-            self.pick_model(&entry, next, cx);
-        }
-    }
-
-    /// Asks for the models the picker offers.
-    pub(super) fn load_catalogue(&self, cx: &mut Context<'_, Self>) {
-        let app = self.app.read(cx);
-        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
-            return;
-        };
-        let listing = io.run(async move { client.list_models().await });
-        cx.spawn(async move |this, cx| {
-            if let Some(Ok(catalogue)) = listing.await {
-                let _closed = this.update(cx, |this, cx| {
-                    this.catalogue = Some(catalogue);
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
-    }
-
     /// Opens the draft tab's Session with `message`: the tab becomes the
     /// Session's. It shows at once as an echo, `echo` when it is one sent
     /// again, until the daemon records it; failed, with why, when the
@@ -398,7 +220,7 @@ impl ComposerState {
     /// until the daemon records it: at once when no turn runs, else once
     /// the daemon steered it in; a queued one waits in the queue's strip; a
     /// refused one stays, failed, with why.
-    fn send_to(
+    pub(super) fn send_to(
         &mut self,
         session: SessionId,
         message: Message,
@@ -447,29 +269,10 @@ impl ComposerState {
         .detach();
     }
 
-    /// Queued message `index` left the queue unsent: its echo goes.
-    fn unqueue(&self, index: usize, cx: &mut Context<'_, Self>) {
-        if let Some(prompt_id) = self.queued_prompt_id(index, cx) {
-            self.app.update(cx, |app, cx| {
-                app.chat_mut().unqueue(prompt_id);
-                cx.notify();
-            });
-        }
-    }
-
-    /// The prompt id queued message `index` was sent under, if it has one.
-    fn queued_prompt_id(&self, index: usize, cx: &gpui::App) -> Option<PromptId> {
-        self.timeline
-            .as_ref()
-            .and_then(|timeline| timeline.read(cx).detail())
-            .and_then(|detail| detail.queue.get(index))
-            .and_then(|queued| queued.prompt_id)
-    }
-
     /// Where a message sent now starts out: deciding while a turn runs,
     /// since the daemon may queue it rather than steer it in, else on its
     /// way, showing at once.
-    fn first_state(&self, cx: &gpui::App) -> EchoState {
+    pub(super) fn first_state(&self, cx: &gpui::App) -> EchoState {
         let runs = self
             .timeline
             .as_ref()
@@ -482,7 +285,7 @@ impl ComposerState {
     }
 
     /// Puts echo `echo`, if there is one, in `state`.
-    fn restate(&self, echo: Option<u64>, state: EchoState, cx: &mut Context<'_, Self>) {
+    pub(super) fn restate(&self, echo: Option<u64>, state: EchoState, cx: &mut Context<'_, Self>) {
         let Some(echo) = echo else {
             return;
         };
@@ -509,33 +312,8 @@ impl ComposerState {
             .unwrap_or_else(new_prompt_id)
     }
 
-    /// The Session's queue as it is now.
-    fn queue(&self, cx: &gpui::App) -> Vec<Message> {
-        self.timeline
-            .as_ref()
-            .and_then(|timeline| timeline.read(cx).detail())
-            .map(|detail| {
-                detail
-                    .queue
-                    .iter()
-                    .map(|queued| queued.message.clone())
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    /// Replaces the Session's queue with `queue`.
-    fn edit_queue(&mut self, queue: Vec<Message>, cx: &mut Context<'_, Self>) {
-        let TabKey::Session(session) = self.tab else {
-            return;
-        };
-        self.work(cx, move |client| async move {
-            client.edit_queue(session, queue).await
-        });
-    }
-
     /// Runs `work` on the client, saying in the strip why it failed.
-    fn work<W, F>(&mut self, cx: &mut Context<'_, Self>, work: W)
+    pub(super) fn work<W, F>(&mut self, cx: &mut Context<'_, Self>, work: W)
     where
         W: FnOnce(ensemblr_client::Client) -> F + 'static,
         F: Future<Output = Result<(), ClientError>> + Send + 'static,
@@ -552,36 +330,8 @@ impl ComposerState {
         .detach();
     }
 
-    /// Runs `work`, whose answer is the Session's summary, into the
-    /// summaries.
-    fn summary_work<W, F>(&mut self, cx: &mut Context<'_, Self>, work: W)
-    where
-        W: FnOnce(ensemblr_client::Client) -> F + 'static,
-        F: Future<Output = Result<SessionSummary, ClientError>> + Send + 'static,
-    {
-        let Some(working) = self.client_run(cx, work) else {
-            self.say(words::NOT_CONNECTED, cx);
-            return;
-        };
-        let app = self.app.clone();
-        cx.spawn(async move |this, cx| match working.await {
-            Ok(summary) => cx.update(|cx| {
-                app.update(cx, |app, cx| {
-                    app.receive(
-                        Feed::Event(WorkspacesEvent::SessionsChanged(vec![summary])),
-                        cx,
-                    );
-                });
-            }),
-            Err(error) => {
-                let _closed = this.update(cx, |this, cx| this.say(failures::of(&error), cx));
-            }
-        })
-        .detach();
-    }
-
     /// `work` on the client on the I/O runtime; `None` offline.
-    fn client_run<W, F, T>(
+    pub(super) fn client_run<W, F, T>(
         &self,
         cx: &mut Context<'_, Self>,
         work: W,
