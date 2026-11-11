@@ -238,6 +238,10 @@ const EXTRA: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/git-merge.svg"),
     ),
     (
+        "icons/git-merge-conflict.svg",
+        include_bytes!("../assets/icons/git-merge-conflict.svg"),
+    ),
+    (
         "icons/git-pull-request.svg",
         include_bytes!("../assets/icons/git-pull-request.svg"),
     ),

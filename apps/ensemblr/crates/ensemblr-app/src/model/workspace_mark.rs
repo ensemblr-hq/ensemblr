@@ -78,9 +78,9 @@ const fn git(pr: Option<PrPill>, lifecycle: Lifecycle) -> Git {
 }
 
 impl WorkspaceMark {
-    /// Its icon and colour, the PR band's for the same state (ADR 0159):
-    /// amber while checks run, green when ready to merge, red when a check
-    /// fails or it conflicts, muted for the rest.
+    /// Its icon and colour, the PR band's for the same state (ADR 0159,
+    /// 0165): amber while checks run, green when ready to merge, red when a
+    /// check fails or it conflicts, purple once merged, muted for the rest.
     pub(crate) const fn look(self) -> (Shape, Tone) {
         match self {
             Self::Agent(mark) => (shape(&mark), tone(&mark)),
@@ -89,9 +89,10 @@ impl WorkspaceMark {
                 Git::Draft => (Shape::PullRequestDraft, Tone::Idle),
                 Git::Open => (Shape::PullRequest, Tone::Idle),
                 Git::Checking => (Shape::PullRequest, Tone::Needs),
-                Git::Failing | Git::Conflicting => (Shape::Failed, Tone::Failed),
+                Git::Failing => (Shape::Failed, Tone::Failed),
+                Git::Conflicting => (Shape::Conflict, Tone::Failed),
                 Git::Ready => (Shape::PullRequestReady, Tone::Finished),
-                Git::Merged => (Shape::Merged, Tone::Idle),
+                Git::Merged => (Shape::Merged, Tone::Merged),
                 Git::Closed => (Shape::PullRequestClosed, Tone::Idle),
                 Git::Done => (Shape::Finished, Tone::Idle),
             },
@@ -151,14 +152,19 @@ mod tests {
                 Tone::Needs,
             ),
             (Some(PrPill::Failing), LIVE, Shape::Failed, Tone::Failed),
-            (Some(PrPill::Conflicting), LIVE, Shape::Failed, Tone::Failed),
+            (
+                Some(PrPill::Conflicting),
+                LIVE,
+                Shape::Conflict,
+                Tone::Failed,
+            ),
             (
                 Some(PrPill::Ready),
                 LIVE,
                 Shape::PullRequestReady,
                 Tone::Finished,
             ),
-            (Some(PrPill::Merged), LIVE, Shape::Merged, Tone::Idle),
+            (Some(PrPill::Merged), LIVE, Shape::Merged, Tone::Merged),
             (
                 Some(PrPill::Closed),
                 LIVE,
@@ -170,7 +176,7 @@ mod tests {
                 Some(PrPill::Merged),
                 Lifecycle::Archived,
                 Shape::Merged,
-                Tone::Idle,
+                Tone::Merged,
             ),
         ];
         for (pr, lifecycle, shape, tone) in cases {

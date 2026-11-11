@@ -2,6 +2,8 @@
 
 Amends ADR 0138's table of Workspace git marks and ADR 0155's band.
 
+Amended by ADR 0165: a merged pull request's mark is purple, as its band is, and a conflict draws a merge conflict icon of its own in red.
+
 The sidebar, Board and palette draw a Workspace at rest by its pull request's pill, which the daemon refreshes for every Workspace. The PR band in the title band (ADR 0155) reads the shown Workspace's Checks view: the same pill, plus the uncommitted files, the unpushed commits and the conflicts with the base found in the worktree. The two disagreed in four ways the owner reported:
 
 - A pull request ready to merge was attention yellow in the sidebar and green in the band. The band's amber means "still waiting" (checks running, work not pushed), so the yellow mark read as a pull request that wasn't ready yet.
