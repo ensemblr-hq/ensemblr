@@ -1,6 +1,7 @@
 //! The sidebar's rows from the summaries: the pinned group, the Projects in
-//! the user's order, their Workspaces, collapse, the filter and the Needs
-//! you count (phase 7, Builder B).
+//! the user's order (under their own header while the pinned group shows),
+//! their Workspaces, collapse, the filter and the Needs you count (phase 7,
+//! Builder B).
 //!
 //! Rows hold ids only, so a Workspace whose mark or last line changed keeps
 //! its row and the list re-lays out that one row ([`splice`]). They are
@@ -26,6 +27,9 @@ pub(crate) const ROW_HEIGHT: f32 = ensemblr_ui::space::rows::TWO_LINE;
 pub(crate) enum Row {
     /// The pinned group's header.
     PinnedHeader,
+    /// The Projects' header, which sets them apart from the pinned group
+    /// above; listed only below one.
+    ProjectsHeader,
     /// A Project's header.
     ProjectHeader {
         /// The Project.
@@ -190,7 +194,8 @@ pub(crate) fn keep(saved: &mut SavedLayout, (group, order): (Group, Vec<Workspac
 }
 
 /// The sidebar's rows: the pinned group, then each Project with its
-/// Workspaces unless folded. While filtering, folding is ignored, and only
+/// Workspaces unless folded, under the Projects' header when the pinned
+/// group is listed. While filtering, folding is ignored, and only
 /// matching Workspaces and the Projects that hold one are listed.
 pub(crate) fn rows(store: &Store, layout: &SavedLayout, filter: &str) -> Vec<Row> {
     let filtering = !filter.trim().is_empty();
@@ -203,7 +208,8 @@ pub(crate) fn rows(store: &Store, layout: &SavedLayout, filter: &str) -> Vec<Row
                 .is_some_and(|workspace| matches(store, workspace, filter))
         })
         .collect();
-    if !pinned.is_empty() {
+    let pinned_listed = !pinned.is_empty();
+    if pinned_listed {
         rows.push(Row::PinnedHeader);
         rows.extend(
             pinned
@@ -211,6 +217,7 @@ pub(crate) fn rows(store: &Store, layout: &SavedLayout, filter: &str) -> Vec<Row
                 .map(|id| Row::Workspace { id, pinned: true }),
         );
     }
+    let projects_start = rows.len();
     for project in projects(store, layout) {
         let listed: Vec<WorkspaceId> = workspaces_of(store, layout, project)
             .into_iter()
@@ -236,6 +243,9 @@ pub(crate) fn rows(store: &Store, layout: &SavedLayout, filter: &str) -> Vec<Row
                     .map(|id| Row::Workspace { id, pinned: false }),
             );
         }
+    }
+    if pinned_listed && rows.len() > projects_start {
+        rows.insert(projects_start, Row::ProjectsHeader);
     }
     rows
 }
@@ -320,9 +330,15 @@ pub(crate) fn splice(
 
 /// The row ↑ or ↓ moves the keyboard to from row `from`: the next one,
 /// or the one before, that takes it (a Project's header or a Workspace;
-/// the pinned group's header doesn't). `None` at either end.
+/// the pinned group's and the Projects' headers don't). `None` at either
+/// end.
 pub(crate) fn next_stop(rows: &[Row], from: usize, forward: bool) -> Option<usize> {
-    let reachable = |at: &usize| !matches!(rows.get(*at), Some(Row::PinnedHeader) | None);
+    let reachable = |at: &usize| {
+        !matches!(
+            rows.get(*at),
+            Some(Row::PinnedHeader | Row::ProjectsHeader) | None
+        )
+    };
     if forward {
         (from + 1..rows.len()).find(reachable)
     } else {
@@ -388,6 +404,7 @@ mod tests {
                     id: workspace_id(4),
                     pinned: true
                 },
+                Row::ProjectsHeader,
                 header(1, 2, false),
                 ws(1),
                 ws(2),
@@ -395,6 +412,24 @@ mod tests {
                 ws(3),
             ]
         );
+    }
+
+    #[test]
+    fn the_projects_header_shows_only_below_the_pinned_group() {
+        let mut store = store();
+        let unpinned = workspace(4, 2, "Pinned one");
+        store.apply(WorkspacesEvent::WorkspaceChanged(unpinned));
+
+        let rows = rows(&store, &SavedLayout::default(), "");
+
+        assert_eq!(rows[0], header(1, 2, false));
+        assert!(!rows.contains(&Row::ProjectsHeader), "{rows:?}");
+    }
+
+    #[test]
+    fn the_projects_header_goes_when_the_filter_leaves_no_project() {
+        let rows = rows(&store(), &SavedLayout::default(), "pinned one");
+        assert_eq!(rows, [Row::PinnedHeader, pinned_row(4)]);
     }
 
     #[test]
@@ -410,7 +445,13 @@ mod tests {
 
         assert_eq!(
             rows[2..],
-            [header(2, 1, true), header(1, 2, false), ws(2), ws(1)]
+            [
+                Row::ProjectsHeader,
+                header(2, 1, true),
+                header(1, 2, false),
+                ws(2),
+                ws(1)
+            ]
         );
     }
 
@@ -450,7 +491,7 @@ mod tests {
         let crate::model::workspaces::Changed::Workspace(id) = result else {
             panic!("{result:?}");
         };
-        assert_eq!(splice(&before, &after, Some(id)), Some((4..5, 1)));
+        assert_eq!(splice(&before, &after, Some(id)), Some((5..6, 1)));
     }
 
     #[test]
@@ -463,7 +504,7 @@ mod tests {
         )));
         let after = rows(&store, &layout, "");
 
-        assert_eq!(splice(&before, &after, None), Some((2..5, 4)));
+        assert_eq!(splice(&before, &after, None), Some((3..6, 4)));
         assert_eq!(splice(&after, &after, None), None);
     }
 
@@ -603,11 +644,12 @@ mod tests {
         keep(&mut layout, in_project.unwrap());
         assert_eq!(layout.pinned_order, [workspace_id(6), workspace_id(4)]);
         assert_eq!(
-            rows(&store, &layout, "")[..6],
+            rows(&store, &layout, "")[..7],
             [
                 Row::PinnedHeader,
                 pinned_row(6),
                 pinned_row(4),
+                Row::ProjectsHeader,
                 header(1, 2, false),
                 ws(2),
                 ws(1)
@@ -629,10 +671,11 @@ mod tests {
     }
 
     #[test]
-    fn up_and_down_skip_the_pinned_header_and_stop_at_the_ends() {
+    fn up_and_down_skip_the_group_headers_and_stop_at_the_ends() {
         let rows = [
             Row::PinnedHeader,
             ws(4),
+            Row::ProjectsHeader,
             Row::ProjectHeader {
                 id: project_id(1),
                 count: 1,
@@ -640,14 +683,15 @@ mod tests {
             },
             ws(1),
         ];
-        assert_eq!(next_stop(&rows, 1, true), Some(2));
-        assert_eq!(next_stop(&rows, 2, true), Some(3));
-        assert_eq!(next_stop(&rows, 3, true), None);
+        assert_eq!(next_stop(&rows, 1, true), Some(3), "past Projects");
+        assert_eq!(next_stop(&rows, 3, true), Some(4));
+        assert_eq!(next_stop(&rows, 4, true), None);
         assert_eq!(
             next_stop(&rows, 1, false),
             None,
             "the pinned header takes no stop"
         );
-        assert_eq!(next_stop(&rows, 3, false), Some(2));
+        assert_eq!(next_stop(&rows, 3, false), Some(1), "past Projects");
+        assert_eq!(next_stop(&rows, 4, false), Some(3));
     }
 }

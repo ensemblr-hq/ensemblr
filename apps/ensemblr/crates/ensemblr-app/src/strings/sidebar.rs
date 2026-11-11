@@ -27,6 +27,8 @@ pub(crate) const LINEAR: &str = "Linear";
 pub(crate) const NEEDS_YOU: &str = "Needs you";
 /// The pinned group's header.
 pub(crate) const PINNED: &str = "Pinned";
+/// The Projects' header, below the pinned group.
+pub(crate) const PROJECTS: &str = "Projects";
 /// A Project header's + button's tooltip, naming the Project it adds to.
 pub(crate) fn new_in(project: &str) -> String {
     format!("New Workspace in {project}")

@@ -463,7 +463,8 @@ fn a_projects_settings_button_opens_its_repository_settings(cx: &mut TestAppCont
 
 /// A sidebar drawn in a window over two Projects: Workspaces 1, 2 and 3
 /// in the first, and 4 and 5 pinned, so its list reads: the pinned
-/// header, 4, 5, Project 1's header, 1, 2, 3, then Project 2's header.
+/// header, 4, 5, the Projects' header, Project 1's header, 1, 2, 3, then
+/// Project 2's header.
 fn dragging(cx: &mut TestAppContext) -> (Entity<Layout>, &mut gpui::VisualTestContext) {
     cx.update(ensemblr_ui::theme::init);
     let pinned = |n| {

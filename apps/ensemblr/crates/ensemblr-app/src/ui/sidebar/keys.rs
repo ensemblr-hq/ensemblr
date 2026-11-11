@@ -24,7 +24,7 @@ impl Stop {
     /// `row`'s stop, if it takes one.
     const fn of(row: Row) -> Option<Self> {
         match row {
-            Row::PinnedHeader => None,
+            Row::PinnedHeader | Row::ProjectsHeader => None,
             Row::ProjectHeader { id, .. } => Some(Self::Project(id)),
             Row::Workspace { id, pinned } => Some(Self::Workspace(id, pinned)),
         }
