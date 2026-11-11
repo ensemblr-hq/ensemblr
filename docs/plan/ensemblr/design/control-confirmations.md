@@ -55,8 +55,7 @@ card that appears while the user types can't take a stray Enter.
 ## Focus requests
 
 An agent's `open_tab` and focus ops arrive on the app's one control
-subscription. The app selects the request's Workspace if it isn't on
-screen, then:
+subscription. A request acts only in the Workspace on screen:
 
 - a chat tab becomes the open tab;
 - a dock terminal: the dock opens on that terminal's tab;
@@ -67,8 +66,13 @@ screen, then:
   shows Changes instead;
 - a comment opens Checks, where comments are listed.
 
-A request for a Workspace the app doesn't hold as live is dropped. The app
-doesn't raise its window for a request. The agent works in the app the user
+A request for a Workspace that isn't on screen, or that the app doesn't
+hold as live, is dropped. An agent never moves the user to another
+Workspace or off the Board, History or Settings, because the user may be
+typing there. The Concierge Bridge's `focus_workspace` and
+`create_workspace` are the exception: the user asked Concierge for that
+Workspace, so the app selects it. The app doesn't raise its window for a
+request. The agent works in the app the user
 already has open, and pulling the window over another application is worse
 than a change the user finds when they come back.
 

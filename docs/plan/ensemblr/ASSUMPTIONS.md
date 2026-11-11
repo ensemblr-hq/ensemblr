@@ -19,6 +19,12 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-11 13:00 · Phase 12 (TSC-324), focus requests
+- **Decision:** An agent's `open_tab`, `focus_tab`, `focus_dock_tab` and `focus_panel`, and the Checks pull after a comment op, act only in the Workspace on screen; for any other Workspace the app drops them and leaves the user where they are. The Concierge Bridge's `focus_workspace` and `create_workspace` still select their Workspace. The daemon still answers `focused: true` whenever an app is connected.
+- **Why:** the user asked that an agent never switch them to another Workspace, since they may be typing. A dropped request loses nothing the user needs: the agent's work is in that Workspace when they go there. Concierge's two ops exist to show a Workspace the user asked Concierge for, so they keep switching. The daemon can't tell what the app shows (ADR 0105), so its answer stays as it was.
+- **How to undo:** `bring` in `ensemblr-app`'s `ui/control/focus.rs`. Minutes.
+- **ADR:** none.
+
 ### 2026-11-11 12:30 · Phase 9 (TSC-321), the dock's redesign
 - **Decision:** While a Shell runs a program in its foreground (`bun`, `vim`), its tab shows that program's name; otherwise it is "Terminal N", where N is its place among the Shells. The daemon checks the PTY's foreground job every 500 ms with one `ioctl` and reads the name only when the job changes, from `/proc/<pid>/comm` on Linux and `/bin/ps` on macOS. It sends the name as `TerminalInfo::command`. The title a program sets moves to the tab's tooltip. A Shell whose program exits closes its tab and forgets its saved scrollback; a Shell that couldn't start keeps its tab. Once a Workspace has had a Shell, the default Terminal tab no longer starts one by itself.
 - **Why:** the user asked for VS Code's naming, and for a closed terminal to lose its tab with the numbers closing up. VS Code names an idle shell after the shell itself; "Terminal N" stays here so the numbers the user asked about still show. An exit code can't tell a crash from `exit` after a failed command, so every exit closes the tab.
