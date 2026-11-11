@@ -374,8 +374,8 @@ impl SessionTimeline {
     /// Takes `detail` as if the daemon sent it.
     #[cfg(test)]
     pub(crate) fn set_detail(&mut self, detail: SessionDetail, cx: &mut Context<'_, Self>) {
-        self.detail = Some(detail);
-        self.note_queued();
+        let detail = Box::new(detail);
+        self.take_changes(vec![SessionChange::Detail { detail }], cx);
         cx.notify();
     }
 

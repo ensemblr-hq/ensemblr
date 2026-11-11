@@ -22,7 +22,7 @@ use crate::strings::chat::composer as words;
 use crate::ui::sidebar::rows::{landing, preview};
 
 /// A queued message's row.
-const ROW: f32 = 28.;
+const ROW: f32 = ensemblr_ui::space::rows::DENSE;
 
 /// The grip's width: its icon's, with room to take hold of it.
 const GRIP: f32 = 16.;

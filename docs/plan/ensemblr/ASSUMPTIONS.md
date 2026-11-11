@@ -19,6 +19,12 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-11 · The PR band's hovers come from the shared state tokens (TSC-312)
+- **Decision:** The PR band's chips and Continue take their hover and press from a new shared token, `ensemblr_ui::state::tint(hue)`: the hue at `LIT_ALPHA` (0.14) under the pointer and twice that pressed. `danger_tint` is now that token in the danger colour. Continue's press goes from 0.24 to 0.28 of the merged purple. The neutral primary on the PR band and the Missing banner takes its fills from `state::neutral_primary_fills`, at the same 90% and 80% as before.
+- **Why:** `just check` failed on master: `ensemblr-ui`'s scan rejects a hover or press fill made outside `ensemblr_ui::state`, and these came in with #149 and #150. The PR band's hover was already the danger tint's strength, so one token covers both. The press now matches the danger tint's instead of keeping a third strength of its own.
+- **How to undo:** bring back `HOVER_TINT` and `PRESSED_TINT` in `ui/review/pr_band.rs` and `PRIMARY_HOVER` and `PRIMARY_PRESSED` in `ui/review/parts.rs`, and teach the scan in `ensemblr-ui`'s `source_scan` an exemption. Under an hour.
+- **ADR:** none.
+
 ### 2026-11-11 · All files lists again as entries come and go (TSC-312)
 - **Decision:** All files follows a new review subscription, `SubscribeFiles`, while it shows. The daemon's watcher marks a batch when a file or folder appears, goes or is renamed in the root or in a folder git doesn't ignore, ignored entries included, and the subscription sends an update for each such batch and each rescan. The app lists the root and its open folders again on the subscription's first value and on every update. It also lists a folder again each time it opens, because a closed folder isn't kept current. All files no longer lists again when a change list arrives. The protocol is at 17.
 - **Why:** the owner saw All files go stale until they left the Workspace and came back. It listed again only when a change list arrived while the tab showed, so it missed whatever happened while another tab showed, and it never heard of an entry git ignores (`target/`, `.context/`, `.env`), since those don't move a change list. The watcher already hears those events, so following them costs one subscription and no polling (ADR 0108). Nothing inside an ignored folder is watched (phase 10's watcher rule), so an open `target/` or `.context/` catches up on the next update from elsewhere in the worktree, or when it is opened again.

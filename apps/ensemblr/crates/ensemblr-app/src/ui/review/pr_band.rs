@@ -65,10 +65,6 @@ const EDGE: f32 = 0.7;
 /// How much of its tone the preview chip's outline keeps: quieter than the
 /// capsule's own edge, which it sits inside.
 const PREVIEW_EDGE: f32 = 0.35;
-/// How much of its tone the chips, or Continue, fill under the pointer.
-const HOVER_TINT: f32 = 0.14;
-/// How much Continue fills while pressed.
-const PRESSED_TINT: f32 = 0.24;
 /// The pull request icon on Create PR and Mark ready.
 const PR_ICON: &str = "icons/git-pull-request.svg";
 
@@ -206,7 +202,7 @@ fn chip(
     let ink = tone_ink(tone, cx);
     let hover = match tone {
         parts::Tone::Neutral | parts::Tone::Needs => parts::hover_fill(cx),
-        _ => ink.opacity(HOVER_TINT),
+        _ => ensemblr_ui::state::tint(ink).hover,
     };
     let tip: SharedString = match state {
         Some(state) => format!("{state} \u{b7} {}", words::OPEN_ON_GITHUB).into(),
@@ -266,7 +262,10 @@ fn preview_chip(url: &str, tone: parts::Tone, cx: &App) -> impl IntoElement {
         }
         _ => {
             let ink = tone_ink(tone, cx);
-            (ink.opacity(PREVIEW_EDGE), ink.opacity(HOVER_TINT))
+            (
+                ink.opacity(PREVIEW_EDGE),
+                ensemblr_ui::state::tint(ink).hover,
+            )
         }
     };
     let url = url.to_owned();
@@ -371,7 +370,7 @@ fn sized(button: Button) -> Button {
 /// branch from its updated base (ADR 0156).
 fn continue_button(to: &Target<'_>, cx: &App) -> Button {
     let purple = ensemblr_ui::theme::hues(cx).merged;
-    let edge = purple.opacity(EDGE);
+    let (edge, tint) = (purple.opacity(EDGE), ensemblr_ui::state::tint(purple));
     let (app, workspace) = (to.app.clone(), to.workspace);
     sized(Button::new("pr-continue"))
         .probe("pr-continue")
@@ -384,8 +383,8 @@ fn continue_button(to: &Target<'_>, cx: &App) -> Button {
             ButtonCustomVariant::new(cx)
                 .color(edge)
                 .foreground(purple)
-                .hover(purple.opacity(HOVER_TINT))
-                .active(purple.opacity(PRESSED_TINT)),
+                .hover(tint.hover)
+                .active(tint.pressed),
         )
         .bg(gpui::transparent_black())
         .border_1()

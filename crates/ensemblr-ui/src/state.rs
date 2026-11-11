@@ -224,27 +224,56 @@ pub fn danger_hover(cx: &App) -> (Hsla, Hsla) {
 }
 
 /// The fills of a quiet control that destroys, such as a list row's
-/// Delete, which rests neutral among its neighbours: under the pointer the
-/// danger colour at the [`LIT_ALPHA`] a lit toggle takes the accent at,
-/// and pressed at twice that, so the press reads past the hover as
-/// [`Fill::QuietPressed`] does past [`Fill::Quiet`]. Its label keeps its
-/// ink.
+/// Delete, which rests neutral among its neighbours: the danger colour's
+/// [`tint`]. Its label keeps its ink.
 #[must_use]
 pub fn danger_tint(cx: &App) -> DangerTint {
-    let danger = cx.theme().danger;
-    DangerTint {
-        hover: danger.opacity(LIT_ALPHA),
-        pressed: danger.opacity(LIT_ALPHA * 2.),
+    tint(cx.theme().danger)
+}
+
+/// The fills of a quiet control drawn in a hue of its own, such as the PR
+/// band's controls in their state's ink: under the pointer `hue` at the
+/// [`LIT_ALPHA`] a lit toggle takes the accent at, and pressed at twice
+/// that, so the press reads past the hover as [`Fill::QuietPressed`] does
+/// past [`Fill::Quiet`].
+#[must_use]
+pub fn tint(hue: Hsla) -> Tint {
+    Tint {
+        hover: hue.opacity(LIT_ALPHA),
+        pressed: hue.opacity(LIT_ALPHA * 2.),
     }
 }
 
-/// [`danger_tint`]'s two fills.
+/// [`tint`]'s two fills.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct DangerTint {
+pub struct Tint {
     /// Under the pointer.
     pub hover: Hsla,
     /// Held down.
     pub pressed: Hsla,
+}
+
+/// [`danger_tint`]'s two fills.
+pub type DangerTint = Tint;
+
+/// How much of the ink the neutral primary keeps under the pointer, and
+/// pressed (shadcn's `bg-primary/90`).
+const NEUTRAL_HOVER: f32 = 0.9;
+const NEUTRAL_PRESSED: f32 = 0.8;
+
+/// What the neutral primary draws, the primary on a tinted band or banner
+/// where the accent would sit on a tint: the ink fills it under a label
+/// in the surface's colour (Ensemblr 0.2's shadcn primary), a step
+/// lighter under the pointer and another pressed.
+#[must_use]
+pub fn neutral_primary_fills(cx: &App) -> PrimaryFills {
+    let theme = cx.theme();
+    PrimaryFills {
+        rest: theme.foreground,
+        hover: theme.foreground.opacity(NEUTRAL_HOVER),
+        pressed: theme.foreground.opacity(NEUTRAL_PRESSED),
+        ink: theme.background,
+    }
 }
 
 #[cfg(test)]
