@@ -90,6 +90,7 @@ fn session_summary(state: SessionState) -> SessionSummary {
         last_line: "Reading the module".to_owned(),
         queued: 1,
         depth: 1,
+        parent: Some("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap()),
         context: Some(ContextUsage {
             used: 12_000,
             window: 200_000,

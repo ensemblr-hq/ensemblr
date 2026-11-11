@@ -6,6 +6,12 @@
 //! file's name, italic until kept, a double click keeping it. Its own
 //! private views go in `tabs/`.
 //!
+//! A root's tab is followed by its sub-agents' (`model::chat::tabs`), and a
+//! hairline divider sets a group that has sub-agents off from its
+//! neighbours. A sub-agent's tab is only its kind's icon (a Manager's bot, a
+//! Leaf's leaf) until it is the open tab, which also shows its name and,
+//! unless it works, the × on hover; it neither drags nor takes a drop.
+//!
 //! What it draws is worked out when the tabs or the summaries change, and
 //! it notifies only when that changed, so a summary that moves nothing
 //! here draws nothing.
@@ -25,7 +31,7 @@ use ensemblr_ui::nested::Inner;
 use ensemblr_ui::tab_strip;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Anchor, AppContext as _, Bounds, Context, DismissEvent, Entity, Focusable as _,
+    Anchor, AnyElement, AppContext as _, Bounds, Context, DismissEvent, Entity, Focusable as _,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, canvas,
 };
@@ -36,6 +42,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 
 use crate::model::chat::TabKey;
 use crate::model::chat::previews;
+use crate::model::chat::sub_agent::{self, Kind};
 use crate::model::chat::tabs::{self, Fit, fit, tab_width, tab_width_for};
 use crate::state::app::AppState;
 use crate::state::chat::tabs::TabsModel;
@@ -59,11 +66,38 @@ pub(crate) struct TabFacts {
     pub(crate) unread: bool,
     /// Harness · model · level · context, for a Session's.
     pub(crate) tooltip: Option<SharedString>,
-    /// How wide it is.
+    /// How wide it is with its label (`drawn_width`).
     pub(crate) width: f32,
     /// Plan Mode and AFK (phase 11): a Session's from its summary, a draft
     /// tab's from its draft.
     pub(crate) modes: SessionModes,
+    /// What it is in its delegation tree: a sub-agent's tab shows only its
+    /// icon until it is the open one.
+    pub(crate) kind: Kind,
+    /// It can close: a sub-agent's can't while it works
+    /// (`tabs::closable`).
+    pub(crate) closable: bool,
+    /// A group divider goes before it in the whole order
+    /// (`tabs::dividers`): the room `fit` keeps for it.
+    pub(crate) divider: bool,
+    /// Its group (`tabs::groups`): whether a divider goes before it among
+    /// the tabs shown.
+    pub(crate) group: tabs::Group,
+}
+
+impl TabFacts {
+    /// How wide it draws: its label's width, or its icon's alone for a
+    /// sub-agent's tab that isn't `expanded` (the open tab, or the one being
+    /// renamed).
+    pub(crate) const fn drawn_width(&self, expanded: bool) -> f32 {
+        tabs::shown_width(self.kind, expanded, self.width)
+    }
+
+    /// How much of the strip it takes: [`Self::drawn_width`], and the room
+    /// of the divider before it.
+    const fn slot_width(&self, expanded: bool) -> f32 {
+        tabs::slot_width(self.kind, expanded, self.width, self.divider)
+    }
 }
 
 /// What one preview tab shows.
@@ -118,6 +152,12 @@ struct Renaming {
     _events: Subscription,
 }
 
+/// Whether `key`'s tab shows its label: it is the `active` tab, or its name
+/// is being edited. A sub-agent's tab is its icon alone otherwise.
+fn expanded(key: TabKey, active: Option<TabKey>, renaming: Option<&Renaming>) -> bool {
+    Some(key) == active || renaming.is_some_and(|renaming| key == TabKey::Session(renaming.session))
+}
+
 impl TabStrip {
     /// The strip of `tabs`, its marks and names from `app`'s summaries.
     pub(crate) fn new(
@@ -167,10 +207,18 @@ impl TabStrip {
         let tabs = self.tabs.read(cx);
         let app = self.app.read(cx);
         let store = app.store();
-        let facts: Vec<TabFacts> = tabs
-            .order()
+        let order = tabs.order();
+        let joined = tabs::joins(order, |session| {
+            store
+                .sessions
+                .get(&session)
+                .and_then(|summary| summary.parent)
+        });
+        let facts: Vec<TabFacts> = order
             .iter()
-            .map(|key| {
+            .zip(tabs::dividers(&joined))
+            .zip(tabs::groups(&joined))
+            .map(|((key, divider), group)| {
                 let summary = match key {
                     TabKey::Session(session) => store.sessions.get(session),
                     TabKey::Draft(_) => None,
@@ -206,6 +254,10 @@ impl TabStrip {
                         },
                         |summary| summary.modes,
                     ),
+                    kind: summary.map_or(Kind::Chat, sub_agent::kind),
+                    closable: summary.is_none_or(tabs::closable),
+                    divider,
+                    group,
                 }
             })
             .collect();
@@ -250,7 +302,14 @@ impl TabStrip {
             .facts
             .iter()
             .position(|facts| Some(facts.key) == self.active);
-        let widths: Vec<f32> = self.facts.iter().map(|facts| facts.width).collect();
+        let widths: Vec<f32> = self
+            .facts
+            .iter()
+            .map(|facts| {
+                let labelled = expanded(facts.key, self.active, self.renaming.as_ref());
+                facts.slot_width(labelled)
+            })
+            .collect();
         // shortcut: preview tabs always show and never go in "N more"; give
         // them an overflow of their own if people keep many open.
         let previews: f32 = self.previews.iter().map(|facts| facts.width).sum();
@@ -454,6 +513,62 @@ fn menu_place(
         .map_or(pointer, |(_, bounds)| bounds.bottom_left())
 }
 
+impl TabStrip {
+    /// The tabs at `shown`, by index into the facts, drawn in order: each
+    /// open, in the corner or after a group divider as its place says.
+    fn shown_tabs(
+        &mut self,
+        shown: Vec<usize>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Vec<AnyElement> {
+        let strip = cx.entity().downgrade();
+        // A divider draws between two shown tabs of other groups, whatever
+        // "N more" holds between them.
+        let line = gpui::px(1. / window.scale_factor());
+        let shown_groups: Vec<Option<tabs::Group>> = shown
+            .iter()
+            .map(|index| self.facts.get(*index).map(|facts| facts.group))
+            .collect();
+        let divided = |at: usize| {
+            at.checked_sub(1)
+                .and_then(|before| shown_groups.get(before).copied().flatten())
+                .zip(shown_groups.get(at).copied().flatten())
+                .is_some_and(|(before, after)| tabs::divides(before, after))
+        };
+        shown
+            .into_iter()
+            .filter_map(|index| self.facts.get(index).map(|facts| (index, facts)))
+            .enumerate()
+            .map(|(at, (index, facts))| {
+                let renaming = self
+                    .renaming
+                    .as_ref()
+                    .filter(|renaming| facts.key == TabKey::Session(renaming.session))
+                    .map(|renaming| renaming.input.clone());
+                let handle = self.focus.of(facts.key, cx);
+                let focus = tab::Focus::of(&handle, window, cx);
+                let place = tab::Place {
+                    active: Some(facts.key) == self.active,
+                    expanded: expanded(facts.key, self.active, self.renaming.as_ref()),
+                    // The first tab sits in the panel's rounded corner.
+                    corner: at == 0,
+                    divider: divided(at).then_some(line),
+                };
+                tab::tab(
+                    index,
+                    facts,
+                    (place, focus),
+                    renaming,
+                    &self.tabs,
+                    &strip,
+                    cx,
+                )
+            })
+            .collect()
+    }
+}
+
 /// The room the new tab button and the strip's padding take: its gap
 /// after the tabs, its box, and the strip's end padding.
 const NEW_TAB_ROOM: f32 = tab_strip::CONTROL_GAP + tab_strip::CONTROL + ensemblr_ui::space::INLINE;
@@ -465,37 +580,12 @@ impl Render for TabStrip {
             self.renders += 1;
         }
         let Fit { shown, more } = self.fit();
-        let strip = cx.entity().downgrade();
         let shown_keys: Vec<TabKey> = shown
             .iter()
             .filter_map(|index| self.facts.get(*index).map(|facts| facts.key))
             .collect();
         self.keep_focus();
-        let tabs: Vec<_> = shown
-            .into_iter()
-            .filter_map(|index| self.facts.get(index).map(|facts| (index, facts)))
-            .enumerate()
-            .map(|(at, (index, facts))| {
-                let active = Some(facts.key) == self.active;
-                let renaming = self
-                    .renaming
-                    .as_ref()
-                    .filter(|renaming| facts.key == TabKey::Session(renaming.session))
-                    .map(|renaming| renaming.input.clone());
-                let handle = self.focus.of(facts.key, cx);
-                let focus = tab::Focus::of(&handle, window, cx);
-                tab::tab(
-                    index,
-                    facts,
-                    // The first tab sits in the panel's rounded corner.
-                    (active, at == 0, focus),
-                    renaming,
-                    &self.tabs,
-                    &strip,
-                    cx,
-                )
-            })
-            .collect();
+        let tabs = self.shown_tabs(shown, window, cx);
         let (facts, kept, front) = (&self.previews, &mut self.preview_focus, self.preview);
         let previews: Vec<_> = facts
             .iter()

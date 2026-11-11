@@ -165,7 +165,7 @@ impl MainWindow {
         let linear = cx.new(|cx| LinearView::new(app.clone(), layout.clone(), cx));
         let dock = cx.new(|cx| DockView::new(app.clone(), layout.clone(), window, cx));
         let review = cx.new(|cx| ReviewState::new(app.clone(), cx).laid_out_by(layout.clone(), cx));
-        let right_panel = cx.new(|cx| RightPanel::new(review.clone(), cx));
+        let right_panel = cx.new(|cx| RightPanel::new(review.clone(), chat.clone(), cx));
         chat.update(cx, |chat, cx| chat.follow_review(review.clone(), cx));
         let focus = cx.focus_handle();
         focus.focus(window, cx);

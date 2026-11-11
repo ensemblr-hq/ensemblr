@@ -1,5 +1,5 @@
 //! Builder C: the review views (plan §3.2, §3.3): the right panel and its
-//! All files, Changes and Checks tabs, Go to File (⌘P), the code surface
+//! Agents, All files, Changes and Checks tabs, Go to File (⌘P), the code surface
 //! (virtualized rows, highlighting off the UI thread, split, wrap, File
 //! mode, gaps, words, inline threads and the composer), the Markdown
 //! preview, the merge and discard dialogs, and the conflict view.
@@ -9,6 +9,7 @@
 //! (`Client::app_focused`). Phase 8's tab strip hosts a
 //! [`code_surface::CodeSurface`] for each preview tab.
 
+pub(crate) mod agents;
 pub(crate) mod changes;
 pub(crate) mod checks;
 pub(crate) mod code_surface;

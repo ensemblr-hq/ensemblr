@@ -77,6 +77,14 @@ _Avoid_: Chat, Thread, Conversation
 The tab in the centre region that shows one Session. A Workspace can have any number.
 _Avoid_: Conversation tab, Agent tab
 
+**Tab group**:
+An Orchestrator's chat tab followed by its sub-agents' tabs, depth first. A sub-agent's tab shows only its Manager or Leaf icon until it is the open tab, and can't be closed while it works (ADR 0160).
+_Avoid_: Tab cluster, Stack
+
+**Agents panel**:
+The right panel's Agents tab: every open and recently closed Session of the Workspace in its delegation tree, with its state, model, context and last line (ADR 0160).
+_Avoid_: Agent tree, Hierarchy view
+
 **Text generation model**:
 The model the daemon asks for a Session's title, apart from the Session's own model. Unset, it is a small model a ready Harness offers: Claude Code's Haiku, then Codex's smallest, then a small Pi model (ADR 0147).
 _Avoid_: Title model, Summary model

@@ -15,7 +15,7 @@
 pub(crate) mod attachment;
 pub(crate) mod attention;
 pub(crate) mod composer;
-mod sub_agent;
+pub(crate) mod sub_agent;
 pub(crate) mod tabs;
 pub(crate) mod timeline;
 pub(crate) mod view;

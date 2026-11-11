@@ -1,15 +1,13 @@
 //! What an agent's focus request brings forward (phase 12 Q17: the daemon
 //! broadcasts `open_tab` and the focus ops to every app): the chat tab, the
 //! dock's terminal, the right panel's tab, or a file or diff as a preview
-//! tab. The Agents panel has no view of its own yet, so it shows the
-//! Workspace's chat tabs; a comment shows Checks, where the comments are
-//! listed.
+//! tab. A comment shows Checks, where the comments are listed.
 //!
 //! A request never moves the user: one for a Workspace that isn't on screen
 //! is dropped, as is one for a Workspace the app doesn't know live. Only
 //! the Concierge Bridge's request for a Workspace itself selects it.
 
-use ensemblr_client::{FileRef, FocusPanel, FocusTarget, OpenView};
+use ensemblr_client::{FileRef, FocusPanel, FocusTarget, OpenView, SessionState};
 use ensemblr_core::review::DiffSource;
 use ensemblr_core::{RepoPath, WorkspaceId};
 use gpui::base::Root;
@@ -46,8 +44,19 @@ pub(super) fn bring(
     }
     match &request.target {
         FocusTarget::Tab { session } => app.update(cx, |app, cx| {
+            // A tab its agent just reopened may be ahead of its summary:
+            // it opens once the summary shows it open.
+            let open = app
+                .store()
+                .sessions
+                .get(session)
+                .is_some_and(|summary| summary.state != SessionState::Closed);
             let tabs = app.chat_mut().workspaces.entry(workspace).or_default();
-            tabs.active = Some(TabKey::Session(*session));
+            if open {
+                tabs.active = Some(TabKey::Session(*session));
+            } else {
+                tabs.focus_when_open = Some(*session);
+            }
             cx.notify();
         }),
         FocusTarget::DockTab { terminal } => layout.update(cx, |layout, cx| {
@@ -70,7 +79,7 @@ pub(super) fn bring(
         app.update(cx, |app, cx| app.select(workspace, cx));
     }
     let review = match &request.target {
-        FocusTarget::Panel { panel } => panel_tab(*panel).map(Review::Show),
+        FocusTarget::Panel { panel } => Some(Review::Show(panel_tab(*panel))),
         FocusTarget::OpenView { view } => Some(open(workspace, view)),
         FocusTarget::Tab { .. } | FocusTarget::DockTab { .. } | FocusTarget::Workspace => None,
     };
@@ -88,13 +97,13 @@ enum Review {
     Open(Preview),
 }
 
-/// The right panel's tab a panel names; none for the Agents panel.
-const fn panel_tab(panel: FocusPanel) -> Option<PanelTab> {
+/// The right panel's tab a panel names.
+const fn panel_tab(panel: FocusPanel) -> PanelTab {
     match panel {
-        FocusPanel::Agents => None,
-        FocusPanel::Files => Some(PanelTab::AllFiles),
-        FocusPanel::Changes => Some(PanelTab::Changes),
-        FocusPanel::Checks => Some(PanelTab::Checks),
+        FocusPanel::Agents => PanelTab::Agents,
+        FocusPanel::Files => PanelTab::AllFiles,
+        FocusPanel::Changes => PanelTab::Changes,
+        FocusPanel::Checks => PanelTab::Checks,
     }
 }
 

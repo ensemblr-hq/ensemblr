@@ -13,9 +13,12 @@ use ensemblr_control::args::workspace::{
 };
 use ensemblr_control::envelope::Code;
 use ensemblr_control::{Envelope, Origin, Reply};
+use ensemblr_core::control::Lineage;
 use ensemblr_core::terminal::{TerminalId, TerminalKind};
 use ensemblr_core::{SessionId, WorkspaceId};
-use ensemblr_protocol::{FocusTarget, OpenView, Response, TerminalRequest, TerminalResponse};
+use ensemblr_protocol::{
+    FocusTarget, OpenView, Request, Response, TerminalRequest, TerminalResponse,
+};
 use serde_json::{Value, json};
 
 use crate::control::dispatch::scope::target;
@@ -26,7 +29,7 @@ use crate::shared::Shared;
 pub(super) async fn route(shared: &Arc<Shared>, origin: &Origin, args: &Args) -> Option<Reply> {
     Some(match args {
         Args::OpenTab(args) => open_tab(shared, origin, args),
-        Args::FocusTab(args) => focus_tab(shared, origin, args),
+        Args::FocusTab(args) => focus_tab(shared, origin, args).await,
         Args::FocusDockTab(args) => focus_dock_tab(shared, origin, args).await,
         Args::FocusPanel(args) => focus_panel(shared, origin, args),
         Args::FocusWorkspace(args) => focus_workspace(shared, origin, args),
@@ -130,8 +133,10 @@ fn basename(path: &Path) -> String {
     )
 }
 
-/// `focus_tab`: one of the caller's Workspace's chat tabs.
-pub(super) fn focus_tab(shared: &Arc<Shared>, origin: &Origin, args: &FocusTab) -> Reply {
+/// `focus_tab`: one of the caller's Workspace's chat tabs. A closed
+/// sub-agent of the caller's own tree opens again first
+/// (`reopened: true`); any other closed tab stays closed.
+pub(super) async fn focus_tab(shared: &Arc<Shared>, origin: &Origin, args: &FocusTab) -> Reply {
     let workspace = target(shared, origin, None)?;
     let missing = || {
         Envelope::new(
@@ -154,27 +159,56 @@ pub(super) fn focus_tab(shared: &Arc<Shared>, origin: &Origin, args: &FocusTab) 
                 .workspace
                 .sessions
                 .get(&session)
-                .map(|record| (entry.workspace.id, record.closed))
+                .map(|record| (entry.workspace.id, record.closed, record.lineage))
         });
     match found {
         None => Err(missing()),
-        Some((owner, _)) if owner != workspace => Err(Envelope::new(
+        Some((owner, ..)) if owner != workspace => Err(Envelope::new(
             Code::DeniedScope,
             "That chat tab is another workspace's; you can bring forward only your own.",
         )),
-        Some((_, true)) => Ok(json!({
+        Some((_, true, lineage)) if below(origin, &lineage) => {
+            reopen(shared, session).await?;
+            let delivered = feed::focus(shared, workspace, FocusTarget::Tab { session });
+            Ok(super::with(shown(delivered), "reopened", true))
+        }
+        Some((_, true, _)) => Ok(json!({
             "focused": false,
-            "note": format!(
-                "That chat tab is closed. Send it a message with `{}` to open it again.",
-                origin.spelling.tool("send_follow_up")
-            ),
+            "note": "That chat tab is closed, and it stays closed: you can open again only a \
+                     sub-agent of your own tree. The user can reopen any tab from the Closed \
+                     tabs list.",
         })),
-        Some((_, false)) => Ok(shown(feed::focus(
+        Some((_, false, _)) => Ok(shown(feed::focus(
             shared,
             workspace,
             FocusTarget::Tab { session },
         ))),
     }
+}
+
+/// Whether a Session of `lineage` is a sub-agent in the caller's own tree:
+/// its child, or below it as their tree's root.
+fn below(origin: &Origin, lineage: &Lineage) -> bool {
+    origin.session().is_some_and(|caller| {
+        lineage.depth > 0 && (lineage.parent == Some(caller) || lineage.root == Some(caller))
+    })
+}
+
+/// Opens `session`'s closed tab again, last among its Workspace's. A tab
+/// closed mid-turn still runs that turn and stops after it, so it opens
+/// only once it has stopped.
+async fn reopen(shared: &Arc<Shared>, session: SessionId) -> Result<(), Envelope> {
+    if shared.sessions.commands(session).is_some() {
+        return Err(Envelope::new(
+            Code::Conflict,
+            "That chat tab was closed while its agent worked, and the agent stops once its turn \
+             ends. Bring it forward again after that.",
+        ));
+    }
+    crate::sessions::handle(shared, Request::ReopenSession { session })
+        .await
+        .map_err(|failure| super::failed("Opening the tab again", &failure))?;
+    Ok(())
 }
 
 /// `focus_dock_tab`: a terminal, by id or as the setup or run script.

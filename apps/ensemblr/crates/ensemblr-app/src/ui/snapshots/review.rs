@@ -1,5 +1,6 @@
-//! Builder C's scenes (plan §3.5): the right panel's three tabs (All files
-//! with folders open, Changes flat and by folder with every status and the
+//! Builder C's scenes (plan §3.5): the right panel's four tabs (Agents with
+//! an Orchestrator's delegation tree, a closed Leaf in it, and with none,
+//! All files with folders open, Changes flat and by folder with every status and the
 //! Conflicts group, Checks running, failing, ready, ready with work not
 //! yet on the pull request, merged, refresh-failed,
 //! with no pull request, with gh missing and while an agent works), a
@@ -16,18 +17,24 @@
 //! preview tab of the chat tab strip, as Open Diff does (phase 10's
 //! integration).
 
-use ensemblr_client::{DiscardPreview, DiscardScope, DiscardToken, FileMatch, FileRef, IndexState};
+use ensemblr_client::{
+    ContextUsage, DiscardPreview, DiscardScope, DiscardToken, FileMatch, FileRef, IndexState,
+    SessionState, SessionSummary, WorkspacesEvent,
+};
 use ensemblr_core::review::merge::Blocker;
 use ensemblr_core::review::pr::PrPill;
+use ensemblr_core::{HarnessId, SessionId, ThinkingLevel};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Entity, Window};
 
 use super::{Chromes, Scene, fixtures};
+use crate::model::chat::TabKey;
 use crate::model::layout;
 use crate::model::review::PanelTab;
 use crate::model::review::changes::Grouping;
 use crate::model::workspaces::testing::workspace_id;
+use crate::state::app::{AppState, Feed};
 use crate::state::layout::Layout;
 use crate::state::review::code_doc::{CodeDoc, Content};
 use crate::state::review::{Preview, ReviewState};
@@ -46,6 +53,8 @@ pub(super) fn scenes() -> Vec<Scene> {
         build,
     };
     vec![
+        scene("review-agents", agents),
+        scene("review-agents-empty", agents_empty),
         scene("review-files", files),
         scene("review-files-icons", files_icons),
         scene("review-changes", changes),
@@ -130,7 +139,7 @@ fn window(
 
 /// [`window`] over `app`.
 fn window_of(
-    app: crate::state::app::AppState,
+    app: AppState,
     chrome: Chrome,
     panel: bool,
     tab: PanelTab,
@@ -162,6 +171,127 @@ fn window_of(
         review.update_view(workspace, |view| view.tab = tab, cx);
     });
     (main, review)
+}
+
+/// Session `n` of the Agents scene.
+fn agent_id(n: u128) -> SessionId {
+    SessionId::from_uuid(uuid::Uuid::from_u128(
+        0x0194_0000_0000_7000_8000_0000_0000_0a00 + n,
+    ))
+}
+
+/// A Session of the selected Workspace in the Agents scene's delegation:
+/// ranked `n`th, at `depth`, started by `parent`.
+fn agent(
+    n: u128,
+    name: &str,
+    (depth, parent): (u8, Option<u128>),
+    state: SessionState,
+    (used, said): (u64, &str),
+) -> SessionSummary {
+    SessionSummary {
+        name: Some(name.to_owned()),
+        rank: format!("{n:0>4}"),
+        depth,
+        parent: parent.map(agent_id),
+        thinking: Some(ThinkingLevel::High),
+        last_line: said.to_owned(),
+        context: Some(ContextUsage {
+            used,
+            window: 200_000,
+        }),
+        ..SessionSummary::new(
+            agent_id(n),
+            workspace_id(fixtures::SELECTED),
+            HarnessId::ClaudeCode,
+            Some("claude-opus-4-1".to_owned()),
+            state,
+        )
+    }
+}
+
+/// The selected Workspace's Orchestrator, its Manager with two Leaves and a
+/// third that closed, and a second chat; the Manager's tab is open.
+fn agents_app() -> AppState {
+    let mut app = fixtures::idle_selected();
+    let sessions = vec![
+        agent(
+            1,
+            "Ship the Agents panel",
+            (0, None),
+            SessionState::Running,
+            (128_400, "Waiting on the Manager's two Leaves."),
+        ),
+        agent(
+            2,
+            "Build the Agents tab",
+            (1, Some(1)),
+            SessionState::Running,
+            (74_000, "Splitting the work between two Leaves."),
+        ),
+        SessionSummary {
+            unread: 3,
+            ..agent(
+                3,
+                "Write the model tests",
+                (2, Some(2)),
+                SessionState::Idle,
+                (24_000, "Added six tests for the row order."),
+            )
+        },
+        agent(
+            4,
+            "Wire the strip",
+            (2, Some(2)),
+            SessionState::AwaitingApproval,
+            (41_500, "Wants to run cargo fmt."),
+        ),
+        SessionSummary {
+            closed_at: Some(1_700_000_000_000),
+            ..agent(
+                5,
+                "Check the narrow strip",
+                (2, Some(2)),
+                SessionState::Closed,
+                (62_000, "The strip fits at 320 px."),
+            )
+        },
+        agent(
+            6,
+            "Review the diff",
+            (0, None),
+            SessionState::Idle,
+            (9_800, "Nothing else to review."),
+        ),
+    ];
+    app.fold(Feed::Event(WorkspacesEvent::SessionsChanged(sessions)));
+    app.chat_mut()
+        .workspaces
+        .entry(workspace_id(fixtures::SELECTED))
+        .or_default()
+        .active = Some(TabKey::Session(agent_id(2)));
+    app
+}
+
+/// The Agents tab over an Orchestrator's tree.
+fn agents(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    window_of(agents_app(), chrome, true, PanelTab::Agents, w, cx)
+        .0
+        .into()
+}
+
+/// The Agents tab of a Workspace with no Session.
+fn agents_empty(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    window_of(
+        fixtures::idle_selected(),
+        chrome,
+        true,
+        PanelTab::Agents,
+        w,
+        cx,
+    )
+    .0
+    .into()
 }
 
 fn files(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
@@ -265,7 +395,7 @@ fn agents_working(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
 
 /// The Checks tab of `app`'s selected Workspace over `checks`.
 fn checks_in(
-    app: crate::state::app::AppState,
+    app: AppState,
     chrome: Chrome,
     w: &mut Window,
     cx: &mut App,

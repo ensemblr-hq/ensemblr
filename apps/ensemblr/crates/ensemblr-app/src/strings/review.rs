@@ -4,11 +4,13 @@
 //! words. The views' own words are in the submodules:
 //!
 //! - `panel`: the right panel's tabs, All files, Changes and ⌘P;
+//! - `agents`: the Agents tab;
 //! - `checks`: the Checks tab and the pull request;
 //! - `surface`: the code surface, its threads and the conflict view;
 //! - `dialogs`: the merge and discard dialogs and what a merge did;
 //! - `said`: the toasts an action leaves.
 
+pub(crate) mod agents;
 pub(crate) mod checks;
 pub(crate) mod dialogs;
 pub(crate) mod panel;
@@ -68,7 +70,7 @@ pub(crate) const MENU_CHANGES: &str = "Changes";
 
 /// What each command is called. A test holds that every command has its
 /// words here.
-const LABELS: [(ReviewCommand, &str); 40] = [
+const LABELS: [(ReviewCommand, &str); 41] = [
     (ReviewCommand::SearchFiles, "Go to File…"),
     (ReviewCommand::KeepPreviewTabOpen, "Keep Preview Tab Open"),
     (ReviewCommand::PushBranch, "Push Branch"),
@@ -96,6 +98,7 @@ const LABELS: [(ReviewCommand, &str); 40] = [
         ReviewCommand::AddAllCommentsToChat,
         "Add All Comments to Chat",
     ),
+    (ReviewCommand::ShowAgents, "Agents"),
     (ReviewCommand::ShowAllFiles, "All Files"),
     (ReviewCommand::ShowChanges, "Changes"),
     (ReviewCommand::ShowChecks, "Checks"),

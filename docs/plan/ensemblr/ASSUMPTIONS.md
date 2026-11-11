@@ -19,6 +19,12 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-11 · Sub-agent tab groups and the Agents panel (TSC-312)
+- **Decision:** A sub-agent's tab closes when it is Idle or Failed, not only Idle; a working one can't be closed by the user, and an icon-only tab has no × at all (open it, then close it). The Agents tab sits first in the right panel, counts the Workspace's open Sessions, and lists the recently closed ones the Closed tabs list holds. A narrow panel keeps the shown tab's label and shows the others as icon and count. The old app's look came from its guide and screenshots (`docs/guide/09-agent-control.md`, `images/09-agents-panel.png`), not its `src/`, although the user offered the code (ADR 0103).
+- **Why:** a failed sub-agent runs nothing, so nothing is lost by closing it; a × over a 38 px icon turns most clicks meant to open the tab into closes. Agents first follows 0.2's order; the count of open Sessions is the cheapest number that matches what the panel shows.
+- **How to undo:** `model::chat::tabs::closable` and `ui/chat/tabs/tab.rs` for the close rule; `model::review::PanelTab::ALL` and `model::review::strip` for the order and the fit. Under an hour each.
+- **ADR:** 0160.
+
 ### 2026-11-11 · Phase 8 (TSC-320), the queue's strip
 - **Decision:** A message sent while a turn runs stays out of the timeline until the daemon answers. A queued one shows there only after the timeline has seen it in the queue and then seen it leave. The strip's rows reorder by dragging a grip; the Move up and Move down buttons are gone. Each row gets Send now, which takes the message out of the queue (`EditQueue`) and then sends it as a Steer under the prompt id it was queued with, so it starts a turn when none runs.
 - **Why:** the owner saw a queued message flash in the timeline before it reached the strip, and asked for drag handles and a Send now button. The app can't predict a Queue: Codex turns a Steer it can't take into one, and the daemon's answer and the queue's detail reach the app by different paths. Hiding the message until the daemon answers covers both cases. The daemon records a steered prompt before it answers, so a steered message shows no later than before. Send now uses two existing calls, so the protocol doesn't change, and it takes the message out of the queue first so a turn that ends in between can't send it twice. Reordering is drag only, like the tabs and the sidebar, so the keyboard can no longer reorder the queue.

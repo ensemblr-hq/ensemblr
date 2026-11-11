@@ -14,11 +14,15 @@ pub(crate) mod files;
 pub(crate) mod language;
 pub(crate) mod markdown_doc;
 pub(crate) mod merge;
+pub(crate) mod strip;
 pub(crate) mod text;
 
-/// The right panel's three tabs.
+/// The right panel's four tabs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub(crate) enum PanelTab {
+    /// The Workspace's agents, open and recently closed, in their
+    /// delegation trees (`model::agents`).
+    Agents,
     /// The worktree's files.
     AllFiles,
     /// What changed.
@@ -30,5 +34,5 @@ pub(crate) enum PanelTab {
 
 impl PanelTab {
     /// Every tab, in the strip's order.
-    pub(crate) const ALL: [Self; 3] = [Self::AllFiles, Self::Changes, Self::Checks];
+    pub(crate) const ALL: [Self; 4] = [Self::Agents, Self::AllFiles, Self::Changes, Self::Checks];
 }

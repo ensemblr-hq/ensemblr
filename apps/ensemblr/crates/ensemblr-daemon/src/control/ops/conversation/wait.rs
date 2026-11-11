@@ -341,17 +341,21 @@ fn take_signal(shared: &Shared, target: SessionId) -> Option<Signal> {
 
 /// `send_follow_up`: the message skips the target's queue: a turn that
 /// runs takes it as a Steer, else it starts one; a stopped sub-agent of
-/// the sender's resumes. A Harness that can't take a Steer now queues it
+/// the sender's resumes, and its closed tab opens again first
+/// (`reopened: true`). A Harness that can't take a Steer now queues it
 /// (`delivered: "queued"`). With `wait`, the report is of the turn that
 /// took it.
 pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendFollowUp) -> Reply {
     let target = scope::session_id(&args.agent_session_id)?;
     let (workspace, record) = scope::recorded(shared, origin, target)?;
     scope::writes_in(origin, workspace)?;
-    if record.closed {
+    let ours = origin
+        .session()
+        .is_some_and(|caller| scope::own_child(&record, caller));
+    if record.closed && !ours {
         return Err(not_found(format!(
-            "`{target}` was closed, and a closed tab can't be reopened. Start a fresh conversation \
-             with {}.",
+            "`{target}`'s tab is closed, and only the agent that started it can open it again. \
+             Start a fresh conversation with {}.",
             tool(origin, "start_conversation")
         )));
     }
@@ -361,10 +365,10 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
         ));
     }
     scope::manager_reaches(origin, &record, target)?;
+    if record.closed {
+        scope::reopen(shared, origin, target).await?;
+    }
     let stopped = shared.sessions.commands(target).is_none();
-    let ours = origin
-        .session()
-        .is_some_and(|caller| scope::own_child(&record, caller));
     if stopped && !ours {
         return Err(denied(format!(
             "`{target}` is stopped, and only the orchestrator that started a sub-agent may resume \
@@ -391,6 +395,9 @@ pub(super) async fn follow_up(shared: &Arc<Shared>, origin: &Origin, args: SendF
         _ => ("started", running + 1),
     };
     let mut answer = json!({ "agentSessionId": scope::id(target), "delivered": delivered });
+    if record.closed {
+        scope::put(&mut answer, "reopened", json!(true));
+    }
     if args.wait == Some(true) {
         merge(&mut answer, turn_report(shared, origin, target, turn).await);
     }

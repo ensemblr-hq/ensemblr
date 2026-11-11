@@ -1,15 +1,24 @@
 //! A Workspace's chat tabs (phase 8, Builder C): unlimited (Ensemblr 0.2
-//! ADR 0039), its Sessions' in the daemon's order (`SessionSummary::rank`,
-//! then id; closed ones gone), then its draft tabs; at least one, so a
-//! Workspace always shows a composer. What fits the strip keeps the open
-//! tab and puts the rest in "N more"; ⌘1–⌘8 go to that tab and ⌘9 to the
+//! ADR 0039), its Sessions' in their delegation trees' order (each root by
+//! the daemon's `(rank, id)`, closed ones gone, followed by its own
+//! sub-agents: `sub_agent::in_trees`), then its draft tabs; at least one,
+//! so a Workspace always shows a composer. A root and the sub-agents after
+//! it are a group, and the strip draws a divider between two adjacent
+//! groups when either has sub-agents ([`dividers`]), so another chat's
+//! tabs never mix with an Orchestrator's. A sub-agent's tab shows only its
+//! icon until it is the open one ([`shown_width`]), and closes only while
+//! it isn't working ([`closable`]). What fits the strip keeps the open tab
+//! and puts the rest in "N more"; ⌘1–⌘8 go to that tab and ⌘9 to the
 //! last; next and previous wrap.
 
-use ensemblr_client::SessionState;
+use std::collections::HashSet;
+
+use ensemblr_client::{SessionState, SessionSummary};
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::{SessionId, WorkspaceId};
 
 use super::draft::Draft;
+use super::sub_agent::{Kind, ancestors, in_trees, kind};
 use super::{ChatTabs, TabKey};
 use crate::model::workspaces::Store;
 
@@ -25,9 +34,20 @@ pub(crate) const MORE_WIDTH: f32 = 96.;
 /// What a tab spends besides its label: its padding on both sides, its
 /// mark and the gap after it. Its × lies over its end and takes no room
 /// (`ensemblr_ui::tab_strip::Close`).
-const TAB_CHROME: f32 = 2. * ensemblr_ui::tab_strip::TAB_PAD
-    + crate::ui::status_mark::TAB_ICON
-    + ensemblr_ui::space::INLINE;
+const TAB_CHROME: f32 = ICON_TAB + ensemblr_ui::space::INLINE;
+
+/// How wide a sub-agent's tab is while it isn't the open one: its padding
+/// on both sides and its icon, with no label.
+pub(crate) const ICON_TAB: f32 =
+    2. * ensemblr_ui::tab_strip::TAB_PAD + crate::ui::status_mark::TAB_ICON;
+
+/// The room a group divider takes before the tab that starts its group: a
+/// small gap, the hairline's logical pixel, a small gap.
+pub(crate) const DIVIDER_ROOM: f32 =
+    2. * ensemblr_ui::space::TIGHT + ensemblr_ui::tab_strip::HAIRLINE;
+
+/// How tall a group divider is, centred on the labels' line.
+pub(crate) const DIVIDER_HEIGHT: f32 = 16.;
 
 /// An average character's width in the tab's 13 px label, at 600.
 const CHAR_WIDTH: f32 = 7.4;
@@ -48,6 +68,10 @@ pub(crate) struct WorkspaceTabs {
     /// Sessions whose tab the user closed, until the daemon answers: the
     /// tab goes at once, and comes back if the daemon refuses.
     pub(crate) closing: Vec<SessionId>,
+    /// A Session an agent brought forward before its summary showed it
+    /// open (a sub-agent its Orchestrator reopened, say): its tab opens
+    /// once it does.
+    pub(crate) focus_when_open: Option<SessionId>,
 }
 
 /// A draft tab whose first message opens the Session the app named.
@@ -168,22 +192,131 @@ impl ChatTabs {
 }
 
 /// `workspace`'s tabs in the strip's order: its Sessions that aren't
-/// closed or closing by `(rank, id)`, then its draft tabs.
+/// closed or closing in their delegation trees' order (each root by
+/// `(rank, id)`, then its sub-agents; a sub-agent whose parent isn't open
+/// stands as a root), then its draft tabs.
 pub(crate) fn order(store: &Store, tabs: &ChatTabs, workspace: WorkspaceId) -> Vec<TabKey> {
     let mine = tabs.workspaces.get(&workspace);
     let closing = mine.map(|tabs| tabs.closing.as_slice()).unwrap_or_default();
-    let mut sessions: Vec<_> = store
+    let open: Vec<&SessionSummary> = store
         .sessions_of(workspace)
         .filter(|session| session.state != SessionState::Closed && !closing.contains(&session.id))
-        .map(|session| (session.rank.as_str(), session.id))
         .collect();
-    sessions.sort_unstable();
     let drafts = mine.map(|tabs| tabs.drafts.as_slice()).unwrap_or_default();
-    sessions
-        .into_iter()
-        .map(|(_, id)| TabKey::Session(id))
-        .chain(drafts.iter().copied().map(TabKey::Draft))
+    in_trees(&open, |id| {
+        store.sessions.get(&id).and_then(|summary| summary.parent)
+    })
+    .into_iter()
+    .map(|(summary, _)| TabKey::Session(summary.id))
+    .chain(drafts.iter().copied().map(TabKey::Draft))
+    .collect()
+}
+
+/// For each tab of `order`, whether it is a sub-agent's, listed in the
+/// group of the root before it: its parent (`parent_of`), or the nearest
+/// ancestor above a closed one, is an earlier tab. A draft tab, a root and
+/// a sub-agent with no open ancestor start a group of their own.
+pub(crate) fn joins(
+    order: &[TabKey],
+    parent_of: impl Fn(SessionId) -> Option<SessionId>,
+) -> Vec<bool> {
+    let mut earlier = HashSet::new();
+    order
+        .iter()
+        .map(|key| match key {
+            TabKey::Session(session) => {
+                let follows =
+                    ancestors(parent_of(*session), &parent_of).any(|at| earlier.contains(&at));
+                earlier.insert(*session);
+                follows
+            }
+            TabKey::Draft(_) => false,
+        })
         .collect()
+}
+
+/// For each tab, whether a group divider goes before it. `joins` says which
+/// tabs join the group before them ([`joins`]); the first tab always starts
+/// one. A divider goes between two adjacent groups when either has
+/// sub-agents, so plain chats next to plain chats get none.
+pub(crate) fn dividers(joins: &[bool]) -> Vec<bool> {
+    let groups = groups(joins);
+    (0..groups.len())
+        .map(|at| {
+            at.checked_sub(1)
+                .and_then(|before| groups.get(before))
+                .zip(groups.get(at))
+                .is_some_and(|(before, after)| divides(*before, *after))
+        })
+        .collect()
+}
+
+/// A tab's group: the place of its first tab in the order, and whether
+/// sub-agents are in it.
+pub(crate) type Group = (usize, bool);
+
+/// For each tab, its [`Group`], from [`joins`]: a tab that joins is in the
+/// group before it, any other starts one.
+pub(crate) fn groups(joins: &[bool]) -> Vec<Group> {
+    let mut groups: Vec<Group> = Vec::with_capacity(joins.len());
+    for (at, joined) in joins.iter().enumerate() {
+        let group = match groups.last() {
+            Some(&(start, _)) if *joined => (start, true),
+            _ => (at, false),
+        };
+        groups.push(group);
+    }
+    // A group has sub-agents if any tab of it joined: tell its first tabs.
+    let with_sub_agents: HashSet<usize> = groups
+        .iter()
+        .filter(|(_, sub_agents)| *sub_agents)
+        .map(|(start, _)| *start)
+        .collect();
+    groups
+        .into_iter()
+        .map(|(start, _)| (start, with_sub_agents.contains(&start)))
+        .collect()
+}
+
+/// Whether a divider goes between a tab of group `before` and the next
+/// shown tab, of group `after`: they are other groups, and either has
+/// sub-agents. Tabs "N more" holds may lie between them.
+pub(crate) const fn divides(before: Group, after: Group) -> bool {
+    before.0 != after.0 && (before.1 || after.1)
+}
+
+/// How wide a tab of `kind` draws: a sub-agent's is its icon alone
+/// ([`ICON_TAB`]) until it is the open one `active`, and every other tab
+/// is as wide as its label, `label` px (`tab_width_for`).
+pub(crate) const fn shown_width(kind: Kind, active: bool, label: f32) -> f32 {
+    if active || matches!(kind, Kind::Chat) {
+        label
+    } else {
+        ICON_TAB
+    }
+}
+
+/// How much of the strip a tab takes: [`shown_width`] and, when a group
+/// divider goes before it, [`DIVIDER_ROOM`]. What [`fit`] counts.
+pub(crate) const fn slot_width(kind: Kind, active: bool, label: f32, divider: bool) -> f32 {
+    shown_width(kind, active, label) + if divider { DIVIDER_ROOM } else { 0. }
+}
+
+/// Whether `state` is a Session working or waiting on the user.
+pub(crate) const fn is_working(state: &SessionState) -> bool {
+    use SessionState as S;
+    matches!(
+        state,
+        S::Starting | S::Running | S::AwaitingApproval | S::AwaitingAnswer | S::AwaitingPlanReview
+    )
+}
+
+/// Whether `summary`'s tab can be closed: a root's always (it asks first
+/// when that loses something, [`close_loss`]), a sub-agent's only while it
+/// isn't working: its parent steers it, and closing it mid-turn would cut
+/// the parent's work off.
+pub(crate) const fn closable(summary: &SessionSummary) -> bool {
+    matches!(kind(summary), Kind::Chat) || !is_working(&summary.state)
 }
 
 /// The mark a Session's tab shows (DL §2.3): working while its turn runs,
@@ -311,18 +444,7 @@ pub(crate) fn close_loss(
     queued: u32,
     text: &str,
 ) -> Option<CloseLoss> {
-    use SessionState as S;
-    let running = matches!(
-        state,
-        Some(
-            S::Starting
-                | S::Running
-                | S::AwaitingApproval
-                | S::AwaitingAnswer
-                | S::AwaitingPlanReview
-        )
-    );
-    if running {
+    if state.is_some_and(is_working) {
         Some(CloseLoss::Turn)
     } else if queued > 0 {
         Some(CloseLoss::Queued(queued))

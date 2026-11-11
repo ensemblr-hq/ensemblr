@@ -231,7 +231,10 @@ pub(super) async fn promote(shared: &Arc<Shared>, session: SessionId) -> Result<
     let event = WorkspaceEvent::SessionPromoted { session };
     workspaces::record(shared, workspace, &event, |_| Ok(()))?;
     retire(shared, session).await;
-    feed.update_summary(&shared.live.hub, |summary| summary.depth = 0);
+    feed.update_summary(&shared.live.hub, |summary| {
+        summary.depth = 0;
+        summary.parent = None;
+    });
     Ok(Response::Session {
         summary: feed.summary(),
     })

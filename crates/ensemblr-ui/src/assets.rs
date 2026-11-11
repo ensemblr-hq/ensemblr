@@ -423,6 +423,10 @@ const EXTRA: &[(&str, &[u8])] = &[
         "icons/message-square.svg",
         include_bytes!("../assets/icons/message-square.svg"),
     ),
+    // A sub-agent's tab and its row in the Agents panel: a Manager's bot,
+    // a Leaf's leaf.
+    ("icons/bot.svg", include_bytes!("../assets/icons/bot.svg")),
+    ("icons/leaf.svg", include_bytes!("../assets/icons/leaf.svg")),
     (
         "icons/circle-dashed.svg",
         include_bytes!("../assets/icons/circle-dashed.svg"),

@@ -50,7 +50,9 @@ actions!(
         DiscardAllUncommitted,
         /// Attaches every unresolved comment thread to the chat, ten at most.
         AddAllCommentsToChat,
-        /// Shows the right panel's All files tab.
+        /// Shows the right panel's Agents tab.
+        ShowAgents,
+        /// Shows the All files tab.
         ShowAllFiles,
         /// Shows the Changes tab.
         ShowChanges,
@@ -121,6 +123,7 @@ pub(crate) enum ReviewCommand {
     RefreshChecks,
     DiscardAllUncommitted,
     AddAllCommentsToChat,
+    ShowAgents,
     ShowAllFiles,
     ShowChanges,
     ShowChecks,
@@ -151,7 +154,7 @@ pub(crate) enum ReviewCommand {
 impl ReviewCommand {
     /// Every one, in order: what the tests hold the table to.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 40] = [
+    pub(crate) const ALL: [Self; 41] = [
         Self::SearchFiles,
         Self::KeepPreviewTabOpen,
         Self::PushBranch,
@@ -167,6 +170,7 @@ impl ReviewCommand {
         Self::RefreshChecks,
         Self::DiscardAllUncommitted,
         Self::AddAllCommentsToChat,
+        Self::ShowAgents,
         Self::ShowAllFiles,
         Self::ShowChanges,
         Self::ShowChecks,
@@ -388,6 +392,12 @@ pub(crate) const COMMANDS: &[Command] = &[
         &[(MenuPlace::File, FILE_GROUP)],
         Keys::None,
         Scope::Workspace,
+    ),
+    command(
+        ReviewCommand::ShowAgents,
+        &[(MenuPlace::View, VIEW_TABS)],
+        Keys::None,
+        Scope::Window,
     ),
     command(
         ReviewCommand::ShowAllFiles,
@@ -650,7 +660,7 @@ const fn pull_request(command: ReviewCommand, pr: Option<PrPill>) -> Option<Revi
 type Build = fn() -> Box<dyn Action>;
 
 /// Each command's action, built when asked for.
-const ACTIONS: [(ReviewCommand, Build); 40] = [
+const ACTIONS: [(ReviewCommand, Build); 41] = [
     (ReviewCommand::SearchFiles, || Box::new(SearchFiles)),
     (ReviewCommand::KeepPreviewTabOpen, || {
         Box::new(KeepPreviewTabOpen)
@@ -678,6 +688,7 @@ const ACTIONS: [(ReviewCommand, Build); 40] = [
     (ReviewCommand::AddAllCommentsToChat, || {
         Box::new(AddAllCommentsToChat)
     }),
+    (ReviewCommand::ShowAgents, || Box::new(ShowAgents)),
     (ReviewCommand::ShowAllFiles, || Box::new(ShowAllFiles)),
     (ReviewCommand::ShowChanges, || Box::new(ShowChanges)),
     (ReviewCommand::ShowChecks, || Box::new(ShowChecks)),

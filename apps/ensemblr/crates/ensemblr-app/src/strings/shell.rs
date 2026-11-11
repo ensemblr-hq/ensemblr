@@ -34,9 +34,8 @@ pub(crate) fn disabled(label: &str, reason: &str) -> SharedString {
 /// The Linux title band's menu button.
 pub(crate) const MAIN_MENU: &str = "Menu";
 
-/// The right panel's tabs and the dock's, which arrive with phases 10 and
-/// 9; until then they show disabled.
-pub(crate) const RIGHT_PANEL_TABS: [&str; 3] = ["All files", "Changes", "Checks"];
+/// The right panel's tabs, in the strip's order, and the dock's.
+pub(crate) const RIGHT_PANEL_TABS: [&str; 4] = ["Agents", "All files", "Changes", "Checks"];
 pub(crate) const DOCK_TABS: [&str; 3] = ["Setup", "Run", "Terminal"];
 
 /// The welcome screen's line under the wordmark, with no Project yet.
