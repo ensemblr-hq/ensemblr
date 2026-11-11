@@ -32,6 +32,8 @@ mod items;
 mod limits;
 mod shell;
 #[cfg(test)]
+mod skill_tests;
+#[cfg(test)]
 mod steering_tests;
 #[cfg(test)]
 mod tests;
@@ -48,6 +50,7 @@ use serde_json::{Value, json};
 
 pub(crate) use ensemblr_harness::Output;
 
+use crate::options::Skill;
 use crate::wire::{self, Incoming};
 
 /// Codex's protocol state for one thread, and what it says as events.
@@ -55,6 +58,8 @@ use crate::wire::{self, Incoming};
 pub(crate) struct Translator {
     /// The thread's id, which is the session's.
     thread: String,
+    /// The skills a `/<name>` line of a message loads.
+    skills: Vec<Skill>,
     /// The model the next turn runs on.
     model: String,
     /// The reasoning effort the next turn runs at, or Codex's default.
@@ -130,6 +135,7 @@ impl Translator {
     pub(crate) fn new(effort: Option<ThinkingLevel>, sandbox: Value) -> Self {
         Self {
             thread: String::new(),
+            skills: Vec::new(),
             model: String::new(),
             effort,
             sandbox,
@@ -164,6 +170,38 @@ impl Translator {
         self.previous_turn = turn;
     }
 
+    /// The skills Codex listed, which the composer offers as commands.
+    pub(crate) fn set_skills(&mut self, skills: Vec<Skill>) {
+        self.skills = skills;
+    }
+
+    /// What a turn or a Steer sends for `text`: the text, then each listed
+    /// skill a line of it names as `/<name>`, as Codex's own TUI sends a
+    /// `$<name>` mention. Codex loads a `skill` input's `SKILL.md` into the
+    /// turn; the text goes as written. A line, not only the first: the
+    /// daemon may put its preamble before what the user typed.
+    fn input(&self, text: &str) -> Value {
+        let named = text.lines().filter_map(|line| {
+            let name = line
+                .trim_start()
+                .strip_prefix('/')?
+                .split_whitespace()
+                .next()?;
+            self.skills.iter().find(|skill| skill.name == name)
+        });
+        let mut skills: Vec<&Skill> = Vec::new();
+        for skill in named {
+            if !skills.contains(&skill) {
+                skills.push(skill);
+            }
+        }
+        let text = json!({"type": "text", "text": text, "text_elements": []});
+        let skills = skills
+            .into_iter()
+            .map(|skill| json!({"type": "skill", "name": skill.name, "path": skill.path}));
+        Value::Array(std::iter::once(text).chain(skills).collect())
+    }
+
     /// The `turn/steer` that adds `text` to the turn that runs; `None` when
     /// no turn runs, so the message starts one as any other does.
     ///
@@ -184,7 +222,7 @@ impl Translator {
         let params = json!({
             "threadId": self.thread,
             "expectedTurnId": turn,
-            "input": [{"type": "text", "text": text, "text_elements": []}],
+            "input": self.input(text),
         });
         Ok(Some(self.request("turn/steer", params)))
     }
@@ -529,7 +567,7 @@ impl Turns for Translator {
     fn start_turn(&mut self, text: String, out: &mut Vec<Output>) {
         let mut params = json!({
             "threadId": self.thread,
-            "input": [{"type": "text", "text": text, "text_elements": []}],
+            "input": self.input(&text),
             "approvalPolicy": "untrusted",
             "sandboxPolicy": self.sandbox,
         });

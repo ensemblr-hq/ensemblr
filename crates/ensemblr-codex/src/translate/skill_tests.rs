@@ -1,0 +1,65 @@
+//! A message's `/<skill>` line loads the skill into the turn, or the Steer.
+
+use ensemblr_harness::Turns;
+use serde_json::{Value, json};
+
+use super::{Output, Translator};
+use crate::options;
+use crate::wire;
+
+const THREAD: &str = "01a15d9d-9385-7c73-9d4b-e17628db38e0";
+const REVIEW: &str = "/home/.codex/skills/review/SKILL.md";
+
+fn translator() -> Translator {
+    let mut translator = Translator::new(None, json!({"type": "dangerFullAccess"}));
+    translator.attach(THREAD.to_owned(), "gpt-sol".to_owned());
+    translator.set_skills(options::skills(&json!({"data": [{"skills": [
+        {"name": "review", "path": REVIEW, "enabled": true, "description": "Reviews"},
+    ]}]})));
+    translator
+}
+
+fn input(outputs: &[Output]) -> Value {
+    let [Output::Send(sent)] = outputs else {
+        panic!("{outputs:?}")
+    };
+    sent["params"]["input"].clone()
+}
+
+#[test]
+fn a_line_naming_a_skill_loads_it_into_the_turn_once() {
+    let mut translator = translator();
+    let text = "<context>\nAFK is on.\n</context>\n\n/review the parser\n/review again";
+
+    let input = input(&translator.user_message(text));
+
+    assert_eq!(
+        input,
+        json!([
+            {"type": "text", "text": text, "text_elements": []},
+            {"type": "skill", "name": "review", "path": REVIEW},
+        ])
+    );
+}
+
+#[test]
+fn a_slash_that_names_no_listed_skill_is_only_text() {
+    for text in ["/reviewer x", "see /review", "/usr/bin/env", "/"] {
+        let input = input(&translator().user_message(text));
+        assert_eq!(input.as_array().map(Vec::len), Some(1), "{text}: {input}");
+    }
+}
+
+#[test]
+fn a_steer_naming_a_skill_loads_it_too() {
+    let mut translator = translator();
+    translator.user_message("start");
+    let started = json!({"method": "turn/started", "params": {
+        "threadId": THREAD, "turn": {"id": "t1"},
+    }});
+    translator.incoming(wire::parse(&started.to_string()).unwrap());
+
+    let (_, steer) = translator.steer("/review this").unwrap().unwrap();
+
+    assert_eq!(steer["params"]["input"][1]["path"], REVIEW);
+}
