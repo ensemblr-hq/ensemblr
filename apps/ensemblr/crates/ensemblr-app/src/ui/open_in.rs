@@ -146,7 +146,12 @@ pub(crate) fn button(
         div()
             .relative()
             .flex_none()
-            .child(ensemblr_ui::split_button::split_button(main, more))
+            // As tall as the pull request's band beside it.
+            .child(ensemblr_ui::split_button::split_button(
+                main,
+                more,
+                crate::ui::review::pr_band::BAND,
+            ))
             .when_some(menu, |button, menu| {
                 button.child(
                     div().absolute().top_full().right_0().child(
