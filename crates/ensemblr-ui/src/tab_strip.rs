@@ -57,16 +57,6 @@ pub const FADE: f32 = crate::space::STACK;
 /// that runs into the × stops showing.
 pub const CLOSE_GAP: f32 = crate::space::TIGHT;
 
-/// The room a tab whose × always shows (the dock's open one) adds after its
-/// padding, so its × sits after its label with [`CLOSE_GAP`] between them
-/// and covers none of it: in a tab `parent` px tall with `pad` on each
-/// side. Another adds none; its × lies over its label's tail, faded,
-/// only while the pointer or the keyboard is on it.
-#[must_use]
-pub const fn close_room(parent: f32, pad: f32) -> f32 {
-    CLOSE_GAP + nested::size(parent) + nested::inset(parent) - pad
-}
-
 /// The gap after the last tab, before + or "N more", and between them.
 pub const CONTROL_GAP: f32 = crate::space::INLINE;
 
@@ -227,8 +217,8 @@ type OnClose = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// A tab's ×, laid over its right end: the fade, [`CLOSE_GAP`], then the
 /// ×'s box with the [`nested::inset`] of its parent on every side, the
-/// trailing one included. Shown while `shown` (the keyboard on the tab, or
-/// the dock's open tab), under the pointer on the tab's `group`, and while
+/// trailing one included. Shown while `shown` (the keyboard on the tab),
+/// under the pointer on the tab's `group`, and while
 /// the keyboard is on the × itself; clear, not hidden, otherwise, so Tab
 /// still reaches it.
 #[derive(IntoElement)]
@@ -237,7 +227,6 @@ pub struct Close {
     group: SharedString,
     parent: f32,
     shown: bool,
-    fade: bool,
     under: Under,
     corner: Option<Pixels>,
     tip: Tip,
@@ -260,7 +249,6 @@ impl Close {
             group: group.into(),
             parent: TAB_CONTENT,
             shown: false,
-            fade: true,
             under,
             corner: None,
             tip: tip.into(),
@@ -278,16 +266,6 @@ impl Close {
     #[must_use]
     pub fn shown(self, shown: bool) -> Self {
         Self { shown, ..self }
-    }
-
-    /// Without the fade, for a tab that keeps [`close_room`] for its ×, so
-    /// nothing of its label lies under it.
-    #[must_use]
-    pub fn in_room(self) -> Self {
-        Self {
-            fade: false,
-            ..self
-        }
     }
 
     /// Its fill rounds the tab's right corners by `radius`.
@@ -325,7 +303,6 @@ impl RenderOnce for Close {
             group,
             parent,
             shown,
-            fade: fades,
             under,
             corner,
             tip,
@@ -357,7 +334,7 @@ impl RenderOnce for Close {
             .top_0()
             .right_0()
             .h(px(parent))
-            .w(px(if fades { FADE } else { 0. } + solid_width))
+            .w(px(FADE + solid_width))
             .flex()
             .track_focus(&focus)
             .when(!shown, |close| {
@@ -365,18 +342,16 @@ impl RenderOnce for Close {
                     .opacity(0.)
                     .group_hover(group.clone(), |close| close.opacity(1.))
             })
-            .when(fades, |close| {
-                close.child(
-                    div()
-                        .id("fade")
-                        .flex_none()
-                        .w(px(FADE))
-                        .h_full()
-                        .bg(fade(rest))
-                        .group_hover(group.clone(), move |style| style.bg(fade(hover)))
-                        .group_active(group.clone(), move |style| style.bg(fade(pressed))),
-                )
-            })
+            .child(
+                div()
+                    .id("fade")
+                    .flex_none()
+                    .w(px(FADE))
+                    .h_full()
+                    .bg(fade(rest))
+                    .group_hover(group.clone(), move |style| style.bg(fade(hover)))
+                    .group_active(group.clone(), move |style| style.bg(fade(pressed))),
+            )
             .child(
                 h_flex()
                     .id("solid")
@@ -576,47 +551,6 @@ mod tests {
                 });
             }
         }
-    }
-
-    /// The tab in front, keeping room for its ×.
-    struct Roomy;
-
-    impl Render for Roomy {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-            let group = SharedString::from("roomy-group");
-            strip("strip", cx).child(
-                tab("roomy", true, cx)
-                    .group(group.clone())
-                    .pr(px(TAB_PAD + close_room(TAB_CONTENT, TAB_PAD)))
-                    .debug_selector(|| "roomy".to_owned())
-                    .child(label("Terminal", true, cx).debug_selector(|| "roomy-label".to_owned()))
-                    .child(
-                        Close::new(
-                            "roomy-close",
-                            group,
-                            Under::tab(true, cx.theme().background, None, cx),
-                            "Close",
-                            |_, _, _| {},
-                        )
-                        .shown(true)
-                        .in_room(),
-                    ),
-            )
-        }
-    }
-
-    /// The tab in front shows its whole label, then [`CLOSE_GAP`], then its
-    /// ×'s box one inset from the tab's edge: nothing of the label under it.
-    #[gpui::test]
-    fn the_front_tabs_label_ends_before_its_close(cx: &mut TestAppContext) {
-        cx.update(crate::theme::init);
-        let (_, cx) = cx.add_window_view(|_, _| Roomy);
-        cx.run_until_parked();
-        let tab = cx.debug_bounds("roomy").unwrap();
-        let label = cx.debug_bounds("roomy-label").unwrap();
-        let close = cx.debug_bounds("roomy-close-box").unwrap();
-        assert_eq!(close.left() - label.right(), px(CLOSE_GAP));
-        assert_eq!(tab.right() - close.right(), px(nested::inset(TAB_CONTENT)));
     }
 
     #[test]
