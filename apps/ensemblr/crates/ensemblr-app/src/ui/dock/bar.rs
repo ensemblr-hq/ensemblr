@@ -4,11 +4,11 @@
 //! its start, then each tab, a pill with its 14 px icon (Setup's wrench,
 //! the run script's own, a terminal), which turns into a spinner while it
 //! works and a glyph in the needs or failed hue when it waits or failed,
-//! and a Shell's × laid over its end, on the open tab always and on the
-//! others under the pointer; the open tab's label in ink over the shared
-//! strip's 2 px accent underline. New Terminal right after the last tab;
-//! at the bar's end Open :PORT while the run script listens, and the run
-//! button, both outlined at the bar's height.
+//! and a Shell's × laid over its end under the pointer, its label's tail
+//! fading under it as a chat tab's does; the open tab's label in ink over
+//! the shared strip's 2 px accent underline. New Terminal right after the
+//! last tab; at the bar's end Open :PORT while the run script listens, and
+//! the run button, both outlined at the bar's height.
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_ui::focus::Reach as _;
@@ -41,9 +41,6 @@ const TAB: f32 = nested::BAR_CONTROL;
 
 /// A tab's padding: where its icon's ink reads as far in as its ×'s.
 const TAB_PAD: f32 = nested::PILL_PAD;
-
-/// The room the open tab keeps for its ×.
-const CLOSE_ROOM: f32 = tab_strip::close_room(TAB, TAB_PAD);
 
 /// The widest a tab's label runs before it is cut short.
 const LABEL_MAX: f32 = 220.;
@@ -208,11 +205,6 @@ fn tab_pill(
                 .relative()
                 .h(px(TAB))
                 .px(px(TAB_PAD))
-                // The open tab's × always shows: it keeps room for it after
-                // the label. Another's lies over its label under the pointer.
-                .when(close.is_some() && current && open, |pill| {
-                    pill.pr(px(TAB_PAD + CLOSE_ROOM))
-                })
                 .gap_2()
                 .rounded(radius)
                 .group_hover(group.clone(), |pill| pill.bg(Fill::Hover.color(cx)))
@@ -230,9 +222,9 @@ fn tab_pill(
                 )
                 .when_some(close, |pill, terminal| {
                     let app = view.app.clone();
-                    // The open tab's shows while the dock is open; the
-                    // others' under the pointer, or while the keyboard is
-                    // on it.
+                    // Under the pointer, or while the keyboard is on the ×
+                    // itself: it lies over the label's faded tail, as a chat
+                    // tab's does.
                     pill.child(
                         tab_strip::Close::new(
                             SharedString::from(format!("dock-close-{at}")),
@@ -244,9 +236,7 @@ fn tab_pill(
                             },
                         )
                         .parent(TAB)
-                        .corner(radius)
-                        .shown(current && open)
-                        .when(current && open, tab_strip::Close::in_room),
+                        .corner(radius),
                     )
                 }),
         )

@@ -525,7 +525,9 @@ impl AppState {
         if !integrations::about_secrets(notice) {
             self.linear.notice = Some(text);
         } else if let Some(workspace) = workspace {
-            self.secrets_notices.insert(workspace, text);
+            if !self.secrets_dismissed.contains(&workspace) {
+                self.secrets_notices.insert(workspace, text);
+            }
         } else {
             // The keyring's own row in Settings shows the weaker store.
             tracing::info!(%notice, "a Secrets notice for no Workspace");
@@ -535,6 +537,13 @@ impl AppState {
     /// What went wrong with `workspace`'s Secrets at its last launch.
     pub(crate) fn secrets_notice(&self, workspace: WorkspaceId) -> Option<&str> {
         self.secrets_notices.get(&workspace).map(String::as_str)
+    }
+
+    /// Hides `workspace`'s Secrets notice, and every later one there, until
+    /// the app starts again.
+    pub(crate) fn dismiss_secrets_notice(&mut self, workspace: WorkspaceId) {
+        self.secrets_dismissed.insert(workspace);
+        self.secrets_notices.remove(&workspace);
     }
 }
 

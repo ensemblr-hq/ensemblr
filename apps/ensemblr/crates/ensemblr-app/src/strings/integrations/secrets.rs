@@ -71,6 +71,8 @@ pub(super) fn notice(notice: &IntegrationsNotice) -> String {
 
 /// A Secrets notice's fix, where a Workspace shows it.
 pub(crate) const OPEN_SECRETS: &str = "Open Secrets settings";
+/// The tooltip of a Workspace's Secrets notice's ×.
+pub(crate) const HIDE_NOTICE: &str = "Hide in this Workspace until Ensemblr restarts";
 /// The Project's link that no Machine Identity here can read.
 pub(crate) const NO_IDENTITY: &str =
     "No Machine Identity on this computer can read this link, so launches get none of its secrets.";

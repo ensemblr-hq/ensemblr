@@ -14,7 +14,8 @@ use ensemblr_core::{SessionId, WorkspaceId, naming};
 use crate::shared::Shared;
 use crate::workspaces;
 
-/// `session` of `workspace` was sent `text`: if it has no name, it takes
+/// `session` of `workspace` was sent `text`, the message in the user's
+/// own words, its attachments' names left out: if it has no name, it takes
 /// one from it, and if it is the Workspace's first message, the Workspace
 /// is named from it too, in the background, so the send doesn't wait for
 /// git.

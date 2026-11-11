@@ -1,6 +1,7 @@
 //! The chat tab's requests (phase 8): storing an attachment for its
 //! composer, the `@` file search, moving the tab among its Workspace's,
-//! and the Workspace's saved Session summaries to attach.
+//! the Workspace's saved Session summaries to attach, and the slash
+//! commands a draft's `/` lists.
 //! One [`crate::Request::ChatTab`] carries them, and one
 //! [`crate::Response::ChatTab`] the answers that aren't a Session's
 //! summary.
@@ -11,8 +12,10 @@
 use std::path::PathBuf;
 
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
-use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use serde::{Deserialize, Serialize};
+
+use crate::SlashCommandInfo;
 
 /// The most matches one [`ChatTabRequest::SearchFiles`] answers.
 pub const SEARCH_MAX: u16 = 50;
@@ -57,6 +60,17 @@ pub enum ChatTabRequest {
         /// The Workspace.
         workspace: WorkspaceId,
     },
+    /// The slash commands `harness` offers in a Workspace before any of
+    /// its Sessions says → `ChatTab(Commands)`: what its last Session there
+    /// listed, else what the Harness listed when the daemon probed it.
+    /// `None` names the Harness a new Session opens on.
+    ListCommands {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// The Harness.
+        #[serde(default)]
+        harness: Option<HarnessId>,
+    },
 }
 
 /// A chat tab's answer.
@@ -79,6 +93,12 @@ pub enum ChatTabResponse {
     Summaries {
         /// Newest first.
         summaries: Vec<SavedSummary>,
+    },
+    /// The slash commands a Harness offers there; empty when it never
+    /// listed any.
+    Commands {
+        /// As the Harness lists them.
+        commands: Vec<SlashCommandInfo>,
     },
 }
 

@@ -555,7 +555,9 @@ fn no_identity(app: &Entity<crate::state::app::AppState>, cx: &App) -> AnyElemen
                     .label(words::ADD_IDENTITY)
                     .on_click(move |_, _, cx| {
                         app.update(cx, |app, cx| {
-                            app.show(View::Settings(Route::to(Pane::Integrations)), cx);
+                            // Back in Repository, the picked Project stays.
+                            let route = Route::opened_from(app.view(), Pane::Integrations);
+                            app.show(View::Settings(route), cx);
                         });
                     }),
             )),

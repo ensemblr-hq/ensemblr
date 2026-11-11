@@ -8,7 +8,9 @@ use gpui_component::button::Button;
 use gpui_component::{IconName, Root, Sizable as _};
 
 use super::split_button;
-use crate::parts::DENSE_CONTROL;
+
+/// A height past the dense one, as the title band's Open in asks.
+const TALL: f32 = 30.;
 
 /// The run button's shape: a small, labelled main half with its chord,
 /// beside an icon-only chevron.
@@ -26,12 +28,12 @@ impl Render for Run {
             .outline()
             .icon(IconName::ChevronDown)
             .debug_selector(|| "more".to_owned());
-        div().p(px(10.)).child(split_button(main, more))
+        div().p(px(10.)).child(split_button(main, more, TALL))
     }
 }
 
 #[gpui::test]
-fn both_halves_share_one_height_and_top(cx: &mut TestAppContext) {
+fn both_halves_share_the_asked_height_and_top(cx: &mut TestAppContext) {
     cx.update(gpui_component::init);
     let (_, cx) = cx.add_window_view(|window, cx| {
         let view = cx.new(|_| Run);
@@ -41,7 +43,7 @@ fn both_halves_share_one_height_and_top(cx: &mut TestAppContext) {
 
     let main = cx.debug_bounds("main").unwrap();
     let more = cx.debug_bounds("more").unwrap();
-    assert_eq!(main.size.height, px(DENSE_CONTROL));
+    assert_eq!(main.size.height, px(TALL));
     assert_eq!(more.size.height, main.size.height);
     assert_eq!(more.origin.y, main.origin.y);
     assert_eq!(more.origin.x, main.origin.x + main.size.width);

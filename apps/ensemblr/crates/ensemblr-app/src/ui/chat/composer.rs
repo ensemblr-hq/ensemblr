@@ -540,7 +540,8 @@ impl ComposerView {
 
     /// The column it draws, top down: the plan bar, the notices, the
     /// queue, the tray, the offer and an empty chat's suggestions, then
-    /// the frame with the quiet line under it, measured as it paints.
+    /// the frame with the quiet line under it, measured as it paints. The
+    /// popup rises from the frame's top, over what stands above it.
     fn stack(&self, window: &Window, cx: &Context<'_, Self>) -> gpui::Div {
         let measured = cx.entity().downgrade();
         v_flex()
@@ -568,10 +569,12 @@ impl ComposerView {
             .children(self.suggestions(cx))
             .child(
                 v_flex()
+                    .relative()
                     .w_full()
                     .gap_1()
                     .child(self.field_box(window, cx))
-                    .child(self.footer(cx)),
+                    .child(self.footer(cx))
+                    .children(self.popup(cx)),
             )
             .child(ensemblr_ui::tooltip::composer_edge())
             .child(
@@ -657,7 +660,6 @@ impl Render for ComposerView {
         #[cfg(test)]
         self.renders.set(self.renders.get() + 1);
         self.grow.fit(&self.input, LINE, window, cx);
-        let popup = self.popup(cx);
         let stack = self.stack(window, cx);
         let column = cx.entity().downgrade();
         let heading = self.heading(cx);
@@ -717,7 +719,6 @@ impl Render for ComposerView {
                     .capture_action(cx.listener(Self::on_tab))
                     .capture_action(cx.listener(Self::on_shift_tab))
                     .capture_action(cx.listener(Self::on_escape))
-                    .children(popup)
                     .child(stack),
             )
     }

@@ -279,6 +279,7 @@ const fn chat_tab_tag(request: &ChatTabRequest) -> &'static str {
         ChatTabRequest::SearchFiles { .. } => "search_files",
         ChatTabRequest::MoveSession { .. } => "move_session",
         ChatTabRequest::ListSummaries { .. } => "list_summaries",
+        ChatTabRequest::ListCommands { .. } => "list_commands",
     }
 }
 
@@ -302,6 +303,10 @@ fn every_chat_tab_request_and_answer_reads_back_as_it_was_written() {
         },
         ChatTabRequest::ListSummaries {
             workspace: workspace(),
+        },
+        ChatTabRequest::ListCommands {
+            workspace: workspace(),
+            harness: Some(HarnessId::ClaudeCode),
         },
     ];
     for request in requests {
@@ -348,6 +353,13 @@ fn every_chat_tab_request_and_answer_reads_back_as_it_was_written() {
         }],
     });
     round_trip(&summaries, "chat_tab", "summaries");
+    let commands = Response::ChatTab(ChatTabResponse::Commands {
+        commands: vec![SlashCommandInfo {
+            name: "ponytail".to_owned(),
+            description: "Lazy senior dev mode".to_owned(),
+        }],
+    });
+    round_trip(&commands, "chat_tab", "commands");
     round_trip(
         &AttachmentProblem::Unreadable {
             path: PathBuf::from("/tmp/gone.png"),

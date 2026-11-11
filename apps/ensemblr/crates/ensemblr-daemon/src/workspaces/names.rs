@@ -228,10 +228,13 @@ pub(crate) async fn retitle(
     {
         return Ok(());
     }
-    match naming::brief(title) {
-        Some(brief) => name_briefly(shared, &current, &root, brief).await,
-        None => Ok(()),
+    if let Some(brief) = naming::brief(title) {
+        name_briefly(shared, &current, &root, brief).await?;
+        // No request asked for this rename, so no answer publishes it: the
+        // sidebar would keep the first message's name.
+        workspaces::publish(shared, workspace);
     }
+    Ok(())
 }
 
 /// Gives `current` the automatic name `brief`, and its cut branch the

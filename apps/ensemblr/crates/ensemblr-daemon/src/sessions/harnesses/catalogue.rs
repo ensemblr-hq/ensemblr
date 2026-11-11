@@ -1,7 +1,7 @@
-//! Each Harness's models (Concierge ADR 0091, 0094): read from what a
-//! Harness offers ([`SessionOptions`]), probed in the home directory before
-//! any Session runs, and kept in the `harness_catalogue` table so the next
-//! run offers them before its probe answers.
+//! Each Harness's models and slash commands (Concierge ADR 0091, 0094):
+//! read from what a Harness offers ([`SessionOptions`]), probed in the home
+//! directory before any Session runs, and kept in the `harness_catalogue`
+//! table so the next run offers them before its probe answers.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -12,6 +12,7 @@ use ensemblr_harness::{
     Backend, ModelOption, Session, SessionOptions, SessionStart, SpawnSettings, StartError,
     context_window, default_model,
 };
+use ensemblr_protocol::SlashCommandInfo;
 use rusqlite::params;
 use serde_json::{Value, json};
 
@@ -141,13 +142,20 @@ pub(super) async fn offered(
     }
 }
 
-/// Every Harness's models as the last run kept them.
-pub(super) fn restore(shared: &Shared) -> Vec<(HarnessId, Vec<ModelEntry>)> {
+/// One Harness's models and slash commands, as the last run kept them.
+pub(super) type Kept = (HarnessId, Vec<ModelEntry>, Vec<SlashCommandInfo>);
+
+/// Every Harness's models and slash commands as the last run kept them.
+pub(super) fn restore(shared: &Shared) -> Vec<Kept> {
     let read = shared.state.store().read(|sql| {
-        let mut rows = sql.prepare("SELECT harness, models FROM harness_catalogue")?;
+        let mut rows = sql.prepare("SELECT harness, models, commands FROM harness_catalogue")?;
         let kept = rows
             .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
             })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(kept)
@@ -155,14 +163,16 @@ pub(super) fn restore(shared: &Shared) -> Vec<(HarnessId, Vec<ModelEntry>)> {
     match read {
         Ok(rows) => rows
             .into_iter()
-            .filter_map(|(word, models)| {
+            .filter_map(|(word, models, commands)| {
                 let harness = HarnessId::ALL.into_iter().find(|h| h.word() == word)?;
                 let models = serde_json::from_str(&models)
                     .inspect_err(
                         |error| tracing::warn!(%error, %word, "a kept catalogue doesn't read"),
                     )
                     .ok()?;
-                Some((harness, models))
+                // Commands that don't read cost only the draft's `/` list.
+                let commands = serde_json::from_str(&commands).unwrap_or_default();
+                Some((harness, models, commands))
             })
             .collect(),
         Err(error) => {
@@ -170,6 +180,18 @@ pub(super) fn restore(shared: &Shared) -> Vec<(HarnessId, Vec<ModelEntry>)> {
             Vec::new()
         }
     }
+}
+
+/// The slash commands `options` lists, as a Session's detail shows them.
+pub(crate) fn commands(options: &SessionOptions) -> Vec<SlashCommandInfo> {
+    options
+        .commands
+        .iter()
+        .map(|command| SlashCommandInfo {
+            name: command.name.clone(),
+            description: command.description.clone(),
+        })
+        .collect()
 }
 
 /// Keeps `harness`'s `models` and slash commands for the next run.

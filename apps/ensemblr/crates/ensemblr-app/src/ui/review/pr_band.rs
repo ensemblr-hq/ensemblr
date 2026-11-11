@@ -39,8 +39,8 @@ use crate::state::app::AppState;
 use crate::state::review::ReviewState;
 use crate::strings::review::checks as words;
 
-/// The capsule's height: the title band's buttons'.
-const BAND: f32 = 30.;
+/// The capsule's height: the title band's buttons', and Open in's beside it.
+pub(crate) const BAND: f32 = 30.;
 /// The height of what sits inside it: its buttons, chip and spinner.
 const ACTION: f32 = 24.;
 /// The space between the capsule's edge and what it holds, its 1 px

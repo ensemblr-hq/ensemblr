@@ -346,7 +346,7 @@ async fn deliver(
     message: Message,
     (how, prompt_id): (SendHow, Option<PromptId>),
 ) -> Result<ensemblr_core::followup::Disposition, Failure> {
-    naming::first_message(shared, workspace, session, &message.text);
+    naming::first_message(shared, workspace, session, &message.own_words());
     super::command(session, commands, |done| Command::Send {
         message,
         how,

@@ -33,10 +33,11 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::path::PathBuf;
 
-use ensemblr_core::WorkspaceId;
+use ensemblr_client::SlashCommandInfo;
 use ensemblr_core::attachment::Attachment;
 use ensemblr_core::catalogue::Catalogue;
 use ensemblr_core::message::Message;
+use ensemblr_core::{HarnessId, WorkspaceId};
 use gpui::{App, Context, Entity, EventEmitter, SharedString, Task};
 use gpui_component::input::{InlineToken, InputContent};
 
@@ -123,6 +124,14 @@ pub(crate) struct ComposerState {
     /// The Workspace's saved Session summaries, newest first, as the
     /// daemon last listed them.
     summaries: Vec<ensemblr_client::SavedSummary>,
+    /// The slash commands the daemon says the tab's Harness offers here
+    /// before its Session lists its own, and the Harness it was asked
+    /// for (`None`: the one a new Session opens on).
+    offered_commands: Option<(Option<HarnessId>, Vec<SlashCommandInfo>)>,
+    /// Counts the `/` lists asked for, so a stale answer is dropped.
+    command_lists: u64,
+    /// A `/` list is on its way.
+    listing_commands: bool,
 }
 
 impl std::fmt::Debug for ComposerState {
@@ -171,6 +180,9 @@ impl ComposerState {
             catalogue: None,
             storing: Vec::new(),
             summaries: Vec::new(),
+            offered_commands: None,
+            command_lists: 0,
+            listing_commands: false,
         };
         for attachment in draft.message.tray {
             let id = this.next_id();
@@ -287,7 +299,7 @@ impl ComposerState {
     /// The Harness of the model the picker's button shows, its default
     /// model's until one is picked; `None` until the catalogue names it.
     /// What a draft tab's heading says it talks to.
-    pub(crate) fn picked_harness(&self, cx: &App) -> Option<ensemblr_core::HarnessId> {
+    pub(crate) fn picked_harness(&self, cx: &App) -> Option<HarnessId> {
         let (model, _) = self.model(cx);
         self.catalogue()
             .and_then(|catalogue| {

@@ -131,6 +131,9 @@ pub(crate) struct AppState {
     /// What the Secrets of each Workspace's last launch went wrong with,
     /// shown in that Workspace until the Integrations change.
     pub(super) secrets_notices: BTreeMap<WorkspaceId, String>,
+    /// The Workspaces whose Secrets notice the user dismissed: none shows
+    /// there again until the app starts again.
+    pub(super) secrets_dismissed: BTreeSet<WorkspaceId>,
     /// The Integrations feed, once connected.
     pub(super) integrations_pump: Option<Task<()>>,
     /// The Backlog's Tracker issues (phase 14, `state::trackers`).
