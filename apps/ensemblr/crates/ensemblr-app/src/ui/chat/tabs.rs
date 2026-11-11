@@ -17,6 +17,7 @@ pub(crate) use close::close_front;
 pub(crate) use close::question as close_question;
 mod tab;
 
+use ensemblr_client::SessionSummary;
 use ensemblr_core::SessionId;
 use ensemblr_core::activity::Mark;
 use ensemblr_core::modes::SessionModes;
@@ -182,7 +183,8 @@ impl TabStrip {
                 } else {
                     words::label(summary).to_owned()
                 };
-                let unread = summary.is_some_and(|summary| summary.unread > 0);
+                // Only a chat the user talks to, once its turn ended (ADR 0158).
+                let unread = summary.is_some_and(SessionSummary::shows_unread);
                 TabFacts {
                     key: *key,
                     width: measured_width(&label, unread, cx),
@@ -190,9 +192,7 @@ impl TabStrip {
                     mark: if branching {
                         Mark::Working
                     } else {
-                        summary.map_or(Mark::Idle, |summary| {
-                            tabs::mark(summary.state, summary.unread > 0)
-                        })
+                        summary.map_or(Mark::Idle, |summary| tabs::mark(summary.state, unread))
                     },
                     unread,
                     tooltip: summary.map(|summary| words::tooltip(summary).into()),

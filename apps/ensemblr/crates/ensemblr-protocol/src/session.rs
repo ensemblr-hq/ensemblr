@@ -100,6 +100,21 @@ impl SessionSummary {
             depth: 0,
         }
     }
+
+    /// Whether its unread entries ask for the user's attention: the dot
+    /// and the heavier name on its tab, its Workspace's row and card (ADR
+    /// 0158). Only a Session the user talks to (depth 0) asks, and only
+    /// once its turn finished, asked something or failed: never while a
+    /// turn runs, and never a sub-agent, which reports to its parent.
+    #[must_use]
+    pub const fn shows_unread(&self) -> bool {
+        self.depth == 0
+            && self.unread > 0
+            && !matches!(
+                self.state,
+                SessionState::Starting | SessionState::Running | SessionState::Closed
+            )
+    }
 }
 
 /// How full a Session's context window is.
@@ -454,4 +469,58 @@ pub struct DaemonMetrics {
     pub resyncs: u64,
     /// Sessions with a Harness running now.
     pub sessions: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::HarnessId;
+    use ensemblr_core::timeline::TurnFailure;
+
+    use super::{SessionState, SessionSummary};
+
+    fn summary(state: SessionState, unread: u32, depth: u8) -> SessionSummary {
+        SessionSummary {
+            unread,
+            depth,
+            ..SessionSummary::new(
+                "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70".parse().unwrap(),
+                "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6f".parse().unwrap(),
+                HarnessId::ClaudeCode,
+                None,
+                state,
+            )
+        }
+    }
+
+    #[test]
+    fn a_chat_shows_unread_once_its_turn_finished_asked_or_failed() {
+        let failed = SessionState::Failed {
+            failure: TurnFailure::Billing,
+        };
+        for state in [
+            SessionState::Idle,
+            SessionState::AwaitingApproval,
+            SessionState::AwaitingAnswer,
+            SessionState::AwaitingPlanReview,
+            failed,
+        ] {
+            assert!(summary(state, 2, 0).shows_unread(), "{state:?}");
+            assert!(!summary(state, 0, 0).shows_unread(), "{state:?} read");
+        }
+    }
+
+    #[test]
+    fn a_working_closed_or_sub_agent_session_never_shows_unread() {
+        for state in [
+            SessionState::Starting,
+            SessionState::Running,
+            SessionState::Closed,
+        ] {
+            assert!(!summary(state, 5, 0).shows_unread(), "{state:?}");
+        }
+        for depth in [1, 2] {
+            assert!(!summary(SessionState::Idle, 5, depth).shows_unread());
+            assert!(!summary(SessionState::AwaitingApproval, 5, depth).shows_unread());
+        }
+    }
 }

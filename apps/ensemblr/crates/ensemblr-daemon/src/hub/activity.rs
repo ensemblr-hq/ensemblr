@@ -2,8 +2,8 @@
 //! the hub sends them (phase 6): a Session's mark comes from its state and
 //! unread count, and of two equally urgent the one whose summary changed
 //! last sets the Workspace's mark and last line. Closed Sessions count for
-//! nothing. A terminal waiting at a password prompt (phase 9) is Needs you
-//! too.
+//! nothing, and a sub-agent counts only as working or idle (ADR 0158). A
+//! terminal waiting at a password prompt (phase 9) is Needs you too.
 
 use std::collections::BTreeSet;
 
@@ -58,7 +58,7 @@ impl State {
             .filter(|summary| summary.state != SessionState::Closed)
             .map(|summary| SessionActivity {
                 mark: mark(summary),
-                unread: summary.unread > 0,
+                unread: summary.shows_unread(),
                 last_line: &summary.last_line,
             });
         let prompts = facts
@@ -86,10 +86,21 @@ impl State {
     }
 }
 
-/// The mark a Session in `summary`'s state shows.
+/// The mark a Session in `summary`'s state lends its Workspace. A
+/// sub-agent reports to its parent, never to the user (ADR 0158): it is
+/// working while its turn is open and idle otherwise, so it never makes
+/// its Workspace need the user, fail or finish.
 pub(super) const fn mark(summary: &SessionSummary) -> Mark {
     match summary.state {
         SessionState::Starting | SessionState::Running => Mark::Working,
+        SessionState::AwaitingApproval
+        | SessionState::AwaitingAnswer
+        | SessionState::AwaitingPlanReview
+            if summary.depth > 0 =>
+        {
+            Mark::Working
+        }
+        _ if summary.depth > 0 => Mark::Idle,
         SessionState::AwaitingApproval => Mark::NeedsYou {
             why: NeedsYou::Approval,
         },

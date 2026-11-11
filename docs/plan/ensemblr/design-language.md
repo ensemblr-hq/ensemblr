@@ -179,7 +179,9 @@ Pills (Concierge's shape: `rounded_full`, 20 tall, 12/500): tint = status over s
 `#3d2626` / `#ff7a83`, finished `#243427` / `#52bd72`, neutral `#2b2a29` / secondary. All ≥ 4.9:1.
 
 Unread is not a second mark: an unread row or tab sets its name in 600 instead of 500, and its
-accessible name says "unread". Pull requests use the same machine: no PR shows nothing; Draft and
+accessible name says "unread". It shows only for a chat the user talks to (depth 0) once its turn
+has ended, asked something or failed: never while a turn runs, and never for a sub-agent, which
+also lends its Workspace only Working or Idle (ADR 0158). Pull requests use the same machine: no PR shows nothing; Draft and
 Open are neutral pills; checks running is neutral with the Working mark; failing is Failed; **ready
 to merge is Needs you** (the next move is the user's); merged is Finished.
 
