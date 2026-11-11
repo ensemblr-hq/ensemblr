@@ -19,6 +19,12 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-11 · The daemon's children find Homebrew's and Nix's programs (TSC-330)
+- **Decision:** the daemon's binary appends the install directories `ensemblr_harness` already searches for a Harness to the `PATH` every child gets: Homebrew's, Nix's per-user and system profiles, `/usr/local/bin` and the like. They go after the daemon's own entries, and empty entries are dropped.
+- **Why:** on a Mac the launchd agent's `PATH` is `/usr/bin:/bin:/usr/sbin:/sbin`. The setup checks reported `gh` missing and signed out while it worked in every terminal, and every `gh` call the daemon made failed the same way. Asking the login shell for its `PATH` at start would also find programs only the startup files know (mise, `~/bin`), but it takes seconds, races the start's checks and the first `gh` calls, and runs the user's startup files in every daemon. Appending the directories is free and never shadows a program already on the `PATH`.
+- **How to undo:** the `path` line in `ensemblr-daemon`'s `main.rs` and `with_install_directories` in `ensemblr-harness`'s `locate.rs`; a few minutes.
+- **ADR:** none.
+
 ### 2026-11-11 · A Workspace's Base branch can change, and its open pull request follows (TSC-312)
 - **Decision:** `SetBase` changes a live Workspace's Base branch to any branch that exists locally or on the remote, except its own, and leaves the worktree alone. When the stored pull request is open or a draft, the daemon first runs `gh pr edit <n> --base <branch>` and records the change only once that succeeds; a `gh` failure refuses `SetBase` and the base stays. The title band's chip and a new Change Base Branch… command open the picker. The protocol is at 18.
 - **Why:** the plan didn't cover changing a base after creation. Changing it under an open pull request would split the diff, the ahead and behind count and the post-merge base sync between two branches. Retargeting won over refusing while a pull request is open, which would send the user to GitHub and back.

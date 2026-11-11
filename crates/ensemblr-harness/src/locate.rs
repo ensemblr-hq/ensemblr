@@ -139,6 +139,29 @@ pub async fn find_quickly(name: &str) -> Option<PathBuf> {
     find_executable(name, &directories).await
 }
 
+/// `path` with the directories where installers, Nix and the usual package
+/// managers put programs after it, each once, and no empty entry: a
+/// launchd agent's `PATH`, `/usr/bin:/bin:/usr/sbin:/sbin`, has neither
+/// Homebrew's nor Nix's, so the programs a daemon runs by name, such as
+/// `gh`, would go unfound. Nothing already on `path` is shadowed.
+#[must_use]
+pub fn with_install_directories(path: &OsStr) -> OsString {
+    let fallbacks = fallback_directories(
+        env::var_os("HOME").as_deref().map(Path::new),
+        env::var_os("USER").as_deref(),
+    );
+    appended(path, &fallbacks)
+}
+
+/// `path`'s entries but the empty ones, then each of `more` it lacks.
+fn appended(path: &OsStr, more: &[PathBuf]) -> OsString {
+    let first: Vec<PathBuf> = env::split_paths(path)
+        .filter(|directory| !directory.as_os_str().is_empty())
+        .collect();
+    let added = more.iter().filter(|directory| !first.contains(directory));
+    env::join_paths(first.iter().chain(added)).unwrap_or_else(|_| path.to_owned())
+}
+
 /// The environment the user's login shell, `SHELL`'s, sets up, as
 /// [`locate_program`] reads it: the whole of it, else its `PATH` alone,
 /// else nothing when the shell won't say in time. The values can be
@@ -395,13 +418,46 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        MARKER, SHELL_TIMEOUT, between_markers, fallback_directories, find_executable,
+        MARKER, SHELL_TIMEOUT, appended, between_markers, fallback_directories, find_executable,
         login_environment, login_path, login_shell_environment, login_shell_path,
         parse_environment, with_directory_of, with_path,
     };
 
     const START_MARKER: &str = "__CONCIERGE_ENV_test_START__";
     const END_MARKER: &str = "__CONCIERGE_ENV_test_END__";
+
+    #[test]
+    fn a_launchd_path_gains_homebrew_and_nix_after_its_own_entries() {
+        let installs = fallback_directories(
+            Some(Path::new("/Users/someone")),
+            Some(OsStr::new("someone")),
+        );
+
+        let path = appended(OsStr::new("/usr/bin:/bin:/usr/sbin:/sbin"), &installs);
+
+        let entries: Vec<PathBuf> = std::env::split_paths(&path).collect();
+        assert_eq!(
+            entries.get(..4),
+            Some(&["/usr/bin", "/bin", "/usr/sbin", "/sbin"].map(PathBuf::from)[..])
+        );
+        assert!(entries.contains(&PathBuf::from("/opt/homebrew/bin")));
+        assert!(entries.contains(&PathBuf::from("/etc/profiles/per-user/someone/bin")));
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|entry| **entry == Path::new("/usr/bin"))
+                .count(),
+            1,
+            "a directory already on the PATH isn't added again"
+        );
+    }
+
+    #[test]
+    fn an_empty_path_gains_no_entry_for_the_current_directory() {
+        let path = appended(OsStr::new(""), &[PathBuf::from("/opt/homebrew/bin")]);
+
+        assert_eq!(path, OsStr::new("/opt/homebrew/bin"));
+    }
 
     fn write_file(path: &Path, mode: u32) {
         fs::write(path, "#!/bin/sh\n").unwrap();
