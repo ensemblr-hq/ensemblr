@@ -1,7 +1,8 @@
 //! What the title band holds (the design language, §3.2): the sidebar's
 //! toggle, on Linux the menu that stands in for the menu bar, the mark,
-//! where the user is, the linked issue, the pull request's band (ADR
-//! 0155), Open in and the right panel's toggle. The band's geometry, moves
+//! where the user is with the Base branch it merges into, the linked
+//! issue, the pull request's band (ADR 0155), Open in and the right
+//! panel's toggle. The band's geometry, moves
 //! and window controls are `ensemblr_ui::title_bar`'s.
 
 use ensemblr_ui::probe::Probe as _;
@@ -10,8 +11,8 @@ use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, Context, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, Window,
-    div, px,
+    AnyElement, App, Context, FontWeight, IntoElement, ParentElement as _, SharedString,
+    Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
@@ -20,7 +21,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex};
 use super::MainWindow;
 use crate::command::{self, Availability, CommandId, Ctx};
 use crate::model::{Connection, View};
-use crate::strings::{commands, shell};
+use crate::strings::{base_picker, commands, shell};
 
 /// Below this window width the branch leaves the breadcrumb.
 const BRANCH_FROM: f32 = 1280.;
@@ -70,7 +71,7 @@ impl MainWindow {
             .when(!wordmark && shows_mark(&crumbs), |band| {
                 band.leading(div().px_1().child(crate::ui::lockup::mark(window, cx)))
             })
-            .center(Self::breadcrumb(crumbs, width, cx));
+            .center(Self::breadcrumb(crumbs, self.base_chip(cx), width, cx));
         let band = crate::ui::sync::title_band(band, &self.app, cx);
         let linked = (self.app.read(cx).view() == View::Workspace)
             .then(|| crate::ui::integrations::linear::linked_issue(&self.app, cx))
@@ -137,8 +138,52 @@ impl MainWindow {
         }
     }
 
-    /// The crumbs, as room allows.
-    fn breadcrumb(crumbs: Crumbs, width: f32, cx: &App) -> impl IntoElement {
+    /// The Base branch the shown live Workspace merges into, quiet beside
+    /// its branch: it opens the picker that changes it.
+    fn base_chip(&self, cx: &App) -> Option<AnyElement> {
+        let app = self.app.read(cx);
+        if app.connection() != Connection::Ready || app.view() != View::Workspace {
+            return None;
+        }
+        let workspace = app.selected().and_then(|id| app.store().workspace(id))?;
+        if workspace.lifecycle != ensemblr_core::Lifecycle::Live {
+            return None;
+        }
+        let id = workspace.id;
+        let label = base_picker::into(
+            workspace
+                .base
+                .as_ref()
+                .map(ensemblr_core::BaseBranch::as_str),
+        );
+        let picker = self.app.clone();
+        Some(
+            Button::new("title-base-branch")
+                .ghost()
+                .h(px(BUTTON))
+                .child(
+                    div()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_small()
+                        .text_color(ensemblr_ui::ink::meta(cx))
+                        .child(label),
+                )
+                .tip(base_picker::TIP)
+                .probe("title-base-branch")
+                .on_click(move |_, window, cx| {
+                    crate::ui::base_picker::open(&picker, id, window, cx);
+                })
+                .into_any_element(),
+        )
+    }
+
+    /// The crumbs and the Base branch, as room allows.
+    fn breadcrumb(
+        crumbs: Crumbs,
+        base: Option<AnyElement>,
+        width: f32,
+        cx: &App,
+    ) -> impl IntoElement {
         let (project, name, branch) = crumbs;
         let muted = cx.theme().muted_foreground;
         h_flex()
@@ -173,6 +218,10 @@ impl MainWindow {
                         .text_color(ensemblr_ui::ink::meta(cx))
                         .child(branch),
                 )
+            })
+            // The base goes with the branch as the band narrows (§3.2).
+            .when_some(base.filter(|_| width >= BRANCH_FROM), |row, base| {
+                row.child(div().flex_none().child(base))
             })
     }
 

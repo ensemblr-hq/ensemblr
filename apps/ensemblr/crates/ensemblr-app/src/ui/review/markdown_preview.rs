@@ -1,6 +1,7 @@
 //! A Markdown file's preview (plan §1.5): a flat frontmatter block draws
 //! as a band of keys and values; the body renders as Markdown, scrolled
-//! in a virtualized list. A relative link opens its file in a tab; an
+//! in a virtualized list as wide as the pane, its scrollbar on the pane's
+//! right edge and its text in the centred reading column. A relative link opens its file in a tab; an
 //! absolute or `~/` one opens read-only, badged; the web is left to the
 //! system; one that can't be placed does nothing. An image inside the
 //! worktree is drawn from its file; one that leaves it shows its alt text.
@@ -77,6 +78,9 @@ pub(crate) fn preview(review: &Entity<ReviewState>, doc: &CodeDoc, cx: &App) -> 
             Target::Plain => {}
         }
     });
+    // The view spans the pane, so its scrollbar sits on the pane's edge;
+    // its padding keeps the text in the centred column, clear of the bar.
+    let room = px(side_room(doc.width() + ensemblr_ui::scrollbars::GUTTER));
     v_flex()
         .size_full()
         .items_center()
@@ -86,13 +90,16 @@ pub(crate) fn preview(review: &Entity<ReviewState>, doc: &CodeDoc, cx: &App) -> 
                 .flex_1()
                 .min_h_0()
                 .w_full()
-                .max_w(px(MEASURE))
-                .px(px(SIDE))
-                .py_4()
                 .text_reading()
-                .child(view),
+                .child(view.size_full().px(room).py_4()),
         )
         .into_any_element()
+}
+
+/// The room on each side of the text in a pane `pane` wide: the column,
+/// at most [`MEASURE`], centred, and [`SIDE`] inside it.
+fn side_room(pane: f32) -> f32 {
+    (pane - MEASURE).max(0.) / 2. + SIDE
 }
 
 /// The frontmatter's band: a sunken block of keys and values.
@@ -129,4 +136,20 @@ fn band(entries: &[(&str, &str)], cx: &App) -> AnyElement {
         .mt_4()
         .child(block)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MEASURE, SIDE, side_room};
+
+    #[test]
+    fn a_wide_pane_centres_the_column_and_a_narrow_one_keeps_its_side_room() {
+        assert!((side_room(MEASURE + 200.) - (100. + SIDE)).abs() < f32::EPSILON);
+        assert!((side_room(300.) - SIDE).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn the_text_keeps_clear_of_the_panes_scrollbar() {
+        assert!(side_room(0.) >= ensemblr_ui::scrollbars::GUTTER);
+    }
 }

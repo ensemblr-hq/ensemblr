@@ -310,6 +310,21 @@ impl Client {
         self.changed(Request::SetPinned { workspace, pinned }).await
     }
 
+    /// Sets a Workspace's Base branch: what its diff compares against and a
+    /// new pull request opens into. Its worktree stays as it is.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses: the
+    /// branch isn't there, or it is the Workspace's own.
+    pub async fn set_base(
+        &self,
+        workspace: WorkspaceId,
+        base: String,
+    ) -> Result<Changed, ClientError> {
+        self.changed(Request::SetBase { workspace, base }).await
+    }
+
     /// Archives a Workspace: keeps its work and removes its worktree.
     ///
     /// # Errors

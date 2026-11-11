@@ -184,9 +184,10 @@ fn a_folder_outside_the_workspace_offers_link_directory(cx: &mut TestAppContext)
     assert!(shown, "the offer shows over the field");
     assert_eq!(linked, std::slice::from_ref(&outside), "the draft links it");
     assert!(!still, "linking it takes the offer away");
-    assert_eq!(
-        fake.requests("chat_tab").len(),
-        1,
-        "nothing else was attached"
-    );
+    let stored = fake
+        .requests("chat_tab")
+        .into_iter()
+        .filter(|request| request["chat_tab"] == "store_attachment")
+        .count();
+    assert_eq!(stored, 1, "nothing else was attached");
 }

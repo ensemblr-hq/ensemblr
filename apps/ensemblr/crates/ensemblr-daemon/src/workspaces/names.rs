@@ -2,7 +2,8 @@
 //! Workspace cut (ADR 0043 §6), the provisional name from the first prompt
 //! (Ensemblr 0.2 ADR 0050) and then from its generated title, both a few
 //! words long (ADR 0152), an agent's branch name (phase 6's
-//! `SetBranchName`), and its pin. Its Board column is `board`'s.
+//! `SetBranchName`), its pin, and its Base branch. Its Board column is
+//! `board`'s.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -10,11 +11,14 @@ use std::time::Duration;
 
 use ensemblr_core::branch::{self, BranchRename};
 use ensemblr_core::events::{NamedBy, WorkspaceEvent};
-use ensemblr_core::{BranchName, Workspace, WorkspaceId, WorkspaceName, naming};
+use ensemblr_core::{
+    BaseBranch, BranchName, Workspace, WorkspaceId, WorkspaceName, layers, naming,
+};
 use ensemblr_protocol::{Failure, Notice, Response};
 
 use super::base;
 use crate::git::cli;
+use crate::review;
 use crate::settings;
 use crate::shared::Shared;
 use crate::workspaces;
@@ -320,4 +324,40 @@ pub(crate) fn set_pinned(
     change(shared, workspace, |current| {
         (current.pinned != pinned).then_some(WorkspaceEvent::PinChanged { pinned })
     })
+}
+
+/// `SetBase`: the Workspace's Base branch, as given, once it is there
+/// locally or on the remote. The worktree stays as it is; the watcher
+/// reopens on the new base, so the diff and the change stats follow it.
+/// An open pull request is retargeted first, so it merges where the
+/// Workspace says; when GitHub refuses, the base stays as it was.
+pub(crate) async fn set_base(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    asked: &str,
+) -> Result<Response, Failure> {
+    let invalid = || Failure::InvalidBranchName {
+        branch: asked.to_owned(),
+    };
+    let base = BaseBranch::new(asked.trim()).map_err(|_| invalid())?;
+    let _held = shared.state.workspace_lock(workspace)?;
+    let (current, root) = current(shared, workspace)?;
+    let remote = layers::remote(&settings::workspace_layers(shared, workspace)?.layers());
+    let short = base.bare(&remote);
+    if short == branch::bare(current.branch.as_str(), &remote) {
+        return Err(invalid());
+    }
+    let found = base::exists(&root, &format!("refs/heads/{short}"))?
+        || base::exists(&root, &format!("refs/remotes/{remote}/{short}"))?;
+    if !found {
+        return Err(BranchName::new(short)
+            .map_or_else(|_| invalid(), |branch| Failure::BranchNotFound { branch }));
+    }
+    if current.base.as_ref().map(|known| known.bare(&remote)) != Some(short) {
+        review::retarget(shared, workspace, short).await?;
+        let event = WorkspaceEvent::BaseChanged { base: Some(base) };
+        workspaces::record(shared, workspace, &event, |_| Ok(()))?;
+        branch_moved(shared, workspace);
+    }
+    workspaces::answer(shared, workspace, Vec::new())
 }

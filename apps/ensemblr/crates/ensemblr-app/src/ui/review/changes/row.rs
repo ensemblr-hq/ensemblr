@@ -150,7 +150,8 @@ impl ChangesTab {
             .into_any_element()
     }
 
-    /// A file's row: a click opens its diff, a right click its menu.
+    /// A file's row: a click opens its diff in the preview tab, a double
+    /// click keeps it open, a right click opens its menu.
     pub(super) fn file(
         &self,
         file: &ChangedFile,
@@ -194,8 +195,13 @@ impl ChangesTab {
                 cx,
             ))
             .child(self.trailing(file, viewed, cx))
-            .on_click(move |_, window, cx| {
-                commands::on_file(ReviewCommand::OpenDiff, &open, path.clone(), window, cx);
+            .on_click(move |event, window, cx| {
+                let path = path.clone();
+                if event.click_count() == 2 {
+                    commands::keep_open(ReviewCommand::OpenDiff, &open, path, window, cx);
+                } else {
+                    commands::on_file(ReviewCommand::OpenDiff, &open, path, window, cx);
+                }
             })
             .on_mouse_down(
                 MouseButton::Right,

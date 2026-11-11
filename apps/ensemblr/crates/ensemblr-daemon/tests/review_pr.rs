@@ -21,8 +21,8 @@ use ensemblr_core::review::CommitId;
 use ensemblr_core::review::merge::{Blocker, MergeMethod, MergeOutcome};
 use ensemblr_core::review::pr::{PrPill, PrState};
 use ensemblr_protocol::{
-    DocumentSelection, Failure, PushRejection, Response, ReviewFailure, ReviewRequest,
-    ReviewResponse, SourceRequest,
+    DocumentSelection, Failure, PushRejection, Request, Response, ReviewFailure, ReviewGh,
+    ReviewRequest, ReviewResponse, SourceRequest,
 };
 use review_support::{
     FAILING, PASSING, ask, checks, commit, config_json, events, install, log, pull_request, review,
@@ -434,4 +434,69 @@ async fn a_remote_off_github_says_so_and_fails_nothing() {
     .await
     .unwrap_err();
     assert_eq!(log(&fixture).matches("repo view").count(), 1);
+}
+
+/// `SetBase`'s answer: the Workspace's Base branch after it.
+async fn set_base(
+    daemon: &ensemblr_daemon::testing::InProcess,
+    workspace: ensemblr_core::WorkspaceId,
+    base: &str,
+) -> Result<Option<String>, Failure> {
+    let request = Request::SetBase {
+        workspace,
+        base: base.to_owned(),
+    };
+    match daemon.request(request).await? {
+        Response::Workspace { summary, .. } => {
+            Ok(summary.base.map(|base| base.as_str().to_owned()))
+        }
+        other => panic!("SetBase answered {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_new_base_retargets_the_open_pull_request_by_its_bare_name() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let (workspace, _, _) = opened(&fixture, &daemon, false).await;
+    let refreshed = ask(&daemon, ReviewRequest::RefreshPullRequest { workspace }).await;
+    assert_eq!(refreshed, Ok(Response::Done));
+
+    let moved = set_base(&daemon, workspace, "origin/feature").await;
+
+    assert_eq!(moved, Ok(Some("origin/feature".to_owned())));
+    let calls = log(&fixture);
+    assert!(
+        calls.contains(&format!(
+            "pr edit {NUMBER} --repo octocat/demo --base feature"
+        )),
+        "{calls}"
+    );
+}
+
+#[tokio::test]
+async fn a_retarget_github_refuses_leaves_the_base_as_it_was() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let (workspace, _, _) = opened(&fixture, &daemon, false).await;
+    let refreshed = ask(&daemon, ReviewRequest::RefreshPullRequest { workspace }).await;
+    assert_eq!(refreshed, Ok(Response::Done));
+    write(
+        &fixture,
+        &format!("edit-{NUMBER}.fail"),
+        "GraphQL: Proposed base branch was not found (updatePullRequest)",
+    );
+    let before = summary(&daemon, workspace).await.base;
+
+    let refused = set_base(&daemon, workspace, "feature").await;
+
+    assert_eq!(
+        refused,
+        Err(Failure::Review(ReviewFailure::Gh {
+            command: ReviewGh::PrEdit,
+            status: Some(1),
+        }))
+    );
+    assert_eq!(summary(&daemon, workspace).await.base, before);
+    assert_eq!(events(&fixture, "base_changed"), 0);
 }

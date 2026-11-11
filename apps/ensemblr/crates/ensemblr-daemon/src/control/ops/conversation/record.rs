@@ -4,8 +4,10 @@
 //! a summary, and closing a tab (phase 12 Q18: the tab goes now, a turn
 //! that runs finishes, and the Harness stops once it is idle).
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
+use chrono::Utc;
 use ensemblr_control::args::conversation::{
     CloseTab, SUMMARY_MAX, SUMMARY_TITLE_MAX, SetBranchName, SetName, SetSummary,
 };
@@ -20,7 +22,7 @@ use super::scope::{self, failed, invalid};
 use crate::sessions;
 use crate::shared::Shared;
 use crate::state::lock;
-use crate::workspaces;
+use crate::{summaries, workspaces};
 
 /// The longest tab title `set_name` keeps.
 const TAB_TITLE_MAX: usize = 80;
@@ -145,11 +147,13 @@ fn named(shared: &Shared, workspace: WorkspaceId, applied: bool, message: &str) 
     })
 }
 
-/// `set_summary`: what the caller did, kept for its conversation, each
-/// field cut to its limit rather than refused.
+/// `set_summary`: what the caller did, kept for its conversation and
+/// saved in its Workspace's `.context/summaries/` (best effort: a failed
+/// write is logged and named in the answer), each field cut to its limit
+/// rather than refused.
 pub(super) async fn set_summary(shared: &Arc<Shared>, origin: &Origin, args: SetSummary) -> Reply {
     let session = scope::own(origin)?;
-    scope::recorded(shared, origin, session)?;
+    let (workspace, record) = scope::recorded(shared, origin, session)?;
     let title = fit::head(args.title.trim(), SUMMARY_TITLE_MAX);
     let summary = fit::head(args.summary.trim(), SUMMARY_MAX);
     let mut truncated = Vec::new();
@@ -166,6 +170,17 @@ pub(super) async fn set_summary(shared: &Arc<Shared>, origin: &Origin, args: Set
         }
     }
     let at = end_of(shared, session).await;
+    let saved = save(
+        shared,
+        workspace,
+        Owned {
+            session,
+            tab: record.name,
+            title: title.text.clone(),
+            text: summary.text.clone(),
+        },
+    )
+    .await;
     lock(&shared.control.conversations.inner).summaries.insert(
         session,
         Summary {
@@ -174,11 +189,69 @@ pub(super) async fn set_summary(shared: &Arc<Shared>, origin: &Origin, args: Set
             at,
         },
     );
-    let mut answer = json!({ "capturedAtOrdinal": at, "message": "Your summary is kept." });
+    let mut answer = match saved {
+        Ok(path) => json!({
+            "capturedAtOrdinal": at,
+            "path": path.display().to_string(),
+            "message": format!("Your summary is kept, and saved to `{}`.", path.display()),
+        }),
+        Err(problem) => json!({
+            "capturedAtOrdinal": at,
+            "message": format!(
+                "Your summary is kept, but it couldn't be saved in the Workspace: {problem}."
+            ),
+        }),
+    };
     if !truncated.is_empty() {
         scope::put(&mut answer, "truncated", json!(truncated));
     }
     Ok(answer)
+}
+
+/// A summary to save, owned so it can move to a blocking thread.
+struct Owned {
+    session: SessionId,
+    tab: Option<String>,
+    title: String,
+    text: String,
+}
+
+/// Saves `summary` in `workspace`'s worktree, off the async runtime's
+/// threads: the path written, relative to the worktree, or why it wasn't.
+async fn save(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    summary: Owned,
+) -> Result<PathBuf, String> {
+    let worktree = workspaces::live_worktree(shared, workspace).map_err(|failure| {
+        tracing::warn!(session = %summary.session, ?failure, "no worktree to save a summary in");
+        "the Workspace has no live worktree".to_owned()
+    })?;
+    let session = summary.session;
+    let written = tokio::task::spawn_blocking(move || {
+        summaries::save(
+            &worktree,
+            &summaries::Capture {
+                session: summary.session,
+                tab: summary.tab.as_deref(),
+                title: &summary.title,
+                text: &summary.text,
+                at: Utc::now(),
+            },
+        )
+    })
+    .await;
+    match written {
+        Ok(Ok(path)) => Ok(path),
+        Ok(Err(error)) => {
+            tracing::warn!(%session, %error, "couldn't save a summary in its Workspace");
+            Err(error.to_string())
+        }
+        Err(error) => {
+            tracing::warn!(%session, %error, "saving a summary panicked");
+            Err("saving it failed".to_owned())
+        }
+    }
 }
 
 /// Where `session`'s timeline ends now, its waiting entries written first.

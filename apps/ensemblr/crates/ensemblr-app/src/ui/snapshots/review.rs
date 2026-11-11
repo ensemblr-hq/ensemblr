@@ -36,6 +36,7 @@ use crate::model::review::changes::Grouping;
 use crate::model::workspaces::testing::workspace_id;
 use crate::state::app::{AppState, Feed};
 use crate::state::layout::Layout;
+use crate::state::prefs::Prefs;
 use crate::state::review::code_doc::{CodeDoc, Content};
 use crate::state::review::{Preview, ReviewState};
 use crate::ui::main_window::MainWindow;
@@ -273,11 +274,17 @@ fn agents_app() -> AppState {
     app
 }
 
-/// The Agents tab over an Orchestrator's tree.
+/// The Agents tab over an Orchestrator's tree, its models named from the
+/// catalogue.
 fn agents(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
-    window_of(agents_app(), chrome, true, PanelTab::Agents, w, cx)
-        .0
-        .into()
+    let (main, review) = window_of(agents_app(), chrome, true, PanelTab::Agents, w, cx);
+    let app = review.read(cx).app().clone();
+    Prefs::offline(&app, cx);
+    if let Some(config) = Prefs::get(cx).map(|prefs| prefs.config.clone()) {
+        let catalogue = super::chat::composer::catalogue();
+        config.update(cx, |config, cx| config.set_catalogue(catalogue, cx));
+    }
+    main.into()
 }
 
 /// The Agents tab of a Workspace with no Session.

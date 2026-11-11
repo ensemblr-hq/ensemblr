@@ -241,7 +241,8 @@ fn toolbar(doc: &CodeDoc, review: &Entity<ReviewState>, cx: &App) -> AnyElement 
         !doc.content_is_diff() && (language::is_markdown(&doc.title()) || doc.picture_has_source());
     let source = !picture && (!markdown || prefs.source);
     let split_on = prefs.split && doc.can_split();
-    let compact = doc.width() > 0. && doc.width() < COMPACT_UNDER;
+    // The doc measures its rows, which leave the scrollbar's strip.
+    let compact = doc.width() > 0. && doc.width() + ensemblr_ui::scrollbars::GUTTER < COMPACT_UNDER;
     let viewed = doc.path().and_then(|path| {
         let list = review.read(cx).shown().changes.clone()?;
         list.files

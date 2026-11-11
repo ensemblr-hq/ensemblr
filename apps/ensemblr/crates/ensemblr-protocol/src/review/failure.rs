@@ -36,6 +36,8 @@ pub enum ReviewGh {
     PrMerge,
     /// `gh pr ready`.
     PrReady,
+    /// `gh pr edit --base`, retargeting it with its Workspace's Base branch.
+    PrEdit,
     /// `gh issue close`.
     IssueClose,
     /// `gh api graphql`, the review threads.

@@ -87,6 +87,8 @@ actions!(
         PinWorkspace,
         /// Renames the selected Workspace.
         RenameWorkspace,
+        /// Opens the picker of the selected Workspace's Base branch.
+        ChangeBaseBranch,
         /// Archives the selected Workspace, after asking.
         ArchiveWorkspace,
         /// Puts an archived Workspace's worktree back: History's rows.
@@ -189,6 +191,7 @@ pub(crate) enum CommandId {
     SearchWorkspaces,
     PinWorkspace,
     RenameWorkspace,
+    ChangeBaseBranch,
     ArchiveWorkspace,
     RestoreWorkspace,
     DeleteWorkspace,
@@ -589,6 +592,12 @@ pub(crate) const COMMANDS: &[Command] = &[
         Scope::Workspace,
     ),
     command(
+        CommandId::ChangeBaseBranch,
+        &[(MenuPlace::Workspace, 1)],
+        Keys::None,
+        Scope::Workspace,
+    ),
+    command(
         CommandId::CopyBranchName,
         &[(MenuPlace::Workspace, 1)],
         Keys::None,
@@ -894,7 +903,7 @@ type Build = fn() -> Box<dyn Action>;
 
 /// Each command's unit action, built when asked for. A test holds that
 /// every command but the two data ones is here.
-const UNIT_ACTIONS: [(CommandId, Build); 46] = [
+const UNIT_ACTIONS: [(CommandId, Build); 47] = [
     (CommandId::NewWorkspace, || Box::new(NewWorkspace)),
     (CommandId::CreateWorkspaceFrom, || {
         Box::new(CreateWorkspaceFrom)
@@ -913,6 +922,7 @@ const UNIT_ACTIONS: [(CommandId, Build); 46] = [
     (CommandId::SearchWorkspaces, || Box::new(SearchWorkspaces)),
     (CommandId::PinWorkspace, || Box::new(PinWorkspace)),
     (CommandId::RenameWorkspace, || Box::new(RenameWorkspace)),
+    (CommandId::ChangeBaseBranch, || Box::new(ChangeBaseBranch)),
     (CommandId::ArchiveWorkspace, || Box::new(ArchiveWorkspace)),
     (CommandId::RestoreWorkspace, || Box::new(RestoreWorkspace)),
     (CommandId::DeleteWorkspace, || Box::new(DeleteWorkspace)),

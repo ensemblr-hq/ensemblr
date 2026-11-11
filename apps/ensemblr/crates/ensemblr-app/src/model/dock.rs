@@ -163,7 +163,7 @@ pub(crate) fn runs(info: &TerminalInfo) -> bool {
 /// prompt needs you, ended well is finished, ended badly failed; a Shell
 /// that runs is idle, as it always does; never run is
 /// idle. A dev server's spinner turns for hours, as the user asked: it
-/// shares the marks' synced 8 frames a second and redraws the dock but
+/// shares the marks' synced 30 frames a second and redraws the dock but
 /// not the terminal in it, a cached view (ADR 0108).
 pub(crate) fn mark(info: Option<&TerminalInfo>) -> Mark {
     let Some(info) = info else {

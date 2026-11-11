@@ -64,17 +64,18 @@ fn the_rail_shows_for_two_prompts_with_room_beside_the_column() {
 }
 
 #[test]
-fn the_rail_docks_against_the_reading_column_at_every_width() {
-    for width in [READING_WIDTH + 2. * CLEARANCE, 1000., 1440., 2560.] {
+fn wherever_the_rail_shows_it_stays_clear_of_the_reading_column() {
+    let least = READING_WIDTH + 2. * CLEARANCE;
+    for width in [least, 1000., 1440., 2560.] {
+        assert!(shows(2, width), "no rail at {width}");
         let column = (width - READING_WIDTH) / 2.;
-        let right = left(width) + RAIL_WIDTH;
-        assert!(right <= column, "the rail touches the column at {width}");
         assert!(
-            column - right <= 8.,
-            "the rail floats off the column at {width}"
+            column - (EDGE + RAIL_WIDTH) >= model::DOCK_GAP,
+            "the rail crowds the column at {width}"
         );
-        assert!(left(width) >= 0.);
     }
+    // Any narrower and it would crowd the column: it doesn't show.
+    assert!(!shows(2, least - 1.));
 }
 
 #[test]
@@ -306,27 +307,43 @@ fn a_narrow_window_draws_no_rail(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_rail_hides_at_rest_and_shows_on_its_strip(cx: &mut TestAppContext) {
+fn the_ticks_show_at_rest_against_the_left_edge(cx: &mut TestAppContext) {
     let (rail, _offset, cx) = history(30, 1200., cx);
-    assert!(!rail.read_with(cx, |rail, _| rail.visible()));
+    // Nothing woke it, and its ticks are there all the same.
+    assert!(!rail.read_with(cx, |rail, _| rail.lit()));
+    let strip = cx.debug_bounds("timeline-rail").unwrap();
+    assert_eq!(strip.origin.x, px(EDGE));
+    let tick = cx.debug_bounds("rail-tick-0").unwrap();
+    assert_eq!(tick.origin.x, px(EDGE));
+    // The ticks centre in the strip.
+    let last = cx.debug_bounds("rail-tick-9").unwrap();
+    let above = tick.origin.y - strip.origin.y;
+    let below = strip.origin.y + strip.size.height - (last.origin.y + last.size.height);
+    assert!(f32::from(above - below).abs() <= 1., "{above:?} {below:?}");
+}
+
+#[gpui::test]
+fn the_ticks_lift_while_the_pointer_is_on_the_strip(cx: &mut TestAppContext) {
+    let (rail, _offset, cx) = history(30, 1200., cx);
     let strip = cx.debug_bounds("timeline-rail").unwrap();
     // The strip's top, above the ticks: the whole strip wakes it.
     let top = point(strip.center().x, strip.origin.y + px(2.));
     cx.simulate_mouse_move(top, None, gpui::Modifiers::default());
     cx.run_until_parked();
-    assert!(rail.read_with(cx, |rail, _| rail.visible()));
+    assert!(rail.read_with(cx, |rail, _| rail.lit()));
     cx.simulate_mouse_move(point(px(1100.), px(300.)), None, gpui::Modifiers::default());
     cx.run_until_parked();
-    assert!(!rail.read_with(cx, |rail, _| rail.visible()));
+    assert!(!rail.read_with(cx, |rail, _| rail.lit()));
+    assert!(cx.debug_bounds("rail-tick-0").is_some());
 }
 
 #[gpui::test]
-fn a_jump_from_the_keyboard_shows_the_rail_for_a_moment(cx: &mut TestAppContext) {
+fn a_jump_from_the_keyboard_lifts_the_rail_for_a_moment(cx: &mut TestAppContext) {
     let (rail, _offset, cx) = history(30, 1200., cx);
     cx.update(|window, cx| rail.update(cx, |rail, cx| rail.jump(Step::Next, window, cx)));
     cx.run_until_parked();
-    assert!(rail.read_with(cx, |rail, _| rail.visible()));
+    assert!(rail.read_with(cx, |rail, _| rail.lit()));
     cx.executor().advance_clock(PREVIEW_FOR);
     cx.run_until_parked();
-    assert!(!rail.read_with(cx, |rail, _| rail.visible()));
+    assert!(!rail.read_with(cx, |rail, _| rail.lit()));
 }

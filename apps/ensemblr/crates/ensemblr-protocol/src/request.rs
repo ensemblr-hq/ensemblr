@@ -389,6 +389,17 @@ pub enum Request {
     /// Dictation (ADR 0142): `DictationRequest` says which answer each
     /// gets.
     Dictation(DictationRequest),
+    /// Set a Workspace's Base branch: what its diff compares against and a
+    /// new pull request opens into. Its worktree stays as it is. Refused
+    /// with `branch_not_found` unless the branch is there locally or on the
+    /// remote, and with `invalid_branch_name` for its own branch →
+    /// `Workspace`.
+    SetBase {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// The branch: `main`, or `origin/main`.
+        base: String,
+    },
     /// Phase 15's: settings, setup, diagnostics, the palette, Open in, new
     /// Projects.
     #[serde(untagged)]

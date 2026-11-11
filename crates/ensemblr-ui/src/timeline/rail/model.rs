@@ -12,18 +12,25 @@ use crate::timeline::words::plain_text;
 /// rows touch, so each tick's hit target fills the room around it.
 pub const PITCH: f32 = crate::space::STACK;
 
-/// The rail's width, its ticks' hit target, in px. It stays inside the
-/// history's gutter, outside the reading column that tables keep to
-/// (ADR 0135).
+/// The rail's width, its ticks' hit target, in px. It stays in the room
+/// left of the reading column that tables keep to (ADR 0135).
 pub const RAIL_WIDTH: f32 = 24.;
+
+/// Where the rail's left edge sits, in px: just inside the history's own
+/// left edge, so it is always in the same place, whatever the width.
+pub const EDGE: f32 = crate::space::TIGHT;
+
+/// The least room between the rail and the reading column, in px, so a
+/// tick never touches text.
+pub(super) const DOCK_GAP: f32 = crate::space::INLINE;
 
 /// The fewest prompts the rail shows for: with one there is nowhere to go.
 pub const MIN_PROMPTS: usize = 2;
 
 /// How far the reading column's left edge must sit from the history's, in
-/// px, for the rail to show: its width and as much again of clear room, so
-/// a tick never touches text.
-pub const CLEARANCE: f32 = 2. * RAIL_WIDTH;
+/// px, for the rail to show: the rail at [`EDGE`], then 8 px of clear room
+/// (`DOCK_GAP`).
+pub const CLEARANCE: f32 = EDGE + RAIL_WIDTH + DOCK_GAP;
 
 /// The room the rail leaves above and below its ticks, in px.
 pub(super) const RAIL_PAD: f32 = 12.;
@@ -124,21 +131,11 @@ pub fn target(prompts: &[RailPrompt], anchor: Option<usize>, step: Step) -> Opti
 }
 
 /// Whether the rail shows: `count` prompts are enough, and a history
-/// `width` px wide leaves it room beside the reading column.
+/// `width` px wide leaves it room between its left edge and the reading
+/// column, which centres at [`READING_WIDTH`] at most.
 #[must_use]
 pub fn shows(count: usize, width: f32) -> bool {
     count >= MIN_PROMPTS && (width - READING_WIDTH) / 2. >= CLEARANCE
-}
-
-/// The room between the rail and the reading column, in px.
-pub(super) const DOCK_GAP: f32 = crate::space::INLINE;
-
-/// Where the rail's left edge sits in a history `width` px wide, in px:
-/// docked against the reading column's left edge, [`DOCK_GAP`] clear of
-/// it, never past the history's own edge.
-#[must_use]
-pub fn left(width: f32) -> f32 {
-    ((width - READING_WIDTH) / 2. - RAIL_WIDTH - DOCK_GAP).max(0.)
 }
 
 /// How many ticks fit a rail `height` px tall, at least one.

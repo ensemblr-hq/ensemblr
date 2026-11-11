@@ -3,8 +3,8 @@
 //! and on the open tab; what doesn't fit in an "N more" menu that keeps
 //! the open tab in the strip; drag to reorder (`MoveSession`), rename in
 //! place, and the new tab button. Then the preview tabs (phase 10): a
-//! file's name, italic until kept, a double click keeping it. Its own
-//! private views go in `tabs/`.
+//! file's name, italic until kept, a double click keeping it, dragged to
+//! reorder among themselves. Its own private views go in `tabs/`.
 //!
 //! A root's tab is followed by its sub-agents' (`model::chat::tabs`), and a
 //! hairline divider sets a group that has sub-agents off from its
@@ -83,6 +83,9 @@ pub(crate) struct TabFacts {
     /// Its group (`tabs::groups`): whether a divider goes before it among
     /// the tabs shown.
     pub(crate) group: tabs::Group,
+    /// Where a chat tab dropped on it goes (`tabs::drop_targets`); none on
+    /// a draft tab or a sub-agent's inside its group.
+    pub(crate) drop: Option<tabs::DropTarget>,
 }
 
 impl TabFacts {
@@ -218,7 +221,8 @@ impl TabStrip {
             .iter()
             .zip(tabs::dividers(&joined))
             .zip(tabs::groups(&joined))
-            .map(|((key, divider), group)| {
+            .zip(tabs::drop_targets(order, &joined))
+            .map(|(((key, divider), group), drop)| {
                 let summary = match key {
                     TabKey::Session(session) => store.sessions.get(session),
                     TabKey::Draft(_) => None,
@@ -258,6 +262,7 @@ impl TabStrip {
                     closable: summary.is_none_or(tabs::closable),
                     divider,
                     group,
+                    drop,
                 }
             })
             .collect();

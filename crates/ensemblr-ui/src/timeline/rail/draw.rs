@@ -12,7 +12,7 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, v_flex};
 
 use super::model::{
-    PITCH, RAIL_PAD, RAIL_WIDTH, RailPrompt, current, falloff, left, shows, slots, span, strength,
+    EDGE, PITCH, RAIL_PAD, RAIL_WIDTH, RailPrompt, current, falloff, shows, slots, span, strength,
 };
 use super::{Drawn, Rail};
 use crate::theme::{self, Contrast};
@@ -53,18 +53,18 @@ const REPLY_LINES: usize = 3;
 /// it sits in puts [`watch`] beside it, which redraws it once the probe has
 /// measured a new frame.
 pub(super) fn rail(rail: &Rail, cx: &mut Context<'_, Rail>) -> AnyElement {
+    // Against the history's left edge, the full height: the ticks centre in
+    // it, level with the middle of what the reader is reading.
     let root = div()
         .absolute()
         .top_0()
         .bottom_0()
-        .left_0()
+        .left(px(EDGE))
         .w(px(RAIL_WIDTH));
     let count = rail.prompts.len();
-    let Some((width, height)) = rail.drawn.size.filter(|(width, _)| shows(count, *width)) else {
+    let Some((_, height)) = rail.drawn.size.filter(|(width, _)| shows(count, *width)) else {
         return root.into_any_element();
     };
-    // Docked against the reading column, not the history's edge.
-    let root = root.left(px(left(width)));
     let at = current(&rail.prompts, rail.drawn.anchor);
     let shown = span(count, at, slots(height));
     root.child(
@@ -119,18 +119,17 @@ fn tick(
 ) -> AnyElement {
     let hovered = rail.hovered == Some(index);
     let near = at.and_then(|at| falloff(at.abs_diff(index)));
+    let resting = resting(rail.lit(), cx);
     let (length, color) = if at == Some(index) {
         (CURRENT_TICK, theme::accent(cx))
     } else if hovered {
         (HOVERED_TICK, cx.theme().foreground.opacity(0.7))
     } else if let Some((length, lift)) = near {
-        (length, mix(resting(cx), cx.theme().foreground, lift))
+        (length, mix(resting, cx.theme().foreground, lift))
     } else {
-        (TICK, resting(cx))
+        (TICK, resting)
     };
-    // Hidden at rest; the tick keeps its place, so the pointer still finds it.
-    let seen = if rail.visible() { 1. } else { 0. };
-    let color = color.opacity(strength(index, shown, rail.prompts.len()) * seen);
+    let color = color.opacity(strength(index, shown, rail.prompts.len()));
     let card = (rail.carded() == Some(index))
         .then(|| rail.prompts.get(index).map(|prompt| card(prompt, cx)))
         .flatten();
@@ -163,14 +162,19 @@ fn tick(
         .into_any_element()
 }
 
-/// A tick's colour at rest: the secondary ink, softened, and whole under
-/// increased contrast, where it holds 7:1.
-fn resting(cx: &Context<'_, Rail>) -> Hsla {
+/// How much of the secondary ink a tick keeps at rest, when the rail isn't
+/// [`Rail::lit`]: enough to see, soft enough to stay out of the reading.
+const RESTING_INK: f32 = 0.5;
+
+/// A tick's colour when it isn't current, hovered or near the current one:
+/// the secondary ink, softened at rest, and whole when the rail is `lit` or
+/// under increased contrast, where it holds 7:1.
+fn resting(lit: bool, cx: &Context<'_, Rail>) -> Hsla {
     let muted = cx.theme().muted_foreground;
-    if theme::contrast(cx) == Contrast::Increased {
+    if lit || theme::contrast(cx) == Contrast::Increased {
         muted
     } else {
-        muted.opacity(0.5)
+        muted.opacity(RESTING_INK)
     }
 }
 

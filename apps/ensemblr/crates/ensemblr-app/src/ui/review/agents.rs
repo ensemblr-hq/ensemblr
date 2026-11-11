@@ -32,6 +32,7 @@ use super::parts;
 use crate::model::agents::{self, AgentRow};
 use crate::model::chat::TabKey;
 use crate::model::chat::composer::find_model;
+use crate::state::config::ConfigModel;
 use crate::state::prefs::Prefs;
 use crate::state::review::ReviewState;
 use crate::strings::review::agents as words;
@@ -95,6 +96,7 @@ impl AgentsTab {
             _subscriptions: subscriptions,
         };
         tab.relayout(cx);
+        tab.want_catalogue(cx);
         tab
     }
 
@@ -106,7 +108,23 @@ impl AgentsTab {
     /// Takes in what changed, and redraws only if it changed the rows.
     fn follow(&mut self, cx: &mut Context<'_, Self>) {
         if self.relayout(cx) {
+            self.want_catalogue(cx);
             cx.notify();
+        }
+    }
+
+    /// Asks for the models' catalogue, which names the rows' models, while
+    /// there are rows and it hasn't come; the config's observer draws
+    /// again when it arrives. `load_catalogue` asks once at a time.
+    fn want_catalogue(&self, cx: &mut Context<'_, Self>) {
+        if self.rows.is_empty() {
+            return;
+        }
+        let Some(config) = Prefs::get(cx).map(|prefs| prefs.config.clone()) else {
+            return;
+        };
+        if config.read(cx).catalogue().is_none() {
+            config.update(cx, ConfigModel::load_catalogue);
         }
     }
 
@@ -129,16 +147,17 @@ impl AgentsTab {
         true
     }
 
-    /// What each row's model line says, from the catalogue once it has
-    /// loaded.
+    /// What each row's model line says, from the catalogue: nothing until
+    /// it has loaded, so a raw model id never shows in place of its name.
     fn model_lines(&self, cx: &App) -> Vec<String> {
         let catalogue = Prefs::get(cx).and_then(|prefs| prefs.config.read(cx).catalogue());
         self.rows
             .iter()
             .map(|row| {
-                let model = row.model.as_deref();
-                let entry = catalogue.and_then(|catalogue| find_model(catalogue, model));
-                model_label(entry, model, row.thinking)
+                catalogue.map_or_else(String::new, |catalogue| {
+                    let model = row.model.as_deref();
+                    model_label(find_model(catalogue, model), model, row.thinking)
+                })
             })
             .collect()
     }

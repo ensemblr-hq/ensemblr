@@ -100,6 +100,22 @@ impl Preview {
             | Self::Conflict { workspace, .. } => *workspace,
         }
     }
+
+    /// The worktree file it shows; none for a file outside the worktree.
+    pub(crate) const fn path(&self) -> Option<&RepoPath> {
+        match self {
+            Self::Diff { path, .. }
+            | Self::Conflict { path, .. }
+            | Self::File {
+                file: FileRef::Workspace { path },
+                ..
+            } => Some(path),
+            Self::File {
+                file: FileRef::External { .. },
+                ..
+            } => None,
+        }
+    }
 }
 
 /// The user asked to keep the preview tab in front as a tab of its own
@@ -212,6 +228,8 @@ pub(crate) struct ReviewState {
     layout: Option<Entity<Layout>>,
     /// The chat agent actions go to.
     chat: Option<SessionId>,
+    /// The preview tab in front of the chat, as the tab strip last said.
+    front: Option<Preview>,
     views: HashMap<WorkspaceId, PanelView>,
     shown: Shown,
     follows: Follows,
@@ -258,6 +276,7 @@ impl ReviewState {
             app,
             layout: None,
             chat: None,
+            front: None,
             views: HashMap::new(),
             shown: Shown::default(),
             follows: Follows::default(),
@@ -323,6 +342,28 @@ impl ReviewState {
         _cx: &mut Context<'_, Self>,
     ) {
         self.chat = session;
+    }
+
+    /// The preview tab in front of the chat, none while a chat tab is:
+    /// phase 8's tab strip sets it. Notifies only when it changed.
+    pub(crate) fn set_front(&mut self, preview: Option<Preview>, cx: &mut Context<'_, Self>) {
+        if self.front != preview {
+            self.front = preview;
+            cx.notify();
+        }
+    }
+
+    /// The preview tab in front of the chat, as the tab strip last said.
+    pub(crate) const fn front(&self) -> Option<&Preview> {
+        self.front.as_ref()
+    }
+
+    /// The file of the preview tab in front, while it is the shown
+    /// Workspace's: its row in Changes and All files is the selected one.
+    pub(crate) fn front_path(&self) -> Option<&RepoPath> {
+        self.front()
+            .filter(|front| Some(front.workspace()) == self.shown.workspace)
+            .and_then(Preview::path)
     }
 
     /// Opens `preview` in a preview tab.

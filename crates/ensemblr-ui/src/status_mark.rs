@@ -1,7 +1,7 @@
 //! The 12 px state marks both apps draw (ADR 0138, superseding ADR 0119's
 //! shapes; ADR 0129): an icon per state, so colour is never the only cue,
-//! and the spinner, synced at 8 frames a second so fifty of them cost one
-//! redraw. Each honours reduced motion: GPUI holds their animations still.
+//! and the spinner, synced at 30 frames a second so fifty of them cost one
+//! redraw (ADR 0161). Each honours reduced motion: GPUI holds their animations still.
 
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ pub const SIZE: f32 = 12.;
 const TURN: Duration = Duration::from_millis(1200);
 
 /// How often the arc redraws.
-const FPS: f32 = 8.;
+const FPS: f32 = 30.;
 
 /// What a mark draws: one icon of the shared set per state, each told
 /// apart by its outline alone (ADR 0138).
@@ -227,7 +227,7 @@ pub(crate) fn turning() -> Animation {
 }
 
 /// A spinner `size` px across in `color`: Lucide's loader-circle turning on
-/// the marks' synced 8 frames a second.
+/// the marks' synced 30 frames a second.
 #[must_use]
 pub fn spinner(size: f32, color: Hsla) -> impl IntoElement {
     Shape::Working

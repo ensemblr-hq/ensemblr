@@ -9,6 +9,7 @@
 
 pub(crate) mod agent;
 pub(crate) mod avatar;
+pub(crate) mod base_picker;
 pub(crate) mod board;
 pub(crate) mod chat;
 pub(crate) mod control;

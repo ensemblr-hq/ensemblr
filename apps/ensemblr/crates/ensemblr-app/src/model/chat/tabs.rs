@@ -285,6 +285,97 @@ pub(crate) const fn divides(before: Group, after: Group) -> bool {
     before.0 != after.0 && (before.1 || after.1)
 }
 
+/// Which half of a tab a dragged tab is dropped on: it lands before the
+/// tab, or after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Side {
+    /// The tab's first half: before it.
+    Before,
+    /// Its second half: after it.
+    After,
+}
+
+/// A Session's tab that starts a group, which a dragged chat tab can be
+/// dropped on: its Session, and the Sessions that start the groups before
+/// and after its own in the whole order. A group moves as one: its root's
+/// sub-agents follow it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DropTarget {
+    /// Its Session.
+    pub(crate) session: SessionId,
+    /// The Session whose group comes before.
+    previous: Option<SessionId>,
+    /// The Session whose group comes after; none for the last.
+    next: Option<SessionId>,
+}
+
+/// Where a dropped chat tab goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Landing {
+    /// Before this Session's tab.
+    Before(SessionId),
+    /// After every Session's tab.
+    Last,
+}
+
+impl Landing {
+    /// The `before` that `MoveSession` takes: `None` for last.
+    pub(crate) const fn before(self) -> Option<SessionId> {
+        match self {
+            Self::Before(session) => Some(session),
+            Self::Last => None,
+        }
+    }
+}
+
+impl DropTarget {
+    /// Where `dragged` dropped on `side` of this tab lands: before this
+    /// tab's group, or before the next group's (last after the last).
+    /// `None` when the tab would stay where it is.
+    pub(crate) fn landing(self, dragged: SessionId, side: Side) -> Option<Landing> {
+        if dragged == self.session {
+            return None;
+        }
+        match side {
+            Side::Before => {
+                (self.previous != Some(dragged)).then_some(Landing::Before(self.session))
+            }
+            Side::After => (self.next != Some(dragged))
+                .then_some(self.next.map_or(Landing::Last, Landing::Before)),
+        }
+    }
+}
+
+/// For each tab of `order`, the [`DropTarget`] it is: a Session's tab that
+/// starts a group (`joins` says which join the one before, [`joins`]). A
+/// draft tab, which the daemon doesn't order, and a sub-agent's tab inside
+/// a group take no drop.
+pub(crate) fn drop_targets(order: &[TabKey], joins: &[bool]) -> Vec<Option<DropTarget>> {
+    let starts: Vec<Option<SessionId>> = order
+        .iter()
+        .enumerate()
+        .map(|(at, key)| match key {
+            TabKey::Session(session) if !joins.get(at).copied().unwrap_or(false) => Some(*session),
+            _ => None,
+        })
+        .collect();
+    let firsts: Vec<SessionId> = starts.iter().flatten().copied().collect();
+    let mut place: usize = 0;
+    starts
+        .into_iter()
+        .map(|start| {
+            let session = start?;
+            let target = DropTarget {
+                session,
+                previous: place.checked_sub(1).and_then(|at| firsts.get(at)).copied(),
+                next: firsts.get(place + 1).copied(),
+            };
+            place += 1;
+            Some(target)
+        })
+        .collect()
+}
+
 /// How wide a tab of `kind` draws: a sub-agent's is its icon alone
 /// ([`ICON_TAB`]) until it is the open one `active`, and every other tab
 /// is as wide as its label, `label` px (`tab_width_for`).

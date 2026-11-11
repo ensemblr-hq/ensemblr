@@ -2,7 +2,8 @@
 //! context has them: the tab's linked directories, apart from what is
 //! attached, so a link kept across sends doesn't look unsent (Ensemblr 0.2
 //! ADR 0047 §6), then the attach-and-link button (its menu has Attach
-//! Folder…, Link Directory… and the directories linked lately). Over the
+//! Folder…, Link Directory…, the directories linked lately and the
+//! Workspace's saved Session summaries to attach). Over the
 //! field, the offer to link a folder the Workspace doesn't hold.
 
 use ensemblr_ui::tooltip::Tipped as _;
@@ -27,6 +28,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 
 use crate::command::agent::AgentCommand;
 use crate::model::agent::files::shown_path;
+use crate::model::chat::summaries::MENU_MAX as SUMMARIES_MAX;
 use crate::state::agent::files::{
     dismiss_offer, files, link, linked_of, menu_closed, menu_opened, pick_to_attach, pick_to_link,
     refresh_recents, unlink,
@@ -111,13 +113,21 @@ pub(crate) fn open_menu(composer: &Entity<ComposerState>, window: &mut Window, c
     }
     menu.focus_handle(cx).focus(window, cx);
     menu_opened(composer, menu.clone(), cx);
-    let (app, weak, handle) = (
-        composer.read(cx).app().clone(),
-        menu.downgrade(),
-        window.window_handle(),
-    );
-    let composer = composer.clone();
-    refresh_recents(&app, cx, move |cx| {
+    let app = composer.read(cx).app().clone();
+    refresh_recents(&app, cx, rebuild(&menu, composer, window));
+    let summaries = rebuild(&menu, composer, window);
+    composer.update(cx, |state, cx| state.load_summaries(cx, summaries));
+}
+
+/// Rebuilds `menu`, if it is still open, from what `composer` knows now:
+/// run once fresh recents or summaries are in.
+fn rebuild(
+    menu: &Entity<PopupMenu>,
+    composer: &Entity<ComposerState>,
+    window: &Window,
+) -> impl FnOnce(&mut App) + 'static {
+    let (weak, handle, composer) = (menu.downgrade(), window.window_handle(), composer.clone());
+    move |cx| {
         let Some(menu) = weak.upgrade() else {
             return;
         };
@@ -128,7 +138,7 @@ pub(crate) fn open_menu(composer: &Entity<ComposerState>, window: &mut Window, c
                 });
             });
         });
-    });
+    }
 }
 
 /// The attach menu's items: the two pickers, then the recent directories,
@@ -176,7 +186,33 @@ fn items(
             ))
         })
     };
+    let rows = summary_rows(rows, composer, cx);
     rows.build(menu.min_w(px(MENU_MIN)).max_w(px(MENU_MAX)), window, cx)
+}
+
+/// `rows` with the Workspace's saved Session summaries this chat may
+/// attach, newest first, under their heading; nothing while there is none,
+/// so the menu never shows an empty section.
+fn summary_rows(rows: Menu, composer: &Entity<ComposerState>, cx: &App) -> Menu {
+    let summaries = composer.read(cx).summary_choices(cx);
+    if summaries.is_empty() {
+        return rows;
+    }
+    let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
+    summaries.into_iter().take(SUMMARIES_MAX).fold(
+        rows.heading(words::SUMMARIES),
+        |rows, summary| {
+            let ago = crate::strings::review::ago(summary.captured_at, now);
+            let composer = composer.clone();
+            rows.row(
+                Row::new(words::summary_row(&summary.title, &ago))
+                    .icon(Icon::new(IconName::FileText))
+                    .on_click(move |_, _, cx| {
+                        composer.update(cx, |state, cx| state.attach_summary(&summary, cx));
+                    }),
+            )
+        },
+    )
 }
 
 /// The open tab's linked directories for the quiet line under the

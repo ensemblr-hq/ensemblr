@@ -10,7 +10,8 @@
 //! - `tabs` (C): a Workspace's tabs: their order, what fits the strip,
 //!   going to one;
 //! - `sub_agent`: whether a tab takes messages, which a sub-agent's
-//!   doesn't until it is promoted.
+//!   doesn't until it is promoted;
+//! - `summaries`: which saved Session summaries a chat offers to attach.
 //!
 //! The types here are what the parts share. [`ChatTabs`] is the app's own
 //! state of every Workspace's tabs, kept in `AppState` (Concierge ADR 0043,
@@ -26,6 +27,7 @@ pub(crate) mod echo;
 pub(crate) mod failure;
 pub(crate) mod previews;
 pub(crate) mod sub_agent;
+pub(crate) mod summaries;
 pub(crate) mod tabs;
 pub(crate) mod timeline;
 

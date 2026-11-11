@@ -226,6 +226,14 @@ impl TabsModel {
         cx.notify();
     }
 
+    /// Moves the `from`th preview tab into the gap before the `to`th (`to`
+    /// their count: last).
+    pub(crate) fn move_preview(&mut self, from: usize, to: usize, cx: &mut Context<'_, Self>) {
+        if self.previews.move_tab(from, to) {
+            cx.notify();
+        }
+    }
+
     /// Closes the tab in front: a preview tab while one is, else the chat's.
     pub(crate) fn close_front(&mut self, cx: &mut Context<'_, Self>) {
         if let Some(at) = self.previews.shown() {

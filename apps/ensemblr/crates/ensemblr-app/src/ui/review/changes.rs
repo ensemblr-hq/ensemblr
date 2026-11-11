@@ -118,7 +118,7 @@ impl ChangesTab {
         let Some(list) = state.shown().changes.clone() else {
             return Vec::new();
         };
-        let cursor = state.view().cursor;
+        let front = state.front_path().cloned();
         range
             .filter_map(|index| self.rows.get(index).cloned())
             .map(|row| match row {
@@ -135,7 +135,7 @@ impl ChangesTab {
                     viewed,
                 } => match list.files.get(index) {
                     Some(file) => {
-                        self.file(file, depth, viewed, cursor.as_ref() == Some(&file.path), cx)
+                        self.file(file, depth, viewed, front.as_ref() == Some(&file.path), cx)
                     }
                     None => div().h(px(parts::ROW)).into_any_element(),
                 },

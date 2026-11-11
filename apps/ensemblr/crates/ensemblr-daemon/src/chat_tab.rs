@@ -1,6 +1,7 @@
 //! The chat tab's requests (phase 8), each sent to the part that owns it:
 //! attachments to `attachments` (Builder C), the `@` search to
-//! `files::index` and a tab's place to `sessions::tabs` (Builder A).
+//! `files::index`, a tab's place to `sessions::tabs` (Builder A) and the
+//! Workspace's saved Session summaries to `summaries`.
 //! `sessions::handle` sends them here.
 
 use std::sync::Arc;
@@ -8,7 +9,7 @@ use std::sync::Arc;
 use ensemblr_protocol::{ChatTabRequest, ChatTabResponse, Failure, Response, SEARCH_MAX};
 
 use crate::shared::Shared;
-use crate::{attachments, files, sessions};
+use crate::{attachments, files, sessions, summaries};
 
 /// The answer to a chat tab's `request`.
 pub(crate) async fn handle(
@@ -39,6 +40,10 @@ pub(crate) async fn handle(
         ChatTabRequest::MoveSession { session, before } => {
             let summary = sessions::tabs::move_session(shared, session, before)?;
             Ok(Response::Session { summary })
+        }
+        ChatTabRequest::ListSummaries { workspace } => {
+            let summaries = summaries::list(shared, workspace).await?;
+            Ok(Response::ChatTab(ChatTabResponse::Summaries { summaries }))
         }
     }
 }

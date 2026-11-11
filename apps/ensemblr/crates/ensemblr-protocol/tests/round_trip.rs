@@ -43,9 +43,9 @@ use ensemblr_protocol::{
     McpServerInfo, NewSession, NewWorkspace, Notice, Outcome, PendingApproval, PendingQuestion,
     ProjectInfo, PullRequestInfo, QuestionAnswer, QuestionReply, QueuedMessage, Readiness,
     RefreshSkip, ReplyProblem, Request, RequestId, Response, ResumeProblem, ReviewFailure,
-    ReviewRequest, ReviewResponse, ReviewUpdate, ServerFrame, SessionChange, SessionDetail,
-    SessionState, SessionSummary, SessionView, SetupState, SlashCommandInfo, SourceRequest,
-    TimelinePage, Update, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
+    ReviewRequest, ReviewResponse, ReviewUpdate, SavedSummary, ServerFrame, SessionChange,
+    SessionDetail, SessionState, SessionSummary, SessionView, SetupState, SlashCommandInfo,
+    SourceRequest, TimelinePage, Update, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;

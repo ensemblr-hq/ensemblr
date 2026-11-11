@@ -2,7 +2,9 @@
 //! of 28 px rows, listed a page at a time as folders open; ignored
 //! entries dimmed; a large folder (`node_modules`) doesn't open by itself;
 //! a folder's unlisted rest is one "N more" row that lists the next page.
-//! A click opens a file, or a folder; a right click its menu (`menus`).
+//! A click opens a file in the preview tab, a double click keeps it open,
+//! a click opens a folder; a right click its menu (`menus`). The file of
+//! the preview tab in front stands out.
 
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
@@ -12,9 +14,10 @@ use ensemblr_core::RepoPath;
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement, MouseButton,
-    MouseDownEvent, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, UniformListScrollHandle, Window, div, px, uniform_list,
+    AnyElement, App, ClickEvent, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
+    MouseButton, MouseDownEvent, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
+    div, px, uniform_list,
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
@@ -68,17 +71,23 @@ impl FilesTab {
 
     /// Opens a folder, listing it again: a closed one isn't kept current, so
     /// it shows what it last held until the new page comes. A file opens
-    /// in a tab.
-    fn activate(&self, entry: &DirEntry, cx: &mut Context<'_, Self>, window: &mut Window) {
+    /// in the preview tab, kept open as a tab of its own when `keep` (a
+    /// double click).
+    fn activate(
+        &self,
+        entry: &DirEntry,
+        keep: bool,
+        cx: &mut Context<'_, Self>,
+        window: &mut Window,
+    ) {
         let review = self.review.clone();
         if entry.kind != DirEntryKind::Directory {
-            commands::on_file(
-                ReviewCommand::OpenFile,
-                &review,
-                entry.path.clone(),
-                window,
-                cx,
-            );
+            let path = entry.path.clone();
+            if keep {
+                commands::keep_open(ReviewCommand::OpenFile, &review, path, window, cx);
+            } else {
+                commands::on_file(ReviewCommand::OpenFile, &review, path, window, cx);
+            }
             return;
         }
         let Some(workspace) = review.read(cx).shown().workspace else {
@@ -127,10 +136,14 @@ impl FilesTab {
     }
 
     fn rows_in(&self, range: Range<usize>, cx: &mut Context<'_, Self>) -> Vec<AnyElement> {
+        let front = self.review.read(cx).front_path().cloned();
         range
             .filter_map(|index| self.rows.get(index).cloned())
             .map(|row| match row {
-                FileRow::Entry { entry, depth, open } => Self::entry(&entry, depth, open, cx),
+                FileRow::Entry { entry, depth, open } => {
+                    let selected = front.as_ref() == Some(&entry.path);
+                    Self::entry(&entry, depth, open, selected, cx)
+                }
                 FileRow::More { dir, count, depth } => {
                     let id = ElementId::from(SharedString::from(format!(
                         "files-more-{}",
@@ -167,7 +180,15 @@ impl FilesTab {
             .collect()
     }
 
-    fn entry(entry: &DirEntry, depth: u16, open: bool, cx: &mut Context<'_, Self>) -> AnyElement {
+    /// An entry's row; `selected` while its file is the preview tab in
+    /// front.
+    fn entry(
+        entry: &DirEntry,
+        depth: u16,
+        open: bool,
+        selected: bool,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
         let folder = entry.kind == DirEntryKind::Directory;
         let name = entry.path.file_name();
         let icon = if folder {
@@ -188,6 +209,7 @@ impl FilesTab {
         };
         let id = ElementId::from(SharedString::from(format!("file-{}", entry.path)));
         let (clicked, pressed) = (entry.clone(), entry.clone());
+        let hover = parts::hover_fill(cx);
         h_flex()
             .id(id)
             .probe(format!("file-{}", entry.path.file_name()))
@@ -199,7 +221,9 @@ impl FilesTab {
             .rounded_md()
             .text_body()
             .text_color(text)
-            .hover(|style| style.bg(parts::hover_fill(cx)))
+            .when(selected, |row| row.bg(parts::selected_fill(cx)))
+            // Hover never hides the selection.
+            .hover(move |style| if selected { style } else { style.bg(hover) })
             .cursor_pointer()
             .child(
                 div()
@@ -227,7 +251,9 @@ impl FilesTab {
                         .child(words::LARGE),
                 )
             })
-            .on_click(cx.listener(move |this, _, window, cx| this.activate(&clicked, cx, window)))
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                this.activate(&clicked, event.click_count() == 2, cx, window);
+            }))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {

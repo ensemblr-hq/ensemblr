@@ -413,7 +413,7 @@ fn slash(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 }
 
 /// The models the Harnesses offer.
-pub(super) fn catalogue() -> Catalogue {
+pub(in crate::ui::snapshots) fn catalogue() -> Catalogue {
     let model =
         |id: &str, harness, provider: &str, name: &str, levels: &[ThinkingLevel], default: bool| {
             ModelEntry {

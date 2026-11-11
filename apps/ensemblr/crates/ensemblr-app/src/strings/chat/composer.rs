@@ -186,6 +186,14 @@ fn thousands(n: u64) -> String {
     out
 }
 
+/// Before an empty chat's suggested summaries of the Workspace's earlier
+/// chats.
+pub(crate) const EARLIER_CHATS: &str = "Earlier chats";
+/// A suggested summary's tooltip: what a click does, and how old it is.
+pub(crate) fn attach_summary(ago: &str) -> String {
+    format!("Attach this Session summary, saved {ago}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::{queued, tokens};

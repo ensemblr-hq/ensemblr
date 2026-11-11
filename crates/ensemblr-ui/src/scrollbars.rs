@@ -8,17 +8,37 @@
 //!
 //! A bar is laid over what scrolls and takes no room of its own. Set a
 //! scrollbar's `mode` only where something else depends on it.
+//!
+//! A pane that scrolls top to bottom, such as a preview tab's diff, file
+//! or Markdown, puts its bar at the pane's right edge ([`pane_edge`]) and
+//! keeps its text [`GUTTER`] clear of that edge, so the bar never sits on
+//! the text.
 
 use std::time::Duration;
 
 use gpui::base::ScrollbarMode;
 use gpui::{App, Global};
 use gpui_component::Theme;
+use gpui_component::scroll::{Scrollbar, ScrollbarHandle};
 
 use crate::clock::Clock;
 
 /// How long a bar stays after the last scroll or hover, before it fades.
 pub const IDLE: Duration = Duration::from_secs(1);
+
+/// The strip a bar takes at its edge, in pixels: its hit target, and the
+/// room a pane keeps clear of text under it (`Scrollbar::width()`).
+pub const GUTTER: f32 = 16.;
+
+/// A vertical bar for `handle`, flush with the right edge of the
+/// `relative` pane it is a child of, whatever the box that scrolls inside.
+#[must_use]
+#[track_caller]
+pub fn pane_edge<H: ScrollbarHandle + Clone>(handle: &H) -> Scrollbar {
+    // The bar fills its parent; its own bounds, not the scrolled box's,
+    // say where it draws.
+    Scrollbar::vertical(handle).viewport_from_layout()
+}
 
 /// The mode for bars that hide when `auto_hide`, and stay otherwise.
 #[must_use]
@@ -89,7 +109,12 @@ mod tests {
     use gpui::base::ScrollbarMode;
     use gpui_component::{Theme, ThemeMode};
 
-    use super::{IDLE, auto_hide, mode};
+    use super::{GUTTER, IDLE, auto_hide, mode};
+
+    #[test]
+    fn a_panes_gutter_is_as_wide_as_the_bars_strip() {
+        assert_eq!(gpui::px(GUTTER), gpui_component::scroll::Scrollbar::width());
+    }
 
     fn shown(cx: &mut TestAppContext) -> (ScrollbarMode, std::time::Duration) {
         cx.update(|cx| {

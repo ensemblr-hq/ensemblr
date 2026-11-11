@@ -85,6 +85,10 @@ _Avoid_: Tab cluster, Stack
 The right panel's Agents tab: every open and recently closed Session of the Workspace in its delegation tree, with its state, model, context and last line (ADR 0160).
 _Avoid_: Agent tree, Hierarchy view
 
+**Session summary**:
+A title and text an agent records about its Session with `set_summary`. The daemon saves it in the Workspace's worktree as `.context/summaries/<session id>.md`, one file per Session, and a later chat of the Workspace can attach it from the composer's attach menu or from an empty chat's suggestions (ADR 0162). On the wire a saved one is a `SavedSummary`. The protocol's older `SessionSummary` is something else: a Session's state row.
+_Avoid_: Chat summary, Recap
+
 **Text generation model**:
 The model the daemon asks for a Session's title, apart from the Session's own model. Unset, it is a small model a ready Harness offers: Claude Code's Haiku, then Codex's smallest, then a small Pi model (ADR 0147).
 _Avoid_: Title model, Summary model

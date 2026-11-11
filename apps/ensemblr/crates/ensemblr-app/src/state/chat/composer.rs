@@ -18,16 +18,20 @@
 //! - `send`: Send, Send now and Queue, Stop, a draft tab's first message,
 //!   a refusal given back, the recoveries;
 //! - `queue`: the queue's strip;
-//! - `model_pick`: the model and thinking picker.
+//! - `model_pick`: the model and thinking picker;
+//! - `summaries`: the Workspace's saved Session summaries, which the
+//!   attach menu and an empty chat offer to attach.
 
 mod attach;
 mod model_pick;
 mod popup;
 mod queue;
 mod send;
+mod summaries;
 
 use std::collections::HashMap;
 use std::ops::Range;
+use std::path::PathBuf;
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::attachment::Attachment;
@@ -96,8 +100,11 @@ pub(crate) struct ComposerState {
     tab: TabKey,
     timeline: Option<Entity<SessionTimeline>>,
     /// Each token's attachment by the token's id; `None` while it is
-    /// stored.
+    /// stored. A lookup, never pruned: what the field holds is the draft's.
     attached: HashMap<SharedString, Option<Attachment>>,
+    /// Each saved summary on its way to the store, its path by its token's
+    /// id: it counts as attached, so a second click adds no second token.
+    summaries_storing: HashMap<SharedString, PathBuf>,
     tray: Vec<TrayItem>,
     next: u32,
     popup: Option<Popup>,
@@ -113,6 +120,9 @@ pub(crate) struct ComposerState {
     catalogue: Option<Catalogue>,
     /// Attachments on their way to the store; dropping them stops them.
     storing: Vec<Task<()>>,
+    /// The Workspace's saved Session summaries, newest first, as the
+    /// daemon last listed them.
+    summaries: Vec<ensemblr_client::SavedSummary>,
 }
 
 impl std::fmt::Debug for ComposerState {
@@ -149,6 +159,7 @@ impl ComposerState {
             tab,
             timeline,
             attached: HashMap::new(),
+            summaries_storing: HashMap::new(),
             tray: Vec::new(),
             next: 0,
             popup: None,
@@ -159,6 +170,7 @@ impl ComposerState {
             sending: false,
             catalogue: None,
             storing: Vec::new(),
+            summaries: Vec::new(),
         };
         for attachment in draft.message.tray {
             let id = this.next_id();
@@ -170,6 +182,7 @@ impl ComposerState {
             });
         }
         this.load_catalogue(cx);
+        this.load_summaries(cx, |_| {});
         this
     }
 

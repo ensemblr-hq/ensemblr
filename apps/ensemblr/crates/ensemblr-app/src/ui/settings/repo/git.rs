@@ -2,17 +2,19 @@
 //! keys and the files to copy, Personal over the user's defaults and under
 //! the committed file (phase 15 §1.10, Builder A). A field saves on Enter
 //! or when it loses the keyboard; a switch the user may leave to the
-//! layers below is a picker of three.
+//! layers below is a picker of three; Branch from is a picker of the
+//! Project's branches under the default, which leaves it to those layers.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use ensemblr_client::settings::{RepoKey, RepoSettingsView};
 use ensemblr_core::layers::PersonalSetting;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::{group, section};
 use gpui::{
     AnyElement, AppContext as _, Context, ElementId, Entity, Focusable as _, IntoElement, Render,
-    Subscription, Window,
+    SharedString, Subscription, Window,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 
@@ -20,13 +22,13 @@ use super::{
     below, column, follow, key_row, last_failure, layered_control, layers_button, loaded, source,
     summarised_state, switch_picker, workspace_branch,
 };
+use crate::model::branch_picker;
 use crate::model::settings::repo::{KeyRow, patterns, row, text_value};
 use crate::state::repo_settings::RepoSettings;
 use crate::strings::repo_settings as words;
 
 /// The keys a text field edits.
-const TEXT_KEYS: [RepoKey; 4] = [
-    RepoKey::BranchFrom,
+const TEXT_KEYS: [RepoKey; 3] = [
     RepoKey::BranchPrefix,
     RepoKey::RemoteOrigin,
     RepoKey::FilesToCopy,
@@ -138,7 +140,6 @@ impl GitPane {
             return;
         }
         let setting = match key {
-            RepoKey::BranchFrom => PersonalSetting::BranchFrom(text_value(&text)),
             RepoKey::BranchPrefix => PersonalSetting::BranchPrefix(text_value(&text)),
             RepoKey::RemoteOrigin => PersonalSetting::RemoteOrigin(text_value(&text)),
             _ => PersonalSetting::FileIncludeGlobs(patterns(&text)),
@@ -148,7 +149,10 @@ impl GitPane {
     }
 
     /// The control of `key`'s row.
-    fn control(&self, shown: &KeyRow, pending: bool) -> AnyElement {
+    fn control(&self, shown: &KeyRow, pending: bool, cx: &Context<'_, Self>) -> AnyElement {
+        if shown.key == RepoKey::BranchFrom {
+            return self.branch_from(shown, pending, cx);
+        }
         if let Some(field) = self.fields.get(&shown.key) {
             // Each field writes its own key, so another's write in flight
             // never holds it: Tab from a field it just saved into the next
@@ -168,6 +172,51 @@ impl GitPane {
                 state.update(cx, |state, cx| state.set_personal(setting, cx));
             },
         )
+    }
+
+    /// Branch from's picker: the default first, which leaves it to the
+    /// layers below and names what they give, then the Project's branches,
+    /// the user's own one checked.
+    fn branch_from(&self, shown: &KeyRow, pending: bool, cx: &Context<'_, Self>) -> AnyElement {
+        let chosen = shown
+            .personal
+            .as_ref()
+            .and_then(serde_json::Value::as_str)
+            .filter(|chosen| !chosen.is_empty())
+            .map(str::to_owned);
+        let fallback = shown
+            .fallback
+            .as_ref()
+            .map(|layer| words::value(RepoKey::BranchFrom, &layer.value));
+        let names =
+            branch_picker::branch_from_names(self.state.read(cx).branches(), chosen.as_deref());
+        let (default, default_line) = words::branch_from_default(fallback.as_deref());
+        let picks = std::iter::once(Pick {
+            label: default.clone().into(),
+            detail: default_line.into(),
+            checked: chosen.is_none(),
+        })
+        .chain(names.iter().map(|name| Pick {
+            label: name.clone().into(),
+            detail: SharedString::default(),
+            checked: chosen.as_deref() == Some(name.as_str()),
+        }))
+        .collect();
+        let label: SharedString = chosen.unwrap_or(default).into();
+        let state = self.state.clone();
+        picker(
+            "git-branch-from",
+            label,
+            pending,
+            picks,
+            move |index, _, cx| {
+                // The first item is the default: no value of the user's own.
+                let branch = index.checked_sub(1).and_then(|at| names.get(at).cloned());
+                let setting = PersonalSetting::BranchFrom(branch);
+                state.update(cx, |state, cx| state.set_personal(setting, cx));
+            },
+        )
+        .into_any_element()
     }
 
     fn key(&self, view: &RepoSettingsView, key: RepoKey, cx: &Context<'_, Self>) -> AnyElement {
@@ -190,7 +239,7 @@ impl GitPane {
         key_row(
             label,
             description,
-            layered_control(&shown, self.control(&shown, pending), FIELD_WIDTH, cx),
+            layered_control(&shown, self.control(&shown, pending, cx), FIELD_WIDTH, cx),
             &summarised_state(pending),
             below(&shown, open, toggle, cx),
             cx,
