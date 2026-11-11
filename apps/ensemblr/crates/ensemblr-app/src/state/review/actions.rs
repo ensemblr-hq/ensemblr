@@ -66,6 +66,29 @@ impl ReviewState {
         T: Send + 'static,
         F: Future<Output = Result<T, ClientError>> + Send + 'static,
     {
+        self.run_settled(work, window, cx, |state, answer, window, cx| match answer {
+            Ok(value) => done(state, value, window, cx),
+            Err(error) => refused(&error, window, cx),
+        });
+    }
+
+    /// Runs `work` as [`Self::call`] does, then `settled` with its answer,
+    /// a refusal included.
+    fn run_settled<T, F>(
+        &mut self,
+        work: impl FnOnce(Client, ensemblr_core::WorkspaceId) -> F,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+        settled: impl FnOnce(
+            &mut Self,
+            Result<T, ClientError>,
+            Option<AnyWindowHandle>,
+            &mut Context<'_, Self>,
+        ) + 'static,
+    ) where
+        T: Send + 'static,
+        F: Future<Output = Result<T, ClientError>> + Send + 'static,
+    {
         let answer = self.call(work, cx);
         self.in_flight += 1;
         cx.notify();
@@ -74,15 +97,7 @@ impl ReviewState {
             let _gone = this.update(cx, |state, cx| {
                 state.in_flight = state.in_flight.saturating_sub(1);
                 cx.notify();
-                match answer {
-                    Ok(value) => done(state, value, window, cx),
-                    Err(error) => {
-                        tracing::warn!(%error, "the daemon refused a review request");
-                        if let Some(window) = window {
-                            toast(window, crate::state::toast::refusal(&error), cx);
-                        }
-                    }
-                }
+                settled(state, answer, window, cx);
             });
         })
         .detach();
@@ -195,13 +210,25 @@ impl ReviewState {
         );
     }
 
-    /// Asks GitHub about the pull request now.
+    /// Asks GitHub about the pull request now. Refresh spins until the
+    /// daemon answers, and asking again meanwhile sends nothing.
     pub(crate) fn refresh(&mut self, window: Option<AnyWindowHandle>, cx: &mut Context<'_, Self>) {
-        self.run(
+        let Some(shown) = self.shown.workspace else {
+            return;
+        };
+        if !self.refreshing.insert(shown) {
+            return;
+        }
+        self.run_settled(
             |client, workspace| async move { client.refresh_pull_request(workspace).await },
             window,
             cx,
-            |_, (), _, _| {},
+            move |state, answer, window, cx| {
+                state.refreshing.remove(&shown);
+                if let Err(error) = answer {
+                    refused(&error, window, cx);
+                }
+            },
         );
     }
 
@@ -404,6 +431,14 @@ impl ReviewState {
                 tracing::debug!(%error, "the daemon didn't take the focus hint");
             }
         }));
+    }
+}
+
+/// A refusal, logged and said in `window`.
+fn refused(error: &ClientError, window: Option<AnyWindowHandle>, cx: &mut App) {
+    tracing::warn!(%error, "the daemon refused a review request");
+    if let Some(window) = window {
+        toast(window, crate::state::toast::refusal(error), cx);
     }
 }
 

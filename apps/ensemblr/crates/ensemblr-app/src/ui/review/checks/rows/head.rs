@@ -118,6 +118,7 @@ pub(crate) fn tools(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement
     if !checks.github {
         return None;
     }
+    let refreshing = review.read(cx).refreshing();
     let review = review.clone();
     Some(
         Button::new("pr-refresh")
@@ -125,6 +126,9 @@ pub(crate) fn tools(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement
             .ghost()
             .dense()
             .icon(IconName::RefreshCw)
+            // The arrows turn until GitHub answers.
+            .loading(refreshing)
+            .loading_icon(IconName::RefreshCw)
             .tip(words::REFRESH)
             .on_click(move |_, window, cx| {
                 commands::run(ReviewCommand::RefreshChecks, &review, window, cx);

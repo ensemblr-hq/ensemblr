@@ -27,7 +27,7 @@ pub(crate) mod follow;
 pub(crate) mod highlight;
 pub(crate) mod text_cache;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use ensemblr_client::{ChangeList, ChecksView, CommitInfo, FileRef, ReviewView};
 use ensemblr_core::review::DiffSource;
@@ -223,6 +223,8 @@ pub(crate) struct ReviewState {
     /// Requests to the daemon still on their way: the panel's action
     /// buttons wait while one runs, so a double click sends one.
     in_flight: u32,
+    /// The Workspaces whose pull request Refresh is asking GitHub about.
+    refreshing: HashSet<WorkspaceId>,
     /// Why the last merge couldn't be prepared: Checks says it under
     /// Merge… until the next try.
     merge_failure: Option<MergeFailure>,
@@ -262,6 +264,7 @@ impl ReviewState {
             active: None,
             thread: None,
             in_flight: 0,
+            refreshing: HashSet::new(),
             merge_failure: None,
             subscriptions,
         };
@@ -287,6 +290,14 @@ impl ReviewState {
     /// Whether a request to the daemon is on its way.
     pub(crate) const fn busy(&self) -> bool {
         self.in_flight > 0
+    }
+
+    /// Whether Refresh is asking GitHub about the shown Workspace's pull
+    /// request.
+    pub(crate) fn refreshing(&self) -> bool {
+        self.shown
+            .workspace
+            .is_some_and(|workspace| self.refreshing.contains(&workspace))
     }
 
     /// Follows the Main window's `layout`.
