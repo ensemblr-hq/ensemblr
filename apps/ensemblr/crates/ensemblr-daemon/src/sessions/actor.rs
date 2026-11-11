@@ -17,7 +17,7 @@ use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::timeline::{EntryKind, SessionNotice, TimelineEntry, TimelineSeq, TurnFailure};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_harness::{Background, Event, QuestionRequest, Session, SessionError};
-use ensemblr_protocol::{Failure, QuestionAnswer, SessionState, SlashCommandInfo};
+use ensemblr_protocol::{Failure, QuestionAnswer, SessionState};
 use tokio::sync::{mpsc, oneshot};
 
 use super::approvals::Gate;
@@ -626,14 +626,8 @@ impl Actor {
         let options = self.session.options();
         harnesses.offered(self.out.harness, options);
         let models = harnesses.models(self.out.harness);
-        let commands: Vec<_> = options
-            .commands
-            .iter()
-            .map(|command| SlashCommandInfo {
-                name: command.name.clone(),
-                description: command.description.clone(),
-            })
-            .collect();
+        let commands = super::harnesses::commands(options);
+        harnesses.listed(self.out.workspace, self.out.harness, &commands);
         let (shared, id, harness) = (&self.out.shared, self.out.id, self.out.harness);
         let servers = mcp_servers.map(|servers| {
             let before = self.out.feed.detail().mcp_servers.unwrap_or_default();

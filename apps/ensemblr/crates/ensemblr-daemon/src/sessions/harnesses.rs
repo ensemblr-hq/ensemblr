@@ -15,7 +15,7 @@
 mod catalogue;
 mod readiness;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -29,14 +29,15 @@ use ensemblr_core::catalogue::{Catalogue, ModelEntry, harness_for_model};
 use ensemblr_core::config::UserConfig;
 use ensemblr_core::env::is_inherited_ensemblr;
 use ensemblr_core::session::resolve;
-use ensemblr_core::{HarnessId, ThinkingLevel};
+use ensemblr_core::{HarnessId, ThinkingLevel, WorkspaceId};
 use ensemblr_fake_harness::FakeBackend;
 use ensemblr_harness::{SessionOptions, SpawnSettings, StartError};
 use ensemblr_pi::PiBackend;
-use ensemblr_protocol::{Failure, HarnessInfo, Readiness};
+use ensemblr_protocol::{Failure, HarnessInfo, Readiness, SlashCommandInfo};
 use tokio::sync::watch;
 use tokio::time::timeout;
 
+pub(super) use self::catalogue::commands;
 use self::readiness::{Probed, Program};
 use super::harness::HarnessBackend;
 use crate::config::Config;
@@ -64,6 +65,9 @@ const PROBE_PATIENCE: Duration = Duration::from_secs(20);
 /// extension every Pi session loads.
 const PI_DIRECTORY: &str = "pi";
 
+/// Whose slash commands: a Workspace's (`None`: the probe's) of a Harness.
+type CommandsKey = (Option<WorkspaceId>, HarnessId);
+
 /// The Harnesses and their models.
 #[derive(Debug)]
 pub(crate) struct Harnesses {
@@ -75,6 +79,9 @@ pub(crate) struct Harnesses {
     found: Mutex<BTreeMap<HarnessId, Found>>,
     /// Each Harness's models, as last probed or reported.
     models: Mutex<BTreeMap<HarnessId, Vec<ModelEntry>>>,
+    /// The slash commands each Harness last listed: in a Workspace, by a
+    /// Session there; under `None`, by the probe in the home directory.
+    commands: Mutex<HashMap<CommandsKey, Vec<SlashCommandInfo>>>,
     /// One probe at a time: a second waits, then probes again.
     probing: tokio::sync::Mutex<()>,
     /// Ticks whenever `found` changes, for [`Harnesses::probed`].
@@ -124,6 +131,7 @@ impl Harnesses {
             backends: Mutex::new(backends),
             found: Mutex::new(found),
             models: Mutex::new(models),
+            commands: Mutex::new(HashMap::new()),
             probing: tokio::sync::Mutex::new(()),
             changed: watch::Sender::new(()),
         }
@@ -348,6 +356,40 @@ impl Harnesses {
         models.insert(harness, catalogue::keeping_defaults(&earlier, fresh));
     }
 
+    /// A live session of `harness` in `workspace` listed `commands`: a
+    /// draft there offers them until a Session of its own lists some.
+    pub(crate) fn listed(
+        &self,
+        workspace: WorkspaceId,
+        harness: HarnessId,
+        commands: &[SlashCommandInfo],
+    ) {
+        if !commands.is_empty() {
+            lock(&self.commands).insert((Some(workspace), harness), commands.to_vec());
+        }
+    }
+
+    /// `workspace` is archived or deleted, its Sessions stopped: what they
+    /// listed goes with it, so the map holds only Workspaces that exist.
+    pub(crate) fn forget(&self, workspace: WorkspaceId) {
+        lock(&self.commands).retain(|(listed_in, _), _| *listed_in != Some(workspace));
+    }
+
+    /// The slash commands `harness` offers in `workspace` before a Session
+    /// there says: its last Session's there, else the probe's.
+    pub(crate) fn commands(
+        &self,
+        workspace: WorkspaceId,
+        harness: HarnessId,
+    ) -> Vec<SlashCommandInfo> {
+        let commands = lock(&self.commands);
+        commands
+            .get(&(Some(workspace), harness))
+            .or_else(|| commands.get(&(None, harness)))
+            .cloned()
+            .unwrap_or_default()
+    }
+
     /// Finds and probes every Harness, keeps the catalogue, and tells the
     /// hub (`Hub::put_harnesses`). The daemon runs it in the background as
     /// it starts, and `ProbeHarnesses` runs it again.
@@ -370,13 +412,15 @@ impl Harnesses {
         );
     }
 
-    /// Fills in the models the last run kept for every Harness that has
-    /// none yet.
+    /// Fills in the models and slash commands the last run kept for every
+    /// Harness that has none yet.
     fn restore(&self, shared: &Shared) {
         let kept = catalogue::restore(shared);
         let mut models = lock(&self.models);
-        for (harness, entries) in kept {
+        let mut commands = lock(&self.commands);
+        for (harness, entries, listed) in kept {
             models.entry(harness).or_insert(entries);
+            commands.entry((None, harness)).or_insert(listed);
         }
     }
 
@@ -474,6 +518,7 @@ impl Harnesses {
                 let models = catalogue::entries(harness, &options);
                 catalogue::save(shared, harness, &models, &options);
                 lock(&self.models).insert(harness, models);
+                lock(&self.commands).insert((None, harness), commands(&options));
                 found.readiness
             }
             Ok(Ok(_) | Err(StartError::NotLoggedIn)) if harness == HarnessId::Pi => {

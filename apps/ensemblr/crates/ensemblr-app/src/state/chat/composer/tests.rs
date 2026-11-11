@@ -1,7 +1,7 @@
 //! The composer's state without a window: its popups, and what it refuses
 //! to send.
 
-use ensemblr_client::WorkspacesEvent;
+use ensemblr_client::{SlashCommandInfo, WorkspacesEvent};
 use ensemblr_core::followup::SendHow;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use gpui_component::input::{InlineToken, InputContent};
@@ -42,6 +42,35 @@ fn the_popup_follows_the_word_at_the_caret(cx: &mut TestAppContext) {
     let commands = typed("/co", cx).unwrap();
     assert_eq!(commands.items, vec![PopupItem::Note(words::NONE_LISTED)]);
     assert_eq!(typed("fix it", cx), None);
+}
+
+#[gpui::test]
+fn a_drafts_slash_lists_the_commands_its_harness_offers_once_the_daemon_answers(
+    cx: &mut TestAppContext,
+) {
+    let composer = composer(cx);
+    let command = |name: &str| SlashCommandInfo {
+        name: name.to_owned(),
+        description: String::new(),
+    };
+    let typed = |text: &str, cx: &mut TestAppContext| {
+        let content = InputContent::new(text.to_owned());
+        composer.update(cx, |state, cx| state.edited(&content, text.len(), cx));
+        composer.read_with(cx, |state, _| state.popup().cloned())
+    };
+    assert!(typed("/po", cx).is_some());
+
+    // The answer refreshes the popup already open.
+    composer.update(cx, |state, cx| {
+        state.commands_listed(None, vec![command("ponytail"), command("deploy")], cx);
+    });
+    let open = composer
+        .read_with(cx, |state, _| state.popup().cloned())
+        .unwrap();
+    let narrowed = typed("/dep", cx).unwrap();
+
+    assert_eq!(open.items, vec![PopupItem::Command(command("ponytail"))]);
+    assert_eq!(narrowed.items, vec![PopupItem::Command(command("deploy"))]);
 }
 
 #[gpui::test]

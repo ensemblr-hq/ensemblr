@@ -1,7 +1,8 @@
 //! The chat tab's requests (phase 8), each sent to the part that owns it:
 //! attachments to `attachments` (Builder C), the `@` search to
 //! `files::index`, a tab's place to `sessions::tabs` (Builder A) and the
-//! Workspace's saved Session summaries to `summaries`.
+//! Workspace's saved Session summaries to `summaries`, and the slash
+//! commands a draft lists to `sessions::harnesses`.
 //! `sessions::handle` sends them here.
 
 use std::sync::Arc;
@@ -44,6 +45,20 @@ pub(crate) async fn handle(
         ChatTabRequest::ListSummaries { workspace } => {
             let summaries = summaries::list(shared, workspace).await?;
             Ok(Response::ChatTab(ChatTabResponse::Summaries { summaries }))
+        }
+        ChatTabRequest::ListCommands { workspace, harness } => {
+            let harnesses = &shared.sessions.harnesses;
+            let harness = harness.or_else(|| {
+                let config = shared.state.user_config();
+                harnesses
+                    .choose(None, None, &config)
+                    .ok()
+                    .map(|choice| choice.harness)
+            });
+            let commands = harness
+                .map(|harness| harnesses.commands(workspace, harness))
+                .unwrap_or_default();
+            Ok(Response::ChatTab(ChatTabResponse::Commands { commands }))
         }
     }
 }

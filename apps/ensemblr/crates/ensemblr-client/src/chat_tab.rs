@@ -8,10 +8,10 @@ use ensemblr_core::attachment::Attachment;
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::timeline::TimelineSeq;
-use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_protocol::{
     AttachmentSource, ChatTabRequest, ChatTabResponse, FileMatch, IndexState, Request, Response,
-    SavedSummary, SessionSummary, TimelinePage,
+    SavedSummary, SessionSummary, SlashCommandInfo, TimelinePage,
 };
 
 use crate::client::Client;
@@ -154,6 +154,25 @@ impl Client {
         let request = ChatTabRequest::ListSummaries { workspace };
         match self.request(Request::ChatTab(request)).await? {
             Response::ChatTab(ChatTabResponse::Summaries { summaries }) => Ok(summaries),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// The slash commands `harness` (`None`: the one a new Session opens
+    /// on) offers in `workspace` before any Session there says: for a
+    /// draft's `/`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn list_commands(
+        &self,
+        workspace: WorkspaceId,
+        harness: Option<HarnessId>,
+    ) -> Result<Vec<SlashCommandInfo>, ClientError> {
+        let request = ChatTabRequest::ListCommands { workspace, harness };
+        match self.request(Request::ChatTab(request)).await? {
+            Response::ChatTab(ChatTabResponse::Commands { commands }) => Ok(commands),
             _ => Err(ClientError::Unexpected),
         }
     }

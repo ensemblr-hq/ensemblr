@@ -1,16 +1,19 @@
 //! The composer's popups: `@` searches the daemon's file index after 80 ms
 //! of no typing and drops answers to an older query; `/` lists the
-//! Session's slash commands; `#` has one row until an issue tracker is
-//! connected (phase 14). ↑ ↓ move, ↵ or ⇥ pick, ⎋ closes (the view takes
+//! Session's slash commands, or before it lists any (a draft's), the ones
+//! the daemon says its Harness offers in the Workspace; `#` has one row
+//! until an issue tracker is connected (phase 14). ↑ ↓ move, ↵ or ⇥ pick, ⎋ closes (the view takes
 //! those keys first while a popup is open).
 
 use std::ops::Range;
 use std::time::Duration;
 
 use ensemblr_client::{FileMatch, FileMatches, IndexState, SEARCH_MAX, SlashCommandInfo};
+use ensemblr_core::HarnessId;
 use gpui::{Context, SharedString};
 
 use super::{ComposerEvent, ComposerState};
+use crate::model::chat::TabKey;
 use crate::model::chat::composer::{self, Sigil, Trigger};
 use crate::strings::chat::composer as words;
 
@@ -88,7 +91,23 @@ impl ComposerState {
                     (vec![PopupItem::Note(words::SEARCH_FAILED)], None)
                 }
             }
-            Sigil::Commands => (self.commands(&trigger.query, cx), None),
+            Sigil::Commands => {
+                let opening = self
+                    .popup
+                    .as_ref()
+                    .is_none_or(|popup| popup.trigger.sigil != Sigil::Commands);
+                // The picked Harness changed since the last answer, as when
+                // the catalogue lands or the user picks another model.
+                let harness = self.commands_harness(cx);
+                let other = self
+                    .offered_commands
+                    .as_ref()
+                    .is_some_and(|(asked, _)| *asked != harness);
+                if opening || (other && !self.listing_commands) {
+                    self.list_commands(cx);
+                }
+                (self.commands(&trigger.query, cx), None)
+            }
             Sigil::Issues => (vec![PopupItem::Note(self.issues_note(cx))], None),
         };
         self.popup = Some(Popup {
@@ -180,25 +199,119 @@ impl ComposerState {
         }
     }
 
-    /// The Session's slash commands matching `query`.
+    /// The slash commands matching `query`: the Session's, else the ones
+    /// the daemon says its Harness offers here, so a draft lists them too.
     fn commands(&self, query: &str, cx: &Context<'_, Self>) -> Vec<PopupItem> {
-        let commands = self
+        let own = self
             .timeline
             .as_ref()
             .and_then(|timeline| timeline.read(cx).detail())
             .map(|detail| detail.commands.clone())
             .unwrap_or_default();
+        let commands = if own.is_empty() {
+            let harness = self.commands_harness(cx);
+            self.offered_commands
+                .as_ref()
+                .filter(|(asked, _)| *asked == harness)
+                .map(|(_, offered)| offered.clone())
+                .unwrap_or_default()
+        } else {
+            own
+        };
         let matched: Vec<PopupItem> = composer::commands(&commands, query)
             .into_iter()
             .filter_map(|index| commands.get(index).cloned().map(PopupItem::Command))
             .collect();
-        if commands.is_empty() {
+        if commands.is_empty() && self.listing_commands {
+            vec![PopupItem::Note(words::LISTING_COMMANDS)]
+        } else if commands.is_empty() {
             vec![PopupItem::Note(words::NONE_LISTED)]
         } else if matched.is_empty() {
             vec![PopupItem::Note(words::NO_COMMANDS)]
         } else {
             matched
         }
+    }
+
+    /// The Harness whose commands the tab lists: its Session's, else the
+    /// one its model picker shows; `None` until the catalogue names it,
+    /// which the daemon reads as the one a new Session opens on.
+    fn commands_harness(&self, cx: &gpui::App) -> Option<HarnessId> {
+        match self.tab {
+            TabKey::Session(session) => self
+                .app
+                .read(cx)
+                .store()
+                .sessions
+                .get(&session)
+                .map(|summary| summary.harness),
+            TabKey::Draft(_) => self.picked_harness(cx),
+        }
+    }
+
+    /// Asks the daemon which slash commands the tab's Harness offers in
+    /// this Workspace, unless its Session listed its own. Nothing happens
+    /// offline.
+    fn list_commands(&mut self, cx: &mut Context<'_, Self>) {
+        let listed = self
+            .timeline
+            .as_ref()
+            .and_then(|timeline| timeline.read(cx).detail())
+            .is_some_and(|detail| !detail.commands.is_empty());
+        let app = self.app.read(cx);
+        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+            return;
+        };
+        if listed {
+            return;
+        }
+        let (workspace, harness) = (self.workspace, self.commands_harness(cx));
+        self.command_lists += 1;
+        let generation = self.command_lists;
+        self.listing_commands = true;
+        let listing = io.run(async move { client.list_commands(workspace, harness).await });
+        cx.spawn(async move |this, cx| {
+            let answer = listing.await;
+            let _closed = this.update(cx, |this, cx| {
+                if this.command_lists != generation {
+                    return;
+                }
+                match answer {
+                    Some(Ok(commands)) => this.commands_listed(harness, commands, cx),
+                    Some(Err(error)) => {
+                        tracing::debug!(?error, "couldn't list the Harness's slash commands");
+                        this.commands_listed(harness, Vec::new(), cx);
+                    }
+                    None => this.commands_listed(harness, Vec::new(), cx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The daemon listed `commands` for `harness`: an open `/` popup shows
+    /// them.
+    pub(super) fn commands_listed(
+        &mut self,
+        harness: Option<HarnessId>,
+        commands: Vec<SlashCommandInfo>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.listing_commands = false;
+        self.offered_commands = Some((harness, commands));
+        let query = self
+            .popup
+            .as_ref()
+            .filter(|popup| popup.trigger.sigil == Sigil::Commands)
+            .map(|popup| popup.trigger.query.clone());
+        if let Some(query) = query {
+            let items = self.commands(&query, cx);
+            if let Some(popup) = self.popup.as_mut() {
+                popup.items = items;
+                popup.selected = 0;
+            }
+        }
+        cx.notify();
     }
 
     /// Asks the daemon's index for `query` once the typing pauses; an

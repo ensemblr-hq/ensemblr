@@ -5,12 +5,12 @@ use std::time::Duration;
 
 use ensemblr_base::ThinkingLevel;
 use ensemblr_codex::{Codex, CodexBackend};
-use ensemblr_core::HarnessId;
 use ensemblr_core::catalogue::ModelEntry;
 use ensemblr_core::config::UserConfig;
 use ensemblr_core::paths::Places;
+use ensemblr_core::{HarnessId, WorkspaceId};
 use ensemblr_fake_harness::{FakeConfig, Script};
-use ensemblr_protocol::{Failure, Readiness};
+use ensemblr_protocol::{Failure, Readiness, SlashCommandInfo};
 
 use super::{Choice, Found, HarnessBackend, Harnesses, PROBE_PATIENCE};
 use crate::config::Config;
@@ -298,4 +298,47 @@ fn a_default_never_picks_a_frontier_model() {
         Ok(Some("gpt-6-pro".to_owned())),
         "a caller that names the tier gets it"
     );
+}
+
+#[test]
+fn a_workspace_with_no_session_offers_the_probes_commands_until_a_session_there_lists_its_own() {
+    let harnesses = Harnesses::new(&config(false));
+    let command = |name: &str| SlashCommandInfo {
+        name: name.to_owned(),
+        description: String::new(),
+    };
+    let (here, elsewhere) = (
+        WorkspaceId::from_uuid(uuid::Uuid::now_v7()),
+        WorkspaceId::from_uuid(uuid::Uuid::now_v7()),
+    );
+    assert_eq!(harnesses.commands(here, HarnessId::ClaudeCode), Vec::new());
+    super::lock(&harnesses.commands)
+        .insert((None, HarnessId::ClaudeCode), vec![command("ponytail")]);
+
+    let before = harnesses.commands(here, HarnessId::ClaudeCode);
+    harnesses.listed(
+        here,
+        HarnessId::ClaudeCode,
+        &[command("ponytail"), command("deploy")],
+    );
+    harnesses.listed(elsewhere, HarnessId::ClaudeCode, &[]);
+
+    assert_eq!(before, [command("ponytail")]);
+    assert_eq!(
+        harnesses.commands(here, HarnessId::ClaudeCode),
+        [command("ponytail"), command("deploy")]
+    );
+    assert_eq!(
+        harnesses.commands(elsewhere, HarnessId::ClaudeCode),
+        [command("ponytail")]
+    );
+    assert_eq!(harnesses.commands(here, HarnessId::Codex), Vec::new());
+
+    // Archived, it falls back to the probe's, and keeps nothing of its own.
+    harnesses.forget(here);
+    assert_eq!(
+        harnesses.commands(here, HarnessId::ClaudeCode),
+        [command("ponytail")]
+    );
+    assert_eq!(super::lock(&harnesses.commands).len(), 1);
 }

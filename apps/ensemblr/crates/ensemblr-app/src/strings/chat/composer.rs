@@ -56,6 +56,8 @@ pub(crate) const NO_ISSUE_MENTIONS: &str =
 pub(crate) const NO_COMMANDS: &str = "No slash commands match";
 /// The `/` popup when the agent listed none to match.
 pub(crate) const NONE_LISTED: &str = "This agent hasn't listed any slash commands";
+/// The `/` popup while the daemon looks up the agent's commands.
+pub(crate) const LISTING_COMMANDS: &str = "Looking for slash commands…";
 /// The `@` popup with nothing to list.
 pub(crate) const NO_FILES: &str = "No files match";
 /// The `@` popup when the search failed.

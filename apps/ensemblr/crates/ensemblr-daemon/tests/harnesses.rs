@@ -19,7 +19,9 @@ use ensemblr_core::{HarnessId, WorkspaceId};
 use ensemblr_daemon::Config;
 use ensemblr_daemon::testing::InProcess;
 use ensemblr_fake_harness::FakeConfig;
-use ensemblr_protocol::{Failure, HarnessInfo, NewSession, Readiness, Request, Response};
+use ensemblr_protocol::{
+    ChatTabRequest, ChatTabResponse, Failure, HarnessInfo, NewSession, Readiness, Request, Response,
+};
 
 /// A daemon under `directory` running the bench's scripts on the fake.
 fn with_fake(directory: &Path) -> InProcess {
@@ -206,5 +208,33 @@ async fn a_daemon_configured_for_tests_starts_no_harness() {
         })
     );
     assert!(!ran.exists(), "{}", fs::read_to_string(&ran).unwrap());
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_draft_asks_for_the_commands_of_the_harness_a_new_session_opens_on() {
+    let directory = tempfile::tempdir().unwrap();
+    let daemon = with_fake(directory.path());
+    let workspace = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
+
+    let asked = |harness| {
+        daemon.request(Request::ChatTab(ChatTabRequest::ListCommands {
+            workspace,
+            harness,
+        }))
+    };
+    let default = asked(None).await.unwrap();
+    let codex = asked(Some(HarnessId::Codex)).await.unwrap();
+
+    // The fake lists none; the answer still comes back as a list.
+    for answer in [default, codex] {
+        assert!(
+            matches!(
+                &answer,
+                Response::ChatTab(ChatTabResponse::Commands { commands }) if commands.is_empty()
+            ),
+            "{answer:?}"
+        );
+    }
     daemon.close();
 }
