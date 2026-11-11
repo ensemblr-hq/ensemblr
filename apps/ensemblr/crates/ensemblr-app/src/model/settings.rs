@@ -36,11 +36,55 @@ impl Route {
             project: None,
         }
     }
+
+    /// `pane`, opened from `view`: in Settings, about the Project picked
+    /// there, so moving between panes keeps it; elsewhere, about none yet.
+    pub(crate) const fn opened_from(view: super::View, pane: Pane) -> Self {
+        match view {
+            super::View::Settings(route) => Self {
+                pane,
+                project: route.project,
+            },
+            _ => Self::to(pane),
+        }
+    }
 }
 
 impl Default for Route {
     /// General, where Settings opens the first time.
     fn default() -> Self {
         Self::to(Pane::General)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Pane, Route};
+    use crate::model::View;
+    use crate::model::workspaces::testing::project_id;
+
+    #[test]
+    fn moving_between_panes_keeps_the_picked_project() {
+        let picked = Route {
+            pane: Pane::RepoEnvironment,
+            project: Some(project_id(2)),
+        };
+        for pane in [Pane::RepoSecrets, Pane::General, Pane::RepoScripts] {
+            assert_eq!(
+                Route::opened_from(View::Settings(picked), pane),
+                Route {
+                    pane,
+                    project: Some(project_id(2)),
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn a_pane_opened_from_outside_settings_is_about_no_project_yet() {
+        assert_eq!(
+            Route::opened_from(View::Workspace, Pane::RepoGit),
+            Route::to(Pane::RepoGit)
+        );
     }
 }

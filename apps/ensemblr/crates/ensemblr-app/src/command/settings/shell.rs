@@ -90,7 +90,10 @@ pub(super) fn app_actions(app: &Entity<AppState>, cx: &mut App) {
     let pane = app.clone();
     cx.on_action(move |action: &OpenSettingsPane, cx| {
         let (app, pane) = (pane.clone(), action.pane);
-        cx.defer(move |cx| show(&app, Route::to(pane), cx));
+        cx.defer(move |cx| {
+            let route = Route::opened_from(app.read(cx).view(), pane);
+            show(&app, route, cx);
+        });
     });
 }
 
