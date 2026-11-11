@@ -11,7 +11,7 @@ use ensemblr_client::{
 };
 use ensemblr_core::control::ConfirmationId;
 use ensemblr_core::paths::Places;
-use ensemblr_core::{HarnessId, SessionId};
+use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_ui::title_bar::Chrome;
 use gpui::base::Root;
 use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext};
@@ -142,18 +142,25 @@ fn a_confirmation_shows_in_the_asking_tab_and_answers(cx: &mut TestAppContext) {
     assert_eq!(sent, [(confirmation, true)], "one answer, by its button");
 }
 
-#[gpui::test]
-fn a_focus_request_brings_the_panel_forward(cx: &mut TestAppContext) {
+/// The crowded app, Workspace 1 on screen, in a Main window that hears
+/// focus requests.
+fn crowded_main(
+    cx: &mut TestAppContext,
+) -> (
+    Entity<AppState>,
+    Entity<Layout>,
+    Entity<MainWindow>,
+    &mut VisualTestContext,
+) {
     cx.update(gpui_component::init);
     let app = cx.new(|_| crate::ui::snapshots::fixtures::crowded());
     let layout = cx.new(|_| Layout::in_memory());
-    let other = workspace_id(2);
     assert!(
         app.read_with(cx, |app, _| app
             .store()
             .live()
-            .any(|summary| summary.id == other)),
-        "the request names a live Workspace"
+            .any(|summary| summary.id == workspace_id(2))),
+        "Workspace 2 is live too"
     );
     cx.update(|cx| super::start(&app, &layout, cx));
     let main_app = app.clone();
@@ -168,30 +175,67 @@ fn a_focus_request_brings_the_panel_forward(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     let main = made.borrow_mut().take().unwrap();
+    (app, layout, main, cx)
+}
 
+/// An agent asks to bring `target` forward in `workspace`.
+fn request(cx: &mut VisualTestContext, workspace: WorkspaceId, target: FocusTarget) {
     cx.update(|_, cx| {
         Confirmations::of(cx).update(cx, |confirmations, cx| {
-            confirmations.receive(
-                ControlEvent::Focus {
-                    workspace: other,
-                    target: FocusTarget::Panel {
-                        panel: FocusPanel::Checks,
-                    },
-                },
-                cx,
-            );
+            confirmations.receive(ControlEvent::Focus { workspace, target }, cx);
         });
     });
     cx.run_until_parked();
+}
+
+const CHECKS: FocusTarget = FocusTarget::Panel {
+    panel: FocusPanel::Checks,
+};
+
+#[gpui::test]
+fn a_focus_request_brings_the_shown_workspaces_panel_forward(cx: &mut TestAppContext) {
+    let (app, layout, main, cx) = crowded_main(cx);
+
+    request(cx, workspace_id(1), CHECKS);
 
     cx.update(|_, cx| {
-        assert_eq!(app.read(cx).selected(), Some(other), "its Workspace shows");
+        assert_eq!(app.read(cx).selected(), Some(workspace_id(1)));
         assert!(
             layout.read(cx).saved().open.right_panel,
             "the right panel opened"
         );
         let review = main.read(cx).review().read(cx);
-        assert_eq!(review.shown().workspace, Some(other));
+        assert_eq!(review.shown().workspace, Some(workspace_id(1)));
         assert_eq!(review.view().tab, PanelTab::Checks, "on Checks");
     });
+}
+
+#[gpui::test]
+fn a_focus_request_never_switches_the_user_to_another_workspace(cx: &mut TestAppContext) {
+    let (app, layout, main, cx) = crowded_main(cx);
+    let before = cx.update(|_, cx| {
+        (
+            layout.read(cx).saved().open.right_panel,
+            main.read(cx).review().read(cx).view().tab,
+        )
+    });
+
+    request(cx, workspace_id(2), CHECKS);
+
+    cx.update(|_, cx| {
+        assert_eq!(
+            app.read(cx).selected(),
+            Some(workspace_id(1)),
+            "the user stays where they are"
+        );
+        let after = (
+            layout.read(cx).saved().open.right_panel,
+            main.read(cx).review().read(cx).view().tab,
+        );
+        assert_eq!(after, before, "the panel didn't change");
+    });
+
+    // The Concierge Bridge's focus_workspace asks for the Workspace itself.
+    request(cx, workspace_id(2), FocusTarget::Workspace);
+    cx.update(|_, cx| assert_eq!(app.read(cx).selected(), Some(workspace_id(2))));
 }
