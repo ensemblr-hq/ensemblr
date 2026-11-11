@@ -124,6 +124,55 @@ fn an_idle_session_with_unread_entries_is_finished_and_a_failed_one_failed() {
 }
 
 #[test]
+fn a_sub_agent_never_makes_its_workspace_need_you_fail_or_finish() {
+    let hub = Hub::new();
+    let id = workspace_id(1);
+    hub.put_workspace(detail(id, "bach"));
+    let feed = session(&hub, 1, id);
+    let at = |state, unread| {
+        feed.update_summary(&hub, |summary| {
+            summary.depth = 1;
+            summary.state = state;
+            summary.unread = unread;
+        });
+        hub.flush();
+        hub.activity(id)
+    };
+
+    let asking = at(SessionState::AwaitingApproval, 2);
+    let failure = TurnFailure::RateLimit { resets_at: None };
+    let failed = at(SessionState::Failed { failure }, 3);
+    let finished = at(SessionState::Idle, 4);
+
+    assert_eq!(
+        (asking.mark, asking.unread, asking.waiting, asking.running),
+        (Mark::Working, false, 0, 1)
+    );
+    assert_eq!((failed.mark, failed.unread), (Mark::Idle, false));
+    assert_eq!((finished.mark, finished.unread), (Mark::Idle, false));
+}
+
+#[test]
+fn a_chat_shows_unread_only_once_its_turn_ended() {
+    let hub = Hub::new();
+    let id = workspace_id(1);
+    hub.put_workspace(detail(id, "bach"));
+    let feed = session(&hub, 1, id);
+
+    feed.update_summary(&hub, |summary| {
+        summary.state = SessionState::Running;
+        summary.unread = 3;
+    });
+    hub.flush();
+    let working = hub.activity(id);
+    feed.set_state(&hub, SessionState::Idle);
+    hub.flush();
+
+    assert_eq!((working.mark, working.unread), (Mark::Working, false));
+    assert!(hub.activity(id).unread);
+}
+
+#[test]
 fn the_lifecycle_cannot_overwrite_the_activity_the_hub_folds() {
     let hub = Hub::new();
     let id = workspace_id(1);

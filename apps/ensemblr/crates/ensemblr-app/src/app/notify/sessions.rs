@@ -3,7 +3,8 @@
 //! waits for an approval or an answer needs the user, a turn that failed
 //! failed. Pure: the states seen last time in, what happened out. The
 //! first sight of the summaries says nothing, so a start doesn't announce
-//! what was already there; a closed Session is forgotten.
+//! what was already there; a closed Session is forgotten. Only a Session
+//! the user talks to says anything: a sub-agent never does (ADR 0158).
 
 use std::collections::HashMap;
 
@@ -41,7 +42,8 @@ impl Seen {
         let mut now = HashMap::new();
         let mut happened = Vec::new();
         for summary in sessions {
-            if summary.state == SessionState::Closed {
+            // A sub-agent reports to its parent, never to the user (ADR 0158).
+            if summary.state == SessionState::Closed || summary.depth > 0 {
                 continue;
             }
             now.insert(summary.id, summary.state);
@@ -151,6 +153,31 @@ mod tests {
             ]
         );
         assert_eq!(seen.changes(&now), Vec::new());
+    }
+
+    #[test]
+    fn a_sub_agent_that_finishes_needs_you_or_fails_says_nothing() {
+        let at_depth = |n, state, unread, depth| SessionSummary {
+            depth,
+            ..session(n, state, unread)
+        };
+        let mut seen = Seen::default();
+        seen.changes(&[
+            at_depth(1, SessionState::Running, 0, 1),
+            at_depth(2, SessionState::Running, 0, 2),
+            at_depth(3, SessionState::Running, 0, 1),
+        ]);
+        let failed = SessionState::Failed {
+            failure: TurnFailure::Billing,
+        };
+        assert_eq!(
+            seen.changes(&[
+                at_depth(1, SessionState::Idle, 2, 1),
+                at_depth(2, SessionState::AwaitingApproval, 0, 2),
+                at_depth(3, failed, 1, 1),
+            ]),
+            Vec::new()
+        );
     }
 
     #[test]

@@ -31,6 +31,12 @@ Newest first.
 - **How to undo:** `ui/dock/bar.rs`, `ui/dock/pane.rs`, `model::layout::dock_dragged` and `ui/main_window/panels.rs` in `ensemblr-app`. About an hour.
 - **ADR:** none.
 
+### 2026-11-11 · Only a chat the user talks to asks for attention (TSC-312)
+- **Decision:** A sub-agent waiting for an approval or an answer lends its Workspace Working, not Needs you, and raises no notification. A sub-agent's own tab keeps its working, needs-you and failed marks and loses only the unread dot and the Finished check. A chat at depth 0 that is waiting for the user or failed shows the dot too, as long as it has something unread.
+- **Why:** the user asked for "no notifications, dots or anything else" from sub-agents, and for attention when an agent asks, finishes or fails. A sub-agent's request does wait on the user, but the request named no exception. The tab's own mark describes the tab the user is looking at, so hiding it would misreport that tab.
+- **How to undo:** the `depth > 0` arms of `mark` in `ensemblr-daemon`'s `hub/activity.rs` (map a sub-agent's waiting states back to Needs you), and the `depth > 0` skip in `ensemblr-app`'s `app/notify/sessions.rs`. Ten minutes.
+- **ADR:** 0158.
+
 ### 2026-11-11 · A Projects header below the pinned group, and Nix highlighting (TSC-312)
 - **Decision:** The sidebar lists a Projects header above the first Project, drawn like Pinned's with a folder icon, but only while the pinned group is listed, a filter's result included. With nothing pinned, the Projects start the list as before. The header takes no keyboard stop. Nix files (`.nix`) are coloured in diffs and previews, and so are `nix` blocks in answers, by `tree-sitter-nix` 0.3 (MIT), which `ensemblr-ui`'s `code-grammars` registers with gpui-component's language registry. A derivation's `''…''` phases and scripts are coloured as bash. `flake.lock` stays JSON.
 - **Why:** the user asked for the header to set the Projects apart from the pinned Workspaces. With no pinned group there is nothing to set apart, and the row would only push the list down. gpui-component bundles no Nix grammar, but its registry takes one at run time, so it needs no fork.
