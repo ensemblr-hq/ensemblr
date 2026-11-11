@@ -10,6 +10,7 @@
 use ensemblr_core::SessionId;
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
 use ensemblr_ui::menu::{Menu, Row};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tab_strip;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
@@ -22,7 +23,7 @@ use gpui::{
 };
 use gpui_component::input::{Escape, Input, InputState};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 
 use super::{PreviewFacts, TabFacts, TabStrip};
 use crate::model::chat::TabKey;
@@ -284,7 +285,7 @@ fn rename_field(input: &Entity<InputState>, strip: &WeakEntity<TabStrip>) -> Any
         .child(
             Input::new(input)
                 .appearance(false)
-                .small()
+                .dense()
                 .px_0()
                 .text_body()
                 .font_weight(gpui::FontWeight::MEDIUM),

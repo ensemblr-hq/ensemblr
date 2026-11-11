@@ -37,6 +37,10 @@ const NOT_CONTROLS: [&str; 8] = [
     "Textarea::new",
 ];
 
+/// A size set under the floor on purpose says why on its own line, as an
+/// `#[expect]` does for a lint.
+const ON_PURPOSE: &str = "// under the floor:";
+
 /// Each line in `source` where a control is set under the floor.
 fn small_controls(source: &str) -> Vec<usize> {
     let mut found = Vec::new();
@@ -46,8 +50,13 @@ fn small_controls(source: &str) -> Vec<usize> {
             let nearest = |names: &[&str]| names.iter().filter_map(|name| before.rfind(name)).max();
             let control = nearest(&CONTROLS);
             let other = nearest(&NOT_CONTROLS);
-            if control.is_some() && control > other {
-                found.push(source[..at].matches('\n').count() + 1);
+            let line = source[..at].matches('\n').count() + 1;
+            let said = source
+                .lines()
+                .nth(line - 1)
+                .is_some_and(|text| text.contains(ON_PURPOSE));
+            if control.is_some() && control > other && !said {
+                found.push(line);
             }
         }
     }
@@ -183,6 +192,8 @@ fn every_icon_only_button_has_a_tooltip() {
 fn the_scan_finds_a_small_button_and_an_unnamed_icon() {
     let small = "Button::new(\"x\")\n    .ghost()\n    .small()\n    .label(\"Go\")";
     assert_eq!(small_controls(small), vec![3]);
+    let meant = "Button::new(\"x\")\n    .small() // under the floor: it sits in a 30 px band";
+    assert!(small_controls(meant).is_empty(), "{meant}");
     let icon = "Icon::new(IconName::Plus).small()";
     assert!(
         small_controls(icon).is_empty(),
