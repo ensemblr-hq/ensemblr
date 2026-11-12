@@ -1,0 +1,207 @@
+//! About uses Concierge's Settings layout with Ensemblr's identity and facts.
+
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::settings_parts::{code, fact, group, note, section, sections};
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::{
+    AnyElement, AnyView, App, AppContext as _, ClipboardItem, Context, Image, ImageFormat,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Task, Window, div, img,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
+use std::sync::{Arc, LazyLock};
+use std::time::Duration;
+
+use super::pane::PaneContext;
+use super::row::form::config_of;
+use crate::strings::{settings_rows as words, tray};
+
+/// How this program was installed.
+fn install() -> words::Install {
+    let exe = std::env::current_exe().unwrap_or_default();
+    if std::env::var_os("APPIMAGE").is_some() {
+        words::Install::AppImage
+    } else if exe.starts_with("/nix/store") {
+        words::Install::Nix
+    } else if exe.to_string_lossy().contains(".app/Contents/MacOS") {
+        words::Install::MacApp
+    } else {
+        words::Install::Source
+    }
+}
+
+static ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
+    Arc::new(Image::from_bytes(
+        ImageFormat::Png,
+        include_bytes!("../../../../../../../packaging/linux/ensemblr-icons/256.png").to_vec(),
+    ))
+});
+
+const COPIED_FOR: Duration = Duration::from_secs(2);
+const CREATOR: &str = "Philipp Soldunov";
+const PROFILE: &str = "https://github.com/psoldunov";
+const BUILT_ON: [(&str, &str); 3] = [
+    ("GPUI", "Apache-2.0"),
+    ("gpui-component", "Apache-2.0"),
+    ("whisper.cpp (dictation)", "MIT"),
+];
+const CRATE_LICENSES: &str = "Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD-2-Clause, BSD-3-Clause, ISC, MIT, MPL-2.0, Unicode-3.0, Zlib, 0BSD, CC0-1.0, CDLA-Permissive-2.0, Unlicense";
+
+pub(super) fn pane(_: &PaneContext, _: &mut Window, cx: &mut App) -> AnyView {
+    cx.new(|cx| {
+        let pane = AboutPane {
+            daemon: None,
+            copied: false,
+            clearing: None,
+        };
+        if let Some(config) = config_of(cx).filter(|config| config.read(cx).connected()) {
+            let asked = config.update(cx, |config, cx| config.daemon_version(cx));
+            cx.spawn(async move |this, cx| {
+                let version = match asked.await {
+                    Ok(version) => version,
+                    Err(error) => {
+                        tracing::warn!(%error, "couldn't read About's background service version");
+                        "Unavailable".to_owned()
+                    }
+                };
+                let _gone = this.update(cx, |pane: &mut AboutPane, cx| {
+                    pane.daemon = Some(version);
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        pane
+    })
+    .into()
+}
+
+struct AboutPane {
+    daemon: Option<String>,
+    copied: bool,
+    clearing: Option<Task<()>>,
+}
+
+/// Build inputs set by the package, with the ordinary build as fallback.
+fn build() -> String {
+    match option_env!("ENSEMBLR_GIT_COMMIT").filter(|commit| !commit.trim().is_empty()) {
+        Some(commit) => {
+            let short: String = commit.trim().chars().take(12).collect();
+            match option_env!("ENSEMBLR_BUILD_DATE").filter(|date| !date.trim().is_empty()) {
+                Some(date) => format!("{short} {}", date.trim()),
+                None => short,
+            }
+        }
+        None => words::build(cfg!(debug_assertions)).to_owned(),
+    }
+}
+
+impl AboutPane {
+    fn version_info(&self) -> String {
+        let mut text = format!(
+            "{} {}\nBuild: {}\nInstalled: {}\nApp id: {}",
+            tray::APP_NAME,
+            env!("CARGO_PKG_VERSION"),
+            build(),
+            words::installed(install()),
+            crate::app::window::APP_ID,
+        );
+        if let Some(daemon) = &self.daemon {
+            text.push_str("\nBackground service: ");
+            text.push_str(daemon);
+        }
+        text
+    }
+
+    fn copy_version(&mut self, cx: &mut Context<'_, Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(self.version_info()));
+        self.copied = true;
+        self.clearing = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(COPIED_FOR).await;
+            let _gone = this.update(cx, |this, cx| {
+                this.copied = false;
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    fn facts(&self, cx: &App) -> impl IntoElement {
+        let mut rows = vec![
+            fact("Build", SharedString::from(build()), cx),
+            fact("Installed", words::installed(install()), cx),
+            fact(
+                "Creator",
+                v_flex().gap_1().child(CREATOR).child(
+                    Button::new("about-creator")
+                        .link()
+                        .label("github.com/psoldunov")
+                        .tip(Tip::code(PROFILE))
+                        .on_click(|_, _, cx| cx.open_url(PROFILE)),
+                ),
+                cx,
+            ),
+            fact("App id", code(crate::app::window::APP_ID, cx), cx),
+        ];
+        rows.extend(self.daemon.as_ref().map(|version| {
+            fact(
+                "Background service",
+                SharedString::from(version.clone()),
+                cx,
+            )
+        }));
+        rows.push(fact("License", "Apache-2.0", cx));
+        group(rows, cx)
+    }
+}
+
+impl Render for AboutPane {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let mut credits: Vec<AnyElement> = BUILT_ON
+            .iter()
+            .map(|(name, license)| fact(*name, *license, cx))
+            .collect();
+        credits.push(fact("Rust crates", CRATE_LICENSES, cx));
+        sections()
+            .text_color(cx.theme().foreground)
+            .child(
+                h_flex()
+                    .px_4()
+                    .gap_4()
+                    .child(img(ICON.clone()).flex_none().size_14())
+                    .child(
+                        v_flex()
+                            .gap_1()
+                            .child(div().text_title().child(tray::APP_NAME))
+                            .child(note(format!("Version {}", env!("CARGO_PKG_VERSION")), cx)),
+                    ),
+            )
+            .child(self.facts(cx))
+            .child(section(
+                "Open source software",
+                None,
+                group(credits, cx),
+                cx,
+            ))
+            .child(
+                h_flex()
+                    .gap_3()
+                    .child(
+                        Button::new("about-copy-version")
+                            .debug_selector(|| "about-copy-version".to_owned())
+                            .dense()
+                            .outline()
+                            .icon(if self.copied {
+                                IconName::Check
+                            } else {
+                                IconName::Copy
+                            })
+                            .label("Copy version info")
+                            .on_click(cx.listener(|this, _, _, cx| this.copy_version(cx))),
+                    )
+                    .children(self.copied.then(|| note("Copied", cx))),
+            )
+    }
+}

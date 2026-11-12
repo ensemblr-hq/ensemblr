@@ -17,6 +17,7 @@
 //! the sidebar's 292 px rather than a second list inside the panel, which
 //! at the 960 px minimum would leave the rows about 450.
 
+mod about;
 mod appearance;
 mod confirm_root;
 mod diagnostics;

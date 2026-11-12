@@ -900,6 +900,27 @@ fn bounds_of(name: &'static str, cx: &mut VisualTestContext) -> gpui::Bounds<gpu
 }
 
 #[gpui::test]
+fn the_timeline_keeps_clear_of_the_composer_after_resizing(cx: &mut TestAppContext) {
+    let app = offline(vec![session(1, SessionState::Idle, 0)], cx);
+    let (_chat, cx) = window(&app, cx);
+    for (width, height) in [(800., 600.), (600., 400.)] {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(height)));
+        for _ in 0..3 {
+            cx.update(|window, cx| {
+                let _drawn = window.draw(cx);
+            });
+            cx.run_until_parked();
+        }
+        let timeline = bounds_of("chat-timeline-viewport", cx);
+        let composer = bounds_of("chat-composer", cx);
+        assert!(
+            composer.top() - timeline.bottom() >= gpui::px(ensemblr_ui::space::STACK),
+            "the scrolling viewport must end above the composer at {width}×{height}"
+        );
+    }
+}
+
+#[gpui::test]
 fn the_strip_keeps_a_gap_before_n_more_and_new_tab_on_the_labels_line(cx: &mut TestAppContext) {
     use ensemblr_ui::tab_strip::{CONTROL, CONTROL_GAP};
     let sessions = (1..=40)

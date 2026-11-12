@@ -290,6 +290,7 @@ impl Render for TimelineView {
         let probe = self.rail.read(cx).probe();
         div()
             .id("timeline")
+            .debug_selector(|| "chat-timeline-viewport".to_owned())
             .key_context(TIMELINE_CONTEXT)
             .role(Role::Log)
             .aria_label(strings::chat::timeline::TIMELINE)

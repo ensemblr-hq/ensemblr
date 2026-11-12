@@ -9,8 +9,8 @@ use ensemblr_core::ProjectId;
 use gpui::{AnyView, App, AppContext as _, Context, Entity, IntoElement, Render, Window};
 
 use super::{
-    appearance, diagnostics, environment, experimental, general, git, harnesses, integrations,
-    models, repo, shortcuts,
+    about, appearance, diagnostics, environment, experimental, general, git, harnesses,
+    integrations, models, repo, shortcuts,
 };
 use crate::model::settings::Pane;
 use crate::state::app::AppState;
@@ -32,6 +32,7 @@ pub(crate) fn build(
     cx: &mut App,
 ) -> AnyView {
     match pane {
+        Pane::About => about::pane(context, window, cx),
         Pane::General => general::pane(context, window, cx),
         Pane::Models => models::pane(context, window, cx),
         Pane::Harnesses => harnesses::pane(context, window, cx),

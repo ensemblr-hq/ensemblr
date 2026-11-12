@@ -44,8 +44,8 @@ use tracing_subscriber::util::SubscriberInitExt as _;
 use tracing_subscriber::{Layer as _, fmt};
 
 use crate::command::{
-    self, About, HideApp, HideOthers, OpenAtLogin as ToggleOpenAtLogin, Quit, ShowAll,
-    ShowMainWindow, StopAllAndQuit,
+    self, HideApp, HideOthers, OpenAtLogin as ToggleOpenAtLogin, Quit, ShowAll, ShowMainWindow,
+    StopAllAndQuit,
 };
 use crate::model::Connection;
 use crate::model::tray::Shown;
@@ -344,7 +344,6 @@ fn app_actions(cx: &mut App) {
         });
     });
     cx.on_action(|_: &ToggleOpenAtLogin, cx| cx.defer(login::toggle));
-    cx.on_action(|_: &About, cx| cx.defer(about));
     cx.on_action(|_: &HideApp, cx| cx.defer(|cx| cx.hide()));
     cx.on_action(|_: &HideOthers, cx| cx.defer(|cx| cx.hide_other_apps()));
     cx.on_action(|_: &ShowAll, cx| cx.defer(|cx| cx.unhide_other_apps()));
@@ -396,31 +395,6 @@ fn running_sessions(cx: &App) -> u32 {
         .running_sessions()
 }
 
-/// Says what Ensemblr is, in the Main window.
-fn about(cx: &mut App) {
-    let Some(main) = show_main(cx) else {
-        return;
-    };
-    say_about(main, cx);
-}
-
-/// Opens About's dialog in `main`, through its untyped handle: the typed
-/// one holds the window's `Root`, which the dialog reads, and panics.
-fn say_about(main: WindowHandle<Root>, cx: &mut App) {
-    let (title, version) = strings::tray::about();
-    let shown = AnyWindowHandle::from(main).update(cx, |_, window, cx| {
-        ensemblr_ui::dialog::open_alert(
-            ensemblr_ui::dialog::Size::Small,
-            window,
-            cx,
-            move |alert, _, _| alert.title(title).description(version.clone()),
-        );
-    });
-    if let Err(error) = shown {
-        tracing::warn!(%error, "couldn't show About");
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -464,34 +438,6 @@ mod tests {
             ])
             .is_err()
         );
-    }
-
-    struct Blank;
-
-    impl gpui::Render for Blank {
-        fn render(
-            &mut self,
-            _: &mut gpui::Window,
-            _: &mut gpui::Context<'_, Self>,
-        ) -> impl gpui::IntoElement {
-            gpui::Empty
-        }
-    }
-
-    #[gpui::test]
-    fn about_opens_its_dialog_in_the_main_window(cx: &mut gpui::TestAppContext) {
-        cx.update(theme::init);
-        let main = cx.add_window(|window, cx| Root::new(cx.new(|_| Blank), window, cx));
-
-        cx.update(|cx| say_about(main, cx));
-        cx.run_until_parked();
-
-        let open = cx.update(|cx| {
-            AnyWindowHandle::from(main).update(cx, |_, window, cx| {
-                gpui_component::WindowExt::has_active_dialog(window, cx)
-            })
-        });
-        assert_eq!(open.ok(), Some(true), "About shows its dialog");
     }
 
     #[test]

@@ -75,6 +75,13 @@ pub(super) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Enti
 /// Settings where it was last, or leaves it when it shows, and brings the
 /// window forward.
 pub(super) fn app_actions(app: &Entity<AppState>, cx: &mut App) {
+    cx.on_action(|_: &crate::command::About, cx| {
+        cx.defer(|cx| {
+            cx.dispatch_action(&OpenSettingsPane {
+                pane: SettingsPane::About,
+            })
+        });
+    });
     let settings = app.clone();
     cx.on_action(move |_: &OpenSettings, cx| {
         let app = settings.clone();

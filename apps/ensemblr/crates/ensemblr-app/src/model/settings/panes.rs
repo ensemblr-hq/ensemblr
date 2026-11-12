@@ -20,7 +20,6 @@ pub(crate) enum GroupId {
     Agents,
     Storage,
     Startup,
-    Version,
     NewSessions,
     Review,
     TextGeneration,
@@ -90,7 +89,6 @@ const GENERAL: &[Group] = &[
     group(GroupId::Updates, &[S::AutomaticUpdates]),
     group(GroupId::Storage, &[]),
     group(GroupId::Startup, &[]),
-    group(GroupId::Version, &[]),
 ];
 
 const MODELS: &[Group] = &[
@@ -195,7 +193,8 @@ pub(crate) const fn groups(pane: Pane) -> &'static [Group] {
         Pane::Integrations => INTEGRATIONS,
         Pane::Diagnostics => DIAGNOSTICS,
         Pane::Experimental => EXPERIMENTAL,
-        Pane::Shortcuts
+        Pane::About
+        | Pane::Shortcuts
         | Pane::RepoEnvironment
         | Pane::RepoSecrets
         | Pane::RepoGit

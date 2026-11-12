@@ -43,6 +43,7 @@ pub(crate) const APPEARANCE_SUBMENU: &str = "Appearance";
 /// palette.
 pub(crate) const fn pane_name(pane: SettingsPane) -> &'static str {
     match pane {
+        SettingsPane::About => "About",
         SettingsPane::General => "General",
         SettingsPane::Models => "Models",
         SettingsPane::Harnesses => "Harnesses",

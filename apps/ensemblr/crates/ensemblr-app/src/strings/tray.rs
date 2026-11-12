@@ -1,6 +1,6 @@
 //! The tray's words: its tooltip, the close-window notice, the quit
 //! notice and dialog, the notification that a Workspace needs the user,
-//! and About (phase 7, Builder C). The tray's items are the commands'
+//! (phase 7, Builder C). The tray's items are the commands'
 //! own labels (`strings::commands::label`).
 
 use ensemblr_core::activity::NeedsYou;
@@ -80,11 +80,6 @@ pub(crate) const STOP_ALL_BODY: &str = "Every agent stops mid-turn, and so does 
 
 /// The button that stops them.
 pub(crate) const STOP_ALL_OK: &str = "Stop and quit";
-
-/// What About says: the app's name and version.
-pub(crate) fn about() -> (&'static str, String) {
-    (APP_NAME, format!("Version {}", env!("CARGO_PKG_VERSION")))
-}
 
 #[cfg(test)]
 mod tests {

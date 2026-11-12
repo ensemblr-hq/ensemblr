@@ -2695,3 +2695,11 @@ Each entry under `### 2026-10-24 HH:MM · Phase 15 (TSC-327)`, in the file's fie
 - **How to undo:** `ensemblr-daemon` project registration, about an hour.
 - **ADR:** none.
 -->
+
+## Title-band mark and About QA (2026-11-12)
+
+- “All screens” includes the welcome screen, onboarding and offline states; hero wordmarks stay as they are (ADR 0166).
+- Concierge-style About means its layout and facts with Ensemblr’s identity and license. Its proprietary dependency and Quit fallback do not carry over; Ensemblr already has its own Quit command.
+- About becomes the home of version details, replacing General’s version section.
+- Linear is disconnected in this Workspace; the phase scope change could only be recorded here.
+- The user asked to skip long heavy compilation and tests. Full gates, snapshots and signoff are deferred; final verification uses formatting, source review and the PR’s non-compiling CI.

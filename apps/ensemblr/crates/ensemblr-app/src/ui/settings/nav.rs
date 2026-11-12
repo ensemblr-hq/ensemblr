@@ -39,6 +39,7 @@ const AVATAR: f32 = 16.;
 pub(super) fn icon(pane: Pane) -> Icon {
     let lucide = shared::svg_icon;
     match pane {
+        Pane::About => Icon::new(IconName::Info),
         Pane::General => Icon::new(IconName::Settings2),
         Pane::Models => Icon::new(IconName::Cpu),
         Pane::Harnesses => Icon::new(IconName::Bot),

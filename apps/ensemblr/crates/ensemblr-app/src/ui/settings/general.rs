@@ -1,6 +1,6 @@
 //! General: the composer, the timeline, the language, notifications,
 //! power, updates, the compute queue, the default Permission mode, the
-//! root directory, open at login, and the version (phase 15 §1.2, Builder
+//! root directory and open at login (phase 15 §1.2, Builder
 //! C).
 
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -9,10 +9,10 @@ use std::path::PathBuf;
 use ensemblr_desktop::login::DecidedBy;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::settings_parts::{fact, group, locked_value, note, section};
+use ensemblr_ui::settings_parts::{group, locked_value, section};
 use gpui::{
-    Action as _, AnyElement, AnyView, App, Context, Entity, FontWeight, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Window, div,
+    Action as _, AnyElement, AnyView, App, Context, Entity, IntoElement, ParentElement as _,
+    Render, Styled as _, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::switch::Switch;
@@ -26,7 +26,7 @@ use crate::command::OpenAtLogin;
 use crate::model::settings::panes::GroupId;
 use crate::model::settings::{Pane, root};
 use crate::state::config::ConfigModel;
-use crate::strings::settings_rows::{self as words, Install};
+use crate::strings::settings_rows as words;
 
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
@@ -49,11 +49,10 @@ impl std::fmt::Debug for GeneralPane {
 
 impl Render for GeneralPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let skip = [GroupId::Storage, GroupId::Startup, GroupId::Version];
+        let skip = [GroupId::Storage, GroupId::Startup];
         let mut sections = self.form.groups(&skip, window, cx);
         sections.push(storage(self.form.config(), cx));
         sections.push(startup(cx));
-        sections.push(version(cx));
         stack(sections)
     }
 }
@@ -143,65 +142,6 @@ fn startup(cx: &App) -> AnyElement {
         words::group(GroupId::Startup),
         None,
         group(vec![row], cx),
-        cx,
-    )
-    .into_any_element()
-}
-
-/// How this program was installed.
-fn install() -> Install {
-    let exe = std::env::current_exe().unwrap_or_default();
-    if std::env::var_os("APPIMAGE").is_some() {
-        Install::AppImage
-    } else if exe.starts_with("/nix/store") {
-        Install::Nix
-    } else if exe.to_string_lossy().contains(".app/Contents/MacOS") {
-        Install::MacApp
-    } else {
-        Install::Source
-    }
-}
-
-/// Version: the version, the build, how it was installed and the licence,
-/// with Copy.
-fn version(cx: &App) -> AnyElement {
-    let version = env!("CARGO_PKG_VERSION");
-    let debug = cfg!(debug_assertions);
-    let kind = install();
-    let line = words::version_line(version, debug, kind);
-    let copy = Button::new("version-copy")
-        .ghost()
-        .dense()
-        .label(words::COPY)
-        .on_click(move |_, window, cx| {
-            crate::state::toast::copy(window.window_handle(), line.clone(), cx);
-        });
-    let facts = gpui_component::v_flex()
-        .py_1()
-        .child(fact(
-            words::VERSION,
-            h_flex()
-                .gap_2()
-                .child(div().font_weight(FontWeight::MEDIUM).child(version))
-                .child(copy),
-            cx,
-        ))
-        .child(fact(
-            words::BUILD,
-            SharedString::from(words::build(debug)),
-            cx,
-        ))
-        .child(fact(
-            words::INSTALLED,
-            SharedString::from(words::installed(kind)),
-            cx,
-        ))
-        .child(fact(words::LICENSE, SharedString::from("Apache-2.0"), cx))
-        .child(div().px_4().pb_2().child(note(words::NOTICES, cx)));
-    section(
-        words::group(GroupId::Version),
-        None,
-        group(vec![facts.into_any_element()], cx),
         cx,
     )
     .into_any_element()

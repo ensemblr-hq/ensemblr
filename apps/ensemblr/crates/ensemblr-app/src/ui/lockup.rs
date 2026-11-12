@@ -1,6 +1,6 @@
 //! Ensemblr's wordmark and its coloured e, from the 2026-11 brand (ADR
-//! 0137), in the theme's colours. The brand never sets the e mark beside
-//! the name, so the welcome screen and onboarding show the wordmark alone.
+//! 0137), in the theme's colours. The title band always shows the e
+//! (ADR 0166); welcome and onboarding heroes show the wordmark alone.
 //! The kit sets the word in a face the app doesn't ship, and the e in three
 //! blues `svg()` can't paint, so both are the kit's renders, one per
 //! display scale, each drawn at exactly its size so no pixel is resampled.
@@ -89,8 +89,7 @@ static MARKS: LazyLock<[Arc<Image>; 6]> = LazyLock::new(|| {
     MARK_SOURCES.map(|bytes| Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec())))
 });
 
-/// The coloured e for this theme and display, [`MARK`] square. Never set
-/// it beside the name "Ensemblr": the caller checks.
+/// The coloured e for this theme and display, [`MARK`] square.
 pub(crate) fn mark(window: &Window, cx: &App) -> AnyElement {
     match MARKS
         .get(mark_source(cx.theme().is_dark(), window.scale_factor()))

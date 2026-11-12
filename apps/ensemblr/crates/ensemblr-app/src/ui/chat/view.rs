@@ -566,12 +566,13 @@ impl ChatTabsView {
             }
             (None, _) => gpui::Empty.into_any_element(),
         };
-        div()
+        v_flex()
             .relative()
             .size_full()
             .pb(px(room))
             .probe("chat-timeline")
-            .child(inside)
+            // Cached content must stay inside the room above the composer.
+            .child(div().relative().flex_1().min_h_0().overflow_hidden().child(inside))
             .into_any_element()
     }
 }
