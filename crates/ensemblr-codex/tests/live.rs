@@ -35,10 +35,13 @@ fn model() -> String {
 #[derive(Default)]
 struct Turn {
     asked: Vec<String>,
+    /// The gate hook's calls: each one's tool, command and call id.
+    gated: Vec<(String, String, Option<String>)>,
+    /// The call id of each permission request.
+    asked_calls: Vec<Option<String>>,
     replayed: Vec<String>,
     inits: usize,
     used: Option<u64>,
-    failed_calls: usize,
     result: Option<TurnResult>,
 }
 
@@ -56,8 +59,22 @@ async fn finish_turn(
             .expect("codex is still running");
         match event {
             Event::Init(_) => turn.inits += 1,
+            Event::ToolGate(request) => {
+                let command = request.input["command"].as_str().unwrap_or_default();
+                turn.gated.push((
+                    request.tool_name.clone(),
+                    command.to_owned(),
+                    request.tool_use_id.clone(),
+                ));
+                let decision = decide(&request);
+                session
+                    .answer_permission(&request.id, decision)
+                    .await
+                    .unwrap();
+            }
             Event::PermissionRequest(request) => {
                 turn.asked.push(request.tool_name.clone());
+                turn.asked_calls.push(request.tool_use_id.clone());
                 let decision = decide(&request);
                 session
                     .answer_permission(&request.id, decision)
@@ -71,16 +88,6 @@ async fn finish_turn(
                     }
                 }
             }
-            Event::User(message) => {
-                turn.failed_calls += message
-                    .message
-                    .content
-                    .iter()
-                    .filter(|block| {
-                        matches!(block, ContentBlock::ToolResult { is_error: true, .. })
-                    })
-                    .count();
-            }
             Event::Assistant(message) => {
                 turn.used = message.context_window_used().or(turn.used);
             }
@@ -91,6 +98,28 @@ async fn finish_turn(
             _ => {}
         }
     }
+}
+
+/// The gate hook saw the one command, naming `file`, before Codex asked,
+/// under the call id its approval request has, so the daemon's Ask first
+/// answer covers both.
+fn gated_first(turn: &Turn, file: &str) {
+    assert_eq!(turn.gated.len(), 1, "{:?}", turn.gated);
+    assert_eq!(turn.gated[0].0, "Bash");
+    assert!(turn.gated[0].1.contains(file), "{:?}", turn.gated);
+    assert_eq!(turn.gated[0].2, turn.asked_calls[0]);
+}
+
+/// Codex asks before a plain `ls` under `approvalPolicy: "untrusted"`, with
+/// the gate hook passing it. Codex 0.167 retired the value in
+/// `config.toml`; the day the app-server drops it too, this fails first.
+async fn ls_still_asks(session: &mut CodexSession) {
+    let listed = "Run the shell command `ls` once, then reply with exactly: listed";
+    session.send_user_message(listed).await.unwrap();
+    let turn = finish_turn(session, |_| PermissionDecision::allow()).await;
+    assert!(!turn.result.unwrap().is_error);
+    let first = turn.asked.first().map(String::as_str);
+    assert_eq!(first, Some("Bash"), "ls didn't ask");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -116,6 +145,7 @@ async fn a_live_thread_runs_an_approved_command_takes_a_refusal_and_resumes_by_i
         model: Some(model()),
         effort: Some(ThinkingLevel::Low),
         append_system_prompt: Some("You run inside Concierge. Keep every answer short.".to_owned()),
+        gate_tool_calls: true,
         ..SpawnSettings::new(directory.path())
     };
 
@@ -145,6 +175,7 @@ async fn a_live_thread_runs_an_approved_command_takes_a_refusal_and_resumes_by_i
                  Then reply with exactly: done";
     session.send_user_message(first).await.unwrap();
     let turn = finish_turn(&mut session, |_| PermissionDecision::allow()).await;
+    gated_first(&turn, "note.txt");
     let result = turn.result.unwrap();
     assert!(!result.is_error, "{result:?}");
     assert_eq!(turn.inits, 1);
@@ -169,8 +200,14 @@ async fn a_live_thread_runs_an_approved_command_takes_a_refusal_and_resumes_by_i
     .await;
     let result = turn.result.unwrap();
     assert!(!result.is_error, "{result:?}");
-    assert_ne!(turn.asked, Vec::<String>::new());
-    assert!(turn.failed_calls > 0);
+    // The gate hook refused it before Codex could ask.
+    assert!(
+        turn.gated
+            .iter()
+            .any(|(_, command, _)| command.contains("ls"))
+    );
+    assert_eq!(turn.asked, Vec::<String>::new());
+    ls_still_asks(&mut session).await;
     let id = session.session_id();
     session.stop().await.unwrap();
 
@@ -193,4 +230,66 @@ async fn a_live_thread_runs_an_approved_command_takes_a_refusal_and_resumes_by_i
         "{result:?}"
     );
     session.stop().await.unwrap();
+}
+
+/// Gives a scratch `CODEX_HOME` the user's sign-in, by a link to it, and a
+/// rule that runs `touch` unasked, as "always allow" in Codex's own
+/// terminal UI writes one.
+fn scratch_home(codex: &Codex) -> tempfile::TempDir {
+    let real = codex.home_directory().map_or_else(
+        || std::path::PathBuf::from(std::env::var_os("HOME").unwrap()).join(".codex"),
+        std::path::PathBuf::from,
+    );
+    let home = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(real.join("auth.json"), home.path().join("auth.json")).unwrap();
+    std::fs::create_dir(home.path().join("rules")).unwrap();
+    std::fs::write(
+        home.path().join("rules/default.rules"),
+        "prefix_rule(pattern = [\"touch\"], decision = \"allow\")\n",
+    )
+    .unwrap();
+    home
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_the_users_codex_rules_allow_still_reaches_the_gate() {
+    if !enabled() {
+        eprintln!("skipped: set CONCIERGE_LIVE_CODEX=1 to run against the installed codex");
+        return;
+    }
+    let codex = Codex::locate().await.expect("codex is installed");
+    let home = scratch_home(&codex);
+    let directory = tempfile::tempdir().unwrap();
+    let settings = SpawnSettings {
+        model: Some(model()),
+        effort: Some(ThinkingLevel::Low),
+        gate_tool_calls: true,
+        environment: vec![("CODEX_HOME".into(), Some(home.path().into()))],
+        ..SpawnSettings::new(directory.path())
+    };
+    let mut session = CodexBackend::new(codex)
+        .start(&settings, SessionStart::new_session())
+        .await
+        .unwrap();
+
+    let ask = "Run exactly this shell command and nothing else: touch x \
+               If it is refused, don't retry; reply with exactly: refused";
+    session.send_user_message(ask).await.unwrap();
+    let turn = finish_turn(&mut session, |_| {
+        PermissionDecision::deny("This workspace is Read only.")
+    })
+    .await;
+    session.stop().await.unwrap();
+
+    eprintln!("gated: {:?}; asked: {:?}", turn.gated, turn.asked);
+    assert!(
+        turn.gated
+            .iter()
+            .any(|(tool, command, _)| tool == "Bash" && command.contains("touch")),
+        "the rule-allowed command never reached the gate: {:?}",
+        turn.gated
+    );
+    assert!(!directory.path().join("x").exists());
+    // The rule kept Codex's own approval request away.
+    assert_eq!(turn.asked, Vec::<String>::new());
 }

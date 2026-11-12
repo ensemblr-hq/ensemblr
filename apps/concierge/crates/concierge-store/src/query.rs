@@ -516,6 +516,21 @@ pub(crate) fn history(
     before: Option<Cursor>,
     limit: usize,
 ) -> Result<HistoryPage, StoreError> {
+    // One read transaction, so the other Accounts' Machines and the events
+    // come from one snapshot: an ingest between them can't let another
+    // Account's own event into the page.
+    let snapshot = connection.unchecked_transaction()?;
+    let page = history_page(&snapshot, task, before, limit)?;
+    snapshot.commit()?;
+    Ok(page)
+}
+
+fn history_page(
+    connection: &Connection,
+    task: TaskId,
+    before: Option<Cursor>,
+    limit: usize,
+) -> Result<HistoryPage, StoreError> {
     let limit = limit.clamp(1, MAX_PAGE);
     // One row past the page says whether an older page exists.
     let fetch = i64::try_from(limit + 1).unwrap_or(i64::MAX);

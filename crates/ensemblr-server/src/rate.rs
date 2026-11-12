@@ -17,6 +17,7 @@ const MAX_KEYS: usize = 100_000;
 const IPV6_CLIENT_PREFIX: u32 = 64;
 
 const MINUTE: i64 = 60_000;
+const DAY: i64 = 24 * 60 * MINUTE;
 
 /// One limit: so many hits per window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -32,6 +33,11 @@ pub(crate) enum Rule {
     SignInsPerAddress,
     /// Sign-ins tried from one IP: 30 per 15 minutes.
     SignInsPerIp,
+    /// Wrong codes tried for one address: 30 per day. Each new code resets
+    /// its own five tries, so without a longer window a patient guesser
+    /// gets about a thousand a day. [`RateLimits::check`] reads it and
+    /// [`RateLimits::count`] adds a wrong code to it.
+    WrongCodesPerAddress,
     /// Requests to remove things for good from one Machine: 60 per 15
     /// minutes. Each takes the database's lock for as long as its scopes.
     RemovalsPerMachine,
@@ -56,6 +62,7 @@ impl Rule {
             | Self::KeyChangesPerMachine => 15 * MINUTE,
             Self::CodesPerIp | Self::CodesOnServer | Self::KeyLookupsPerIp => 60 * MINUTE,
             Self::ReadersPerIp => MINUTE,
+            Self::WrongCodesPerAddress => DAY,
         }
     }
 }
@@ -93,6 +100,18 @@ struct State {
 }
 
 impl State {
+    /// Adds a hit at `now` to `rule`'s window for `key`.
+    fn add(&mut self, rule: Rule, key: &str, now: i64) {
+        if rule == Rule::CodesOnServer {
+            self.server_codes.push_back(now);
+        } else {
+            self.hits
+                .entry((rule, key.to_owned()))
+                .or_default()
+                .push_back(now);
+        }
+    }
+
     /// The window of `rule` for `key`, if it has one yet.
     fn window_mut(&mut self, rule: Rule, key: &str) -> Option<&mut VecDeque<i64>> {
         if rule == Rule::CodesOnServer {
@@ -130,7 +149,7 @@ impl RateLimits {
             Rule::CodesPerIp => 20,
             Rule::CodesOnServer => self.max_codes_per_hour,
             Rule::SignInsPerAddress | Rule::KeyChangesPerMachine => 10,
-            Rule::SignInsPerIp => 30,
+            Rule::SignInsPerIp | Rule::WrongCodesPerAddress => 30,
             Rule::RemovalsPerMachine | Rule::KeyLookupsPerIp => 60,
             Rule::ReadersPerIp => 300,
         }
@@ -169,17 +188,32 @@ impl RateLimits {
             }
         }
         for &(rule, key) in checks {
-            if rule == Rule::CodesOnServer {
-                state.server_codes.push_back(now);
-            } else {
-                state
-                    .hits
-                    .entry((rule, key.to_owned()))
-                    .or_default()
-                    .push_back(now);
-            }
+            state.add(rule, key, now);
         }
         Ok(())
+    }
+
+    /// Whether `rule`'s window for `key` has room, without counting a hit:
+    /// for a rule that counts only some of what it admits. A refusal
+    /// carries how many seconds until there is room.
+    pub(crate) fn check(&self, rule: Rule, key: &str, now: i64) -> Result<(), u32> {
+        let limit = self.limit(rule);
+        let mut state = self.lock();
+        match state.window_mut(rule, key) {
+            Some(seen) => match wait_for_room(seen, rule, limit, now) {
+                0 => Ok(()),
+                wait => Err(seconds(wait)),
+            },
+            None => Ok(()),
+        }
+    }
+
+    /// Counts one hit against `rule` for `key` at `now`, after
+    /// [`RateLimits::check`] let the request through. A key past
+    /// [`MAX_KEYS`] is still counted: the rules `check` reads were admitted
+    /// with ones that bound them.
+    pub(crate) fn count(&self, rule: Rule, key: &str, now: i64) {
+        self.lock().add(rule, key, now);
     }
 
     /// Takes back the hits [`RateLimits::admit`] counted against `checks`
@@ -223,7 +257,7 @@ fn seconds(millis: i64) -> u32 {
 mod tests {
     use std::net::IpAddr;
 
-    use super::{MINUTE, RateLimits, Rule, ip_key};
+    use super::{DAY, MINUTE, RateLimits, Rule, ip_key};
 
     fn ip(text: &str) -> IpAddr {
         text.parse().unwrap()
@@ -316,6 +350,26 @@ mod tests {
         limits
             .admit(&[(Rule::CodesOnServer, "")], 60 * MINUTE)
             .unwrap();
+    }
+
+    #[test]
+    fn wrong_codes_are_checked_without_counting_and_hold_an_address_for_a_day() {
+        let limits = RateLimits::new(200);
+        let rule = Rule::WrongCodesPerAddress;
+        for _ in 0..100 {
+            limits.check(rule, "ada@example.com", 0).unwrap();
+        }
+        for minute in 0..30 {
+            limits.count(rule, "ada@example.com", minute * MINUTE);
+        }
+        let now = 30 * MINUTE;
+        assert_eq!(
+            limits.check(rule, "ada@example.com", now),
+            Err((24 * 60 - 30) * 60),
+            "until the first wrong code is a day old"
+        );
+        limits.check(rule, "bob@example.com", now).unwrap();
+        limits.check(rule, "ada@example.com", DAY).unwrap();
     }
 
     #[test]

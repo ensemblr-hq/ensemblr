@@ -72,14 +72,17 @@ pub(crate) fn control_request(request_id: &str, request: Request) -> String {
         Request::Initialize { gate: false } => json!({"subtype": "initialize"}),
         // The TypeScript Agent SDK's `hooks` option: one matcher with no
         // `matcher` (2.1.310's schema takes a string or nothing, not
-        // null), so it matches every tool. `timeout` is in seconds; Claude
-        // Code lets a call through when a callback fails or times out, so
-        // the gate gets `TOOL_GATE_TIMEOUT` and the daemon answers before.
+        // null), so it matches every tool. `timeout` is in seconds: the
+        // daemon holds a call at most `TOOL_GATE_HOLD`, under it.
+        // `onFailure: "block"` refuses a call whose answer Claude Code can't
+        // use, which it would otherwise let through (ADR 0169); a CLI older
+        // than the field drops it.
         Request::Initialize { gate: true } => json!({
             "subtype": "initialize",
             "hooks": {"PreToolUse": [{
                 "hookCallbackIds": [GATE_CALLBACK],
                 "timeout": TOOL_GATE_TIMEOUT.as_secs(),
+                "onFailure": "block",
             }]},
         }),
         Request::Interrupt => json!({"subtype": "interrupt"}),
@@ -424,6 +427,7 @@ mod tests {
                 "hooks": {"PreToolUse": [{
                     "hookCallbackIds": ["ensemblr-gate"],
                     "timeout": 86_400,
+                    "onFailure": "block",
                 }]},
             })
         );

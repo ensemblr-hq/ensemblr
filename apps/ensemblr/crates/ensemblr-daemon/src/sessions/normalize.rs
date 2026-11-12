@@ -47,6 +47,8 @@ use self::usage::Usage;
 const TODO_WRITE: &str = "TodoWrite";
 /// The stop reason of a model that refused.
 const REFUSAL: &str = "refusal";
+/// The most of one string a stored tool call's input keeps, in bytes.
+const TOOL_INPUT_STRING_MAX: usize = 64 * 1024;
 
 /// What one event makes. The actor applies each in order (phase 6 adds
 /// the last three; the actor takes permission requests, Questions and
@@ -321,6 +323,8 @@ impl Normalizer {
         } else {
             None
         };
+        let mut input = input;
+        cut_input(&mut input);
         let kind = EntryKind::ToolCall { call, tool, input };
         out.push(entry_completing(kind, parent, completes));
         if let Some(kind) = also {
@@ -485,15 +489,41 @@ fn output(content: Value) -> (String, bool) {
             .join("\n"),
         other => other.to_string(),
     };
-    if text.len() <= TOOL_OUTPUT_MAX {
-        return (text, false);
+    let cut = cut_text(&mut text, TOOL_OUTPUT_MAX);
+    (text, cut)
+}
+
+/// Cuts every string in a tool call's input past [`TOOL_INPUT_STRING_MAX`]
+/// bytes and marks it with `…`, so a `Write` of a big generated file can't
+/// make its entry, and the page or view that holds it, too big for a
+/// frame. The rest of the input, its paths and short fields, stays whole.
+// shortcut: bounds each string, not their sum; bound the total if inputs
+// with hundreds of long strings show up.
+fn cut_input(input: &mut Value) {
+    match input {
+        Value::String(text) => {
+            if cut_text(text, TOOL_INPUT_STRING_MAX) {
+                text.push('…');
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(cut_input),
+        Value::Object(fields) => fields.values_mut().for_each(cut_input),
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
     }
-    let end = (0..=TOOL_OUTPUT_MAX)
+}
+
+/// Cuts `text` to at most `max` bytes on a character boundary; whether it
+/// cut anything.
+fn cut_text(text: &mut String, max: usize) -> bool {
+    if text.len() <= max {
+        return false;
+    }
+    let end = (0..=max)
         .rev()
         .find(|&end| text.is_char_boundary(end))
         .unwrap_or(0);
     text.truncate(end);
-    (text, true)
+    true
 }
 
 /// A `TodoWrite` input's tasks, if they read.

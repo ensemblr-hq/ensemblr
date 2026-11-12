@@ -56,6 +56,13 @@ pub(super) async fn start(
 /// The tip of `git`'s Base branch, fetched from its remote just now.
 async fn fetched_base(config: &Config, git: &WorkspaceGit, root: &Path) -> Option<String> {
     let base = git.base.as_ref()?.bare(&git.remote).to_owned();
+    // Only a remote the repository names, as the base refresh checks.
+    if !matches!(
+        cli::remote_url(config, root, &git.remote).await,
+        Ok(Some(_))
+    ) {
+        return None;
+    }
     if let Err(failed) = cli::fetch(config, root, &git.remote, &base, FETCH_TIMEOUT).await {
         tracing::warn!(?failed, %base, "couldn't fetch the base to continue on");
         return None;

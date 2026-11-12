@@ -108,6 +108,19 @@ fn rows() -> Vec<Row> {
         ("Read", json!({"file_path": "a.rs"}), false, [Pass; 5]),
         ("Grep", json!({"pattern": "x"}), false, [Pass; 5]),
         ("LSP", json!({}), false, [Pass; 5]),
+        // A skill's `!` lines run commands as it loads, so it isn't a read.
+        (
+            "Skill",
+            json!({"skill": "release"}),
+            false,
+            [
+                Pass,
+                Refuse(UNVOUCHED),
+                Refuse(UNVOUCHED),
+                Pass,
+                Refuse(UNVOUCHED),
+            ],
+        ),
         ("WebFetch", json!({"url": "https://x"}), false, [Pass; 5]),
         ("TodoWrite", json!({"todos": []}), false, [Pass; 5]),
         (
@@ -421,6 +434,7 @@ fn the_trust_list_clears_only_what_nothing_else_knows_on_its_own_harness() {
         "bash".to_owned(),
         "mcp".to_owned(),
         "Write".to_owned(),
+        "Skill".to_owned(),
     ];
     let claude = Moment {
         plan: true,
@@ -437,9 +451,13 @@ fn the_trust_list_clears_only_what_nothing_else_knows_on_its_own_harness() {
         ..claude
     };
     let none = json!({});
-    let cases: [(&Moment<'_>, &str, Expect); 12] = [
+    let cases: [(&Moment<'_>, &str, Expect); 15] = [
         (&claude, "mcp__docs__search", Pass),
         (&claude, "Workflow", Refuse(UNVOUCHED)),
+        (&claude, "Skill", Pass),
+        (&codex, "Skill", Refuse(UNVOUCHED)),
+        // A Pi extension's tool that only looks like a control tool.
+        (&pi, "ensemblr_sync", Refuse(UNVOUCHED)),
         (&claude, "Write", Refuse(PLAN)),
         (&pi, "web_search", Pass),
         (&pi, "mcp__docs__search", Pass),
@@ -459,6 +477,27 @@ fn the_trust_list_clears_only_what_nothing_else_knows_on_its_own_harness() {
             moment.harness
         );
     }
+}
+
+#[test]
+fn a_bare_name_is_a_control_tool_only_for_an_op_the_control_layer_serves() {
+    assert!(Spelling::Bare.controls("ensemblr_list_tabs"));
+    assert!(Spelling::Bare.controls("ensemblr_send_follow_up"));
+    assert!(!Spelling::Bare.controls("ensemblr_sync"));
+    assert!(!Spelling::Bare.controls("ensemblr_"));
+    assert!(!Spelling::Bare.controls("ensemblr_listTabs"));
+    assert!(Spelling::Mcp.controls("mcp__ensemblr__ensemblr_list_tabs"));
+    assert!(!Spelling::Mcp.controls("ensemblr_list_tabs"));
+    let pi = Moment {
+        harness: HarnessId::Pi,
+        spelling: Spelling::Bare,
+        ..base()
+    };
+    assert_eq!(
+        outcome(&judge(&pi, "ensemblr_sync", &json!({}), false)),
+        Pass,
+        "outside a classifying mode it is an ordinary unknown tool"
+    );
 }
 
 #[test]

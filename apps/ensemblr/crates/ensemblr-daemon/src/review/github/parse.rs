@@ -182,6 +182,7 @@ pub(in crate::review) fn repo(json: &[u8]) -> Option<Repo> {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct RawThread {
+    id: String,
     is_resolved: bool,
     is_outdated: bool,
     path: Option<String>,
@@ -192,15 +193,37 @@ struct RawThread {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 struct RawNodes<T> {
     nodes: Vec<T>,
+    page_info: RawPageInfo,
 }
 
 impl<T> Default for RawNodes<T> {
     fn default() -> Self {
-        Self { nodes: Vec::new() }
+        Self {
+            nodes: Vec::new(),
+            page_info: RawPageInfo::default(),
+        }
     }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct RawPageInfo {
+    has_next_page: bool,
+    end_cursor: Option<String>,
+}
+
+/// A thread whose comments go on past the page its thread came with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::review) struct MoreComments {
+    /// The thread's place in the list [`threads`] reads.
+    pub(in crate::review) at: usize,
+    /// GitHub's node id of the thread.
+    pub(in crate::review) id: String,
+    /// The cursor after its last comment read.
+    pub(in crate::review) after: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -220,16 +243,52 @@ struct RawAuthor {
 
 /// The review threads in `gh api graphql --paginate`'s pages, one JSON
 /// value after another (or one, merged). GitHub's lines are 1-based; a
-/// thread's become 0-based here.
-pub(in crate::review) fn threads(json: &[u8]) -> Option<Vec<GithubThread>> {
+/// thread's become 0-based here. Also the threads whose comments have
+/// another page.
+pub(in crate::review) fn threads(json: &[u8]) -> Option<(Vec<GithubThread>, Vec<MoreComments>)> {
     let mut threads = Vec::new();
+    let mut more = Vec::new();
     for page in serde_json::Deserializer::from_slice(json).into_iter::<serde_json::Value>() {
         let page = page.ok()?;
         let nodes = page.pointer("/data/repository/pullRequest/reviewThreads/nodes")?;
         let raw: Vec<RawThread> = serde_json::from_value(nodes.clone()).ok()?;
-        threads.extend(raw.into_iter().map(thread));
+        for raw in raw {
+            let next = &raw.comments.page_info;
+            if let (true, Some(after)) = (next.has_next_page, &next.end_cursor) {
+                more.push(MoreComments {
+                    at: threads.len(),
+                    id: raw.id.clone(),
+                    after: after.clone(),
+                });
+            }
+            threads.push(thread(raw));
+        }
     }
-    Some(threads)
+    Some((threads, more))
+}
+
+/// The comments in the pages of `gh api graphql --paginate` over one
+/// thread's `node(id:)`.
+pub(in crate::review) fn thread_comments(json: &[u8]) -> Option<Vec<GithubComment>> {
+    let mut comments = Vec::new();
+    for page in serde_json::Deserializer::from_slice(json).into_iter::<serde_json::Value>() {
+        let page = page.ok()?;
+        let nodes = page.pointer("/data/node/comments/nodes")?;
+        let raw: Vec<RawComment> = serde_json::from_value(nodes.clone()).ok()?;
+        comments.extend(raw.into_iter().map(comment));
+    }
+    Some(comments)
+}
+
+fn comment(raw: RawComment) -> GithubComment {
+    GithubComment {
+        login: raw
+            .author
+            .map_or_else(|| "ghost".to_owned(), |author| author.login),
+        body: raw.body,
+        url: raw.url,
+        at: millis(raw.created_at.as_deref()).unwrap_or_default(),
+    }
 }
 
 fn thread(raw: RawThread) -> GithubThread {
@@ -244,19 +303,7 @@ fn thread(raw: RawThread) -> GithubThread {
         },
         resolved: raw.is_resolved,
         outdated: raw.is_outdated,
-        comments: raw
-            .comments
-            .nodes
-            .into_iter()
-            .map(|comment| GithubComment {
-                login: comment
-                    .author
-                    .map_or_else(|| "ghost".to_owned(), |author| author.login),
-                body: comment.body,
-                url: comment.url,
-                at: millis(comment.created_at.as_deref()).unwrap_or_default(),
-            })
-            .collect(),
+        comments: raw.comments.nodes.into_iter().map(comment).collect(),
     }
 }
 

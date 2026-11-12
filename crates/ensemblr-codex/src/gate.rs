@@ -1,0 +1,340 @@
+//! Codex's `PreToolUse` hook, which asks the caller about every command
+//! before Codex's own rules decide it ([`SpawnSettings::gate_tool_calls`],
+//! ADR 0169).
+//!
+//! Codex asks over the app-server only about commands its rules leave
+//! open: one the user's `~/.codex/rules` allow runs unasked. Its hooks run
+//! before those rules, but only as programs, so the thread gets one small
+//! `sh` script and the session a private directory to talk to it through:
+//!
+//! 1. The script makes `c.XXXXXX/` in the directory, with a FIFO `a` in
+//!    it, writes the hook's input to `c.XXXXXX/r` and that directory's
+//!    path, one line, to the directory's FIFO `q`, which the session reads.
+//! 2. The session hands the call on as [`Event::ToolGate`] and writes its
+//!    answer to `a`: `allow`, or the hook's deny as one line of JSON.
+//! 3. The script prints a deny and exits 0, exits 0 on `allow`, and exits
+//!    2, which blocks the call, on anything else.
+//!
+//! Codex runs a hook only once it is trusted, by a hash of its definition
+//! (`hooks.state`); the thread's own config carries that hash, and the
+//! start checks with `hooks/list` that Codex agrees, so a hook Codex skips
+//! fails the start instead of letting every command through. Codex lets a
+//! call run when its hook times out, so the hook's timeout is
+//! [`TOOL_GATE_TIMEOUT`], which the caller answers well within.
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::fs::Permissions;
+use std::io::{self, ErrorKind};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use ensemblr_harness::{
+    Event, PermissionDecision, PermissionRequest, PermissionRequestId, TOOL_GATE_TIMEOUT,
+};
+use nix::errno::Errno;
+use nix::sys::stat::Mode;
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::unix::pipe;
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use tokio::time::{self, Instant};
+
+/// The FIFO the script posts each call's directory to.
+const QUEUE: &str = "q";
+/// Each call's FIFO for the answer, in its own directory.
+const ANSWER: &str = "a";
+/// Each call's hook input, in its own directory.
+const REQUEST: &str = "r";
+/// What each call's directory is named after.
+const CALL_PREFIX: &str = "c.";
+/// The answer that lets a call go on to Codex's own rules.
+const ALLOW: &str = "allow";
+/// The tools the hook asks about: shell commands, the only calls a user's
+/// Codex rules can let through unasked.
+const MATCHER: &str = "Bash";
+/// The largest hook input read; a bigger one is refused.
+const MAX_REQUEST: u64 = 16 * 1024 * 1024;
+/// How long an answer waits for the script to open its FIFO.
+const ANSWER_WAIT: Duration = Duration::from_secs(30);
+/// The key Codex keeps the hook's trust under: the first handler of the
+/// first `PreToolUse` group of the session's own config layer.
+pub(crate) const HOOK_KEY: &str = "/<session-flags>/config.toml:pre_tool_use:0:0";
+
+/// The script, `$1` being the session's directory. No `'`, `\\` or `\'`
+/// in it, so it passes through any login shell, fish's too, in single
+/// quotes. `printf`, as `dash`'s `echo` would expand the JSON's escapes.
+const SCRIPT: &str = r#"d="$1"; c=$(mktemp -d "$d/c.XXXXXX") || exit 2; mkfifo "$c/a" && cat > "$c/r" && printf "%s\n" "$c" > "$d/q" || exit 2; a=$(cat "$c/a"); case "$a" in allow) exit 0 ;; "{"*) printf "%s\n" "$a"; exit 0 ;; esac; echo "Ensemblr could not judge this call." >&2; exit 2"#;
+
+/// One session's end of the hook.
+#[derive(Debug)]
+pub(crate) struct Relay {
+    directory: tempfile::TempDir,
+    calls: mpsc::UnboundedReceiver<Call>,
+    reader: JoinHandle<()>,
+    /// Each call handed on and not answered yet, by its request's id.
+    open: HashMap<PermissionRequestId, PathBuf>,
+    next_id: u64,
+}
+
+/// One call the hook asks about.
+#[derive(Debug)]
+struct Call {
+    directory: PathBuf,
+    input: Value,
+}
+
+impl Relay {
+    /// Makes the session's directory and starts reading it.
+    pub(crate) fn open() -> io::Result<Self> {
+        let directory = tempfile::Builder::new()
+            .prefix("ensemblr-codex-gate-")
+            .permissions(Permissions::from_mode(0o700))
+            .tempdir()?;
+        let path = directory.path();
+        let usable = path
+            .to_str()
+            .is_some_and(|path| !path.contains(['\'', '\\', '\n']));
+        if !usable {
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "the gate's directory can't be quoted for a shell",
+            ));
+        }
+        let queue = path.join(QUEUE);
+        nix::unistd::mkfifo(&queue, Mode::S_IRUSR | Mode::S_IWUSR)?;
+        let receiver = pipe::OpenOptions::new().open_receiver(&queue)?;
+        // Held open, so the queue never reads as ended between calls.
+        let keep_open = pipe::OpenOptions::new().open_sender(&queue)?;
+        let (sender, calls) = mpsc::unbounded_channel();
+        let reader = tokio::spawn(read_queue(receiver, keep_open, path.to_owned(), sender));
+        Ok(Self {
+            directory,
+            calls,
+            reader,
+            open: HashMap::new(),
+            next_id: 0,
+        })
+    }
+
+    /// The thread's `hooks` table: the hook, enabled and trusted.
+    pub(crate) fn thread_config(&self) -> Value {
+        let handler = json!({
+            "async": false,
+            "command": self.command(),
+            "timeout": TOOL_GATE_TIMEOUT.as_secs(),
+            "type": "command",
+        });
+        let trusted = trust_hash(&handler);
+        json!({
+            "PreToolUse": [{"matcher": MATCHER, "hooks": [handler]}],
+            "state": {HOOK_KEY: {"enabled": true, "trusted_hash": trusted}},
+        })
+    }
+
+    /// The hook's command line, for Codex's `$SHELL -lc`.
+    fn command(&self) -> String {
+        format!(
+            "/bin/sh -c '{SCRIPT}' ensemblr-gate '{}'",
+            self.directory.path().display()
+        )
+    }
+
+    /// The next call, as the event the caller answers. Cancel safe.
+    pub(crate) async fn next_event(&mut self) -> Event {
+        let Some(call) = self.calls.recv().await else {
+            // The reader ended; calls then fail in the script, never here.
+            return std::future::pending().await;
+        };
+        self.next_id += 1;
+        let id = PermissionRequestId::new(format!("gate-{}", self.next_id));
+        self.open.insert(id.clone(), call.directory);
+        Event::ToolGate(request(id, &call.input))
+    }
+
+    /// Answers `id` when it is one of the hook's calls; `false` when it
+    /// isn't, so it goes to Codex.
+    pub(crate) fn answer(
+        &mut self,
+        id: &PermissionRequestId,
+        decision: &PermissionDecision,
+    ) -> bool {
+        let Some(directory) = self.open.remove(id) else {
+            return false;
+        };
+        tokio::spawn(reply(directory, answer_line(decision)));
+        true
+    }
+}
+
+impl Drop for Relay {
+    fn drop(&mut self) {
+        self.reader.abort();
+    }
+}
+
+/// The permission request for a call's hook input.
+fn request(id: PermissionRequestId, input: &Value) -> PermissionRequest {
+    let text = |key: &str| input.get(key).and_then(Value::as_str).map(str::to_owned);
+    PermissionRequest {
+        id,
+        tool_name: text("tool_name").unwrap_or_else(|| MATCHER.to_owned()),
+        input: input.get("tool_input").cloned().unwrap_or(Value::Null),
+        tool_use_id: text("tool_use_id"),
+        display_name: None,
+        description: None,
+        decision_reason: None,
+        blocked_path: None,
+        agent_id: None,
+        extra: Map::new(),
+    }
+}
+
+/// What the script reads for `decision`. The hook can't change a
+/// command, so an allow's new input is dropped.
+fn answer_line(decision: &PermissionDecision) -> String {
+    match decision {
+        PermissionDecision::Allow { .. } => ALLOW.to_owned(),
+        PermissionDecision::Deny { message, .. } => json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": message,
+            }
+        })
+        .to_string(),
+    }
+}
+
+/// Codex's trust hash of the hook: SHA-256 of its definition as JSON with
+/// sorted keys (`codex-rs/hooks`' `hook_hash`, Codex 0.167).
+fn trust_hash(handler: &Value) -> String {
+    // serde_json's map sorts its keys, so this is Codex's canonical form.
+    let identity = json!({"event_name": "pre_tool_use", "hooks": [handler], "matcher": MATCHER});
+    let digest = Sha256::digest(identity.to_string().as_bytes());
+    digest
+        .iter()
+        .fold(String::from("sha256:"), |mut hash, byte| {
+            let _ = write!(hash, "{byte:02x}");
+            hash
+        })
+}
+
+/// Whether `hooks/list`'s answer has the hook enabled and trusted.
+pub(crate) fn is_trusted(answer: &Value) -> bool {
+    answer
+        .get("data")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.get("hooks").and_then(Value::as_array))
+        .flatten()
+        .any(|hook| {
+            hook.get("key").and_then(Value::as_str) == Some(HOOK_KEY)
+                && hook.get("enabled").and_then(Value::as_bool) == Some(true)
+                && hook.get("trustStatus").and_then(Value::as_str) == Some("trusted")
+        })
+}
+
+/// Reads the queue for as long as the session lasts.
+async fn read_queue(
+    receiver: pipe::Receiver,
+    _keep_open: pipe::Sender,
+    directory: PathBuf,
+    calls: mpsc::UnboundedSender<Call>,
+) {
+    let mut lines = BufReader::new(receiver).lines();
+    loop {
+        let line = match lines.next_line().await {
+            Ok(Some(line)) => line,
+            Ok(None) => break,
+            Err(error) => {
+                tracing::warn!(%error, "couldn't read Codex's gate hook; its calls fail");
+                break;
+            }
+        };
+        let Some(call) = call_directory(&directory, &line) else {
+            tracing::warn!("skipping a gate call from outside its directory");
+            continue;
+        };
+        match read_request(&call).await {
+            Ok(input) => {
+                let call = Call {
+                    directory: call,
+                    input,
+                };
+                if calls.send(call).is_err() {
+                    break;
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, "refusing a gate call that can't be read");
+                let refusal = PermissionDecision::deny("Ensemblr couldn't read this call.");
+                tokio::spawn(reply(call, answer_line(&refusal)));
+            }
+        }
+    }
+    // With nobody reading the queue, a call would wait on it until Codex's
+    // timeout lets it through; without the directory the script exits 2.
+    if let Err(error) = tokio::fs::remove_dir_all(&directory).await {
+        tracing::debug!(%error, "couldn't remove the gate's directory");
+    }
+}
+
+/// The call directory a queue line names, when it is one of `directory`'s.
+fn call_directory(directory: &Path, line: &str) -> Option<PathBuf> {
+    let path = PathBuf::from(line.trim_end());
+    let named = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with(CALL_PREFIX) && name.len() > CALL_PREFIX.len());
+    (named && path.parent() == Some(directory)).then_some(path)
+}
+
+async fn read_request(call: &Path) -> io::Result<Value> {
+    let path = call.join(REQUEST);
+    if tokio::fs::metadata(&path).await?.len() > MAX_REQUEST {
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "the hook's input is too big",
+        ));
+    }
+    let bytes = tokio::fs::read(&path).await?;
+    serde_json::from_slice(&bytes).map_err(io::Error::from)
+}
+
+/// Writes `line` to the call's answer FIFO, then removes the call.
+async fn reply(call: PathBuf, line: String) {
+    let fifo = call.join(ANSWER);
+    let deadline = Instant::now() + ANSWER_WAIT;
+    // The script opens the FIFO right after posting the call.
+    let sender = loop {
+        match pipe::OpenOptions::new().open_sender(&fifo) {
+            Ok(sender) => break Some(sender),
+            Err(error)
+                if error.raw_os_error() == Some(Errno::ENXIO as i32)
+                    && Instant::now() < deadline =>
+            {
+                time::sleep(Duration::from_millis(10)).await;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "couldn't answer Codex's gate hook; it refuses the call");
+                break None;
+            }
+        }
+    };
+    if let Some(mut sender) = sender
+        && let Err(error) = sender.write_all(format!("{line}\n").as_bytes()).await
+    {
+        tracing::warn!(%error, "couldn't answer Codex's gate hook; it refuses the call");
+    }
+    if let Err(error) = tokio::fs::remove_dir_all(&call).await {
+        tracing::debug!(%error, "couldn't remove a gate call's directory");
+    }
+}
+
+#[cfg(test)]
+mod tests;

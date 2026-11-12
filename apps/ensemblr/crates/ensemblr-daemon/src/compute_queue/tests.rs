@@ -196,6 +196,43 @@ async fn the_panel_hears_every_job_after_a_change() {
     shared.close();
 }
 
+#[tokio::test]
+async fn a_panel_whose_client_was_behind_hears_the_last_change_once_it_catches_up() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let (frames, mut sent) = mpsc::channel(1);
+    let blocking = ServerFrame::Update {
+        subscription: RequestId(9),
+        update: Update::HarnessesChanged {
+            harnesses: Vec::new(),
+        },
+    };
+    frames.try_send(blocking).unwrap();
+    let subscriber = Subscriber::new(RequestId(4), Outbox::new(ConnectionId(1), frames));
+    let _opened = subscribe(&shared, subscriber);
+
+    queue(&shared, top.path(), 1, None, "true");
+    super::changed(&shared);
+    tokio::time::sleep(crate::hub::FRAME * 3).await;
+    assert!(
+        sent.try_recv().is_ok(),
+        "the frame that filled the queue is read"
+    );
+
+    let frame = timeout(PATIENCE, sent.recv()).await.unwrap().unwrap();
+    assert!(
+        matches!(
+            frame,
+            ServerFrame::Update {
+                update: Update::Agent(AgentUpdate::QueueChanged { .. }),
+                ..
+            }
+        ),
+        "{frame:?}"
+    );
+    shared.close();
+}
+
 #[test]
 fn the_heavy_verdict_is_on_now_that_run_queued_is_served() {
     assert!(Queue::default().ops_served());

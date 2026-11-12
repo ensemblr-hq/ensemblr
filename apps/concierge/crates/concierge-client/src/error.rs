@@ -2,6 +2,7 @@
 
 use std::io;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use concierge_protocol::frame::FrameError;
 use concierge_protocol::{Failure, SocketPathError};
@@ -35,6 +36,14 @@ pub enum ClientError {
     /// The connection dropped while the call was in flight.
     #[error("lost the connection to the Concierge daemon")]
     Disconnected,
+    /// The daemon kept the connection open but didn't answer in time. Not
+    /// transient: it may still carry the request out, so sending it again
+    /// could do it twice.
+    #[error("the Concierge daemon didn't answer within {} seconds", after.as_secs())]
+    TimedOut {
+        /// How long the call waited.
+        after: Duration,
+    },
     /// A message couldn't be read or written.
     #[error(transparent)]
     Protocol(#[from] FrameError),

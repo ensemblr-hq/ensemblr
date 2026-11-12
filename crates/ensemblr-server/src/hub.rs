@@ -8,6 +8,15 @@ use ensemblr_base::MachineId;
 use ensemblr_sync::wire::Push;
 use tokio::sync::{mpsc, watch};
 
+/// The most push sockets one Machine keeps open. A daemon needs one; a
+/// few more cover a restart whose old socket hasn't closed yet. Joining
+/// past it drops the oldest.
+pub(crate) const MAX_SOCKETS_PER_MACHINE: usize = 4;
+/// How many messages wait for one socket. A push only says "go ask", so a
+/// socket this far behind loses nothing its Machine won't pull when it
+/// connects again: it is dropped.
+pub(crate) const QUEUE: usize = 64;
+
 /// What the hub tells a socket.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Command {
@@ -22,7 +31,7 @@ pub(crate) enum Command {
 #[derive(Debug)]
 struct Socket {
     id: u64,
-    commands: mpsc::UnboundedSender<Command>,
+    commands: mpsc::Sender<Command>,
 }
 
 /// Every open push socket, by Machine, and the signal that the server is
@@ -46,16 +55,18 @@ impl Default for Hub {
 
 impl Hub {
     /// Adds a socket for `machine`. It hears its commands on the receiver
-    /// and leaves with [`Hub::leave`] under the id.
-    pub(crate) fn join(&self, machine: MachineId) -> (u64, mpsc::UnboundedReceiver<Command>) {
+    /// and leaves with [`Hub::leave`] under the id. A socket the hub drops,
+    /// the oldest past [`MAX_SOCKETS_PER_MACHINE`] or one whose queue
+    /// filled, finds its receiver closed.
+    pub(crate) fn join(&self, machine: MachineId) -> (u64, mpsc::Receiver<Command>) {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let (commands, receiver) = mpsc::unbounded_channel();
-        self.sockets
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry(machine)
-            .or_default()
-            .push(Socket { id, commands });
+        let (commands, receiver) = mpsc::channel(QUEUE);
+        let mut sockets = self.sockets.lock().unwrap_or_else(PoisonError::into_inner);
+        let open = sockets.entry(machine).or_default();
+        if open.len() >= MAX_SOCKETS_PER_MACHINE {
+            open.remove(0);
+        }
+        open.push(Socket { id, commands });
         (id, receiver)
     }
 
@@ -79,23 +90,34 @@ impl Hub {
             .remove(&machine)
             .unwrap_or_default();
         for socket in open {
-            // A socket that already closed has nobody left to tell.
-            let _ = socket.commands.send(Command::SignedOut);
+            // A socket that already closed has nobody left to tell, and one
+            // too far behind to hear it ends anyway as its sender drops.
+            let _ = socket.commands.try_send(Command::SignedOut);
         }
     }
 
     /// Pushes `message` down every open socket of each of `machines`. A
-    /// Machine with no socket open hears of it when it next asks.
+    /// Machine with no socket open hears of it when it next asks, and so
+    /// does one whose socket fell [`QUEUE`] messages behind: that socket is
+    /// dropped.
     pub(crate) fn push(&self, machines: &[MachineId], message: &Push) {
         let Ok(text) = serde_json::to_string(message) else {
             return;
         };
         let text: Arc<str> = text.into();
-        let sockets = self.sockets.lock().unwrap_or_else(PoisonError::into_inner);
-        for open in machines.iter().filter_map(|machine| sockets.get(machine)) {
-            for socket in open {
-                // A socket that already closed has nobody left to tell.
-                let _ = socket.commands.send(Command::Push(Arc::clone(&text)));
+        let mut sockets = self.sockets.lock().unwrap_or_else(PoisonError::into_inner);
+        for machine in machines {
+            let Some(open) = sockets.get_mut(machine) else {
+                continue;
+            };
+            open.retain(|socket| {
+                socket
+                    .commands
+                    .try_send(Command::Push(Arc::clone(&text)))
+                    .is_ok()
+            });
+            if open.is_empty() {
+                sockets.remove(machine);
             }
         }
     }
@@ -118,7 +140,7 @@ mod tests {
 
     use ensemblr_sync::wire::Push;
 
-    use super::{Command, Hub};
+    use super::{Command, Hub, MAX_SOCKETS_PER_MACHINE, QUEUE};
 
     #[test]
     fn signing_out_reaches_every_socket_of_that_machine_only() {
@@ -148,6 +170,41 @@ mod tests {
         assert_eq!(first.try_recv(), Ok(events.clone()));
         assert_eq!(second.try_recv(), Ok(events));
         assert!(third.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_socket_that_falls_a_queue_behind_is_dropped_and_its_receiver_ends() {
+        let hub = Hub::default();
+        let machine = MachineId::from_uuid(Uuid::from_u128(1));
+        let (_, mut stuck) = hub.join(machine);
+        for _ in 0..10_000 {
+            hub.push(&[machine], &Push::Events);
+        }
+        let mut waiting = 0;
+        while let Ok(command) = stuck.try_recv() {
+            assert!(matches!(command, Command::Push(_)));
+            waiting += 1;
+        }
+        assert_eq!(waiting, QUEUE, "no more than a queue waits");
+        assert!(stuck.is_closed(), "the hub let go of the socket");
+        // A socket that joins after is heard as usual.
+        let (_, mut fresh) = hub.join(machine);
+        hub.push(&[machine], &Push::Events);
+        assert!(fresh.try_recv().is_ok());
+    }
+
+    #[test]
+    fn a_machine_keeps_its_newest_sockets_and_the_oldest_past_the_cap_is_dropped() {
+        let hub = Hub::default();
+        let machine = MachineId::from_uuid(Uuid::from_u128(1));
+        let mut receivers: Vec<_> = (0..=MAX_SOCKETS_PER_MACHINE)
+            .map(|_| hub.join(machine).1)
+            .collect();
+        assert!(receivers[0].is_closed(), "the oldest was dropped");
+        hub.push(&[machine], &Push::Events);
+        for receiver in &mut receivers[1..] {
+            assert!(receiver.try_recv().is_ok());
+        }
     }
 
     #[test]

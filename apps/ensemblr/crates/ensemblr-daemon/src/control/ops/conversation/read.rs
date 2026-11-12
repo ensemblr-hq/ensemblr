@@ -22,6 +22,7 @@ use ensemblr_protocol::{ContextUsage, Request, Response, SessionState, TimelineP
 use serde_json::{Value, json};
 
 use super::scope::{self, Caller, not_found, tool};
+use crate::integrations::secrets;
 use crate::sessions;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -370,7 +371,7 @@ pub(super) async fn last_turn(shared: &Arc<Shared>, session: SessionId) -> Strin
         }
     }
     texts.reverse();
-    texts.join("\n\n")
+    secrets::redact_text(shared, None, &texts.join("\n\n")).0
 }
 
 /// One page of `session`'s timeline, through phase 6's `ReadTimeline`.
@@ -416,7 +417,8 @@ pub(super) async fn conversation(
             .and_then(|page| page.entries.into_iter().next())
             .filter(|entry| entry.seq.0 == ordinal)
             .ok_or_else(|| missing(origin, ordinal))?;
-        let (entry, cut) = fit::strings(shown(&entry), MAX_AGENT_PAYLOAD_CHARS);
+        let hidden = secrets::pairs(shared, None);
+        let (entry, cut) = fit::strings(shown(&hidden, &entry), MAX_AGENT_PAYLOAD_CHARS);
         return Ok(json!({ "entries": [entry], "truncated": cut }));
     }
     let from = args.from_ordinal.unwrap_or(1);
@@ -425,11 +427,12 @@ pub(super) async fn conversation(
         return Err(missing(origin, from));
     };
     let mut cut = false;
+    let hidden = secrets::pairs(shared, None);
     let entries: Vec<(u64, Value)> = page
         .entries
         .iter()
         .map(|entry| {
-            let (shown, trimmed) = fit::strings(shown(entry), FIELD_CHARS);
+            let (shown, trimmed) = fit::strings(shown(&hidden, entry), FIELD_CHARS);
             cut |= trimmed;
             (entry.seq.0, shown)
         })
@@ -459,9 +462,11 @@ fn missing(origin: &Origin, ordinal: u64) -> Envelope {
 }
 
 /// An entry as `read_conversation` shows it: its kind's fields, with its
-/// ordinal and turn.
-fn shown(entry: &TimelineEntry) -> Value {
-    let mut shown = serde_json::to_value(&entry.kind).unwrap_or_else(|_| json!({}));
+/// ordinal and turn, and every one of `hidden` (every live token and every
+/// Workspace's secrets, which a tool's output may hold) redacted.
+fn shown(hidden: &[(String, Vec<u8>)], entry: &TimelineEntry) -> Value {
+    let kind = serde_json::to_value(&entry.kind).unwrap_or_else(|_| json!({}));
+    let mut shown = redacted(hidden, kind);
     if let Some(fields) = shown.as_object_mut() {
         fields.insert("ordinal".to_owned(), json!(entry.seq.0));
         fields.insert("turn".to_owned(), json!(entry.turn));
@@ -470,6 +475,22 @@ fn shown(entry: &TimelineEntry) -> Value {
         }
     }
     shown
+}
+
+/// `value` with every one of `hidden` replaced in each of its strings.
+fn redacted(hidden: &[(String, Vec<u8>)], value: Value) -> Value {
+    match value {
+        Value::String(text) => Value::String(secrets::redact_with(hidden, &text).0),
+        Value::Array(items) => items
+            .into_iter()
+            .map(|item| redacted(hidden, item))
+            .collect(),
+        Value::Object(fields) => fields
+            .into_iter()
+            .map(|(key, field)| (key, redacted(hidden, field)))
+            .collect(),
+        other => other,
+    }
 }
 
 /// How many entries `session` has, and the first and last ordinals.

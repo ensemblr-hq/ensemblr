@@ -205,12 +205,6 @@ impl Row {
         self
     }
 
-    /// Whether it destroys something.
-    #[must_use]
-    pub const fn is_danger(&self) -> bool {
-        self.danger
-    }
-
     /// Its label.
     #[must_use]
     pub fn label(&self) -> &SharedString {

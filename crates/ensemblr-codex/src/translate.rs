@@ -37,6 +37,8 @@ mod skill_tests;
 mod steering_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod turn_end_tests;
 
 use std::collections::HashMap;
 use std::mem;
@@ -501,6 +503,8 @@ impl Translator {
         let turn = params.get("turn").unwrap_or(&Value::Null);
         let status = text(turn.get("status"));
         self.close_open("The turn ended before this call finished.", out);
+        // A change the turn left unfinished never completes.
+        self.file_calls.clear();
         let error = turn
             .get("error")
             .filter(|error| !error.is_null())

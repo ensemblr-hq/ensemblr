@@ -123,7 +123,7 @@ async fn archiving_keeps_the_work_and_restoring_puts_it_back_unstaged() {
 }
 
 #[tokio::test]
-async fn deleting_the_branch_on_archive_spares_an_adopted_one() {
+async fn deleting_the_branch_on_archive_keeps_its_work_and_spares_an_adopted_one() {
     let fixture = Fixture::new();
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await;
@@ -152,6 +152,12 @@ async fn deleting_the_branch_on_archive_spares_an_adopted_one() {
     )
     .await
     .unwrap();
+    let cut_worktree = fixture.worktree(&cut);
+    fs::write(cut_worktree.join("unpushed.txt"), "committed\n").unwrap();
+    git_out(&cut_worktree, &["add", "unpushed.txt"]);
+    git_out(&cut_worktree, &["commit", "-qm", "unpushed"]);
+    let unpushed = git_out(&cut_worktree, &["rev-parse", "HEAD"]);
+    fs::write(cut_worktree.join("README.md"), "unsaved\n").unwrap();
 
     let (_, cut_notices) = archive(&daemon, cut.id).await.unwrap();
     let (_, adopted_notices) = archive(&daemon, adopted.id).await.unwrap();
@@ -165,14 +171,15 @@ async fn deleting_the_branch_on_archive_spares_an_adopted_one() {
             &format!("refs/heads/{}", cut.branch)
         ]
     ));
-    assert!(!git_ok(
-        &fixture.root,
-        &[
-            "rev-parse",
-            "--verify",
-            &format!("refs/ensemblr/archived/{}", cut.id)
-        ]
-    ));
+    // The snapshot is kept even so: it alone still reaches the unpushed
+    // commit and the unsaved edit (ADR 0173).
+    assert_eq!(
+        git_out(
+            &fixture.root,
+            &["rev-parse", &format!("refs/ensemblr/archived/{}^", cut.id)]
+        ),
+        unpushed
+    );
     assert_eq!(
         adopted_notices,
         [Notice::BranchKept {
@@ -191,6 +198,20 @@ async fn deleting_the_branch_on_archive_spares_an_adopted_one() {
             &format!("refs/ensemblr/archived/{}", adopted.id)
         ]
     ));
+
+    let restored = daemon
+        .request(Request::RestoreWorkspace { workspace: cut.id })
+        .await;
+
+    let Ok(Response::Workspace { notices, .. }) = restored else {
+        panic!("{restored:?}");
+    };
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(git_out(&cut_worktree, &["rev-parse", "HEAD"]), unpushed);
+    assert_eq!(
+        git_out(&cut_worktree, &["status", "--porcelain"]),
+        "M README.md"
+    );
     daemon.close();
 }
 
@@ -435,5 +456,67 @@ async fn a_live_workspace_whose_worktree_went_missing_comes_back_from_its_branch
     );
     assert!(worktree.join(".git").exists());
     assert_eq!(list(&daemon, false).await[0].state, WorkState::Ready);
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_snapshot_restore_couldnt_apply_survives_the_next_archive_until_delete() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+    let (summary, _) = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::DefaultBranch),
+    )
+    .await
+    .unwrap();
+    let worktree = fixture.worktree(&summary);
+    fs::write(worktree.join("README.md"), "first archive\n").unwrap();
+    archive(&daemon, summary.id).await.unwrap();
+    let archived = format!("refs/ensemblr/archived/{}", summary.id);
+    let first = git_out(&fixture.root, &["rev-parse", &archived]);
+    // The branch moves on while archived, from the root checkout.
+    let branch = format!("refs/heads/{}", summary.branch);
+    let tree = git_out(&fixture.root, &["rev-parse", &format!("{branch}^{{tree}}")]);
+    let moved = git_out(
+        &fixture.root,
+        &["commit-tree", &tree, "-p", &branch, "-m", "moved on"],
+    );
+    git_out(&fixture.root, &["update-ref", &branch, &moved]);
+
+    let restored = daemon
+        .request(Request::RestoreWorkspace {
+            workspace: summary.id,
+        })
+        .await;
+    let Ok(Response::Workspace { notices, .. }) = restored else {
+        panic!("{restored:?}");
+    };
+    assert_eq!(notices, [Notice::ArchivedChangesNotApplied]);
+    archive(&daemon, summary.id).await.unwrap();
+
+    let unapplied = format!("refs/ensemblr/unapplied/{}-", summary.id);
+    let aside = git_out(
+        &fixture.root,
+        &[
+            "for-each-ref",
+            "--format=%(objectname)",
+            &format!("{unapplied}*"),
+        ],
+    );
+    assert_eq!(aside, first);
+    assert_ne!(git_out(&fixture.root, &["rev-parse", &archived]), first);
+
+    let deleted = daemon
+        .request(Request::DeleteWorkspace {
+            workspace: summary.id,
+        })
+        .await;
+
+    assert_eq!(deleted, Ok(Response::Done));
+    assert_eq!(
+        git_out(&fixture.root, &["for-each-ref", &format!("{unapplied}*")]),
+        ""
+    );
     daemon.close();
 }

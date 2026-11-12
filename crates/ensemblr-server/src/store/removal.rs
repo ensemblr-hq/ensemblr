@@ -195,12 +195,22 @@ fn remove_scope(
 }
 
 /// Turns the events `condition` selects, which takes `values` as `?1`...,
-/// into tombstones: no payload, no blobs, no invitation and no keys.
+/// into tombstones: no payload, no blobs, no invitation and no keys. Their
+/// payloads no longer count against their Accounts' limits.
 fn tombstone_events(
     transaction: &Transaction<'_>,
     condition: &str,
     values: &[&str],
 ) -> Result<(), StoreError> {
+    transaction.execute(
+        &format!(
+            "UPDATE event_heads SET bytes = max(0, event_heads.bytes - freed.payloads)
+             FROM (SELECT account, machine, SUM(length(payload)) AS payloads FROM events
+                   WHERE ({condition}) AND tombstoned = 0 GROUP BY account, machine) AS freed
+             WHERE event_heads.account = freed.account AND event_heads.machine = freed.machine"
+        ),
+        params_from_iter(values),
+    )?;
     transaction.execute(
         &format!(
             "DELETE FROM event_blobs

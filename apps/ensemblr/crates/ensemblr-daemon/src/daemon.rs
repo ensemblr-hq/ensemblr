@@ -21,6 +21,11 @@ use crate::outbox::ConnectionId;
 use crate::shared::{Shared, StartError};
 use crate::socket;
 
+/// How long a stopping daemon waits for its connections to end. A client
+/// that stopped reading with its queue full holds its connection forever;
+/// past this the daemon drops it.
+const CONNECTIONS_GRACE: Duration = Duration::from_secs(2);
+
 /// How long a stopping daemon waits for what it started to stop: the
 /// Sessions, their timeline entries, setup scripts and terminals, which
 /// alone may take `STOP_GRACE` and a kill.
@@ -29,7 +34,8 @@ const CLOSE_GRACE: Duration = Duration::from_secs(10);
 /// How long it then waits for the store to take the timeline entries still
 /// waiting. Only a store that takes nothing for this long, a disk that
 /// stopped answering, loses them, and the daemon says how many; a normal
-/// stop never comes near it. With [`CLOSE_GRACE`] it stays under the 30 s
+/// stop never comes near it. With [`CONNECTIONS_GRACE`] and
+/// [`CLOSE_GRACE`] it stays under the 30 s
 /// the launchd agent and the systemd unit give a stop before they kill, so
 /// the daemon is still there to say what it lost.
 const STORE_GRACE: Duration = Duration::from_secs(15);
@@ -155,8 +161,18 @@ impl Daemon {
     async fn shutdown_within(mut self, close_grace: Duration, store_grace: Duration) -> usize {
         tracing::info!("shutting down");
         self.stopping.send_replace(true);
-        if let Err(error) = (&mut self.acceptor).await {
-            tracing::warn!(%error, "the connection acceptor failed");
+        match timeout(CONNECTIONS_GRACE, &mut self.acceptor).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::warn!(%error, "the connection acceptor failed"),
+            Err(_) => {
+                tracing::warn!(
+                    grace = ?CONNECTIONS_GRACE,
+                    "a connection didn't end in time; dropping it"
+                );
+                // Its connections are in its JoinSet, which aborts them as
+                // it drops.
+                self.acceptor.abort();
+            }
         }
         let shared = Arc::clone(&self.shared);
         let closing = tokio::task::spawn_blocking(move || shared.close());

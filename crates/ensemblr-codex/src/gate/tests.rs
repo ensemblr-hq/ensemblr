@@ -1,0 +1,183 @@
+use std::process::Stdio;
+use std::time::Duration;
+
+use ensemblr_harness::{Event, PermissionDecision, PermissionRequestId};
+use serde_json::json;
+use tokio::io::AsyncWriteExt;
+use tokio::process::{Child, Command};
+use tokio::time::timeout;
+
+use super::{HOOK_KEY, Relay, is_trusted, trust_hash};
+
+const WAIT: Duration = Duration::from_secs(10);
+
+/// Runs the hook as Codex does: its command line through a login shell's
+/// `-c`, the hook's input on stdin.
+async fn run_hook(relay: &Relay, input: &serde_json::Value) -> Child {
+    let mut child = Command::new("/bin/sh")
+        .arg("-c")
+        .arg(relay.command())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(input.to_string().as_bytes()).await.unwrap();
+    drop(stdin);
+    child
+}
+
+fn bash_call(command: &str) -> serde_json::Value {
+    json!({
+        "session_id": "thr_1",
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_use_id": "call_7",
+        "tool_input": {"command": command},
+    })
+}
+
+async fn next_request(relay: &mut Relay) -> ensemblr_harness::PermissionRequest {
+    match timeout(WAIT, relay.next_event()).await.unwrap() {
+        Event::ToolGate(request) => request,
+        other => panic!("not a gate call: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_hook_call_arrives_as_a_tool_gate_and_an_allow_lets_it_run() {
+    let mut relay = Relay::open().unwrap();
+    let hook = run_hook(&relay, &bash_call("git push --force")).await;
+    let request = next_request(&mut relay).await;
+    assert_eq!(request.tool_name, "Bash");
+    assert_eq!(request.input, json!({"command": "git push --force"}));
+    assert_eq!(request.tool_use_id.as_deref(), Some("call_7"));
+    assert!(relay.answer(&request.id, &PermissionDecision::allow()));
+    let output = timeout(WAIT, hook.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stdout.is_empty(), "{output:?}");
+}
+
+#[tokio::test]
+async fn a_denied_hook_call_prints_codexs_deny_with_the_message() {
+    let mut relay = Relay::open().unwrap();
+    let hook = run_hook(&relay, &bash_call("touch x")).await;
+    let request = next_request(&mut relay).await;
+    let refusal = PermissionDecision::deny("Read only: it's a 'write'.\nNo.");
+    assert!(relay.answer(&request.id, &refusal));
+    let output = timeout(WAIT, hook.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let printed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        printed,
+        json!({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": "Read only: it's a 'write'.\nNo.",
+        }})
+    );
+}
+
+#[tokio::test]
+async fn a_hook_call_with_no_session_to_judge_it_is_blocked() {
+    let relay = Relay::open().unwrap();
+    let command = relay.command();
+    drop(relay);
+    let output = timeout(
+        WAIT,
+        Command::new("/bin/sh")
+            .arg("-c")
+            .arg(command)
+            .stdin(Stdio::null())
+            .output(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    // Exit 2 is Codex's block.
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+}
+
+#[tokio::test]
+async fn an_unreadable_hook_call_is_refused_without_reaching_the_caller() {
+    let mut relay = Relay::open().unwrap();
+    let mut child = Command::new("/bin/sh")
+        .arg("-c")
+        .arg(relay.command())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(b"not json").await.unwrap();
+    drop(stdin);
+    let output = timeout(WAIT, child.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let printed = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        printed.contains("\"permissionDecision\":\"deny\""),
+        "{printed}"
+    );
+    assert!(
+        timeout(Duration::from_millis(200), relay.next_event())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn only_the_hooks_own_calls_are_answered_by_it() {
+    let mut relay = Relay::open().unwrap();
+    let theirs = PermissionRequestId::new("7".to_owned());
+    assert!(!relay.answer(&theirs, &PermissionDecision::allow()));
+}
+
+#[tokio::test]
+async fn the_hook_is_enabled_and_trusted_under_codexs_own_hash() {
+    let relay = Relay::open().unwrap();
+    let config = relay.thread_config();
+    let handler = &config["PreToolUse"][0]["hooks"][0];
+    assert_eq!(config["PreToolUse"][0]["matcher"], "Bash");
+    assert_eq!(handler["timeout"], 86_400);
+    assert_eq!(
+        config["state"][HOOK_KEY],
+        json!({"enabled": true, "trusted_hash": trust_hash(handler)})
+    );
+    // Codex 0.167's hash of this definition, as its `hooks.state` records it.
+    let known =
+        json!({"async": false, "command": "/usr/bin/true", "timeout": 86_400, "type": "command"});
+    assert_eq!(
+        trust_hash(&known),
+        "sha256:105242ed92ff2440607ff381ea089fdab4c8de13b430ec1931bdb8a5098d328d"
+    );
+}
+
+#[test]
+fn only_an_enabled_trusted_hook_under_its_key_counts() {
+    let listed = |key: &str, enabled: bool, trust: &str| {
+        json!({"data": [{"cwd": "/w", "hooks": [
+            {"key": key, "enabled": enabled, "trustStatus": trust},
+        ]}]})
+    };
+    assert!(is_trusted(&listed(HOOK_KEY, true, "trusted")));
+    assert!(!is_trusted(&listed(HOOK_KEY, true, "untrusted")));
+    assert!(!is_trusted(&listed(HOOK_KEY, false, "trusted")));
+    assert!(!is_trusted(&listed(
+        "/u/.codex/hooks.json:pre_tool_use:0:0",
+        true,
+        "trusted"
+    )));
+    assert!(!is_trusted(&json!({"data": []})));
+}

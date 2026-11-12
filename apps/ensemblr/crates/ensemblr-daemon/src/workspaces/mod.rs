@@ -83,6 +83,9 @@ pub(crate) fn git(shared: &Shared, workspace: WorkspaceId) -> Result<WorkspaceGi
         .ok_or(Failure::AlreadyArchived)
 }
 
+/// The most a `.git` file or `commondir` may hold: one path.
+const GIT_POINTER_MAX: u64 = 64 << 10;
+
 /// The git directory of the worktree at `worktree` and the repository's
 /// shared one, canonicalised, read from its `.git` file and `commondir`.
 fn git_dirs(worktree: &Path) -> Option<(PathBuf, PathBuf)> {
@@ -90,14 +93,16 @@ fn git_dirs(worktree: &Path) -> Option<(PathBuf, PathBuf)> {
     let git_dir = if dot_git.is_dir() {
         dot_git
     } else {
-        let text = std::fs::read_to_string(&dot_git).ok()?;
+        // An agent can replace its worktree's `.git`, so it is read bounded.
+        let text = crate::files::read_small_text(&dot_git, GIT_POINTER_MAX)?;
         worktree.join(text.trim().strip_prefix("gitdir:")?.trim())
     };
     let git_dir = std::fs::canonicalize(git_dir).ok()?;
-    let common_dir = match std::fs::read_to_string(git_dir.join("commondir")) {
-        Ok(relative) => std::fs::canonicalize(git_dir.join(relative.trim())).ok()?,
-        Err(_) => git_dir.clone(),
-    };
+    let common_dir =
+        match crate::files::read_small_text(&git_dir.join("commondir"), GIT_POINTER_MAX) {
+            Some(relative) => std::fs::canonicalize(git_dir.join(relative.trim())).ok()?,
+            None => git_dir.clone(),
+        };
     Some((git_dir, common_dir))
 }
 

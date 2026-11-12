@@ -465,6 +465,26 @@ pub(crate) struct BranchTip {
     pub(crate) checked_out: bool,
 }
 
+/// The names of the refs `pattern` matches, as `git for-each-ref` matches
+/// it: a glob, or a prefix up to a slash.
+pub(crate) async fn ref_names(
+    config: &Config,
+    repo: &Path,
+    pattern: &str,
+) -> Result<Vec<String>, Failure> {
+    let stdout = run(
+        config,
+        repo,
+        ["for-each-ref", "--format=%(refname)", pattern],
+        GitCommand::Read,
+    )
+    .await?;
+    Ok(String::from_utf8_lossy(&stdout)
+        .lines()
+        .map(str::to_owned)
+        .collect())
+}
+
 /// Every local branch and every one of `remote`'s remote-tracking refs, its
 /// symbolic `HEAD` too, with their tip's committer date and whether a
 /// worktree has them checked out, from one `git for-each-ref`.

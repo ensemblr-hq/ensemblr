@@ -13,7 +13,7 @@ use super::extract::{ClientIp, JsonBody};
 use super::{ApiError, AppState};
 use crate::clock::millis;
 use crate::mail::CodeMail;
-use crate::rate::{Rule, ip_key};
+use crate::rate::{RateLimits, Rule, ip_key};
 use crate::secret::{code_hash, new_code, new_token, random_id_bytes, token_hash};
 use crate::store::{SignIn, SignInOutcome};
 
@@ -105,19 +105,10 @@ pub(super) async fn sign_in(
     ClientIp(ip): ClientIp,
     JsonBody(AppSignIn { request, app }): JsonBody<AppSignIn>,
 ) -> Result<Json<SignedIn>, ApiError> {
-    let ip = ip_key(ip);
     let now = state.now();
-    state
-        .0
-        .limits
-        .admit(
-            &[
-                (Rule::SignInsPerIp, &ip),
-                (Rule::SignInsPerAddress, request.email.as_str()),
-            ],
-            now,
-        )
-        .map_err(ApiError::rate_limited)?;
+    let limits = &state.0.limits;
+    let address = request.email.as_str();
+    admit_sign_in(limits, &ip_key(ip), address, now).map_err(ApiError::rate_limited)?;
     check_domain(&state, &request.email)?;
     if !state.0.config.accounts.sign_ups {
         let lookup = request.email.clone();
@@ -188,16 +179,35 @@ pub(super) async fn sign_in(
             ErrorKind::CodeExpired,
             "no code is waiting for this address: it expired, was used or was tried too often; ask for a new one",
         )),
-        SignInOutcome::WrongCode => Err(ApiError::new(
-            ErrorKind::WrongCode,
-            "that isn't the code the server mailed",
-        )),
+        SignInOutcome::WrongCode => {
+            limits.count(Rule::WrongCodesPerAddress, address, now);
+            Err(ApiError::new(
+                ErrorKind::WrongCode,
+                "that isn't the code the server mailed",
+            ))
+        }
         SignInOutcome::SignUpsClosed => Err(sign_ups_closed()),
         SignInOutcome::MachineSignedIn => Err(ApiError::new(
             ErrorKind::MachineSignedIn,
             "a Machine with this id is already signed in, which is what a copied database looks like",
         )),
     }
+}
+
+/// Lets a sign-in for `address` from `ip` through the rate limits, or says
+/// how many seconds it waits. Wrong codes are only checked here; the
+/// caller counts one when the code is wrong.
+pub(crate) fn admit_sign_in(
+    limits: &RateLimits,
+    ip: &str,
+    address: &str,
+    now: i64,
+) -> Result<(), u32> {
+    limits.check(Rule::WrongCodesPerAddress, address, now)?;
+    limits.admit(
+        &[(Rule::SignInsPerIp, ip), (Rule::SignInsPerAddress, address)],
+        now,
+    )
 }
 
 /// Refuses an address outside the domains the server allows.

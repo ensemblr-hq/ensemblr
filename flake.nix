@@ -133,10 +133,20 @@
             };
             ensemblr-app = ensemblrSlice "ensemblr-app" {
               mainProgram = "ensemblr-app";
+              # The raster sizes nix/ensemblr.nix installs (ADR 0137).
               paths = [
                 "bin/ensemblr-app"
                 "share/applications/${ensemblrAppId}.desktop"
-                "share/icons/hicolor/scalable/apps/${ensemblrAppId}.svg"
+              ]
+              ++ map (size: "share/icons/hicolor/${size}x${size}/apps/${ensemblrAppId}.png") [
+                "16"
+                "24"
+                "32"
+                "48"
+                "64"
+                "128"
+                "256"
+                "512"
               ];
             };
             # KDE's Share menu; built on its own against KF6 (THE-260).

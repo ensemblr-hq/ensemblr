@@ -5,7 +5,10 @@ use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::merge::MergeMethod;
 use ensemblr_core::review::pr::{CheckState, MergeStateStatus, Mergeable, PrState, ReviewDecision};
 
-use super::{checks, deployment_statuses, deployment_url, pull_request, repo, threads};
+use super::{
+    MoreComments, checks, deployment_statuses, deployment_url, pull_request, repo, thread_comments,
+    threads,
+};
 
 const PR_VIEW: &str = r#"{"baseRefName":"main","body":"Adds the login form.\r\n\r\nCloses #5.","closedAt":null,"comments":[{"id":"IC_kwDOKx","author":{"login":"hubot"},"authorAssociation":"MEMBER","body":"Looks good.","createdAt":"2026-10-20T09:12:44Z","includesCreatedEdit":false,"isMinimized":false,"minimizedReason":"","reactionGroups":[],"url":"https://github.com/octocat/demo/pull/7#issuecomment-2410","viewerDidAuthor":false}],"headRefName":"octocat/login","headRefOid":"5f1c0a3e9b2d4c6a8e0f1b3d5c7e9a1b3d5f7091","isDraft":false,"mergeStateStatus":"BLOCKED","mergeable":"MERGEABLE","mergedAt":null,"number":7,"reviewDecision":"REVIEW_REQUIRED","reviews":[{"id":"PRR_kwDOKx","author":{"login":"hubot"},"authorAssociation":"MEMBER","body":"","submittedAt":"2026-10-20T09:13:01Z","includesCreatedEdit":false,"reactionGroups":[],"state":"COMMENTED","commit":{"oid":"5f1c0a3e9b2d4c6a8e0f1b3d5c7e9a1b3d5f7091"}}],"state":"OPEN","title":"Add the login form","updatedAt":"2026-10-20T09:13:01Z","url":"https://github.com/octocat/demo/pull/7"}"#;
 
@@ -116,8 +119,9 @@ const THREADS: &str = r#"{"data":{"repository":{"pullRequest":{"reviewThreads":{
 
 #[test]
 fn review_threads_read_from_every_page_of_api_graphql() {
-    let threads = threads(THREADS.as_bytes()).unwrap();
+    let (threads, more) = threads(THREADS.as_bytes()).unwrap();
 
+    assert_eq!(more.len(), 0);
     assert_eq!(threads.len(), 3);
     let first = &threads[0];
     assert_eq!(
@@ -134,6 +138,43 @@ fn review_threads_read_from_every_page_of_api_graphql() {
     assert_eq!(second.comments[0].login, "ghost");
     assert_eq!(threads[2].path, None);
     assert!(super::threads(br#"{"errors":[{"message":"x"}]}"#).is_none());
+}
+
+#[test]
+fn a_thread_with_more_comments_than_its_page_names_where_they_go_on() {
+    let page = r#"{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":"VDI"},"nodes":[
+        {"id":"PRRT_a","comments":{"pageInfo":{"hasNextPage":false,"endCursor":"QzE"},"nodes":[{"body":"one"}]}},
+        {"id":"PRRT_b","comments":{"pageInfo":{"hasNextPage":true,"endCursor":"QzUw"},"nodes":[{"body":"fifty"}]}}]}}}}}"#;
+
+    let (threads, more) = threads(page.as_bytes()).unwrap();
+
+    assert_eq!(threads.len(), 2);
+    assert_eq!(
+        more,
+        [MoreComments {
+            at: 1,
+            id: "PRRT_b".to_owned(),
+            after: "QzUw".to_owned(),
+        }]
+    );
+}
+
+#[test]
+fn a_threads_further_comments_read_from_every_page_of_its_node() {
+    let pages = concat!(
+        r#"{"data":{"node":{"comments":{"pageInfo":{"hasNextPage":true,"endCursor":"x"},"nodes":[{"author":{"login":"hubot"},"body":"51","url":"u51","createdAt":"2026-10-20T09:12:44Z"}]}}}}"#,
+        r#"{"data":{"node":{"comments":{"pageInfo":{"hasNextPage":false,"endCursor":"y"},"nodes":[{"author":null,"body":"52","url":"u52","createdAt":null}]}}}}"#,
+    );
+
+    let comments = thread_comments(pages.as_bytes()).unwrap();
+
+    assert_eq!(
+        comments.iter().map(|c| c.body.as_str()).collect::<Vec<_>>(),
+        ["51", "52"]
+    );
+    assert_eq!(comments[0].login, "hubot");
+    assert_eq!(comments[1].login, "ghost");
+    assert!(thread_comments(br#"{"errors":[{"message":"x"}]}"#).is_none());
 }
 
 #[test]

@@ -38,6 +38,18 @@ pub struct Shape {
     pub multi_select: bool,
 }
 
+/// What a [`Draft`] answers, in the parts each app's reply carries.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Reply {
+    /// The labels of the options picked, exactly as the agent wrote them.
+    pub picked: Vec<String>,
+    /// The free text, trimmed, when its choice is chosen and something is
+    /// typed.
+    pub other: Option<String>,
+    /// The note, trimmed, when there is one.
+    pub notes: Option<String>,
+}
+
 /// The user's answer to one Question so far.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Draft {
@@ -102,6 +114,21 @@ impl Draft {
     #[must_use]
     pub fn is_answered(&self) -> bool {
         !self.picked.is_empty() || self.has_other()
+    }
+
+    /// The reply this draft makes; `label` names option `n` as the agent
+    /// wrote it.
+    #[must_use]
+    pub fn answer(&self, label: impl Fn(usize) -> Option<String>) -> Reply {
+        Reply {
+            picked: self.picked.iter().filter_map(|&n| label(n)).collect(),
+            other: if self.other_chosen {
+                trimmed(&self.other)
+            } else {
+                None
+            },
+            notes: trimmed(&self.notes),
+        }
     }
 
     /// Picks choice `choice` of a Question shaped `shape`: one that isn't
@@ -448,4 +475,41 @@ impl<Q> Form<Q> {
 #[must_use]
 pub fn trimmed(text: &str) -> Option<String> {
     Some(text.trim().to_owned()).filter(|text| !text.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Draft, Reply, Shape};
+
+    #[test]
+    fn a_reply_carries_the_labels_picked_and_the_text_and_note_trimmed() {
+        let shape = Shape {
+            options: 2,
+            multi_select: true,
+        };
+        let mut draft = Draft::default();
+        draft.pick(1, shape);
+        draft.pick(2, shape);
+        draft.other = "  mine \n".to_owned();
+        draft.notes = " ".to_owned();
+        let labels = ["A", "B"];
+        let reply = draft.answer(|n| labels.get(n).map(|label| (*label).to_owned()));
+        assert_eq!(
+            reply,
+            Reply {
+                picked: vec!["B".to_owned()],
+                other: Some("mine".to_owned()),
+                notes: None,
+            }
+        );
+    }
+
+    #[test]
+    fn text_typed_under_an_unchosen_free_text_choice_isnt_sent() {
+        let draft = Draft {
+            other: "left over".to_owned(),
+            ..Draft::default()
+        };
+        assert_eq!(draft.answer(|_| None).other, None);
+    }
 }

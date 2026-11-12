@@ -21,7 +21,7 @@
 mod boot;
 mod start_time;
 
-use std::fs::{self, DirBuilder, File};
+use std::fs::{self, DirBuilder};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
@@ -34,6 +34,8 @@ use rustix::process::{
     Pid, Signal, getpgrp, kill_process_group, test_kill_process, test_kill_process_group,
 };
 use serde::{Deserialize, Serialize};
+
+use crate::replace::write_replacing;
 
 /// The directory of records, inside the socket's.
 const DIRECTORY: &str = "process-groups";
@@ -186,13 +188,8 @@ impl Ledger {
             .recursive(true)
             .mode(0o700)
             .create(&self.directory)?;
-        let partial = path.with_extension("json.partial");
-        let mut file = File::create(&partial)?;
-        serde_json::to_writer(&mut file, record)?;
-        // On disk before it has its name, so a crash can't leave a name
-        // with nothing behind it.
-        file.sync_all()?;
-        fs::rename(partial, path)
+        let bytes = serde_json::to_vec(record)?;
+        write_replacing(path, &bytes, 0o600)
     }
 }
 

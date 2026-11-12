@@ -6,6 +6,7 @@ use std::io::IsTerminal;
 
 use concierge_client::{AccountEntry, AccountKeyStatus, Client, PendingSignIn};
 use concierge_core::AccountId;
+use rustix::termios::{LocalModes, OptionalActions, Termios, tcgetattr, tcsetattr};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 use crate::{CliError, out};
@@ -23,6 +24,7 @@ pub(crate) async fn for_sign_in(
     if given.is_some() {
         return Ok(given);
     }
+    // Piped, stdin carries the emailed code; `unlock` takes the key later.
     if !std::io::stdin().is_terminal() {
         return Ok(None);
     }
@@ -33,17 +35,64 @@ pub(crate) async fn for_sign_in(
     read_key("Recovery key (or press Enter to skip): ").await
 }
 
-/// Reads a Recovery key from the terminal, after `prompt`.
+/// Reads a Recovery key: typed on a terminal after `prompt`, which doesn't
+/// show it, or one line on stdin when that isn't a terminal. A key never
+/// has to go in the arguments, which `ps` and the shell's history keep.
 async fn read_key(prompt: &str) -> Result<Option<String>, CliError> {
-    eprint!("{prompt}");
+    let hidden = std::io::stdin().is_terminal().then(|| {
+        eprint!("{prompt}");
+        EchoOff::start()
+    });
     let line = BufReader::new(tokio::io::stdin())
         .lines()
         .next_line()
         .await
-        .map_err(CliError::Stdin)?;
-    Ok(line
+        .map_err(CliError::Stdin);
+    if hidden.is_some() {
+        // The Enter that ended the key wasn't shown either.
+        eprintln!();
+    }
+    drop(hidden);
+    Ok(line?
         .map(|line| line.trim().to_owned())
         .filter(|line| !line.is_empty()))
+}
+
+/// Keeps the terminal from showing what is typed until it is dropped, so a
+/// key stays out of the screen, its scrollback and its recordings.
+struct EchoOff {
+    /// The terminal's settings before, put back on drop; `None` when echo
+    /// couldn't be turned off.
+    saved: Option<Termios>,
+}
+
+impl EchoOff {
+    fn start() -> Self {
+        let hide = || -> rustix::io::Result<Termios> {
+            let saved = tcgetattr(std::io::stdin())?;
+            let mut hidden = saved.clone();
+            hidden.local_modes = saved.local_modes.difference(LocalModes::ECHO);
+            tcsetattr(std::io::stdin(), OptionalActions::Now, &hidden)?;
+            Ok(saved)
+        };
+        match hide() {
+            Ok(saved) => Self { saved: Some(saved) },
+            Err(error) => {
+                eprintln!("(couldn't hide what you type: {error})");
+                Self { saved: None }
+            }
+        }
+    }
+}
+
+impl Drop for EchoOff {
+    fn drop(&mut self) {
+        if let Some(saved) = &self.saved
+            && let Err(error) = tcsetattr(std::io::stdin(), OptionalActions::Now, saved)
+        {
+            eprintln!("(couldn't show typing again: {error}; run `stty echo`)");
+        }
+    }
 }
 
 /// What the command says in place of a Recovery key it won't print to
@@ -91,7 +140,8 @@ fn recovery_key_text(email: &str, recovery_key: &str) -> String {
     )
 }
 
-/// Unlocks `account` with `given`, or with the key the user types.
+/// Unlocks `account` with `given`, or with the key the user types or
+/// pipes in.
 pub(crate) async fn unlock(
     client: &Client,
     account: &AccountEntry,
@@ -104,14 +154,9 @@ pub(crate) async fn unlock(
     }
     let recovery_key = match given {
         Some(given) => given,
-        None if std::io::stdin().is_terminal() => read_key("Recovery key: ")
+        None => read_key("Recovery key: ")
             .await?
             .ok_or_else(|| CliError::Usage("no Recovery key given".to_owned()))?,
-        None => {
-            return Err(CliError::Usage(
-                "give the Recovery key with --recovery-key".to_owned(),
-            ));
-        }
     };
     client.unlock_account(account.account, recovery_key).await?;
     out(&format!(

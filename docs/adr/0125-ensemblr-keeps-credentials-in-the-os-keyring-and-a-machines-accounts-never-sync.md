@@ -24,3 +24,5 @@ Phase 14 adds the first credentials Ensemblr holds: Linear's OAuth tokens, the c
 - oo7's features are pinned in the workspace to GPUI's (`async-std`, `native_crypto`). Its default `tokio` feature can't be on with `async-std`, and features unify, so turning it on anywhere breaks every build.
 - A Machine that sees a merge but has no account for the issue's organization can't move the issue. It says so with a notice, and the user moves it.
 - A daemon under a systemd user unit with no session bus finds no Secret Service. Tests and the bench use the in-memory store, and only the live recipe touches a real keyring.
+
+Update (ADR 0175): a Workspace's `[infisical]` link, and its detected `.infisical.json`, are read from its Project's checkout, never from its worktree.

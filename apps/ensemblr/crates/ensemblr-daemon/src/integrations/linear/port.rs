@@ -129,6 +129,7 @@ fn metadata(tables: &Tables) -> Metadata {
         projects: named(&tables.projects.nodes),
         labels: named(&tables.issue_labels.nodes),
         viewer: Some(tables.viewer.id.clone()),
+        truncated: tables.truncated(),
     }
 }
 

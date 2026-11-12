@@ -268,9 +268,12 @@ impl Hub {
         });
     }
 
-    /// A Workspace was deleted.
+    /// A Workspace was deleted, and its Sessions' feeds with it.
     pub(crate) fn remove_workspace(&self, workspace: WorkspaceId) {
         self.change(|state| {
+            state
+                .sessions
+                .retain(|_, feed| feed.workspace() != workspace);
             if state.workspaces.remove(&workspace).is_some() {
                 state.workspace_changed(workspace, true);
             }

@@ -16,10 +16,21 @@ macro_rules! detail_fields {
         concat!(
             issue_fields!(),
             " description cycle { name number } \
-             comments(first: 50) { nodes { id body createdAt user { name } } }"
+             comments(first: 50) { nodes { id body createdAt user { name } } \
+             pageInfo { hasNextPage endCursor } }"
         )
     };
 }
+
+/// How many comments the issue's detail carries; [`ISSUE_COMMENTS`] reads
+/// the rest.
+pub const DETAIL_COMMENTS: usize = 50;
+
+/// How many comments a page of [`ISSUE_COMMENTS`] carries.
+pub const COMMENTS_PAGE: usize = 100;
+
+/// How many states a team brings in [`METADATA`].
+pub const STATES_PER_TEAM: usize = 30;
 
 /// One operation: its name and its document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,16 +50,20 @@ pub const VIEWER: Operation = Operation {
 /// The tables an editor needs: teams with their states, users, projects,
 /// labels. Linear refuses a query over 10,000 points whole, and teams
 /// times their states dominate: 250 teams of 50 states scored 18,980.
-/// shortcut: past 100 teams or 30 states a team, the rest are missing from
-/// the editor's pickers; fetch the open issue's team states on their own if
-/// an organization outgrows that.
+/// shortcut: past 100 teams, 30 states a team, or 250 users, projects or
+/// labels, the rest are missing from the editor's pickers and from
+/// `linear_get_metadata`, which then says `truncated`
+/// ([`crate::model::Metadata::truncated`]); page each list with `after`
+/// as `IssuesPage` does, and fetch the open issue's team states on their
+/// own, if an organization outgrows that.
 pub const METADATA: Operation = Operation {
     name: "Metadata",
     document: "query Metadata { viewer { id name } \
-               teams(first: 100) { nodes { id key name states(first: 30) { nodes { id name type position } } } } \
-               users(first: 250) { nodes { id name } } \
-               projects(first: 250) { nodes { id name } } \
-               issueLabels(first: 250) { nodes { id name } } }",
+               teams(first: 100) { nodes { id key name states(first: 30) { nodes { id name type position } } } \
+               pageInfo { hasNextPage } } \
+               users(first: 250) { nodes { id name } pageInfo { hasNextPage } } \
+               projects(first: 250) { nodes { id name } pageInfo { hasNextPage } } \
+               issueLabels(first: 250) { nodes { id name } pageInfo { hasNextPage } } }",
 };
 
 /// A page of issues, most recently updated first:
@@ -85,6 +100,15 @@ pub const ISSUE_DETAIL: Operation = Operation {
     ),
 };
 
+/// An issue's comments after `$after`, oldest first:
+/// `$id: String!, $after: String`.
+pub const ISSUE_COMMENTS: Operation = Operation {
+    name: "IssueComments",
+    document: "query IssueComments($id: String!, $after: String) { issue(id: $id) { \
+               comments(first: 100, after: $after) { nodes { id body createdAt user { name } } \
+               pageInfo { hasNextPage endCursor } } } }",
+};
+
 /// Changes an issue: `$id: String!, $input: IssueUpdateInput!`.
 pub const ISSUE_UPDATE: Operation = Operation {
     name: "IssueUpdate",
@@ -115,12 +139,13 @@ pub const ISSUE_CREATE: Operation = Operation {
 };
 
 /// Every operation, for the fake's dispatch.
-pub const ALL: [Operation; 8] = [
+pub const ALL: [Operation; 9] = [
     VIEWER,
     METADATA,
     ISSUES_PAGE,
     SEARCH_ISSUES,
     ISSUE_DETAIL,
+    ISSUE_COMMENTS,
     ISSUE_UPDATE,
     COMMENT_CREATE,
     ISSUE_CREATE,
@@ -128,7 +153,55 @@ pub const ALL: [Operation; 8] = [
 
 #[cfg(test)]
 mod tests {
-    use super::ALL;
+    use super::{
+        ALL, COMMENTS_PAGE, DETAIL_COMMENTS, ISSUE_COMMENTS, ISSUE_DETAIL, METADATA,
+        STATES_PER_TEAM,
+    };
+
+    #[test]
+    fn the_page_sizes_the_code_reads_are_the_ones_the_documents_ask() {
+        let first = |size: usize| format!("(first: {size}");
+        assert!(
+            METADATA
+                .document
+                .contains(&format!("states{}", first(STATES_PER_TEAM)))
+        );
+        assert!(
+            ISSUE_DETAIL
+                .document
+                .contains(&format!("comments{}", first(DETAIL_COMMENTS)))
+        );
+        assert!(
+            ISSUE_COMMENTS
+                .document
+                .contains(&format!("comments{}", first(COMMENTS_PAGE)))
+        );
+    }
+
+    #[test]
+    fn every_capped_metadata_list_asks_whether_it_goes_on() {
+        for list in ["teams", "users", "projects", "issueLabels"] {
+            let (_, rest) = METADATA.document.split_once(&format!("{list}(")).unwrap();
+            let (_, after) = rest.split_once('{').unwrap();
+            // Up to the list's own closing brace, past any nested one.
+            let mut depth = 1;
+            let body: String = after
+                .chars()
+                .take_while(|c| {
+                    depth += match c {
+                        '{' => 1,
+                        '}' => -1,
+                        _ => 0,
+                    };
+                    depth > 0
+                })
+                .collect();
+            assert!(
+                body.ends_with("pageInfo { hasNextPage } "),
+                "{list} doesn't ask pageInfo: {body}"
+            );
+        }
+    }
 
     #[test]
     fn each_document_names_its_operation_and_its_braces_balance() {

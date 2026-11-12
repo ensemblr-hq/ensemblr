@@ -3,6 +3,7 @@
 //! setting, public addresses only, and *Load image* once.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use ensemblr_core::SessionId;
 use ensemblr_media::fetch::MAX_PICTURE;
@@ -10,7 +11,7 @@ use ensemblr_media::testing::{Server, redirect, route};
 use ensemblr_protocol::{BlockReason, Media, MediaProblem};
 use url::Url;
 
-use super::{Asked, FETCHER, Fetches, Reach, allowed, picture, resolve};
+use super::{Asked, FETCHER, FETCHING, Fetches, MAX_FETCHES, Reach, allowed, picture, resolve};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n not really";
 
@@ -293,4 +294,21 @@ async fn a_picture_another_request_is_fetching_is_pending() {
     let url = Url::parse("http://127.0.0.1:9/a.png").unwrap();
     let _fetching = fetches.start(session(), url.as_str()).unwrap();
     assert_eq!(picture(&reach, &url, Asked::Once).await, Ok(Media::Pending));
+}
+
+#[tokio::test]
+async fn a_fetch_whose_request_went_away_keeps_its_mark_and_its_permit_until_it_ends() {
+    let slow = route("/slow.png", "image/png", PNG).delayed(Duration::from_secs(1));
+    let server = Server::start(vec![slow]);
+    let places = places();
+    let fetches = Fetches::default();
+    let reach = reach(&places, &fetches);
+    let url = server.url("/slow.png");
+    let asked = picture(&reach, &url, Asked::Once);
+    let gone = tokio::time::timeout(Duration::from_millis(300), asked).await;
+    assert!(gone.is_err(), "the request goes away mid-fetch");
+    assert_eq!(picture(&reach, &url, Asked::Once).await, Ok(Media::Pending));
+    // nextest runs each test in a process of its own, so no other fetch
+    // holds one.
+    assert_eq!(FETCHING.available_permits(), MAX_FETCHES - 1);
 }

@@ -1,8 +1,11 @@
 //! Builder A: Infisical in the daemon (plan §2.7). A Machine Identity is
 //! this Machine's: its instance and client id in `infisical_accounts`, its
 //! client secret in the keyring, its access token in memory only. A
-//! Workspace's Secrets link is the committed `[infisical]`, else its
-//! `.infisical.json` (Detected, never written) unless dismissed here; the
+//! Workspace's Secrets link is its worktree's `[infisical]` when that names
+//! a project its Project's checkout links or the user linked through
+//! Ensemblr, else the `[infisical]` in its Project's checkout, else that
+//! checkout's `.infisical.json` (Detected, never written) unless dismissed
+//! here (ADR 0175); the
 //! Machine Identity that resolves it is the user's choice here, else the
 //! one whose instance matches. A link's `site_url` is only matched, never
 //! sent a request.
@@ -26,7 +29,7 @@ mod account;
 mod link;
 mod resolve;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -41,6 +44,7 @@ use ensemblr_protocol::{
 use crate::shared::Shared;
 use crate::state::lock;
 
+pub(crate) use link::approve;
 pub(crate) use resolve::resolve;
 
 /// How long adding, checking or listing may take.
@@ -65,6 +69,9 @@ pub(crate) struct Infisical {
     running: Mutex<HashMap<(InfisicalAccountId, Scope), resolve::Waiting>>,
     /// The variables' names each Workspace's last resolution gave.
     names: Mutex<HashMap<WorkspaceId, Vec<String>>>,
+    /// The worktree links already warned about, by Workspace, project id
+    /// and site, so each is logged once.
+    ignored: Mutex<HashSet<(WorkspaceId, String, String)>>,
 }
 
 impl Infisical {
@@ -85,6 +92,12 @@ impl Infisical {
             .get(&workspace)
             .cloned()
             .unwrap_or_default()
+    }
+
+    /// Whether this is the first time `workspace`'s worktree link to
+    /// `project_id` at `site` is ignored.
+    fn first_ignored(&self, workspace: WorkspaceId, project_id: &str, site: &str) -> bool {
+        lock(&self.ignored).insert((workspace, project_id.to_owned(), site.to_owned()))
     }
 }
 

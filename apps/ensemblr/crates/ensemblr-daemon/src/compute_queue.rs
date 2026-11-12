@@ -576,6 +576,11 @@ fn changed(shared: &Arc<Shared>) {
         return;
     }
     drop(inner);
+    plan_flush(shared);
+}
+
+/// Flushes a frame from now.
+fn plan_flush(shared: &Arc<Shared>) {
     let shared = Arc::downgrade(shared);
     tokio::spawn(async move {
         tokio::time::sleep(crate::hub::FRAME).await;
@@ -586,10 +591,10 @@ fn changed(shared: &Arc<Shared>) {
 }
 
 /// Sends every marked follower the jobs as they are now. A follower whose
-/// client is slow keeps its mark for the next change.
-fn flush(shared: &Shared) {
+/// client is slow keeps its mark and is tried again the next frame, so it
+/// hears the last change even if no other follows.
+fn flush(shared: &Arc<Shared>) {
     let mut inner = lock(&shared.agent.queue.inner);
-    inner.planned = false;
     let jobs = views(&inner);
     inner.followers.retain_mut(|follower| {
         if !follower.dirty {
@@ -605,6 +610,12 @@ fn flush(shared: &Shared) {
             Delivery::Closed => false,
         }
     });
+    let behind = inner.followers.iter().any(|follower| follower.dirty);
+    inner.planned = behind;
+    drop(inner);
+    if behind {
+        plan_flush(shared);
+    }
 }
 
 #[cfg(test)]

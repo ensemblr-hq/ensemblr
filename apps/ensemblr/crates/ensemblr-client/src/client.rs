@@ -446,7 +446,10 @@ impl Client {
         self.done(Request::SetPersonalSetting { project, setting })
             .await
     }
+}
 
+/// Subscriptions, and the plumbing every request goes through.
+impl Client {
     /// Follows every Project, Workspace and Session summary. The
     /// subscription survives a dropped connection; see
     /// [`WorkspacesSubscription::next`].

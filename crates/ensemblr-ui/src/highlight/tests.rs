@@ -204,3 +204,32 @@ fn a_switch_to_dark_keeps_highlighting_off_the_ui_thread(cx: &mut TestAppContext
     let counts = cx.update(|_, cx| HighlightCache::counts(cx));
     assert_eq!((counts.misses, counts.highlighted), (1, 1), "{counts:?}");
 }
+
+/// A streaming block asks again at every delta: the worker highlights only
+/// the newest version of it that is queued, and an older one that a block
+/// asks for again is queued again.
+#[gpui::test]
+fn a_streaming_block_is_highlighted_once_for_its_newest_text(cx: &mut TestAppContext) {
+    use gpui_component::highlighter::HighlightTheme;
+
+    cx.update(HighlightCache::install);
+    cx.update(|cx| {
+        let shared = &cx.global::<HighlightCache>().shared;
+        for code in ["fn", "fn a", "fn a()"] {
+            shared.queue(super::Job {
+                key: super::key("rust", code, 0),
+                lang: "rust".into(),
+                code: code.into(),
+                theme: HighlightTheme::default_light(),
+                surface: gpui::white(),
+            });
+        }
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let shared = &cx.global::<HighlightCache>().shared;
+        assert_eq!(HighlightCache::counts(cx).highlighted, 1);
+        assert!(shared.hit(super::key("rust", "fn a()", 0)).is_some());
+        assert!(super::lock(&shared.queued).is_empty());
+    });
+}

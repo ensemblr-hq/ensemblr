@@ -27,7 +27,7 @@ use crate::admission::{Admissions, Admitted};
 use crate::automation::{Clock, TriggerBoard};
 use crate::claude_setup::ClaudeSetup;
 use crate::computer_use::Broker;
-use crate::config::{ClaudeSearch, WarmSpareSetup};
+use crate::config::WarmSpareSetup;
 use crate::connection::{ConnectionId, Subscriber};
 use crate::connectors::CatalogProbes;
 use crate::diagnostics::Process;
@@ -47,6 +47,7 @@ use crate::sync::machine_name;
 use crate::task::outputs::Roots;
 use crate::task::{self, Conversation, Initial, Sandboxing, TaskHandle, Warm, record};
 
+mod builders;
 mod history;
 
 /// What every Task's actor shares.
@@ -139,6 +140,9 @@ pub(crate) struct Shared {
     pub(crate) ensemblr: crate::ensemblr::Bridge,
     /// The pictures being fetched for Tasks' answers now (ADR 0132).
     pub(crate) media: crate::media::Fetches,
+    /// How long a Chat's Harness runs with nothing to do before it stops
+    /// (ADR 0168).
+    pub(crate) chat_idle: Duration,
 }
 
 impl Shared {
@@ -190,89 +194,7 @@ impl Shared {
             moves: crate::sync::Moves::default(),
             ensemblr: crate::ensemblr::Bridge::default(),
             media: crate::media::Fetches::default(),
-        }
-    }
-
-    /// This reading Ensemblr's control file at `file`, if it is given.
-    #[must_use]
-    pub(crate) fn with_ensemblr(self, file: Option<PathBuf>, renewal: Option<Duration>) -> Self {
-        let ensemblr = crate::ensemblr::Bridge::load(file, &self.store, renewal);
-        Self { ensemblr, ..self }
-    }
-
-    /// This probing Claude Code's MCP servers for the catalog when
-    /// `enabled` (ADR 0056).
-    #[must_use]
-    pub(crate) fn with_catalog_probes(self, enabled: bool) -> Self {
-        Self {
-            probes: CatalogProbes::new(enabled),
-            ..self
-        }
-    }
-
-    /// This renewing the lease on a turn every `every`, if that is given.
-    #[must_use]
-    pub(crate) fn with_turn_renewal(self, every: Option<Duration>) -> Self {
-        Self {
-            sync: self.sync.with_renewal(every),
-            ..self
-        }
-    }
-
-    /// This having the messages held for another Machine's turn ask the
-    /// server again every `every`, if that is given.
-    #[must_use]
-    pub(crate) fn with_held_retry(self, every: Option<Duration>) -> Self {
-        Self {
-            sync: self.sync.with_held_retry(every),
-            ..self
-        }
-    }
-
-    /// This with `broker` holding every Task's Computer use.
-    #[must_use]
-    pub(crate) fn with_computer_use(self, broker: Arc<Broker>) -> Self {
-        Self {
-            computer_use: broker,
-            ..self
-        }
-    }
-
-    /// This running Codex Tasks on `codex`, when there is one.
-    #[must_use]
-    pub(crate) fn with_codex(self, codex: Option<CodexBackend>) -> Self {
-        Self { codex, ..self }
-    }
-
-    /// This running Pi Tasks on `pi`, when there is one.
-    #[must_use]
-    pub(crate) fn with_pi(self, pi: Option<PiBackend>) -> Self {
-        Self { pi, ..self }
-    }
-
-    /// This with a `claude` it started without looked for as `search` says.
-    #[must_use]
-    pub(crate) fn with_claude_search(self, search: ClaudeSearch) -> Self {
-        Self {
-            claude_setup: ClaudeSetup::new(search),
-            ..self
-        }
-    }
-
-    /// This with `process` telling the diagnostics about the daemon's own
-    /// process.
-    #[must_use]
-    pub(crate) fn with_process(self, process: Process) -> Self {
-        Self { process, ..self }
-    }
-
-    /// This with Tasks at Full access told to run the terminal client as
-    /// `command`.
-    #[must_use]
-    pub(crate) fn with_terminal_client(self, command: Option<PathBuf>) -> Self {
-        Self {
-            terminal_client: command,
-            ..self
+            chat_idle: crate::config::CHAT_IDLE,
         }
     }
 

@@ -19,6 +19,8 @@ pub(super) fn walk(
 ) {
     let entries = WalkBuilder::new(from)
         .hidden(false)
+        // ripgrep's `.ignore` isn't git's: what git tracks stays findable.
+        .ignore(false)
         .follow_links(false)
         .sort_by_file_name(Ord::cmp)
         .filter_entry(|entry| entry.file_name() != ".git")
@@ -70,6 +72,7 @@ mod tests {
         fs::create_dir_all(root.join(".git")).unwrap();
         fs::write(root.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
         fs::write(root.join(".gitignore"), "target/\n*.log\n").unwrap();
+        fs::write(root.join(".ignore"), "src/deep/\n").unwrap();
         fs::create_dir_all(root.join("src/deep")).unwrap();
         fs::create_dir_all(root.join("target/debug")).unwrap();
         fs::create_dir_all(root.join(".github")).unwrap();
@@ -93,6 +96,7 @@ mod tests {
                 (".github", true),
                 (".github/ci.yml", false),
                 (".gitignore", false),
+                (".ignore", false),
                 ("src", true),
                 ("src/deep", true),
                 ("src/deep/x.rs", false),

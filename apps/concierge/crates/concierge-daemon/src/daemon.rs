@@ -12,7 +12,6 @@ use concierge_store::StoreError;
 use ensemblr_claude::{Cli, CliBackend};
 use ensemblr_codex::CodexBackend;
 use ensemblr_pi::PiBackend;
-use tokio::net::UnixListener;
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{sleep, timeout};
@@ -160,6 +159,7 @@ impl Daemon {
         .with_catalog_probes(config.catalog_probe)
         .with_turn_renewal(config.turn_renewal)
         .with_held_retry(config.held_retry)
+        .with_chat_idle(config.chat_idle)
         .with_ensemblr(config.ensemblr, config.ensemblr_renewal)
         .with_process(Process::begun(config.socket.clone(), config.log));
         let registry = Arc::new(Registry::new(shared).with_warm_spare(config.warm_spare));
@@ -324,7 +324,7 @@ fn sweep_sandbox_sessions(socket_directory: &Path) {
 /// Accepts clients until shutdown, then waits for their connections to
 /// close.
 async fn accept(
-    listener: UnixListener,
+    listening: socket::Listening,
     registry: Arc<Registry>,
     mut stopping: watch::Receiver<bool>,
 ) {
@@ -332,7 +332,7 @@ async fn accept(
     let mut next = 0;
     loop {
         tokio::select! {
-            accepted = listener.accept() => match accepted {
+            accepted = listening.listener.accept() => match accepted {
                 Ok((stream, _)) => {
                     if !socket::is_same_user(&stream) {
                         tracing::warn!("refused a connection from another user");
@@ -356,7 +356,8 @@ async fn accept(
             _ = stopping.changed() => break,
         }
     }
-    drop(listener);
+    // The lock stays until the connections close.
+    drop(listening.listener);
     while connections.join_next().await.is_some() {}
 }
 
@@ -385,6 +386,7 @@ mod tests {
         fs::write(session.join("settings.json"), "{}").unwrap();
         let _proxy = UnixListener::bind(session.join("proxy.sock")).unwrap();
         fs::write(run.path().join("sandbox").join("stray"), "x").unwrap();
+        // The lock `socket::listen` holds.
         fs::write(run.path().join("daemon.sock.lock"), "").unwrap();
 
         sweep_sandbox_sessions(run.path());

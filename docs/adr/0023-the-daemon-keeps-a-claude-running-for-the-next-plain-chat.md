@@ -25,6 +25,8 @@ A reservation is replaced, and its `claude` and Scratch removed, when its `claud
 
 A Chat that took the spare and then got no message within 5 minutes lets go of its `claude`. The first message starts another one the old way. Without that, every "New Chat" click would leave an idle process behind until the daemon stopped.
 
+Update (ADR 0168): every Task's `claude` now stops the same way once the Task has nothing to do, at once after a Run's turn and after 10 minutes in a Chat. A Chat that took the spare keeps these 5 minutes until its first turn.
+
 `CONCIERGE_WARM_SPARE=0` (or `off`, `false`, `no`) turns the spare off. `Config` has the same switch, off by default, so library users and tests only get a spare when they ask for one.
 
 ## Considered options

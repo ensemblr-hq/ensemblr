@@ -170,7 +170,7 @@
           "path": "/repo/crates/ensemblr-harness"
         },
         {
-          "name": "ensemblr-core",
+          "name": "ensemblr-base",
           "source": null,
           "req": "*",
           "kind": "dev",
@@ -180,7 +180,7 @@
           "features": [],
           "target": null,
           "registry": null,
-          "path": "/repo/apps/ensemblr/crates/ensemblr-core"
+          "path": "/repo/crates/ensemblr-base"
         }
       ]
     }

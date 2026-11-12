@@ -308,6 +308,16 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE removals ADD COLUMN through TEXT;
     ",
+    // ADR 0172: events count against the Account's limit, as the bytes
+    // their payloads take as stored. Each stream keeps its own total, so a
+    // batch needn't add up the whole log.
+    "
+    ALTER TABLE event_heads ADD COLUMN bytes INTEGER NOT NULL DEFAULT 0;
+    UPDATE event_heads SET bytes = (
+        SELECT COALESCE(SUM(length(payload)), 0) FROM events
+        WHERE events.account = event_heads.account AND events.machine = event_heads.machine
+    );
+    ",
 ];
 
 /// The schema version this build writes.

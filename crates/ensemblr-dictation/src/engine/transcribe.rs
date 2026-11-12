@@ -2,6 +2,7 @@
 //! first use, and every transcription after reuses it.
 
 use std::fmt;
+use std::fs::File;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -9,6 +10,7 @@ use std::thread;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
 use super::audio::{WHISPER_RATE, is_silent};
+use super::download::hashes_to;
 use crate::DictationError;
 
 /// The language the model is trained on.
@@ -25,6 +27,8 @@ const MAX_THREADS: usize = 8;
 /// The model at `path`, loaded on first use.
 pub(crate) struct Transcriber {
     path: PathBuf,
+    /// The model's SHA-256, lowercase hex, checked before every load.
+    sha256: &'static str,
     context: Mutex<Option<Arc<WhisperContext>>>,
 }
 
@@ -37,9 +41,10 @@ impl fmt::Debug for Transcriber {
 }
 
 impl Transcriber {
-    pub(crate) fn new(path: PathBuf) -> Self {
+    pub(crate) fn new(path: PathBuf, sha256: &'static str) -> Self {
         Self {
             path,
+            sha256,
             context: Mutex::new(None),
         }
     }
@@ -64,6 +69,9 @@ impl Transcriber {
         if !self.path.is_file() {
             return Err(DictationError::ModelMissing);
         }
+        // The size alone makes a model Ready; a file of that size with
+        // other bytes would reach whisper.cpp's C++ parser unchecked.
+        self.check_intact()?;
         // Sends whisper.cpp's and GGML's own logging nowhere, instead of
         // stderr. Only the first call does anything.
         whisper_rs::install_logging_hooks();
@@ -79,6 +87,21 @@ impl Transcriber {
         let loaded = Arc::new(loaded);
         *context = Some(Arc::clone(&loaded));
         Ok(loaded)
+    }
+
+    /// [`DictationError::ModelUnreadable`] unless the file at `path` has
+    /// the model's checksum.
+    fn check_intact(&self) -> Result<(), DictationError> {
+        let intact = File::open(&self.path)
+            .and_then(|mut file| hashes_to(&mut file, self.sha256))
+            .unwrap_or(false);
+        if intact {
+            Ok(())
+        } else {
+            Err(DictationError::ModelUnreadable {
+                path: self.path.clone(),
+            })
+        }
     }
 
     /// The words in `audio`, mono at 16 kHz.
@@ -171,6 +194,12 @@ mod tests {
     use super::{MIN_SAMPLES, Transcriber, clean, pad, threads};
     use crate::DictationError;
 
+    /// A checksum no test file has.
+    const ANY_SHA: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+    const NOT_A_MODEL: &[u8] = b"not a ggml model";
+    const NOT_A_MODEL_SHA: &str =
+        "42d8e0bba51cb96afc95b321ab02844a1c4ee140c4bff13ce50c7d1d9cc450f3";
+
     #[test]
     fn segments_are_trimmed_and_joined_by_single_spaces() {
         let text = clean([" Hello there.", "  How are you? ", ""].into_iter());
@@ -216,7 +245,7 @@ mod tests {
     #[test]
     fn silence_is_not_sent_to_the_model() {
         // The model doesn't exist; silence is caught before it's needed.
-        let transcriber = Transcriber::new("/nonexistent/model.bin".into());
+        let transcriber = Transcriber::new("/nonexistent/model.bin".into(), ANY_SHA);
         assert!(matches!(
             transcriber.transcribe(&vec![0.0; 16_000]),
             Err(DictationError::NothingHeard)
@@ -225,7 +254,7 @@ mod tests {
 
     #[test]
     fn speech_without_a_model_asks_for_the_model() {
-        let transcriber = Transcriber::new("/nonexistent/model.bin".into());
+        let transcriber = Transcriber::new("/nonexistent/model.bin".into(), ANY_SHA);
         assert!(matches!(
             transcriber.transcribe(&vec![0.3; 16_000]),
             Err(DictationError::ModelMissing)
@@ -234,10 +263,28 @@ mod tests {
 
     #[test]
     fn a_file_that_is_not_a_model_is_unreadable() {
+        // The checksum matches, so whisper.cpp itself refuses the file.
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("model.bin");
-        std::fs::write(&path, b"not a ggml model").unwrap();
-        let transcriber = Transcriber::new(path);
+        std::fs::write(&path, NOT_A_MODEL).unwrap();
+        let transcriber = Transcriber::new(path, NOT_A_MODEL_SHA);
+        assert!(transcriber.check_intact().is_ok());
+        assert!(matches!(
+            transcriber.load(),
+            Err(DictationError::ModelUnreadable { .. })
+        ));
+    }
+
+    #[test]
+    fn a_model_with_the_wrong_checksum_is_unreadable_before_it_loads() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("model.bin");
+        std::fs::write(&path, NOT_A_MODEL).unwrap();
+        let transcriber = Transcriber::new(path, ANY_SHA);
+        assert!(matches!(
+            transcriber.check_intact(),
+            Err(DictationError::ModelUnreadable { .. })
+        ));
         assert!(matches!(
             transcriber.load(),
             Err(DictationError::ModelUnreadable { .. })

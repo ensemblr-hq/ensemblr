@@ -22,6 +22,7 @@ on:
 permissions:
   contents: read
   packages: write
+  statuses: read
 
 concurrency:
   group: server-release-${{ github.ref }}
@@ -33,6 +34,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
+      # The server faces the internet, so like the app's release (ADR 0068) it
+      # ships only a commit that passed `just check` on a developer's machine:
+      # `just signoff` posts that status, and this runner compiles no tests.
+      - name: Require a passing `just check (Linux)` on the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          state=$(gh api "repos/$REPO/commits/$SHA/status" \
+            --jq '[.statuses[] | select(.context == "just check (Linux)")][0].state // "missing"')
+          if [ "$state" != success ]; then
+            echo "::error::$SHA has no passing \"just check (Linux)\" status (it is $state); run \`just signoff\` on it first"
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

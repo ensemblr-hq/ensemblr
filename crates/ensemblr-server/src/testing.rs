@@ -28,7 +28,7 @@ use base64::engine::general_purpose::STANDARD;
 use ensemblr_base::{EmailAddress, MachineId};
 use ensemblr_event::Hlc;
 use ensemblr_sync::client::{ServerAddress, SyncClient};
-use ensemblr_sync::wire::{App, MachineToken, WireEvent};
+use ensemblr_sync::wire::{App, MachineToken, Push, WireEvent};
 use futures_util::{SinkExt as _, StreamExt as _};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -463,6 +463,26 @@ impl TestServer {
             Err(tungstenite::Error::Http(response)) => Err(response.status().as_u16()),
             Err(error) => panic!("couldn't connect: {error}"),
         }
+    }
+
+    /// Tells every push socket of `machine` `times` times over that events
+    /// wait, as that many batches from its other Machines would, without
+    /// the HTTP requests.
+    pub fn push_events_to(&self, machine: MachineId, times: usize) {
+        let hub = &self.server.as_ref().unwrap().hub;
+        for _ in 0..times {
+            hub.push(&[machine], &Push::Events);
+        }
+    }
+
+    /// Reads a raw push socket to its end and answers how many messages
+    /// it held. Gives up after a few seconds without one.
+    pub fn drain_raw(&self, socket: &mut RawSocket) -> usize {
+        let mut read = 0;
+        while self.next_raw_push(socket).is_some() {
+            read += 1;
+        }
+        read
     }
 
     /// Sends `text` down a raw push socket.

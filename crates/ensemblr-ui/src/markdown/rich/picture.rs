@@ -422,6 +422,7 @@ fn placeholder(
     let load = load.map(|url| {
         let resolver = at.resolver.clone();
         let key = at.key.clone();
+        let view = at.view;
         div()
             .debug_selector(move || format!("load-image-{key}"))
             .child(
@@ -429,7 +430,7 @@ fn placeholder(
                     .outline()
                     .dense()
                     .label(LOAD_IMAGE)
-                    .on_click(move |_, _, cx| store::load_once(&resolver, &url, cx)),
+                    .on_click(move |_, _, cx| store::load_once(&resolver, &url, view, cx)),
             )
     });
     h_flex()

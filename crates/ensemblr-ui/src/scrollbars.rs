@@ -17,7 +17,7 @@
 use std::time::Duration;
 
 use gpui::base::ScrollbarMode;
-use gpui::{App, Global};
+use gpui::{App, Div, Global, IntoElement, ParentElement as _, Styled as _, div};
 use gpui_component::Theme;
 use gpui_component::scroll::{Scrollbar, ScrollbarHandle};
 
@@ -34,10 +34,19 @@ pub const GUTTER: f32 = 16.;
 /// `relative` pane it is a child of, whatever the box that scrolls inside.
 #[must_use]
 #[track_caller]
-pub fn pane_edge<H: ScrollbarHandle + Clone>(handle: &H) -> Scrollbar {
+pub fn pane_edge<H: ScrollbarHandle + Clone>(handle: &H) -> Div {
     // The bar fills its parent; its own bounds, not the scrolled box's,
     // say where it draws.
-    Scrollbar::vertical(handle).viewport_from_layout()
+    over_pane(Scrollbar::vertical(handle).viewport_from_layout())
+}
+
+/// Pins `bar` to its pane's padding box. A `Scrollbar` is absolute with
+/// no insets and takes no styles, so taffy puts it at its static
+/// position: after the pane's in-flow children, inside its padding,
+/// which drew it below the pane and past its right edge. Alone in a box
+/// pinned to every edge, that position is the pane's top left corner.
+fn over_pane(bar: impl IntoElement) -> Div {
+    div().absolute().inset_0().child(bar)
 }
 
 /// The mode for bars that hide when `auto_hide`, and stay otherwise.
@@ -109,11 +118,67 @@ mod tests {
     use gpui::base::ScrollbarMode;
     use gpui_component::{Theme, ThemeMode};
 
-    use super::{GUTTER, IDLE, auto_hide, mode};
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use gpui::{
+        AnyElement, Bounds, Context, IntoElement, ParentElement as _, Pixels, Render, Styled as _,
+        Window, canvas, div, point, px, size,
+    };
+
+    use super::{GUTTER, IDLE, auto_hide, mode, over_pane};
+
+    /// A padded pane with a full-height child, and over it a box styled as
+    /// a `Scrollbar` styles itself: absolute, the pane's size, no insets.
+    struct Pane {
+        pinned: bool,
+        bar: Rc<Cell<Option<Bounds<Pixels>>>>,
+    }
+
+    impl Render for Pane {
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            let at = self.bar.clone();
+            let bar = canvas(move |bounds, _, _| at.set(Some(bounds)), |_, (), _, _| {})
+                .absolute()
+                .size_full();
+            let bar: AnyElement = if self.pinned {
+                over_pane(bar).into_any_element()
+            } else {
+                bar.into_any_element()
+            };
+            div()
+                .size(px(100.))
+                .p(px(10.))
+                .child(div().size_full())
+                .child(bar)
+        }
+    }
+
+    fn drawn_bar(pinned: bool, cx: &mut TestAppContext) -> Bounds<Pixels> {
+        let bar = Rc::new(Cell::new(None));
+        let at = bar.clone();
+        let (_, cx) = cx.add_window_view(move |_, _| Pane { pinned, bar: at });
+        cx.update(|window, cx| {
+            let _drawn = window.draw(cx);
+        });
+        bar.get().expect("the bar was laid out")
+    }
+
+    #[gpui::test]
+    fn a_bar_without_insets_lands_below_its_pane(cx: &mut TestAppContext) {
+        // taffy's static position: after the in-flow child, inside the padding.
+        assert_eq!(drawn_bar(false, cx).origin, point(px(10.), px(90.)));
+    }
+
+    #[gpui::test]
+    fn a_pane_edge_bar_covers_its_pane_exactly(cx: &mut TestAppContext) {
+        let pane = Bounds::new(point(px(0.), px(0.)), size(px(100.), px(100.)));
+        assert_eq!(drawn_bar(true, cx), pane);
+    }
 
     #[test]
     fn a_panes_gutter_is_as_wide_as_the_bars_strip() {
-        assert_eq!(gpui::px(GUTTER), gpui_component::scroll::Scrollbar::width());
+        assert_eq!(px(GUTTER), gpui_component::scroll::Scrollbar::width());
     }
 
     fn shown(cx: &mut TestAppContext) -> (ScrollbarMode, std::time::Duration) {

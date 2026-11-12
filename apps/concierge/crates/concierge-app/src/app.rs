@@ -26,7 +26,7 @@ mod menu_bar;
 mod resident;
 
 use std::env;
-use std::io::{self, IsTerminal as _, Read as _, Write as _};
+use std::io::{self, IsTerminal as _, Read, Write as _};
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -797,15 +797,26 @@ fn read_stdin_share() -> Result<ShareRequest, String> {
     if stdin.is_terminal() {
         return Err("--json reads the Share from stdin, which is a terminal".to_owned());
     }
+    launch::json_share(&read_share_json(stdin.lock())?)
+}
+
+/// The JSON `reader` holds, up to [`MAX_STDIN_SHARE`] bytes.
+fn read_share_json(reader: impl Read) -> Result<serde_json::Value, String> {
     let mut bytes = Vec::new();
-    stdin
-        .lock()
-        .take(MAX_STDIN_SHARE)
+    // One byte over the cap tells a Share that is too large from one that
+    // isn't JSON.
+    reader
+        .take(MAX_STDIN_SHARE + 1)
         .read_to_end(&mut bytes)
         .map_err(|error| format!("couldn't read the Share on stdin: {error}"))?;
-    let value = serde_json::from_slice(&bytes)
-        .map_err(|error| format!("the Share on stdin isn't JSON: {error}"))?;
-    launch::json_share(&value)
+    if !u64::try_from(bytes.len()).is_ok_and(|read| read <= MAX_STDIN_SHARE) {
+        return Err(format!(
+            "the Share on stdin is larger than {} MiB",
+            MAX_STDIN_SHARE / (1024 * 1024)
+        ));
+    }
+    serde_json::from_slice(&bytes)
+        .map_err(|error| format!("the Share on stdin isn't JSON: {error}"))
 }
 
 /// What a launch that shares, or asks for the selection, has the app do
@@ -867,4 +878,30 @@ fn init_logging() {
     tracing_subscriber::registry()
         .with(fmt::layer().with_writer(io::stderr).with_filter(filter))
         .init();
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{self, Read};
+
+    use super::{MAX_STDIN_SHARE, read_share_json};
+
+    #[test]
+    fn a_share_on_stdin_over_the_cap_is_called_too_large() {
+        let over = io::repeat(b' ').take(MAX_STDIN_SHARE + 1);
+        assert_eq!(
+            read_share_json(over),
+            Err("the Share on stdin is larger than 4 MiB".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_share_on_stdin_at_the_cap_is_parsed() {
+        let padding = usize::try_from(MAX_STDIN_SHARE).unwrap() - 2;
+        let at_cap = format!("{{}}{}", " ".repeat(padding));
+        assert_eq!(
+            read_share_json(at_cap.as_bytes()),
+            Ok(serde_json::json!({}))
+        );
+    }
 }

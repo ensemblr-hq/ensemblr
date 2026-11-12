@@ -106,6 +106,7 @@ mod projects;
 mod published;
 mod registry;
 mod remembered;
+mod replace;
 mod restart;
 mod skills;
 mod socket;

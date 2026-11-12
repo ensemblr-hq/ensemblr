@@ -160,7 +160,7 @@ fn register(agent: &dyn Registration) -> Result<(), String> {
             agent.register()
         }
         Status::RequiresApproval => Err(
-            "Ensemblr isn't allowed to run in the background; turn it on in System Settings > General > Login Items"
+            "the app isn't allowed to run in the background; turn it on in System Settings > General > Login Items"
                 .to_owned(),
         ),
         Status::NotFound => Err("the app doesn't carry its daemon's launchd agent".to_owned()),

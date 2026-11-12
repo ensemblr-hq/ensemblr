@@ -6,8 +6,10 @@
 # service takes the key.
 #
 # packaging/release.sh runs it on the Mac over SSH and writes the secrets to
-# its standard input, one per line as `NAME BASE64-OF-VALUE`, so they never
-# appear on a command line:
+# its standard input, one per line as `NAME BASE64-OF-VALUE`, so they stay
+# off its command line. The one exception is the .p12's password, which
+# `security import -P` takes on its argv for the moment the import runs: its
+# only other way in is a GUI prompt, which SSH can't show.
 #   APPLE_CERT_P12       the Developer ID Application .p12, itself in base64
 #   APPLE_CERT_PASSWORD  the password it was exported with
 #   APPLE_API_KEY        the App Store Connect API key, the .p8 file's text

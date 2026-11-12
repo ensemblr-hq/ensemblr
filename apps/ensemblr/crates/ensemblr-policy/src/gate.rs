@@ -5,7 +5,8 @@
 //!
 //! 1. Ensemblr's own control tools pass: the control layer gates them
 //!    itself (phase 12, with [`crate::control`]'s lists). A bare
-//!    `ensemblr_*` is one only to a caller that spells them so (Pi).
+//!    `ensemblr_<op>` is one only to a caller that spells them so (Pi),
+//!    and only for an op those lists place.
 //!    Then a tool of a Connector the user turned Off is refused (ADR 0145).
 //! 2. A write under a linked directory is refused in every mode (ADR 0109:
 //!    read-only without a sandbox).
@@ -82,6 +83,17 @@ impl Spelling {
             Self::Bare => format!("ensemblr_{name}"),
         }
     }
+
+    /// Whether `tool` is one of Ensemblr's control tools as this spelling
+    /// holds them. A bare name counts only for an op the control layer
+    /// serves: a Pi extension's own `ensemblr_sync` is no control tool.
+    #[must_use]
+    pub fn controls(self, tool: &str) -> bool {
+        match self {
+            Self::Mcp => tool::control(tool),
+            Self::Bare => tool::bare_control(tool),
+        }
+    }
 }
 
 /// Everything about the Session a call comes from that the gate reads,
@@ -102,7 +114,7 @@ pub struct Moment<'a> {
     pub spelling: Spelling,
     /// The tools the user vouched for as read-only: config.json's
     /// `providers.claudeReadOnlyTools` on Claude Code (only `mcp__` names
-    /// count), `providers.piReadOnlyTools` on Pi, none on Codex (Q14).
+    /// and `Skill` count), `providers.piReadOnlyTools` on Pi, none on Codex (Q14).
     pub trusted: &'a [String],
     /// The compute queue's settings, while the control layer serves
     /// `run_queued` (`None` until phase 12, Q17).
@@ -178,6 +190,22 @@ impl Refusal {
     #[must_use]
     pub fn unreachable() -> Self {
         Self::new(RefuseReason::Unreachable, reason::UNREACHABLE)
+    }
+
+    /// `tool` writes `target`, under the linked directory `dir`, which the
+    /// chat may read but never change.
+    #[must_use]
+    pub fn linked(tool: &str, target: &Path, dir: &Path) -> Self {
+        Self::new(
+            RefuseReason::LinkedDirectory,
+            format!(
+                "`{tool}` writes `{}`, under the linked directory `{}`, which this chat may read \
+                 but never change. Make the change in the workspace, or tell the user what should \
+                 change there.",
+                target.display(),
+                dir.display()
+            ),
+        )
     }
 
     fn new(code: RefuseReason, message: impl Into<String>) -> Self {
@@ -338,7 +366,9 @@ fn classify(moment: &Moment<'_>, call: &Call<'_>, kind: ToolKind<'_>) -> Option<
 fn trusted(moment: &Moment<'_>, name: &str) -> bool {
     let listed = moment.trusted.iter().any(|trusted| trusted == name);
     match moment.harness {
-        HarnessId::ClaudeCode | HarnessId::Fake => listed && name.starts_with("mcp__"),
+        HarnessId::ClaudeCode | HarnessId::Fake => {
+            listed && (name.starts_with("mcp__") || name == "Skill")
+        }
         HarnessId::Pi => listed && !NEVER_TRUSTED.contains(&name),
         HarnessId::Codex => false,
     }
@@ -429,16 +459,7 @@ fn linked(moment: &Moment<'_>, tool: &str, paths: [Option<&str>; 2]) -> Option<R
             .linked
             .iter()
             .find(|dir| target.starts_with(lexical(dir)))?;
-        Some(Refusal::new(
-            RefuseReason::LinkedDirectory,
-            format!(
-                "`{tool}` writes `{}`, under the linked directory `{}`, which this chat may read \
-                 but never change. Make the change in the workspace, or tell the user what should \
-                 change there.",
-                target.display(),
-                dir.display()
-            ),
-        ))
+        Some(Refusal::linked(tool, &target, dir))
     })
 }
 

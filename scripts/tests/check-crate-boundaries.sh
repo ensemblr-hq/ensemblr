@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests scripts/check-crate-boundaries.sh on the `cargo metadata` of four
-# made-up workspaces in fixtures/. All four hold shared crates
+# Tests scripts/check-crate-boundaries.sh on the `cargo metadata` of five
+# made-up workspaces in fixtures/. All five hold shared crates
 # (ensemblr-base, ensemblr-harness), one of Ensemblr's (ensemblr-core) and
 # two of Concierge's (concierge-core, concierge-daemon), which use the
 # shared ones.
@@ -12,6 +12,9 @@
 # - wrong-license.json gives concierge-core the license Apache-2.0.
 # - concierge-depends-on-ensemblr.json gives concierge-daemon a dev
 #   dependency on Ensemblr's ensemblr-core.
+# - ensemblr-target-renamed.json gives Ensemblr's ensemblr-core a macOS-only
+#   dev dependency on concierge-core, renamed `cc`: neither the rename nor
+#   the target may hide the edge.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -51,5 +54,7 @@ expect wrong-license.json fail \
 
 expect concierge-depends-on-ensemblr.json fail \
     "boundaries: concierge-daemon (apps/concierge/crates/concierge-daemon) -> ensemblr-core [dev]: a Concierge crate can't depend on one of Ensemblr's own"
+expect ensemblr-target-renamed.json fail \
+    "boundaries: ensemblr-core (apps/ensemblr/crates/ensemblr-core) -> concierge-core [dev]: a public crate can't depend on one of Concierge's"
 
 exit "$failed"

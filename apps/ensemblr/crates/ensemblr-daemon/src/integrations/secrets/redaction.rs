@@ -94,7 +94,14 @@ pub(crate) fn redact_text(
     workspace: Option<WorkspaceId>,
     text: &str,
 ) -> (String, bool) {
-    let mut redactor = Redactor::with(pairs(shared, workspace));
+    redact_with(&pairs(shared, workspace), text)
+}
+
+/// `text` with every one of `pairs` (as [`pairs`] answers them) replaced
+/// by `[redacted:NAME]`, and whether anything was: for many texts against
+/// one set.
+pub(crate) fn redact_with(pairs: &[(String, Vec<u8>)], text: &str) -> (String, bool) {
+    let mut redactor = Redactor::with(pairs.to_vec());
     if redactor.is_empty() {
         return (text.to_owned(), false);
     }

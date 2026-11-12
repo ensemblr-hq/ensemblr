@@ -113,10 +113,10 @@ matter:
 | --- | --- |
 | `just setup` | Prepares a fresh checkout: allows `.envrc`, fetches crates. |
 | `just check` | Every gate. Must pass before work is done. |
-| `just signoff` | Runs `just check` on a clean, pushed HEAD and posts it to GitHub as the commit status `just check (Linux)` (or `(macOS)`). Run it before asking for review. |
+| `just signoff` | Runs `just check` on a detached worktree of a clean, pushed HEAD and posts it to GitHub as the commit status `just check (Linux)` (or `(macOS)`). Run it before asking for review. |
 | `just ci` | The gates that compile nothing: Nix and Rust formatting, the flake's evaluation, the crate boundaries, cargo-deny. The only recipe CI runs. |
 | `just boundaries` | The boundary rule and each crate's license, from `cargo metadata`; its test on fixtures runs first. Part of `check` and `ci`. |
-| `just flake-check` | `nix flake check --no-build`: evaluates every flake output and checks the home-manager module. Part of `check` and `ci`. |
+| `just flake-check` | `nix flake check --no-build --all-systems`: evaluates every flake output of every system the flake has, the macOS dev shell included on Linux, and checks the home-manager module. Part of `check` and `ci`. |
 | `just package` | Linux: `nix build .#concierge`, the release build Nix users get, into `./result`. |
 | `just appimage` | Linux, Ubuntu 24.04 only, outside the dev shell: builds `target/appimage/Concierge-<version>-x86_64.AppImage`. `just appimage-docker` runs it. |
 | `just appimage-docker` | Linux: runs the AppImage build in an `ubuntu:24.04` container. `just release` builds the AppImage this way. |
@@ -128,7 +128,7 @@ matter:
 | `just ui-snapshots` | Renders Concierge's scenes to `target/ui-snapshots/*.png`, and every Ensemblr scene at five sizes, light and dark, Linux and Mac chrome, to `target/ui-snapshots/ensemblr/`, each twice and byte-compared. On macOS each app runs its main-thread runner (`--ui-snapshots`, feature `ui-snapshots`). `CONCIERGE_SCENES=composer,timeline` renders only the Concierge renderers it names (`ensemblr-connector` for that Connector's scenes at every size); `ENSEMBLR_SCENES=settings-,palette-` renders only the Ensemblr scenes whose names start so. A shot that fails is logged and the run goes on; it ends listing them with a `UI_SNAPSHOTS_ONLY=…` line that renders only those again. Needs a GPU; CI never runs it. |
 | `just ui-snapshots-fast [app]` | `ui-snapshots` for `concierge`, `ensemblr` or `all` (the default), each shot rendered once instead of twice, split across `UI_SNAPSHOTS_JOBS` processes of one build (default: half the cores). Takes the same filters and `ENSEMBLR_PACK`; merges the shards into one `manifest.json` and one "changed since the last run" line. Skips the determinism check, so run `ui-snapshots` before trusting a new scene. The knobs, which `ui-snapshots` takes too, are in `ensemblr_ui::snapshots::runner`. Needs a GPU; CI never runs it. |
 | `just test` | `cargo nextest` plus doctests. |
-| `just coverage` | Line coverage of `concierge-core`, `ensemblr-base`, `ensemblr-harness`, `ensemblr-claude`, `concierge-store` and `ensemblr-sandbox`, each from its own tests; under 80% fails (phase 12). `check` and CI never run it. |
+| `just coverage` | Line coverage of `concierge-core`, `ensemblr-base`, `ensemblr-harness`, `ensemblr-claude`, `concierge-store`, `ensemblr-sandbox`, `ensemblr-event` and `ensemblr-log`, each from its own tests; under 80% fails (phase 12). `check` and CI never run it. |
 | `just test-live-claude` | `ensemblr-claude`'s smoke test against the installed, logged-in `claude`. Uses the real API on your account; CI never runs it. |
 | `just test-live-codex` | `ensemblr-codex`'s smoke test against the installed, signed-in `codex`. Uses your ChatGPT account; CI never runs it. |
 | `just test-live-pi` | `ensemblr-pi`'s smoke test against the installed `pi` with a provider set up, a real `pi` inside a Pi Task's sandbox, and a Sandboxed Pi Task through the daemon. Uses that provider's account; CI never runs it. |
@@ -137,10 +137,10 @@ matter:
 | `just clippy` | Clippy on all targets, warnings are errors; again for `ensemblr-app` with its `bench` feature. |
 | `just doctor` | rust-doctor scan; any warning fails it. |
 | `just deny` | cargo-deny: advisories, licenses, bans, sources. |
-| `just mac-check` | From Linux: rsyncs the checkout to a Mac and runs `just check` there. |
-| `just mac-signoff` | From Linux: `just mac-check` on a clean, pushed HEAD, posted to GitHub as `just check (macOS)`. |
+| `just mac-check` | From Linux: rsyncs the checkout to a Mac, into a folder of this worktree's own, and runs `just check` there. |
+| `just mac-signoff` | From Linux: `just mac-check` on a detached worktree of a clean, pushed HEAD, in a Mac folder of that commit's own, posted to GitHub as `just check (macOS)`. |
 | `just mac-ui-capture` | From Linux: builds Ensemblr on the Mac, opens it on an empty root and captures the menu bar and the screen into `docs/plan/ensemblr/design/mac/`. Needs a logged-in GUI session on the Mac that allows screen capture over SSH. |
-| `just release` | From Linux: builds the AppImage here and the signed, notarized DMG on the Mac, and publishes both as `v<version>` with `gh` (ADR 0068). Needs the Apple secrets from Infisical. |
+| `just release` | From Linux: builds the AppImage here and the signed, notarized DMG on the Mac, and publishes both as `v<version>` with `gh` (ADR 0068). Builds from a detached worktree of the commit. Needs the Apple secrets, which only the `release` and `release-check` run scripts get (ADR 0171). |
 | `just release-check` | From Linux: checks that HEAD could be released, the Mac's signing and notarization included, and builds nothing. |
 | `just daemon-start` | Builds the daemon and `concierge-sandbox-init` and (re)starts this checkout's debug build as a systemd user unit on Linux, or a launchd agent on macOS. `daemon-stop` and `daemon-logs` go with it; on macOS `daemon-stop` also removes the agent, so it doesn't start at the next login. |
 | `just concierge …` | Runs the `concierge` CLI against the running daemon, e.g. `just concierge chat "hello"`. |
@@ -163,7 +163,10 @@ every new workspace, and the run scripts are `check` (the default), `test`,
 `signoff`, `app`, `mac-check`, `mac-signoff`, `release-check` and `release`.
 Each is
 `nix develop -c just <recipe>`, so the same line works on Linux and macOS
-under any login shell. Keep platform logic in the justfile, never in
+under any login shell; `release-check` and `release` run it under
+`infisical run`, the only way the Apple secrets reach a command (ADR 0171).
+The file has no `[infisical]` block, which would hand them to every run
+script and terminal. Keep platform logic in the justfile, never in
 `settings.toml`.
 
 CI (`.github/workflows/ci.yml`) compiles nothing (ADR 0019). It runs
@@ -176,16 +179,20 @@ own list of steps.
 Releases don't compile on GitHub either (ADR 0068). `just release`, from
 Linux, builds the AppImage in an `ubuntu:24.04` container here and the DMG on
 the Mac, which signs and notarizes it with the Developer ID, then publishes
-both to GitHub Releases with `SHA256SUMS`. It takes the Apple secrets from
-the Infisical project in `.ensemblr/settings.toml`, so run it as Ensemblr's
-`release` run script or under `infisical run --`. It releases only a pushed
+both to GitHub Releases with `SHA256SUMS`. It builds the commit from a
+detached worktree, and the Mac from a folder of that commit's own, so no edit
+or other worktree reaches the build. It needs the Apple secrets, which only
+Ensemblr's `release` and `release-check` run scripts get, each through
+`infisical run --projectId … --env dev --domain … --` (ADR 0171); anywhere
+else, run it under that same `infisical run`. It releases only a pushed
 commit with both signoffs: run `just signoff` and `just mac-signoff` first,
 and bump `version` in `Cargo.toml` for each release.
 
 The Sync server is the exception (ADR 0070). Pushing a `server-v<version>`
 tag runs `.github/workflows/server-release.yml`, which builds
 `packaging/server/Dockerfile` and pushes the image to the GitHub Container
-Registry. The tag has to match `version` in
+Registry. The tagged commit needs a passing `just check (Linux)` status
+(`just signoff`), and the tag has to match `version` in
 `crates/ensemblr-server/Cargo.toml`, which the server keeps apart from the
 app's. The crate is `ensemblr-server`; its binary, image, NixOS module and
 paths are still `concierge-server` until the cutover.

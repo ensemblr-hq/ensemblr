@@ -296,12 +296,14 @@ impl Registry {
     #[must_use]
     pub fn resolve(&self, presented: &str) -> Option<Arc<Origin>> {
         let presented = Token::parse(presented)?;
-        let mut inner = self.lock();
-        prune(&mut inner, Instant::now());
+        // Every request resolves; a read lock lets them do it at once, and
+        // the writers prune what has expired.
+        let inner = self.inner.read().unwrap_or_else(PoisonError::into_inner);
+        let now = Instant::now();
         let mut found = None;
         for entry in &inner.live {
             let same: Choice = entry.token.bytes().ct_eq(presented.bytes());
-            if bool::from(same) {
+            if bool::from(same) && entry.expires.is_none_or(|expires| expires > now) {
                 found = Some(Arc::clone(&entry.origin));
             }
         }

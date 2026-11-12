@@ -1,0 +1,68 @@
+//! Lists Linear cuts at a page: an issue's comments read past their first
+//! page, and metadata that says when a table goes on.
+
+use ensemblr_control::Op;
+use ensemblr_core::modes::SessionModes;
+use serde_json::json;
+
+use super::{run, sign_in, world};
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_issues_comments_past_its_detail_page_are_read_too() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    fake.comment_on("a-1", 170);
+    let acme = sign_in(shared, &fake, "org-a").await;
+    let origin = fixture.root(SessionModes::OFF);
+
+    let read = run(
+        shared,
+        &origin,
+        Op::LinearGetIssue,
+        json!({"issueId": "ENG-1", "accountId": acme.to_string()}),
+    )
+    .await;
+
+    assert_eq!(read["status"], "ok", "{read}");
+    // Every comment was read; the agent's payload budget keeps the newest.
+    let comments = read["issue"]["comments"].as_array().unwrap();
+    let omitted = read["omittedComments"].as_u64().unwrap();
+    assert_eq!(
+        u64::try_from(comments.len()).unwrap() + omitted,
+        170,
+        "{read}"
+    );
+    assert_eq!(comments.last().unwrap()["body"], "170");
+    let pages = fake
+        .requests()
+        .iter()
+        .filter(|request| request.operation.as_deref() == Some("IssueComments"))
+        .map(|request| request.variables["after"].clone())
+        .collect::<Vec<_>>();
+    assert_eq!(pages, [json!("50"), json!("150")]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn metadata_says_truncated_when_a_table_goes_on_past_its_page() {
+    let (fake, fixture) = world().await;
+    let shared = &fixture.shared;
+    fake.more_labels("org-a");
+    let acme = sign_in(shared, &fake, "org-a").await;
+    let bolt = sign_in(shared, &fake, "org-b").await;
+    let origin = fixture.root(SessionModes::OFF);
+    let metadata = |account: String| {
+        run(
+            shared,
+            &origin,
+            Op::LinearGetMetadata,
+            json!({"accountId": account}),
+        )
+    };
+
+    let whole = metadata(bolt.to_string()).await;
+    let cut = metadata(acme.to_string()).await;
+
+    assert_eq!(whole["status"], "ok", "{whole}");
+    assert_eq!(whole["truncated"], false, "{whole}");
+    assert_eq!(cut["truncated"], true, "{cut}");
+}

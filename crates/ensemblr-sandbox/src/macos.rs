@@ -86,8 +86,8 @@ const PROBE_PROGRAM: &str = "/usr/bin/true";
 /// to look up users, to read the hardware's description, and to reach the
 /// keychain's services, which hold Claude Code's login. The services and
 /// `sysctl`s follow `sandbox-runtime`'s macOS profile, less the ones that
-/// reach other apps: Launch Services, distributed notifications and the
-/// power management client that can put the machine to sleep.
+/// reach other apps: Launch Services and distributed notifications. The
+/// power management service stays, as in `sandbox-runtime`'s profile.
 const BASE: &str = r#"(allow process-exec)
 (allow process-fork)
 (allow process-info* (target same-sandbox))

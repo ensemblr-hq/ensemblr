@@ -18,7 +18,8 @@ pub struct PolicyConfig {
     /// holds one whatever this says (Q16).
     pub caffeinate_while_running: bool,
     /// `app.providers.claudeReadOnlyTools`: the `mcp__<server>__<tool>`
-    /// names the user vouched for as read-only; any other name is ignored.
+    /// names the user vouched for as read-only, and `Skill`; any other name
+    /// is ignored.
     pub claude_read_only_tools: Vec<String>,
     /// `app.providers.piReadOnlyTools`: Pi tools the user vouched for. It
     /// never lifts `bash`, `edit` or `write`, and `powershell`, `mcp` and
@@ -40,8 +41,9 @@ impl PolicyConfig {
                 .pointer("/app/general/caffeinateWhileRunning")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
+            // `Skill` too: trusting it lets skills load while classifying (ADR 0170).
             claude_read_only_tools: names(&providers["claudeReadOnlyTools"], |name| {
-                name.starts_with("mcp__")
+                name.starts_with("mcp__") || name == "Skill"
             }),
             pi_read_only_tools: names(&providers["piReadOnlyTools"], |name| {
                 !PI_NEVER_TRUSTED.contains(&name)
@@ -102,7 +104,7 @@ mod tests {
         let raw = json!({"app": {
             "general": {"caffeinateWhileRunning": true},
             "providers": {
-                "claudeReadOnlyTools": ["mcp__notes__search", "Bash", 3],
+                "claudeReadOnlyTools": ["mcp__notes__search", "Bash", "Skill", 3],
                 "piReadOnlyTools": ["lookup", "bash", "mcpScript", "write"],
             },
             "computeQueue": {
@@ -117,7 +119,10 @@ mod tests {
         let config = PolicyConfig::from_raw(&raw);
 
         assert!(config.caffeinate_while_running);
-        assert_eq!(config.claude_read_only_tools, ["mcp__notes__search"]);
+        assert_eq!(
+            config.claude_read_only_tools,
+            ["mcp__notes__search", "Skill"]
+        );
         assert_eq!(config.pi_read_only_tools, ["lookup"]);
         assert_eq!(
             config.compute_queue,

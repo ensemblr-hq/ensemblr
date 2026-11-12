@@ -4,13 +4,17 @@
 //! attachment, or the token goes and the strip says why. A pasted picture
 //! goes to the daemon as a temporary file it removes, never in a frame.
 
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write as _};
 use std::ops::Range;
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use ensemblr_client::{AttachmentSource, FileMatch, SavedSummary};
 use ensemblr_core::attachment::{self, AttachmentKind};
-use gpui::{Context, Image, ImageFormat, SharedString};
+use ensemblr_ui::parts::{extension, file_name};
+use gpui::{Context, Image, SharedString};
 use gpui_component::input::InlineToken;
 
 use super::{ComposerEvent, ComposerState, TrayItem};
@@ -113,7 +117,7 @@ impl ComposerState {
         let id = self.token(None, &file_name(&file), cx);
         let written = cx
             .background_executor()
-            .spawn(async move { std::fs::write(&file, &image.bytes).map(|()| file) });
+            .spawn(async move { write_private(&file, &image.bytes).map(|()| file) });
         let task = cx.spawn(async move |this, cx| {
             let written = written.await;
             let _closed = this.update(cx, |this, cx| match written {
@@ -251,26 +255,57 @@ impl ComposerState {
     }
 }
 
-/// `path`'s last part, what its token shows.
-fn file_name(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.to_string_lossy().into_owned(),
-        |name| name.to_string_lossy().into_owned(),
-    )
+/// Writes a pasted picture's `bytes` to `path` as a new file only its user
+/// can read. The temporary directory may be shared with other users, so a
+/// file or a link already at `path` is refused rather than followed.
+fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
+    file.write_all(bytes).inspect_err(|_| {
+        let _gone = fs::remove_file(path);
+    })
 }
 
-/// The extension a pasted picture of `format` is written with; the daemon
-/// names it after its bytes anyway.
-const fn extension(format: ImageFormat) -> &'static str {
-    match format {
-        ImageFormat::Png => "png",
-        ImageFormat::Jpeg => "jpg",
-        ImageFormat::Webp => "webp",
-        ImageFormat::Gif => "gif",
-        ImageFormat::Svg => "svg",
-        ImageFormat::Bmp => "bmp",
-        ImageFormat::Tiff => "tiff",
-        ImageFormat::Ico => "ico",
-        ImageFormat::Pnm => "pnm",
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let directory = std::env::temp_dir().join(format!(
+            "ensemblr-attach-test-{}-{name}",
+            std::process::id()
+        ));
+        let _fresh = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+        directory
+    }
+
+    #[test]
+    fn a_pasted_picture_is_written_readable_by_its_user_alone() {
+        let directory = scratch("mode");
+        let path = directory.join("pasted.png");
+        write_private(&path, b"png bytes").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"png bytes");
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_pasted_picture_never_overwrites_or_follows_what_is_there() {
+        let directory = scratch("existing");
+        let target = directory.join("target");
+        fs::write(&target, b"theirs").unwrap();
+        let link = directory.join("pasted.png");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let refused = write_private(&link, b"png bytes").unwrap_err();
+        assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&target).unwrap(), b"theirs");
+        fs::remove_dir_all(directory).unwrap();
     }
 }

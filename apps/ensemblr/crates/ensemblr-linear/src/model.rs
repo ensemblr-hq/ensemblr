@@ -5,9 +5,23 @@ use serde::{Deserialize, Serialize};
 
 /// A list of nodes.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Nodes<T> {
     /// The nodes.
     pub nodes: Vec<T>,
+    /// Where the page ends, when the document asks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_info: Option<PageInfo>,
+}
+
+impl<T> Nodes<T> {
+    /// Whether Linear said another page follows.
+    #[must_use]
+    pub fn has_next_page(&self) -> bool {
+        self.page_info
+            .as_ref()
+            .is_some_and(|page| page.has_next_page)
+    }
 }
 
 /// A user.
@@ -97,6 +111,24 @@ pub struct Metadata {
     pub projects: Nodes<Named>,
     /// Its labels.
     pub issue_labels: Nodes<Named>,
+}
+
+impl Metadata {
+    /// Whether any table is cut: a list Linear says goes on, or a team
+    /// whose states fill their page (the document asks no `pageInfo` of
+    /// them, to stay under Linear's complexity limit).
+    #[must_use]
+    pub fn truncated(&self) -> bool {
+        self.teams.has_next_page()
+            || self.users.has_next_page()
+            || self.projects.has_next_page()
+            || self.issue_labels.has_next_page()
+            || self
+                .teams
+                .nodes
+                .iter()
+                .any(|team| team.states.nodes.len() >= crate::queries::STATES_PER_TEAM)
+    }
 }
 
 /// An issue's state, as a row carries it.
@@ -222,6 +254,20 @@ pub struct IssueDetail {
     pub issue: Option<Issue>,
 }
 
+/// An issue's comments alone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CommentsOf {
+    /// A page of them.
+    pub comments: Nodes<Comment>,
+}
+
+/// `IssueComments`' answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IssueComments {
+    /// The issue, `None` when there is none such.
+    pub issue: Option<CommentsOf>,
+}
+
 /// A mutation's answer about an issue.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct IssuePayload {
@@ -269,4 +315,43 @@ pub struct CommentPayload {
 pub struct CommentCreate {
     /// What happened.
     pub comment_create: CommentPayload,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::Metadata;
+
+    fn metadata(states: usize, labels_go_on: Option<bool>) -> Metadata {
+        let states: Vec<_> = (0..states)
+            .map(
+                |n| json!({"id": format!("s{n}"), "name": "S", "type": "started", "position": 0.0}),
+            )
+            .collect();
+        let mut labels = json!({"nodes": []});
+        if let Some(more) = labels_go_on {
+            labels["pageInfo"] = json!({"hasNextPage": more});
+        }
+        serde_json::from_value(json!({
+            "viewer": {"id": "u", "name": "U"},
+            "teams": {"nodes": [{"id": "t", "key": "ENG", "name": "Eng", "states": {"nodes": states}}],
+                      "pageInfo": {"hasNextPage": false}},
+            "users": {"nodes": []},
+            "projects": {"nodes": []},
+            "issueLabels": labels,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn metadata_is_truncated_when_a_list_goes_on_or_a_teams_states_fill_their_page() {
+        assert!(!metadata(6, Some(false)).truncated());
+        assert!(
+            !metadata(6, None).truncated(),
+            "a cached answer without pageInfo"
+        );
+        assert!(metadata(6, Some(true)).truncated());
+        assert!(metadata(crate::queries::STATES_PER_TEAM, Some(false)).truncated());
+    }
 }

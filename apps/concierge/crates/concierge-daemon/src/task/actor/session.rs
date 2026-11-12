@@ -11,7 +11,9 @@ use ensemblr_harness::{Event as ClaudeEvent, Exit, Session, SessionStart};
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout, timeout_at};
 
-use super::{Actor, Conversation, McpStatus, Slot, Stale, Started, Starting, Turn, describe};
+use super::{
+    Actor, Conversation, McpStatus, Slot, Stale, Started, Starting, Titling, Turn, describe,
+};
 use crate::task::launch::{self, Launch};
 use crate::task::record;
 
@@ -77,16 +79,32 @@ impl Actor {
         self.tell_waiting();
     }
 
-    /// Lets go of a `claude` taken from the warm spare that no message
-    /// came for. The first message starts another.
+    /// Lets go of a Harness the Task had nothing for until
+    /// [`Actor::unused_until`]: a `claude` taken from the warm spare that
+    /// no message came for, or one whose turn is over (ADR 0168). The next
+    /// message starts another, which resumes the session.
     pub(super) async fn release_unused(&mut self) {
         self.unused_until = None;
         if matches!(self.session, Slot::Running(_))
-            && !self.turn.is_running()
-            && !self.subagents.is_busy()
+            && !self.is_working()
+            && self.preparing.is_none()
         {
-            tracing::info!(task = %self.task.id(), "stopping a warm claude nobody wrote to");
+            tracing::info!(task = %self.task.id(), "stopping a harness with nothing to do");
             self.stop_session().await;
+        }
+    }
+
+    /// Counts down to [`Actor::release_unused`] once the running Harness
+    /// has nothing to do: no turn, no Subagent, no message on its way, no
+    /// title being made. A warm spare's own countdown is left as it runs.
+    pub(super) fn arm_idle_stop(&mut self) {
+        if self.unused_until.is_none()
+            && matches!(self.session, Slot::Running(_))
+            && !self.is_working()
+            && self.preparing.is_none()
+            && !matches!(self.titling, Titling::Waiting { .. })
+        {
+            self.unused_until = Some(Instant::now() + self.idle_stop);
         }
     }
 

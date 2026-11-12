@@ -24,6 +24,9 @@
 //!   on this Machine (A).
 //! - `infisical_dismissed`: the Projects whose detected `.infisical.json`
 //!   was removed here, with the project id it named (A).
+//! - `infisical_approved` (the store's `LOCAL_V14`): the projects the user
+//!   linked through Ensemblr, which a Workspace's worktree may name
+//!   (ADR 0175).
 //! - `secret_rows`: each Secret row's name, scope and length (A).
 //! - `integrations_meta`: by key; `secret_store = weak` once the user
 //!   accepted the weaker file store (A).
@@ -195,6 +198,19 @@ pub(crate) const LOCAL_STATE_NAME: &str = r"
 ALTER TABLE linear_issues ADD COLUMN state_name TEXT NOT NULL DEFAULT '';
 ";
 
+/// The store's `LOCAL_V14`: `infisical_approved`, each Infisical project a
+/// Project's Workspaces may link from their worktrees, by `project_id` and
+/// normalized `site_url`, because the user set it through Ensemblr
+/// (ADR 0175).
+pub(crate) const LOCAL_APPROVED: &str = r"
+CREATE TABLE infisical_approved (
+    project TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    site_url TEXT NOT NULL,
+    PRIMARY KEY (project, project_id, site_url)
+) STRICT;
+";
+
 #[cfg(test)]
 mod tests {
     use super::LOCAL;
@@ -204,6 +220,7 @@ mod tests {
         let db = rusqlite::Connection::open_in_memory().unwrap();
         db.execute_batch(LOCAL).unwrap();
         db.execute_batch(super::LOCAL_STATE_NAME).unwrap();
+        db.execute_batch(super::LOCAL_APPROVED).unwrap();
         let mut tables = db
             .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
             .unwrap();
@@ -212,7 +229,7 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        assert_eq!(tables.len(), 11);
+        assert_eq!(tables.len(), 12);
         for table in tables {
             let mut columns = db
                 .prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))

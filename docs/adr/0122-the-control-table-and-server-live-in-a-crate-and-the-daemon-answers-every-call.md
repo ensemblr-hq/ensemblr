@@ -30,3 +30,5 @@ ADR 0111 put the control layer in the daemon and kept Ensemblr 0.2's tools, orig
 - Lineage on `SessionOpened` syncs with the rest of the Workspace's log. The ledger doesn't: it's a local table (ADR 0113).
 - With no app connected, a focus request still succeeds and says no window is open.
 - `checkPlanModeTool` stays in the table for the Concierge and for parity, though no Harness calls it.
+
+Update (ADR 0175): a non-blocking op's confirmation ends just before its deadline with `denied-permission`, withdrawing its card.

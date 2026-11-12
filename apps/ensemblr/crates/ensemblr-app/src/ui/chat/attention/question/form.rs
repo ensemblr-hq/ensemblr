@@ -10,7 +10,7 @@
 use ensemblr_client::{PendingQuestion, QuestionAnswer, QuestionReply};
 use ensemblr_core::timeline::QuestionItem;
 pub(crate) use ensemblr_ui::question::{Confirmed, Draft, Step};
-use ensemblr_ui::question::{Form, Shape, trimmed};
+use ensemblr_ui::question::{Form, Reply, Shape};
 
 /// The card's prompt for one [`PendingQuestion`]: `ensemblr_ui::question`'s
 /// form, which Concierge's Question prompt steps through too.
@@ -69,18 +69,15 @@ impl Answers for QuestionForm {
 /// The reply `draft` makes to `question`: the labels exactly as the agent
 /// wrote them, and the text and note without the spaces around them.
 fn reply(question: &QuestionItem, draft: &Draft) -> QuestionReply {
+    let Reply {
+        picked,
+        other,
+        notes,
+    } = draft.answer(|n| question.options.get(n).map(|option| option.label.clone()));
     QuestionReply {
-        picked: draft
-            .picked()
-            .iter()
-            .filter_map(|&n| question.options.get(n).map(|option| option.label.clone()))
-            .collect(),
-        other: if draft.is_other_chosen() {
-            trimmed(draft.other())
-        } else {
-            None
-        },
-        notes: trimmed(draft.notes()),
+        picked,
+        other,
+        notes,
     }
 }
 

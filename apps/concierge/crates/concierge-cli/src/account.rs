@@ -36,8 +36,10 @@ pub(crate) enum AccountCommand {
         #[arg(value_name = "EMAIL")]
         email: String,
         /// The Account's Recovery key, when the Account exists already.
-        /// Without it, a terminal asks for it; elsewhere the Machine signs
-        /// in locked, and `concierge account unlock` takes it later.
+        /// Without it, a terminal asks for it without showing it; elsewhere
+        /// the Machine signs in locked, and `concierge account unlock`
+        /// takes it later on stdin. Arguments show in `ps` and stay in the
+        /// shell's history, so prefer either.
         #[arg(long, value_name = "KEY")]
         recovery_key: Option<String>,
         /// Print the new Account's Recovery key even when the output isn't a
@@ -53,7 +55,10 @@ pub(crate) enum AccountCommand {
         /// host, or the start of one.
         #[arg(value_name = "ACCOUNT")]
         account: String,
-        /// The Recovery key. A terminal asks for it when it isn't given.
+        /// The Recovery key. Without it, a terminal asks for it without
+        /// showing it, and otherwise it is read as one line from stdin.
+        /// Arguments show in `ps` and stay in the shell's history, so
+        /// prefer either.
         #[arg(long, value_name = "KEY")]
         recovery_key: Option<String>,
     },

@@ -320,6 +320,44 @@ fn the_tail_keeps_the_latest_entries() {
     assert!(view.earlier);
 }
 
+#[test]
+fn a_streaming_tool_input_stops_growing_past_its_bound() {
+    let (hub, feed) = (Hub::new(), feed());
+    let kind = LiveKind::ToolInput {
+        call: "call-1".to_owned(),
+        tool: "Write".to_owned(),
+    };
+    feed.begin(&hub, 1, kind);
+    let chunk = "x".repeat(64 * 1024);
+
+    for _ in 0..64 {
+        feed.append(&hub, 1, &chunk);
+    }
+
+    let (_watcher, view) = feed.watch(subscriber(1, 1, 1).0);
+    let text = &view.live[0].text;
+    assert!(
+        text.len() < super::LIVE_INPUT_BYTES + chunk.len(),
+        "{}",
+        text.len()
+    );
+}
+
+#[test]
+fn a_released_tail_leaves_the_entries_to_the_store() {
+    let (hub, feed) = (Hub::new(), feed());
+    for seq in 1..=3 {
+        feed.entry(&hub, text(seq, "x"), None, 10);
+    }
+
+    feed.release_tail();
+
+    let (_watcher, view) = feed.watch(subscriber(1, 1, 1).0);
+    assert_eq!(view.entries, Vec::new());
+    assert!(view.earlier);
+    assert_eq!(lock(&feed.feed).tail_bytes, 0);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_watcher_whose_client_stays_behind_tries_ever_more_slowly() {
     let (hub, feed) = (Hub::new(), feed());

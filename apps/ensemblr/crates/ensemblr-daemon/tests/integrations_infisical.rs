@@ -25,15 +25,17 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use ensemblr_core::WorkspaceId;
+use ensemblr_core::settings::Infisical;
 use ensemblr_daemon::testing::InProcess;
-use ensemblr_infisical::fake::FakeInfisical;
+use ensemblr_infisical::fake::{FakeInfisical, Project};
 use ensemblr_protocol::{
-    AccountMatch, IntegrationsRequest, IntegrationsResponse, LinkOrigin, SecretValue,
+    AccountMatch, IntegrationsRequest, IntegrationsResponse, LinkOrigin, Request, SecretValue,
     WorkspaceSummary,
 };
 use integrations_support::{
-    API_KEY, CLIENT_ID, CLIENT_SECRET, Logs, PROJECT, add_account, capture, dumped, infisical,
-    integrations, link, settings,
+    API_KEY, CLIENT_ID, CLIENT_SECRET, Logs, PROJECT, add_account, capture, dumped, in_checkout,
+    infisical, integrations, link, settings,
 };
 use support::Fixture;
 use terminal_support::{fixture, workspace};
@@ -319,6 +321,7 @@ async fn a_detected_cli_config_links_until_it_is_dismissed() {
     );
     fs::write(fixture.seed.join(".infisical.json"), cli).unwrap();
     fixture.push_main("the Infisical CLI's file");
+    in_checkout(&fixture, ".infisical.json");
     let daemon = fixture.open();
     add_account(&daemon, &fake.url(), CLIENT_ID, CLIENT_SECRET, "Web").await;
     let summary = workspace(&daemon, &fixture).await;
@@ -353,8 +356,148 @@ async fn a_detected_cli_config_links_until_it_is_dismissed() {
     logs.assert_clean(&[API_KEY, CLIENT_SECRET]);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_an_agent_writes_in_its_worktree_is_never_resolved() {
+    let logs = capture();
+    let fake = infisical().await;
+    let (fixture, _) = fixture("");
+    let out = fixture.temp.path().join("out");
+    settings(&fixture, "", &out);
+    let daemon = fixture.open();
+    add_account(&daemon, &fake.url(), CLIENT_ID, CLIENT_SECRET, "Web").await;
+    let summary = workspace(&daemon, &fixture).await;
+    let worktree = fixture.worktree(&summary);
+    let path = worktree.join(".ensemblr/settings.toml");
+    let planted = format!(
+        "{}\n{}",
+        fs::read_to_string(&path).unwrap(),
+        link(&fake.url())
+    );
+    fs::write(&path, planted).unwrap();
+    let cli = format!(
+        r#"{{"workspaceId": "{PROJECT}", "domain": "{}"}}"#,
+        fake.url()
+    );
+    fs::write(worktree.join(".infisical.json"), cli).unwrap();
+
+    assert_eq!(dumped(&daemon, summary.id, &out).await, "key=none");
+    let status = integrations(
+        &daemon,
+        IntegrationsRequest::InfisicalLinkStatus {
+            workspace: summary.id,
+        },
+    )
+    .await;
+    let Ok(IntegrationsResponse::InfisicalLink { status }) = status else {
+        panic!("InfisicalLinkStatus answered {status:?}");
+    };
+    assert_eq!(status.origin, None);
+    daemon.close();
+    logs.assert_clean(&[API_KEY, CLIENT_SECRET]);
+}
+
+const OTHER_PROJECT: &str = "proj-payroll";
+const OTHER_KEY: &str = "sk-live-payroll-key-55e0";
+
+/// Sets `workspace`'s link to [`PROJECT`] at `site` the way the app's
+/// Infisical settings do.
+async fn link_through_ensemblr(daemon: &InProcess, workspace: WorkspaceId, site: &str) {
+    let link = Infisical {
+        project_id: PROJECT.to_owned(),
+        environment: "dev".to_owned(),
+        path: None,
+        recursive: None,
+        site_url: Some(site.to_owned()),
+        project_name: None,
+    };
+    daemon
+        .request(Request::WriteInfisical {
+            workspace,
+            infisical: Some(link),
+        })
+        .await
+        .unwrap_or_else(|failure| panic!("WriteInfisical answered {failure:?}"));
+}
+
+/// The link `workspace` resolves, if any.
+async fn linked_project(daemon: &InProcess, workspace: WorkspaceId) -> Option<String> {
+    match integrations(
+        daemon,
+        IntegrationsRequest::InfisicalLinkStatus { workspace },
+    )
+    .await
+    {
+        Ok(IntegrationsResponse::InfisicalLink { status }) => {
+            status.link.map(|link| link.project_id)
+        }
+        other => panic!("InfisicalLinkStatus answered {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_an_agent_points_at_another_project_gets_none_of_its_secrets() {
+    let logs = capture();
+    let fake = infisical().await;
+    let other = Project {
+        id: OTHER_PROJECT.to_owned(),
+        name: "Payroll".to_owned(),
+        environments: vec!["dev".to_owned()],
+    };
+    fake.seed(other, "dev", "/", &[("API_KEY", OTHER_KEY)]);
+    let (fixture, _) = fixture("");
+    let out = fixture.temp.path().join("out");
+    settings(&fixture, "", &out);
+    let daemon = fixture.open();
+    add_account(&daemon, &fake.url(), CLIENT_ID, CLIENT_SECRET, "Web").await;
+    let summary = workspace(&daemon, &fixture).await;
+    link_through_ensemblr(&daemon, summary.id, &fake.url()).await;
+    assert_eq!(
+        dumped(&daemon, summary.id, &out).await,
+        format!("key={API_KEY}")
+    );
+
+    let path = fixture.worktree(&summary).join(".ensemblr/settings.toml");
+    let edited = fs::read_to_string(&path)
+        .unwrap()
+        .replace(PROJECT, OTHER_PROJECT);
+    fs::write(&path, edited).unwrap();
+
+    assert_eq!(dumped(&daemon, summary.id, &out).await, "key=none");
+    assert_eq!(linked_project(&daemon, summary.id).await, None);
+    daemon.close();
+    logs.assert_clean(&[API_KEY, OTHER_KEY, CLIENT_SECRET]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_set_through_ensemblr_survives_a_daemon_restart() {
+    let logs = capture();
+    let fake = infisical().await;
+    let (fixture, _) = fixture("");
+    let out = fixture.temp.path().join("out");
+    settings(&fixture, "", &out);
+    let daemon = fixture.open();
+    add_account(&daemon, &fake.url(), CLIENT_ID, CLIENT_SECRET, "Web").await;
+    let summary = workspace(&daemon, &fixture).await;
+    link_through_ensemblr(&daemon, summary.id, &fake.url()).await;
+    assert_eq!(
+        dumped(&daemon, summary.id, &out).await,
+        format!("key={API_KEY}")
+    );
+    daemon.close();
+
+    // The tests' secrets live in memory, so after the restart only the
+    // link is checked, not its values.
+    let daemon = fixture.open();
+    assert_eq!(
+        linked_project(&daemon, summary.id).await.as_deref(),
+        Some(PROJECT)
+    );
+    daemon.close();
+    logs.assert_clean(&[API_KEY, CLIENT_SECRET]);
+}
+
 /// Which Machine Identity resolves `workspace`'s link.
-async fn link_status(daemon: &InProcess, workspace: ensemblr_core::WorkspaceId) -> AccountMatch {
+async fn link_status(daemon: &InProcess, workspace: WorkspaceId) -> AccountMatch {
     match integrations(
         daemon,
         IntegrationsRequest::InfisicalLinkStatus { workspace },

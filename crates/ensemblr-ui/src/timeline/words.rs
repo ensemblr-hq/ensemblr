@@ -192,9 +192,6 @@ pub const BRANCH_FAILED: &str = "Couldn't branch from here";
 /// Asks again for a branch that didn't open.
 pub const TRY_AGAIN: &str = "Try again";
 
-/// The older entries' place, to a screen reader.
-pub const LOADING_OLDER: &str = "Loading older entries";
-
 /// `markdown` as plain text, for Copy as plain text: the marks that format
 /// it gone, its words, lines and list items kept.
 #[must_use]

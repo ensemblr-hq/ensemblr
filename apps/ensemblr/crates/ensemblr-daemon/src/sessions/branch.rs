@@ -226,7 +226,7 @@ pub(super) async fn branch(
     };
     let settings = launch::settings(shared, fork.workspace, launch)?;
     // Held until the actor runs: a send to the branch waits here.
-    let _one = shared.sessions.reopening.lock().await;
+    let _one = shared.sessions.reopening(id).await;
     let origin = BranchOrigin { session, at };
     let feed = record_branch(shared, &fork, origin, id, backend.picks_id())?;
     let recorded = clock.elapsed();

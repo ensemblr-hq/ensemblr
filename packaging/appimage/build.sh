@@ -81,11 +81,12 @@ build_binaries() {
     for package in "${packages[@]}"; do
         arguments+=(-p "$package")
     done
-    # The build Settings' About shows (ADR 0040). Without git, as in a bare
-    # container, About says "development build".
-    local commit date
-    commit=$(git_head --short=12 2>/dev/null || true)
-    date=$(git_show --format=%cs 2>/dev/null || true)
+    # The build Settings' About shows (ADR 0040). The release passes them in,
+    # as git can't read its worktree in the container. Without either, as in a
+    # bare container, About says "development build".
+    local commit=${CONCIERGE_GIT_COMMIT:-} date=${CONCIERGE_BUILD_DATE:-}
+    [ -n "$commit" ] || commit=$(git_head --short=12 2>/dev/null || true)
+    [ -n "$date" ] || date=$(git_show --format=%cs 2>/dev/null || true)
     # A target directory of its own: these binaries link Ubuntu's libraries
     # and the dev shell's link Nix's, so neither should overwrite the other.
     CONCIERGE_GIT_COMMIT="$commit" CONCIERGE_BUILD_DATE="$date" \

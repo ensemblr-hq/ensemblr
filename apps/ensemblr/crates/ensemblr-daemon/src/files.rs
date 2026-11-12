@@ -1,13 +1,67 @@
 //! Files the daemon writes: atomically, through a temporary file in the same
 //! directory, synced and renamed with the original's mode; and the size of
 //! a tree, for the bytes an archive reclaims (phase 4, Builder C); and,
-//! in `index`, each open Workspace's file index (phase 8).
+//! in `index`, each open Workspace's file index (phase 8); and the bounded
+//! read of a file a repository controls.
 
 pub(crate) mod index;
 
 use std::fs::{self, File};
-use std::io::{self, Write as _};
+use std::io::{self, Read as _, Write as _};
 use std::path::Path;
+
+use rustix::fs::{Mode, OFlags};
+
+/// The most a repository's settings file or `.worktreeinclude` may hold.
+pub(crate) const SMALL_FILE_MAX: u64 = 1 << 20;
+
+/// Reads the file at `path`, which a repository or an agent controls, so
+/// that no file can hang or exhaust the daemon: symlinks are followed, but
+/// anything that isn't a regular file (a device such as `/dev/zero`, a
+/// FIFO) is `None` without a byte read, and a file over `max` bytes is
+/// refused with `FileTooLarge`.
+pub(crate) fn read_small(path: &Path, max: u64) -> io::Result<Option<Vec<u8>>> {
+    // Non-blocking, so opening a FIFO with no writer doesn't wait; it is
+    // refused below, by the descriptor's own type, which can't be swapped.
+    let fd = rustix::fs::open(
+        path,
+        OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    let file = File::from(fd);
+    if !file.metadata()?.is_file() {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    file.take(max.saturating_add(1)).read_to_end(&mut bytes)?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > max {
+        return Err(io::Error::new(
+            io::ErrorKind::FileTooLarge,
+            format!("{} holds more than {max} bytes", path.display()),
+        ));
+    }
+    Ok(Some(bytes))
+}
+
+/// [`read_small`] as UTF-8 text: `None` when the file is missing, isn't a
+/// regular file, is too big, isn't UTF-8 or can't be read, each but the
+/// first logged.
+pub(crate) fn read_small_text(path: &Path, max: u64) -> Option<String> {
+    match read_small(path, max) {
+        Ok(Some(bytes)) => String::from_utf8(bytes)
+            .inspect_err(|_| tracing::warn!(path = %path.display(), "not UTF-8; ignored"))
+            .ok(),
+        Ok(None) => {
+            tracing::warn!(path = %path.display(), "not a regular file; ignored");
+            None
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => {
+            tracing::warn!(%error, path = %path.display(), "couldn't read the file");
+            None
+        }
+    }
+}
 
 /// Writes `bytes` to `path` so that a reader sees the old file or the new
 /// one, never half of either: a temporary file beside it, synced, given the
@@ -123,7 +177,7 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
-    use super::{copy_tree, dir_size, files_under, write_atomic};
+    use super::{copy_tree, dir_size, files_under, read_small, read_small_text, write_atomic};
 
     #[test]
     fn an_atomic_write_replaces_the_file_and_keeps_its_mode() {
@@ -168,5 +222,40 @@ mod tests {
             fs::read_link(temp.path().join("to/link")).unwrap(),
             std::path::Path::new("g")
         );
+    }
+
+    #[test]
+    fn a_small_read_follows_a_symlink_to_a_regular_file() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(temp.path().join("real"), "hello").unwrap();
+        std::os::unix::fs::symlink("real", temp.path().join("link")).unwrap();
+
+        let read = read_small(&temp.path().join("link"), 5).unwrap();
+
+        assert_eq!(read.as_deref(), Some(&b"hello"[..]));
+    }
+
+    #[test]
+    fn a_small_read_refuses_a_device_a_fifo_and_a_file_over_the_limit() {
+        let temp = tempfile::tempdir().unwrap();
+        let zero = temp.path().join("zero");
+        std::os::unix::fs::symlink("/dev/zero", &zero).unwrap();
+        let fifo = temp.path().join("fifo");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let big = temp.path().join("big");
+        fs::write(&big, "123456").unwrap();
+
+        assert_eq!(read_small(&zero, 1024).unwrap(), None);
+        assert_eq!(read_small(&fifo, 1024).unwrap(), None);
+        assert_eq!(
+            read_small(&big, 5).unwrap_err().kind(),
+            std::io::ErrorKind::FileTooLarge
+        );
+        assert_eq!(read_small_text(&big, 5), None);
+        assert_eq!(read_small_text(&temp.path().join("missing"), 5), None);
     }
 }

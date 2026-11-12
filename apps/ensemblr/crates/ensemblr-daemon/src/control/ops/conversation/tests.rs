@@ -940,3 +940,67 @@ async fn the_records_keep_what_the_caller_set() {
     );
     world.close();
 }
+
+#[tokio::test]
+async fn the_reads_redact_every_workspaces_tokens_and_secrets() {
+    let world = world().await;
+    let elsewhere = WorkspaceId::from_uuid(uuid::Uuid::from_u128(99));
+    let token = crate::control::server::registry(&world.shared)
+        .mint(Origin {
+            kind: OriginKind::Session {
+                session: SessionId::from_uuid(uuid::Uuid::from_u128(98)),
+                harness: HarnessId::Fake,
+            },
+            workspace: Some(elsewhere),
+            lineage: Lineage::ROOT,
+            has_chat_tab: true,
+            spelling: Spelling::Mcp,
+        })
+        .unwrap();
+    // `fake/hello` answers "Hello.", a secret of another Workspace here.
+    let secret = ensemblr_secrets::Secret::from("Hello.".to_owned());
+    world
+        .shared
+        .integrations
+        .secrets
+        .redaction
+        .remember(elsewhere, &[("API_KEY".to_owned(), secret)]);
+    let prompt = format!("env says ENSEMBLR_CONTROL_TOKEN={}", token.hex());
+    let root = world.root("fake/hello", None, Some(&prompt)).await;
+    world.settled(root).await;
+    let me = world.origin(root);
+    let target = json!({"agentSessionId": root.to_string()});
+
+    let last = world
+        .call(&me, Op::GetLastMessage, target.clone())
+        .await
+        .unwrap();
+    let page = world
+        .call(
+            &me,
+            Op::ReadConversation,
+            json!({"agentSessionId": root.to_string(), "fromOrdinal": 1}),
+        )
+        .await
+        .unwrap();
+    let one = world
+        .call(
+            &me,
+            Op::ReadConversation,
+            json!({"agentSessionId": root.to_string(), "ordinal": 1}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(last["message"], "[redacted:API_KEY]");
+    for answer in [&page, &one] {
+        let shown = answer.to_string();
+        assert!(!shown.contains(&token.hex()), "{shown}");
+        assert!(
+            shown.contains("[redacted:ENSEMBLR_CONTROL_TOKEN]"),
+            "{shown}"
+        );
+    }
+    assert!(!page.to_string().contains("Hello."), "{page}");
+    world.close();
+}

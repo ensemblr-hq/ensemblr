@@ -82,7 +82,7 @@ impl Dictation {
         let model = BASE_EN;
         let path = directory.as_ref().join(model.file_name);
         Self {
-            transcriber: Arc::new(platform::Transcriber::new(path.clone())),
+            transcriber: Arc::new(platform::Transcriber::new(path.clone(), model.sha256)),
             model,
             path,
         }
@@ -127,7 +127,7 @@ impl Dictation {
 
     /// Whether the model is on disk. Reads file sizes only, so it's cheap
     /// enough to call from the UI thread; the checksum is checked when the
-    /// download ends.
+    /// download ends and again before the model loads.
     #[must_use]
     pub fn model_state(&self) -> ModelState {
         model::state(&self.path, self.model.size)
@@ -214,7 +214,7 @@ impl Dictation {
 
 /// One take from the default microphone, kept in memory, without
 /// transcribing it. Dropping it stops the capture and throws the audio
-/// away, as [`Capture::cancel`] does.
+/// away.
 pub struct Capture {
     inner: microphone::Capture,
 }
@@ -274,15 +274,10 @@ impl Capture {
     pub fn finish(self) -> Result<Vec<f32>, DictationError> {
         self.inner.finish()
     }
-
-    /// Stops recording and throws the audio away.
-    pub fn cancel(self) {
-        drop(self);
-    }
 }
 
 /// One recording in progress. Dropping it stops the capture and throws the
-/// audio away, as [`Recording::cancel`] does.
+/// audio away.
 pub struct Recording {
     capture: Capture,
     transcriber: Arc<platform::Transcriber>,
@@ -332,11 +327,6 @@ impl Recording {
     pub fn finish(self) -> Result<String, DictationError> {
         let audio = self.capture.finish()?;
         self.transcriber.transcribe(&audio)
-    }
-
-    /// Stops recording and throws the audio away.
-    pub fn cancel(self) {
-        drop(self);
     }
 }
 

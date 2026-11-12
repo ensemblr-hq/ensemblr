@@ -1,8 +1,10 @@
 //! The socket clients connect to, in a directory only the user can enter.
 
-use std::fs::{self, DirBuilder, Permissions};
+use std::fs::{self, DirBuilder, File, OpenOptions, Permissions, TryLockError};
 use std::io::{self, ErrorKind};
-use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
+use std::os::unix::fs::{
+    DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt as _, PermissionsExt,
+};
 use std::path::{Path, PathBuf};
 
 use tokio::net::{UnixListener, UnixStream};
@@ -53,14 +55,25 @@ pub(crate) fn own_uid() -> u32 {
     rustix::process::getuid().as_raw()
 }
 
-/// Makes the socket's directory private, clears a stale socket left by a
-/// daemon that died, and listens.
-pub(crate) fn listen(path: &Path) -> Result<UnixListener, SocketError> {
+/// The socket the daemon listens on, and the lock that makes it the only
+/// daemon on that path while it lives.
+#[derive(Debug)]
+pub(crate) struct Listening {
+    pub(crate) listener: UnixListener,
+    _lock: File,
+}
+
+/// Makes the socket's directory private, takes the lock beside the socket,
+/// clears a stale socket left by a daemon that died, and listens. The lock
+/// keeps a second daemon started at the same moment from taking the
+/// socket of one that hasn't bound it yet.
+pub(crate) fn listen(path: &Path) -> Result<Listening, SocketError> {
     let directory = path
         .parent()
         .filter(|directory| !directory.as_os_str().is_empty())
         .ok_or_else(|| SocketError::NoDirectory(path.to_owned()))?;
     prepare_directory(directory)?;
+    let lock = lock(path)?;
     clear_stale(path)?;
     let bind_error = |source| SocketError::Bind {
         path: path.to_owned(),
@@ -68,7 +81,35 @@ pub(crate) fn listen(path: &Path) -> Result<UnixListener, SocketError> {
     };
     let listener = UnixListener::bind(path).map_err(bind_error)?;
     fs::set_permissions(path, Permissions::from_mode(SOCKET_MODE)).map_err(bind_error)?;
-    Ok(listener)
+    Ok(Listening {
+        listener,
+        _lock: lock,
+    })
+}
+
+/// Takes the lock `<socket>.lock`, held until the file is closed. The
+/// descriptor closes on exec, so no child keeps it, and the private
+/// directory keeps anyone else from putting a link in its place.
+fn lock(socket: &Path) -> Result<File, SocketError> {
+    let mut name = socket.as_os_str().to_owned();
+    name.push(".lock");
+    let path = PathBuf::from(name);
+    let failed = |source| SocketError::Bind {
+        path: path.clone(),
+        source,
+    };
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(SOCKET_MODE)
+        .open(&path)
+        .map_err(failed)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err(SocketError::InUse(socket.to_owned())),
+        Err(TryLockError::Error(source)) => Err(failed(source)),
+    }
 }
 
 /// Creates `directory` with mode 0700, or checks that the one there belongs
@@ -208,6 +249,21 @@ mod tests {
         let _second = listen(&socket).unwrap();
     }
 
+    #[tokio::test]
+    async fn a_second_daemon_is_refused_while_the_first_holds_the_lock_without_an_answering_socket()
+    {
+        let root = tempfile::tempdir().unwrap();
+        let socket = root.path().join("concierge").join("daemon.sock");
+        let first = listen(&socket).unwrap();
+        // As if the first hadn't bound yet: nothing answers on the path.
+        fs::remove_file(&socket).unwrap();
+
+        let error = listen(&socket).unwrap_err();
+
+        assert!(matches!(error, SocketError::InUse(_)), "{error:?}");
+        drop(first);
+    }
+
     #[test]
     fn only_a_client_running_as_the_daemons_user_is_admitted() {
         assert!(admits(Ok(501), 501));
@@ -220,10 +276,10 @@ mod tests {
     async fn a_client_of_the_same_user_is_admitted_and_its_process_known() {
         let root = tempfile::tempdir().unwrap();
         let socket = root.path().join("concierge").join("daemon.sock");
-        let listener = listen(&socket).unwrap();
+        let listening = listen(&socket).unwrap();
 
         let _client = UnixStream::connect(&socket).await.unwrap();
-        let (accepted, _) = listener.accept().await.unwrap();
+        let (accepted, _) = listening.listener.accept().await.unwrap();
 
         assert!(is_same_user(&accepted));
         let credentials = accepted.peer_cred().unwrap();

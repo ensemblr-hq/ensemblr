@@ -10,6 +10,7 @@ use std::fmt;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use concierge_protocol::frame::{read_message, write_message};
 use concierge_protocol::handshake::{HANDSHAKE_TIMEOUT, Hello, HelloReply};
@@ -29,6 +30,11 @@ use crate::error::ClientError;
 /// behind. Past that the subscription is dropped and opened again, as the
 /// daemon does with a client that doesn't keep up.
 pub(crate) const UPDATE_BUFFER: usize = 1024;
+
+/// How long a request waits for its answer before the daemon counts as
+/// stuck. Twice the longest wait a local request has: starting `claude`,
+/// whose handshake gets 60 seconds.
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Where each frame from the daemon goes.
 #[derive(Default)]
@@ -129,11 +135,23 @@ impl Connection {
         lock(&self.routes).closed
     }
 
-    /// Sends `request` and waits for its response.
+    /// Sends `request` and waits for its response, at most
+    /// [`REQUEST_TIMEOUT`] unless it may rightly take longer.
     pub(crate) async fn request(&self, request: Request) -> Result<Response, ClientError> {
+        let limited = !is_unlimited(&request);
         let (id, answer) = self.expect_response()?;
         self.send(id, request)?;
-        receive(answer).await
+        if !limited {
+            return receive(answer).await;
+        }
+        if let Ok(answered) = timeout(REQUEST_TIMEOUT, receive(answer)).await {
+            return answered;
+        }
+        // A late answer then finds nobody waiting, and is dropped.
+        lock(&self.routes).responses.remove(&id);
+        Err(ClientError::TimedOut {
+            after: REQUEST_TIMEOUT,
+        })
     }
 
     /// Sends a request that opens a subscription, and waits for its
@@ -233,6 +251,33 @@ impl Drop for Opening<'_> {
             self.connection.forget(self.id);
         }
     }
+}
+
+/// Whether the daemon's answer to `request` may rightly take longer than
+/// [`REQUEST_TIMEOUT`], so the client sets it no limit of its own: those
+/// that wait for a Sync server, as long as the Sync client lets each call
+/// take (many minutes for an upload), and those that walk the disk.
+const fn is_unlimited(request: &Request) -> bool {
+    matches!(
+        request,
+        Request::Storage
+            | Request::TaskStorage { .. }
+            | Request::TrashFiles { .. }
+            | Request::Publish { .. }
+            | Request::PublishedCopies { .. }
+            | Request::Unpublish { .. }
+            | Request::RemoveFromServer { .. }
+            | Request::MoveToAccount(_)
+            | Request::AccountReach { .. }
+            | Request::CollaboratorKeys(_)
+            | Request::Accounts
+            | Request::SendAccountCode { .. }
+            | Request::SignInAccount { .. }
+            | Request::CancelAccountSignIn
+            | Request::SignOutAccount { .. }
+            | Request::SignOutMachine { .. }
+            | Request::AccountKey(_)
+    )
 }
 
 async fn receive(answer: oneshot::Receiver<Outcome>) -> Result<Response, ClientError> {
@@ -344,13 +389,16 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::time::Duration;
 
+    use concierge_protocol::Request;
     use concierge_protocol::frame::{read_message, write_message};
     use concierge_protocol::handshake::{Hello, HelloReply};
     use tempfile::TempDir;
     use tokio::net::UnixListener;
+    use tokio::time::timeout;
 
-    use super::Connection;
+    use super::{Connection, REQUEST_TIMEOUT, lock};
     use crate::error::ClientError;
 
     /// Something listening on a socket that reads a hello and answers it
@@ -362,10 +410,11 @@ mod tests {
         tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
             let _hello: Option<Hello> = read_message(&mut stream).await.unwrap();
-            match reply {
-                Some(reply) => write_message(&mut stream, &reply).await.unwrap(),
-                None => std::future::pending().await,
+            if let Some(reply) = reply {
+                write_message(&mut stream, &reply).await.unwrap();
             }
+            // Keeps the connection open, and answers nothing more.
+            std::future::pending::<()>().await;
         });
         (directory, socket)
     }
@@ -406,6 +455,31 @@ mod tests {
         let error = Connection::open(&socket, "test").await.unwrap_err();
 
         assert!(matches!(error, ClientError::Handshake(_)), "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn a_request_the_daemon_never_answers_times_out() {
+        let (_directory, socket) = fake_daemon(Some(HelloReply::Welcome {
+            protocol: concierge_protocol::PROTOCOL_VERSION,
+            daemon: "stuck".to_owned(),
+        }));
+        let connection = Connection::open(&socket, "test").await.unwrap();
+        tokio::time::pause();
+
+        let answered = timeout(
+            Duration::from_hours(24),
+            connection.request(Request::ListTasks { archived: false }),
+        )
+        .await
+        .expect("the client never gave up on the request");
+
+        let error = answered.unwrap_err();
+        assert!(
+            matches!(error, ClientError::TimedOut { after } if after == REQUEST_TIMEOUT),
+            "{error:?}"
+        );
+        assert!(!error.is_transient());
+        assert!(lock(&connection.routes).responses.is_empty());
     }
 
     #[tokio::test]

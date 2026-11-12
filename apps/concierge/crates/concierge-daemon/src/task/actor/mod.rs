@@ -185,6 +185,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
     let status = shared
         .elsewhere(initial.task.id())
         .unwrap_or(TaskStatus::Idle);
+    let idle_stop = shared.chat_idle;
     let actor = Actor {
         me: commands.downgrade(),
         lease: None,
@@ -221,6 +222,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         session,
         working_directory,
         unused_until,
+        idle_stop,
         sandbox: None,
         computer_use: None,
         failed_servers: Vec::new(),
@@ -527,9 +529,13 @@ struct Actor {
     session: Slot,
     /// Where the running `claude` runs, for a file tool's relative path.
     working_directory: Option<PathBuf>,
-    /// When a `claude` taken from the warm spare is let go if the Task has
-    /// had no message by then.
+    /// When the running Harness stops if the Task has had nothing to do by
+    /// then: a `claude` taken from the warm spare that no message came for,
+    /// or one whose turn is over (ADR 0168).
     unused_until: Option<Instant>,
+    /// How long the running Harness lasts once the Task has nothing to do:
+    /// none after a Run's turn, the Chat's idle time after any other.
+    idle_stop: Duration,
     /// The sandbox the running `claude` is in, and the proxy it reaches
     /// the network through. Dropped once that `claude` has stopped.
     sandbox: Option<Sandboxed>,
@@ -629,6 +635,7 @@ impl Actor {
             self.mark_work().await;
             self.reload_if_due().await;
             self.release_if_idle();
+            self.arm_idle_stop();
         }
         self.cancel_preparing(stopped()).await;
         self.stop_session().await;

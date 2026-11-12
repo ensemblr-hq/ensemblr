@@ -37,6 +37,8 @@ pub(crate) struct Links {
     sets: Mutex<HashMap<SessionId, Vec<PathBuf>>>,
     /// What [`for_launch`] last gave each Session's Harness.
     launched: Mutex<HashMap<SessionId, Vec<PathBuf>>>,
+    /// Each set as the disk resolves it ([`real`]), worked out once.
+    real: Mutex<HashMap<SessionId, Vec<PathBuf>>>,
 }
 
 /// Whether a Session in `state` runs a turn, or waits for the user in one:
@@ -192,6 +194,24 @@ pub(crate) async fn settle(shared: &Arc<Shared>, session: SessionId) -> Result<(
     Ok(())
 }
 
+/// `session`'s linked directories with links and aliases resolved
+/// (`/tmp` is `/private/tmp` on macOS): what a write's resolved path is
+/// checked against. A directory that is gone stays as linked.
+pub(crate) fn real(shared: &Shared, session: SessionId) -> Vec<PathBuf> {
+    if let Some(real) = lock(&shared.agent.links.real).get(&session) {
+        return real.clone();
+    }
+    let real = canonical(current(shared, session));
+    lock(&shared.agent.links.real).insert(session, real.clone());
+    real
+}
+
+fn canonical(dirs: Vec<PathBuf>) -> Vec<PathBuf> {
+    dirs.into_iter()
+        .map(|dir| fs::canonicalize(&dir).unwrap_or(dir))
+        .collect()
+}
+
 /// `session`'s set: kept, else read from the store.
 fn current(shared: &Shared, session: SessionId) -> Vec<PathBuf> {
     if let Some(dirs) = lock(&shared.agent.links.sets).get(&session) {
@@ -304,6 +324,7 @@ fn keep(shared: &Shared, session: SessionId, dirs: &[PathBuf]) -> Result<(), Fai
         })
         .map_err(|error| workspaces::internal(&error))?;
     lock(&shared.agent.links.sets).insert(session, dirs.to_vec());
+    lock(&shared.agent.links.real).insert(session, canonical(dirs.to_vec()));
     Ok(())
 }
 

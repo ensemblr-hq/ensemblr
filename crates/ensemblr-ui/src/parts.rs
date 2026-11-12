@@ -1,11 +1,11 @@
 //! Small pieces the views share: the card that asks for something, keycaps,
-//! headings, muted text, the icon for each tool, a path's file name, and
-//! chrome that keeps its presses from selecting text.
+//! headings, muted text, a path's file name, a picture format's file
+//! extension, and chrome that keeps its presses from selecting text.
 
 use std::path::Path;
 
 use gpui::{
-    App, FontWeight, InteractiveElement, IntoElement, MouseButton, ParentElement as _,
+    App, FontWeight, ImageFormat, InteractiveElement, IntoElement, MouseButton, ParentElement as _,
     SharedString, Styled, div, px,
 };
 use gpui_component::{ActiveTheme as _, GlobalState, Icon, IconName, Sizable as _};
@@ -186,18 +186,20 @@ pub fn muted(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
         .child(text.into())
 }
 
-/// The icon a tool call shows.
+/// The file name extension for a picture in `format`, as a pasted one is
+/// written with.
 #[must_use]
-pub fn tool_icon(tool: &str) -> IconName {
-    match tool {
-        "Bash" | "BashOutput" | "KillShell" => IconName::SquareTerminal,
-        "Read" | "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => IconName::FileText,
-        "Glob" | "Grep" => IconName::Search,
-        "WebFetch" | "WebSearch" => IconName::Globe,
-        "Task" | "Agent" => IconName::Bot,
-        "TodoWrite" => IconName::CircleCheck,
-        tool if tool.starts_with("mcp__") => IconName::Cpu,
-        _ => IconName::Asterisk,
+pub const fn extension(format: ImageFormat) -> &'static str {
+    match format {
+        ImageFormat::Png => "png",
+        ImageFormat::Jpeg => "jpg",
+        ImageFormat::Webp => "webp",
+        ImageFormat::Gif => "gif",
+        ImageFormat::Svg => "svg",
+        ImageFormat::Bmp => "bmp",
+        ImageFormat::Tiff => "tiff",
+        ImageFormat::Ico => "ico",
+        ImageFormat::Pnm => "pnm",
     }
 }
 

@@ -98,8 +98,9 @@ pub(crate) struct Sessions {
     /// Each Project's checkout, which config.json's rules match, so a
     /// Workspace's summary finds its mode without the records' lock.
     projects: Mutex<HashMap<ProjectId, PathBuf>>,
-    /// Held while a recorded Session's Harness starts again.
-    reopening: tokio::sync::Mutex<()>,
+    /// Each Session's start lock, held while its Harness starts again;
+    /// only the ones held or waited on stay.
+    start_locks: Mutex<HashMap<SessionId, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 /// A Session whose actor runs.
@@ -127,8 +128,21 @@ impl Sessions {
             writer: Arc::new(EntryWriter::new()),
             positions: Mutex::default(),
             projects: Mutex::default(),
-            reopening: tokio::sync::Mutex::new(()),
+            start_locks: Mutex::default(),
         }
+    }
+
+    /// Waits for `session`'s start lock: while it is held, no other start
+    /// of that Session begins, so two messages never start two Harnesses.
+    /// Other Sessions' starts don't wait on it.
+    pub(crate) async fn reopening(&self, session: SessionId) -> tokio::sync::OwnedMutexGuard<()> {
+        let one = {
+            let mut locks = lock(&self.start_locks);
+            // A lock only the map holds has no holder and no waiter.
+            locks.retain(|_, one| Arc::strong_count(one) > 1);
+            Arc::clone(locks.entry(session).or_default())
+        };
+        one.lock_owned().await
     }
 
     /// Where a running Session's commands go; `None` while its Harness
@@ -710,5 +724,35 @@ mod tests {
         fs::write(worktree.join(".git"), "gitdir: /elsewhere/x\n").unwrap();
         assert_eq!(checkout_of(&worktree), None);
         assert_eq!(checkout_of(&dir.path().join("none")), None);
+    }
+
+    #[tokio::test]
+    async fn a_start_waits_only_for_another_start_of_its_own_session() {
+        use std::time::Duration;
+
+        use ensemblr_core::paths::Places;
+        use tokio::time::timeout;
+
+        let config = crate::config::Config {
+            harnesses: false,
+            ..crate::config::Config::new(Places::under(std::path::Path::new("/nowhere")))
+        };
+        let sessions = super::Sessions::new(&config);
+        let id = |n: u8| -> ensemblr_core::SessionId {
+            format!("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d{n:02x}")
+                .parse()
+                .unwrap()
+        };
+        let soon = Duration::from_millis(200);
+
+        let held = sessions.reopening(id(1)).await;
+        let other = timeout(soon, sessions.reopening(id(2))).await;
+        let same = timeout(Duration::from_millis(20), sessions.reopening(id(1))).await;
+
+        assert!(other.is_ok(), "another Session's start waited");
+        assert!(same.is_err(), "a second start of one Session didn't wait");
+        drop((held, other));
+        assert!(timeout(soon, sessions.reopening(id(1))).await.is_ok());
+        assert!(super::lock(&sessions.start_locks).len() <= 1);
     }
 }

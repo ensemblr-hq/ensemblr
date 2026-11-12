@@ -14,7 +14,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use ensemblr_base::MachineId;
 use ensemblr_event::Hlc;
-use ensemblr_server::Clock as _;
+use ensemblr_server::{ByteSize, Clock as _};
 use ensemblr_sync::wire::{
     ErrorKind, EventBatch, EventsStored, Held, MAX_PULL_EVENTS, MachineToken, PullRequest, Pulled,
     WireEvent,
@@ -23,7 +23,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::envelope::opaque;
-use crate::support::{TestServer, assert_none, machine};
+use crate::support::{PUSH_INTERVAL, TestServer, assert_none, machine};
 
 const ADA: &str = "ada@example.com";
 const BOB: &str = "bob@example.com";
@@ -405,4 +405,84 @@ fn an_event_twice_in_a_batch_or_out_of_order_is_refused_with_the_reason() {
     );
     assert_eq!(second.kind(), Some(ErrorKind::InvalidRequest));
     assert!(second.to_string().contains("sequence order"), "{second}");
+}
+
+/// A batch of `count` events of `machine` from `first` on, each with
+/// `bytes` of payload.
+fn heavy_batch(
+    server: &TestServer,
+    machine: MachineId,
+    (first, count): (u64, u64),
+    bytes: usize,
+) -> EventBatch {
+    let hlc = Hlc::new(u64::try_from(server.clock.now()).unwrap(), 0);
+    EventBatch {
+        events: (first..first + count)
+            .map(|sequence| opaque(machine, sequence, hlc, &vec![7_u8; bytes]))
+            .collect(),
+    }
+}
+
+#[test]
+fn events_count_against_the_accounts_limit_and_a_batch_over_it_is_refused_whole() {
+    let server = TestServer::start_with(|config| config.limits.account = ByteSize::mebibytes(1));
+    let ada = server.machine_token(ADA, machine(1));
+    let bob = server.machine_token(BOB, machine(2));
+    let client = server.client();
+    let quarter = 256 * 1024;
+
+    let refused = server
+        .run(client.push_events(&ada, &heavy_batch(&server, machine(1), (1, 8), quarter)))
+        .unwrap_err();
+    assert_eq!(refused.kind(), Some(ErrorKind::AccountFull), "{refused}");
+    // Nothing of the refused batch is held: the first event fits on its own.
+    let stored = server
+        .run(client.push_events(&ada, &heavy_batch(&server, machine(1), (1, 1), quarter)))
+        .unwrap();
+    assert_eq!(stored.held, 1);
+    let full = server
+        .run(client.push_events(&ada, &heavy_batch(&server, machine(1), (2, 3), quarter)))
+        .unwrap_err();
+    assert_eq!(full.kind(), Some(ErrorKind::AccountFull), "{full}");
+    // Bob's Account keeps its own room.
+    let bobs = server
+        .run(client.push_events(&bob, &heavy_batch(&server, machine(2), (1, 2), quarter)))
+        .unwrap();
+    assert_eq!(bobs.held, 2);
+}
+
+#[test]
+fn a_push_socket_that_reads_nothing_is_closed_however_much_is_pushed() {
+    let server = TestServer::start();
+    let token = server.sign_in(ADA, machine(1));
+    let mut socket = server.connect_push_raw(&token).unwrap();
+    server.push_events_to(machine(1), 100_000);
+    // Nothing reads the socket for a few push intervals: a send that can't
+    // finish gives up, and the server closes the socket.
+    std::thread::sleep(PUSH_INTERVAL * 5);
+    let read = server.drain_raw(&mut socket);
+    assert!(
+        read < 100_000,
+        "the socket closed before it had them all: {read}"
+    );
+}
+
+#[test]
+fn removing_a_scope_for_good_frees_what_its_events_took_of_the_limit() {
+    let server = TestServer::start_with(|config| config.limits.account = ByteSize::mebibytes(1));
+    let ada = server.machine_token(ADA, machine(1));
+    let client = server.client();
+    let scope = Uuid::from_u128(77);
+    let mut scoped = heavy_batch(&server, machine(1), (1, 2), 256 * 1024);
+    for event in &mut scoped.events {
+        event.scope = Some(scope);
+    }
+    server.run(client.push_events(&ada, &scoped)).unwrap();
+    let third = heavy_batch(&server, machine(1), (3, 2), 256 * 1024);
+    let full = server.run(client.push_events(&ada, &third)).unwrap_err();
+    assert_eq!(full.kind(), Some(ErrorKind::AccountFull), "{full}");
+
+    server.run(client.remove_scopes(&ada, vec![scope])).unwrap();
+    let stored = server.run(client.push_events(&ada, &third)).unwrap();
+    assert_eq!(stored.held, 4);
 }

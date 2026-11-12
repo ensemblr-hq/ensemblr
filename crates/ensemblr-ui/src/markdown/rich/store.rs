@@ -28,7 +28,9 @@ enum Slot {
 }
 
 /// Every reference asked about in this app, and the views to redraw when
-/// one is answered.
+/// one is answered. A reference stops naming its views once it is known:
+/// nothing about it is redrawn after that but by [`forget_answers`], which
+/// redraws every window, so a dropped view isn't kept for the app's life.
 #[derive(Default)]
 struct Store {
     slots: HashMap<Key, Slot>,
@@ -64,15 +66,24 @@ pub(crate) fn media(
     // that read a global again after a write, whatever was written. So the
     // store is written only for a view or a reference it hasn't seen.
     let store = cx.try_global::<Store>();
-    let answer = store
-        .and_then(|store| store.slots.get(&key))
-        .map(|slot| match slot {
-            Slot::Known(media) => media.clone(),
-            Slot::Asking | Slot::Waiting => Media::Pending,
-        });
+    let slot = store.and_then(|store| store.slots.get(&key));
+    if let Some(Slot::Known(media)) = slot {
+        return media.clone();
+    }
+    let asked_already = slot.is_some();
+    watch(&key, view, cx);
+    if !asked_already {
+        let asked = resolver.resolve(reference, link, cx);
+        ask(key, asked, cx);
+    }
+    Media::Pending
+}
+
+/// Names `view` among those redrawn when `key` is answered, unless it is.
+fn watch(key: &Key, view: Option<EntityId>, cx: &mut App) {
     let unseen = view.filter(|view| {
-        !store
-            .and_then(|store| store.shown_in.get(&key))
+        !cx.try_global::<Store>()
+            .and_then(|store| store.shown_in.get(key))
             .is_some_and(|views| views.contains(view))
     });
     if let Some(view) = unseen {
@@ -82,19 +93,20 @@ pub(crate) fn media(
             .or_default()
             .push(view);
     }
-    if let Some(answer) = answer {
-        return answer;
-    }
-    let asked = resolver.resolve(reference, link, cx);
-    ask(key, asked, cx);
-    Media::Pending
 }
 
-/// Fetches the picture at `url` once through `resolver`: *Load image*.
-pub(crate) fn load_once(resolver: &Arc<dyn Resolver>, url: &str, cx: &mut App) {
+/// Fetches the picture at `url` once through `resolver`: *Load image*,
+/// pressed in `view`.
+pub(crate) fn load_once(
+    resolver: &Arc<dyn Resolver>,
+    url: &str,
+    view: Option<EntityId>,
+    cx: &mut App,
+) {
     let key: Key = (resolver.scope(), url.to_owned().into(), false);
     let asked = resolver.load_once(url, cx);
     ask(key.clone(), asked, cx);
+    watch(&key, view, cx);
     redraw(&key, cx);
 }
 
@@ -131,6 +143,7 @@ fn settle(key: Key, media: Media, cx: &mut App) {
         .detach();
     } else {
         redraw(&key, cx);
+        cx.default_global::<Store>().shown_in.remove(&key);
     }
 }
 
@@ -145,5 +158,11 @@ fn redraw(key: &Key, cx: &mut App) {
     for view in views {
         cx.notify(view);
     }
-    cx.refresh_windows();
+}
+
+/// How many references name views to redraw, for the tests.
+#[cfg(test)]
+pub(crate) fn watched(cx: &App) -> usize {
+    cx.try_global::<Store>()
+        .map_or(0, |store| store.shown_in.len())
 }

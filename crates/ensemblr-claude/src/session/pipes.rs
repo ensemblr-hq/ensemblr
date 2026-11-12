@@ -126,8 +126,9 @@ fn deliver(pending: &Mutex<Pending>, response: ControlResponse) {
 
 /// Answers a control request Concierge doesn't support with an error, so
 /// Claude Code doesn't wait on it, and hands it on raw as an event. A
-/// `hook_callback` the session can't read is refused instead: Claude Code
-/// lets a call through when its hook errors, and the gate fails closed.
+/// `hook_callback` the session can't read is refused instead: a Claude Code
+/// older than the hook's `onFailure` lets a call through when its hook
+/// errors, and the gate fails closed.
 fn turn_down(stdin: &mpsc::WeakUnboundedSender<String>, request: ControlRequest) -> Event {
     tracing::warn!(subtype = %request.subtype, "claude sent a control request Concierge doesn't support");
     let answer = if request.subtype == HOOK_CALLBACK {

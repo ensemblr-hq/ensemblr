@@ -318,11 +318,10 @@ pub(crate) async fn create(
     if let Some(path) = projects::forbidden(&destination, shared.config.product.channel) {
         return Err(Failure::ForbiddenPlace { path });
     }
-    if destination.symlink_metadata().is_ok() {
-        return Err(Failure::DestinationExists { path: destination });
-    }
+    make_folder(&parent, &destination)?;
     if let Err(error) = initialize(&shared.config, &destination).await {
-        // The folder is new, made just now: nothing of the user's is in it.
+        // The folder is new, made just now by this request (`create_dir`
+        // fails on one that exists): nothing of the user's is in it.
         let _gone = std::fs::remove_dir_all(&destination);
         return Err(error);
     }
@@ -344,12 +343,24 @@ pub(crate) async fn create(
     }
 }
 
-/// `git init` in a new folder `destination`, then one empty commit.
+/// Makes `destination` under `parent`, refusing one that exists, even one
+/// made a moment ago by another request.
+fn make_folder(parent: &Path, destination: &Path) -> Result<(), Failure> {
+    let made = std::fs::create_dir_all(parent).and_then(|()| std::fs::create_dir(destination));
+    match made {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(Failure::DestinationExists {
+            path: destination.to_owned(),
+        }),
+        Err(error) => {
+            tracing::warn!(%error, path = %destination.display(), "couldn't make the new Project's folder");
+            Err(Failure::Internal)
+        }
+    }
+}
+
+/// `git init` in the new folder `destination`, then one empty commit.
 async fn initialize(config: &Config, destination: &Path) -> Result<(), Failure> {
-    std::fs::create_dir_all(destination).map_err(|error| {
-        tracing::warn!(%error, path = %destination.display(), "couldn't make the new Project's folder");
-        Failure::Internal
-    })?;
     let steps: [&[&str]; 2] = [
         &["init", "--quiet", "--initial-branch=main"],
         &["commit", "--quiet", "--allow-empty", "-m", FIRST_COMMIT],
@@ -432,7 +443,25 @@ mod tests {
     use ensemblr_core::NameProblem;
     use ensemblr_protocol::Failure;
 
-    use super::repository_name;
+    use super::{make_folder, repository_name};
+
+    #[test]
+    fn a_folder_made_meanwhile_is_refused_not_taken_over() {
+        let temp = tempfile::tempdir().unwrap();
+        let parent = temp.path().join("repos");
+        let destination = parent.join("app");
+
+        let first = make_folder(&parent, &destination);
+        let second = make_folder(&parent, &destination);
+
+        assert_eq!(first, Ok(()));
+        assert_eq!(
+            second,
+            Err(Failure::DestinationExists {
+                path: destination.clone()
+            })
+        );
+    }
 
     #[test]
     fn a_repository_name_is_one_github_takes() {

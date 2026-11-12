@@ -5,14 +5,15 @@
 //! It holds the Machine's tokens, so it is readable by the user alone, is
 //! replaced in one rename, and its contents never reach the log.
 
-use std::io::{self, ErrorKind, Write as _};
-use std::os::unix::fs::OpenOptionsExt as _;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use concierge_core::{AccountId, MachineId};
 use ensemblr_sync::client::ServerAddress;
 use ensemblr_sync::wire::MachineToken;
 use serde::{Deserialize, Serialize};
+
+use crate::replace::write_replacing;
 
 /// The version of `accounts.json` this daemon writes.
 const VERSION: u32 = 2;
@@ -208,25 +209,9 @@ pub(super) fn write(file: &Path, accounts: &[Saved]) -> io::Result<()> {
         accounts: accounts.to_vec(),
     })
     .map_err(io::Error::other)?;
-    let temporary = temporary(file);
-    // A file left by a crash keeps its mode when opened, so start afresh.
-    remove(&temporary)?;
-    let mut out = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&temporary)?;
-    out.write_all(&text)?;
-    out.sync_all()?;
-    drop(out);
-    std::fs::rename(&temporary, file)?;
-    // The rename lasts through a crash only once the directory is synced.
-    match file.parent() {
-        Some(directory) if !directory.as_os_str().is_empty() => {
-            std::fs::File::open(directory)?.sync_all()
-        }
-        _ => Ok(()),
-    }
+    write_replacing(file, &text, 0o600)?;
+    // Earlier versions staged here, and a crash then left the token in it.
+    remove(&left_by_earlier_versions(file))
 }
 
 /// Removes `file`, if it is there.
@@ -237,8 +222,8 @@ pub(super) fn remove(file: &Path) -> io::Result<()> {
     }
 }
 
-/// The file `write` fills before the rename.
-fn temporary(file: &Path) -> PathBuf {
+/// The file earlier versions of `write` filled before the rename.
+fn left_by_earlier_versions(file: &Path) -> PathBuf {
     let mut name = file.as_os_str().to_owned();
     name.push(".tmp");
     PathBuf::from(name)
@@ -314,6 +299,7 @@ mod tests {
         write(&file, &[saved("https://sync.example.com")]).unwrap();
         let mode = std::fs::metadata(&file).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+        assert!(!left.exists(), "a staged copy with the token is gone");
     }
 
     #[test]

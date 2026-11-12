@@ -88,6 +88,23 @@ async fn a_stop_that_runs_out_of_its_close_grace_still_writes_every_waiting_entr
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_connection_that_never_ends_holds_the_stop_only_for_its_grace() {
+    let top = tempfile::tempdir().unwrap();
+    let mut daemon = Daemon::start(config(&top)).await.unwrap();
+    // As a connection whose client stopped reading with its queue full.
+    daemon.acceptor.abort();
+    daemon.acceptor = tokio::spawn(std::future::pending());
+    let started = Instant::now();
+
+    let lost = daemon
+        .shutdown_within(Duration::from_millis(50), Duration::from_secs(5))
+        .await;
+
+    assert_eq!(lost, 0);
+    assert!(started.elapsed() < super::CONNECTIONS_GRACE + Duration::from_secs(2));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_store_that_takes_nothing_holds_the_stop_only_for_its_grace_and_counts_the_loss() {
     let top = tempfile::tempdir().unwrap();
     let daemon = daemon_with_entries_waiting(&top, Duration::from_secs(3)).await;

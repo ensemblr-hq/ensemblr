@@ -15,8 +15,11 @@ use serde::{Deserialize, Serialize};
 
 /// The version of the protocol this crate implements. Any change to a
 /// message after the handshake changes it. The daemon accepts only a client
-/// on the same version; both ship together (ADR 0105).
-pub const PROTOCOL_VERSION: u32 = 20;
+/// on the same version; both ship together (ADR 0105). A test holds it to
+/// a fingerprint of the crate's code, recorded beside it in
+/// `handshake/fingerprint.rs`, so a change to a message can't leave it
+/// behind (ADR 0174).
+pub const PROTOCOL_VERSION: u32 = 21;
 
 /// How long either side waits for the other's half of the handshake.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -71,6 +74,9 @@ impl Hello {
         }
     }
 }
+
+#[cfg(test)]
+mod fingerprint;
 
 #[cfg(test)]
 mod tests {

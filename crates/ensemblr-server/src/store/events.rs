@@ -58,6 +58,12 @@ pub(crate) enum Stored {
         /// The event's sequence number.
         sequence: u64,
     },
+    /// Holding the batch would take the Account over its limit. Nothing of
+    /// it is held.
+    Full {
+        /// How many bytes the Account holds.
+        used: u64,
+    },
     /// The batch skips events the server doesn't hold.
     Gap {
         /// The sequence number the server needs next.
@@ -86,17 +92,18 @@ struct Row {
 
 impl Store {
     /// Stores `events`, which are all `machine`'s, if they follow on from
-    /// what the server holds of that Machine. All or nothing. `app` is the
-    /// Machine's: its stream and the Tasks it shares are that app's.
+    /// what the server holds of that Machine and keep the Account within
+    /// `limit` bytes. All or nothing. `app` is the Machine's: its stream and
+    /// the Tasks it shares are that app's.
     pub(crate) fn store_events(
         &self,
         (account, machine, app): (AccountId, MachineId, App),
         events: &[WireEvent],
-        now: i64,
+        (now, limit): (i64, u64),
     ) -> Result<Stored, StoreError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let stored = append(&transaction, (account, machine, app), events, now)?;
+        let stored = append(&transaction, (account, machine, app), events, (now, limit))?;
         // Anything but a held batch rolls back as the transaction drops.
         if matches!(stored, Stored::Held { .. }) {
             transaction.commit()?;
@@ -399,16 +406,17 @@ fn is_removed_event(
     )?)
 }
 
-/// Stores `event`, the next of the Machine's. What was removed from the
-/// server for good gets a tombstone in the payload's place, so nothing of
-/// it comes back and the Machine's numbers stay unbroken.
+/// Stores `event`, the next of the Machine's, and answers how many bytes
+/// its payload takes. What was removed from the server for good gets a
+/// tombstone in the payload's place, so nothing of it comes back and the
+/// Machine's numbers stay unbroken.
 fn insert_event(
     transaction: &Transaction<'_>,
     (account, machine, app): (&str, &str, App),
     event: &WireEvent,
     now: i64,
     touched: &mut Touched,
-) -> Result<(), StoreError> {
+) -> Result<u64, StoreError> {
     let position = next_position(transaction)?;
     if event.moved_in && !event.tombstone {
         super::removal::take_back(transaction, account, event)?;
@@ -453,7 +461,7 @@ fn insert_event(
     if tombstoned {
         // The bytes of a file the tombstone replaces must not outlive it.
         touched.candidates.extend(blob_hashes(&event.blobs));
-        return Ok(());
+        return Ok(0);
     }
     for hash in blob_hashes(&event.blobs) {
         transaction.execute(
@@ -474,19 +482,20 @@ fn insert_event(
             touched.tasks.insert(task);
         }
     }
-    Ok(())
+    Ok(u64::try_from(event.payload.len()).unwrap_or(u64::MAX))
 }
 
 fn append(
     transaction: &Transaction<'_>,
     (account, machine, app): (AccountId, MachineId, App),
     events: &[WireEvent],
-    now: i64,
+    (now, limit): (i64, u64),
 ) -> Result<Stored, StoreError> {
     let (account, machine) = (account.to_string(), machine.to_string());
     let held = highest(transaction, &account, &machine)?;
     let mut next = held + 1;
     let mut added = 0;
+    let mut bytes: u64 = 0;
     let mut touched = Touched::default();
     for event in events {
         if event.sequence <= held {
@@ -496,13 +505,14 @@ fn append(
                 });
             }
         } else if event.sequence == next {
-            insert_event(
+            let stored = insert_event(
                 transaction,
                 (&account, &machine, app),
                 event,
                 now,
                 &mut touched,
             )?;
+            bytes = bytes.saturating_add(stored);
             next += 1;
             added += 1;
         } else {
@@ -512,17 +522,26 @@ fn append(
             });
         }
     }
+    if bytes > 0 {
+        let used = super::blobs::usage(transaction, &account)?;
+        if used.saturating_add(bytes) > limit {
+            return Ok(Stored::Full { used });
+        }
+    }
     let freed = drop_unnamed_blobs(transaction, &account, touched.candidates)?;
     if added > 0 {
         // A stream is its first Machine's app's for good.
         transaction.execute(
-            "INSERT INTO event_heads (account, machine, sequence, app) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT (account, machine) DO UPDATE SET sequence = excluded.sequence",
+            "INSERT INTO event_heads (account, machine, sequence, app, bytes)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (account, machine)
+             DO UPDATE SET sequence = excluded.sequence, bytes = bytes + excluded.bytes",
             params![
                 account,
                 machine,
                 i64::try_from(next - 1).unwrap_or(i64::MAX),
-                app.as_str()
+                app.as_str(),
+                i64::try_from(bytes).unwrap_or(i64::MAX)
             ],
         )?;
     }

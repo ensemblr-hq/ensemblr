@@ -15,6 +15,7 @@ use concierge_protocol::{
 use concierge_store::SealedKey;
 
 use super::{Actor, Waiting, describe};
+use crate::config::RUN_IDLE;
 use crate::connection::ConnectionId;
 use crate::notify::{Need, Notice};
 use crate::registry::Shared;
@@ -170,6 +171,14 @@ impl Actor {
         }
         // A Computer use session lasts one turn; the next asks again.
         self.shared.computer_use.turn_ended(self.task.id());
+        // Nobody waits to write to a Run, so its Harness stops once the
+        // Task has nothing left to do; a Chat's waits for a reply
+        // (ADR 0168).
+        self.idle_stop = if self.run.is_some() {
+            RUN_IDLE
+        } else {
+            self.shared.chat_idle
+        };
         self.end_run(&outcome).await;
         self.broadcast(&Update::TurnFinished { outcome });
         self.turn_ended();

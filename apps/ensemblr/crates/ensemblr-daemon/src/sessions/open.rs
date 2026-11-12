@@ -365,7 +365,7 @@ pub(super) async fn running(
     if let Some(commands) = shared.sessions.commands(session) {
         return Ok(commands);
     }
-    let _one = shared.sessions.reopening.lock().await;
+    let _one = shared.sessions.reopening(session).await;
     if let Some(commands) = shared.sessions.commands(session) {
         return Ok(commands);
     }

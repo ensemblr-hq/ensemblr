@@ -318,6 +318,9 @@ impl Actor {
             self.gate
                 .resolved(classify(&request.tool_name, &request.input))
         };
+        if let Some(refusal) = self.linked_write(&request.tool_name, &class) {
+            return self.refuse(request, refusal, parent_call).await;
+        }
         let key = allowance_key(&request.tool_name, &class);
         let allowed: BTreeSet<String> = self
             .gate
@@ -362,9 +365,21 @@ impl Actor {
     /// Whether `tool` is one of Ensemblr's control tools as this
     /// Session's Harness spells them.
     fn controls(&self, tool: &str) -> bool {
-        let prefix = ensemblr_policy::Spelling::of(self.out.harness).tool("");
-        tool.strip_prefix(prefix.as_str())
-            .is_some_and(|op| !op.is_empty())
+        ensemblr_policy::Spelling::of(self.out.harness).controls(tool)
+    }
+
+    /// The refusal of a write whose resolved path lies under one of the
+    /// Session's linked directories as the disk has them: the gate compares
+    /// spellings, and a symlink or an alias (`/tmp` on macOS) slips past it.
+    fn linked_write(&self, tool: &str, class: &ToolClass) -> Option<Refusal> {
+        let ToolClass::Write { paths } = class else {
+            return None;
+        };
+        let dirs = crate::links::real(&self.out.shared, self.out.id);
+        paths.iter().find_map(|path| {
+            let dir = dirs.iter().find(|dir| path.starts_with(dir))?;
+            Some(Refusal::linked(tool, path, dir))
+        })
     }
 
     pub(super) async fn ask_approval(
