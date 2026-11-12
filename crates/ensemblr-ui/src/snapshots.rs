@@ -223,8 +223,6 @@ fn headless_in(look: Look) -> HeadlessAppContext {
     );
     cx.update(|cx| {
         theme::init_with(look, cx);
-        // The same bars whatever the Mac running it is set to.
-        crate::scrollbars::auto_hide(true, cx);
         cx.set_global(crate::window_frame::Offscreen);
     });
     cx
