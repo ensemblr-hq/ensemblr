@@ -19,7 +19,9 @@ rustPlatform.buildRustPackage {
   # What nix/concierge.nix reads, less the desktop entries. The workspace
   # needs every crate's manifest to resolve, so the whole of
   # `apps/concierge/crates`, `apps/ensemblr/crates` and `crates` stays, and a
-  # change to the app's crates rebuilds the server too.
+  # change to the app's crates rebuilds the server too. `vendor` holds GPUI's
+  # patched crates, which `[patch.crates-io]` resolves for any build of the
+  # workspace (ADR 0167).
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
@@ -29,6 +31,7 @@ rustPlatform.buildRustPackage {
       ../apps/concierge/crates
       ../apps/ensemblr/crates
       ../crates
+      ../vendor
     ];
   };
 

@@ -82,15 +82,23 @@ impl SecretsAccounts {
         );
     }
 
+    /// Adds a Machine Identity, which the daemon keeps only once it logged
+    /// in. How that went goes to `done`, not to the panel: the Add form
+    /// says a failure itself and stays open with what was typed. False when
+    /// there is no daemon to ask, and `done` is never called.
     pub(crate) fn add(
         &mut self,
         label: Option<String>,
         site_url: String,
         client_id: String,
         client_secret: String,
+        done: impl FnOnce(Result<(), SharedString>, &mut gpui::App) + 'static,
         cx: &mut Context<'_, Self>,
-    ) {
-        self.run(
+    ) -> bool {
+        let state = cx.entity().downgrade();
+        self.busy = true;
+        let asked = ask(
+            &self.app,
             move |client| async move {
                 client
                     .add_infisical_account(
@@ -102,7 +110,26 @@ impl SecretsAccounts {
                     .await
             },
             cx,
+            move |answer, cx| {
+                let (info, outcome) = match answer {
+                    Ok(info) => (Some(info), Ok(())),
+                    Err(error) => (None, Err(said(&error))),
+                };
+                let _gone = state.update(cx, |state, cx| {
+                    state.busy = false;
+                    if let Some(info) = info {
+                        state.receive(info);
+                    }
+                    cx.notify();
+                });
+                done(outcome, cx);
+            },
         );
+        if !asked {
+            self.busy = false;
+        }
+        cx.notify();
+        asked
     }
 
     /// Removes `account`, once the user said yes.

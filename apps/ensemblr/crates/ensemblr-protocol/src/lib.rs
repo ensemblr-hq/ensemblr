@@ -82,8 +82,8 @@ pub use failure::{Capture, Failure, GhCommand, GitCommand, ReplyProblem, ResumeP
 pub use handshake::PROTOCOL_VERSION;
 pub use harness::{HarnessInfo, Readiness};
 pub use info::{
-    BranchInfo, ChangeTotals, DaemonStatus, FileChange, FileStatus, LineCounts, ProjectInfo,
-    PullRequestInfo, SetupState, WatchProblem, WatchState, WorkState, WorkspaceDetail,
+    BranchInfo, ChangeTotals, DaemonStatus, FileChange, FileStatus, IssueInfo, LineCounts,
+    ProjectInfo, PullRequestInfo, SetupState, WatchProblem, WatchState, WorkState, WorkspaceDetail,
     WorkspaceSummary,
 };
 pub use integrations::{

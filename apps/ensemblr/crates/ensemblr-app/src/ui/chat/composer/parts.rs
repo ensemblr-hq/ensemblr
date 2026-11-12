@@ -15,13 +15,14 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px,
+    px, rems,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{InlineTokenContext, TextareaState};
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::ComposerView;
+use crate::model::chat::composer::{PullState, Reference, ReferenceKind};
 use crate::state::chat::composer::{ComposerState, Popup, PopupItem, popup_label};
 use crate::strings::chat::composer as words;
 
@@ -37,6 +38,10 @@ const POPUP_HEIGHT: f32 = 280.;
 /// A popup row's height: a gpui-component menu item's, so the popup reads
 /// as every other menu.
 const POPUP_ROW: f32 = 26.;
+
+/// The lane a `#` row's identifier takes at least, so the titles of
+/// `#42` and `ENG-120` start on one line.
+const REFERENCE_ID_LANE: f32 = 4.5;
 
 /// The room the popup keeps from the top of the chat's column, and the gap
 /// under it, above the composer.
@@ -516,9 +521,80 @@ fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::S
                     .text_color(cx.theme().muted_foreground)
                     .child(command.description.clone()),
             ),
+        PopupItem::Reference(reference) => row
+            .cursor_pointer()
+            .when(!selected, |row| {
+                row.hover(|style| {
+                    style
+                        .bg(Fill::Hover.color(cx))
+                        .text_color(cx.theme().accent_foreground)
+                })
+            })
+            .child(reference_mark(reference.kind, cx))
+            .child(
+                div()
+                    .flex_none()
+                    .min_w(rems(REFERENCE_ID_LANE))
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .child(reference.identifier.clone()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(reference.title.clone()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_small()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(reference_tag(reference)),
+            ),
         PopupItem::Note(note) => row.text_color(cx.theme().muted_foreground).child(*note),
     }
 }
+
+/// Where a `#` row comes from: a Linear issue's organization, GitHub, or
+/// a pull request.
+fn reference_tag(reference: &Reference) -> SharedString {
+    match reference.kind {
+        ReferenceKind::LinearIssue => reference
+            .organization
+            .clone()
+            .unwrap_or_else(|| words::LINEAR_ISSUE.to_owned())
+            .into(),
+        ReferenceKind::GithubIssue => words::GITHUB_ISSUE.into(),
+        ReferenceKind::PullRequest(state) => words::pull_request(state).into(),
+    }
+}
+
+/// A `#` row's mark, its shape the kind so colour isn't alone: Linear's
+/// mark, GitHub's open issue, or the pull request's state mark (open,
+/// draft, merged, closed) in the tones the sidebar gives it (ADR 0138).
+fn reference_mark(kind: ReferenceKind, cx: &App) -> AnyElement {
+    use ensemblr_ui::status_mark::{Shape, Tone, glyph, tone_color};
+    let icon = |path: &'static str| {
+        Icon::default()
+            .path(path)
+            .flex_none()
+            .size(px(REFERENCE_MARK))
+            .into_any_element()
+    };
+    let (shape, tone) = match kind {
+        ReferenceKind::LinearIssue => return icon("icons/linear.svg"),
+        ReferenceKind::GithubIssue => return icon("icons/circle-dot.svg"),
+        ReferenceKind::PullRequest(PullState::Open) => (Shape::PullRequest, Tone::Idle),
+        ReferenceKind::PullRequest(PullState::Draft) => (Shape::PullRequestDraft, Tone::Idle),
+        ReferenceKind::PullRequest(PullState::Merged) => (Shape::Merged, Tone::Merged),
+        ReferenceKind::PullRequest(PullState::Closed) => (Shape::PullRequestClosed, Tone::Idle),
+    };
+    glyph(shape, REFERENCE_MARK, tone_color(tone, cx))
+}
+
+/// How wide a `#` row's mark is, as the other popups' icons.
+const REFERENCE_MARK: f32 = 14.;
 
 /// A file's path with the characters the query matched in 600: the file
 /// name first, its folder after it in secondary.

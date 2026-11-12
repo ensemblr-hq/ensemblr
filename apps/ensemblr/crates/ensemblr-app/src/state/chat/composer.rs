@@ -15,6 +15,8 @@
 //!   in `@`, or review's Add to chat;
 //! - `popup`: the `@` search (after 80 ms, stale answers dropped), `/`
 //!   and `#`;
+//! - `issues`: the `#` rows: the Backlog at once, then the daemon's lists
+//!   of Linear and GitHub issues and pull requests, and its searches;
 //! - `send`: Send, Send now and Queue, Stop, a draft tab's first message,
 //!   a refusal given back, the recoveries;
 //! - `queue`: the queue's strip;
@@ -23,6 +25,7 @@
 //!   attach menu and an empty chat offer to attach.
 
 mod attach;
+mod issues;
 mod model_pick;
 mod popup;
 mod queue;
@@ -132,6 +135,8 @@ pub(crate) struct ComposerState {
     command_lists: u64,
     /// A `/` list is on its way.
     listing_commands: bool,
+    /// What `#` found and is asking for.
+    lookup: issues::IssueLookup,
 }
 
 impl std::fmt::Debug for ComposerState {
@@ -183,6 +188,7 @@ impl ComposerState {
             offered_commands: None,
             command_lists: 0,
             listing_commands: false,
+            lookup: issues::IssueLookup::default(),
         };
         for attachment in draft.message.tray {
             let id = this.next_id();

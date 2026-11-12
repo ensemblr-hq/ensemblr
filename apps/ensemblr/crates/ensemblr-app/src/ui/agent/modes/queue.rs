@@ -157,17 +157,22 @@ impl Render for QueuePanel {
                     ),
             )
             .child(
-                uniform_list("compute-queue-rows", count, move |range, _, cx| {
-                    rows.get(range)
-                        .unwrap_or_default()
-                        .iter()
-                        .map(|row| job_row(row, now, &app, cx))
-                        .collect()
-                })
-                .track_scroll(&self.scroll)
-                .h(px(
-                    ROW * f32::from(u8::try_from(count.min(SHOWN)).unwrap_or(1))
-                )),
+                div()
+                    .relative()
+                    .child(
+                        uniform_list("compute-queue-rows", count, move |range, _, cx| {
+                            rows.get(range)
+                                .unwrap_or_default()
+                                .iter()
+                                .map(|row| job_row(row, now, &app, cx))
+                                .collect()
+                        })
+                        .track_scroll(&self.scroll)
+                        .h(px(
+                            ROW * f32::from(u8::try_from(count.min(SHOWN)).unwrap_or(1))
+                        )),
+                    )
+                    .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll)),
             )
             .into_any_element()
     }

@@ -75,6 +75,16 @@ pub enum Request {
         /// The Project.
         project: ProjectId,
     },
+    /// A Project's open GitHub issues, assigned or not, from `gh issue
+    /// list`, the most recently updated first → `Issues`. The composer's
+    /// `#` asks it.
+    ListIssues {
+        /// The Project.
+        project: ProjectId,
+        /// GitHub's search words, empty for every open issue.
+        #[serde(default)]
+        search: String,
+    },
     /// Workspaces, of one Project or all → `Workspaces`.
     ListWorkspaces {
         /// Only this Project's.

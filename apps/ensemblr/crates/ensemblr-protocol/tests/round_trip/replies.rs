@@ -9,6 +9,7 @@ tag_fn! {
         Response::Project { .. } => "project",
         Response::Branches { .. } => "branches",
         Response::PullRequests { .. } => "pull_requests",
+        Response::Issues { .. } => "issues",
         Response::Workspaces { .. } => "workspaces",
         Response::Workspace { .. } => "workspace",
         Response::Archived { .. } => "archived",
@@ -167,6 +168,14 @@ fn every_create_from_response_reads_back_as_it_was_written() {
                     url: "https://github.com/octocat/demo/pull/7".to_owned(),
                     draft: true,
                     cross_repository: false,
+                    updated_at: "2026-10-28T12:00:00Z".to_owned(),
+                }],
+            },
+            Response::Issues {
+                issues: vec![IssueInfo {
+                    number: 12,
+                    title: "Slow search".to_owned(),
+                    url: "https://github.com/octocat/demo/issues/12".to_owned(),
                     updated_at: "2026-10-28T12:00:00Z".to_owned(),
                 }],
             },

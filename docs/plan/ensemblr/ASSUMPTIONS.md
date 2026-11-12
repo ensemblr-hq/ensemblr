@@ -2711,3 +2711,14 @@ Each entry under `### 2026-10-24 HH:MM · Phase 15 (TSC-327)`, in the file's fie
 - The chat an action goes to is kept per Workspace, and a closed one no longer counts. A window kept one for every Workspace, so after the user visited another Workspace's chat the daemon refused the action as an unknown Session; and a Workspace whose only chat was closed sent the action to that hidden chat.
 - Reported by the user: Create PR in a Workspace with no chats started a second chat in the background while the empty New chat tab stayed in front.
 - A draft tab already opening or branching a Session isn't taken; the action then opens a Session in a tab of its own, as before.
+
+## Clone list, `#` references, shadows, scrollbars, Linear editor, Infisical (2026-11-12)
+
+- The clone dialog lists every repository the user reaches through `gh api user/repos` (affiliation owner, collaborator and organization member), newest first, up to 1000. `gh repo list` with no owner returned only the user's own. The dialog's search still filters that list.
+- `#` in the composer is the one trigger for Linear issues, GitHub issues and pull requests. The Workspace's own pull request and linked issue come first. Digits match numbers, a Linear key shape matches identifiers, and other text matches titles. A pick inserts a Markdown link the agent can follow. Attaching the whole issue as a document behind a chip, as 0.2 does, is left for later. The new `ListIssues` request runs `gh issue list`, and the protocol is at 20.
+- Soft shadows banded because GPUI renders into 8-bit targets without dithering. Halving the blur only narrowed the bands. The fix dithers both GPUI shadow shaders in vendored copies of `gpui-fast-apple` and `gpui-fast-wgpu`, patched in through `[patch.crates-io]` (ADR 0167), and the shadow recipes stay as they were.
+- Every scrolling list and page that had no scrollbar now gets `ensemblr_ui::scrollbars::pane_edge`, the Projects sidebar, Files, Changes and the clone dialog among them. Rows keep the bar's strip clear (`GUTTER`) only where text runs to the right edge.
+- The Linear editor keeps its State, Assignee and Priority pickers. They were empty because Linear refused the metadata query, which scored about 18,980 points against its 10,000 limit. The query now asks for 100 teams of 30 states, and a test scores every query. The open issue also gets Open in Linear.
+- Add Machine Identity stays open with what was typed when the daemon's Universal Auth login fails, and shows why above its buttons. It closes once the identity is kept.
+- Send with reads ↩ and ⌘↩ on the Mac, as its menus and the Shortcuts list write keys, and Enter and Ctrl+Enter on Linux.
+- The user asked to skip long compiles and tests. Verification is narrow tests, Clippy on the touched crates and the PR's non-compiling CI. Snapshots, `just check` and the shadows on screen are unchecked.

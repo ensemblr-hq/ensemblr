@@ -249,9 +249,13 @@ impl SettingsView {
             ));
         // Probed outside the scroll, so the probe stays where the pane shows.
         div()
+            .relative()
             .size_full()
             .probe("settings-pane")
             .child(scrolling)
+            // The column is centred, so the bar at the pane's edge never
+            // sits on it.
+            .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll))
             .into_any_element()
     }
 }

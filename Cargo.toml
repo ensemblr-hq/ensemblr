@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["apps/concierge/crates/*", "apps/ensemblr/crates/*", "crates/*"]
+# GPUI's crates patched in below are dependencies, not members (ADR 0167).
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.3.0"
@@ -346,6 +348,14 @@ security-framework = "3.7.0"
 # Phase 14: Linear's and Infisical's addresses, and the uploads Linear's
 # images come from.
 url = "2.5.8"
+
+# gpui-fast's renderers with a dithered shadow shader, so soft shadows don't
+# band on the 8-bit surface (ADR 0167). Each is the crates.io release
+# unchanged but for the shader; `vendor/README.md` says how to carry the
+# patch to the next GPUI bump, and how to drop it.
+[patch.crates-io]
+gpui-fast-apple = { path = "vendor/gpui-fast-apple-0.1.14" }
+gpui-fast-wgpu = { path = "vendor/gpui-fast-wgpu-0.1.14" }
 
 [profile.release]
 # Integer overflow panics in shipped binaries instead of wrapping silently.

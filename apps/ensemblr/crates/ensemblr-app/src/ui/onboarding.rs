@@ -19,7 +19,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
@@ -45,6 +45,7 @@ pub(crate) struct OnboardingView {
     onboarding: Option<Entity<Onboarding>>,
     /// The brand's wordmark Welcome opens on (ADR 0137).
     lockup: Entity<Lockup>,
+    scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -72,6 +73,7 @@ impl OnboardingView {
             app,
             onboarding,
             lockup: cx.new(|_| Lockup::word()),
+            scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
         }
     }
@@ -198,18 +200,25 @@ impl Render for OnboardingView {
         chrome::panel(
             true,
             div()
-                .id("onboarding")
+                .relative()
                 .size_full()
-                .overflow_y_scroll()
                 .child(
-                    v_flex()
-                        .min_h_full()
-                        .w_full()
-                        .px(px(24.))
-                        .items_center()
-                        .justify_center()
-                        .child(column),
+                    div()
+                        .id("onboarding")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.scroll)
+                        .child(
+                            v_flex()
+                                .min_h_full()
+                                .w_full()
+                                .px(px(24.))
+                                .items_center()
+                                .justify_center()
+                                .child(column),
+                        ),
                 )
+                .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll))
                 .into_any_element(),
             cx,
         )

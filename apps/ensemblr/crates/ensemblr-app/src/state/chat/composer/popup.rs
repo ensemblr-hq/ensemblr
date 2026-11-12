@@ -1,9 +1,9 @@
 //! The composer's popups: `@` searches the daemon's file index after 80 ms
 //! of no typing and drops answers to an older query; `/` lists the
 //! Session's slash commands, or before it lists any (a draft's), the ones
-//! the daemon says its Harness offers in the Workspace; `#` has one row
-//! until an issue tracker is connected (phase 14). ↑ ↓ move, ↵ or ⇥ pick, ⎋ closes (the view takes
-//! those keys first while a popup is open).
+//! the daemon says its Harness offers in the Workspace; `#` lists Tracker
+//! issues and the Project's pull requests (`issues`). ↑ ↓ move, ↵ or ⇥
+//! pick, ⎋ closes (the view takes those keys first while a popup is open).
 
 use std::ops::Range;
 use std::time::Duration;
@@ -14,7 +14,7 @@ use gpui::{Context, SharedString};
 
 use super::{ComposerEvent, ComposerState};
 use crate::model::chat::TabKey;
-use crate::model::chat::composer::{self, Sigil, Trigger};
+use crate::model::chat::composer::{self, Reference, Sigil, Trigger};
 use crate::strings::chat::composer as words;
 
 /// How long the `@` popup waits for the typing to stop before it asks.
@@ -40,6 +40,8 @@ pub(crate) enum PopupItem {
     File(FileMatch),
     /// A slash command.
     Command(SlashCommandInfo),
+    /// A Tracker issue or a pull request.
+    Reference(Reference),
     /// A sentence in place of rows, which nothing picks.
     Note(&'static str),
 }
@@ -108,7 +110,13 @@ impl ComposerState {
                 }
                 (self.commands(&trigger.query, cx), None)
             }
-            Sigil::Issues => (vec![PopupItem::Note(self.issues_note(cx))], None),
+            Sigil::Issues => {
+                let opening = self
+                    .popup
+                    .as_ref()
+                    .is_none_or(|popup| popup.trigger.sigil != Sigil::Issues);
+                (self.issue_rows(opening, &trigger.query, cx), None)
+            }
         };
         self.popup = Some(Popup {
             trigger,
@@ -117,23 +125,6 @@ impl ComposerState {
             index,
         });
         cx.notify();
-    }
-
-    /// What the `#` popup says: that no tracker is connected only while
-    /// none is.
-    fn issues_note(&self, cx: &gpui::App) -> &'static str {
-        let connected = self
-            .app
-            .read(cx)
-            .linear()
-            .info
-            .as_ref()
-            .is_some_and(|info| !info.linear.is_empty());
-        if connected {
-            words::NO_ISSUE_MENTIONS
-        } else {
-            words::NO_TRACKER
-        }
     }
 
     /// Moves the popup's selection `delta` rows, round the ends.
@@ -154,7 +145,8 @@ impl ComposerState {
     }
 
     /// Picks row `index`: a file becomes a token in place of the query, a
-    /// command replaces it with its name.
+    /// command replaces it with its name, an issue or a pull request with
+    /// a link to it.
     pub(crate) fn pick(&mut self, index: usize, cx: &mut Context<'_, Self>) -> bool {
         let Some(popup) = self.popup.take() else {
             return false;
@@ -165,6 +157,10 @@ impl ComposerState {
             Some(PopupItem::Command(command)) => cx.emit(ComposerEvent::Text {
                 range,
                 text: format!("/{} ", command.name),
+            }),
+            Some(PopupItem::Reference(reference)) => cx.emit(ComposerEvent::Text {
+                range,
+                text: reference.text(),
             }),
             Some(PopupItem::Note(_)) | None => {
                 self.popup = Some(popup);
@@ -363,6 +359,9 @@ pub(crate) fn label(item: &PopupItem) -> SharedString {
     match item {
         PopupItem::File(found) => found.path.to_string_lossy().into_owned().into(),
         PopupItem::Command(command) => format!("/{}", command.name).into(),
+        PopupItem::Reference(reference) => {
+            format!("{} {}", reference.identifier, reference.title).into()
+        }
         PopupItem::Note(note) => (*note).into(),
     }
 }

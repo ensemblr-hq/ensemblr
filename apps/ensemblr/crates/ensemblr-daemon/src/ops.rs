@@ -34,7 +34,8 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::Cutover(_)
         | Request::Settings(_)
         | Request::ListBranches { .. }
-        | Request::ListPullRequests { .. } => Err(Failure::Unsupported),
+        | Request::ListPullRequests { .. }
+        | Request::ListIssues { .. } => Err(Failure::Unsupported),
         request @ (Request::ListProjects
         | Request::AddProject { .. }
         | Request::CloneProject { .. }
@@ -143,6 +144,9 @@ pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Res
         Request::Settings(request) => settings_ops::handle(shared, request).await,
         Request::ListBranches { project } => workspaces::branches(shared, project).await,
         Request::ListPullRequests { project } => workspaces::pull_requests(shared, project).await,
+        Request::ListIssues { project, search } => {
+            workspaces::issues(shared, project, &search).await
+        }
         request => handle(shared, request).await,
     }
 }

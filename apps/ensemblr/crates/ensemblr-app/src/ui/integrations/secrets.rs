@@ -22,6 +22,7 @@ use crate::model::View;
 use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
 use crate::state::secrets::SecretsAccounts;
+use crate::state::sync::said;
 use crate::strings::integrations::secrets as words;
 use crate::ui::field_fault;
 use ensemblr_ui::dialog::{Question, confirm};
@@ -357,6 +358,10 @@ struct AddIdentity {
     secret: Entity<InputState>,
     /// Which field the last Add was refused for, and why: said under it.
     refused: Option<(IdentityField, &'static str)>,
+    /// The daemon is logging in with what was typed.
+    adding: bool,
+    /// Why the last Add didn't log in, said above the buttons.
+    failure: Option<SharedString>,
 }
 
 /// A field of the Add Machine Identity form a refusal can be about.
@@ -401,6 +406,8 @@ impl AddIdentity {
             client_id: field(words::CLIENT_ID_PLACEHOLDER, window, cx),
             secret: cx.new(|cx| InputState::new(window, cx).masked(true)),
             refused: None,
+            adding: false,
+            failure: None,
         }
     }
 
@@ -415,10 +422,41 @@ impl AddIdentity {
             cx.notify();
             return;
         }
-        self.accounts.update(cx, |accounts, cx| {
-            accounts.add(label, site, client_id, secret, cx);
+        if self.adding {
+            return;
+        }
+        // The dialog closes only once the daemon logged in and kept the
+        // identity; a failure keeps it open with every field as typed.
+        let form = cx.entity().downgrade();
+        let dialog = window.window_handle();
+        self.adding = true;
+        self.failure = None;
+        let asked = self.accounts.update(cx, |accounts, cx| {
+            accounts.add(
+                label,
+                site,
+                client_id,
+                secret,
+                move |outcome, cx| {
+                    let open = form.update(cx, |form, cx| {
+                        form.adding = false;
+                        form.failure = outcome.err();
+                        cx.notify();
+                        form.failure.is_none()
+                    });
+                    // A form already cancelled has no dialog left to close.
+                    if matches!(open, Ok(true)) {
+                        let _gone = dialog.update(cx, |_, window, cx| window.close_dialog(cx));
+                    }
+                },
+                cx,
+            )
         });
-        window.close_dialog(cx);
+        if !asked {
+            self.adding = false;
+            self.failure = Some(said(&ensemblr_client::ClientError::Disconnected));
+        }
+        cx.notify();
     }
 }
 
@@ -467,6 +505,11 @@ impl Render for AddIdentity {
                     cx,
                 ),
             ]))
+            .children(
+                self.failure
+                    .clone()
+                    .map(|failure| alert(IconName::CircleX, cx.theme().danger, failure, cx)),
+            )
             .child(
                 h_flex()
                     .justify_end()
@@ -484,6 +527,7 @@ impl Render for AddIdentity {
                             .primary()
                             .dense()
                             .label(words::ADD)
+                            .loading(self.adding)
                             .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
                     ),
             )

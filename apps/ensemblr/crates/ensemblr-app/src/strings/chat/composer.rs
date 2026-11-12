@@ -7,6 +7,7 @@ use ensemblr_core::ThinkingLevel;
 use ensemblr_core::followup::Disposition;
 
 use crate::model::chat::SendKey;
+use crate::model::chat::composer::PullState;
 
 /// The empty field, in a draft tab and a Session's alike.
 pub(crate) const PLACEHOLDER: &str = "Message the agent. @ to attach a file, / for commands";
@@ -47,11 +48,26 @@ pub(crate) const STORING: &str = "Attaching…";
 /// The tray's name for a long paste.
 pub(crate) const PASTED_TEXT: &str = "Pasted text.txt";
 
-/// The `#` popup until phase 14 connects a tracker (phase 8 Q11).
+/// The `#` popup with neither Linear nor GitHub to ask.
 pub(crate) const NO_TRACKER: &str = "No issue tracker connected";
-/// The `#` popup with Linear connected: `#` mentions don't search it yet.
-pub(crate) const NO_ISSUE_MENTIONS: &str =
-    "Issues can't be mentioned with # yet. Start a Workspace from one with Create from…";
+/// The `#` popup when no open issue or pull request matches.
+pub(crate) const NO_ISSUES: &str = "No issues or pull requests match";
+/// The `#` popup while the daemon looks for issues and pull requests.
+pub(crate) const LISTING_ISSUES: &str = "Looking for issues and pull requests…";
+/// A `#` row's tag for a GitHub issue.
+pub(crate) const GITHUB_ISSUE: &str = "GitHub";
+/// A `#` row's tag for a Linear issue whose organization has no name.
+pub(crate) const LINEAR_ISSUE: &str = "Linear";
+/// A `#` row's tag for a pull request, which says its state in words as
+/// its mark does in shape.
+pub(crate) const fn pull_request(state: PullState) -> &'static str {
+    match state {
+        PullState::Open => "Pull request",
+        PullState::Draft => "Draft pull request",
+        PullState::Merged => "Merged pull request",
+        PullState::Closed => "Closed pull request",
+    }
+}
 /// The `/` popup when what was typed matches none.
 pub(crate) const NO_COMMANDS: &str = "No slash commands match";
 /// The `/` popup when the agent listed none to match.

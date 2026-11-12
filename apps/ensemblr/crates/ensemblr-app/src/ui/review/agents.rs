@@ -23,8 +23,8 @@ use ensemblr_ui::{icon_size, space};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, px,
+    ParentElement as _, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
@@ -68,6 +68,7 @@ pub(crate) struct AgentsTab {
     /// The Workspace the rows are of.
     workspace: Option<WorkspaceId>,
     rows: Vec<AgentRow>,
+    scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -93,6 +94,7 @@ impl AgentsTab {
             chat,
             workspace: None,
             rows: Vec::new(),
+            scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
         };
         tab.relayout(cx);
@@ -300,12 +302,19 @@ impl Render for AgentsTab {
         for (row, model) in self.rows.iter().zip(models) {
             rows.push(self.row(row, model, workspace, cx));
         }
-        v_flex()
-            .id("agents-tab")
+        div()
+            .relative()
             .size_full()
-            .overflow_y_scroll()
-            .py_1()
-            .children(rows)
+            .child(
+                v_flex()
+                    .id("agents-tab")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .py_1()
+                    .children(rows),
+            )
+            .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll))
             .into_any_element()
     }
 }

@@ -93,6 +93,19 @@ pub struct PullRequestInfo {
     pub updated_at: String,
 }
 
+/// One of a Project's open GitHub issues, from `gh issue list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssueInfo {
+    /// Its number.
+    pub number: u64,
+    /// Its title.
+    pub title: String,
+    /// Its page.
+    pub url: String,
+    /// When it last changed, as GitHub gives it (RFC 3339).
+    pub updated_at: String,
+}
+
 /// What is happening to a Workspace right now.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

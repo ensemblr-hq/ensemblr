@@ -1,0 +1,211 @@
+use ensemblr_core::integrations::{IssueState, LinearIssueId, LinearOrganizationId, TrackerKey};
+
+use super::*;
+use crate::model::workspaces::testing::project_id as project;
+
+fn github(number: u64, title: &str, takers: Vec<ProjectId>) -> TrackerIssue {
+    TrackerIssue {
+        key: TrackerKey::Github {
+            repo: "acme/app".to_owned(),
+            number,
+        },
+        identifier: format!("#{number}"),
+        title: title.to_owned(),
+        url: format!("https://github.com/acme/app/issues/{number}"),
+        team: None,
+        project_name: None,
+        priority: 0,
+        state: IssueState::Open,
+        state_name: String::new(),
+        assignee: None,
+        organization_name: None,
+        account: None,
+        takers,
+        updated_at: String::new(),
+    }
+}
+
+fn linear(identifier: &str, title: &str, state: IssueState) -> TrackerIssue {
+    TrackerIssue {
+        key: TrackerKey::Linear {
+            organization: LinearOrganizationId::new("org"),
+            issue: LinearIssueId::new(identifier),
+        },
+        identifier: identifier.to_owned(),
+        url: format!("https://linear.app/acme/issue/{identifier}"),
+        state,
+        organization_name: Some("Acme".to_owned()),
+        ..github(0, title, Vec::new())
+    }
+}
+
+fn listed(number: u64, title: &str) -> IssueInfo {
+    IssueInfo {
+        number,
+        title: title.to_owned(),
+        url: format!("https://github.com/acme/app/issues/{number}"),
+        updated_at: String::new(),
+    }
+}
+
+fn pull(number: u64, title: &str) -> PullRequestInfo {
+    PullRequestInfo {
+        number,
+        title: title.to_owned(),
+        author: "someone".to_owned(),
+        head: "feature".to_owned(),
+        base: "main".to_owned(),
+        url: format!("https://github.com/acme/app/pull/{number}"),
+        draft: false,
+        cross_repository: false,
+        updated_at: String::new(),
+    }
+}
+
+/// The rows' identifiers for `typed`, no Workspace rows.
+fn shown(backlog: &[TrackerIssue], found: &Found, typed: &str) -> Vec<String> {
+    references(&Own::default(), backlog, found, Some(project(1)), typed)
+        .into_iter()
+        .map(|row| row.identifier)
+        .collect()
+}
+
+#[test]
+fn the_workspaces_own_rows_come_first_then_pull_requests_then_issues() {
+    let backlog = [
+        linear("ENG-1", "Elsewhere", IssueState::Unstarted),
+        github(7, "Ours", vec![project(1)]),
+        github(8, "Another repository's", vec![project(2)]),
+        linear("ENG-2", "Done", IssueState::Completed),
+    ];
+    let found = Found {
+        linear: vec![linear("ENG-3", "Mine, started", IssueState::Started)],
+        github: vec![listed(6, "Assigned to me"), listed(7, "Ours")],
+        pulls: vec![pull(9, "A fix"), pull(10, "This branch's")],
+    };
+    let own = Own {
+        pull: own_pull(10, Some(PrPill::Draft), None, &found.pulls),
+        issue: own_issue(&Source::Issue {
+            title: "Make it".to_owned(),
+            url: "https://github.com/acme/app/issues/4".to_owned(),
+            tracker: Tracker::Github { number: 4 },
+        }),
+    };
+
+    let rows = references(&own, &backlog, &found, Some(project(1)), "");
+
+    let identifiers: Vec<&str> = rows.iter().map(|row| row.identifier.as_str()).collect();
+    // #10 is the Workspace's and listed: it shows once, first. #7 is in
+    // the Backlog and in the list: it shows once too.
+    assert_eq!(
+        identifiers,
+        ["#10", "#4", "#9", "#7", "#6", "ENG-1", "ENG-3"]
+    );
+    assert_eq!(rows[0].kind, ReferenceKind::PullRequest(PullState::Draft));
+    assert_eq!(rows[2].kind, ReferenceKind::PullRequest(PullState::Open));
+}
+
+#[test]
+fn digits_find_that_number_then_numbers_that_start_with_them_then_text() {
+    let found = Found {
+        github: vec![listed(420, "Four twenty"), listed(42, "Slow search")],
+        pulls: vec![pull(142, "Bump"), pull(42, "Fix 42"), pull(4, "Tiny")],
+        linear: vec![linear("ENG-42", "Linear", IssueState::Started)],
+    };
+    // PR #42 and issue #42 (same number, different pages), then #420, then
+    // the rows that only hold "42".
+    assert_eq!(
+        shown(&[], &found, "42"),
+        ["#42", "#42", "#420", "#142", "ENG-42"]
+    );
+}
+
+#[test]
+fn a_linear_key_finds_linear_identifiers_first() {
+    let found = Found {
+        linear: vec![
+            linear("ENG-120", "Later", IssueState::Started),
+            linear("ENG-12", "Crash", IssueState::Started),
+            linear("DES-5", "Engine sounds", IssueState::Started),
+        ],
+        pulls: vec![pull(3, "ENG-12 follow-up")],
+        ..Found::default()
+    };
+    assert_eq!(shown(&[], &found, "eng-12"), ["ENG-12", "ENG-120", "#3"]);
+    // A team key alone lists its issues, then other rows that hold it.
+    assert_eq!(
+        shown(&[], &found, "ENG"),
+        ["ENG-120", "ENG-12", "#3", "DES-5"]
+    );
+}
+
+#[test]
+fn other_text_matches_identifiers_and_titles() {
+    let backlog = [
+        linear("ENG-12", "Crash on start", IssueState::Started),
+        github(42, "Slow search", vec![project(1)]),
+    ];
+    let found = Found {
+        pulls: vec![pull(43, "Speed up search")],
+        ..Found::default()
+    };
+    assert_eq!(shown(&backlog, &found, "slow search"), ["#42"]);
+    assert_eq!(shown(&backlog, &found, "SEARCH"), ["#43", "#42"]);
+    assert_eq!(shown(&backlog, &found, "on start"), ["ENG-12"]);
+    assert_eq!(
+        shown(&backlog, &found, "nothing like it"),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_search_answer_adds_to_what_was_found_and_replaces_the_same_page() {
+    let opened = Found {
+        github: vec![listed(1, "Old title"), listed(2, "Two")],
+        ..Found::default()
+    };
+    let hits = Found {
+        github: vec![listed(1, "New title"), listed(3, "Three")],
+        ..Found::default()
+    };
+    let merged = opened.merged(hits);
+    let titles: Vec<&str> = merged
+        .github
+        .iter()
+        .map(|issue| issue.title.as_str())
+        .collect();
+    assert_eq!(titles, ["Two", "New title", "Three"]);
+}
+
+#[test]
+fn the_workspaces_pull_request_comes_from_its_source_when_not_listed() {
+    let source = Source::PullRequest {
+        number: 5,
+        url: "https://github.com/acme/app/pull/5".to_owned(),
+        title: "Adopted".to_owned(),
+        head: ensemblr_core::BranchName::new("adopted").expect("a branch name"),
+    };
+    let merged = own_pull(5, Some(PrPill::Merged), Some(&source), &[]).unwrap();
+    assert_eq!(merged.kind, ReferenceKind::PullRequest(PullState::Merged));
+    assert_eq!(merged.title, "Adopted");
+    assert_eq!(own_pull(6, None, Some(&source), &[]), None);
+}
+
+#[test]
+fn a_pick_is_a_link_to_its_page() {
+    let found = Found {
+        pulls: vec![pull(3, "Tidy")],
+        ..Found::default()
+    };
+    let rows = references(&Own::default(), &[], &found, None, "");
+    assert_eq!(
+        rows[0].text(),
+        "[PR #3](https://github.com/acme/app/pull/3) "
+    );
+    let issue = [linear("ENG-1", "Fix", IssueState::Backlog)];
+    let rows = references(&Own::default(), &issue, &Found::default(), None, "");
+    assert_eq!(
+        rows[0].text(),
+        "[ENG-1](https://linear.app/acme/issue/ENG-1) "
+    );
+}

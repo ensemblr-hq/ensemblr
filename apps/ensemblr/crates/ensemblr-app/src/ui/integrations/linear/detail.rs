@@ -16,7 +16,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::text::{TextView, TextViewState};
-use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
 use super::{
     EditorFields, LinearView, READING, description_of, labelled, pickers, quiet, section_title, tag,
@@ -89,8 +89,18 @@ impl LinearView {
                             )
                             // Edit belongs to the issue, so it sits with
                             // its identity rather than under its sections.
+                            .child(div().flex_1())
+                            .child({
+                                let url = detail.issue.url.clone();
+                                Button::new("linear-open-in-linear")
+                                    .ghost()
+                                    .dense()
+                                    .icon(IconName::ExternalLink)
+                                    .label(words::OPEN_IN_LINEAR)
+                                    .on_click(move |_, _, cx| cx.open_url(&url))
+                            })
                             .when(!model.editing, |head| {
-                                head.child(div().flex_1()).child(
+                                head.child(
                                     Button::new("linear-edit")
                                         .ghost()
                                         .dense()
@@ -217,7 +227,7 @@ impl LinearView {
                 .min_w_0()
                 .gap_2()
                 .child(
-                    gpui_component::Icon::new(gpui_component::IconName::CircleX)
+                    gpui_component::Icon::new(IconName::CircleX)
                         .small()
                         .text_color(cx.theme().danger),
                 )

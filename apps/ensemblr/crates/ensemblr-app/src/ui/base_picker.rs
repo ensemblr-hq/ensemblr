@@ -215,15 +215,19 @@ impl BasePicker {
         let height = ensemblr_ui::dialog::list_height(count, ROW, VISIBLE);
         let (selected, setting) = (self.selected, self.setting);
         let this = cx.entity().downgrade();
-        uniform_list("base-picker-rows", count, move |range, _, cx| {
+        let list = uniform_list("base-picker-rows", count, move |range, _, cx| {
             range
                 .filter_map(|at| Some((at, rows.get(at)?)))
                 .map(|(at, choice)| row(at, choice, at == selected && !setting, &this, cx))
                 .collect()
         })
         .h(height)
-        .track_scroll(&self.scroll)
-        .into_any_element()
+        .track_scroll(&self.scroll);
+        div()
+            .relative()
+            .child(list)
+            .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll))
+            .into_any_element()
     }
 
     /// Why the list is empty: still loading, a failure, or nothing.

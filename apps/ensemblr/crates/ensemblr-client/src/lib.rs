@@ -77,13 +77,13 @@ pub use ensemblr_protocol::{
 pub use ensemblr_protocol::{
     AttachmentProblem, AttachmentSource, BranchInfo, Capture, ChangeTotals, ContextUsage,
     DaemonMetrics, DaemonStatus, Failure, FileChange, FileMatch, FileStatus, ForkedBecause,
-    GhCommand, GitCommand, HarnessInfo, IndexState, KeptBecause, LAST_LINE_MAX, LineCounts,
-    LiveBlock, LiveKind, McpServerInfo, NewSession, NewWorkspace, Notice, PROTOCOL_VERSION,
-    PendingApproval, PendingQuestion, ProjectInfo, PullRequestInfo, QuestionAnswer, QuestionReply,
-    QueuedMessage, Readiness, RefreshSkip, ReplyProblem, ResumeProblem, SEARCH_MAX, SessionChange,
-    SessionDetail, SessionState, SessionSummary, SessionView, SetupState, SlashCommandInfo,
-    SourceRequest, TimelinePage, WatchProblem, WatchState, WorkState, WorkspaceDetail,
-    WorkspaceSummary, places,
+    GhCommand, GitCommand, HarnessInfo, IndexState, IssueInfo, KeptBecause, LAST_LINE_MAX,
+    LineCounts, LiveBlock, LiveKind, McpServerInfo, NewSession, NewWorkspace, Notice,
+    PROTOCOL_VERSION, PendingApproval, PendingQuestion, ProjectInfo, PullRequestInfo,
+    QuestionAnswer, QuestionReply, QueuedMessage, Readiness, RefreshSkip, ReplyProblem,
+    ResumeProblem, SEARCH_MAX, SessionChange, SessionDetail, SessionState, SessionSummary,
+    SessionView, SetupState, SlashCommandInfo, SourceRequest, TimelinePage, WatchProblem,
+    WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, places,
 };
 pub use ensemblr_protocol::{BlockReason, Media, MediaProblem};
 pub use ensemblr_protocol::{

@@ -1,0 +1,36 @@
+--- a/src/shaders.metal
++++ b/src/shaders.metal
+@@ -493,6 +493,20 @@
+       color,
+       shadow_id,
+       {clip_distance.x, clip_distance.y, clip_distance.z, clip_distance.w}};
++}
++
++// Ensemblr: dither a blurred shadow so its gradient doesn't band on the
++// 8-bit target (ADR 0167). Interleaved gradient noise n in [0, 1) lands as
++// n/255 on the output whatever is under it: the pipeline blends straight
++// alpha (SourceAlpha, OneMinusSourceAlpha), so rgb carries n / (255 * a).
++// The noise fades in with the shadow's own alpha, so the transparent part
++// of the quad gets none.
++float4 ensemblr_shadow_dither(float4 color, float2 position) {
++  float noise =
++      fract(52.9829189 * fract(dot(position, float2(0.06711056, 0.00583715))));
++  float lift = noise * smoothstep(0., 2. / 255., color.a) / 255.;
++  color.rgb += lift / max(color.a, 1e-4);
++  return color;
+ }
+ 
+ fragment float4 shadow_fragment(ShadowFragmentInput input [[stage_in]],
+@@ -552,7 +566,11 @@
+     alpha *= saturate(0.5 - element_distance);
+   }
+ 
+-  return input.color * float4(1., 1., 1., alpha);
++  float4 color = input.color * float4(1., 1., 1., alpha);
++  if (shadow.blur_radius > 0.) {
++    color = ensemblr_shadow_dither(color, input.position.xy);
++  }
++  return color;
+ }
+ 
+ struct UnderlineVertexOutput {

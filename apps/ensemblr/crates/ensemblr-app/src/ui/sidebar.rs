@@ -358,6 +358,7 @@ impl Render for Sidebar {
         }
         let app = self.app.read(cx);
         let body = rows::body(self, app, cx);
+        let listed = body.is_none();
         let chrome = ensemblr_ui::window_frame::see_through(cx.theme().sidebar, cx);
         let under_popover = self.under_popover(cx);
         // No background of its own: the sidebar is the frame's chrome.
@@ -426,6 +427,11 @@ impl Render for Sidebar {
                     // no fade, which would only shade the chrome.
                     .when(self.below.get(), |area| {
                         area.child(ensemblr_ui::chrome::fade_into(chrome).bottom_0())
+                    })
+                    // Over the fade, at the sidebar's edge; it shows while
+                    // the list scrolls, as Concierge's does.
+                    .when(listed, |area| {
+                        area.child(ensemblr_ui::scrollbars::pane_edge(&self.list))
                     }),
             )
             .child(self.queue.clone())

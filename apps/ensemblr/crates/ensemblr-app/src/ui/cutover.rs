@@ -527,7 +527,8 @@ impl Render for CutoverView {
                             gpui::linear_color_stop(background.opacity(0.), 0.),
                             gpui::linear_color_stop(background, 1.),
                         )),
-                ),
+                )
+                .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll)),
             )
             .child(
                 div()

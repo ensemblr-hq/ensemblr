@@ -86,6 +86,8 @@ pub(crate) const CONFIRM_DISCONNECT: &str = "Confirm disconnect";
 pub(crate) const RECONNECT: &str = "Reconnect";
 /// The open issue's Edit, beside its title.
 pub(crate) const EDIT_ISSUE: &str = "Edit issue";
+/// The open issue's way to its page on Linear, beside Edit.
+pub(crate) const OPEN_IN_LINEAR: &str = "Open in Linear";
 pub(crate) const LOADING: &str = "Loading Linear issues…";
 pub(crate) const EMPTY: &str = "No Linear issues match these filters.";
 /// Above the open issue when it replaces the list in a narrow window.

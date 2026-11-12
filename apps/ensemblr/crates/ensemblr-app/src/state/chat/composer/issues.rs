@@ -1,0 +1,297 @@
+//! The `#` popup's rows. The Backlog, which the app already follows, is
+//! the instant answer. When the popup opens, the daemon is asked for the
+//! started and unstarted Linear issues of every account (the Linear view's
+//! list), the Project's open GitHub issues, assigned or not, and its open
+//! pull requests; once the typing after `#` pauses for 80 ms, Linear and
+//! GitHub are searched for it too, and an answer to an older query is
+//! dropped. The Workspace's own pull request and issue lead the list. A
+//! pick puts a link to the issue or pull request in the message
+//! (`composer::Reference::text`).
+
+use std::time::Duration;
+
+use ensemblr_client::integrations::{LinearFilter, LinearList, LinearScope};
+use ensemblr_client::{Client, ClientError};
+use ensemblr_core::ProjectId;
+use gpui::{App, Context};
+
+use super::{ComposerState, PopupItem};
+use crate::model::chat::composer::{self, Found, Own, Sigil};
+use crate::strings::chat::composer as words;
+
+/// How long `#` waits for the typing to stop before it searches. Longer
+/// than `@`'s 80 ms: each search goes to Linear and to `gh`, and GitHub
+/// limits searches a minute.
+const SEARCH_DELAY: Duration = Duration::from_millis(300);
+
+/// What `ComposerState` keeps for `#`.
+#[derive(Debug, Default)]
+pub(super) struct IssueLookup {
+    /// What the daemon found since the popup opened.
+    found: Found,
+    /// A source answered at least once, so one is connected.
+    answered: bool,
+    /// The lists are on their way.
+    listing: bool,
+    /// The search for what was typed is on its way.
+    searching: bool,
+}
+
+impl ComposerState {
+    /// The `#` rows for `query`: `opening` starts again from the Backlog
+    /// and asks for the lists; a query typed since searches for it.
+    pub(super) fn issue_rows(
+        &mut self,
+        opening: bool,
+        query: &str,
+        cx: &mut Context<'_, Self>,
+    ) -> Vec<PopupItem> {
+        if opening {
+            self.lookup.found = Found::default();
+            self.lookup.searching = false;
+            self.list_issues(cx);
+        }
+        if !query.trim().is_empty() {
+            self.search_issues(query.to_owned(), cx);
+        }
+        self.issues(query, cx)
+    }
+
+    /// The Project of the composer's Workspace.
+    fn project(&self, cx: &App) -> Option<ProjectId> {
+        self.app
+            .read(cx)
+            .store()
+            .workspace(self.workspace)
+            .map(|workspace| workspace.project)
+    }
+
+    /// The Workspace's own pull request, from its pill and number, and the
+    /// issue it was made from, from its detail while it is loaded.
+    fn own(&self, cx: &App) -> Own {
+        let app = self.app.read(cx);
+        let source = app
+            .models
+            .get(&self.workspace)
+            .and_then(|model| model.read(cx).detail())
+            .map(|detail| &detail.source);
+        let pull = app
+            .store()
+            .workspace(self.workspace)
+            .and_then(|workspace| Some((workspace.pr_number?, workspace.pr)))
+            .and_then(|(number, pill)| {
+                composer::own_pull(number, pill, source, &self.lookup.found.pulls)
+            });
+        Own {
+            pull,
+            issue: source.and_then(composer::own_issue),
+        }
+    }
+
+    /// The rows matching `query`, or one note that says why there are none:
+    /// still asking, none match, or no tracker to ask.
+    fn issues(&self, query: &str, cx: &App) -> Vec<PopupItem> {
+        let app = self.app.read(cx);
+        let backlog = &app.trackers.backlog;
+        let rows = composer::references(
+            &self.own(cx),
+            backlog.issues(),
+            &self.lookup.found,
+            self.project(cx),
+            query,
+        );
+        if !rows.is_empty() {
+            return rows.into_iter().map(PopupItem::Reference).collect();
+        }
+        let linear = app
+            .linear()
+            .info
+            .as_ref()
+            .is_some_and(|info| !info.linear.is_empty());
+        let connected = linear || !backlog.freshness().is_empty() || self.lookup.answered;
+        let note = if self.lookup.listing || self.lookup.searching {
+            words::LISTING_ISSUES
+        } else if connected {
+            words::NO_ISSUES
+        } else {
+            words::NO_TRACKER
+        };
+        vec![PopupItem::Note(note)]
+    }
+
+    /// Asks the daemon for the open issues and pull requests `#` lists
+    /// before anything is typed, unless it is asking already. Nothing
+    /// happens offline.
+    fn list_issues(&mut self, cx: &mut Context<'_, Self>) {
+        if self.lookup.listing {
+            return;
+        }
+        let Some(project) = self.project(cx) else {
+            return;
+        };
+        let app = self.app.read(cx);
+        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+            return;
+        };
+        self.lookup.listing = true;
+        let listing = io.run(async move { listed(&client, project).await });
+        cx.spawn(async move |this, cx| {
+            let found = listing.await.flatten();
+            let _closed = this.update(cx, |this, cx| {
+                this.lookup.listing = false;
+                this.found_issues(found, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Searches Linear and the Project's GitHub issues for `query` once the
+    /// typing pauses; an answer to an older query is dropped, as `@`'s is.
+    fn search_issues(&mut self, query: String, cx: &mut Context<'_, Self>) {
+        self.searches += 1;
+        let generation = self.searches;
+        let Some(project) = self.project(cx) else {
+            return;
+        };
+        let app = self.app.read(cx);
+        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+            return;
+        };
+        self.lookup.searching = true;
+        self.search = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SEARCH_DELAY).await;
+            let found = io
+                .run(async move { searched(&client, project, query).await })
+                .await
+                .flatten();
+            let _closed = this.update(cx, |this, cx| {
+                if this.searches != generation {
+                    return;
+                }
+                this.lookup.searching = false;
+                this.found_issues(found, cx);
+            });
+        }));
+    }
+
+    /// The daemon found `found` (`None`: it couldn't be asked, or nothing
+    /// answered): it joins what was found before, and an open `#` popup
+    /// shows it.
+    pub(super) fn found_issues(&mut self, found: Option<Found>, cx: &mut Context<'_, Self>) {
+        if let Some(found) = found {
+            self.lookup.answered = true;
+            self.lookup.found = std::mem::take(&mut self.lookup.found).merged(found);
+        }
+        let query = self
+            .popup
+            .as_ref()
+            .filter(|popup| popup.trigger.sigil == Sigil::Issues)
+            .map(|popup| popup.trigger.query.clone());
+        if let Some(query) = query {
+            let items = self.issues(&query, cx);
+            if let Some(popup) = self.popup.as_mut() {
+                // A late answer keeps the row the user moved to, so ↵ picks
+                // what is highlighted, not whatever now comes first.
+                popup.selected = kept_selection(&popup.items, popup.selected, &items);
+                popup.items = items;
+            }
+        }
+        cx.notify();
+    }
+}
+
+/// Where the selection lands in `next` after the rows change: on the
+/// reference that was selected in `before`, else the first row.
+fn kept_selection(before: &[PopupItem], selected: usize, next: &[PopupItem]) -> usize {
+    let Some(PopupItem::Reference(was)) = before.get(selected) else {
+        return 0;
+    };
+    next.iter()
+        .position(|item| matches!(item, PopupItem::Reference(now) if now.url == was.url))
+        .unwrap_or(0)
+}
+
+/// What `#` lists before anything is typed: every account's started and
+/// unstarted Linear issues, and `project`'s open GitHub issues and pull
+/// requests. `None` when no source answered.
+async fn listed(client: &Client, project: ProjectId) -> Option<Found> {
+    let linear = |scope| LinearFilter {
+        account: None,
+        team: None,
+        scope,
+    };
+    let (started, unstarted, github, pulls) = tokio::join!(
+        client.linear_issues(linear(LinearScope::Started)),
+        client.linear_issues(linear(LinearScope::Unstarted)),
+        client.list_issues(project, String::new()),
+        client.list_pull_requests(project),
+    );
+    let started = kept(
+        started.map(|list: LinearList| list.issues),
+        "started Linear issues",
+    );
+    let unstarted = kept(unstarted.map(|list| list.issues), "unstarted Linear issues");
+    let github = kept(github, "the Project's GitHub issues");
+    let pulls = kept(pulls, "the Project's pull requests");
+    let answered = started.is_some() || unstarted.is_some() || github.is_some() || pulls.is_some();
+    answered.then(|| Found {
+        linear: started.into_iter().chain(unstarted).flatten().collect(),
+        github: github.unwrap_or_default(),
+        pulls: pulls.unwrap_or_default(),
+    })
+}
+
+/// What Linear's search and the Project's GitHub issues find for `query`.
+/// `None` when neither answered.
+async fn searched(client: &Client, project: ProjectId, query: String) -> Option<Found> {
+    let (linear, github) = tokio::join!(
+        client.linear_search(&query, None, None, false),
+        client.list_issues(project, query.clone()),
+    );
+    let linear = kept(linear.map(|list| list.issues), "Linear's search");
+    let github = kept(github, "the Project's GitHub issues");
+    (linear.is_some() || github.is_some()).then(|| Found {
+        linear: linear.unwrap_or_default(),
+        github: github.unwrap_or_default(),
+        pulls: Vec::new(),
+    })
+}
+
+/// `answer`'s rows, or `None` when `what` couldn't be read: Linear isn't
+/// connected, or `gh` isn't there, which `#` says by listing the rest.
+fn kept<T>(answer: Result<T, ClientError>, what: &str) -> Option<T> {
+    answer
+        .inspect_err(|error| tracing::debug!(%error, what, "`#` couldn't read"))
+        .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::kept_selection;
+    use crate::model::chat::composer::{Reference, ReferenceKind};
+    use crate::state::chat::composer::PopupItem;
+
+    fn row(url: &str) -> PopupItem {
+        PopupItem::Reference(Reference {
+            kind: ReferenceKind::GithubIssue,
+            identifier: format!("#{url}"),
+            title: url.to_owned(),
+            url: url.to_owned(),
+            organization: None,
+        })
+    }
+
+    #[test]
+    fn a_late_answer_keeps_the_highlighted_row() {
+        let before = [row("a"), row("b"), row("c")];
+        let next = [row("z"), row("a"), row("b"), row("c")];
+        assert_eq!(kept_selection(&before, 2, &next), 3);
+    }
+
+    #[test]
+    fn a_highlighted_row_the_answer_dropped_falls_back_to_the_first() {
+        let before = [row("a"), row("b")];
+        assert_eq!(kept_selection(&before, 1, &[row("a"), row("c")]), 0);
+        assert_eq!(kept_selection(&[], 0, &[row("a")]), 0);
+    }
+}

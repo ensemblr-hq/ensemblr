@@ -9,7 +9,6 @@ const OPTIONS: &[(S, &str, &str)] = &[
     (S::Theme, "system", "System"),
     (S::IncreaseContrast, "system", "System"),
     (S::ReduceMotion, "system", "System"),
-    (S::SendShortcut, "enter", "Return"),
     (S::FollowUpBehavior, "steer", "Steer at the next step"),
     (S::FollowUpBehavior, "queue", "Queue until the turn ends"),
     (
@@ -61,17 +60,25 @@ const OPTIONS: &[(S, &str, &str)] = &[
 
 /// A choice's name, by the setting and its value in `config.json`.
 pub(crate) fn option(id: S, value: &str) -> &'static str {
-    if (id, value) == (S::SendShortcut, "mod+enter") {
-        return if cfg!(target_os = "macos") {
-            "Command-Return"
-        } else {
-            "Ctrl+Return"
-        };
+    if id == S::SendShortcut {
+        return send_shortcut(value, cfg!(target_os = "macos"));
     }
     OPTIONS
         .iter()
         .find(|(setting, choice, _)| *setting == id && *choice == value)
         .map_or("", |(_, _, name)| name)
+}
+
+/// Send with's choices as the keys read on this platform: the Mac's key
+/// symbols, as its menus and the Shortcuts list show them, or their names.
+fn send_shortcut(value: &str, mac: bool) -> &'static str {
+    match (value, mac) {
+        ("enter", true) => "\u{21a9}",
+        ("mod+enter", true) => "\u{2318}\u{21a9}",
+        ("enter", false) => "Enter",
+        ("mod+enter", false) => "Ctrl+Enter",
+        _ => "",
+    }
 }
 
 /// The lines under the choices that need one.
@@ -152,4 +159,22 @@ pub(crate) fn option_line(id: S, value: &str) -> &'static str {
         .iter()
         .find(|(setting, choice, _)| *setting == id && *choice == value)
         .map_or("", |(_, _, line)| line)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::send_shortcut;
+
+    #[test]
+    fn the_mac_names_send_with_by_its_key_symbols() {
+        assert_eq!(send_shortcut("enter", true), "↩");
+        assert_eq!(send_shortcut("mod+enter", true), "⌘↩");
+    }
+
+    #[test]
+    fn linux_names_send_with_as_the_shortcuts_list_does() {
+        assert_eq!(send_shortcut("enter", false), "Enter");
+        assert_eq!(send_shortcut("mod+enter", false), "Ctrl+Enter");
+        assert_eq!(send_shortcut("shift+enter", false), "");
+    }
 }
