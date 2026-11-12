@@ -1,0 +1,30 @@
+--- a/src/shaders.wgsl
++++ b/src/shaders.wgsl
+@@ -1042,9 +1042,26 @@
+         alpha *= saturate(0.5 - element_distance);
+     }
+ 
+-    return blend_color(input.color, alpha);
++    let color = blend_color(input.color, alpha);
++    if (shadow.blur_radius == 0.0) {
++        return color;
++    }
++    return ensemblr_shadow_dither(color, input.position.xy);
+ }
+ 
++// Ensemblr: dither a blurred shadow so its gradient doesn't band on the
++// 8-bit target (ADR 0167). Interleaved gradient noise n in [0, 1) lands as
++// n/255 on the output whatever is under it: straight alpha blending
++// (ALPHA_BLENDING) scales rgb by a, so rgb carries n / (255 * a);
++// premultiplied blending adds rgb as it is. The noise fades in with the
++// shadow's own alpha, so the transparent part of the quad gets none.
++fn ensemblr_shadow_dither(color: vec4<f32>, position: vec2<f32>) -> vec4<f32> {
++    let noise = fract(52.9829189 * fract(dot(position, vec2<f32>(0.06711056, 0.00583715))));
++    let lift = noise * smoothstep(0.0, 2.0 / 255.0, color.a) / 255.0;
++    let rgb_lift = select(lift / max(color.a, 1e-4), lift, globals.premultiplied_alpha != 0u);
++    return vec4<f32>(color.rgb + rgb_lift, color.a);
++}
++
+ // --- path rasterization --- //
+ 
+ struct PathRasterizationVertex {

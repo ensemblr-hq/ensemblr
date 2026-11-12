@@ -90,6 +90,7 @@ rustPlatform.buildRustPackage {
       ../apps/ensemblr/crates
       ../crates
       ../packaging/linux
+      ../vendor
     ];
   };
 

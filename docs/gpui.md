@@ -106,6 +106,20 @@ A drop shadow also fills the area under its element. Behind an opaque
 background you never see that. Behind a translucent one it darkens
 everything.
 
+CSS reads a blur as twice the deviation, so a recipe copied from CSS paints
+twice as wide in GPUI.
+
+Stock GPUI bands soft shadows, dark ones worst. The surface and gpui-fast's
+layer tiles are 8-bit `BGRA8Unorm` and GPUI doesn't dither, so 0.4 black
+over the dark page's `#1b1a19` falls through about 11 levels, some of them
+20 px wide at a 32 px blur. The shader's four samples across the blur stay
+within about 1% of the exact Gaussian, so they aren't the cause, and no
+recipe fixes it: stacked small blurs sum to the same gradient. Both apps
+build GPUI's renderers from `vendor/` with a dithered shadow shader
+(ADR 0167), so shadows with a blur get one level of noise and no bands.
+After a GPUI bump, check that `[patch.crates-io]` still applies:
+`vendor/README.md` has the steps.
+
 Inset shadows paint after the background, and with `blur_radius: 0` they
 draw a crisp ring with antialiased, concentric corners. The frame uses one
 as a 1 px rim inside its edge.

@@ -61,6 +61,7 @@ rustPlatform.buildRustPackage {
       ../apps/ensemblr/crates
       ../apps/ensemblr/schemas
       ../crates
+      ../vendor
       ../apps/ensemblr/crates/ensemblr-daemon/systemd/ensemblr-daemon.service
       ../packaging/linux/dev.soldunov.ensemblr.desktop
       ../packaging/linux/ensemblr-icons
