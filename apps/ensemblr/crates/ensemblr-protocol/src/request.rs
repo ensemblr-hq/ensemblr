@@ -318,6 +318,13 @@ pub enum Request {
         /// The most entries, at most 500.
         limit: u32,
     },
+    /// Every prompt of a Session's timeline, oldest first, however long
+    /// it is: what the timeline's rail ticks past the window a tab holds →
+    /// `Prompts`.
+    ReadPrompts {
+        /// The Session.
+        session: SessionId,
+    },
     /// A chat tab's requests: attachments, the `@` file search, its place
     /// (phase 8) → see [`ChatTabRequest`].
     ChatTab(ChatTabRequest),

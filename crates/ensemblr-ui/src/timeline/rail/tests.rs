@@ -51,6 +51,26 @@ fn next_goes_to_the_prompt_after() {
 }
 
 #[test]
+fn prompts_the_list_has_not_loaded_tick_and_take_jumps_past_its_rows() {
+    let prompts = [
+        RailPrompt::at(Place::Above(3), "Older", ""),
+        RailPrompt::at(Place::Above(8), "Old", ""),
+        RailPrompt::new(4, "Loaded", ""),
+        RailPrompt::at(Place::Below(90), "Newer", ""),
+    ];
+    // In the rows above the first loaded prompt: the turn of the last one
+    // above them.
+    assert_eq!(current(&prompts, Some(1)), Some(1));
+    assert_eq!(target(&prompts, Some(1), Step::Previous), Some(1));
+    assert_eq!(target(&prompts, Some(1), Step::Next), Some(2));
+    // At the loaded prompt: Previous leaves the rows, and so does Next.
+    assert_eq!(current(&prompts, Some(4)), Some(2));
+    assert_eq!(target(&prompts, Some(4), Step::Previous), Some(1));
+    assert_eq!(target(&prompts, Some(40), Step::Next), Some(3));
+    assert_eq!(current(&prompts, Some(40)), Some(2));
+}
+
+#[test]
 fn the_rail_shows_for_two_prompts_with_room_beside_the_column() {
     let roomy = READING_WIDTH + 4. * CLEARANCE;
     assert!(!shows(0, roomy));
@@ -211,7 +231,10 @@ fn history(
     let mut rail = None;
     let (_, cx) = cx.add_window_view(|_, cx| {
         let this = cx.new(|_| {
-            Rail::new(move |row, window, _| {
+            Rail::new(move |place, window, _| {
+                let Place::Row(row) = place else {
+                    panic!("every prompt of this history is loaded")
+                };
                 jumped.set(f32::from(u16::try_from(row).unwrap()) * ROW);
                 window.refresh();
             })

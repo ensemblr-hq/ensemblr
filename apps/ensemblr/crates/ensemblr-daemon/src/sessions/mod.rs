@@ -50,6 +50,7 @@ mod naming;
 mod normalize;
 mod notes;
 mod open;
+mod prompts;
 pub(crate) mod tabs;
 mod timeline;
 mod titles;
@@ -215,6 +216,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
             after,
             limit,
         } => timeline::read(shared, session, timeline::Page::of(before, after)?, limit).await,
+        Request::ReadPrompts { session } => prompts::read(shared, session).await,
         Request::ChatTab(request) => crate::chat_tab::handle(shared, request).await,
         request @ (Request::ListHarnesses | Request::ProbeHarnesses | Request::ListModels) => {
             harness_requests(shared, request).await

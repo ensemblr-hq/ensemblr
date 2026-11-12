@@ -105,6 +105,7 @@ pub use session::{
     ContextUsage, DaemonMetrics, LAST_LINE_MAX, LiveBlock, LiveKind, McpServerInfo, NewSession,
     PendingApproval, PendingQuestion, QuestionAnswer, QuestionReply, QueuedMessage, SessionChange,
     SessionDetail, SessionState, SessionSummary, SessionView, SlashCommandInfo, TimelinePage,
+    TimelinePrompt,
 };
 pub use sync::{
     AccountView, Busy, CollaboratorView, LeaseView, MachineApp, MachineView, OrphanedRef,

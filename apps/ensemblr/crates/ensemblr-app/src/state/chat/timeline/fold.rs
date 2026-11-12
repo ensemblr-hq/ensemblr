@@ -107,6 +107,11 @@ impl SessionTimeline {
                 self.following = true;
                 self.below = 0;
             }
+            Some(Asked::At(prompt)) => {
+                let (window, _) = Window::of_page(page);
+                self.start_over(window);
+                self.landing = Some(prompt);
+            }
         }
         self.evict();
         #[cfg(feature = "bench")]

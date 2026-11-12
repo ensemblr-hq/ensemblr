@@ -20,6 +20,7 @@ tag_fn! {
         Response::Sent { .. } => "sent",
         Response::Closed { .. } => "closed",
         Response::Timeline { .. } => "timeline",
+        Response::Prompts { .. } => "prompts",
         Response::Harnesses { .. } => "harnesses",
         Response::Models { .. } => "models",
         Response::SessionSubscribed { .. } => "session_subscribed",
@@ -139,6 +140,21 @@ fn every_response_reads_back_as_it_was_written() {
             },
             Response::Review(ReviewResponse::Pushed { set_upstream: true }),
         ],
+        "type",
+        response_tag,
+    );
+}
+
+#[test]
+fn a_timelines_prompts_read_back_as_they_were_written() {
+    check_all(
+        &[Response::Prompts {
+            prompts: vec![TimelinePrompt {
+                seq: TimelineSeq(4),
+                text: "Sort the invoices".to_owned(),
+                reply: "I found **four**.".to_owned(),
+            }],
+        }],
         "type",
         response_tag,
     );

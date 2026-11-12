@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use ensemblr_client::{Client, SessionEvent};
 use ensemblr_core::SessionId;
+use ensemblr_core::timeline::TimelineSeq;
 use gpui::Context;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -72,6 +73,10 @@ impl SessionTimeline {
             match (asked, end) {
                 (Asked::Newer, Some(end)) => client.read_timeline_after(session, end, PAGE).await,
                 (Asked::Older, _) => client.read_timeline(session, start, PAGE).await,
+                (Asked::At(prompt), _) => {
+                    let after = TimelineSeq(prompt.0.saturating_sub(1));
+                    client.read_timeline_after(session, after, PAGE).await
+                }
                 (Asked::Latest | Asked::Newer, _) => {
                     client.read_timeline(session, None, PAGE).await
                 }

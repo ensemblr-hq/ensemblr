@@ -17,7 +17,8 @@
 //!
 //! The shared rail (`ensemblr_ui::timeline::rail`) sits against the
 //! timeline's left edge, wherever it clears the reading column, with a tick
-//! per prompt; Previous and Next Prompt jump between them.
+//! per prompt of the Session, the window's or not; Previous and Next
+//! Prompt jump between them, opening the window at one it doesn't hold.
 
 mod column;
 pub(crate) mod empty;
@@ -31,7 +32,7 @@ use std::time::Duration;
 
 use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_ui::clock::{self, Clock};
-use ensemblr_ui::timeline::rail::{Rail, Step};
+use ensemblr_ui::timeline::rail::{Place, Rail, Step};
 use ensemblr_ui::timeline::{Column, Entry};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
@@ -94,9 +95,14 @@ impl TimelineView {
         let rail = {
             let timeline = timeline.downgrade();
             cx.new(|_| {
-                Rail::new(move |row, _, cx| {
+                Rail::new(move |place, _, cx| {
                     // The timeline is gone only with its view.
-                    let _gone = timeline.update(cx, |timeline, cx| timeline.scroll_to_row(row, cx));
+                    let _gone = timeline.update(cx, |timeline, cx| match place {
+                        Place::Row(row) => timeline.scroll_to_row(row, cx),
+                        Place::Above(seq) | Place::Below(seq) => {
+                            timeline.open_at(TimelineSeq(seq), cx);
+                        }
+                    });
                 })
             })
         };
@@ -165,7 +171,7 @@ impl TimelineView {
             branch: timeline.branch(),
         };
         let built = lines::build(timeline.rows(), &facts);
-        let prompts = rail_prompts(timeline.rows());
+        let prompts = rail_prompts(timeline.rows(), timeline.prompts());
         let list = timeline.list().clone();
         let built = Built {
             lines: self.pictures.show(built.lines, cx),

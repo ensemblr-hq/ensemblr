@@ -188,7 +188,7 @@ impl Window {
     }
 
     /// The window of a page: the newest when the tab opens or jumps to the
-    /// latest.
+    /// latest, or the one from a prompt the rail jumped to.
     pub(crate) fn of_page(page: TimelinePage) -> (Self, RowOp) {
         Self::open(page.entries, page.more, page.more_after)
     }

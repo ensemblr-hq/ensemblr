@@ -20,10 +20,13 @@
 //! (`pump`), asked for from the list's scroll handler near either edge and,
 //! after an open or an older page, while the window is shorter than
 //! `window::FILL`. `fold` takes in what the feed and the pages bring.
+//! `prompts` keeps every prompt of the Session, past the window too, for
+//! the rail, and opens the window at one the rail jumps to.
 
 mod branch;
 mod echoes;
 mod fold;
+mod prompts;
 mod pump;
 mod scroll;
 
@@ -33,7 +36,7 @@ use std::sync::Arc;
 
 use ensemblr_client::{
     Client, ClientError, LiveKind, SessionChange, SessionDetail, SessionState, SessionSummary,
-    SessionView, TimelinePage,
+    SessionView, TimelinePage, TimelinePrompt,
 };
 use ensemblr_core::SessionId;
 use ensemblr_core::message::{Message, PromptId};
@@ -99,6 +102,8 @@ enum Asked {
     Newer,
     /// The newest page: Jump to latest.
     Latest,
+    /// The page from this prompt on: the rail jumped to it.
+    At(TimelineSeq),
 }
 
 /// What the list holds around the window's rows, as it was last told.
@@ -191,6 +196,12 @@ pub(crate) struct SessionTimeline {
     /// not at once.
     stalled: bool,
     reading: Option<Task<()>>,
+    /// Every prompt of the Session, as the daemon last told.
+    prompts: Vec<TimelinePrompt>,
+    reading_prompts: Option<Task<()>>,
+    /// The prompt a page opened the window at, to scroll to the top once
+    /// the rows are laid out around it.
+    landing: Option<TimelineSeq>,
     #[cfg(feature = "bench")]
     paging: Paging,
     _highlights: Option<Subscription>,
@@ -324,6 +335,9 @@ impl SessionTimeline {
             asked: None,
             stalled: false,
             reading: None,
+            prompts: Vec::new(),
+            reading_prompts: None,
+            landing: None,
             #[cfg(feature = "bench")]
             paging: Paging::default(),
             _highlights: None,
@@ -333,6 +347,7 @@ impl SessionTimeline {
 
     /// Takes what the subscription or a page brought.
     pub(crate) fn receive(&mut self, feed: TimelineFeed, cx: &mut Context<'_, Self>) {
+        self.read_prompts_for(&feed, cx);
         match feed {
             TimelineFeed::View(view) => self.take_view(*view, cx),
             TimelineFeed::Changes(changes) => self.take_changes(changes, cx),
@@ -349,6 +364,7 @@ impl SessionTimeline {
             }
         }
         self.settle();
+        self.land(cx);
         self.ask_for_pages(cx);
         if !self.retired.is_empty() {
             cx.emit(Recorded(std::mem::take(&mut self.retired)));
@@ -594,6 +610,7 @@ impl SessionTimeline {
         self.suspended = true;
         self.follow = None;
         self.reading = None;
+        self.reading_prompts = None;
         self.asked = None;
         self.cache.clear();
         self.live.clear();

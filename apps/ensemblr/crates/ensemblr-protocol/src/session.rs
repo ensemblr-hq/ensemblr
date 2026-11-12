@@ -12,7 +12,7 @@ use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::{AskReason, PermissionMode};
 use ensemblr_core::plan::PlanRecord;
-use ensemblr_core::timeline::{QuestionItem, TimelineEntry, TurnFailure};
+use ensemblr_core::timeline::{QuestionItem, TimelineEntry, TimelineSeq, TurnFailure};
 use ensemblr_core::{BranchOrigin, HarnessId, SessionId, ThinkingLevel, WorkspaceId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -427,6 +427,22 @@ pub struct TimelinePage {
     /// latest page.
     #[serde(default)]
     pub more_after: bool,
+}
+
+/// One of the user's prompts in a Session's timeline, a Steer among them,
+/// as far as a list of every one needs it: where it is and how it starts
+/// (`Request::ReadPrompts`). A Subagent's prompt is never one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimelinePrompt {
+    /// Its entry.
+    pub seq: TimelineSeq,
+    /// The start of what it says: its text from the first that isn't
+    /// blank, at most 300 characters.
+    pub text: String,
+    /// The start of the agent's answer to it: its first top-level text
+    /// before the next prompt, Markdown, at most 600 characters. Empty
+    /// while there is none.
+    pub reply: String,
 }
 
 /// The user's answer to Questions (`Request::AnswerQuestion`).

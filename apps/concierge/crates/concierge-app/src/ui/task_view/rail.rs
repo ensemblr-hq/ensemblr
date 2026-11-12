@@ -2,7 +2,7 @@
 //! in the left gutter, which jumps the history to that prompt, and the
 //! Previous and Next Prompt commands that do the same from the keyboard.
 
-use ensemblr_ui::timeline::rail::{Rail, Step};
+use ensemblr_ui::timeline::rail::{Place, Rail, Step};
 use gpui::{AppContext as _, Context, Entity, Window};
 use gpui_component::message_scroller::MessageScrollerState;
 
@@ -16,7 +16,11 @@ pub(super) fn new(
 ) -> Entity<Rail> {
     let rows = rows.downgrade();
     cx.new(|_| {
-        Rail::new(move |row, _, cx| {
+        Rail::new(move |place, _, cx| {
+            // The history holds every prompt: each is a row.
+            let Place::Row(row) = place else {
+                return;
+            };
             // The history is gone only with its view.
             let _gone = rows.update(cx, |rows, cx| rows.scroll_to_item(row, cx));
         })
