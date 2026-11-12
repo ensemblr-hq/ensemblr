@@ -36,7 +36,8 @@ fn linked(shared: &Shared, facts: &Facts) -> Option<PrRef> {
     })
 }
 
-/// `SendAction`.
+/// `SendAction`: to `session`, else to a new Session that takes `new_id`
+/// when the app named one.
 ///
 /// # Errors
 ///
@@ -46,6 +47,7 @@ pub(in crate::review) async fn send(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     session: Option<SessionId>,
+    new_id: Option<SessionId>,
     action: PromptAction,
 ) -> Result<ReviewResponse, Failure> {
     let facts = facts::live(shared, workspace)?;
@@ -63,7 +65,7 @@ pub(in crate::review) async fn send(
             }
             session
         }
-        None => open(shared, workspace, &action).await?,
+        None => open(shared, workspace, new_id, &action).await?,
     };
     let sent = sessions::handle(
         shared,
@@ -108,18 +110,20 @@ fn prompt(shared: &Shared, facts: &Facts, action: &PromptAction) -> String {
     prompts::compose(action, &context)
 }
 
-/// A new Session for `action`: the Review action's on the review model and
-/// level (else the defaults), and named "Review".
+/// A new Session for `action`, as `id` when the app named one: the Review
+/// action's on the review model and level (else the defaults), and named
+/// "Review".
 async fn open(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
+    id: Option<SessionId>,
     action: &PromptAction,
 ) -> Result<SessionId, Failure> {
     let review = matches!(action, PromptAction::Review);
     let config = shared.state.user_config();
     let new = NewSession {
         prompt_id: None,
-        id: None,
+        id,
         workspace,
         model: if review { config.review_model } else { None },
         thinking: if review { config.review_thinking } else { None },

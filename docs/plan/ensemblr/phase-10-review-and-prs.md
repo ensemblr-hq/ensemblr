@@ -41,6 +41,7 @@ From inside the app, the user sees what a workspace changed, leaves comments, an
 - **PR actions through `gh`, with no GitHub token stored** (Ensemblr 0.2 ADR 0013).
   - The title and description editor is pre-filled from `[prompts]` when the repo sets them.
   - Actions: **Push branch**, **Commit and push**, **Create PR**, **Create draft PR**, **Create PR manually** (opens the browser) and **Update PR**.
+  - An agent action goes to the chat tab in front, else to the Workspace's last visited chat while it is open. With neither, a new Session opens in the draft tab in front, and that tab becomes the Session's, as a first message would make it.
   - Honour the "credit Ensemblr as a commit co-author" setting.
 - **Merge** (Ensemblr 0.2 ADR 0023).
   - It takes two steps: **Ready**, then a summary of checks and conflicts, then `gh pr merge`.

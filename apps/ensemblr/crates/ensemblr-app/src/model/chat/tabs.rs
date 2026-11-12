@@ -117,6 +117,18 @@ impl ChatTabs {
         });
     }
 
+    /// `workspace`'s open tab, when it is a draft tab free to open a
+    /// Session: not already opening or branching one.
+    pub(crate) fn free_front_draft(&self, workspace: WorkspaceId) -> Option<u32> {
+        let tabs = self.workspaces.get(&workspace)?;
+        let Some(TabKey::Draft(draft)) = tabs.active else {
+            return None;
+        };
+        let busy = tabs.opening.iter().any(|opening| opening.draft == draft)
+            || tabs.branching.contains(&draft);
+        (tabs.drafts.contains(&draft) && !busy).then_some(draft)
+    }
+
     /// Every draft tab whose Session `store` now holds becomes its tab,
     /// open if the draft tab was, keeping what was typed meanwhile: the
     /// Session's summary may land before the daemon answers, or with no

@@ -371,6 +371,7 @@ fn every_review_request_reads_back_as_it_was_written() {
             ReviewRequest::SendAction {
                 workspace,
                 session: None,
+                new_id: Some(session()),
                 action: PromptAction::UpdatePr {
                     title: "Add it".to_owned(),
                     body: String::new(),

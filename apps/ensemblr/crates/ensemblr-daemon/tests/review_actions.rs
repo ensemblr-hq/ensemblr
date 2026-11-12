@@ -1,8 +1,8 @@
 //! The review actions an agent does (plan §2.7): the prompt goes to the
 //! chat the app picked, composed with the co-author trailer when it is on;
-//! with no chat, a new Session opens, the Review action's on the review
-//! model and named "Review"; another Workspace's Session is refused. On the
-//! fake Harness.
+//! with no chat, a new Session opens, under the id the app named if it
+//! named one, the Review action's on the review model and named "Review";
+//! another Workspace's Session is refused. On the fake Harness.
 
 #![expect(
     clippy::unwrap_used,
@@ -96,6 +96,7 @@ async fn an_action_goes_to_the_chat_asked_for_with_the_co_author_trailer() {
         ReviewRequest::SendAction {
             workspace: summary.id,
             session: Some(chat),
+            new_id: None,
             action: PromptAction::CommitAndPush,
         },
     )
@@ -133,6 +134,7 @@ async fn with_no_chat_the_review_opens_its_own_session_named_review() {
         ReviewRequest::SendAction {
             workspace: summary.id,
             session: None,
+            new_id: None,
             action: PromptAction::Review,
         },
     )
@@ -145,6 +147,36 @@ async fn with_no_chat_the_review_opens_its_own_session_named_review() {
     assert!(text.contains("its own review skill"), "{text}");
     assert!(!text.contains("Co-authored-by"), "{text}");
     assert_eq!(events(&fixture, r#""name":"Review""#), 1);
+}
+
+#[tokio::test]
+async fn with_no_chat_the_new_session_takes_the_id_the_app_named() {
+    let fixture = Fixture::new();
+    config_json(
+        &fixture,
+        r#"{"app":{"models":{"defaultModel":"fake/hello"}}}"#,
+    );
+    let daemon = open(&fixture);
+    install(&fixture);
+    let (summary, _) = workspace(&daemon, &fixture, SourceRequest::DefaultBranch).await;
+    let named: SessionId = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70".parse().unwrap();
+
+    let sent = review(
+        &daemon,
+        ReviewRequest::SendAction {
+            workspace: summary.id,
+            session: None,
+            new_id: Some(named),
+            action: PromptAction::CommitAndPush,
+        },
+    )
+    .await;
+
+    let Ok(ReviewResponse::ActionSent { session, .. }) = sent else {
+        panic!("SendAction answered {sent:?}");
+    };
+    assert_eq!(session, named);
+    assert!(prompt(&daemon, named).await.contains("git push"));
 }
 
 #[tokio::test]
@@ -161,6 +193,7 @@ async fn a_session_of_another_workspace_is_refused() {
         ReviewRequest::SendAction {
             workspace: one.id,
             session: Some(theirs),
+            new_id: None,
             action: PromptAction::FixErrors {
                 failing: Vec::new(),
             },

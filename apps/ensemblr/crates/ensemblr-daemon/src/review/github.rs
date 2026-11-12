@@ -99,8 +99,9 @@ pub(crate) async fn handle(
         ReviewRequest::SendAction {
             workspace,
             session,
+            new_id,
             action,
-        } => actions::send(shared, workspace, session, action).await?,
+        } => actions::send(shared, workspace, session, new_id, action).await?,
         ReviewRequest::CompareUrl { workspace } => actions::compare_url(shared, workspace).await?,
         ReviewRequest::MarkReady { workspace } => {
             return actions::mark_ready(shared, workspace).await;
