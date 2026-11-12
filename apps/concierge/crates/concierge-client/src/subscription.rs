@@ -17,6 +17,62 @@ use crate::error::ClientError;
 const RETRY_START: Duration = Duration::from_millis(100);
 const RETRY_MAX: Duration = Duration::from_secs(2);
 
+/// Calls `open` until it succeeds, waiting [`RETRY_START`] after the first
+/// transient failure and twice as long after each next one, up to
+/// [`RETRY_MAX`]. Cancel safe: nothing is kept between tries.
+async fn reopen<T, F>(mut open: impl FnMut() -> F) -> Result<T, ClientError>
+where
+    F: Future<Output = Result<T, ClientError>>,
+{
+    let mut pause = RETRY_START;
+    loop {
+        match open().await {
+            Ok(opened) => return Ok(opened),
+            Err(error) if error.is_transient() => {
+                tracing::debug!(%error, "the daemon is still unreachable");
+                sleep(pause).await;
+                pause = (pause * 2).min(RETRY_MAX);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// What [`follow`] saw: the shape both [`TaskEvent`] and
+/// [`ComputerUseEvent`] share.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "it becomes one of those events at once, which keep the update unboxed too"
+)]
+enum Followed<S> {
+    Update(Update),
+    Disconnected,
+    Resubscribed(S),
+}
+
+/// The next update on `live`; once it ends, [`Followed::Disconnected`],
+/// and on the call after that, `open` again, keeping its state in `state`.
+async fn follow<S: Clone, F>(
+    live: &mut Option<Live>,
+    state: &mut S,
+    open: impl FnMut() -> F,
+) -> Result<Followed<S>, ClientError>
+where
+    F: Future<Output = Result<(Live, S), ClientError>>,
+{
+    if let Some(current) = live {
+        if let Some(update) = current.updates.recv().await {
+            return Ok(Followed::Update(update));
+        }
+        *live = None;
+        return Ok(Followed::Disconnected);
+    }
+    let (opened, fresh) = reopen(open).await?;
+    *live = Some(opened);
+    state.clone_from(&fresh);
+    Ok(Followed::Resubscribed(fresh))
+}
+
 /// A subscription on an open connection. Dropping it ends the
 /// subscription.
 pub(crate) struct Live {
@@ -113,29 +169,16 @@ impl TaskSubscription {
     /// A [`ClientError`] that waiting won't fix: the Task is gone, or the
     /// daemon now speaks another protocol version.
     pub async fn next(&mut self) -> Result<TaskEvent, ClientError> {
-        if let Some(live) = &mut self.live {
-            if let Some(update) = live.updates.recv().await {
-                return Ok(TaskEvent::Update(update));
-            }
-            self.live = None;
-            return Ok(TaskEvent::Disconnected);
-        }
-        let mut pause = RETRY_START;
-        loop {
-            match self.client.open_task_subscription(self.task).await {
-                Ok((live, state)) => {
-                    self.live = Some(live);
-                    self.state = state.clone();
-                    return Ok(TaskEvent::Resubscribed(state));
-                }
-                Err(error) if error.is_transient() => {
-                    tracing::debug!(%error, "the daemon is still unreachable");
-                    sleep(pause).await;
-                    pause = (pause * 2).min(RETRY_MAX);
-                }
-                Err(error) => return Err(error),
-            }
-        }
+        let (client, task) = (&self.client, self.task);
+        let followed = follow(&mut self.live, &mut self.state, || {
+            client.open_task_subscription(task)
+        })
+        .await?;
+        Ok(match followed {
+            Followed::Update(update) => TaskEvent::Update(update),
+            Followed::Disconnected => TaskEvent::Disconnected,
+            Followed::Resubscribed(state) => TaskEvent::Resubscribed(state),
+        })
     }
 }
 
@@ -222,21 +265,10 @@ impl TaskListSubscription {
             self.live = None;
             return Ok(TaskListEvent::Disconnected);
         }
-        let mut pause = RETRY_START;
-        loop {
-            match self.client.open_task_list_subscription().await {
-                Ok((live, tasks)) => {
-                    self.live = Some(live);
-                    self.tasks.clone_from(&tasks);
-                    return Ok(TaskListEvent::Resubscribed(tasks));
-                }
-                Err(error) if error.is_transient() => {
-                    sleep(pause).await;
-                    pause = (pause * 2).min(RETRY_MAX);
-                }
-                Err(error) => return Err(error),
-            }
-        }
+        let (live, tasks) = reopen(|| self.client.open_task_list_subscription()).await?;
+        self.live = Some(live);
+        self.tasks.clone_from(&tasks);
+        Ok(TaskListEvent::Resubscribed(tasks))
     }
 }
 
@@ -300,27 +332,15 @@ impl ComputerUseSubscription {
     ///
     /// A [`ClientError`] that waiting won't fix.
     pub async fn next(&mut self) -> Result<ComputerUseEvent, ClientError> {
-        if let Some(live) = &mut self.live {
-            if let Some(update) = live.updates.recv().await {
-                return Ok(ComputerUseEvent::Update(update));
-            }
-            self.live = None;
-            return Ok(ComputerUseEvent::Disconnected);
-        }
-        let mut pause = RETRY_START;
-        loop {
-            match self.client.open_computer_use_subscription().await {
-                Ok((live, state)) => {
-                    self.live = Some(live);
-                    self.state = state.clone();
-                    return Ok(ComputerUseEvent::Resubscribed(state));
-                }
-                Err(error) if error.is_transient() => {
-                    sleep(pause).await;
-                    pause = (pause * 2).min(RETRY_MAX);
-                }
-                Err(error) => return Err(error),
-            }
-        }
+        let client = &self.client;
+        let followed = follow(&mut self.live, &mut self.state, || {
+            client.open_computer_use_subscription()
+        })
+        .await?;
+        Ok(match followed {
+            Followed::Update(update) => ComputerUseEvent::Update(update),
+            Followed::Disconnected => ComputerUseEvent::Disconnected,
+            Followed::Resubscribed(state) => ComputerUseEvent::Resubscribed(state),
+        })
     }
 }

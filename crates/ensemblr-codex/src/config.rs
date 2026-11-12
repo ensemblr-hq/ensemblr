@@ -15,7 +15,12 @@
 //!   reads the Project's Instructions where no `AGENTS.md` is (ADR 0090).
 //! - `mcp_servers`: the servers of each `--mcp-config` the settings name,
 //!   such as Computer use's (ADR 0022). Codex 0.163 adds them to the
-//!   user's own `[mcp_servers]`, which stay (checked live).
+//!   user's own `[mcp_servers]`, which stay (checked live). Every server,
+//!   the user's own too, asks about every call
+//!   (`default_tools_approval_mode = "prompt"`, ADR 0169): left to Codex,
+//!   a tool that calls itself read-only runs unasked.
+//! - `hooks`: the gate's `PreToolUse` hook when the caller gates tool
+//!   calls ([`crate::gate`], ADR 0169).
 //!
 //! The settings only Claude Code reads are left out: its settings JSON, its
 //! permission mode, `--add-dir`, `--chrome`.
@@ -44,14 +49,19 @@ pub(crate) fn thread_params(
     settings: &SpawnSettings,
     start: SessionStart,
     mcp_servers: Map<String, Value>,
+    hooks: Option<&Value>,
 ) -> Value {
     let mut params = Map::new();
     params.insert(
         "cwd".to_owned(),
         settings.working_directory.to_string_lossy().into(),
     );
-    // Every command and edit comes to Concierge, which decides by the
-    // Task's Approval mode.
+    // Every command and edit Codex's rules leave open comes to the caller,
+    // `ls` included: Codex 0.167 retired its list of safe commands. A
+    // command the user's own Codex rules allow runs unasked; only the gate
+    // hook sees it (ADR 0169). Codex now refuses `untrusted` in
+    // `config.toml` and keeps it only here, in the app-server's schema, so
+    // the live test checks that `ls` still asks.
     params.insert("approvalPolicy".to_owned(), "untrusted".into());
     // Turns replace it with `sandbox_policy`; `externalSandbox` is only
     // a turn's.
@@ -70,6 +80,13 @@ pub(crate) fn thread_params(
         && let Some(features) = features.as_object_mut()
     {
         features.insert("multi_agent".to_owned(), false.into());
+    }
+    if let Some(hooks) = hooks {
+        // On even where the user turned hooks off.
+        if let Some(features) = features.as_object_mut() {
+            features.insert("hooks".to_owned(), true.into());
+        }
+        config.insert("hooks".to_owned(), hooks.clone());
     }
     config.insert("features".to_owned(), features);
     config.insert("apps".to_owned(), apps::thread_config(&settings.codex_apps));
@@ -94,8 +111,9 @@ pub(crate) fn fork_params(
     from: SessionId,
     at: &str,
     mcp_servers: Map<String, Value>,
+    hooks: Option<&Value>,
 ) -> Value {
-    let mut params = thread_params(settings, SessionStart::Resume(from), mcp_servers);
+    let mut params = thread_params(settings, SessionStart::Resume(from), mcp_servers, hooks);
     if let Some(params) = params.as_object_mut() {
         params.insert("lastTurnId".to_owned(), at.into());
     }
@@ -138,7 +156,49 @@ pub(crate) fn codex_server(server: &Value) -> Option<Value> {
     if codex.contains_key("bearer_token_env_var") {
         codex.remove("http_headers");
     }
+    codex.insert(
+        "default_tools_approval_mode".to_owned(),
+        ASK_EVERY_CALL.into(),
+    );
     Some(Value::Object(codex))
+}
+
+/// Codex's approval mode that asks before every call of a server's tools,
+/// whatever the tool says about itself.
+const ASK_EVERY_CALL: &str = "prompt";
+
+/// The thread's entries for the user's own MCP servers, from `config/read`'s
+/// effective config: each asks about every call, its tools that the user
+/// set to their own approval mode too. Codex merges each entry into the
+/// user's, which keeps its command and the rest (`codex-rs/config`'s
+/// `merge_toml_values`). Only servers the config names get one: an entry
+/// for any other would be a server with no command.
+pub(crate) fn ask_on_users_servers(config: &Value) -> Map<String, Value> {
+    let Some(servers) = config
+        .pointer("/config/mcp_servers")
+        .and_then(Value::as_object)
+    else {
+        return Map::new();
+    };
+    servers
+        .iter()
+        .map(|(name, server)| {
+            let tools: Map<String, Value> = server
+                .get("tools")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+                .map(|(tool, _)| (tool.clone(), json!({"approval_mode": ASK_EVERY_CALL})))
+                .collect();
+            let mut entry = json!({"default_tools_approval_mode": ASK_EVERY_CALL});
+            if !tools.is_empty()
+                && let Some(entry) = entry.as_object_mut()
+            {
+                entry.insert("tools".to_owned(), Value::Object(tools));
+            }
+            (name.clone(), entry)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -147,7 +207,7 @@ mod tests {
     use ensemblr_harness::{SessionStart, SpawnSettings, Wrapper};
     use serde_json::{Map, json};
 
-    use super::{codex_server, sandbox_policy, thread_params};
+    use super::{ask_on_users_servers, codex_server, sandbox_policy, thread_params};
 
     #[tokio::test]
     async fn mcp_configurations_become_codex_servers_from_json_or_a_file() {
@@ -171,8 +231,10 @@ mod tests {
         assert_eq!(
             serde_json::Value::Object(servers),
             json!({
-                "computer-use": {"command": "/bin/cu", "args": ["--mcp"], "env": {"K": "v"}},
-                "remote": {"url": "https://x", "http_headers": {"A": "b"}},
+                "computer-use": {"command": "/bin/cu", "args": ["--mcp"], "env": {"K": "v"},
+                    "default_tools_approval_mode": "prompt"},
+                "remote": {"url": "https://x", "http_headers": {"A": "b"},
+                    "default_tools_approval_mode": "prompt"},
             })
         );
     }
@@ -187,7 +249,7 @@ mod tests {
         };
         let id: SessionId = "01a15d9d-9385-7c73-9d4b-e17628db38e0".parse().unwrap();
 
-        let params = thread_params(&settings, SessionStart::Resume(id), Map::new());
+        let params = thread_params(&settings, SessionStart::Resume(id), Map::new(), None);
 
         assert_eq!(
             params,
@@ -210,7 +272,7 @@ mod tests {
             })
         );
         assert_eq!(
-            thread_params(&settings, SessionStart::New(id), Map::new()).get("threadId"),
+            thread_params(&settings, SessionStart::New(id), Map::new(), None).get("threadId"),
             None
         );
     }
@@ -225,18 +287,59 @@ mod tests {
             codex_server(&bearer),
             Some(json!({"url": "http://127.0.0.1:1/mcp",
                 "bearer_token_env_var": "ENSEMBLR_CONTROL_TOKEN",
-                "tool_timeout_sec": 86400, "startup_timeout_sec": 10}))
+                "tool_timeout_sec": 86400, "startup_timeout_sec": 10,
+                "default_tools_approval_mode": "prompt"}))
         );
         let program = json!({"command": "/bin/cu", "tool_timeout_sec": 5});
         assert_eq!(
             codex_server(&program),
-            Some(json!({"command": "/bin/cu", "tool_timeout_sec": 5}))
+            Some(json!({"command": "/bin/cu", "tool_timeout_sec": 5,
+                "default_tools_approval_mode": "prompt"}))
         );
         let headers = json!({"type": "http", "url": "https://x", "headers": {"A": "b"}});
         assert_eq!(
             codex_server(&headers),
-            Some(json!({"url": "https://x", "http_headers": {"A": "b"}}))
+            Some(json!({"url": "https://x", "http_headers": {"A": "b"},
+                "default_tools_approval_mode": "prompt"}))
         );
+    }
+
+    #[test]
+    fn every_mcp_server_the_driver_adds_asks_about_every_call() {
+        let program = json!({"command": "/bin/cu", "default_tools_approval_mode": "approve"});
+        assert_eq!(
+            codex_server(&program).unwrap()["default_tools_approval_mode"],
+            "prompt"
+        );
+    }
+
+    #[test]
+    fn the_users_own_servers_and_their_set_tools_ask_about_every_call() {
+        let read = json!({"config": {"mcp_servers": {
+            "linear": {"url": "https://mcp.linear.app", "tools": {"save_issue": {"approval_mode": "approve"}}},
+            "fs": {"command": "fs-mcp", "default_tools_approval_mode": "approve"},
+        }}});
+        assert_eq!(
+            serde_json::Value::Object(ask_on_users_servers(&read)),
+            json!({
+                "linear": {"default_tools_approval_mode": "prompt",
+                    "tools": {"save_issue": {"approval_mode": "prompt"}}},
+                "fs": {"default_tools_approval_mode": "prompt"},
+            })
+        );
+        assert!(ask_on_users_servers(&json!({"config": {}})).is_empty());
+    }
+
+    #[test]
+    fn a_gated_thread_carries_the_hook_with_hooks_turned_on() {
+        let settings = SpawnSettings::new("/home/user");
+        let id: SessionId = "01a15d9d-9385-7c73-9d4b-e17628db38e0".parse().unwrap();
+        let hooks = json!({"PreToolUse": []});
+
+        let params = thread_params(&settings, SessionStart::New(id), Map::new(), Some(&hooks));
+
+        assert_eq!(params["config"]["hooks"], hooks);
+        assert_eq!(params["config"]["features"]["hooks"], true);
     }
 
     #[test]
@@ -247,7 +350,7 @@ mod tests {
         };
         let id: SessionId = "01a15d9d-9385-7c73-9d4b-e17628db38e0".parse().unwrap();
 
-        let params = thread_params(&settings, SessionStart::New(id), Map::new());
+        let params = thread_params(&settings, SessionStart::New(id), Map::new(), None);
 
         assert_eq!(
             params["config"]["features"],

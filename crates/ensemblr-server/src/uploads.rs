@@ -11,7 +11,8 @@ use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore};
 /// The most uploads one Account has going at once. Further ones wait.
 pub(crate) const MAX_UPLOADS_PER_ACCOUNT: usize = 4;
 
-/// A counting semaphore for each Account.
+/// A counting semaphore for each Account. Event batches being read have
+/// their own, with the same cap.
 #[derive(Debug, Default)]
 pub(crate) struct Uploads {
     accounts: Mutex<HashMap<AccountId, Arc<Semaphore>>>,

@@ -6,8 +6,10 @@
 //! uncommitted and untracked work into a snapshot commit at
 //! `refs/ensemblr/archived/<id>` on top of the branch tip. Only once all of
 //! it is kept does the worktree go; the branch stays unless the settings
-//! say to delete a branch the Workspace cut. Restoring puts it all back,
-//! the snapshot unstaged. Deleting removes everything for good.
+//! say to delete a branch the Workspace cut, and the snapshot is taken even
+//! then, so its ref still pins the branch's commits (ADR 0173). Restoring
+//! puts it all back, the branch recreated from the snapshot's parent when
+//! it went, the snapshot unstaged. Deleting removes everything for good.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -34,6 +36,12 @@ const METADATA: &str = "archive-metadata.json";
 /// The ref that pins `workspace`'s snapshot and branch history.
 fn snapshot_ref(workspace: WorkspaceId) -> String {
     format!("refs/ensemblr/archived/{workspace}")
+}
+
+/// The start of the refs that keep `workspace`'s snapshots a restore
+/// couldn't apply, each `<id>-<timestamp>`.
+pub(super) fn unapplied_prefix(workspace: WorkspaceId) -> String {
+    format!("refs/ensemblr/unapplied/{workspace}-")
 }
 
 /// The Workspace's entry, its Project's checkout and folder slug.
@@ -129,9 +137,9 @@ async fn archive_live(
 
     let directory = new_directory(shared, project_slug, &entry.place.slug)?;
     let kept = if present {
-        keep(shared, entry, root, &layers, &directory, delete_branch).await
+        keep(shared, entry, root, &layers, &directory).await
     } else {
-        left_snapshot(root, workspace, delete_branch).map(|snapshot| (snapshot, None))
+        left_snapshot(root, workspace).map(|snapshot| (snapshot, None))
     };
     let (snapshot, files_dir) = kept.inspect_err(|_| {
         let _gone = std::fs::remove_dir_all(&directory);
@@ -300,7 +308,6 @@ async fn keep(
     root: &Path,
     layers: &LayerData,
     directory: &Path,
-    delete_branch: bool,
 ) -> Result<(Option<String>, Option<PathBuf>), Failure> {
     let workspace = entry.workspace.id;
     let path = &entry.place.path;
@@ -332,11 +339,9 @@ async fn keep(
         tracing::warn!(%error, "couldn't keep the files to copy");
         files_failed()
     })?;
-    let snapshot = if delete_branch {
-        None
-    } else {
-        Some(take_snapshot(shared, workspace, path, root).await?)
-    };
+    // Taken even when the branch goes: its ref is then all that keeps the
+    // uncommitted work and the branch's commits (ADR 0173).
+    let snapshot = Some(take_snapshot(shared, workspace, path, root).await?);
     let metadata = serde_json::json!({
         "workspace": workspace,
         "project": entry.workspace.project,
@@ -360,15 +365,10 @@ async fn keep(
 }
 
 /// The archive ref an earlier attempt took before it lost the worktree,
-/// for a Workspace archived with no checkout to snapshot; none when the
-/// branch goes.
-fn left_snapshot(
-    root: &Path,
-    workspace: WorkspaceId,
-    delete_branch: bool,
-) -> Result<Option<String>, Failure> {
+/// for a Workspace archived with no checkout to snapshot.
+fn left_snapshot(root: &Path, workspace: WorkspaceId) -> Result<Option<String>, Failure> {
     let name = snapshot_ref(workspace);
-    Ok((!delete_branch && base::exists(root, &name)?).then_some(name))
+    Ok(base::exists(root, &name)?.then_some(name))
 }
 
 /// Commits the worktree's uncommitted and untracked work onto its branch
@@ -437,8 +437,8 @@ pub(super) async fn remove(
     Ok(())
 }
 
-/// `DeleteWorkspace`: its worktree, its cut branch, its archive ref and
-/// folder, and its record go, for good. An adopted branch stays.
+/// `DeleteWorkspace`: its worktree, its cut branch, its archive and
+/// unapplied refs and folder, and its record go, for good. An adopted branch stays.
 pub(crate) async fn delete(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -459,6 +459,10 @@ pub(crate) async fn delete(
         let name = snapshot_ref(workspace);
         if base::exists(&root, &name)? {
             cli::delete_ref(&shared.config, &root, &name).await?;
+        }
+        let pattern = format!("{}*", unapplied_prefix(workspace));
+        for aside in cli::ref_names(&shared.config, &root, &pattern).await? {
+            cli::delete_ref(&shared.config, &root, &aside).await?;
         }
         crate::checkpoints::forget(shared, &root, workspace).await;
         Ok::<(), Failure>(())

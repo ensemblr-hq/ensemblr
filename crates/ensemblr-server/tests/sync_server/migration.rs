@@ -23,7 +23,7 @@ use crate::support::{TestServer, assert_none, machine};
 
 /// The schema a 0.1 server wrote, and the one this server writes.
 const SCHEMA_0_1: i64 = 7;
-const SCHEMA_NOW: i64 = 9;
+const SCHEMA_NOW: i64 = 10;
 
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/server-0.1.0")
@@ -90,6 +90,17 @@ fn every_row_of_a_0_1_database_is_concierges_once_it_moves_on() {
         .query_row("SELECT COUNT(*) FROM events", [], |row| row.get(0))
         .unwrap();
     assert_eq!(events, 10);
+    // ADR 0172: each stream's total is what its events' payloads take.
+    let (counted, stored): (i64, i64) = connection
+        .query_row(
+            "SELECT (SELECT SUM(bytes) FROM event_heads),
+                    (SELECT SUM(length(payload)) FROM events)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert!(stored > 0);
+    assert_eq!(counted, stored);
 }
 
 #[test]

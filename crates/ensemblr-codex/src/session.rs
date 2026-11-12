@@ -9,6 +9,7 @@ use std::collections::VecDeque;
 use std::future::{Future, ready};
 use std::io::{self, ErrorKind};
 use std::path::Path;
+use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -27,6 +28,7 @@ use tokio::task::JoinHandle;
 use tokio::time;
 
 use crate::codex::Codex;
+use crate::gate::{self, Relay};
 use crate::translate::Translator;
 use crate::wire::{self, Incoming};
 use crate::{config, options};
@@ -256,10 +258,13 @@ impl Opening {
         &self,
         settings: &SpawnSettings,
         mcp_servers: serde_json::Map<String, Value>,
+        hooks: Option<&Value>,
     ) -> Value {
         match self {
-            Self::Thread(start) => config::thread_params(settings, *start, mcp_servers),
-            Self::Fork { from, at, .. } => config::fork_params(settings, *from, at, mcp_servers),
+            Self::Thread(start) => config::thread_params(settings, *start, mcp_servers, hooks),
+            Self::Fork { from, at, .. } => {
+                config::fork_params(settings, *from, at, mcp_servers, hooks)
+            }
         }
     }
 }
@@ -285,6 +290,10 @@ async fn start_session(
     let mut session = spawn(codex, ledger, settings, opening.session_id()).await?;
     let started = match handshake(&mut session).await {
         Ok(()) => open_thread(&mut session, settings, &opening, mcp_servers).await,
+        Err(step) => Err(step),
+    };
+    let started = match started {
+        Ok(()) => check_gate(&mut session).await,
         Err(step) => Err(step),
     };
     match started {
@@ -339,12 +348,20 @@ async fn spawn(
         .kill_on_drop(true);
     // The caller's word stands over everything above (phase 6, D1).
     apply_environment(&mut command, &settings.environment);
+    // Before the process, so a gate that can't open fails the start.
+    let gate = if settings.gate_tool_calls {
+        Some(Relay::open().map_err(spawn_error)?)
+    } else {
+        None
+    };
     let child = command.spawn().map_err(spawn_error)?;
     let (process, stdout, _) = HarnessProcess::attach(child, "codex", ledger)
         .await
         .ok_or_else(|| spawn_error(io::Error::other("codex's pipes weren't set up")))?;
     let translator = Translator::new(settings.effort, config::sandbox_policy(settings));
-    Ok(CodexSession::attach(process, stdout, id, translator))
+    let mut session = CodexSession::attach(process, stdout, id, translator);
+    session.gate = gate;
+    Ok(session)
 }
 
 /// The flags that keep Codex's databases and logs in `directory`, the
@@ -442,7 +459,11 @@ async fn open_thread(
     }
     // After the extra root, so its Skills are among the commands.
     list_skills(session, &settings.working_directory).await;
-    let params = opening.params(settings, mcp_servers);
+    let mut servers = users_servers(session, settings).await?;
+    // The driver's own, whole, over a user's server of the same name.
+    servers.extend(mcp_servers);
+    let hooks = session.gate.as_ref().map(Relay::thread_config);
+    let params = opening.params(settings, servers, hooks.as_ref());
     let answer = match session.call(opening.method(), params, THREAD_TIMEOUT).await {
         Ok(answer) => answer,
         Err(error) => return Err(thread_refused(opening.reopens(), error)),
@@ -474,6 +495,41 @@ async fn open_thread(
         .map(str::to_owned);
     session.translator.set_previous_turn(last_turn);
     Ok(())
+}
+
+/// The thread's entries that make the user's own MCP servers ask about
+/// every call (ADR 0169). A gated session that can't read them fails to
+/// start; any other goes ahead without them.
+async fn users_servers(
+    session: &mut CodexSession,
+    settings: &SpawnSettings,
+) -> Result<serde_json::Map<String, Value>, Step> {
+    let params = json!({"cwd": settings.working_directory.to_string_lossy()});
+    match session.call("config/read", params, REQUEST_TIMEOUT).await {
+        Ok(answer) => Ok(config::ask_on_users_servers(&answer)),
+        Err(error) if session.gate.is_some() => Err(error.into()),
+        Err(error) => {
+            tracing::warn!(%error, "couldn't read Codex's MCP servers; they keep their approval modes");
+            Ok(serde_json::Map::new())
+        }
+    }
+}
+
+/// Checks that Codex runs the gate's hook: one it doesn't trust it skips,
+/// which would let every command through unasked (ADR 0169).
+async fn check_gate(session: &mut CodexSession) -> Result<(), Step> {
+    if session.gate.is_none() {
+        return Ok(());
+    }
+    let params = json!({"threadId": session.translator.thread()});
+    let answer = session.call("hooks/list", params, REQUEST_TIMEOUT).await?;
+    if gate::is_trusted(&answer) {
+        return Ok(());
+    }
+    tracing::warn!(?answer, "Codex didn't trust the gate's hook");
+    Err(Step::Failed(StartError::Handshake(SessionError::Refused(
+        "Codex didn't take Ensemblr's gate hook, so its tool calls can't be checked".to_owned(),
+    ))))
 }
 
 /// How a refused `thread/start`, `thread/resume` or `thread/fork` fails
@@ -545,6 +601,8 @@ pub struct CodexSession {
     options: SessionOptions,
     /// The model Codex picks when none is, for going back to it.
     default_model: Option<String>,
+    /// The gate's hook, when the caller gates tool calls (ADR 0169).
+    gate: Option<Relay>,
 }
 
 impl CodexSession {
@@ -566,6 +624,7 @@ impl CodexSession {
             waiting,
             options: SessionOptions::default(),
             default_model: None,
+            gate: None,
         }
     }
 
@@ -620,6 +679,32 @@ impl CodexSession {
     }
 }
 
+/// What answering a permission request still waits on.
+type Answering = Pin<Box<dyn Future<Output = Result<(), SessionError>> + Send>>;
+
+impl CodexSession {
+    /// After the gate's hook took its answer: a deny that stops the turn
+    /// interrupts it, as the hook only refuses the one call.
+    fn after_gate(&mut self, decision: &PermissionDecision) -> Answering {
+        if !matches!(
+            decision,
+            PermissionDecision::Deny {
+                interrupt: true,
+                ..
+            }
+        ) {
+            return Box::pin(ready(Ok(())));
+        }
+        let Some((id, message)) = self.translator.interrupt() else {
+            return Box::pin(ready(Ok(())));
+        };
+        match self.send_request(id, &message, REQUEST_TIMEOUT) {
+            Ok(wait) => Box::pin(async move { wait.await.map(drop) }),
+            Err(error) => Box::pin(ready(Err(error))),
+        }
+    }
+}
+
 impl Outbox for CodexSession {
     fn ready(&mut self) -> &mut VecDeque<Event> {
         &mut self.ready
@@ -645,7 +730,14 @@ impl Session for CodexSession {
             }
             // Cancel safe: nothing is taken until `recv` gives it, and the
             // rest doesn't wait.
-            let outputs = if let Some(incoming) = self.incoming.recv().await {
+            let received = match &mut self.gate {
+                Some(gate) => tokio::select! {
+                    event = gate.next_event() => return Some(event),
+                    received = self.incoming.recv() => received,
+                },
+                None => self.incoming.recv().await,
+            };
+            let outputs = if let Some(incoming) = received {
                 self.translator.incoming(incoming)
             } else {
                 // Codex's output ended: what it said last goes on first.
@@ -768,11 +860,18 @@ impl Session for CodexSession {
         request: &PermissionRequestId,
         decision: PermissionDecision,
     ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        if self
+            .gate
+            .as_mut()
+            .is_some_and(|gate| gate.answer(request, &decision))
+        {
+            return self.after_gate(&decision);
+        }
         let answered = self
             .translator
             .answer(request, &decision)
             .and_then(|outputs| self.deliver(outputs));
-        ready(answered)
+        Box::pin(ready(answered))
     }
 
     fn has_exited(&mut self) -> bool {
@@ -812,144 +911,4 @@ impl Drop for Forget {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::fs;
-    use std::os::unix::fs::PermissionsExt;
-    use std::path::Path;
-
-    use ensemblr_base::{SessionId, ThinkingLevel};
-    use ensemblr_harness::{SessionError, StartError, default_model};
-
-    use super::{
-        CodexBackend, Step, exited_with, state_arguments, thread_not_found, thread_refused,
-    };
-    use crate::codex::Codex;
-
-    fn id() -> SessionId {
-        "01a15d9d-9385-7c73-9d4b-e17628db38e0".parse().unwrap()
-    }
-
-    // Phase 11, D11: a declined approval carries no text, so whoever
-    // refuses a call tells the model some other way.
-    const _: () = assert!(!<CodexBackend as ensemblr_harness::Backend>::REFUSAL_REACHES_MODEL);
-
-    #[test]
-    fn only_codexs_no_such_thread_is_a_missing_session() {
-        let missing = format!("no rollout found for thread id {}", id());
-        let Step::Exited(why) = thread_refused(true, SessionError::Refused(missing.clone())) else {
-            panic!("a missing thread isn't a failed start")
-        };
-        assert!(thread_not_found(&exited_with(
-            Some(0),
-            "a log line".to_owned(),
-            why
-        )));
-
-        let other = thread_refused(
-            true,
-            SessionError::Refused("invalid config: mcp_servers".to_owned()),
-        );
-        let Step::Failed(error) = other else {
-            panic!("any other refusal fails the start")
-        };
-        assert!(matches!(
-            error,
-            StartError::Handshake(SessionError::Refused(_))
-        ));
-        assert!(!thread_not_found(&error));
-        // A new thread is never a missing one, nor a process that died.
-        assert!(matches!(
-            thread_refused(false, SessionError::Refused(missing)),
-            Step::Failed(_)
-        ));
-        assert!(!thread_not_found(&exited_with(
-            Some(1),
-            "panicked".to_owned(),
-            None
-        )));
-    }
-
-    #[test]
-    fn the_state_directory_holds_codexs_databases_and_logs_as_toml_strings() {
-        let arguments = state_arguments(Path::new("/tmp/state \"dir\"")).unwrap();
-
-        assert_eq!(
-            arguments,
-            [
-                "-c",
-                r#"sqlite_home="/tmp/state \"dir\"""#,
-                "-c",
-                r#"log_dir="/tmp/state \"dir\"/log""#,
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn the_probe_lists_codexs_models_defaults_and_skills_without_starting_a_thread() {
-        let directory = tempfile::tempdir().unwrap();
-        let program = directory.path().join("codex");
-        let script = r#"#!/bin/sh
-echo "$*" >>"$(dirname "$0")/args"
-while IFS= read -r line; do
-	printf '%s\n' "$line" >>"$(dirname "$0")/stdin"
-	id=$(printf '%s' "$line" | sed -n 's/^{"id":\([0-9][0-9]*\),"method":.*/\1/p')
-	[ -n "$id" ] || continue
-	method=$(printf '%s' "$line" | sed -n 's/^{"id":[0-9]*,"method":"\([^"]*\)".*/\1/p')
-	case "$method" in
-	account/read) result='{"account":{"type":"chatgpt"}}' ;;
-	model/list) result='{"data":[{"id":"gpt-sol","displayName":"Sol","isDefault":true,"defaultReasoningEffort":"high","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}]}]}' ;;
-	skills/list) result='{"data":[{"cwd":"/w","errors":[],"skills":[{"name":"review","path":"/w/review/SKILL.md","enabled":true,"scope":"repo","description":"Reviews"}]}]}' ;;
-	*) result='{}' ;;
-	esac
-	printf '{"id":%s,"result":%s}\n' "$id" "$result"
-done
-"#;
-        fs::write(&program, script).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-        let backend = CodexBackend::new(Codex::at(program));
-
-        let offered = backend.offered(directory.path()).await.unwrap();
-
-        assert_eq!(default_model(&offered.models), Some("gpt-sol"));
-        let commands: Vec<&str> = offered.commands.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(commands, ["review"]);
-        assert_eq!(offered.models[0].default_level(), Some(ThinkingLevel::High));
-        let args = fs::read_to_string(directory.path().join("args")).unwrap();
-        assert_eq!(args.trim(), "app-server");
-        let stdin = fs::read_to_string(directory.path().join("stdin")).unwrap();
-        assert!(stdin.contains("model/list"), "{stdin}");
-        assert!(!stdin.contains("thread/"), "{stdin}");
-    }
-
-    #[tokio::test]
-    async fn the_probe_lists_every_page_of_mcp_servers_without_starting_a_thread() {
-        let directory = tempfile::tempdir().unwrap();
-        let program = directory.path().join("codex");
-        let script = r#"#!/bin/sh
-while IFS= read -r line; do
-	printf '%s\n' "$line" >>"$(dirname "$0")/stdin"
-	id=$(printf '%s' "$line" | sed -n 's/^{"id":\([0-9][0-9]*\),"method":.*/\1/p')
-	[ -n "$id" ] || continue
-	method=$(printf '%s' "$line" | sed -n 's/^{"id":[0-9]*,"method":"\([^"]*\)".*/\1/p')
-	case "$method:$line" in
-	account/read:*) result='{"account":{"type":"chatgpt"}}' ;;
-	mcpServerStatus/list:*'"cursor":"'*) result='{"data":[{"name":"echo","runtimeStatus":null,"tools":{}}],"nextCursor":null}' ;;
-	mcpServerStatus/list:*) result='{"data":[{"name":"codex_apps","runtimeStatus":null,"tools":{"github.get_issue":{"name":"github.get_issue","_meta":{"connector_id":"connector_76","connector_name":"GitHub"}}}}],"nextCursor":"2"}' ;;
-	*) result='{}' ;;
-	esac
-	printf '{"id":%s,"result":%s}\n' "$id" "$result"
-done
-"#;
-        fs::write(&program, script).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-        let backend = CodexBackend::new(Codex::at(program));
-
-        let servers = backend.mcp_servers(directory.path()).await.unwrap();
-
-        let names: Vec<&str> = servers.iter().map(|server| server.name.as_str()).collect();
-        assert_eq!(names, ["Codex GitHub", "echo"]);
-        let stdin = fs::read_to_string(directory.path().join("stdin")).unwrap();
-        assert!(!stdin.contains("thread/"), "{stdin}");
-        assert!(!stdin.contains("threadId"), "{stdin}");
-    }
-}
+mod tests;

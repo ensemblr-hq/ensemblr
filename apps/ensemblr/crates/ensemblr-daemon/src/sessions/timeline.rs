@@ -21,6 +21,11 @@ use crate::store::StoreError;
 /// The most entries one page holds.
 pub(crate) const PAGE_MAX: u32 = 500;
 
+/// The most a page's entries may weigh, as their stored JSON, past its
+/// first: a page stays well under a frame's 16 MiB, so the connection
+/// that reads it never has to drop.
+const PAGE_BYTES: usize = 4 << 20;
+
 /// A page, newest first: a range of `timeline`'s primary key, read
 /// backwards, so its cost is the page's whatever the transcript's length.
 const PAGE: &str =
@@ -124,10 +129,10 @@ fn page(
         Page::Before(before) => (PAGE, seq(before)),
         Page::After(after) => (PAGE_AFTER, seq(after)),
     };
-    let mut entries = rows(sql, session, query, from, limit)?;
+    let (mut entries, cut) = rows(sql, session, query, from, limit)?;
     // One row past the page, read in the query's direction, says whether
-    // more lie that way.
-    let beyond = entries.len() > limit as usize;
+    // more lie that way; so does a page cut at its byte budget.
+    let beyond = cut || entries.len() > limit as usize;
     entries.truncate(limit as usize);
     if !matches!(at, Page::After(_)) {
         entries.reverse();
@@ -156,22 +161,27 @@ fn page(
 }
 
 /// Up to `limit + 1` entries of `session` from `from`, as `query` reads
-/// them.
+/// them, and whether they stopped short at [`PAGE_BYTES`].
 fn rows(
     sql: &Connection,
     session: SessionId,
     query: &str,
     from: i64,
     limit: u32,
-) -> Result<Vec<TimelineEntry>, StoreError> {
+) -> Result<(Vec<TimelineEntry>, bool), StoreError> {
     let mut select = sql.prepare_cached(query)?;
     let rows = select.query_map(
         params![session.to_string(), from, i64::from(limit) + 1],
         |row| row.get::<_, String>(0),
     )?;
     let mut entries = Vec::new();
+    let mut bytes = 0;
     for body in rows {
         let body = body?;
+        bytes += body.len();
+        if bytes > PAGE_BYTES && !entries.is_empty() {
+            return Ok((entries, true));
+        }
         match serde_json::from_str::<TimelineEntry>(&body) {
             Ok(entry) => entries.push(entry),
             Err(error) => {
@@ -179,7 +189,7 @@ fn rows(
             }
         }
     }
-    Ok(entries)
+    Ok((entries, false))
 }
 
 #[cfg(test)]
@@ -234,6 +244,45 @@ mod tests {
 
     fn seqs(page: &TimelinePage) -> Vec<u64> {
         page.entries.iter().map(|entry| entry.seq.0).collect()
+    }
+
+    #[test]
+    fn a_page_of_big_entries_stops_at_its_byte_budget_and_fits_a_frame() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("ensemblr.db")).unwrap();
+        let big = |seq: u64| TimelineEntry {
+            kind: EntryKind::Text {
+                text: "x".repeat(1 << 20),
+                incomplete: false,
+            },
+            ..entry(seq)
+        };
+        let rows: Vec<_> = (1..=30)
+            .map(|seq| TimelineRow::new(session(1), &big(seq)).unwrap())
+            .collect();
+        store.append_timeline(&rows).unwrap();
+
+        let page = read(&store, None, 100);
+        let older = read(&store, Some(page.entries[0].seq.0), 100);
+
+        let frame = ensemblr_protocol::ServerFrame::Response {
+            id: ensemblr_protocol::RequestId(1),
+            outcome: ensemblr_protocol::Outcome::Ok(ensemblr_protocol::Response::Timeline {
+                page: page.clone(),
+            }),
+        };
+        let encoded = serde_json::to_vec(&frame).unwrap().len();
+        assert!(
+            encoded < ensemblr_protocol::frame::MAX_FRAME as usize,
+            "{encoded}"
+        );
+        assert!(page.more);
+        assert_eq!(page.entries.last().unwrap().seq, TimelineSeq(30));
+        // The next page back ends where this one starts.
+        assert_eq!(
+            older.entries.last().unwrap().seq.0 + 1,
+            page.entries[0].seq.0
+        );
     }
 
     #[test]

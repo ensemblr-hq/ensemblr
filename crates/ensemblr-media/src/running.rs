@@ -4,18 +4,18 @@
 use std::collections::HashSet;
 use std::fmt;
 use std::hash::Hash;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// The fetches running now, each by its chat (a Task, a Session) and its
 /// address.
 pub struct Fetches<K> {
-    running: Mutex<HashSet<(K, String)>>,
+    running: Arc<Mutex<HashSet<(K, String)>>>,
 }
 
 impl<K> Default for Fetches<K> {
     fn default() -> Self {
         Self {
-            running: Mutex::new(HashSet::new()),
+            running: Arc::new(Mutex::new(HashSet::new())),
         }
     }
 }
@@ -28,8 +28,9 @@ impl<K> fmt::Debug for Fetches<K> {
 
 impl<K: Eq + Hash + Clone> Fetches<K> {
     /// Marks `url` of `chat` as being fetched, or `None` when it already
-    /// is. The mark goes when the [`Fetching`] drops.
-    pub fn start(&self, chat: K, url: &str) -> Option<Fetching<'_, K>> {
+    /// is. The mark goes when the [`Fetching`] drops, which owns what it
+    /// needs, so it can go with the fetch onto the thread that runs it.
+    pub fn start(&self, chat: K, url: &str) -> Option<Fetching<K>> {
         let key = (chat, url.to_owned());
         let started = self
             .running
@@ -37,28 +38,30 @@ impl<K: Eq + Hash + Clone> Fetches<K> {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(key.clone());
         // The lock is released by now: dropping a `Fetching` takes it.
-        started.then(|| Fetching { fetches: self, key })
+        started.then(|| Fetching {
+            running: Arc::clone(&self.running),
+            key,
+        })
     }
 }
 
 /// One fetch of [`Fetches`], unmarked when it drops.
-pub struct Fetching<'a, K: Eq + Hash> {
-    fetches: &'a Fetches<K>,
+pub struct Fetching<K: Eq + Hash> {
+    running: Arc<Mutex<HashSet<(K, String)>>>,
     key: (K, String),
 }
 
-impl<K: Eq + Hash> fmt::Debug for Fetching<'_, K> {
+impl<K: Eq + Hash> fmt::Debug for Fetching<K> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Fetching")
             .field("url", &self.key.1)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
-impl<K: Eq + Hash> Drop for Fetching<'_, K> {
+impl<K: Eq + Hash> Drop for Fetching<K> {
     fn drop(&mut self) {
-        self.fetches
-            .running
+        self.running
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&self.key);

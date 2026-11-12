@@ -25,7 +25,7 @@ pub(crate) async fn note(shared: &Arc<Shared>, session: SessionId, entries: Vec<
         return;
     }
     // No start begins while this is held, so nothing else writes here.
-    let _one = shared.sessions.reopening.lock().await;
+    let _one = shared.sessions.reopening(session).await;
     if !told(shared, session, &entries).await {
         idle(shared, session, entries).await;
     }

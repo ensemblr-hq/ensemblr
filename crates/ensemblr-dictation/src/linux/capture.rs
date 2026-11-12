@@ -59,6 +59,9 @@ struct Recorded {
     /// changes its state on purpose, and none of that is a failure.
     stopping: bool,
     meter: Meter,
+    /// One buffer's mono samples, kept so PipeWire's real-time `process`
+    /// callback doesn't allocate on every buffer.
+    scratch: Vec<f32>,
 }
 
 impl Recorded {
@@ -72,6 +75,7 @@ impl Recorded {
             failed: None,
             stopping: false,
             meter: Meter::default(),
+            scratch: Vec::new(),
         }
     }
 
@@ -88,7 +92,8 @@ impl Recorded {
         if self.rate == 0 {
             return None;
         }
-        let mut mono = Vec::new();
+        let mut mono = std::mem::take(&mut self.scratch);
+        mono.clear();
         append_mono(bytes, self.channels, &mut mono);
         let level = self.meter.update(&mono);
         let room = self.capacity().saturating_sub(self.samples.len());
@@ -96,6 +101,7 @@ impl Recorded {
             self.full = true;
         }
         self.samples.extend(mono.iter().take(room));
+        self.scratch = mono;
         Some(level)
     }
 

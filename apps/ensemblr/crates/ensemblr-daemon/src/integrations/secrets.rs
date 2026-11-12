@@ -31,12 +31,12 @@ use super::feed;
 use crate::shared::Shared;
 
 pub(crate) use layers::{Layers, for_process};
-pub(crate) use redaction::{LiveTokens, pairs, redact_text, redactor};
+pub(crate) use redaction::{LiveTokens, pairs, redact_text, redact_with, redactor};
 
 /// The redaction set.
 #[derive(Debug, Default)]
 pub(crate) struct Secrets {
-    redaction: redaction::Set,
+    pub(crate) redaction: redaction::Set,
 }
 
 /// The answer to a Secret row's request, or to accepting the weaker file

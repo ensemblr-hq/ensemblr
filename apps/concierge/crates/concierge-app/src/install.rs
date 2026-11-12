@@ -590,7 +590,12 @@ fn write(path: &Path, contents: &str) -> Result<(), InstallError> {
         .write(true)
         .create_new(true)
         .open(&temporary)
-        .and_then(|mut file| file.write_all(contents.as_bytes()))
+        // Synced before the rename, so a crash can't leave an empty file
+        // in the old one's place.
+        .and_then(|mut file| {
+            file.write_all(contents.as_bytes())?;
+            file.sync_all()
+        })
         .and_then(|()| fs::rename(&temporary, path))
         .map_err(|source| {
             let _ = fs::remove_file(&temporary);

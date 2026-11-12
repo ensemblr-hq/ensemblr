@@ -6,6 +6,7 @@
 //! delete and shutdown end. A run that exits 0 leaves the mark, then
 //! starts the default run script when `auto_run_after_setup` says so.
 
+use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -13,6 +14,7 @@ use ensemblr_core::fingerprint::{LOCKFILES, fingerprint};
 use ensemblr_core::{Lifecycle, WorkspaceId, layers};
 use ensemblr_protocol::{Failure, SetupState, StartTerminal, TerminalFailure, WorkState};
 
+use crate::files;
 use crate::shared::Shared;
 use crate::state::Running;
 use crate::store::{self, SetupMark};
@@ -76,14 +78,36 @@ fn set(shared: &Shared, workspace: WorkspaceId, setup: SetupState) {
     workspaces::publish(shared, workspace);
 }
 
-/// The fingerprint of `command` and the lockfiles at `worktree`'s root.
+/// The most a lockfile may hold to count towards the fingerprint.
+const LOCKFILE_MAX: u64 = 64 << 20;
+
+/// The fingerprint of `command` and the lockfiles at `worktree`'s root. A
+/// lockfile that isn't a regular file, or is over [`LOCKFILE_MAX`], counts
+/// as absent.
 async fn fingerprint_at(worktree: &Path, command: &str) -> [u8; 32] {
-    let mut present = Vec::new();
-    for name in LOCKFILES {
-        if let Ok(bytes) = tokio::fs::read(worktree.join(name)).await {
-            present.push((*name, bytes));
-        }
-    }
+    let worktree = worktree.to_owned();
+    let read = tokio::task::spawn_blocking(move || {
+        LOCKFILES
+            .iter()
+            .filter_map(|name| {
+                let path = worktree.join(name);
+                match files::read_small(&path, LOCKFILE_MAX) {
+                    Ok(bytes) => bytes.map(|bytes| (*name, bytes)),
+                    Err(error) => {
+                        if error.kind() != io::ErrorKind::NotFound {
+                            tracing::warn!(%error, path = %path.display(), "lockfile left out");
+                        }
+                        None
+                    }
+                }
+            })
+            .collect::<Vec<_>>()
+    })
+    .await;
+    let present = read.unwrap_or_else(|error| {
+        tracing::warn!(%error, "couldn't read the lockfiles");
+        Vec::new()
+    });
     let present: Vec<(&str, &[u8])> = present
         .iter()
         .map(|(name, bytes)| (*name, bytes.as_slice()))

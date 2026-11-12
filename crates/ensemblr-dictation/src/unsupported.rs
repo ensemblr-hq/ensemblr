@@ -23,7 +23,7 @@ pub(crate) fn download(
 pub(crate) struct Transcriber;
 
 impl Transcriber {
-    pub(crate) fn new(_path: PathBuf) -> Self {
+    pub(crate) fn new(_path: PathBuf, _sha256: &'static str) -> Self {
         Self
     }
 

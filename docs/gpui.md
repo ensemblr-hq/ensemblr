@@ -734,6 +734,18 @@ Mac is set to keep.
   back through an observer on `gpui::base::Theme`.
 - A `.mode(...)` on one bar beats the theme. Set one only where something
   depends on it.
+- A `Scrollbar` lays itself out absolute, at its parent's full size, with
+  no insets, and takes no styles. taffy puts an absolute box with auto
+  insets at its static position. In a block `div`, GPUI's default
+  `display`, that is after the in-flow children and inside the padding.
+  A bar that draws within its layout bounds (`viewport_from_layout`) then
+  starts at the pane's bottom edge and sticks out past its right edge by
+  the left padding, under whatever paints after the pane. Ensemblr's
+  Projects sidebar drew its bar below the list, under the content panel.
+  Bars that take their bounds from the scroll handle, as Concierge's do,
+  are unaffected. `ensemblr_ui::scrollbars::pane_edge` puts the bar alone
+  in a `div().absolute().inset_0()` with no padding, so it covers the
+  pane exactly (gpui-kit 0.9.1, taffy 0.15).
 
 ## Lists
 

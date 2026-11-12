@@ -58,6 +58,9 @@ pub(crate) const PENDING_CHANGES: usize = 512;
 const TAIL_ENTRIES: usize = 64;
 /// The most a feed's entries may weigh, as their JSON.
 const TAIL_BYTES: usize = 256 * 1024;
+/// The most of a tool call's input a live block shows while it streams; a
+/// `Write` of a big file would otherwise grow every view of the Session.
+const LIVE_INPUT_BYTES: usize = 256 * 1024;
 /// What a change that carries no text counts for in a watcher's pending
 /// bytes.
 const CHANGE_BYTES: usize = 64;
@@ -272,6 +275,11 @@ impl SessionFeed {
             else {
                 return Altered::Nothing;
             };
+            let input = matches!(live.block.kind, LiveKind::ToolInput { .. });
+            if input && live.block.text.len() >= LIVE_INPUT_BYTES {
+                // Its entry brings the input, cut, once the call is made.
+                return Altered::Nothing;
+            }
             let start = live.block.text.len();
             live.block.text.push_str(text);
             if let Some(newline) = text.rfind('\n') {
@@ -280,7 +288,7 @@ impl SessionFeed {
             for watcher in &feed.watchers {
                 watcher.push_append(block, text);
             }
-            if matches!(live.block.kind, LiveKind::ToolInput { .. }) {
+            if input {
                 return Altered::Nothing;
             }
             let written = live.block.text.get(live.line..).unwrap_or_default().trim();
@@ -374,6 +382,15 @@ impl SessionFeed {
     /// say, go. A client drops its own once the Session stops running.
     pub(crate) fn end_turn(&self) {
         lock(&self.feed).live.clear();
+    }
+
+    /// The Session stopped: its tail is let go, and a client pages it from
+    /// the store as it does a Session recorded before the daemon started.
+    pub(crate) fn release_tail(&self) {
+        let mut feed = lock(&self.feed);
+        feed.tail = VecDeque::new();
+        feed.tail_bytes = 0;
+        feed.earlier = true;
     }
 
     /// Adds a watcher for `subscriber`, and answers the view it starts

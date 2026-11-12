@@ -150,6 +150,33 @@ fn a_pending_picture_is_asked_again_until_its_file_comes(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn a_view_is_kept_to_redraw_only_until_its_picture_is_answered(cx: &mut TestAppContext) {
+    let fake = Fake::new(vec![(
+        "chart.png",
+        vec![Media::Pending, Media::file("/task/chart.png")],
+    )]);
+    let resolver: Arc<dyn Resolver> = fake.clone();
+    let view = cx.update(|cx| cx.new(|_| ()).entity_id());
+    let look_in_view = |cx: &mut TestAppContext| {
+        cx.update(|cx| store::media(&resolver, "chart.png", false, Some(view), cx))
+    };
+    assert_eq!(look_in_view(cx), Media::Pending);
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| store::watched(cx)), 1, "pending: kept");
+    cx.executor().advance_clock(store::RETRY);
+    cx.run_until_parked();
+    assert_eq!(look_in_view(cx), Media::Pending);
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| store::watched(cx)), 0, "answered: let go");
+    assert_eq!(look_in_view(cx), Media::file("/task/chart.png"));
+    assert_eq!(
+        cx.update(|cx| store::watched(cx)),
+        0,
+        "a known picture names no view"
+    );
+}
+
+#[gpui::test]
 fn a_link_alone_on_its_line_maps_to_a_card_or_stays_a_link(cx: &mut TestAppContext) {
     let card = Media::LinkCard {
         title: "A talk".into(),
@@ -188,7 +215,7 @@ fn load_image_fetches_a_blocked_picture_once(cx: &mut TestAppContext) {
     let resolver: Arc<dyn Resolver> = fake.clone();
     let _ = look(&resolver, url, false, cx);
     cx.run_until_parked();
-    cx.update(|cx| store::load_once(&resolver, url, cx));
+    cx.update(|cx| store::load_once(&resolver, url, None, cx));
     cx.run_until_parked();
     assert_eq!(look(&resolver, url, false, cx), Media::file("/cache/a.png"));
 }

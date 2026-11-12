@@ -34,12 +34,13 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use ensemblr_client::{ChangeList, ChecksView, CommitInfo, FileRef, ReviewView};
 use ensemblr_core::review::DiffSource;
 use ensemblr_core::review::comment::Document;
-use ensemblr_core::{RepoPath, SessionId, WorkspaceId};
+use ensemblr_core::{Lifecycle, RepoPath, SessionId, WorkspaceId};
 use gpui::{App, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 
 use crate::model::review::PanelTab;
 use crate::model::review::changes::Grouping;
 use crate::model::review::files::FileTree;
+use crate::model::workspaces::Store;
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
@@ -540,6 +541,11 @@ impl ReviewState {
                 ..Shown::default()
             };
             seed_tree(&mut self.views, workspace);
+            let store = self.app.read(cx).store();
+            let kept = |gone: &WorkspaceId| still_kept(store, workspace, *gone);
+            self.chats.retain(|id, _| kept(id));
+            self.views.retain(|id, _| kept(id));
+            self.drafts.retain(|id, _| kept(id));
             cx.notify();
         }
         let Some(workspace) = workspace else {
@@ -616,8 +622,48 @@ impl ReviewState {
 
 /// A Workspace shown for the first time has no tree yet: nothing to seed
 /// but its entry.
+/// Whether what is kept for `workspace` stays as the shown Workspace
+/// changes to `shown`: it is shown, or still live. An archived or removed
+/// one never shows again under its id, so its chat, panel and draft go.
+fn still_kept(store: &Store, shown: Option<WorkspaceId>, workspace: WorkspaceId) -> bool {
+    shown == Some(workspace)
+        || store
+            .workspace(workspace)
+            .is_some_and(|summary| summary.lifecycle == Lifecycle::Live)
+}
+
 fn seed_tree(views: &mut HashMap<WorkspaceId, PanelView>, workspace: Option<WorkspaceId>) {
     if let Some(workspace) = workspace {
         views.entry(workspace).or_default();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::WorkspacesEvent;
+    use ensemblr_core::Lifecycle;
+
+    use super::still_kept;
+    use crate::model::workspaces::Store;
+    use crate::model::workspaces::testing::{workspace, workspace_id};
+
+    #[test]
+    fn review_state_is_kept_only_for_live_or_shown_workspaces() {
+        let mut store = Store::default();
+        store
+            .workspaces
+            .insert(workspace_id(1), workspace(1, 1, "live"));
+        let mut archived = workspace(2, 1, "archived");
+        archived.lifecycle = Lifecycle::Archived;
+        store.workspaces.insert(workspace_id(2), archived);
+        store
+            .workspaces
+            .insert(workspace_id(3), workspace(3, 1, "removed"));
+        let _ = store.apply(WorkspacesEvent::WorkspaceRemoved(workspace_id(3)));
+
+        assert!(still_kept(&store, None, workspace_id(1)));
+        assert!(!still_kept(&store, None, workspace_id(2)));
+        assert!(!still_kept(&store, None, workspace_id(3)));
+        assert!(still_kept(&store, Some(workspace_id(3)), workspace_id(3)));
     }
 }

@@ -268,6 +268,24 @@ async fn a_state_change_overtakes_a_quiet_one_waiting_for_its_turn() {
 }
 
 #[test]
+fn removing_a_workspace_forgets_its_sessions() {
+    let hub = Hub::new();
+    let (bach, liszt) = (workspace_id(1), workspace_id(2));
+    hub.put_workspace(detail(bach, "bach"));
+    hub.put_workspace(detail(liszt, "liszt"));
+    session(&hub, 1, bach);
+    session(&hub, 2, liszt);
+
+    hub.remove_workspace(bach);
+
+    assert!(hub.session(session_id(1)).is_none());
+    assert!(hub.session(session_id(2)).is_some());
+    let (summaries, _received) = subscriber(1, 1, 8);
+    let (_, _, sessions) = hub.subscribe_summaries(summaries);
+    assert_eq!(sessions.len(), 1);
+}
+
+#[test]
 fn summaries_subscribers_hear_of_the_harnesses_only_when_they_change() {
     let hub = Hub::new();
     let info = |readiness| HarnessInfo {

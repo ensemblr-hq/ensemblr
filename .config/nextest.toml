@@ -3,7 +3,7 @@
 # their real-time delivery budgets.
 [[profile.default.overrides]]
 platform = 'cfg(target_os = "macos")'
-filter = '(package(ensemblr-daemon) & test(/^live::tests::/)) | (package(concierge-daemon) & test(/^automation::watch::tests::/))'
+filter = '(package(ensemblr-daemon) & test(/^live::tests::/)) | (package(concierge-daemon) & (test(/^automation::watch::tests::/) | (binary(triggers) & test(/watched/))))'
 threads-required = "num-test-threads"
 
 # Each of these starts real daemons, and macOS checks every new binary

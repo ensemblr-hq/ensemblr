@@ -8,7 +8,6 @@
 //! a backlog, and is never disconnected for it (ADR 0108). The queue is
 //! bounded in frames and its updates in bytes too, so a client that stops
 //! reading can't pile up terminal frames of up to 2 MiB each (phase 9).
-#![expect(dead_code, reason = "step 0: the server and the hub reach these")]
 
 use std::fmt;
 use std::io;
@@ -107,13 +106,21 @@ impl Subscriber {
         }
     }
 
-    /// Queues `update` without waiting.
+    /// Queues `update` without waiting. A queue that is full already says
+    /// so before the update is encoded, so a client that stays behind costs
+    /// its subscriptions' retries nothing.
     pub(crate) fn send(&self, update: Update) -> Delivery {
+        let backlog = &self.outbox.backlog;
+        if self.outbox.frames.is_closed() {
+            return Delivery::Closed;
+        }
+        if backlog.is_full() || self.outbox.frames.capacity() == 0 {
+            return Delivery::Full;
+        }
         let frame = ServerFrame::Update {
             subscription: self.subscription,
             update,
         };
-        let backlog = &self.outbox.backlog;
         let bytes = encoded_len(&frame);
         if !backlog.admit(bytes) {
             return Delivery::Full;
@@ -140,11 +147,6 @@ impl Subscriber {
         self.outbox.connection
     }
 
-    /// The id of the request that opened it.
-    pub(crate) const fn subscription(&self) -> RequestId {
-        self.subscription
-    }
-
     /// Whether this is `subscription` on `connection`.
     pub(crate) fn is(&self, connection: ConnectionId, subscription: RequestId) -> bool {
         self.outbox.connection == connection && self.subscription == subscription
@@ -168,6 +170,12 @@ impl Backlog {
                     .then(|| queued.saturating_add(bytes))
             })
             .is_ok()
+    }
+
+    /// Whether no update of any size fits now.
+    fn is_full(&self) -> bool {
+        let queued = self.queued.load(Ordering::Acquire);
+        queued > 0 && queued >= self.limit
     }
 
     /// Gives back an update of `bytes` that was written or never queued.

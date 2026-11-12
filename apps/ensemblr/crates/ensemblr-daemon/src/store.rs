@@ -186,10 +186,14 @@ const LOCAL_V12: &str = crate::connectors::LOCAL;
 /// code that reads it.
 const LOCAL_V13: &str = crate::integrations::local::LOCAL_STATE_NAME;
 
+/// The Infisical projects the user linked through Ensemblr (ADR 0175),
+/// kept beside the code that reads them.
+const LOCAL_V14: &str = crate::integrations::local::LOCAL_APPROVED;
+
 /// The store's migrations, in order. Append only.
-const MIGRATIONS: [&str; 14] = [
+const MIGRATIONS: [&str; 15] = [
     LOG_V1, LOCAL_V1, LOCAL_V2, LOCAL_V3, LOCAL_V4, LOCAL_V5, LOCAL_V6, LOCAL_V7, LOCAL_V8,
-    LOCAL_V9, LOCAL_V10, LOCAL_V11, LOCAL_V12, LOCAL_V13,
+    LOCAL_V9, LOCAL_V10, LOCAL_V11, LOCAL_V12, LOCAL_V13, LOCAL_V14,
 ];
 
 /// How many events the startup fold reads at once, so the daemon never
@@ -235,7 +239,8 @@ pub(crate) struct SetupMark {
 pub(crate) struct ArchiveRow {
     /// `archived-contexts/<project>/<workspace>-<timestamp>`.
     pub(crate) directory: PathBuf,
-    /// `refs/ensemblr/archived/<id>`, unless the branch was deleted.
+    /// `refs/ensemblr/archived/<id>`, whenever there was a worktree to
+    /// snapshot (ADR 0173).
     pub(crate) snapshot_ref: Option<String>,
     /// Whether the cut branch was deleted.
     pub(crate) branch_deleted: bool,
@@ -309,6 +314,10 @@ pub(crate) enum StoreError {
     Encode(String),
 }
 
+/// How many prepared statements the store's connection keeps: room for
+/// every query the daemon caches, with some to spare.
+const STATEMENT_CACHE: usize = 64;
+
 /// The store.
 #[derive(Debug)]
 pub(crate) struct Store {
@@ -330,6 +339,10 @@ impl Store {
             },
             SystemClock,
         )?;
+        // rusqlite keeps 16 by default, fewer than the daemon's cached
+        // queries, so the hot ones were prepared again and again.
+        log.connection()
+            .set_prepared_statement_cache_capacity(STATEMENT_CACHE);
         Ok(Self { log })
     }
 

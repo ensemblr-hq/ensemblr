@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Local};
-use gpui::{Image, ImageFormat};
+use ensemblr_ui::parts::extension;
+use gpui::Image;
 
 /// The directory under the user's cache directory that holds pasted
 /// pictures.
@@ -95,27 +96,13 @@ fn remove(path: &Path) {
     }
 }
 
-/// The file name extension for a picture in `format`.
-const fn extension(format: ImageFormat) -> &'static str {
-    match format {
-        ImageFormat::Png => "png",
-        ImageFormat::Jpeg => "jpg",
-        ImageFormat::Webp => "webp",
-        ImageFormat::Gif => "gif",
-        ImageFormat::Svg => "svg",
-        ImageFormat::Bmp => "bmp",
-        ImageFormat::Tiff => "tiff",
-        ImageFormat::Ico => "ico",
-        ImageFormat::Pnm => "pnm",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::fs::File;
     use std::os::unix::fs::PermissionsExt as _;
 
     use chrono::TimeZone as _;
+    use gpui::ImageFormat;
 
     use super::*;
 

@@ -4,6 +4,7 @@
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use url::Url;
 
@@ -17,6 +18,8 @@ pub struct Route {
     unsized_body: bool,
     /// Where a redirect sends the client.
     location: Option<String>,
+    /// How long the server waits before it answers.
+    delay: Duration,
 }
 
 impl Route {
@@ -29,6 +32,12 @@ impl Route {
             ..self
         }
     }
+
+    /// The same, answered only after `delay`: a slow server.
+    #[must_use]
+    pub fn delayed(self, delay: Duration) -> Self {
+        Self { delay, ..self }
+    }
 }
 
 /// `body` of `content_type` at `path`.
@@ -40,6 +49,7 @@ pub fn route(path: &'static str, content_type: &'static str, body: &[u8]) -> Rou
         body: body.to_vec(),
         unsized_body: false,
         location: None,
+        delay: Duration::ZERO,
     }
 }
 
@@ -136,6 +146,7 @@ fn answer(mut stream: TcpStream, routes: &[Route], kept: &Mutex<Vec<String>>) {
             .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         return;
     };
+    std::thread::sleep(found.delay);
     if let Some(location) = &found.location {
         let head = format!(
             "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"

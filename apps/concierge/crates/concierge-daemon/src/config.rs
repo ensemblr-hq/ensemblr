@@ -84,6 +84,10 @@ pub struct Config {
     /// How often a message held for another Machine's turn asks the server
     /// again whether that turn is over. `None` is 30 seconds.
     pub held_retry: Option<Duration>,
+    /// How long a Chat's Harness runs with nothing to do before it stops;
+    /// the next message resumes its session (ADR 0168). `None` is ten
+    /// minutes; tests use a shorter wait.
+    pub chat_idle: Option<Duration>,
     /// Where the daemon's log goes, which its diagnostics report. The
     /// library doesn't set logging up; the binary does and says where.
     pub log: LogSink,
@@ -133,6 +137,17 @@ const DEFAULT_SPARE_CHECK: Duration = Duration::from_secs(10);
 /// How long a Chat that took the warm spare keeps its `claude` without a
 /// first message, so a Chat opened and abandoned doesn't hold a process.
 const DEFAULT_SPARE_UNUSED: Duration = Duration::from_mins(5);
+
+/// How long a Chat's Harness runs with nothing to do before it stops, so
+/// every Task the user wrote to doesn't hold a process until the daemon
+/// stops. Long enough that a reply within a few minutes skips the restart
+/// (ADR 0168).
+pub(crate) const CHAT_IDLE: Duration = Duration::from_mins(10);
+
+/// How long a Run's Harness runs once its turn is over: not at all. Nobody
+/// waits to write to it, and an Automation that runs often would otherwise
+/// pile up processes (ADR 0168).
+pub(crate) const RUN_IDLE: Duration = Duration::ZERO;
 
 /// Whether the daemon keeps one `claude` started ahead of the next Chat
 /// (ADR 0023). [`WarmSpareSetup::default`] is off, so a daemon that
@@ -307,6 +322,7 @@ impl Config {
             model_probe: false,
             turn_renewal: None,
             held_retry: None,
+            chat_idle: None,
             log: LogSink::Stderr,
             terminal_client: None,
             trash: None,
@@ -438,6 +454,16 @@ impl Config {
         }
     }
 
+    /// This configuration stopping a Chat's Harness after `after` with
+    /// nothing to do, not after ten minutes.
+    #[must_use]
+    pub fn with_chat_idle(self, after: Duration) -> Self {
+        Self {
+            chat_idle: Some(after),
+            ..self
+        }
+    }
+
     /// This configuration with Computer use running as `setup` says.
     #[must_use]
     pub fn with_computer_use(self, setup: ComputerUseSetup) -> Self {
@@ -503,6 +529,7 @@ impl fmt::Debug for Config {
             .field("model_probe", &self.model_probe)
             .field("turn_renewal", &self.turn_renewal)
             .field("held_retry", &self.held_retry)
+            .field("chat_idle", &self.chat_idle)
             .field("ensemblr_renewal", &self.ensemblr_renewal)
             .field("log", &self.log)
             .field("trash", &self.trash)

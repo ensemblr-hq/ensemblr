@@ -145,16 +145,22 @@ fn intact(path: &Path, expected: Expected<'_>) -> Result<bool, DictationError> {
         .metadata()
         .map_err(DictationError::storage(path))?
         .len();
-    if size == expected.size {
-        let mut hasher = Sha256::new();
-        io::copy(&mut file, &mut hasher).map_err(DictationError::storage(path))?;
-        if hex(&hasher.finalize()) == expected.sha256 {
-            return Ok(true);
-        }
+    if size == expected.size
+        && hashes_to(&mut file, expected.sha256).map_err(DictationError::storage(path))?
+    {
+        return Ok(true);
     }
     drop(file);
     fs::remove_file(path).map_err(DictationError::storage(path))?;
     Ok(false)
+}
+
+/// Whether everything `reader` holds has the SHA-256 `sha256`, in lowercase
+/// hex.
+pub(super) fn hashes_to(reader: &mut impl Read, sha256: &str) -> io::Result<bool> {
+    let mut hasher = Sha256::new();
+    io::copy(reader, &mut hasher)?;
+    Ok(hex(&hasher.finalize()) == sha256)
 }
 
 /// Hashes what an earlier download left in `file` and leaves the cursor at

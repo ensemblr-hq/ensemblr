@@ -20,7 +20,7 @@ const WORKTREE_INCLUDE: &str = ".worktreeinclude";
 fn worktree_include(worktree: &Path, root: &Path) -> Option<String> {
     [worktree, root]
         .into_iter()
-        .find_map(|dir| std::fs::read_to_string(dir.join(WORKTREE_INCLUDE)).ok())
+        .find_map(|dir| files::read_small_text(&dir.join(WORKTREE_INCLUDE), files::SMALL_FILE_MAX))
 }
 
 /// The files under `dir` to copy, relative to it, by `layers` and the

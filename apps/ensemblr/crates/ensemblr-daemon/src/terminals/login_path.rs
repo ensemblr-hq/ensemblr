@@ -40,6 +40,12 @@ impl LoginPaths {
         .await
         .clone()
     }
+
+    /// Drops `worktree`'s answer once its Workspace is archived or deleted,
+    /// so the map doesn't keep every worktree the daemon ever opened.
+    pub(super) fn forget(&self, worktree: &Path) {
+        lock(&self.found).remove(worktree);
+    }
 }
 
 /// `worktree`'s login-shell `PATH`, unless this daemon runs none of the

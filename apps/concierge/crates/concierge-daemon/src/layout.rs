@@ -30,6 +30,8 @@ use concierge_core::{
 use ensemblr_sandbox::claude_projects_entry;
 use tokio::fs::{DirBuilder, OpenOptions};
 
+use crate::replace::write_replacing;
+
 /// The history database's file name.
 const DATABASE: &str = "concierge.db";
 
@@ -347,24 +349,11 @@ impl Layout {
         {
             return Ok(path);
         }
-        let temporary = directory.join(format!(".{}.{}", PI, uuid::Uuid::new_v4()));
-        let written = async {
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&temporary)
-                .await?;
-            tokio::io::AsyncWriteExt::write_all(&mut file, wanted).await?;
-            file.sync_all().await?;
-            tokio::fs::rename(&temporary, &path).await
-        }
-        .await;
-        if written.is_err() {
-            // Nothing to do if it isn't there.
-            let _ = tokio::fs::remove_file(&temporary).await;
-        }
-        written.map(|()| path)
+        let target = path.clone();
+        tokio::task::spawn_blocking(move || write_replacing(&target, wanted, 0o600))
+            .await
+            .map_err(io::Error::other)??;
+        Ok(path)
     }
 
     /// The directory every Project's directory is in.

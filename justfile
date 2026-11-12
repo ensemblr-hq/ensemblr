@@ -6,7 +6,8 @@ set shell := ["bash", "--norc", "-euo", "pipefail", "-c"]
 
 nix_files := "flake.nix nix/*.nix"
 mac_host := env("CONCIERGE_MAC_HOST", "10.24.24.6")
-mac_dir := "/tmp/concierge"
+# One folder on the Mac per worktree, so two worktrees' copies never mix.
+mac_dir := "/tmp/concierge-" + file_name(justfile_directory())
 platform := if os() == "macos" { "macOS" } else { "Linux" }
 
 default:
@@ -42,14 +43,17 @@ ensemblr-macos-packaging-test:
     packaging/macos/tests/ensemblr.sh
 
 # Vouches for HEAD as GitHub has it, so it refuses uncommitted or unpushed
-# work. The escape tests must run a real sandbox, not skip.
+# work, and checks a detached worktree of that commit, not this live one
+# (ADR 0171). It shares this checkout's target directory, so it compiles only
+# what changed. The escape tests must run a real sandbox, not skip.
 # Run `just check` on HEAD and post it to GitHub as `just check (<platform>)`.
 signoff: require-pushed
     #!/usr/bin/env bash
     set -euo pipefail
     sha=$(git rev-parse HEAD)
     export CONCIERGE_REQUIRE_SANDBOX=1
-    just check
+    export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-{{ justfile_directory() }}/target}
+    scripts/at-commit.sh "$sha" just check
     gh api --method POST "repos/{owner}/{repo}/statuses/$sha" --silent \
         -f state=success -f context="just check ({{ platform }})" \
         -f description="Passed on $(uname -n)"
@@ -79,10 +83,12 @@ fmt:
 nix-fmt-check:
     nixfmt --check {{ nix_files }}
 
-# Builds nothing: evaluates every output and checks the home-manager module.
-# Evaluate the flake: packages, dev shell, home-manager module.
+# Builds nothing: evaluates every output of every system the flake has, so a
+# slip in the macOS dev shell fails on Linux too, and checks the home-manager
+# module.
+# Evaluate the flake for every system: packages, dev shells, home-manager module.
 flake-check:
-    nix flake check --no-build
+    nix flake check --no-build --all-systems
 
 # Release build of every Linux binary, the unit, desktop entry and icon.
 # Build the Nix package into ./result, as the flake's users get it.
@@ -116,7 +122,8 @@ appimage-docker:
     docker run --rm --volume "{{ justfile_directory() }}:/src" --workdir /src \
         --volume concierge-appimage-cargo:/root/.cargo \
         --volume concierge-appimage-rustup:/root/.rustup \
-        --env OWNER="$(id -u):$(id -g)" ubuntu:24.04 \
+        --env OWNER="$(id -u):$(id -g)" \
+        --env CONCIERGE_GIT_COMMIT --env CONCIERGE_BUILD_DATE ubuntu:24.04 \
         bash -c 'trap "chown -R \$OWNER target/appimage" EXIT; \
             packaging/appimage/build-deps.sh && packaging/appimage/build.sh'
 
@@ -521,21 +528,36 @@ server-test:
 # CONCIERGE_REQUIRE_SANDBOX set here goes with it.
 # Copy this checkout to a Mac and run `just check` there.
 [linux]
-mac-check:
-    rsync -a --delete --filter=':- .gitignore' --exclude=.git ./ {{ mac_host }}:{{ mac_dir }}/
-    ssh {{ mac_host }} "bash -lc 'cd {{ mac_dir }} && (test -d .git || git init -q) && git add -A && ${CONCIERGE_REQUIRE_SANDBOX:+CONCIERGE_REQUIRE_SANDBOX=1} /nix/var/nix/profiles/default/bin/nix develop -c just check'"
+mac-check: (mac-check-tree "." mac_dir)
 
-# `just signoff` for the Mac, from here: the Mac checks the copy of a clean,
-# pushed HEAD that `just mac-check` sends it, and this machine posts the
-# status. The escape tests must run a real Seatbelt sandbox, not skip.
+# Copies the tree at `src` to the Mac's folder `dir` and runs `just check`
+# there.
+[linux]
+[private]
+mac-check-tree src dir:
+    rsync -a --delete --filter=':- .gitignore' --exclude=.git {{ src }}/ {{ mac_host }}:{{ dir }}/
+    ssh {{ mac_host }} "bash -lc 'cd {{ dir }} && (test -d .git || git init -q) && git add -A && ${CONCIERGE_REQUIRE_SANDBOX:+CONCIERGE_REQUIRE_SANDBOX=1} /nix/var/nix/profiles/default/bin/nix develop -c just check'"
+
+# `just signoff` for the Mac, from here: the Mac checks a detached worktree
+# of a clean, pushed HEAD, in a folder of that commit's own, so neither this
+# worktree's edits nor another worktree's `mac-check` reach what it vouches
+# for (ADR 0171). This machine posts the status. The escape tests must run a
+# real Seatbelt sandbox, not skip.
 # Run `just check` on the Mac and post it to GitHub as `just check (macOS)`.
 [linux]
 mac-signoff: require-pushed
-    CONCIERGE_REQUIRE_SANDBOX=1 just mac-check
-    gh api --method POST "repos/{owner}/{repo}/statuses/$(git rev-parse HEAD)" --silent \
+    #!/usr/bin/env bash
+    set -euo pipefail
+    sha=$(git rev-parse HEAD)
+    dir=/tmp/concierge-signoff-$sha
+    # The copy and its target dir take many GB; drop them, pass or fail.
+    trap 'ssh {{ mac_host }} "rm -rf $dir" || echo "mac-signoff: could not remove {{ mac_host }}:$dir" >&2' EXIT
+    CONCIERGE_REQUIRE_SANDBOX=1 scripts/at-commit.sh "$sha" \
+        just mac-check-tree . "$dir"
+    gh api --method POST "repos/{owner}/{repo}/statuses/$sha" --silent \
         -f state=success -f context="just check (macOS)" \
         -f description="Passed on {{ mac_host }} over SSH"
-    @echo "mac-signoff: marked $(git rev-parse HEAD) as passing just check (macOS)"
+    echo "mac-signoff: marked $sha as passing just check (macOS)"
 
 # Needs a logged-in GUI session on the Mac that lets SSH capture the screen;
 # without one `screencapture` fails, and that goes in ASSUMPTIONS.md.

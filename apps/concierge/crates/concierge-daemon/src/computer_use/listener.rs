@@ -13,8 +13,8 @@ use concierge_computer_use::wire::{
 };
 use concierge_core::TaskId;
 use tokio::io::BufReader;
+use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
-use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
@@ -32,21 +32,21 @@ const HELLO_PATIENCE: Duration = Duration::from_secs(5);
 const REFUSED: &str = "Computer use stopped this request. Start the Task again.";
 
 /// Makes the socket at `path`, clearing one a dead daemon left.
-pub(crate) fn listen(path: &Path) -> Result<UnixListener, SocketError> {
+pub(crate) fn listen(path: &Path) -> Result<socket::Listening, SocketError> {
     socket::listen(path)
 }
 
 /// Serves MCP servers until shutdown, then waits for their connections to
 /// close.
 pub(crate) async fn accept(
-    listener: UnixListener,
+    listening: socket::Listening,
     registry: Arc<Registry>,
     mut stopping: watch::Receiver<bool>,
 ) {
     let mut connections = JoinSet::new();
     loop {
         tokio::select! {
-            accepted = listener.accept() => match accepted {
+            accepted = listening.listener.accept() => match accepted {
                 Ok((stream, _)) => {
                     if !socket::is_same_user(&stream) {
                         tracing::warn!("refused a Computer use connection from another user");
@@ -63,7 +63,7 @@ pub(crate) async fn accept(
             _ = stopping.changed() => break,
         }
     }
-    drop(listener);
+    drop(listening.listener);
     while connections.join_next().await.is_some() {}
 }
 

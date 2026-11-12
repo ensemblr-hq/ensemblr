@@ -19,7 +19,8 @@ use serde_json::Value;
 pub enum ToolKind<'a> {
     /// Reads files or the agent's own state: `Read`, `Grep`, `Glob`, `LS`,
     /// `NotebookRead`, `LSP`, `ToolSearch`, `TaskOutput`, `BashOutput`,
-    /// MCP resources, `Skill`.
+    /// MCP resources. Not `Skill`: a skill's `` !`command` `` lines run as it
+    /// loads, so it is unknown and needs the user's trust (ADR 0170).
     Read,
     /// Reads the web: `WebFetch`, `WebSearch`.
     Web,
@@ -57,7 +58,7 @@ pub enum ToolKind<'a> {
     /// `EnterPlanMode`.
     PlanEnter,
     /// One of Ensemblr's control tools: `mcp__ensemblr__ensemblr_*`, or
-    /// Pi's `ensemblr_*`.
+    /// Pi's `ensemblr_<op>` for an op the control layer serves.
     Control,
     /// A user MCP server's tool, `mcp__<server>__<tool>`.
     Mcp {
@@ -92,8 +93,7 @@ pub fn kind<'a>(tool: &'a str, input: &'a Value) -> ToolKind<'a> {
         | "TaskOutput"
         | "BashOutput"
         | "ListMcpResourcesTool"
-        | "ReadMcpResourceTool"
-        | "Skill" => ToolKind::Read,
+        | "ReadMcpResourceTool" => ToolKind::Read,
         "WebFetch" | "WebSearch" => ToolKind::Web,
         "TodoWrite" | "TodoRead" | "TaskCreate" | "TaskUpdate" | "TaskList" | "TaskGet" => {
             ToolKind::OwnTasks
@@ -126,10 +126,11 @@ pub(crate) fn control(tool: &str) -> bool {
         .is_some_and(|op| !op.is_empty())
 }
 
-/// `ensemblr_<op>`, as Pi holds them.
+/// `ensemblr_<op>`, as Pi holds them, for an op the control layer serves:
+/// a Pi extension may name its own tool `ensemblr_sync`.
 pub(crate) fn bare_control(tool: &str) -> bool {
     tool.strip_prefix("ensemblr_")
-        .is_some_and(|op| !op.is_empty())
+        .is_some_and(crate::control::placed_tool)
 }
 
 /// `mcp__<server>__<tool>`, both parts named.

@@ -18,7 +18,7 @@ pub mod cache;
 pub mod fetch;
 pub mod local;
 pub mod running;
-#[cfg(feature = "test-support")]
+#[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 
 /// What went wrong with a picture a daemon tried.

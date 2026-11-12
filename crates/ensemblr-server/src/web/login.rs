@@ -16,7 +16,7 @@ use ensemblr_sync::wire::{ErrorKind, published_page_path};
 use super::page::{code_page, sign_in_page};
 use super::{WebError, html, not_found, secure};
 use crate::api::extract::ClientIp;
-use crate::api::sign_in::send_code;
+use crate::api::sign_in::{admit_sign_in, send_code};
 use crate::api::{ApiError, AppState};
 use crate::clock::millis;
 use crate::config::PublishedAudience;
@@ -112,13 +112,8 @@ async fn sign_in(
     };
     let now = state.now();
     let ip = ip_key(ip);
-    let admitted = state.0.limits.admit(
-        &[
-            (Rule::SignInsPerIp, ip.as_str()),
-            (Rule::SignInsPerAddress, email.as_str()),
-        ],
-        now,
-    );
+    let limits = &state.0.limits;
+    let admitted = admit_sign_in(limits, &ip, email.as_str(), now);
     if let Err(wait) = admitted {
         let notice = format!("Too many tries. Wait {wait} seconds and try again.");
         return Ok(html(
@@ -144,6 +139,7 @@ async fn sign_in(
     Ok(match outcome {
         WebSignIn::SignedIn => signed_in(state, id, &token),
         WebSignIn::WrongCode => {
+            limits.count(Rule::WrongCodesPerAddress, email.as_str(), now);
             let notice = "That isn't the code we sent.";
             html(StatusCode::OK, &code_page(email.as_str(), Some(notice)))
         }

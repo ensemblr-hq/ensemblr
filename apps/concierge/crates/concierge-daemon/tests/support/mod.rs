@@ -199,6 +199,9 @@ pub(crate) struct Fake<'a> {
     /// How often a message held for another Machine's turn asks the server
     /// again, when not every 30 seconds.
     pub(crate) held_retry: Option<Duration>,
+    /// How long a Chat's `claude` runs with nothing to do before it stops,
+    /// when not ten minutes.
+    pub(crate) chat_idle: Option<Duration>,
     /// The daemon has a fake `codex` too, so Codex Tasks run.
     pub(crate) codex: bool,
     /// The fake `codex` lists GitHub and Linear as apps of its account.
@@ -331,6 +334,7 @@ pub(crate) struct Harness {
     model_probe: bool,
     turn_renewal: Option<Duration>,
     held_retry: Option<Duration>,
+    chat_idle: Option<Duration>,
     /// Whether the daemon has the fake `codex`; change it before
     /// [`Harness::restart`] for a Machine with or without Codex.
     pub(crate) codex: bool,
@@ -479,6 +483,7 @@ impl Harness {
             model_probe: fake.model_probe,
             turn_renewal: fake.turn_renewal,
             held_retry: fake.held_retry,
+            chat_idle: fake.chat_idle,
             codex: fake.codex,
             pi: fake.pi,
             ensemblr: fake.ensemblr.map(Path::to_owned),
@@ -515,6 +520,10 @@ impl Harness {
         };
         let config = match self.held_retry {
             Some(every) => config.with_held_retry(every),
+            None => config,
+        };
+        let config = match self.chat_idle {
+            Some(after) => config.with_chat_idle(after),
             None => config,
         };
         let config = match self.ensemblr_renewal {

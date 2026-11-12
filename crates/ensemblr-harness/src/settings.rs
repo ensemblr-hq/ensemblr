@@ -73,11 +73,13 @@ pub struct SpawnSettings {
     /// the default, passes no flag, so it loads what an interactive
     /// `claude` loads. Only Claude Code reads it.
     pub setting_sources: Option<Vec<SettingSource>>,
-    /// Ask the caller about every tool call before Claude Code's own
-    /// permission flow runs: a `PreToolUse` hook over stream-json, each
-    /// call arriving as [`Event::ToolGate`](crate::Event::ToolGate) (ADR
-    /// 0104's mechanism; Ensemblr's gate, phase 11). Only Claude Code reads
-    /// it: Codex and Pi already ask about every call they make. `false`,
+    /// Ask the caller about every tool call before the Harness's own
+    /// permission flow runs, each call arriving as
+    /// [`Event::ToolGate`](crate::Event::ToolGate) (ADR 0104's mechanism;
+    /// Ensemblr's gate, phase 11): Claude Code's `PreToolUse` hook over
+    /// stream-json, and Codex's `PreToolUse` hook for every command, which
+    /// the user's own Codex rules could otherwise run unasked (ADR 0169).
+    /// Pi ignores it: its extension already asks about every call. `false`,
     /// the default, registers no hook.
     pub gate_tool_calls: bool,
     /// Whether the Harness keeps its own sub-agents: Claude Code's `Agent`

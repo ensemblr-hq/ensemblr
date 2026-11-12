@@ -232,6 +232,7 @@ pub(crate) async fn close_workspace(shared: &Arc<Shared>, workspace: WorkspaceId
         for entry in closing.iter().filter(|entry| entry.kind.is_kept()) {
             persist::save(&worktree, &entry.terminal);
         }
+        shared.terminals.paths.forget(&worktree);
     }
     for entry in &closing {
         entry.terminal.stop(stop_how(&entry.kind));

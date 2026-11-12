@@ -70,7 +70,7 @@ async fn put_back(
         }
         workspaces::sweep(shared, path);
     }
-    check_out(shared, entry, root).await?;
+    check_out(shared, entry, root, archive).await?;
     if let Err(error) = create::write_context_ignore(path) {
         tracing::warn!(%error, "couldn't keep .context/ out of git");
     }
@@ -92,8 +92,14 @@ async fn put_back(
 }
 
 /// `git worktree add` of the Workspace's branch at its path, under the
-/// Project's git lock, unless another worktree holds the branch.
-async fn check_out(shared: &Shared, entry: &WorkspaceEntry, root: &Path) -> Result<(), Failure> {
+/// Project's git lock, unless another worktree holds the branch. A branch
+/// the archive deleted comes back from its snapshot's parent.
+async fn check_out(
+    shared: &Shared,
+    entry: &WorkspaceEntry,
+    root: &Path,
+    archive: Option<&ArchiveRow>,
+) -> Result<(), Failure> {
     let config = &shared.config;
     let (path, branch) = (&entry.place.path, &entry.workspace.branch);
     let git_lock = shared.state.project_lock(entry.workspace.project);
@@ -101,10 +107,20 @@ async fn check_out(shared: &Shared, entry: &WorkspaceEntry, root: &Path) -> Resu
     if let Err(failure) = cli::worktree_prune(config, root).await {
         tracing::warn!(%failure, "couldn't prune worktrees");
     }
-    if !base::exists(root, &format!("refs/heads/{branch}"))? {
-        return Err(Failure::BranchNotFound {
-            branch: branch.clone(),
-        });
+    let head = format!("refs/heads/{branch}");
+    if !base::exists(root, &head)? {
+        let snapshot = archive.and_then(|archive| archive.snapshot_ref.as_deref());
+        let tip = match snapshot {
+            Some(snapshot) => cli::rev_parse(config, root, &format!("{snapshot}^")).await?,
+            None => None,
+        };
+        let Some(tip) = tip else {
+            return Err(Failure::BranchNotFound {
+                branch: branch.clone(),
+            });
+        };
+        // An empty old value: create it, never move one made meanwhile.
+        cli::update_ref(config, root, &head, &tip, Some("")).await?;
     }
     let worktrees = cli::worktree_list(config, root).await?;
     create::refuse_held(shared, branch, &worktrees, root)?;
@@ -118,8 +134,9 @@ async fn check_out(shared: &Shared, entry: &WorkspaceEntry, root: &Path) -> Resu
 }
 
 /// Puts the snapshot's work into the worktree, unstaged, if the branch
-/// still ends where the snapshot started; otherwise leaves it under its
-/// ref, with a notice.
+/// still ends where the snapshot started; otherwise moves it to an
+/// `unapplied` ref of its own, which a later archive can't overwrite, with
+/// a notice.
 async fn apply_snapshot(
     shared: &Shared,
     entry: &WorkspaceEntry,
@@ -138,10 +155,32 @@ async fn apply_snapshot(
     )
     .await?;
     if parent.is_none() || parent != tip {
+        set_aside(shared, entry.workspace.id, root, snapshot).await?;
         return Ok(Some(Notice::ArchivedChangesNotApplied));
     }
     cli::restore_snapshot(config, &entry.place.path, snapshot).await?;
     Ok(None)
+}
+
+/// Moves the snapshot at `snapshot` to
+/// `refs/ensemblr/unapplied/<id>-<timestamp>`, where it stays until the
+/// Workspace is deleted.
+async fn set_aside(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    root: &Path,
+    snapshot: &str,
+) -> Result<(), Failure> {
+    let config = &shared.config;
+    let Some(commit) = cli::rev_parse(config, root, snapshot).await? else {
+        return Ok(());
+    };
+    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%S%3fZ");
+    let aside = format!("{}{stamp}", super::archive::unapplied_prefix(workspace));
+    cli::update_ref(config, root, &aside, &commit, Some("")).await?;
+    cli::delete_ref(config, root, snapshot).await?;
+    tracing::info!(%aside, "kept the archived changes that couldn't be applied");
+    Ok(())
 }
 
 /// Copies `.context/` and the kept files back into the worktree at

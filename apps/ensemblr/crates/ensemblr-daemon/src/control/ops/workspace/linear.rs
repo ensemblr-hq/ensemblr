@@ -123,6 +123,8 @@ pub(crate) struct Metadata {
     pub(crate) labels: Vec<Named>,
     /// The user the account is authorized as.
     pub(crate) viewer: Option<String>,
+    /// Whether a table stops at its page with more left in Linear.
+    pub(crate) truncated: bool,
 }
 
 /// A new issue.
@@ -537,16 +539,25 @@ pub(super) async fn get_metadata(
                 all.users.extend(metadata.users);
                 all.projects.extend(metadata.projects);
                 all.labels.extend(metadata.labels);
+                all.truncated |= metadata.truncated;
             }
             Err(problem) => return trouble(problem, origin),
         }
     }
+    metadata_answer(&all, &viewer)
+}
+
+/// `all` as `linear_get_metadata` answers it, cut to the agent's payload;
+/// `truncated` when Linear or the cut left rows out.
+fn metadata_answer(all: &Metadata, viewer: &[Value]) -> Value {
     let mut budget = MAX_AGENT_PAYLOAD_CHARS;
+    let mut cut = all.truncated;
     let mut take = |rows: Vec<Value>| {
         let mut kept = Vec::new();
         for row in rows {
             let size = row.to_string().len() + 1;
             if size > budget {
+                cut = true;
                 break;
             }
             budget -= size;
@@ -560,15 +571,22 @@ pub(super) async fn get_metadata(
     let users = take(rows(&all.users));
     let projects = take(rows(&all.projects));
     let labels = take(rows(&all.labels));
+    let message = if cut {
+        "Use these ids, not names, in every Linear write. Some lists are cut: \
+         one you need may be missing; ask the user for its id."
+    } else {
+        "Use these ids, not names, in every Linear write."
+    };
     json!({
         "status": "ok",
-        "message": "Use these ids, not names, in every Linear write.",
+        "message": message,
         "states": states,
         "teams": teams,
         "users": users,
         "projects": projects,
         "labels": labels,
         "viewer": viewer,
+        "truncated": cut,
     })
 }
 

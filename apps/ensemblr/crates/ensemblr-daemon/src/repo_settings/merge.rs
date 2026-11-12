@@ -18,6 +18,7 @@ use ensemblr_protocol::settings::{DiffLine, DiffLineKind, MergeToken};
 use ensemblr_protocol::{Failure, GitCommand};
 
 use crate::config::Config;
+use crate::files;
 use crate::git::cli::git;
 
 /// What a merge is made from.
@@ -52,8 +53,8 @@ impl Inputs {
             staged: text(run(config, root, &["ls-files", "--stage", "--", FILE]).await?),
             status: text(run(config, root, &["status", "--porcelain=v1", "--", FILE]).await?),
             base: base.unwrap_or_default(),
-            theirs: read_file(&root.join(FILE)),
-            ours: read_file(&worktree.join(FILE)),
+            theirs: read_file(&root.join(FILE))?,
+            ours: read_file(&worktree.join(FILE))?,
         })
     }
 
@@ -213,8 +214,16 @@ fn text(bytes: Option<Vec<u8>>) -> String {
     String::from_utf8_lossy(&bytes.unwrap_or_default()).into_owned()
 }
 
-fn read_file(path: &Path) -> Option<Vec<u8>> {
-    std::fs::read(path).ok()
+/// The settings file at `path`, bounded as every repository file is: a
+/// file that isn't regular or is too big can't be merged.
+fn read_file(path: &Path) -> Result<Option<Vec<u8>>, Failure> {
+    match files::read_small(path, files::SMALL_FILE_MAX) {
+        Ok(Some(bytes)) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Ok(None) | Err(_) => Err(Failure::SettingsUnparseable {
+            path: path.to_owned(),
+        }),
+    }
 }
 
 /// Restores the checkout's file to `HEAD`'s.
@@ -251,7 +260,7 @@ pub(super) fn snapshot(
     let dir = data.join("settings-snapshots").join(project.to_string());
     let path = dir.join(format!("{stamp}-{side}.toml"));
     std::fs::create_dir_all(&dir)
-        .and_then(|()| crate::files::write_atomic(&path, bytes))
+        .and_then(|()| files::write_atomic(&path, bytes))
         .map_err(|error| {
             tracing::warn!(%error, path = %path.display(), "couldn't keep the settings snapshot");
             Failure::Internal

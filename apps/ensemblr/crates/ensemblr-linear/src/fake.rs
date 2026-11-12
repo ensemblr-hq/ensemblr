@@ -351,6 +351,34 @@ impl FakeLinear {
         }
     }
 
+    /// Gives issue `id` `count` more comments, `1` to `count` in order.
+    pub fn comment_on(&self, id: &str, count: usize) {
+        let mut world = lock(&self.world);
+        if let Some(issue) = world
+            .orgs
+            .iter_mut()
+            .flat_map(|org| org.issues.iter_mut())
+            .find(|issue| issue.data.id == id)
+        {
+            let base = issue.comments.len();
+            issue.comments.extend(
+                (1..=count).map(|n| (format!("comment-{}", base + n), (base + n).to_string())),
+            );
+        }
+    }
+
+    /// Makes `organization`'s labels go on past the page `Metadata` reads.
+    pub fn more_labels(&self, organization: &str) {
+        let mut world = lock(&self.world);
+        if let Some(org) = world
+            .orgs
+            .iter_mut()
+            .find(|org| org.data.id == organization)
+        {
+            org.more_labels = true;
+        }
+    }
+
     /// Issue `id`'s state's workflow type now.
     #[must_use]
     pub fn state_of(&self, id: &str) -> Option<String> {

@@ -109,14 +109,25 @@ pub struct OpFacts {
 /// The op `op` (camelCase) as the tool a caller holds:
 /// `sendFollowUp` → `ensemblr_send_follow_up` in `spelling`.
 fn tool(op: &str, spelling: Spelling) -> String {
-    let mut snake = String::with_capacity(op.len() + 4);
-    for letter in op.chars() {
-        if letter.is_ascii_uppercase() {
-            snake.push('_');
-        }
-        snake.push(letter.to_ascii_lowercase());
-    }
-    spelling.tool(&snake)
+    spelling.tool(&snake(op).collect::<String>())
+}
+
+/// `op` (`sendFollowUp`) in snake case (`send_follow_up`), as its tool
+/// names it.
+fn snake(op: &str) -> impl Iterator<Item = char> + '_ {
+    op.chars().flat_map(|letter| {
+        let skip = usize::from(!letter.is_ascii_uppercase());
+        ['_', letter.to_ascii_lowercase()].into_iter().skip(skip)
+    })
+}
+
+/// Whether `name` (`send_follow_up`) is the tool of a placed op: what a
+/// bare `ensemblr_<name>` must be to count as a control tool.
+pub(crate) fn placed_tool(name: &str) -> bool {
+    LISTS
+        .iter()
+        .flat_map(|list| list.iter())
+        .any(|op| snake(op).eq(name.chars()))
 }
 
 /// The refusal of `op` for a planning caller of `role`, if Plan Mode
@@ -217,12 +228,13 @@ pub fn afk_denial(op: &str, facts: &OpFacts) -> Option<Refusal> {
 /// ops Plan Mode allows.
 #[must_use]
 pub fn classified(op: &str) -> bool {
-    [
-        PLAN_BLOCKED,
-        PLAN_DESCENDANT_BLOCKED,
-        PLAN_CONDITIONAL,
-        PLAN_ALLOWED,
-    ]
-    .iter()
-    .any(|list| list.contains(&op))
+    LISTS.iter().any(|list| list.contains(&op))
 }
+
+/// Every list an op can be placed in.
+const LISTS: [&[&str]; 4] = [
+    PLAN_BLOCKED,
+    PLAN_DESCENDANT_BLOCKED,
+    PLAN_CONDITIONAL,
+    PLAN_ALLOWED,
+];

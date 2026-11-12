@@ -52,7 +52,7 @@ pub struct ServeError(io::Error);
 #[derive(Debug)]
 pub struct RunningServer {
     address: SocketAddr,
-    hub: Arc<Hub>,
+    pub(crate) hub: Arc<Hub>,
     state: AppState,
     stop: Option<oneshot::Sender<()>>,
     task: Option<JoinHandle<io::Result<()>>>,
@@ -122,6 +122,7 @@ pub async fn start_with_clock(
     let state = AppState::new(Shared {
         blobs,
         uploads: Uploads::default(),
+        batches: Uploads::default(),
         config,
         store: Arc::new(store),
         mailer,

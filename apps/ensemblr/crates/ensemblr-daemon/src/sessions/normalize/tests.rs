@@ -612,3 +612,23 @@ fn a_long_tool_output_is_cut_on_a_character_boundary() {
     assert!(output.len() <= TOOL_OUTPUT_MAX && output.len() > TOOL_OUTPUT_MAX - 3);
     assert!(output.chars().all(|c| c == '€'));
 }
+
+#[test]
+fn a_tool_calls_long_input_strings_are_cut_and_the_rest_kept() {
+    let content = "é".repeat(super::TOOL_INPUT_STRING_MAX);
+    let mut input = json!({
+        "file_path": "/w/generated.rs",
+        "content": content,
+        "edits": [{ "old_string": content.clone(), "replace_all": true }],
+    });
+
+    super::cut_input(&mut input);
+
+    assert_eq!(input["file_path"], "/w/generated.rs");
+    assert_eq!(input["edits"][0]["replace_all"], true);
+    for cut in [&input["content"], &input["edits"][0]["old_string"]] {
+        let cut = cut.as_str().unwrap();
+        assert!(cut.len() <= super::TOOL_INPUT_STRING_MAX + '…'.len_utf8());
+        assert!(cut.ends_with('…'));
+    }
+}

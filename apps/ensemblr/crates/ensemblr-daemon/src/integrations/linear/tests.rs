@@ -2,6 +2,8 @@
 //! pruning (plan §4 test 6), phase 12's rules over the real backend (test
 //! 10), the close-out (test 9), the directive and `getLinkedIssue`.
 
+mod paging;
+
 use std::sync::Arc;
 
 use ensemblr_control::args;

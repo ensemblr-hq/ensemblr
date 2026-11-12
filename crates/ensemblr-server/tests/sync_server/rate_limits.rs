@@ -1,5 +1,7 @@
 //! Rate limits on sign-ins, on IPv6 clients and on the whole server.
 
+use std::time::Duration;
+
 use serde_json::{Value, json};
 
 use crate::support::{Answer, TestServer, machine};
@@ -113,4 +115,54 @@ fn a_refused_address_doesnt_fill_the_servers_cap() {
     let sent = code_from(&server, ADA, "203.0.113.5");
     assert_eq!(sent.status, 200, "{sent:?}");
     assert_eq!(sent.body["new_account"], Value::Bool(true));
+}
+
+#[test]
+fn thirty_wrong_codes_for_one_address_in_a_day_hold_it_until_the_day_is_over() {
+    let server = TestServer::start();
+    // Six codes, five wrong tries each: the 15-minute windows empty between
+    // them, so only the day's window fills.
+    for _ in 0..6 {
+        assert_eq!(server.request_code(ADA).status, 200);
+        let wrong = if server.code_for(ADA) == "000000" {
+            "111111"
+        } else {
+            "000000"
+        };
+        for _ in 0..5 {
+            let tried = server.try_sign_in(ADA, wrong, machine(1));
+            assert_eq!(tried.kind(), "wrong_code", "{tried:?}");
+        }
+        server.clock.advance(Duration::from_mins(16));
+    }
+    assert_eq!(server.request_code(ADA).status, 200);
+    let right = server.code_for(ADA);
+    let held = server.try_sign_in(ADA, &right, machine(1));
+    assert_eq!(held.status, 429, "even the right code waits: {held:?}");
+    assert!(held.retry_after.is_some());
+    // Bob's address has its own day.
+    assert_eq!(server.request_code("bob@example.com").status, 200);
+    let bob = server.try_sign_in("bob@example.com", "000000", machine(2));
+    assert_ne!(bob.status, 429, "{bob:?}");
+
+    server.clock.advance(Duration::from_hours(24));
+    assert_eq!(server.request_code(ADA).status, 200);
+    let signed_in = server.try_sign_in(ADA, &server.code_for(ADA), machine(1));
+    assert_eq!(signed_in.status, 200, "{signed_in:?}");
+}
+
+#[test]
+fn a_right_code_or_an_expired_one_isnt_a_wrong_code() {
+    let server = TestServer::start();
+    // Forty sign-ins over the day, none of them a wrong code.
+    for n in 0..40 {
+        let tried = server.try_sign_in(ADA, "000000", machine(1));
+        assert_eq!(tried.kind(), "code_expired", "{n}: {tried:?}");
+        if n % 9 == 8 {
+            server.clock.advance(Duration::from_mins(16));
+        }
+    }
+    assert_eq!(server.request_code(ADA).status, 200);
+    let signed_in = server.try_sign_in(ADA, &server.code_for(ADA), machine(1));
+    assert_eq!(signed_in.status, 200, "{signed_in:?}");
 }

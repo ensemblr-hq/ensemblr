@@ -26,6 +26,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         build,
     };
     vec![
+        scene("sidebar-scrollbar", scrollbar),
         scene("health-popover", health_popover),
         scene("row-menu", row_menu),
         scene("project-menu", project_menu),
@@ -46,6 +47,13 @@ pub(super) fn scenes() -> Vec<Scene> {
             made(Some(why), chrome, window, cx)
         }),
     ]
+}
+
+/// Bars kept shown, as the Mac's Show scroll bars: Always keeps them: the
+/// Projects list's bar at the sidebar's right edge, over the list.
+fn scrollbar(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    ensemblr_ui::scrollbars::auto_hide(false, cx);
+    main_window(chrome, window, cx).into()
 }
 
 /// The footer's popover open: the daemon ready, Claude Code ready, Codex

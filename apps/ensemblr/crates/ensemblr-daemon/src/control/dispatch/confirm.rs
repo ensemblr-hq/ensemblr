@@ -1,17 +1,19 @@
 //! The confirmation boundary (phase 12's §3.8): what the user is asked,
-//! the wait for the answer (no timeout: it ends with the answer or with
-//! the call), AFK's approval of a control write and a settings change at
+//! the wait for the answer (it ends with the answer, with the call, or,
+//! for a non-blocking op, just before the server's deadline: ADR 0175),
+//! AFK's approval of a control write and a settings change at
 //! this boundary only, and the frontier models approved per Workspace for
 //! the daemon's run. A decline isn't remembered; its refusal tells the
 //! agent not to ask again.
 
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use ensemblr_control::args::workspace::UpdateAppSettings;
 use ensemblr_control::args::{conversation, workspace};
 use ensemblr_control::audience::OpFacts;
 use ensemblr_control::envelope::Code;
-use ensemblr_control::{ConfirmKind, Envelope, Moment, OpArgs, Origin, OriginKind};
+use ensemblr_control::{ConfirmKind, Envelope, Moment, Op, OpArgs, Origin, OriginKind};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::control::ConfirmationId;
 use ensemblr_protocol::{ConfirmationKind, PendingConfirmation, SettingChange};
@@ -28,6 +30,38 @@ pub(super) fn asks(kind: ConfirmKind, facts: OpFacts) -> Vec<ConfirmKind> {
     } else {
         vec![kind]
     }
+}
+
+/// The most a confirmation ends before the server's deadline, so the
+/// refusal reaches the agent before the server's `timeout` does.
+const MARGIN: Duration = Duration::from_secs(1);
+
+/// What an agent is told when the user didn't answer before the deadline.
+const UNANSWERED: &str = "The user didn't answer the confirmation in time, so nothing was done. \
+     Ask again later, or leave it for the user and say so.";
+
+/// `asked`'s answer, or `denied-permission` when `op` is non-blocking and
+/// its deadline (`app.agentControl.dispatchTimeoutMs`, less a margin)
+/// passes first. Past the deadline the server has told the agent `timeout`
+/// and detached the call, so a late approval would run a call the agent
+/// may already have retried. Dropping `asked` withdraws its card.
+///
+/// # Errors
+///
+/// `asked`'s refusal, or `denied-permission` past the deadline.
+pub(super) async fn within(
+    shared: &Shared,
+    op: Op,
+    asked: impl Future<Output = Result<(), Envelope>>,
+) -> Result<(), Envelope> {
+    if op.def().blocking {
+        return asked.await;
+    }
+    let deadline = Duration::from_millis(shared.state.user_config().control.dispatch_timeout_ms);
+    let bound = deadline.saturating_sub(MARGIN.min(deadline / 10));
+    tokio::time::timeout(bound, asked)
+        .await
+        .unwrap_or_else(|_| Err(Envelope::new(Code::DeniedPermission, UNANSWERED)))
 }
 
 /// Asks the user `kind` about `args`, from `origin`, in `workspace`, and

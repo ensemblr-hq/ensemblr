@@ -32,6 +32,13 @@ const STOP_GRACE: Duration = Duration::from_secs(5);
 /// How long a terminated process group gets to exit before it's killed.
 const TERMINATE_GRACE: Duration = Duration::from_secs(2);
 
+/// The longest line [`Lines`] keeps; the rest of a longer one is skipped.
+const MAX_LINE: usize = 64 * 1024 * 1024;
+
+/// A line buffer bigger than this after a line is let go, not kept for the
+/// next one.
+const KEEP_BUFFER: usize = 1024 * 1024;
+
 /// A Harness's process, in a group of its own, with a writer that owns its
 /// stdin and a reader that keeps the end of its stderr.
 ///
@@ -49,6 +56,9 @@ pub struct HarnessProcess {
     /// Its group's entry on the daemon's ledger, if there is one. Dropped
     /// when the child is reaped, or with the process.
     registration: Option<Registration>,
+    /// The group the process leads, until it is told to end after the
+    /// process is reaped.
+    group: Option<Pid>,
 }
 
 impl Debug for HarnessProcess {
@@ -77,6 +87,11 @@ impl HarnessProcess {
         // Before anything can go wrong: a daemon that dies from here on
         // leaves the group on the ledger for the next one.
         let registration = register(ledger, child.id(), name).await;
+        let group = child
+            .id()
+            .and_then(|pid| i32::try_from(pid).ok())
+            .filter(|&pid| pid > 1)
+            .and_then(Pid::from_raw);
         let stdin = child.stdin.take()?;
         let stdout = child.stdout.take()?;
         let stderr = child.stderr.take()?;
@@ -91,6 +106,7 @@ impl HarnessProcess {
             stdin: Some(lines),
             stderr: tail,
             registration,
+            group,
         };
         Some((process, stdout, weak))
     }
@@ -105,9 +121,17 @@ impl HarnessProcess {
         stdin.send(line).map_err(|_| SessionError::Exited)
     }
 
-    /// Whether the process has already exited.
+    /// Whether the process has already exited. One that has is reaped,
+    /// and what it left running in its group is told to end.
     pub fn has_exited(&mut self) -> bool {
-        !matches!(self.child.try_wait(), Ok(None))
+        match self.child.try_wait() {
+            Ok(None) => false,
+            Ok(Some(_)) => {
+                self.reaped();
+                true
+            }
+            Err(_) => true,
+        }
     }
 
     /// Closes stdin, which ends a Harness that reads it, and reaps the
@@ -125,7 +149,7 @@ impl HarnessProcess {
     /// Terminates the whole group, never the process alone: under a
     /// sandbox or a wrapper the process is not the Harness itself. If the
     /// process hasn't exited once the grace is over, the group is killed;
-    /// if it has, what it left running is its own business, as after
+    /// if it has, what it left running is told to end, as after
     /// [`HarnessProcess::stop`].
     ///
     /// # Errors
@@ -151,16 +175,29 @@ impl HarnessProcess {
     ///
     /// Only while the child isn't reaped: until then its pid, and with it
     /// the group's id, can't belong to anything else. That holds as long as
-    /// nothing else in the daemon reaps children behind tokio's back. Once
-    /// the Harness has exited by itself, what it left running is its own
-    /// business.
+    /// nothing else in the daemon reaps children behind tokio's back.
     fn signal_group(&self, signal: Signal) -> bool {
-        self.child
-            .id()
-            .and_then(|pid| i32::try_from(pid).ok())
-            .filter(|&pid| pid > 1)
-            .and_then(Pid::from_raw)
-            .is_some_and(|group| kill_process_group(group, signal).is_ok())
+        self.child.id().is_some()
+            && self
+                .group
+                .is_some_and(|group| kill_process_group(group, signal).is_ok())
+    }
+
+    /// The child is reaped: its ledger entry goes, and whatever it left
+    /// running in its group (a dev server, a watcher, an MCP server) is
+    /// told to end. POSIX doesn't reuse a pid while a process group with
+    /// that id exists, so the id still names the Harness's own group while
+    /// anything is left in it; an empty group answers `ESRCH`.
+    fn reaped(&mut self) {
+        self.registration = None;
+        let Some(group) = self.group.take() else {
+            return;
+        };
+        if let Err(error) = kill_process_group(group, Signal::TERM)
+            && error != rustix::io::Errno::SRCH
+        {
+            tracing::debug!(%error, program = self.name, "couldn't end what the process left running");
+        }
     }
 
     /// Reaps the child after `wait`, or kills its group and reaps it if it
@@ -172,8 +209,7 @@ impl HarnessProcess {
             self.kill();
             self.child.wait().await
         };
-        // Gone, or at least reaped: the group is nobody's to clean up.
-        self.registration = None;
+        self.reaped();
         status.map_err(SessionError::Wait)
     }
 
@@ -263,37 +299,182 @@ async fn read_stderr(stderr: ChildStderr, tail: Arc<Mutex<String>>, name: &'stat
 }
 
 /// Lines of a pipe, with invalid UTF-8 replaced instead of ending the
-/// stream. Each line keeps its newline.
+/// stream. Each line keeps its newline. A line longer than 64 MiB is
+/// skipped with a warning, so a writer that never ends its line can't use
+/// up the daemon's memory, and a buffer a long line grew is let go after
+/// it.
 #[derive(Debug)]
 pub struct Lines<R> {
     reader: BufReader<R>,
     buffer: Vec<u8>,
+    max_line: usize,
 }
 
 impl<R: AsyncRead + Unpin> Lines<R> {
     /// The lines of `pipe`.
     pub fn new(pipe: R) -> Self {
+        Self::with_max_line(pipe, MAX_LINE)
+    }
+
+    fn with_max_line(pipe: R, max_line: usize) -> Self {
         Self {
             reader: BufReader::new(pipe),
             buffer: Vec::new(),
+            max_line,
         }
     }
 
     /// The next line, or `None` at the end of the stream or on a read
     /// error.
     pub async fn next_line(&mut self) -> Option<String> {
+        if self.buffer.capacity() > KEEP_BUFFER {
+            self.buffer = Vec::new();
+        }
         self.buffer.clear();
-        match self.reader.read_until(b'\n', &mut self.buffer).await {
-            Ok(0) => None,
-            Ok(_) => Some(String::from_utf8_lossy(&self.buffer).into_owned()),
-            Err(error) => {
-                tracing::warn!(%error, "couldn't read from a pipe");
-                None
+        loop {
+            match self.read_line().await {
+                Ok(Read::End) => return None,
+                Ok(Read::Line) => {
+                    return Some(String::from_utf8_lossy(&self.buffer).into_owned());
+                }
+                Ok(Read::TooLong) => {
+                    tracing::warn!(limit = self.max_line, "skipping a line too long to keep");
+                    self.buffer = Vec::new();
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "couldn't read from a pipe");
+                    return None;
+                }
+            }
+        }
+    }
+
+    /// Reads one line into the buffer, at most `max_line` bytes of it: past
+    /// that the rest, up to its newline, is dropped as it arrives.
+    async fn read_line(&mut self) -> std::io::Result<Read> {
+        let mut too_long = false;
+        loop {
+            let available = self.reader.fill_buf().await?;
+            if available.is_empty() {
+                let ended = if too_long || self.buffer.is_empty() {
+                    Read::End
+                } else {
+                    Read::Line
+                };
+                return Ok(ended);
+            }
+            let (taken, ends) = match available.iter().position(|&byte| byte == b'\n') {
+                Some(newline) => (newline + 1, true),
+                None => (available.len(), false),
+            };
+            if !too_long {
+                if self.buffer.len() + taken > self.max_line {
+                    too_long = true;
+                    self.buffer = Vec::new();
+                } else {
+                    // `taken` never passes the end, so `get` always finds it.
+                    self.buffer
+                        .extend_from_slice(available.get(..taken).unwrap_or(available));
+                }
+            }
+            self.reader.consume(taken);
+            if ends {
+                return Ok(if too_long { Read::TooLong } else { Read::Line });
             }
         }
     }
 }
 
+/// What one [`Lines::read_line`] came to.
+enum Read {
+    Line,
+    TooLong,
+    End,
+}
+
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    use rustix::process::{Pid, test_kill_process};
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    use tokio::process::Command;
+
+    use super::{HarnessProcess, KEEP_BUFFER, Lines};
+
+    fn lines_of(data: &[u8], capacity: usize, max_line: usize) -> Lines<&[u8]> {
+        Lines {
+            reader: BufReader::with_capacity(capacity, data),
+            buffer: Vec::new(),
+            max_line,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_line_over_the_cap_is_skipped_and_the_next_one_reads() {
+        let data = [vec![b'x'; 100], b"\nok\nlast".to_vec()].concat();
+        let mut lines = lines_of(&data, 4, 10);
+        assert_eq!(lines.next_line().await.as_deref(), Some("ok\n"));
+        assert_eq!(lines.next_line().await.as_deref(), Some("last"));
+        assert_eq!(lines.next_line().await, None);
+    }
+
+    #[tokio::test]
+    async fn a_line_over_the_cap_at_the_end_ends_the_stream() {
+        let data = vec![b'x'; 100];
+        let mut lines = lines_of(&data, 4, 10);
+        assert_eq!(lines.next_line().await, None);
+    }
+
+    #[tokio::test]
+    async fn the_buffer_a_long_line_grew_is_let_go_after_it() {
+        let data = [vec![b'x'; 2 * KEEP_BUFFER], b"\nok\n".to_vec()].concat();
+        let mut lines = Lines::new(&data[..]);
+        assert_eq!(
+            lines.next_line().await.map(|line| line.len()),
+            Some(2 * KEEP_BUFFER + 1)
+        );
+        assert_eq!(lines.next_line().await.as_deref(), Some("ok\n"));
+        assert!(
+            lines.buffer.capacity() < KEEP_BUFFER,
+            "{}",
+            lines.buffer.capacity()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_clean_stop_ends_what_the_process_left_running_in_its_group() {
+        let child = Command::new("/bin/sh")
+            .arg("-c")
+            .arg("sleep 60 >/dev/null 2>&1 & echo $!")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let (mut process, stdout, _) = HarnessProcess::attach(child, "sh", None).await.unwrap();
+        let mut first = String::new();
+        BufReader::new(stdout).read_line(&mut first).await.unwrap();
+        let left = Pid::from_raw(first.trim().parse().unwrap()).unwrap();
+        assert!(test_kill_process(left).is_ok());
+
+        process.stop().await.unwrap();
+
+        let mut ended = false;
+        for _ in 0..100 {
+            if test_kill_process(left).is_err() {
+                ended = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(ended, "the background sleep still runs");
+    }
 }

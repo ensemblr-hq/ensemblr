@@ -2,6 +2,8 @@
 
 Ensemblr 0.2 ran Plan Mode on Claude Code's own `--permission-mode plan` with a classifier in the app beside it (Ensemblr 0.2 ADR 0044), and AFK refused questions and approved confirmations in the renderer (Ensemblr 0.2 ADR 0060). Ensemblr has three equal Harnesses (ADR 0110), and its daemon owns all behaviour (ADR 0105). Phase 6's daemon answers every permission request a Harness sends by the Workspace's Permission mode, but Claude Code never asks about a read, an MCP tool the user allowed, or a call a user hook lets through. Plan Mode has to fail closed on all three Harnesses, Read only has to run Plan Mode's classifier on every call (ADR 0109), and AFK must never merge.
 
+Update (ADR 0169): Codex also asks the gate through its own `PreToolUse` hook, before the user's Codex rules can run a command unasked, every MCP server's tools ask about every call, and Claude Code's hook blocks a call whose callback fails.
+
 ## Decision
 
 **One pure function judges every tool call.** `ensemblr_policy::gate(moment, call)`, in a new crate with no I/O, answers pass, refuse, or "this is the plan". A refusal carries a code the timeline records and the app words (ADR 0115), and a sentence the model reads. The moment is the Session's modes, the Workspace's Permission mode, the Session's role, the user's trust lists and the compute queue's settings, all read from the daemon's memory. The gate never waits for a person. Its order: Ensemblr's own control tools pass, since the control layer gates them itself; while classifying, the tool's kind, the read-only shell classifier, then the trust list, which only clears a tool nothing else knows; AFK's refusals; the heavy-command check while the queue is served. A call it can't classify while classifying is refused, and so is any call from a Session whose record can't be read. A write under a linked directory is refused in every mode.
@@ -22,9 +24,9 @@ Ensemblr 0.2 ran Plan Mode on Claude Code's own `--permission-mode plan` with a 
 
 ## Consequences
 
-- Claude Code's hook fails open: a callback that errors or times out is treated as `{}`. The daemon answers it synchronously, registers it with a timeout of a day, and denies what a driver can't deliver; writes still meet the gate on `can_use_tool`. What stays open is reads and user-allowed MCP tools after the daemon itself dies, and the Harness dies with it.
+- Claude Code's hook is registered with `onFailure: "block"`, so a callback whose answer it can't use refuses the call; a CLI older than the field drops it and lets the call through (ADR 0169). The daemon answers it synchronously, registers it with a timeout of a day, holds a call at most an hour less, and denies what a driver can't deliver; writes still meet the gate on `can_use_tool`.
 - `hook_callback` is internal to Claude Code's SDK. A recorded fixture and the live test pin its shape.
 - A lexical allowlist rots. Every tightening also adds the read-only forms it nearly broke, because over-blocking is what makes users turn a mode off.
 - The AFK deny list guards against the model's habits. It isn't a boundary: `python -c` can still run `gh`. The control layer's refusals and the delivery loop's text carry the rule too.
-- Codex skips approval for the commands it considers safe, and whether `untrusted` asks before an MCP call is unverified; the live probe settles it, with Codex's own `preToolUse` hooks as the fallback.
+- Codex 0.167 retired `untrusted` in `config.toml` along with its list of safe commands, so every command its rules leave open asks, `ls` included. The app-server still takes the value, and the live test checks that `ls` asks, so a release that drops it fails there first. A command the user's own Codex rules allow never asks; Codex's `PreToolUse` hook brings it to the gate, and every MCP server is set to ask about every call (ADR 0169).
 - Until phase 12 serves the control tools, Codex and Pi submit a plan by ending the turn with it, and the heavy-command refusal stays off, since agents would have no `run_queued` to turn to.

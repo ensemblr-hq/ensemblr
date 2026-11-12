@@ -9,7 +9,7 @@
 
 use concierge_client::{Question, QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply};
 pub(crate) use ensemblr_ui::question::{Confirmed, Draft, Step};
-use ensemblr_ui::question::{Form, Shape, trimmed};
+use ensemblr_ui::question::{Form, Reply, Shape};
 
 /// The prompt for one [`QuestionPrompt`]: `ensemblr_ui::question`'s form,
 /// which Ensemblr's question card steps through too.
@@ -53,18 +53,15 @@ impl Answers for QuestionForm {
 /// The reply `draft` makes to `question`: the labels exactly as Claude
 /// wrote them, and the text and note without the spaces around them.
 fn reply(question: &Question, draft: &Draft) -> QuestionReply {
+    let Reply {
+        picked,
+        other,
+        notes,
+    } = draft.answer(|n| question.options.get(n).map(|option| option.label.clone()));
     QuestionReply {
-        picked: draft
-            .picked()
-            .iter()
-            .filter_map(|&n| question.options.get(n).map(|option| option.label.clone()))
-            .collect(),
-        other: if draft.is_other_chosen() {
-            trimmed(draft.other())
-        } else {
-            None
-        },
-        notes: trimmed(draft.notes()),
+        picked,
+        other,
+        notes,
     }
 }
 

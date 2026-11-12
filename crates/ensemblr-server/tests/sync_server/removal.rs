@@ -573,3 +573,82 @@ fn removals_by_scope_follow_the_same_rules_as_removing_a_task() {
     remove_scopes(&server, &ada, vec![id]).unwrap();
     assert_eq!(pull(&server, &bob, Some(0), &[]).removed, [id]);
 }
+
+/// What `token`'s Machine pulls of the Tasks it shares, having applied
+/// those through `applied`: the shared events' sequences, and how far the
+/// answer reaches.
+fn pull_shared(
+    server: &TestServer,
+    token: &MachineToken,
+    applied: Option<u64>,
+) -> (Vec<u64>, Option<u64>) {
+    let pulled = server
+        .run(server.client().pull(
+            token,
+            &PullRequest {
+                holds: Vec::new(),
+                shared_applied: applied,
+                removed_after: None,
+            },
+        ))
+        .unwrap();
+    let seen = pulled
+        .shared
+        .iter()
+        .map(|item| item.event.sequence)
+        .collect();
+    (seen, pulled.shared_through)
+}
+
+#[test]
+fn a_collaborator_invited_again_gets_what_was_written_while_they_were_removed() {
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let bob = server.machine_token(BOB, machine(3));
+    let bob_id = account_of(&server, &bob);
+    let id = task(40);
+    push(
+        &server,
+        &ada,
+        vec![
+            created(&server, 1, 1, id),
+            invited(&server, (1, 2), id, (bob_id, BOB)),
+        ],
+    );
+    let (seen, through) = pull_shared(&server, &bob, None);
+    assert_eq!(seen, [1, 2]);
+
+    let mut removed = renamed(&server, 1, 3, id);
+    removed.removes = Some(bob_id);
+    push(
+        &server,
+        &ada,
+        vec![
+            removed,
+            renamed(&server, 1, 4, id),
+            renamed(&server, 1, 5, id),
+            renamed(&server, 1, 6, id),
+        ],
+    );
+    // Bob's Machine pulls while removed, and says it applied all it got:
+    // the server moves its cursor past the events it couldn't see.
+    let (seen, through) = pull_shared(&server, &bob, through);
+    assert!(
+        !seen.iter().any(|sequence| *sequence >= 4),
+        "a removed Collaborator sees nothing new: {seen:?}"
+    );
+    let (_, through) = pull_shared(&server, &bob, through);
+
+    push(
+        &server,
+        &ada,
+        vec![invited(&server, (1, 7), id, (bob_id, BOB))],
+    );
+    let (seen, _) = pull_shared(&server, &bob, through);
+    for missed in [4, 5, 6] {
+        assert!(
+            seen.contains(&missed),
+            "event {missed} written while Bob was removed reaches him: {seen:?}"
+        );
+    }
+}

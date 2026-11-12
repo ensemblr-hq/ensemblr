@@ -112,7 +112,8 @@ pub(crate) fn link(site: &str) -> String {
 
 /// Commits `more` (before `[scripts]`) and the default run script `dump`,
 /// which writes `key=` and `API_KEY` (or `none`) to `out`, to the seed's
-/// settings, and pushes them.
+/// settings, and pushes them; the Project's checkout, where a Workspace's
+/// `[infisical]` is read from (ADR 0175), gets the same file.
 pub(crate) fn settings(fixture: &Fixture, more: &str, out: &Path) {
     fixture.write_settings(more);
     let path = fixture.seed.join(".ensemblr/settings.toml");
@@ -123,6 +124,14 @@ pub(crate) fn settings(fixture: &Fixture, more: &str, out: &Path) {
     );
     fs::write(&path, format!("{settings}\n{run}")).unwrap();
     fixture.push_main("link Infisical");
+    in_checkout(fixture, ".ensemblr/settings.toml");
+}
+
+/// Copies the seed's `file` into the Project's checkout.
+pub(crate) fn in_checkout(fixture: &Fixture, file: &str) {
+    let to = fixture.root.join(file);
+    fs::create_dir_all(to.parent().unwrap()).unwrap();
+    fs::copy(fixture.seed.join(file), to).unwrap();
 }
 
 /// Answers a phase 14 request.

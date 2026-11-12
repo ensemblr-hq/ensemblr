@@ -68,10 +68,6 @@ pub const SMALL: Step = Step {
 /// Every step, largest first.
 pub const STEPS: [Step; 7] = [PAGE_TITLE, TITLE, SECTION, HEADING, READING, BODY, SMALL];
 
-/// The weights the ramp uses: regular text, a row's title or a label, and
-/// a heading or a title.
-pub const WEIGHTS: [FontWeight; 3] = [FontWeight::NORMAL, FontWeight::MEDIUM, FontWeight::SEMIBOLD];
-
 /// The ramp's roles on any element.
 pub trait TypeRamp: Styled + Sized {
     /// Sets `step`'s size and line height.

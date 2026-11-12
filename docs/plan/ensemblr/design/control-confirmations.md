@@ -13,8 +13,9 @@ which confirmation a Workspace shows in `model/control.rs`, the words in
 
 An agent wants to do something Ensemblr won't do without the user. The card
 says who asks and for what, why Ensemblr asks, and offers Approve and
-Decline. The daemon holds the confirmation with no timeout, so the card
-stays until the user answers or the agent's call goes away.
+Decline. The card stays until the user answers or the agent's call goes
+away. A call that doesn't block ends just before its `dispatchTimeoutMs`:
+the agent gets `denied-permission` and the card is withdrawn (ADR 0175).
 
 ## Where it shows
 

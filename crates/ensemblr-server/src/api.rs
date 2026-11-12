@@ -46,8 +46,9 @@ use crate::uploads::Uploads;
 /// say otherwise.
 const MAX_BODY: usize = 64 * 1024;
 
-/// The largest body of a question about which blobs are missing, or of a
-/// list of scopes to remove: a few thousand hashes or ids.
+/// The largest body of a question about which blobs are missing, of a list
+/// of scopes to remove, or of a pull: a few thousand hashes or ids, or one
+/// short entry per Machine.
 const MAX_MISSING_BODY: usize = 1024 * 1024;
 
 /// What every handler shares.
@@ -64,6 +65,10 @@ pub(crate) struct Shared {
     pub(crate) hub: Arc<Hub>,
     pub(crate) blobs: BlobFiles,
     pub(crate) uploads: Uploads,
+    /// The event batches each Account has being read and stored, held to
+    /// the same few as its uploads: each holds up to a whole batch in
+    /// memory.
+    pub(crate) batches: Uploads,
     pub(crate) code_key: CodeKey,
 }
 
@@ -175,9 +180,9 @@ pub(crate) fn router(state: AppState) -> Router {
     // A batch of events is far bigger than anything else a Machine posts.
     let events = Router::new()
         .route(EVENTS_PATH, post(events::store_events))
-        .route(PULL_PATH, post(events::pull_events))
         .layer(DefaultBodyLimit::max(MAX_EVENTS_BODY));
     let missing = Router::new()
+        .route(PULL_PATH, post(events::pull_events))
         .route(MISSING_BLOBS_PATH, post(blobs::missing_blobs))
         .route(REMOVALS_PATH, post(tasks::remove_scopes))
         .layer(DefaultBodyLimit::max(MAX_MISSING_BODY));

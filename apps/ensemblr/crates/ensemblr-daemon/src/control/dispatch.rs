@@ -10,8 +10,9 @@
 //! AFK, the Permission mode, the overlays), the write scope, the
 //! reservation, each confirmation (AFK approves a control write and a
 //! settings change at this boundary only; a peer and a frontier model it
-//! has refused already), then the handler. A call dropped while it waits
-//! on the user withdraws its confirmation and refunds its spend; one
+//! has refused already), then the handler. A non-blocking call's
+//! confirmations end with its deadline (ADR 0175). A call dropped while it
+//! waits on the user withdraws its confirmation and refunds its spend; one
 //! dropped while its handler runs keeps the spend, since its effect may
 //! have landed. The conversation ops' own scope rules (a manager's leaves,
 //! a wait's deadlock) are their handlers'.
@@ -107,9 +108,13 @@ async fn dispatch(shared: &Arc<Shared>, origin: &Origin, args: OpArgs) -> Reply 
         return Err(super::bridge::nobody());
     }
     let mut spent = spend::reserve(shared, origin, op)?;
-    for kind in asks {
-        confirm::confirm(shared, origin, workspace, &moment, kind, &args).await?;
-    }
+    let asked = async {
+        for kind in asks {
+            confirm::confirm(shared, origin, workspace, &moment, kind, &args).await?;
+        }
+        Ok::<(), Envelope>(())
+    };
+    confirm::within(shared, op, asked).await?;
     spent.started();
     let reply = Box::pin(super::ops::run(shared, origin, args)).await;
     spent.finish(reply.is_ok());

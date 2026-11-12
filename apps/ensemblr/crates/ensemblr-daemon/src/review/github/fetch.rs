@@ -7,7 +7,7 @@ use std::path::Path;
 use ensemblr_core::BranchName;
 use ensemblr_core::review::CommitId;
 use ensemblr_core::review::merge::MergeMethod;
-use ensemblr_core::review::pr::{Check, GithubThread, PrSnapshot};
+use ensemblr_core::review::pr::{Check, GithubComment, GithubThread, PrSnapshot};
 use ensemblr_protocol::{Failure, ReviewFailure, ReviewGh};
 
 use super::parse;
@@ -30,17 +30,34 @@ const CHECKS_PENDING: i32 = 8;
 /// none at all, or none required on a branch nothing protects.
 const NO_CHECKS: [&str; 2] = ["no checks reported", "no required checks reported"];
 
-/// The review threads, a page at a time.
+/// The review threads, a page at a time. `gh --paginate` follows the
+/// first `pageInfo` its answer holds, and GitHub answers fields in the
+/// order asked, so the threads' own comes before their comments'.
 const THREADS_QUERY: &str =
     "query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       reviewThreads(first: 50, after: $endCursor) {
-        nodes {
-          isResolved isOutdated path line originalLine diffSide
-          comments(first: 50) { nodes { author { login } body url createdAt } }
-        }
         pageInfo { hasNextPage endCursor }
+        nodes {
+          id isResolved isOutdated path line originalLine diffSide
+          comments(first: 50) {
+            pageInfo { hasNextPage endCursor }
+            nodes { author { login } body url createdAt }
+          }
+        }
+      }
+    }
+  }
+}";
+
+/// A thread's comments past the page [`THREADS_QUERY`] gave it.
+const THREAD_COMMENTS_QUERY: &str = "query($id: ID!, $endCursor: String) {
+  node(id: $id) {
+    ... on PullRequestReviewThread {
+      comments(first: 100, after: $endCursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { author { login } body url createdAt }
       }
     }
   }
@@ -219,7 +236,41 @@ pub(in crate::review) async fn threads(
     ];
     let ran = run::gh(config, None, args, ReviewGh::ApiGraphql).await?;
     let json = output(ran, ReviewGh::ApiGraphql)?;
-    read(parse::threads(&json), ReviewGh::ApiGraphql)
+    let (mut threads, more) = read(parse::threads(&json), ReviewGh::ApiGraphql)?;
+    for rest in more {
+        let comments = thread_comments(config, &rest).await?;
+        if let Some(thread) = threads.get_mut(rest.at) {
+            thread.comments.extend(comments);
+        }
+    }
+    Ok(threads)
+}
+
+/// The comments of `rest`'s thread after its first page, every page of
+/// them.
+async fn thread_comments(
+    config: &Config,
+    rest: &parse::MoreComments,
+) -> Result<Vec<GithubComment>, Failure> {
+    let query = format!("query={THREAD_COMMENTS_QUERY}");
+    let (id, after) = (
+        format!("id={}", rest.id),
+        format!("endCursor={}", rest.after),
+    );
+    let args = [
+        "api",
+        "graphql",
+        "--paginate",
+        "-f",
+        &query,
+        "-f",
+        &id,
+        "-f",
+        &after,
+    ];
+    let ran = run::gh(config, None, args, ReviewGh::ApiGraphql).await?;
+    let json = output(ran, ReviewGh::ApiGraphql)?;
+    read(parse::thread_comments(&json), ReviewGh::ApiGraphql)
 }
 
 /// The deployment preview's link for `head`, if one succeeded.
@@ -304,8 +355,11 @@ pub(in crate::review) async fn pr_edit_base(
 
 #[cfg(test)]
 mod tests {
+    use super::Repo;
     use super::{failure, retry_after};
+    use crate::config::Config;
     use crate::review::run::Ran;
+    use ensemblr_core::paths::Places;
     use ensemblr_protocol::{Failure, ReviewFailure, ReviewGh};
 
     fn failed(stderr: &str) -> Failure {
@@ -346,6 +400,54 @@ mod tests {
                 status: Some(1)
             })
         );
+    }
+
+    /// A `gh` with one pull request of two threads, the second with 52
+    /// comments: 50 on the threads' page, the rest on two pages of its
+    /// node, given only from the cursor its first page ended at.
+    const PAGED_GH: &str = r#"#!/bin/sh
+case "$*" in
+*"id=PRRT_b"*"endCursor=QzUw"*)
+    printf '%s' '{"data":{"node":{"comments":{"pageInfo":{"hasNextPage":true,"endCursor":"QzUx"},"nodes":[{"body":"51"}]}}}}'
+    printf '%s' '{"data":{"node":{"comments":{"pageInfo":{"hasNextPage":false,"endCursor":"QzUy"},"nodes":[{"body":"52"}]}}}}'
+    ;;
+*"number=7"*)
+    printf '%s' '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":"VDI"},"nodes":[{"id":"PRRT_a","comments":{"pageInfo":{"hasNextPage":false,"endCursor":"QzE"},"nodes":[{"body":"a"}]}},{"id":"PRRT_b","comments":{"pageInfo":{"hasNextPage":true,"endCursor":"QzUw"},"nodes":[{"body":"50"}]}}]}}}}}'
+    ;;
+*) exit 1 ;;
+esac
+"#;
+
+    #[tokio::test]
+    async fn a_threads_comments_past_its_first_page_are_fetched_too() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let temp = tempfile::tempdir().unwrap();
+        let gh = temp.path().join("gh");
+        std::fs::write(&gh, PAGED_GH).unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let config = Config {
+            gh,
+            ..Config::new(Places::under(&temp.path().join("dirs")))
+        };
+        let repo = Repo {
+            owner: "octocat".to_owned(),
+            name: "demo".to_owned(),
+            url: "https://github.com/octocat/demo".to_owned(),
+            methods: Vec::new(),
+        };
+
+        let threads = super::threads(&config, &repo, 7).await.unwrap();
+
+        let bodies = |at: usize| {
+            threads[at]
+                .comments
+                .iter()
+                .map(|comment| comment.body.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(bodies(0), ["a"]);
+        assert_eq!(bodies(1), ["50", "51", "52"]);
     }
 
     #[test]

@@ -258,6 +258,35 @@ async fn a_frontier_model_asks_once_per_workspace() {
 }
 
 #[tokio::test]
+async fn a_confirmation_nobody_answers_ends_with_the_calls_deadline() {
+    let fixture = Fixture::new().await;
+    fixture.mode(PermissionMode::ApprovalRequired);
+    let mut config = fixture.shared.state.user_config();
+    config.control.dispatch_timeout_ms = 50;
+    fixture.shared.state.set_user_config(config);
+    let origin = fixture.root(SessionModes::OFF);
+
+    let asked = call(
+        &fixture.shared,
+        &origin,
+        Op::SetWorkspaceStatus,
+        json!({"status": "done"}),
+    );
+    let reply = tokio::time::timeout(Duration::from_secs(5), asked)
+        .await
+        .expect("the confirmation outlived the call's deadline")
+        .unwrap();
+
+    assert_eq!(code(&reply), Some(Code::DeniedPermission), "{reply:?}");
+    assert_eq!(
+        feed::pending(&fixture.shared),
+        Vec::<PendingConfirmation>::new(),
+        "a late approval has no card to run"
+    );
+    assert_eq!(column(&fixture), BoardColumn::InProgress);
+}
+
+#[tokio::test]
 async fn a_caller_that_hangs_up_withdraws_its_question_and_spends_nothing() {
     let fixture = Fixture::new().await;
     fixture.mode(PermissionMode::ApprovalRequired);

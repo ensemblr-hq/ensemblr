@@ -5,9 +5,11 @@
 //! Machine signed out with the CLI hears of it. A Machine signed out
 //! through the API hears at once, through the hub. A socket that leaves
 //! two pings in a row unanswered is closed, and so is one that sends a
-//! message over 4 KiB.
+//! message over 4 KiB, one that takes a push interval to take a message,
+//! and one the hub dropped: too far behind, or past its Machine's cap.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -18,8 +20,8 @@ use axum::extract::ws::{
 use axum::response::{IntoResponse, Response};
 use ensemblr_base::MachineId;
 use ensemblr_sync::wire::Push;
-use tokio::sync::mpsc::UnboundedReceiver;
-use tokio::time::{Instant, MissedTickBehavior, interval_at};
+use tokio::sync::mpsc::Receiver;
+use tokio::time::{Instant, MissedTickBehavior, interval_at, timeout};
 
 use super::extract::Authenticated;
 use super::{ApiError, AppState};
@@ -69,6 +71,9 @@ enum End {
     Stopping,
     /// The Machine answered none of the last pings.
     Silent,
+    /// The hub let go of it: it fell too far behind, or its Machine opened
+    /// too many.
+    Dropped,
     /// The Machine closed it, or it broke.
     Gone,
 }
@@ -80,7 +85,7 @@ async fn run(
     state: AppState,
     machine: MachineId,
     token_hash: Hash,
-    joined: (u64, UnboundedReceiver<Command>),
+    joined: (u64, Receiver<Command>),
 ) {
     let hub = Arc::clone(&state.0.hub);
     let (id, mut commands) = joined;
@@ -100,11 +105,11 @@ async fn run(
             command = commands.recv() => match command {
                 Some(Command::SignedOut) => break End::SignedOut,
                 Some(Command::Push(text)) => {
-                    if socket.send(Message::Text(text.as_ref().into())).await.is_err() {
+                    if !send(&mut socket, Message::Text(text.as_ref().into()), period).await {
                         break End::Gone;
                     }
                 }
-                None => break End::Gone,
+                None => break End::Dropped,
             },
             _ = ticks.tick() => {
                 let signed_in = state
@@ -117,7 +122,7 @@ async fn run(
                 if unanswered >= MAX_UNANSWERED_PINGS {
                     break End::Silent;
                 }
-                if socket.send(Message::Ping(Bytes::new())).await.is_err() {
+                if !send(&mut socket, Message::Ping(Bytes::new()), period).await {
                     break End::Gone;
                 }
                 unanswered += 1;
@@ -134,27 +139,41 @@ async fn run(
     hub.leave(machine, id);
     match end {
         End::SignedOut => {
-            if let Ok(text) = serde_json::to_string(&Push::SignedOut) {
-                let _ = socket.send(Message::Text(text.into())).await;
+            if let Ok(text) = serde_json::to_string(&Push::SignedOut)
+                && send(&mut socket, Message::Text(text.into()), period).await
+            {
+                close(socket, (close_code::NORMAL, "signed out"), period).await;
             }
-            close(socket, close_code::NORMAL, "signed out").await;
         }
-        End::Stopping => close(socket, close_code::AWAY, "the server is stopping").await,
+        End::Stopping => {
+            close(socket, (close_code::AWAY, "the server is stopping"), period).await;
+        }
         End::Silent => {
             tracing::debug!(%machine, "a push socket answered no pings");
-            close(socket, close_code::POLICY, "no answer to pings").await;
+            close(socket, (close_code::POLICY, "no answer to pings"), period).await;
+        }
+        End::Dropped => {
+            tracing::debug!(%machine, "the hub dropped a push socket");
+            close(socket, (close_code::POLICY, "too far behind"), period).await;
         }
         End::Gone => {}
     }
     tracing::debug!(%machine, "a push socket closed");
 }
 
-/// Closes `socket` with `code`, ignoring a socket that is already gone.
-async fn close(mut socket: WebSocket, code: u16, reason: &'static str) {
-    let _ = socket
-        .send(Message::Close(Some(CloseFrame {
-            code,
-            reason: reason.into(),
-        })))
-        .await;
+/// Sends `message` down `socket`, and says whether it went within `limit`.
+/// A send waits for the Machine to take it, and one that stopped reading
+/// would hold the socket's loop, its pings included, for good.
+async fn send(socket: &mut WebSocket, message: Message, limit: Duration) -> bool {
+    matches!(timeout(limit, socket.send(message)).await, Ok(Ok(())))
+}
+
+/// Closes `socket` with `code` and its reason, ignoring a socket that is
+/// already gone or doesn't take the frame within `limit`.
+async fn close(mut socket: WebSocket, (code, reason): (u16, &'static str), limit: Duration) {
+    let frame = Message::Close(Some(CloseFrame {
+        code,
+        reason: reason.into(),
+    }));
+    send(&mut socket, frame, limit).await;
 }

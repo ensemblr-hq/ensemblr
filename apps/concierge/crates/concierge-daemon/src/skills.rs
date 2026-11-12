@@ -6,9 +6,9 @@
 //! can't change it.
 
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write as _};
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::fs;
+use std::io;
+use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -23,6 +23,7 @@ use tokio::sync::Mutex;
 
 use crate::registry::{Registry, Shared, internal};
 use crate::remembered;
+use crate::replace::write_replacing;
 
 /// The plugin's manifest, which names it `concierge`, so Claude Code shows
 /// its Skills as `concierge:<name>`.
@@ -155,23 +156,7 @@ fn write_if_changed(path: &Path, text: &str) -> io::Result<()> {
     if is_file && fs::read(path).is_ok_and(|held| held == text.as_bytes()) {
         return Ok(());
     }
-    let directory = path.parent().unwrap_or(path);
-    let temporary = directory.join(format!(".written.{}", uuid::Uuid::new_v4().simple()));
-    let written = (|| {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temporary)?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
-        fs::rename(&temporary, path)
-    })();
-    if written.is_err() {
-        // Nothing to do if it isn't there.
-        let _ = fs::remove_file(&temporary);
-    }
-    written
+    write_replacing(path, text.as_bytes(), 0o600)
 }
 
 /// Makes `directory`, private to the user, if it isn't there.

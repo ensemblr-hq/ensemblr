@@ -18,18 +18,10 @@ use crate::shared::Shared;
 use crate::workspaces;
 
 /// The settings file of the worktree at `worktree`: defaults when it has
-/// none, or when it can't be read.
+/// none, or when it can't be read, isn't a regular file or is too big.
 pub(crate) fn read(worktree: &Path) -> Parsed {
-    let path = worktree.join(settings::FILE);
-    match std::fs::read_to_string(&path) {
-        Ok(text) => settings::parse(&text),
-        Err(error) => {
-            if error.kind() != io::ErrorKind::NotFound {
-                tracing::warn!(%error, path = %path.display(), "couldn't read the settings");
-            }
-            Parsed::default()
-        }
-    }
+    files::read_small_text(&worktree.join(settings::FILE), files::SMALL_FILE_MAX)
+        .map_or_else(Parsed::default, |text| settings::parse(&text))
 }
 
 /// What the layers of one Project's worktree are built from, owned, so the
@@ -108,12 +100,17 @@ pub(crate) async fn write_scripts(
     .await
 }
 
-/// `WriteInfisical`.
+/// `WriteInfisical`: only the app and the CLI send it, so the project it
+/// links is one the user chose, and is kept as approved for the
+/// Workspace's Project before the file is written (ADR 0175).
 pub(crate) async fn write_infisical(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     infisical: Option<&Infisical>,
 ) -> Result<Response, Failure> {
+    if let Some(link) = infisical {
+        crate::integrations::infisical::approve(shared, workspace, link)?;
+    }
     write(shared, workspace, |original| {
         settings::edit_infisical(original, infisical)
     })
@@ -146,8 +143,20 @@ async fn write(
         entry.place.path.clone()
     };
     let path = worktree.join(settings::FILE);
-    let original = match tokio::fs::read_to_string(&path).await {
-        Ok(text) => Some(text),
+    let reading = path.clone();
+    let read =
+        tokio::task::spawn_blocking(move || files::read_small(&reading, files::SMALL_FILE_MAX))
+            .await
+            .map_err(|error| {
+                tracing::warn!(%error, "lost the settings read");
+                Failure::Internal
+            })?;
+    let original = match read {
+        Ok(Some(bytes)) => Some(
+            String::from_utf8(bytes)
+                .map_err(|_| Failure::SettingsUnparseable { path: path.clone() })?,
+        ),
+        Ok(None) => return Err(Failure::SettingsUnparseable { path }),
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => {
             tracing::warn!(%error, path = %path.display(), "couldn't read the settings");
@@ -166,4 +175,42 @@ async fn write(
     }
     workspaces::reread_settings(shared, workspace);
     workspaces::answer(shared, workspace, Vec::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use ensemblr_core::settings::{FILE, Parsed};
+
+    use super::read;
+    use crate::files::SMALL_FILE_MAX;
+
+    fn worktree_with(text: &str) -> tempfile::TempDir {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(temp.path().join(".ensemblr")).unwrap();
+        fs::write(temp.path().join(FILE), text).unwrap();
+        temp
+    }
+
+    #[test]
+    fn the_settings_are_read_when_small() {
+        let worktree = worktree_with("[scripts]\nsetup = \"just setup\"\n");
+
+        let parsed = read(worktree.path());
+
+        assert_eq!(parsed.settings.scripts.setup.as_deref(), Some("just setup"));
+    }
+
+    #[test]
+    fn settings_over_the_limit_or_on_a_device_are_the_defaults() {
+        let padding = "#".repeat(usize::try_from(SMALL_FILE_MAX).unwrap());
+        let big = worktree_with(&format!("[scripts]\nsetup = \"just setup\"\n{padding}\n"));
+        let device = tempfile::tempdir().unwrap();
+        fs::create_dir_all(device.path().join(".ensemblr")).unwrap();
+        std::os::unix::fs::symlink("/dev/zero", device.path().join(FILE)).unwrap();
+
+        assert_eq!(read(big.path()), Parsed::default());
+        assert_eq!(read(device.path()), Parsed::default());
+    }
 }

@@ -166,6 +166,15 @@ fn flush(shared: &Shared) {
         }
         true
     });
+    // A follower whose client was slow is tried again the next frame, so it
+    // hears the last change even if no other follows.
+    if inner
+        .followers
+        .iter()
+        .any(|follower| follower.status || follower.workspaces)
+    {
+        plan(inner);
+    }
 }
 
 /// Every Workspace's view: the lease's, with the record of each that has
@@ -190,4 +199,61 @@ pub(crate) fn views(shared: &Shared) -> Vec<WorkspaceSyncView> {
         }
     }
     views
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use ensemblr_core::paths::Places;
+    use ensemblr_protocol::{RequestId, ServerFrame, SyncUpdate, Update};
+    use tokio::sync::mpsc;
+    use tokio::time::timeout;
+
+    use crate::config::Config;
+    use crate::outbox::{ConnectionId, Outbox, Subscriber};
+    use crate::shared::Shared;
+
+    #[tokio::test]
+    async fn a_follower_whose_client_was_behind_hears_the_last_change_once_it_catches_up() {
+        let top = tempfile::tempdir().unwrap();
+        let shared = Shared::open(Config {
+            harnesses: false,
+            ..Config::new(Places::under(&top.path().join("dirs")))
+        })
+        .unwrap();
+        let (frames, mut sent) = mpsc::channel(1);
+        let blocking = ServerFrame::Update {
+            subscription: RequestId(9),
+            update: Update::HarnessesChanged {
+                harnesses: Vec::new(),
+            },
+        };
+        frames.try_send(blocking).unwrap();
+        let subscriber = Subscriber::new(RequestId(4), Outbox::new(ConnectionId(1), frames));
+        let _opened = super::subscribe(&shared, subscriber);
+
+        super::status_changed(&shared);
+        tokio::time::sleep(crate::hub::FRAME * 3).await;
+        assert!(
+            sent.try_recv().is_ok(),
+            "the frame that filled the queue is read"
+        );
+
+        let frame = timeout(Duration::from_secs(5), sent.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(
+                frame,
+                ServerFrame::Update {
+                    update: Update::Sync(SyncUpdate::StatusChanged { .. }),
+                    ..
+                }
+            ),
+            "{frame:?}"
+        );
+        shared.close();
+    }
 }

@@ -4,13 +4,15 @@
 use std::collections::HashMap;
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{FromRequest as _, Request, State};
+use ensemblr_base::{AccountId, MachineId};
 use ensemblr_event::Hlc;
 use ensemblr_sync::wire::{
-    ErrorKind, EventBatch, EventsStored, MAX_BATCH_BLOBS, MAX_CLOCK_AHEAD, MAX_EVENT_BLOBS,
+    App, ErrorKind, EventBatch, EventsStored, MAX_BATCH_BLOBS, MAX_CLOCK_AHEAD, MAX_EVENT_BLOBS,
     MAX_KEY_BYTES, MAX_PULL_EVENTS, MAX_SEALED_KEY_BYTES, MAX_SEALED_KEYS, PullRequest, Pulled,
     Push, WireEvent,
 };
+use uuid::Uuid;
 
 use super::extract::{Authenticated, JsonBody};
 use super::{ApiError, AppState};
@@ -22,20 +24,30 @@ use crate::store::{Stored, is_payload};
 const PULL_BYTES: usize = 8 * 1024 * 1024;
 
 /// `POST /v1/events`: stores a batch of the asking Machine's own events.
+/// The body is read only once the Account has room among its batches, so
+/// many at once can't hold many batches in memory.
 pub(super) async fn store_events(
     State(state): State<AppState>,
     signed_in: Authenticated,
-    JsonBody(batch): JsonBody<EventBatch>,
+    request: Request,
 ) -> Result<Json<EventsStored>, ApiError> {
     let machine = signed_in.owner.machine;
     let account = signed_in.owner.account.id;
     let app = signed_in.owner.app;
+    let _batch = state
+        .0
+        .batches
+        .start(account)
+        .await
+        .map_err(|error| ApiError::internal(&error))?;
+    let JsonBody(batch) = JsonBody::<EventBatch>::from_request(request, &state).await?;
     check_events(&batch.events, &signed_in, state.now())?;
     let events = batch.events;
     let count = events.len();
     let now = state.now();
+    let limit = state.0.config.limits.account.as_u64();
     let stored = state
-        .store(move |store| store.store_events((account, machine, app), &events, now))
+        .store(move |store| store.store_events((account, machine, app), &events, (now, limit)))
         .await?;
     match stored {
         Stored::Held {
@@ -56,35 +68,7 @@ pub(super) async fn store_events(
                     .await?;
             }
             if added > 0 {
-                let recipients = state
-                    .store(move |store| {
-                        let mut machines: std::collections::HashSet<_> = store
-                            .other_machines(account, machine, app)?
-                            .into_iter()
-                            .collect();
-                        for task in tasks {
-                            machines.extend(store.task_machines(task, machine, app)?);
-                        }
-                        for target in changed {
-                            if target != account {
-                                machines.extend(
-                                    store
-                                        .machines_of(target)?
-                                        .into_iter()
-                                        .filter(|machine| machine.app == app)
-                                        .map(|machine| machine.id),
-                                );
-                            }
-                        }
-                        Ok(machines.into_iter().collect::<Vec<_>>())
-                    })
-                    .await;
-                match recipients {
-                    Ok(machines) => state.0.hub.push(&machines, &Push::Events),
-                    Err(error) => {
-                        tracing::warn!(?error, "couldn't notify shared Task Accounts");
-                    }
-                }
+                notify_recipients(&state, (account, machine, app), tasks, changed).await;
             }
             Ok(Json(EventsStored { held }))
         }
@@ -98,6 +82,15 @@ pub(super) async fn store_events(
                 ),
             ))
         }
+        Stored::Full { used } => {
+            tracing::info!(%machine, used, limit, "an Account's events reached its limit");
+            Err(ApiError::new(
+                ErrorKind::AccountFull,
+                format!(
+                    "storing these events would take this Account over its limit of {limit} bytes"
+                ),
+            ))
+        }
         Stored::Gap { expected, got } => Err(ApiError::new(
             ErrorKind::EventGap,
             format!(
@@ -105,6 +98,46 @@ pub(super) async fn store_events(
                  {got}: send from {expected}"
             ),
         )),
+    }
+}
+
+/// Tells every Machine that should hear of newly stored events: the
+/// Account's other Machines of `app`, those sharing one of `tasks`, and
+/// those of each Account in `changed`.
+async fn notify_recipients(
+    state: &AppState,
+    (account, machine, app): (AccountId, MachineId, App),
+    tasks: Vec<Uuid>,
+    changed: Vec<AccountId>,
+) {
+    let recipients = state
+        .store(move |store| {
+            let mut machines: std::collections::HashSet<_> = store
+                .other_machines(account, machine, app)?
+                .into_iter()
+                .collect();
+            for task in tasks {
+                machines.extend(store.task_machines(task, machine, app)?);
+            }
+            for target in changed {
+                if target != account {
+                    machines.extend(
+                        store
+                            .machines_of(target)?
+                            .into_iter()
+                            .filter(|machine| machine.app == app)
+                            .map(|machine| machine.id),
+                    );
+                }
+            }
+            Ok(machines.into_iter().collect::<Vec<_>>())
+        })
+        .await;
+    match recipients {
+        Ok(machines) => state.0.hub.push(&machines, &Push::Events),
+        Err(error) => {
+            tracing::warn!(?error, "couldn't notify shared Task Accounts");
+        }
     }
 }
 

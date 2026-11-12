@@ -286,21 +286,48 @@ fn key(lang: &str, code: &str, generation: u64) -> u64 {
 
 /// The worker: highlights each queued block and says it did.
 async fn work(shared: Arc<Shared>, mut queue: UnboundedReceiver<Job>, filled: UnboundedSender<()>) {
-    while let Some(job) = queue.recv().await {
-        let mut highlighter = SyntaxHighlighter::new(&job.lang);
-        let rope = Rope::from_str(&job.code);
-        highlighter.update(None, &rope, None);
-        let styles: Styles = highlighter
-            .styles(&(0..job.code.len()), job.theme.as_ref())
-            .into_iter()
-            .map(|(range, style)| (range, readable::on(style, job.surface)))
-            .collect();
-        shared.fill(job.key, styles);
-        shared.highlighted.fetch_add(1, Ordering::Relaxed);
-        if filled.send(()).is_err() {
-            return;
+    while let Some(first) = queue.recv().await {
+        let mut jobs = vec![first];
+        while let Ok(job) = queue.try_recv() {
+            jobs.push(job);
+        }
+        for job in latest(jobs, &shared) {
+            let mut highlighter = SyntaxHighlighter::new(&job.lang);
+            let rope = Rope::from_str(&job.code);
+            highlighter.update(None, &rope, None);
+            let styles: Styles = highlighter
+                .styles(&(0..job.code.len()), job.theme.as_ref())
+                .into_iter()
+                .map(|(range, style)| (range, readable::on(style, job.surface)))
+                .collect();
+            shared.fill(job.key, styles);
+            shared.highlighted.fetch_add(1, Ordering::Relaxed);
+            if filled.send(()).is_err() {
+                return;
+            }
         }
     }
+}
+
+/// The queued jobs worth running, in order. A streaming block asks again
+/// with longer code at every delta, so a job whose code a later job in the
+/// same language goes on from is a version already gone: it is skipped and
+/// leaves `queued`, and a block still showing it queues it again.
+fn latest(jobs: Vec<Job>, shared: &Shared) -> Vec<Job> {
+    let mut kept: Vec<Job> = Vec::with_capacity(jobs.len());
+    for job in jobs {
+        let (stale, live): (Vec<Job>, Vec<Job>) = kept.into_iter().partition(|earlier| {
+            earlier.lang == job.lang && job.code.starts_with(earlier.code.as_str())
+        });
+        let mut queued = lock(&shared.queued);
+        for earlier in &stale {
+            queued.remove(&earlier.key);
+        }
+        drop(queued);
+        kept = live;
+        kept.push(job);
+    }
+    kept
 }
 
 /// Installs the highlighter again after fills, once for all those that
@@ -310,10 +337,18 @@ async fn refill(mut filled: UnboundedReceiver<()>, cx: &mut gpui::AsyncApp) {
         while filled.try_recv().is_ok() {}
         cx.update(|cx| {
             HighlightCache::reinstall(cx);
-            // A view that isn't cached draws again and finds its code; a
-            // cached one observes this global.
-            cx.refresh_windows();
+            wake_windows(cx);
         });
+    }
+}
+
+/// Asks every window for a frame by notifying its root view, which draws
+/// again only the views that read the reinstalled highlighter. Never
+/// `refresh_windows`: under gpui-fast that rebuilds every view of every
+/// window, cached or not, for a single fill.
+fn wake_windows(cx: &mut App) {
+    for window in cx.windows() {
+        let _closed = window.update(cx, |root, _, cx| cx.notify(root.entity_id()));
     }
 }
 

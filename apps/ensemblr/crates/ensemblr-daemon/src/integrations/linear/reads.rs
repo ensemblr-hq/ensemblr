@@ -22,7 +22,7 @@ use serde_json::{Map, Value, json};
 
 use super::accounts::{self, Row};
 use super::problem::Problem;
-use super::{cache, call, sync};
+use super::{cache, call, comments, sync};
 use crate::integrations::feed;
 use crate::shared::Shared;
 
@@ -196,6 +196,7 @@ pub(super) async fn fetch_detail(
     let found: IssueDetail =
         call::run(shared, account, queries::ISSUE_DETAIL, json!({"id": issue})).await?;
     let found = found.issue.ok_or(Problem::NotFound)?;
+    let found = comments::complete(shared, account, found).await;
     if let Err(error) = cache::upsert(shared, account, std::slice::from_ref(&found), 0, false) {
         tracing::debug!(%error, "couldn't keep a Linear issue's detail");
     }
@@ -496,6 +497,7 @@ pub(super) async fn write(
         .issue
         .filter(|_| updated.issue_update.success)
         .ok_or(Problem::Invalid)?;
+    let updated = comments::complete(shared, account, updated).await;
     if cache::upsert(shared, account, std::slice::from_ref(&updated), 0, true).unwrap_or(true) {
         crate::integrations::trackers::changed(shared);
     }

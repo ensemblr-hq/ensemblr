@@ -28,3 +28,5 @@ Archiving a Workspace removes its worktree once its work is kept (Ensemblr 0.2 A
 - An agent working in a Workspace when it is archived loses the turn it was in. Its conversation stays and resumes after a restore.
 - The app has to show `Archiving`, `Restoring`, `Deleting`, `Creating` and `Missing` and keep the user out of a Workspace that isn't Ready; ADR 0155 covers that.
 - A Workspace left like `short-names` by an older build becomes `Missing` at the next daemon start, and archives or restores from there. The archive folder the failed attempt kept stays where it was, unrecorded.
+
+Update (ADR 0173): archiving takes the snapshot even when it deletes the branch, so a Missing Workspace records the ref an earlier attempt left whether or not the branch goes, and restore recreates a deleted branch from the snapshot's parent.

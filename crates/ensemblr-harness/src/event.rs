@@ -33,8 +33,8 @@ pub use content::{ContentBlock, IMAGE_NOTE, Message, UserContent, image_note, re
 pub use partial::{Delta, MessageDelta, StreamEvent};
 
 /// How long a Harness waits for the answer to an [`Event::ToolGate`]
-/// before it gives up. Claude Code then lets the call through, so the
-/// gate must answer every one well before.
+/// before it gives up. Codex then lets the call through, so the gate must
+/// answer every one well before; Claude Code blocks it (ADR 0169).
 pub const TOOL_GATE_TIMEOUT: Duration = Duration::from_hours(24);
 
 /// How long the daemon may hold an [`Event::ToolGate`] for the user: an

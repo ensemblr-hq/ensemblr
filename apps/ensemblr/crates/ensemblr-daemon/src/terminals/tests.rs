@@ -144,6 +144,19 @@ async fn a_worktrees_login_path_is_asked_for_once() {
 }
 
 #[tokio::test]
+async fn a_forgotten_worktrees_login_path_is_asked_for_again() {
+    let root = tempfile::tempdir().unwrap();
+    let (shell, counted) = counting_shell(root.path());
+    let paths = LoginPaths::default();
+
+    drop(paths.get(&shell, root.path()).await);
+    paths.forget(root.path());
+    drop(paths.get(&shell, root.path()).await);
+
+    assert_eq!(runs(&counted), 2);
+}
+
+#[tokio::test]
 async fn a_heavy_script_holds_a_slot_of_the_compute_queue_and_nothing_else_does() {
     let top = tempfile::tempdir().unwrap();
     let shared = crate::shared::Shared::open(crate::config::Config {

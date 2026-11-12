@@ -302,6 +302,59 @@ async fn a_new_account_shows_its_recovery_key_once_and_another_machine_needs_it(
     third.stop().await;
 }
 
+/// Runs `concierge account unlock ACCOUNT` against `harness` with `input`
+/// on stdin.
+async fn unlock_with_stdin(harness: &Harness, account: &str, input: &str) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_concierge"))
+        .arg("--socket")
+        .arg(harness.socket())
+        .args(["account", "unlock", account])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(input.as_bytes()).await.unwrap();
+    drop(stdin);
+    timeout(PATIENCE, child.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unlock_reads_the_recovery_key_piped_on_stdin() {
+    let server = Server::start().await;
+    let first = Harness::start("");
+    let second = Harness::start("");
+    let made = server.sign_in(&first, ADA).await;
+    let recovery_key = recovery_key_in(&text(&made.stdout));
+    let locked = server.sign_in(&second, ADA).await;
+    assert!(locked.status.success(), "{locked:?}");
+
+    let empty = unlock_with_stdin(&second, ADA, "").await;
+    assert!(!empty.status.success(), "{empty:?}");
+    assert!(
+        text(&empty.stderr).contains("no Recovery key given"),
+        "{empty:?}"
+    );
+
+    let unlocked = unlock_with_stdin(&second, ADA, &format!("{recovery_key}\n")).await;
+
+    assert!(unlocked.status.success(), "{unlocked:?}");
+    assert!(text(&unlocked.stdout).contains("Unlocked"), "{unlocked:?}");
+    assert!(
+        !text(&unlocked.stderr).contains(&recovery_key),
+        "{unlocked:?}"
+    );
+    let shown = text(&second.concierge(&["account"]).await.stdout);
+    assert!(!shown.contains("Recovery key"), "{shown}");
+    first.stop().await;
+    second.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_recovery_key_is_shown_once() {
     let server = Server::start().await;

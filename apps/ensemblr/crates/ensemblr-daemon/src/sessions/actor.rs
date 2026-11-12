@@ -835,6 +835,7 @@ impl Publisher {
             turn: self.turn,
         };
         conversation::turn(&self.shared, self.id, false);
+        self.feed.release_tail();
         self.shared.sessions.ended(self.id, position, &self.shared);
     }
 }

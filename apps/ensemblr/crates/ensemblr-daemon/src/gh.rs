@@ -174,12 +174,22 @@ pub(crate) type CloneLog<'a> = &'a (dyn Fn(CloneLine) + Sync);
 /// `gh repo clone <repository> <destination> -- --progress`, each line it
 /// and git print handed to `log` as it comes: the command first, then
 /// git's progress, which it prints without a terminal only when asked.
+///
+/// # Errors
+///
+/// `InvalidRequest` for a `repository` with a leading dash, which `gh`
+/// would read as an option; `gh`'s own failures.
 pub(crate) async fn repo_clone(
     config: &Config,
     repository: &str,
     destination: &Path,
     log: CloneLog<'_>,
 ) -> Result<(), Failure> {
+    if repository.starts_with('-') {
+        return Err(Failure::InvalidRequest {
+            field: "repository".to_owned(),
+        });
+    }
     log(progress::line(
         &format!(
             "gh repo clone {repository} {} -- --progress",
@@ -431,6 +441,33 @@ printf "Cloning into '%s'...\nReceiving objects:  50%%\rReceiving objects: 100%%
 printf 'fatal: early EOF\n' >&2
 exit 3
 "#;
+
+    #[tokio::test]
+    async fn a_repository_with_a_leading_dash_is_never_handed_to_gh() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = dir.path().join("gh");
+        std::fs::write(&gh, FAILING_GH).unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = Config::new(Places::under(dir.path()));
+        config.gh = gh;
+        let lines = Mutex::new(Vec::new());
+
+        let cloned = repo_clone(
+            &config,
+            "--upstream-remote-name=x/repo",
+            &dir.path().join("demo"),
+            &|line| lines.lock().unwrap().push(line),
+        )
+        .await;
+
+        assert_eq!(
+            cloned,
+            Err(Failure::InvalidRequest {
+                field: "repository".to_owned()
+            })
+        );
+        assert_eq!(lines.into_inner().unwrap().len(), 0, "gh never ran");
+    }
 
     #[tokio::test]
     async fn a_clone_hands_over_its_log_line_by_line() {

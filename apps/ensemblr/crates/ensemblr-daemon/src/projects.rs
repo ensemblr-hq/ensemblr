@@ -137,10 +137,6 @@ pub(crate) async fn clone(
     let invalid = || Failure::InvalidRequest {
         field: "repository".to_owned(),
     };
-    // `gh` would read a leading dash as an option.
-    if repository.starts_with('-') {
-        return Err(invalid());
-    }
     let name = repository
         .trim_end_matches('/')
         .rsplit(['/', ':'])

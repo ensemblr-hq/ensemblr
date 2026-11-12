@@ -18,9 +18,11 @@ use crate::DictationError;
 /// connecting, sending the request and receiving the response's head.
 const CONNECT: Duration = Duration::from_secs(30);
 
-/// How long the whole body may take: 78 MiB at a slow 40 KiB/s. The
-/// download resumes, so a slower line gets there in more than one try.
-const BODY: Duration = Duration::from_hours(1);
+/// How long the whole body may take: 78 MiB at about 70 KiB/s. The
+/// download resumes, so a slower line gets there in more than one try. It
+/// also bounds how long a read stuck on a stalled connection keeps its
+/// thread and socket after [`IDLE`] gave up on it.
+const BODY: Duration = Duration::from_mins(20);
 
 /// How long the body may go without a single byte before the download gives
 /// up on the connection. ureq's body timeout is one budget for the whole

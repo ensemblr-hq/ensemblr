@@ -10,6 +10,7 @@ use axum::response::{IntoResponse as _, Response};
 use serde_json::{Value, json};
 
 use super::{Failure, Fake, Issue, Organization, Recorded, Team, lock, status};
+use crate::queries::{COMMENTS_PAGE, DETAIL_COMMENTS};
 
 /// A team's states: name, workflow type, and the id's suffix.
 const STATES: [(&str, &str, &str); 6] = [
@@ -26,6 +27,8 @@ const STATES: [(&str, &str, &str); 6] = [
 pub(super) struct Org {
     pub(super) data: Organization,
     pub(super) issues: Vec<Held>,
+    /// Whether its labels go on past `Metadata`'s page.
+    pub(super) more_labels: bool,
 }
 
 /// An issue with what only the fake's GraphQL changes.
@@ -50,7 +53,11 @@ impl Org {
                 comments: Vec::new(),
             })
             .collect();
-        Self { data, issues }
+        Self {
+            data,
+            issues,
+            more_labels: false,
+        }
     }
 
     fn team(&self, id: &str) -> Option<&Team> {
@@ -100,20 +107,35 @@ impl Org {
 
     fn detail(&self, held: &Held) -> Value {
         let mut row = self.row(held);
-        let comments: Vec<Value> = held
+        if let Some(fields) = row.as_object_mut() {
+            fields.insert("description".to_owned(), json!(held.description));
+            fields.insert("cycle".to_owned(), Value::Null);
+            fields.insert(
+                "comments".to_owned(),
+                self.comments(held, 0, DETAIL_COMMENTS),
+            );
+        }
+        row
+    }
+
+    /// `first` of `held`'s comments from `from`, a connection whose
+    /// cursor is the index after its last.
+    fn comments(&self, held: &Held, from: usize, first: usize) -> Value {
+        let end = held.comments.len().min(from.saturating_add(first));
+        let nodes: Vec<Value> = held
             .comments
+            .get(from..end)
+            .unwrap_or_default()
             .iter()
             .map(|(id, body)| {
                 json!({"id": id, "body": body, "createdAt": "2026-10-01T00:00:00.000Z",
                        "user": {"name": self.data.viewer.1}})
             })
             .collect();
-        if let Some(fields) = row.as_object_mut() {
-            fields.insert("description".to_owned(), json!(held.description));
-            fields.insert("cycle".to_owned(), Value::Null);
-            fields.insert("comments".to_owned(), json!({ "nodes": comments }));
-        }
-        row
+        json!({
+            "nodes": nodes,
+            "pageInfo": {"hasNextPage": end < held.comments.len(), "endCursor": end.to_string()},
+        })
     }
 
     fn find(&self, id: &str) -> Option<usize> {
@@ -226,6 +248,20 @@ fn dispatch(org: &mut Org, operation: &str, variables: &Value) -> Response {
                        "errors": [{"message": "Entity not found", "extensions": {"code": "INVALID_INPUT"}}]}),
             ),
         },
+        "IssueComments" => {
+            let from = variables
+                .get("after")
+                .and_then(Value::as_str)
+                .and_then(|cursor| cursor.parse().ok())
+                .unwrap_or(0);
+            let comments = variables
+                .get("id")
+                .and_then(Value::as_str)
+                .and_then(|id| org.find(id))
+                .and_then(|at| org.issues.get(at))
+                .map(|held| json!({"comments": org.comments(held, from, COMMENTS_PAGE)}));
+            data(&json!({ "issue": comments }))
+        }
         "IssueUpdate" => update(org, variables),
         "CommentCreate" => {
             let input = variables.get("input").unwrap_or(&Value::Null);
@@ -271,12 +307,13 @@ fn metadata(org: &Org) -> Value {
         })
         .collect();
     let viewer = json!({"id": org.data.viewer.0, "name": org.data.viewer.1});
+    let last = json!({"hasNextPage": false});
     json!({
         "viewer": viewer,
-        "teams": {"nodes": teams},
-        "users": {"nodes": [viewer]},
-        "projects": {"nodes": []},
-        "issueLabels": {"nodes": []},
+        "teams": {"nodes": teams, "pageInfo": last},
+        "users": {"nodes": [viewer], "pageInfo": last},
+        "projects": {"nodes": [], "pageInfo": last},
+        "issueLabels": {"nodes": [], "pageInfo": {"hasNextPage": org.more_labels}},
     })
 }
 

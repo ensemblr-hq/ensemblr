@@ -13,8 +13,7 @@ use crate::backend::BoxFuture;
 use crate::mcp::ToolHandler;
 use crate::tool::{ToolCall, ToolFailure, ToolOutput};
 use crate::wire::{
-    self, CallReply, CallRequest, Hello, HelloReply, SOCKET_VARIABLE, TASK_VARIABLE,
-    TOKEN_VARIABLE, WireError,
+    self, CallReply, CallRequest, Hello, HelloReply, SOCKET_VARIABLE, TASK_VARIABLE, TOKEN_VARIABLE,
 };
 
 /// Why the binary can't start.
@@ -27,7 +26,9 @@ pub enum ShimError {
 }
 
 /// Forwards each tool call to the daemon over its Computer use socket. It
-/// connects with the first call, and again after a dropped connection.
+/// connects with the first call, and again after a dropped connection,
+/// sending the call on the new one when the old one failed before the
+/// daemon could read it.
 pub struct Forwarder {
     socket: PathBuf,
     hello: Hello,
@@ -106,37 +107,55 @@ impl Forwarder {
         }
     }
 
+    /// A new connection with `request` sent on it.
+    async fn connect_and_send(&self, request: &CallRequest) -> Result<Connection, ToolFailure> {
+        let mut connection = self.connect().await?;
+        wire::write_message(&mut connection.writer, request)
+            .await
+            .map_err(|error| lost(&error))?;
+        Ok(connection)
+    }
+
     async fn forward(&mut self, call: ToolCall) -> Result<ToolOutput, ToolFailure> {
-        let mut connection = match self.connection.take() {
-            Some(connection) => connection,
-            None => self.connect().await?,
-        };
         self.next += 1;
-        let id = self.next;
-        match exchange(&mut connection, CallRequest { id, call }).await {
-            Ok(reply) if reply.id == id => {
+        let request = CallRequest {
+            id: self.next,
+            call,
+        };
+        let kept = match self.connection.take() {
+            Some(mut kept) => wire::write_message(&mut kept.writer, &request)
+                .await
+                .is_ok()
+                .then_some(kept),
+            None => None,
+        };
+        let mut connection = match kept {
+            Some(kept) => kept,
+            // No connection yet, or the kept one failed before the daemon
+            // could read the call, as after a restart: sending it on a new
+            // one can't carry it out twice.
+            None => self.connect_and_send(&request).await?,
+        };
+        // A connection that fails from here is dropped, and the call isn't
+        // sent again: the daemon may have carried it out.
+        match wire::read_message::<_, CallReply>(&mut connection.reader, wire::MAX_MESSAGE).await {
+            Ok(Some(reply)) if reply.id == request.id => {
                 self.connection = Some(connection);
                 reply.outcome.into()
             }
-            Ok(_) => Err(ToolFailure::new(
+            Ok(Some(_)) => Err(ToolFailure::new(
                 "The Concierge daemon answered a different call.",
             )),
-            // The connection is dropped; the next call opens a new one.
-            Err(error) => Err(ToolFailure::new(format!(
-                "Lost the connection to the Concierge daemon: {error}"
-            ))),
+            Ok(None) => Err(lost(&"it hung up")),
+            Err(error) => Err(lost(&error)),
         }
     }
 }
 
-async fn exchange(
-    connection: &mut Connection,
-    request: CallRequest,
-) -> Result<CallReply, WireError> {
-    wire::write_message(&mut connection.writer, &request).await?;
-    wire::read_message(&mut connection.reader, wire::MAX_MESSAGE)
-        .await?
-        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into())
+fn lost(error: &dyn fmt::Display) -> ToolFailure {
+    ToolFailure::new(format!(
+        "Lost the connection to the Concierge daemon: {error}"
+    ))
 }
 
 impl ToolHandler for Forwarder {
@@ -149,6 +168,7 @@ impl ToolHandler for Forwarder {
 mod tests {
     use tokio::io::BufReader;
     use tokio::net::UnixListener;
+    use tokio::sync::mpsc;
 
     use super::Forwarder;
     use crate::mcp::ToolHandler;
@@ -217,6 +237,87 @@ mod tests {
                 text: "pointer_move for task-1".to_owned()
             }
         );
+    }
+
+    /// A daemon that serves each connection one call and then hangs up, as
+    /// a restart does, answering that call only when `answers`. It sends
+    /// the name of each call it reads on `read`, once that connection is
+    /// closed.
+    async fn daemon_that_hangs_up(
+        listener: UnixListener,
+        answers: bool,
+        read: mpsc::UnboundedSender<String>,
+    ) {
+        while let Ok((stream, _)) = listener.accept().await {
+            let (reader, mut writer) = stream.into_split();
+            let mut reader = BufReader::new(reader);
+            let _hello: Hello = wire::read_message(&mut reader, wire::MAX_HELLO)
+                .await
+                .unwrap()
+                .unwrap();
+            wire::write_message(&mut writer, &HelloReply::Welcome)
+                .await
+                .unwrap();
+            let request: CallRequest = wire::read_message(&mut reader, wire::MAX_REQUEST)
+                .await
+                .unwrap()
+                .unwrap();
+            if answers {
+                let reply = CallReply {
+                    id: request.id,
+                    outcome: CallOutcome::Ok(ToolOutput::Text {
+                        text: request.call.name().to_owned(),
+                    }),
+                };
+                wire::write_message(&mut writer, &reply).await.unwrap();
+            }
+            drop((reader, writer));
+            read.send(request.call.name().to_owned()).unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_call_after_the_daemon_went_away_reconnects_and_goes_through() {
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("computer-use.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let (read, mut calls) = mpsc::unbounded_channel();
+        tokio::spawn(daemon_that_hangs_up(listener, true, read));
+        let mut forwarder = Forwarder::new(&socket, "task-1".to_owned(), "right".to_owned());
+        forwarder.call(ToolCall::Screenshot).await.unwrap();
+        assert_eq!(calls.recv().await.unwrap(), "screenshot");
+
+        let second = forwarder
+            .call(ToolCall::PointerMove { x: 1, y: 1 })
+            .await
+            .unwrap();
+
+        assert_eq!(
+            second,
+            ToolOutput::Text {
+                text: "pointer_move".to_owned()
+            }
+        );
+        assert_eq!(calls.recv().await.unwrap(), "pointer_move");
+    }
+
+    #[tokio::test]
+    async fn a_call_the_daemon_read_but_never_answered_is_not_sent_again() {
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("computer-use.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let (read, mut calls) = mpsc::unbounded_channel();
+        tokio::spawn(daemon_that_hangs_up(listener, false, read));
+        let mut forwarder = Forwarder::new(&socket, "task-1".to_owned(), "right".to_owned());
+
+        let failure = forwarder
+            .call(ToolCall::PointerMove { x: 1, y: 1 })
+            .await
+            .unwrap_err();
+
+        assert!(failure.message.contains("Lost the connection"), "{failure}");
+        assert_eq!(calls.recv().await.unwrap(), "pointer_move");
+        assert!(calls.try_recv().is_err(), "the call was sent twice");
     }
 
     #[tokio::test]

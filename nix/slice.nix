@@ -18,6 +18,11 @@ runCommand "${name}-${concierge.version}"
   }
   ''
     for path in ${lib.escapeShellArgs paths}; do
+      # A path the package doesn't install fails the build, not the user.
+      test -e ${concierge}/"$path" || {
+        echo "slice ${name}: ${concierge} has no $path" >&2
+        exit 1
+      }
       mkdir -p "$out/$(dirname "$path")"
       ln -s ${concierge}/"$path" "$out/$path"
     done

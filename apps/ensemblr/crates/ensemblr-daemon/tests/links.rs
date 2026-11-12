@@ -20,6 +20,7 @@ use ensemblr_client::{AgentFailure, ClientError, Failure, NewSession, SessionVie
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::links::{LinkProblem, MAX_LINKS};
 use ensemblr_core::message::Message;
+use ensemblr_core::permission::RefuseReason;
 use ensemblr_core::timeline::{EntryKind, SessionNotice};
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal};
 use support::sessions::{World, ended, fake};
@@ -252,36 +253,90 @@ fn writes(path: &Path) -> ensemblr_fake_harness::Script {
         .unwrap()
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_write_under_a_linked_directory_is_refused_in_workspace_trusted() {
-    let mut world = World::new(fake(50.0), None).await;
-    let sibling = outside(&world, "sibling");
+/// Why the first refused call in `view` was refused.
+fn refused(view: &SessionView) -> Option<RefuseReason> {
+    view.entries.iter().find_map(|entry| match &entry.kind {
+        EntryKind::ToolRefused { reason, .. } => Some(*reason),
+        _ => None,
+    })
+}
+
+/// Restarts `world`'s fake with one `write-<name>` script per target.
+async fn with_writes(world: &mut World, targets: &[(&str, PathBuf)]) {
     let mut config = fake(50.0);
     let mut scripts = (*config.scripts).clone();
-    scripts.insert("write-linked".to_owned(), writes(&sibling.join("x.txt")));
+    for (name, target) in targets {
+        scripts.insert(format!("write-{name}"), writes(target));
+    }
     config.scripts = std::sync::Arc::new(scripts);
     world.restart(Some(config)).await;
+}
+
+/// Opens a chat linked to `sibling` that runs `write-<name>`, and answers
+/// why its write was refused.
+async fn refusal(world: &World, name: &str, sibling: &Path) -> RefuseReason {
     let new = NewSession {
         prompt_id: None,
         id: None,
         workspace: world.workspace,
-        model: Some("fake/write-linked".to_owned()),
+        model: Some(format!("fake/write-{name}")),
         thinking: None,
         prompt: Some(Message::text("write it")),
         modes: None,
-        linked: vec![sibling.clone()],
+        linked: vec![sibling.to_owned()],
     };
     let session = world.client.open_session(new).await.unwrap().id;
     let mut follow = world.follow(session).await;
+    follow.until(|view| refused(view).is_some()).await;
+    refused(&follow.view).unwrap()
+}
 
-    follow
-        .until(|view| {
-            view.entries
-                .iter()
-                .any(|entry| matches!(entry.kind, EntryKind::ToolRefused { .. }))
-        })
-        .await;
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_under_a_linked_directory_is_refused_in_workspace_trusted() {
+    let mut world = World::new(fake(50.0), None).await;
+    let sibling = outside(&world, "sibling");
+    with_writes(&mut world, &[("linked", sibling.join("x.txt"))]).await;
 
+    let reason = refusal(&world, "linked", &sibling).await;
+
+    assert_eq!(reason, RefuseReason::LinkedDirectory);
     assert!(!sibling.join("x.txt").exists());
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_reaching_a_linked_directory_by_another_path_is_refused_not_asked() {
+    let mut world = World::new(fake(50.0), None).await;
+    let worktree = worktree(&world).await;
+    let sibling = outside(&world, "sibling");
+    std::os::unix::fs::symlink(&sibling, worktree.join("through")).unwrap();
+    let real = fs::canonicalize(&sibling).unwrap().join("dir-alias");
+    fs::create_dir_all(sibling.join("dir-alias")).unwrap();
+    std::os::unix::fs::symlink(
+        sibling.join("dir-alias"),
+        world.fixture.temp.path().join("alias"),
+    )
+    .unwrap();
+    with_writes(
+        &mut world,
+        &[
+            ("through-link", worktree.join("through/x.txt")),
+            ("real-path", real.join("y.txt")),
+        ],
+    )
+    .await;
+
+    let through = refusal(&world, "through-link", &sibling).await;
+    let aliased = refusal(
+        &world,
+        "real-path",
+        &world.fixture.temp.path().join("alias"),
+    )
+    .await;
+
+    assert_eq!(through, RefuseReason::LinkedDirectory);
+    assert_eq!(aliased, RefuseReason::LinkedDirectory);
+    assert!(!sibling.join("x.txt").exists());
+    assert!(!real.join("y.txt").exists());
     world.shutdown().await;
 }

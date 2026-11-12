@@ -5,9 +5,9 @@
 //! lists the files, and reads, writes and deletes one for the user.
 
 use std::ffi::OsStr;
-use std::fs::{self, File, Metadata, OpenOptions};
-use std::io::{self, Read as _, Write as _};
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::fs::{self, File, Metadata};
+use std::io::{self, Read as _};
+use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -19,6 +19,7 @@ use rustix::fs::{Mode, OFlags};
 
 use crate::layout::Layout;
 use crate::registry::{OUTPUTS_PATIENCE, Registry, Shared};
+use crate::replace::write_replacing_from;
 
 /// How many files a listing carries.
 const MAX_FILES: usize = 200;
@@ -250,22 +251,7 @@ fn write_file(directory: &Path, name: &MemoryFileName, text: &str) -> io::Result
     // Staged beside the Memory, on the same file system, so a sync pass
     // never takes the half-written file for one of its own.
     let staging = directory.parent().unwrap_or(directory);
-    let temporary = staging.join(format!(".write-{}", uuid::Uuid::new_v4().simple()));
-    let written = (|| {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temporary)?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
-        fs::rename(&temporary, &path)
-    })();
-    if written.is_err() {
-        // Nothing to do if it isn't there.
-        let _ = fs::remove_file(&temporary);
-    }
-    written
+    write_replacing_from(staging, &path, text.as_bytes(), 0o600)
 }
 
 /// Deletes the file `name` in `directory`, and the lines of the index that

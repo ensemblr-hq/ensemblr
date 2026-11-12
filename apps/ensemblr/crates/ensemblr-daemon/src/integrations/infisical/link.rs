@@ -1,17 +1,22 @@
-//! A Workspace's Secrets link: the committed `[infisical]` in its
-//! worktree's settings, else its `.infisical.json`, Detected, unless this
-//! Machine dismissed the project it names. Which Machine Identity resolves
+//! A Workspace's Secrets link: the `[infisical]` in its worktree's settings
+//! when it names a project the Project's checkout links or the user linked
+//! through Ensemblr (`infisical_approved`), else the `[infisical]` in its
+//! Project's checkout's settings, else that checkout's `.infisical.json`,
+//! Detected, unless this Machine dismissed the project it names. Its agents
+//! may edit the worktree, and any other project named there would spend the
+//! user's Machine Identity on whatever it can read, so it is ignored with a
+//! warning (ADR 0175). Which Machine Identity resolves
 //! it: the user's choice on this Machine while that account is here, else
 //! the one account whose instance is the link's (`site_url`, Infisical's US
 //! cloud when unset), else none or an ambiguity for the user to settle,
 //! since guessing would spend one organization's credentials on another's
 //! project. The `site_url` is only compared, never sent a request.
 
-use std::path::PathBuf;
+use std::path::Path;
 
 use ensemblr_core::integrations::InfisicalAccountId;
 use ensemblr_core::settings::Infisical as Link;
-use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
+use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_infisical::{US_CLOUD, normalize, read_cli_config};
 use ensemblr_protocol::{
     AccountMatch, Failure, InfisicalLinkStatus, IntegrationsFailure, IntegrationsResponse,
@@ -20,6 +25,7 @@ use ensemblr_protocol::{
 use rusqlite::{OptionalExtension as _, params};
 
 use super::account;
+use crate::settings;
 use crate::shared::Shared;
 
 /// A Workspace's link, its Project and where it comes from.
@@ -34,25 +40,57 @@ pub(super) struct Found {
 /// it.
 const DEFAULT_ENVIRONMENT: &str = "dev";
 
-/// `workspace`'s link, if it has one.
+/// `workspace`'s link, if it has one: its worktree's `[infisical]` when it
+/// names a project its Project's checkout links or the user linked through
+/// Ensemblr, else its Project's checkout's. Its agents may edit the
+/// worktree, so a project nobody approved there is ignored (ADR 0175).
 pub(super) fn find(shared: &Shared, workspace: WorkspaceId) -> Option<Found> {
-    let (project, committed, worktree) = {
+    let (project, checkout, worktree) = {
         let records = shared.state.records();
         let entry = records.workspaces.get(&workspace)?;
-        (
-            entry.workspace.project,
-            entry.settings.settings.infisical.clone(),
-            entry.place.path.clone(),
-        )
+        let project = entry.workspace.project;
+        let checkout = records.projects.get(&project)?.place.path.clone();
+        (project, checkout, entry.place.path.clone())
     };
-    if let Some(link) = committed {
+    let from_checkout = in_checkout(shared, project, &checkout);
+    let Some(link) = settings::read(&worktree).settings.infisical else {
+        return from_checkout;
+    };
+    let checkout_names_it = from_checkout
+        .as_ref()
+        .is_some_and(|found| same_project(&found.link, &link));
+    if checkout_names_it || approved(shared, project, &link) {
         return Some(Found {
             project,
             link,
             origin: LinkOrigin::Committed,
         });
     }
-    let detected = read_cli_config(&worktree)?;
+    if shared
+        .integrations
+        .infisical
+        .first_ignored(workspace, &link.project_id, &site(&link))
+    {
+        tracing::warn!(
+            %workspace,
+            project_id = %link.project_id,
+            "ignoring the Workspace's [infisical] link: its project was never linked through Ensemblr"
+        );
+    }
+    from_checkout
+}
+
+/// The link in `project`'s checkout `checkout`: its `[infisical]`, else its
+/// `.infisical.json` unless dismissed here.
+fn in_checkout(shared: &Shared, project: ProjectId, checkout: &Path) -> Option<Found> {
+    if let Some(link) = settings::read(checkout).settings.infisical {
+        return Some(Found {
+            project,
+            link,
+            origin: LinkOrigin::Committed,
+        });
+    }
+    let detected = read_cli_config(checkout)?;
     if dismissed(shared, project).as_deref() == Some(detected.project_id.as_str()) {
         return None;
     }
@@ -70,6 +108,68 @@ pub(super) fn find(shared: &Shared, workspace: WorkspaceId) -> Option<Found> {
         },
         origin: LinkOrigin::Detected,
     })
+}
+
+/// `link`'s instance, normalized when it can be, so two spellings of one
+/// site compare equal. Infisical's US cloud when unset.
+fn site(link: &Link) -> String {
+    let raw = link.site_url.as_deref().unwrap_or(US_CLOUD);
+    normalize(raw).unwrap_or_else(|_| raw.trim().to_owned())
+}
+
+/// Whether `a` and `b` name one Infisical project on one instance.
+fn same_project(a: &Link, b: &Link) -> bool {
+    a.project_id == b.project_id && site(a) == site(b)
+}
+
+/// Whether the user linked `link`'s project to `project` through Ensemblr.
+fn approved(shared: &Shared, project: ProjectId, link: &Link) -> bool {
+    shared
+        .state
+        .store()
+        .read(|sql| {
+            Ok(sql
+                .query_row(
+                    "SELECT 1 FROM infisical_approved \
+                     WHERE project = ?1 AND project_id = ?2 AND site_url = ?3",
+                    params![project.to_string(), link.project_id, site(link)],
+                    |_| Ok(()),
+                )
+                .optional()?)
+        })
+        .ok()
+        .flatten()
+        .is_some()
+}
+
+/// Keeps `link`'s project as one `workspace`'s Project may link from its
+/// worktrees: the user set it through Ensemblr's `WriteInfisical`, which
+/// only the app and the CLI send, never an agent's control call
+/// (ADR 0175).
+pub(crate) fn approve(shared: &Shared, workspace: WorkspaceId, link: &Link) -> Result<(), Failure> {
+    let project = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .ok_or(Failure::UnknownWorkspace { workspace })?
+        .workspace
+        .project;
+    shared
+        .state
+        .store()
+        .local(|sql| {
+            sql.execute(
+                "INSERT OR IGNORE INTO infisical_approved (project, project_id, site_url) \
+                 VALUES (?1, ?2, ?3)",
+                params![project.to_string(), link.project_id, site(link)],
+            )?;
+            Ok(())
+        })
+        .map_err(|error| {
+            tracing::warn!(%error, "couldn't keep the Infisical link the user set");
+            Failure::Internal
+        })
 }
 
 /// The project id of the `.infisical.json` dismissed for `project` here.
@@ -192,34 +292,19 @@ pub(super) fn choose(
     Ok(Response::Done)
 }
 
-/// The worktrees of `project` a detected link may be in: its own checkout,
-/// then its live Workspaces'.
-fn worktrees(shared: &Shared, project: ProjectId) -> Result<Vec<PathBuf>, Failure> {
-    let records = shared.state.records();
-    let root = records
+/// `DismissDetectedInfisical` → `Done`: the project its checkout's
+/// `.infisical.json` names is no longer a link here.
+pub(super) fn dismiss(shared: &Shared, project: ProjectId) -> Result<Response, Failure> {
+    let checkout = shared
+        .state
+        .records()
         .projects
         .get(&project)
         .ok_or(Failure::UnknownProject { project })?
         .place
         .path
         .clone();
-    let live = records
-        .workspaces
-        .values()
-        .filter(|entry| {
-            entry.workspace.project == project && entry.workspace.lifecycle == Lifecycle::Live
-        })
-        .map(|entry| entry.place.path.clone());
-    Ok(std::iter::once(root).chain(live).collect())
-}
-
-/// `DismissDetectedInfisical` → `Done`: the project its `.infisical.json`
-/// names is no longer a link here.
-pub(super) fn dismiss(shared: &Shared, project: ProjectId) -> Result<Response, Failure> {
-    let detected = worktrees(shared, project)?
-        .iter()
-        .find_map(|worktree| read_cli_config(worktree));
-    let Some(detected) = detected else {
+    let Some(detected) = read_cli_config(&checkout) else {
         return Ok(Response::Done);
     };
     shared

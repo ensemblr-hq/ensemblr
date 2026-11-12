@@ -6,10 +6,11 @@
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use ureq::Body;
 use ureq::config::Config;
-use ureq::http::Uri;
+use ureq::http::{Response, Uri};
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
 use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 use url::Url;
@@ -21,7 +22,7 @@ use crate::cache;
 /// The most bytes a picture may hold: 10 MB.
 pub const MAX_PICTURE: u64 = 10 * 1024 * 1024;
 
-/// How long one fetch may take, redirects included.
+/// How long one fetch may take: every redirect hop and the body, together.
 const TIMEOUT: Duration = Duration::from_secs(20);
 
 /// How many redirects a fetch follows.
@@ -46,6 +47,8 @@ pub struct Fetcher {
     /// environment names, and to reach this computer and its network.
     /// Only tests, whose server is on loopback, set it.
     local: bool,
+    /// How long one fetch may take, redirects and the body included.
+    timeout: Duration,
 }
 
 impl Fetcher {
@@ -55,18 +58,27 @@ impl Fetcher {
         Self {
             user_agent,
             local: false,
+            timeout: TIMEOUT,
         }
     }
 
     /// The same, reaching this computer and not through a proxy: for a
     /// test whose server is on loopback.
-    #[cfg(feature = "test-support")]
+    #[cfg(any(test, feature = "test-support"))]
     #[must_use]
     pub const fn reaching_local(self) -> Self {
         Self {
             local: true,
             ..self
         }
+    }
+
+    /// The same, giving a whole fetch `timeout`: for a test that can't
+    /// wait the real one out.
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub const fn timing_out_after(self, timeout: Duration) -> Self {
+        Self { timeout, ..self }
     }
 
     /// GETs `url`, blocking, and reads at most `limit` bytes of it. A
@@ -137,7 +149,6 @@ impl Fetcher {
             // Redirects are followed by `read`, one hop at a time, so every
             // address the fetch reaches is checked before it is asked.
             .max_redirects(0)
-            .timeout_global(Some(TIMEOUT))
             .user_agent(self.user_agent);
         if self.local {
             config = config.proxy(None);
@@ -154,28 +165,33 @@ impl Fetcher {
         )
     }
 
-    fn read(
-        self,
-        url: &Url,
-        accept: &str,
-        limit: u64,
-        https_only: bool,
-        truncate: bool,
-    ) -> Result<Got, Problem> {
+    /// The answer at `url` that isn't a redirect, each hop checked public
+    /// before it is asked. Every hop and the body after share one
+    /// deadline: ureq's `timeout_global` covers one request, so each hop
+    /// gets only the time left.
+    fn follow(self, url: &Url, accept: &str, https_only: bool) -> Result<Response<Body>, Problem> {
+        let deadline = Instant::now() + self.timeout;
         let agent = self.agent(https_only);
         let mut at = url.clone();
         let mut hops = 0;
-        let response = loop {
+        loop {
             if !self.local && (is_local(&at) || !resolves_public(&at)) {
                 return Err(Problem::LocalAddress);
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(Problem::Unreachable);
             }
             let response = agent
                 .get(at.as_str())
                 .header("Accept", accept)
+                .config()
+                .timeout_global(Some(left))
+                .build()
                 .call()
                 .map_err(|_| Problem::Unreachable)?;
             if !response.status().is_redirection() {
-                break response;
+                return Ok(response);
             }
             let next = response
                 .headers()
@@ -191,7 +207,18 @@ impl Fetcher {
                 }
                 _ => return Err(Problem::Unreachable),
             }
-        };
+        }
+    }
+
+    fn read(
+        self,
+        url: &Url,
+        accept: &str,
+        limit: u64,
+        https_only: bool,
+        truncate: bool,
+    ) -> Result<Got, Problem> {
+        let response = self.follow(url, accept, https_only)?;
         if !response.status().is_success() {
             return Err(Problem::Unreachable);
         }
@@ -270,6 +297,7 @@ mod tests {
 
     use super::{Fetcher, PublicOnly};
     use crate::Problem;
+    use crate::testing::{Server, redirect, route};
 
     fn resolve(address: &str) -> Result<Vec<std::net::SocketAddr>, ureq::Error> {
         let uri: Uri = address.parse().expect("a URI");
@@ -314,5 +342,26 @@ mod tests {
                 "{local}"
             );
         }
+    }
+
+    #[test]
+    fn redirects_share_one_deadline_with_the_body() {
+        let hop = std::time::Duration::from_millis(400);
+        let budget = std::time::Duration::from_secs(1);
+        // Each hop alone is well inside the budget; the four together aren't.
+        let server = Server::start(vec![
+            redirect("/a", "/b").delayed(hop),
+            redirect("/b", "/c").delayed(hop),
+            redirect("/c", "/d.png").delayed(hop),
+            route("/d.png", "image/png", b"png").delayed(hop),
+        ]);
+        let fetcher = Fetcher::new("test")
+            .reaching_local()
+            .timing_out_after(budget);
+        let started = std::time::Instant::now();
+        let got = fetcher.get(&server.url("/a"), "image/*", 10, false);
+        let took = started.elapsed();
+        assert_eq!(got.map(|_| ()), Err(Problem::Unreachable));
+        assert!(took < budget + hop, "took {took:?}");
     }
 }

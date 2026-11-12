@@ -45,3 +45,5 @@ An optional `APPLE_TEAM_ID` makes every signature carry that team. `packaging/re
 - ADR 0065 planned to build the Sync server's Docker image in the release workflow. Phase 18 now has to decide where that image is built.
 
 Update (ADR 0070): the Sync server's image is built by a GitHub workflow from a `server-v<version>` tag after all. It needs no secret beyond the workflow's token and builds in a clean container wherever it runs.
+
+Update (ADR 0171): `.ensemblr/settings.toml` no longer links the Infisical project, which handed the Apple secrets to every run script and terminal; only the `release` and `release-check` run scripts get them, through `infisical run`. Releases and signoffs build a detached worktree of the commit, in a Mac folder of that commit's own.

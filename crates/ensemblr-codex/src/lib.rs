@@ -20,6 +20,11 @@
 //!   [`mcp_tool_prefix`](ensemblr_harness::mcp_tool_prefix), Subagents as
 //!   `Agent` calls, and `request_user_input` as Questions, so approval,
 //!   Outputs and Subagents work on the names they already know.
+//! - With [`SpawnSettings::gate_tool_calls`](ensemblr_harness::SpawnSettings::gate_tool_calls),
+//!   each command first arrives as an
+//!   [`Event::ToolGate`](ensemblr_harness::Event::ToolGate) from Codex's
+//!   `PreToolUse` hook, before the user's own Codex rules can run it
+//!   unasked (ADR 0169).
 //!
 //! Shapes were checked against codex-cli 0.163.0 in live recordings
 //! (`tests/fixtures/`, redacted) and `codex app-server
@@ -30,6 +35,7 @@
 mod apps;
 mod codex;
 mod config;
+mod gate;
 mod options;
 mod rollouts;
 mod session;
