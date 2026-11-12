@@ -38,6 +38,10 @@ const HEADER: f32 = 28.;
 /// An action's slot, so every row's actions and figures share one edge.
 const SLOT: f32 = 22.;
 
+/// How wide the fade is that the actions' backing starts with, so the
+/// text it covers trails off rather than being cut, as a Workspace row's.
+const ACTION_FADE: f32 = 16.;
+
 /// How often a running job's clock moves.
 const TICK: Duration = Duration::from_secs(1);
 
@@ -184,45 +188,9 @@ fn job_row(row: &QueueRow, now: i64, app: &Entity<AppState>, cx: &App) -> impl I
             Mark::Working,
         ),
     };
-    let queued = matches!(row.waiting, Waiting::Queued(_));
-    let (job, workspace, log) = (row.id, row.workspace, row.log.clone());
-    let slot = || {
-        div()
-            .flex_none()
-            .size(px(SLOT))
-            .flex()
-            .items_center()
-            .justify_center()
-    };
-    let start = queued.then(|| {
-        let app = app.clone();
-        icon_button(("job-start", key), IconName::Play, words::START_NOW).on_click(
-            move |_, window, cx| state::start_job_now(&app, job, window.window_handle(), cx),
-        )
-    });
-    let cancel = {
-        let app = app.clone();
-        icon_button(("job-cancel", key), IconName::Close, words::CANCEL)
-            .on_click(move |_, window, cx| state::cancel_job(&app, job, window.window_handle(), cx))
-    };
-    // A queued job has no log yet: the file is made when it starts.
-    let open = (!queued).then(|| {
-        let app = app.clone();
-        icon_button(("job-log", key), IconName::FileText, words::OPEN_LOG).on_click(
-            move |_, window, cx| {
-                super::open_file(&app, workspace, &log, window.window_handle(), cx);
-            },
-        )
-    });
     let group = SharedString::from(format!("compute-job-{key}"));
-    // The Workspace and the state get the row's width; the actions show on
-    // hover or under the keyboard, laid over the row's end on its own fill.
-    let actions = h_flex()
-        .flex_none()
-        .pl_2()
-        .bg(theme.sidebar)
-        .child(slot().children(start).children(open))
-        .child(slot().child(cancel));
+    let fill = ensemblr_ui::nav_row::hover_bg(cx);
+    let actions = actions(row, key, fill, app);
     h_flex()
         .id(("compute-job", key))
         .group(group.clone())
@@ -232,6 +200,7 @@ fn job_row(row: &QueueRow, now: i64, app: &Entity<AppState>, cx: &App) -> impl I
         .px_2()
         .gap_2()
         .rounded_md()
+        .hover(move |row| row.bg(fill))
         .child(
             v_flex()
                 .flex_1()
@@ -271,5 +240,63 @@ fn job_row(row: &QueueRow, now: i64, app: &Entity<AppState>, cx: &App) -> impl I
                     group,
                     actions,
                 )),
+        )
+}
+
+/// A job's actions in two fixed slots: Start now while it waits or Open
+/// log while it runs, then Cancel. The Workspace and the state get the
+/// row's width; the actions show on hover or under the keyboard, laid
+/// over the row's end on the row's hover `fill`, which fades in over the
+/// lines' ends as a Workspace row's pin and menu do. Opaque, so a
+/// translucent sidebar can't show through.
+fn actions(row: &QueueRow, key: u64, fill: gpui::Hsla, app: &Entity<AppState>) -> gpui::Div {
+    let queued = matches!(row.waiting, Waiting::Queued(_));
+    let (job, workspace, log) = (row.id, row.workspace, row.log.clone());
+    let slot = || {
+        div()
+            .flex_none()
+            .size(px(SLOT))
+            .flex()
+            .items_center()
+            .justify_center()
+    };
+    let start = queued.then(|| {
+        let app = app.clone();
+        icon_button(("job-start", key), IconName::Play, words::START_NOW).on_click(
+            move |_, window, cx| state::start_job_now(&app, job, window.window_handle(), cx),
+        )
+    });
+    let cancel = {
+        let app = app.clone();
+        icon_button(("job-cancel", key), IconName::Close, words::CANCEL)
+            .on_click(move |_, window, cx| state::cancel_job(&app, job, window.window_handle(), cx))
+    };
+    // A queued job has no log yet: the file is made when it starts.
+    let open = (!queued).then(|| {
+        let app = app.clone();
+        icon_button(("job-log", key), IconName::FileText, words::OPEN_LOG).on_click(
+            move |_, window, cx| {
+                super::open_file(&app, workspace, &log, window.window_handle(), cx);
+            },
+        )
+    });
+    h_flex()
+        .flex_none()
+        .h(px(ROW))
+        .child(div().w(px(ACTION_FADE)).h_full().bg(gpui::linear_gradient(
+            90.,
+            gpui::linear_color_stop(fill.opacity(0.), 0.),
+            gpui::linear_color_stop(fill, 1.),
+        )))
+        .child(
+            h_flex()
+                .h_full()
+                .pr_2()
+                // The row's corners: a rounded row clips none of its
+                // children.
+                .rounded_r_md()
+                .bg(fill)
+                .child(slot().children(start).children(open))
+                .child(slot().child(cancel)),
         )
 }

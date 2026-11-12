@@ -54,11 +54,14 @@ pub enum Shape {
     Merged,
     /// A pull request with a cross for its base: closed without merging.
     PullRequestClosed,
+    /// Two branches meeting at a cross: a pull request that conflicts with
+    /// its base.
+    Conflict,
 }
 
 impl Shape {
     /// Every shape, for the tests and the scenes.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Working,
         Self::NeedsYou,
         Self::Failed,
@@ -73,6 +76,7 @@ impl Shape {
         Self::PullRequestReady,
         Self::Merged,
         Self::PullRequestClosed,
+        Self::Conflict,
     ];
 
     /// The shape's icon, by the path `assets::Assets` serves: gpui-kit's
@@ -101,6 +105,7 @@ impl Shape {
             Self::PullRequestReady => "icons/git-pull-request-ready.svg",
             Self::Merged => "icons/git-merge.svg",
             Self::PullRequestClosed => "icons/git-pull-request-closed.svg",
+            Self::Conflict => "icons/git-merge-conflict.svg",
         }
     }
 }
@@ -196,6 +201,8 @@ pub enum Tone {
     /// The palette's green, for text such as added lines and passed
     /// checks' counts; a finished mark is muted (ADR 0138).
     Finished,
+    /// The merged purple: a merged pull request, as its band shows it.
+    Merged,
 }
 
 /// `hex` (`0xrrggbb`) as a colour.
@@ -217,6 +224,7 @@ pub fn tone_color(tone: Tone, cx: &App) -> Hsla {
         (Tone::Needs, _) => hues.attention,
         (Tone::Failed, _) => hues.failed,
         (Tone::Finished, _) => hues.finished,
+        (Tone::Merged, _) => hues.merged,
     }
 }
 

@@ -68,6 +68,13 @@ const PREVIEW_EDGE: f32 = 0.35;
 /// The pull request icon on Create PR and Mark ready.
 const PR_ICON: &str = "icons/git-pull-request.svg";
 
+/// The capsule's corner radius: the theme's plus the space to what it
+/// holds, so the corners inside follow its own. Open in beside it takes
+/// the same, so the two read as one row of controls.
+pub(crate) fn corner(cx: &App) -> gpui::Pixels {
+    cx.theme().radius + px(INSET + 1.)
+}
+
 /// The band for `review`'s Workspace in a window `width` wide; nothing
 /// outside GitHub, before GitHub answered, or with no PR and nothing to
 /// make one from ([`band_shows`]).
@@ -102,7 +109,7 @@ pub(crate) fn band(review: &Entity<ReviewState>, width: f32, cx: &App) -> Option
             .p(px(INSET))
             .gap_1()
             .items_center()
-            .rounded(cx.theme().radius + px(INSET + 1.))
+            .rounded(corner(cx))
             .border_1()
             .border_color(edge)
             .bg(fill)

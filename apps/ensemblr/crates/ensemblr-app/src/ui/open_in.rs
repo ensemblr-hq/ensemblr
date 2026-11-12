@@ -105,7 +105,10 @@ pub(crate) fn button(
         },
         |target| target_icon(target, cx),
     );
+    // The pull request's band's corners, so the two sit together.
+    let corner = crate::ui::review::pr_band::corner(cx);
     let main = ensemblr_ui::chrome::raised(Button::new("open-in-primary"), cx)
+        .rounded(corner)
         .child(icon)
         .tip(tooltip)
         .probe("open-in-primary")
@@ -122,6 +125,7 @@ pub(crate) fn button(
             }
         });
     let more = ensemblr_ui::chrome::raised(Button::new("open-in-more"), cx)
+        .rounded(corner)
         .icon(IconName::ChevronDown)
         .tip(words::MORE)
         .probe("open-in-more")

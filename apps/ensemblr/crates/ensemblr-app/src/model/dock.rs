@@ -154,6 +154,30 @@ pub(crate) fn default_offered(scripts: &Scripts) -> Option<&RunScript> {
         .filter(|script| offered_locally(script))
 }
 
+/// How many Shells `facts`' Workspace has, with the Workspace.
+pub(crate) fn shells(facts: &DockFacts) -> (WorkspaceId, usize) {
+    let count = facts
+        .dock
+        .terminals
+        .iter()
+        .filter(|info| info.kind.takes_input())
+        .count();
+    (facts.workspace, count)
+}
+
+/// Whether the dock went from `before` to `after` by losing the last Shell
+/// of the same Workspace: closed from its tab, by a command or by `exit`.
+/// The dock closes then, as it has nothing left to type into.
+pub(crate) fn last_shell_closed(
+    before: Option<(WorkspaceId, usize)>,
+    after: Option<(WorkspaceId, usize)>,
+) -> bool {
+    matches!(
+        (before, after),
+        (Some((was, had)), Some((now, 0))) if was == now && had > 0
+    )
+}
+
 /// Whether `info`'s process runs.
 pub(crate) fn runs(info: &TerminalInfo) -> bool {
     info.state == TerminalState::Running

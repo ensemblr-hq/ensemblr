@@ -3,8 +3,8 @@
 //! Conflicts first), the All files tree, the code surface's rows (from
 //! `ensemblr_core::review::rows`, with tabs expanded, hidden characters,
 //! wrap segments and thread rows), the Checks sections, the merge dialog's
-//! sections, a Markdown document's frontmatter and links, and a file's
-//! language. No GPUI, no I/O.
+//! sections, a Markdown document's frontmatter and links, a file's
+//! language, and a picture's zoom. No GPUI, no I/O.
 
 pub(crate) mod changes;
 pub(crate) mod checks;
@@ -16,6 +16,7 @@ pub(crate) mod markdown_doc;
 pub(crate) mod merge;
 pub(crate) mod strip;
 pub(crate) mod text;
+pub(crate) mod zoom;
 
 /// The right panel's four tabs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]

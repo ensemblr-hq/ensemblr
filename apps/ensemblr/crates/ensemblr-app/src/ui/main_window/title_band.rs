@@ -60,9 +60,9 @@ impl MainWindow {
         } else {
             band
         };
-        // The coloured e, the kit's dark or light drawing, beside a view's
-        // name only (Board, History): a Workspace's band leads with its
-        // Project. The brand never sets it beside the name (ADR 0137).
+        // The coloured e, the kit's dark or light drawing, beside a
+        // Project, a Workspace or a view's name (Board, History). The brand
+        // never sets it beside the product's name (ADR 0137).
         // Nor over the wizard, whose page shows the wordmark (the welcome
         // screen's band already reads "Ensemblr").
         let crumbs = self.crumbs(cx);
@@ -253,11 +253,11 @@ impl MainWindow {
     }
 }
 
-/// Whether the e stands in the band: beside a view's name, never beside
-/// a Workspace's crumbs nor the product's name.
+/// Whether the e stands in the band: beside a Workspace's crumbs or a
+/// view's name, never beside the product's name (ADR 0137).
 fn shows_mark(crumbs: &Crumbs) -> bool {
-    let (project, name, _) = crumbs;
-    project.is_none() && !name.eq_ignore_ascii_case(shell::PRODUCT)
+    let (_, name, _) = crumbs;
+    !name.eq_ignore_ascii_case(shell::PRODUCT)
 }
 
 /// A ghost button in the band for `command`: it dispatches the command's
@@ -320,11 +320,10 @@ mod tests {
     use crate::strings::shell;
 
     #[test]
-    fn the_mark_stands_beside_view_names_only() {
+    fn the_mark_stands_beside_every_name_but_the_products() {
         assert!(!shows_mark(&(None, shell::PRODUCT.into(), None)));
-        // A Workspace's band leads with its Project, at every width.
         let crumbs = (Some("ensemblr".into()), "Status marks".into(), None);
-        assert!(!shows_mark(&crumbs));
+        assert!(shows_mark(&crumbs));
         assert!(shows_mark(&(None, "Board".into(), None)));
         assert!(shows_mark(&(None, "History".into(), None)));
     }

@@ -184,8 +184,8 @@ has ended, asked something or failed: never while a turn runs, and never for a s
 also lends its Workspace only Working or Idle (ADR 0158). Pull requests use the same machine: no PR
 shows nothing; Draft and Open are neutral pills; checks running is neutral with the Working mark;
 failing is Failed; ready to merge is Finished; merged is Finished. A Workspace's git mark takes the
-PR band's colours instead (ADR 0159): amber while checks run, green when ready, red for failing
-checks or conflicts.
+PR band's colours instead (ADR 0159, 0165): amber while checks run, green when ready, red for
+failing checks or conflicts (a conflict draws its own merge conflict icon), purple once merged.
 
 Concierge's `warning.*` keys stay as they are for gpui-component's own widgets; Ensemblr's views
 never use warning. A setup check that warns is a neutral pill with words.
