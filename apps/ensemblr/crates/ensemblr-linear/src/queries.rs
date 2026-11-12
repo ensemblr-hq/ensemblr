@@ -37,11 +37,15 @@ pub const VIEWER: Operation = Operation {
 };
 
 /// The tables an editor needs: teams with their states, users, projects,
-/// labels.
+/// labels. Linear refuses a query over 10,000 points whole, and teams
+/// times their states dominate: 250 teams of 50 states scored 18,980.
+/// shortcut: past 100 teams or 30 states a team, the rest are missing from
+/// the editor's pickers; fetch the open issue's team states on their own if
+/// an organization outgrows that.
 pub const METADATA: Operation = Operation {
     name: "Metadata",
     document: "query Metadata { viewer { id name } \
-               teams(first: 250) { nodes { id key name states(first: 50) { nodes { id name type position } } } } \
+               teams(first: 100) { nodes { id key name states(first: 30) { nodes { id name type position } } } } \
                users(first: 250) { nodes { id name } } \
                projects(first: 250) { nodes { id name } } \
                issueLabels(first: 250) { nodes { id name } } }",
@@ -136,6 +140,64 @@ mod tests {
                 opened,
                 operation.document.matches('}').count(),
                 "{}",
+                operation.name
+            );
+        }
+    }
+
+    /// Linear refuses a whole query over this many points
+    /// (<https://linear.app/developers/rate-limiting>).
+    const MOST_COMPLEX: f64 = 10_000.;
+
+    /// A page size given as a variable counts as Linear's largest page.
+    const LARGEST_PAGE: f64 = 250.;
+
+    /// `tokens` from just inside a `{` to its `}`, scored as Linear does:
+    /// 0.1 a property, 1 an object, a connection's children times its
+    /// `first`. Counts `nodes` as an object too, so it errs high.
+    fn score(tokens: &[&str], at: &mut usize) -> f64 {
+        let mut total = 0.;
+        while tokens[*at] != "}" {
+            *at += 1;
+            let mut first = 1.;
+            if tokens[*at] == "(" {
+                while tokens[*at] != ")" {
+                    if tokens[*at] == "first" {
+                        first = tokens[*at + 2].parse().unwrap_or(LARGEST_PAGE);
+                    }
+                    *at += 1;
+                }
+                *at += 1;
+            }
+            if tokens[*at] == "{" {
+                *at += 1;
+                total += 1. + first * score(tokens, at);
+                *at += 1;
+            } else {
+                total += 0.1;
+            }
+        }
+        total
+    }
+
+    fn complexity(document: &str) -> f64 {
+        let spaced = ["{", "}", "(", ")", ":"]
+            .iter()
+            .fold(document.to_owned(), |text, mark| {
+                text.replace(mark, &format!(" {mark} "))
+            });
+        let tokens: Vec<&str> = spaced.split_whitespace().collect();
+        let mut at = tokens.iter().position(|token| *token == "{").unwrap() + 1;
+        score(&tokens, &mut at)
+    }
+
+    #[test]
+    fn each_document_stays_under_linears_complexity_limit() {
+        for operation in ALL {
+            let points = complexity(operation.document);
+            assert!(
+                points <= MOST_COMPLEX,
+                "{} scores {points}, over Linear's {MOST_COMPLEX}",
                 operation.name
             );
         }
