@@ -38,9 +38,19 @@ case "$1 $2 $3" in
            {"organization":{"login":"invited"},"role":"member","state":"pending"}]' ;;
   "api orgs/Acme ") echo '{"login":"Acme","members_can_create_repositories":false}' ;;
   "api orgs/saml-corp ") echo 'gh: Resource protected by organization SAML enforcement (HTTP 403)' >&2; exit 1 ;;
-  "repo list --json")
-    echo '[{"nameWithOwner":"octocat/old","description":"","isPrivate":false,"updatedAt":"2025-01-01T00:00:00Z"},
-           {"nameWithOwner":"octocat/new","description":"Fresh","isPrivate":true,"updatedAt":"2026-10-01T00:00:00Z"}]' ;;
+  "api user/repos?affiliation=owner,collaborator,organization_member&sort=updated&per_page=100&page=1 ")
+    printf '[{"full_name":"octocat/old","description":"","private":false,"updated_at":"2025-01-01T00:00:00Z"},
+             {"full_name":"octocat/new","description":"Fresh","private":true,"updated_at":"2026-10-01T00:00:00Z"}'
+    i=0
+    while [ $i -lt 98 ]; do
+      printf ',{"full_name":"Acme/filler-%s","description":null,"private":true,"updated_at":"2024-01-01T00:00:00Z"}' $i
+      i=$((i + 1))
+    done
+    echo ']' ;;
+  "api user/repos?affiliation=owner,collaborator,organization_member&sort=updated&per_page=100&page=2 ")
+    echo '[{"full_name":"Acme/platform","description":"Org repo","private":true,"updated_at":"2026-11-01T00:00:00Z"}]' ;;
+  "repo list Acme")
+    echo '[{"nameWithOwner":"Acme/platform","description":"Org repo","isPrivate":true,"updatedAt":"2026-11-01T00:00:00Z"}]' ;;
   "repo create "*)
     if [ -f "$here/refuse" ]; then echo 'HTTP 422: name already exists' >&2; exit 1; fi
     exit 0 ;;
@@ -127,7 +137,7 @@ async fn the_owners_are_the_user_then_the_organizations_with_their_blocks() {
 }
 
 #[tokio::test]
-async fn the_repositories_come_newest_first() {
+async fn the_repositories_include_the_organizations_newest_first() {
     let directory = tempfile::tempdir().unwrap();
     let (daemon, _) = daemon(directory.path());
 
@@ -142,9 +152,33 @@ async fn the_repositories_come_newest_first() {
         .iter()
         .map(|repository| repository.name_with_owner.as_str())
         .collect();
-    assert_eq!(names, ["octocat/new", "octocat/old"]);
-    assert!(repositories[0].private);
-    assert_eq!(repositories[1].description, None);
+    assert_eq!(names.len(), 101, "both pages are read");
+    assert_eq!(names[..3], ["Acme/platform", "octocat/new", "octocat/old"]);
+    assert!(repositories[1].private);
+    assert_eq!(repositories[1].description.as_deref(), Some("Fresh"));
+    assert_eq!(repositories[2].description, None);
+    daemon.close();
+}
+
+#[tokio::test]
+async fn an_owners_repositories_come_from_gh_repo_list() {
+    let directory = tempfile::tempdir().unwrap();
+    let (daemon, _) = daemon(directory.path());
+
+    let answer = settings(
+        &daemon,
+        SettingsRequest::ListGhRepositories {
+            owner: Some("Acme".to_owned()),
+        },
+    )
+    .await
+    .unwrap();
+
+    let SettingsResponse::GhRepositories { repositories } = answer else {
+        panic!("{answer:?}");
+    };
+    assert_eq!(repositories.len(), 1);
+    assert_eq!(repositories[0].name_with_owner, "Acme/platform");
     daemon.close();
 }
 

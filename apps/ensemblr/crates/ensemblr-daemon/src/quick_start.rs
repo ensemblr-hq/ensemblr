@@ -2,7 +2,8 @@
 //! repository can be created under (`gh api user`, then
 //! `user/memberships/orgs`; an organization is Owners only when members
 //! can't create repositories and the user isn't an admin, No access on a
-//! 403), the repositories to open (`gh repo list`), and Quick start: `git
+//! 403), the repositories to open (`gh api user/repos`, every one the
+//! user reaches, or `gh repo list <owner>`), and Quick start: `git
 //! init`, one empty commit, then `gh repo create <owner>/<name> --private
 //! --source . --push`, best effort. A failed publish leaves the local
 //! Project with a notice. The owner used last is kept in the local table
@@ -34,8 +35,11 @@ use crate::{projects, spawn, store};
 /// The local table's key for the owner used last.
 const LAST_OWNER: &str = "gh.last_owner";
 
-/// How many repositories the dialog lists.
-const REPOSITORIES: &str = "200";
+/// How many repositories the dialog lists, at most.
+const REPOSITORIES: usize = 1000;
+
+/// How many repositories one `user/repos` page holds, GitHub's most.
+const PAGE: usize = 100;
 
 /// The longest name GitHub takes for a repository.
 const NAME_MAX: usize = 100;
@@ -172,7 +176,16 @@ struct Listed {
     updated_at: Option<String>,
 }
 
-/// `owner`'s repositories, or the user's → `GhRepositories`.
+/// One repository as `GET user/repos` gives it.
+#[derive(Deserialize)]
+struct Reachable {
+    full_name: String,
+    description: Option<String>,
+    private: bool,
+    updated_at: Option<String>,
+}
+
+/// `owner`'s repositories, or every one the user reaches → `GhRepositories`.
 ///
 /// # Errors
 ///
@@ -187,29 +200,71 @@ pub(crate) async fn repositories(
             field: "owner".to_owned(),
         });
     }
-    let mut args = vec!["repo", "list"];
-    args.extend(owner.as_deref());
-    args.extend([
-        "--json",
-        "nameWithOwner,description,isPrivate,updatedAt",
-        "--limit",
-        REPOSITORIES,
-    ]);
-    let listed: Vec<Listed> = parse(&succeeded(gh(&shared.config, None, args).await?)?)?;
-    let mut repositories: Vec<GhRepo> = listed
-        .into_iter()
-        .map(|listed| GhRepo {
-            name_with_owner: listed.name_with_owner,
-            description: listed.description.filter(|text| !text.trim().is_empty()),
-            private: listed.is_private,
-            updated_at: listed.updated_at,
-        })
-        .collect();
+    let mut repositories = match owner {
+        Some(owner) => owned(&shared.config, &owner).await?,
+        None => reachable(&shared.config).await?,
+    };
     // ISO 8601 times sort as text.
     repositories.sort_by(|one, two| two.updated_at.cmp(&one.updated_at));
     Ok(Response::Settings(SettingsResponse::GhRepositories {
         repositories,
     }))
+}
+
+/// `owner`'s repositories, from `gh repo list <owner>`.
+async fn owned(config: &Config, owner: &str) -> Result<Vec<GhRepo>, Failure> {
+    let limit = REPOSITORIES.to_string();
+    let args = [
+        "repo",
+        "list",
+        owner,
+        "--json",
+        "nameWithOwner,description,isPrivate,updatedAt",
+        "--limit",
+        limit.as_str(),
+    ];
+    let listed: Vec<Listed> = parse(&succeeded(gh(config, None, args).await?)?)?;
+    Ok(listed
+        .into_iter()
+        .map(|listed| GhRepo {
+            name_with_owner: listed.name_with_owner,
+            description: described(listed.description),
+            private: listed.is_private,
+            updated_at: listed.updated_at,
+        })
+        .collect())
+}
+
+/// Every repository the user reaches, their own, their organizations' and
+/// those they collaborate on, newest updated first. `gh repo list` with no
+/// owner lists only the user's own, so this reads `user/repos` a page at a
+/// time and stops at a short page or at `REPOSITORIES`.
+async fn reachable(config: &Config) -> Result<Vec<GhRepo>, Failure> {
+    let mut repositories = Vec::new();
+    for page in 1..=REPOSITORIES.div_ceil(PAGE) {
+        let path = format!(
+            "user/repos?affiliation=owner,collaborator,organization_member\
+             &sort=updated&per_page={PAGE}&page={page}"
+        );
+        let listed: Vec<Reachable> =
+            parse(&succeeded(gh(config, None, ["api", path.as_str()]).await?)?)?;
+        let short = listed.len() < PAGE;
+        repositories.extend(listed.into_iter().map(|listed| GhRepo {
+            name_with_owner: listed.full_name,
+            description: described(listed.description),
+            private: listed.private,
+            updated_at: listed.updated_at,
+        }));
+        if short {
+            break;
+        }
+    }
+    Ok(repositories)
+}
+
+/// A description worth showing: none when GitHub's is blank.
+fn described(description: Option<String>) -> Option<String> {
+    description.filter(|text| !text.trim().is_empty())
 }
 
 /// `name` as a repository's name, which is the folder's too.
