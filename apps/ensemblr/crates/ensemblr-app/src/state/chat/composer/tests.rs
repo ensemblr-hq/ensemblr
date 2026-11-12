@@ -2,6 +2,7 @@
 //! to send.
 
 use ensemblr_client::{SlashCommandInfo, WorkspacesEvent};
+use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::followup::SendHow;
 use gpui::{AppContext as _, Entity, TestAppContext};
 use gpui_component::input::{InlineToken, InputContent};
@@ -74,7 +75,7 @@ fn a_drafts_slash_lists_the_commands_its_harness_offers_once_the_daemon_answers(
 }
 
 #[gpui::test]
-fn hash_lists_the_projects_issues_and_pull_requests_and_a_pick_puts_a_link(
+fn hash_lists_the_projects_issues_and_pull_requests_and_a_pick_attaches_a_link(
     cx: &mut TestAppContext,
 ) {
     use ensemblr_client::{IssueInfo, PullRequestInfo};
@@ -166,10 +167,36 @@ fn hash_lists_the_projects_issues_and_pull_requests_and_a_pick_puts_a_link(
     );
 
     assert!(composer.update(cx, |state, cx| state.pick(0, cx)));
-    assert!(events.borrow().contains(&ComposerEvent::Text {
-        range: 4..5,
-        text: "[PR #9](https://github.com/o/r/pull/9) ".to_owned(),
-    }));
+    let attached = the_picked_link(&composer, &events.borrow(), 4..5, cx);
+    assert_eq!(attached.kind, AttachmentKind::PullRequest);
+    assert_eq!(attached.name, "PR #9");
+    assert_eq!(
+        attached.path.to_str(),
+        Some("https://github.com/o/r/pull/9")
+    );
+}
+
+/// The link a `#` pick put over `range`: a token already attached, since a
+/// link has nothing to store.
+fn the_picked_link(
+    composer: &Entity<ComposerState>,
+    events: &[ComposerEvent],
+    range: std::ops::Range<usize>,
+    cx: &mut TestAppContext,
+) -> ensemblr_core::attachment::Attachment {
+    let token = events.iter().find_map(|event| match event {
+        ComposerEvent::Token { range, token } => Some((range.clone(), token.clone())),
+        _ => None,
+    });
+    let (put, token) = token.expect("the pick puts a token in the field");
+    assert_eq!(put, Some(range));
+    let attached = composer.read_with(cx, |state, _| {
+        assert!(!state.is_storing(token.id()));
+        state.attachment(token.id()).cloned()
+    });
+    let attached = attached.expect("the token carries its link");
+    assert_eq!(token.text().as_ref(), attached.name);
+    attached
 }
 
 #[gpui::test]

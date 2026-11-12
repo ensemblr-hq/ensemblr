@@ -259,7 +259,15 @@ fn token(text: &str, kind: AttachmentKind, name: &str) -> Token {
 fn lights_prompt(seq: u64) -> Row {
     let text = "The traffic lights sit 2 px low on macOS. Line the title band up with them: the \
                 band is 36 tall and the lights are 14, so their centre is 18. Check it against \
-                title_bar.rs and lights-macos.png.";
+                title_bar.rs and lights-macos.png, as PR #42 did.";
+    // A pull request picked from `#`: a link chip, its page in `path`.
+    let pull = Token {
+        attachment: Attachment {
+            path: "https://github.com/acme/app/pull/42".into(),
+            ..attachment(AttachmentKind::PullRequest, "PR #42", None)
+        },
+        ..token(text, AttachmentKind::PullRequest, "PR #42")
+    };
     alone(entry(
         seq,
         1,
@@ -269,6 +277,7 @@ fn lights_prompt(seq: u64) -> Row {
             tokens: vec![
                 token(text, AttachmentKind::File, "title_bar.rs"),
                 token(text, AttachmentKind::Image, "lights-macos.png"),
+                pull,
             ],
             tray: vec![attachment(
                 AttachmentKind::TerminalSelection,

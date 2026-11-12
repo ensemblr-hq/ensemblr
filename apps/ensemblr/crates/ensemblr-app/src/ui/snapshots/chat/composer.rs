@@ -242,10 +242,12 @@ fn token(text: &str, word: &str, attachment: Attachment) -> Token {
     Token { range, attachment }
 }
 
-/// C1: a file, a picture and a folder inline, one still storing, two
-/// stored texts in the tray, the send key's hint.
+/// C1: a file, a picture, a folder, a pull request and a Linear issue
+/// inline, one still storing, two stored texts in the tray, the send key's
+/// hint.
 fn attachments(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let text = "Compare lib.rs against shot.png and keep the docs layout. Also ";
+    let text = "Compare lib.rs against shot.png and keep the docs layout of PR #42 for TSC-326. \
+                Also ";
     let message = Message {
         text: text.to_owned(),
         tokens: vec![
@@ -268,6 +270,24 @@ fn attachments(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
                 ),
             ),
             token(text, "docs", file("docs", "docs", AttachmentKind::Folder)),
+            token(
+                text,
+                "PR #42",
+                file(
+                    "PR #42",
+                    "https://github.com/acme/app/pull/42",
+                    AttachmentKind::PullRequest,
+                ),
+            ),
+            token(
+                text,
+                "TSC-326",
+                file(
+                    "TSC-326",
+                    "https://linear.app/acme/issue/TSC-326/align-the-title-band",
+                    AttachmentKind::LinearIssue,
+                ),
+            ),
         ],
         tray: vec![
             stored(

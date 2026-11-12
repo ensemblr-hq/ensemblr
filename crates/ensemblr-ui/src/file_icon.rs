@@ -84,6 +84,9 @@ pub enum Glyph {
     Icon(IconName),
     /// A file type's icon.
     File(FileIcon),
+    /// One of the UI's own drawings by its asset path, `icons/linear.svg`,
+    /// for what no icon set has: drawn in the tint around it.
+    Svg(&'static str),
 }
 
 impl From<IconName> for Glyph {
@@ -116,6 +119,12 @@ impl Glyph {
                 .text_color(tint)
                 .into_any_element(),
             Self::File(icon) => icon.render(side).into_any_element(),
+            Self::Svg(path) => Icon::default()
+                .path(path)
+                .size(side)
+                .flex_none()
+                .text_color(tint)
+                .into_any_element(),
         }
     }
 }

@@ -197,6 +197,7 @@ pub(super) fn prompts() -> Vec<Line> {
                     is_picture: false,
                     mentioned: false,
                     icon: ensemblr_ui::file_icon::file("bank-march.csv").into(),
+                    label: None,
                 }],
                 sender: Some("ada@example.com".into()),
                 ..Prompt::default()

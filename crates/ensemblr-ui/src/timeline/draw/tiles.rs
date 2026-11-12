@@ -121,11 +121,11 @@ pub(super) fn chip(id: &str, file: &Attachment, cx: &App) -> AnyElement {
                 .render(px(crate::icon_size::META), cx.theme().muted_foreground),
         )
         .child(
-            div()
-                .max_w(px(CHIP_NAME))
-                .min_w_0()
-                .truncate()
-                .child(file_name(&file.path)),
+            div().max_w(px(CHIP_NAME)).min_w_0().truncate().child(
+                file.label
+                    .clone()
+                    .unwrap_or_else(|| file_name(&file.path).into()),
+            ),
         )
         .into_any_element()
 }

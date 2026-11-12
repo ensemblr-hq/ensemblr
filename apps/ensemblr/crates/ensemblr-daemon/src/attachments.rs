@@ -142,10 +142,13 @@ fn stored_text(
     kind: AttachmentKind,
     name: &str,
 ) -> Result<Attachment, Failure> {
-    if matches!(
-        kind,
-        AttachmentKind::File | AttachmentKind::Folder | AttachmentKind::Image
-    ) {
+    // A link is a page's URL the app attaches itself, never stored text.
+    if kind.is_link()
+        || matches!(
+            kind,
+            AttachmentKind::File | AttachmentKind::Folder | AttachmentKind::Image
+        )
+    {
         return Err(invalid("kind"));
     }
     let declared = attachment::safe_name(name).ok_or_else(|| invalid("name"))?;

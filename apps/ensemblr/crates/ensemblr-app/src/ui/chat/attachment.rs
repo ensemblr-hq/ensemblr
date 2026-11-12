@@ -3,7 +3,10 @@
 //! tab of the Main window, or bring that tab to the front when it is open
 //! (`Previews::open` keeps one tab per preview). A stored paste is a file
 //! under the worktree's store, so it opens too. A folder has nothing a
-//! preview tab can show: it shows in the file manager instead.
+//! preview tab can show: it shows in the file manager instead. A Linear
+//! issue opens in the Linear view through the account of its organization,
+//! or in the browser when no account here reaches it; a GitHub issue or a
+//! pull request opens in the browser.
 
 use std::path::{Path, PathBuf};
 
@@ -12,6 +15,7 @@ use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::{RepoPath, WorkspaceId};
 use gpui::{AnyWindowHandle, App, Entity};
 
+use crate::model::View;
 use crate::state::app::AppState;
 use crate::state::review::{Preview, ReviewState};
 use crate::strings::chat::composer as words;
@@ -24,6 +28,10 @@ pub(crate) enum ChipClick {
     Preview,
     /// Shows its folder in the file manager.
     Reveal,
+    /// Opens its Linear issue in the Linear view.
+    Linear,
+    /// Opens its page in the browser.
+    Browser,
 }
 
 impl ChipClick {
@@ -38,6 +46,8 @@ impl ChipClick {
             | AttachmentKind::Diff
             | AttachmentKind::ReviewThreads
             | AttachmentKind::Issue => Self::Preview,
+            AttachmentKind::LinearIssue => Self::Linear,
+            AttachmentKind::GithubIssue | AttachmentKind::PullRequest => Self::Browser,
         }
     }
 
@@ -46,6 +56,8 @@ impl ChipClick {
         match self {
             Self::Preview => words::open_attachment(name),
             Self::Reveal => words::reveal_attachment(name),
+            Self::Linear => words::open_in_linear(name),
+            Self::Browser => words::open_in_browser(name),
         }
     }
 }
@@ -81,7 +93,57 @@ pub(crate) fn click(
                 cx.reveal_path(&folder);
             }
         }
+        ChipClick::Linear => open_linear(app, &path.to_string_lossy(), cx),
+        ChipClick::Browser => browse(&path.to_string_lossy(), cx),
     }
+}
+
+/// Opens `url` in the browser when it is a web page: a message's link may
+/// come from another Machine, so nothing else reaches the system's opener.
+fn browse(url: &str, cx: &App) {
+    if url.starts_with("https://") || url.starts_with("http://") {
+        cx.open_url(url);
+    }
+}
+
+/// Opens the Linear issue whose page is `url` in the Linear view, through
+/// the account of its organization; in the browser when no account here
+/// reaches it.
+fn open_linear(app: &Entity<AppState>, url: &str, cx: &mut App) {
+    let found = linear_issue(url).and_then(|(organization, identifier)| {
+        let info = app.read(cx).linear().info.as_ref()?;
+        let account = info
+            .linear
+            .iter()
+            .find(|account| account.url_key.eq_ignore_ascii_case(organization))?;
+        Some((account.id, identifier.to_owned()))
+    });
+    let Some((account, identifier)) = found else {
+        browse(url, cx);
+        return;
+    };
+    let app = app.clone();
+    // Deferred: a click may come while the app's state is being updated.
+    cx.defer(move |cx| {
+        app.update(cx, |app, cx| {
+            app.show(View::Linear, cx);
+            app.reveal_linear_issue(Some(account), identifier, cx);
+        });
+    });
+}
+
+/// A Linear issue's page, `https://linear.app/<urlKey>/issue/<identifier>/…`,
+/// as its organization's `urlKey` and its identifier; a query or a
+/// fragment, `#comment-…`, is no part of either.
+fn linear_issue(url: &str) -> Option<(&str, &str)> {
+    let page = url.split(['?', '#']).next()?;
+    let mut parts = page.strip_prefix("https://linear.app/")?.split('/');
+    let organization = parts.next().filter(|key| !key.is_empty())?;
+    if parts.next()? != "issue" {
+        return None;
+    }
+    let identifier = parts.next().filter(|identifier| !identifier.is_empty())?;
+    Some((organization, identifier))
 }
 
 /// `path` on disk: as it is when absolute, else under `workspace`'s
@@ -144,7 +206,7 @@ mod tests {
     use ensemblr_core::WorkspaceId;
     use ensemblr_core::attachment::AttachmentKind;
 
-    use super::{ChipClick, preview_of};
+    use super::{ChipClick, linear_issue, preview_of};
     use crate::state::review::Preview;
 
     #[test]
@@ -168,7 +230,7 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_chip_shows_its_folder_and_every_other_chip_its_file() {
+    fn a_folder_chip_shows_its_folder_and_a_file_chip_its_file() {
         assert_eq!(ChipClick::of(AttachmentKind::Folder), ChipClick::Reveal);
         for kind in [
             AttachmentKind::File,
@@ -185,5 +247,58 @@ mod tests {
             ChipClick::Preview.tip_text("issue-TSC-333.md"),
             "Open issue-TSC-333.md"
         );
+    }
+
+    #[test]
+    fn a_linear_issue_opens_in_linear_and_a_github_page_in_the_browser() {
+        assert_eq!(
+            ChipClick::of(AttachmentKind::LinearIssue),
+            ChipClick::Linear
+        );
+        assert_eq!(
+            ChipClick::of(AttachmentKind::GithubIssue),
+            ChipClick::Browser
+        );
+        assert_eq!(
+            ChipClick::of(AttachmentKind::PullRequest),
+            ChipClick::Browser
+        );
+        assert_eq!(
+            ChipClick::Linear.tip_text("TSC-326"),
+            "Open TSC-326 in Linear"
+        );
+        assert_eq!(
+            ChipClick::Browser.tip_text("PR #42"),
+            "Open PR #42 in the browser"
+        );
+    }
+
+    #[test]
+    fn a_linear_page_names_its_organization_and_its_issue() {
+        assert_eq!(
+            linear_issue("https://linear.app/acme/issue/TSC-326/fix-the-login"),
+            Some(("acme", "TSC-326"))
+        );
+        assert_eq!(
+            linear_issue("https://linear.app/acme/issue/ENG-1"),
+            Some(("acme", "ENG-1"))
+        );
+        assert_eq!(
+            linear_issue("https://linear.app/acme/issue/ENG-1#comment-9"),
+            Some(("acme", "ENG-1"))
+        );
+        assert_eq!(
+            linear_issue("https://linear.app/acme/issue/ENG-1?view=board"),
+            Some(("acme", "ENG-1"))
+        );
+        for other in [
+            "https://linear.app/acme/project/roadmap",
+            "https://linear.app//issue/ENG-1",
+            "https://linear.app/acme/issue/",
+            "https://github.com/acme/app/issues/8",
+            "http://linear.app/acme/issue/ENG-1",
+        ] {
+            assert_eq!(linear_issue(other), None, "{other}");
+        }
     }
 }

@@ -139,7 +139,7 @@ A private git ref recorded for each turn, under `refs/ensemblr/checkpoints/`, th
 _Avoid_: Snapshot, Save point
 
 **Attachment**:
-Anything pinned into a message: a file, a folder, a diff, an image, long pasted text, an issue, a review thread, a terminal selection. Attachments keep the order they were added in and are stored by content in `.context/attachments/`.
+Anything pinned into a message: a file, a folder, a diff, an image, long pasted text, an issue, a review thread, a terminal selection, or a link to a Linear issue, a GitHub issue or a pull request. Attachments keep the order they were added in. All but links are stored by content in `.context/attachments/`; a link is its page's address.
 _Avoid_: Chip, Upload
 
 **Linked directory**:

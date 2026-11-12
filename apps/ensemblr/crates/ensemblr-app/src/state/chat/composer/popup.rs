@@ -144,9 +144,8 @@ impl ComposerState {
         selected.is_some_and(|selected| self.pick(selected, cx))
     }
 
-    /// Picks row `index`: a file becomes a token in place of the query, a
-    /// command replaces it with its name, an issue or a pull request with
-    /// a link to it.
+    /// Picks row `index`: a file, an issue or a pull request becomes a
+    /// token in place of the query, a command replaces it with its name.
     pub(crate) fn pick(&mut self, index: usize, cx: &mut Context<'_, Self>) -> bool {
         let Some(popup) = self.popup.take() else {
             return false;
@@ -158,10 +157,7 @@ impl ComposerState {
                 range,
                 text: format!("/{} ", command.name),
             }),
-            Some(PopupItem::Reference(reference)) => cx.emit(ComposerEvent::Text {
-                range,
-                text: reference.text(),
-            }),
+            Some(PopupItem::Reference(reference)) => self.attach_reference(&reference, range, cx),
             Some(PopupItem::Note(_)) | None => {
                 self.popup = Some(popup);
                 return false;
