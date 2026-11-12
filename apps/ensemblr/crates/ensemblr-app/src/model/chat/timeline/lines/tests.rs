@@ -512,3 +512,16 @@ fn worked_for_leaves_out_the_time_spent_waiting_for_the_user() {
     };
     assert_eq!(super::turns::waited(&[(0, &open)]), 0);
 }
+
+#[test]
+fn a_session_chip_on_a_sent_prompt_says_its_name_not_its_id() {
+    let chip = super::prompt_file(&ensemblr_core::attachment::Attachment {
+        kind: ensemblr_core::attachment::AttachmentKind::Session,
+        name: "Review the diff".to_owned(),
+        path: "01940000-0000-7000-8000-000000000002".into(),
+        bytes: 0,
+        preview: None,
+    });
+
+    assert_eq!(chip.label, Some("Review the diff".into()));
+}

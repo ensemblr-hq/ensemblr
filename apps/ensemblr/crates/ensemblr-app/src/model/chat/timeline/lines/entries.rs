@@ -284,11 +284,13 @@ pub(crate) fn attachment(attachment: &ensemblr_core::attachment::Attachment) -> 
             AttachmentKind::LinearIssue => Glyph::Svg(composer::LINEAR_MARK),
             AttachmentKind::GithubIssue => Glyph::Svg(composer::ISSUE_MARK),
             AttachmentKind::PullRequest => Glyph::Svg(composer::PULL_MARK),
+            AttachmentKind::Session => Glyph::Svg(composer::CHAT_MARK),
         },
-        // A link's path is its page: its chip says its name instead.
+        // A link's path is its page, a Session's its id: the chip says its
+        // name instead.
         label: attachment
             .kind
-            .is_link()
+            .is_reference()
             .then(|| attachment.name.clone().into()),
     }
 }

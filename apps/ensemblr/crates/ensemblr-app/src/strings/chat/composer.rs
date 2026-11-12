@@ -8,9 +8,11 @@ use ensemblr_core::followup::Disposition;
 
 use crate::model::chat::SendKey;
 use crate::model::chat::composer::PullState;
+use crate::model::chat::sub_agent::Kind;
 
 /// The empty field, in a draft tab and a Session's alike.
-pub(crate) const PLACEHOLDER: &str = "Message the agent. @ to attach a file, / for commands";
+pub(crate) const PLACEHOLDER: &str =
+    "Message the agent. @ to attach a file or a chat, / for commands";
 /// The composer's accessible name.
 pub(crate) const FIELD: &str = "Message";
 /// The Send button.
@@ -38,6 +40,10 @@ pub(crate) fn open_in_linear(name: &str) -> String {
 /// A GitHub issue's or pull request's chip's tooltip.
 pub(crate) fn open_in_browser(name: &str) -> String {
     format!("Open {name} in the browser")
+}
+/// A Session's chip's tooltip: a click brings its tab to the front.
+pub(crate) fn show_chat(name: &str) -> String {
+    format!("Go to {name}")
 }
 /// An attachment chip's tooltip while the daemon stores it.
 pub(crate) const STILL_ATTACHING: &str = "Opens once it's attached";
@@ -74,6 +80,18 @@ pub(crate) const fn pull_request(state: PullState) -> &'static str {
         PullState::Draft => "Draft pull request",
         PullState::Merged => "Merged pull request",
         PullState::Closed => "Closed pull request",
+    }
+}
+/// An `@` row's tag for another Session: what it is in its delegation
+/// tree, as its tab's icon shows, and whether its tab is closed.
+pub(crate) const fn chat_tag(kind: Kind, closed: bool) -> &'static str {
+    match (kind, closed) {
+        (Kind::Chat, false) => "Chat",
+        (Kind::Chat, true) => "Closed chat",
+        (Kind::Manager, false) => "Manager",
+        (Kind::Manager, true) => "Closed Manager",
+        (Kind::Leaf, false) => "Leaf",
+        (Kind::Leaf, true) => "Closed Leaf",
     }
 }
 /// The `/` popup when what was typed matches none.

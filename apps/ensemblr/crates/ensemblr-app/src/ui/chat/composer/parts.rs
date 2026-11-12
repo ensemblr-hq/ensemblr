@@ -23,7 +23,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::ComposerView;
 use crate::model::chat::composer::{
-    ISSUE_MARK, LINEAR_MARK, PULL_MARK, PullState, Reference, ReferenceKind,
+    CHAT_MARK, ChatRef, ISSUE_MARK, LINEAR_MARK, PULL_MARK, PullState, Reference, ReferenceKind,
 };
 use crate::state::chat::composer::{ComposerState, Popup, PopupItem, popup_label};
 use crate::strings::chat::composer as words;
@@ -83,6 +83,7 @@ fn kind_icon(kind: AttachmentKind) -> Icon {
         AttachmentKind::LinearIssue => Icon::default().path(LINEAR_MARK),
         AttachmentKind::GithubIssue => Icon::default().path(ISSUE_MARK),
         AttachmentKind::PullRequest => Icon::default().path(PULL_MARK),
+        AttachmentKind::Session => Icon::default().path(CHAT_MARK),
     }
 }
 
@@ -485,6 +486,16 @@ fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::S
                 .text_color(cx.theme().accent_foreground)
         });
     match item {
+        PopupItem::Chat(chat) => row
+            .cursor_pointer()
+            .when(!selected, |row| {
+                row.hover(|style| {
+                    style
+                        .bg(Fill::Hover.color(cx))
+                        .text_color(cx.theme().accent_foreground)
+                })
+            })
+            .child(chat_row(chat, cx)),
         PopupItem::File(found) => row
             .cursor_pointer()
             .when(!selected, |row| {
@@ -559,6 +570,30 @@ fn popup_row(popup: &Popup, index: usize, item: &PopupItem, cx: &App) -> gpui::S
             ),
         PopupItem::Note(note) => row.text_color(cx.theme().muted_foreground).child(*note),
     }
+}
+
+/// An `@` row's chat: its tab's icon, a chat's, a Manager's or a Leaf's,
+/// its name, and what it is in words, closed or not.
+fn chat_row(chat: &ChatRef, cx: &App) -> impl IntoElement {
+    let muted = cx.theme().muted_foreground;
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_2()
+        .child(
+            crate::ui::chat::sub_agent::kind_icon(chat.kind)
+                .flex_none()
+                .size(px(REFERENCE_MARK))
+                .text_color(muted),
+        )
+        .child(div().flex_1().min_w_0().truncate().child(chat.name.clone()))
+        .child(
+            div()
+                .flex_none()
+                .text_small()
+                .text_color(muted)
+                .child(words::chat_tag(chat.kind, chat.closed)),
+        )
 }
 
 /// Where a `#` row comes from: a Linear issue's organization, GitHub, or

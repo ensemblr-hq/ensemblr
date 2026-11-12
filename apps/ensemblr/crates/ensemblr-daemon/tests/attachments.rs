@@ -257,12 +257,13 @@ async fn a_workspace_path_that_leaves_the_worktree_is_refused() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn text_claiming_to_be_an_issue_or_a_pull_request_is_refused() {
+async fn text_claiming_to_be_an_issue_a_pull_request_or_a_session_is_refused() {
     let world = World::new(fake(50.0), None).await;
     for kind in [
         AttachmentKind::LinearIssue,
         AttachmentKind::GithubIssue,
         AttachmentKind::PullRequest,
+        AttachmentKind::Session,
     ] {
         let refused = store(&world, text("https://example.com", kind, "PR #1")).await;
         assert!(

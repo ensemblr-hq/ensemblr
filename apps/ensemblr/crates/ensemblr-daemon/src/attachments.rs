@@ -142,8 +142,9 @@ fn stored_text(
     kind: AttachmentKind,
     name: &str,
 ) -> Result<Attachment, Failure> {
-    // A link is a page's URL the app attaches itself, never stored text.
-    if kind.is_link()
+    // A link's page or a Session's id the app attaches itself, never stored
+    // text.
+    if kind.is_reference()
         || matches!(
             kind,
             AttachmentKind::File | AttachmentKind::Folder | AttachmentKind::Image

@@ -280,7 +280,12 @@ fn reveal(project: ProjectId, app: &Entity<AppState>, layout: &Entity<Layout>, c
 }
 
 /// Opens `workspace` with `session`'s tab in front.
-fn open_chat(workspace: WorkspaceId, session: SessionId, app: &Entity<AppState>, cx: &mut App) {
+pub(crate) fn open_chat(
+    workspace: WorkspaceId,
+    session: SessionId,
+    app: &Entity<AppState>,
+    cx: &mut App,
+) {
     app.update(cx, |app, cx| {
         app.select(workspace, cx);
         app.chat_mut()
