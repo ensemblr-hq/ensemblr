@@ -342,15 +342,20 @@ impl Render for PaletteView {
                     })
                     .into_any_element()
             } else {
-                list(self.list.clone(), move |at, _, cx| {
-                    lines.get(at).map_or_else(
-                        || div().into_any_element(),
-                        |line| line_view(at, line, selected == Some(at), &this, cx),
+                div()
+                    .relative()
+                    .child(
+                        list(self.list.clone(), move |at, _, cx| {
+                            lines.get(at).map_or_else(
+                                || div().into_any_element(),
+                                |line| line_view(at, line, selected == Some(at), &this, cx),
+                            )
+                        })
+                        .w_full()
+                        .h(px(height)),
                     )
-                })
-                .w_full()
-                .h(px(height))
-                .into_any_element()
+                    .child(ensemblr_ui::scrollbars::pane_edge(&self.list))
+                    .into_any_element()
             }))
             .child(div().h(px(1.)).w_full().bg(cx.theme().border))
             .child(hints(cx))

@@ -14,8 +14,8 @@ use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, Entity, FontFeatures, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, px,
-    uniform_list,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, UniformListScrollHandle,
+    Window, div, px, uniform_list,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
@@ -100,6 +100,7 @@ pub(crate) struct HistoryView {
     made_for: Option<MadeFor>,
     /// The Workspaces being restored or deleted when it last drew.
     busy: BTreeMap<WorkspaceId, Busy>,
+    scroll: UniformListScrollHandle,
     _subscription: Subscription,
 }
 
@@ -116,6 +117,7 @@ impl HistoryView {
             rows,
             made_for: Some(made_for),
             busy,
+            scroll: UniformListScrollHandle::new(),
             _subscription: subscription,
         }
     }
@@ -158,8 +160,13 @@ impl Render for HistoryView {
         let muted = cx.theme().muted_foreground;
         // Laid out as a Settings page is, so the two share a left edge: the
         // same column, its title and rows' words inset to a card's edge.
-        h_flex().size_full().justify_center().child(
-            v_flex()
+        // The list's bar sits at the page's edge, clear of the column.
+        h_flex()
+            .relative()
+            .size_full()
+            .justify_center()
+            .child(
+                v_flex()
                 .size_full()
                 .max_w(px(PAGE_WIDTH + 2. * space::PAGE))
                 .px(px(space::PAGE))
@@ -222,11 +229,15 @@ impl Render for HistoryView {
                                 })
                                 .collect()
                         })
+                        .track_scroll(&self.scroll)
                         .flex_1()
                         .pb_4(),
                     )
                 }),
-        )
+            )
+            .when(count > 0, |page| {
+                page.child(ensemblr_ui::scrollbars::pane_edge(&self.scroll))
+            })
     }
 }
 

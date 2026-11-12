@@ -590,7 +590,7 @@ impl CreateFrom {
             self.creating.as_ref().map(|(key, _)| key.clone()),
             self.failed.clone(),
         );
-        uniform_list("create-from-rows", count, move |range, _, cx| {
+        let list = uniform_list("create-from-rows", count, move |range, _, cx| {
             range
                 .filter_map(|at| Some((at, rows.get(at)?)))
                 .map(|(at, line)| {
@@ -607,8 +607,12 @@ impl CreateFrom {
                 .collect()
         })
         .h(height)
-        .track_scroll(&self.scroll)
-        .into_any_element()
+        .track_scroll(&self.scroll);
+        div()
+            .relative()
+            .child(list)
+            .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll))
+            .into_any_element()
     }
 
     /// Why the list is empty: still loading, a failure, or nothing.

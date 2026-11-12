@@ -268,15 +268,20 @@ impl Render for FileSearch {
             .child(Input::new(&self.input))
             .when(shown > 0, |body| {
                 body.child(
-                    uniform_list(
-                        "found",
-                        shown,
-                        cx.processor(|this: &mut Self, range: Range<usize>, _, cx| {
-                            this.rows(range, cx)
-                        }),
-                    )
-                    .track_scroll(&self.scroll)
-                    .h(height),
+                    div()
+                        .relative()
+                        .child(
+                            uniform_list(
+                                "found",
+                                shown,
+                                cx.processor(|this: &mut Self, range: Range<usize>, _, cx| {
+                                    this.rows(range, cx)
+                                }),
+                            )
+                            .track_scroll(&self.scroll)
+                            .h(height),
+                        )
+                        .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll)),
                 )
             })
             .children(note.map(|note| parts::quiet(note, cx).px_0()))

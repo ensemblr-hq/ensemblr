@@ -9,8 +9,8 @@
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, px,
+    IntoElement, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
@@ -130,6 +130,7 @@ fn row(shortcut: &Shortcut, cx: &App) -> impl IntoElement {
 pub(crate) struct ShortcutsDialog {
     filter: Entity<InputState>,
     text: String,
+    scroll: ScrollHandle,
     _changed: Subscription,
 }
 
@@ -145,6 +146,7 @@ impl ShortcutsDialog {
         Self {
             filter,
             text: String::new(),
+            scroll: ScrollHandle::new(),
             _changed: changed,
         }
     }
@@ -173,12 +175,18 @@ impl Render for ShortcutsDialog {
             )
             .child(
                 div()
-                    .id("shortcut-reference")
-                    .w_full()
-                    .max_h(whole_rows(window.viewport_size().height - px(CHROME)))
-                    .overflow_y_scroll()
-                    .pb_1()
-                    .child(table),
+                    .relative()
+                    .child(
+                        div()
+                            .id("shortcut-reference")
+                            .w_full()
+                            .max_h(whole_rows(window.viewport_size().height - px(CHROME)))
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .pb_1()
+                            .child(table),
+                    )
+                    .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll)),
             )
     }
 }

@@ -192,11 +192,13 @@ impl Render for Picker {
                 note(words::PICKER_EMPTY, cx).into_any_element()
             }
             Load::Ready(rows) => list_box(rows.len())
+                .relative()
                 .child(
                     uniform_list("checkpoints", rows.len(), cx.processor(Self::rows))
                         .track_scroll(&self.scroll)
                         .size_full(),
                 )
+                .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll))
                 .into_any_element(),
         };
         v_flex()

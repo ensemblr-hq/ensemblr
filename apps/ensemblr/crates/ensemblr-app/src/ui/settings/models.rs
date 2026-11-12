@@ -501,10 +501,12 @@ impl ModelsPane {
                 body.child(
                     div()
                         .debug_selector(|| "models-visibility-list".to_owned())
+                        .relative()
                         .px_2()
                         .py_1()
                         .child(list)
-                        .child(contain.watch()),
+                        .child(contain.watch())
+                        .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll)),
                 )
             });
         section(

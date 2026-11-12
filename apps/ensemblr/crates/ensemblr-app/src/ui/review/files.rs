@@ -12,6 +12,7 @@ use std::ops::Range;
 use ensemblr_client::{DirEntry, DirEntryKind};
 use ensemblr_core::RepoPath;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::scrollbars;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
@@ -276,18 +277,28 @@ impl Render for FilesTab {
                 tab.child(parts::quiet(words::EMPTY_WORKTREE, cx).pt_3())
             })
             .when(!empty, |tab| {
+                // The rows keep the bar's strip clear, so a long name or
+                // "large" never runs under it.
                 tab.child(
-                    uniform_list(
-                        "files-rows",
-                        self.rows.len(),
-                        cx.processor(|this: &mut Self, range: Range<usize>, _, cx| {
-                            this.rows_in(range, cx)
-                        }),
-                    )
-                    .track_scroll(&self.scroll)
-                    .flex_1()
-                    .p_1()
-                    .arrow_keys(),
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .child(
+                            uniform_list(
+                                "files-rows",
+                                self.rows.len(),
+                                cx.processor(|this: &mut Self, range: Range<usize>, _, cx| {
+                                    this.rows_in(range, cx)
+                                }),
+                            )
+                            .track_scroll(&self.scroll)
+                            .size_full()
+                            .p_1()
+                            .pr(px(scrollbars::GUTTER))
+                            .arrow_keys(),
+                        )
+                        .child(scrollbars::pane_edge(&self.scroll)),
                 )
             })
             .children(self.menu.as_ref().map(OpenMenu::render))

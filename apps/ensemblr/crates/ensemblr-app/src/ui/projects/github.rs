@@ -440,43 +440,48 @@ impl GithubDialog {
             (Loaded::Loading, 0) => status(words::LOADING, cx),
             (Loaded::Failed(why), 0) => empty_state(why, cx),
             (Loaded::Ready(_), 0) => empty_state(words::NO_REPOSITORIES, cx),
-            _ => uniform_list("github-repositories", count, move |range, _, cx| {
-                range
-                    .filter_map(|at| Some((at, *shown.get(at)?)))
-                    .map(|(at, index)| {
-                        let this = this.clone();
-                        let row = match index {
-                            None => typed_row(&typed, cx),
-                            Some(index) => repositories.get(index).map_or_else(
-                                || div().into_any_element(),
-                                |repository| repository_row(&app, repository, cx),
-                            ),
-                        };
-                        div()
-                            .id(SharedString::from(format!("repository-{at}")))
-                            .h(px(ROW))
-                            .px_2()
-                            .rounded(cx.theme().radius)
-                            .when(at == selected, |row| row.bg(Fill::Selected.color(cx)))
-                            .when(at != selected && !cloning, |row| {
-                                row.hover(|row| row.bg(Fill::Hover.color(cx)))
+            _ => div()
+                .relative()
+                .child(
+                    uniform_list("github-repositories", count, move |range, _, cx| {
+                        range
+                            .filter_map(|at| Some((at, *shown.get(at)?)))
+                            .map(|(at, index)| {
+                                let this = this.clone();
+                                let row = match index {
+                                    None => typed_row(&typed, cx),
+                                    Some(index) => repositories.get(index).map_or_else(
+                                        || div().into_any_element(),
+                                        |repository| repository_row(&app, repository, cx),
+                                    ),
+                                };
+                                div()
+                                    .id(SharedString::from(format!("repository-{at}")))
+                                    .h(px(ROW))
+                                    .px_2()
+                                    .rounded(cx.theme().radius)
+                                    .when(at == selected, |row| row.bg(Fill::Selected.color(cx)))
+                                    .when(at != selected && !cloning, |row| {
+                                        row.hover(|row| row.bg(Fill::Hover.color(cx)))
+                                    })
+                                    .when(!cloning, |row| {
+                                        row.cursor_pointer().on_click(move |click, window, cx| {
+                                            let clicks = click.click_count();
+                                            let _gone = this.update(cx, |this, cx| {
+                                                this.pick(at, clicks, window, cx);
+                                            });
+                                        })
+                                    })
+                                    .child(row)
+                                    .into_any_element()
                             })
-                            .when(!cloning, |row| {
-                                row.cursor_pointer().on_click(move |click, window, cx| {
-                                    let clicks = click.click_count();
-                                    let _gone = this.update(cx, |this, cx| {
-                                        this.pick(at, clicks, window, cx);
-                                    });
-                                })
-                            })
-                            .child(row)
-                            .into_any_element()
+                            .collect()
                     })
-                    .collect()
-            })
-            .h(list_height)
-            .track_scroll(&self.scroll)
-            .into_any_element(),
+                    .h(list_height)
+                    .track_scroll(&self.scroll),
+                )
+                .child(ensemblr_ui::scrollbars::pane_edge(&self.scroll))
+                .into_any_element(),
         };
         div()
             .w_full()

@@ -347,7 +347,8 @@ impl Render for ChecksTab {
                     )
                     .when(below, |area| {
                         area.child(ensemblr_ui::chrome::fade_into(cx.theme().background).bottom_0())
-                    }),
+                    })
+                    .child(ensemblr_ui::scrollbars::pane_edge(&self.list)),
             )
             .children(self.menu.as_ref().map(OpenMenu::render))
     }

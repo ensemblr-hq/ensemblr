@@ -18,6 +18,7 @@ use ensemblr_client::{ChangeList, ChangesProblem};
 use ensemblr_core::RepoPath;
 use ensemblr_core::review::DiffSource;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::scrollbars;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, IntoElement, MouseDownEvent, ParentElement as _,
     Render, Styled as _, Subscription, UniformListScrollHandle, Window, div, px, uniform_list,
@@ -271,16 +272,28 @@ impl Render for ChangesTab {
                 },
                 cx,
             ),
-            Some(_) => uniform_list(
-                "changes-rows",
-                self.rows.len(),
-                cx.processor(|this: &mut Self, range: Range<usize>, _, cx| this.rows_in(range, cx)),
-            )
-            .track_scroll(&self.scroll)
-            .flex_1()
-            .p_1()
-            .arrow_keys()
-            .into_any_element(),
+            // The rows keep the bar's strip clear, so a file's counts never
+            // run under it.
+            Some(_) => div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .child(
+                    uniform_list(
+                        "changes-rows",
+                        self.rows.len(),
+                        cx.processor(|this: &mut Self, range: Range<usize>, _, cx| {
+                            this.rows_in(range, cx)
+                        }),
+                    )
+                    .track_scroll(&self.scroll)
+                    .size_full()
+                    .p_1()
+                    .pr(px(scrollbars::GUTTER))
+                    .arrow_keys(),
+                )
+                .child(scrollbars::pane_edge(&self.scroll))
+                .into_any_element(),
         };
         let notes = list.as_ref().and_then(|list| self.notes(list, cx));
         v_flex()
