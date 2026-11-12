@@ -135,7 +135,7 @@ The shared title band now shows the e on every screen. About opens its own
 Settings pane using Concierge’s composition and Ensemblr’s metadata; the
 version-only dialog and General’s duplicate version section are removed
 (ADR 0166, TSC-327). The chat timeline’s viewport reserves the composer’s
-height plus the shared 12 px gap, matching Concierge (TSC-320).
+height plus the shared 4 px gap, matching Concierge (TSC-320).
 
 Formatting and source review cover this follow-up. The user requested skipping
 heavy compilation/tests, so runtime tests, snapshots, benchmarks and signoff

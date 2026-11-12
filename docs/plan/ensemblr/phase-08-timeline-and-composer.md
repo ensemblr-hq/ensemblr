@@ -65,7 +65,7 @@ The conversation view. The timeline stays smooth while agents stream, and a 10,0
 
 ## UI QA follow-up (2026-11-12)
 
-The timeline viewport stays above the composer with the shared 12 px gap,
+The timeline viewport stays above the composer with the shared 4 px gap,
 matching Concierge. A resize regression checks the rendered bounds. Heavy
 compilation/tests and snapshots are deferred at the user’s request; Linear is
 disconnected in this Workspace.

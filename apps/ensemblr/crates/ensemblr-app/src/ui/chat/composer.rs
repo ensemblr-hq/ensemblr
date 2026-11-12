@@ -60,7 +60,8 @@ const LINE: f32 = 14. * 1.45;
 pub(super) const BOTTOM: f32 = 16.;
 
 /// The space the timeline keeps between its last row and the composer.
-pub(super) const ABOVE: f32 = ensemblr_ui::space::STACK;
+// Concierge’s footer uses pt_1 above its composer.
+pub(super) const ABOVE: f32 = ensemblr_ui::space::TIGHT;
 
 /// How tall the composer drew: the Main window keeps that room under the
 /// timeline. A popup it opens floats over the timeline and takes none.

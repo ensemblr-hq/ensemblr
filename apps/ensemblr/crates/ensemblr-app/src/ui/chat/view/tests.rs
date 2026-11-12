@@ -913,9 +913,10 @@ fn the_timeline_keeps_clear_of_the_composer_after_resizing(cx: &mut TestAppConte
         }
         let timeline = bounds_of("chat-timeline-viewport", cx);
         let composer = bounds_of("chat-composer", cx);
+        let gap = (composer.top() - timeline.bottom()).as_f32();
         assert!(
-            composer.top() - timeline.bottom() >= gpui::px(ensemblr_ui::space::STACK),
-            "the scrolling viewport must end above the composer at {width}×{height}"
+            (gap - 4.).abs() <= 1.,
+            "the viewport must match Concierge’s 4 px composer gap at {width}×{height}, got {gap}"
         );
     }
 }

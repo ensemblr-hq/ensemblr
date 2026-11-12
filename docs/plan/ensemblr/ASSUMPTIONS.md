@@ -2703,3 +2703,4 @@ Each entry under `### 2026-10-24 HH:MM · Phase 15 (TSC-327)`, in the file's fie
 - About becomes the home of version details, replacing General’s version section.
 - Linear is disconnected in this Workspace; the phase scope change could only be recorded here.
 - The user asked to skip long heavy compilation and tests. Full gates, snapshots and signoff are deferred; final verification uses formatting, source review and the PR’s non-compiling CI.
+- Composer clearance follows Concierge’s actual footer `.pt_1()` (4 px), replacing Ensemblr’s former 12 px reserve. Final source comparison corrected the initial assumption that the 12 px gap was shared.
