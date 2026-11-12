@@ -5,8 +5,8 @@
 //! pull requests; once the typing after `#` pauses for 80 ms, Linear and
 //! GitHub are searched for it too, and an answer to an older query is
 //! dropped. The Workspace's own pull request and issue lead the list. A
-//! pick puts a link to the issue or pull request in the message
-//! (`composer::Reference::text`).
+//! pick attaches the issue or pull request as a chip, a link to its page
+//! (`composer::Reference::attachment`).
 
 use std::time::Duration;
 

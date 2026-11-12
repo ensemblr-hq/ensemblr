@@ -206,6 +206,7 @@ fn files(
             is_picture,
             mentioned,
             icon: file_glyph_of(path).into(),
+            label: None,
         });
     }
     files

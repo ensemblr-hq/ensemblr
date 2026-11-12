@@ -239,6 +239,9 @@ pub struct Attachment {
     /// Its kind's glyph: a file type's icon, or the UI's for what isn't a
     /// file.
     pub icon: crate::file_icon::Glyph,
+    /// What its chip says when that isn't its file's name: `PR #42` for a
+    /// pull request, whose `path` is its page.
+    pub label: Option<SharedString>,
 }
 
 /// A picture to draw: a thumbnail the app read.

@@ -56,6 +56,12 @@ pub enum AttachmentKind {
     ReviewThreads,
     /// An issue, written out as a document (phase 14).
     Issue,
+    /// A Linear issue picked from `#`, by its page: a link, stored nowhere.
+    LinearIssue,
+    /// A GitHub issue picked from `#`, by its page.
+    GithubIssue,
+    /// A GitHub pull request picked from `#`, by its page.
+    PullRequest,
 }
 
 impl AttachmentKind {
@@ -71,6 +77,9 @@ impl AttachmentKind {
             Self::Diff => "diff",
             Self::ReviewThreads => "review_threads",
             Self::Issue => "issue",
+            Self::LinearIssue => "linear_issue",
+            Self::GithubIssue => "github_issue",
+            Self::PullRequest => "pull_request",
         }
     }
 
@@ -79,6 +88,16 @@ impl AttachmentKind {
     #[must_use]
     pub const fn in_tray(self) -> bool {
         matches!(self, Self::Text | Self::TerminalSelection)
+    }
+
+    /// Whether it is a page on the web rather than a file: an issue or a
+    /// pull request, its [`Attachment::path`] the page's URL.
+    #[must_use]
+    pub const fn is_link(self) -> bool {
+        matches!(
+            self,
+            Self::LinearIssue | Self::GithubIssue | Self::PullRequest
+        )
     }
 }
 
@@ -92,7 +111,8 @@ pub struct Attachment {
     pub name: String,
     /// Where the agent reads it: relative to the worktree for what is in
     /// it, a stored copy under [`STORE_DIR`] included; absolute for a file
-    /// referenced outside it.
+    /// referenced outside it; the page's URL for a link
+    /// ([`AttachmentKind::is_link`]).
     pub path: PathBuf,
     /// Its size; for a folder, 0.
     pub bytes: u64,
@@ -289,6 +309,21 @@ mod tests {
         assert_eq!(kind_of("scan.TIF"), AttachmentKind::Image);
         assert_eq!(kind_of("paper.pdf"), AttachmentKind::File);
         assert_eq!(kind_of("README"), AttachmentKind::File);
+    }
+
+    #[test]
+    fn an_issue_or_a_pull_request_is_a_link_in_the_field_named_as_serde_names_it() {
+        for kind in [
+            AttachmentKind::LinearIssue,
+            AttachmentKind::GithubIssue,
+            AttachmentKind::PullRequest,
+        ] {
+            assert!(kind.is_link() && !kind.in_tray(), "{kind:?}");
+            let serde = serde_json::to_string(&kind).unwrap();
+            assert_eq!(serde, format!("\"{}\"", kind.word()));
+        }
+        assert!(!AttachmentKind::Issue.is_link());
+        assert!(!AttachmentKind::File.is_link());
     }
 
     #[test]

@@ -11,6 +11,7 @@ use ensemblr_core::permission::{ApprovalAnswer, RefuseReason};
 use ensemblr_core::timeline::{
     EntryKind, QuestionItem, SubagentOutcome, TaskStatus, TimelineEntry, TimelineSeq, TurnFailure,
 };
+use ensemblr_ui::file_icon::Glyph;
 use ensemblr_ui::timeline::{
     Answer, Answered, Approval, ApprovalOutcome, Asked, Attachment, CallState, ChoiceStyle, Entry,
     Failure, Line, MenuChoice, Notice, Prompt, PromptState, Questions, Recovery, Stored, SubAgent,
@@ -23,6 +24,7 @@ use serde_json::Value;
 use super::calls::{self, Status};
 use super::turns::{Times, millis};
 use super::{Facts, Source};
+use crate::model::chat::composer;
 use crate::model::chat::echo::EchoState;
 use crate::model::chat::failure::{self, REFUSED};
 use crate::model::chat::timeline::rows::EntryRow;
@@ -261,7 +263,7 @@ pub(crate) fn inline(tokens: &[Token]) -> Vec<Range<usize>> {
         .collect()
 }
 
-/// A prompt's file, as its chip shows it.
+/// A prompt's file, or its issue or pull request, as its chip shows it.
 pub(crate) fn attachment(attachment: &ensemblr_core::attachment::Attachment) -> Attachment {
     Attachment {
         path: attachment.path.clone(),
@@ -279,7 +281,15 @@ pub(crate) fn attachment(attachment: &ensemblr_core::attachment::Attachment) -> 
             AttachmentKind::ReviewThreads => IconName::StickyNote.into(),
             AttachmentKind::File => ensemblr_ui::file_icon::file(&attachment.name).into(),
             AttachmentKind::Text | AttachmentKind::Issue => IconName::FileText.into(),
+            AttachmentKind::LinearIssue => Glyph::Svg(composer::LINEAR_MARK),
+            AttachmentKind::GithubIssue => Glyph::Svg(composer::ISSUE_MARK),
+            AttachmentKind::PullRequest => Glyph::Svg(composer::PULL_MARK),
         },
+        // A link's path is its page: its chip says its name instead.
+        label: attachment
+            .kind
+            .is_link()
+            .then(|| attachment.name.clone().into()),
     }
 }
 

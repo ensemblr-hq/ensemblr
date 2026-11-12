@@ -19,7 +19,7 @@ use gpui_component::input::InlineToken;
 
 use super::{ComposerEvent, ComposerState, TrayItem};
 use crate::model::agent::files::outside_folder;
-use crate::model::chat::composer::token_text;
+use crate::model::chat::composer::{Reference, token_text};
 use crate::state::agent::files::offer_link;
 use crate::state::review::ToChat;
 use crate::strings::chat::composer as words;
@@ -64,6 +64,25 @@ impl ComposerState {
         let id = self.token(Some(range), &name, cx);
         let source = AttachmentSource::Workspace { path: found.path };
         self.store(id, Goes::Field, source, cx);
+    }
+
+    /// Attaches `reference`, picked in the `#` popup, in place of `range`,
+    /// the query: a link to its page, which nothing stores, so its token is
+    /// attached at once.
+    pub(super) fn attach_reference(
+        &mut self,
+        reference: &Reference,
+        range: Range<usize>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let attachment = reference.attachment();
+        let id = self.next_id();
+        let token = InlineToken::new(id.clone(), token_text(&attachment.name));
+        self.attached.insert(id, Some(attachment));
+        cx.emit(ComposerEvent::Token {
+            range: Some(range),
+            token,
+        });
     }
 
     /// Attaches a saved Session summary, a file of the Workspace's under

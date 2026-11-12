@@ -263,7 +263,8 @@ mod matching;
 mod references;
 
 pub(crate) use references::{
-    Found, Own, PullState, Reference, ReferenceKind, own_issue, own_pull, references,
+    Found, ISSUE_MARK, LINEAR_MARK, Own, PULL_MARK, PullState, Reference, ReferenceKind, own_issue,
+    own_pull, references,
 };
 
 #[cfg(test)]

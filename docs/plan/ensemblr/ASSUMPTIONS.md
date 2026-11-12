@@ -2728,3 +2728,11 @@ Each entry under `### 2026-10-24 HH:MM · Phase 15 (TSC-327)`, in the file's fie
 - Reported by the user: scrollbars stayed visible at rest. On a Mac set to Show scroll bars: Always, or Automatically with a mouse plugged in, `ensemblr_ui::scrollbars` kept every bar shown, as the system asked.
 - Every bar in both apps now hides at rest on every system. It shows while its area scrolls and while the pointer is on its 16 px strip, and fades a second after, as Linux bars already did. The Mac's setting is no longer read. The change is in the shared crate, so Concierge's bars follow too.
 - "Interacting with the surface" is read as scrolling it or pointing at the bar. Pointing anywhere else in the pane doesn't bring a bar back: gpui-base's `Hover` mode tracks only the bar's strip, and showing bars on any hover would mean tracking the pointer around each of the forty-odd panes.
+
+## `#` picks as chips (2026-11-12)
+
+- Reported by the user: a `#` pick put a Markdown link in the draft. It now attaches the issue or pull request as a chip, as `@` attaches a file. The chip reads `TSC-326`, `#42` or `PR #42` beside Linear's mark, GitHub's open issue mark or the pull request mark, and the sent prompt shows the same chip.
+- A click on a Linear issue's chip opens it in the Linear view, through the account whose organization's `urlKey` its page names. With no such account on this Machine, it opens in the browser. A GitHub issue's or pull request's chip opens its page in the browser. Only `http` and `https` addresses open, since a message can come from another Machine.
+- The agent still reads a Markdown link to the page, as before (`[PR #42](https://…)`). An `<attached_file>` block names a file to read, and a page isn't one. Attaching the issue's text as a document, as 0.2 does, is still left for later.
+- A link is an attachment of three new kinds, `linear_issue`, `github_issue` and `pull_request`, with the page's URL in `path`. The composer's chip, the sent prompt's chip and their clicks all find an attachment by `path`, so a separate URL field would have needed a second route through each. The daemon refuses stored text of these kinds. The protocol is at 22.
+- A pull request's chip shows the plain pull request mark, not its state, which changes after the message is sent.

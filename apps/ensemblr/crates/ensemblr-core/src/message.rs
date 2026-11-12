@@ -157,9 +157,18 @@ impl Message {
 }
 
 /// `attachment` as the prompt names it:
-/// `<attached_file path="…" kind="…" name="…"/>`.
+/// `<attached_file path="…" kind="…" name="…"/>`, or a link as a Markdown
+/// link to its page, `[PR #42](https://…)`, which the agent follows with
+/// `gh` or Linear's tools.
 #[must_use]
 pub fn block(attachment: &Attachment) -> String {
+    if attachment.kind.is_link() {
+        return format!(
+            "[{}]({})",
+            attachment.name,
+            attachment.path.to_string_lossy()
+        );
+    }
     let mut block = String::from("<attached_file path=\"");
     escape(&attachment.path.to_string_lossy(), &mut block);
     let _infallible = write!(block, "\" kind=\"{}\" name=\"", attachment.kind.word());
@@ -231,6 +240,43 @@ mod tests {
              kind=\"file\" name=\"lib.rs\"/> with <attached_file path=\"src/a&lt;b&quot;.rs\" \
              kind=\"file\" name=\"a&lt;b&quot;.rs\"/> please"
         );
+    }
+
+    #[test]
+    fn an_issue_or_a_pull_request_composes_as_a_link_to_its_page() {
+        let link = |range, kind, name: &str, url: &str| Token {
+            range,
+            attachment: Attachment {
+                bytes: 0,
+                ..attachment(kind, name, url)
+            },
+        };
+        let message = Message {
+            text: "review PR #42 for TSC-326 ".to_owned(),
+            tokens: vec![
+                link(
+                    7..13,
+                    AttachmentKind::PullRequest,
+                    "PR #42",
+                    "https://github.com/o/r/pull/42",
+                ),
+                link(
+                    18..25,
+                    AttachmentKind::LinearIssue,
+                    "TSC-326",
+                    "https://linear.app/acme/issue/TSC-326/fix-it",
+                ),
+            ],
+            tray: Vec::new(),
+        };
+
+        assert_eq!(message.check(), Ok(()));
+        assert_eq!(
+            message.compose(),
+            "review [PR #42](https://github.com/o/r/pull/42) for \
+             [TSC-326](https://linear.app/acme/issue/TSC-326/fix-it) "
+        );
+        assert_eq!(message.own_words(), "review PR #42 for TSC-326 ");
     }
 
     #[test]

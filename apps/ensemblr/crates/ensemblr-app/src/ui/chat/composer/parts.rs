@@ -22,7 +22,9 @@ use gpui_component::input::{InlineTokenContext, TextareaState};
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::ComposerView;
-use crate::model::chat::composer::{PullState, Reference, ReferenceKind};
+use crate::model::chat::composer::{
+    ISSUE_MARK, LINEAR_MARK, PULL_MARK, PullState, Reference, ReferenceKind,
+};
 use crate::state::chat::composer::{ComposerState, Popup, PopupItem, popup_label};
 use crate::strings::chat::composer as words;
 
@@ -78,6 +80,9 @@ fn kind_icon(kind: AttachmentKind) -> Icon {
         | AttachmentKind::ReviewThreads
         | AttachmentKind::Issue => Icon::new(gpui::assets::IconName::FileText),
         AttachmentKind::File => Icon::new(IconName::File),
+        AttachmentKind::LinearIssue => Icon::default().path(LINEAR_MARK),
+        AttachmentKind::GithubIssue => Icon::default().path(ISSUE_MARK),
+        AttachmentKind::PullRequest => Icon::default().path(PULL_MARK),
     }
 }
 
@@ -583,8 +588,8 @@ fn reference_mark(kind: ReferenceKind, cx: &App) -> AnyElement {
             .into_any_element()
     };
     let (shape, tone) = match kind {
-        ReferenceKind::LinearIssue => return icon("icons/linear.svg"),
-        ReferenceKind::GithubIssue => return icon("icons/circle-dot.svg"),
+        ReferenceKind::LinearIssue => return icon(LINEAR_MARK),
+        ReferenceKind::GithubIssue => return icon(ISSUE_MARK),
         ReferenceKind::PullRequest(PullState::Open) => (Shape::PullRequest, Tone::Idle),
         ReferenceKind::PullRequest(PullState::Draft) => (Shape::PullRequestDraft, Tone::Idle),
         ReferenceKind::PullRequest(PullState::Merged) => (Shape::Merged, Tone::Merged),

@@ -31,6 +31,14 @@ pub(crate) fn open_attachment(name: &str) -> String {
 pub(crate) fn reveal_attachment(name: &str) -> String {
     format!("Show {name} in the file manager")
 }
+/// A Linear issue's chip's tooltip: a click opens it in the Linear view.
+pub(crate) fn open_in_linear(name: &str) -> String {
+    format!("Open {name} in Linear")
+}
+/// A GitHub issue's or pull request's chip's tooltip.
+pub(crate) fn open_in_browser(name: &str) -> String {
+    format!("Open {name} in the browser")
+}
 /// An attachment chip's tooltip while the daemon stores it.
 pub(crate) const STILL_ATTACHING: &str = "Opens once it's attached";
 

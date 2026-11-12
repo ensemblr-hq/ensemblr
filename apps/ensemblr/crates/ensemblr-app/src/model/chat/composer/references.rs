@@ -1,12 +1,14 @@
 //! The `#` popup's rows: the Workspace's own pull request and issue, the
 //! Project's open pull requests, and open Tracker issues (the Backlog's,
 //! and what the daemon finds in Linear and GitHub), narrowed and ordered
-//! by what follows `#` ([`super::matching`]); and what a pick puts in the
-//! message: a Markdown link the agent can follow.
+//! by what follows `#` ([`super::matching`]); and what a pick attaches to
+//! the message: a link to its page, as a chip.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 
 use ensemblr_client::{IssueInfo, PullRequestInfo};
+use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::integrations::{IssueSource, TrackerIssue};
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::{ProjectId, Source, Tracker};
@@ -121,16 +123,35 @@ impl Reference {
         }
     }
 
-    /// What picking it puts in place of the `#` word: a Markdown link to its
-    /// page, which the agent reads with `gh` or Linear's tools.
-    pub(crate) fn text(&self) -> String {
-        let prefix = match self.kind {
-            ReferenceKind::PullRequest(_) => "PR ",
-            ReferenceKind::LinearIssue | ReferenceKind::GithubIssue => "",
+    /// What picking it attaches in place of the `#` word: a link to its
+    /// page, its chip named `TSC-326`, `#42`, or `PR #42`. The prompt
+    /// gives the agent a Markdown link to follow (`message::block`).
+    pub(crate) fn attachment(&self) -> Attachment {
+        let (kind, name) = match self.kind {
+            ReferenceKind::LinearIssue => (AttachmentKind::LinearIssue, self.identifier.clone()),
+            ReferenceKind::GithubIssue => (AttachmentKind::GithubIssue, self.identifier.clone()),
+            ReferenceKind::PullRequest(_) => (
+                AttachmentKind::PullRequest,
+                format!("PR {}", self.identifier),
+            ),
         };
-        format!("[{prefix}{}]({}) ", self.identifier, self.url)
+        Attachment {
+            kind,
+            name,
+            path: PathBuf::from(&self.url),
+            bytes: 0,
+            preview: None,
+        }
     }
 }
+
+/// The marks a link's chip and a `#` row show: Linear's, GitHub's open
+/// issue, a pull request (whose `#` row shows its state's instead).
+pub(crate) const LINEAR_MARK: &str = "icons/linear.svg";
+/// See [`LINEAR_MARK`].
+pub(crate) const ISSUE_MARK: &str = "icons/circle-dot.svg";
+/// See [`LINEAR_MARK`].
+pub(crate) const PULL_MARK: &str = "icons/git-pull-request.svg";
 
 /// What the daemon found for `#` beyond the Backlog: its lists when the
 /// popup opened, and its search hits for what was typed since.

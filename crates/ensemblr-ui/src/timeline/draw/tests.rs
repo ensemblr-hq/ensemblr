@@ -479,6 +479,7 @@ fn a_token_in_a_prompt_draws_as_a_chip_in_its_words_not_under_them(cx: &mut Test
         is_picture: false,
         mentioned: false,
         icon: crate::file_icon::folder(".claude", false).into(),
+        label: None,
     };
     let notes = Attachment {
         path: "/w/notes.md".into(),

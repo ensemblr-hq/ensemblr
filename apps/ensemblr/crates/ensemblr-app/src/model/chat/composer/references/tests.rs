@@ -192,20 +192,44 @@ fn the_workspaces_pull_request_comes_from_its_source_when_not_listed() {
 }
 
 #[test]
-fn a_pick_is_a_link_to_its_page() {
+fn a_pick_attaches_a_link_to_its_page_named_as_its_chip_reads() {
+    let attached = |row: &Reference| {
+        let attachment = row.attachment();
+        (
+            attachment.kind,
+            attachment.name,
+            attachment.path,
+            attachment.bytes,
+        )
+    };
     let found = Found {
         pulls: vec![pull(3, "Tidy")],
         ..Found::default()
     };
     let rows = references(&Own::default(), &[], &found, None, "");
     assert_eq!(
-        rows[0].text(),
-        "[PR #3](https://github.com/acme/app/pull/3) "
+        attached(&rows[0]),
+        (
+            AttachmentKind::PullRequest,
+            "PR #3".to_owned(),
+            "https://github.com/acme/app/pull/3".into(),
+            0
+        )
     );
     let issue = [linear("ENG-1", "Fix", IssueState::Backlog)];
     let rows = references(&Own::default(), &issue, &Found::default(), None, "");
     assert_eq!(
-        rows[0].text(),
-        "[ENG-1](https://linear.app/acme/issue/ENG-1) "
+        attached(&rows[0]),
+        (
+            AttachmentKind::LinearIssue,
+            "ENG-1".to_owned(),
+            "https://linear.app/acme/issue/ENG-1".into(),
+            0
+        )
+    );
+    let issue = Reference::of_issue(&github(8, "Crash", Vec::new())).attachment();
+    assert_eq!(
+        (issue.kind, issue.name.as_str()),
+        (AttachmentKind::GithubIssue, "#8")
     );
 }
