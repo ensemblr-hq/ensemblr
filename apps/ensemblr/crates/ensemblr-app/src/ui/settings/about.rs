@@ -7,7 +7,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, ClipboardItem, Context, Image, ImageFormat,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Task, Window, div, img,
+    Task, Window, div, img, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
@@ -170,7 +170,7 @@ impl Render for AboutPane {
                 h_flex()
                     .px_4()
                     .gap_4()
-                    .child(img(ICON.clone()).flex_none().size_14())
+                    .child(img(ICON.clone()).flex_none().size(px(56.)))
                     .child(
                         v_flex()
                             .gap_1()
