@@ -14,7 +14,7 @@ use gpui::{
     Action as _, AnyElement, AnyView, App, Context, Entity, IntoElement, ParentElement as _,
     Render, Styled as _, Window, div,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::Button;
 use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex};
 

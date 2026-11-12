@@ -41,7 +41,15 @@ static ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
 
 const COPIED_FOR: Duration = Duration::from_secs(2);
 const CREATOR: &str = "Philipp Soldunov";
-const PROFILE: &str = "https://github.com/psoldunov";
+/// The creator's profile and the source, as (shown, link). Ensemblr's source
+/// lives in the Concierge repository (ADR 0102).
+const LINKS: [(&str, &str); 2] = [
+    ("github.com/psoldunov", "https://github.com/psoldunov"),
+    (
+        "psoldunov/concierge",
+        "https://github.com/psoldunov/concierge",
+    ),
+];
 const BUILT_ON: [(&str, &str); 3] = [
     ("GPUI", "Apache-2.0"),
     ("gpui-component", "Apache-2.0"),
@@ -129,18 +137,24 @@ impl AboutPane {
     }
 
     fn facts(&self, cx: &App) -> impl IntoElement {
+        let links = LINKS.iter().enumerate().map(|(index, &(shown, link))| {
+            Button::new(("about-link", index))
+                .link()
+                .label(shown)
+                .tip(Tip::code(link))
+                .on_click(move |_, _, cx| cx.open_url(link))
+        });
         let mut rows = vec![
             fact("Build", SharedString::from(build()), cx),
             fact("Installed", words::installed(install()), cx),
             fact(
                 "Creator",
-                v_flex().gap_1().child(CREATOR).child(
-                    Button::new("about-creator")
-                        .link()
-                        .label("github.com/psoldunov")
-                        .tip(Tip::code(PROFILE))
-                        .on_click(|_, _, cx| cx.open_url(PROFILE)),
-                ),
+                v_flex()
+                    .gap_1()
+                    .child(CREATOR)
+                    // A row of its own, so the links keep their width and
+                    // don't stretch across the column with centred labels.
+                    .child(h_flex().flex_wrap().gap_x_3().gap_y_1().children(links)),
                 cx,
             ),
             fact("App id", code(crate::app::window::APP_ID, cx), cx),
