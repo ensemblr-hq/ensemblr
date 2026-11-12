@@ -157,9 +157,12 @@ impl Message {
 }
 
 /// `attachment` as the prompt names it:
-/// `<attached_file path="…" kind="…" name="…"/>`, or a link as a Markdown
+/// `<attached_file path="…" kind="…" name="…"/>`; a link as a Markdown
 /// link to its page, `[PR #42](https://…)`, which the agent follows with
-/// `gh` or Linear's tools.
+/// `gh` or Linear's tools; a Session as
+/// `<attached_session agentSessionId="…" name="…"/>`, the id the control
+/// layer's conversation tools take, so the agent reads the very Session
+/// the user meant.
 #[must_use]
 pub fn block(attachment: &Attachment) -> String {
     if attachment.kind.is_link() {
@@ -168,6 +171,14 @@ pub fn block(attachment: &Attachment) -> String {
             attachment.name,
             attachment.path.to_string_lossy()
         );
+    }
+    if attachment.kind == AttachmentKind::Session {
+        let mut block = String::from("<attached_session agentSessionId=\"");
+        escape(&attachment.path.to_string_lossy(), &mut block);
+        block.push_str("\" name=\"");
+        escape(&attachment.name, &mut block);
+        block.push_str("\"/>");
+        return block;
     }
     let mut block = String::from("<attached_file path=\"");
     escape(&attachment.path.to_string_lossy(), &mut block);
@@ -277,6 +288,32 @@ mod tests {
              [TSC-326](https://linear.app/acme/issue/TSC-326/fix-it) "
         );
         assert_eq!(message.own_words(), "review PR #42 for TSC-326 ");
+    }
+
+    #[test]
+    fn a_session_composes_as_its_id_and_name_for_the_conversation_tools() {
+        let id = "019a1b2c-0000-7000-8000-000000000001";
+        let message = Message {
+            text: "ask Fix \"lexer\" what it found".to_owned(),
+            tokens: vec![Token {
+                range: 4..15,
+                attachment: Attachment {
+                    bytes: 0,
+                    ..attachment(AttachmentKind::Session, "Fix \"lexer\"", id)
+                },
+            }],
+            tray: Vec::new(),
+        };
+
+        assert_eq!(message.check(), Ok(()));
+        assert_eq!(
+            message.compose(),
+            format!(
+                "ask <attached_session agentSessionId=\"{id}\" name=\"Fix &quot;lexer&quot;\"/> \
+                 what it found"
+            )
+        );
+        assert_eq!(message.own_words(), "ask Fix \"lexer\" what it found");
     }
 
     #[test]

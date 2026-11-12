@@ -1,4 +1,4 @@
-//! The chat tabs' scenes of part C (phase 8): attachments and the tray, the @ and / popups, the model picker, the queue, the preview, a drop, the gauge (C1–C8).
+//! The chat tabs' scenes of part C (phase 8): attachments and the tray, the @ popup's files and chats, the / popup, the model picker, the queue, the preview, a drop, the gauge (C1–C8).
 //!
 //! Each is the Main window on the crowded fixtures with the selected
 //! Workspace's chat tabs set up through `AppState` (its Sessions, the open
@@ -28,8 +28,9 @@ use gpui::{AnyView, App, AppContext as _, Entity, Window};
 
 use super::super::{Chromes, Scene, fixtures};
 use crate::model::chat::TabKey;
-use crate::model::chat::composer::{Sigil, Trigger};
+use crate::model::chat::composer::{ChatRef, Sigil, Trigger};
 use crate::model::chat::draft::Draft;
+use crate::model::chat::sub_agent::Kind;
 use crate::model::workspaces::testing::workspace_id;
 use crate::state::app::{AppState, Feed};
 use crate::state::chat::composer::{Popup, PopupItem};
@@ -50,6 +51,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     vec![
         scene("composer-attachments", attachments),
         scene("composer-at-files", at_files),
+        scene("composer-at-chats", at_chats),
         scene("composer-slash", slash),
         scene("composer-model-picker", model_picker),
         scene("composer-queue", queue),
@@ -242,12 +244,12 @@ fn token(text: &str, word: &str, attachment: Attachment) -> Token {
     Token { range, attachment }
 }
 
-/// C1: a file, a picture, a folder, a pull request and a Linear issue
-/// inline, one still storing, two stored texts in the tray, the send key's
+/// C1: a file, a picture, a folder, a pull request, a Linear issue and
+/// another Session inline, one still storing, two stored texts in the tray, the send key's
 /// hint.
 fn attachments(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let text = "Compare lib.rs against shot.png and keep the docs layout of PR #42 for TSC-326. \
-                Also ";
+    let text = "Compare lib.rs against shot.png and keep the docs layout of PR #42 for TSC-326, \
+                as Review the diff said. Also ";
     let message = Message {
         text: text.to_owned(),
         tokens: vec![
@@ -286,6 +288,15 @@ fn attachments(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
                     "TSC-326",
                     "https://linear.app/acme/issue/TSC-326/align-the-title-band",
                     AttachmentKind::LinearIssue,
+                ),
+            ),
+            token(
+                text,
+                "Review the diff",
+                file(
+                    "Review the diff",
+                    &session_id(2).to_string(),
+                    AttachmentKind::Session,
                 ),
             ),
         ],
@@ -378,6 +389,61 @@ fn at_files(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
                             false,
                         ),
                         found("docs/plan/ensemblr/design/tabs.md", false),
+                    ],
+                    selected: 0,
+                    index: Some(IndexState::Ready),
+                };
+                composer
+                    .state()
+                    .update(cx, |state, cx| state.show_popup(popup, cx));
+            });
+        },
+    )
+}
+
+/// The `@` popup's chats above its files: a chat, a Leaf and a closed
+/// Manager whose names hold "re", then the files that match.
+fn at_chats(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let chat = |n: u128, name: &str, kind: Kind, closed: bool| {
+        PopupItem::Chat(ChatRef {
+            session: session_id(n),
+            name: name.to_owned(),
+            kind,
+            closed,
+        })
+    };
+    let file = |path: &str| {
+        PopupItem::File(FileMatch {
+            path: PathBuf::from(path),
+            dir: false,
+            positions: Vec::new(),
+        })
+    };
+    let app = app_with(three_tabs(), TabKey::Session(open_session()), None);
+    chat_window(
+        app,
+        Some(SessionDetail::default()),
+        chrome,
+        window,
+        cx,
+        |_, composer, window, cx| {
+            let Some(composer) = composer else {
+                return;
+            };
+            composer.update(cx, |composer, cx| {
+                composer.fill("What did @re", window, cx);
+                let popup = Popup {
+                    trigger: Trigger {
+                        sigil: Sigil::Files,
+                        at: 9,
+                        query: "re".to_owned(),
+                    },
+                    items: vec![
+                        chat(2, "Review the diff", Kind::Chat, false),
+                        chat(4, "Read the renderer", Kind::Leaf, false),
+                        chat(5, "Refactor plan", Kind::Manager, true),
+                        file("apps/ensemblr/crates/ensemblr-app/src/ui/chat/view/render.rs"),
+                        file("README.md"),
                     ],
                     selected: 0,
                     index: Some(IndexState::Ready),

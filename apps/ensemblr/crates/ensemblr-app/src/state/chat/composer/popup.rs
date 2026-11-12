@@ -1,5 +1,6 @@
-//! The composer's popups: `@` searches the daemon's file index after 80 ms
-//! of no typing and drops answers to an older query; `/` lists the
+//! The composer's popups: `@` lists the Workspace's other Sessions that
+//! match, then searches the daemon's file index after 80 ms of no typing
+//! and drops answers to an older query; `/` lists the
 //! Session's slash commands, or before it lists any (a draft's), the ones
 //! the daemon says its Harness offers in the Workspace; `#` lists Tracker
 //! issues and the Project's pull requests (`issues`). ↑ ↓ move, ↵ or ⇥
@@ -14,7 +15,7 @@ use gpui::{Context, SharedString};
 
 use super::{ComposerEvent, ComposerState};
 use crate::model::chat::TabKey;
-use crate::model::chat::composer::{self, Reference, Sigil, Trigger};
+use crate::model::chat::composer::{self, ChatRef, Reference, Sigil, Trigger};
 use crate::strings::chat::composer as words;
 
 /// How long the `@` popup waits for the typing to stop before it asks.
@@ -36,6 +37,8 @@ pub(crate) struct Popup {
 /// One row of a popup.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PopupItem {
+    /// Another Session of the Workspace, a sub-agent's included.
+    Chat(ChatRef),
     /// A file or folder of the Workspace.
     File(FileMatch),
     /// A slash command.
@@ -85,12 +88,15 @@ impl ComposerState {
                     .popup
                     .as_ref()
                     .filter(|popup| popup.trigger.sigil == Sigil::Files)
-                    .map(|popup| (popup.items.clone(), popup.index));
+                    .map(|popup| (files_of(&popup.items), popup.index));
+                let chats = self.chat_rows(&trigger.query, cx);
                 if self.search(trigger.query.clone(), cx) {
-                    kept.unwrap_or_default()
+                    let (files, index) = kept.unwrap_or_default();
+                    (with_chats(chats, files), index)
                 } else {
                     // No daemon to ask: say so rather than draw nothing.
-                    (vec![PopupItem::Note(words::SEARCH_FAILED)], None)
+                    let failed = vec![PopupItem::Note(words::SEARCH_FAILED)];
+                    (with_chats(chats, failed), None)
                 }
             }
             Sigil::Commands => {
@@ -144,20 +150,24 @@ impl ComposerState {
         selected.is_some_and(|selected| self.pick(selected, cx))
     }
 
-    /// Picks row `index`: a file, an issue or a pull request becomes a
-    /// token in place of the query, a command replaces it with its name.
+    /// Picks row `index`: a Session, a file, an issue or a pull request
+    /// becomes a token in place of the query, a command replaces it with
+    /// its name.
     pub(crate) fn pick(&mut self, index: usize, cx: &mut Context<'_, Self>) -> bool {
         let Some(popup) = self.popup.take() else {
             return false;
         };
         let range = popup.trigger.range();
         match popup.items.get(index).cloned() {
+            Some(PopupItem::Chat(chat)) => self.attach_ready(chat.attachment(), range, cx),
             Some(PopupItem::File(found)) => self.attach_found(found, range, cx),
             Some(PopupItem::Command(command)) => cx.emit(ComposerEvent::Text {
                 range,
                 text: format!("/{} ", command.name),
             }),
-            Some(PopupItem::Reference(reference)) => self.attach_reference(&reference, range, cx),
+            Some(PopupItem::Reference(reference)) => {
+                self.attach_ready(reference.attachment(), range, cx);
+            }
             Some(PopupItem::Note(_)) | None => {
                 self.popup = Some(popup);
                 return false;
@@ -327,32 +337,72 @@ impl ComposerState {
                 if this.searches != generation {
                     return;
                 }
+                let Some(query) = this.popup.as_ref().map(|popup| popup.trigger.query.clone())
+                else {
+                    return;
+                };
+                let chats = this.chat_rows(&query, cx);
                 let Some(popup) = this.popup.as_mut() else {
                     return;
                 };
-                match found {
-                    Some(Ok(found)) => {
-                        let (items, index) = files_found(found);
-                        popup.items = items;
-                        popup.index = index;
-                    }
+                let (files, index) = match found {
+                    Some(Ok(found)) => files_found(found),
                     Some(Err(error)) => {
                         tracing::warn!(%error, "couldn't search the Workspace's files");
-                        popup.items = vec![PopupItem::Note(words::SEARCH_FAILED)];
+                        (vec![PopupItem::Note(words::SEARCH_FAILED)], popup.index)
                     }
-                    None => popup.items = vec![PopupItem::Note(words::SEARCH_FAILED)],
-                }
+                    None => (vec![PopupItem::Note(words::SEARCH_FAILED)], popup.index),
+                };
+                popup.items = with_chats(chats, files);
+                popup.index = index;
                 popup.selected = 0;
                 cx.notify();
             });
         }));
         true
     }
+
+    /// The Workspace's other Sessions `@` lists for `query`: all but the
+    /// tab's own.
+    fn chat_rows(&self, query: &str, cx: &gpui::App) -> Vec<PopupItem> {
+        let own = match self.tab {
+            TabKey::Session(session) => Some(session),
+            TabKey::Draft(_) => None,
+        };
+        let sessions = self.app.read(cx).store().sessions_of(self.workspace);
+        composer::chats(sessions, own, query)
+            .into_iter()
+            .map(PopupItem::Chat)
+            .collect()
+    }
+}
+
+/// The rows of `items` the file index found, or its note: the `@` popup's
+/// without its chats, which are listed again for each query.
+fn files_of(items: &[PopupItem]) -> Vec<PopupItem> {
+    items
+        .iter()
+        .filter(|item| !matches!(item, PopupItem::Chat(_)))
+        .cloned()
+        .collect()
+}
+
+/// The `@` popup's rows: `chats` above `files`. While a chat matches, a
+/// note that no file does is left out, so ↵ always has a row to pick.
+fn with_chats(chats: Vec<PopupItem>, files: Vec<PopupItem>) -> Vec<PopupItem> {
+    if chats.is_empty() {
+        return files;
+    }
+    let files = files
+        .into_iter()
+        .filter(|item| !matches!(item, PopupItem::Note(_)));
+    chats.into_iter().chain(files).collect()
 }
 
 /// A popup row's words, for the view and its accessible name.
 pub(crate) fn label(item: &PopupItem) -> SharedString {
     match item {
+        PopupItem::Chat(chat) => chat.name.clone().into(),
         PopupItem::File(found) => found.path.to_string_lossy().into_owned().into(),
         PopupItem::Command(command) => format!("/{}", command.name).into(),
         PopupItem::Reference(reference) => {
@@ -397,5 +447,27 @@ mod tests {
         });
         assert!(matches!(items.as_slice(), [PopupItem::Note(note)] if *note == words::NO_FILES));
         assert_eq!(index, Some(IndexState::Ready));
+    }
+
+    #[test]
+    fn chats_come_before_files_and_hide_a_note_that_no_file_matches() {
+        let chat = PopupItem::Chat(ChatRef {
+            session: ensemblr_core::SessionId::from_uuid(uuid::Uuid::from_u128(1)),
+            name: "Explore".to_owned(),
+            kind: crate::model::chat::sub_agent::Kind::Leaf,
+            closed: false,
+        });
+        let file = PopupItem::File(FileMatch {
+            path: "src/lib.rs".into(),
+            dir: false,
+            positions: Vec::new(),
+        });
+        let none = PopupItem::Note(words::NO_FILES);
+
+        let rows = with_chats(vec![chat.clone()], vec![file.clone()]);
+        assert_eq!(rows, [chat.clone(), file.clone()]);
+        assert_eq!(with_chats(vec![chat.clone()], vec![none.clone()]), [chat]);
+        assert_eq!(with_chats(Vec::new(), vec![none.clone()]), [none]);
+        assert_eq!(files_of(&rows), [file]);
     }
 }

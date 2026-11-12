@@ -24,7 +24,8 @@ pub(crate) const POPUP_MAX: usize = 50;
 /// What a popup lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Sigil {
-    /// `@`: the Workspace's files and folders.
+    /// `@`: the Workspace's other Sessions ([`chats`]), then its files and
+    /// folders.
     Files,
     /// `/`: the Harness's slash commands, at the start of the message.
     Commands,
@@ -259,9 +260,11 @@ fn offset(at: usize) -> u32 {
     u32::try_from(at).unwrap_or(u32::MAX)
 }
 
+mod chats;
 mod matching;
 mod references;
 
+pub(crate) use chats::{CHAT_MARK, ChatRef, chats};
 pub(crate) use references::{
     Found, ISSUE_MARK, LINEAR_MARK, Own, PULL_MARK, PullState, Reference, ReferenceKind, own_issue,
     own_pull, references,

@@ -259,7 +259,8 @@ fn token(text: &str, kind: AttachmentKind, name: &str) -> Token {
 fn lights_prompt(seq: u64) -> Row {
     let text = "The traffic lights sit 2 px low on macOS. Line the title band up with them: the \
                 band is 36 tall and the lights are 14, so their centre is 18. Check it against \
-                title_bar.rs and lights-macos.png, as PR #42 did.";
+                title_bar.rs and lights-macos.png, as PR #42 did. Review the diff has the \
+                numbers.";
     // A pull request picked from `#`: a link chip, its page in `path`.
     let pull = Token {
         attachment: Attachment {
@@ -267,6 +268,14 @@ fn lights_prompt(seq: u64) -> Row {
             ..attachment(AttachmentKind::PullRequest, "PR #42", None)
         },
         ..token(text, AttachmentKind::PullRequest, "PR #42")
+    };
+    // Another Session picked from `@`: its id in `path`.
+    let chat = Token {
+        attachment: Attachment {
+            path: "01940000-0000-7000-8000-000000000002".into(),
+            ..attachment(AttachmentKind::Session, "Review the diff", None)
+        },
+        ..token(text, AttachmentKind::Session, "Review the diff")
     };
     alone(entry(
         seq,
@@ -278,6 +287,7 @@ fn lights_prompt(seq: u64) -> Row {
                 token(text, AttachmentKind::File, "title_bar.rs"),
                 token(text, AttachmentKind::Image, "lights-macos.png"),
                 pull,
+                chat,
             ],
             tray: vec![attachment(
                 AttachmentKind::TerminalSelection,

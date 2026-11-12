@@ -6,13 +6,15 @@
 //! preview tab can show: it shows in the file manager instead. A Linear
 //! issue opens in the Linear view through the account of its organization,
 //! or in the browser when no account here reaches it; a GitHub issue or a
-//! pull request opens in the browser.
+//! pull request opens in the browser. A Session's brings its tab to the
+//! front, while it is open.
 
 use std::path::{Path, PathBuf};
 
 use ensemblr_client::FileRef;
+use ensemblr_client::SessionState;
 use ensemblr_core::attachment::AttachmentKind;
-use ensemblr_core::{RepoPath, WorkspaceId};
+use ensemblr_core::{RepoPath, SessionId, WorkspaceId};
 use gpui::{AnyWindowHandle, App, Entity};
 
 use crate::model::View;
@@ -32,6 +34,8 @@ pub(crate) enum ChipClick {
     Linear,
     /// Opens its page in the browser.
     Browser,
+    /// Brings its Session's tab to the front.
+    Chat,
 }
 
 impl ChipClick {
@@ -48,6 +52,7 @@ impl ChipClick {
             | AttachmentKind::Issue => Self::Preview,
             AttachmentKind::LinearIssue => Self::Linear,
             AttachmentKind::GithubIssue | AttachmentKind::PullRequest => Self::Browser,
+            AttachmentKind::Session => Self::Chat,
         }
     }
 
@@ -58,6 +63,7 @@ impl ChipClick {
             Self::Reveal => words::reveal_attachment(name),
             Self::Linear => words::open_in_linear(name),
             Self::Browser => words::open_in_browser(name),
+            Self::Chat => words::show_chat(name),
         }
     }
 }
@@ -95,7 +101,26 @@ pub(crate) fn click(
         }
         ChipClick::Linear => open_linear(app, &path.to_string_lossy(), cx),
         ChipClick::Browser => browse(&path.to_string_lossy(), cx),
+        ChipClick::Chat => show_chat(app, &path.to_string_lossy(), cx),
     }
+}
+
+/// Brings the tab of the Session whose id is `id` to the front, in its
+/// Workspace, while it is open; a closed one has no tab to show.
+fn show_chat(app: &Entity<AppState>, id: &str, cx: &mut App) {
+    let Ok(session) = id.parse::<SessionId>() else {
+        return;
+    };
+    let open = app.read(cx).store().sessions.get(&session);
+    let Some(workspace) = open
+        .filter(|summary| summary.state != SessionState::Closed)
+        .map(|summary| summary.workspace)
+    else {
+        return;
+    };
+    let app = app.clone();
+    // Deferred: a click may come while the app's state is being updated.
+    cx.defer(move |cx| crate::ui::palette::open_chat(workspace, session, &app, cx));
 }
 
 /// Opens `url` in the browser when it is a web page: a message's link may
@@ -247,6 +272,12 @@ mod tests {
             ChipClick::Preview.tip_text("issue-TSC-333.md"),
             "Open issue-TSC-333.md"
         );
+    }
+
+    #[test]
+    fn a_session_chip_goes_to_its_tab() {
+        assert_eq!(ChipClick::of(AttachmentKind::Session), ChipClick::Chat);
+        assert_eq!(ChipClick::Chat.tip_text("Explore"), "Go to Explore");
     }
 
     #[test]

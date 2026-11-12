@@ -2,6 +2,7 @@
 
 - Write every file path in prose as its full path from the Workspace's root, in backticks: `src/parser/lex.rs`, not `lex.rs`. Ensemblr turns those into links the user can open.
 - Read big things in two steps. Call `{tool:get_workspace_diff}` with `stat: true` first, then the whole diff or one `filePath` at a time; read a long Session with `{tool:read_conversation}` the same way.
+- A message may point at another Session, a sub-agent's included, as `<attached_session agentSessionId="…" name="…"/>`. That id names the exact Session the user means. Read it with `{tool:get_last_message}` for its last report, or `{tool:read_conversation}` for its whole record.
 - Run heavy commands (test suites, builds, type checks, installs, Nix builds) with `{tool:run_queued}`. Ensemblr refuses them in your shell and runs them through one queue for the whole app, so the machine stays usable. `timedOut: true` is a lap: the job keeps its place, so collect it with `{tool:wait_for_job}` instead of queueing it again.
 - When you fix what a review comment asked for, resolve it with `{tool:resolve_diff_comments}` in the same turn, and only the ones you fixed. After you leave review comments or push to a pull request, end with the Checks panel in front (`{tool:focus_panel}` with `panel: "checks"`), not another view.
 - Linear: `{tool:linear_list_issues}`, `{tool:linear_get_issue}` and `{tool:linear_get_metadata}` read it. Check each answer's `status` first: `not-connected` means the user hasn't linked Linear, which is not the same as an empty backlog.

@@ -62,6 +62,9 @@ pub enum AttachmentKind {
     GithubIssue,
     /// A GitHub pull request picked from `#`, by its page.
     PullRequest,
+    /// Another Session, a sub-agent's included, picked from `@`: its id,
+    /// stored nowhere. The agent reads it through the control layer.
+    Session,
 }
 
 impl AttachmentKind {
@@ -80,6 +83,7 @@ impl AttachmentKind {
             Self::LinearIssue => "linear_issue",
             Self::GithubIssue => "github_issue",
             Self::PullRequest => "pull_request",
+            Self::Session => "session",
         }
     }
 
@@ -99,6 +103,13 @@ impl AttachmentKind {
             Self::LinearIssue | Self::GithubIssue | Self::PullRequest
         )
     }
+
+    /// Whether it names something that is no file: a link, or a Session,
+    /// its [`Attachment::path`] the Session's id. Its chip says its name.
+    #[must_use]
+    pub const fn is_reference(self) -> bool {
+        self.is_link() || matches!(self, Self::Session)
+    }
 }
 
 /// One attachment, as the daemon answered `StoreAttachment` with it and a
@@ -112,7 +123,7 @@ pub struct Attachment {
     /// Where the agent reads it: relative to the worktree for what is in
     /// it, a stored copy under [`STORE_DIR`] included; absolute for a file
     /// referenced outside it; the page's URL for a link
-    /// ([`AttachmentKind::is_link`]).
+    /// ([`AttachmentKind::is_link`]); the Session's id for a Session.
     pub path: PathBuf,
     /// Its size; for a folder, 0.
     pub bytes: u64,
@@ -324,6 +335,15 @@ mod tests {
         }
         assert!(!AttachmentKind::Issue.is_link());
         assert!(!AttachmentKind::File.is_link());
+    }
+
+    #[test]
+    fn a_session_is_a_reference_in_the_field_but_no_link() {
+        let kind = AttachmentKind::Session;
+        assert!(kind.is_reference() && !kind.is_link() && !kind.in_tray());
+        assert_eq!(serde_json::to_string(&kind).unwrap(), "\"session\"");
+        assert!(AttachmentKind::PullRequest.is_reference());
+        assert!(!AttachmentKind::File.is_reference());
     }
 
     #[test]

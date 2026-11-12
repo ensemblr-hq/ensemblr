@@ -12,14 +12,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use ensemblr_client::{AttachmentSource, FileMatch, SavedSummary};
-use ensemblr_core::attachment::{self, AttachmentKind};
+use ensemblr_core::attachment::{self, Attachment, AttachmentKind};
 use ensemblr_ui::parts::{extension, file_name};
 use gpui::{Context, Image, SharedString};
 use gpui_component::input::InlineToken;
 
 use super::{ComposerEvent, ComposerState, TrayItem};
 use crate::model::agent::files::outside_folder;
-use crate::model::chat::composer::{Reference, token_text};
+use crate::model::chat::composer::token_text;
 use crate::state::agent::files::offer_link;
 use crate::state::review::ToChat;
 use crate::strings::chat::composer as words;
@@ -66,16 +66,15 @@ impl ComposerState {
         self.store(id, Goes::Field, source, cx);
     }
 
-    /// Attaches `reference`, picked in the `#` popup, in place of `range`,
-    /// the query: a link to its page, which nothing stores, so its token is
-    /// attached at once.
-    pub(super) fn attach_reference(
+    /// Attaches `attachment` in place of `range`, the query: an issue or a
+    /// pull request picked in the `#` popup, or a Session picked in the `@`
+    /// one, which nothing stores, so its token is attached at once.
+    pub(super) fn attach_ready(
         &mut self,
-        reference: &Reference,
+        attachment: Attachment,
         range: Range<usize>,
         cx: &mut Context<'_, Self>,
     ) {
-        let attachment = reference.attachment();
         let id = self.next_id();
         let token = InlineToken::new(id.clone(), token_text(&attachment.name));
         self.attached.insert(id, Some(attachment));
