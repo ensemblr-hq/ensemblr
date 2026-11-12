@@ -38,8 +38,11 @@ fn settings(cx: &mut TestAppContext) -> (Entity<AppState>, &mut VisualTestContex
     };
     let layout = cx.new(|_| Layout::in_memory());
     let shown = app.clone();
-    let (_, cx) =
-        cx.add_window_view(|window, cx| MainWindow::new(shown, layout, chrome, window, cx));
+    // Under a Root, as the app opens it, so the window can hold a dialog.
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let main = cx.new(|cx| MainWindow::new(shown, layout, chrome, window, cx));
+        gpui::base::Root::new(main, window, cx)
+    });
     cx.update(|window, _| window.activate_window());
     app.update(cx, |app, cx| {
         app.show(View::Settings(Route::to(Pane::General)), cx);

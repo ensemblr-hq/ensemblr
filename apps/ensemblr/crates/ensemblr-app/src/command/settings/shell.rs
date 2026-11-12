@@ -79,7 +79,7 @@ pub(super) fn app_actions(app: &Entity<AppState>, cx: &mut App) {
         cx.defer(|cx| {
             cx.dispatch_action(&OpenSettingsPane {
                 pane: SettingsPane::About,
-            })
+            });
         });
     });
     let settings = app.clone();
