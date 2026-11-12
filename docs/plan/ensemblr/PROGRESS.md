@@ -140,3 +140,7 @@ height plus the shared 4 px gap, matching Concierge (TSC-320).
 Formatting and source review cover this follow-up. The user requested skipping
 heavy compilation/tests, so runtime tests, snapshots, benchmarks and signoff
 remain unverified. Linear is disconnected; its issues were not updated.
+
+The final message also keeps Concierge’s 12 px trailing padding, replacing
+Ensemblr’s former 24 px. Together with the 4 px viewport clearance this matches
+the reference both while scrolling and at the end of the conversation.

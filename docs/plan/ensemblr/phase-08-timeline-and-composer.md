@@ -69,3 +69,7 @@ The timeline viewport stays above the composer with the shared 4 px gap,
 matching Concierge. A resize regression checks the rendered bounds. Heavy
 compilation/tests and snapshots are deferred at the user’s request; Linear is
 disconnected in this Workspace.
+
+The final message also keeps Concierge’s 12 px trailing padding, replacing
+Ensemblr’s former 24 px. Together with the 4 px viewport clearance this matches
+the reference both while scrolling and at the end of the conversation.
