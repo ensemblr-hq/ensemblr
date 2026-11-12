@@ -479,7 +479,11 @@ impl Harnesses {
         home: &Path,
     ) -> Option<HarnessBackend> {
         match program {
-            Program::Claude(cli) => Some(HarnessBackend::ClaudeCode(CliBackend::new(cli.clone()))),
+            // The context meter reads against the window Claude Code
+            // compacts at (ADR 0176).
+            Program::Claude(cli) => Some(HarnessBackend::ClaudeCode(
+                CliBackend::new(cli.clone()).reading_compact_window(),
+            )),
             Program::Codex(codex) => Some(HarnessBackend::Codex(CodexBackend::new(codex.clone()))),
             Program::Pi(pi) => {
                 let directory = shared.config.places.data_dir.join(PI_DIRECTORY);

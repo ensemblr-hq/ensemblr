@@ -387,6 +387,9 @@ impl Translator {
                 .extra
                 .insert("usage".to_owned(), json!({"input_tokens": used}));
         }
+        if let (Some(held), Some(window)) = (self.held.as_mut(), self.window) {
+            held.set_context_window(window);
+        }
     }
 
     /// Codex's output ended: the held answer goes on, and the calls still

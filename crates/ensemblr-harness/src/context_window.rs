@@ -14,6 +14,13 @@
 //!
 //! Before the first `result`, [`context_window`] stands in for
 //! `contextWindow` with the sizes Claude Code 2.1.292 knows.
+//!
+//! A driver that knows the window as it answers states it on the answer
+//! ([`AssistantMessage::set_context_window`]): Codex's
+//! `modelContextWindow`, Pi's model's `contextWindow`, and the window
+//! Claude Code compacts at when the user's settings cap it
+//! (`autoCompactWindow`, ADR 0176). That beats the guess from the name, so
+//! a long first turn reads right before its result.
 
 use serde_json::{Map, Value};
 
@@ -39,6 +46,10 @@ const LONG_WINDOW_MODELS: &[&str] = &[
 
 /// The `subtype` of the system message that ends a compaction.
 const COMPACT_BOUNDARY: &str = "compact_boundary";
+
+/// Where a driver states the window on an answer it hands on. No Harness
+/// writes it; only this crate's drivers do.
+const STATED_WINDOW: &str = "context_window";
 
 /// How large `model`'s context window is, as far as its name tells: a
 /// million tokens for the models Claude Code gives a million and for any
@@ -81,6 +92,23 @@ impl AssistantMessage {
         .filter_map(|field| usage.get(*field).and_then(Value::as_u64))
         .fold(0_u64, u64::saturating_add);
         (used > 0).then_some(used)
+    }
+
+    /// The context window the driver stated on this answer
+    /// ([`Self::set_context_window`]), or `None` when it didn't.
+    #[must_use]
+    pub fn context_window(&self) -> Option<u64> {
+        self.extra
+            .get(STATED_WINDOW)
+            .and_then(Value::as_u64)
+            .filter(|window| *window > 0)
+    }
+
+    /// States `window` as the context window the model of this answer
+    /// works with, for a driver that knows it.
+    pub fn set_context_window(&mut self, window: u64) {
+        self.extra
+            .insert(STATED_WINDOW.to_owned(), Value::from(window));
     }
 }
 
@@ -180,5 +208,28 @@ impl SystemMessage {
             before: tokens("pre_tokens"),
             after: tokens("post_tokens"),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use crate::event::AssistantMessage;
+
+    #[test]
+    fn an_answer_states_the_window_only_when_a_driver_set_it() {
+        let mut answer: AssistantMessage = serde_json::from_value(json!({
+            "message": {"id": "m1", "model": "gpt-5.5", "content": []},
+            "session_id": "s",
+        }))
+        .unwrap();
+        assert_eq!(answer.context_window(), None);
+
+        answer.set_context_window(258_400);
+        assert_eq!(answer.context_window(), Some(258_400));
+
+        answer.set_context_window(0);
+        assert_eq!(answer.context_window(), None);
     }
 }

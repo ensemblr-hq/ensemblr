@@ -285,11 +285,11 @@ async fn an_upstream_issue_keeps_its_repository_when_the_fork_has_the_same_numbe
     let [attachment] = seed.attachments.as_slice() else {
         panic!("{:?}", seed.attachments);
     };
-    let body =
-        fs::read_to_string(fixture.worktree(&created.summary).join(&attachment.path)).unwrap();
-    assert!(body.contains("https://github.com/octocat/upstream/issues/7"));
-    assert!(body.contains("right body"));
-    assert!(!body.contains("wrong body"));
+    assert_eq!(attachment.kind, AttachmentKind::GithubIssue);
+    assert_eq!(
+        attachment.path.to_string_lossy(),
+        "https://github.com/octocat/upstream/issues/7"
+    );
     let calls = fs::read_to_string(fixture.gh.join("log")).unwrap();
     assert!(
         calls
@@ -383,11 +383,13 @@ async fn a_workspace_from_an_issue_takes_it_off_the_backlog_and_seeds_its_first_
     let [attachment] = seed.attachments.as_slice() else {
         panic!("{:?}", seed.attachments);
     };
-    assert_eq!(attachment.kind, AttachmentKind::Issue);
-    let text =
-        fs::read_to_string(fixture.worktree(&created.summary).join(&attachment.path)).unwrap();
-    assert!(text.starts_with("# Fix the parser\n"), "{text}");
-    assert!(text.contains("https://github.com/octocat/demo/issues/1"));
+    // The chip a `#` pick attaches: a link to the issue's page.
+    assert_eq!(attachment.kind, AttachmentKind::GithubIssue);
+    assert_eq!(attachment.name, "#1");
+    assert_eq!(
+        attachment.path.to_string_lossy(),
+        "https://github.com/octocat/demo/issues/1"
+    );
 
     let plain = client
         .create_workspace(new_workspace(project, SourceRequest::DefaultBranch))

@@ -261,6 +261,8 @@ fn tool_calls_and_a_question_ask_first_and_end_with_the_context_window() {
     );
     assert_eq!(write.message.model, MODEL);
     assert_eq!(write.context_window_used(), Some(15_469));
+    // The answer states the model's window, so the meter reads it mid-turn.
+    assert_eq!(write.context_window(), Some(272_000));
     let Some(Event::PermissionRequest(asked)) = run.events.get(4) else {
         panic!("{:?}", run.events.get(4))
     };

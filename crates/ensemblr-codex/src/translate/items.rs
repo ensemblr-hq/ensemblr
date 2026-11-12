@@ -159,8 +159,11 @@ impl Translator {
                 if text(item.get("phase")) != "commentary" {
                     self.final_text = Some(said.to_owned());
                 }
-                let message =
+                let mut message =
                     build::assistant(&self.thread, id, &self.model, None, content, self.used);
+                if let Some(window) = self.window {
+                    message.set_context_window(window);
+                }
                 self.held = Some(message);
             }
             Some(parent) => {

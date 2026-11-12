@@ -4,8 +4,10 @@
 //! reading until its Harness's next answer.
 //!
 //! - The context: the tokens the latest main-thread answer read, or what a
-//!   compaction left, against the window the turn's result names for the
-//!   answer's model, guessed from the model's name until a result says.
+//!   compaction left, against the window the answer states (its driver
+//!   knows: Codex, Pi, a Claude Code whose settings cap it, ADR 0176) or the
+//!   turn's result names for the answer's model, guessed from the model's
+//!   name until either says.
 //! - A rate-limit report: the last that names a reset is when a
 //!   rate-limited turn may try again.
 
@@ -35,6 +37,9 @@ impl Usage {
         if self.model.as_ref() != Some(model) {
             self.window = Some(context_window(model));
             self.model = Some(model.clone());
+        }
+        if let Some(window) = message.context_window() {
+            self.window = Some(window);
         }
         self.used = Some(used);
         self.report()
@@ -85,10 +90,44 @@ impl Usage {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_harness::{Compaction, RateLimit};
-    use serde_json::Map;
+    use ensemblr_harness::{AssistantMessage, Compaction, RateLimit};
+    use ensemblr_protocol::ContextUsage;
+    use serde_json::{Map, json};
 
     use super::Usage;
+
+    fn answer(model: &str, stated: Option<u64>) -> AssistantMessage {
+        let mut answer: AssistantMessage = serde_json::from_value(json!({
+            "message": {
+                "id": "m1", "model": model, "content": [],
+                "usage": {"input_tokens": 90_000},
+            },
+            "session_id": "s",
+        }))
+        .unwrap();
+        if let Some(window) = stated {
+            answer.set_context_window(window);
+        }
+        answer
+    }
+
+    #[test]
+    fn an_answer_that_states_its_window_beats_the_guess_from_the_name() {
+        let mut usage = Usage::default();
+
+        let guessed = usage.answered(&answer("gpt-5.5", None));
+        let stated = usage.answered(&answer("gpt-5.5", Some(258_400)));
+        let silent = usage.answered(&answer("gpt-5.5", None));
+
+        let reading = |window| ContextUsage {
+            used: 90_000,
+            window,
+        };
+        assert_eq!(guessed, Some(reading(200_000)));
+        assert_eq!(stated, Some(reading(258_400)));
+        // The window stays what was last said; the reading didn't move.
+        assert_eq!(silent, None);
+    }
 
     fn report(window: &str, resets_at: Option<i64>) -> RateLimit {
         RateLimit {

@@ -291,36 +291,6 @@ async fn set_default(shared: &Shared, root: &Path) -> Option<String> {
     named.then_some(said)
 }
 
-/// The body of issue `number` of `repo`, for its Attachment; `None` when
-/// `gh` can't say.
-pub(super) async fn issue_body(
-    shared: &Shared,
-    root: &Path,
-    repo: &str,
-    number: u64,
-) -> Option<String> {
-    #[derive(Deserialize)]
-    struct Body {
-        body: String,
-    }
-    let number = number.to_string();
-    let permit = shared.review.github.gh_permit().await;
-    let output = spawn::command(&shared.config, &shared.config.gh)
-        .args(["issue", "view", &number, "--repo", repo, "--json", "body"])
-        .current_dir(root)
-        .output()
-        .await
-        .ok()?;
-    drop(permit);
-    if !output.status.success() {
-        return None;
-    }
-    serde_json::from_slice::<Body>(&output.stdout)
-        .ok()
-        .map(|read| read.body)
-        .filter(|body| !body.trim().is_empty())
-}
-
 /// The repository `project`'s GitHub source asked last, else the one it
 /// was cloned from or its `origin` points at.
 pub(super) fn known_repo(shared: &Shared, project: ProjectId) -> Option<String> {

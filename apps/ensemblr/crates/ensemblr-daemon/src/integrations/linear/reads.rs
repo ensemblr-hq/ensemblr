@@ -3,7 +3,6 @@
 //! notice), the issue by id or identifier refusing ambiguity, an account's
 //! tables, and the user's edit, which may set any state.
 
-use std::fmt::Write as _;
 use std::sync::Arc;
 
 use ensemblr_core::integrations::{
@@ -336,33 +335,6 @@ pub(super) fn uploads_host(shared: &Shared) -> String {
         .as_ref()
         .map(|endpoints| endpoints.uploads_host.clone())
         .unwrap_or_default()
-}
-
-/// The issue as Markdown, for the first message's Attachment: its
-/// identifier and title, where it is, its state, and its description.
-pub(super) fn markdown(shared: &Shared, row: &Row, found: &Issue) -> String {
-    let mut text = format!(
-        "# {} {}\n\n- Linear: {} ({})\n- Team: {}\n- State: {}\n",
-        found.identifier,
-        found.title,
-        row.organization_name,
-        found.url,
-        found.team.key,
-        found.state.name
-    );
-    if let Some(assignee) = &found.assignee {
-        let _ = writeln!(text, "- Assignee: {}", assignee.name);
-    }
-    if let Some(description) = found
-        .description
-        .as_deref()
-        .filter(|text| !text.trim().is_empty())
-    {
-        text.push('\n');
-        text.push_str(&strip_signatures_in(description, &uploads_host(shared)));
-        text.push('\n');
-    }
-    text
 }
 
 /// Fetches `account`'s tables and keeps them.

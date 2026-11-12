@@ -200,6 +200,8 @@ fn a_plain_reply_replays_streams_answers_and_ends_with_the_context_window() {
     };
     assert_eq!(answer.message.model, MODEL);
     assert_eq!(answer.context_window_used(), Some(13_584));
+    // The answer states Codex's window, so the meter reads it mid-turn.
+    assert_eq!(answer.context_window(), Some(258_400));
     let Some(Event::Result(result)) = run.events.last() else {
         panic!("no result")
     };

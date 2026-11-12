@@ -40,8 +40,7 @@ use std::time::Instant;
 
 use ensemblr_core::Tracker;
 use ensemblr_core::integrations::{
-    LinearAccountId, LinearIssueId, LinearIssueRef, LinearOrganizationId, SignInId, TeamRef,
-    TrackerIssue,
+    LinearAccountId, LinearIssueId, LinearIssueRef, SignInId, TeamRef, TrackerIssue,
 };
 use ensemblr_core::setup::{CheckProblem, CheckState};
 use ensemblr_protocol::{
@@ -70,8 +69,7 @@ pub(crate) struct Linear {
 }
 
 /// A Linear issue as a new Workspace takes it: its `Source::Issue`'s
-/// tracker, title and page, its team for `[linear] teams`, and the issue
-/// written out as Markdown for the first message's Attachment.
+/// tracker, title and page, and its team for `[linear] teams`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LinearIssueSource {
     /// `Tracker::Linear` with the organization, id, identifier and team.
@@ -82,9 +80,6 @@ pub(crate) struct LinearIssueSource {
     pub(crate) url: String,
     /// Its team.
     pub(crate) team: TeamRef,
-    /// Its description and the fields an agent needs, as Markdown, image
-    /// addresses without their signature.
-    pub(crate) markdown: String,
 }
 
 /// The answer to one of Linear's requests.
@@ -144,14 +139,6 @@ pub(crate) fn accounts(shared: &Shared) -> Vec<LinearAccountInfo> {
         .collect()
 }
 
-/// The account on this Machine for `organization`, connected or not.
-pub(crate) fn account_for(
-    shared: &Shared,
-    organization: &LinearOrganizationId,
-) -> Option<LinearAccountId> {
-    accounts::by_organization(shared, organization).map(|row| row.id)
-}
-
 /// `issue` of `account`, from Linear, as a new Workspace or its first
 /// message takes it.
 pub(crate) async fn issue_source(
@@ -184,13 +171,11 @@ pub(crate) async fn issue_source(
         identifier: found.identifier.clone(),
         team: team.id.clone(),
     };
-    let markdown = reads::markdown(shared, &row, &found);
     Ok(LinearIssueSource {
         tracker: Tracker::Linear(Box::new(reference)),
         title: found.title,
         url: found.url,
         team,
-        markdown,
     })
 }
 
