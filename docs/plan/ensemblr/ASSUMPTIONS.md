@@ -2704,3 +2704,10 @@ Each entry under `### 2026-10-24 HH:MM · Phase 15 (TSC-327)`, in the file's fie
 - Linear is disconnected in this Workspace; the phase scope change could only be recorded here.
 - The user asked to skip long heavy compilation and tests. Full gates, snapshots and signoff are deferred; final verification uses formatting, source review and the PR’s non-compiling CI.
 - Composer clearance follows Concierge’s actual footer `.pt_1()` (4 px), replacing Ensemblr’s former 12 px reserve. Final source comparison corrected the initial assumption that the 12 px gap was shared.
+
+## Create PR in a Workspace with no chats (2026-11-12)
+
+- An agent action with no chat to go to, Create PR among them, opens its new Session in the draft tab in front. That tab becomes the Session's and stays in front. The app names the Session's id in `SendAction` (`new_id`), as a draft's first message names it in `StartSession`. The protocol is at 19.
+- The chat an action goes to is kept per Workspace, and a closed one no longer counts. A window kept one for every Workspace, so after the user visited another Workspace's chat the daemon refused the action as an unknown Session; and a Workspace whose only chat was closed sent the action to that hidden chat.
+- Reported by the user: Create PR in a Workspace with no chats started a second chat in the background while the empty New chat tab stayed in front.
+- A draft tab already opening or branching a Session isn't taken; the action then opens a Session in a tab of its own, as before.

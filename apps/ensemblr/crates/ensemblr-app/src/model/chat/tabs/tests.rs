@@ -168,6 +168,28 @@ fn a_draft_tab_becomes_its_sessions_once_however_often_the_summary_lands() {
 }
 
 #[test]
+fn only_an_open_draft_tab_not_yet_opening_a_session_is_free() {
+    let mut tabs = ChatTabs::default();
+    let workspace = workspace_id(1);
+    assert_eq!(tabs.free_front_draft(workspace), None);
+    let entry = tabs.workspaces.entry(workspace).or_default();
+    entry.drafts = vec![4, 5];
+    entry.active = Some(key(9));
+    assert_eq!(tabs.free_front_draft(workspace), None);
+
+    tabs.workspaces.get_mut(&workspace).unwrap().active = Some(TabKey::Draft(5));
+    assert_eq!(tabs.free_front_draft(workspace), Some(5));
+    assert_eq!(tabs.free_front_draft(workspace_id(2)), None);
+
+    tabs.opening(workspace, 5, SessionId::from_uuid(uuid::Uuid::from_u128(9)));
+    assert_eq!(tabs.free_front_draft(workspace), None);
+    let entry = tabs.workspaces.get_mut(&workspace).unwrap();
+    entry.active = Some(TabKey::Draft(4));
+    entry.branching = vec![4];
+    assert_eq!(tabs.free_front_draft(workspace), None);
+}
+
+#[test]
 fn a_refused_first_message_waits_for_a_late_summary_and_an_answered_one_does_not() {
     let mut tabs = ChatTabs::default();
     let workspace = workspace_id(1);

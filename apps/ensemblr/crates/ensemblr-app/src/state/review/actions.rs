@@ -7,24 +7,29 @@ use std::future::Future;
 
 use ensemblr_client::{
     Client, ClientError, DiscardPreview, DiscardScope, DiscardToken, DocumentSelection, NewComment,
+    SessionState,
 };
-use ensemblr_core::RepoPath;
 use ensemblr_core::followup::Disposition;
 use ensemblr_core::review::merge::{MergeMethod, MergeOutcome, MergePreview};
 use ensemblr_core::review::prompts::PromptAction;
 use ensemblr_core::review::{CommentId, CommitId, TodoId};
+use ensemblr_core::{RepoPath, SessionId, WorkspaceId};
 use gpui::{AnyWindowHandle, App, Context, Task};
 use gpui_component::notification::Notification;
 
 use super::{ReviewState, ToChat};
 use crate::strings::review::said;
 
+/// A draft tab an action claimed for its new Session: the Workspace, the
+/// draft tab's number and the Session's id.
+type Claimed = (WorkspaceId, u32, SessionId);
+
 impl ReviewState {
     /// Runs `work` on the client for the shown Workspace and hands back its
     /// answer; `Err(Disconnected)` with no client or no Workspace.
     pub(crate) fn call<T, F>(
         &self,
-        work: impl FnOnce(Client, ensemblr_core::WorkspaceId) -> F,
+        work: impl FnOnce(Client, WorkspaceId) -> F,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<T, ClientError>>
     where
@@ -37,8 +42,8 @@ impl ReviewState {
     /// Runs `work` on the client for `workspace`, as [`Self::call`] does.
     pub(crate) fn call_in<T, F>(
         &self,
-        workspace: Option<ensemblr_core::WorkspaceId>,
-        work: impl FnOnce(Client, ensemblr_core::WorkspaceId) -> F,
+        workspace: Option<WorkspaceId>,
+        work: impl FnOnce(Client, WorkspaceId) -> F,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<T, ClientError>>
     where
@@ -58,7 +63,7 @@ impl ReviewState {
     /// refusal is said in `window`.
     pub(crate) fn run<T, F>(
         &mut self,
-        work: impl FnOnce(Client, ensemblr_core::WorkspaceId) -> F,
+        work: impl FnOnce(Client, WorkspaceId) -> F,
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
         done: impl FnOnce(&mut Self, T, Option<AnyWindowHandle>, &mut Context<'_, Self>) + 'static,
@@ -76,7 +81,7 @@ impl ReviewState {
     /// a refusal included.
     fn run_settled<T, F>(
         &mut self,
-        work: impl FnOnce(Client, ensemblr_core::WorkspaceId) -> F,
+        work: impl FnOnce(Client, WorkspaceId) -> F,
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
         settled: impl FnOnce(
@@ -159,31 +164,79 @@ impl ReviewState {
         );
     }
 
-    /// Sends the chat in front `action`'s prompt, or a new Session.
+    /// Sends the chat in front `action`'s prompt, else the Workspace's last
+    /// visited while it is open, else a new Session, which the draft tab in
+    /// front becomes as its first message would make it.
     pub(crate) fn send_action(
         &mut self,
         action: PromptAction,
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) {
-        let session = self.chat;
+        let (session, claimed) = self.action_target(cx);
+        let new_id = claimed.map(|(_, _, id)| id);
         let asked = said::asked(&action);
-        self.run(
+        self.run_settled(
             move |client, workspace| async move {
-                client.send_action(workspace, session, action).await
+                client.send_action(workspace, session, new_id, action).await
             },
             window,
             cx,
-            move |_, sent, window, cx| {
-                let Some(window) = window else { return };
-                let note = if sent.disposition == Disposition::Refuse {
-                    Notification::error(said::REFUSED_WHILE_BUSY)
-                } else {
-                    Notification::info(asked)
-                };
-                toast(window, note, cx);
+            move |state, answer, window, cx| {
+                // Settled as not opened either way: the answer may beat the
+                // Session's summary, which the draft tab waits for.
+                if let Some((workspace, draft, _)) = claimed {
+                    state.app.update(cx, |app, _| {
+                        app.chat_mut().settle(workspace, draft, false);
+                    });
+                }
+                match answer {
+                    Ok(sent) => {
+                        let Some(window) = window else { return };
+                        let note = if sent.disposition == Disposition::Refuse {
+                            Notification::error(said::REFUSED_WHILE_BUSY)
+                        } else {
+                            Notification::info(asked)
+                        };
+                        toast(window, note, cx);
+                    }
+                    Err(error) => refused(&error, window, cx),
+                }
             },
         );
+    }
+
+    /// The chat an action goes to: the shown Workspace's while its Session
+    /// is open. With none, the draft tab in front, when it is free and the
+    /// daemon is reachable, is claimed for the new Session under an id
+    /// named here, so the tab knows the Session's summary on arrival.
+    fn action_target(&self, cx: &mut Context<'_, Self>) -> (Option<SessionId>, Option<Claimed>) {
+        let Some(workspace) = self.shown.workspace else {
+            return (None, None);
+        };
+        let session = {
+            let sessions = &self.app.read(cx).store().sessions;
+            self.chats.get(&workspace).copied().filter(|session| {
+                sessions
+                    .get(session)
+                    .is_some_and(|summary| !matches!(summary.state, SessionState::Closed))
+            })
+        };
+        if session.is_some() {
+            return (session, None);
+        }
+        let claimed = self.app.update(cx, |app, cx| {
+            let reachable = app.client().is_some() && app.io().is_some();
+            let draft = app
+                .chat()
+                .free_front_draft(workspace)
+                .filter(|_| reachable)?;
+            let id = SessionId::from_uuid(uuid::Uuid::now_v7());
+            app.chat_mut().opening(workspace, draft, id);
+            cx.notify();
+            Some((workspace, draft, id))
+        });
+        (None, claimed)
     }
 
     /// Opens GitHub's compare page for the branch.

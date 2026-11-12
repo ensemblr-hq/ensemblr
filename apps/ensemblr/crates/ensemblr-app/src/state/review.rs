@@ -12,9 +12,10 @@
 //!   [`ReviewState`]; phase 8's composer subscribes and stores each item as
 //!   an Attachment (phase 8's `StoreAttachment`). Until then nobody
 //!   listens, and C's tests assert the event.
-//! - Agent actions go to the chat tab in front, else the last visited:
-//!   phase 8's tab strip calls [`ReviewState::set_chat_target`]. With none,
-//!   `SendAction` opens a new Session.
+//! - Agent actions go to the chat tab in front, else the last visited of
+//!   the same Workspace while it is open: phase 8's tab strip calls
+//!   [`ReviewState::set_chat_target`]. With none, `SendAction` opens a new
+//!   Session, in the draft tab in front when there is one.
 //!
 //! A file or a diff opens as a preview tab: [`ReviewState::open`] emits
 //! [`Preview`], and phase 8's tab strip hosts C's code surface for it
@@ -226,8 +227,8 @@ pub(crate) struct ReviewState {
     app: Entity<AppState>,
     /// The Main window's layout. None until `laid_out_by`.
     layout: Option<Entity<Layout>>,
-    /// The chat agent actions go to.
-    chat: Option<SessionId>,
+    /// The chat agent actions go to, each Workspace's.
+    chats: HashMap<WorkspaceId, SessionId>,
     /// The preview tab in front of the chat, as the tab strip last said.
     front: Option<Preview>,
     views: HashMap<WorkspaceId, PanelView>,
@@ -275,7 +276,7 @@ impl ReviewState {
         let mut state = Self {
             app,
             layout: None,
-            chat: None,
+            chats: HashMap::new(),
             front: None,
             views: HashMap::new(),
             shown: Shown::default(),
@@ -335,13 +336,15 @@ impl ReviewState {
         self
     }
 
-    /// The chat agent actions go to: phase 8's tab strip sets it.
+    /// The chat `workspace`'s agent actions go to: phase 8's tab strip
+    /// sets it.
     pub(crate) fn set_chat_target(
         &mut self,
-        session: Option<SessionId>,
+        workspace: WorkspaceId,
+        session: SessionId,
         _cx: &mut Context<'_, Self>,
     ) {
-        self.chat = session;
+        self.chats.insert(workspace, session);
     }
 
     /// The preview tab in front of the chat, none while a chat tab is:

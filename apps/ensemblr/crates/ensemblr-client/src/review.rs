@@ -548,7 +548,7 @@ impl Client {
     }
 
     /// Sends an agent a review action's prompt: to `session`, or a new
-    /// Session.
+    /// Session, which takes `new_id` when it is some.
     ///
     /// # Errors
     ///
@@ -557,11 +557,13 @@ impl Client {
         &self,
         workspace: WorkspaceId,
         session: Option<SessionId>,
+        new_id: Option<SessionId>,
         action: PromptAction,
     ) -> Result<ActionSent, ClientError> {
         let request = ReviewRequest::SendAction {
             workspace,
             session,
+            new_id,
             action,
         };
         match self.review(request).await? {

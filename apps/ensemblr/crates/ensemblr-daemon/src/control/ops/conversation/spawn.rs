@@ -175,6 +175,7 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
     let send = Request::Review(ReviewRequest::SendAction {
         workspace,
         session: Some(review),
+        new_id: None,
         action: PromptAction::Review,
     });
     if let Err(failure) = crate::ops::answer(shared, send).await {

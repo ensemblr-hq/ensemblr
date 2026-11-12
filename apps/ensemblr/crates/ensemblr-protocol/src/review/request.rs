@@ -226,6 +226,11 @@ pub enum ReviewRequest {
         workspace: WorkspaceId,
         /// The chat to send it to: the one in front, else the last visited.
         session: Option<SessionId>,
+        /// The id the new Session takes when `session` is none, which no
+        /// Session has; `None` lets the daemon pick. The app names it, so
+        /// the draft tab in front becomes the Session's tab.
+        #[serde(default)]
+        new_id: Option<SessionId>,
         /// What to ask.
         action: PromptAction,
     },
