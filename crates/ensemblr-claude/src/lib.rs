@@ -29,6 +29,7 @@
 mod auth;
 mod cli;
 mod command;
+mod compact_window;
 mod control;
 mod discovery;
 mod incoming;

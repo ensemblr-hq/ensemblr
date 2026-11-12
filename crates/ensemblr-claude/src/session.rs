@@ -23,6 +23,7 @@ use tokio::time;
 
 use crate::cli::{Cli, OptionalFlags};
 use crate::command::{self, Opening};
+use crate::compact_window::{self, CompactWindow};
 use crate::mcp_status;
 use crate::outgoing::{self, Request};
 use crate::tracker::Tracker;
@@ -55,13 +56,30 @@ const TITLE_DESCRIPTION: usize = 1000;
 pub struct CliBackend {
     cli: Cli,
     ledger: Option<Arc<dyn GroupLedger>>,
+    /// Whether every session asks for its settings at start, for the window
+    /// it compacts at.
+    reads_compact_window: bool,
 }
 
 impl CliBackend {
     /// A backend that runs `cli`.
     #[must_use]
     pub const fn new(cli: Cli) -> Self {
-        Self { cli, ledger: None }
+        Self {
+            cli,
+            ledger: None,
+            reads_compact_window: false,
+        }
+    }
+
+    /// Asks every session's `claude` for its settings as it starts, so its
+    /// answers and results state the window it compacts at
+    /// (`autoCompactWindow`, ADR 0176). Without it only a session left at
+    /// Claude Code's own effort asks, and finds the window that way.
+    #[must_use]
+    pub const fn reading_compact_window(mut self) -> Self {
+        self.reads_compact_window = true;
+        self
     }
 
     /// Tells `ledger` about the process group of every `claude` it starts,
@@ -89,7 +107,7 @@ impl Backend for CliBackend {
         settings: &SpawnSettings,
         start: SessionStart,
     ) -> impl Future<Output = Result<CliSession, StartError>> + Send {
-        start_session(&self.cli, self.ledger.clone(), settings, start.into())
+        start_session(self, settings, start.into())
     }
 
     /// Resumes `from` as a fork under `new` that keeps the conversation up
@@ -103,16 +121,35 @@ impl Backend for CliBackend {
         new: SessionId,
     ) -> impl Future<Output = Result<CliSession, StartError>> + Send {
         let opening = Opening::Fork { from, at, new };
-        start_session(&self.cli, self.ledger.clone(), settings, opening)
+        start_session(self, settings, opening)
+    }
+}
+
+/// The value `name` has in the environment a process started with
+/// `settings` gets: the caller's word, the last one standing, else this
+/// process's own.
+fn inherited_variable(settings: &SpawnSettings, name: &str) -> Option<String> {
+    match settings
+        .environment
+        .iter()
+        .rev()
+        .find(|(set, _)| set == name)
+    {
+        Some((_, value)) => value
+            .as_ref()
+            .and_then(|value| value.to_str())
+            .map(str::to_owned),
+        None => std::env::var(name).ok(),
     }
 }
 
 async fn start_session(
-    cli: &Cli,
-    ledger: Option<Arc<dyn GroupLedger>>,
+    backend: &CliBackend,
     settings: &SpawnSettings,
     opening: Opening,
 ) -> Result<CliSession, StartError> {
+    let cli = &backend.cli;
+    let ledger = backend.ledger.clone();
     let directory = &settings.working_directory;
     let usable = match tokio::fs::metadata(directory).await {
         Ok(metadata) if metadata.is_dir() => Ok(()),
@@ -177,8 +214,8 @@ async fn start_session(
     match handshake {
         Ok(answer) => {
             session.options = Tracker::from_handshake(&answer);
-            if settings.effort.is_none() {
-                session.learn_default_effort().await;
+            if settings.effort.is_none() || backend.reads_compact_window {
+                session.learn_settings(settings).await;
             }
             Ok(session)
         }
@@ -207,6 +244,8 @@ pub struct CliSession {
     /// The conversation's last entry, where a branch at the next prompt
     /// forks.
     chain: Chain,
+    /// The window it compacts at, which its answers and results state.
+    compact_window: CompactWindow,
 }
 
 impl CliSession {
@@ -235,6 +274,7 @@ impl CliSession {
             requests_sent: 0,
             options: Tracker::default(),
             chain: Chain::default(),
+            compact_window: CompactWindow::default(),
         }
     }
 
@@ -255,16 +295,23 @@ impl CliSession {
         self.send_control(request, timeout)?.await
     }
 
-    /// Asks Claude Code which effort it sends with the session's model,
-    /// for a session left at its own effort, and marks the models that
-    /// stand for that model with it. Only `claude` knows: its default
-    /// comes from the user's settings, the account and the model. A
-    /// `claude` that can't say leaves the models as they are.
-    async fn learn_default_effort(&mut self) {
+    /// Asks Claude Code for its settings: the window it compacts at, and,
+    /// for a session left at its own effort, which effort it sends with the
+    /// session's model, which marks the models that stand for that model.
+    /// Only `claude` knows: both come from the user's settings, and the
+    /// effort from the account and the model too. A `claude` that can't say
+    /// leaves the models and the window as they are.
+    async fn learn_settings(&mut self, settings: &SpawnSettings) {
         match self.control(Request::GetSettings, SETTINGS_TIMEOUT).await {
-            Ok(answer) => self.options.note_default_effort(&answer),
+            Ok(answer) => {
+                if settings.effort.is_none() {
+                    self.options.note_default_effort(&answer);
+                }
+                let inherited = inherited_variable(settings, compact_window::VARIABLE);
+                self.compact_window = CompactWindow::from_settings(&answer, inherited.as_deref());
+            }
             Err(error) => {
-                tracing::debug!(%error, "claude didn't say which effort it runs at");
+                tracing::debug!(%error, "claude didn't say what its settings are");
             }
         }
     }
@@ -344,6 +391,7 @@ impl Session for CliSession {
         let mut event = self.events.recv().await?;
         self.chain.note(&mut event);
         self.options.observe(&event);
+        self.compact_window.apply(&mut event);
         Some(event)
     }
 

@@ -146,7 +146,11 @@ impl Translator {
             }
         }
         let usage = message.get("usage").and_then(build::usage);
-        let answer = build::assistant(&self.session, &self.writing, &self.model, content, usage);
+        let mut answer =
+            build::assistant(&self.session, &self.writing, &self.model, content, usage);
+        if let Some(window) = self.windows.get(&self.model) {
+            answer.set_context_window(*window);
+        }
         out.push(Output::Event(Event::Assistant(answer)));
     }
 
