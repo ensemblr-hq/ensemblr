@@ -902,7 +902,19 @@ fn bounds_of(name: &'static str, cx: &mut VisualTestContext) -> gpui::Bounds<gpu
 #[gpui::test]
 fn the_timeline_keeps_clear_of_the_composer_after_resizing(cx: &mut TestAppContext) {
     let app = offline(vec![session(1, SessionState::Idle, 0)], cx);
-    let (_chat, cx) = window(&app, cx);
+    let (chat, cx) = window(&app, cx);
+    // Offline, a Session's tab has no timeline until one is shown.
+    let tabs = tabs(&chat, cx);
+    let timeline = cx.new(|_| {
+        crate::state::chat::timeline::SessionTimeline::with_rows(
+            session_id(1),
+            Vec::new(),
+            Vec::new(),
+            None,
+        )
+    });
+    cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.show_timeline(timeline, cx)));
+    cx.run_until_parked();
     for (width, height) in [(800., 600.), (600., 400.)] {
         cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(height)));
         for _ in 0..3 {
