@@ -11,6 +11,7 @@ tag_fn! {
         Request::RemoveProject { .. } => "remove_project",
         Request::ListBranches { .. } => "list_branches",
         Request::ListPullRequests { .. } => "list_pull_requests",
+        Request::ListIssues { .. } => "list_issues",
         Request::ListWorkspaces { .. } => "list_workspaces",
         Request::CreateWorkspace(_) => "create_workspace",
         Request::RenameWorkspace { .. } => "rename_workspace",
@@ -170,6 +171,20 @@ fn every_request_reads_back_as_it_was_written() {
         "type",
         request_tag,
     );
+}
+
+#[test]
+fn an_issue_list_reads_back_with_its_search_and_without_one() {
+    for search in ["slow search", ""] {
+        round_trip(
+            &Request::ListIssues {
+                project: project(),
+                search: search.to_owned(),
+            },
+            "type",
+            "list_issues",
+        );
+    }
 }
 
 #[test]

@@ -34,6 +34,8 @@ pub enum GhCommand {
     PrList,
     /// `gh issue view`.
     IssueView,
+    /// `gh issue list`.
+    IssueList,
     /// `gh api user`.
     ApiUser,
 }

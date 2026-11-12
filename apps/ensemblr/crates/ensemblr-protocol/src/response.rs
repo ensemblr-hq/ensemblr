@@ -12,7 +12,8 @@ use crate::cutover::CutoverResponse;
 use crate::dictation::DictationStatus;
 use crate::harness::HarnessInfo;
 use crate::info::{
-    BranchInfo, DaemonStatus, ProjectInfo, PullRequestInfo, WorkspaceDetail, WorkspaceSummary,
+    BranchInfo, DaemonStatus, IssueInfo, ProjectInfo, PullRequestInfo, WorkspaceDetail,
+    WorkspaceSummary,
 };
 use crate::integrations::IntegrationsResponse;
 use crate::media::Media;
@@ -56,6 +57,11 @@ pub enum Response {
     PullRequests {
         /// The pull requests.
         pull_requests: Vec<PullRequestInfo>,
+    },
+    /// A Project's open GitHub issues, the most recently updated first.
+    Issues {
+        /// The issues.
+        issues: Vec<IssueInfo>,
     },
     /// Workspaces, by Project and then name.
     Workspaces {

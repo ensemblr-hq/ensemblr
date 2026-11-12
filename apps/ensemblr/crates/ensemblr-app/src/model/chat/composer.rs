@@ -28,7 +28,7 @@ pub(crate) enum Sigil {
     Files,
     /// `/`: the Harness's slash commands, at the start of the message.
     Commands,
-    /// `#`: issues (phase 14; until then one row says none is connected).
+    /// `#`: Tracker issues and the Project's pull requests ([`references`]).
     Issues,
 }
 
@@ -258,6 +258,13 @@ pub(crate) fn shows_gauge(usage: Option<ContextUsage>, always: bool) -> bool {
 fn offset(at: usize) -> u32 {
     u32::try_from(at).unwrap_or(u32::MAX)
 }
+
+mod matching;
+mod references;
+
+pub(crate) use references::{
+    Found, Own, PullState, Reference, ReferenceKind, own_issue, own_pull, references,
+};
 
 #[cfg(test)]
 mod tests;

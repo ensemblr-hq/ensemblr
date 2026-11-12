@@ -1,5 +1,5 @@
 //! `gh`, through `spawn::command`: `repo clone`, `pr view`, `pr list`,
-//! `issue view` and `api user`, whose login is cached for the daemon's run
+//! `issue view`, `issue list` and `api user`, whose login is cached for the daemon's run
 //! (phase 4, Builder C). `repo clone` hands its log over line by line as it
 //! runs (`progress`).
 
@@ -10,7 +10,7 @@ use std::path::Path;
 use std::process::Stdio;
 
 use ensemblr_protocol::settings::CloneLine;
-use ensemblr_protocol::{Failure, GhCommand, PullRequestInfo};
+use ensemblr_protocol::{Failure, GhCommand, IssueInfo, PullRequestInfo};
 use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt as _};
 
@@ -46,6 +46,15 @@ const PR_LIST_FIELDS: &str =
 /// How many open pull requests `gh pr list` gives at most.
 const PR_LIST_LIMIT: &str = "200";
 
+/// What `gh issue list` asks for, as [`IssueInfo`] reads it.
+const ISSUE_LIST_FIELDS: &str = "number,title,url,updatedAt";
+
+/// How many open issues `gh issue list` gives at most.
+const ISSUE_LIST_LIMIT: &str = "100";
+
+/// The most of the typed search words `gh issue list` gets.
+const ISSUE_SEARCH_CHARS: usize = 200;
+
 /// A pull request, as `gh pr list --json` gives it.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -80,6 +89,27 @@ impl From<Listed> for PullRequestInfo {
             url: listed.url,
             draft: listed.is_draft,
             cross_repository: listed.is_cross_repository,
+            updated_at: listed.updated_at,
+        }
+    }
+}
+
+/// An issue, as `gh issue list --json` gives it.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListedIssue {
+    number: u64,
+    title: String,
+    url: String,
+    updated_at: String,
+}
+
+impl From<ListedIssue> for IssueInfo {
+    fn from(listed: ListedIssue) -> Self {
+        Self {
+            number: listed.number,
+            title: listed.title,
+            url: listed.url,
             updated_at: listed.updated_at,
         }
     }
@@ -312,6 +342,44 @@ pub(crate) async fn pr_list(
     Ok(listed.into_iter().map(PullRequestInfo::from).collect())
 }
 
+/// The open issues, assigned or not, of the repository checked out at
+/// `dir`, or of `repository`, that GitHub's search finds for `search`
+/// (empty: every one), the most recently updated first.
+pub(crate) async fn issue_list(
+    config: &Config,
+    dir: &Path,
+    repository: Option<&str>,
+    search: &str,
+) -> Result<Vec<IssueInfo>, Failure> {
+    let search = issue_search(search);
+    let mut args = vec![
+        "issue",
+        "list",
+        "--state",
+        "open",
+        "--limit",
+        ISSUE_LIST_LIMIT,
+        "--search",
+        &search,
+        "--json",
+        ISSUE_LIST_FIELDS,
+    ];
+    if let Some(repository) = repository {
+        args.extend(["--repo", repository]);
+    }
+    let ran = run(config, Some(dir), args).await?;
+    let listed: Vec<ListedIssue> =
+        parse(&succeeded(ran, GhCommand::IssueList)?, GhCommand::IssueList)?;
+    Ok(listed.into_iter().map(IssueInfo::from).collect())
+}
+
+/// What `gh issue list --search` gets for the typed `words`: at most
+/// [`ISSUE_SEARCH_CHARS`] of them, newest updated first.
+fn issue_search(words: &str) -> String {
+    let words: String = words.trim().chars().take(ISSUE_SEARCH_CHARS).collect();
+    format!("{words} sort:updated-desc").trim_start().to_owned()
+}
+
 /// Issue `number` of the repository checked out at `dir`, or of
 /// `repository`.
 pub(crate) async fn issue_view(
@@ -350,9 +418,9 @@ mod tests {
     use std::sync::Mutex;
 
     use ensemblr_core::paths::Places;
-    use ensemblr_protocol::{Failure, GhCommand, PullRequestInfo};
+    use ensemblr_protocol::{Failure, GhCommand, IssueInfo, PullRequestInfo};
 
-    use super::{Listed, PullRequest, parse, repo_clone};
+    use super::{Listed, PullRequest, issue_list, issue_search, parse, repo_clone};
     use crate::config::Config;
 
     /// A `gh` that prints its arguments, then git's progress and a failure
@@ -410,6 +478,60 @@ exit 3
                 ("Receiving objects: 100%, done.", false),
                 ("fatal: early EOF", true),
             ]
+        );
+    }
+
+    /// A `gh` that keeps its arguments, one a line, beside itself and
+    /// prints one open issue.
+    const LISTING_GH: &str = r#"#!/bin/sh
+printf '%s\n' "$@" > "$(dirname "$0")/args"
+printf '[{"number":12,"title":"Slow search","url":"https://github.com/o/r/issues/12","updatedAt":"2026-10-28T12:00:00Z"}]'
+"#;
+
+    #[tokio::test]
+    async fn issues_list_every_open_one_with_the_typed_words_newest_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = dir.path().join("gh");
+        std::fs::write(&gh, LISTING_GH).unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = Config::new(Places::under(dir.path()));
+        config.gh = gh;
+
+        let issues = issue_list(&config, dir.path(), Some("o/r"), "  slow search ")
+            .await
+            .unwrap();
+
+        assert_eq!(
+            issues,
+            [IssueInfo {
+                number: 12,
+                title: "Slow search".to_owned(),
+                url: "https://github.com/o/r/issues/12".to_owned(),
+                updated_at: "2026-10-28T12:00:00Z".to_owned(),
+            }]
+        );
+        let args = std::fs::read_to_string(dir.path().join("args")).unwrap();
+        assert_eq!(
+            args.lines().collect::<Vec<_>>(),
+            [
+                "issue",
+                "list",
+                "--state",
+                "open",
+                "--limit",
+                "100",
+                "--search",
+                "slow search sort:updated-desc",
+                "--json",
+                "number,title,url,updatedAt",
+                "--repo",
+                "o/r",
+            ]
+        );
+        assert_eq!(issue_search(""), "sort:updated-desc");
+        assert_eq!(
+            issue_search(&"x".repeat(500)).len(),
+            200 + " sort:updated-desc".len()
         );
     }
 

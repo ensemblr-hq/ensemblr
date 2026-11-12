@@ -8,8 +8,8 @@ use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::settings::{Infisical, Scripts};
 use ensemblr_core::{BoardColumn, ProjectId, WorkspaceId};
 use ensemblr_protocol::{
-    BranchInfo, DaemonStatus, NewWorkspace, Notice, ProjectInfo, PullRequestInfo, Request,
-    Response, WorkspaceDetail, WorkspaceSummary,
+    BranchInfo, DaemonStatus, IssueInfo, NewWorkspace, Notice, ProjectInfo, PullRequestInfo,
+    Request, Response, WorkspaceDetail, WorkspaceSummary,
 };
 
 use crate::connection::Connection;
@@ -206,6 +206,28 @@ impl Client {
     ) -> Result<Vec<PullRequestInfo>, ClientError> {
         match self.request(Request::ListPullRequests { project }).await? {
             Response::PullRequests { pull_requests } => Ok(pull_requests),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// `project`'s open GitHub issues, assigned or not, that GitHub's
+    /// search finds for `search` (empty: every one), from `gh`, the most
+    /// recently updated first.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, or
+    /// `gh` can't list them.
+    pub async fn list_issues(
+        &self,
+        project: ProjectId,
+        search: String,
+    ) -> Result<Vec<IssueInfo>, ClientError> {
+        match self
+            .request(Request::ListIssues { project, search })
+            .await?
+        {
+            Response::Issues { issues } => Ok(issues),
             _ => Err(ClientError::Unexpected),
         }
     }

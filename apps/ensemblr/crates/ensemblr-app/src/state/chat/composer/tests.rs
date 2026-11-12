@@ -74,6 +74,105 @@ fn a_drafts_slash_lists_the_commands_its_harness_offers_once_the_daemon_answers(
 }
 
 #[gpui::test]
+fn hash_lists_the_projects_issues_and_pull_requests_and_a_pick_puts_a_link(
+    cx: &mut TestAppContext,
+) {
+    use ensemblr_client::{IssueInfo, PullRequestInfo};
+    use ensemblr_core::integrations::{IssueState, TrackerIssue, TrackerKey};
+
+    use crate::model::chat::composer::Found;
+
+    let mut app = AppState::offline();
+    app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
+        projects: vec![project(1, "ensemblr")],
+        workspaces: vec![workspace(1, 1, "One")],
+        sessions: Vec::new(),
+        harnesses: Vec::new(),
+    }));
+    let issue = TrackerIssue {
+        key: TrackerKey::Github {
+            repo: "o/r".to_owned(),
+            number: 7,
+        },
+        identifier: "#7".to_owned(),
+        title: "Slow search".to_owned(),
+        url: "https://github.com/o/r/issues/7".to_owned(),
+        team: None,
+        project_name: None,
+        priority: 0,
+        state: IssueState::Open,
+        state_name: String::new(),
+        assignee: None,
+        organization_name: None,
+        account: None,
+        takers: vec![crate::model::workspaces::testing::project_id(1)],
+        updated_at: String::new(),
+    };
+    app.trackers.backlog.reset(vec![issue], Vec::new());
+    let app = cx.new(|_| app);
+    let composer =
+        cx.new(|cx| ComposerState::new(app, workspace_id(1), TabKey::Draft(1), None, cx));
+    let events: std::rc::Rc<std::cell::RefCell<Vec<ComposerEvent>>> = std::rc::Rc::default();
+    let heard = std::rc::Rc::clone(&events);
+    cx.update(|cx| {
+        cx.subscribe(&composer, move |_, event: &ComposerEvent, _| {
+            heard.borrow_mut().push(event.clone());
+        })
+        .detach();
+    });
+    let text = "see #";
+    let content = InputContent::new(text.to_owned());
+    composer.update(cx, |state, cx| {
+        state.edited(&content, text.len(), cx);
+        state.found_issues(
+            Some(Found {
+                github: vec![IssueInfo {
+                    number: 8,
+                    title: "Assigned search bug".to_owned(),
+                    url: "https://github.com/o/r/issues/8".to_owned(),
+                    updated_at: String::new(),
+                }],
+                pulls: vec![PullRequestInfo {
+                    number: 9,
+                    title: "Speed up search".to_owned(),
+                    author: "ada".to_owned(),
+                    head: "fast".to_owned(),
+                    base: "main".to_owned(),
+                    url: "https://github.com/o/r/pull/9".to_owned(),
+                    draft: false,
+                    cross_repository: false,
+                    updated_at: String::new(),
+                }],
+                ..Found::default()
+            }),
+            cx,
+        );
+    });
+    let popup = composer
+        .read_with(cx, |state, _| state.popup().cloned())
+        .unwrap();
+    let labels: Vec<String> = popup
+        .items
+        .iter()
+        .map(|item| super::popup_label(item).to_string())
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            "#9 Speed up search",
+            "#7 Slow search",
+            "#8 Assigned search bug"
+        ]
+    );
+
+    assert!(composer.update(cx, |state, cx| state.pick(0, cx)));
+    assert!(events.borrow().contains(&ComposerEvent::Text {
+        range: 4..5,
+        text: "[PR #9](https://github.com/o/r/pull/9) ".to_owned(),
+    }));
+}
+
+#[gpui::test]
 fn nothing_is_sent_while_an_attachment_is_stored(cx: &mut TestAppContext) {
     let composer = composer(cx);
     let events: std::rc::Rc<std::cell::RefCell<Vec<ComposerEvent>>> = std::rc::Rc::default();

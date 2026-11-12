@@ -1,7 +1,8 @@
 //! What a Workspace can be created from, as the Create from… dialog lists
 //! it: a Project's branches, read from its checkout without fetching, so
 //! the list is instant and works offline, and its open pull requests, from
-//! `gh pr list`.
+//! `gh pr list`; and the open issues the composer's `#` lists, from
+//! `gh issue list`.
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -38,6 +39,17 @@ pub(crate) async fn pull_requests(
     // GitHub gives every time in UTC as `…Z`, so the text sorts as time does.
     pull_requests.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
     Ok(Response::PullRequests { pull_requests })
+}
+
+/// `ListIssues`: every open issue GitHub's search finds for `search`.
+pub(crate) async fn issues(
+    shared: &Shared,
+    project: ProjectId,
+    search: &str,
+) -> Result<Response, Failure> {
+    let (root, _, repository) = create::project_place(shared, project)?;
+    let issues = gh::issue_list(&shared.config, &root, repository.as_deref(), search).await?;
+    Ok(Response::Issues { issues })
 }
 
 /// The branch `tips` name, merged by short name, without `<remote>/HEAD`:
