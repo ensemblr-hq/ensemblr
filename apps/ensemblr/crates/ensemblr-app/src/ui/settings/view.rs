@@ -231,7 +231,7 @@ impl SettingsView {
     /// The content panel: the pane's column, centred, scrolling.
     fn content(&self, route: Route, project: Option<ProjectId>, cx: &App) -> AnyElement {
         let pane = self.panes.get(&(route.pane, project)).cloned();
-        let error = (!route.pane.is_repo())
+        let error = (!route.pane.is_repo() && route.pane != Pane::About)
             .then(|| Self::block_error(cx))
             .flatten();
         let line = Some(words::pane_line(route.pane)).filter(|line| !line.is_empty());

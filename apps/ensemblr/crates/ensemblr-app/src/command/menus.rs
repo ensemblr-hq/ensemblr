@@ -742,7 +742,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(submenus, [("Settings", 10), ("Appearance", 3)]);
+        assert_eq!(submenus, [("Settings", 11), ("Appearance", 3)]);
         let dark = super::Checks {
             open_at_login: false,
             theme: Some(ThemeChoice::Dark),

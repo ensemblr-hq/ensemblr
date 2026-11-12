@@ -19,6 +19,7 @@ pub(crate) use options::{option, option_line};
 /// What a pane is for, under its title.
 pub(crate) const fn pane_line(pane: SettingsPane) -> &'static str {
     match pane {
+        SettingsPane::About => "Version, creator and open source software.",
         SettingsPane::General => "How the composer, notifications and agents behave.",
         SettingsPane::Models => {
             "The models new Sessions and reviews start on, and the one that names Chat tabs."
@@ -55,7 +56,6 @@ const GROUPS: &[(GroupId, &str)] = &[
     (GroupId::Agents, "Agents"),
     (GroupId::Storage, "Storage"),
     (GroupId::Startup, "Startup"),
-    (GroupId::Version, "Version"),
     (GroupId::NewSessions, "New Sessions"),
     (GroupId::Review, "Review"),
     (GroupId::TextGeneration, "Text generation"),
@@ -333,21 +333,6 @@ pub(crate) const ON: &str = "On";
 /// What a locked setting is now.
 pub(crate) const OFF: &str = "Off";
 
-/// The Version group's facts.
-pub(crate) const VERSION: &str = "Version";
-
-/// The build fact.
-pub(crate) const BUILD: &str = "Build";
-
-/// How Ensemblr was installed.
-pub(crate) const INSTALLED: &str = "Installed";
-
-/// The licence fact.
-pub(crate) const LICENSE: &str = "Licence";
-
-/// Copy, for the version.
-pub(crate) const COPY: &str = "Copy";
-
 /// A build's kind.
 pub(crate) const fn build(debug: bool) -> &'static str {
     if debug { "Debug" } else { "Release" }
@@ -363,7 +348,7 @@ pub(crate) const fn installed(kind: Install) -> &'static str {
     }
 }
 
-/// How the running program was installed, as General → Version says.
+/// How the running program was installed, as About says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Install {
     /// An AppImage.
@@ -375,15 +360,6 @@ pub(crate) enum Install {
     /// A build from this checkout.
     Source,
 }
-
-/// What Copy puts on the clipboard for the version.
-pub(crate) fn version_line(version: &str, debug: bool, kind: Install) -> String {
-    format!("Ensemblr {version} ({}, {})", build(debug), installed(kind))
-}
-
-/// Under the version's facts.
-pub(crate) const NOTICES: &str =
-    "Ensemblr is free software. The fonts, icons and libraries it ships keep their own licences.";
 
 /// Models' words.
 pub(crate) mod text_generation;

@@ -60,6 +60,47 @@ fn the_title_band_stays_over_settings(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_app_mark_stays_over_welcome_onboarding_and_settings(cx: &mut TestAppContext) {
+    let (app, cx) = settings(cx);
+    for view in [
+        View::Workspace,
+        View::Onboarding,
+        View::Settings(Route::default()),
+    ] {
+        app.update(cx, |app, cx| app.show(view, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("title-app-mark").is_some(), "{view:?}");
+    }
+}
+
+#[gpui::test]
+fn about_opens_settings_without_a_dialog_and_copies_version_info(cx: &mut TestAppContext) {
+    let (app, cx) = settings(cx);
+    cx.update(|_, cx| crate::command::settings::app_actions(&app, cx));
+    cx.update(|window, cx| window.dispatch_action(Box::new(crate::command::About), cx));
+    cx.run_until_parked();
+
+    let view = app.read_with(cx, |app, _| app.view());
+    assert!(matches!(view, View::Settings(route) if route.pane == Pane::About));
+    cx.update(|window, cx| assert!(!gpui_component::WindowExt::has_active_dialog(window, cx)));
+    let copy = cx
+        .debug_bounds("about-copy-version")
+        .expect("About has Copy version info");
+    cx.simulate_click(copy.center(), gpui::Modifiers::none());
+    cx.run_until_parked();
+    let copied = cx.update(|_, cx| {
+        cx.read_from_clipboard()
+            .and_then(|item| item.text())
+            .unwrap()
+    });
+    assert!(copied.contains(env!("CARGO_PKG_VERSION")));
+    assert!(copied.contains(crate::app::window::APP_ID));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(app.read_with(cx, |app, _| app.view()), View::Workspace);
+}
+
+#[gpui::test]
 fn escape_leaves_settings_when_nothing_inside_is_open(cx: &mut TestAppContext) {
     let (app, cx) = settings(cx);
 

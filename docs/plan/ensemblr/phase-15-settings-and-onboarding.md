@@ -23,7 +23,7 @@ Every setting is reachable and honest about where its value comes from. A new us
 
 - **Settings, as a full-window view** (⌘,).
   - Layout: one narrow centered column of rows you edit in place. User panes come above Repo panes.
-  - User panes: General, Models, Providers, Environment, Git, Appearance, Integrations, Diagnostics, Shortcuts, Experimental.
+  - User panes: General, Models, Providers, Environment, Git, Appearance, Integrations, Diagnostics, Shortcuts, Experimental, About.
   - Repo panes: Environment, Secrets, Git, Scripts, Settings file, Actions, Security.
   - Repo → Misc is unclear in 0.2's docs, so leave it out and note it in ASSUMPTIONS.md.
 - **Config semantics** (Ensemblr 0.2 ADRs 0009, 0029; ADR 0107).
@@ -56,6 +56,7 @@ Every setting is reachable and honest about where its value comes from. A new us
   - On Linux, find installed editors, terminals and file managers from their `.desktop` files and show their real icons.
   - ⌘O opens the primary target, keys 1 to 9 pick one, and **Copy path** is in the same menu.
   - macOS detection comes in phase 18.
+- **About (QA follow-up, ADR 0166).** The About command opens Settings → About in place of the dialog. The pane uses Concierge’s composition with Ensemblr’s version/build/install facts, creator, app id, Apache-2.0 license, software credits and Copy version info. It works offline and without valid config. Every screen’s shared title band shows the e.
 - **Diagnostics.**
   - The sidebar footer shows the daemon's health, Harness readiness and sync status.
   - The diagnostics bundle goes through phase 14's redactor before it's written.

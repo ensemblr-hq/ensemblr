@@ -35,6 +35,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     };
     vec![
         scene("settings-general", general),
+        scene("settings-about", about),
         scene("settings-models", models),
         scene("settings-harnesses", harnesses),
         scene("settings-environment", environment),
@@ -277,6 +278,10 @@ fn on_settings(
 /// A pane with the usual config.
 pub(super) fn usual_pane(pane: Pane, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     on_settings(pane, snapshot(&usual()), |_, _| {}, chrome, window, cx)
+}
+
+fn about(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    usual_pane(Pane::About, chrome, window, cx)
 }
 
 fn general(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {

@@ -207,6 +207,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     pane(SettingsPane::Diagnostics),
     pane(SettingsPane::Shortcuts),
     pane(SettingsPane::Experimental),
+    pane(SettingsPane::About),
     theme(ThemeChoice::System),
     theme(ThemeChoice::Light),
     theme(ThemeChoice::Dark),

@@ -186,6 +186,8 @@ pub enum SettingsPane {
     Shortcuts,
     /// You: Experimental.
     Experimental,
+    /// You: About.
+    About,
     /// Repository: Environment.
     RepoEnvironment,
     /// Repository: Secrets (phase 14's body).
@@ -204,7 +206,7 @@ pub enum SettingsPane {
 
 impl SettingsPane {
     /// The You panes, in the nav's order.
-    pub const YOU: [Self; 10] = [
+    pub const YOU: [Self; 11] = [
         Self::General,
         Self::Models,
         Self::Harnesses,
@@ -215,6 +217,7 @@ impl SettingsPane {
         Self::Diagnostics,
         Self::Shortcuts,
         Self::Experimental,
+        Self::About,
     ];
 
     /// The Repository panes, in the nav's order.

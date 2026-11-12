@@ -5,7 +5,7 @@
 //! the Main window's root, and [`app_actions`] registers the App-scope
 //! ones they own. The shell (Builder A) attaches `NextRegion`,
 //! `PreviousRegion` and `Dismiss` with [`on`]; the start (Builder C)
-//! registers `ShowMainWindow`, `OpenAtLogin`, `About`, `HideApp`,
+//! registers `ShowMainWindow`, `OpenAtLogin`, `HideApp`,
 //! `HideOthers`, `ShowAll`, `Quit` and `StopAllAndQuit`.
 
 use ensemblr_core::WorkspaceId;

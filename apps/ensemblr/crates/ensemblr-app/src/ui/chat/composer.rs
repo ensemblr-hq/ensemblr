@@ -60,7 +60,8 @@ const LINE: f32 = 14. * 1.45;
 pub(super) const BOTTOM: f32 = 16.;
 
 /// The space the timeline keeps between its last row and the composer.
-pub(super) const ABOVE: f32 = 12.;
+// Concierge’s footer uses pt_1 above its composer.
+pub(super) const ABOVE: f32 = ensemblr_ui::space::TIGHT;
 
 /// How tall the composer drew: the Main window keeps that room under the
 /// timeline. A popup it opens floats over the timeline and takes none.
@@ -628,6 +629,7 @@ impl ComposerView {
         // Concierge's frame; AFK's edge and a drop's light are Ensemblr's.
         ensemblr_ui::composer_frame::frame(cx)
             .id("composer")
+            .debug_selector(|| "chat-composer".to_owned())
             .key_context(COMPOSER_CONTEXT)
             .w_full()
             .when_some(afk, gpui::Styled::border_color)

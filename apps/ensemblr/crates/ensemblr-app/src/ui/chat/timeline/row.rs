@@ -27,8 +27,8 @@ use crate::state::chat::timeline::SessionTimeline;
 
 pub(crate) use crate::model::chat::timeline::lines::input_text;
 
-/// Under the last row.
-const END: f32 = ensemblr_ui::space::PAGE;
+/// Under the last row, matching Concierge’s history.
+const END: f32 = ensemblr_ui::space::STACK;
 
 /// The row at `index` of `timeline`, `copied` the answer copied a moment
 /// ago.

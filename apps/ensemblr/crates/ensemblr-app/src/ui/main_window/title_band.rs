@@ -11,8 +11,8 @@ use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, FontWeight, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Window, div, px,
+    AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
@@ -60,18 +60,19 @@ impl MainWindow {
         } else {
             band
         };
-        // The coloured e, the kit's dark or light drawing, beside a
-        // Project, a Workspace or a view's name (Board, History). The brand
-        // never sets it beside the product's name (ADR 0137).
-        // Nor over the wizard, whose page shows the wordmark (the welcome
-        // screen's band already reads "Ensemblr").
-        let crumbs = self.crumbs(cx);
-        let wordmark = self.app.read(cx).view() == View::Onboarding;
         let band = band
-            .when(!wordmark && shows_mark(&crumbs), |band| {
-                band.leading(div().px_1().child(crate::ui::lockup::mark(window, cx)))
-            })
-            .center(Self::breadcrumb(crumbs, self.base_chip(cx), width, cx));
+            .leading(
+                div()
+                    .px_1()
+                    .debug_selector(|| "title-app-mark".to_owned())
+                    .child(crate::ui::lockup::mark(window, cx)),
+            )
+            .center(Self::breadcrumb(
+                self.crumbs(cx),
+                self.base_chip(cx),
+                width,
+                cx,
+            ));
         let band = crate::ui::sync::title_band(band, &self.app, cx);
         let linked = (self.app.read(cx).view() == View::Workspace)
             .then(|| crate::ui::integrations::linear::linked_issue(&self.app, cx))
@@ -253,13 +254,6 @@ impl MainWindow {
     }
 }
 
-/// Whether the e stands in the band: beside a Workspace's crumbs or a
-/// view's name, never beside the product's name (ADR 0137).
-fn shows_mark(crumbs: &Crumbs) -> bool {
-    let (_, name, _) = crumbs;
-    !name.eq_ignore_ascii_case(shell::PRODUCT)
-}
-
 /// A ghost button in the band for `command`: it dispatches the command's
 /// action, and is disabled, saying why, where the table says so.
 fn command_button(
@@ -316,17 +310,7 @@ fn branch_crumb(name: &str, branch: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{BRANCH_CHARS, branch_crumb, shows_mark};
-    use crate::strings::shell;
-
-    #[test]
-    fn the_mark_stands_beside_every_name_but_the_products() {
-        assert!(!shows_mark(&(None, shell::PRODUCT.into(), None)));
-        let crumbs = (Some("ensemblr".into()), "Status marks".into(), None);
-        assert!(shows_mark(&crumbs));
-        assert!(shows_mark(&(None, "Board".into(), None)));
-        assert!(shows_mark(&(None, "History".into(), None)));
-    }
+    use super::{BRANCH_CHARS, branch_crumb};
 
     #[test]
     fn a_branch_that_only_repeats_the_names_slug_leaves_the_band() {

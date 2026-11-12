@@ -128,3 +128,19 @@ Newest first. One entry per meaningful step: the date and time, the phase, what 
 <!-- Example:
 - 2026-10-24 03:10 · Phase 2 (TSC-314) · moved the harness drivers into crates/ensemblr-{harness,claude,codex,pi}; `just check` green; commit abc1234
 -->
+
+## UI QA follow-up: title mark, About and composer clearance (2026-11-12)
+
+The shared title band now shows the e on every screen. About opens its own
+Settings pane using Concierge’s composition and Ensemblr’s metadata; the
+version-only dialog and General’s duplicate version section are removed
+(ADR 0166, TSC-327). The chat timeline’s viewport reserves the composer’s
+height plus the shared 4 px gap, matching Concierge (TSC-320).
+
+Formatting and source review cover this follow-up. The user requested skipping
+heavy compilation/tests, so runtime tests, snapshots, benchmarks and signoff
+remain unverified. Linear is disconnected; its issues were not updated.
+
+The final message also keeps Concierge’s 12 px trailing padding, replacing
+Ensemblr’s former 24 px. Together with the 4 px viewport clearance this matches
+the reference both while scrolling and at the end of the conversation.

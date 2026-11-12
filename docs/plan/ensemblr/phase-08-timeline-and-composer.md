@@ -62,3 +62,14 @@ The conversation view. The timeline stays smooth while agents stream, and a 10,0
 - `nix develop -c just mac-check` is green, and the Mac captures are committed or their absence logged.
 - Tests used temp dirs only (ADR 0106).
 - TSC-320 is In Review, with a comment giving the bench numbers, the snapshot paths and any assumption logged in `docs/plan/ensemblr/ASSUMPTIONS.md`.
+
+## UI QA follow-up (2026-11-12)
+
+The timeline viewport stays above the composer with the shared 4 px gap,
+matching Concierge. A resize regression checks the rendered bounds. Heavy
+compilation/tests and snapshots are deferred at the user’s request; Linear is
+disconnected in this Workspace.
+
+The final message also keeps Concierge’s 12 px trailing padding, replacing
+Ensemblr’s former 24 px. Together with the 4 px viewport clearance this matches
+the reference both while scrolling and at the end of the conversation.
