@@ -49,8 +49,8 @@ pub(super) fn scenes() -> Vec<Scene> {
     ]
 }
 
-/// Bars kept shown, as the Mac's Show scroll bars: Always keeps them: the
-/// Projects list's bar at the sidebar's right edge, over the list.
+/// Bars kept shown, as while the list scrolls: the Projects list's bar at
+/// the sidebar's right edge, over the list.
 fn scrollbar(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     ensemblr_ui::scrollbars::auto_hide(false, cx);
     main_window(chrome, window, cx).into()

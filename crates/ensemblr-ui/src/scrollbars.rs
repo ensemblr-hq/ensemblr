@@ -1,10 +1,8 @@
-//! When every scrollbar in both apps shows. By default they keep out of
-//! the way, as macOS's do: hidden at rest, shown while the area scrolls
-//! and while the pointer is over the bar's edge, where a drag can take
-//! the thumb, and gone again about a second after. On macOS they follow
-//! Show scroll bars in the system's settings: Always, or Automatically
-//! with a mouse plugged in, keeps them shown. Linux has no such setting
-//! GPUI reads, so they hide there.
+//! When every scrollbar in both apps shows. They keep out of the way:
+//! hidden at rest, shown while the area scrolls and while the pointer is
+//! over the bar's edge, where a drag can take the thumb, and gone again
+//! about a second after. That holds on every system, the Mac's Show
+//! scroll bars: Always included, as the user asked.
 //!
 //! A bar is laid over what scrolls and takes no room of its own. Set a
 //! scrollbar's `mode` only where something else depends on it.
@@ -60,20 +58,15 @@ pub const fn mode(auto_hide: bool) -> ScrollbarMode {
     }
 }
 
-/// Whether the system wants bars hidden at rest.
-fn system_auto_hides(cx: &App) -> bool {
-    !cfg!(target_os = "macos") || cx.should_auto_hide_scrollbars()
-}
-
-/// Sets every scrollbar to follow the system, and keeps its idle at
-/// [`IDLE`] through every later theme change. [`crate::theme::init_with`]
-/// calls it.
+/// Sets every scrollbar to hide at rest, and keeps its idle at [`IDLE`]
+/// through every later theme change. [`crate::theme::init_with`] calls
+/// it.
 pub fn init(cx: &mut App) {
     if !cx.has_global::<Watching>() {
         cx.set_global(Watching);
         cx.observe_global::<gpui::base::Theme>(keep_idle).detach();
     }
-    auto_hide(system_auto_hides(cx), cx);
+    auto_hide(true, cx);
 }
 
 /// Hides every scrollbar at rest when `on`, or keeps them all shown.
@@ -189,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn bars_hide_at_rest_unless_the_system_keeps_them() {
+    fn bars_hide_at_rest_unless_told_to_stay() {
         assert_eq!(mode(true), ScrollbarMode::Hover);
         assert_eq!(mode(false), ScrollbarMode::Always);
     }
@@ -227,10 +220,9 @@ mod tests {
     }
 
     #[gpui::test]
-    fn linux_hides_bars_and_macos_asks_the_system(cx: &mut TestAppContext) {
-        cx.update(crate::theme::init);
+    fn bars_hide_at_rest_even_where_the_system_keeps_them(cx: &mut TestAppContext) {
         // The test platform says the system doesn't hide them.
-        let expected = mode(!cfg!(target_os = "macos"));
-        assert_eq!(shown(cx).0, expected);
+        cx.update(crate::theme::init);
+        assert_eq!(shown(cx), (ScrollbarMode::Hover, IDLE));
     }
 }

@@ -2722,3 +2722,9 @@ Each entry under `### 2026-10-24 HH:MM · Phase 15 (TSC-327)`, in the file's fie
 - Add Machine Identity stays open with what was typed when the daemon's Universal Auth login fails, and shows why above its buttons. It closes once the identity is kept.
 - Send with reads ↩ and ⌘↩ on the Mac, as its menus and the Shortcuts list write keys, and Enter and Ctrl+Enter on Linux.
 - The user asked to skip long compiles and tests. Verification is narrow tests, Clippy on the touched crates and the PR's non-compiling CI. Snapshots, `just check` and the shadows on screen are unchecked.
+
+## Scrollbars only while in use (2026-11-12)
+
+- Reported by the user: scrollbars stayed visible at rest. On a Mac set to Show scroll bars: Always, or Automatically with a mouse plugged in, `ensemblr_ui::scrollbars` kept every bar shown, as the system asked.
+- Every bar in both apps now hides at rest on every system. It shows while its area scrolls and while the pointer is on its 16 px strip, and fades a second after, as Linux bars already did. The Mac's setting is no longer read. The change is in the shared crate, so Concierge's bars follow too.
+- "Interacting with the surface" is read as scrolling it or pointing at the bar. Pointing anywhere else in the pane doesn't bring a bar back: gpui-base's `Hover` mode tracks only the bar's strip, and showing bars on any hover would mean tracking the pointer around each of the forty-odd panes.

@@ -713,14 +713,15 @@ dialog or a notification opened inside it panics too; go through
 
 Every scrollbar takes its mode from gpui-component's theme, and
 `ensemblr_ui::scrollbars::init` (run by `theme::init_with`) sets it once
-for both apps: `Hover` where the system hides bars, `Always` where it
-doesn't. On macOS `cx.should_auto_hide_scrollbars()` reads
-`NSScroller.preferredScrollerStyle`, which is Overlay for Show scroll
-bars: When scrolling, and for Automatically with no mouse. GPUI reads it
-once and posts no change. On Linux it is always `false`, so Linux bars
-hide whatever it says. gpui-component's own `sync_scrollbar_appearance`
-maps the two styles to `Scrolling` and `Hover`, which would hide a bar a
-Mac is set to keep.
+for both apps: `Hover` on every system. The user wants a bar only while
+they scroll or point at it, so a Mac set to Show scroll bars: Always, or
+Automatically with a mouse plugged in, still hides bars at rest. On
+macOS `cx.should_auto_hide_scrollbars()` reads
+`NSScroller.preferredScrollerStyle` once and posts no change; on Linux
+it is always `false`. gpui-component's `init` runs its own
+`sync_scrollbar_appearance`, which maps the two styles to `Scrolling`
+and `Hover`; `scrollbars::init` runs after it and sets `Hover` either
+way.
 
 - `Scrolling` shows a bar only while its area scrolls. Pointing at the
   bar's strip at the edge keeps a shown bar up but doesn't bring a hidden
