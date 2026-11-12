@@ -61,55 +61,6 @@ pub struct Tip {
     text: SharedString,
     shortcut: Option<SharedString>,
     code: bool,
-    rising: bool,
-}
-
-/// How far above the composer's top edge a tip of its toolbar ends, in px.
-pub const ABOVE_COMPOSER: f32 = crate::space::INLINE;
-
-thread_local! {
-    /// Each window's composer top, as its frame last painted: where a
-    /// [`Tip::rising`] tip ends above.
-    static COMPOSER_TOPS: std::cell::RefCell<std::collections::HashMap<gpui::WindowId, Pixels>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
-}
-
-/// Records `top` as `window`'s composer top edge, as the composer paints.
-fn composer_top(top: Pixels, window: &Window) {
-    let id = window.window_handle().window_id();
-    COMPOSER_TOPS.with_borrow_mut(|tops| tops.insert(id, top));
-}
-
-/// A probe to lay over the composer's frame (it fills its parent, which
-/// must be `relative`): its toolbar's [`Tip::rising`] tips open above
-/// this edge.
-#[must_use]
-pub fn composer_edge() -> impl IntoElement {
-    gpui::canvas(
-        |bounds: gpui::Bounds<Pixels>, window, _| composer_top(bounds.origin.y, window),
-        |_, (), _, _| {},
-    )
-    .absolute()
-    .top_0()
-    .left_0()
-    .size_full()
-}
-
-/// The tip's top for `origin`, `height` tall: above the composer, ending
-/// [`ABOVE_COMPOSER`] over its top edge `top`, when it fits under
-/// `clear_top`; where [`place`] put it otherwise.
-fn above_composer(
-    origin: Point<Pixels>,
-    height: Pixels,
-    top: Pixels,
-    clear_top: Pixels,
-) -> Point<Pixels> {
-    let y = top - px(ABOVE_COMPOSER) - height;
-    if y >= clear_top {
-        point(origin.x, y)
-    } else {
-        origin
-    }
 }
 
 impl Tip {
@@ -119,17 +70,6 @@ impl Tip {
             text: text.into(),
             shortcut: None,
             code: false,
-            rising: false,
-        }
-    }
-
-    /// A tip of a composer toolbar control: it opens above the composer,
-    /// [`ABOVE_COMPOSER`] over its top edge, so it never covers the draft.
-    #[must_use]
-    pub fn rising(self) -> Self {
-        Self {
-            rising: true,
-            ..self
         }
     }
 
@@ -203,13 +143,7 @@ impl Tip {
         let shape = self.shape(max_width(viewport.width, clear), measure);
         let band_top = clear.top - px(MARGIN);
         let band = band_top..band_top + px(crate::title_bar::HEIGHT);
-        let mut origin = place(pointer, shape.size(), viewport, clear, band);
-        if self.rising {
-            let id = window.window_handle().window_id();
-            if let Some(top) = COMPOSER_TOPS.with_borrow(|tops| tops.get(&id).copied()) {
-                origin = above_composer(origin, shape.size().height, top, clear.top);
-            }
-        }
+        let origin = place(pointer, shape.size(), viewport, clear, band);
         anchored()
             .position_mode(AnchoredPositionMode::Window)
             .position(origin)

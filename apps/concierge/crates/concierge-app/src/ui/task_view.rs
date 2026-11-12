@@ -622,18 +622,13 @@ impl TaskView {
             // A permission request gives way too, scrolling inside its own
             // box, so a composer whose chips wrap in a narrow window stays
             // whole.
-            .children(prompts.iter().enumerate().map(|(at, prompt)| {
+            .children(prompts.iter().map(|prompt| {
                 readable(
                     div()
                         .id(SharedString::from(format!(
                             "permission-scroll-{}",
                             prompt.request
                         )))
-                        .relative()
-                        // The composer's tips open above the first card.
-                        .when(at == 0, |card| {
-                            card.child(ensemblr_ui::tooltip::composer_edge())
-                        })
                         .min_h_0()
                         .overflow_y_scroll()
                         // The scroll box clips: room for the card's shadow.
@@ -672,11 +667,7 @@ impl TaskView {
                         .child(
                             div()
                                 .debug_selector(|| "task-composer".to_owned())
-                                .relative()
-                                .child(self.composer.clone())
-                                .when(prompts.is_empty(), |composer| {
-                                    composer.child(ensemblr_ui::tooltip::composer_edge())
-                                }),
+                                .child(self.composer.clone()),
                         )
                         .children(model.info().map(|info| self.context_line(info, cx))),
                 )

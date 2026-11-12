@@ -634,7 +634,6 @@ impl Render for Composer {
             .children(warning)
             .children(reach)
             .child(self.field_box(cx))
-            .child(ensemblr_ui::tooltip::composer_edge())
     }
 }
 

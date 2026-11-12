@@ -146,7 +146,7 @@ pub fn microphone(voice: &Voice, owner: Owner, toggle: Action, cx: &App) -> AnyE
     };
     let button = Button::new("dictate")
         .icon(IconName::Mic)
-        .tip(crate::tooltip::Tip::new(tooltip).rising())
+        .tip(crate::tooltip::Tip::new(tooltip))
         .disabled(!owner.answers)
         .loading(busy)
         .map(|button| {

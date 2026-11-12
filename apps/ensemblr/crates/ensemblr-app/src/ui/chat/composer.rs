@@ -577,7 +577,6 @@ impl ComposerView {
                     .child(self.footer(cx))
                     .children(self.popup(cx)),
             )
-            .child(ensemblr_ui::tooltip::composer_edge())
             .child(
                 canvas(
                     move |bounds: Bounds<Pixels>, _, cx| {
