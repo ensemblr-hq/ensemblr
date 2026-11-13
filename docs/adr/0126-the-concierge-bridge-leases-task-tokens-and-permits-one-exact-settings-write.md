@@ -1,5 +1,7 @@
 # The Concierge Bridge leases Task tokens and permits one exact settings write
 
+> Amended by ADR 0180: Release-only discovery, control file v2, linked Projects, a read-only Ensemblr root and reports to the initiating Task.
+
 ADR 0124 trusted Concierge's own confirmation before an app-settings write and made a Concierge Task token live until release or daemon restart. A stopped or disconnected Concierge process could therefore leave a token usable. Ensemblr also had no proof that the settings input it received was the input the user approved. The mailbox removed a batch as soon as it answered a long poll, so a lost response could lose messages without an acknowledgement.
 
 ## Decision

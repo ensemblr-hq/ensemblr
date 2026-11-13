@@ -646,6 +646,14 @@ No arguments.
 
 No arguments.
 
+### The Concierge's linked scope
+
+A Concierge Task token reaches only its Linked Ensemblr Projects. Project-scoped lists filter to them. A call naming another Project, its Workspace or one of its Sessions is refused with `denied-scope`: "<Project> isn't linked to this Concierge Task. Ask the user to link it in Concierge." Linear reads and app settings remain app-wide; every settings write still asks for approval.
+
+Inside its links, the Concierge can merge pull requests, start reviews, list run scripts, start setup or run scripts, stop those scripts and name branches. It cannot use `write_terminal`, `run_queued`, `wait_for_job`, `cancel_job`, `spawn_chat_tab`, `open_tab`, `set_name`, `set_summary`, `exit_plan_mode`, `notify_orchestrator` or `message_concierge`. It cannot start a shell with `start_terminal`.
+
+The Bridge token has six `/invoke`-only operations below, absent from agents' `tools/list`. `listConciergeProjects` lists all Projects for Concierge's Project and Task link pickers; agents' `listProjects` stays scoped.
+
 ### `mintConciergeToken`
 
 `/invoke` only, for the Ensemblr Bridge's token. A 120-second Concierge Task token for one Harness process of the Concierge Task `task` (1 to 64 letters, digits or hyphens), whose `title` is one trimmed line of at most 120 characters, scoped to the Ensemblr Projects the Task links (`projects`, 1 to 64 ids): `{token, projects}`, `projects` being those Ensemblr has, each `{projectId, name}`. It stands for the Concierge, reaches only those Projects, and replaces the Task's earlier one. When Ensemblr has none of them it is refused with `not-found` and nothing is minted. Renew it with `renewConciergeToken` while the process lives. Refused with `denied-quota` while 64 are live.
@@ -692,6 +700,6 @@ No arguments.
 
 ### `listConciergeProjects`
 
-`/invoke` only, for the Ensemblr Bridge's token. Every Project Ensemblr has, for Concierge's picker of the Projects a Task links: `{projects}`, each `{projectId, name}`, by name.
+`/invoke` only, for the Ensemblr Bridge's token. Every Project Ensemblr has, for Concierge's Project and Task link pickers: `{projects}`, each `{projectId, name}`, by name.
 
 No arguments.

@@ -1,5 +1,7 @@
 # The Concierge app replaces the built-in Concierge through the Concierge Bridge
 
+> Amended by ADR 0180: Release-only discovery, control file v2, linked Projects, a read-only Ensemblr root and reports to the initiating Task.
+
 Ensemblr 0.2 has a Concierge of its own: a panel with a top-level assistant that sits above every repo, reads every workspace, starts and steers root orchestrators, moves the board and changes app settings. It has its own control origin, its own folder under `~/Ensemblr/concierge/` with memory and artifacts, and rules that keep it from doing the work itself. The Concierge app does the same kind of supervising for work outside repos, with Projects, Memory, Automations and sync. Running two Concierges would split one assistant in two.
 
 ## Decision
