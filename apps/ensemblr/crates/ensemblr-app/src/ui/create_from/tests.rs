@@ -209,8 +209,25 @@ fn create_says_creating_on_its_row_at_once_and_closes_on_the_new_workspace(
     let asked = fake.requests("create_workspace");
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0]["id"], serde_json::to_value(picked).unwrap());
+    // Enter continues on the branch itself.
+    assert_eq!(
+        asked[0]["source"],
+        serde_json::json!({"kind": "branch", "name": "feature/x", "duplicate": false})
+    );
     let selected = window.update(|_, cx| app.read(cx).selected());
     assert_eq!(selected, Some(picked));
+}
+
+#[gpui::test]
+fn new_branch_on_a_free_branch_cuts_one_from_its_tip(cx: &mut TestAppContext) {
+    let fake = creating_daemon(false);
+    let (_app, dialog, window, _runtime) = on_branches(&fake, cx);
+    window.update(|window, cx| dialog.update(cx, |dialog, cx| dialog.act(0, true, window, cx)));
+    crate::ui::chat::view::tests::settle(window, |_| fake.requests("create_workspace").len() == 1);
+    assert_eq!(
+        fake.requests("create_workspace")[0]["source"],
+        serde_json::json!({"kind": "branch", "name": "feature/x", "duplicate": true})
+    );
 }
 
 #[gpui::test]

@@ -1,11 +1,13 @@
 //! Create from…, a Project header's dialog (0.2's guide 05): the Project's
 //! open pull requests, its branches and the issues it takes, each filtered
 //! by what was typed, and what picking a row does. A branch or pull
-//! request head a live Workspace already has offers Open and Duplicate
-//! branch, as git allows a branch in one worktree at a time; one another
-//! worktree has, the Project's own checkout say, only cuts a new branch;
-//! so does the default branch, through `DefaultBranch`, which fetches it
-//! first as New workspace does.
+//! request head a live Workspace already has offers Open and New branch,
+//! as git allows a branch in one worktree at a time. Any other offers
+//! Continue, which takes the branch over with its pull request, and New
+//! branch, which cuts one from its tip that merges back into it; when
+//! another worktree has the branch, the daemon's refusal of Continue says
+//! which. The default branch only cuts, through `DefaultBranch`, which
+//! fetches it first as New workspace does.
 
 use ensemblr_client::{BranchInfo, PullRequestInfo, SourceRequest};
 use ensemblr_core::{ProjectId, WorkspaceId};
@@ -32,15 +34,20 @@ impl Tab {
 /// What picking a branch or a pull request does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Pick {
-    /// A new Workspace from `source`, which takes the branch over when
-    /// `adopts` (Use branch) or cuts a new one (Create).
+    /// A new Workspace on a new branch from `source` (Create).
     New {
         /// Where its branch comes from.
         source: SourceRequest,
-        /// It takes an existing branch over.
-        adopts: bool,
     },
-    /// A live Workspace has the branch: Open it, or Duplicate branch with
+    /// No live Workspace has the branch: Continue on it with `adopt`, or
+    /// start a New branch from its tip with `fresh`.
+    Free {
+        /// Takes the branch over, its pull request with it.
+        adopt: SourceRequest,
+        /// Cuts a new branch from its tip.
+        fresh: SourceRequest,
+    },
+    /// A live Workspace has the branch: Open it, or New branch with
     /// `duplicate`.
     Held {
         /// The Workspace.
@@ -74,45 +81,30 @@ pub(crate) fn branch_pick(store: &Store, project: ProjectId, branch: &BranchInfo
     if branch.default {
         return Pick::New {
             source: SourceRequest::DefaultBranch,
-            adopts: false,
         };
     }
-    held_or(store, project, &branch.name, branch.checked_out, || {
-        SourceRequest::Branch {
-            name: branch.name.clone(),
-            duplicate: false,
-        }
+    held_or(store, project, &branch.name, || SourceRequest::Branch {
+        name: branch.name.clone(),
+        duplicate: false,
     })
 }
 
-/// What picking pull request `pull` of `project` does; `branches` say
-/// whether another worktree has its head.
-pub(crate) fn pull_pick(
-    store: &Store,
-    project: ProjectId,
-    pull: &PullRequestInfo,
-    branches: &[BranchInfo],
-) -> Pick {
+/// What picking pull request `pull` of `project` does.
+pub(crate) fn pull_pick(store: &Store, project: ProjectId, pull: &PullRequestInfo) -> Pick {
     if pull.cross_repository {
         return Pick::Fork;
     }
-    let checked_out = branches
-        .iter()
-        .any(|branch| branch.name == pull.head && branch.checked_out);
-    held_or(store, project, &pull.head, checked_out, || {
-        SourceRequest::PullRequest {
-            number: pull.number,
-        }
+    held_or(store, project, &pull.head, || SourceRequest::PullRequest {
+        number: pull.number,
     })
 }
 
-/// Open and Duplicate when a live Workspace has `branch`; a new branch
-/// from it when another worktree has it; else `adopt`, which takes it over.
+/// Open and New branch when a live Workspace has `branch`; else Continue
+/// with `adopt`, which takes it over, and New branch.
 fn held_or(
     store: &Store,
     project: ProjectId,
     branch: &str,
-    checked_out: bool,
     adopt: impl FnOnce() -> SourceRequest,
 ) -> Pick {
     match holder(store, project, branch) {
@@ -120,13 +112,9 @@ fn held_or(
             workspace,
             duplicate: duplicate(branch),
         },
-        None if checked_out => Pick::New {
-            source: duplicate(branch),
-            adopts: false,
-        },
-        None => Pick::New {
-            source: adopt(),
-            adopts: true,
+        None => Pick::Free {
+            adopt: adopt(),
+            fresh: duplicate(branch),
         },
     }
 }
@@ -215,36 +203,43 @@ mod tests {
         store
     }
 
+    /// Continue on `name`, or a new branch from its tip.
+    fn free(name: &str) -> Pick {
+        Pick::Free {
+            adopt: SourceRequest::Branch {
+                name: name.to_owned(),
+                duplicate: false,
+            },
+            fresh: SourceRequest::Branch {
+                name: name.to_owned(),
+                duplicate: true,
+            },
+        }
+    }
+
     #[test]
-    fn a_free_branch_is_taken_over_and_the_default_one_is_cut_from_as_new_workspace_does() {
+    fn a_free_branch_offers_continue_and_new_branch_and_the_default_one_only_cuts() {
         let store = store_holding("feature/held", "feature/gone");
         let project = project_id(1);
         assert_eq!(
             branch_pick(&store, project, &branch("feature/free", false)),
-            Pick::New {
-                source: SourceRequest::Branch {
-                    name: "feature/free".to_owned(),
-                    duplicate: false,
-                },
-                adopts: true,
-            }
+            free("feature/free")
         );
         assert_eq!(
             branch_pick(&store, project, &branch("master", true)),
             Pick::New {
                 source: SourceRequest::DefaultBranch,
-                adopts: false,
             }
         );
         // An archived Workspace's branch is free again.
-        assert!(matches!(
+        assert_eq!(
             branch_pick(&store, project, &branch("feature/gone", false)),
-            Pick::New { adopts: true, .. }
-        ));
+            free("feature/gone")
+        );
     }
 
     #[test]
-    fn a_branch_a_live_workspace_has_offers_open_and_duplicate() {
+    fn a_branch_a_live_workspace_has_offers_open_and_new_branch() {
         let store = store_holding("feature/held", "feature/gone");
         let held = Pick::Held {
             workspace: workspace_id(1),
@@ -261,64 +256,47 @@ mod tests {
             pull_pick(
                 &store,
                 project_id(1),
-                &pull(7, "Held", "ann", "feature/held"),
-                &[]
+                &pull(7, "Held", "ann", "feature/held")
             ),
             held
         );
         // Another Project's Workspace holds nothing here.
-        assert!(matches!(
+        assert_eq!(
             branch_pick(&store, project_id(2), &branch("feature/held", false)),
-            Pick::New { adopts: true, .. }
-        ));
+            free("feature/held")
+        );
     }
 
     #[test]
-    fn a_pull_request_is_taken_over_unless_its_head_is_in_a_fork() {
+    fn a_pull_request_offers_continue_on_its_head_or_a_new_branch_unless_from_a_fork() {
         let store = Store::default();
         assert_eq!(
-            pull_pick(
-                &store,
-                project_id(1),
-                &pull(12, "Fix it", "ann", "fix-it"),
-                &[]
-            ),
-            Pick::New {
-                source: SourceRequest::PullRequest { number: 12 },
-                adopts: true,
+            pull_pick(&store, project_id(1), &pull(12, "Fix it", "ann", "fix-it")),
+            Pick::Free {
+                adopt: SourceRequest::PullRequest { number: 12 },
+                fresh: SourceRequest::Branch {
+                    name: "fix-it".to_owned(),
+                    duplicate: true,
+                },
             }
         );
         let fork = PullRequestInfo {
             cross_repository: true,
             ..pull(13, "From a fork", "bob", "patch-1")
         };
-        assert_eq!(pull_pick(&store, project_id(1), &fork, &[]), Pick::Fork);
+        assert_eq!(pull_pick(&store, project_id(1), &fork), Pick::Fork);
     }
 
     #[test]
-    fn a_branch_another_worktree_has_only_cuts_a_new_branch() {
+    fn a_branch_another_worktree_has_still_offers_continue() {
+        // The daemon's refusal says which worktree has it; picking a new
+        // branch instead stays the user's call.
         let store = Store::default();
         let root = BranchInfo {
             checked_out: true,
             ..branch("work", false)
         };
-        let cut = Pick::New {
-            source: SourceRequest::Branch {
-                name: "work".to_owned(),
-                duplicate: true,
-            },
-            adopts: false,
-        };
-        assert_eq!(branch_pick(&store, project_id(1), &root), cut);
-        assert_eq!(
-            pull_pick(
-                &store,
-                project_id(1),
-                &pull(5, "Work", "ann", "work"),
-                &[root]
-            ),
-            cut
-        );
+        assert_eq!(branch_pick(&store, project_id(1), &root), free("work"));
     }
 
     #[test]

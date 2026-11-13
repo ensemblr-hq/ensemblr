@@ -5,6 +5,7 @@
 
 use ensemblr_client::{ClientError, CutoverFailure, Failure};
 use ensemblr_core::NameProblem;
+use ensemblr_core::branch::Holder;
 
 use crate::strings::sidebar::harness;
 
@@ -226,9 +227,18 @@ fn git(failure: &Failure) -> String {
         }
         Failure::GitFailed { .. } => "git failed. The daemon's log has its output.".to_owned(),
         Failure::BranchNotFound { branch } => format!("There's no branch {branch}."),
-        Failure::BranchCheckedOut { branch, .. } => {
-            format!("{branch} is checked out in another worktree.")
-        }
+        Failure::BranchCheckedOut { branch, holder } => match holder {
+            Holder::Workspace { .. } => format!("{branch} is checked out in another Workspace."),
+            Holder::ProjectRoot => format!(
+                "{branch} is checked out in the Project's own folder. Switch that folder to \
+                 another branch, or start a new branch from it."
+            ),
+            Holder::Elsewhere { path } => format!(
+                "{branch} is checked out at {}. Switch that folder to another branch or remove \
+                 the worktree, or start a new branch from it.",
+                path.display()
+            ),
+        },
         Failure::BranchExists { branch } => format!("A branch {branch} exists already."),
         Failure::BranchPinned { branch } => {
             format!("{branch} wasn't made by this Workspace, so it keeps its name.")
@@ -332,6 +342,20 @@ mod tests {
         for failure in failures {
             assert_ne!(refused(&failure), ANY, "{failure:?}");
         }
+    }
+
+    #[test]
+    fn a_branch_checked_out_elsewhere_says_where() {
+        let held = |holder| Failure::BranchCheckedOut {
+            branch: BranchName::new("feature").unwrap(),
+            holder,
+        };
+        let stray = refused(&held(ensemblr_core::branch::Holder::Elsewhere {
+            path: PathBuf::from("/home/you/old/feature"),
+        }));
+        assert!(stray.contains("at /home/you/old/feature."), "{stray}");
+        let root = refused(&held(ensemblr_core::branch::Holder::ProjectRoot));
+        assert!(root.contains("the Project's own folder"), "{root}");
     }
 
     #[test]

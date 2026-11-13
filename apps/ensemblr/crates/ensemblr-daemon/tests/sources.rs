@@ -194,6 +194,14 @@ async fn a_branch_only_the_remote_has_is_duplicated_or_adopted_tracking_it() {
 
     assert_eq!(duplicate.ownership, Ownership::Cut);
     assert_ne!(duplicate.branch.as_str(), "feature");
+    // The new branch merges back into the one it was cut from.
+    assert_eq!(
+        duplicate
+            .base
+            .as_ref()
+            .map(ensemblr_core::BaseBranch::as_str),
+        Some("feature")
+    );
     assert_eq!(
         git_out(&fixture.worktree(&duplicate), &["rev-parse", "HEAD"]),
         remote_tip

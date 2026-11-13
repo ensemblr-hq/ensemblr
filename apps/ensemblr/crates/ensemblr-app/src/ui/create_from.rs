@@ -1,8 +1,8 @@
 //! Create from… (0.2's guide 05), from a Project header's menu or ⌘⇧N: one
 //! search over the Project's open pull requests, its branches or the
 //! issues it takes, a tab each, with the Project's picker at the right.
-//! The selected row's buttons say what Enter does: Create, Use branch, or
-//! Open with Duplicate branch beside it. What a row does is
+//! The selected row's buttons say what Enter does: Create, or Continue or
+//! Open with New branch beside it. What a row does is
 //! `model::create_from`'s; this only shows it.
 
 use ensemblr_ui::state::Fill;
@@ -14,6 +14,7 @@ use ensemblr_core::integrations::{IssueSource, TrackerIssue};
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
@@ -314,12 +315,7 @@ impl CreateFrom {
                             } else {
                                 pull.author.clone().into()
                             }),
-                            act: Act::Source(create_from::pull_pick(
-                                store,
-                                project,
-                                pull,
-                                ready(&self.branches).map_or(&[], Vec::as_slice),
-                            )),
+                            act: Act::Source(create_from::pull_pick(store, project, pull)),
                         })
                         .collect()
                 })
@@ -440,7 +436,7 @@ impl CreateFrom {
     }
 
     /// Does what row `at` offers: its first button, or with `duplicate`
-    /// Duplicate branch. Open closes at once; a new Workspace keeps the
+    /// New branch. Open closes at once; a new Workspace keeps the
     /// dialog with "Creating…" on the row until the Workspace shows, then
     /// closes with it selected, or says on the row why it wasn't made.
     /// Nothing else is made meanwhile.
@@ -468,10 +464,16 @@ impl CreateFrom {
                 Pick::Held {
                     duplicate: source, ..
                 }
-                | Pick::New { source, .. },
+                | Pick::New { source },
             ) => app.update(cx, |app, cx| {
                 app.create_picked(project, (id, source), Some(handle), cx)
             }),
+            Act::Source(Pick::Free { adopt, fresh }) => {
+                let source = if duplicate { fresh } else { adopt };
+                app.update(cx, |app, cx| {
+                    app.create_picked(project, (id, source), Some(handle), cx)
+                })
+            }
             Act::Issue(issue) => {
                 let made = crate::state::trackers::create_issue(
                     &app,
@@ -828,10 +830,10 @@ fn creating() -> AnyElement {
         .into_any_element()
 }
 
-/// The selected row's buttons: what Enter does, with ↵ in it, and
-/// Duplicate branch beside Open; none pressable while another row's
-/// Workspace is made (`busy`), and Try again on a row whose Workspace
-/// couldn't be made (`failed`).
+/// The selected row's buttons: what Enter does, with ↵ in it, and New
+/// branch beside Open or Continue; none pressable while another row's
+/// Workspace is made (`busy`), and Try again on a one-button row whose
+/// Workspace couldn't be made (`failed`).
 fn buttons(
     at: usize,
     act: &Act,
@@ -841,7 +843,8 @@ fn buttons(
 ) -> AnyElement {
     let button = |id: &'static str, label: &'static str, enter: bool, duplicate: bool| {
         let this = this.clone();
-        let label = if failed && enter && !matches!(act, Act::Source(Pick::Held { .. })) {
+        let one_button = matches!(act, Act::Source(Pick::New { .. }) | Act::Issue(_));
+        let label = if failed && enter && one_button {
             words::TRY_AGAIN
         } else {
             label
@@ -859,24 +862,23 @@ fn buttons(
             button.outline()
         }
     };
+    let new_branch = || {
+        button("create-from-duplicate", words::NEW_BRANCH, false, true).tip(words::NEW_BRANCH_TIP)
+    };
     let row = h_flex().flex_none().gap_2();
     match act {
         Act::Source(Pick::Fork) => row
             .text_small()
             .text_color(cx.theme().muted_foreground)
             .child(words::FROM_A_FORK),
-        Act::Source(Pick::Held { .. }) => row
-            .child(button(
-                "create-from-duplicate",
-                words::DUPLICATE,
-                false,
-                true,
-            ))
-            .child(button("create-from-open", words::OPEN, true, false)),
-        Act::Source(Pick::New { adopts: true, .. }) => {
-            row.child(button("create-from-use", words::USE_BRANCH, true, false))
+        Act::Source(Pick::Held { .. }) => {
+            row.child(new_branch())
+                .child(button("create-from-open", words::OPEN, true, false))
         }
-        Act::Source(Pick::New { adopts: false, .. }) | Act::Issue(_) => {
+        Act::Source(Pick::Free { .. }) => row.child(new_branch()).child(
+            button("create-from-continue", words::CONTINUE, true, false).tip(words::CONTINUE_TIP),
+        ),
+        Act::Source(Pick::New { .. }) | Act::Issue(_) => {
             row.child(button("create-from-create", words::CREATE, true, false))
         }
     }
