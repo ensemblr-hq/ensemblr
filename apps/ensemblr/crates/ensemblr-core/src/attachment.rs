@@ -68,7 +68,8 @@ pub enum AttachmentKind {
 }
 
 impl AttachmentKind {
-    /// Its word in the prompt's `<attached_file kind="…">`: its serde name.
+    /// Its word in the prompt's `<attached_file kind="…">` or
+    /// `<attached_link kind="…">`: its serde name.
     #[must_use]
     pub const fn word(self) -> &'static str {
         match self {

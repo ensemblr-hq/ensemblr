@@ -7,7 +7,8 @@
 //!   Builder B's renderers;
 //! - `live`: the blocks the Harness is still writing, folded from the
 //!   feed's `Begin`, `Append` and `Entry { completes }`;
-//! - `prompts`: the user's prompts among the rows, as the rail ticks them.
+//! - `prompts`: every prompt of the Session, the rows' and the ones past
+//!   them, as the rail ticks them.
 //!
 //! The timeline is append only (phase 6): a row stands for one top-level
 //! entry, and the entries that complete it follow it in the store and are

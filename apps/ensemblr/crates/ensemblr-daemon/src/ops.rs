@@ -93,6 +93,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::EditQueue { .. }
         | Request::ResumeQueue { .. }
         | Request::ReadTimeline { .. }
+        | Request::ReadPrompts { .. }
         | Request::ListHarnesses
         | Request::ProbeHarnesses
         | Request::ListModels

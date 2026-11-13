@@ -36,7 +36,7 @@ pub(crate) fn text(seq: u64, words: &str) -> TimelineEntry {
     }
 }
 
-fn prompt(seq: u64, words: &str) -> TimelineEntry {
+pub(crate) fn prompt(seq: u64, words: &str) -> TimelineEntry {
     TimelineEntry {
         kind: EntryKind::UserPrompt {
             text: words.to_owned(),
@@ -488,5 +488,44 @@ fn long_text_parses_in_the_background_and_says_when_it_landed(cx: &mut TestAppCo
     cx.run_until_parked();
     timeline.read_with(cx, |timeline, _| {
         assert!(!timeline.is_parsing(TimelineSeq(1), 0));
+    });
+}
+
+#[gpui::test]
+fn a_jump_to_a_prompt_past_the_window_opens_it_there_at_the_top(cx: &mut TestAppContext) {
+    let timeline = timeline(cx);
+    feed(
+        &timeline,
+        view(
+            (200..=299).map(|seq| text(seq, "a")).collect(),
+            Vec::new(),
+            true,
+        ),
+        cx,
+    );
+    timeline.update(cx, |timeline, cx| {
+        timeline.take_prompts(vec![ensemblr_client::TimelinePrompt {
+            seq: TimelineSeq(5),
+            text: "Fix the bar".to_owned(),
+            reply: String::new(),
+        }]);
+        timeline.open_at(TimelineSeq(5), cx);
+        assert_eq!(timeline.asked, Some(Asked::At(TimelineSeq(5))));
+    });
+
+    let page = TimelinePage {
+        entries: std::iter::once(prompt(5, "Fix the bar"))
+            .chain((6..=104).map(|seq| text(seq, "a")))
+            .collect(),
+        more: true,
+        more_after: true,
+    };
+    feed(&timeline, TimelineFeed::Page(page), cx);
+
+    timeline.read_with(cx, |timeline, _| {
+        assert_eq!(kinds(&timeline.rows()[..2]), ["older", "5"]);
+        assert_eq!(timeline.list().logical_scroll_top().item_ix, 1);
+        assert!(!timeline.following(), "the newest entries are past it");
+        assert_eq!(timeline.asked, Some(Asked::Older), "the page above follows");
     });
 }

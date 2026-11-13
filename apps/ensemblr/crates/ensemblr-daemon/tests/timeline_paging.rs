@@ -1,6 +1,7 @@
 //! `ReadTimeline` through the daemon (phase 6 plan §5.1 #1): a scripted
 //! Session's entries read back a page at a time, newest last, the entries
-//! the writer still held included, and the requests it refuses.
+//! the writer still held included, and the requests it refuses. Then
+//! `ReadPrompts`: every prompt, however far back, with its answer's start.
 
 #[allow(
     dead_code,
@@ -10,7 +11,7 @@ mod support;
 
 use ensemblr_client::{ClientError, Failure, TimelinePage};
 use ensemblr_core::SessionId;
-use ensemblr_core::timeline::TimelineSeq;
+use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use support::timeline::{ended, until, world};
 
 const E2E: [&str; 13] = [
@@ -72,6 +73,44 @@ async fn a_session_streams_into_the_timeline_and_reads_back_paged() {
         .map(|entry| entry.kind.code())
         .collect();
     assert_eq!(codes, E2E);
+    drop((summaries, world.client));
+    world.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_prompt_reads_back_with_the_start_of_its_answer() {
+    let world = world(50.0, &[]).await;
+    let client = &world.client;
+    let mut summaries = client.subscribe_workspaces().await.unwrap();
+    let session = client
+        .start_session(world.workspace, "fake/e2e", "go")
+        .await
+        .unwrap()
+        .id;
+    until(&mut summaries, session, |summary| ended(summary.state)).await;
+
+    // Read at once: the writer may still hold the last entries.
+    let prompts = client.read_prompts(session).await.unwrap();
+    let whole = client.read_timeline(session, None, 500).await.unwrap();
+    let nobody: SessionId = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5dff".parse().unwrap();
+    let unknown = client.read_prompts(nobody).await;
+
+    // E2E's first text, after the prompt and its thinking, is the answer.
+    let EntryKind::Text { text, .. } = &whole.entries[2].kind else {
+        panic!("{:?}", whole.entries[2]);
+    };
+    let read: Vec<_> = prompts
+        .iter()
+        .map(|prompt| (prompt.seq, prompt.text.as_str(), prompt.reply.as_str()))
+        .collect();
+    assert_eq!(read, [(TimelineSeq(1), "go", text.as_str())]);
+    assert!(
+        matches!(
+            unknown,
+            Err(ClientError::Daemon(Failure::UnknownSession { session })) if session == nobody
+        ),
+        "{unknown:?}"
+    );
     drop((summaries, world.client));
     world.daemon.shutdown().await;
 }

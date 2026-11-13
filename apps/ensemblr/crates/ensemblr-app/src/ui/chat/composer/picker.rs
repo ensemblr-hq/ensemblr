@@ -59,13 +59,10 @@ impl ComposerView {
                     entry.map(|entry| mark(entry.harness)),
                     label(entry, model.as_deref(), level),
                 )
-                .tip(
-                    tip_with_keys(
-                        words::PICK_MODEL,
-                        CommandId::ChatTab(ChatTabCommand::ToggleModelPicker),
-                    )
-                    .rising(),
-                )
+                .tip(tip_with_keys(
+                    words::PICK_MODEL,
+                    CommandId::ChatTab(ChatTabCommand::ToggleModelPicker),
+                ))
                 .probe("composer-picker-button"),
             )
             .open(open.is_some())

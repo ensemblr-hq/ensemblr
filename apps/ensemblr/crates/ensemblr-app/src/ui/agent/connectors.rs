@@ -47,7 +47,7 @@ pub(crate) fn trigger(
         .dense()
         .icon(GLYPH)
         .when_some(count, |button, count| button.label(count.to_string()))
-        .tip(ensemblr_ui::tooltip::Tip::new(words::count_tip(count)).rising())
+        .tip(ensemblr_ui::tooltip::Tip::new(words::count_tip(count)))
         .probe("composer-connectors");
     let composer_for_content = composer.clone();
     let rising = lift.clone();

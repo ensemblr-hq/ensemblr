@@ -109,7 +109,7 @@ fn promote(tabs: &Entity<TabsModel>, summary: &SessionSummary, cx: &App) -> Butt
     Button::new("sub-agent-promote")
         .dense()
         .label(words::PROMOTE)
-        .tip(Tip::new(words::PROMOTE_TOOLTIP).rising())
+        .tip(Tip::new(words::PROMOTE_TOOLTIP))
         .loading(promoting)
         .disabled(promoting)
         .probe("sub-agent-promote")

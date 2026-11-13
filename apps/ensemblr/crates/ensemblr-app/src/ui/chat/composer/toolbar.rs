@@ -50,7 +50,7 @@ impl ComposerView {
                         Button::new("composer-attach")
                             .ghost()
                             .icon(Icon::new(gpui::assets::IconName::Paperclip))
-                            .tip(Tip::new(words::ATTACH).rising())
+                            .tip(Tip::new(words::ATTACH))
                             .on_click(|_, window, cx| {
                                 window.dispatch_action(Box::new(AttachFile), cx);
                             }),
@@ -101,7 +101,7 @@ impl ComposerView {
             .primary()
             .icon(IconName::Square)
             .accessibility_label(words::STOP)
-            .tip(Tip::new(words::STOP_TOOLTIP).rising())
+            .tip(Tip::new(words::STOP_TOOLTIP))
             .on_click(move |_, _, cx| stopping.update(cx, ComposerState::stop))
     }
 
@@ -172,8 +172,7 @@ impl ComposerView {
                         words::send_does(disposition),
                         words::send_hint(self.facts.send_with, crate::ui::shortcuts::mac(cx))
                     )
-                })
-                .rising(),
+                }),
             )
             .loading(state.is_sending())
             .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
@@ -221,7 +220,7 @@ pub(in crate::ui::chat) fn gauge_popover(gauge: Gauge, cx: &App) -> Popover {
                 .ghost()
                 .dense()
                 .compact()
-                .tip(Tip::new(label.clone()).rising())
+                .tip(Tip::new(label.clone()))
                 .accessibility_label(label)
                 .child(meter),
         )

@@ -10,7 +10,7 @@ use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{SessionId, ThinkingLevel, WorkspaceId};
 use ensemblr_protocol::{
     DaemonMetrics, HarnessInfo, NewSession, QuestionAnswer, Request, Response, SessionSummary,
-    SessionView, TimelinePage,
+    SessionView, TimelinePage, TimelinePrompt,
 };
 
 use crate::client::{Changed, Client};
@@ -296,6 +296,22 @@ impl Client {
         };
         match self.request(request).await? {
             Response::Timeline { page } => Ok(page),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Every prompt of a Session's timeline, oldest first, with the start
+    /// of each and of its answer.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn read_prompts(
+        &self,
+        session: SessionId,
+    ) -> Result<Vec<TimelinePrompt>, ClientError> {
+        match self.request(Request::ReadPrompts { session }).await? {
+            Response::Prompts { prompts } => Ok(prompts),
             _ => Err(ClientError::Unexpected),
         }
     }

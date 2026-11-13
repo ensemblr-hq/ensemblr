@@ -39,7 +39,7 @@ impl ComposerView {
                     .dense()
                     .icon(Icon::new(IconName::FileText))
                     .label(short_title(&summary.title))
-                    .tip(Tip::new(words::attach_summary(&ago)).rising())
+                    .tip(Tip::new(words::attach_summary(&ago)))
                     .on_click(move |_, _, cx| {
                         state.update(cx, |state, cx| {
                             state.attach_summary(&summary, cx);

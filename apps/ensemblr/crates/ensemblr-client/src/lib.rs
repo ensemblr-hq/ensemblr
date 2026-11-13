@@ -82,8 +82,8 @@ pub use ensemblr_protocol::{
     PROTOCOL_VERSION, PendingApproval, PendingQuestion, ProjectInfo, PullRequestInfo,
     QuestionAnswer, QuestionReply, QueuedMessage, Readiness, RefreshSkip, ReplyProblem,
     ResumeProblem, SEARCH_MAX, SessionChange, SessionDetail, SessionState, SessionSummary,
-    SessionView, SetupState, SlashCommandInfo, SourceRequest, TimelinePage, WatchProblem,
-    WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, places,
+    SessionView, SetupState, SlashCommandInfo, SourceRequest, TimelinePage, TimelinePrompt,
+    WatchProblem, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, places,
 };
 pub use ensemblr_protocol::{BlockReason, Media, MediaProblem};
 pub use ensemblr_protocol::{

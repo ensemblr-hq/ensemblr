@@ -76,7 +76,7 @@ pub(crate) fn attach_button(composer: &Entity<ComposerState>, cx: &App) -> AnyEl
                 .dense()
                 .icon(Icon::new(gpui::assets::IconName::FolderPlus))
                 .when(labelled, |button| button.label(words::ADD))
-                .tip(ensemblr_ui::tooltip::Tip::new(words::MENU).rising())
+                .tip(ensemblr_ui::tooltip::Tip::new(words::MENU))
                 .probe("composer-attach-more-button"),
         )
         .open(open.is_some())

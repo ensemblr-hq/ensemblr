@@ -90,7 +90,7 @@ pub(crate) fn toggles(composer: &Entity<ComposerState>, cx: &App) -> Option<AnyE
         let button = Button::new(id)
             .ghost()
             .icon(icon)
-            .tip(tooltip.rising())
+            .tip(tooltip)
             .probe(id)
             .on_click(move |_, window, cx| {
                 let (app, tab) = {

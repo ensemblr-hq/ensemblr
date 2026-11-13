@@ -19,7 +19,7 @@ use crate::integrations::IntegrationsResponse;
 use crate::media::Media;
 use crate::notice::Notice;
 use crate::review::ReviewResponse;
-use crate::session::{DaemonMetrics, SessionSummary, SessionView, TimelinePage};
+use crate::session::{DaemonMetrics, SessionSummary, SessionView, TimelinePage, TimelinePrompt};
 use crate::settings::SettingsResponse;
 use crate::sync::SyncResponse;
 use crate::terminals::TerminalResponse;
@@ -124,6 +124,11 @@ pub enum Response {
     Timeline {
         /// The page.
         page: TimelinePage,
+    },
+    /// Every prompt of a Session's timeline, oldest first.
+    Prompts {
+        /// The prompts.
+        prompts: Vec<TimelinePrompt>,
     },
     /// A chat tab's answer (phase 8).
     ChatTab(ChatTabResponse),

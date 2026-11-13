@@ -157,21 +157,15 @@ impl Message {
 }
 
 /// `attachment` as the prompt names it:
-/// `<attached_file path="…" kind="…" name="…"/>`; a link as a Markdown
-/// link to its page, `[PR #42](https://…)`, which the agent follows with
-/// `gh` or Linear's tools; a Session as
+/// `<attached_file path="…" kind="…" name="…"/>`; an issue or a pull
+/// request as `<attached_link url="…" kind="linear_issue" name="TSC-1"/>`,
+/// which the agent reads with Linear's tools or `gh`, so it tells an
+/// attachment from a link the user pasted; a Session as
 /// `<attached_session agentSessionId="…" name="…"/>`, the id the control
 /// layer's conversation tools take, so the agent reads the very Session
 /// the user meant.
 #[must_use]
 pub fn block(attachment: &Attachment) -> String {
-    if attachment.kind.is_link() {
-        return format!(
-            "[{}]({})",
-            attachment.name,
-            attachment.path.to_string_lossy()
-        );
-    }
     if attachment.kind == AttachmentKind::Session {
         let mut block = String::from("<attached_session agentSessionId=\"");
         escape(&attachment.path.to_string_lossy(), &mut block);
@@ -180,7 +174,12 @@ pub fn block(attachment: &Attachment) -> String {
         block.push_str("\"/>");
         return block;
     }
-    let mut block = String::from("<attached_file path=\"");
+    let (tag, at) = if attachment.kind.is_link() {
+        ("attached_link", "url")
+    } else {
+        ("attached_file", "path")
+    };
+    let mut block = format!("<{tag} {at}=\"");
     escape(&attachment.path.to_string_lossy(), &mut block);
     let _infallible = write!(block, "\" kind=\"{}\" name=\"", attachment.kind.word());
     escape(&attachment.name, &mut block);
@@ -254,7 +253,7 @@ mod tests {
     }
 
     #[test]
-    fn an_issue_or_a_pull_request_composes_as_a_link_to_its_page() {
+    fn an_issue_or_a_pull_request_composes_as_an_attached_link_to_its_page() {
         let link = |range, kind, name: &str, url: &str| Token {
             range,
             attachment: Attachment {
@@ -284,8 +283,10 @@ mod tests {
         assert_eq!(message.check(), Ok(()));
         assert_eq!(
             message.compose(),
-            "review [PR #42](https://github.com/o/r/pull/42) for \
-             [TSC-326](https://linear.app/acme/issue/TSC-326/fix-it) "
+            "review <attached_link url=\"https://github.com/o/r/pull/42\" \
+             kind=\"pull_request\" name=\"PR #42\"/> for \
+             <attached_link url=\"https://linear.app/acme/issue/TSC-326/fix-it\" \
+             kind=\"linear_issue\" name=\"TSC-326\"/> "
         );
         assert_eq!(message.own_words(), "review PR #42 for TSC-326 ");
     }

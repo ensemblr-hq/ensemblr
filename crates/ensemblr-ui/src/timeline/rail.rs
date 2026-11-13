@@ -15,11 +15,15 @@
 //! An app adds it to its history in four steps:
 //!
 //! 1. Make one per history: `cx.new(|_| Rail::new(on_jump))`, where
-//!    `on_jump(row, window, cx)` scrolls the app's list so `row` is at the
-//!    top (`MessageScrollerState::scroll_to_item`, `ListState::scroll_to`).
+//!    `on_jump(place, window, cx)` scrolls the app's list so the prompt at
+//!    [`Place::Row`] is at the top (`MessageScrollerState::scroll_to_item`,
+//!    `ListState::scroll_to`). A history that loads in pages also ticks the
+//!    prompts it hasn't loaded, at [`Place::Above`] or [`Place::Below`] by
+//!    a key of its own; a jump there is the app's to load, then scroll to.
 //! 2. Hand it the prompts whenever the rows change:
 //!    `rail.update(cx, |rail, cx| rail.set_prompts(prompts, cx))`, each a
-//!    [`RailPrompt::new(row, prompt_text, reply_markdown)`](RailPrompt::new).
+//!    [`RailPrompt::new(row, prompt_text, reply_markdown)`](RailPrompt::new),
+//!    or [`RailPrompt::at`] a [`Place`].
 //! 3. Let it measure: in the scrolling area, put `rail.read(cx).probe()`'s
 //!    [`Probe::viewport`] before the list, wrap each row the list draws in
 //!    [`Probe::row`], and put the rail itself after the list, in the same
@@ -38,8 +42,8 @@ use gpui::{App, Context, IntoElement, Render, Task, Window, actions};
 
 pub use self::draw::watch;
 pub use self::model::{
-    CLEARANCE, EDGE, MIN_PROMPTS, PITCH, RAIL_WIDTH, RailPrompt, Step, current, falloff, shows,
-    slots, span, strength, target,
+    CLEARANCE, EDGE, MIN_PROMPTS, PITCH, Place, RAIL_WIDTH, RailPrompt, Step, current, falloff,
+    shows, slots, span, strength, target,
 };
 pub use self::probe::Probe;
 
@@ -57,8 +61,9 @@ actions!(
 /// landed on.
 pub const PREVIEW_FOR: Duration = Duration::from_millis(1600);
 
-/// What a jump does: scrolls the app's list so `row` is at its top.
-pub type OnJump = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+/// What a jump does: scrolls the app's list so the prompt at the [`Place`]
+/// is at its top, loading it first when the list doesn't hold it.
+pub type OnJump = Rc<dyn Fn(Place, &mut Window, &mut App)>;
 
 /// The rail of one history.
 pub struct Rail {
@@ -95,7 +100,7 @@ struct Drawn {
 
 impl Rail {
     /// A rail with no prompts yet, jumping through `on_jump`.
-    pub fn new(on_jump: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
+    pub fn new(on_jump: impl Fn(Place, &mut Window, &mut App) + 'static) -> Self {
         Self {
             prompts: Vec::new(),
             probe: Probe::default(),
@@ -170,7 +175,7 @@ impl Rail {
     /// Scrolls to the prompt at `index` of [`Rail::prompts`].
     pub fn jump_to(&mut self, index: usize, window: &mut Window, cx: &mut Context<'_, Self>) {
         if let Some(prompt) = self.prompts.get(index) {
-            (self.on_jump)(prompt.row, window, cx);
+            (self.on_jump)(prompt.place, window, cx);
             cx.notify();
         }
     }

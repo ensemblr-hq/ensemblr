@@ -47,11 +47,26 @@ pub(super) const SLACK: f32 = crate::space::PAGE;
 /// The most characters of a reply the preview keeps; three lines show.
 const REPLY_MOST: usize = 400;
 
+/// Where a prompt is, as the app's list holds it. A history that loads in
+/// pages ticks the prompts it hasn't loaded too, each by a key of the
+/// app's own (Ensemblr's is the entry's `seq`), above or below the rows it
+/// holds. The order is the history's: every one above comes before every
+/// row, and every row before every one below.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Place {
+    /// Older than every row the list holds.
+    Above(u64),
+    /// This row of the list.
+    Row(usize),
+    /// Newer than every row the list holds.
+    Below(u64),
+}
+
 /// One of the user's prompts, as the rail knows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RailPrompt {
-    /// Its row in the app's list: what a jump scrolls to.
-    pub row: usize,
+    /// Where it is: what a jump goes to.
+    pub place: Place,
     /// The preview's title: the prompt's first line.
     pub title: SharedString,
     /// The preview's body: the start of the reply, as plain text on one
@@ -64,6 +79,13 @@ impl RailPrompt {
     /// Markdown `reply`.
     #[must_use]
     pub fn new(row: usize, prompt: &str, reply: &str) -> Self {
+        Self::at(Place::Row(row), prompt, reply)
+    }
+
+    /// The prompt at `place` that says `prompt`, answered so far with the
+    /// Markdown `reply`.
+    #[must_use]
+    pub fn at(place: Place, prompt: &str, reply: &str) -> Self {
         let title = prompt
             .lines()
             .map(str::trim)
@@ -79,7 +101,7 @@ impl RailPrompt {
             reply
         };
         Self {
-            row,
+            place,
             title: title.to_owned().into(),
             reply: reply.into(),
         }
@@ -96,18 +118,19 @@ pub enum Step {
 }
 
 /// The prompt the reader is at, by its index in `prompts`: the last one
-/// that starts at or above `anchor`, the row at the viewport's top. Above
-/// the first prompt, the first. `None` before anything was measured.
+/// that starts at or above `anchor`, the row at the viewport's top, one
+/// the list hasn't loaded above its rows among them. Above the first
+/// prompt, the first. `None` before anything was measured.
 #[must_use]
 pub fn current(prompts: &[RailPrompt], anchor: Option<usize>) -> Option<usize> {
-    let anchor = anchor?;
+    let anchor = Place::Row(anchor?);
     if prompts.is_empty() {
         return None;
     }
     Some(
         prompts
             .iter()
-            .rposition(|prompt| prompt.row <= anchor)
+            .rposition(|prompt| prompt.place <= anchor)
             .unwrap_or(0),
     )
 }
@@ -120,12 +143,12 @@ pub fn current(prompts: &[RailPrompt], anchor: Option<usize>) -> Option<usize> {
 #[must_use]
 pub fn target(prompts: &[RailPrompt], anchor: Option<usize>, step: Step) -> Option<usize> {
     let at = current(prompts, anchor)?;
-    let anchor = anchor?;
-    let row = prompts.get(at)?.row;
+    let anchor = Place::Row(anchor?);
+    let place = prompts.get(at)?.place;
     match step {
-        Step::Previous if row < anchor => Some(at),
+        Step::Previous if place < anchor => Some(at),
         Step::Previous => at.checked_sub(1),
-        Step::Next if row > anchor => Some(at),
+        Step::Next if place > anchor => Some(at),
         Step::Next => Some(at + 1).filter(|next| *next < prompts.len()),
     }
 }

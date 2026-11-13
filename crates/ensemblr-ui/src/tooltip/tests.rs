@@ -214,12 +214,3 @@ fn a_tip_stays_away_while_the_pointer_rests_where_it_pressed() {
         "moved off"
     );
 }
-
-#[test]
-fn a_composer_tip_ends_above_the_composer_never_over_its_draft() {
-    let origin = point(px(300.), px(780.));
-    let tip = above_composer(origin, px(30.), px(700.), px(MARGIN));
-    assert_eq!(tip, point(px(300.), px(700. - ABOVE_COMPOSER - 30.)));
-    // With no room above, it stays where it was placed.
-    assert_eq!(above_composer(origin, px(30.), px(20.), px(MARGIN)), origin);
-}

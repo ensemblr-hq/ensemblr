@@ -45,8 +45,8 @@ use ensemblr_protocol::{
     Readiness, RefreshSkip, ReplyProblem, Request, RequestId, Response, ResumeProblem,
     ReviewFailure, ReviewRequest, ReviewResponse, ReviewUpdate, SavedSummary, ServerFrame,
     SessionChange, SessionDetail, SessionState, SessionSummary, SessionView, SetupState,
-    SlashCommandInfo, SourceRequest, TimelinePage, Update, WatchState, WorkState, WorkspaceDetail,
-    WorkspaceSummary,
+    SlashCommandInfo, SourceRequest, TimelinePage, TimelinePrompt, Update, WatchState, WorkState,
+    WorkspaceDetail, WorkspaceSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
