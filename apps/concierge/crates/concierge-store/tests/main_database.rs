@@ -137,6 +137,37 @@ fn file(connection: &Connection) -> Json {
     })
 }
 
+/// The fold version the file's projections were built at.
+fn fold_version(connection: &Connection) -> String {
+    connection
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'projections'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+/// The fold version `file` records, if it records one.
+fn fold_of(file: &Json) -> Option<&str> {
+    file["tables"]["meta"]
+        .as_array()?
+        .iter()
+        .find(|row| row[0] == "projections")?[1]
+        .as_str()
+}
+
+/// `file` with its projections recorded as built at fold `version`.
+fn folded_at(file: Json, version: &str) -> Json {
+    let mut file = file;
+    if let Some(rows) = file["tables"]["meta"].as_array_mut() {
+        rows.iter_mut()
+            .filter(|row| row[0] == "projections")
+            .for_each(|row| row[1] = json!(version));
+    }
+    file
+}
+
 /// What `store` tells another Machine it holds and would send.
 fn replication(store: &Store) -> Json {
     let holds: Vec<Json> = store
@@ -177,12 +208,26 @@ fn a_database_main_wrote_opens_unchanged_replays_the_same_and_keeps_working() {
 
     let mut store = Store::open_with_clock(&path, TestClock::at(1_800_000_000_000)).unwrap();
     let reading = Connection::open(&path).unwrap();
-    assert_eq!(file(&reading), as_written, "opening changed the file");
+    // This version folds differently from main's (FOLD_VERSION moved on),
+    // so opening refolds the projections from the untouched log: the file
+    // is then main's own full replay, built at this version.
+    let fold = fold_version(&reading);
+    assert_ne!(
+        Some(fold.as_str()),
+        fold_of(&as_written),
+        "the fold version moved on"
+    );
+    let replayed = folded_at(expected["rebuilt"].clone(), &fold);
+    assert_eq!(
+        file(&reading),
+        replayed,
+        "opening changed more than the projections"
+    );
     assert_eq!(replication(&store), expected["replication"]);
     store.rebuild_projections().unwrap();
     assert_eq!(
         file(&reading),
-        expected["rebuilt"],
+        replayed,
         "replaying folds differently from main"
     );
 
