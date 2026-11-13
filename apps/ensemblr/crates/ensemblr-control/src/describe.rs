@@ -27,6 +27,7 @@ const NATIVE_ROOT: &str = include_str!("playbook/native_root.md");
 const REVIEW: &str = include_str!("playbook/review.md");
 const REVIEW_TOOL: &str = include_str!("playbook/review_tool.md");
 const MANAGER: &str = include_str!("playbook/manager.md");
+const MODEL_SELECTION: &str = include_str!("playbook/model_selection.md");
 const LEAF: &str = include_str!("playbook/leaf.md");
 const SUB_AGENT: &str = include_str!("playbook/sub_agent.md");
 const TERMINAL: &str = include_str!("playbook/terminal.md");
@@ -90,6 +91,13 @@ fn parts(audience: Audience) -> Vec<&'static str> {
         AudienceKind::Leaf => &[INTRO, LEAF, SUB_AGENT],
     };
     let extras = [
+        (
+            matches!(
+                kind,
+                AudienceKind::Root | AudienceKind::Manager | AudienceKind::Terminal
+            ),
+            MODEL_SELECTION,
+        ),
         (root && audience.review, REVIEW),
         (
             (root && ensemblr && !audience.review) || kind == AudienceKind::Terminal,

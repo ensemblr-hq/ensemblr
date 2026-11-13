@@ -228,7 +228,7 @@ pub static TOOLS: [ToolDef; 62] = [
         "listModels",
         "ensemblr_list_models",
         Gate::R,
-        LEAF.and(NAT),
+        LEAF,
     ),
     row(
         Op::CloseTab,
@@ -636,7 +636,6 @@ mod tests {
                 "startConversation",
                 "sendFollowUp",
                 "waitForAgents",
-                "listModels",
                 "startReview"
             ]
         );

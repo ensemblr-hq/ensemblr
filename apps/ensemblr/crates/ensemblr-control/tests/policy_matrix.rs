@@ -199,7 +199,7 @@ fn the_sets_hold_their_counts() {
     assert_eq!(refused_beyond(by("leaf"), root).len(), 17);
     assert_eq!(refused_beyond(by("unproven-leaf"), root).len(), 17);
     assert_eq!(refused_beyond(by("manager"), root).len(), 12);
-    assert_eq!(refused_beyond(by("root-native"), root).len(), 6);
+    assert_eq!(refused_beyond(by("root-native"), root).len(), 5);
     assert_eq!(
         refused_beyond(by("terminal"), root),
         ["setName", "setSummary", "askUserQuestion", "exitPlanMode"]
@@ -410,4 +410,15 @@ fn the_tool_list_is_the_listed_cells() {
             assert_eq!(listed(&audience, op), expected, "{who} {op:?}");
         }
     }
+}
+
+#[test]
+fn native_roots_can_read_model_preferences_without_ensemblr_spawn_tools() {
+    let native = audiences()
+        .into_iter()
+        .find(|(name, _)| *name == "root-native")
+        .unwrap()
+        .1;
+    assert!(listed(&native, Op::ListModels));
+    assert!(!listed(&native, Op::StartConversation));
 }

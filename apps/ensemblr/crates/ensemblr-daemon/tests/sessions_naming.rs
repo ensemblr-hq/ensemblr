@@ -102,3 +102,46 @@ async fn set_branch_name_renames_until_the_user_does() {
     }
     world.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_branch_name_uses_configured_prefix() {
+    let world = World::new(fake(50.0), Some(r#"{"schemaVersion":1,"app":{"git":{"branchPrefixSource":"custom","branchPrefixCustom":"team/"}}}"#)).await;
+    let named = world
+        .client
+        .set_branch_name(world.workspace, "feature/nested")
+        .await
+        .unwrap()
+        .summary;
+    assert_eq!(named.branch.as_str(), "team/feature/nested");
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_branch_name_keeps_existing_prefix() {
+    let world = World::new(fake(50.0), Some(r#"{"schemaVersion":1,"app":{"git":{"branchPrefixSource":"custom","branchPrefixCustom":"team/"}}}"#)).await;
+    let named = world
+        .client
+        .set_branch_name(world.workspace, "team/feature/nested")
+        .await
+        .unwrap()
+        .summary;
+    assert_eq!(named.branch.as_str(), "team/feature/nested");
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_branch_name_uses_github_username() {
+    let world = World::new(
+        fake(50.0),
+        Some(r#"{"schemaVersion":1,"app":{"git":{"branchPrefixSource":"github-username"}}}"#),
+    )
+    .await;
+    let named = world
+        .client
+        .set_branch_name(world.workspace, "feature")
+        .await
+        .unwrap()
+        .summary;
+    assert_eq!(named.branch.as_str(), "octocat/feature");
+    world.shutdown().await;
+}

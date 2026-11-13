@@ -29,7 +29,7 @@ Name one in every brief. They describe the work, not what the sub-agent may do, 
 - Grunt follows a brief with no judgement left in it, and reports a failed precondition instead of improvising.
 - Explorer only reads, and returns a plan someone can act on: the evidence, the files, the order of the steps, what depends on what, how to check it, and the open questions.
 
-Leaving out `model` keeps a sub-agent on your model. When you pick a `thinkingLevel`, take it from that model's own ladder in `{tool:list_models}` and size it to the work: a rename doesn't need the level a design question does.
+Follow the model-selection guidance below before starting any sub-agent.
 
 ### Your answer
 

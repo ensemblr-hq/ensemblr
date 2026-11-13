@@ -122,6 +122,10 @@ async fn a_token_never_reaches_a_command_line() {
             assert!(!field.contains(&token), "{harness:?}: {field}");
         }
         assert!(variable(&settings.environment, URL).is_some());
+        let prompt = settings.append_system_prompt.as_deref().unwrap();
+        assert!(prompt.contains("Prefer a model tagged for the sub-agent's advisory role"));
+        assert!(prompt.contains("Choose thinking separately for each task"));
+        assert!(!settings.native_subagents, "{harness:?}");
     }
     shared.close();
 }

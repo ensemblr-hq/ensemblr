@@ -286,7 +286,7 @@ pub(super) fn change(
 /// `ensemblr_core::branch::rename_branch` gated by its `may_name`;
 /// `not_nameable` once the user renamed the Workspace (phase 6, spec 11).
 ///
-/// The branch takes `name` as given, and the Workspace's name follows its
+/// The branch takes `name` under its configured prefix, and the Workspace's name follows its
 /// last segment, as it follows a user's branch rename. Once an agent named
 /// it, nothing renames it automatically again.
 pub(crate) async fn set_branch_name(
@@ -301,7 +301,15 @@ pub(crate) async fn set_branch_name(
     }
     let asked =
         BranchName::new(name.trim()).map_err(|_| Failure::InvalidBranchName { branch: name })?;
-    let new_branch = branch::rename_branch(&current, BranchRename::Explicit(asked.clone()))?;
+    let layers = settings::workspace_layers(shared, workspace)?;
+    let prefix = workspaces::prefix(shared, &layers).await;
+    let prefixed = if asked.as_str().starts_with(&prefix) {
+        asked.clone()
+    } else {
+        let name = naming::with_prefix(&prefix, asked.as_str());
+        BranchName::new(name.clone()).map_err(|_| Failure::InvalidBranchName { branch: name })?
+    };
+    let new_branch = branch::rename_branch(&current, BranchRename::Explicit(prefixed))?;
     if let Some(new_branch) = &new_branch {
         rename_in_git(shared, &current, &root, new_branch).await?;
     }

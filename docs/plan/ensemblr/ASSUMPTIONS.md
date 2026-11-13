@@ -19,6 +19,15 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-13 · Delegation preferences guide explicit choices; agent branch names keep the configured prefix
+
+- **Phase:** 12, TSC-324.
+- **Decision:** Keep role assignments advisory and omitted spawn arguments compatible. Tell every delegating Workspace audience to consult preferences, choose thinking per task and explain overrides. Native Claude gains catalogue access; Codex disables both native multi-agent switches when Ensemblr delegates. Apply the configured branch prefix to agent-proposed names once, preserving an explicit user-requested exact rename.
+- **Why:** The user wants sensible defaults with Orchestrator discretion, and expects the Git prefix setting to apply to agents. Hard role locks would contradict that discretion; silently changing a user's exact branch name would remove an existing override.
+- **How to undo:** Revert the shared control playbook and catalogue audience, Codex feature override, and agent naming change in `workspaces/names.rs`.
+- **ADRs:** [0183](../../adr/0183-delegation-consults-advisory-model-preferences.md), [0184](../../adr/0184-agent-branch-names-keep-the-configured-prefix.md).
+
+
 ### 2026-11-13 · A file link in an answer opens in a preview tab (TSC-312)
 - **Decision:** A click on a link in a chat's text that names a file opens it in a preview tab, its path passed as the agent wrote it (`FileRef::External`). The daemon resolves a relative or `~/` path from the worktree and badges a file outside it. The path loses an anchor (`#L42`), a query, and a line and column after it (`main.rs:42:7`), since the preview has no line to jump to. An address with a scheme still opens in the system. Before, every link went to the system, which can't open a bare path.
 - **Why:** the user asked for a file link to open "in preview". The daemon already resolves agent-written paths for the preview, so the app adds no path rules of its own. `name.rs:42` used to read as a URL scheme. A scheme followed only by digits now counts as a line number, so a `tel:` link of digits alone is read as a file.
