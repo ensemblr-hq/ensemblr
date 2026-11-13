@@ -374,6 +374,38 @@ fn a_prompt_on_its_way_says_so() {
 }
 
 #[test]
+fn stored_text_on_a_prompt_keeps_its_file_for_a_click_to_open() {
+    let pasted = ensemblr_core::attachment::Attachment {
+        kind: ensemblr_core::attachment::AttachmentKind::Text,
+        name: "Pasted text.txt".to_owned(),
+        path: ".context/attachments/ab/Pasted text.txt".into(),
+        bytes: 9_000,
+        preview: Some("Full retest log\nPosition 100%".to_owned()),
+    };
+    let rows = [Row::Pending {
+        id: 5,
+        message: Message {
+            text: "new test results".to_owned(),
+            tokens: Vec::new(),
+            tray: vec![pasted],
+        },
+        state: crate::model::chat::echo::EchoState::Sending,
+    }];
+    let built = lines_of(&rows, None, &idle_detail(), &[]);
+    let Entry::Prompt(prompt) = &built.lines[0].entry else {
+        unreachable!();
+    };
+    let [stored] = prompt.stored.as_slice() else {
+        panic!("{:?}", prompt.stored);
+    };
+    assert_eq!(stored.name.as_ref(), "Pasted text.txt");
+    assert_eq!(
+        stored.path,
+        std::path::Path::new(".context/attachments/ab/Pasted text.txt")
+    );
+}
+
+#[test]
 fn a_prompt_that_failed_says_why_with_retry_and_edit() {
     let rows = [Row::Pending {
         id: 4,

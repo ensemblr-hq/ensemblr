@@ -190,6 +190,7 @@ pub(super) fn prompts() -> Vec<Line> {
                 stored: vec![Stored {
                     name: "Tax rules".into(),
                     preview: "Swiss VAT is 8.1%.\nReduced rate 2.6%.".into(),
+                    path: "/home/ada/Taxes/Tax rules.txt".into(),
                 }],
                 attachments: vec![Attachment {
                     path: "/home/ada/Taxes/bank-march.csv".into(),

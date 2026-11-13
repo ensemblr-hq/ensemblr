@@ -1,6 +1,7 @@
 //! A prompt: the user's words verbatim in a bubble on the sunken step,
 //! right-aligned, at most 80% of the column. Stored text sits as small
-//! cards above it, pictures as thumbnails and other files as chips under
+//! cards above it, which the app opens as it does a chip's file, pictures
+//! as thumbnails and other files as chips under
 //! it, but a file the words carry as a token is a chip in its place in them
 //! ([`chips`]). Past [`PROMPT_LINES`](crate::timeline::model::PROMPT_LINES)
 //! lines or [`PROMPT_CHARS`](crate::timeline::model::PROMPT_CHARS)
@@ -13,7 +14,9 @@
 //! held one is faded with what it waits for; a refused one says why, with
 //! its recoveries.
 
-use crate::tooltip::Tipped as _;
+use std::path::Path;
+
+use crate::tooltip::{Tip, Tipped as _};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -23,8 +26,10 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 
 use super::{Column, ROW_GROUP, frame, notes, text, tiles};
+use crate::focus::Reach as _;
 use crate::parts::Dense as _;
 use crate::probe::Probe as _;
+use crate::state::Fill;
 use crate::timeline::actions::{FilePlace, TextPart};
 use crate::timeline::chips;
 use crate::timeline::model::{
@@ -60,10 +65,11 @@ pub(super) fn prompt(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) ->
         .enumerate()
         .map(|(n, file)| {
             let element = tiles::thumbnail(format!("sent-picture-{key}-{n}"), file, cx);
-            wrap(column, id, file, element, cx)
+            wrap(column, id, &file.path, element, cx)
         })
         .collect();
     let chips = chips(column, id, &files, cx);
+    let cards = (!prompt.stored.is_empty()).then(|| stored(column, id, &prompt.stored, cx));
     // As wide as the column in every state, so the bubble's share is of
     // the column.
     let content = v_flex()
@@ -81,9 +87,7 @@ pub(super) fn prompt(column: &Column, id: &Id, prompt: &Prompt, cx: &mut App) ->
                     .child(sender),
             )
         })
-        .when(!prompt.stored.is_empty(), |message| {
-            message.child(stored(&prompt.stored, cx))
-        })
+        .children(cards)
         .when(!thumbnails.is_empty(), |message| {
             message.child(
                 h_flex()
@@ -281,36 +285,58 @@ fn show_more(column: &Column, id: &Id, expanded: bool, cx: &App) -> AnyElement {
 }
 
 /// The stored texts sent with a prompt, as small cards: each its name and
-/// two lines of preview, each cut on its own.
-fn stored(stored: &[Stored], cx: &App) -> Div {
+/// two lines of preview, each cut on its own, and its file with what the
+/// app adds to it, as a chip's is ([`wrap`]).
+fn stored(column: &Column, id: &Id, stored: &[Stored], cx: &mut App) -> Div {
+    let cards: Vec<AnyElement> = stored
+        .iter()
+        .enumerate()
+        .map(|(n, stored)| {
+            let selector = format!("stored-{}-{n}", id.key);
+            let card = stored_card(&selector, stored, cx);
+            wrap(column, id, &stored.path, card, cx)
+        })
+        .collect();
     h_flex()
         .max_w(relative(BUBBLE))
         .flex_wrap()
         .justify_end()
         .gap_2()
-        .children(stored.iter().map(|stored| {
-            v_flex()
-                .w(px(160.))
-                .px_2()
-                .py_1()
-                .rounded_lg()
-                .border_1()
-                .border_color(cx.theme().border)
-                .text_small()
-                .child(
-                    div()
-                        .truncate()
-                        .text_color(cx.theme().foreground)
-                        .child(stored.name.clone()),
-                )
-                .children(stored.preview.lines().take(2).map(|line| {
-                    div()
-                        .truncate()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_color(cx.theme().muted_foreground)
-                        .child(SharedString::from(line.to_owned()))
-                }))
+        .children(cards)
+}
+
+/// One stored text's card, drawn with a chip's pointer, hover and its
+/// path's tooltip.
+fn stored_card(selector: &str, stored: &Stored, cx: &App) -> AnyElement {
+    let debug = selector.to_owned();
+    v_flex()
+        .id(SharedString::from(selector.to_owned()))
+        .debug_selector(move || debug)
+        .reachable()
+        .cursor_pointer()
+        .tip(Tip::code(stored.path.display().to_string()))
+        .w(px(160.))
+        .px_2()
+        .py_1()
+        .rounded_lg()
+        .border_1()
+        .border_color(cx.theme().border)
+        .hover(|style| style.bg(Fill::Hover.color(cx)))
+        .text_small()
+        .child(
+            div()
+                .truncate()
+                .text_color(cx.theme().foreground)
+                .child(stored.name.clone()),
+        )
+        .children(stored.preview.lines().take(2).map(|line| {
+            div()
+                .truncate()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_color(cx.theme().muted_foreground)
+                .child(SharedString::from(line.to_owned()))
         }))
+        .into_any_element()
 }
 
 /// The files a prompt carries that aren't pictures, then those it mentions,
@@ -328,7 +354,7 @@ fn chips(column: &Column, id: &Id, files: &[&Attachment], cx: &mut App) -> Vec<A
                 format!("sent-{}-{}", id.key, sent - 1)
             };
             let chip = tiles::chip(&selector, file, cx);
-            let chip = wrap(column, id, file, chip, cx);
+            let chip = wrap(column, id, &file.path, chip, cx);
             div()
                 .flex_none()
                 .max_w_full()
@@ -339,16 +365,10 @@ fn chips(column: &Column, id: &Id, files: &[&Attachment], cx: &mut App) -> Vec<A
         .collect()
 }
 
-/// `element`, a prompt's file, with what the app adds to it.
-fn wrap(
-    column: &Column,
-    id: &Id,
-    file: &Attachment,
-    element: AnyElement,
-    cx: &mut App,
-) -> AnyElement {
+/// `element`, a prompt's file at `path`, with what the app adds to it.
+fn wrap(column: &Column, id: &Id, path: &Path, element: AnyElement, cx: &mut App) -> AnyElement {
     match &column.actions.wrap_file {
-        Some(wrap) => wrap(id, &file.path, FilePlace::Attachment, element, cx),
+        Some(wrap) => wrap(id, path, FilePlace::Attachment, element, cx),
         None => element,
     }
 }

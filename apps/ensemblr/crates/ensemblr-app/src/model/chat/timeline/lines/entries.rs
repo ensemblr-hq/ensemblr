@@ -252,6 +252,7 @@ fn stored(attachment: &ensemblr_core::attachment::Attachment) -> Stored {
     Stored {
         name: attachment.name.clone().into(),
         preview: attachment.preview.clone().unwrap_or_default().into(),
+        path: attachment.path.clone(),
     }
 }
 
