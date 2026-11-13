@@ -2772,3 +2772,10 @@ Each entry under `### 2026-10-24 HH:MM · Phase 15 (TSC-327)`, in the file's fie
 - The shared rail knows where a prompt is as a `Place`: its row, or above or below the rows by a key of the app's own, Ensemblr's `seq`. Concierge's history holds every prompt, so its ticks are all rows.
 - A jump to a prompt outside the window reads the page that starts at it (`ReadTimeline { after }` the entry before it) and starts the window over from that page, as Jump to latest does from the newest one. The page above follows by the usual paging. The page starts at the prompt instead of around it because the prompt goes to the top, and nothing above it shows until the reader scrolls. The window's cap and paging are otherwise unchanged.
 - Hovering the tick of a prompt outside the window previews what the list carries and loads nothing.
+
+## Sub-agents and the Dock (2026-11-13)
+
+- Asked by the user: agents should reach the Dock, start terminals, run scripts and the setup script, know which ones run so two sub-agents don't start the same dev server, and prefer a run script to their own shell for a dev server. When another run script holds the slot, they may use a shell, their own included. ADR 0177 records the decision.
+- Sub-agents get `stop_terminal` and `write_terminal` along with `start_terminal` and `list_run_scripts`, so a Leaf can close the shells it opens and restart a server its change needs. Only the playbook and the `conflict` answer keep it from stopping a script someone else relies on.
+- The preference is written into the playbook and the tool descriptions. No gate rule refuses a server started in an agent's own shell.
+- The playbook asks agents to close a Dock shell they opened when they're done, and says nothing about stopping a run script they started: it stays running for the user and the other agents.

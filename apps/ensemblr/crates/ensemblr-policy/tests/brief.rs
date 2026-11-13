@@ -90,18 +90,14 @@ const NATIVE: [&str; 6] = [
     "start_review",
 ];
 
-/// What a leaf doesn't hold (20), and `list_run_scripts`, left out for
-/// every descendant.
-const LEAF: [&str; 21] = [
+/// What a leaf doesn't hold (17).
+const LEAF: [&str; 17] = [
     "spawn_chat_tab",
     "start_conversation",
     "start_review",
     "send_follow_up",
     "list_models",
-    "start_terminal",
-    "stop_terminal",
     "wait_for_agents",
-    "write_terminal",
     "open_tab",
     "close_tab",
     "set_branch_name",
@@ -113,7 +109,6 @@ const LEAF: [&str; 21] = [
     "linear_create_issue",
     "linear_update_issue",
     "message_concierge",
-    "list_run_scripts",
 ];
 
 /// What a manager holds of the leaf's set: fresh, immediate leaves only.

@@ -560,8 +560,11 @@ fn terminal_refusal(failure: &TerminalFailure, spelling: Spelling) -> (Code, Str
         TerminalFailure::Conflict { holder } => (
             Code::Conflict,
             format!(
-                "Terminal {holder} already runs one. Stop it with {stop}, or pass \
-                 `restart: true`."
+                "Terminal {holder} already runs one, and the user and every agent of the \
+                 Workspace share it. If it's the one you need, use it: {} reads it. If not, \
+                 leave it running and use a shell. Pass `restart: true`, or stop it with \
+                 {stop}, only when your change needs it started afresh.",
+                spelling.tool("read_terminal_output")
             ),
         ),
         TerminalFailure::NoSetupScript => (
