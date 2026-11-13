@@ -36,7 +36,7 @@ Opens an empty chat tab in your Workspace, with `title` if you pass one, and ans
 
 Op `startConversation`. Gate: write, spawn. Withheld from Leaves; roots that delegate through their Harness. Blocks.
 
-Starts a Session in a new chat tab and sends it `prompt`: a sub-agent of yours, one level down, unless you pass `peer: true`. Answers `{chatTabId, agentSessionId}`; keep both, for `ensemblr_wait_for_agents`, `ensemblr_send_follow_up` and `ensemblr_close_tab`. Give it a short `title`. Leaving out `model` keeps it on your model; `ensemblr_list_models` lists the ones you may name, and `thinkingLevel` must be on the chosen model's ladder. With `wait: true` it blocks until the sub-agent's first turn ends and adds `result` (`completed`, `timeout` or `interrupted`), `report` (its last message) and `reportTruncated`; without it, collect the report with `ensemblr_wait_for_agents`. `peer: true` opens a second Orchestrator in your Workspace: it needs a `title`, refuses `wait`, and always asks the user first. A model of the frontier tier asks the user first too. Every start counts toward your tree's spawns a minute, and `denied-rate` means wait a minute; `denied-quota` means you are at the deepest level, or past a lifetime cap the user set.
+Starts a Session in a new chat tab and sends it `prompt`: a sub-agent of yours, one level down, unless you pass `peer: true`. Answers `{chatTabId, agentSessionId}`; keep both, for `ensemblr_wait_for_agents`, `ensemblr_send_follow_up` and `ensemblr_close_tab`. Give it a short `title`. Consult `ensemblr_list_models` first, prefer the model tagged for the task's role, and pass `model` and a supported `thinkingLevel` explicitly. Role tags are preferences: a task-specific reason may justify another model or higher thinking. Omitting both values retains the caller's model and thinking for compatibility, not role-based selection; naming a model without `thinkingLevel` uses its default. With `wait: true` it blocks until the sub-agent's first turn ends and adds `result` (`completed`, `timeout` or `interrupted`), `report` (its last message) and `reportTruncated`; without it, collect the report with `ensemblr_wait_for_agents`. `peer: true` opens a second Orchestrator in your Workspace: it needs a `title`, refuses `wait`, and always asks the user first. A model of the frontier tier asks the user first too. Every start counts toward your tree's spawns a minute, and `denied-rate` means wait a minute; `denied-quota` means you are at the deepest level, or past a lifetime cap the user set.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -100,9 +100,9 @@ Writes to the user's Concierge, with `reason` and `message` (at most 4000 charac
 
 ### `ensemblr_list_models`
 
-Op `listModels`. Gate: read. Withheld from Leaves; roots that delegate through their Harness.
+Op `listModels`. Gate: read. Withheld from Leaves.
 
-Lists the models you may start a Session on: `{allowedRuntimes, callerRuntime, crossRuntimeDelegationEnabled, defaultModelId, models}`, each model `{id, runtime, vendor, displayName, roles, tier, thinkingLevels, thinkingAxis}`. `runtime` is the Harness (`claude`, `codex` or `pi`), not the company behind the model (`vendor`). The list holds only your Harness's models unless the user allowed delegating across Harnesses. `roles` are the advisory roles the user tagged the model for, `thinkingLevels` its ladder for `thinkingLevel`, and a `frontier` `tier` asks the user before a Session starts on it. Pass a model's `id` as `ensemblr_start_conversation`'s `model`.
+Lists the models you may start a Session on: `{allowedRuntimes, callerRuntime, crossRuntimeDelegationEnabled, defaultModelId, models}`, each model `{id, runtime, vendor, displayName, roles, tier, thinkingLevels, thinkingAxis}`. `runtime` is the Harness (`claude`, `codex` or `pi`), not the company behind the model (`vendor`). The list holds only your Harness's models unless the user allowed delegating across Harnesses. `roles` are the advisory roles the user tagged the model for, `thinkingLevels` its ladder for `thinkingLevel`, and a `frontier` `tier` asks the user before a Session starts on it. Consult this catalogue before delegating: prefer the role-tagged models, justify departures, and choose thinking for the task instead of inheriting the highest level. Native delegation can use only the models and thinking controls its Harness supports.
 
 No arguments.
 
@@ -361,7 +361,7 @@ Names your chat tab with `title`: a few words for what this Session is doing. An
 
 Op `setBranchName`. Gate: write. Withheld from sub-agents.
 
-Names your Workspace and its branch with `name` (at most 120 characters), once. Answers `{applied, name, branchName, message}`. Once the Workspace is named it answers `applied: false`, unless you pass `userRequested: true` because the user asked for this name; a branch the Workspace adopted never moves, and the user's `git.renameWorkspaceOnBranch` setting decides over everything. `applied: false` isn't an error: don't retry, and never rename the branch with git. The Concierge names the Workspace with `workspaceId`.
+Names your Workspace and its branch with `name` (at most 120 characters), once. Agent-proposed names keep the configured branch prefix: the daemon adds it unless already present. `userRequested: true` preserves the exact branch name the user requested. Answers `{applied, name, branchName, message}`. Once the Workspace is named it answers `applied: false`, unless you pass `userRequested: true` because the user asked for this name; a branch the Workspace adopted never moves, and the user's `git.renameWorkspaceOnBranch` setting decides over everything. `applied: false` isn't an error: don't retry, and never rename the branch with git. The Concierge names the Workspace with `workspaceId`.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |

@@ -346,3 +346,26 @@ fn the_plugin_is_a_claude_code_plugin_with_one_skill() {
         assert!(skill.contains(&format!("`references/{reference}.md`")));
     }
 }
+
+#[test]
+fn every_delegating_audience_reads_the_model_selection_guidance() {
+    for audience in audiences().into_iter().filter(|audience| {
+        matches!(
+            audience.kind,
+            AudienceKind::Root | AudienceKind::Manager | AudienceKind::Terminal
+        )
+    }) {
+        for spelling in [Spelling::Bare, Spelling::Mcp] {
+            let text = instructions(&audience, spelling);
+            for rule in [
+                "Before delegating, call",
+                "Prefer a model tagged for the sub-agent's advisory role",
+                "preferences, not restrictions",
+                "Choose thinking separately for each task",
+                "Do not default every sub-agent to your own model",
+            ] {
+                assert!(text.contains(rule), "{audience:?}: missing {rule}");
+            }
+        }
+    }
+}

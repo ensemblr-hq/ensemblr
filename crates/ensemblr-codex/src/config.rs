@@ -9,8 +9,8 @@
 //!   to an app's tools and an app that is Off is off (ADR 0096).
 //! - `features.default_mode_request_user_input` on, so Codex can ask the
 //!   user Questions (ADR 0038). Codex 0.163 has it under development and
-//!   off by default. `features.multi_agent` off when the caller delegates
-//!   for the thread ([`SpawnSettings::native_subagents`]).
+//!   off by default. `features.multi_agent` and `features.multi_agent_v2`
+//!   off when the caller delegates for the thread ([`SpawnSettings::native_subagents`]).
 //! - `project_doc_fallback_filenames`: `CLAUDE.md`, so a Task in a Project
 //!   reads the Project's Instructions where no `AGENTS.md` is (ADR 0090).
 //! - `mcp_servers`: the servers of each `--mcp-config` the settings name,
@@ -80,6 +80,7 @@ pub(crate) fn thread_params(
         && let Some(features) = features.as_object_mut()
     {
         features.insert("multi_agent".to_owned(), false.into());
+        features.insert("multi_agent_v2".to_owned(), false.into());
     }
     if let Some(hooks) = hooks {
         // On even where the user turned hooks off.
@@ -207,7 +208,7 @@ mod tests {
     use ensemblr_harness::{SessionStart, SpawnSettings, Wrapper};
     use serde_json::{Map, json};
 
-    use super::{ask_on_users_servers, codex_server, sandbox_policy, thread_params};
+    use super::{ask_on_users_servers, codex_server, fork_params, sandbox_policy, thread_params};
 
     #[tokio::test]
     async fn mcp_configurations_become_codex_servers_from_json_or_a_file() {
@@ -350,12 +351,16 @@ mod tests {
         };
         let id: SessionId = "01a15d9d-9385-7c73-9d4b-e17628db38e0".parse().unwrap();
 
-        let params = thread_params(&settings, SessionStart::New(id), Map::new(), None);
-
-        assert_eq!(
-            params["config"]["features"],
-            json!({"default_mode_request_user_input": true, "multi_agent": false})
-        );
+        for params in [
+            thread_params(&settings, SessionStart::New(id), Map::new(), None),
+            thread_params(&settings, SessionStart::Resume(id), Map::new(), None),
+            fork_params(&settings, id, "turn-1", Map::new(), None),
+        ] {
+            assert_eq!(
+                params["config"]["features"],
+                json!({"default_mode_request_user_input": true, "multi_agent": false, "multi_agent_v2": false})
+            );
+        }
     }
 
     #[test]

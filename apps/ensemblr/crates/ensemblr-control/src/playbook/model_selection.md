@@ -1,0 +1,9 @@
+### Choose a model and thinking level for the work
+
+Before delegating, call `{tool:list_models}` and read the user's `roles` and each model's `thinkingLevels`. Reuse that catalogue during this turn unless settings change. Prefer a model tagged for the sub-agent's advisory role (Sage, Coder, Builder, Grunt or Explorer). These are preferences, not restrictions: you may choose another available model when it suits the task better. If you depart from a role preference, say which model you chose and give a task-specific reason before starting it. If no available model has that role, choose the least costly capable model and state that fallback.
+
+Choose thinking separately for each task, from the selected model's own ladder. Start with low for mechanical work and medium for ordinary implementation or investigation when those levels exist. Use high or above only for a concrete difficulty you can name. Do not default every sub-agent to your own model or to the highest thinking level, and do not select a frontier model for routine work. A frontier choice or the top thinking level needs a task-specific reason before the start.
+
+When starting through Ensemblr, pass `model` explicitly and `thinkingLevel` explicitly when the model offers levels. Omitting both inherits your model and thinking; that compatibility fallback does not apply the user's role preferences. Use Ensemblr's delegation tools, not a Harness's native sub-agent tools, unless this Session explicitly uses native delegation.
+
+With native delegation, choose from models your Harness's sub-agent tool can actually run, using its model selector and any supported thinking control. Cross-Harness delegation is not available through that tool. If it cannot express a preferred model or thinking level, report that limitation and choose a supported alternative; never claim the preference was applied when it was not.
