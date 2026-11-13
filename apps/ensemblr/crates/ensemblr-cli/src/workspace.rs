@@ -101,7 +101,8 @@ pub(crate) struct Create {
     /// Adopt this branch, or with --duplicate cut a new one from it.
     #[arg(long, value_name = "BRANCH", conflicts_with_all = ["pr", "issue"])]
     pub(crate) branch: Option<String>,
-    /// Cut a new branch from --branch's tip instead of adopting it.
+    /// Cut a new branch from --branch's tip, which it merges back into,
+    /// instead of adopting it.
     #[arg(long, requires = "branch")]
     pub(crate) duplicate: bool,
     /// Adopt this pull request's head branch.

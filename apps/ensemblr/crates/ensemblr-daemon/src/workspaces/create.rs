@@ -30,7 +30,8 @@ use crate::{gh, workspaces};
 #[derive(Debug)]
 struct Resolved {
     source: Source,
-    /// The Base branch the source names, a pull request's.
+    /// The Base branch the source names: a pull request's, or the branch a
+    /// new one is cut from.
     base: Option<String>,
     /// What an adopted branch's Workspace is called.
     label: Option<String>,
@@ -372,6 +373,9 @@ async fn resolve(
             let branch = BranchName::new(name.clone())
                 .map_err(|_| Failure::InvalidBranchName { branch: name })?;
             Resolved {
+                // A new branch cut from this one merges back into it, so
+                // its diff and its pull request hold only the new work.
+                base: duplicate.then(|| branch.to_string()),
                 label: Some(branch.to_string()),
                 ..resolved(Source::Branch {
                     name: branch,

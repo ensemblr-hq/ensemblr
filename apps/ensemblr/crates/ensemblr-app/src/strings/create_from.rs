@@ -48,14 +48,20 @@ pub(crate) const NO_ISSUES_OFF_GITHUB: &str =
 /// The button that cuts a new branch.
 pub(crate) const CREATE: &str = "Create";
 
-/// The button that takes a branch over.
-pub(crate) const USE_BRANCH: &str = "Use branch";
+/// The button that takes a branch over, its pull request with it.
+pub(crate) const CONTINUE: &str = "Continue";
+/// See [`CONTINUE`].
+pub(crate) const CONTINUE_TIP: &str =
+    "Work on this branch itself. Its pull request stays with the Workspace.";
 
 /// The button that opens the Workspace that has the branch.
 pub(crate) const OPEN: &str = "Open";
 
-/// The button that cuts a new branch from a held one's tip.
-pub(crate) const DUPLICATE: &str = "Duplicate branch";
+/// The button that cuts a new branch from the row's tip.
+pub(crate) const NEW_BRANCH: &str = "New branch";
+/// See [`NEW_BRANCH`].
+pub(crate) const NEW_BRANCH_TIP: &str =
+    "Start a new branch from this one's latest commit. It merges back into this branch.";
 
 /// Why a fork's pull request has no button.
 pub(crate) const FROM_A_FORK: &str = "From a fork";

@@ -450,7 +450,8 @@ pub struct NewWorkspace {
 pub enum SourceRequest {
     /// Cut a new branch from `branch_from` or the default branch.
     DefaultBranch,
-    /// Adopt this branch, or with `duplicate` cut a new one from its tip.
+    /// Adopt this branch, or with `duplicate` cut a new one from its tip
+    /// whose Base branch it is, unless `base` names another.
     Branch {
         /// The branch.
         name: String,
