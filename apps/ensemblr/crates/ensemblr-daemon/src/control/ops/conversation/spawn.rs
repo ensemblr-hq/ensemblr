@@ -152,7 +152,16 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
         ));
     }
     let workspace = scope::home(origin, args.workspace_id.as_deref())?;
+    let started_by = started_by(origin);
     if let Some(existing) = open_review(shared, workspace, origin.session()) {
+        if let Some(by) = &started_by {
+            let recorded = shared.control.bridge.started.of(existing);
+            if recorded.as_ref().map(|starter| &starter.task) != Some(&by.task) {
+                return Err(denied(
+                    "This review belongs to another Concierge Task or its starter is unknown. Close it before opening a new review.",
+                ));
+            }
+        }
         let message = format!(
             "This is the review you opened before; it's still open. Send it more to do with {}.",
             tool(origin, "send_follow_up")
@@ -179,6 +188,9 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
         .map_err(|failure| failed(origin, &failure))?;
     let review = feed.id();
     super::named(shared, review, &name);
+    if let Some(by) = started_by {
+        shared.control.bridge.started.record(review, by);
+    }
     let send = Request::Review(ReviewRequest::SendAction {
         workspace,
         session: Some(review),

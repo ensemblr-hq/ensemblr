@@ -96,3 +96,46 @@ fn a_tasks_own_links_follow_the_log_and_an_empty_set_clears_them() {
 
     assert_eq!(task_of(&store).own_ensemblr_projects(), []);
 }
+
+#[test]
+fn upgrading_replays_project_and_task_links_skipped_by_fold_version_23() {
+    let (directory, mut store, clock) = store();
+    store
+        .append_all([
+            Event::Project(ProjectEvent::Created(project(1, "Photos"))),
+            Event::Task(TaskEvent::Created(task(1))),
+            Event::Project(ProjectEvent::EnsemblrProjectsSet {
+                project: project_id(1),
+                projects: vec![linked("web", "Website")],
+            }),
+            Event::Task(TaskEvent::EnsemblrProjectsSet {
+                task: task_id(1),
+                projects: vec![linked("app", "App")],
+            }),
+        ])
+        .unwrap();
+    drop(store);
+
+    // Version 23 retained unfamiliar events but left these fields out of its projections.
+    let path = directory.path().join("concierge.db");
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    connection
+        .execute_batch(
+            "UPDATE projects SET record = json_remove(record, '$.ensemblr_projects');
+             UPDATE tasks SET record = json_remove(record, '$.ensemblr_projects');
+             UPDATE meta SET value = '23' WHERE key = 'projections';",
+        )
+        .unwrap();
+    drop(connection);
+
+    let reopened = Store::open_with_clock(path, clock).unwrap();
+
+    assert_eq!(
+        project_of(&reopened).ensemblr_projects(),
+        [linked("web", "Website")]
+    );
+    assert_eq!(
+        task_of(&reopened).own_ensemblr_projects(),
+        [linked("app", "App")]
+    );
+}
