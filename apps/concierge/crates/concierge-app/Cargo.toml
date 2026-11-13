@@ -6,7 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 publish.workspace = true
-license = "LicenseRef-Proprietary"
+license = "Apache-2.0"
 
 [features]
 # The main-thread runner behind `just ui-snapshots` on macOS: `--ui-snapshots`

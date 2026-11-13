@@ -5,12 +5,14 @@ private Cargo workspace (ADR 0102):
 
 - **Concierge** gives Claude work outside code repositories. A headless Rust
   daemon owns all behaviour; one GPUI app, on macOS and on Linux, is a thin
-  client of it (ADR 0005, 0063). It stays private.
+  client of it (ADR 0005, 0063).
 - **Ensemblr** runs coding agents in isolated git worktrees, many at once, and
   lets the user review and ship their work. It is being rebuilt here in Rust
   and GPUI (TSC-312), shaped the same way: its daemon owns all behaviour and
-  its GPUI app is a thin client (ADR 0105). Ensemblr and the crates both apps
-  share go public under Apache-2.0 at launch.
+  its GPUI app is a thin client (ADR 0105).
+
+Both apps and the shared crates are Apache-2.0, and the whole repository goes
+public at launch.
 
 Read before designing anything:
 
@@ -40,7 +42,7 @@ Each crate's place says which side it is on (ADR 0102):
 | --- | --- | --- | --- |
 | `crates/` | what both apps share: Harness drivers, sandbox, event log, sync, the UI's look | `ensemblr-*` | `Apache-2.0` |
 | `apps/ensemblr/crates/` | Ensemblr's own | `ensemblr-*` | `Apache-2.0` |
-| `apps/concierge/crates/` | Concierge's own | `concierge-*` | `LicenseRef-Proprietary` |
+| `apps/concierge/crates/` | Concierge's own | `concierge-*` | `Apache-2.0` |
 
 Each app has the same set of its own: `<app>-core` for the domain model, then
 `-protocol`, `-client`, `-daemon`, `-app` and `-cli`. Which of Concierge's
@@ -54,10 +56,10 @@ There is one `Cargo.lock` and one GPUI Kit pin for both apps.
 The boundary rule: nothing in `crates/` or `apps/ensemblr/` depends on a
 `concierge-*` crate, not even as a dev or build dependency, nothing in
 `crates/` depends on one of Ensemblr's own, and nothing in
-`apps/concierge/` depends on one of Ensemblr's own. Concierge reaches
-Ensemblr over its control layer (ADR 0112). So the public side stays
-separable at every commit. `just boundaries`, part of `check` and `ci`,
-fails on a crossing edge or a crate whose `license` isn't its side's
+`apps/concierge/` depends on one of Ensemblr's own. Concierge must install
+and run without Ensemblr, so the two apps meet only through the Ensemblr
+Bridge (ADR 0112). `just boundaries`, part of `check` and `ci`, fails on a
+crossing edge or a crate whose `license` isn't `Apache-2.0`
 (`scripts/check-crate-boundaries.sh`). Concierge's crates may use the shared
 ones.
 
@@ -244,7 +246,7 @@ apps/ensemblr/
     ensemblr-cli/          `ensemblr`, the terminal client
     ensemblr-app/          the GPUI app for Linux and macOS, a thin client of the daemon (ADR 0105, 0116, 0119)
     ensemblr-bench/        `just bench`: ADR 0108's scenario against the daemon, measured against its budgets
-apps/concierge/crates/     Concierge's crates, LicenseRef-Proprietary:
+apps/concierge/crates/     Concierge's crates, Apache-2.0:
   concierge-core/          domain model from GLOSSARY.md, re-exporting ensemblr-base's types; no I/O, no platform code
   concierge-event/         Concierge's events and their JSON form, on ensemblr-event (ADR 0011, 0070)
   concierge-computer-use/  Computer use's tools, MCP server and backends (ADR 0008, 0022, 0069)
@@ -264,7 +266,7 @@ integrations/              KDE's Share menu plugin and the browser extension (AD
 docs/adr/                  architecture decision records, one sequence for both apps
 docs/plan/                 Concierge's implementation phases, mirrored in Linear
 docs/plan/ensemblr/        Ensemblr's implementation phases, mirrored in Linear
-LICENSE-APACHE             the license of crates/ and apps/ensemblr/
+LICENSE-APACHE             the license of the whole repository
 ```
 
 Most crates are still empty stubs whose doc comment states what they own. Put
@@ -322,7 +324,7 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 
 - Edition 2024, resolver 3. Every crate inherits `version`, `edition`,
   `rust-version`, `authors` and `publish` from the workspace, sets its
-  side's `license` (see the table above) and sets
+  `license` (`Apache-2.0`, see the table above) and sets
   `[lints] workspace = true`. The one exception is `ensemblr-server`,
   which sets its own `version` because it releases on `server-v<version>`
   tags (ADR 0070).

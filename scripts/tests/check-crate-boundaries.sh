@@ -9,7 +9,7 @@
 # - shared-depends-on-concierge.json gives ensemblr-base a dev dependency on
 #   concierge-core, and the shared ensemblr-harness a dependency on
 #   ensemblr-core.
-# - wrong-license.json gives concierge-core the license Apache-2.0.
+# - wrong-license.json gives concierge-core the license MIT.
 # - concierge-depends-on-ensemblr.json gives concierge-daemon a dev
 #   dependency on Ensemblr's ensemblr-core.
 # - ensemblr-target-renamed.json gives Ensemblr's ensemblr-core a macOS-only
@@ -47,14 +47,14 @@ expect() {
 expect clean.json pass \
     "boundaries: 5 crates, each on its side"
 expect shared-depends-on-concierge.json fail \
-    "boundaries: ensemblr-base (crates/ensemblr-base) -> concierge-core [dev]: a public crate can't depend on one of Concierge's" \
+    "boundaries: ensemblr-base (crates/ensemblr-base) -> concierge-core [dev]: a shared or Ensemblr crate can't depend on one of Concierge's" \
     "boundaries: ensemblr-harness (crates/ensemblr-harness) -> ensemblr-core: a shared crate can't depend on one of Ensemblr's own"
 expect wrong-license.json fail \
-    "boundaries: concierge-core (apps/concierge/crates/concierge-core) has license \"Apache-2.0\"; crates on its side are LicenseRef-Proprietary"
+    "boundaries: concierge-core (apps/concierge/crates/concierge-core) has license \"MIT\"; every crate is Apache-2.0"
 
 expect concierge-depends-on-ensemblr.json fail \
     "boundaries: concierge-daemon (apps/concierge/crates/concierge-daemon) -> ensemblr-core [dev]: a Concierge crate can't depend on one of Ensemblr's own"
 expect ensemblr-target-renamed.json fail \
-    "boundaries: ensemblr-core (apps/ensemblr/crates/ensemblr-core) -> concierge-core [dev]: a public crate can't depend on one of Concierge's"
+    "boundaries: ensemblr-core (apps/ensemblr/crates/ensemblr-core) -> concierge-core [dev]: a shared or Ensemblr crate can't depend on one of Concierge's"
 
 exit "$failed"
