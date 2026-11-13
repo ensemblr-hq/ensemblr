@@ -457,3 +457,36 @@ fn the_selected_row_is_the_shown_workspaces_file_in_the_preview_tab_in_front(
     };
     assert_eq!(front_path(Some(external), cx), None);
 }
+
+/// What draws the All files tab's tool, as the tab strip's end does.
+struct FilesTools(Entity<super::files::FilesTab>);
+
+impl gpui::Render for FilesTools {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        cx: &mut gpui::Context<'_, Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::ParentElement as _;
+        gpui::div().child(super::files::tools(&self.0, cx))
+    }
+}
+
+#[gpui::test]
+fn the_all_files_search_button_opens_go_to_file(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let (_, review) = offline(cx);
+    let (_, window) = cx.add_window_view(move |window, cx| {
+        let files = cx.new(|cx| super::files::FilesTab::new(review, cx));
+        let tools = cx.new(|_| FilesTools(files));
+        gpui::base::Root::new(tools, window, cx)
+    });
+    window.run_until_parked();
+    assert!(!window.update(gpui_component::WindowExt::has_active_dialog));
+
+    let button = ensemblr_ui::probe::bounds("files-go-to-file").expect("Go to file drew");
+    window.simulate_click(button.center(), gpui::Modifiers::none());
+    window.run_until_parked();
+
+    assert!(window.update(gpui_component::WindowExt::has_active_dialog));
+}

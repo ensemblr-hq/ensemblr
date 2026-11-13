@@ -4,6 +4,9 @@
 /// The tab with no Session in its Workspace.
 pub(crate) const EMPTY: &str = "No agents in this Workspace yet.";
 
+/// The tab whose every Session is closed, while closed ones are hidden.
+pub(crate) const ALL_CLOSED_HIDDEN: &str = "No open agents. Closed ones are hidden.";
+
 /// A closed row's last line.
 pub(crate) const CLOSED: &str = "Closed";
 

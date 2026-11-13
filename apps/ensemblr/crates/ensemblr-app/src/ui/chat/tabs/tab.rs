@@ -40,7 +40,7 @@ use crate::model::chat::sub_agent::Kind;
 use crate::model::chat::tabs::{DIVIDER_HEIGHT, DIVIDER_ROOM, DropTarget, Side};
 use crate::state::chat::tabs::TabsModel;
 use crate::strings::chat::tabs as words;
-use crate::ui::chat::sub_agent::kind_icon;
+use crate::ui::chat::sub_agent::{kind_icon, tree_ink};
 use crate::ui::status_mark::{TAB_ICON, tab_icon};
 
 /// The widest a name in "N more" gets before it is cut short.
@@ -258,7 +258,10 @@ pub(super) fn tab(
         })
         .child(
             crate::ui::agent::modes::afk_mark(facts.mark, facts.modes, cx).unwrap_or_else(|| {
-                tab_icon(kind_icon(facts.kind), facts.mark, ink(active, cx), cx)
+                let ink = facts
+                    .hue
+                    .map_or_else(|| ink(active, cx), |hue| tree_ink(hue, cx));
+                tab_icon(kind_icon(facts.kind), facts.mark, ink, cx)
             }),
         )
         .when(!icon_only, |tab| tab.child(label))
@@ -476,7 +479,10 @@ pub(super) fn more_menu(
                         .child(tab_icon(
                             kind_icon(facts.kind),
                             facts.mark,
-                            cx.theme().muted_foreground,
+                            facts.hue.map_or_else(
+                                || cx.theme().muted_foreground,
+                                |hue| tree_ink(hue, cx),
+                            ),
                             cx,
                         ))
                         .child(

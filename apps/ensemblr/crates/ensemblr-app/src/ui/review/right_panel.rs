@@ -253,11 +253,12 @@ impl Render for RightPanel {
             })
             .collect();
         // The shown tab's tools sit at the strip's end: Changes' grouping
-        // and source, Checks' pull request.
+        // and source, Checks' pull request, Agents' closed toggle.
         let tools = match shown {
             PanelTab::Changes => super::changes::tools(&self.changes, cx),
             PanelTab::Checks => super::checks::tools(&self.checks, cx),
-            PanelTab::Agents | PanelTab::AllFiles => None,
+            PanelTab::Agents => super::agents::tools(&self.agents, cx),
+            PanelTab::AllFiles => Some(super::files::tools(&self.files, cx)),
         };
         let body = match shown {
             PanelTab::Agents => self.agents.clone().into_any_element(),

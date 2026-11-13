@@ -19,6 +19,36 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-13 · A file link in an answer opens in a preview tab (TSC-312)
+- **Decision:** A click on a link in a chat's text that names a file opens it in a preview tab, its path passed as the agent wrote it (`FileRef::External`). The daemon resolves a relative or `~/` path from the worktree and badges a file outside it. The path loses an anchor (`#L42`), a query, and a line and column after it (`main.rs:42:7`), since the preview has no line to jump to. An address with a scheme still opens in the system. Before, every link went to the system, which can't open a bare path.
+- **Why:** the user asked for a file link to open "in preview". The daemon already resolves agent-written paths for the preview, so the app adds no path rules of its own. `name.rs:42` used to read as a URL scheme. A scheme followed only by digits now counts as a line number, so a `tel:` link of digits alone is read as a file.
+- **How to undo:** `on_link` in `ensemblr-app`'s `ui::chat::attachment` and its two calls in `ui::chat::timeline::text`; the path rules in `ensemblr-ui`'s `markdown::target`. A few minutes. Jumping to the line needs a line on `Preview::File`, about an hour.
+- **ADR:** none.
+
+### 2026-11-13 · Agents hides closed Sessions until its toggle shows them (TSC-312)
+- **Decision:** While the Agents tab shows, the tab strip's end holds an eye toggle like Changes' grouping. It starts off, so closed Sessions are hidden; selected, they show. It is kept per Workspace in memory while the app runs, as Changes keeps its grouping. A tab whose agents are all closed and hidden says "No open agents. Closed ones are hidden."
+- **Why:** the user asked for the toggle, on by default, in the strip's tool area, and didn't say whether it survives a restart. Changes' grouping toggle is the nearest control and isn't saved, so this one matches it.
+- **How to undo:** `show_closed_agents` in `ensemblr-app`'s `state::review` view, `ui::review::agents::tools`, `model::agents::rows`' `show_closed`, and `AGENTS_TOOLS` in `model::review::strip`. To save it, move the flag into the Workspace's saved view state. About half an hour.
+- **ADR:** none.
+
+### 2026-11-13 · An Orchestrator's tree takes one hue (TSC-312)
+- **Decision:** Every delegation tree with at least one sub-agent takes one of the theme's five chart colours, picked from its root's id. Trees take their hues in their roots' id order, so none share one until all five are used. The hue goes on each row's icon and indent guide in the Agents tab and on the tab icons in the chat tab strip. A chat with no sub-agents keeps its plain ink, and a status mark (a bell, a failure) keeps its own colour over the hue.
+- **Why:** the user asked for orchestrators and their sub-agents to be colour-coded and left the palette open. The chart colours already read in light and dark, so there are no new tokens, and the indent still shows the tree, so colour is never the only cue. Hues are worked out over open and recently closed Sessions, so hiding closed agents never changes a tree's colour.
+- **How to undo:** `ensemblr-app`'s `model::agents::hue` and `tree_hues`, `ui::chat::sub_agent::tree_ink`, the `hue` on `ui::chat::tabs::TabFacts`, and the guide and icon inks in `ui::review::agents`. About an hour.
+- **ADR:** none.
+
+### 2026-11-13 · All files' magnifier opens Go to File, and the file index warms as a Workspace opens (TSC-312)
+- **Decision:** While All files shows, the tab strip's end holds a magnifier that runs Go to File (⌘P), its tooltip naming the shortcut. The daemon's per-Workspace file index, which Go to File and the composer's `@` read, now starts its walk in the background when the Workspace's first detail subscriber arrives (the app opening or selecting it), not on the first search. The watcher keeps it current as before. Go to File still lists nothing until the user types.
+- **Why:** the first search used to walk the worktree and usually answered "Building" with few matches. Warming every live Workspace at daemon start would hold up to 200,000 paths each in memory for Workspaces nobody looks at, so only an opened one warms.
+- **How to undo:** `files::index::warm` and its call in `ensemblr-daemon`'s `live.rs`; `ui::review::files::tools` and `FILES_TOOLS` in `ensemblr-app`. A few minutes.
+- **ADR:** none.
+
+### 2026-11-13 · Codex and Pi keep the follow-up setting Claude has (TSC-312)
+- **Decision:** No change to how a message sent during a turn is routed. The daemon decides it the same way for Claude, Codex and Pi (`ensemblr_core::followup::on_message`), from Follow-up behavior, which defaults to Steer. New tests show that a queued message goes out once a Codex or Pi turn ends, and the Harness takes it.
+- **Why:** the user reported that Codex skips the queue Claude uses. In the live store, 47 of Codex's mid-turn prompts and all 12 of a Claude Session's were steered, and none were queued. Under Steer, every Harness shows the message in the chat at once, marked steered. Queuing only on Codex and Pi would make Steer mean different things per Harness, and changing the default would change Claude too; the user asked for neither.
+- **How to undo:** to queue on every Harness, set Follow-up behavior to Queue in Settings, or change its default in `ensemblr-core`'s `config::spec`. To queue on Codex and Pi only, add a Harness check where `ensemblr-daemon`'s `sessions::actor` calls `on_message`, which needs an ADR. 15 minutes to an hour.
+- **ADR:** none.
+
 ### 2026-11-13 · Initiating Task associations stay in memory (TSC-325)
 
 - **Date:** 2026-11-13; decision time was not recorded.

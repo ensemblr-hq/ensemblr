@@ -2,9 +2,14 @@
 //! closed lately, as delegation trees (`model::chat::sub_agent::in_trees`),
 //! each row carrying what the tab draws: its kind, how deep it sits, its
 //! name, its mark, what it runs on, how full its context is, its last line,
-//! whether it is closed and whether its tab is the open one. No GPUI.
+//! whether it is closed, whether its tab is the open one and its tree's hue
+//! (`hue`). Closed ones are listed only when the tab shows them. No GPUI.
 
-use ensemblr_client::SessionState;
+mod hue;
+
+use std::collections::HashMap;
+
+use ensemblr_client::{SessionState, SessionSummary};
 use ensemblr_core::activity::Mark;
 use ensemblr_core::{HarnessId, SessionId, ThinkingLevel, WorkspaceId};
 
@@ -45,50 +50,94 @@ pub(crate) struct AgentRow {
     pub(crate) closed: bool,
     /// Its tab is the open one.
     pub(crate) open_tab: bool,
+    /// Its delegation tree's hue, one of [`hue::HUES`]; `None` for a chat
+    /// with no sub-agent.
+    pub(crate) hue: Option<u8>,
 }
 
-/// `workspace`'s rows: its open Sessions and those it closed lately
-/// ([`recently_closed`]), in their delegation trees' order.
-pub(crate) fn rows(store: &Store, tabs: &ChatTabs, workspace: WorkspaceId) -> Vec<AgentRow> {
+/// `workspace`'s rows: its open Sessions and, with `show_closed`, those it
+/// closed lately ([`recently_closed`]), in their delegation trees' order.
+/// A row's hue is the same either way.
+pub(crate) fn rows(
+    store: &Store,
+    tabs: &ChatTabs,
+    workspace: WorkspaceId,
+    show_closed: bool,
+) -> Vec<AgentRow> {
     let mine = tabs.workspaces.get(&workspace);
     let closing = mine.map(|tabs| tabs.closing.as_slice()).unwrap_or_default();
     let open_tab = mine.and_then(|tabs| tabs.active);
-    let recent = recently_closed(store, tabs, workspace);
     let is_closed =
         |id: SessionId, state: SessionState| state == SessionState::Closed || closing.contains(&id);
-    let listed: Vec<_> = store
+    let everyone = listed(store, tabs, workspace);
+    let hues = hue::hues(&everyone, parent_in(store));
+    let shown: Vec<_> = everyone
+        .into_iter()
+        .filter(|summary| show_closed || !is_closed(summary.id, summary.state))
+        .collect();
+    in_trees(&shown, parent_in(store))
+        .into_iter()
+        .map(|(summary, depth)| {
+            let closed = is_closed(summary.id, summary.state);
+            AgentRow {
+                session: summary.id,
+                kind: kind(summary),
+                depth,
+                name: label(Some(summary)).to_owned(),
+                mark: if closed {
+                    Mark::Idle
+                } else {
+                    mark(summary.state, summary.unread > 0)
+                },
+                harness: summary.harness,
+                model: summary.model.clone(),
+                thinking: summary.thinking,
+                context: summary.context.map(percent),
+                last_line: summary.last_line.trim().to_owned(),
+                closed,
+                open_tab: open_tab == Some(TabKey::Session(summary.id)),
+                hue: hues.get(&summary.id).copied(),
+            }
+        })
+        .collect()
+}
+
+/// The hue of each of `workspace`'s Sessions whose delegation tree has one,
+/// as the Agents tab gives it: what the chat tab strip tints its tabs with.
+pub(crate) fn tree_hues(
+    store: &Store,
+    tabs: &ChatTabs,
+    workspace: WorkspaceId,
+) -> HashMap<SessionId, u8> {
+    hue::hues(&listed(store, tabs, workspace), parent_in(store))
+}
+
+/// `workspace`'s Sessions the Agents tab can list: the open ones and those
+/// it closed lately ([`recently_closed`]). Hues are worked out over these
+/// alone, so hiding the closed ones changes none.
+fn listed<'a>(
+    store: &'a Store,
+    tabs: &ChatTabs,
+    workspace: WorkspaceId,
+) -> Vec<&'a SessionSummary> {
+    let closing = tabs
+        .workspaces
+        .get(&workspace)
+        .map(|tabs| tabs.closing.as_slice())
+        .unwrap_or_default();
+    let recent = recently_closed(store, tabs, workspace);
+    store
         .sessions_of(workspace)
         .filter(|summary| {
-            !is_closed(summary.id, summary.state)
-                || recent.iter().any(|tab| tab.session == summary.id)
+            let closed = summary.state == SessionState::Closed || closing.contains(&summary.id);
+            !closed || recent.iter().any(|tab| tab.session == summary.id)
         })
-        .collect();
-    in_trees(&listed, |id| {
-        store.sessions.get(&id).and_then(|summary| summary.parent)
-    })
-    .into_iter()
-    .map(|(summary, depth)| {
-        let closed = is_closed(summary.id, summary.state);
-        AgentRow {
-            session: summary.id,
-            kind: kind(summary),
-            depth,
-            name: label(Some(summary)).to_owned(),
-            mark: if closed {
-                Mark::Idle
-            } else {
-                mark(summary.state, summary.unread > 0)
-            },
-            harness: summary.harness,
-            model: summary.model.clone(),
-            thinking: summary.thinking,
-            context: summary.context.map(percent),
-            last_line: summary.last_line.trim().to_owned(),
-            closed,
-            open_tab: open_tab == Some(TabKey::Session(summary.id)),
-        }
-    })
-    .collect()
+        .collect()
+}
+
+/// Any Session's parent, as `store` knows it.
+fn parent_in(store: &Store) -> impl Fn(SessionId) -> Option<SessionId> + '_ {
+    |id| store.sessions.get(&id).and_then(|summary| summary.parent)
 }
 
 /// How many of `rows` are open: the tab's count.
@@ -145,7 +194,7 @@ mod tests {
 
     /// `(session, depth)` of each row.
     fn listed(store: &Store, tabs: &ChatTabs) -> Vec<(u128, u8)> {
-        rows(store, tabs, workspace_id(1))
+        rows(store, tabs, workspace_id(1), true)
             .into_iter()
             .map(|row| (row.session.uuid().as_u128(), row.depth))
             .collect()
@@ -171,7 +220,7 @@ mod tests {
             listed(&store, &tabs),
             vec![(1, 0), (2, 1), (3, 2), (4, 2), (5, 0)]
         );
-        let kinds: Vec<Kind> = rows(&store, &tabs, workspace_id(1))
+        let kinds: Vec<Kind> = rows(&store, &tabs, workspace_id(1), true)
             .iter()
             .map(|row| row.kind)
             .collect();
@@ -196,7 +245,7 @@ mod tests {
         let store = store(sessions);
         assert_eq!(listed(&store, &ChatTabs::default()).len(), 5);
         assert_eq!(
-            rows(&store, &ChatTabs::default(), workspace_id(2))
+            rows(&store, &ChatTabs::default(), workspace_id(2), true)
                 .iter()
                 .map(|row| row.session)
                 .collect::<Vec<_>>(),
@@ -213,7 +262,7 @@ mod tests {
         ));
         sessions.push(closed_at(session(7, 0, None, SessionState::Idle), None));
         let store = store(sessions);
-        let rows = rows(&store, &ChatTabs::default(), workspace_id(1));
+        let rows = rows(&store, &ChatTabs::default(), workspace_id(1), true);
 
         let closed: Vec<(u128, bool)> = rows
             .iter()
@@ -243,7 +292,7 @@ mod tests {
         let store = store(delegation());
         let mut tabs = ChatTabs::default();
         tabs.closing(workspace_id(1), id(3));
-        let rows = rows(&store, &tabs, workspace_id(1));
+        let rows = rows(&store, &tabs, workspace_id(1), true);
         let flags: Vec<(u128, bool)> = rows
             .iter()
             .map(|row| (row.session.uuid().as_u128(), row.closed))
@@ -267,7 +316,7 @@ mod tests {
         let store = store(delegation());
         let mut tabs = ChatTabs::default();
         tabs.workspaces.entry(workspace_id(1)).or_default().active = Some(TabKey::Session(id(3)));
-        let open: Vec<u128> = rows(&store, &tabs, workspace_id(1))
+        let open: Vec<u128> = rows(&store, &tabs, workspace_id(1), true)
             .iter()
             .filter(|row| row.open_tab)
             .map(|row| row.session.uuid().as_u128())
@@ -277,7 +326,7 @@ mod tests {
         // A draft tab in front flags no Session.
         tabs.workspaces.entry(workspace_id(1)).or_default().active = Some(TabKey::Draft(1));
         assert!(
-            rows(&store, &tabs, workspace_id(1))
+            rows(&store, &tabs, workspace_id(1), true)
                 .iter()
                 .all(|row| !row.open_tab)
         );
@@ -301,7 +350,7 @@ mod tests {
             ..session(2, 0, None, SessionState::Idle)
         };
         let store = store(vec![named, unnamed]);
-        let rows = rows(&store, &ChatTabs::default(), workspace_id(1));
+        let rows = rows(&store, &ChatTabs::default(), workspace_id(1), true);
 
         assert_eq!(rows[0].name, "Fix the login redirect");
         assert_eq!(rows[0].mark, Mark::Working);
@@ -319,8 +368,15 @@ mod tests {
             context: Some(ContextUsage { used, window }),
             ..session(1, 0, None, SessionState::Idle)
         };
-        let reading =
-            |summary| rows(&store(vec![summary]), &ChatTabs::default(), workspace_id(1))[0].context;
+        let reading = |summary| {
+            rows(
+                &store(vec![summary]),
+                &ChatTabs::default(),
+                workspace_id(1),
+                true,
+            )[0]
+            .context
+        };
         assert_eq!(reading(at(10, 0)), Some(0));
         assert_eq!(reading(at(300_000, 200_000)), Some(100));
     }
@@ -328,9 +384,68 @@ mod tests {
     #[test]
     fn a_workspace_without_sessions_has_no_rows() {
         assert_eq!(
-            rows(&Store::default(), &ChatTabs::default(), workspace_id(1)),
+            rows(
+                &Store::default(),
+                &ChatTabs::default(),
+                workspace_id(1),
+                true
+            ),
             Vec::new()
         );
         assert_eq!(open_count(&[]), 0);
+    }
+
+    /// The delegation, its Leaf 6 closed lately and its chat 5 closing now.
+    fn with_closed() -> (Store, ChatTabs) {
+        let mut sessions = delegation();
+        sessions.push(closed_at(
+            session(6, 2, Some(2), SessionState::Idle),
+            Some(500),
+        ));
+        let mut tabs = ChatTabs::default();
+        tabs.closing(workspace_id(1), id(5));
+        (store(sessions), tabs)
+    }
+
+    #[test]
+    fn closed_sessions_are_left_out_unless_the_tab_shows_them() {
+        let (store, tabs) = with_closed();
+        let ids = |show_closed| -> Vec<u128> {
+            rows(&store, &tabs, workspace_id(1), show_closed)
+                .iter()
+                .map(|row| row.session.uuid().as_u128())
+                .collect()
+        };
+        assert_eq!(ids(false), [1, 2, 3, 4]);
+        assert_eq!(ids(true), [1, 2, 3, 4, 6, 5]);
+    }
+
+    #[test]
+    fn hiding_closed_sessions_changes_neither_the_open_count_nor_a_hue() {
+        let (store, tabs) = with_closed();
+        let shown = rows(&store, &tabs, workspace_id(1), true);
+        let hidden = rows(&store, &tabs, workspace_id(1), false);
+        assert_eq!(open_count(&shown), open_count(&hidden));
+        for row in &hidden {
+            let same = shown.iter().find(|other| other.session == row.session);
+            assert_eq!(same.map(|other| other.hue), Some(row.hue));
+        }
+    }
+
+    #[test]
+    fn a_tree_shares_one_hue_and_a_chat_without_sub_agents_has_none() {
+        let store = store(delegation());
+        let tabs = ChatTabs::default();
+        let hues: Vec<Option<u8>> = rows(&store, &tabs, workspace_id(1), true)
+            .iter()
+            .map(|row| row.hue)
+            .collect();
+        assert!(hues[0].is_some());
+        assert_eq!(hues[..4], [hues[0]; 4]);
+        assert_eq!(hues[4], None);
+        assert_eq!(
+            super::tree_hues(&store, &tabs, workspace_id(1)).get(&id(3)),
+            hues[2].as_ref()
+        );
     }
 }

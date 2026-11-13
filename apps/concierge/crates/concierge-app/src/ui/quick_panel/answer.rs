@@ -23,7 +23,7 @@ use gpui_component::v_flex;
 use super::{Part, QuickPanel};
 use crate::model::quick::Phase;
 use crate::state::pictures;
-use crate::ui::markdown;
+use crate::ui::{file_menu, markdown};
 
 /// The keys of the panel's lines.
 const QUESTION: &str = "quick-question";
@@ -174,14 +174,22 @@ impl QuickPanel {
                 let _gone = copy.update(cx, QuickPanel::copy_answer);
             })),
             text: Some(Rc::new(move |_, _, text: &SharedString, cx: &mut App| {
-                // The Chat's pictures, resolved by the daemon.
-                let media = drawn.upgrade().and_then(|panel| {
-                    let chat = panel.read(cx).state.read(cx).chat()?;
-                    let chat = chat.read(cx);
-                    Some(pictures::resolver(chat.app(), chat.id(), cx))
-                });
+                // The Chat's pictures, resolved by the daemon; its links'
+                // files opened as the Task's are.
+                let (media, app) = drawn
+                    .upgrade()
+                    .and_then(|panel| {
+                        let chat = panel.read(cx).state.read(cx).chat()?;
+                        let chat = chat.read(cx);
+                        Some((
+                            pictures::resolver(chat.app(), chat.id(), cx),
+                            chat.app().downgrade(),
+                        ))
+                    })
+                    .unzip();
                 TextView::markdown("quick-answer-text", text.clone())
                     .plugin(markdown::Answers::answer(Preset::concierge().shown()).media(media))
+                    .on_link_click(file_menu::on_link(app))
                     .into_any_element()
             })),
             slot: Some(Rc::new(move |_, cx: &mut App| {

@@ -48,6 +48,10 @@ pub(crate) const SHOW_ALL: &str = "Show all changes";
 pub(crate) const GROUP_BY_FOLDER: &str = "Group by folder";
 /// The grouping toggle, while the list is by folder.
 pub(crate) const SHOW_AS_LIST: &str = "Show as a list";
+/// The Agents tab's toggle, while closed agents are hidden.
+pub(crate) const SHOW_CLOSED_AGENTS: &str = "Show closed agents";
+/// The Agents tab's toggle, while closed agents show.
+pub(crate) const HIDE_CLOSED_AGENTS: &str = "Hide closed agents";
 /// A row's Viewed toggle, by what clicking it does.
 pub(crate) const fn mark_viewed(viewed: bool) -> &'static str {
     if viewed {
@@ -140,6 +144,8 @@ pub(crate) const EMPTY_WORKTREE: &str = "This worktree is empty.";
 
 /// Go to File's field.
 pub(crate) const SEARCH_PLACEHOLDER: &str = "Go to file";
+/// All files' tool, which opens Go to File.
+pub(crate) const GO_TO_FILE: &str = "Go to file";
 /// Nothing matched.
 pub(crate) const NO_MATCH: &str = "No file matches.";
 /// The index is still being built.

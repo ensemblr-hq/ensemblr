@@ -55,6 +55,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     };
     vec![
         scene("review-agents", agents),
+        scene("review-agents-closed", agents_closed),
         scene("review-agents-empty", agents_empty),
         scene("review-files", files),
         scene("review-files-icons", files_icons),
@@ -212,7 +213,8 @@ fn agent(
 }
 
 /// The selected Workspace's Orchestrator, its Manager with two Leaves and a
-/// third that closed, and a second chat; the Manager's tab is open.
+/// third that closed, a second chat, and a second Orchestrator with a
+/// Manager of its own, its tree in another hue; the Manager's tab is open.
 fn agents_app() -> AppState {
     let mut app = fixtures::idle_selected();
     let sessions = vec![
@@ -264,6 +266,20 @@ fn agents_app() -> AppState {
             SessionState::Idle,
             (9_800, "Nothing else to review."),
         ),
+        agent(
+            7,
+            "Triage the backlog",
+            (0, None),
+            SessionState::Idle,
+            (31_000, "Two issues left to sort."),
+        ),
+        agent(
+            8,
+            "Sort the Linear issues",
+            (1, Some(7)),
+            SessionState::Running,
+            (18_200, "Labelling the bugs."),
+        ),
     ];
     app.fold(Feed::Event(WorkspacesEvent::SessionsChanged(sessions)));
     app.chat_mut()
@@ -274,9 +290,19 @@ fn agents_app() -> AppState {
     app
 }
 
-/// The Agents tab over an Orchestrator's tree, its models named from the
-/// catalogue.
+/// The Agents tab over two Orchestrators' trees, each in its hue, the
+/// closed Leaf hidden, its models named from the catalogue.
 fn agents(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    agents_window(false, chrome, w, cx)
+}
+
+/// The same with the closed agents shown by the toggle at the strip's end.
+fn agents_closed(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    agents_window(true, chrome, w, cx)
+}
+
+/// The Agents scene, the closed agents shown or not.
+fn agents_window(show_closed: bool, chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
     let (main, review) = window_of(agents_app(), chrome, true, PanelTab::Agents, w, cx);
     let app = review.read(cx).app().clone();
     Prefs::offline(&app, cx);
@@ -284,6 +310,13 @@ fn agents(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
         let catalogue = super::chat::composer::catalogue();
         config.update(cx, |config, cx| config.set_catalogue(catalogue, cx));
     }
+    review.update(cx, |review, cx| {
+        review.update_view(
+            workspace_id(fixtures::SELECTED),
+            |view| view.show_closed_agents = show_closed,
+            cx,
+        );
+    });
     main.into()
 }
 
