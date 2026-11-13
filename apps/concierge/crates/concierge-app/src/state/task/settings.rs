@@ -78,25 +78,6 @@ impl TaskModel {
         );
     }
 
-    /// Moves the Task, which has had no message yet, to `harness`. The
-    /// daemon resets its model and thinking level to the new Harness's and
-    /// reports the Task and its options again; after the first message it
-    /// refuses, and the refusal shows under the history.
-    pub(crate) fn set_harness(&mut self, harness: Harness, cx: &mut Context<'_, Self>) {
-        let current = self.info.as_ref().map(|info| info.harness);
-        if self.changing_harness || current == Some(harness) {
-            return;
-        }
-        self.changing_harness = true;
-        let task = self.id;
-        self.request_failing_with(
-            cx,
-            HARNESS_FAILED,
-            move |client| async move { client.set_harness(task, harness).await },
-            |this, _, _| this.changing_harness = false,
-        );
-    }
-
     /// Moves the Task to `harness`, then onto its `model` at `level`, from
     /// the model picker while the Task has had no message (ADR 0088, 0144).
     pub(crate) fn move_to(

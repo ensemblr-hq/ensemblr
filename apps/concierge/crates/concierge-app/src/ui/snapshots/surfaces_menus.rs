@@ -3,8 +3,8 @@
 //! would make, so it sits where the app anchors it: the sidebar's row
 //! menus, its "More ways to start" menu, a Project's `…` and Conflict
 //! copies; the Task context line's reach picker with its Approval mode
-//! submenu, Attach Folder and a Folder chip's mode; the composer's Harness and
-//! Account menus; the Project view's actions, Folder mode and Attach
+//! submenu, Attach Folder and a Folder chip's mode; the composer's Account
+//! menu; the Project view's actions, Folder mode and Attach
 //! Folder; and the Automation view's Project, Add Folder, Folder chip,
 //! Access level, Approval mode and Account menus. Settings' pickers are in
 //! `surfaces_pickers`.
@@ -33,7 +33,6 @@ enum Scene {
     ReachApproval,
     AttachFolder,
     FolderChip,
-    Harness,
     Account,
     ProjectViewActions,
     ProjectFolderMode,
@@ -122,7 +121,6 @@ fn task_scene(scene: Scene, mode: ThemeMode) -> Opened {
         }
         Scene::AttachFolder => opened.click(835., 791.),
         Scene::FolderChip => opened.click(580., 791.),
-        Scene::Harness => opened.click(458., 750.),
         _ => opened.click(580., 750.),
     }
     opened
@@ -186,7 +184,6 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         | Scene::ReachApproval
         | Scene::AttachFolder
         | Scene::FolderChip
-        | Scene::Harness
         | Scene::Account => task_scene(scene, mode),
         Scene::ProjectViewActions | Scene::ProjectFolderMode | Scene::ProjectAttach => {
             project_scene(scene, mode)
@@ -220,7 +217,6 @@ pub(super) fn render_the_menus() {
             (Scene::ReachApproval, "surface-reach-approval-menu"),
             (Scene::AttachFolder, "surface-attach-folder-menu"),
             (Scene::FolderChip, "surface-folder-chip-menu"),
-            (Scene::Harness, "surface-harness-menu"),
             (Scene::Account, "surface-account-menu"),
             (
                 Scene::ProjectViewActions,

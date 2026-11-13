@@ -46,7 +46,6 @@ use crate::ui::paste::PasteCatcher;
 pub(crate) mod account_menu;
 mod account_reach;
 pub(crate) mod context_window_meter;
-pub(crate) mod harness_menu;
 pub(crate) mod model_menu;
 mod popup;
 mod strip;
@@ -478,7 +477,7 @@ impl Composer {
 
 // The row of controls under the box, apart from the box's own behaviour.
 impl Composer {
-    /// Attach, the Harness, the Account and the model, why some choices wait while
+    /// Attach, the Account and the model, why some choices wait while
     /// Claude uses the computer, the context window meter, the microphone,
     /// and Send, which turns into Stop while the Task works with nothing to
     /// send.
@@ -499,21 +498,17 @@ impl Composer {
         let view = cx.entity().downgrade();
         let key = send_key(cx);
         let account_picker = account_menu::account_picker(&self.task, &self.state, cx);
-        // Beside the Account picker the Harness shows only its mark, so the
-        // Account's name has the room.
-        let harness_picker =
-            harness_menu::harness_picker(&self.task, &self.state, account_picker.is_none(), cx);
-        // The Harness picker shows its mark; the model control shows it
-        // once the Harness is settled.
-        let model_picker = self.model_control(harness_picker.is_none(), cx);
+        // The model picker changes the Harness too, so it has no button of
+        // its own (ADR 0179).
+        let model_picker = self.model_control(cx);
         // Wraps: in a narrow composer the right-hand group drops under the
         // left one rather than run past the edge.
         h_flex()
             .flex_wrap()
             .gap_x_1()
             .gap_y_1()
-            // Before the first message the Harness and Account chips join the
-            // row; in a narrow composer they wrap rather than run past the edge.
+            // Before the first message the Account chip joins the row; in a
+            // narrow composer it wraps rather than run past the edge.
             .child(
                 h_flex()
                     .min_w_0()
@@ -529,7 +524,6 @@ impl Composer {
                                 state.update(cx, ComposerState::choose_attachments);
                             }),
                     )
-                    .children(harness_picker)
                     .children(account_picker)
                     .child(model_picker),
             )

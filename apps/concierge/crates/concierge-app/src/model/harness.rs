@@ -61,12 +61,6 @@ pub(crate) fn chosen_among(default: Option<Harness>, installed: &[Harness]) -> O
         .or_else(|| installed.first().copied())
 }
 
-/// Whether the composer shows the Harness picker: the Task has had no
-/// message, this Account may write to it, and there is a choice.
-pub(crate) fn offers_harness(can_change: bool, can_write: bool, offered: &[Harness]) -> bool {
-    can_change && can_write && !offered.is_empty()
-}
-
 /// The Harness after `current` among `offered`, round to the first: what
 /// the Quick panel's picker moves to on a click. `current` when nothing is
 /// offered.
@@ -201,15 +195,6 @@ mod tests {
         );
         assert_eq!(chosen_among(None, &Harness::ALL), Some(Harness::ClaudeCode));
         assert_eq!(chosen_among(None, &[]), None);
-    }
-
-    #[test]
-    fn the_composer_offers_the_harness_only_before_the_first_message_with_a_choice() {
-        let both = &Harness::ALL[..];
-        assert!(offers_harness(true, true, both));
-        assert!(!offers_harness(false, true, both), "the first message went");
-        assert!(!offers_harness(true, false, both), "read only");
-        assert!(!offers_harness(true, true, &[]), "one installed");
     }
 
     #[test]
