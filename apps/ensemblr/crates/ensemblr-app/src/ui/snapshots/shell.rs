@@ -1,8 +1,8 @@
 //! The shell scenes (phase 7, Builder A; plan §4.1 #1-5, 12 and 14): a
 //! crowded window with the sidebar hidden, its Workspace's chat in the
 //! centre (phase 8's `timeline-kinds` is the same window with it shown);
-//! no Projects; connecting; no daemon; History; and the Linux title band's
-//! menu, open.
+//! no Projects; connecting; no daemon; History, with rows ticked too; and
+//! the Linux title band's menu, open.
 
 use ensemblr_client::SessionState;
 use ensemblr_ui::snapshots::SIZES;
@@ -37,6 +37,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("no-daemon-refused", Chromes::Both, refused),
         scene("no-daemon-stopped", Chromes::Both, stopped),
         scene("history", Chromes::Both, history),
+        scene("history-selected", Chromes::Both, history_selected),
         scene("history-narrowed", Chromes::Both, history_narrowed),
         scene("history-empty", Chromes::Both, history_empty),
         scene("linux-main-menu", Chromes::Linux, linux_main_menu),
@@ -105,6 +106,17 @@ fn history(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         app.update(cx, |app, cx| app.show(View::History, cx));
     })
     .into()
+}
+
+/// History with three rows ticked, apart: the bar says how many, with
+/// Delete N… for them.
+fn history_selected(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let main = main_window(fixtures::crowded(), chrome, window, cx, |app, _, cx| {
+        app.update(cx, |app, cx| app.show(View::History, cx));
+    });
+    let history = main.read(cx).history().clone();
+    history.update(cx, |history, cx| history.tick_rows(&[0, 2, 3], cx));
+    main.into()
 }
 
 /// History narrowed to the second Project, from its menu's Workspace

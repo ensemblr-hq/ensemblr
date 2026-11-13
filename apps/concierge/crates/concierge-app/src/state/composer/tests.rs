@@ -668,29 +668,32 @@ fn picking_a_model_asks_the_daemon_once(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn picking_a_harness_asks_the_daemon_once(cx: &mut TestAppContext) {
+fn picking_another_harness_s_model_moves_the_task_there_once(cx: &mut TestAppContext) {
     let fake = FakeDaemon::start(|request| match request["type"].as_str() {
-        Some("set_harness") => done(),
+        Some("set_harness" | "set_model") => done(),
         _ => refused("unsupported", "not in this test"),
     });
     let (composer, _runtime) = connected(&fake, cx);
     let task = composer.read_with(cx, |composer, _| composer.task().clone());
 
-    composer.update(cx, |composer, cx| {
-        // What the Task already runs on: nothing to ask.
-        composer.set_harness(Harness::ClaudeCode, cx);
-        composer.set_harness(Harness::Codex, cx);
-        composer.set_harness(Harness::Codex, cx);
+    task.update(cx, |task, cx| {
+        task.move_to(Harness::Codex, Some("gpt-6".to_owned()), None, cx);
+        // A second pick while the first is on its way: nothing more to ask.
+        task.move_to(Harness::Codex, Some("gpt-6".to_owned()), None, cx);
     });
-    task.read_with(cx, |task, _| assert!(task.is_changing_harness()));
+    task.read_with(cx, |task, _| assert!(task.is_changing_model()));
     wait_until(cx, |cx| {
-        task.read_with(cx, |task, _| !task.is_changing_harness())
+        task.read_with(cx, |task, _| !task.is_changing_model())
     });
 
     task.read_with(cx, |task, _| assert_eq!(task.error(), None));
     assert_eq!(
         fake.requests("set_harness"),
         [json!({"type": "set_harness", "task": TASK, "harness": "codex"})]
+    );
+    assert_eq!(
+        fake.requests("set_model"),
+        [json!({"type": "set_model", "task": TASK, "model": "gpt-6"})]
     );
 }
 
@@ -700,9 +703,9 @@ fn a_harness_the_daemon_refuses_says_why(cx: &mut TestAppContext) {
     let (composer, _runtime) = connected(&fake, cx);
     let task = composer.read_with(cx, |composer, _| composer.task().clone());
 
-    composer.update(cx, |composer, cx| composer.set_harness(Harness::Codex, cx));
+    task.update(cx, |task, cx| task.move_to(Harness::Codex, None, None, cx));
     wait_until(cx, |cx| {
-        task.read_with(cx, |task, _| !task.is_changing_harness())
+        task.read_with(cx, |task, _| !task.is_changing_model())
     });
 
     task.read_with(cx, |task, _| {

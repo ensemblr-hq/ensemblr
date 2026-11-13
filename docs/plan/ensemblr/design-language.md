@@ -537,8 +537,8 @@ never hidden (ADR 0116). All labels go through the strings module (ADR 0115).
 Top first; Escape closes the first open one and stops: (1) composer autocomplete (`@`, `/`, `#`) via
 `capture_action`; (2) a menu or popover; (3) the palette or shortcut reference; (4) a dialog (as
 Cancel); (5) a board drag (the card goes back); (6) a find bar in the timeline, diff or terminal;
-(7) Settings, back to the previous view. With nothing open it does nothing: it never clears the
-composer or stops an agent. A focused terminal gets Escape itself unless a layer above it is open.
+(7) Settings, back to the previous view; (8) History's ticked rows, which it unticks. With nothing
+open it does nothing: it never clears the composer or stops an agent. A focused terminal gets Escape itself unless a layer above it is open.
 
 ---
 

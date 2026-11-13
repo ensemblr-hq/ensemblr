@@ -1,7 +1,11 @@
 //! Archived Workspaces, with Restore and Delete (phase 7 Q5, Builder A): a
 //! virtualized list, newest first, each row the Workspace's name, its
 //! Project and branch, and what it had changed. The rows are worked out
-//! when the summaries' revision changes, never in `render`.
+//! when the summaries' revision changes, never in `render`. Each row has a
+//! box to tick it, and the bar over them deletes the ticked ones at once.
+
+mod bar;
+mod selection;
 
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -14,11 +18,14 @@ use ensemblr_ui::parts::Dense as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Context, Entity, FontFeatures, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, UniformListScrollHandle,
-    Window, div, px, uniform_list,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, UniformListScrollHandle, WeakEntity, Window, div, px, uniform_list,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::checkbox::Checkbox;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
+
+use self::selection::Selection;
 
 use crate::command::menus::{Entry, entries};
 use crate::command::{Availability, CommandId, Ctx, MenuPlace, availability, handlers};
@@ -100,6 +107,8 @@ pub(crate) struct HistoryView {
     made_for: Option<MadeFor>,
     /// The Workspaces being restored or deleted when it last drew.
     busy: BTreeMap<WorkspaceId, Busy>,
+    /// The rows ticked for Delete N…; only rows shown and not busy.
+    selection: Selection,
     scroll: UniformListScrollHandle,
     _subscription: Subscription,
 }
@@ -117,19 +126,32 @@ impl HistoryView {
             rows,
             made_for: Some(made_for),
             busy,
+            selection: Selection::default(),
             scroll: UniformListScrollHandle::new(),
             _subscription: subscription,
         }
     }
 
     /// Works the rows out again if the summaries or the connection changed,
-    /// and draws again when a Workspace starts or stops being busy.
+    /// draws again when a Workspace starts or stops being busy, and lets go
+    /// of the ticks on rows that went or turned busy.
     fn refresh(&mut self, cx: &mut Context<'_, Self>) {
         let busy = self.app.read(cx).busy_workspaces();
         if busy != self.busy {
             self.busy = busy;
             cx.notify();
         }
+        self.remake_rows(cx);
+        let pruned = self.selection.pruned(&self.tickable());
+        if pruned != self.selection {
+            self.selection = pruned;
+            cx.notify();
+        }
+    }
+
+    /// The rows again, if what they were made for changed. A History
+    /// narrowed to another Project starts with nothing ticked.
+    fn remake_rows(&mut self, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
         let made_for = made_for(app);
         if self.made_for == Some(made_for) {
@@ -138,11 +160,59 @@ impl HistoryView {
         let context_changed = self.made_for.is_none_or(|(_, connection, project)| {
             (connection, project) != (made_for.1, made_for.2)
         });
+        if self
+            .made_for
+            .is_some_and(|(_, _, project)| project != made_for.2)
+        {
+            self.selection = Selection::default();
+        }
         self.made_for = Some(made_for);
         let rows = rows(app.store(), made_for.2);
         if *self.rows != *rows || context_changed {
             self.rows = Rc::from(rows);
             cx.notify();
+        }
+    }
+
+    /// The rows that can be ticked: those not being restored or deleted.
+    fn tickable(&self) -> Vec<WorkspaceId> {
+        self.rows
+            .iter()
+            .map(|row| row.id)
+            .filter(|id| !self.busy.contains_key(id))
+            .collect()
+    }
+
+    /// Ticks `workspace`'s row, or unticks it.
+    fn toggle(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
+        self.selection = self.selection.toggled(workspace);
+        cx.notify();
+    }
+
+    /// The select-all box, clicked: every row, or none when every row was.
+    fn select_all_clicked(&mut self, cx: &mut Context<'_, Self>) {
+        self.selection = self.selection.select_all_clicked(&self.tickable());
+        cx.notify();
+    }
+
+    /// Unticks every row: after Delete N…, and on Escape.
+    pub(crate) fn clear_selection(&mut self, cx: &mut Context<'_, Self>) {
+        if !self.selection.is_empty() {
+            self.selection = Selection::default();
+            cx.notify();
+        }
+    }
+
+    /// Ticks the rows at `rows`, for the scenes.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn tick_rows(&mut self, rows: &[usize], cx: &mut Context<'_, Self>) {
+        let ids: Vec<WorkspaceId> = rows
+            .iter()
+            .filter_map(|at| self.rows.get(*at))
+            .map(|row| row.id)
+            .collect();
+        for id in ids {
+            self.toggle(id, cx);
         }
     }
 }
@@ -156,6 +226,10 @@ impl Render for HistoryView {
         // connection and the row's Workspace.
         let ctx = Ctx::of(self.app.read(cx), &SavedLayout::default(), true, cx);
         let app = self.app.clone();
+        let view = cx.entity().downgrade();
+        let selection = Rc::new(self.selection.clone());
+        let tickable = self.tickable();
+        let bar = bar::bar(&selection, &tickable, &ctx, &app, &view, cx);
         let count = rows.len();
         let muted = cx.theme().muted_foreground;
         // Laid out as a Settings page is, so the two share a left edge: the
@@ -217,15 +291,14 @@ impl Render for HistoryView {
                     )
                 })
                 .when(count > 0, |column| {
-                    column.child(
+                    column.child(bar).child(
                         uniform_list("history", count, move |range, _, cx| {
-                            let start = range.start;
                             rows.get(range)
                                 .unwrap_or_default()
                                 .iter()
-                                .enumerate()
-                                .map(|(offset, row)| {
-                                    history_row(start + offset, row, &ctx, &app, cx)
+                                .map(|row| {
+                                    let ticked = selection.contains(row.id);
+                                    history_row(row, ticked, &ctx, &app, &view, cx)
                                 })
                                 .collect()
                         })
@@ -273,15 +346,16 @@ fn subtitle(app: &Entity<AppState>, count: usize, cx: &App) -> impl IntoElement 
     }
 }
 
-/// One archived Workspace: its name over its Project and branch, what it
-/// had changed, and its actions from the command table, under a hairline
-/// inset to the words, the whole row filled under the pointer. The first
-/// row's hairline is there but clear, so every row is the same height.
+/// One archived Workspace: its box, its name over its Project and branch,
+/// what it had changed, and its actions from the command table, under a
+/// hairline inset to the words, the whole row filled under the pointer and
+/// while ticked. The first row's hairline sets the rows off from the bar.
 fn history_row(
-    index: usize,
     row: &Row,
+    ticked: bool,
     ctx: &Ctx,
     app: &Entity<AppState>,
+    view: &WeakEntity<HistoryView>,
     cx: &App,
 ) -> impl IntoElement + use<> {
     let card = ensemblr_ui::space::CARD;
@@ -289,20 +363,95 @@ fn history_row(
         .flex_none()
         .h(px(RULE))
         .mx(px(card))
-        .when(index > 0, |rule| rule.bg(cx.theme().border));
+        .bg(cx.theme().border);
     v_flex()
         .w_full()
         .child(rule)
-        .child(row_body(row, ctx, app, cx))
+        .child(row_body(row, ticked, ctx, app, view, cx))
 }
 
-/// [`history_row`]'s content, below its hairline.
-fn row_body(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl IntoElement + use<> {
-    let muted = ensemblr_ui::ink::meta(cx);
+/// [`history_row`]'s content, below its hairline. A click anywhere but on
+/// its actions ticks it, as its box does; a row being restored or deleted
+/// can't be ticked.
+fn row_body(
+    row: &Row,
+    ticked: bool,
+    ctx: &Ctx,
+    app: &Entity<AppState>,
+    view: &WeakEntity<HistoryView>,
+    cx: &App,
+) -> impl IntoElement + use<> {
     let group = SharedString::from(format!("history-row-{}", row.id));
-    // Being restored or deleted: a spinner and what runs, in place of where
-    // it came from; its actions wait (`command::busy`).
     let busy = ctx.busy.get(&row.id).copied();
+    let id = row.id;
+    let toggle = {
+        let view = view.clone();
+        move |cx: &mut App| {
+            if let Some(view) = view.upgrade() {
+                view.update(cx, |view, cx| view.toggle(id, cx));
+            }
+        }
+    };
+    let tick = {
+        let toggle = toggle.clone();
+        Checkbox::new(SharedString::from(format!("history-tick-{id}")))
+            .debug_selector(move || format!("history-tick-{id}"))
+            .checked(ticked)
+            .disabled(busy.is_some())
+            .accessibility_label(row.name.clone())
+            .on_click(move |_, _, cx| {
+                // The row under the box would tick it back.
+                cx.stop_propagation();
+                toggle(cx);
+            })
+    };
+    let (fill, hover) = match (ticked, busy) {
+        (true, _) => (Some(Fill::Selected), Fill::SelectedHover),
+        // Nothing to tick: the quiet fill that only says where the pointer is.
+        (false, Some(_)) => (None, Fill::Quiet),
+        (false, None) => (None, Fill::Hover),
+    };
+    h_flex()
+        .id(group.clone())
+        .debug_selector(move || format!("history-row-{id}"))
+        .group(group.clone())
+        .w_full()
+        .h(px(ROW))
+        .px(px(ensemblr_ui::space::CARD))
+        .gap_4()
+        .rounded_md()
+        .when_some(fill, |row, fill| row.bg(fill.color(cx)))
+        .hover(|row| row.bg(hover.color(cx)))
+        .when(busy.is_none(), |row| {
+            row.on_click(move |_, _, cx| toggle(cx))
+        })
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_2()
+                .child(tick)
+                .child(identity(row, busy, cx)),
+        )
+        .child(actions(row.id, &group, ctx, app, cx))
+        .child(
+            div()
+                .w(px(CHANGES_WIDTH))
+                .flex_none()
+                .text_right()
+                .text_small()
+                .text_color(ensemblr_ui::ink::meta(cx))
+                .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
+                // Nothing when the count isn't known: a lone dash reads as
+                // a value.
+                .children(row.changes.clone()),
+        )
+}
+
+/// A row's name over its Project and branch; while it is restored or
+/// deleted, a spinner and what runs in place of where it came from.
+fn identity(row: &Row, busy: Option<Busy>, cx: &App) -> impl IntoElement + use<> {
+    let muted = ensemblr_ui::ink::meta(cx);
     let work = busy.map(|busy| {
         h_flex()
             .min_w_0()
@@ -310,74 +459,67 @@ fn row_body(row: &Row, ctx: &Ctx, app: &Entity<AppState>, cx: &App) -> impl Into
             .child(crate::ui::status_mark::busy_glyph(cx))
             .children(crate::ui::status_mark::work_line(Standing::Busy(busy), cx))
     });
-    h_flex()
-        .group(group.clone())
-        .w_full()
-        .h(px(ROW))
-        .px(px(ensemblr_ui::space::CARD))
-        .gap_4()
-        .rounded_md()
-        .hover(|row| row.bg(Fill::Quiet.color(cx)))
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .child(
-                    div()
-                        .truncate()
-                        .text_body()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(row.name.clone()),
-                )
-                .children(work)
-                .when(busy.is_none(), |column| {
-                    column.child(
-                        h_flex()
-                            .min_w_0()
-                            .gap_2()
-                            .text_small()
-                            .text_color(muted)
-                            .when_some(row.project.clone(), |line, project| {
-                                line.child(div().flex_none().child(project))
-                                    .child(div().flex_none().child("·"))
-                            })
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .font_family(cx.theme().mono_font_family.clone())
-                                    .child(row.branch.clone()),
-                            ),
-                    )
-                }),
-        )
-        .child(
-            h_flex().flex_none().gap_1().children(
-                entries(MenuPlace::Archived)
-                    .into_iter()
-                    .filter_map(|entry| match entry {
-                        // Shown under the pointer or the keyboard, so the list
-                        // reads as names, not as a column of buttons.
-                        Entry::Command(id) => Some(crate::ui::reveal::Reveal::new(
-                            SharedString::from(format!("history-{id:?}-{}", row.id)),
-                            group.clone(),
-                            action(id, row.id, ctx, app, cx),
-                        )),
-                        _ => None,
-                    }),
-            ),
-        )
+    v_flex()
+        .flex_1()
+        .min_w_0()
         .child(
             div()
-                .w(px(CHANGES_WIDTH))
-                .flex_none()
-                .text_right()
-                .text_small()
-                .text_color(muted)
-                .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
-                // Nothing when the count isn't known: a lone dash reads as
-                // a value.
-                .children(row.changes.clone()),
+                .truncate()
+                .text_body()
+                .font_weight(FontWeight::MEDIUM)
+                .child(row.name.clone()),
+        )
+        .children(work)
+        .when(busy.is_none(), |column| {
+            column.child(
+                h_flex()
+                    .min_w_0()
+                    .gap_2()
+                    .text_small()
+                    .text_color(muted)
+                    .when_some(row.project.clone(), |line, project| {
+                        line.child(div().flex_none().child(project))
+                            .child(div().flex_none().child("·"))
+                    })
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .child(row.branch.clone()),
+                    ),
+            )
+        })
+}
+
+/// A row's actions from the command table, shown under the pointer or the
+/// keyboard so the list reads as names, not as a column of buttons; their
+/// box keeps a click from ticking the row too (`docs/gpui.md`, Clicks and
+/// drags), its waiting actions' included.
+fn actions(
+    workspace: WorkspaceId,
+    group: &SharedString,
+    ctx: &Ctx,
+    app: &Entity<AppState>,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    h_flex()
+        .id(SharedString::from(format!("history-actions-{workspace}")))
+        .debug_selector(move || format!("history-actions-{workspace}"))
+        .flex_none()
+        .gap_1()
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .children(
+            entries(MenuPlace::Archived)
+                .into_iter()
+                .filter_map(|entry| match entry {
+                    Entry::Command(id) => Some(crate::ui::reveal::Reveal::new(
+                        SharedString::from(format!("history-{id:?}-{workspace}")),
+                        group.clone(),
+                        action(id, workspace, ctx, app, cx),
+                    )),
+                    _ => None,
+                }),
         )
 }
 
@@ -414,55 +556,4 @@ fn action(
 }
 
 #[cfg(test)]
-mod tests {
-    use ensemblr_client::WorkspaceSummary;
-    use ensemblr_core::{Lifecycle, WorkspaceId};
-
-    use super::rows;
-    use crate::model::workspaces::Store;
-    use crate::model::workspaces::testing::{project_id, workspace, workspace_id};
-
-    #[test]
-    fn archived_workspaces_are_listed_newest_first_and_live_ones_not() {
-        let mut store = Store::default();
-        for (n, lifecycle) in [
-            (1, Lifecycle::Archived),
-            (2, Lifecycle::Live),
-            (3, Lifecycle::Archived),
-        ] {
-            store.workspaces.insert(
-                workspace_id(n),
-                WorkspaceSummary {
-                    lifecycle,
-                    ..workspace(n, 1, "fix-the-login-redirect")
-                },
-            );
-        }
-        let listed: Vec<WorkspaceId> = rows(&store, None).iter().map(|row| row.id).collect();
-        assert_eq!(listed, [workspace_id(3), workspace_id(1)]);
-        assert_eq!(rows(&Store::default(), None), Vec::new());
-    }
-
-    #[test]
-    fn a_project_s_archive_lists_its_workspaces_alone() {
-        let mut store = Store::default();
-        for (n, project) in [(1, 1), (2, 2), (3, 1)] {
-            store.workspaces.insert(
-                workspace_id(n),
-                WorkspaceSummary {
-                    lifecycle: Lifecycle::Archived,
-                    ..workspace(n, project, "fix-the-login-redirect")
-                },
-            );
-        }
-        let of = |project| -> Vec<WorkspaceId> {
-            rows(&store, Some(project_id(project)))
-                .iter()
-                .map(|row| row.id)
-                .collect()
-        };
-        assert_eq!(of(1), [workspace_id(3), workspace_id(1)]);
-        assert_eq!(of(2), [workspace_id(2)]);
-        assert_eq!(of(3), Vec::<WorkspaceId>::new());
-    }
-}
+mod tests;

@@ -65,7 +65,7 @@ enum Scene {
     /// Composer.
     Unmapped,
     /// A new Task on a Machine with two Accounts: the Account chip beside
-    /// the Harness chip, until the first message (ADR 0097).
+    /// the model control, until the first message (ADR 0097).
     NewTaskAccount,
     /// A message with files from the personal Account about to reach the
     /// work Account's server: the strip above the Composer.

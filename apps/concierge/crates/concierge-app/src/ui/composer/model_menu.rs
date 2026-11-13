@@ -1,9 +1,9 @@
 //! The composer's model control and the picker it opens, both shared with
 //! Ensemblr (`ensemblr_ui::model_trigger`, `ensemblr_ui::model_picker`,
-//! ADR 0144): the Harness's mark once the Harness is settled, then the
-//! model and its level; in the picker, Favorites and each installed
-//! Harness, the levels beside the list, and the Task's Access level and
-//! Approval mode in the footer.
+//! ADR 0144): the Harness's mark, then the model and its level; in the
+//! picker, Favorites and each installed Harness, the levels beside the
+//! list, and the Task's Access level and Approval mode in the footer.
+//! Picking another Harness's model moves the Task there (ADR 0179).
 
 use std::rc::Rc;
 
@@ -29,12 +29,8 @@ use crate::ui::task_view::reach::approval_brief;
 
 impl Composer {
     /// The model and thinking level the Task runs on, after its Harness's
-    /// mark when `mark`, in the popover that opens the picker.
-    pub(super) fn model_control(
-        &self,
-        mark_shown: bool,
-        cx: &Context<'_, Self>,
-    ) -> impl IntoElement {
+    /// mark, in the popover that opens the picker.
+    pub(super) fn model_control(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         let task = self.task.read(cx);
         let models = &task.options().models;
         let current = task.info().and_then(|info| info.model.as_deref());
@@ -42,7 +38,7 @@ impl Composer {
         let empty = models.is_empty();
         let trigger = model_trigger(
             "model",
-            mark_shown.then(|| mark(task.harness())),
+            Some(mark(task.harness())),
             picker_label(models, current, level),
         )
         .loading(task.is_changing_model())

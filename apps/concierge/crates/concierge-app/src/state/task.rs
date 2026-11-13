@@ -627,11 +627,6 @@ impl TaskModel {
         self.changing_model
     }
 
-    /// Whether a change of Harness is on its way.
-    pub(crate) const fn is_changing_harness(&self) -> bool {
-        self.changing_harness
-    }
-
     /// Whether a change of the Task's Account is on its way.
     pub(crate) const fn is_changing_account(&self) -> bool {
         self.changing_account

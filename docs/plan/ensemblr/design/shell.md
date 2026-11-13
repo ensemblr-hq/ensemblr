@@ -94,6 +94,16 @@ on one right edge, then Restore and Delete…, which come from the command
 table's archived-row place and run on their row's Workspace. Delete asks
 first, and only its dialog's button is red.
 
+Each row starts with a box. A click on the box or anywhere on the row
+outside its buttons ticks it, and a row being restored or deleted can't be
+ticked. A bar between the title and the first row holds Select all, which
+reads "3 selected" once rows are ticked, and Delete 3… at the rows' right
+edge. Delete 3… is the one red label at rest, since it appears once and not
+on every row. It asks once: one Workspace gets its row's dialog, more get
+"Delete 3 Workspaces?". A tick drops when its row is restored, deleted or
+turns busy. Narrowing History to another Project, or Escape, unticks every
+row.
+
 Both views work out their words when the summaries' revision or the
 selection changes, never in `render`.
 
@@ -104,7 +114,7 @@ The shell's own commands, all in the command table:
 | Key | Command | What it does |
 | --- | --- | --- |
 | F6 / ⇧F6 | Next region, Previous region | Moves the keyboard round the shown regions: sidebar, centre, right panel, dock. Each region gets back what had the keyboard there last. |
-| Escape | Dismiss | Closes the title band's menu, then a dialog. With nothing open it does nothing. Menus, fields and the Board's drag close their own first. |
+| Escape | Dismiss | Closes the title band's menu, then a dialog. With nothing open it unticks History's rows when History shows, and otherwise does nothing. Menus, fields and the Board's drag close their own first. |
 | ⌘B / Ctrl+B | Toggle sidebar | |
 | ⌥⌘B | Toggle right panel | Disabled until phase 10. |
 | ⌃\` | Toggle dock | Disabled until phase 9. |

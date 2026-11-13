@@ -260,6 +260,28 @@ pub(crate) const NOTHING_ARCHIVED: &str = "Nothing archived yet";
 pub(crate) const NOTHING_ARCHIVED_LINE: &str =
     "An archived Workspace keeps its branch and its work, and comes back from here.";
 
+/// The box over History's rows, with none ticked.
+pub(crate) const SELECT_ALL: &str = "Select all";
+
+/// The same box once some are ticked.
+pub(crate) fn selected(count: usize) -> String {
+    format!("{count} selected")
+}
+
+/// The button that deletes the ticked Workspaces, after asking.
+pub(crate) fn delete_selected(count: usize) -> String {
+    format!("Delete {count}…")
+}
+
+/// Its dialog's title, for more than one; one alone asks as its row's
+/// Delete… does.
+pub(crate) fn delete_many_title(count: usize) -> String {
+    format!("Delete {count} Workspaces?")
+}
+/// Its body.
+pub(crate) const DELETE_MANY_BODY: &str =
+    "Their archived work, their worktrees and the branches they made go for good.";
+
 #[cfg(test)]
 mod tests {
     use super::{STOP_OLD_DAEMON, changes};
