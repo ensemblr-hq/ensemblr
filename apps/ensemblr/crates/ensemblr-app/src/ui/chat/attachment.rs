@@ -7,7 +7,8 @@
 //! issue opens in the Linear view through the account of its organization,
 //! or in the browser when no account here reaches it; a GitHub issue or a
 //! pull request opens in the browser. A Session's brings its tab to the
-//! front, while it is open.
+//! front, while it is open. A link in a chat's text that names a file opens
+//! it in a preview tab the same way ([`on_link`]).
 
 use std::path::{Path, PathBuf};
 
@@ -15,7 +16,8 @@ use ensemblr_client::FileRef;
 use ensemblr_client::SessionState;
 use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::{RepoPath, SessionId, WorkspaceId};
-use gpui::{AnyWindowHandle, App, Entity};
+use ensemblr_ui::markdown::{self, LinkTarget};
+use gpui::{AnyWindowHandle, App, ClickEvent, Entity, SharedString, Window};
 
 use crate::model::View;
 use crate::state::app::AppState;
@@ -190,9 +192,41 @@ fn absolute(
 /// Opens the file at `path` of `workspace` in a preview tab of `window`'s
 /// Main window, or brings its tab to the front.
 pub(crate) fn open(workspace: WorkspaceId, path: &Path, window: AnyWindowHandle, cx: &mut App) {
-    let Some(preview) = preview_of(workspace, path) else {
-        return;
-    };
+    if let Some(preview) = preview_of(workspace, path) {
+        show(preview, window, cx);
+    }
+}
+
+/// What a click on a link in an answer of `workspace`'s does: an address
+/// with a scheme opens in the system, and a file in a preview tab, its path
+/// as the agent wrote it for the daemon to resolve from the worktree
+/// (`FileRef::External`). gpui-base's own default hands every link to the
+/// system, which can't open a path.
+pub(crate) fn on_link(
+    workspace: Option<WorkspaceId>,
+) -> impl Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync + 'static {
+    move |url, event, window, cx| {
+        if !markdown::opens_link(event) {
+            return;
+        }
+        match (markdown::link_target(url), workspace) {
+            (LinkTarget::Address, _) => cx.open_url(url),
+            (LinkTarget::File(path) | LinkTarget::Relative(path), Some(workspace)) => {
+                let file = FileRef::External { path };
+                show(
+                    Preview::File { workspace, file },
+                    window.window_handle(),
+                    cx,
+                );
+            }
+            (LinkTarget::File(_) | LinkTarget::Relative(_) | LinkTarget::Unknown, _) => {}
+        }
+    }
+}
+
+/// Opens `preview` in a tab of `window`'s Main window, or brings its tab
+/// to the front.
+pub(crate) fn show(preview: Preview, window: AnyWindowHandle, cx: &mut App) {
     // Deferred: a click's window is out of reach until its handler returns.
     cx.defer(move |cx| {
         if let Some(review) = review_of(window, cx) {

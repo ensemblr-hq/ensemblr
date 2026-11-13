@@ -28,6 +28,7 @@ use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::lines::{Source, prompt_file, token_ranges};
 use crate::state::chat::timeline::SessionTimeline;
 use crate::ui::agent::files::RestorePoint;
+use crate::ui::chat::attachment;
 
 /// The parts of a row's text in the timeline's cache.
 const MAIN: u32 = 0;
@@ -54,6 +55,7 @@ fn draw(
     cx: &mut App,
 ) -> AnyElement {
     let source = Source::of(id);
+    let workspace = row::workspace(timeline.read(cx), cx);
     if let (Some(Source::Live(index)), TextPart::Streaming) = (source, part) {
         let view = timeline
             .read(cx)
@@ -63,6 +65,7 @@ fn draw(
         return match view {
             Some(view) => TextView::new(&view)
                 .plugin(timeline.read(cx).answers())
+                .on_link_click(attachment::on_link(workspace))
                 .into_any_element(),
             None => div().child(text.clone()).into_any_element(),
         };
@@ -85,7 +88,9 @@ fn draw(
     if part == TextPart::Answer && timeline.read(cx).is_parsing(seq, slot) {
         return parsing(seq, cx);
     }
-    let view = TextView::new(&state).selectable(true);
+    let view = TextView::new(&state)
+        .selectable(true)
+        .on_link_click(attachment::on_link(workspace));
     let view = match part {
         TextPart::Prompt => view
             .style(verbatim_style(cx))

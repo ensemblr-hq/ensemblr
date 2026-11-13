@@ -1,7 +1,7 @@
 //! Where a link in an answer goes when it is clicked. An address with a
-//! scheme goes to the system's URL handler as before; a file on this
-//! computer goes to the app's own Open. A bare path must never reach the
-//! URL handler: it can't parse one, and macOS answers with error -50.
+//! scheme goes to the system's URL handler as before; a file goes to the
+//! app's own Open or preview. A bare path must never reach the URL handler:
+//! it can't parse one, and macOS answers with error -50.
 
 use std::path::PathBuf;
 
@@ -16,11 +16,17 @@ pub enum LinkTarget {
     Address,
     /// A file on this computer, by its absolute path.
     File(PathBuf),
-    /// Neither, such as a path relative to a folder the click doesn't know.
+    /// A path from a folder the click has to know, as written: relative,
+    /// such as from the agent's working directory, or `~/`.
+    Relative(PathBuf),
+    /// Nothing to open, such as an anchor within the text.
     Unknown,
 }
 
-/// What `url`, a link's address as an answer wrote it, points at.
+/// What `url`, a link's address as an answer wrote it, points at. A file's
+/// path is percent-decoded and loses an anchor (`#L10`), a query, and a
+/// line and column after it (`src/main.rs:42:7`), which no file opener
+/// takes.
 #[must_use]
 pub fn link_target(url: &str) -> LinkTarget {
     let url = url.trim();
@@ -30,15 +36,18 @@ pub fn link_target(url: &str) -> LinkTarget {
         .and_then(|_| url.get(FILE.len()..))
     {
         // `file:///path` or `file://localhost/path`: no other host is here.
-        return absolute(rest.strip_prefix("localhost").unwrap_or(rest));
-    }
-    if url.starts_with('/') {
-        return absolute(url);
+        return match path_of(rest.strip_prefix("localhost").unwrap_or(rest)) {
+            Some(path) if path.starts_with('/') => LinkTarget::File(path.into()),
+            _ => LinkTarget::Unknown,
+        };
     }
     if has_scheme(url) {
-        LinkTarget::Address
-    } else {
-        LinkTarget::Unknown
+        return LinkTarget::Address;
+    }
+    match path_of(url) {
+        Some(path) if path.starts_with('/') => LinkTarget::File(path.into()),
+        Some(path) => LinkTarget::Relative(path.into()),
+        None => LinkTarget::Unknown,
     }
 }
 
@@ -58,20 +67,32 @@ pub fn opens_link(event: &ClickEvent) -> bool {
 /// The scheme of a file address, lowercase.
 const FILE: &str = "file://";
 
-/// The file at `path`, percent-decoded, when it is absolute.
-fn absolute(path: &str) -> LinkTarget {
-    let decoded = percent_decode_str(path).decode_utf8_lossy();
-    if decoded.starts_with('/') {
-        LinkTarget::File(PathBuf::from(decoded.into_owned()))
-    } else {
-        LinkTarget::Unknown
-    }
+/// The file `link` names: before its anchor or query, percent-decoded,
+/// without a line and column after it; `None` when nothing is left.
+fn path_of(link: &str) -> Option<String> {
+    let link = link.split(['#', '?']).next().unwrap_or_default();
+    let decoded = percent_decode_str(link).decode_utf8_lossy();
+    let path = without_line(&decoded);
+    (!path.is_empty()).then(|| path.to_owned())
+}
+
+/// `path` without one or two `:digits` at its end: a line, and a column.
+fn without_line(path: &str) -> &str {
+    let once = before_number(path).unwrap_or(path);
+    before_number(once).unwrap_or(once)
+}
+
+/// What comes before `path`'s last `:`, when only digits follow it.
+fn before_number(path: &str) -> Option<&str> {
+    let (before, after) = path.rsplit_once(':')?;
+    (!after.is_empty() && after.bytes().all(|byte| byte.is_ascii_digit())).then_some(before)
 }
 
 /// Whether `url` starts with a URL scheme: a letter, then letters, digits,
-/// `+`, `-` or `.`, then `:`.
+/// `+`, `-` or `.`, then `:` and something other than a line number, which
+/// would make `main.rs:42` a scheme.
 fn has_scheme(url: &str) -> bool {
-    let Some((scheme, _)) = url.split_once(':') else {
+    let Some((scheme, rest)) = url.split_once(':') else {
         return false;
     };
     let mut chars = scheme.chars();
@@ -79,6 +100,9 @@ fn has_scheme(url: &str) -> bool {
         .next()
         .is_some_and(|first| first.is_ascii_alphabetic())
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+        && !rest
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || byte == b':')
 }
 
 #[cfg(test)]
@@ -87,6 +111,10 @@ mod tests {
 
     fn file(path: &str) -> LinkTarget {
         LinkTarget::File(PathBuf::from(path))
+    }
+
+    fn relative(path: &str) -> LinkTarget {
+        LinkTarget::Relative(PathBuf::from(path))
     }
 
     #[test]
@@ -123,9 +151,22 @@ mod tests {
     }
 
     #[test]
-    fn a_relative_path_is_unknown() {
-        for url in ["report.md", "./out/report.md", "../x", "", "1x:y"] {
+    fn a_relative_path_is_relative_and_an_anchor_alone_is_nothing() {
+        assert_eq!(link_target("report.md"), relative("report.md"));
+        assert_eq!(link_target("./out/report.md"), relative("./out/report.md"));
+        assert_eq!(link_target("~/notes.md"), relative("~/notes.md"));
+        for url in ["", "#install", "?x"] {
             assert_eq!(link_target(url), LinkTarget::Unknown, "{url}");
         }
+    }
+
+    #[test]
+    fn a_files_anchor_query_line_and_column_are_dropped() {
+        assert_eq!(link_target("src/main.rs#L42"), relative("src/main.rs"));
+        assert_eq!(link_target("main.rs:42"), relative("main.rs"));
+        assert_eq!(link_target("src/main.rs:42:7"), relative("src/main.rs"));
+        assert_eq!(link_target("/w/src/lib.rs:9"), file("/w/src/lib.rs"));
+        assert_eq!(link_target("file:///w/a.md#top"), file("/w/a.md"));
+        assert_eq!(link_target("notes.md?raw"), relative("notes.md"));
     }
 }

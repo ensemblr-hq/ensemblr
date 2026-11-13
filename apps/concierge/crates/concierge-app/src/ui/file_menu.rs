@@ -118,7 +118,7 @@ pub(crate) fn on_link(
                     open_file(&path, &app, window, cx);
                 }
             }
-            LinkTarget::Unknown => {}
+            LinkTarget::Relative(_) | LinkTarget::Unknown => {}
         }
     }
 }

@@ -19,6 +19,12 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-13 · A file link in an answer opens in a preview tab (TSC-312)
+- **Decision:** A click on a link in a chat's text that names a file opens it in a preview tab, its path passed as the agent wrote it (`FileRef::External`). The daemon resolves a relative or `~/` path from the worktree and badges a file outside it. The path loses an anchor (`#L42`), a query, and a line and column after it (`main.rs:42:7`), since the preview has no line to jump to. An address with a scheme still opens in the system. Before, every link went to the system, which can't open a bare path.
+- **Why:** the user asked for a file link to open "in preview". The daemon already resolves agent-written paths for the preview, so the app adds no path rules of its own. `name.rs:42` used to read as a URL scheme. A scheme followed only by digits now counts as a line number, so a `tel:` link of digits alone is read as a file.
+- **How to undo:** `on_link` in `ensemblr-app`'s `ui::chat::attachment` and its two calls in `ui::chat::timeline::text`; the path rules in `ensemblr-ui`'s `markdown::target`. A few minutes. Jumping to the line needs a line on `Preview::File`, about an hour.
+- **ADR:** none.
+
 ### 2026-11-13 · Agents hides closed Sessions until its toggle shows them (TSC-312)
 - **Decision:** While the Agents tab shows, the tab strip's end holds an eye toggle like Changes' grouping. It starts off, so closed Sessions are hidden; selected, they show. It is kept per Workspace in memory while the app runs, as Changes keeps its grouping. A tab whose agents are all closed and hidden says "No open agents. Closed ones are hidden."
 - **Why:** the user asked for the toggle, on by default, in the strip's tool area, and didn't say whether it survives a restart. Changes' grouping toggle is the nearest control and isn't saved, so this one matches it.
