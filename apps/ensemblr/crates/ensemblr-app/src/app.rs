@@ -455,7 +455,6 @@ mod tests {
     fn each_channel_reads_only_its_log_filter() {
         let cases = [
             (Channel::Release, "ENSEMBLR_LOG"),
-            (Channel::Canary, "ENSEMBLR_CANARY_LOG"),
             (Channel::Dev, "ENSEMBLR_NEXT_LOG"),
         ];
         for (channel, expected) in cases {

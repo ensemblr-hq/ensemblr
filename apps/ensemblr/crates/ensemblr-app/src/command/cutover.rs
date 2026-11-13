@@ -124,15 +124,5 @@ mod tests {
             availability_for(Product::development(), connected),
             Availability::Disabled(DisabledReason::WrongChannel)
         );
-        assert_eq!(
-            availability_for(
-                Product {
-                    channel: Channel::Canary,
-                    update_policy: UpdatePolicy::Developer,
-                },
-                connected,
-            ),
-            Availability::Disabled(DisabledReason::WrongChannel)
-        );
     }
 }

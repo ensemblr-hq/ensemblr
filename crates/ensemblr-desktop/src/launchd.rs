@@ -341,11 +341,6 @@ mod tests {
                 "dev.soldunov.ensemblr.daemon.plist",
             ),
             (
-                "dev.soldunov.ensemblr-canary",
-                "dev.soldunov.ensemblr-canary.daemon",
-                "dev.soldunov.ensemblr-canary.daemon.plist",
-            ),
-            (
                 "dev.soldunov.ensemblr-next",
                 "dev.soldunov.ensemblr-next.daemon",
                 "dev.soldunov.ensemblr-next.daemon.plist",
@@ -360,7 +355,7 @@ mod tests {
 
     #[test]
     fn a_loaded_channel_agent_is_kickstarted() {
-        let (agent, registrations) = agent("dev.soldunov.ensemblr-canary", Status::Enabled);
+        let (agent, registrations) = agent("dev.soldunov.ensemblr-next", Status::Enabled);
 
         let (outcome, calls) = asked(&agent, Some(PROGRAM));
 
@@ -368,8 +363,8 @@ mod tests {
         assert_eq!(
             calls,
             [
-                "print gui/501/dev.soldunov.ensemblr-canary.daemon",
-                "kickstart gui/501/dev.soldunov.ensemblr-canary.daemon",
+                "print gui/501/dev.soldunov.ensemblr-next.daemon",
+                "kickstart gui/501/dev.soldunov.ensemblr-next.daemon",
             ]
         );
         assert_eq!(*registrations.borrow(), NONE);

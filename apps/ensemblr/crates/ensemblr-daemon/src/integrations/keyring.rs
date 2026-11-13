@@ -793,7 +793,6 @@ mod tests {
             update_policy: UpdatePolicy::Developer,
         };
         assert_eq!(service(product(Channel::Release)), "ensemblr");
-        assert_eq!(service(product(Channel::Canary)), "ensemblr-canary");
         assert_eq!(service(product(Channel::Dev)), "ensemblr-next");
     }
 }

@@ -338,7 +338,7 @@ mod tests {
     fn launchd_is_only_for_the_bundled_daemon_at_channel_defaults() {
         let home = Path::new("/Users/tester");
         let bundled = Path::new("/Applications/Ensemblr.app/Contents/MacOS/ensemblr-daemon");
-        for channel in [Channel::Release, Channel::Canary, Channel::Dev] {
+        for channel in [Channel::Release, Channel::Dev] {
             let product = Product {
                 channel,
                 update_policy: UpdatePolicy::Developer,

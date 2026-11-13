@@ -381,7 +381,7 @@ pub fn forbidden_resolved(
         home.join(".local/share/concierge"),
         home.join("Library/Application Support/Concierge"),
     ];
-    for other in [Channel::Release, Channel::Canary, Channel::Dev] {
+    for other in [Channel::Release, Channel::Dev] {
         if other == channel {
             continue;
         }
@@ -700,12 +700,6 @@ mod tests {
         let cases = [
             (Channel::Release, "Ensemblr", "ensemblr", "ENSEMBLR_ROOT"),
             (
-                Channel::Canary,
-                "Ensemblr-canary",
-                "ensemblr-canary",
-                "ENSEMBLR_CANARY_ROOT",
-            ),
-            (
                 Channel::Dev,
                 "Ensemblr-next",
                 "ensemblr-next",
@@ -718,7 +712,6 @@ mod tests {
                 ("XDG_RUNTIME_DIR", "/run"),
                 (own_root, "/owned"),
                 ("ENSEMBLR_ROOT", "/release-only"),
-                ("ENSEMBLR_CANARY_ROOT", "/canary-only"),
                 ("ENSEMBLR_NEXT_ROOT", "/dev-only"),
             ];
             let places = resolve(&env_for(channel, &vars), Platform::Linux, channel).unwrap();
@@ -736,9 +729,9 @@ mod tests {
     }
 
     #[test]
-    fn each_channel_refuses_the_other_two_channels() {
-        for channel in [Channel::Release, Channel::Canary, Channel::Dev] {
-            for other in [Channel::Release, Channel::Canary, Channel::Dev] {
+    fn each_channel_refuses_the_other_channel() {
+        for channel in [Channel::Release, Channel::Dev] {
+            for other in [Channel::Release, Channel::Dev] {
                 let places = Places::under(&Path::new("/h").join(other.spec().root_dir));
                 assert_eq!(
                     forbidden(&places, Path::new("/h"), channel).is_some(),
