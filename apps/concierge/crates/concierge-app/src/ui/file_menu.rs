@@ -11,11 +11,12 @@
 
 use std::path::{Path, PathBuf};
 
+use ensemblr_ui::markdown::{self, LinkTarget};
 use ensemblr_ui::menu::{Menu, Row};
 use gpui::assets::IconName as Lucide;
 use gpui::{
-    AnyElement, App, ClipboardItem, Entity, Global, IntoElement, MouseButton, ParentElement,
-    StatefulInteractiveElement, Styled, Window, div,
+    AnyElement, App, ClickEvent, ClipboardItem, Entity, Global, IntoElement, MouseButton,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled, WeakEntity, Window, div,
 };
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Icon, IconName};
@@ -96,6 +97,30 @@ where
 /// Opens the file at `path` as its menu's Open does.
 pub(crate) fn open_file(path: &Path, app: &Entity<AppState>, window: &Window, cx: &mut App) {
     run(FileItem::Open, path, app, window, cx);
+}
+
+/// What a click on a link in an answer does: an address with a scheme
+/// opens as before, and a file on this computer opens as its menu's Open
+/// does, never run. A relative path does nothing: the click doesn't know
+/// the folder it starts from.
+// shortcut: a relative path opens nothing, upgrade when the daemon resolves a link's file as it resolves a picture's.
+pub(crate) fn on_link(
+    app: Option<WeakEntity<AppState>>,
+) -> impl Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync + 'static {
+    move |url, event, window, cx| {
+        if !markdown::opens_link(event) {
+            return;
+        }
+        match markdown::link_target(url) {
+            LinkTarget::Address => cx.open_url(url),
+            LinkTarget::File(path) => {
+                if let Some(app) = app.as_ref().and_then(WeakEntity::upgrade) {
+                    open_file(&path, &app, window, cx);
+                }
+            }
+            LinkTarget::Unknown => {}
+        }
+    }
 }
 
 /// What a click on a file does, the `count`th of a run of clicks: Open,
@@ -329,6 +354,54 @@ mod tests {
         cx.update(|window, cx| {
             let _drawn = window.draw(cx);
         });
+    }
+
+    #[gpui::test]
+    fn a_link_to_a_file_opens_it_as_open_does_and_nothing_else_reaches_the_desktop(
+        cx: &mut TestAppContext,
+    ) {
+        use gpui::{
+            ClickEvent, KeyboardButton, KeyboardClickEvent, MouseClickEvent, MouseDownEvent,
+            MouseUpEvent,
+        };
+
+        cx.update(gpui_component::init);
+        let runtime = runtime::start().unwrap();
+        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+        let (_, cx) = cx.add_window_view(|_, _| gpui::EmptyView);
+        let link = super::on_link(Some(app.downgrade()));
+        let key = ClickEvent::Keyboard(KeyboardClickEvent {
+            button: KeyboardButton::Enter,
+            bounds: gpui::Bounds::default(),
+        });
+        let right = ClickEvent::Mouse(MouseClickEvent {
+            down: MouseDownEvent {
+                button: MouseButton::Right,
+                ..MouseDownEvent::default()
+            },
+            up: MouseUpEvent {
+                button: MouseButton::Right,
+                ..MouseUpEvent::default()
+            },
+        });
+
+        cx.update(|window, cx| {
+            // The path an answer wrote, spaces and all, as macOS refused it.
+            link(&"/s/Application Support/report.md".into(), &key, window, cx);
+            link(&"file:///s/notes%20v2.md".into(), &key, window, cx);
+            link(&"report.md".into(), &key, window, cx);
+            link(&"/s/other.md".into(), &right, window, cx);
+        });
+        cx.run_until_parked();
+
+        let asked = app.read_with(cx, |app, _| app.desktop_asked().to_vec());
+        assert_eq!(
+            asked,
+            [
+                Action::Open("/s/Application Support/report.md".into()),
+                Action::Open("/s/notes v2.md".into()),
+            ]
+        );
     }
 
     #[gpui::test]

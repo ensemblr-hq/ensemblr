@@ -24,7 +24,7 @@ use crate::model::timeline::Item;
 use crate::state::pictures;
 use crate::state::task::Refused;
 use crate::state::transcript::Shown;
-use crate::ui::file_menu::{FileTarget, MenuHost, file_element, open_file, with_menu};
+use crate::ui::file_menu::{FileTarget, MenuHost, file_element, on_link, open_file, with_menu};
 use crate::ui::markdown;
 use crate::ui::task_view::TaskView;
 use crate::ui::task_view::lines::prompts::{RETRY, TAKE_BACK, WITHOUT_UNMAPPED};
@@ -249,8 +249,11 @@ fn text(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::DrawText 
     Rc::new(
         move |id: &Id, part: TextPart, text: &SharedString, cx: &mut App| {
             let answers = view.upgrade().map(|view| answers(&view, cx));
+            let app = view
+                .upgrade()
+                .map(|view| view.read(cx).model().read(cx).app().downgrade());
             if part == TextPart::Streaming || id.key.as_ref() == PARTIAL {
-                let body = TextView::markdown(PARTIAL, text.clone());
+                let body = TextView::markdown(PARTIAL, text.clone()).on_link_click(on_link(app));
                 return match answers {
                     Some(answers) => body.plugin(answers),
                     None => body.plugin(markdown::Answer),
@@ -264,6 +267,7 @@ fn text(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::DrawText 
                     SharedString::from(format!("text-{}", id.key)),
                     text.clone(),
                 )
+                .on_link_click(on_link(app))
                 .into_any_element();
             };
             let messages = view.read(cx).messages.clone();
@@ -273,7 +277,9 @@ fn text(view: WeakEntity<TaskView>) -> ensemblr_ui::timeline::actions::DrawText 
                 Shown::Markdown
             };
             let state = messages.state(item, text, shown, cx);
-            let body = TextView::new(&state).selectable(true);
+            let body = TextView::new(&state)
+                .selectable(true)
+                .on_link_click(on_link(app));
             match part {
                 TextPart::Prompt => body
                     .style(verbatim_style(cx))

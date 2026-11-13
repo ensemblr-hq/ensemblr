@@ -497,6 +497,56 @@ fn messages_sent_during_a_turn_start_the_next_one_together() {
     );
 }
 
+/// The daemon's queue sends its next message once the turn's result
+/// arrives: that is at `agent_settled`, never at `agent_end`, while Pi may
+/// still stream, and Pi takes the message as a turn of its own.
+#[test]
+fn a_message_queued_in_the_daemon_starts_a_turn_pi_takes_once_the_last_ends() {
+    let mut translator = translator();
+    translator.user_message("one");
+    let user = |text: &str| json!({"type": "message_end", "message": {"role": "user", "content": text, "timestamp": 1}});
+
+    let streaming = events(
+        &mut translator,
+        &[
+            started(),
+            json!({"type": "agent_start"}),
+            user("one"),
+            json!({"type": "agent_end", "messages": []}),
+        ],
+    );
+    let settled = events(
+        &mut translator,
+        &[json!({"type": "agent_settled", "aborted": false})],
+    );
+    let queued = translator.user_message("queued");
+    let next = events(
+        &mut translator,
+        &[
+            json!({"id": "2", "type": "response", "command": "prompt", "success": true,
+                   "data": {"disposition": "started"}}),
+            json!({"type": "agent_start"}),
+            user("queued"),
+        ],
+    );
+
+    assert_eq!(
+        streaming.shape(),
+        [format!("init {MODEL}"), "replay one".to_owned()]
+    );
+    assert_eq!(settled.shape(), ["end failed=false"]);
+    assert!(
+        matches!(&queued[..], [Output::Send(prompt)]
+            if *prompt == json!({"id": "2", "type": "prompt", "message": "queued",
+                                 "streamingBehavior": "followUp"})),
+        "{queued:?}"
+    );
+    assert_eq!(
+        next.shape(),
+        [format!("init {MODEL}"), "replay queued".to_owned()]
+    );
+}
+
 #[test]
 fn a_command_an_extension_handled_is_a_whole_turn_and_a_run_it_asks_for_another() {
     let mut translator = translator();

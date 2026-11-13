@@ -11,8 +11,10 @@ use std::ops::Range;
 
 use ensemblr_client::{DirEntry, DirEntryKind};
 use ensemblr_core::RepoPath;
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::scrollbars;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
@@ -20,16 +22,19 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
     div, px, uniform_list,
 };
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 
 use super::{commands, menus, parts};
+use crate::command::CommandId;
 use crate::command::review::ReviewCommand;
 use crate::model::review::files::FileRow;
 use crate::state::review::ReviewState;
 use crate::strings::review::panel as words;
 use crate::ui::sidebar::menu::OpenMenu;
+use crate::ui::sidebar::nav::tip_with_keys;
 
 /// How far a level indents.
 const INDENT: f32 = 14.;
@@ -303,4 +308,19 @@ impl Render for FilesTab {
             })
             .children(self.menu.as_ref().map(OpenMenu::render))
     }
+}
+
+/// The tab strip's tool while All files shows: Go to file, the magnifier
+/// that opens Go to File as its command (⌘P) does.
+pub(crate) fn tools(tab: &Entity<FilesTab>, cx: &App) -> AnyElement {
+    let review = tab.read(cx).review.clone();
+    let command = ReviewCommand::SearchFiles;
+    Button::new("files-go-to-file")
+        .probe("files-go-to-file")
+        .ghost()
+        .dense()
+        .icon(IconName::Search)
+        .tip(tip_with_keys(words::GO_TO_FILE, CommandId::Review(command)))
+        .on_click(move |_, window, cx| commands::run(command, &review, window, cx))
+        .into_any_element()
 }

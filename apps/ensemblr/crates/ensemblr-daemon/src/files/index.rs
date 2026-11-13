@@ -3,9 +3,10 @@
 //! it too).
 //!
 //! The index is the worktree's files and folders git doesn't ignore,
-//! walked with `ignore` off the async runtime the first time a search asks
-//! for it, kept current from the watcher's batches while the Workspace is
-//! open ([`Indexes::changed`]; a rescan walks again), and dropped when it
+//! walked with `ignore` off the async runtime as the Workspace opens
+//! ([`warm`]) or the first time a search asks for it, kept current from
+//! the watcher's batches while the Workspace is open
+//! ([`Indexes::changed`]; a rescan walks again), and dropped when it
 //! closes ([`Indexes::forget`]). It holds at most [`CAP`] paths and says
 //! so ([`IndexState::Capped`]). A search ranks paths by Concierge's
 //! subsequence scorer (`concierge-daemon`'s `files/search.rs`, ported),
@@ -246,6 +247,15 @@ impl Index {
             inner.tree.search(query, limit),
             inner.tree.state(inner.walking),
         )
+    }
+}
+
+/// `workspace` opened: its index starts walking now, in the background,
+/// so the first search, Go to File's or the composer's `@`, finds it
+/// built. One it already has stays as the watcher keeps it.
+pub(crate) fn warm(shared: &Arc<Shared>, workspace: WorkspaceId) {
+    if let Ok(root) = crate::workspaces::live_worktree(shared, workspace) {
+        drop(shared.files.open(workspace, &root));
     }
 }
 

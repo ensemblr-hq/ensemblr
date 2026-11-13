@@ -145,6 +145,9 @@ pub(crate) struct PanelView {
     pub(crate) source: DiffSource,
     /// Flat or by folder.
     pub(crate) grouping: Grouping,
+    /// The Agents tab lists the Sessions closed lately too; off, it hides
+    /// them.
+    pub(crate) show_closed_agents: bool,
     /// The closed folders of the folder layout.
     pub(crate) collapsed: BTreeSet<RepoPath>,
     /// All files' tree.

@@ -44,6 +44,20 @@ pub(crate) fn kind_icon(kind: Kind) -> Icon {
     Icon::default().path(path)
 }
 
+/// The ink of delegation tree hue `hue` (`model::agents`'s `hue`): one of
+/// the theme's chart colours, which read on every surface in light and
+/// dark and stay apart for colour-blind eyes.
+pub(crate) fn tree_ink(hue: u8, cx: &App) -> gpui::Hsla {
+    let theme = cx.theme();
+    match hue % 5 {
+        0 => theme.chart_1,
+        1 => theme.chart_2,
+        2 => theme.chart_3,
+        3 => theme.chart_4,
+        _ => theme.chart_5,
+    }
+}
+
 /// The strip of the open tab of `tabs`, while it is a sub-agent's.
 pub(super) fn strip_of(
     app: &Entity<AppState>,

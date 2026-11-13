@@ -41,6 +41,14 @@ const CHANGES_TOOLS_WITH_CHIP: f32 = DENSE_CONTROL + TIGHT + 120. + INLINE;
 /// The room the Checks tab's tool keeps: Refresh and the strip's padding.
 const CHECKS_TOOLS: f32 = DENSE_CONTROL + INLINE;
 
+/// The room the All files tab's tool keeps: Go to file and the strip's
+/// padding.
+const FILES_TOOLS: f32 = DENSE_CONTROL + INLINE;
+
+/// The room the Agents tab's tool keeps: the closed agents' toggle and the
+/// strip's padding.
+const AGENTS_TOOLS: f32 = DENSE_CONTROL + INLINE;
+
 /// What follows a tab's label.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Trailing {
@@ -99,7 +107,8 @@ pub(crate) const fn tools_room(shown: PanelTab, chip: bool) -> f32 {
         PanelTab::Changes if chip => CHANGES_TOOLS_WITH_CHIP,
         PanelTab::Changes => CHANGES_TOOLS,
         PanelTab::Checks => CHECKS_TOOLS,
-        PanelTab::Agents | PanelTab::AllFiles => 0.,
+        PanelTab::Agents => AGENTS_TOOLS,
+        PanelTab::AllFiles => FILES_TOOLS,
     }
 }
 
@@ -193,8 +202,12 @@ mod tests {
     #[test]
     fn a_source_chip_takes_more_of_the_strip_than_the_source_menu() {
         assert!(tools_room(PanelTab::Changes, true) > tools_room(PanelTab::Changes, false));
-        assert!(tools_room(PanelTab::Checks, false) > tools_room(PanelTab::Agents, false));
-        assert!(tools_room(PanelTab::AllFiles, false).abs() < f32::EPSILON);
+        // Agents' one tool, the closed agents' toggle, keeps Refresh's room.
+        let agents = tools_room(PanelTab::Agents, false);
+        assert!((agents - tools_room(PanelTab::Checks, false)).abs() < f32::EPSILON);
+        // All files' one tool, Go to file, keeps Refresh's room.
+        let files = tools_room(PanelTab::AllFiles, false);
+        assert!((files - tools_room(PanelTab::Checks, false)).abs() < f32::EPSILON);
     }
 
     #[test]

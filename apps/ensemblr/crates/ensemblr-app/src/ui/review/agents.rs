@@ -7,7 +7,13 @@
 //! indents one step, with a guide line down the level's edge, so a Manager's
 //! Leaves read as its own. The row of the open chat tab takes the selected
 //! fill; a closed row is dimmed, says so where the last line would be, and
-//! reopens when clicked.
+//! reopens when clicked. Closed rows are hidden until the toggle at the tab
+//! strip's end (`tools`) shows them, a Workspace at a time, while the app
+//! runs, as Changes keeps its grouping.
+//!
+//! An Orchestrator's tree takes one hue (`model::agents`'s `hue`): its rows'
+//! icons and guide lines are drawn in it, the same hue its tabs take in the
+//! chat tab strip. The indent says the same, so the hue is never alone.
 //!
 //! A click opens the Session's chat tab, reopening a closed one first
 //! (`TabsModel::reopen`). The tab is a view of its own that follows the app's
@@ -16,6 +22,8 @@
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_ui::focus::Reach as _;
+use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -26,7 +34,8 @@ use gpui::{
     ParentElement as _, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Window, div, px,
 };
-use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{ActiveTheme as _, IconName, Selectable as _, h_flex, v_flex};
 
 use super::parts;
 use crate::model::agents::{self, AgentRow};
@@ -36,8 +45,9 @@ use crate::state::config::ConfigModel;
 use crate::state::prefs::Prefs;
 use crate::state::review::ReviewState;
 use crate::strings::review::agents as words;
+use crate::strings::review::panel as panel_words;
 use crate::ui::chat::composer::model_label;
-use crate::ui::chat::sub_agent::kind_icon;
+use crate::ui::chat::sub_agent::{kind_icon, tree_ink};
 use crate::ui::chat::view::ChatTabsView;
 use crate::ui::model_picks::mark;
 use crate::ui::status_mark::{TAB_ICON, tab_icon};
@@ -59,6 +69,39 @@ const TEXT_INDENT: f32 = TAB_ICON + space::INLINE;
 /// What a closed row's content keeps of its ink.
 const CLOSED_OPACITY: f32 = 0.55;
 
+/// What a tree's guide lines keep of its hue: quieter than its icons.
+const GUIDE_OPACITY: f32 = 0.5;
+
+/// The tools for the tab strip's end while Agents shows: the toggle that
+/// shows or hides the closed agents, its icon what a click turns it to. None
+/// before a Workspace shows.
+pub(crate) fn tools(tab: &Entity<AgentsTab>, cx: &App) -> Option<AnyElement> {
+    let review = tab.read(cx).review.clone();
+    let state = review.read(cx);
+    let workspace = state.shown().workspace?;
+    let showing = state.view().show_closed_agents;
+    let (icon, tip) = if showing {
+        (IconName::EyeOff, panel_words::HIDE_CLOSED_AGENTS)
+    } else {
+        (IconName::Eye, panel_words::SHOW_CLOSED_AGENTS)
+    };
+    Some(
+        Button::new("agents-closed")
+            .probe("agents-closed")
+            .ghost()
+            .dense()
+            .icon(icon)
+            .selected(showing)
+            .tip(tip)
+            .on_click(move |_, _, cx| {
+                review.update(cx, |review, cx| {
+                    review.update_view(workspace, |view| view.show_closed_agents = !showing, cx);
+                });
+            })
+            .into_any_element(),
+    )
+}
+
 /// The Agents tab.
 pub(crate) struct AgentsTab {
     review: Entity<ReviewState>,
@@ -68,6 +111,8 @@ pub(crate) struct AgentsTab {
     /// The Workspace the rows are of.
     workspace: Option<WorkspaceId>,
     rows: Vec<AgentRow>,
+    /// There are no rows only because the closed ones are hidden.
+    all_hidden: bool,
     scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -94,6 +139,7 @@ impl AgentsTab {
             chat,
             workspace: None,
             rows: Vec::new(),
+            all_hidden: false,
             scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
         };
@@ -135,17 +181,22 @@ impl AgentsTab {
     fn relayout(&mut self, cx: &App) -> bool {
         let state = self.review.read(cx);
         let workspace = state.shown().workspace;
-        let rows = workspace
-            .map(|workspace| {
-                let app = state.app().read(cx);
-                agents::rows(app.store(), app.chat(), workspace)
-            })
-            .unwrap_or_default();
-        if self.workspace == workspace && self.rows == rows {
+        let show_closed = state.view().show_closed_agents;
+        let app = state.app().read(cx);
+        let rows_of = |show_closed| {
+            workspace
+                .map(|workspace| agents::rows(app.store(), app.chat(), workspace, show_closed))
+                .unwrap_or_default()
+        };
+        let rows = rows_of(show_closed);
+        // Only an empty tab asks, to say why it is empty.
+        let all_hidden = rows.is_empty() && !show_closed && !rows_of(true).is_empty();
+        if self.workspace == workspace && self.rows == rows && self.all_hidden == all_hidden {
             return false;
         }
         self.workspace = workspace;
         self.rows = rows;
+        self.all_hidden = all_hidden;
         true
     }
 
@@ -166,13 +217,15 @@ impl AgentsTab {
 
     /// One row: its guides, then its pill.
     fn row(&self, row: &AgentRow, model: String, workspace: WorkspaceId, cx: &App) -> AnyElement {
-        let theme = cx.theme();
+        let guide = row.hue.map_or(cx.theme().border, |hue| {
+            tree_ink(hue, cx).opacity(GUIDE_OPACITY)
+        });
         let guides = (0..row.depth).map(|_| {
             div()
                 .w(px(INDENT))
                 .flex_none()
                 .border_r_1()
-                .border_color(theme.border)
+                .border_color(guide)
         });
         // Rows sit TIGHT apart, half of it above and half below each fill,
         // so the guides run unbroken from row to row.
@@ -197,7 +250,11 @@ impl AgentsTab {
         let theme = cx.theme();
         let (foreground, muted) = (theme.foreground, theme.muted_foreground);
         let (hover, selected) = (Fill::Hover.color(cx), Fill::Selected.color(cx));
-        let icon_ink = if row.open_tab { foreground } else { muted };
+        let icon_ink = match row.hue {
+            Some(hue) => tree_ink(hue, cx),
+            None if row.open_tab => foreground,
+            None => muted,
+        };
         let name = h_flex()
             .w_full()
             .gap_2()
@@ -295,7 +352,12 @@ impl Render for AgentsTab {
         // view drawn before its observer ran still shows the latest.
         self.relayout(cx);
         let Some(workspace) = self.workspace.filter(|_| !self.rows.is_empty()) else {
-            return parts::quiet(words::EMPTY, cx).pt_3().into_any_element();
+            let empty = if self.all_hidden {
+                words::ALL_CLOSED_HIDDEN
+            } else {
+                words::EMPTY
+            };
+            return parts::quiet(empty, cx).pt_3().into_any_element();
         };
         let models = self.model_lines(cx);
         let mut rows = Vec::with_capacity(self.rows.len());

@@ -19,6 +19,7 @@
 pub mod links;
 mod rich;
 mod table;
+mod target;
 mod verbatim;
 
 use std::sync::LazyLock;
@@ -31,6 +32,7 @@ pub use self::rich::{
     forget_answers, is_web, name_of,
 };
 use self::table::Surface;
+pub use self::target::{LinkTarget, link_target, opens_link};
 pub use self::verbatim::{fenced, verbatim};
 use crate::type_ramp::{BODY, READING, Step};
 

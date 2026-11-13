@@ -10,7 +10,9 @@
 //! hairline divider sets a group that has sub-agents off from its
 //! neighbours. A sub-agent's tab is only its kind's icon (a Manager's bot, a
 //! Leaf's leaf) until it is the open tab, which also shows its name and,
-//! unless it works, the × on hover; it neither drags nor takes a drop.
+//! unless it works, the × on hover; it neither drags nor takes a drop. A
+//! group's icons are drawn in its tree's hue, the one its rows take in the
+//! Agents tab.
 //!
 //! What it draws is worked out when the tabs or the summaries change, and
 //! it notifies only when that changed, so a summary that moves nothing
@@ -74,6 +76,10 @@ pub(crate) struct TabFacts {
     /// What it is in its delegation tree: a sub-agent's tab shows only its
     /// icon until it is the open one.
     pub(crate) kind: Kind,
+    /// Its delegation tree's hue, as the Agents tab gives it
+    /// (`model::agents::tree_hues`): its icon is drawn in it. `None` for a
+    /// chat with no sub-agent and a draft.
+    pub(crate) hue: Option<u8>,
     /// It can close: a sub-agent's can't while it works
     /// (`tabs::closable`).
     pub(crate) closable: bool,
@@ -217,6 +223,7 @@ impl TabStrip {
                 .get(&session)
                 .and_then(|summary| summary.parent)
         });
+        let hues = crate::model::agents::tree_hues(store, app.chat(), tabs.workspace());
         let facts: Vec<TabFacts> = order
             .iter()
             .zip(tabs::dividers(&joined))
@@ -259,6 +266,7 @@ impl TabStrip {
                         |summary| summary.modes,
                     ),
                     kind: summary.map_or(Kind::Chat, sub_agent::kind),
+                    hue: summary.and_then(|summary| hues.get(&summary.id).copied()),
                     closable: summary.is_none_or(tabs::closable),
                     divider,
                     group,

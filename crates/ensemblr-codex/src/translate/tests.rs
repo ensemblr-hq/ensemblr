@@ -603,6 +603,54 @@ fn messages_sent_during_a_turn_start_the_next_one_together() {
     );
 }
 
+/// The daemon's queue sends its next message once the turn's result
+/// arrives, at `turn/completed`: it starts a turn of its own, which Codex
+/// takes.
+#[test]
+fn a_message_queued_in_the_daemon_starts_a_turn_codex_takes_once_the_last_ends() {
+    let thread = "01a15d9d-9385-7c73-9d4b-e17628db38e0";
+    let mut translator = Translator::new(None, json!({"type": "dangerFullAccess"}));
+    translator.attach(thread.to_owned(), MODEL.to_owned());
+    let notify = |method: &str, params: Value| {
+        wire::parse(&json!({"method": method, "params": params}).to_string()).unwrap()
+    };
+    let events = |outputs: &[Output]| -> Vec<String> {
+        outputs
+            .iter()
+            .filter_map(|output| match output {
+                Output::Event(event) => Some(describe(event)),
+                Output::Send(_) => None,
+            })
+            .collect()
+    };
+    translator.user_message("first");
+    translator.incoming(notify(
+        "turn/started",
+        json!({"threadId": thread, "turn": {"id": "t1"}}),
+    ));
+
+    let ended = translator.incoming(notify(
+        "turn/completed",
+        json!({"threadId": thread, "turn": {"id": "t1", "status": "completed"}}),
+    ));
+    let queued = translator.user_message("queued");
+    let [Output::Send(start)] = &queued[..] else {
+        panic!("{queued:?}")
+    };
+    let answered = json!({"id": start["id"], "result": {"turn": {"id": "t2"}}});
+    let taken = translator.incoming(wire::parse(&answered.to_string()).unwrap());
+    let started = translator.incoming(notify(
+        "turn/started",
+        json!({"threadId": thread, "turn": {"id": "t2"}}),
+    ));
+
+    assert_eq!(events(&ended), ["end failed=false"]);
+    assert_eq!(start["method"], "turn/start");
+    assert_eq!(start["params"]["input"][0]["text"], "queued");
+    assert!(events(&taken).is_empty(), "{taken:?}");
+    assert_eq!(events(&started), ["init", "replay queued"]);
+}
+
 #[test]
 fn a_turn_codex_refuses_to_start_still_replays_and_ends() {
     let thread = "01a15d9d-9385-7c73-9d4b-e17628db38e0";

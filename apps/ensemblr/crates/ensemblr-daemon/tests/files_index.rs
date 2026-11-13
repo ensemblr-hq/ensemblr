@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use ensemblr_client::{
     Client, ClientError, Failure, FileMatches, IndexState, NewWorkspace, SourceRequest, WatchState,
-    WorkspaceEvent,
+    WorkspaceEvent, WorkspaceSubscription,
 };
 use ensemblr_core::WorkspaceId;
 use ensemblr_daemon::Daemon;
@@ -127,6 +127,47 @@ async fn a_followed_workspace_ranks_the_name_first_and_bolds_the_match() {
     world.daemon.shutdown().await;
 }
 
+/// Waits until `following` says the watcher watches its Workspace.
+async fn until_watching(following: &mut WorkspaceSubscription) {
+    let mut watch = following.detail().watch;
+    while watch != WatchState::Watching {
+        match timeout(PATIENCE, following.next()).await.unwrap().unwrap() {
+            WorkspaceEvent::Changed(detail) => watch = detail.watch,
+            other => panic!("expected a detail, got {other:?}"),
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn opening_a_workspace_builds_its_index_before_the_first_search() {
+    let world = world().await;
+    // More than a walk puts in at once, so a walk the search started
+    // would still be running when it answers.
+    for folder in 0..40 {
+        for file in 0..100 {
+            write(&world.worktree, &format!("deep/{folder}/file{file}.txt"));
+        }
+    }
+    let mut following = world
+        .client
+        .subscribe_workspace(world.workspace)
+        .await
+        .unwrap();
+    until_watching(&mut following).await;
+    // The walk runs in the background from the open; nothing asks for it.
+    sleep(Duration::from_secs(3)).await;
+
+    let first = world
+        .client
+        .search_files(world.workspace, "file99", 5)
+        .await
+        .unwrap();
+    assert_eq!(first.state, IndexState::Ready, "{first:?}");
+    assert_eq!(first.matches.len(), 5, "{first:?}");
+    drop(world.client);
+    world.daemon.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_index_follows_the_watcher() {
     let world = world().await;
@@ -137,13 +178,7 @@ async fn the_index_follows_the_watcher() {
         .unwrap();
     // The watcher opens after the subscription answers, and macOS's takes
     // its time: a file written before it watches is never reported.
-    let mut watch = following.detail().watch;
-    while watch != WatchState::Watching {
-        match timeout(PATIENCE, following.next()).await.unwrap().unwrap() {
-            WorkspaceEvent::Changed(detail) => watch = detail.watch,
-            other => panic!("expected a detail, got {other:?}"),
-        }
-    }
+    until_watching(&mut following).await;
     let before = until(&world, "fresh", |found| found.state == IndexState::Ready).await;
     assert_eq!(before.matches.len(), 0, "{before:?}");
 

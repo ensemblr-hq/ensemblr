@@ -356,6 +356,7 @@ impl Worker {
         }
         if let Some(shared) = self.inner.shared() {
             if plan.opened && watched {
+                crate::files::index::warm(&shared, self.workspace);
                 workspaces::opened(&shared, self.workspace);
             }
             if settings {
