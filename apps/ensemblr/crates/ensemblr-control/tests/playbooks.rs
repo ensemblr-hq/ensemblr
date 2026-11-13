@@ -66,7 +66,6 @@ fn holds(audience: Audience, def: &ToolDef) -> bool {
     let applies = [
         (Withheld::EVERYONE, true),
         (Withheld::SUB, descendant),
-        (Withheld::SUB_UNLISTED, descendant),
         (Withheld::LEAF, kind == AudienceKind::Leaf),
         (Withheld::NO_TAB, !audience.has_chat_tab),
         (Withheld::WORKSPACE, !concierge),

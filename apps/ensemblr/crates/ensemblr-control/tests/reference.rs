@@ -36,10 +36,9 @@ Each tool lists:
   heartbeats while it waits.
 ";
 
-const WITHHELD: [(Withheld, &str); 8] = [
+const WITHHELD: [(Withheld, &str); 7] = [
     (Withheld::SUB, "sub-agents"),
     (Withheld::LEAF, "Leaves"),
-    (Withheld::SUB_UNLISTED, "sub-agents' lists (still callable)"),
     (Withheld::NO_TAB, "callers without a chat tab"),
     (Withheld::WORKSPACE, "every Workspace agent"),
     (Withheld::CONCIERGE, "the Concierge"),

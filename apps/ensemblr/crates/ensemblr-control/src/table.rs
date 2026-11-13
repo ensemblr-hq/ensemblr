@@ -70,7 +70,7 @@ impl Gate {
 }
 
 /// Who an op is withheld from: left out of their tool list and refused at
-/// dispatch with `denied-scope` (but [`Withheld::SUB_UNLISTED`]).
+/// dispatch with `denied-scope`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Withheld(u16);
 
@@ -81,9 +81,6 @@ impl Withheld {
     pub const SUB: Self = Self(1);
     /// `leaf`: a descendant at depth 2 (or one whose lineage isn't proven).
     pub const LEAF: Self = Self(1 << 1);
-    /// `sub*`: left out of a descendant's list as unusable to it, but still
-    /// dispatchable.
-    pub const SUB_UNLISTED: Self = Self(1 << 2);
     /// `noTab`: a caller with no chat tab (a Workspace terminal, the
     /// Concierge).
     pub const NO_TAB: Self = Self(1 << 3);
@@ -245,28 +242,28 @@ pub static TOOLS: [ToolDef; 61] = [
         "startTerminal",
         "ensemblr_start_terminal",
         Gate::WT,
-        SUB.and(CONC),
+        CONC,
     ),
     row(
         Op::ListRunScripts,
         "listRunScripts",
         "ensemblr_list_run_scripts",
         Gate::R,
-        CONC.and(Withheld::SUB_UNLISTED),
+        CONC,
     ),
     row(
         Op::StopTerminal,
         "stopTerminal",
         "ensemblr_stop_terminal",
         Gate::W,
-        SUB.and(CONC),
+        CONC,
     ),
     row(
         Op::WriteTerminal,
         "writeTerminal",
         "ensemblr_write_terminal",
         Gate::W,
-        SUB.and(CONC),
+        CONC,
     ),
     row(
         Op::ReadTerminalOutput,
@@ -611,8 +608,9 @@ mod tests {
         let leaf: Vec<_> = withheld_by(Withheld::SUB)
             .chain(withheld_by(Withheld::LEAF))
             .collect();
-        assert_eq!(leaf.len(), 20);
-        assert_eq!(names(Withheld::SUB).len(), 15);
+        // Sub-agents hold the terminal ops (ADR 0177).
+        assert_eq!(leaf.len(), 17);
+        assert_eq!(names(Withheld::SUB).len(), 12);
         assert_eq!(
             names(Withheld::LEAF),
             [
@@ -623,7 +621,6 @@ mod tests {
                 "closeTab"
             ]
         );
-        assert_eq!(names(Withheld::SUB_UNLISTED), ["listRunScripts"]);
         assert_eq!(
             names(Withheld::NO_TAB),
             ["setName", "setSummary", "askUserQuestion", "exitPlanMode"]

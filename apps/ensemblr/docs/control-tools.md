@@ -118,9 +118,9 @@ Closes a chat tab of your Workspace by its `chatTabId`: the tab goes now, and a 
 
 ### `ensemblr_start_terminal`
 
-Op `startTerminal`. Gate: write, terminal. Withheld from sub-agents; the Concierge.
+Op `startTerminal`. Gate: write, terminal. Withheld from the Concierge.
 
-Starts a terminal of your Workspace: its setup script (`kind: "setup"`), a run script (`kind: "run"`, with `scriptName` from `ensemblr_list_run_scripts`; without one, the repository's default), or a shell (`kind: "spawn"`). `restart: true` replaces a setup or run script already running; without it that is `conflict`, naming the terminal that holds the slot. A heavy script waits in the compute queue and answers `{queued, note}`; otherwise `{terminalId}`. Read it with `ensemblr_read_terminal_output` and stop it with `ensemblr_stop_terminal`. At most 8 terminals open per tree and 10 starts a minute; a refused start costs nothing. Refused while planning.
+Starts a terminal of your Workspace: its setup script (`kind: "setup"`), a run script (`kind: "run"`, with `scriptName` from `ensemblr_list_run_scripts`; without one, the repository's default), or a shell (`kind: "spawn"`). A run script is where a dev server or a watcher runs: the user sees it in the Dock, and every agent of the Workspace shares it. The Workspace runs one setup script and one run script at a time, so read `ensemblr_list_terminals` first: use the one you need if it runs already, and when another holds the slot, use a shell rather than stop it. `restart: true` replaces a setup or run script already running; without it that is `conflict`, naming the terminal that holds the slot. A heavy script waits in the compute queue and answers `{queued, note}`; otherwise `{terminalId}`. Read it with `ensemblr_read_terminal_output` and stop it with `ensemblr_stop_terminal`. At most 8 terminals open per tree and 10 starts a minute; a refused start costs nothing. Refused while planning.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -130,7 +130,7 @@ Starts a terminal of your Workspace: its setup script (`kind: "setup"`), a run s
 
 ### `ensemblr_list_run_scripts`
 
-Op `listRunScripts`. Gate: read. Withheld from sub-agents' lists (still callable); the Concierge.
+Op `listRunScripts`. Gate: read. Withheld from the Concierge.
 
 Lists the run scripts `.ensemblr/settings.toml` declares: `{scripts}`, each `{name, command, default, icon?}`. Pass a `name` as `ensemblr_start_terminal`'s `scriptName` with `kind: "run"`.
 
@@ -138,7 +138,7 @@ No arguments.
 
 ### `ensemblr_stop_terminal`
 
-Op `stopTerminal`. Gate: write. Withheld from sub-agents; the Concierge.
+Op `stopTerminal`. Gate: write. Withheld from the Concierge.
 
 Stops a terminal of your Workspace, named by `terminalId` or by `kind` (`setup` or `run`), exactly one of them. `close: true` also closes its dock tab, which frees its place in your tree's open-terminal count. Answers `{terminalId, stopped, closed}`. `ensemblr_list_terminals` shows the ids.
 
@@ -150,7 +150,7 @@ Stops a terminal of your Workspace, named by `terminalId` or by `kind` (`setup` 
 
 ### `ensemblr_write_terminal`
 
-Op `writeTerminal`. Gate: write. Withheld from sub-agents; the Concierge.
+Op `writeTerminal`. Gate: write. Withheld from the Concierge.
 
 Types `input` into a terminal of your Workspace; end it with a newline to submit a line. Answers `{terminalId, written}`. A heavy command typed at a shell is refused with `denied-scope`: run it with `ensemblr_run_queued`. Read what it printed with `ensemblr_read_terminal_output`. Refused while planning.
 
