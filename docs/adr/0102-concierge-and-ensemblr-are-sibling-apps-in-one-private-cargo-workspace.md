@@ -1,5 +1,7 @@
 # Concierge and Ensemblr are sibling apps in one private Cargo workspace
 
+> Amended by ADR 0181: Concierge's crates are Apache-2.0 too, the whole repository goes public at launch, and the dependency rules stay so that Concierge installs and runs without Ensemblr.
+
 Ensemblr is being rebuilt in Rust and GPUI (TSC-312). Concierge already has a headless daemon, a thin GPUI client, Harness drivers for Claude Code, Codex and Pi, a sandbox, an event log and a Sync server. Ensemblr needs most of those mechanisms. GPUI Kit is pinned to an exact version (ADR 0015), and both apps have to move that pin together, which two repositories would do only by hand. Ensemblr is the flagship product, so the repository and the shared crates carry its name. Concierge stays private.
 
 ## Decision

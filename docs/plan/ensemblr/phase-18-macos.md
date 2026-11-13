@@ -3,7 +3,7 @@
 - Linear: [TSC-330](https://linear.app/theswisscheese/issue/TSC-330)
 - Milestone: M7 Release
 - Depends on: [phase 17](phase-17-linux-packaging-and-cutover.md)
-- ADRs: 0102, 0106, 0108, 0109, 0116; Concierge ADRs 0002, 0063, 0067, 0068
+- ADRs: 0102, 0106, 0108, 0109, 0116, 0181; Concierge ADRs 0002, 0063, 0067, 0068
 - Ensemblr 0.2 ADRs, read for behaviour only: 0028, 0074, 0076
 - Crates and files: `ensemblr-daemon`, `ensemblr-secrets`, `ensemblr-app`, `ensemblr-bench`, `justfile`, `packaging/`
 
@@ -31,8 +31,8 @@ Ensemblr runs on macOS on Apple silicon and Intel, signed and notarized. Its sec
 - **Bundle, signing, notarization** (Concierge ADR 0067).
   - `just ensemblr-bundle` builds `target/macos/Ensemblr.app` from release binaries.
   - It signs ad hoc unless `APPLE_SIGNING_IDENTITY` names a Developer ID certificate. Notarizing uses the Infisical-held secrets, as Concierge's release does.
-  - Each channel gets its own bundle id.
-- **Per-arch builds.** Build separate arm64 and x64 artifacts, each a `.dmg` and a `.zip`, with a feed per architecture and channel.
+  - Release, the one channel that ships, is `dev.soldunov.ensemblr`. Dev keeps `dev.soldunov.ensemblr-next` and is never released (ADR 0181).
+- **Per-arch builds.** `just ensemblr-macos-artifacts` builds a `.dmg` and a `.zip` for arm64 or x64. `just release` ships only the DMG, built for the release Mac's own architecture, in the one `v<version>` GitHub Release both apps share (ADR 0181). A feed per architecture waits for the in-app updater that updates both apps together.
   - If the new app ships as an update to existing 0.2 Mac installs, the feed name `update-darwin-arm64.json` is frozen (Ensemblr 0.2 ADR 0074). Otherwise, record that it doesn't apply.
   - A copy installed by Homebrew never updates itself (Ensemblr 0.2 ADR 0076).
 - **Snapshots on macOS.** Provide a main-thread `just ui-snapshots` runner and prove it with a focused deterministic render. The full matrix, Linux comparison and manual visual checks belong to user QA in [TSC-336](https://linear.app/theswisscheese/issue/TSC-336).

@@ -1,5 +1,7 @@
 # Releases are built on the developer's machines and published with gh
 
+> Amended by ADR 0181: `just release` also builds Ensemblr's signed, notarized DMG and publishes both apps as one `v<version>` GitHub Release, and `just release-check` checks both.
+
 ADR 0024 built the AppImage in a GitHub workflow when a version tag was pushed, and ADR 0067 first added a macOS job to that workflow to sign and notarize the DMG with a Developer ID kept in repository secrets. Since then the Apple secrets have moved to an Infisical project linked in `.ensemblr/settings.toml`. The developer's own machines are also faster than GitHub's runners: the Linux machine has a warm Cargo cache, and so does the Mac at `CONCIERGE_MAC_HOST` from `just mac-check`. ADR 0019 already moved every gate that compiles off CI for the same reason.
 
 ## Decision

@@ -1,7 +1,7 @@
 # AGENTS.md
 
 This repository holds two desktop apps for macOS and Linux, siblings in one
-private Cargo workspace (ADR 0102):
+Cargo workspace (ADR 0102):
 
 - **Concierge** gives Claude work outside code repositories. A headless Rust
   daemon owns all behaviour; one GPUI app, on macOS and on Linux, is a thin
@@ -142,8 +142,8 @@ matter:
 | `just mac-check` | From Linux: rsyncs the checkout to a Mac, into a folder of this worktree's own, and runs `just check` there. |
 | `just mac-signoff` | From Linux: `just mac-check` on a detached worktree of a clean, pushed HEAD, in a Mac folder of that commit's own, posted to GitHub as `just check (macOS)`. |
 | `just mac-ui-capture` | From Linux: builds Ensemblr on the Mac, opens it on an empty root and captures the menu bar and the screen into `docs/plan/ensemblr/design/mac/`. Needs a logged-in GUI session on the Mac that allows screen capture over SSH. |
-| `just release` | From Linux: builds the AppImage here and the signed, notarized DMG on the Mac, and publishes both as `v<version>` with `gh` (ADR 0068). Builds from a detached worktree of the commit. Needs the Apple secrets, which only the `release` and `release-check` run scripts get (ADR 0171). |
-| `just release-check` | From Linux: checks that HEAD could be released, the Mac's signing and notarization included, and builds nothing. |
+| `just release` | From Linux: builds Concierge's AppImage here and both apps' signed, notarized DMGs on the Mac (Ensemblr's from its Release channel), and publishes them as one `v<version>` GitHub Release, "Concierge and Ensemblr <version>", with one `SHA256SUMS`, using `gh` (ADR 0068, 0181). Ensemblr has no AppImage yet. Builds from a detached worktree of the commit. Needs the Apple secrets, which only the `release` and `release-check` run scripts get (ADR 0171). |
+| `just release-check` | From Linux: checks that HEAD could be released, the Mac's signing and notarization for both apps included, and builds nothing. |
 | `just daemon-start` | Builds the daemon and `concierge-sandbox-init` and (re)starts this checkout's debug build as a systemd user unit on Linux, or a launchd agent on macOS. `daemon-stop` and `daemon-logs` go with it; on macOS `daemon-stop` also removes the agent, so it doesn't start at the next login. |
 | `just concierge …` | Runs the `concierge` CLI against the running daemon, e.g. `just concierge chat "hello"`. |
 | `just ensemblr …` | Runs the `ensemblr` CLI, which starts Ensemblr's daemon when no socket answers, e.g. `just ensemblr project list`. `ENSEMBLR_NEXT_DIRS` moves every place under one directory (ADR 0106). |
@@ -179,9 +179,10 @@ CI (`.github/workflows/ci.yml`) compiles nothing (ADR 0019). It runs
 own list of steps.
 
 Releases don't compile on GitHub either (ADR 0068). `just release`, from
-Linux, builds the AppImage in an `ubuntu:24.04` container here and the DMG on
-the Mac, which signs and notarizes it with the Developer ID, then publishes
-both to GitHub Releases with `SHA256SUMS`. It builds the commit from a
+Linux, builds Concierge's AppImage in an `ubuntu:24.04` container here and
+both apps' DMGs on the Mac, which signs and notarizes them with the Developer
+ID, then publishes all three as one GitHub Release, `v<version>`, with one
+`SHA256SUMS` (ADR 0181). It builds the commit from a
 detached worktree, and the Mac from a folder of that commit's own, so no edit
 or other worktree reaches the build. It needs the Apple secrets, which only
 Ensemblr's `release` and `release-check` run scripts get, each through

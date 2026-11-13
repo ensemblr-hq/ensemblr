@@ -19,6 +19,24 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-13 · No Ensemblr AppImage in the release (TSC-329)
+- **Decision:** `just release` ships Concierge's AppImage and both apps' DMGs, but no Ensemblr AppImage. Linux users get Ensemblr from the flake.
+- **Why:** the user decided on one release for both apps (ADR 0181) and left Linux open. TSC-333 still owns the AppImage and its writable-file updater (ADR 0127), and an AppImage that can't update itself would add a second Linux install path to support before the Nix package has been through QA.
+- **How to undo:** add Ensemblr's AppImage build to `packaging/release.sh` beside Concierge's, and its file to the Release's uploads and `SHA256SUMS`. That is TSC-333's work: a day or more, with the updater.
+- **ADR:** 0181.
+
+### 2026-11-13 · The About pane names the licence "Apache License 2.0" (TSC-312)
+- **Decision:** Concierge's About pane has a licence row that reads "Apache License 2.0" (`concierge-app`'s `model::about::LICENSE`).
+- **Why:** the user moved Concierge to Apache-2.0 (ADR 0181) without choosing the wording. The license's own title is "Apache License, Version 2.0" and its SPDX id is `Apache-2.0`; "Apache License 2.0" is the short name people read most often and fits the row.
+- **How to undo:** change `LICENSE` in `apps/concierge/crates/concierge-app/src/model/about.rs` and its test. A few minutes.
+- **ADR:** 0181.
+
+### 2026-11-13 · Ensemblr's DMG is built for the release Mac's architecture (TSC-330)
+- **Decision:** `just release` builds Ensemblr's DMG for the release Mac's own architecture (`ENSEMBLR_MAC_ARCH=native`), as Concierge's DMG is, and ships no ZIP.
+- **Why:** the user asked for one release of both apps (ADR 0181) and didn't say which architectures. Concierge's release already builds one DMG for the Mac it runs on, so the two apps' DMGs come out alike. Nothing reads the ZIP until an updater exists.
+- **How to undo:** in `packaging/macos/release.sh`, build and sign Ensemblr for each of `arm64` and `x64` (`ENSEMBLR_MAC_ARCH`), notarize each DMG, and add them to the upload. About an hour, plus a cross-compile check on the Mac.
+- **ADR:** 0181.
+
 ### 2026-11-13 · History deletes ticked Workspaces at once (TSC-319)
 - **Decision:** Each History row has a box, and a click anywhere on the row outside its buttons ticks it too. A bar over the rows holds Select all ("3 selected" once rows are ticked) and Delete 3 in the danger ink. It asks once: one Workspace gets its row's own dialog, more get "Delete 3 Workspaces?", and every delete is sent at once for the daemon to run in turn. A row being restored or deleted can't be ticked, and its tick drops when it turns busy, is restored or is deleted. Narrowing History to another Project unticks every row, and so does Escape when no layer is open (design language §4.3, item 8). A ticked row takes the selected fill, and an unticked row now takes the hover fill of something that can be selected. The UI says Delete, as the glossary asks, never "clean".
 - **Why:** the user asked for boxes and one button to delete many archived Workspaces, and left the rest open. GPUI Kit's Checkbox has no mixed state, so Select all stays unticked until every row is ticked, and a click on it then ticks them all. Delete 3 is red at rest, unlike the rows' Delete, because it appears once. Six red labels made red a texture (`design/shell.md`); a single one doesn't. Escape clearing the ticks follows how desktop lists behave, and it only unticks, which loses no work.
