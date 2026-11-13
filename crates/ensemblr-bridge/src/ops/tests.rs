@@ -66,10 +66,14 @@ fn mint_carries_the_task_its_title_and_its_projects_and_answers_a_token() {
 fn a_mint_names_one_to_sixty_four_projects_by_their_ids() {
     let mint = |projects: Vec<String>| MintConciergeToken::new("t", "x", projects);
     assert!(mint(vec![PROJECT.to_owned()]).check().is_ok());
-    let most = (0..PROJECTS_MAX).map(|index| format!("p-{index}")).collect();
+    let most = (0..PROJECTS_MAX)
+        .map(|index| format!("p-{index}"))
+        .collect();
     assert!(mint(most).check().is_ok());
     assert!(mint(Vec::new()).check().is_err());
-    let too_many = (0..=PROJECTS_MAX).map(|index| format!("p-{index}")).collect();
+    let too_many = (0..=PROJECTS_MAX)
+        .map(|index| format!("p-{index}"))
+        .collect();
     assert!(mint(too_many).check().is_err());
     for id in ["", "a b", "a/b", &"a".repeat(65)] {
         assert!(mint(vec![id.to_owned()]).check().is_err(), "{id}");
@@ -246,7 +250,10 @@ fn a_message_from_no_concierge_task_names_none() {
     });
     let message = serde_json::from_value::<ConciergeMessage>(wire.clone());
     assert!(message.as_ref().is_ok_and(|message| message.task.is_none()));
-    assert_eq!(message.ok().and_then(|m| serde_json::to_value(m).ok()), Some(wire));
+    assert_eq!(
+        message.ok().and_then(|m| serde_json::to_value(m).ok()),
+        Some(wire)
+    );
 }
 
 #[test]

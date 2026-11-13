@@ -21,6 +21,7 @@ pub mod release;
 pub use file::{ControlFile, FileProblem, is_token};
 pub use ops::{
     Ack, AnswerError, ApproveConciergeSettings, Approved, ConciergeMessage, EnsemblrProject,
-    ListConciergeProjects, MintConciergeToken, Minted, Projects, ReleaseConciergeToken, Released, RenewConciergeToken, Renewed, Sender,
-    TakeConciergeMessages, Taken, answer, fit_title, invoke_body,
+    ListConciergeProjects, MintConciergeToken, Minted, Projects, ReleaseConciergeToken, Released,
+    RenewConciergeToken, Renewed, Sender, TakeConciergeMessages, Taken, answer, fit_title,
+    invoke_body,
 };
