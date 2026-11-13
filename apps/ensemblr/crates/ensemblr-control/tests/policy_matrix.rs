@@ -11,7 +11,7 @@ use ensemblr_control::audience::OpFacts;
 use ensemblr_control::policy::{audience, decide, listed};
 use ensemblr_control::table::Withheld;
 use ensemblr_control::{
-    Audience, AudienceKind, Code, ConfirmKind, LeaseId, Moment, Op, Origin, OriginKind, Verdict,
+    Audience, Code, ConfirmKind, LeaseId, Moment, Op, Origin, OriginKind, Verdict,
 };
 use ensemblr_core::control::{Delegation, Lineage, SpawnKind};
 use ensemblr_core::{HarnessId, PermissionMode, SessionId};
@@ -195,9 +195,9 @@ fn the_sets_hold_their_counts() {
             .map_or_else(|| panic!("{name}"), |(_, audience)| *audience)
     };
     let root = by("root");
-    assert_eq!(refused_beyond(by("leaf"), root).len(), 20);
-    assert_eq!(refused_beyond(by("unproven-leaf"), root).len(), 20);
-    assert_eq!(refused_beyond(by("manager"), root).len(), 15);
+    assert_eq!(refused_beyond(by("leaf"), root).len(), 17);
+    assert_eq!(refused_beyond(by("unproven-leaf"), root).len(), 17);
+    assert_eq!(refused_beyond(by("manager"), root).len(), 12);
     assert_eq!(refused_beyond(by("root-native"), root).len(), 6);
     assert_eq!(
         refused_beyond(by("terminal"), root),
@@ -395,11 +395,9 @@ fn the_bridge_holds_its_five_ops_and_nothing_else() {
 #[test]
 fn the_tool_list_is_the_listed_cells() {
     for (who, audience) in audiences() {
-        let descendant = matches!(audience.kind, AudienceKind::Manager | AudienceKind::Leaf);
         for op in Op::ALL {
             let allowed = decide(&audience, None, op, &OpFacts::default()) == Verdict::Allow;
-            let expected =
-                allowed && op.tool().is_some() && !(descendant && op == Op::ListRunScripts);
+            let expected = allowed && op.tool().is_some();
             assert_eq!(listed(&audience, op), expected, "{who} {op:?}");
         }
     }

@@ -101,14 +101,10 @@ pub fn decide_spelled(
 }
 
 /// Whether `tools/list` shows `op` to `audience`: [`decide`] with no
-/// moment allows it, it is an MCP tool, and it isn't withheld as unusable
-/// (`sub*`).
+/// moment allows it, and it is an MCP tool.
 #[must_use]
 pub fn listed(audience: &Audience, op: Op) -> bool {
-    let def = op.def();
-    def.tool.is_some()
-        && !(def.withheld.has(Withheld::SUB_UNLISTED) && descends(audience.kind))
-        && decide(audience, None, op, &OpFacts::default()) == Verdict::Allow
+    op.def().tool.is_some() && decide(audience, None, op, &OpFacts::default()) == Verdict::Allow
 }
 
 /// `origin`'s audience. A descendant
@@ -355,17 +351,26 @@ mod tests {
     }
 
     #[test]
-    fn list_run_scripts_is_unlisted_for_a_descendant_but_still_answers() {
-        let manager = Audience {
-            kind: AudienceKind::Manager,
-            ..ROOT
-        };
-        assert!(listed(&ROOT, Op::ListRunScripts));
-        assert!(!listed(&manager, Op::ListRunScripts));
-        assert_eq!(
-            decide(&manager, None, Op::ListRunScripts, &OpFacts::default()),
-            Verdict::Allow
-        );
+    fn every_sub_agent_holds_the_dock_and_its_scripts() {
+        let terminal_ops = [
+            Op::StartTerminal,
+            Op::ListRunScripts,
+            Op::StopTerminal,
+            Op::WriteTerminal,
+            Op::ReadTerminalOutput,
+            Op::ListTerminals,
+            Op::FocusDockTab,
+        ];
+        for kind in [
+            AudienceKind::Root,
+            AudienceKind::Manager,
+            AudienceKind::Leaf,
+        ] {
+            let audience = Audience { kind, ..ROOT };
+            for op in terminal_ops {
+                assert!(listed(&audience, op), "{kind:?} {op:?}");
+            }
+        }
         assert!(!listed(&ROOT, Op::GetSessionBrief), "invoke-only");
     }
 

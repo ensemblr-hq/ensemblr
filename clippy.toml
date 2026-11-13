@@ -4,4 +4,4 @@ allow-unwrap-in-tests = true
 
 # Product names that clippy::doc_markdown would otherwise want in backticks.
 # ".." keeps clippy's built-in list.
-doc-valid-idents = ["..", "AppImage", "AppKit", "GPUI", "SwiftUI", "UniFFI", "XCFramework"]
+doc-valid-idents = ["..", "AppImage", "AppKit", "GPUI", "PipeWire", "SwiftUI", "UniFFI", "XCFramework"]

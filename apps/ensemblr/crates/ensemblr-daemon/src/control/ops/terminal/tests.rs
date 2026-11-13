@@ -71,6 +71,8 @@ fn the_terminal_services_failures_become_envelopes() {
     assert_eq!(conflict.code, Code::Conflict);
     assert!(conflict.error.contains(&holder.to_string()));
     assert!(conflict.error.contains("ensemblr_stop_terminal"));
+    // A second agent is steered to the one already running (ADR 0177).
+    assert!(conflict.error.contains("ensemblr_read_terminal_output"));
     let unknown = refused(
         &Failure::Terminal(TerminalFailure::UnknownTerminal { terminal: holder }),
         Spelling::Mcp,

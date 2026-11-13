@@ -30,7 +30,7 @@ Agents drive Ensemblr through the same tools they use today, from all three Harn
   - It covers the 54 tools named `ensemblr_<op in snake_case>`, plus the five ops served only over `/invoke`: `getSessionBrief`, `checkPlanModeTool`, `reportToolInventory`, `redactText`, `getLinkedIssue`.
   - Write `apps/ensemblr/crates/ensemblr-control/tests/fixtures/tools-0.2.json` by hand from the reference tables in `agent-control.md`. The test fails on any difference in names or argument names.
 - **Policy.** One function, `withheld_ops(audience)`, folds the three axes (role and depth, chat tab, delegation mechanism) and gives one answer for both listing and dispatch.
-  - The sub-agent policy: leaves are refused 23 ops, and managers keep five of them for fresh leaves they own.
+  - The sub-agent policy: leaves are refused 23 ops, and managers keep five of them for fresh leaves they own. ADR 0177 later gave every sub-agent the terminal ops.
   - Scope: writes reach only the caller's own workspace, reads may span workspaces, and a mismatched owner is refused.
   - Waiting on an ancestor is refused as a deadlock, and stopping a conversation cascades to its children.
   - Plan Mode denials come from `ensemblr-policy`.
