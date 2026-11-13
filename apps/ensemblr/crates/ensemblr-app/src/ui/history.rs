@@ -42,6 +42,13 @@ const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
 /// The hairline over every row but the first.
 const RULE: f32 = 1.;
 
+/// The space on each side of a hairline, so filled rows sit apart.
+const ROW_GAP: f32 = ensemblr_ui::space::TIGHT / 2.;
+
+/// Between a box and its words, in the rows and the bar over them alike,
+/// so the names and "3 selected" share one left edge.
+const TICK_GAP: f32 = ensemblr_ui::space::STACK;
+
 /// The changes' column, last in the row, so the figures end on the
 /// dividers' right edge; the actions show before it under the pointer.
 const CHANGES_WIDTH: f32 = 160.;
@@ -107,7 +114,7 @@ pub(crate) struct HistoryView {
     made_for: Option<MadeFor>,
     /// The Workspaces being restored or deleted when it last drew.
     busy: BTreeMap<WorkspaceId, Busy>,
-    /// The rows ticked for Delete N…; only rows shown and not busy.
+    /// The rows ticked for Delete N; only rows shown and not busy.
     selection: Selection,
     scroll: UniformListScrollHandle,
     _subscription: Subscription,
@@ -195,7 +202,7 @@ impl HistoryView {
         cx.notify();
     }
 
-    /// Unticks every row: after Delete N…, and on Escape.
+    /// Unticks every row: after Delete N, and on Escape.
     pub(crate) fn clear_selection(&mut self, cx: &mut Context<'_, Self>) {
         if !self.selection.is_empty() {
             self.selection = Selection::default();
@@ -366,6 +373,8 @@ fn history_row(
         .bg(cx.theme().border);
     v_flex()
         .w_full()
+        .pt(px(ROW_GAP))
+        .gap(px(ROW_GAP))
         .child(rule)
         .child(row_body(row, ticked, ctx, app, view, cx))
 }
@@ -429,7 +438,7 @@ fn row_body(
             h_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_2()
+                .gap(px(TICK_GAP))
                 .child(tick)
                 .child(identity(row, busy, cx)),
         )
@@ -534,7 +543,7 @@ fn action(
     app: &Entity<AppState>,
     cx: &App,
 ) -> Button {
-    let label = commands::label(id);
+    let label = commands::button_label(id);
     let button = Button::new(SharedString::from(format!("{id:?}-{workspace}")))
         .dense()
         .ghost()

@@ -80,6 +80,12 @@ pub(crate) fn label(id: CommandId) -> &'static str {
     }
 }
 
+/// What `id` is called on a button: its menu label without the trailing
+/// "…", which only menus carry.
+pub(crate) fn button_label(id: CommandId) -> &'static str {
+    label(id).trim_end_matches('…')
+}
+
 /// `PinWorkspace` in a menu for one Workspace, which says which way it
 /// goes.
 pub(crate) const fn pin(pinned: bool) -> &'static str {

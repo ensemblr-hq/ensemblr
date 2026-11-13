@@ -270,11 +270,11 @@ pub(crate) fn selected(count: usize) -> String {
 
 /// The button that deletes the ticked Workspaces, after asking.
 pub(crate) fn delete_selected(count: usize) -> String {
-    format!("Delete {count}…")
+    format!("Delete {count}")
 }
 
 /// Its dialog's title, for more than one; one alone asks as its row's
-/// Delete… does.
+/// Delete does.
 pub(crate) fn delete_many_title(count: usize) -> String {
     format!("Delete {count} Workspaces?")
 }

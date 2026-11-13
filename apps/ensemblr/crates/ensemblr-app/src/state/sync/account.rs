@@ -231,7 +231,7 @@ impl AccountSheet {
             .is_some_and(|account| account.machines.len() <= 1)
     }
 
-    /// Sign out…: the sheet asks, in place.
+    /// Sign out: the sheet asks, in place.
     pub(crate) fn ask_sign_out(&mut self, cx: &mut Context<'_, Self>) {
         self.settle(Ok(Step::SignOut { anyway: false }), cx);
     }

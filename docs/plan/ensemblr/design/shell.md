@@ -90,16 +90,19 @@ so the card was never on screen once the chat tabs came.
 
 History lists archived Workspaces newest first in a virtualized list, 44 px
 rows, at most 880 wide: the name over its Project and branch, the changes
-on one right edge, then Restore and Delete…, which come from the command
+on one right edge, then Restore and Delete, which come from the command
 table's archived-row place and run on their row's Workspace. Delete asks
 first, and only its dialog's button is red.
 
 Each row starts with a box. A click on the box or anywhere on the row
 outside its buttons ticks it, and a row being restored or deleted can't be
 ticked. A bar between the title and the first row holds Select all, which
-reads "3 selected" once rows are ticked, and Delete 3… at the rows' right
-edge. Delete 3… is the one red label at rest, since it appears once and not
-on every row. It asks once: one Workspace gets its row's dialog, more get
+reads "3 selected" once rows are ticked, and Delete 3 at the rows' right
+edge: a trash icon and the label in the danger ink on the danger tint, its
+edge on the rows' inset. Delete 3 is the one red button at rest, since it
+appears once and not on every row. Rows sit a little apart, and a box sits
+a stack's gap from its words. No button label ends in "…"; only menu
+items do. It asks once: one Workspace gets its row's dialog, more get
 "Delete 3 Workspaces?". A tick drops when its row is restored, deleted or
 turns busy. Narrowing History to another Project, or Escape, unticks every
 row.

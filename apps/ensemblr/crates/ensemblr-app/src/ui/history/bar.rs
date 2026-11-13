@@ -1,5 +1,5 @@
 //! History's bar over its rows (phase 7 Q5): the box that ticks every row,
-//! saying how many are ticked once some are, and Delete N… for those,
+//! saying how many are ticked once some are, and Delete N for those,
 //! which asks once for them all.
 
 use std::rc::Rc;
@@ -13,7 +13,7 @@ use gpui::{
     App, Entity, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     Styled as _, WeakEntity, Window, px,
 };
-use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_component::button::{Button, ButtonVariant};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::{Disableable as _, h_flex};
 
@@ -26,7 +26,7 @@ use crate::strings::{commands, shell, sidebar as words};
 /// The bar's height: one line, a dense control's row.
 const BAR: f32 = ensemblr_ui::space::rows::ROW;
 
-/// The bar: the select-all box at the rows' boxes' edge, and Delete N… at
+/// The bar: the select-all box at the rows' boxes' edge, and Delete N at
 /// their far edge once some are ticked.
 pub(super) fn bar(
     selection: &Selection,
@@ -48,6 +48,7 @@ pub(super) fn bar(
             .debug_selector(|| "history-select-all".to_owned())
             .checked(selection.all(tickable) == All::Every)
             .disabled(tickable.is_empty())
+            .gap(px(super::TICK_GAP))
             .label(label)
             .on_click(move |_, _, cx| {
                 if let Some(view) = view.upgrade() {
@@ -67,7 +68,8 @@ pub(super) fn bar(
         })
 }
 
-/// Delete N…, in the danger ink: live when every ticked Workspace can be
+/// Delete N, the trash and the label in the danger ink on its tint, its
+/// edge on the rows' inset: live when every ticked Workspace can be
 /// deleted now, otherwise disabled with the first one's reason (ADR 0116).
 fn delete(
     selection: &Selection,
@@ -78,10 +80,9 @@ fn delete(
 ) -> Button {
     let ticked: Rc<[WorkspaceId]> = selection.ids().collect();
     let label = shell::delete_selected(ticked.len());
-    let button = crate::ui::destructive::ghost(
+    let button = crate::ui::destructive::tinted(
         Button::new("history-delete-selected")
             .dense()
-            .ghost()
             .label(label.clone()),
         cx,
     );
@@ -100,7 +101,7 @@ fn delete(
     button.on_click(move |_, window, cx| confirm(&ticked, &app, &view, window, cx))
 }
 
-/// Asks before deleting `ticked`: one alone as its row's Delete… asks, more
+/// Asks before deleting `ticked`: one alone as its row's Delete asks, more
 /// in one dialog that names how many. Once confirmed, each is deleted, the
 /// daemon taking them one by one, and the ticks are cleared.
 fn confirm(

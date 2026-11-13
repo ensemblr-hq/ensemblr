@@ -209,8 +209,8 @@ pub(crate) fn fix(fix: &Fix) -> String {
         Fix::OpenUrl { .. } => "Open instructions".to_owned(),
         Fix::OpenPane { pane } => format!("Open {}", settings::pane_name(*pane)),
         Fix::OpenFile { .. } => "Open config.json".to_owned(),
-        Fix::ChooseExecutable { .. } => "Choose program…".to_owned(),
-        Fix::ChooseRoot => "Choose another folder…".to_owned(),
+        Fix::ChooseExecutable { .. } => "Choose program".to_owned(),
+        Fix::ChooseRoot => "Choose another folder".to_owned(),
     }
 }
 

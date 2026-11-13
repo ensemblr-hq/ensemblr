@@ -38,7 +38,7 @@ pub(crate) const ROW_MENU: &str = "More";
 /// The empty sidebar.
 pub(crate) const NO_PROJECTS: &str = "No Projects yet.";
 /// Its action.
-pub(crate) const OPEN_PROJECT: &str = "Open Project…";
+pub(crate) const OPEN_PROJECT: &str = "Open Project";
 /// New project's menu item that opens a folder.
 pub(crate) const OPEN_PROJECT_ITEM: &str = "Open Project…";
 /// The folder picker's button.

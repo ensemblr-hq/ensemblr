@@ -120,7 +120,7 @@ pub(crate) const UPDATE_PR: &str = "Update pull request";
 /// Out of draft.
 pub(crate) const MARK_READY: &str = "Mark ready";
 /// The merge dialog.
-pub(crate) const MERGE: &str = "Merge…";
+pub(crate) const MERGE: &str = "Merge";
 /// The failing checks, to the agent: the band says they fail beside it.
 pub(crate) const FIX: &str = "Fix";
 /// The conflicts, to the agent.

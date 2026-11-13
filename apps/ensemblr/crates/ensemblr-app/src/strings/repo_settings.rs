@@ -479,7 +479,7 @@ pub(crate) const RESTORE: (&str, &str) = (
 );
 
 /// Its button.
-pub(crate) const RESTORE_BUTTON: &str = "Restore…";
+pub(crate) const RESTORE_BUTTON: &str = "Restore";
 
 /// The question before it.
 pub(crate) const RESTORE_QUESTION: &str = "Put the checkout's `.ensemblr/settings.toml` back to \
