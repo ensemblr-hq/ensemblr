@@ -2,8 +2,9 @@
 //! with Linux and Mac chrome:
 //! Settings' row while Ensemblr isn't running, running with the Connector
 //! Off, Allowed with a Bridge Task and its tools showing, Ask first when
-//! Ensemblr didn't answer, and with a control file that isn't private; the
-//! Bridge Task picker's menu; a Task header's Connectors with Ensemblr
+//! Ensemblr didn't answer, with a control file that isn't private, and
+//! with another version of Ensemblr; Settings on a computer that never ran
+//! Ensemblr, with no Ensemblr row; the Bridge Task picker's menu; a Task header's Connectors with Ensemblr
 //! down; and the Bridge Task working, with an agent's message waiting.
 //! Each goes through `ensemblr_ui::snapshots::shoot`: a frozen clock, the
 //! simulated executor, reduced motion, and two fresh renders whose PNG
@@ -66,10 +67,14 @@ enum Scene {
     Held,
     /// Settings with the Bridge Task picker's menu open.
     Picker,
+    /// Settings: Ensemblr's control file names another version.
+    VersionMismatch,
+    /// Settings on a computer that never ran Ensemblr: no Ensemblr row.
+    NotInstalled,
 }
 
 impl Scene {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 10] = [
         Self::NotRunning,
         Self::RunningOff,
         Self::Allowed,
@@ -78,6 +83,8 @@ impl Scene {
         Self::TaskPopover,
         Self::Held,
         Self::Picker,
+        Self::VersionMismatch,
+        Self::NotInstalled,
     ];
 
     const fn name(self) -> &'static str {
@@ -90,6 +97,8 @@ impl Scene {
             Self::TaskPopover => "connectors-ensemblr-task-popover",
             Self::Held => "connectors-ensemblr-held",
             Self::Picker => "connectors-ensemblr-picker",
+            Self::VersionMismatch => "connectors-ensemblr-version-mismatch",
+            Self::NotInstalled => "connectors-ensemblr-not-installed",
         }
     }
 
@@ -119,6 +128,15 @@ impl Scene {
                 ConnectorSetting::Off,
                 None,
             ),
+            Self::VersionMismatch => (
+                EnsemblrState::VersionMismatch {
+                    ensemblr: "0.3.1".to_owned(),
+                    concierge: "0.3.0".to_owned(),
+                },
+                ConnectorSetting::Allowed,
+                bridge,
+            ),
+            Self::NotInstalled => (EnsemblrState::NotInstalled, ConnectorSetting::Off, None),
         }
     }
 }
@@ -628,6 +646,6 @@ fn chromes() -> [(&'static str, Chrome); 2] {
 }
 
 #[test]
-fn the_snapshot_matrix_has_all_160_bridge_images() {
-    assert_eq!(Scene::ALL.len() * SIZES.len() * 2 * chromes().len(), 160);
+fn the_snapshot_matrix_has_all_200_bridge_images() {
+    assert_eq!(Scene::ALL.len() * SIZES.len() * 2 * chromes().len(), 200);
 }

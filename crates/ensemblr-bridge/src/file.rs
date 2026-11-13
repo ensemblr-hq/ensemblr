@@ -1,12 +1,14 @@
 //! `control.json`: where Ensemblr's control server listens and the Bridge
 //! token, which Ensemblr's daemon mints at each start and writes with mode
-//! 0600 beside its socket, `$XDG_RUNTIME_DIR/ensemblr-next/control.json` on
-//! Linux until the cutover renames the directory (phase 17). It removes the
+//! 0600 beside its socket ([`crate::release`] says where for the Release
+//! channel). It names the app's version, which must be Concierge's, and
+//! Ensemblr's root, which a Task with the Bridge only reads. It removes the
 //! file on a clean exit. Concierge's daemon reads it, and trusts it only
 //! once [`ControlFile::parse`] and its own checks of the file's owner and
 //! mode pass.
 
 use std::fmt;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -15,7 +17,7 @@ use serde_json::{Value, json};
 pub const FILE_NAME: &str = "control.json";
 
 /// The version this crate writes and the only one it reads.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// The most bytes a reader takes: a larger file is refused unread.
 pub const FILE_MAX_BYTES: u64 = 4_096;
@@ -28,8 +30,12 @@ const LOOPBACK: &str = "http://127.0.0.1:";
 /// `Authorization: Bearer` carries it.
 const TOKEN_DIGITS: usize = 32;
 
-/// The file's content: `{"version": 1, "url": "http://127.0.0.1:<port>",
-/// "token": "<32 lowercase hex>"}`, and nothing else. No pid and no time:
+/// The most characters an app version has.
+const APP_VERSION_MAX: usize = 64;
+
+/// The file's content: `{"version": 2, "url": "http://127.0.0.1:<port>",
+/// "token": "<32 lowercase hex>", "appVersion": "<Ensemblr's version>",
+/// "root": "<absolute path>"}`, and nothing else. No pid and no time:
 /// `GET /health` with the token says whether Ensemblr is there.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -40,6 +46,13 @@ pub struct ControlFile {
     pub url: String,
     /// The Bridge token.
     pub token: String,
+    /// The version of the Ensemblr that wrote it: both apps ship together,
+    /// and Concierge connects only to its own version.
+    #[serde(rename = "appVersion")]
+    pub app_version: String,
+    /// Ensemblr's root, which holds its Projects' clones and Workspaces:
+    /// an absolute path.
+    pub root: String,
 }
 
 impl fmt::Debug for ControlFile {
@@ -49,33 +62,49 @@ impl fmt::Debug for ControlFile {
             .field("version", &self.version)
             .field("url", &self.url)
             .field("token", &"…")
+            .field("app_version", &self.app_version)
+            .field("root", &self.root)
             .finish()
     }
 }
 
 impl ControlFile {
     /// The file for a server on `port` of the loopback, reached with
-    /// `token`.
+    /// `token`, written by Ensemblr `app_version` whose root is `root`.
     #[must_use]
-    pub fn new(port: u16, token: impl Into<String>) -> Self {
+    pub fn new(
+        port: u16,
+        token: impl Into<String>,
+        app_version: impl Into<String>,
+        root: impl Into<String>,
+    ) -> Self {
         Self {
             version: VERSION,
             url: format!("{LOOPBACK}{port}"),
             token: token.into(),
+            app_version: app_version.into(),
+            root: root.into(),
         }
     }
 
     /// The bytes Ensemblr writes: one JSON object and a newline.
     #[must_use]
     pub fn to_json(&self) -> String {
-        let value = json!({"version": self.version, "url": self.url, "token": self.token});
+        let value = json!({
+            "version": self.version,
+            "url": self.url,
+            "token": self.token,
+            "appVersion": self.app_version,
+            "root": self.root,
+        });
         format!("{value}\n")
     }
 
     /// `bytes` as a control file, once every check passes: at most
-    /// [`FILE_MAX_BYTES`], JSON with exactly these three keys, version 1,
-    /// a URL on the loopback with a port and nothing after it, and a token
-    /// of 32 lowercase hex digits.
+    /// [`FILE_MAX_BYTES`], JSON with exactly these five keys, version 2,
+    /// a URL on the loopback with a port and nothing after it, a token of
+    /// 32 lowercase hex digits, an app version of 1 to 64 printable ASCII
+    /// characters and an absolute root with no control character.
     ///
     /// # Errors
     ///
@@ -86,7 +115,7 @@ impl ControlFile {
         }
         let value: Value = serde_json::from_slice(bytes).map_err(|_| FileProblem::Malformed)?;
         match value.get("version").and_then(Value::as_u64) {
-            Some(1) => {}
+            Some(found) if u64::from(VERSION) == found => {}
             Some(found) => {
                 return Err(FileProblem::Version {
                     found: u32::try_from(found).unwrap_or(u32::MAX),
@@ -100,6 +129,12 @@ impl ControlFile {
         }
         if !is_token(&file.token) {
             return Err(FileProblem::Token);
+        }
+        if !is_app_version(&file.app_version) {
+            return Err(FileProblem::AppVersion);
+        }
+        if !Path::new(&file.root).is_absolute() || file.root.chars().any(char::is_control) {
+            return Err(FileProblem::Root);
         }
         Ok(file)
     }
@@ -121,6 +156,12 @@ pub fn is_token(text: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
+/// Whether `text` could be an app version: 1 to 64 printable ASCII
+/// characters, no space.
+fn is_app_version(text: &str) -> bool {
+    (1..=APP_VERSION_MAX).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
 /// The port of `http://127.0.0.1:<port>`, written as `u16` writes it (no
 /// sign, no leading zero, not 0), with nothing after it.
 fn port_of(url: &str) -> Option<u16> {
@@ -136,11 +177,15 @@ pub enum FileProblem {
     /// It is larger than [`FILE_MAX_BYTES`].
     #[error("Ensemblr's control file is larger than a control file can be")]
     TooLarge,
-    /// It isn't JSON with exactly `version`, `url` and `token`.
+    /// It isn't JSON with exactly `version`, `url`, `token`, `appVersion`
+    /// and `root`.
     #[error("Ensemblr's control file isn't the JSON Concierge reads")]
     Malformed,
     /// Another version wrote it.
-    #[error("Ensemblr's control file is version {found}, and this Concierge reads version 1")]
+    #[error(
+        "Ensemblr's control file is version {found}, and this Concierge reads version {}",
+        VERSION
+    )]
     Version {
         /// The version it says.
         found: u32,
@@ -151,6 +196,12 @@ pub enum FileProblem {
     /// Its token isn't 32 lowercase hex digits.
     #[error("Ensemblr's control file holds a token that isn't 32 lowercase hex digits")]
     Token,
+    /// Its app version is empty, too long, or not printable ASCII.
+    #[error("Ensemblr's control file names a version that isn't one")]
+    AppVersion,
+    /// Its root isn't an absolute path.
+    #[error("Ensemblr's control file names a root that isn't an absolute path")]
+    Root,
 }
 
 #[cfg(test)]
@@ -160,20 +211,35 @@ mod tests {
     use super::{ControlFile, FILE_MAX_BYTES, FileProblem, is_token};
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+    const ROOT: &str = "/home/ada/Ensemblr";
+
+    fn file(port: u16) -> ControlFile {
+        ControlFile::new(port, TOKEN, "0.3.0", ROOT)
+    }
 
     fn with(url: &str, token: &str) -> Vec<u8> {
-        json!({"version": 1, "url": url, "token": token})
+        json!({"version": 2, "url": url, "token": token, "appVersion": "0.3.0", "root": ROOT})
             .to_string()
             .into_bytes()
     }
 
+    fn parse(value: &serde_json::Value) -> Result<ControlFile, FileProblem> {
+        ControlFile::parse(value.to_string().as_bytes())
+    }
+
     #[test]
     fn the_file_ensemblr_writes_is_the_file_concierge_reads() {
-        let file = ControlFile::new(43_127, TOKEN);
+        let file = file(43_127);
         let written = file.to_json();
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&written).ok(),
-            Some(json!({"version": 1, "url": "http://127.0.0.1:43127", "token": TOKEN}))
+            Some(json!({
+                "version": 2,
+                "url": "http://127.0.0.1:43127",
+                "token": TOKEN,
+                "appVersion": "0.3.0",
+                "root": ROOT,
+            }))
         );
         assert!(written.ends_with('\n'));
         let read = ControlFile::parse(written.as_bytes());
@@ -183,7 +249,7 @@ mod tests {
 
     #[test]
     fn debug_never_shows_the_token() {
-        let shown = format!("{:?}", ControlFile::new(1, TOKEN));
+        let shown = format!("{:?}", file(1));
         assert!(!shown.contains(TOKEN), "{shown}");
     }
 
@@ -236,15 +302,50 @@ mod tests {
     }
 
     #[test]
-    fn anything_but_the_three_keys_of_version_1_is_refused() {
-        let unknown = json!({"version": 1, "url": "http://127.0.0.1:1", "token": TOKEN, "pid": 7});
-        let missing = json!({"version": 1, "url": "http://127.0.0.1:1"});
-        let later = json!({"version": 2, "url": "http://127.0.0.1:1", "token": TOKEN, "more": 1});
-        let parse = |value: serde_json::Value| ControlFile::parse(value.to_string().as_bytes());
-        assert_eq!(parse(unknown).err(), Some(FileProblem::Malformed));
-        assert_eq!(parse(missing).err(), Some(FileProblem::Malformed));
-        assert_eq!(parse(json!([])).err(), Some(FileProblem::Malformed));
-        assert_eq!(parse(later).err(), Some(FileProblem::Version { found: 2 }));
+    fn the_app_version_is_short_printable_ascii() {
+        for good in ["0.3.0", "0.3.0-rc.1+abc"] {
+            let value = json!({"version": 2, "url": "http://127.0.0.1:1", "token": TOKEN, "appVersion": good, "root": ROOT});
+            assert_eq!(
+                parse(&value).ok().map(|file| file.app_version),
+                Some(good.to_owned())
+            );
+        }
+        for bad in ["", "0.3 .0", "0.3.0\n", "ö", &"9".repeat(65)] {
+            let value = json!({"version": 2, "url": "http://127.0.0.1:1", "token": TOKEN, "appVersion": bad, "root": ROOT});
+            assert_eq!(
+                parse(&value).err(),
+                Some(FileProblem::AppVersion),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_root_is_an_absolute_path_without_control_characters() {
+        for bad in ["", "Ensemblr", "./Ensemblr", "/home/ada/Ens\nemblr"] {
+            let value = json!({"version": 2, "url": "http://127.0.0.1:1", "token": TOKEN, "appVersion": "0.3.0", "root": bad});
+            assert_eq!(parse(&value).err(), Some(FileProblem::Root), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn anything_but_the_five_keys_of_version_2_is_refused() {
+        let unknown = json!({"version": 2, "url": "http://127.0.0.1:1", "token": TOKEN, "appVersion": "0.3.0", "root": ROOT, "pid": 7});
+        let missing = json!({"version": 2, "url": "http://127.0.0.1:1", "token": TOKEN, "appVersion": "0.3.0"});
+        let earlier = json!({"version": 1, "url": "http://127.0.0.1:1", "token": TOKEN});
+        let later = json!({"version": 3, "url": "http://127.0.0.1:1", "token": TOKEN, "more": 1});
+        assert_eq!(parse(&unknown).err(), Some(FileProblem::Malformed));
+        assert_eq!(parse(&missing).err(), Some(FileProblem::Malformed));
+        assert_eq!(parse(&json!([])).err(), Some(FileProblem::Malformed));
+        assert_eq!(
+            parse(&earlier).err(),
+            Some(FileProblem::Version { found: 1 })
+        );
+        assert_eq!(parse(&later).err(), Some(FileProblem::Version { found: 3 }));
+        assert_eq!(
+            FileProblem::Version { found: 1 }.to_string(),
+            "Ensemblr's control file is version 1, and this Concierge reads version 2"
+        );
         assert_eq!(
             ControlFile::parse(b"not json").err(),
             Some(FileProblem::Malformed)

@@ -27,6 +27,18 @@ pub(crate) struct Surroundings<'a> {
     /// The Folders the Task reaches but only reads, at the paths its
     /// `claude` gets them with `--add-dir` (ADR 0093).
     pub(crate) read_only: &'a [PathBuf],
+    /// Ensemblr's root while Ensemblr is installed: no Task writes it.
+    pub(crate) ensemblr_root: Option<EnsemblrRoot<'a>>,
+}
+
+/// Ensemblr's root, as a Task is told of it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct EnsemblrRoot<'a> {
+    /// The directory of Ensemblr's Projects' clones and Workspaces.
+    pub(crate) path: &'a Path,
+    /// Whether the Task has the Ensemblr Connector on, so its agents are
+    /// in its reach.
+    pub(crate) bridge: bool,
 }
 
 /// A Project's Memory, as a Task is told of it.
@@ -184,6 +196,9 @@ fn values(
     if !surroundings.read_only.is_empty() {
         lines.push(read_only(surroundings.read_only));
     }
+    if let Some(root) = surroundings.ensemblr_root {
+        lines.push(ensemblr_root(root));
+    }
     if let Some(run) = surroundings.run {
         lines.push(format!("- Run: {}", describe_run(run)));
     }
@@ -203,6 +218,18 @@ fn read_only(folders: &[PathBuf]) -> String {
          can write.",
         folders.join(", ")
     )
+}
+
+/// The line that says the Task never changes Ensemblr's Workspaces under
+/// `root` itself: with the Bridge it asks an Ensemblr agent to.
+fn ensemblr_root(root: EnsemblrRoot<'_>) -> String {
+    let path = quoted(&root.path.display().to_string());
+    let changes = if root.bridge {
+        "Every change to them goes through an Ensemblr agent."
+    } else {
+        "Concierge changes them only through Ensemblr's agents."
+    };
+    format!("- Ensemblr: the Ensemblr Workspaces under {path} are read-only. {changes}")
 }
 
 /// What `level` lets the Task reach.

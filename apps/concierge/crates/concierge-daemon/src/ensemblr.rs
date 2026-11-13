@@ -3,8 +3,9 @@
 //! loopback HTTP, found through the control file Ensemblr writes beside
 //! its socket, never through Ensemblr's code.
 //!
-//! - [`file`] reads the control file and checks it; [`watcher`] notices
-//!   it change. What the last read and `/health` found is the [`Link`]: a
+//! - [`file`] reads the control file and checks it, its version included:
+//!   both apps ship together, so another version attaches nothing.
+//!   [`watcher`] notices it change, and Ensemblr being installed. What the last read and `/health` found is the [`Link`]: a
 //!   change publishes `ConnectorsChanged`, and a Task whose Harness
 //!   started against another link is out of date.
 //! - [`attach`] gives a starting Harness the `ensemblr` server
@@ -52,6 +53,12 @@ const UNTITLED: &str = "Untitled Task";
 /// What a report calls the Connector while Ensemblr isn't running.
 const NOT_RUNNING: &str = "Ensemblr isn't running";
 
+/// What a report calls the Connector before Ensemblr was ever run here.
+const NOT_INSTALLED: &str = "Ensemblr isn't installed";
+
+/// This Concierge's version, which Ensemblr's must be.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// A Task token's 120-second lease is renewed this often.
 const RENEW_EVERY: Duration = Duration::from_millis(CONCIERGE_LEASE_MS / 4);
 
@@ -92,12 +99,27 @@ impl Endpoint {
     }
 }
 
+/// Where Concierge looks for Ensemblr.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct EnsemblrPlaces {
+    /// The control file, or `None`: then nothing is read, attached or taken.
+    pub(crate) file: Option<PathBuf>,
+    /// Release Ensemblr's data directory: while neither it nor the control
+    /// file is there, Ensemblr isn't installed. `None` counts as installed.
+    pub(crate) data_dir: Option<PathBuf>,
+    /// Release Ensemblr's root before a control file names one.
+    pub(crate) default_root: Option<PathBuf>,
+}
+
 /// Where the Connector's link stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Link {
     pub(crate) state: EnsemblrState,
     /// The server, while it is [`EnsemblrState::Running`].
     endpoint: Option<Endpoint>,
+    /// The root a trusted control file names, whatever Ensemblr's state:
+    /// no Task writes it ([`Bridge::read_only_root`]).
+    root: Option<PathBuf>,
     /// Counts the changes of `endpoint`: a Harness started at another
     /// count has a dead token, or none it could have now.
     pub(crate) generation: u64,
@@ -110,6 +132,11 @@ pub(crate) struct Bridge {
     /// The control file, or `None` when the daemon was given none: then
     /// nothing is read, attached or taken.
     file: Option<PathBuf>,
+    /// Release Ensemblr's data directory: while neither it nor the control
+    /// file is there, Ensemblr isn't installed. `None` counts as installed.
+    data_dir: Option<PathBuf>,
+    /// Release Ensemblr's root before a control file names one.
+    default_root: Option<PathBuf>,
     link: watch::Sender<Link>,
     task: watch::Sender<Option<TaskId>>,
     tools: Mutex<Vec<ConnectorTool>>,
@@ -123,20 +150,28 @@ pub(crate) struct Bridge {
 
 impl Default for Bridge {
     fn default() -> Self {
-        Self::new(None, None, RENEW_EVERY)
+        Self::new(EnsemblrPlaces::default(), None, RENEW_EVERY)
     }
 }
 
 impl Bridge {
-    /// The link through `file`, with `task` the Bridge Task.
-    pub(crate) fn new(file: Option<PathBuf>, task: Option<TaskId>, renew_every: Duration) -> Self {
+    /// The link through `places`, with `task` the Bridge Task.
+    pub(crate) fn new(places: EnsemblrPlaces, task: Option<TaskId>, renew_every: Duration) -> Self {
+        let EnsemblrPlaces {
+            file,
+            data_dir,
+            default_root,
+        } = places;
         let link = Link {
             state: EnsemblrState::NotRunning,
             endpoint: None,
+            root: None,
             generation: 0,
         };
         Self {
             file,
+            data_dir,
+            default_root,
             link: watch::Sender::new(link),
             task: watch::Sender::new(task),
             tools: Mutex::default(),
@@ -145,18 +180,19 @@ impl Bridge {
         }
     }
 
-    /// The link through `file`, with the Bridge Task `store` keeps. One the
-    /// store can't say is none.
+    /// The link through `places`, with the Bridge Task `store` keeps. One
+    /// the store can't say is none.
     pub(crate) fn load(
-        file: Option<PathBuf>,
+        places: EnsemblrPlaces,
         store: &StoreHandle,
         renew_every: Option<Duration>,
     ) -> Self {
-        let task = file
+        let task = places
+            .file
             .as_ref()
             .and_then(|_| store.meta_now(TASK_META).ok().flatten())
             .and_then(|value| value.parse().ok());
-        Self::new(file, task, renew_every.unwrap_or(RENEW_EVERY))
+        Self::new(places, task, renew_every.unwrap_or(RENEW_EVERY))
     }
 
     /// Follows the link's changes.
@@ -169,10 +205,10 @@ impl Bridge {
         self.link.borrow().clone()
     }
 
-    /// Whether the daemon was given a control file, so the Connector is
-    /// listed.
+    /// Whether the daemon was given a control file and Ensemblr is
+    /// installed, so the Connector is listed.
     pub(crate) fn is_configured(&self) -> bool {
-        self.file.is_some()
+        self.file.is_some() && self.link.borrow().state != EnsemblrState::NotInstalled
     }
 
     /// The directory of the control file, which no sandbox shows.
@@ -192,6 +228,17 @@ impl Bridge {
         })
     }
 
+    /// Ensemblr's root as `link` has it, which no Concierge Task writes:
+    /// every change there goes through Ensemblr's agents. The root its
+    /// control file names, else Release's default, or `None` while Ensemblr
+    /// isn't installed, or the daemon has no control file to read.
+    pub(crate) fn read_only_root(&self, link: &Link) -> Option<PathBuf> {
+        if self.file.is_none() || link.state == EnsemblrState::NotInstalled {
+            return None;
+        }
+        link.root.clone().or_else(|| self.default_root.clone())
+    }
+
     /// The `/mcp` while Ensemblr runs.
     pub(crate) fn mcp_url(&self) -> Option<String> {
         self.link.borrow().endpoint.as_ref().map(Endpoint::mcp_url)
@@ -203,6 +250,13 @@ impl Bridge {
         match &self.link.borrow().state {
             EnsemblrState::Running => None,
             EnsemblrState::NotRunning => Some(NOT_RUNNING.to_owned()),
+            EnsemblrState::NotInstalled => Some(NOT_INSTALLED.to_owned()),
+            EnsemblrState::VersionMismatch {
+                ensemblr,
+                concierge,
+            } => Some(format!(
+                "Ensemblr {ensemblr} and Concierge {concierge} must match. Update both."
+            )),
             EnsemblrState::NotAnswering { reason } | EnsemblrState::Untrusted { reason } => {
                 Some(reason.clone())
             }
@@ -217,18 +271,24 @@ impl Bridge {
             .clone()
     }
 
-    /// Makes `state` and `endpoint` the link's. Returns whether that
-    /// changed it.
-    fn publish(&self, state: EnsemblrState, endpoint: Option<Endpoint>) -> bool {
+    /// Makes `state`, `endpoint` and `root` the link's. Returns whether
+    /// that changed it.
+    fn publish(
+        &self,
+        state: EnsemblrState,
+        endpoint: Option<Endpoint>,
+        root: Option<PathBuf>,
+    ) -> bool {
         self.link.send_if_modified(|link| {
-            if link.state == state && link.endpoint == endpoint {
+            if link.state == state && link.endpoint == endpoint && link.root == root {
                 return false;
             }
-            if link.endpoint != endpoint {
+            if link.endpoint != endpoint || link.root != root {
                 link.generation += 1;
             }
             link.state = state;
             link.endpoint = endpoint;
+            link.root = root;
             true
         })
     }
@@ -242,39 +302,54 @@ pub(crate) async fn refresh(shared: &Shared) -> Link {
     let Some(path) = bridge.file.clone() else {
         return bridge.link();
     };
-    let read = tokio::task::spawn_blocking(move || file::read(&path))
-        .await
-        .unwrap_or_else(|_| {
-            file::Read::Untrusted(
-                "Couldn't reach Ensemblr. Make sure it's running, then check again.".into(),
-            )
-        });
-    let (state, endpoint) = match read {
-        file::Read::Missing => (EnsemblrState::NotRunning, None),
-        file::Read::Untrusted(reason) => (EnsemblrState::Untrusted { reason }, None),
-        file::Read::Trusted(control) => match Endpoint::of(&control) {
-            None => (
-                EnsemblrState::Untrusted {
-                    reason: FileProblem::Url.to_string(),
-                },
-                None,
-            ),
-            Some(endpoint) => match client::health(&endpoint).await {
-                Ok(()) => (EnsemblrState::Running, Some(endpoint)),
-                Err(error) => (
-                    EnsemblrState::NotAnswering {
-                        reason: error.to_string(),
-                    },
-                    None,
-                ),
-            },
-        },
+    let data_dir = bridge.data_dir.clone();
+    let read = tokio::task::spawn_blocking(move || {
+        let read = file::read(&path);
+        let installed = data_dir.is_none_or(|dir| dir.is_dir());
+        (read, installed)
+    })
+    .await
+    .unwrap_or_else(|_| {
+        let reason = "Couldn't reach Ensemblr. Make sure it's running, then check again.";
+        (file::Read::Untrusted(reason.into()), true)
+    });
+    let (state, endpoint, root) = match read {
+        (file::Read::Missing, false) => (EnsemblrState::NotInstalled, None, None),
+        (file::Read::Missing, true) => (EnsemblrState::NotRunning, None, None),
+        (file::Read::Untrusted(reason), _) => (EnsemblrState::Untrusted { reason }, None, None),
+        (file::Read::Trusted(control), _) => {
+            let (state, endpoint) = reach(&control).await;
+            (state, endpoint, Some(PathBuf::from(control.root)))
+        }
     };
-    if bridge.publish(state, endpoint) {
+    if bridge.publish(state, endpoint, root) {
         tracing::info!(state = ?bridge.link().state, "Ensemblr's link changed");
         shared.publish_connectors();
     }
     bridge.link()
+}
+
+/// What the trusted `control` file leads to: Ensemblr of Concierge's own
+/// version that answers `/health`, and its endpoint.
+async fn reach(control: &ControlFile) -> (EnsemblrState, Option<Endpoint>) {
+    if control.app_version != VERSION {
+        let state = EnsemblrState::VersionMismatch {
+            ensemblr: control.app_version.clone(),
+            concierge: VERSION.to_owned(),
+        };
+        return (state, None);
+    }
+    let Some(endpoint) = Endpoint::of(control) else {
+        let reason = FileProblem::Url.to_string();
+        return (EnsemblrState::Untrusted { reason }, None);
+    };
+    match client::health(&endpoint).await {
+        Ok(()) => (EnsemblrState::Running, Some(endpoint)),
+        Err(error) => {
+            let reason = error.to_string();
+            (EnsemblrState::NotAnswering { reason }, None)
+        }
+    }
 }
 
 /// Starts following Ensemblr: the control file's watch and the Bridge
@@ -285,7 +360,8 @@ pub(crate) fn spawn(
 ) -> Option<JoinHandle<()>> {
     let file = registry.shared.ensemblr.file.clone()?;
     let shared = Arc::clone(&registry.shared);
-    let watching = watcher::run(shared, file, stopping.clone());
+    let data_dir = registry.shared.ensemblr.data_dir.clone();
+    let watching = watcher::run(shared, file, data_dir, stopping.clone());
     let inbox = inbox::run(Arc::clone(registry), stopping.clone());
     Some(tokio::spawn(async move {
         tokio::join!(watching, inbox);
@@ -458,6 +534,21 @@ impl Drop for Attached {
     }
 }
 
+/// Ensemblr's root a launch keeps read only, from the `link` it read when
+/// the Connector is on, else from the link as the watch last saw it, when
+/// it is a directory: a root that isn't there holds no Workspace.
+pub(crate) async fn read_only_root(shared: &Shared, link: Option<&Link>) -> Option<PathBuf> {
+    let bridge = &shared.ensemblr;
+    let root = match link {
+        Some(link) => bridge.read_only_root(link),
+        None => bridge.read_only_root(&bridge.link()),
+    }?;
+    let is_dir = tokio::fs::metadata(&root)
+        .await
+        .is_ok_and(|metadata| metadata.is_dir());
+    is_dir.then_some(root)
+}
+
 /// What a launch got of the Ensemblr Connector.
 #[derive(Debug)]
 pub(crate) struct Attachment {
@@ -467,21 +558,30 @@ pub(crate) struct Attachment {
     pub(crate) token: Option<Attached>,
 }
 
+/// The link a launch whose Connectors `plan` gives works from, read afresh,
+/// or `None` when the Connector is off. A launch reads it once, so the
+/// root it keeps read only and the server it attaches are one Ensemblr's.
+pub(crate) async fn link_for(shared: &Shared, plan: &Plan) -> Option<Link> {
+    if plan.ensemblr {
+        Some(refresh(shared).await)
+    } else {
+        None
+    }
+}
+
 /// Gives the Harness `settings` start for `task` Ensemblr's server when
-/// `plan` has the Connector on and Ensemblr answers: a token minted for the
-/// Task, its entry and its variables, and below Full access the port let
-/// through the sandbox. `None` when the Connector is off. When Ensemblr
-/// isn't there or refuses, the Task starts without the server.
+/// `link`, from [`link_for`], has Ensemblr answering: a token minted for
+/// the Task, its entry and its variables, and below Full access the port
+/// let through the sandbox. `None` when the Connector is off. When
+/// Ensemblr isn't there or refuses, the Task starts without the server.
 pub(crate) async fn attach(
     shared: &Shared,
     task: &Task,
+    link: Option<Link>,
     plan: &mut Plan,
     settings: &mut SpawnSettings,
 ) -> Option<Attachment> {
-    if !plan.ensemblr {
-        return None;
-    }
-    let link = refresh(shared).await;
+    let link = link?;
     let none = Attachment {
         generation: link.generation,
         token: None,

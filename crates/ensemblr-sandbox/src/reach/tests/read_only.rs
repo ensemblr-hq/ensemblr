@@ -290,6 +290,41 @@ fn sandboxed_shows_no_folder_and_a_path_that_isnt_a_folder_adds_nothing() {
 }
 
 #[test]
+fn a_read_only_path_that_isnt_a_folder_takes_writes_away_where_the_task_has_them() {
+    let home = Fixture::new(&FILES);
+    let root = home.home.join("Photos/Album");
+    for level in [AccessLevel::HomeAccess, AccessLevel::FullAccess] {
+        let reach = home
+            .read_only_reach(level, Vec::new(), vec![root.clone()])
+            .unwrap();
+
+        assert_eq!(home.shown(&reach, "Photos/Album"), Show::Read, "{level}");
+        assert_eq!(
+            home.shown(&reach, "Photos/other.txt"),
+            Show::Write,
+            "{level}"
+        );
+        assert!(!reach.editable().get(&root.join("pic.txt")), "{level}");
+        let settings = claude_settings(&reach);
+        let deny: Vec<&str> = settings["permissions"]["deny"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|rule| rule.as_str())
+            .collect();
+        assert!(covers(&deny, "Edit", &root), "{level}: {deny:?}");
+        assert!(!covers(&deny, "Read", &root), "{level}: {deny:?}");
+    }
+    // Inside a writable Folder it is read-only too.
+    let photos = home.home.join("Photos");
+    let reach = home
+        .read_only_reach(AccessLevel::FolderAccess, vec![photos], vec![root.clone()])
+        .unwrap();
+    assert_eq!(home.shown(&reach, "Photos/Album"), Show::Read);
+    assert_eq!(home.shown(&reach, "Photos/other.txt"), Show::Write);
+}
+
+#[test]
 fn full_access_has_no_sandbox_without_a_read_only_folder_that_exists() {
     let home = Fixture::new(&FILES);
     let album = home.home.join("Photos/Album");

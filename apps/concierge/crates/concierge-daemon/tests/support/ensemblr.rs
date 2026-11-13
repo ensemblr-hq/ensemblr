@@ -81,7 +81,7 @@ impl FakeEnsemblr {
         let server = tokio::spawn(async move {
             axum::serve(listener, app).await.unwrap();
         });
-        write_control(&file, port, BRIDGE_TOKEN);
+        write_control(&file, port, BRIDGE_TOKEN, VERSION);
         Self {
             directory,
             file,
@@ -94,6 +94,25 @@ impl FakeEnsemblr {
     /// The discovery file Concierge reads.
     pub(crate) fn file(&self) -> &Path {
         &self.file
+    }
+
+    /// The root its control file names, where Ensemblr keeps its Projects'
+    /// clones and Workspaces: a directory in [`Self::root`], there once
+    /// [`Self::make_root`] makes it. No Task writes a root that is there.
+    pub(crate) fn ensemblr_root(&self) -> PathBuf {
+        self.directory.path().join(ROOT)
+    }
+
+    /// Makes [`Self::ensemblr_root`], canonical, and returns it.
+    pub(crate) fn make_root(&self) -> PathBuf {
+        fs::create_dir(self.ensemblr_root()).unwrap();
+        fs::canonicalize(self.ensemblr_root()).unwrap()
+    }
+
+    /// Writes the control file again as Ensemblr `version` writes it.
+    pub(crate) fn write_version(&self, version: &str) {
+        let token = self.inner.bridge_token.lock().unwrap().clone();
+        write_control(&self.file, self.port, &token, version);
     }
 
     /// The temporary root holding every file the fake uses.
@@ -109,7 +128,7 @@ impl FakeEnsemblr {
     /// Rewrites the discovery file with `token`, as an Ensemblr restart
     /// would. The server accepts only [`BRIDGE_TOKEN`].
     pub(crate) fn write_token(&self, token: &str) {
-        write_control(&self.file, self.port, token);
+        write_control(&self.file, self.port, token, VERSION);
     }
 
     /// Rewrites the control file with a new token and makes the fake
@@ -117,13 +136,13 @@ impl FakeEnsemblr {
     pub(crate) fn rotate_token(&self, token: &str) {
         token.clone_into(&mut self.inner.bridge_token.lock().unwrap());
         self.inner.live_tokens.lock().unwrap().clear();
-        write_control(&self.file, self.port, token);
+        write_control(&self.file, self.port, token, VERSION);
     }
 
     /// Writes the current live endpoint back after [`Self::remove_file`].
     pub(crate) fn restore_file(&self) {
         let token = self.inner.bridge_token.lock().unwrap().clone();
-        write_control(&self.file, self.port, &token);
+        write_control(&self.file, self.port, &token, VERSION);
     }
 
     /// Removes the discovery file, as a clean Ensemblr stop does.
@@ -211,8 +230,16 @@ impl Drop for FakeEnsemblr {
     }
 }
 
-fn write_control(path: &Path, port: u16, token: &str) {
-    fs::write(path, ControlFile::new(port, token).to_json()).unwrap();
+/// The version both apps are, which the fake's file names.
+pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Ensemblr's root, in the fake's directory.
+const ROOT: &str = "Ensemblr";
+
+fn write_control(path: &Path, port: u16, token: &str, version: &str) {
+    let directory = path.parent().unwrap().join(ROOT);
+    let control = ControlFile::new(port, token, version, directory.to_str().unwrap());
+    fs::write(path, control.to_json()).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
 }
 

@@ -6,6 +6,8 @@
 //!
 //! - [`file`]: `control.json`, written beside Ensemblr's socket, its checks
 //!   and the token's spelling.
+//! - [`release`]: where Release Ensemblr keeps its control file and its
+//!   data, which Concierge looks for.
 //! - [`ops`]: the five `/invoke` ops only the file's token, the Bridge
 //!   token, may call, their limits, and the envelope every answer comes in.
 //!
@@ -14,6 +16,7 @@
 
 pub mod file;
 pub mod ops;
+pub mod release;
 
 pub use file::{ControlFile, FileProblem, is_token};
 pub use ops::{

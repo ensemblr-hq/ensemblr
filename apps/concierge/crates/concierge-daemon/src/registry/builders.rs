@@ -27,8 +27,12 @@ impl Shared {
 
     /// This reading Ensemblr's control file at `file`, if it is given.
     #[must_use]
-    pub(crate) fn with_ensemblr(self, file: Option<PathBuf>, renewal: Option<Duration>) -> Self {
-        let ensemblr = crate::ensemblr::Bridge::load(file, &self.store, renewal);
+    pub(crate) fn with_ensemblr(
+        self,
+        places: crate::ensemblr::EnsemblrPlaces,
+        renewal: Option<Duration>,
+    ) -> Self {
+        let ensemblr = crate::ensemblr::Bridge::load(places, &self.store, renewal);
         Self { ensemblr, ..self }
     }
 

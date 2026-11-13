@@ -106,6 +106,16 @@ pub struct Config {
     /// no message from Ensemblr is taken, so a daemon in a test never
     /// reaches the Ensemblr of the machine it runs on.
     pub ensemblr: Option<PathBuf>,
+    /// Release Ensemblr's data directory: while neither it nor the control
+    /// file is there, Ensemblr isn't installed and the apps show no part of
+    /// the Bridge. `None`, as [`Config::new`] leaves it, counts as
+    /// installed, as a control file named by hand does.
+    pub ensemblr_data_dir: Option<PathBuf>,
+    /// Release Ensemblr's root before its control file names one. No Task
+    /// writes Ensemblr's root while Ensemblr is installed: every change to a
+    /// Workspace goes through Ensemblr's agents. `None`, as [`Config::new`]
+    /// leaves it, keeps only a root a control file names.
+    pub ensemblr_root: Option<PathBuf>,
     /// How often an attached Harness renews its Ensemblr Task token.
     /// `None` is 30 seconds; tests use a shorter interval.
     pub ensemblr_renewal: Option<Duration>,
@@ -327,6 +337,8 @@ impl Config {
             terminal_client: None,
             trash: None,
             ensemblr: None,
+            ensemblr_data_dir: None,
+            ensemblr_root: None,
             ensemblr_renewal: None,
         }
     }
@@ -365,6 +377,35 @@ impl Config {
         Self {
             ensemblr: Some(file.into()),
             ..self
+        }
+    }
+
+    /// This configuration taking Ensemblr as installed only once `dir`,
+    /// Release Ensemblr's data directory, or the control file is there.
+    #[must_use]
+    pub fn with_ensemblr_data_dir(self, dir: impl Into<PathBuf>) -> Self {
+        Self {
+            ensemblr_data_dir: Some(dir.into()),
+            ..self
+        }
+    }
+
+    /// This configuration keeping `root`, Release Ensemblr's, read only for
+    /// every Task while Ensemblr is installed and names no other.
+    #[must_use]
+    pub fn with_ensemblr_root(self, root: impl Into<PathBuf>) -> Self {
+        Self {
+            ensemblr_root: Some(root.into()),
+            ..self
+        }
+    }
+
+    /// Where the daemon looks for Ensemblr.
+    pub(crate) fn ensemblr_places(&self) -> crate::ensemblr::EnsemblrPlaces {
+        crate::ensemblr::EnsemblrPlaces {
+            file: self.ensemblr.clone(),
+            data_dir: self.ensemblr_data_dir.clone(),
+            default_root: self.ensemblr_root.clone(),
         }
     }
 

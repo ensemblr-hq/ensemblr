@@ -142,6 +142,11 @@ async fn the_control_file_is_private_rotates_at_each_start_and_goes_at_a_clean_s
     let first = control_file(&world);
     let port = world.client.control_status().await.unwrap().port.unwrap();
     assert_eq!(first.port(), Some(port));
+    assert_eq!(first.app_version, env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        std::path::Path::new(&first.root),
+        world.fixture.places.root.as_path()
+    );
     let health = http(&address(&first), "GET", "/health", Some(&first.token), "").await;
     assert_eq!((health.status, health.json()), (200, json!({"ok": true})));
     let bridge_list = mcp(&first, &first.token, "tools/list", &json!({})).await;

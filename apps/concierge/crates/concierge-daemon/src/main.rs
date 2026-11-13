@@ -136,12 +136,21 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
     // macOS's Trash is `~/.Trash`, which the daemon finds itself.
     let trash = cfg!(target_os = "linux").then(|| data_home(&home).join("Trash"));
     let others = OtherHarnesses::find().await;
-    let ensemblr = ensemblr_control_file(&home);
+    let ensemblr = ensemblr_places(&home);
+    let ensemblr_root = ensemblr_bridge::release::root(&home);
     let config = others.configure(Config::new(socket, data, home, cli.clone()));
     let config = match ensemblr {
-        Some(file) => config.with_ensemblr(file),
+        Some(EnsemblrPlaces {
+            file,
+            data_dir: Some(data_dir),
+        }) => config.with_ensemblr(file).with_ensemblr_data_dir(data_dir),
+        Some(EnsemblrPlaces {
+            file,
+            data_dir: None,
+        }) => config.with_ensemblr(file),
         None => config,
     };
+    let config = config.with_ensemblr_root(ensemblr_root);
     let config = match trash {
         Some(trash) => config.with_trash(trash),
         None => config,
@@ -448,27 +457,37 @@ fn parse_port(value: &str) -> Option<u16> {
     value.trim().parse().ok().filter(|port| *port != 0)
 }
 
+/// Where Concierge looks for Ensemblr.
+struct EnsemblrPlaces {
+    /// Ensemblr's control file.
+    file: PathBuf,
+    /// Release Ensemblr's data directory, whose absence with the file's says
+    /// Ensemblr isn't installed; `None` for a file named by hand.
+    data_dir: Option<PathBuf>,
+}
+
 /// Ensemblr's control file (ADR 0124): `CONCIERGE_ENSEMBLR_CONTROL_FILE`
-/// when it names an absolute path, else beside Ensemblr's socket:
-/// `$XDG_RUNTIME_DIR/ensemblr-next/control.json` on Linux, and
-/// `~/Library/Application Support/Ensemblr Next/control.json` on macOS
-/// until Ensemblr gives macOS its own place.
-fn ensemblr_control_file(home: &Path) -> Option<PathBuf> {
-    const FILE_NAME: &str = ensemblr_bridge::file::FILE_NAME;
-    let absolute = |value: OsString| Some(PathBuf::from(value)).filter(|path| path.is_absolute());
-    if let Some(file) = env::var_os("CONCIERGE_ENSEMBLR_CONTROL_FILE").and_then(absolute) {
-        return Some(file);
+/// when it names an absolute path, as for a Dev build of Ensemblr, else
+/// Release Ensemblr's, beside its socket, with its data directory. `None`
+/// on Linux without `XDG_RUNTIME_DIR`, where Ensemblr has no socket.
+fn ensemblr_places(home: &Path) -> Option<EnsemblrPlaces> {
+    use ensemblr_bridge::release::{self, Os};
+    let named = env::var_os("CONCIERGE_ENSEMBLR_CONTROL_FILE")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute());
+    if let Some(file) = named {
+        return Some(EnsemblrPlaces {
+            file,
+            data_dir: None,
+        });
     }
-    if cfg!(target_os = "macos") {
-        return Some(
-            home.join("Library")
-                .join("Application Support")
-                .join("Ensemblr Next")
-                .join(FILE_NAME),
-        );
-    }
-    let runtime = env::var_os("XDG_RUNTIME_DIR").and_then(absolute)?;
-    Some(runtime.join("ensemblr-next").join(FILE_NAME))
+    let os = Os::current();
+    let file = release::control_file(os, home, env::var_os("XDG_RUNTIME_DIR").as_deref())?;
+    let data_dir = release::data_dir(os, home, env::var_os("XDG_DATA_HOME").as_deref());
+    Some(EnsemblrPlaces {
+        file,
+        data_dir: Some(data_dir),
+    })
 }
 
 /// The directory of the user's settings: the data directory on macOS,

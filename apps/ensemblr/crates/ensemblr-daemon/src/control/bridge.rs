@@ -1,7 +1,7 @@
 //! The Concierge Bridge on Ensemblr's side (phase 13, Builder A; ADR 0112,
 //! ADR 0124, ADR 0126). Once the control server listens, the daemon writes
-//! `control.json` beside its socket with this run's Bridge token
-//! ([`file`]); a clean stop removes it before the server stops. The Bridge
+//! `control.json` beside its socket with this run's Bridge token, its
+//! version and its root ([`file`]); a clean stop removes it before the server stops. The Bridge
 //! token's five ops ([`ops`]) mint, release and renew a Concierge Task
 //! token for each Concierge Harness process, grant exact settings permits,
 //! and take agents' messages by long poll; `message_concierge` posts to the
@@ -16,6 +16,7 @@ mod ops;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use ensemblr_bridge::ControlFile;
 use ensemblr_control::bridge::Mailbox;
 
 pub(crate) use self::deliver::{listening, message_concierge, nobody};
@@ -41,8 +42,15 @@ pub(crate) fn listening_on(shared: &Shared, port: u16) {
         tracing::error!("no Bridge token: Concierge can't reach Ensemblr this run");
         return;
     };
-    let path = shared.config.places.control_file();
-    match file::write(&path, port, &token.hex()) {
+    let places = &shared.config.places;
+    let path = places.control_file();
+    // Concierge reads it as text: a root that isn't UTF-8 can't be named.
+    let Some(root) = places.root.to_str() else {
+        tracing::error!(root = %places.root.display(), "the root isn't UTF-8: Concierge can't reach Ensemblr this run");
+        return;
+    };
+    let control = ControlFile::new(port, token.hex(), env!("CARGO_PKG_VERSION"), root);
+    match file::write(&path, &control) {
         Ok(()) => {
             tracing::info!(path = %path.display(), "the Concierge Bridge's control file is written");
             *lock(&shared.control.bridge.written) = Some(path);
@@ -57,5 +65,46 @@ pub(crate) fn listening_on(shared: &Shared, port: u16) {
 pub(crate) fn stopping(shared: &Shared) {
     if let Some(path) = lock(&shared.control.bridge.written).take() {
         file::remove(&path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::{OsStr, OsString};
+    use std::path::Path;
+
+    use ensemblr_bridge::release::{self, Os};
+    use ensemblr_core::paths::{Env, Platform, resolve};
+    use ensemblr_core::product::Channel;
+
+    /// What Concierge looks for is where Release Ensemblr writes it, on
+    /// both platforms: its data directory is the one Concierge takes for
+    /// Ensemblr being installed, and its root the one Concierge keeps read
+    /// only before Ensemblr names its own.
+    #[test]
+    fn release_writes_its_control_file_where_concierge_looks_for_it() {
+        let home = Path::new("/home/ada");
+        for (platform, os) in [(Platform::Linux, Os::Linux), (Platform::Macos, Os::Macos)] {
+            for data_home in [None, Some("/data")] {
+                let env = Env {
+                    home: Some(OsString::from(home)),
+                    xdg_runtime_dir: Some(OsString::from("/run/user/1000")),
+                    xdg_data_home: data_home.map(OsString::from),
+                    ..Env::default()
+                };
+                let places = resolve(&env, platform, Channel::Release).unwrap();
+                assert_eq!(
+                    Some(places.control_file()),
+                    release::control_file(os, home, Some(OsStr::new("/run/user/1000"))),
+                    "{platform:?}"
+                );
+                assert_eq!(
+                    places.data_dir,
+                    release::data_dir(os, home, data_home.map(OsStr::new)),
+                    "{platform:?} {data_home:?}"
+                );
+                assert_eq!(places.root, release::root(home), "{platform:?}");
+            }
+        }
     }
 }

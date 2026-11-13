@@ -2,7 +2,10 @@
 //! through `notify` on the control file's directory, never a timer
 //! (ADR 0108). Before Ensemblr first runs the directory may not be there,
 //! so the watch sits on its nearest ancestor that is, and moves down once
-//! the directory appears, or back up when it goes.
+//! the directory appears, or back up when it goes. Until Release
+//! Ensemblr's data directory is there, a second watch waits for it the same
+//! way, so installing Ensemblr flips the link from not installed without a
+//! restart.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,32 +21,36 @@ use crate::registry::Shared;
 /// file is read again.
 const SETTLE: Duration = Duration::from_millis(100);
 
-/// Reads the control file at `file` now and after each change to it,
-/// until `stopping`.
-pub(super) async fn run(shared: Arc<Shared>, file: PathBuf, mut stopping: watch::Receiver<bool>) {
+/// Reads the control file at `file` now and after each change to it, and
+/// after `data_dir` appears when it isn't there yet, until `stopping`.
+pub(super) async fn run(
+    shared: Arc<Shared>,
+    file: PathBuf,
+    data_dir: Option<PathBuf>,
+    mut stopping: watch::Receiver<bool>,
+) {
     // One wake is enough: each wake rereads the final file after the burst.
     let (sender, mut changes) = mpsc::channel(1);
     let watched_file = watch_path(&file);
     let toward = watched_file.clone();
-    let watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
-        // The engine may have stopped; then nothing needs telling.
-        if event.is_ok_and(|event| event.paths.iter().any(|path| concerns(path, &toward))) {
-            let _coalesced_or_gone = sender.try_send(());
-        }
+    let mut watching = start_watch(sender.clone(), move |path| concerns(path, &toward));
+    // On macOS the data directory is the control file's: one watch does.
+    let data_dir = data_dir
+        .filter(|dir| Some(dir.as_path()) != file.parent())
+        .map(|dir| watch_path(&dir));
+    let mut installing = data_dir.as_ref().and_then(|dir| {
+        let dir = dir.clone();
+        start_watch(sender, move |path| dir.starts_with(path))
     });
-    let mut watching = match watcher {
-        Ok(watcher) => Some(Watching {
-            watcher,
-            directory: None,
-        }),
-        Err(error) => {
-            tracing::warn!(%error, "couldn't watch Ensemblr's control file; it is read before each launch instead");
-            None
-        }
-    };
     loop {
         if let Some(watching) = &mut watching {
             watching.aim(&watched_file);
+        }
+        if let Some(dir) = &data_dir {
+            installing = installing.filter(|_| !dir.is_dir());
+            if let Some(installing) = &mut installing {
+                installing.aim(dir);
+            }
         }
         super::refresh(&shared).await;
         tokio::select! {
@@ -55,6 +62,31 @@ pub(super) async fn run(shared: Arc<Shared>, file: PathBuf, mut stopping: watch:
                 sleep(SETTLE).await;
                 while changes.try_recv().is_ok() {}
             }
+        }
+    }
+}
+
+/// A watcher that wakes `sender` for an event at a path `concerns` takes,
+/// or `None` when the engine can't start: then the file is read before
+/// each launch instead.
+fn start_watch(
+    sender: mpsc::Sender<()>,
+    concerns: impl Fn(&Path) -> bool + Send + 'static,
+) -> Option<Watching> {
+    let watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
+        // The engine may have stopped; then nothing needs telling.
+        if event.is_ok_and(|event| event.paths.iter().any(|path| concerns(path))) {
+            let _coalesced_or_gone = sender.try_send(());
+        }
+    });
+    match watcher {
+        Ok(watcher) => Some(Watching {
+            watcher,
+            directory: None,
+        }),
+        Err(error) => {
+            tracing::warn!(%error, "couldn't watch for Ensemblr; its control file is read before each launch instead");
+            None
         }
     }
 }

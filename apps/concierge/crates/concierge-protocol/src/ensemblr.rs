@@ -33,6 +33,19 @@ pub enum EnsemblrState {
     Running,
     /// There is no control file: Ensemblr isn't running here.
     NotRunning,
+    /// There is neither a control file nor Release Ensemblr's data
+    /// directory: Ensemblr was never run on this computer. The apps show no
+    /// part of the Bridge.
+    NotInstalled,
+    /// The file is Ensemblr's, but another version of it wrote it: both
+    /// apps ship together, so nothing is attached and nothing is taken until
+    /// both are updated.
+    VersionMismatch {
+        /// The version Ensemblr's file names.
+        ensemblr: String,
+        /// This Concierge's version.
+        concierge: String,
+    },
     /// The file is there, but Ensemblr didn't answer, or refused the
     /// file's token.
     NotAnswering {
@@ -83,6 +96,27 @@ mod tests {
         assert_eq!(
             serde_json::to_value(EnsemblrState::Running).unwrap(),
             json!({"kind": "running"})
+        );
+    }
+
+    #[test]
+    fn not_installed_and_a_version_mismatch_have_their_own_kinds() {
+        assert_eq!(
+            serde_json::to_value(EnsemblrState::NotInstalled).unwrap(),
+            json!({"kind": "not_installed"})
+        );
+        let mismatch = EnsemblrState::VersionMismatch {
+            ensemblr: "0.3.1".to_owned(),
+            concierge: "0.3.0".to_owned(),
+        };
+        let value = serde_json::to_value(&mismatch).unwrap();
+        assert_eq!(
+            value,
+            json!({"kind": "version_mismatch", "ensemblr": "0.3.1", "concierge": "0.3.0"})
+        );
+        assert_eq!(
+            serde_json::from_value::<EnsemblrState>(value).unwrap(),
+            mismatch
         );
     }
 

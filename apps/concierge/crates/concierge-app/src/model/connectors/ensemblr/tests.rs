@@ -1,12 +1,16 @@
 use concierge_client::{
-    ConnectorInfo, ConnectorStatus, EnsemblrState, ProjectInfo, TaskInfo, TaskStatus,
+    ConnectorInfo, ConnectorStatus, ConnectorsReport, EnsemblrBridge, EnsemblrState,
+    NamedConnectorSetting, ProjectInfo, TaskInfo, TaskStatus,
 };
 use concierge_core::{
     AccessLevel, ApprovalMode, ConnectorKind, ConnectorSetting, ENSEMBLR_CONNECTOR, ProjectId,
     TaskId,
 };
 
-use super::{BridgeChoice, NONE, bridge_choices, bridge_shown, info_status, state_status};
+use super::{
+    BridgeChoice, NONE, bridge_choices, bridge_shown, info_status, is_hidden, state_status,
+    without_hidden,
+};
 use crate::model::diagnostics::status::Tone;
 use crate::model::projects::ProjectList;
 use crate::model::tasks::TaskList;
@@ -110,6 +114,87 @@ fn each_state_has_its_words_and_tone_and_never_more_than_its_reason() {
         (untrusted.tone, untrusted.word.as_str(), untrusted.reason),
         (Tone::Danger, "Ensemblr is blocked to keep it safe", None)
     );
+}
+
+#[test]
+fn a_version_mismatch_names_both_versions_and_asks_to_update_both() {
+    let mismatch = state_status(&EnsemblrState::VersionMismatch {
+        ensemblr: "0.3.1".to_owned(),
+        concierge: "0.3.0".to_owned(),
+    });
+
+    assert_eq!(
+        (mismatch.tone, mismatch.word.as_str(), mismatch.reason),
+        (
+            Tone::Warning,
+            "Ensemblr 0.3.1 and Concierge 0.3.0 must match. Update both.",
+            None
+        )
+    );
+}
+
+#[test]
+fn only_an_ensemblr_never_run_here_hides_the_bridge() {
+    let bridge = |state| EnsemblrBridge { state, task: None };
+
+    assert!(is_hidden(Some(&bridge(EnsemblrState::NotInstalled))));
+    assert!(!is_hidden(Some(&bridge(EnsemblrState::NotRunning))));
+    assert!(!is_hidden(Some(&bridge(EnsemblrState::VersionMismatch {
+        ensemblr: "0.3.1".to_owned(),
+        concierge: "0.3.0".to_owned(),
+    }))));
+    assert!(!is_hidden(None));
+}
+
+fn connector(name: &str) -> ConnectorInfo {
+    ConnectorInfo {
+        name: name.to_owned(),
+        kind: ConnectorKind::AppOnThisComputer,
+        status: ConnectorStatus::Failed,
+        error: None,
+        location: None,
+        tools: Vec::new(),
+        default: ConnectorSetting::Off,
+        inherited: ConnectorSetting::Off,
+        effective: ConnectorSetting::Off,
+        seen: 0,
+    }
+}
+
+fn report(ensemblr: Option<EnsemblrBridge>) -> ConnectorsReport {
+    ConnectorsReport {
+        connectors: vec![connector(ENSEMBLR_CONNECTOR), connector("claude.ai Slack")],
+        named: vec![NamedConnectorSetting {
+            name: ENSEMBLR_CONNECTOR.to_owned(),
+            setting: ConnectorSetting::Allowed,
+        }],
+        others: None,
+        ensemblr,
+    }
+}
+
+#[test]
+fn a_report_from_a_computer_without_ensemblr_shows_no_part_of_the_bridge() {
+    let shown = without_hidden(report(Some(EnsemblrBridge {
+        state: EnsemblrState::NotInstalled,
+        task: None,
+    })));
+
+    let names: Vec<&str> = shown.connectors.iter().map(|info| info.name.as_str()).collect();
+    assert_eq!(names, vec!["claude.ai Slack"]);
+    assert_eq!(shown.ensemblr, None);
+    // What the scope says stays, so nothing saved from it loses a choice.
+    assert_eq!(shown.named.len(), 1);
+}
+
+#[test]
+fn a_report_that_says_nothing_of_the_bridge_or_finds_ensemblr_shows_it_all() {
+    assert_eq!(without_hidden(report(None)), report(None));
+    let running = report(Some(EnsemblrBridge {
+        state: EnsemblrState::Running,
+        task: None,
+    }));
+    assert_eq!(without_hidden(running.clone()), running);
 }
 
 #[test]

@@ -82,19 +82,24 @@ impl Builder {
     /// directory and the Memory. An MCP server's exception at or inside a
     /// read-only Folder only reads there: the Folder wins, unless the
     /// exception is in one of those kept writable inside it. Below Full
-    /// access only one of the Task's Folders counts, so a path that isn't
-    /// one can't add to what the sandbox shows. Each that was writable is
-    /// noted for [`Reach::read_only`].
+    /// access a path that isn't one of the Task's Folders, such as
+    /// Ensemblr's root, counts only where the sandbox writes it already, so
+    /// it can take writes away but never add to what the sandbox shows.
+    /// Each that was writable is noted for [`Reach::read_only`].
     pub(super) fn read_only(&mut self, level: AccessLevel, places: &Places) {
         if !level.reaches_folders() {
             return;
         }
         let full = level == AccessLevel::FullAccess;
-        let folders: Vec<PathBuf> = places
+        let found: Vec<(bool, PathBuf)> = places
             .read_only
             .iter()
-            .filter(|path| full || places.folders.contains(path))
-            .filter_map(|path| self.real(path))
+            .filter_map(|path| Some((places.folders.contains(path), self.real(path)?)))
+            .collect();
+        let folders: Vec<PathBuf> = found
+            .into_iter()
+            .filter(|(folder, real)| full || *folder || self.shown.get(real) == Show::Write)
+            .map(|(_, real)| real)
             .collect();
         // Before any is marked, so the order they come in doesn't matter.
         let mut writable: Vec<PathBuf> = folders
