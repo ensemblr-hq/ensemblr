@@ -3,7 +3,9 @@
 //! What its row says about Ensemblr, and the Bridge Task picker, which
 //! chooses the Task that takes Ensemblr's agents' messages.
 
-use concierge_client::{ConnectorInfo, ConnectorStatus, EnsemblrState};
+use concierge_client::{
+    ConnectorInfo, ConnectorStatus, ConnectorsReport, EnsemblrBridge, EnsemblrState,
+};
 use concierge_core::{ENSEMBLR_CONNECTOR, TaskId};
 
 use crate::model::automations::relative;
@@ -12,8 +14,10 @@ use crate::model::projects::ProjectList;
 use crate::model::share::{PickerRow, project_name, rows};
 use crate::model::tasks::{TaskList, title};
 
+pub(crate) mod links;
+
 /// What its row is called.
-pub(crate) const TITLE: &str = "Ensemblr";
+pub(crate) const TITLE: &str = "Ensemblr Bridge";
 
 /// What its row says while it is Off.
 pub(crate) const OFF_UNLESS: &str = "Off unless you turn it on.";
@@ -55,24 +59,61 @@ pub(crate) fn is_ensemblr(name: &str) -> bool {
     name == ENSEMBLR_CONNECTOR
 }
 
+/// Whether the app shows no part of the Bridge: Ensemblr was never run on
+/// this computer. A report that says nothing of the Bridge hides nothing.
+pub(crate) fn is_hidden(bridge: Option<&EnsemblrBridge>) -> bool {
+    bridge.is_some_and(|bridge| bridge.state == EnsemblrState::NotInstalled)
+}
+
+/// `report` as the app shows it: without the Ensemblr Connector's row and
+/// its Bridge while [`is_hidden`]. What the scope says by name stays, so
+/// nothing saved from it loses a choice.
+pub(crate) fn without_hidden(report: ConnectorsReport) -> ConnectorsReport {
+    if !is_hidden(report.ensemblr.as_ref()) {
+        return report;
+    }
+    ConnectorsReport {
+        connectors: report
+            .connectors
+            .into_iter()
+            .filter(|info| !is_ensemblr(&info.name))
+            .collect(),
+        ensemblr: None,
+        ..report
+    }
+}
+
 /// What Settings says about Ensemblr in `state`: a dot's tone, its words,
 /// and why, when Ensemblr can't be used.
 pub(crate) fn state_status(state: &EnsemblrState) -> Status {
     let (tone, word, reason) = match state {
-        EnsemblrState::Running => (Tone::Good, "Ensemblr is running", None),
-        EnsemblrState::NotRunning => (Tone::Muted, "Ensemblr isn't running", None),
-        EnsemblrState::NotAnswering { reason } => {
-            (Tone::Warning, "Ensemblr didn't answer", Some(reason))
+        EnsemblrState::Running => (Tone::Good, "Ensemblr is running".to_owned(), None),
+        // Settings hides the row then; this is only its fallback.
+        EnsemblrState::NotRunning | EnsemblrState::NotInstalled => {
+            (Tone::Muted, "Ensemblr isn't running".to_owned(), None)
         }
+        EnsemblrState::VersionMismatch {
+            ensemblr,
+            concierge,
+        } => (
+            Tone::Warning,
+            format!("Ensemblr {ensemblr} and Concierge {concierge} must match. Update both."),
+            None,
+        ),
+        EnsemblrState::NotAnswering { reason } => (
+            Tone::Warning,
+            "Ensemblr didn't answer".to_owned(),
+            Some(reason),
+        ),
         EnsemblrState::Untrusted { reason } => (
             Tone::Danger,
-            "Ensemblr is blocked to keep it safe",
+            "Ensemblr is blocked to keep it safe".to_owned(),
             Some(reason),
         ),
     };
     Status {
         tone,
-        word: word.to_owned(),
+        word,
         reason: reason
             .map(String::as_str)
             .filter(|reason| !reason.trim().is_empty())

@@ -8,12 +8,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use concierge_computer_use::SERVER_NAME;
-use concierge_core::{
-    AccessLevel, ConnectorName, Folder, Grant, Harness, Project, Task, WorkingDirectory,
-};
+use concierge_core::{AccessLevel, ConnectorName, Harness, Project, Task};
 use concierge_protocol::ModelOption;
 use concierge_store::Reader;
-use ensemblr_harness::{PermissionMode, SpawnSettings};
+use ensemblr_harness::SpawnSettings;
 use ensemblr_sandbox::{HostedPrograms, Unavailable};
 use serde_json::{Map, Value};
 
@@ -23,8 +21,10 @@ use crate::ensemblr::{Attached, Attachment as EnsemblrAttachment};
 use crate::registry::Shared;
 use crate::remembered::model::fit_level;
 use crate::sync::files::{self, FolderMap};
-use crate::task::prompt::{self, RunOrigin, Surroundings};
+use crate::task::prompt::{self, EnsemblrRoot, RunOrigin, Surroundings};
 use crate::task::sandbox::{self, Sandboxed};
+
+use self::settings::{Places, read_only_here, settings, working_directory};
 
 /// What a Task's `claude` starts with.
 #[derive(Debug)]
@@ -71,26 +71,44 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         skills: skills.as_deref(),
     };
     let index = memory_index(task, memory.as_deref()).await;
+    let mut plan = connectors::for_launch(shared, task, working_directory(task, &places)?).await?;
+    // Read once, before anything it changes: while Ensemblr is installed
+    // its root is read only (ADR 0093), so the sandbox and the prompt need
+    // it, and with the Bridge its server comes from the same link.
+    let link = crate::ensemblr::link_for(shared, &plan).await;
+    let ensemblr_roots = crate::ensemblr::read_only_roots(shared, link.as_ref()).await;
+    let ensemblr_root = ensemblr_roots.first().cloned();
+    let linked = crate::ensemblr::scope(task, project.as_ref(), plan.ensemblr)?;
     let surroundings = Surroundings {
         terminal_client: shared.terminal_client.as_deref(),
         run: run.as_ref(),
         memory: told_memory(memory.as_deref(), index.as_deref()),
         // `settings` names them.
         read_only: &[],
+        ensemblr_root: ensemblr_root.as_deref().map(|path| EnsemblrRoot {
+            path,
+            linked: &linked,
+        }),
     };
     let settings = settings(task, project.as_ref(), &places, surroundings, &folders)?;
     let settings = fitted(settings, task, &shared.offered_by(task.harness()).models());
     check_folders(&settings).await?;
-    let read_only = read_only_here(task, project.as_ref(), &folders)?;
+    let read_only = read_only_here(task, project.as_ref(), &folders)?
+        .into_iter()
+        .chain(ensemblr_roots.iter().cloned())
+        .collect::<Vec<_>>();
     let level = task.access().level();
     let sandboxed = runs_sandboxed(level, &read_only, shared.sandboxing.sandbox.as_ref().err())?;
-    let mut plan = connectors::for_launch(shared, task, &settings.working_directory).await?;
     // Only Codex reads it, and only a Codex Task's plan has any (ADR 0096).
     let mut settings = SpawnSettings {
         codex_apps: plan.codex_apps.clone(),
         ..settings
     };
-    let ensemblr = crate::ensemblr::attach(shared, task, &mut plan, &mut settings).await;
+    let attaching = crate::ensemblr::Attaching {
+        link,
+        scope: &linked,
+    };
+    let ensemblr = crate::ensemblr::attach(shared, task, attaching, &mut plan, &mut settings).await;
     if task.harness() == Harness::Pi {
         prepare_pi(shared, task, sandboxed).await?;
     }
@@ -98,15 +116,18 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         let launch = unsandboxed(shared, task, settings, &plan, memory.as_deref());
         return with_ensemblr(launch, ensemblr);
     }
-    let reachable = reachable(
-        shared,
-        task,
-        &settings,
-        scratch,
-        project_directory,
-        memory,
-        read_only,
-    );
+    let reachable = ensemblr_sandbox::Places {
+        mandatory_read_only: ensemblr_roots,
+        ..reachable(
+            shared,
+            task,
+            &settings,
+            scratch,
+            project_directory,
+            memory,
+            read_only,
+        )
+    };
     if level == AccessLevel::FullAccess {
         return with_ensemblr(
             guarded(shared, task, settings, &plan, reachable).await,
@@ -428,8 +449,9 @@ fn runs_sandboxed(
     match unavailable {
         None => Ok(true),
         Some(unavailable) => Err(format!(
-            "This Task only reads some of its Folders, and keeping them read only at Full \
-             access needs the sandbox, which can't start on this machine: {}. {}",
+            "This Task only reads some of its Folders, or Ensemblr's Workspaces, and keeping \
+             them read only at Full access needs the sandbox, which can't start on this \
+             machine: {}. {}",
             unavailable.reason, unavailable.fix
         )),
     }
@@ -527,6 +549,7 @@ fn reachable(
             .cloned()
             .collect(),
         read_only,
+        mandatory_read_only: Vec::new(),
         // Ensemblr's control file holds the token that mints Task tokens.
         private: [
             shared.layout.data().to_owned(),
@@ -654,123 +677,6 @@ async fn memory_index(task: &Task, memory: Option<&Path>) -> Option<String> {
         .flatten()
 }
 
-/// The directories a Task's working directory can be, and the Skills it
-/// reads beside them.
-#[derive(Debug, Clone, Copy)]
-struct Places<'a> {
-    home: &'a Path,
-    scratch: &'a Path,
-    /// The Project's directory, for a Task in a Project.
-    project: Option<&'a Path>,
-    /// Where a Codex Task keeps its databases and logs below Full access.
-    codex_state: Option<&'a Path>,
-    /// Concierge Skills, once the daemon has written them (ADR 0090).
-    skills: Option<&'a Path>,
-}
-
-/// What `task`'s `claude` starts with, once its places are known.
-///
-/// - It runs where [`Task::working_directory`] says.
-/// - Every Folder it reaches, its Project's and its own, comes in with
-///   `--add-dir` at the path this Machine has it (`mapped`; ADR 0076), and
-///   so does its Scratch when it runs somewhere else. A Folder this Machine
-///   hasn't mapped is left out. The prompt names those it only reads
-///   (ADR 0093).
-/// - An appended system prompt says it runs in Concierge, what the Task is
-///   and may do, and names the Scratch, so the files Claude makes land
-///   where the daemon looks for Outputs. `surroundings` adds the terminal
-///   client and the Run.
-/// - A Codex Task below Full access keeps its databases and logs in a
-///   directory of its own, since its sandbox doesn't show those in Codex's
-///   home; at Full access it uses the user's (ADR 0087).
-fn settings(
-    task: &Task,
-    project: Option<&Project>,
-    places: &Places<'_>,
-    surroundings: Surroundings<'_>,
-    mapped: &FolderMap,
-) -> Result<SpawnSettings, String> {
-    let working_directory = match task.working_directory() {
-        WorkingDirectory::Home => places.home,
-        WorkingDirectory::Scratch => places.scratch,
-        WorkingDirectory::Project(_) => places
-            .project
-            .ok_or("The Task's Project has no directory.")?,
-    };
-    let mut additional_directories: Vec<PathBuf> = reached(task, project, mapped)?
-        .into_iter()
-        .map(|(_, here)| here.to_owned())
-        .collect();
-    if working_directory != places.scratch {
-        additional_directories.push(places.scratch.to_owned());
-    }
-    let read_only = read_only_here(task, project, mapped)?;
-    let surroundings = Surroundings {
-        read_only: &read_only,
-        ..surroundings
-    };
-    Ok(SpawnSettings {
-        additional_directories,
-        append_system_prompt: Some(prompt::system_prompt(
-            task,
-            project,
-            places.scratch,
-            surroundings,
-        )),
-        // The daemon decides every permission request by the Approval
-        // mode, so `claude` asks about everything the user's own rules
-        // don't settle, whatever mode their settings pick.
-        permission_mode: Some(PermissionMode::Default),
-        chrome: task.access().grants().contains(Grant::BrowserControl),
-        // Checked when it was picked, and passed as `--model=<model>`, so
-        // it stays a value whatever it holds.
-        model: task.model().map(ToString::to_string),
-        effort: task.thinking_level(),
-        state_directory: places
-            .codex_state
-            .filter(|_| {
-                task.harness() == Harness::Codex && task.access().level() != AccessLevel::FullAccess
-            })
-            .map(Path::to_owned),
-        skills: places.skills.map(Path::to_owned),
-        ..SpawnSettings::new(working_directory)
-    })
-}
-
-/// The Folders `task`, in `project` if it is in one, reaches, each with
-/// the path this Machine has it at. A Task at Sandboxed keeps its Folders
-/// but reaches none, and one this Machine hasn't mapped is left out. The
-/// error is a message for the user.
-fn reached<'a>(
-    task: &'a Task,
-    project: Option<&'a Project>,
-    mapped: &'a FolderMap,
-) -> Result<Vec<(&'a Folder, &'a Path)>, String> {
-    let folders = task.folders(project).map_err(|error| error.to_string())?;
-    if !task.access().level().reaches_folders() {
-        return Ok(Vec::new());
-    }
-    Ok(folders
-        .into_iter()
-        .filter_map(|folder| mapped.here(folder).map(|here| (folder, here)))
-        .collect())
-}
-
-/// Where this Machine has the Folders `task` reaches but only reads: those
-/// its Project or the Task itself keeps read only, the stricter winning
-/// (ADR 0093). The error is a message for the user.
-fn read_only_here(
-    task: &Task,
-    project: Option<&Project>,
-    mapped: &FolderMap,
-) -> Result<Vec<PathBuf>, String> {
-    Ok(reached(task, project, mapped)?
-        .into_iter()
-        .filter(|(folder, _)| task.folder_mode(folder, project).is_read_only())
-        .map(|(_, here)| here.to_owned())
-        .collect())
-}
-
 /// `settings` with the Task's thinking level fitted to the model it runs
 /// on, as the models `shown` list their levels. The Task keeps the level the
 /// user chose; only the `--effort` this `claude` gets is narrowed, so a
@@ -826,5 +732,6 @@ pub(crate) fn plain_chat_settings(
         .map(|settings| with_connectors(settings, connectors, None))
 }
 
+mod settings;
 #[cfg(test)]
 mod tests;

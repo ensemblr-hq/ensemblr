@@ -16,7 +16,12 @@ pub(crate) fn named(args: &OpArgs) -> Option<&str> {
     let named = match args {
         OpArgs::Conversation(conversation::Args::StartConversation(args)) => &args.workspace_id,
         OpArgs::Conversation(conversation::Args::ListTabs(args)) => &args.workspace_id,
+        OpArgs::Conversation(conversation::Args::SetBranchName(args)) => &args.workspace_id,
+        OpArgs::Conversation(conversation::Args::StartReview(args)) => &args.workspace_id,
         OpArgs::Terminal(terminal::Args::ListTerminals(args)) => &args.workspace_id,
+        OpArgs::Terminal(terminal::Args::StartTerminal(args)) => &args.workspace_id,
+        OpArgs::Terminal(terminal::Args::ListRunScripts(args)) => &args.workspace_id,
+        OpArgs::Terminal(terminal::Args::StopTerminal(args)) => &args.workspace_id,
         OpArgs::Workspace(args) => return workspace_named(args),
         OpArgs::Conversation(_) | OpArgs::Terminal(_) | OpArgs::Bridge(_) => return None,
     };
@@ -35,6 +40,7 @@ fn workspace_named(args: &workspace::Args) -> Option<&str> {
         Args::GetDiffComments(args) => &args.workspace_id,
         Args::AddDiffComments(args) => &args.workspace_id,
         Args::ResolveDiffComments(args) => &args.workspace_id,
+        Args::MergePullRequest(args) => &args.workspace_id,
         _ => return None,
     };
     named.as_deref()

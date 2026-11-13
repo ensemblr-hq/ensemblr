@@ -2,6 +2,7 @@
 //! (ADR 0006).
 
 use crate::ProjectId;
+use crate::ensemblr::{self, EnsemblrProject};
 use crate::folder::{self, Folder, FolderMode};
 use crate::name::Name;
 
@@ -18,6 +19,8 @@ pub struct Project {
     folders: Vec<Folder>,
     /// Its Folders that are read only, each once (ADR 0093).
     read_only: Vec<Folder>,
+    /// The Ensemblr Projects its Tasks reach, each once.
+    ensemblr_projects: Vec<EnsemblrProject>,
 }
 
 impl Project {
@@ -29,6 +32,7 @@ impl Project {
             name,
             folders: Vec::new(),
             read_only: Vec::new(),
+            ensemblr_projects: Vec::new(),
         }
     }
 
@@ -100,6 +104,22 @@ impl Project {
     #[must_use]
     pub fn read_only_folders(&self) -> &[Folder] {
         &self.read_only
+    }
+
+    /// This Project linked to `projects` instead of what it linked before,
+    /// each id once, where it first appears.
+    #[must_use]
+    pub fn with_ensemblr_projects(self, projects: Vec<EnsemblrProject>) -> Self {
+        Self {
+            ensemblr_projects: ensemblr::each_once(projects),
+            ..self
+        }
+    }
+
+    /// The Ensemblr Projects every Task in the Project reaches.
+    #[must_use]
+    pub fn ensemblr_projects(&self) -> &[EnsemblrProject] {
+        &self.ensemblr_projects
     }
 
     /// The name of the directory the daemon keeps for this Project.

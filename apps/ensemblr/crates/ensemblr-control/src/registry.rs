@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use ensemblr_bridge::ops::{CONCIERGE_LEASE_MS, LIVE_TOKENS_MAX, SETTINGS_PERMIT_MS};
 use ensemblr_core::control::Lineage;
-use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
 use ensemblr_policy::Spelling;
 use subtle::{Choice, ConstantTimeEq};
 use tokio::time::Instant;
@@ -137,14 +137,19 @@ impl Registry {
     }
 
     /// A Concierge Task token for `task`'s Harness process, which drives
-    /// Ensemblr as the Concierge for 120 seconds; the Task's earlier token
-    /// and permit go, so it holds one lease.
+    /// Ensemblr as the Concierge for 120 seconds, reaching only `projects`;
+    /// the Task's earlier token and permit go, so it holds one lease.
     ///
     /// # Errors
     ///
     /// [`Refused::Full`] when [`LIVE_TOKENS_MAX`] other Tasks hold one, or
     /// [`Refused::NoRandomness`].
-    pub fn mint_concierge(&self, task: &str, title: &str) -> Result<Token, Refused> {
+    pub fn mint_concierge(
+        &self,
+        task: &str,
+        title: &str,
+        projects: Vec<ProjectId>,
+    ) -> Result<Token, Refused> {
         let held = |origin: &Origin| matches!(&origin.kind, OriginKind::Concierge { task: own, .. } if own == task);
         let token = fresh().ok_or(Refused::NoRandomness)?;
         let lease = LeaseId::for_token(token);
@@ -176,6 +181,7 @@ impl Registry {
                 task: task.to_owned(),
                 title: title.to_owned(),
                 lease,
+                projects,
             },
             workspace: None,
             lineage: Lineage::ROOT,
@@ -412,7 +418,7 @@ mod tests {
     use serde_json::json;
 
     use ensemblr_core::control::Lineage;
-    use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
+    use ensemblr_core::{HarnessId, ProjectId, SessionId, WorkspaceId};
     use ensemblr_policy::Spelling;
 
     use ensemblr_bridge::ops::LIVE_TOKENS_MAX;
@@ -496,10 +502,19 @@ mod tests {
             Some(OriginKind::Bridge)
         );
 
-        let first = registry.mint_concierge("task-1", "Plan").unwrap();
-        let second = registry.mint_concierge("task-1", "Plan").unwrap();
+        let first = registry
+            .mint_concierge("task-1", "Plan", Vec::new())
+            .unwrap();
+        let linked: Vec<ProjectId> = ["0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70"]
+            .iter()
+            .filter_map(|id| id.parse().ok())
+            .collect();
+        let second = registry
+            .mint_concierge("task-1", "Plan", linked.clone())
+            .unwrap();
         assert!(registry.resolve(&first.hex()).is_none(), "replaced");
         let found = registry.resolve(&second.hex()).unwrap();
+        assert_eq!(found.linked(), Some(linked.as_slice()), "the token's scope");
         assert!(matches!(
             found.kind,
             OriginKind::Concierge {
@@ -522,11 +537,18 @@ mod tests {
     fn the_sixty_fifth_live_concierge_task_token_is_refused() {
         let registry = Registry::default();
         for task in 0..LIVE_TOKENS_MAX {
-            assert!(registry.mint_concierge(&format!("t{task}"), "x").is_ok());
+            assert!(
+                registry
+                    .mint_concierge(&format!("t{task}"), "x", Vec::new())
+                    .is_ok()
+            );
         }
-        assert_eq!(registry.mint_concierge("one-more", "x"), Err(Refused::Full));
+        assert_eq!(
+            registry.mint_concierge("one-more", "x", Vec::new()),
+            Err(Refused::Full)
+        );
         assert!(
-            registry.mint_concierge("t0", "again").is_ok(),
+            registry.mint_concierge("t0", "again", Vec::new()).is_ok(),
             "replaces its own"
         );
         assert!(registry.terminal(workspace(), "ws:run").is_some());
@@ -535,7 +557,9 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_concierge_task_token_expires_unless_the_bridge_renews_it() {
         let registry = Registry::default();
-        let token = registry.mint_concierge("task-1", "Plan").unwrap();
+        let token = registry
+            .mint_concierge("task-1", "Plan", Vec::new())
+            .unwrap();
 
         tokio::time::advance(Duration::from_secs(119)).await;
         assert!(registry.resolve(&token.hex()).is_some());
@@ -552,17 +576,21 @@ mod tests {
     async fn expired_concierge_tokens_do_not_hold_the_live_quota() {
         let registry = Registry::default();
         for task in 0..LIVE_TOKENS_MAX {
-            registry.mint_concierge(&format!("t{task}"), "x").unwrap();
+            registry
+                .mint_concierge(&format!("t{task}"), "x", Vec::new())
+                .unwrap();
         }
         tokio::time::advance(Duration::from_secs(121)).await;
         assert_eq!(registry.len(), 0);
-        assert!(registry.mint_concierge("next", "x").is_ok());
+        assert!(registry.mint_concierge("next", "x", Vec::new()).is_ok());
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_settings_permit_matches_once_and_expires() {
         let registry = Registry::default();
-        let token = registry.mint_concierge("task-1", "Plan").unwrap();
+        let token = registry
+            .mint_concierge("task-1", "Plan", Vec::new())
+            .unwrap();
         let origin = registry.resolve(&token.hex()).unwrap();
         let approved = settings(json!({"general": {"desktopNotifications": false}}));
         let other = settings(json!({"general": {"desktopNotifications": true}}));
@@ -582,7 +610,9 @@ mod tests {
     #[test]
     fn a_settings_permit_never_debug_prints_its_approved_input() {
         let registry = Registry::default();
-        let token = registry.mint_concierge("task-1", "Plan").unwrap();
+        let token = registry
+            .mint_concierge("task-1", "Plan", Vec::new())
+            .unwrap();
         let marker = "TOP-SECRET-APPROVED-VALUE";
         let approved = settings(json!({"git": {"branchPrefixCustom": marker}}));
 
@@ -596,11 +626,15 @@ mod tests {
     async fn replacement_and_release_drop_a_task_tokens_settings_permit() {
         let registry = Registry::default();
         let input = settings(json!({"general": {"desktopNotifications": false}}));
-        let first = registry.mint_concierge("task-1", "Plan").unwrap();
+        let first = registry
+            .mint_concierge("task-1", "Plan", Vec::new())
+            .unwrap();
         let old_origin = registry.resolve(&first.hex()).unwrap();
         assert!(registry.permit_concierge_settings(&first.hex(), input.clone()));
 
-        let second = registry.mint_concierge("task-1", "Again").unwrap();
+        let second = registry
+            .mint_concierge("task-1", "Again", Vec::new())
+            .unwrap();
         let new_origin = registry.resolve(&second.hex()).unwrap();
         assert!(!registry.consume_concierge_settings(&old_origin, &input));
         assert!(!registry.consume_concierge_settings(&new_origin, &input));

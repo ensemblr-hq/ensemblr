@@ -27,6 +27,7 @@ fn audience(kind: AudienceKind) -> Audience {
         delegation: Delegation::Ensemblr,
         review: false,
         retired: false,
+        concierge_tree: false,
     }
 }
 

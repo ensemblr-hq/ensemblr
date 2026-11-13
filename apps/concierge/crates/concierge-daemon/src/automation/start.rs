@@ -399,6 +399,7 @@ mod tests {
             last_activity: 0,
             account: concierge_core::AccountChoice::ThisMachineOnly,
             can_change_account: false,
+            ensemblr_projects: Vec::new(),
         });
     }
 

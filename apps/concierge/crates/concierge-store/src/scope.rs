@@ -95,7 +95,8 @@ fn project_of(event: &StoredProjectEvent) -> Option<Uuid> {
         | StoredProjectEvent::Placed { project, .. }
         | StoredProjectEvent::Deleted { project }
         | StoredProjectEvent::ConnectorsChanged { project, .. }
-        | StoredProjectEvent::FolderMapped { project, .. } => Some(*project),
+        | StoredProjectEvent::FolderMapped { project, .. }
+        | StoredProjectEvent::EnsemblrProjectsSet { project, .. } => Some(*project),
         StoredProjectEvent::Unknown => None,
     }
 }
@@ -120,6 +121,7 @@ fn task_of(event: &StoredTaskEvent) -> Option<Uuid> {
         | StoredTaskEvent::AccountPicked { task, .. }
         | StoredTaskEvent::SessionStarted { task, .. }
         | StoredTaskEvent::ConnectorsChanged { task, .. }
+        | StoredTaskEvent::EnsemblrProjectsSet { task, .. }
         | StoredTaskEvent::Archived { task }
         | StoredTaskEvent::Unarchived { task }
         | StoredTaskEvent::Deleted { task }

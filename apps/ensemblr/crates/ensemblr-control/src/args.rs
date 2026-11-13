@@ -211,6 +211,7 @@ ops! {
     TakeConciergeMessages: bridge => Bridge,
     ApproveConciergeSettings: bridge => Bridge,
     RenewConciergeToken: bridge => Bridge,
+    ListConciergeProjects: bridge => Bridge,
 }
 
 impl OpArgs {

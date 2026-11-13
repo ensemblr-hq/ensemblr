@@ -1,6 +1,7 @@
-//! The Concierge half of the Concierge Bridge through `concierge-client`:
-//! discovery, the off-by-default Connector, per-Task launch credentials and
-//! the Bridge Task's busy queue. Every path and server is temporary.
+//! The Concierge half of the Ensemblr Bridge through `concierge-client`:
+//! discovery, the off-by-default Connector, per-Task launch credentials
+//! scoped to the Task's linked Ensemblr Projects ([`links`]), and the
+//! Bridge Task's busy queue. Every path and server is temporary.
 #![expect(
     clippy::unwrap_used,
     reason = "a broken test fixture should fail at the point that made it"
@@ -12,18 +13,23 @@
 )]
 mod support;
 
+#[path = "ensemblr/links.rs"]
+mod links;
+
+#[path = "ensemblr/roots.rs"]
+mod roots;
+
 use std::time::Duration;
 
 use concierge_client::{
-    Author, Client, ClientError, ConnectorChangeSpec, ConnectorScope, EntryKind, FailureKind,
-    PermissionAnswer, TaskStatus, Update,
+    Author, Client, ClientError, ConnectorChangeSpec, ConnectorScope, EnsemblrProjectInfo,
+    EntryKind, FailureKind, PermissionAnswer, TaskStatus, Update,
 };
-#[cfg(target_os = "linux")]
 use concierge_core::AccessLevel;
 use concierge_core::{ApprovalMode, ConnectorSetting, Harness as HarnessKind};
 use concierge_protocol::EnsemblrState;
 use ensemblr_bridge::{ConciergeMessage, Sender};
-use support::ensemblr::FakeEnsemblr;
+use support::ensemblr::{FakeEnsemblr, PROJECT, VERSION};
 use support::{
     Fake, Gate, HANDSHAKE, Harness, PATIENCE, REPLY, eventually, turn_finished, updates_until,
 };
@@ -58,7 +64,17 @@ async fn running(client: &Client) {
     .unwrap();
 }
 
+/// Turns the Ensemblr Connector on for `task` and links it to the fake's
+/// [`PROJECT`], so it gets Ensemblr's server.
 async fn enable(client: &Client, task: concierge_core::TaskId) {
+    connector_on(client, task).await;
+    client
+        .set_task_ensemblr_projects(task, vec![linked(PROJECT.0, PROJECT.1)])
+        .await
+        .unwrap();
+}
+
+async fn connector_on(client: &Client, task: concierge_core::TaskId) {
     client
         .set_connectors(
             ConnectorScope::Task { task },
@@ -67,6 +83,13 @@ async fn enable(client: &Client, task: concierge_core::TaskId) {
         )
         .await
         .unwrap();
+}
+
+fn linked(id: &str, name: &str) -> EnsemblrProjectInfo {
+    EnsemblrProjectInfo {
+        id: id.to_owned(),
+        name: name.to_owned(),
+    }
 }
 
 async fn send_and_finish(client: &Client, task: concierge_core::TaskId) {
@@ -258,6 +281,181 @@ async fn a_running_task_restarts_when_ensemblr_appears_and_rotates() {
         !ensemblr.releases().contains(&first),
         "a token from the previous Ensemblr run must only be forgotten"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ensemblr_is_not_installed_until_its_data_directory_appears() {
+    let ensemblr = FakeEnsemblr::start().await;
+    ensemblr.remove_file();
+    let data = ensemblr.root().join("data");
+    let harness = Harness::with(&Fake {
+        ensemblr: Some(ensemblr.file()),
+        ensemblr_data_dir: Some(&data),
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+
+    bridge_state(&client, EnsemblrState::NotInstalled).await;
+    let report = client.connectors(ConnectorScope::Defaults).await.unwrap();
+    assert!(
+        report.connectors.iter().all(|info| info.name != "ensemblr"),
+        "{:?}",
+        report.connectors
+    );
+
+    std::fs::create_dir(&data).unwrap();
+    bridge_state(&client, EnsemblrState::NotRunning).await;
+    ensemblr.restore_file();
+    bridge_state(&client, EnsemblrState::Running).await;
+    let report = client.connectors(ConnectorScope::Defaults).await.unwrap();
+    assert!(report.connectors.iter().any(|info| info.name == "ensemblr"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_version_of_ensemblr_attaches_nothing_until_both_match() {
+    let ensemblr = FakeEnsemblr::start().await;
+    ensemblr.write_version("0.0.1-other");
+    let harness = Harness::with(&Fake {
+        scenario: &format!("{HANDSHAKE}{REPLY}{REPLY}"),
+        ensemblr: Some(ensemblr.file()),
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    let mismatch = EnsemblrState::VersionMismatch {
+        ensemblr: "0.0.1-other".to_owned(),
+        concierge: VERSION.to_owned(),
+    };
+    bridge_state(&client, mismatch).await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    enable(&client, task).await;
+
+    send_and_finish(&client, task).await;
+    assert_eq!(harness.ensemblr_tokens(), ["unset"]);
+    assert_eq!(ensemblr.mints(), Vec::new());
+
+    ensemblr.write_version(VERSION);
+    bridge_state(&client, EnsemblrState::Running).await;
+    send_and_finish(&client, task).await;
+    assert_eq!(ensemblr.mints().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_full_access_task_with_the_bridge_runs_sandboxed_and_only_reads_ensemblrs_root() {
+    let ensemblr = FakeEnsemblr::start().await;
+    let harness = Harness::with(&Fake {
+        scenario: &format!("{HANDSHAKE}{REPLY}"),
+        sandbox: true,
+        ensemblr: Some(ensemblr.file()),
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    running(&client).await;
+    let task = client
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            None,
+            Vec::new(),
+        )
+        .await
+        .unwrap()
+        .id;
+    enable(&client, task).await;
+
+    let root = ensemblr.make_root();
+
+    send_and_finish(&client, task).await;
+
+    let arguments = harness
+        .sandbox_arguments()
+        .expect("Full access with the Bridge runs in the sandbox")
+        .join("\n");
+    assert!(
+        arguments.contains(&root.display().to_string()),
+        "{arguments}"
+    );
+    let prompt = harness.system_prompt();
+    assert!(
+        prompt.contains("Your linked Ensemblr Projects: \"Shop\"."),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains("every change to their files goes through an Ensemblr agent."),
+        "{prompt}"
+    );
+}
+
+/// A daemon with a stand-in sandbox looking for a fake Ensemblr that isn't
+/// running, installed once `data` is there, whose default root is `root`.
+fn installable(ensemblr: &FakeEnsemblr, data: &std::path::Path, root: &std::path::Path) -> Harness {
+    Harness::with(&Fake {
+        scenario: &format!("{HANDSHAKE}{REPLY}"),
+        sandbox: true,
+        ensemblr: Some(ensemblr.file()),
+        ensemblr_data_dir: Some(data),
+        ensemblr_root: Some(root),
+        ..Fake::default()
+    })
+}
+
+async fn full_access_task(client: &Client) -> concierge_core::TaskId {
+    client
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            None,
+            Vec::new(),
+        )
+        .await
+        .unwrap()
+        .id
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_ensemblr_installed_a_task_without_the_connector_only_reads_its_root() {
+    let ensemblr = FakeEnsemblr::start().await;
+    ensemblr.remove_file();
+    let data = ensemblr.root().join("data");
+    std::fs::create_dir(&data).unwrap();
+    let root = ensemblr.make_root();
+    let harness = installable(&ensemblr, &data, &root);
+    let client = harness.client().await;
+    bridge_state(&client, EnsemblrState::NotRunning).await;
+    let task = full_access_task(&client).await;
+
+    send_and_finish(&client, task).await;
+
+    let arguments = harness
+        .sandbox_arguments()
+        .expect("Full access with Ensemblr installed runs in the sandbox")
+        .join("\n");
+    assert!(
+        arguments.contains(&root.display().to_string()),
+        "{arguments}"
+    );
+    let prompt = harness.system_prompt();
+    assert!(
+        prompt.contains("Concierge changes them only through Ensemblr's agents."),
+        "{prompt}"
+    );
+    assert_eq!(harness.ensemblr_tokens(), ["unset"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_ensemblr_not_installed_a_full_access_task_runs_unsandboxed() {
+    let ensemblr = FakeEnsemblr::start().await;
+    ensemblr.remove_file();
+    let data = ensemblr.root().join("data");
+    let root = ensemblr.make_root();
+    let harness = installable(&ensemblr, &data, &root);
+    let client = harness.client().await;
+    bridge_state(&client, EnsemblrState::NotInstalled).await;
+    let task = full_access_task(&client).await;
+
+    send_and_finish(&client, task).await;
+
+    assert_eq!(harness.sandbox_arguments(), None);
+    assert!(!harness.system_prompt().contains("Ensemblr Workspaces"));
 }
 
 #[cfg(target_os = "linux")]
@@ -472,8 +670,6 @@ async fn the_bridge_task_polls_holds_while_busy_and_releases_one_message() {
     });
     let client = harness.client().await;
     running(&client).await;
-    sleep(Duration::from_millis(100)).await;
-    assert_eq!(ensemblr.polls(), 0);
     let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     client.set_ensemblr_task(Some(task)).await.unwrap();
     assert!(
@@ -558,10 +754,16 @@ async fn stopping_concierge_hangs_up_its_open_message_poll() {
 }
 
 fn message() -> ConciergeMessage {
+    message_from("m1", "Need a decision", None)
+}
+
+/// A message `id` saying `text`, from the orchestrator of the Concierge
+/// Task `task` names, if any.
+fn message_from(id: &str, text: &str, task: Option<String>) -> ConciergeMessage {
     ConciergeMessage {
-        id: "m1".to_owned(),
+        id: id.to_owned(),
         reason: "need_decision".to_owned(),
-        message: "Need a decision".to_owned(),
+        message: text.to_owned(),
         sender: Sender {
             workspace_id: "ws-1".to_owned(),
             workspace_name: "Payments".to_owned(),
@@ -570,5 +772,6 @@ fn message() -> ConciergeMessage {
             session_id: Some("s-1".to_owned()),
             session_title: Some("Checkout".to_owned()),
         },
+        task,
     }
 }

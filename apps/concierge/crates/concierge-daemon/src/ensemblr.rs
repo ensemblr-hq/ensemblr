@@ -3,8 +3,9 @@
 //! loopback HTTP, found through the control file Ensemblr writes beside
 //! its socket, never through Ensemblr's code.
 //!
-//! - [`file`] reads the control file and checks it; [`watcher`] notices
-//!   it change. What the last read and `/health` found is the [`Link`]: a
+//! - [`file`] reads the control file and checks it, its version included:
+//!   both apps ship together, so another version attaches nothing.
+//!   [`watcher`] notices it change, and Ensemblr being installed. What the last read and `/health` found is the [`Link`]: a
 //!   change publishes `ConnectorsChanged`, and a Task whose Harness
 //!   started against another link is out of date.
 //! - [`attach`] gives a starting Harness the `ensemblr` server
@@ -16,8 +17,11 @@
 mod client;
 mod file;
 mod inbox;
+mod links;
 mod server;
 mod watcher;
+
+pub(crate) use links::{infos as link_infos, list as list_projects, validate_scope};
 
 use std::fmt;
 use std::mem;
@@ -26,7 +30,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use concierge_core::{AccessLevel, ENSEMBLR_CONNECTOR, Task, TaskId};
+use concierge_core::{AccessLevel, ENSEMBLR_CONNECTOR, EnsemblrProject, Project, Task, TaskId};
 use concierge_protocol::{ConnectorTool, EnsemblrBridge, EnsemblrState, Failure, FailureKind};
 use ensemblr_bridge::ops::{APPROVE_SETTINGS, CONCIERGE_LEASE_MS, MINT, RELEASE, RENEW};
 use ensemblr_bridge::{
@@ -46,11 +50,20 @@ use crate::store::StoreHandle;
 /// The meta key that holds the Bridge Task: this Machine's, never synced.
 const TASK_META: &str = "ensemblr_task";
 
+/// Last trusted root on this Machine; local metadata never syncs.
+const ROOT_META: &str = "ensemblr_root";
+
 /// The title a Task without one gives Ensemblr.
 const UNTITLED: &str = "Untitled Task";
 
 /// What a report calls the Connector while Ensemblr isn't running.
 const NOT_RUNNING: &str = "Ensemblr isn't running";
+
+/// What a report calls the Connector before Ensemblr was ever run here.
+const NOT_INSTALLED: &str = "Ensemblr isn't installed";
+
+/// This Concierge's version, which Ensemblr's must be.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// A Task token's 120-second lease is renewed this often.
 const RENEW_EVERY: Duration = Duration::from_millis(CONCIERGE_LEASE_MS / 4);
@@ -92,12 +105,27 @@ impl Endpoint {
     }
 }
 
+/// Where Concierge looks for Ensemblr.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct EnsemblrPlaces {
+    /// The control file, or `None`: then nothing is read, attached or taken.
+    pub(crate) file: Option<PathBuf>,
+    /// Release Ensemblr's data directory: while neither it nor the control
+    /// file is there, Ensemblr isn't installed. `None` counts as installed.
+    pub(crate) data_dir: Option<PathBuf>,
+    /// Release Ensemblr's root before a control file names one.
+    pub(crate) default_root: Option<PathBuf>,
+}
+
 /// Where the Connector's link stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Link {
     pub(crate) state: EnsemblrState,
     /// The server, while it is [`EnsemblrState::Running`].
     endpoint: Option<Endpoint>,
+    /// The root a trusted control file names, whatever Ensemblr's state:
+    /// no Task writes it ([`Bridge::read_only_roots`]).
+    root: Option<PathBuf>,
     /// Counts the changes of `endpoint`: a Harness started at another
     /// count has a dead token, or none it could have now.
     pub(crate) generation: u64,
@@ -110,6 +138,11 @@ pub(crate) struct Bridge {
     /// The control file, or `None` when the daemon was given none: then
     /// nothing is read, attached or taken.
     file: Option<PathBuf>,
+    /// Release Ensemblr's data directory: while neither it nor the control
+    /// file is there, Ensemblr isn't installed. `None` counts as installed.
+    data_dir: Option<PathBuf>,
+    /// Release Ensemblr's root before a control file names one.
+    default_root: Option<PathBuf>,
     link: watch::Sender<Link>,
     task: watch::Sender<Option<TaskId>>,
     tools: Mutex<Vec<ConnectorTool>>,
@@ -123,20 +156,28 @@ pub(crate) struct Bridge {
 
 impl Default for Bridge {
     fn default() -> Self {
-        Self::new(None, None, RENEW_EVERY)
+        Self::new(EnsemblrPlaces::default(), None, RENEW_EVERY)
     }
 }
 
 impl Bridge {
-    /// The link through `file`, with `task` the Bridge Task.
-    pub(crate) fn new(file: Option<PathBuf>, task: Option<TaskId>, renew_every: Duration) -> Self {
+    /// The link through `places`, with `task` the Bridge Task.
+    pub(crate) fn new(places: EnsemblrPlaces, task: Option<TaskId>, renew_every: Duration) -> Self {
+        let EnsemblrPlaces {
+            file,
+            data_dir,
+            default_root,
+        } = places;
         let link = Link {
             state: EnsemblrState::NotRunning,
             endpoint: None,
+            root: None,
             generation: 0,
         };
         Self {
             file,
+            data_dir,
+            default_root,
             link: watch::Sender::new(link),
             task: watch::Sender::new(task),
             tools: Mutex::default(),
@@ -145,18 +186,27 @@ impl Bridge {
         }
     }
 
-    /// The link through `file`, with the Bridge Task `store` keeps. One the
-    /// store can't say is none.
+    /// The link through `places`, with the Bridge Task `store` keeps. One
+    /// the store can't say is none.
     pub(crate) fn load(
-        file: Option<PathBuf>,
+        places: EnsemblrPlaces,
         store: &StoreHandle,
         renew_every: Option<Duration>,
     ) -> Self {
-        let task = file
+        let task = places
+            .file
             .as_ref()
             .and_then(|_| store.meta_now(TASK_META).ok().flatten())
             .and_then(|value| value.parse().ok());
-        Self::new(file, task, renew_every.unwrap_or(RENEW_EVERY))
+        let root = store
+            .meta_now(ROOT_META)
+            .ok()
+            .flatten()
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from);
+        let bridge = Self::new(places, task, renew_every.unwrap_or(RENEW_EVERY));
+        bridge.link.send_modify(|link| link.root = root);
+        bridge
     }
 
     /// Follows the link's changes.
@@ -169,10 +219,10 @@ impl Bridge {
         self.link.borrow().clone()
     }
 
-    /// Whether the daemon was given a control file, so the Connector is
-    /// listed.
+    /// Whether the daemon was given a control file and Ensemblr is
+    /// installed, so the Connector is listed.
     pub(crate) fn is_configured(&self) -> bool {
-        self.file.is_some()
+        self.file.is_some() && self.link.borrow().state != EnsemblrState::NotInstalled
     }
 
     /// The directory of the control file, which no sandbox shows.
@@ -192,6 +242,21 @@ impl Bridge {
         })
     }
 
+    /// Every installed root stays read only, including Release's default.
+    pub(crate) fn read_only_roots(&self, link: &Link) -> Vec<PathBuf> {
+        if self.file.is_none() || link.state == EnsemblrState::NotInstalled {
+            return Vec::new();
+        }
+        let mut roots: Vec<_> = link
+            .root
+            .iter()
+            .chain(self.default_root.iter())
+            .cloned()
+            .collect();
+        roots.dedup();
+        roots
+    }
+
     /// The `/mcp` while Ensemblr runs.
     pub(crate) fn mcp_url(&self) -> Option<String> {
         self.link.borrow().endpoint.as_ref().map(Endpoint::mcp_url)
@@ -203,6 +268,13 @@ impl Bridge {
         match &self.link.borrow().state {
             EnsemblrState::Running => None,
             EnsemblrState::NotRunning => Some(NOT_RUNNING.to_owned()),
+            EnsemblrState::NotInstalled => Some(NOT_INSTALLED.to_owned()),
+            EnsemblrState::VersionMismatch {
+                ensemblr,
+                concierge,
+            } => Some(format!(
+                "Ensemblr {ensemblr} and Concierge {concierge} must match. Update both."
+            )),
             EnsemblrState::NotAnswering { reason } | EnsemblrState::Untrusted { reason } => {
                 Some(reason.clone())
             }
@@ -217,18 +289,24 @@ impl Bridge {
             .clone()
     }
 
-    /// Makes `state` and `endpoint` the link's. Returns whether that
-    /// changed it.
-    fn publish(&self, state: EnsemblrState, endpoint: Option<Endpoint>) -> bool {
+    /// Makes `state`, `endpoint` and `root` the link's. Returns whether
+    /// that changed it.
+    fn publish(
+        &self,
+        state: EnsemblrState,
+        endpoint: Option<Endpoint>,
+        root: Option<PathBuf>,
+    ) -> bool {
         self.link.send_if_modified(|link| {
-            if link.state == state && link.endpoint == endpoint {
+            if link.state == state && link.endpoint == endpoint && link.root == root {
                 return false;
             }
-            if link.endpoint != endpoint {
+            if link.endpoint != endpoint || link.root != root {
                 link.generation += 1;
             }
             link.state = state;
             link.endpoint = endpoint;
+            link.root = root;
             true
         })
     }
@@ -242,39 +320,72 @@ pub(crate) async fn refresh(shared: &Shared) -> Link {
     let Some(path) = bridge.file.clone() else {
         return bridge.link();
     };
-    let read = tokio::task::spawn_blocking(move || file::read(&path))
-        .await
-        .unwrap_or_else(|_| {
-            file::Read::Untrusted(
-                "Couldn't reach Ensemblr. Make sure it's running, then check again.".into(),
-            )
-        });
-    let (state, endpoint) = match read {
-        file::Read::Missing => (EnsemblrState::NotRunning, None),
-        file::Read::Untrusted(reason) => (EnsemblrState::Untrusted { reason }, None),
-        file::Read::Trusted(control) => match Endpoint::of(&control) {
-            None => (
-                EnsemblrState::Untrusted {
-                    reason: FileProblem::Url.to_string(),
-                },
-                None,
-            ),
-            Some(endpoint) => match client::health(&endpoint).await {
-                Ok(()) => (EnsemblrState::Running, Some(endpoint)),
-                Err(error) => (
-                    EnsemblrState::NotAnswering {
-                        reason: error.to_string(),
-                    },
-                    None,
-                ),
-            },
-        },
+    let data_dir = bridge.data_dir.clone();
+    let read = tokio::task::spawn_blocking(move || {
+        let read = file::read(&path);
+        let installed = data_dir.is_none_or(|dir| dir.is_dir());
+        (read, installed)
+    })
+    .await
+    .unwrap_or_else(|_| {
+        let reason = "Couldn't reach Ensemblr. Make sure it's running, then check again.";
+        (file::Read::Untrusted(reason.into()), true)
+    });
+    let (state, endpoint, root) = match read {
+        (file::Read::Missing, false) if bridge.link().root.is_none() => {
+            (EnsemblrState::NotInstalled, None, None)
+        }
+        (file::Read::Missing, _) => (EnsemblrState::NotRunning, None, bridge.link().root),
+        (file::Read::Untrusted(reason), _) => (
+            EnsemblrState::Untrusted { reason },
+            None,
+            bridge.link().root,
+        ),
+        (file::Read::Trusted(control), _) => {
+            let root = PathBuf::from(&control.root);
+            if bridge.link().root.as_ref() != Some(&root)
+                && let Err(error) = shared
+                    .store
+                    .append_with_meta(
+                        Vec::new(),
+                        vec![(ROOT_META.to_owned(), control.root.clone())],
+                    )
+                    .await
+            {
+                tracing::error!(%error, "couldn't remember Ensemblr's root on this Machine");
+            }
+            let (state, endpoint) = reach(&control).await;
+            (state, endpoint, Some(root))
+        }
     };
-    if bridge.publish(state, endpoint) {
+    if bridge.publish(state, endpoint, root) {
         tracing::info!(state = ?bridge.link().state, "Ensemblr's link changed");
         shared.publish_connectors();
     }
     bridge.link()
+}
+
+/// What the trusted `control` file leads to: Ensemblr of Concierge's own
+/// version that answers `/health`, and its endpoint.
+async fn reach(control: &ControlFile) -> (EnsemblrState, Option<Endpoint>) {
+    if control.app_version != VERSION {
+        let state = EnsemblrState::VersionMismatch {
+            ensemblr: control.app_version.clone(),
+            concierge: VERSION.to_owned(),
+        };
+        return (state, None);
+    }
+    let Some(endpoint) = Endpoint::of(control) else {
+        let reason = FileProblem::Url.to_string();
+        return (EnsemblrState::Untrusted { reason }, None);
+    };
+    match client::health(&endpoint).await {
+        Ok(()) => (EnsemblrState::Running, Some(endpoint)),
+        Err(error) => {
+            let reason = error.to_string();
+            (EnsemblrState::NotAnswering { reason }, None)
+        }
+    }
 }
 
 /// Starts following Ensemblr: the control file's watch and the Bridge
@@ -285,7 +396,8 @@ pub(crate) fn spawn(
 ) -> Option<JoinHandle<()>> {
     let file = registry.shared.ensemblr.file.clone()?;
     let shared = Arc::clone(&registry.shared);
-    let watching = watcher::run(shared, file, stopping.clone());
+    let data_dir = registry.shared.ensemblr.data_dir.clone();
+    let watching = watcher::run(shared, file, data_dir, stopping.clone());
     let inbox = inbox::run(Arc::clone(registry), stopping.clone());
     Some(tokio::spawn(async move {
         tokio::join!(watching, inbox);
@@ -458,6 +570,29 @@ impl Drop for Attached {
     }
 }
 
+/// Ensemblr's root a launch keeps read only, from the `link` it read when
+/// the Connector is on, else from the link as the watch last saw it, when
+/// it is a directory: a root that isn't there holds no Workspace.
+pub(crate) async fn read_only_root(shared: &Shared, link: Option<&Link>) -> Option<PathBuf> {
+    read_only_roots(shared, link).await.into_iter().next()
+}
+
+/// Existing installed roots, for the sandbox and Claude Code's deny rules.
+pub(crate) async fn read_only_roots(shared: &Shared, link: Option<&Link>) -> Vec<PathBuf> {
+    let bridge = &shared.ensemblr;
+    let roots = bridge.read_only_roots(link.unwrap_or(&bridge.link()));
+    let mut existing = Vec::new();
+    for root in roots {
+        if tokio::fs::metadata(&root)
+            .await
+            .is_ok_and(|metadata| metadata.is_dir())
+        {
+            existing.push(root);
+        }
+    }
+    existing
+}
+
 /// What a launch got of the Ensemblr Connector.
 #[derive(Debug)]
 pub(crate) struct Attachment {
@@ -467,21 +602,55 @@ pub(crate) struct Attachment {
     pub(crate) token: Option<Attached>,
 }
 
+/// The link a launch whose Connectors `plan` gives works from, read afresh,
+/// or `None` when the Connector is off. A launch reads it once, so the
+/// root it keeps read only and the server it attaches are one Ensemblr's.
+pub(crate) async fn link_for(shared: &Shared, plan: &Plan) -> Option<Link> {
+    let link = refresh(shared).await;
+    plan.ensemblr.then_some(link)
+}
+
+/// What [`attach`] works from: the link from [`link_for`], and the
+/// Ensemblr Projects the Task reaches, from [`scope`].
+pub(crate) struct Attaching<'a> {
+    pub(crate) link: Option<Link>,
+    pub(crate) scope: &'a [&'a EnsemblrProject],
+}
+
+/// The Ensemblr Projects `task`, in `project`, reaches with the Connector
+/// on: its Project's links first, then its own, each once.
+/// None when `connector` is off.
+///
+/// # Errors
+///
+/// A message for the user when `project` isn't the Task's.
+pub(crate) fn scope<'a>(
+    task: &'a Task,
+    project: Option<&'a Project>,
+    connector: bool,
+) -> Result<Vec<&'a EnsemblrProject>, String> {
+    if !connector {
+        return Ok(Vec::new());
+    }
+    task.ensemblr_projects(project)
+        .map_err(|error| error.to_string())
+}
+
 /// Gives the Harness `settings` start for `task` Ensemblr's server when
-/// `plan` has the Connector on and Ensemblr answers: a token minted for the
-/// Task, its entry and its variables, and below Full access the port let
-/// through the sandbox. `None` when the Connector is off. When Ensemblr
-/// isn't there or refuses, the Task starts without the server.
+/// the link has Ensemblr answering and the Task reaches an Ensemblr
+/// Project: a token minted for the Task and those Projects, its entry and
+/// its variables, and below Full access the port let through the sandbox.
+/// `None` when the Connector is off. A Task that links no Ensemblr
+/// Project, or none Ensemblr knows, or whose Ensemblr isn't there or
+/// refuses, starts without the server.
 pub(crate) async fn attach(
     shared: &Shared,
     task: &Task,
+    attaching: Attaching<'_>,
     plan: &mut Plan,
     settings: &mut SpawnSettings,
 ) -> Option<Attachment> {
-    if !plan.ensemblr {
-        return None;
-    }
-    let link = refresh(shared).await;
+    let link = attaching.link?;
     let none = Attachment {
         generation: link.generation,
         token: None,
@@ -489,7 +658,10 @@ pub(crate) async fn attach(
     let Some(endpoint) = link.endpoint.clone() else {
         return Some(none);
     };
-    let token = match mint(shared, task, &endpoint).await {
+    if attaching.scope.is_empty() {
+        return Some(none);
+    }
+    let token = match mint(shared, task, attaching.scope, &endpoint).await {
         Ok(token) => token,
         Err(error) => {
             tracing::warn!(task = %task.id(), %error, "Ensemblr gave no token; the Task starts without its server");
@@ -552,8 +724,15 @@ async fn renew(endpoint: Endpoint, token: String, every: Duration, invalidated: 
     }
 }
 
-/// A token for `task` from the server at `endpoint`.
-async fn mint(shared: &Shared, task: &Task, endpoint: &Endpoint) -> Result<String, String> {
+/// A token for `task`, reaching the Ensemblr Projects of `scope` that
+/// Ensemblr knows, from the server at `endpoint`. Ensemblr refuses when it
+/// knows none of them.
+async fn mint(
+    shared: &Shared,
+    task: &Task,
+    scope: &[&EnsemblrProject],
+    endpoint: &Endpoint,
+) -> Result<String, String> {
     let id = task.id();
     let title = shared
         .store
@@ -561,8 +740,12 @@ async fn mint(shared: &Shared, task: &Task, endpoint: &Endpoint) -> Result<Strin
         .await
         .map_err(|error| error.to_string())?;
     let title = title.as_ref().map_or(UNTITLED, |title| title.as_str());
-    let args = MintConciergeToken::new(id.to_string(), title);
-    let Minted { token } = client::invoke(endpoint, MINT, &args, client::CALL_TIMEOUT)
+    let scope = scope
+        .iter()
+        .map(|project| project.id().to_owned())
+        .collect();
+    let args = MintConciergeToken::new(id.to_string(), title, scope);
+    let Minted { token, .. } = client::invoke(endpoint, MINT, &args, client::CALL_TIMEOUT)
         .await
         .map_err(|error| error.to_string())?;
     // It goes into a process's environment: only what a token looks like.

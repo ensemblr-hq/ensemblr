@@ -1,0 +1,127 @@
+//! The Concierge's reach (phase 13's linked Projects): a Concierge Task
+//! token reaches only the Ensemblr Projects its Task links. Before a
+//! handler runs, [`check`] finds the Project of every Workspace,
+//! conversation, chat tab or Project a call names and refuses one outside
+//! them with `denied-scope`; a terminal's is checked where its id is
+//! resolved ([`within`]), and the lists keep only what [`reaches`]. An id
+//! that names nothing passes, so its handler answers `not-found`. Every
+//! other caller is bound by the Workspace scope alone.
+
+use ensemblr_control::args::{conversation, workspace};
+use ensemblr_control::envelope::Code;
+use ensemblr_control::{Envelope, OpArgs, Origin};
+use ensemblr_core::{ProjectId, SessionId, WorkspaceId};
+
+use super::scope;
+use crate::shared::Shared;
+
+/// Whether `origin` reaches `project`: always, but for a Concierge Task
+/// token whose Task doesn't link it.
+pub(crate) fn reaches(origin: &Origin, project: ProjectId) -> bool {
+    origin
+        .linked()
+        .is_none_or(|linked| linked.contains(&project))
+}
+
+/// Refuses a call whose ids reach a Project outside the caller's linked
+/// ones.
+///
+/// # Errors
+///
+/// `denied-scope`, naming the Project and the way out.
+pub(super) fn check(shared: &Shared, origin: &Origin, args: &OpArgs) -> Result<(), Envelope> {
+    if origin.linked().is_none() {
+        return Ok(());
+    }
+    if let Some(project) = named_project(args) {
+        return project_within(shared, origin, project);
+    }
+    let workspaces = scope::named(args)
+        .and_then(|named| named.trim().parse::<WorkspaceId>().ok())
+        .into_iter()
+        .chain(sessions(args).filter_map(|session| home(shared, session)));
+    for workspace in workspaces {
+        within(shared, origin, workspace)?;
+    }
+    Ok(())
+}
+
+/// Refuses `workspace` when its Project is outside `origin`'s linked ones;
+/// a Workspace the daemon doesn't know passes.
+///
+/// # Errors
+///
+/// `denied-scope`, naming the Project.
+pub(crate) fn within(
+    shared: &Shared,
+    origin: &Origin,
+    workspace: WorkspaceId,
+) -> Result<(), Envelope> {
+    let project = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .map(|entry| entry.workspace.project);
+    project.map_or(Ok(()), |project| project_within(shared, origin, project))
+}
+
+fn project_within(shared: &Shared, origin: &Origin, project: ProjectId) -> Result<(), Envelope> {
+    if reaches(origin, project) {
+        return Ok(());
+    }
+    let records = shared.state.records();
+    let Some(entry) = records.projects.get(&project) else {
+        return Ok(());
+    };
+    Err(Envelope::new(
+        Code::DeniedScope,
+        format!(
+            "{} isn't linked to this Concierge Task. Ask the user to link it in Concierge.",
+            entry.project.name.as_str()
+        ),
+    ))
+}
+
+/// The Project `create_workspace` names, if it parses.
+fn named_project(args: &OpArgs) -> Option<ProjectId> {
+    match args {
+        OpArgs::Workspace(workspace::Args::CreateWorkspace(args)) => {
+            args.project_id.trim().parse().ok()
+        }
+        _ => None,
+    }
+}
+
+/// The conversations and chat tabs (a tab's id is its Session's) `args`
+/// name, those that parse.
+fn sessions(args: &OpArgs) -> impl Iterator<Item = SessionId> + '_ {
+    use conversation::Args as C;
+    let named: Vec<&str> = match args {
+        OpArgs::Conversation(C::StartConversation(args)) => {
+            args.chat_tab_id.as_deref().into_iter().collect()
+        }
+        OpArgs::Conversation(C::SendFollowUp(args)) => vec![args.agent_session_id.as_str()],
+        OpArgs::Conversation(C::WaitForAgents(args)) => {
+            args.targets.iter().flatten().map(String::as_str).collect()
+        }
+        OpArgs::Conversation(C::CloseTab(args)) => vec![args.chat_tab_id.as_str()],
+        OpArgs::Conversation(C::GetConversationStatus(args)) => {
+            args.agent_session_id.as_deref().into_iter().collect()
+        }
+        OpArgs::Conversation(C::GetLastMessage(args)) => vec![args.agent_session_id.as_str()],
+        OpArgs::Conversation(C::ReadConversation(args)) => vec![args.agent_session_id.as_str()],
+        OpArgs::Workspace(workspace::Args::FocusTab(args)) => vec![args.chat_tab_id.as_str()],
+        _ => Vec::new(),
+    };
+    named
+        .into_iter()
+        .filter_map(|text| text.trim().parse::<SessionId>().ok())
+}
+
+/// `session`'s Workspace, if it is recorded.
+fn home(shared: &Shared, session: SessionId) -> Option<WorkspaceId> {
+    crate::sessions::recorded(shared, session)
+        .ok()
+        .map(|(workspace, _)| workspace)
+}

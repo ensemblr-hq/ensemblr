@@ -35,7 +35,7 @@ use crate::sharing;
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 23;
+const FOLD_VERSION: i64 = 24;
 
 /// What the log's `payload` says, if this version can read it: the event as
 /// the projections fold it, and as the domain has it. That is not so for
@@ -237,6 +237,12 @@ fn apply_project(
             path.as_deref(),
             machine,
         ),
+        StoredProjectEvent::EnsemblrProjectsSet { project, projects } => {
+            change_project(transaction, *project, |stored| StoredProject {
+                ensemblr_projects: projects.clone(),
+                ..stored
+            })
+        }
         StoredProjectEvent::Unknown => Ok(()),
     }
 }
@@ -269,7 +275,8 @@ fn apply_task(
         | StoredTaskEvent::ApprovalModeChanged { .. }
         | StoredTaskEvent::ModelChanged { .. }
         | StoredTaskEvent::ThinkingLevelChanged { .. }
-        | StoredTaskEvent::ConnectorsChanged { .. } => apply_task_setting(transaction, at, event),
+        | StoredTaskEvent::ConnectorsChanged { .. }
+        | StoredTaskEvent::EnsemblrProjectsSet { .. } => apply_task_setting(transaction, at, event),
         StoredTaskEvent::SessionStarted { task, session } => {
             rewrite_task(transaction, *task, |stored| StoredTask {
                 claude_session: *session,
@@ -309,7 +316,8 @@ fn apply_task_created(
 }
 
 /// The events that change what a Task runs with: its Access level,
-/// Approval mode, model, thinking level and Connectors.
+/// Approval mode, model, thinking level, Connectors and linked Ensemblr
+/// Projects.
 fn apply_task_setting(
     transaction: &Transaction<'_>,
     at: Hlc,
@@ -344,6 +352,12 @@ fn apply_task_setting(
         StoredTaskEvent::ConnectorsChanged { task, choices } => {
             set_connectors(transaction, "tasks", *task, choices)?;
             touch(transaction, *task, at)
+        }
+        StoredTaskEvent::EnsemblrProjectsSet { task, projects } => {
+            change_task(transaction, *task, at, |stored| StoredTask {
+                ensemblr_projects: projects.clone(),
+                ..stored
+            })
         }
         _ => Ok(()),
     }

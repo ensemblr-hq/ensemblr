@@ -157,9 +157,21 @@ mod tests {
     fn a_private_file_ensemblr_wrote_is_trusted() {
         let directory = private_directory();
         let path = directory.path().join("control.json");
-        write(&path, &ControlFile::new(43_127, TOKEN).to_json(), 0o600);
+        write(
+            &path,
+            &ControlFile::new(43_127, TOKEN, "0.3.0", "/home/ada/Ensemblr").to_json(),
+            0o600,
+        );
 
-        assert_eq!(read(&path), Read::Trusted(ControlFile::new(43_127, TOKEN)));
+        assert_eq!(
+            read(&path),
+            Read::Trusted(ControlFile::new(
+                43_127,
+                TOKEN,
+                "0.3.0",
+                "/home/ada/Ensemblr"
+            ))
+        );
     }
 
     #[test]
@@ -176,7 +188,7 @@ mod tests {
     fn each_bad_file_is_untrusted_with_a_reason_that_quotes_nothing() {
         let directory = private_directory();
         let path = directory.path().join("control.json");
-        let secret = ControlFile::new(43_127, TOKEN).to_json();
+        let secret = ControlFile::new(43_127, TOKEN, "0.3.0", "/home/ada/Ensemblr").to_json();
         let unknown_key = format!(
             "{{\"version\":1,\"url\":\"http://127.0.0.1:1\",\"token\":\"{TOKEN}\",\"x\":1}}"
         );
@@ -210,7 +222,11 @@ mod tests {
     fn a_directory_others_can_write_makes_the_file_untrusted() {
         let directory = private_directory();
         let path = directory.path().join("control.json");
-        write(&path, &ControlFile::new(1, TOKEN).to_json(), 0o600);
+        write(
+            &path,
+            &ControlFile::new(1, TOKEN, "0.3.0", "/home/ada/Ensemblr").to_json(),
+            0o600,
+        );
         fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o777)).unwrap();
 
         assert!(matches!(read(&path), Read::Untrusted(_)));

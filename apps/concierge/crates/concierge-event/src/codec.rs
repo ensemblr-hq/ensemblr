@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 mod automation;
 mod connector;
+mod ensemblr;
 mod files;
 mod folder;
 mod permission;
@@ -27,6 +28,7 @@ mod task;
 
 pub use automation::{StoredAutomation, StoredAutomationEvent, StoredRun, StoredRunOutcome};
 pub use connector::StoredConnectorChoices;
+pub use ensemblr::StoredEnsemblrProject;
 pub use files::{
     StoredBlobRef, StoredFileContent, StoredFilesEvent, StoredProjectFile, StoredProjectFileRoot,
     StoredScratchFile,
@@ -172,6 +174,11 @@ pub enum StoredTaskEvent {
         #[serde(default)]
         choices: StoredConnectorChoices,
     },
+    EnsemblrProjectsSet {
+        task: Uuid,
+        #[serde(default)]
+        projects: Vec<StoredEnsemblrProject>,
+    },
     Archived {
         task: Uuid,
     },
@@ -310,6 +317,10 @@ pub struct StoredTask {
     /// from every Task recorded before Tasks could run on another Harness.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub harness: Option<String>,
+    /// The Ensemblr Projects it linked itself. Absent from a Task with
+    /// none, and from every Task recorded before Tasks could link them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ensemblr_projects: Vec<StoredEnsemblrProject>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -569,6 +580,7 @@ impl StoredTask {
             harness: Some(task.harness())
                 .filter(|harness| *harness != Harness::ClaudeCode)
                 .map(|harness| harness.word().to_owned()),
+            ensemblr_projects: StoredEnsemblrProject::from_list(task.own_ensemblr_projects()),
         }
     }
 
@@ -585,7 +597,8 @@ impl StoredTask {
         }
         .with_model(to_model(self.model.as_deref())?)
         .with_thinking_level(to_thinking_level(self.thinking_level.as_deref())?)
-        .with_harness(to_harness(self.harness.as_deref())?);
+        .with_harness(to_harness(self.harness.as_deref())?)
+        .with_ensemblr_projects(StoredEnsemblrProject::to_list(&self.ensemblr_projects)?);
         let task = to_folders(&self.folders)?
             .into_iter()
             .fold(task, Task::with_folder);

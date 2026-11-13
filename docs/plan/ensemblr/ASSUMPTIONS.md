@@ -19,6 +19,96 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-13 · Initiating Task associations stay in memory (TSC-325)
+
+- **Date:** 2026-11-13; decision time was not recorded.
+- **Phase:** 13, TSC-325.
+- **Decision:** Ensemblr keeps which Concierge Task started a Session tree in memory only; after restart its reports go to the Bridge Task.
+- **Why:** Persisting this association would add durable state for a routing convenience; the Bridge Task remains a receiver.
+- **How to undo:** Persist the association in Ensemblr daemon control/bridge and session records; this needs a storage change and restart tests.
+- **ADR:** [0180](../../adr/0180-linked-ensemblr-projects.md).
+
+### 2026-11-13 · Linear reads remain app-wide (TSC-325)
+
+- **Date:** 2026-11-13; decision time was not recorded.
+- **Phase:** 13, TSC-325.
+- **Decision:** Linked Projects restrict repository work, while Linear reads still reach every connected account.
+- **Why:** An Ensemblr Project link does not define which Linear issues belong to it.
+- **How to undo:** Define an issue-to-Project rule, then change control-layer Linear reads and their tests.
+- **ADR:** [0180](../../adr/0180-linked-ensemblr-projects.md).
+
+### 2026-11-13 · The effective link union has a 64-Project cap (TSC-325)
+
+- **Date:** 2026-11-13; decision time was not recorded.
+- **Phase:** 13, TSC-325.
+- **Decision:** The union of Project and Task links is capped at 64; additions beyond that are refused.
+- **Why:** The token contract accepts at most 64 Projects, so inherited and direct links need one shared limit.
+- **How to undo:** Change the shared link limit, Concierge union validation and Bridge token parsing together.
+- **ADR:** [0180](../../adr/0180-linked-ensemblr-projects.md).
+
+### 2026-11-13 · The server requires both a Connector and a link (TSC-325)
+
+- **Date:** 2026-11-13; decision time was not recorded.
+- **Phase:** 13, TSC-325.
+- **Decision:** A Task gets Ensemblr's server only with the Ensemblr Connector on and at least one Linked Ensemblr Project.
+- **Why:** Turning the Connector on alone must not restore app-wide repository access.
+- **How to undo:** Change Concierge daemon attachment and token scope validation, including the no-links tests.
+- **ADR:** [0180](../../adr/0180-linked-ensemblr-projects.md).
+
+### 2026-11-13 · App settings remain app-wide (TSC-325)
+
+- **Date:** 2026-11-13; decision time was not recorded.
+- **Phase:** 13, TSC-325.
+- **Decision:** App settings remain app-wide and every write still asks the user, with ADR 0126's exact one-use permit.
+- **Why:** Settings belong to the app, while Project links govern repository work; narrowing links cannot make settings Project-local.
+- **How to undo:** Redesign the settings scope and change Bridge permits, policy and Concierge approval handling together.
+- **ADR:** [0180](../../adr/0180-linked-ensemblr-projects.md).
+
+### 2026-11-13 · Merge follows the Task Approval mode (TSC-325)
+
+- **Date:** 2026-11-13; decision time was not recorded.
+- **Phase:** 13, TSC-325.
+- **Decision:** Merging inside a link follows the Concierge Task's Approval mode.
+- **Why:** The Task already decides when its Connector tools need approval; another confirmation in Ensemblr would duplicate it.
+- **How to undo:** Add a dedicated merge confirmation boundary in both daemons and cover every Approval mode.
+- **ADR:** [0180](../../adr/0180-linked-ensemblr-projects.md).
+
+### 2026-11-13 · The warm spare stays off while Ensemblr is installed (TSC-325)
+
+- **Date:** 2026-11-13; decision time was not recorded.
+- **Phase:** 13, TSC-325.
+- **Decision:** Concierge disables its unsandboxed warm spare whenever Ensemblr is installed, including for Full access Tasks.
+- **Why:** A prewarmed unsandboxed process cannot enforce the read-only root before it starts work.
+- **How to undo:** Change Concierge daemon warm-spare eligibility only after it can enforce the same root protection.
+- **ADR:** [0180](../../adr/0180-linked-ensemblr-projects.md).
+
+### 2026-11-13 · Version mismatch is a warning (TSC-325)
+
+- **Date:** 2026-11-13; decision time was not recorded.
+- **Phase:** 13, TSC-325.
+- **Decision:** VersionMismatch warns that both apps must match and attaches no Ensemblr server; Concierge remains usable.
+- **Why:** Users can use Concierge without Ensemblr, so an incompatible Bridge should not block unrelated Tasks.
+- **How to undo:** Change Concierge's Bridge status presentation and attachment behavior; no wire-format change is needed.
+- **ADR:** [0180](../../adr/0180-linked-ensemblr-projects.md).
+
+### 2026-11-13 · No Ensemblr AppImage in the release (TSC-329)
+- **Decision:** `just release` ships Concierge's AppImage and both apps' DMGs, but no Ensemblr AppImage. Linux users get Ensemblr from the flake.
+- **Why:** the user decided on one release for both apps (ADR 0181) and left Linux open. TSC-333 still owns the AppImage and its writable-file updater (ADR 0127), and an AppImage that can't update itself would add a second Linux install path to support before the Nix package has been through QA.
+- **How to undo:** add Ensemblr's AppImage build to `packaging/release.sh` beside Concierge's, and its file to the Release's uploads and `SHA256SUMS`. That is TSC-333's work: a day or more, with the updater.
+- **ADR:** 0181.
+
+### 2026-11-13 · The About pane names the licence "Apache License 2.0" (TSC-312)
+- **Decision:** Concierge's About pane has a licence row that reads "Apache License 2.0" (`concierge-app`'s `model::about::LICENSE`).
+- **Why:** the user moved Concierge to Apache-2.0 (ADR 0181) without choosing the wording. The license's own title is "Apache License, Version 2.0" and its SPDX id is `Apache-2.0`; "Apache License 2.0" is the short name people read most often and fits the row.
+- **How to undo:** change `LICENSE` in `apps/concierge/crates/concierge-app/src/model/about.rs` and its test. A few minutes.
+- **ADR:** 0181.
+
+### 2026-11-13 · Ensemblr's DMG is built for the release Mac's architecture (TSC-330)
+- **Decision:** `just release` builds Ensemblr's DMG for the release Mac's own architecture (`ENSEMBLR_MAC_ARCH=native`), as Concierge's DMG is, and ships no ZIP.
+- **Why:** the user asked for one release of both apps (ADR 0181) and didn't say which architectures. Concierge's release already builds one DMG for the Mac it runs on, so the two apps' DMGs come out alike. Nothing reads the ZIP until an updater exists.
+- **How to undo:** in `packaging/macos/release.sh`, build and sign Ensemblr for each of `arm64` and `x64` (`ENSEMBLR_MAC_ARCH`), notarize each DMG, and add them to the upload. About an hour, plus a cross-compile check on the Mac.
+- **ADR:** 0181.
+
 ### 2026-11-13 · History deletes ticked Workspaces at once (TSC-319)
 - **Decision:** Each History row has a box, and a click anywhere on the row outside its buttons ticks it too. A bar over the rows holds Select all ("3 selected" once rows are ticked) and Delete 3 in the danger ink. It asks once: one Workspace gets its row's own dialog, more get "Delete 3 Workspaces?", and every delete is sent at once for the daemon to run in turn. A row being restored or deleted can't be ticked, and its tick drops when it turns busy, is restored or is deleted. Narrowing History to another Project unticks every row, and so does Escape when no layer is open (design language §4.3, item 8). A ticked row takes the selected fill, and an unticked row now takes the hover fill of something that can be selected. The UI says Delete, as the glossary asks, never "clean".
 - **Why:** the user asked for boxes and one button to delete many archived Workspaces, and left the rest open. GPUI Kit's Checkbox has no mixed state, so Select all stays unticked until every row is ticked, and a click on it then ticks them all. Delete 3 is red at rest, unlike the rows' Delete, because it appears once. Six red labels made red a texture (`design/shell.md`); a single one doesn't. Escape clearing the ticks follows how desktop lists behave, and it only unticks, which loses no work.

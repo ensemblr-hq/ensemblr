@@ -313,6 +313,16 @@ impl Inner {
             self.discard_spare().await;
             return None;
         }
+        if crate::ensemblr::read_only_root(&self.shared, None)
+            .await
+            .is_some()
+        {
+            tracing::info!(
+                "Ensemblr's root is read only, which a spare can't keep; starting a Chat of its own"
+            );
+            self.discard_spare().await;
+            return None;
+        }
         if let Some(reason) = self.stale(reservation).await {
             tracing::info!(%reason, "the warm spare is stale; starting a Chat of its own");
             self.discard_spare().await;
@@ -409,8 +419,13 @@ impl Inner {
         let connectors = connectors::for_plain_chat(&self.shared)
             .await
             .ok_or(PrepareError::Connectors)?;
-        // Its token would belong to no Task (ADR 0124).
-        if connectors.ensemblr {
+        // Its token would belong to no Task (ADR 0124), and a spare runs
+        // unsandboxed, where Ensemblr's root would be writable.
+        if connectors.ensemblr
+            || crate::ensemblr::read_only_root(&self.shared, None)
+                .await
+                .is_some()
+        {
             return Err(PrepareError::Ensemblr);
         }
         let task = TaskId::from_uuid(Uuid::now_v7());
@@ -621,7 +636,10 @@ enum PrepareError {
     NotPlain,
     #[error("couldn't read the Connectors a new Chat starts with")]
     Connectors,
-    #[error("new Chats start with the Ensemblr Connector, whose token no spare can hold")]
+    #[error(
+        "new Chats start with the Ensemblr Connector, whose token no spare can hold, or \
+         Ensemblr's root is read only, which no spare keeps"
+    )]
     Ensemblr,
     #[error("claude didn't start")]
     Start(#[source] ensemblr_harness::StartError),

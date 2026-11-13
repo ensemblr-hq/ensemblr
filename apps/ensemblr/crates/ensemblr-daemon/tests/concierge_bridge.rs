@@ -1,10 +1,11 @@
 //! The Concierge Bridge on Ensemblr's side (phase 13, ADR 0124), against
 //! a daemon on the fake in temporary places (`ENSEMBLR_NEXT_DIRS`'
 //! layout): the control file, private and beside the socket, rotated at
-//! every start and gone at a clean stop; the Bridge token's five ops; a
-//! Concierge Task token driving `/mcp` as the Concierge; and an agent's
-//! `message_concierge`, refused with nobody polling and delivered to a
-//! poller played by the test. Every body is built and read with
+//! every start and gone at a clean stop; the Bridge token's six ops; a
+//! Concierge Task token driving `/mcp` as the Concierge, inside the
+//! Projects its Task links; and an agent's `message_concierge`, refused
+//! with nobody polling and delivered to a poller played by the test, naming
+//! the Task whose orchestrator wrote it. Every body is built and read with
 //! `ensemblr_bridge`, as Concierge's daemon does. No Concierge daemon is
 //! started, and nothing reaches the user's own.
 #![expect(clippy::unwrap_used, reason = "a test fails on a broken fixture")]
@@ -29,11 +30,14 @@ use std::time::Duration;
 use control::{Answer, control_fake, endpoint, http};
 use ensemblr_bridge::ControlFile;
 use ensemblr_bridge::ops::{
-    self, Ack, ApproveConciergeSettings, Approved, LIVE_TOKENS_MAX, MintConciergeToken, Minted,
-    ReleaseConciergeToken, Released, RenewConciergeToken, Renewed, TakeConciergeMessages, Taken,
+    self, Ack, ApproveConciergeSettings, Approved, EnsemblrProject, LIVE_TOKENS_MAX,
+    ListConciergeProjects, MintConciergeToken, Minted, Projects, ReleaseConciergeToken, Released,
+    RenewConciergeToken, Renewed, TakeConciergeMessages, Taken,
 };
 use ensemblr_client::ControlEvent;
-use ensemblr_protocol::FocusTarget;
+use ensemblr_core::SessionId;
+use ensemblr_core::timeline::EntryKind;
+use ensemblr_protocol::{FocusTarget, SourceRequest};
 use serde_json::{Value, json};
 use support::sessions::{PATIENCE, World};
 use tokio::time::timeout;
@@ -89,11 +93,33 @@ async fn invoke(file: &ControlFile, token: &str, op: &str, args: &Value) -> Answ
     answer
 }
 
-/// `mintConciergeToken` for `task` with the Bridge token.
-async fn mint(file: &ControlFile, task: &str) -> Result<String, ops::AnswerError> {
-    let args = MintConciergeToken::new(task, "Plan the week");
+/// `listConciergeProjects` with the Bridge token.
+async fn projects(file: &ControlFile) -> Vec<EnsemblrProject> {
+    let args = json!(ListConciergeProjects {});
+    let answer = invoke(file, &file.token, ops::LIST_PROJECTS, &args).await;
+    ops::answer::<Projects>(&answer.body).unwrap().projects
+}
+
+/// `mintConciergeToken` for `task`, linking `projects`, with the Bridge
+/// token.
+async fn mint_for(
+    file: &ControlFile,
+    task: &str,
+    projects: Vec<String>,
+) -> Result<Minted, ops::AnswerError> {
+    let args = MintConciergeToken::new(task, "Plan the week", projects);
     let answer = invoke(file, &file.token, ops::MINT, &json!(args)).await;
-    ops::answer::<Minted>(&answer.body).map(|minted| minted.token)
+    ops::answer::<Minted>(&answer.body)
+}
+
+/// `mintConciergeToken` for `task`, linking every Project.
+async fn mint(file: &ControlFile, task: &str) -> Result<String, ops::AnswerError> {
+    let every = projects(file).await;
+    let ids = every
+        .into_iter()
+        .map(|project| project.project_id)
+        .collect();
+    mint_for(file, task, ids).await.map(|minted| minted.token)
 }
 
 /// Approves one exact settings input for `token` with the Bridge token.
@@ -142,6 +168,11 @@ async fn the_control_file_is_private_rotates_at_each_start_and_goes_at_a_clean_s
     let first = control_file(&world);
     let port = world.client.control_status().await.unwrap().port.unwrap();
     assert_eq!(first.port(), Some(port));
+    assert_eq!(first.app_version, env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        std::path::Path::new(&first.root),
+        world.fixture.places.root.as_path()
+    );
     let health = http(&address(&first), "GET", "/health", Some(&first.token), "").await;
     assert_eq!((health.status, health.json()), (200, json!({"ok": true})));
     let bridge_list = mcp(&first, &first.token, "tools/list", &json!({})).await;
@@ -233,7 +264,7 @@ async fn the_bridge_mints_and_releases_concierge_task_tokens() {
 }
 
 /// The Concierge's tools, as `tools/list` names them.
-const CONCIERGE_TOOLS: usize = 32;
+const CONCIERGE_TOOLS: usize = 38;
 
 /// Checks the instructions and tool catalogue a Concierge Task token sees.
 async fn assert_concierge_tools(file: &ControlFile, token: &str) {
@@ -488,5 +519,263 @@ async fn message_concierge_is_not_found_with_nobody_polling_and_delivered_to_a_p
     assert_eq!(answered["ok"], true, "{answered}");
     assert_eq!(answered["result"], json!({"status": "delivered"}));
     next.abort();
+    world.shutdown().await;
+}
+
+/// A second Project, cloned from the World's origin under another name,
+/// with a Workspace of its own: the Project's id and that Workspace's.
+async fn second_project(world: &World) -> (String, String) {
+    let top = world.fixture.temp.path();
+    let root = top.join("src/other");
+    let origin = support::path(&world.fixture.origin);
+    support::git(top, &["clone", "--quiet", origin, support::path(&root)]);
+    let project = world.client.add_project(&root).await.unwrap();
+    let new = support::new_workspace(project.id, SourceRequest::DefaultBranch);
+    let workspace = world.client.create_workspace(new).await.unwrap().summary.id;
+    (project.id.to_string(), workspace.to_string())
+}
+
+/// The token and address a Session's environment dump shows, as its
+/// endpoint, and the first prompt it was sent.
+async fn endpoint_of(world: &World, session: SessionId) -> (control::Endpoint, String) {
+    let mut follow = world.follow(session).await;
+    follow.until_idle().await;
+    let prompt = support::sessions::prompts(&follow.view.entries)[0]
+        .0
+        .to_owned();
+    let dump = follow
+        .view
+        .entries
+        .iter()
+        .find_map(|entry| match &entry.kind {
+            EntryKind::ToolResult { output, .. } => Some(output.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let variables: std::collections::BTreeMap<String, String> = dump
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect();
+    let endpoint = control::Endpoint {
+        session,
+        address: variables["ENSEMBLR_CONTROL_URL"]
+            .strip_prefix("http://")
+            .unwrap()
+            .to_owned(),
+        token: variables["ENSEMBLR_CONTROL_TOKEN"].clone(),
+        variables,
+    };
+    (endpoint, prompt)
+}
+
+/// `tool`, which must be refused `denied-scope` with `sentence`.
+async fn out_of_scope(file: &ControlFile, token: &str, name: &str, args: &Value, sentence: &str) {
+    let (refused, error) = tool(file, token, name, args).await;
+    assert!(
+        error && refused["code"] == "denied-scope",
+        "{name}: {refused}"
+    );
+    assert!(refused.to_string().contains(sentence), "{name}: {refused}");
+}
+
+/// The Projects and Workspaces `token` lists are `linked`'s alone, and it
+/// is refused on `other`'s Workspace and on a Workspace made in it.
+async fn assert_linked_only(
+    file: &ControlFile,
+    token: &str,
+    linked: &EnsemblrProject,
+    other: &EnsemblrProject,
+    other_workspace: &str,
+) {
+    let (seen, _) = tool(file, token, "ensemblr_list_projects", &json!({})).await;
+    assert_eq!(seen["projects"].as_array().unwrap().len(), 1, "{seen}");
+    assert_eq!(seen["projects"][0]["projectId"], linked.project_id.as_str());
+    let (seen, _) = tool(file, token, "ensemblr_list_workspaces", &json!({})).await;
+    let rows = seen["workspaces"].as_array().unwrap();
+    assert!(
+        !rows.is_empty()
+            && rows
+                .iter()
+                .all(|row| row["projectId"] == linked.project_id.as_str()),
+        "{seen}"
+    );
+    let sentence = format!(
+        "{} isn't linked to this Concierge Task. Ask the user to link it in Concierge.",
+        other.name
+    );
+    let status = json!({"workspaceId": other_workspace});
+    out_of_scope(
+        file,
+        token,
+        "ensemblr_get_workspace_status",
+        &status,
+        &sentence,
+    )
+    .await;
+    let create = json!({"projectId": other.project_id, "name": "rate-limit-headers"});
+    out_of_scope(file, token, "ensemblr_create_workspace", &create, &sentence).await;
+    assert_nothing_unnamed(file, token, other_workspace, &sentence).await;
+}
+
+/// With no `workspaceId` or `targets`, the Concierge's Workspace reads and
+/// its wait reach nothing: each asks for one. Naming `other_workspace`, a
+/// Workspace of a Project it doesn't link, is refused with `sentence`.
+async fn assert_nothing_unnamed(
+    file: &ControlFile,
+    token: &str,
+    other_workspace: &str,
+    sentence: &str,
+) {
+    for name in [
+        "ensemblr_list_tabs",
+        "ensemblr_list_terminals",
+        "ensemblr_get_workspace_status",
+        "ensemblr_wait_for_agents",
+    ] {
+        let (refused, error) = tool(file, token, name, &json!({})).await;
+        assert!(
+            error && refused["code"] == "invalid-args",
+            "{name}: {refused}"
+        );
+    }
+    let named = json!({"workspaceId": other_workspace});
+    for name in ["ensemblr_list_tabs", "ensemblr_list_terminals"] {
+        out_of_scope(file, token, name, &named, sentence).await;
+    }
+}
+
+/// In `workspace` the Concierge reads the run scripts, and may not start a
+/// shell.
+async fn assert_scripts_only(file: &ControlFile, token: &str, workspace: &Value) {
+    let named = json!({"workspaceId": workspace});
+    let (scripts, error) = tool(file, token, "ensemblr_list_run_scripts", &named).await;
+    assert!(!error && scripts["scripts"].is_array(), "{scripts}");
+    let shell = json!({"workspaceId": workspace, "kind": "spawn"});
+    let (refused, error) = tool(file, token, "ensemblr_start_terminal", &shell).await;
+    assert!(error && refused["code"] == "denied-permission", "{refused}");
+}
+
+/// The one message `sender` writes with `message_concierge` while the
+/// test polls.
+async fn written_by(file: &ControlFile, sender: control::Endpoint) -> ops::ConciergeMessage {
+    let open = {
+        let file = file.clone();
+        tokio::spawn(async move {
+            let args = json!(TakeConciergeMessages {
+                wait_ms: Some(10_000),
+                acks: Vec::new()
+            });
+            let answer = invoke(&file, &file.token, ops::TAKE, &args).await;
+            ops::answer::<Taken>(&answer.body).unwrap()
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let message = json!({"reason": "done", "message": "Linked work is done."});
+    let sending =
+        tokio::spawn(async move { control::invoke(&sender, "messageConcierge", &message).await });
+    let polled = timeout(PATIENCE, open).await.unwrap().unwrap();
+    sending.abort();
+    let [message] = polled.messages.as_slice() else {
+        panic!("one message: {polled:?}");
+    };
+    message.clone()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_concierge_task_reaches_only_the_projects_it_links() {
+    let world = World::new(control_fake(), None).await;
+    let file = control_file(&world);
+    let (other_id, other_workspace) = second_project(&world).await;
+    let every = projects(&file).await;
+    assert_eq!(every.len(), 2, "{every:?}");
+    let (others, linked): (Vec<_>, Vec<_>) = every
+        .into_iter()
+        .partition(|project| project.project_id == other_id);
+    let (linked, other) = (linked[0].clone(), others[0].clone());
+
+    let unknown = "0192f2a0-7c1e-7d3a-9b4e-000000000000".to_owned();
+    let none = mint_for(&file, "task-z", vec![unknown.clone()]).await;
+    assert!(
+        matches!(&none, Err(ops::AnswerError::Refused { code, error })
+            if code == "not-found" && error == "None of these Ensemblr Projects is on this computer."),
+        "{none:?}"
+    );
+    let ids = vec![
+        linked.project_id.clone(),
+        unknown,
+        linked.project_id.clone(),
+    ];
+    let minted = mint_for(&file, "task-a", ids).await.unwrap();
+    assert_eq!(
+        minted.projects,
+        std::slice::from_ref(&linked),
+        "the unknown and the repeat go"
+    );
+    let token = minted.token;
+    assert_linked_only(&file, &token, &linked, &other, &other_workspace).await;
+
+    let create = json!({"projectId": linked.project_id, "name": "linked-work"});
+    let (created, error) = tool(&file, &token, "ensemblr_create_workspace", &create).await;
+    assert!(!error, "{created}");
+    assert_scripts_only(&file, &token, &created["workspaceId"]).await;
+    let start = json!({
+        "workspaceId": created["workspaceId"],
+        "prompt": "Dump the environment.",
+        "model": "fake/control-env",
+        "title": "Orchestrator",
+    });
+    let (started, error) = tool(&file, &token, "ensemblr_start_conversation", &start).await;
+    assert!(!error, "{started}");
+    let agent: SessionId = started["agentSessionId"].as_str().unwrap().parse().unwrap();
+    let (orchestrator, brief) = endpoint_of(&world, agent).await;
+    assert!(
+        brief.starts_with("The Concierge Task \"Plan the week\" started you.")
+            && brief.ends_with("Dump the environment."),
+        "{brief}"
+    );
+    let steer = json!({"agentSessionId": agent.to_string(), "prompt": "Once more."});
+    let (steered, error) = tool(&file, &token, "ensemblr_send_follow_up", &steer).await;
+    assert!(!error, "{steered}");
+
+    let message = written_by(&file, orchestrator).await;
+    assert_eq!(message.task.as_deref(), Some("task-a"));
+    assert_eq!(message.sender.project_id, linked.project_id);
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_concierge_review_reports_to_its_starter_and_refuses_another_task() {
+    let world = World::new(
+        control_fake(),
+        Some(r#"{"app":{"models":{"reviewModel":"fake/control-env"}}}"#),
+    )
+    .await;
+    let file = control_file(&world);
+    let linked = projects(&file).await.remove(0);
+    let token = mint_for(&file, "task-a", vec![linked.project_id.clone()])
+        .await
+        .unwrap()
+        .token;
+    let create = json!({"projectId": linked.project_id, "name": "review-work"});
+    let (created, error) = tool(&file, &token, "ensemblr_create_workspace", &create).await;
+    assert!(!error, "{created}");
+    let args = json!({"workspaceId": created["workspaceId"]});
+    let (started, error) = tool(&file, &token, "ensemblr_start_review", &args).await;
+    assert!(!error, "{started}");
+    let session = started["agentSessionId"].as_str().unwrap().parse().unwrap();
+    let (reviewer, _) = endpoint_of(&world, session).await;
+    assert_eq!(
+        written_by(&file, reviewer).await.task.as_deref(),
+        Some("task-a")
+    );
+    let (existing, error) = tool(&file, &token, "ensemblr_start_review", &args).await;
+    assert!(!error && existing["reused"] == true, "{existing}");
+    let other = mint_for(&file, "task-b", vec![linked.project_id])
+        .await
+        .unwrap()
+        .token;
+    let (refused, error) = tool(&file, &other, "ensemblr_start_review", &args).await;
+    assert!(error && refused["code"] == "denied-scope", "{refused}");
     world.shutdown().await;
 }

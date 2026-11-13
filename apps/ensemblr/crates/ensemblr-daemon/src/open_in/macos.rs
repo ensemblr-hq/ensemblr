@@ -333,10 +333,6 @@ mod tests {
             temp.path().join("cache/open-in-icons/ensemblr")
         );
         assert_eq!(
-            icon_cache_dir(temp.path(), Channel::Canary),
-            temp.path().join("cache/open-in-icons/ensemblr-canary")
-        );
-        assert_eq!(
             icon_cache_dir(temp.path(), Channel::Dev),
             temp.path().join("cache/open-in-icons/ensemblr-next")
         );

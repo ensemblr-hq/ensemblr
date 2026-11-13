@@ -14,18 +14,19 @@ use ensemblr_control::frontier::is_frontier;
 use ensemblr_control::{Envelope, Origin, OriginKind, Reply};
 use ensemblr_core::config::UserConfig;
 use ensemblr_core::config::spec::SettingId;
-use ensemblr_core::control::SpawnKind;
+use ensemblr_core::control::{Lineage, SpawnKind};
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::Message;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::review::prompts::PromptAction;
-use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_policy::Role;
 use ensemblr_protocol::{Request, ReviewRequest};
 use serde_json::{Value, json};
 
 use super::scope::{self, Caller, denied, failed, invalid, tool};
 use super::wait;
+use crate::control::bridge::{self, StartedBy};
 use crate::sessions::{self, Opened};
 use crate::shared::Shared;
 
@@ -76,8 +77,12 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
         args.thinking_level.as_deref(),
     )?;
     let modes = modes(origin, &caller, &args)?;
+    let started_by = started_by(origin);
     let prompt = if peer {
         format!("{}\n\n{}", peer_brief(origin, caller.session), args.prompt)
+    } else if let Some(by) = &started_by {
+        let spelling = ensemblr_policy::Spelling::of(picked.harness);
+        format!("{}\n\n{}", bridge::brief(&by.title, spelling), args.prompt)
     } else {
         args.prompt
     };
@@ -117,6 +122,9 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
     if let Some(title) = &title {
         super::named(shared, session, title);
     }
+    if let Some(by) = started_by {
+        shared.control.bridge.started.record(session, by);
+    }
     let mut answer = json!({
         "chatTabId": scope::id(session),
         "agentSessionId": scope::id(session),
@@ -137,15 +145,23 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
 /// the first while it is open; a review may not open one (its spawn kind
 /// is in the log, so a restart doesn't forget it).
 pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartReview) -> Reply {
-    let session = scope::own(origin)?;
     let caller = Caller::of(shared, origin)?;
     if caller.lineage.spawn == Some(SpawnKind::Review) {
         return Err(denied(
             "You are a review, and a review may not open another. Report what you found instead.",
         ));
     }
-    let workspace = scope::home(origin, None)?;
-    if let Some(existing) = open_review(shared, session) {
+    let workspace = scope::home(origin, args.workspace_id.as_deref())?;
+    let started_by = started_by(origin);
+    if let Some(existing) = open_review(shared, workspace, origin.session()) {
+        if let Some(by) = &started_by {
+            let recorded = shared.control.bridge.started.of(existing);
+            if recorded.as_ref().map(|starter| &starter.task) != Some(&by.task) {
+                return Err(denied(
+                    "This review belongs to another Concierge Task or its starter is unknown. Close it before opening a new review.",
+                ));
+            }
+        }
         let message = format!(
             "This is the review you opened before; it's still open. Send it more to do with {}.",
             tool(origin, "send_follow_up")
@@ -161,7 +177,7 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
         thinking,
         modes: caller.modes,
         linked: Vec::new(),
-        lineage: caller.spawns(workspace, SpawnKind::Review),
+        lineage: review_lineage(&caller, workspace),
         name: Some(name.clone()),
         prompt: None,
         prompt_id: None,
@@ -172,6 +188,9 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
         .map_err(|failure| failed(origin, &failure))?;
     let review = feed.id();
     super::named(shared, review, &name);
+    if let Some(by) = started_by {
+        shared.control.bridge.started.record(review, by);
+    }
     let send = Request::Review(ReviewRequest::SendAction {
         workspace,
         session: Some(review),
@@ -209,17 +228,33 @@ fn reviewed(review: SessionId, reused: bool, message: &str) -> Value {
     })
 }
 
-/// The review `caller` opened that is still open, if any.
-fn open_review(shared: &Shared, caller: SessionId) -> Option<SessionId> {
-    shared
-        .state
-        .records()
-        .workspaces
-        .values()
-        .flat_map(|entry| entry.workspace.sessions.iter())
+/// A review's lineage: the calling Session's own; the Concierge's, which
+/// has none, a root of its own.
+fn review_lineage(caller: &Caller, workspace: WorkspaceId) -> Lineage {
+    if caller.session.is_some() {
+        caller.spawns(workspace, SpawnKind::Review)
+    } else {
+        Lineage {
+            spawn: Some(SpawnKind::Review),
+            ..Lineage::ROOT
+        }
+    }
+}
+
+/// The review `caller` opened that is still open, if any; for the
+/// Concierge (`None`), the one of `workspace` no Session opened.
+fn open_review(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    caller: Option<SessionId>,
+) -> Option<SessionId> {
+    let records = shared.state.records();
+    let sessions = &records.workspaces.get(&workspace)?.workspace.sessions;
+    sessions
+        .iter()
         .find(|(_, record)| {
             !record.closed
-                && record.lineage.parent == Some(caller)
+                && record.lineage.parent == caller
                 && record.lineage.spawn == Some(SpawnKind::Review)
         })
         .map(|(id, _)| *id)
@@ -285,6 +320,18 @@ fn modes(
     .normalized())
 }
 
+/// The Concierge Task a Concierge Task token stands for; `None` for any
+/// other caller.
+fn started_by(origin: &Origin) -> Option<StartedBy> {
+    match &origin.kind {
+        OriginKind::Concierge { task, title, .. } => Some(StartedBy {
+            task: task.clone(),
+            title: title.clone(),
+        }),
+        OriginKind::Session { .. } | OriginKind::Terminal { .. } | OriginKind::Bridge => None,
+    }
+}
+
 /// What a peer is told before its brief.
 fn peer_brief(origin: &Origin, spawner: Option<SessionId>) -> String {
     let by = spawner.map_or_else(
@@ -304,6 +351,7 @@ fn peer_brief(origin: &Origin, spawner: Option<SessionId>) -> String {
 /// The model and level a spawn opens on.
 #[derive(Debug, Clone)]
 struct Picked {
+    harness: HarnessId,
     model: Option<String>,
     thinking: Option<ThinkingLevel>,
 }
@@ -360,6 +408,7 @@ fn pick(
         None => None,
     };
     Ok(Picked {
+        harness: choice.harness,
         model: choice.model.or(model),
         thinking,
     })

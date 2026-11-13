@@ -199,6 +199,7 @@ mod tests {
                 places: Vec::new(),
                 account: concierge_core::AccountChoice::ThisMachineOnly,
                 can_change_account: false,
+                ensemblr_projects: Vec::new(),
             },
             partial: partial.map(str::to_owned),
             prompts,

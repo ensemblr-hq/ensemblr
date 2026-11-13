@@ -43,6 +43,7 @@ mod code;
 mod collaborators;
 mod composer;
 mod connectors;
+mod ensemblr_links;
 mod files;
 mod grants;
 mod hotkeys;
@@ -89,7 +90,7 @@ fn directory() -> PathBuf {
 /// Every scene renderer that writes its PNGs once, by the name
 /// `CONCIERGE_SCENES` picks it with. The Ensemblr Connector's scenes go
 /// through `shoot`, which renders each twice itself.
-const SCENES: [(&str, fn()); 30] = [
+const SCENES: [(&str, fn()); 31] = [
     ("main", render_the_main_window),
     ("accounts", accounts::render_the_accounts),
     ("approval", approval::render_approval),
@@ -101,6 +102,7 @@ const SCENES: [(&str, fn()); 30] = [
     ),
     ("composer", composer::render_the_composer),
     ("connectors", connectors::render_connectors),
+    ("ensemblr-links", ensemblr_links::render_the_ensemblr_links),
     ("files", files::render_the_file_menus),
     ("grants", grants::render_grants_and_computer_use),
     ("hotkeys", hotkeys::render_the_hotkeys_pane),
@@ -288,6 +290,7 @@ fn projects() -> Vec<ProjectInfo> {
             conflicts: Vec::new(),
             places: Vec::new(),
             account: concierge_core::AccountChoice::ThisMachineOnly,
+            ensemblr_projects: Vec::new(),
         },
         ProjectInfo {
             id: project_id(2),
@@ -297,6 +300,7 @@ fn projects() -> Vec<ProjectInfo> {
             conflicts: Vec::new(),
             places: Vec::new(),
             account: concierge_core::AccountChoice::ThisMachineOnly,
+            ensemblr_projects: Vec::new(),
         },
     ]
 }
@@ -325,6 +329,7 @@ fn task(n: u8, title: &str, status: TaskStatus, last_activity: u64) -> TaskInfo 
         places: Vec::new(),
         account: concierge_core::AccountChoice::ThisMachineOnly,
         can_change_account: false,
+        ensemblr_projects: Vec::new(),
     }
 }
 

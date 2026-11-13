@@ -19,12 +19,7 @@ ensemblr_packaging_identity() {
         ENSEMBLR_ARTIFACT_NAME=Ensemblr
         ENSEMBLR_LOG_VARIABLE=ENSEMBLR_LOG_FILE
         ;;
-    canary)
-        ENSEMBLR_APP_NAME="Ensemblr Canary"
-        ENSEMBLR_APP_ID=dev.soldunov.ensemblr-canary
-        ENSEMBLR_ARTIFACT_NAME=Ensemblr-Canary
-        ENSEMBLR_LOG_VARIABLE=ENSEMBLR_CANARY_LOG_FILE
-        ;;
+    # Never released: local builds only.
     dev)
         ENSEMBLR_APP_NAME="Ensemblr Next"
         ENSEMBLR_APP_ID=dev.soldunov.ensemblr-next

@@ -216,10 +216,14 @@ _Avoid_: API, Agent API
 Who is calling the Control layer, decided by the token alone. It is an agent's Session, a Workspace's terminals, or the Concierge, which is a Concierge Task whose token the Bridge token minted.
 _Avoid_: Caller identity, Client
 
-**Concierge Bridge**:
-How the Concierge app takes the role of 0.2's built-in Concierge: its daemon reads Ensemblr's control file on the same Machine, and each Concierge Task with the Ensemblr Connector on drives Ensemblr through the Control layer as the Concierge Origin (ADR 0112).
-_Avoid_: Concierge integration, Built-in Concierge
+**Ensemblr Bridge**:
+How the Concierge app supervises repository work in Release Ensemblr on the same Machine. A Concierge Task with the Ensemblr Connector on drives only its Linked Ensemblr Projects through the Control layer, and delegates changes in Ensemblr's root to Ensemblr's agents (ADR 0180).
+_Avoid_: Concierge Bridge, Concierge integration, Built-in Concierge
+
+**Linked Ensemblr Project**:
+An Ensemblr Project the user links to a Concierge Project or Task so the Task can drive it through the Ensemblr Bridge. A Task reaches the union of its Project's links and its own; an Automation's Runs take their Project's links.
+_Avoid_: Connected repository, Allowed Project
 
 **Bridge token**:
-The token in Ensemblr's control file, which only the Concierge daemon reads. It can only mint and release Concierge Task tokens and take the messages agents send the Concierge (ADR 0124).
+The token in Ensemblr's control file, which only the Concierge daemon reads. It lists Projects for linking, mints, renews and releases Concierge Task tokens, permits exact settings writes and takes messages agents send Concierge (ADRs 0126 and 0180).
 _Avoid_: Concierge token, Control file token

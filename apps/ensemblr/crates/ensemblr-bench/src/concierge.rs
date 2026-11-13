@@ -19,7 +19,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use ensemblr_bridge::ControlFile;
-use ensemblr_bridge::ops::{self, Ack, MintConciergeToken, Minted, TakeConciergeMessages, Taken};
+use ensemblr_bridge::ops::{
+    self, Ack, ListConciergeProjects, MintConciergeToken, Minted, PROJECTS_MAX, Projects,
+    TakeConciergeMessages, Taken,
+};
 use ensemblr_client::Client;
 use ensemblr_core::paths::Places;
 use ensemblr_core::timeline::EntryKind;
@@ -135,10 +138,19 @@ async fn poll(file: ControlFile, early: Arc<AtomicU64>) {
     }
 }
 
-/// Mints a Concierge Task token and times [`LISTS`] `tools/list` calls
-/// with it: their p99, ms.
+/// Mints a Concierge Task token linking every Project and times [`LISTS`]
+/// `tools/list` calls with it: their p99, ms.
 async fn tools_list(file: &ControlFile) -> Result<Option<f64>, BenchError> {
-    let mint = MintConciergeToken::new("bench", "Bench");
+    let body = ops::invoke_body(ops::LIST_PROJECTS, &ListConciergeProjects {}).to_string();
+    let answer = post(file, &file.token, "/invoke", &body).await?;
+    let projects: Vec<String> = ops::answer::<Projects>(&answer)
+        .map_err(|error| BenchError::Setup(format!("listing Ensemblr's Projects: {error}")))?
+        .projects
+        .into_iter()
+        .take(PROJECTS_MAX)
+        .map(|project| project.project_id)
+        .collect();
+    let mint = MintConciergeToken::new("bench", "Bench", projects);
     let body = ops::invoke_body(ops::MINT, &mint).to_string();
     let answer = post(file, &file.token, "/invoke", &body).await?;
     let token = ops::answer::<Minted>(&answer)

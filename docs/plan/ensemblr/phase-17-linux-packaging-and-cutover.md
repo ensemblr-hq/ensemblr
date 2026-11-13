@@ -3,7 +3,7 @@
 - Linear: [TSC-329](https://linear.app/theswisscheese/issue/TSC-329)
 - Milestone: M7 Release
 - Depends on: phases [4](phase-04-daemon-workspaces.md), [5](phase-05-benchmark.md), [6](phase-06-agent-sessions.md), [7](phase-07-app-shell-and-board.md), [8](phase-08-timeline-and-composer.md), [9](phase-09-terminals.md), [10](phase-10-review-and-prs.md), [11](phase-11-agent-modes.md), [12](phase-12-control-layer.md), [13](phase-13-concierge-bridge.md), [14](phase-14-integrations.md), [15](phase-15-settings-and-onboarding.md), [16](phase-16-workspace-sync.md)
-- ADRs: 0102, 0106, 0107, 0108, 0127; Concierge ADRs 0010, 0024, 0068
+- ADRs: 0102, 0106, 0107, 0108, 0127, 0181; Concierge ADRs 0010, 0024, 0068
 - Ensemblr 0.2 ADRs, read for behaviour only: 0011, 0015, 0055, 0065, 0076, 0077
 - Crates and files: `ensemblr-daemon`, `ensemblr-cli`, `nix/`, `packaging/`, `justfile`
 
@@ -16,16 +16,16 @@ Ensemblr installs on NixOS from this repository's flake. The user switches from 
 ### Step 0 contract
 
 - `Product` fixes the Channel and update owner at compile time. Unknown present build values fail compilation; an unset developer build is Dev and developer-owned.
-- Release, Canary and Dev own separate app ids, paths, environment variables, services and keyring names. Client-to-daemon inheritance is an exact allowlist for the built Channel. Daemon children still lose every inherited `ENSEMBLR_*` variable.
+- Release and Dev own separate app ids, paths, environment variables, services and keyring names. Client-to-daemon inheritance is an exact allowlist for the built Channel. Daemon children still lose every inherited `ENSEMBLR_*` variable.
 - Cutover facts are pure serializable values. Their fingerprint covers the config digest, Project and Workspace Git facts, discovered Sessions, typed skips and everything reported as not migrated, in a stable order.
 - Protocol v8 adds dry-run and fingerprint-bound apply requests, typed cutover answers and failures, and the daemon's `Product` in status. Tests may inject a Product; production uses `Product::built()`.
 - The phase 17 command-table entry exists from Step 0 but stays disabled until its daemon path and review UI land. It has no partial handler.
 
 - **Nix.** `nix build .#ensemblr` next to `.#concierge`, plus a home-manager module that matches Concierge's. `just flake-check` covers both.
 - **Release pipeline.**
-  - Write the next ADR, deciding the release channels and one pipeline for both apps. Start from Concierge's: built on the developers' machines and published with `gh` (Concierge ADR 0068). Phase 17 proves the Nix path; AppImage publication is part of the post-QA follow-up.
-  - Tags are namespaced `ensemblr-v*` and `concierge-v*`.
-  - The release, canary and dev channels each get their own app id, so they can be installed side by side.
+  - Write the next ADR, deciding the release channels and one pipeline for both apps (ADR 0127, amended by ADR 0181). Start from Concierge's: built on the developers' machines and published with `gh` (Concierge ADR 0068). Phase 17 proves the Nix path; AppImage publication is part of the post-QA follow-up.
+  - One `v<version>` tag and one GitHub Release ship both apps at the workspace version (ADR 0181).
+  - Ensemblr ships one channel, Release. Dev has its own app id, so it installs beside Release, and is never released. Canary was dropped (ADR 0181).
 - **Updates.**
   - A copy installed by Nix or Homebrew never updates itself (Ensemblr 0.2 ADRs 0076, 0077).
   - Channel and update ownership are compiled facts. No runtime `ENSEMBLR_CHANNEL` or `ENSEMBLR_UPDATE_POLICY` override exists.
@@ -33,7 +33,7 @@ Ensemblr installs on NixOS from this repository's flake. The user switches from 
   - A `.desktop` file, icons, and a single instance.
   - The daemon starts on demand, as Concierge's does.
 - **Cutover command** (ADR 0106): `ensemblr cutover --dry-run`, and then `ensemblr cutover`.
-  - Only a Release build offers it. Canary and Dev return `wrong_channel`.
+  - Only a Release build offers it. Dev returns `wrong_channel`.
   - Apply rescans and requires the dry run's SHA-256 fingerprint. A changed source returns `stale_plan` before any write.
   - It refuses to run while the Electron app is running. Detect it by its process or its single-instance lock.
   - It switches the root to `~/Ensemblr` and the config to `~/.config/ensemblr`, and reads 0.2's `config.json` as it is (ADR 0107).

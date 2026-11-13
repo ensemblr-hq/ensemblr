@@ -1,16 +1,18 @@
 # AGENTS.md
 
 This repository holds two desktop apps for macOS and Linux, siblings in one
-private Cargo workspace (ADR 0102):
+Cargo workspace (ADR 0102):
 
 - **Concierge** gives Claude work outside code repositories. A headless Rust
   daemon owns all behaviour; one GPUI app, on macOS and on Linux, is a thin
-  client of it (ADR 0005, 0063). It stays private.
+  client of it (ADR 0005, 0063).
 - **Ensemblr** runs coding agents in isolated git worktrees, many at once, and
   lets the user review and ship their work. It is being rebuilt here in Rust
   and GPUI (TSC-312), shaped the same way: its daemon owns all behaviour and
-  its GPUI app is a thin client (ADR 0105). Ensemblr and the crates both apps
-  share go public under Apache-2.0 at launch.
+  its GPUI app is a thin client (ADR 0105).
+
+Both apps and the shared crates are Apache-2.0, and the whole repository goes
+public at launch.
 
 Read before designing anything:
 
@@ -40,7 +42,7 @@ Each crate's place says which side it is on (ADR 0102):
 | --- | --- | --- | --- |
 | `crates/` | what both apps share: Harness drivers, sandbox, event log, sync, the UI's look | `ensemblr-*` | `Apache-2.0` |
 | `apps/ensemblr/crates/` | Ensemblr's own | `ensemblr-*` | `Apache-2.0` |
-| `apps/concierge/crates/` | Concierge's own | `concierge-*` | `LicenseRef-Proprietary` |
+| `apps/concierge/crates/` | Concierge's own | `concierge-*` | `Apache-2.0` |
 
 Each app has the same set of its own: `<app>-core` for the domain model, then
 `-protocol`, `-client`, `-daemon`, `-app` and `-cli`. Which of Concierge's
@@ -54,10 +56,10 @@ There is one `Cargo.lock` and one GPUI Kit pin for both apps.
 The boundary rule: nothing in `crates/` or `apps/ensemblr/` depends on a
 `concierge-*` crate, not even as a dev or build dependency, nothing in
 `crates/` depends on one of Ensemblr's own, and nothing in
-`apps/concierge/` depends on one of Ensemblr's own. Concierge reaches
-Ensemblr over its control layer (ADR 0112). So the public side stays
-separable at every commit. `just boundaries`, part of `check` and `ci`,
-fails on a crossing edge or a crate whose `license` isn't its side's
+`apps/concierge/` depends on one of Ensemblr's own. Concierge must install
+and run without Ensemblr, so the two apps meet only through the Ensemblr
+Bridge (ADR 0112). `just boundaries`, part of `check` and `ci`, fails on a
+crossing edge or a crate whose `license` isn't `Apache-2.0`
 (`scripts/check-crate-boundaries.sh`). Concierge's crates may use the shared
 ones.
 
@@ -140,8 +142,8 @@ matter:
 | `just mac-check` | From Linux: rsyncs the checkout to a Mac, into a folder of this worktree's own, and runs `just check` there. |
 | `just mac-signoff` | From Linux: `just mac-check` on a detached worktree of a clean, pushed HEAD, in a Mac folder of that commit's own, posted to GitHub as `just check (macOS)`. |
 | `just mac-ui-capture` | From Linux: builds Ensemblr on the Mac, opens it on an empty root and captures the menu bar and the screen into `docs/plan/ensemblr/design/mac/`. Needs a logged-in GUI session on the Mac that allows screen capture over SSH. |
-| `just release` | From Linux: builds the AppImage here and the signed, notarized DMG on the Mac, and publishes both as `v<version>` with `gh` (ADR 0068). Builds from a detached worktree of the commit. Needs the Apple secrets, which only the `release` and `release-check` run scripts get (ADR 0171). |
-| `just release-check` | From Linux: checks that HEAD could be released, the Mac's signing and notarization included, and builds nothing. |
+| `just release` | From Linux: builds Concierge's AppImage here and both apps' signed, notarized DMGs on the Mac (Ensemblr's from its Release channel), and publishes them as one `v<version>` GitHub Release, "Concierge and Ensemblr <version>", with one `SHA256SUMS`, using `gh` (ADR 0068, 0181). Ensemblr has no AppImage yet. Builds from a detached worktree of the commit. Needs the Apple secrets, which only the `release` and `release-check` run scripts get (ADR 0171). |
+| `just release-check` | From Linux: checks that HEAD could be released, the Mac's signing and notarization for both apps included, and builds nothing. |
 | `just daemon-start` | Builds the daemon and `concierge-sandbox-init` and (re)starts this checkout's debug build as a systemd user unit on Linux, or a launchd agent on macOS. `daemon-stop` and `daemon-logs` go with it; on macOS `daemon-stop` also removes the agent, so it doesn't start at the next login. |
 | `just concierge …` | Runs the `concierge` CLI against the running daemon, e.g. `just concierge chat "hello"`. |
 | `just ensemblr …` | Runs the `ensemblr` CLI, which starts Ensemblr's daemon when no socket answers, e.g. `just ensemblr project list`. `ENSEMBLR_NEXT_DIRS` moves every place under one directory (ADR 0106). |
@@ -177,9 +179,10 @@ CI (`.github/workflows/ci.yml`) compiles nothing (ADR 0019). It runs
 own list of steps.
 
 Releases don't compile on GitHub either (ADR 0068). `just release`, from
-Linux, builds the AppImage in an `ubuntu:24.04` container here and the DMG on
-the Mac, which signs and notarizes it with the Developer ID, then publishes
-both to GitHub Releases with `SHA256SUMS`. It builds the commit from a
+Linux, builds Concierge's AppImage in an `ubuntu:24.04` container here and
+both apps' DMGs on the Mac, which signs and notarizes them with the Developer
+ID, then publishes all three as one GitHub Release, `v<version>`, with one
+`SHA256SUMS` (ADR 0181). It builds the commit from a
 detached worktree, and the Mac from a folder of that commit's own, so no edit
 or other worktree reaches the build. It needs the Apple secrets, which only
 Ensemblr's `release` and `release-check` run scripts get, each through
@@ -222,7 +225,7 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-fake-harness/   a Harness that plays scripts, for the bench and tests: no tokens spent (ADR 0108)
   ensemblr-desktop/        what keeps an app in reach with no window open: the tray, open at login, the single instance (ADR 0105)
   ensemblr-runtime/        the UIs' handle on the tokio runtime their client runs on, which GPUI awaits
-  ensemblr-bridge/         the Concierge Bridge's wire: Ensemblr's control file and the operations only its Bridge token calls (ADR 0112, 0124)
+  ensemblr-bridge/         the Ensemblr Bridge's wire: Ensemblr's control file and the operations only its Bridge token calls (ADR 0112, 0124)
   ensemblr-secrets/        where an app keeps its users' secrets: the OS keyring, a weaker file store, memory for tests (ADR 0125)
   ensemblr-crypto/         end-to-end encryption of events, blobs and Published copies (ADR 0098)
   ensemblr-media/          the pictures answers show, as a daemon reaches them: local reach, public-only fetch, the cache (ADR 0132)
@@ -244,7 +247,7 @@ apps/ensemblr/
     ensemblr-cli/          `ensemblr`, the terminal client
     ensemblr-app/          the GPUI app for Linux and macOS, a thin client of the daemon (ADR 0105, 0116, 0119)
     ensemblr-bench/        `just bench`: ADR 0108's scenario against the daemon, measured against its budgets
-apps/concierge/crates/     Concierge's crates, LicenseRef-Proprietary:
+apps/concierge/crates/     Concierge's crates, Apache-2.0:
   concierge-core/          domain model from GLOSSARY.md, re-exporting ensemblr-base's types; no I/O, no platform code
   concierge-event/         Concierge's events and their JSON form, on ensemblr-event (ADR 0011, 0070)
   concierge-computer-use/  Computer use's tools, MCP server and backends (ADR 0008, 0022, 0069)
@@ -264,7 +267,7 @@ integrations/              KDE's Share menu plugin and the browser extension (AD
 docs/adr/                  architecture decision records, one sequence for both apps
 docs/plan/                 Concierge's implementation phases, mirrored in Linear
 docs/plan/ensemblr/        Ensemblr's implementation phases, mirrored in Linear
-LICENSE-APACHE             the license of crates/ and apps/ensemblr/
+LICENSE-APACHE             the license of the whole repository
 ```
 
 Most crates are still empty stubs whose doc comment states what they own. Put
@@ -322,7 +325,7 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
 
 - Edition 2024, resolver 3. Every crate inherits `version`, `edition`,
   `rust-version`, `authors` and `publish` from the workspace, sets its
-  side's `license` (see the table above) and sets
+  `license` (`Apache-2.0`, see the table above) and sets
   `[lints] workspace = true`. The one exception is `ensemblr-server`,
   which sets its own `version` because it releases on `server-v<version>`
   tags (ADR 0070).

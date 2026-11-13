@@ -54,8 +54,8 @@ exceptions = [
 ]
 
 # The workspace's own crates are `publish = false`, so cargo-deny skips them.
-# Their `license` says which side of ADR 0102 they are on, and
-# scripts/check-crate-boundaries.sh checks it.
+# Every one of them is Apache-2.0, and scripts/check-crate-boundaries.sh
+# checks it.
 [licenses.private]
 ignore = true
 

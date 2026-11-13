@@ -10,6 +10,86 @@ use ensemblr_sandbox::Places;
 use crate::LEVELS;
 use crate::world::{World, lines, write_file};
 
+#[tokio::test(flavor = "multi_thread")]
+async fn an_attached_ensemblr_root_and_its_writable_folder_cannot_be_written_by_a_shell() {
+    let world = world!();
+    let root = world.home.join("Ensemblr");
+    let folder = root.join("workspaces/repo");
+    let file = folder.join("file.txt");
+    write_file(&file, "original\n");
+    let places = Places {
+        folders: vec![root.clone(), folder.clone()],
+        mandatory_read_only: vec![root.clone()],
+        ..world.places()
+    };
+    for level in LEVELS {
+        for action in [
+            format!("write:{}", file.display()),
+            format!("make:{}", folder.join("new.txt").display()),
+            format!("remove:{}", file.display()),
+            format!("rename:{}", root.display()),
+            format!("rename:{}", root.join("workspaces").display()),
+        ] {
+            assert!(
+                !world.tries_in(level, &places, &action).await,
+                "{level}: {action}"
+            );
+        }
+    }
+    assert_eq!(fs::read_to_string(file).unwrap(), "original\n");
+    assert!(!folder.join("new.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mandatory_root_inside_writable_scratch_cannot_be_written_by_a_shell() {
+    let world = world!();
+    let root = world.scratch.join("Ensemblr");
+    let file = root.join("workspaces/repo/file.txt");
+    write_file(&file, "original\n");
+    let places = Places {
+        mandatory_read_only: vec![root.clone()],
+        ..world.places()
+    };
+    for level in LEVELS {
+        for action in [
+            format!("write:{}", file.display()),
+            format!("make:{}", root.join("new.txt").display()),
+            format!("rename:{}", root.display()),
+        ] {
+            assert!(
+                !world.tries_in(level, &places, &action).await,
+                "{level}: {action}"
+            );
+        }
+    }
+    assert_eq!(fs::read_to_string(file).unwrap(), "original\n");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mandatory_read_only_state_refuses_launch_without_preparing_a_session() {
+    let world = world!();
+    for level in LEVELS {
+        let places = Places {
+            mandatory_read_only: vec![world.data.clone()],
+            ..world.places()
+        };
+        let reach = ensemblr_sandbox::Reach::new(level, &places, &world.config()).unwrap();
+        let session = world.root.path().join("refused-session");
+        let result = world
+            .sandbox
+            .prepare(&reach, session.clone(), &world.scratch)
+            .await;
+        assert!(
+            result.is_err(),
+            "{level}: launch must fail for protected Scratch"
+        );
+        assert!(
+            !session.exists(),
+            "{level}: refusal must precede session writes"
+        );
+    }
+}
+
 impl World {
     /// The places of a Task with `Photos/Album`, in the home directory, and
     /// `Taxes/Receipts`, in the writable Folder `Taxes`, read-only, and

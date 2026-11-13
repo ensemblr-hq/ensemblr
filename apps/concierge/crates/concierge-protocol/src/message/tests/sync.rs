@@ -156,6 +156,7 @@ fn a_project_shows_its_places_and_conflicts() {
         }],
         conflicts: vec!["CLAUDE.conflict-laptop.md".into()],
         account: concierge_core::AccountChoice::ThisMachineOnly,
+        ensemblr_projects: Vec::new(),
     };
 
     let json = round_trip(&project);

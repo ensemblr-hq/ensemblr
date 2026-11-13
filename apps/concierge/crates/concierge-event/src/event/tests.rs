@@ -13,7 +13,7 @@ use crate::event::{
 use crate::{EventId, Hlc};
 
 /// Every kind of event, as `group/kind`.
-const KINDS: [&str; 52] = [
+const KINDS: [&str; 54] = [
     "project/created",
     "project/renamed",
     "project/folder_attached",
@@ -23,6 +23,7 @@ const KINDS: [&str; 52] = [
     "project/deleted",
     "project/connectors_changed",
     "project/folder_mapped",
+    "project/ensemblr_projects_set",
     "task/created",
     "task/renamed",
     "task/pinned",
@@ -41,6 +42,7 @@ const KINDS: [&str; 52] = [
     "task/account_picked",
     "task/session_started",
     "task/connectors_changed",
+    "task/ensemblr_projects_set",
     "task/archived",
     "task/unarchived",
     "task/deleted",
@@ -109,6 +111,7 @@ const fn project_kind(event: &ProjectEvent) -> &'static str {
         ProjectEvent::Deleted { .. } => "project/deleted",
         ProjectEvent::ConnectorsChanged { .. } => "project/connectors_changed",
         ProjectEvent::FolderMapped { .. } => "project/folder_mapped",
+        ProjectEvent::EnsemblrProjectsSet { .. } => "project/ensemblr_projects_set",
     }
 }
 
@@ -132,6 +135,7 @@ const fn task_kind(event: &TaskEvent) -> &'static str {
         TaskEvent::AccountPicked { .. } => "task/account_picked",
         TaskEvent::SessionStarted { .. } => "task/session_started",
         TaskEvent::ConnectorsChanged { .. } => "task/connectors_changed",
+        TaskEvent::EnsemblrProjectsSet { .. } => "task/ensemblr_projects_set",
         TaskEvent::Archived { .. } => "task/archived",
         TaskEvent::Unarchived { .. } => "task/unarchived",
         TaskEvent::Deleted { .. } => "task/deleted",

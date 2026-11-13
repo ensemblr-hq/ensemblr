@@ -90,7 +90,7 @@ impl Actor {
             rebuilt,
             stale_claude: activity,
         });
-        if !self.narrowed_elsewhere(&recorded).await {
+        if !self.narrowed_elsewhere(&recorded, rebuilt).await {
             self.reload_if_due().await;
         }
         ControlFlow::Continue(())

@@ -12,8 +12,6 @@ use serde::{Deserialize, Serialize};
 pub enum Channel {
     /// The stable product.
     Release,
-    /// The pre-release product, kept beside Release.
-    Canary,
     /// A checkout's developer build.
     Dev,
 }
@@ -148,15 +146,6 @@ impl Channel {
                 service_name: "ensemblr",
                 environment: release_environment(),
             },
-            Self::Canary => ChannelSpec {
-                app_id: "dev.soldunov.ensemblr-canary",
-                root_dir: "Ensemblr-canary",
-                xdg_dir: "ensemblr-canary",
-                mac_support_dir: "Ensemblr Canary",
-                env_prefix: "ENSEMBLR_CANARY_",
-                service_name: "ensemblr-canary",
-                environment: canary_environment(),
-            },
             Self::Dev => ChannelSpec {
                 app_id: "dev.soldunov.ensemblr-next",
                 root_dir: "Ensemblr-next",
@@ -217,7 +206,6 @@ const fn parse_channel(value: Option<&str>) -> Option<Channel> {
     match value {
         None => Some(Channel::Dev),
         Some(value) if const_eq(value, "release") => Some(Channel::Release),
-        Some(value) if const_eq(value, "canary") => Some(Channel::Canary),
         Some(value) if const_eq(value, "dev") => Some(Channel::Dev),
         Some(_) => None,
     }
@@ -279,29 +267,6 @@ const fn release_environment() -> ProductEnvironment {
     }
 }
 
-const fn canary_environment() -> ProductEnvironment {
-    ProductEnvironment {
-        dirs: "ENSEMBLR_CANARY_DIRS",
-        root: "ENSEMBLR_CANARY_ROOT",
-        config_dir: "ENSEMBLR_CANARY_CONFIG_DIR",
-        data_dir: "ENSEMBLR_CANARY_DATA_DIR",
-        socket: "ENSEMBLR_CANARY_SOCKET",
-        log: "ENSEMBLR_CANARY_LOG",
-        log_file: "ENSEMBLR_CANARY_LOG_FILE",
-        harnesses: "ENSEMBLR_CANARY_HARNESSES",
-        fake_harness: "ENSEMBLR_CANARY_FAKE_HARNESS",
-        fake_scripts: "ENSEMBLR_CANARY_FAKE_SCRIPTS",
-        fake_rate: "ENSEMBLR_CANARY_FAKE_RATE",
-        fake_seed: "ENSEMBLR_CANARY_FAKE_SEED",
-        fake_stamp_every: "ENSEMBLR_CANARY_FAKE_STAMP_EVERY",
-        fake_stall_ms: "ENSEMBLR_CANARY_FAKE_STALL_MS",
-        fake_exec_bash: "ENSEMBLR_CANARY_FAKE_EXEC_BASH",
-        fake_control: "ENSEMBLR_CANARY_FAKE_CONTROL",
-        fake_linear: "ENSEMBLR_CANARY_FAKE_LINEAR",
-        fake_linear_client: "ENSEMBLR_CANARY_FAKE_LINEAR_CLIENT",
-    }
-}
-
 const fn dev_environment() -> ProductEnvironment {
     ProductEnvironment {
         dirs: "ENSEMBLR_NEXT_DIRS",
@@ -337,10 +302,6 @@ mod tests {
         assert_eq!(release.xdg_dir, "ensemblr");
         assert_eq!(release.env_prefix, "ENSEMBLR_");
         assert_eq!(release.service_name, "ensemblr");
-
-        let canary = Channel::Canary.spec();
-        assert_eq!(canary.app_id, "dev.soldunov.ensemblr-canary");
-        assert_eq!(canary.environment.root, "ENSEMBLR_CANARY_ROOT");
 
         let dev = Channel::Dev.spec();
         assert_eq!(dev.app_id, "dev.soldunov.ensemblr-next");

@@ -34,6 +34,7 @@ impl Reach {
             level,
             harness: places.harness,
             home: fs::canonicalize(&places.home).unwrap_or_else(|_| places.home.clone()),
+            required_read_only: builder.mandatory_state_conflict(places),
             shown: builder.shown,
             editable: builder.editable,
             exceptions: Vec::new(),
@@ -55,7 +56,17 @@ impl Builder {
     /// Without them the harness itself would fail, and a writable Folder
     /// would be writable at Folder access but not at Full access.
     fn writable_at_full(&mut self, places: &Places) {
-        let state: Vec<PathBuf> = match places.harness {
+        let state = self.writable_state(places);
+        for path in workspace(places).chain(state).collect::<Vec<_>>() {
+            self.show(&path, Show::Write);
+            if let Some(real) = self.real(&path) {
+                self.editable.set(real, true);
+            }
+        }
+    }
+
+    fn writable_state(&self, places: &Places) -> Vec<PathBuf> {
+        match places.harness {
             Harness::ClaudeCode => CLAUDE_STATE
                 .iter()
                 .map(|path| self.home.join(path))
@@ -64,12 +75,6 @@ impl Builder {
                 .chain(places.codex_state.clone())
                 .collect(),
             Harness::Pi => vec![self.pi_home(places)],
-        };
-        for path in workspace(places).chain(state).collect::<Vec<_>>() {
-            self.show(&path, Show::Write);
-            if let Some(real) = self.real(&path) {
-                self.editable.set(real, true);
-            }
         }
     }
 
@@ -82,19 +87,26 @@ impl Builder {
     /// directory and the Memory. An MCP server's exception at or inside a
     /// read-only Folder only reads there: the Folder wins, unless the
     /// exception is in one of those kept writable inside it. Below Full
-    /// access only one of the Task's Folders counts, so a path that isn't
-    /// one can't add to what the sandbox shows. Each that was writable is
-    /// noted for [`Reach::read_only`].
+    /// access a path that isn't one of the Task's Folders, such as
+    /// Ensemblr's root, counts only where the sandbox writes it already, so
+    /// it can take writes away but never add to what the sandbox shows.
+    /// Each that was writable is noted for [`Reach::read_only`].
     pub(super) fn read_only(&mut self, level: AccessLevel, places: &Places) {
         if !level.reaches_folders() {
+            self.restrict_paths(places);
             return;
         }
         let full = level == AccessLevel::FullAccess;
-        let folders: Vec<PathBuf> = places
+        let found: Vec<(bool, PathBuf)> = places
             .read_only
             .iter()
-            .filter(|path| full || places.folders.contains(path))
-            .filter_map(|path| self.real(path))
+            .chain(&places.mandatory_read_only)
+            .filter_map(|path| Some((places.folders.contains(path), self.real(path)?)))
+            .collect();
+        let folders: Vec<PathBuf> = found
+            .into_iter()
+            .filter(|(folder, real)| full || *folder || self.shown.get(real) == Show::Write)
+            .map(|(_, real)| real)
             .collect();
         // Before any is marked, so the order they come in doesn't matter.
         let mut writable: Vec<PathBuf> = folders
@@ -127,6 +139,59 @@ impl Builder {
         writable.sort();
         writable.dedup();
         self.read_only = writable;
+        self.restrict_paths(places);
+    }
+
+    /// A mandatory root never trades its protection for writable Task state.
+    pub(super) fn mandatory_state_conflict(&mut self, places: &Places) -> Option<PathBuf> {
+        let roots: Vec<PathBuf> = places
+            .mandatory_read_only
+            .iter()
+            .filter_map(|path| self.real(path))
+            .collect();
+        iter::once(&places.scratch)
+            .chain(&places.project)
+            .chain(&places.memory)
+            .cloned()
+            .chain(self.writable_state(places))
+            .filter_map(|path| {
+                path.ancestors().find_map(|ancestor| {
+                    let suffix = path.strip_prefix(ancestor).ok()?;
+                    Some(self.real(ancestor)?.join(suffix))
+                })
+            })
+            .find(|path| deepest(&roots, path).is_some())
+    }
+
+    /// Mandatory restrictions, such as Ensemblr's root, beat attached
+    /// Folders, MCP exceptions and required Task state.
+    fn restrict_paths(&mut self, places: &Places) {
+        let roots: Vec<PathBuf> = places
+            .mandatory_read_only
+            .iter()
+            .filter_map(|path| self.real(path))
+            .collect();
+        // An inherited writable rule needs an explicit restriction at the root.
+        for root in &roots {
+            if self.shown.get(root) == Show::Write {
+                self.shown.set(root, Show::Read);
+                self.editable.set(root, false);
+                self.read_only.push(root.clone());
+            }
+        }
+        let locked: Vec<PathBuf> = self
+            .shown
+            .iter()
+            .filter(|(path, show)| *show == Show::Write && deepest(&roots, path).is_some())
+            .map(|(path, _)| path.to_owned())
+            .collect();
+        for path in locked {
+            self.shown.set(&path, Show::Read);
+            self.editable.set(&path, false);
+            self.read_only.push(path);
+        }
+        self.read_only.sort();
+        self.read_only.dedup();
     }
 }
 

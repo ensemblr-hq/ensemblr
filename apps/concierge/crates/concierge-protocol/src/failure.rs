@@ -62,6 +62,10 @@ pub enum FailureKind {
     /// The code isn't the one the server mailed. It still works until it
     /// expires or is tried too often.
     WrongCode,
+    /// Ensemblr can't answer on this Machine: the Bridge isn't running, or
+    /// Ensemblr refused. The message says which, in words a person can act
+    /// on.
+    EnsemblrUnavailable,
     /// Something went wrong inside the daemon.
     Internal,
 }

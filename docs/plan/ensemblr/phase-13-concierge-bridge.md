@@ -63,3 +63,24 @@ A Concierge Task can see every Ensemblr Project and Workspace, start and steer a
 - `just ui-snapshots` covers those views at the minimum size, 1280x800, 1440x900, 1920x1080 and 2560x1440, in light and dark, with Linux and macOS chrome.
 - Tests run in temp dirs. Nothing touches `~/Ensemblr`, `~/.config/ensemblr` or the user's real Concierge state.
 - TSC-325 is In Review, never Done, with a comment listing what's done, the bench numbers, the snapshot paths and the assumptions made.
+
+
+## Follow-up: linked Projects and the Ensemblr Bridge (ADR 0180)
+
+ADR 0180 amends this phase's original app-wide scope and discovery contract. The user-facing name is Ensemblr Bridge.
+
+A Concierge Project links Ensemblr Projects for all its Tasks, and a Task can add its own. The effective scope is their union, capped at 64 with additions beyond it refused; Automation Runs take their Project's links. These lists sync. Only a Task with the Ensemblr Connector on and a link gets the server and a token scoped to its links. Ensemblr filters Project-scoped lists and refuses operations outside that scope. Removing a link narrows running Tasks at once. Linear reads and app settings remain app-wide; settings writes still ask every time.
+
+Within the links, Concierge now gets `merge_pull_request`, `start_review`, `list_run_scripts`, `start_terminal` (only `run` and `setup`), `stop_terminal` and `set_branch_name`. The eleven withheld operations are `write_terminal`, `run_queued`, `wait_for_job`, `cancel_job`, `spawn_chat_tab`, `open_tab`, `set_name`, `set_summary`, `exit_plan_mode`, `notify_orchestrator` and `message_concierge`. The Bridge token gains `listConciergeProjects`, its sixth operation, to fill the link picker. Root Sessions and reviews Concierge starts are told to report to their initiating Task with `ensemblr_message_concierge`; after Ensemblr restarts, the in-memory association is lost and reports go to the Bridge Task.
+
+Concierge discovers only Release's control file, using `ensemblr-bridge`'s shared paths: `~/Library/Application Support/Ensemblr/control.json` on macOS and `$XDG_RUNTIME_DIR/ensemblr/control.json` on Linux. `CONCIERGE_ENSEMBLR_CONTROL_FILE` is the Dev override. Control file v2 adds `appVersion` and `root` and refuses v1. `NotInstalled`, with no control file and no Release data directory, hides every Bridge control. `VersionMismatch` attaches no server and warns "Ensemblr X and Concierge Y must match. Update both."
+
+Whenever Ensemblr is installed, every Concierge Task treats Ensemblr's root as read-only, with the Connector on or off: the reported root, the last trusted root and default `~/Ensemblr`. The OS sandbox, Claude Code's `Edit` deny and the prompt use ADR 0093's machinery; a writable Folder beneath it cannot override it. Full access uses the permissive sandbox, the unsandboxed warm spare stays off, and Linux without user namespaces cannot start a Full access Task. Root changes narrow running Tasks at once.
+
+### Done when
+
+- [ ] Release discovery uses shared paths pinned to Ensemblr's `Places`; the explicit Dev override works, v1 is refused, and a version mismatch attaches nothing.
+- [ ] `NotInstalled` hides Bridge controls; the root remains read-only for all Tasks, including Full access and writable child Folders, and changes narrow running Tasks.
+- [ ] Project and Task links sync, Automation Runs inherit Project links, the union refuses additions beyond 64, and removing links narrows running Tasks.
+- [ ] Only linked Tasks with the Connector on get scoped tokens; lists filter, out-of-scope calls give the link refusal, and the six opened operations and eleven withheld ones match ADR 0180.
+- [ ] Started roots and reviews report to their initiating Task, with Bridge Task fallback after restart; app-wide settings still require exact approval and Linear reads remain app-wide.

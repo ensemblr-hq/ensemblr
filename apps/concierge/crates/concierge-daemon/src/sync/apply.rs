@@ -40,8 +40,23 @@ pub(super) async fn ingested(
     }
 
     if ingested.projects_changed {
+        let after = projects_now(registry).await.unwrap_or_default();
         for project in sorted.projects {
             registry.project_changed(project).await;
+            if let Some(was) = before
+                .as_ref()
+                .and_then(|projects| projects.iter().find(|candidate| candidate.id() == project))
+            {
+                let links = after
+                    .iter()
+                    .find(|candidate| candidate.id() == project)
+                    .map_or(&[][..], Project::ensemblr_projects);
+                if was.ensemblr_projects() != links {
+                    registry
+                        .project_ensemblr_projects_changed(project, was.ensemblr_projects(), links)
+                        .await;
+                }
+            }
         }
         modes_changed(registry, before.as_deref(), sorted.moded).await;
         shared.publish_projects();
@@ -210,7 +225,8 @@ fn project_of(event: &ProjectEvent) -> Option<ProjectId> {
         | ProjectEvent::Placed { project, .. }
         | ProjectEvent::Deleted { project }
         | ProjectEvent::ConnectorsChanged { project, .. }
-        | ProjectEvent::FolderMapped { project, .. } => Some(*project),
+        | ProjectEvent::FolderMapped { project, .. }
+        | ProjectEvent::EnsemblrProjectsSet { project, .. } => Some(*project),
         _ => None,
     }
 }

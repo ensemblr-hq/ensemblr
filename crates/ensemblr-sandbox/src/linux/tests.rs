@@ -38,6 +38,7 @@ fn places(home: &Path) -> Places {
         project: None,
         folders: vec![home.join("work"), home.join("work/ref")],
         read_only: vec![home.join("work/ref")],
+        mandatory_read_only: Vec::new(),
         private: Vec::new(),
         programs: Vec::new(),
         working_directory: home.join("work"),

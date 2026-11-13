@@ -98,7 +98,7 @@ pub(super) async fn set_branch_name(
     origin: &Origin,
     args: &SetBranchName,
 ) -> Reply {
-    let workspace = scope::home(origin, None)?;
+    let workspace = scope::home(origin, args.workspace_id.as_deref())?;
     let name = args.name.trim().to_owned();
     if !shared.state.user_config().git.rename_workspace_on_branch {
         return Ok(named(

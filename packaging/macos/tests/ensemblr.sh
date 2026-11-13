@@ -26,12 +26,14 @@ grep -qx 'agent_label=dev.soldunov.ensemblr.daemon' <<<"$release" || fail "relea
 grep -qx 'rust_target=aarch64-apple-darwin' <<<"$release" || fail "arm64 target changed"
 grep -qx 'artifact_arch=arm64' <<<"$release" || fail "arm64 artifact name changed"
 
-canary=$(describe canary x64)
-grep -qx 'app_name=Ensemblr Canary' <<<"$canary" || fail "canary app name changed"
-grep -qx 'app_id=dev.soldunov.ensemblr-canary' <<<"$canary" || fail "canary bundle id changed"
-grep -qx 'agent_label=dev.soldunov.ensemblr-canary.daemon' <<<"$canary" || fail "canary agent label changed"
-grep -qx 'rust_target=x86_64-apple-darwin' <<<"$canary" || fail "x64 target changed"
-grep -qx 'artifact_arch=x64' <<<"$canary" || fail "x64 artifact name changed"
+release_x64=$(describe release x64)
+grep -qx 'rust_target=x86_64-apple-darwin' <<<"$release_x64" || fail "x64 target changed"
+grep -qx 'artifact_arch=x64' <<<"$release_x64" || fail "x64 artifact name changed"
+
+# Ensemblr ships one channel, Release; Canary is gone.
+if ENSEMBLR_BUILD_CHANNEL=canary ENSEMBLR_MAC_ARCH=arm64 "$common" describe >/dev/null 2>&1; then
+    fail "the retired canary channel was accepted"
+fi
 
 dev=$(describe dev arm64)
 grep -qx 'app_name=Ensemblr Next' <<<"$dev" || fail "development app name changed"
@@ -85,6 +87,8 @@ scripts=(
     "$root/packaging/macos/ensemblr-zip.sh"
     "$root/packaging/macos/ensemblr-notarize.sh"
     "$root/packaging/macos/ensemblr-artifacts.sh"
+    "$root/packaging/macos/release.sh"
+    "$root/packaging/release.sh"
 )
 for script in "${scripts[@]}"; do
     bash -n "$script"
@@ -117,6 +121,28 @@ grep -q 'ensemblr-notarize.sh.*dmg' "$root/packaging/macos/ensemblr-artifacts.sh
     fail "artifact packaging does not notarize the Developer ID DMG"
 grep -q 'rm -rf.*ENSEMBLR_APP' "$root/packaging/macos/ensemblr-artifacts.sh" ||
     fail "an incomplete Developer ID aggregate can leave an app output"
+
+# `just release` ships Ensemblr's Release-channel DMG beside Concierge's, under
+# one tag and one SHA256SUMS, and builds it before the keys are out.
+mac_release="$root/packaging/macos/release.sh"
+linux_release="$root/packaging/release.sh"
+grep -q '^export ENSEMBLR_BUILD_CHANNEL=release' "$mac_release" ||
+    fail "the release no longer pins Ensemblr's Release channel"
+grep -q 'ensemblr_preflight$' "$mac_release" || fail "the Mac's preflight skips Ensemblr"
+bundle_line=$(grep -n 'ensemblr-bundle.sh"$' "$mac_release" | cut -d: -f1)
+unlock_line=$(grep -n '^    unlock$' "$mac_release" | tail -n1 | cut -d: -f1)
+[ -n "$bundle_line" ] && [ -n "$unlock_line" ] && [ "$bundle_line" -lt "$unlock_line" ] ||
+    fail "Ensemblr's bundle no longer builds before the keys are unlocked"
+for step in 'ensemblr-sign.sh' 'ensemblr-notarize.sh" "$ENSEMBLR_APP"' \
+    'ensemblr_packaging_require_app_staple' 'ensemblr-dmg.sh' 'ensemblr-notarize.sh.*dmg'; do
+    grep -q -- "$step" "$mac_release" || fail "the Mac's release skips $step"
+done
+grep -q 'include="Ensemblr-$version-\*.dmg"' "$linux_release" ||
+    fail "the release no longer fetches Ensemblr's DMG"
+grep -q 'sha256sum Concierge-\* Ensemblr-\* >SHA256SUMS' "$linux_release" ||
+    fail "SHA256SUMS no longer covers both apps"
+grep -q -- '--generate-notes.*Ensemblr-\*' "$linux_release" ||
+    fail "the release no longer publishes Ensemblr's DMG"
 
 # The app icon is Icon Composer's file (ADR 0137): every layer it names is
 # there, and the bundle points macOS 26 at Assets.car and macOS 15 at the icns.

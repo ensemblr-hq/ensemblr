@@ -60,6 +60,7 @@ fn audiences() -> Vec<(&'static str, Audience)> {
             task: "task-1".to_owned(),
             title: "Plan the week".to_owned(),
             lease: LeaseId::from_bytes([1; 16]),
+            projects: Vec::new(),
         },
         workspace: None,
         has_chat_tab: false,
@@ -238,15 +239,19 @@ fn the_sets_hold_their_counts() {
     }
 }
 
-/// The Concierge's 32 tools (phase 13's §2.5): 51 (ADR 0141 took three of
-/// phase 12's 54), less the 17 withheld from it, `askUserQuestion` (no chat tab) and the retired
-/// `recallMemory`.
-const CONCIERGE_TOOLS: [&str; 32] = [
+/// The Concierge's 38 tools (phase 13's §2.5): 51 (ADR 0141 took three of
+/// phase 12's 54), less the 11 withheld from it, `askUserQuestion` (no chat tab) and the retired
+/// `recallMemory`. The linked Projects opened six of phase 13's first 17: the run and setup
+/// scripts, stopping a terminal, a merge, a branch's name and a review.
+const CONCIERGE_TOOLS: [&str; 38] = [
     "ensemblr_start_conversation",
     "ensemblr_send_follow_up",
     "ensemblr_wait_for_agents",
     "ensemblr_list_models",
     "ensemblr_close_tab",
+    "ensemblr_start_terminal",
+    "ensemblr_list_run_scripts",
+    "ensemblr_stop_terminal",
     "ensemblr_read_terminal_output",
     "ensemblr_focus_tab",
     "ensemblr_focus_dock_tab",
@@ -254,11 +259,13 @@ const CONCIERGE_TOOLS: [&str; 32] = [
     "ensemblr_focus_workspace",
     "ensemblr_create_workspace",
     "ensemblr_set_workspace_status",
+    "ensemblr_merge_pull_request",
     "ensemblr_get_workspace_status",
     "ensemblr_list_projects",
     "ensemblr_list_workspaces",
     "ensemblr_list_tabs",
     "ensemblr_list_terminals",
+    "ensemblr_set_branch_name",
     "ensemblr_get_conversation_status",
     "ensemblr_get_last_message",
     "ensemblr_read_conversation",
@@ -266,6 +273,7 @@ const CONCIERGE_TOOLS: [&str; 32] = [
     "ensemblr_get_diff_comments",
     "ensemblr_add_diff_comments",
     "ensemblr_resolve_diff_comments",
+    "ensemblr_start_review",
     "ensemblr_linear_list_issues",
     "ensemblr_linear_get_issue",
     "ensemblr_linear_get_metadata",
@@ -284,7 +292,7 @@ fn by(name: &str) -> Audience {
 }
 
 #[test]
-fn the_concierge_holds_its_32_tools_and_none_of_the_17() {
+fn the_concierge_holds_its_38_tools_and_none_of_the_11() {
     let concierge = by("concierge");
     let listed: Vec<_> = Op::ALL
         .into_iter()
@@ -293,7 +301,7 @@ fn the_concierge_holds_its_32_tools_and_none_of_the_17() {
         .collect();
     assert_eq!(listed, CONCIERGE_TOOLS);
     let withheld: Vec<_> = ensemblr_control::table::withheld_by(Withheld::CONCIERGE).collect();
-    assert_eq!(withheld.len(), 17);
+    assert_eq!(withheld.len(), 11);
     for op in withheld {
         let verdict = decide(&concierge, None, op, &OpFacts::default());
         assert!(
@@ -352,13 +360,14 @@ fn the_concierge_may_not_start_a_peer_in_any_mode() {
 }
 
 #[test]
-fn the_bridge_holds_its_five_ops_and_nothing_else() {
+fn the_bridge_holds_its_six_ops_and_nothing_else() {
     let bridge_ops = [
         Op::MintConciergeToken,
         Op::ReleaseConciergeToken,
         Op::TakeConciergeMessages,
         Op::ApproveConciergeSettings,
         Op::RenewConciergeToken,
+        Op::ListConciergeProjects,
     ];
     let bridge = by("bridge");
     let mut refused = 0;

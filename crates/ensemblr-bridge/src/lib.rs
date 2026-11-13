@@ -6,7 +6,9 @@
 //!
 //! - [`file`]: `control.json`, written beside Ensemblr's socket, its checks
 //!   and the token's spelling.
-//! - [`ops`]: the five `/invoke` ops only the file's token, the Bridge
+//! - [`release`]: where Release Ensemblr keeps its control file and its
+//!   data, which Concierge looks for.
+//! - [`ops`]: the six `/invoke` ops only the file's token, the Bridge
 //!   token, may call, their limits, and the envelope every answer comes in.
 //!
 //! Plain types and checks: no I/O, no clock. Whose file is whose, and the
@@ -14,10 +16,12 @@
 
 pub mod file;
 pub mod ops;
+pub mod release;
 
 pub use file::{ControlFile, FileProblem, is_token};
 pub use ops::{
-    Ack, AnswerError, ApproveConciergeSettings, Approved, ConciergeMessage, MintConciergeToken,
-    Minted, ReleaseConciergeToken, Released, RenewConciergeToken, Renewed, Sender,
-    TakeConciergeMessages, Taken, answer, fit_title, invoke_body,
+    Ack, AnswerError, ApproveConciergeSettings, Approved, ConciergeMessage, EnsemblrProject,
+    ListConciergeProjects, MintConciergeToken, Minted, Projects, ReleaseConciergeToken, Released,
+    RenewConciergeToken, Renewed, Sender, TakeConciergeMessages, Taken, answer, fit_title,
+    invoke_body,
 };

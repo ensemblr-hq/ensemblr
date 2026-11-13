@@ -108,10 +108,6 @@ mod tests {
     #[test]
     fn the_client_allowlist_is_exact_and_channel_specific() {
         assert!(is_ours(OsStr::new("ENSEMBLR_ROOT"), Channel::Release));
-        assert!(is_ours(
-            OsStr::new("ENSEMBLR_CANARY_FAKE_RATE"),
-            Channel::Canary
-        ));
         assert!(is_ours(OsStr::new("ENSEMBLR_NEXT_HARNESSES"), Channel::Dev));
         for denied in [
             "ENSEMBLR_ROOT_PATH",

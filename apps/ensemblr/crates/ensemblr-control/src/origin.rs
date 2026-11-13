@@ -7,7 +7,7 @@
 use std::fmt;
 
 use ensemblr_core::control::Lineage;
-use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
+use ensemblr_core::{HarnessId, ProjectId, SessionId, WorkspaceId};
 use ensemblr_policy::{Role, Spelling};
 
 /// A control token.
@@ -118,9 +118,12 @@ pub enum OriginKind {
         /// This token lease's identity, binding short-lived approvals to
         /// this process rather than only to its reusable Task id.
         lease: LeaseId,
+        /// The Ensemblr Projects the Task links that Ensemblr has, no two
+        /// the same: the token reaches only them (the linked Projects).
+        projects: Vec<ProjectId>,
     },
     /// The Concierge daemon, by the token `control.json` holds: one per
-    /// daemon run, which may call only the Bridge's five ops (ADR 0124 and
+    /// daemon run, which may call only the Bridge's six ops (ADR 0124 and
     /// ADR 0126).
     Bridge,
 }
@@ -163,6 +166,16 @@ impl Origin {
         match self.kind {
             OriginKind::Session { session, .. } => Some(session),
             OriginKind::Terminal { .. } | OriginKind::Concierge { .. } | OriginKind::Bridge => None,
+        }
+    }
+
+    /// The Projects a Concierge Task token reaches; `None` for every other
+    /// caller, which this scope doesn't bind.
+    #[must_use]
+    pub fn linked(&self) -> Option<&[ProjectId]> {
+        match &self.kind {
+            OriginKind::Concierge { projects, .. } => Some(projects),
+            OriginKind::Session { .. } | OriginKind::Terminal { .. } | OriginKind::Bridge => None,
         }
     }
 

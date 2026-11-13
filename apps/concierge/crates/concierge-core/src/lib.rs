@@ -42,6 +42,7 @@ mod account;
 mod approval;
 mod automation;
 mod connector;
+mod ensemblr;
 mod folder;
 mod front_matter;
 mod id;
@@ -69,6 +70,10 @@ pub use connector::{
     ConnectorAddress, ConnectorChange, ConnectorChoices, ConnectorKind, ConnectorName,
     ConnectorOrigin, DEFAULT_CONNECTOR_SETTING, ENSEMBLR_CONNECTOR, InvalidConnectorName,
     MAX_CONNECTOR_NAME,
+};
+pub use ensemblr::{
+    EnsemblrProject, InvalidEnsemblrProject, MAX_ENSEMBLR_PROJECT_ID, MAX_ENSEMBLR_PROJECT_NAME,
+    MAX_LINKED_ENSEMBLR_PROJECTS,
 };
 pub use ensemblr_base::{
     Access, AccessLevel, AccountId, CODEX_APP_PREFIX, ConnectorSetting, EmailAddress, Grant,

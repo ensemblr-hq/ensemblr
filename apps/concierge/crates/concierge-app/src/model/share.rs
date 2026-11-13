@@ -226,6 +226,7 @@ mod tests {
             places: Vec::new(),
             account: concierge_core::AccountChoice::ThisMachineOnly,
             can_change_account: false,
+            ensemblr_projects: Vec::new(),
         }
     }
 
@@ -240,6 +241,7 @@ mod tests {
                 conflicts: Vec::new(),
                 places: Vec::new(),
                 account: concierge_core::AccountChoice::ThisMachineOnly,
+                ensemblr_projects: Vec::new(),
             },
             ProjectInfo {
                 id: project_id(2),
@@ -249,6 +251,7 @@ mod tests {
                 conflicts: Vec::new(),
                 places: Vec::new(),
                 account: concierge_core::AccountChoice::ThisMachineOnly,
+                ensemblr_projects: Vec::new(),
             },
         ]);
         list

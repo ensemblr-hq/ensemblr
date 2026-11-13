@@ -124,3 +124,133 @@ async fn a_folder_another_machine_makes_read_only_for_a_task_stops_its_turn_here
     .await
     .unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn remote_task_link_removal_stops_the_turn_and_replaces_its_token() {
+    remote_link_removal(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn remote_project_link_removal_stops_the_turn_and_replaces_its_token() {
+    remote_link_removal(true).await;
+}
+
+async fn remote_link_removal(project_links: bool) {
+    use concierge_client::{ConnectorChangeSpec, ConnectorScope};
+    use concierge_core::ConnectorSetting;
+    use support::ensemblr::FakeEnsemblr;
+
+    let server = Server::start(open()).await;
+    let ensemblr = FakeEnsemblr::start().await;
+    ensemblr.set_projects(&[("p-1", "Shop"), ("p-2", "Docs")]);
+    let a = Harness::with(&Fake {
+        scenario: &format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"),
+        ensemblr: Some(ensemblr.file()),
+        ..Fake::default()
+    });
+    let b = harness("");
+    let (ac, bc) = (a.client().await, b.client().await);
+    server.sign_in(&ac, ADA).await;
+    server.sign_in(&bc, ADA).await;
+    let project = ac.create_project("Shop", Vec::new()).await.unwrap();
+    let task = ac
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            Some(project.id),
+            Vec::new(),
+        )
+        .await
+        .unwrap()
+        .id;
+    ac.set_connectors(
+        ConnectorScope::Task { task },
+        false,
+        vec![ConnectorChangeSpec {
+            connector: Some("ensemblr".into()),
+            setting: Some(ConnectorSetting::Allowed),
+        }],
+    )
+    .await
+    .unwrap();
+    let links = vec![linked("p-1", "Shop"), linked("p-2", "Docs")];
+    if project_links {
+        ac.set_project_ensemblr_projects(project.id, links)
+            .await
+            .unwrap();
+    } else {
+        ac.set_task_ensemblr_projects(task, links).await.unwrap();
+    }
+    let mut subscription = ac.subscribe_task(task).await.unwrap();
+    ac.send_message(task, "start", Vec::new()).await.unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
+    let old_token = a.ensemblr_tokens().last().unwrap().clone();
+    wait_for_links(&bc, task, project.id, project_links).await;
+    let remaining = vec![linked("p-2", "Docs")];
+    if project_links {
+        bc.set_project_ensemblr_projects(project.id, remaining)
+            .await
+            .unwrap();
+    } else {
+        bc.set_task_ensemblr_projects(task, remaining)
+            .await
+            .unwrap();
+    }
+    let updates = updates_until(&mut subscription, turn_finished).await;
+    assert_eq!(
+        updates.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Interrupted
+        })
+    );
+    support::eventually(|| ensemblr.releases().contains(&old_token)).await;
+    ac.send_message(task, "continue", Vec::new()).await.unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
+    assert_eq!(
+        ensemblr.mint_scopes(),
+        [
+            vec!["p-1".to_owned(), "p-2".to_owned()],
+            vec!["p-2".to_owned()]
+        ]
+    );
+    assert_ne!(a.ensemblr_tokens().last().unwrap(), &old_token);
+}
+
+fn linked(id: &str, name: &str) -> concierge_client::EnsemblrProjectInfo {
+    concierge_client::EnsemblrProjectInfo {
+        id: id.to_owned(),
+        name: name.to_owned(),
+    }
+}
+
+async fn wait_for_links(
+    client: &concierge_client::Client,
+    task: concierge_core::TaskId,
+    project: concierge_core::ProjectId,
+    project_links: bool,
+) {
+    timeout(PATIENCE, async {
+        loop {
+            let tasks = client.list_tasks(false).await.unwrap();
+            let projects = client.list_projects().await.unwrap();
+            if tasks
+                .iter()
+                .any(|info| info.id == task && (project_links || info.ensemblr_projects.len() == 2))
+                && projects.iter().any(|info| {
+                    info.id == project && (!project_links || info.ensemblr_projects.len() == 2)
+                })
+            {
+                break;
+            }
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+}

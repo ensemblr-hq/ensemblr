@@ -5,10 +5,20 @@ use serde_json::{Value, json};
 
 use super::{
     ACK_TIMEOUT_MS, APPROVE_SETTINGS, Ack, AnswerError, ApproveConciergeSettings, Approved,
-    CONCIERGE_LEASE_MS, ConciergeMessage, MINT, MintConciergeToken, Minted, RELEASE, RENEW,
+    CONCIERGE_LEASE_MS, ConciergeMessage, EnsemblrProject, LIST_PROJECTS, ListConciergeProjects,
+    MINT, MintConciergeToken, Minted, PROJECTS_MAX, Projects, RELEASE, RENEW,
     ReleaseConciergeToken, Released, RenewConciergeToken, Renewed, SETTINGS_PERMIT_MS, Sender,
     TAKE, TITLE_MAX, TakeConciergeMessages, Taken, answer, fit_title, invoke_body,
 };
+
+const PROJECT: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71";
+
+fn project(id: &str, name: &str) -> EnsemblrProject {
+    EnsemblrProject {
+        project_id: id.to_owned(),
+        name: name.to_owned(),
+    }
+}
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 
@@ -24,22 +34,69 @@ where
 }
 
 #[test]
-fn mint_carries_the_task_and_its_title_and_answers_a_token() {
-    let mint = MintConciergeToken::new("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70", " Weekly\ntriage ");
+fn mint_carries_the_task_its_title_and_its_projects_and_answers_a_token() {
+    let mint = MintConciergeToken::new(
+        "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70",
+        " Weekly\ntriage ",
+        vec![PROJECT.to_owned()],
+    );
     round_trip(
         &mint,
-        &json!({"task": "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70", "title": "Weekly triage"}),
+        &json!({"task": "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70", "title": "Weekly triage", "projects": [PROJECT]}),
     );
     assert_eq!(mint.check(), Ok(()));
     assert_eq!(
         invoke_body(MINT, &mint),
-        json!({"op": "mintConciergeToken", "args": {"task": "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70", "title": "Weekly triage"}})
+        json!({"op": "mintConciergeToken", "args": {"task": "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70", "title": "Weekly triage", "projects": [PROJECT]}})
     );
     let minted = Minted {
         token: TOKEN.to_owned(),
+        projects: vec![project(PROJECT, "api")],
     };
-    round_trip(&minted, &json!({"token": TOKEN}));
+    round_trip(
+        &minted,
+        &json!({"token": TOKEN, "projects": [{"projectId": PROJECT, "name": "api"}]}),
+    );
     assert!(!format!("{minted:?}").contains(TOKEN));
+    let older = serde_json::from_value::<Minted>(json!({"token": TOKEN}));
+    assert!(older.is_ok_and(|minted| minted.projects.is_empty()));
+}
+
+#[test]
+fn a_mint_names_one_to_sixty_four_projects_by_their_ids() {
+    let mint = |projects: Vec<String>| MintConciergeToken::new("t", "x", projects);
+    assert!(mint(vec![PROJECT.to_owned()]).check().is_ok());
+    let most = (0..PROJECTS_MAX)
+        .map(|index| format!("p-{index}"))
+        .collect();
+    assert!(mint(most).check().is_ok());
+    assert!(mint(Vec::new()).check().is_err());
+    let too_many = (0..=PROJECTS_MAX)
+        .map(|index| format!("p-{index}"))
+        .collect();
+    assert!(mint(too_many).check().is_err());
+    for id in ["", "a b", "a/b", &"a".repeat(65)] {
+        assert!(mint(vec![id.to_owned()]).check().is_err(), "{id}");
+    }
+    let missing = serde_json::from_value::<MintConciergeToken>(json!({"task": "a", "title": ""}));
+    assert!(missing.is_err(), "a mint names its projects");
+}
+
+#[test]
+fn list_projects_takes_nothing_and_answers_ids_and_names() {
+    assert_eq!(LIST_PROJECTS, "listConciergeProjects");
+    round_trip(&ListConciergeProjects {}, &json!({}));
+    assert!(serde_json::from_value::<ListConciergeProjects>(json!({"all": true})).is_err());
+    assert_eq!(
+        invoke_body(LIST_PROJECTS, &ListConciergeProjects {}),
+        json!({"op": "listConciergeProjects", "args": {}})
+    );
+    round_trip(
+        &Projects {
+            projects: vec![project(PROJECT, "api")],
+        },
+        &json!({"projects": [{"projectId": PROJECT, "name": "api"}]}),
+    );
 }
 
 #[test]
@@ -47,6 +104,7 @@ fn a_mint_outside_the_limits_is_refused() {
     let mint = |task: &str, title: &str| MintConciergeToken {
         task: task.to_owned(),
         title: title.to_owned(),
+        projects: vec![PROJECT.to_owned()],
     };
     assert!(mint("a", "").check().is_ok());
     assert!(mint(&"a".repeat(64), "").check().is_ok());
@@ -57,7 +115,7 @@ fn a_mint_outside_the_limits_is_refused() {
         assert!(mint("a", title).check().is_err(), "{title}");
     }
     let refused = serde_json::from_value::<MintConciergeToken>(
-        json!({"task": "a", "title": "", "model": "x"}),
+        json!({"task": "a", "title": "", "projects": [PROJECT], "model": "x"}),
     );
     assert!(refused.is_err());
 }
@@ -150,6 +208,7 @@ fn take_waits_acknowledges_and_answers_messages_with_their_sender() {
     let taken = Taken {
         messages: vec![ConciergeMessage {
             id: "m3".to_owned(),
+            task: Some("t-1".to_owned()),
             reason: "blocked".to_owned(),
             message: "The rate limiter needs a decision.".to_owned(),
             sender: Sender {
@@ -166,6 +225,7 @@ fn take_waits_acknowledges_and_answers_messages_with_their_sender() {
         &taken,
         &json!({"messages": [{
             "id": "m3",
+            "task": "t-1",
             "reason": "blocked",
             "message": "The rate limiter needs a decision.",
             "sender": {
@@ -177,6 +237,22 @@ fn take_waits_acknowledges_and_answers_messages_with_their_sender() {
                 "sessionTitle": "Retry budget"
             }
         }]}),
+    );
+}
+
+#[test]
+fn a_message_from_no_concierge_task_names_none() {
+    let wire = json!({
+        "id": "m4",
+        "reason": "done",
+        "message": "Merged.",
+        "sender": {"workspaceId": "w", "workspaceName": "n", "projectId": "p", "projectName": "api"}
+    });
+    let message = serde_json::from_value::<ConciergeMessage>(wire.clone());
+    assert!(message.as_ref().is_ok_and(|message| message.task.is_none()));
+    assert_eq!(
+        message.ok().and_then(|m| serde_json::to_value(m).ok()),
+        Some(wire)
     );
 }
 

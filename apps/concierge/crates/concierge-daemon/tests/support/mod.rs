@@ -211,6 +211,11 @@ pub(crate) struct Fake<'a> {
     /// The daemon reads Ensemblr's control file here, as a fake Ensemblr
     /// writes it ([`ensemblr::FakeEnsemblr::file`]).
     pub(crate) ensemblr: Option<&'a Path>,
+    /// Release Ensemblr's data directory: while neither it nor the control
+    /// file is there, Ensemblr isn't installed. `None` counts as installed.
+    pub(crate) ensemblr_data_dir: Option<&'a Path>,
+    /// Release Ensemblr's root before a control file names one.
+    pub(crate) ensemblr_root: Option<&'a Path>,
     /// How often a live Ensemblr Task token is renewed. Production uses 30
     /// seconds; Bridge tests use a shorter interval.
     pub(crate) ensemblr_renewal: Option<Duration>,
@@ -342,6 +347,8 @@ pub(crate) struct Harness {
     /// [`Harness::restart`] for a Machine with or without Pi.
     pub(crate) pi: bool,
     ensemblr: Option<PathBuf>,
+    ensemblr_data_dir: Option<PathBuf>,
+    ensemblr_root: Option<PathBuf>,
     ensemblr_renewal: Option<Duration>,
     daemon: Option<Daemon>,
 }
@@ -487,6 +494,8 @@ impl Harness {
             codex: fake.codex,
             pi: fake.pi,
             ensemblr: fake.ensemblr.map(Path::to_owned),
+            ensemblr_data_dir: fake.ensemblr_data_dir.map(Path::to_owned),
+            ensemblr_root: fake.ensemblr_root.map(Path::to_owned),
             ensemblr_renewal: fake.ensemblr_renewal,
             daemon: None,
         };
@@ -555,6 +564,14 @@ impl Harness {
         };
         let config = match &self.ensemblr {
             Some(file) => config.with_ensemblr(file),
+            None => config,
+        };
+        let config = match &self.ensemblr_data_dir {
+            Some(dir) => config.with_ensemblr_data_dir(dir),
+            None => config,
+        };
+        let config = match &self.ensemblr_root {
+            Some(root) => config.with_ensemblr_root(root),
             None => config,
         };
         let config = if self.sandbox {

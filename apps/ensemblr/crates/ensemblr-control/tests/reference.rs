@@ -21,8 +21,8 @@ table, an argument's doc comment or a tool's description, then run
 `GOLDEN_UPDATE=1 cargo nextest run -p ensemblr-control --test reference`.
 
 Agents drive Ensemblr with these tools. Pi holds each tool as it is named here, and Claude Code
-and Codex hold it with the prefix `mcp__ensemblr__`. The ten ops at the end have no tool: only
-`POST /invoke` serves them, and only the Concierge Bridge's token may call the last five.
+and Codex hold it with the prefix `mcp__ensemblr__`. The eleven ops at the end have no tool: only
+`POST /invoke` serves them, and only the Ensemblr Bridge's token may call the last six.
 
 Each tool lists:
 

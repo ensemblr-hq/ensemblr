@@ -93,6 +93,7 @@ impl Daemon {
     /// [`StartError::Socket`] when the socket can't be set up, for example
     /// because another daemon already runs on it.
     pub fn start(config: Config) -> Result<Self, StartError> {
+        let ensemblr = config.ensemblr_places();
         // Resolved once, so every path under it is the one `claude` sees as
         // its working directory and the one the Scratch scan reports.
         let data = fs::canonicalize(&config.data).map_err(|source| StartError::Data {
@@ -104,10 +105,7 @@ impl Daemon {
             .with_trash(config.trash);
         let (store, store_thread) = open_store(&layout)?;
         let listener = socket::listen(&config.socket)?;
-        let socket_directory = config
-            .socket
-            .parent()
-            .map_or_else(|| PathBuf::from("/"), ToOwned::to_owned);
+        let socket_directory = socket_directory(&config.socket);
         // Both only after `listen`: until the socket is ours, another daemon
         // may be running, and these are its. And both before any Task can
         // run, so no second `claude` starts on a session an old one still
@@ -160,7 +158,7 @@ impl Daemon {
         .with_turn_renewal(config.turn_renewal)
         .with_held_retry(config.held_retry)
         .with_chat_idle(config.chat_idle)
-        .with_ensemblr(config.ensemblr, config.ensemblr_renewal)
+        .with_ensemblr(ensemblr, config.ensemblr_renewal)
         .with_process(Process::begun(config.socket.clone(), config.log));
         let registry = Arc::new(Registry::new(shared).with_warm_spare(config.warm_spare));
         connectors::probe_after_start(&registry.shared);
@@ -370,6 +368,14 @@ fn open_store(layout: &Layout) -> Result<(StoreHandle, thread::JoinHandle<()>), 
         path: database,
         source,
     })
+}
+
+/// The directory of the daemon's `socket`, where its other sockets and
+/// leftovers go.
+fn socket_directory(socket: &Path) -> PathBuf {
+    socket
+        .parent()
+        .map_or_else(|| PathBuf::from("/"), ToOwned::to_owned)
 }
 
 #[cfg(test)]

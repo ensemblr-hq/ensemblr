@@ -64,6 +64,7 @@ fn a_project_opens_on_its_screen_and_its_screen_goes_when_it_does(cx: &mut TestA
         places: Vec::new(),
         conflicts: Vec::new(),
         account: AccountChoice::ThisMachineOnly,
+        ensemblr_projects: Vec::new(),
     };
     app.update(cx, |app, cx| app.projects_loaded(vec![taxes], cx));
     let (main, cx) = window(&app, cx);
@@ -152,6 +153,7 @@ fn a_blank_or_unchanged_project_name_sends_nothing_and_a_new_one_goes_out(cx: &m
                 conflicts: Vec::new(),
                 places: Vec::new(),
                 account: AccountChoice::ThisMachineOnly,
+                ensemblr_projects: Vec::new(),
             }],
             cx,
         );
@@ -273,6 +275,7 @@ fn the_sidebar_draws_grouped_with_this_machine_only_and_an_empty_account(cx: &mu
         places: Vec::new(),
         conflicts: Vec::new(),
         account: home,
+        ensemblr_projects: Vec::new(),
     };
     app.update(cx, |app, cx| app.projects_loaded(vec![taxes], cx));
     let (main, cx) = window(&app, cx);

@@ -16,7 +16,7 @@ use concierge_client::{ConnectorChangeSpec, ConnectorScope, ConnectorsReport};
 use concierge_core::{AutomationId, ConnectorSetting, ProjectId, TaskId};
 use gpui::{App, Context, Entity, Subscription, Task};
 
-use crate::model::connectors::ensemblr::BRIDGE_REFUSED;
+use crate::model::connectors::ensemblr::{BRIDGE_REFUSED, without_hidden};
 use crate::model::connectors::{all_said, change_subject, is_unsupported, unsaid, with_change};
 use crate::model::grants::HELD_BACK;
 use crate::model::status::Connection;
@@ -192,7 +192,7 @@ impl ConnectorsModel {
         if let (Some((_, task)), Some(bridge)) = (self.bridge_pick, shown.ensemblr.as_mut()) {
             bridge.task = task;
         }
-        Some(shown)
+        Some(without_hidden(shown))
     }
 
     /// Makes `task` the Bridge Task, or sets none for `None`.

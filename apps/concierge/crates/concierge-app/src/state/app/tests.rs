@@ -48,6 +48,7 @@ fn task(n: u8, last_activity: u64) -> TaskInfo {
         places: Vec::new(),
         account: concierge_core::AccountChoice::ThisMachineOnly,
         can_change_account: false,
+        ensemblr_projects: Vec::new(),
     }
 }
 
@@ -62,6 +63,7 @@ fn project(n: u8, name: &str) -> ProjectInfo {
         conflicts: Vec::new(),
         places: Vec::new(),
         account: concierge_core::AccountChoice::ThisMachineOnly,
+        ensemblr_projects: Vec::new(),
     }
 }
 

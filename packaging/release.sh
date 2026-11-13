@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Builds a release and publishes it to GitHub Releases as v<version>
-# (ADR 0068): the AppImage on this machine, in an ubuntu:24.04 container, and
-# at the same time the DMG on the Mac over SSH, signed with the Developer ID
-# and notarized. `just release` runs it; `just release-check` (--check) runs
-# only its checks and the Mac's preflight, and builds nothing.
+# Builds a release of both apps at the workspace version and publishes it to
+# GitHub Releases as v<version> (ADR 0068), one tag, one Release and one
+# SHA256SUMS: Concierge's AppImage on this machine, in an ubuntu:24.04
+# container, and at the same time Concierge's DMG and Ensemblr's Release-channel
+# DMG on the Mac over SSH, each signed with the Developer ID and notarized.
+# Ensemblr has no AppImage; Linux users get it from the flake. `just release`
+# runs it; `just release-check` (--check) runs only its checks and the Mac's
+# preflight, Ensemblr's included, and builds nothing.
 #
 # It runs on Linux with the Apple secrets in its environment. Only Ensemblr's
 # `release` and `release-check` run scripts get them, each under
@@ -133,8 +136,8 @@ main() {
     fi
 
     mkdir -p "$out"
-    rm -f "$out"/Concierge-* "$out/SHA256SUMS" "$out/macos.log"
-    echo "release: building the DMG on $mac_host; its log is $out/macos.log"
+    rm -f "$out"/Concierge-* "$out"/Ensemblr-* "$out/SHA256SUMS" "$out/macos.log"
+    echo "release: building both DMGs on $mac_host; its log is $out/macos.log"
     on_mac build >"$out/macos.log" 2>&1 &
     local mac=$!
     # Git can't read the worktree inside the container, so the commit goes in
@@ -145,12 +148,16 @@ main() {
         tail -n 40 "$out/macos.log" >&2
         fail "the Mac's half failed; the whole log is $out/macos.log"
     fi
-    rsync -a --include="Concierge-$version-*.dmg" --exclude='*' \
-        "$mac_host:$mac_dir/target/macos/" "$out/"
-    (cd "$out" && sha256sum Concierge-* >SHA256SUMS && cat SHA256SUMS)
+    rsync -a --include="Concierge-$version-*.dmg" --include="Ensemblr-$version-*.dmg" \
+        --exclude='*' "$mac_host:$mac_dir/target/macos/" "$out/"
+    local app
+    for app in Concierge Ensemblr; do
+        compgen -G "$out/$app-$version-*.dmg" >/dev/null || fail "the Mac left no $app DMG"
+    done
+    (cd "$out" && sha256sum Concierge-* Ensemblr-* >SHA256SUMS && cat SHA256SUMS)
 
-    gh release create "v$version" --target "$sha" --title "Concierge $version" \
-        --generate-notes "$out"/Concierge-* "$out/SHA256SUMS"
+    gh release create "v$version" --target "$sha" --title "Concierge and Ensemblr $version" \
+        --generate-notes "$out"/Concierge-* "$out"/Ensemblr-* "$out/SHA256SUMS"
     echo "release: published v$version from $sha"
 }
 

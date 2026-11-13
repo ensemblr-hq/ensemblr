@@ -33,7 +33,7 @@ pub(crate) const LINKS: [(&str, &str); 2] = [
 ];
 
 /// Concierge's own license.
-pub(crate) const LICENSE: &str = "All rights reserved. Concierge has no open source license yet.";
+pub(crate) const LICENSE: &str = "Apache License 2.0";
 
 /// The open source software Concierge is built on, as (name, license).
 pub(crate) const BUILT_ON: [(&str, &str); 3] = [
@@ -283,6 +283,11 @@ mod tests {
         assert!(licenses.contains(&"MIT".to_owned()));
         assert!(licenses.contains(&"CC0-1.0".to_owned()));
         assert!(!licenses.contains(&"ksni".to_owned()));
+    }
+
+    #[test]
+    fn about_says_concierge_is_apache_licensed() {
+        assert_eq!(super::LICENSE, "Apache License 2.0");
     }
 
     #[test]

@@ -120,6 +120,12 @@ pub struct Unavailable {
 /// Why a sandbox couldn't be prepared.
 #[derive(Debug, thiserror::Error)]
 pub enum SandboxError {
+    /// Required writable Task state is inside a mandatory read-only root.
+    #[error("required Task state at {} is inside a protected read-only root; move it outside the root before starting the Task", path.display())]
+    RequiredReadOnly {
+        /// The required writable path.
+        path: PathBuf,
+    },
     /// The session directory couldn't be made or filled.
     #[error("couldn't prepare the sandbox in {}: {source}", path.display())]
     Session {
@@ -142,6 +148,14 @@ pub enum SandboxError {
         /// The path.
         path: PathBuf,
     },
+}
+
+/// Refuse conflicting state before preparing any files or starting a proxy.
+fn writable_state(reach: &Reach) -> Result<(), SandboxError> {
+    match &reach.required_read_only {
+        Some(path) => Err(SandboxError::RequiredReadOnly { path: path.clone() }),
+        None => Ok(()),
+    }
 }
 
 impl Sandbox {
@@ -264,6 +278,7 @@ impl Sandbox {
         extra_settings: &Value,
         mcp_config: Option<&Value>,
     ) -> Result<Prepared, SandboxError> {
+        writable_state(reach)?;
         let failed = |source| SandboxError::Session {
             path: session.clone(),
             source,

@@ -113,12 +113,8 @@ mod tests {
             })
         };
         assert_eq!(
-            [
-                name(Channel::Release),
-                name(Channel::Canary),
-                name(Channel::Dev),
-            ],
-            ["Ensemblr", "Ensemblr Canary", "Ensemblr Next"]
+            [name(Channel::Release), name(Channel::Dev)],
+            ["Ensemblr", "Ensemblr Next"]
         );
     }
 }

@@ -162,7 +162,7 @@ const fn invoke(op: Op, name: &'static str) -> ToolDef {
     }
 }
 
-/// One of the Concierge Bridge's five ops (ADR 0124 and ADR 0126): `/invoke` only, a
+/// One of the Ensemblr Bridge's six ops (ADR 0124 and ADR 0126): `/invoke` only, a
 /// read whose wait stays under the deadline, the Bridge token's alone.
 const fn bridge(op: Op, name: &'static str) -> ToolDef {
     ToolDef {
@@ -180,7 +180,7 @@ const NAT: Withheld = Withheld::NATIVE;
 const NONE: Withheld = Withheld::NONE;
 
 /// Every op's row, indexed by `Op as usize`.
-pub static TOOLS: [ToolDef; 61] = [
+pub static TOOLS: [ToolDef; 62] = [
     row(
         Op::SpawnChatTab,
         "spawnChatTab",
@@ -242,21 +242,21 @@ pub static TOOLS: [ToolDef; 61] = [
         "startTerminal",
         "ensemblr_start_terminal",
         Gate::WT,
-        CONC,
+        NONE,
     ),
     row(
         Op::ListRunScripts,
         "listRunScripts",
         "ensemblr_list_run_scripts",
         Gate::R,
-        CONC,
+        NONE,
     ),
     row(
         Op::StopTerminal,
         "stopTerminal",
         "ensemblr_stop_terminal",
         Gate::W,
-        CONC,
+        NONE,
     ),
     row(
         Op::WriteTerminal,
@@ -347,7 +347,7 @@ pub static TOOLS: [ToolDef; 61] = [
         "mergePullRequest",
         "ensemblr_merge_pull_request",
         Gate::W,
-        CONC.and(SUB),
+        SUB,
     ),
     row(
         Op::GetWorkspaceStatus,
@@ -396,7 +396,7 @@ pub static TOOLS: [ToolDef; 61] = [
         "setBranchName",
         "ensemblr_set_branch_name",
         Gate::W,
-        SUB.and(CONC),
+        SUB,
     ),
     row(
         Op::SetSummary,
@@ -459,7 +459,7 @@ pub static TOOLS: [ToolDef; 61] = [
         "startReview",
         "ensemblr_start_review",
         Gate::WS,
-        SUB.and(CONC).and(NAT),
+        SUB.and(NAT),
     ),
     row(
         Op::LinearListIssues,
@@ -551,6 +551,10 @@ pub static TOOLS: [ToolDef; 61] = [
         ensemblr_bridge::ops::APPROVE_SETTINGS,
     ),
     bridge(Op::RenewConciergeToken, ensemblr_bridge::ops::RENEW),
+    bridge(
+        Op::ListConciergeProjects,
+        ensemblr_bridge::ops::LIST_PROJECTS,
+    ),
 ];
 
 /// The ops a set's flag marks, in table order.
@@ -636,7 +640,6 @@ mod tests {
                 "startReview"
             ]
         );
-        assert_eq!(names(Withheld::CONCIERGE).len(), 17);
         assert_eq!(
             names(Withheld::WORKSPACE),
             [
@@ -655,7 +658,8 @@ mod tests {
                 "releaseConciergeToken",
                 "takeConciergeMessages",
                 "approveConciergeSettings",
-                "renewConciergeToken"
+                "renewConciergeToken",
+                "listConciergeProjects"
             ]
         );
         let spawns: Vec<_> = TOOLS
@@ -694,6 +698,28 @@ mod tests {
     }
 
     #[test]
+    fn the_concierge_holds_back_eleven() {
+        // Phase 13's linked Projects open the run and setup scripts, stopping
+        // a terminal, naming a branch, a review and a merge to the Concierge.
+        assert_eq!(
+            names(Withheld::CONCIERGE),
+            [
+                "spawnChatTab",
+                "notifyOrchestrator",
+                "messageConcierge",
+                "writeTerminal",
+                "runQueued",
+                "waitForJob",
+                "cancelJob",
+                "openTab",
+                "setName",
+                "setSummary",
+                "exitPlanMode"
+            ]
+        );
+    }
+
+    #[test]
     fn the_bridge_ops_are_named_as_the_wire_names_them() {
         let wire = [
             (Op::MintConciergeToken, ensemblr_bridge::ops::MINT),
@@ -704,6 +730,10 @@ mod tests {
                 ensemblr_bridge::ops::APPROVE_SETTINGS,
             ),
             (Op::RenewConciergeToken, ensemblr_bridge::ops::RENEW),
+            (
+                Op::ListConciergeProjects,
+                ensemblr_bridge::ops::LIST_PROJECTS,
+            ),
         ];
         for (op, name) in wire {
             let def = op.def();

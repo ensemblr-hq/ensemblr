@@ -23,6 +23,7 @@ Ok(
                     model: None,
                     thinking_level: None,
                     harness: ClaudeCode,
+                    ensemblr_projects: [],
                 },
             ),
         ),

@@ -3,6 +3,7 @@
 //! it, the warning a Program on this computer or Ensemblr carries, and the
 //! list a Project, an Automation or a Task chooses from ([`ConnectorList`]).
 
+pub(crate) mod ensemblr_links;
 mod list;
 mod popover;
 mod project;

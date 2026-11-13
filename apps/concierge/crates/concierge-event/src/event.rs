@@ -5,8 +5,9 @@ use std::path::PathBuf;
 
 use concierge_core::{
     Access, AccountChoice, AccountId, ApprovalMode, AskReason, Automation, AutomationId,
-    ConnectorChoices, EmailAddress, Folder, FolderMode, Harness, Model, Name, Output, Project,
-    ProjectId, Run, RunId, RunOutcome, SessionId, Skill, SkillName, Task, TaskId, ThinkingLevel,
+    ConnectorChoices, EmailAddress, EnsemblrProject, Folder, FolderMode, Harness, Model, Name,
+    Output, Project, ProjectId, Run, RunId, RunOutcome, SessionId, Skill, SkillName, Task, TaskId,
+    ThinkingLevel,
 };
 
 use crate::codec::Corrupt;
@@ -106,6 +107,14 @@ pub enum ProjectEvent {
         /// Where the Folder is on the Machine that wrote this event, or
         /// `None` to forget the mapping.
         path: Option<Folder>,
+    },
+    /// The Ensemblr Projects every Task in the Project reaches became
+    /// these, each id once.
+    EnsemblrProjectsSet {
+        /// The Project.
+        project: ProjectId,
+        /// Its links from now on, none for none.
+        projects: Vec<EnsemblrProject>,
     },
 }
 
@@ -267,6 +276,14 @@ pub enum TaskEvent {
         task: TaskId,
         /// What it says from now on.
         choices: ConnectorChoices,
+    },
+    /// The Ensemblr Projects the Task linked itself became these, each id
+    /// once. Its Project's links stay.
+    EnsemblrProjectsSet {
+        /// The Task.
+        task: TaskId,
+        /// Its own links from now on, none for none.
+        projects: Vec<EnsemblrProject>,
     },
     /// The user archived the Task.
     Archived {
@@ -730,6 +747,7 @@ impl TaskEvent {
             | Self::AccountPicked { task, .. }
             | Self::SessionStarted { task, .. }
             | Self::ConnectorsChanged { task, .. }
+            | Self::EnsemblrProjectsSet { task, .. }
             | Self::Archived { task }
             | Self::Unarchived { task }
             | Self::Deleted { task }

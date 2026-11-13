@@ -2,7 +2,7 @@
 //! the table's row, the [`Audience`] and, at dispatch, the [`Moment`] into
 //! one [`Verdict`], and `listed` cuts `tools/list` from the same answer, so
 //! the list and the refusal can't disagree. The order is the plan's: a
-//! retired origin, the Bridge token's five ops (ADR 0124 and ADR 0126), the retired
+//! retired origin, the Bridge token's six ops (ADR 0124 and ADR 0126), the retired
 //! op, the Concierge-only and withheld sets, role and depth, the chat tab,
 //! delegation, the flags, a review's review, the Concierge's peer refusal;
 //! then Plan Mode
@@ -132,6 +132,7 @@ pub fn audience(origin: &Origin) -> Audience {
         },
         review: session && origin.lineage.spawn == Some(SpawnKind::Review),
         retired: false,
+        concierge_tree: false,
     }
 }
 
@@ -174,7 +175,7 @@ const WITHHELD: [Rule; 8] = [
     (
         Withheld::BRIDGE,
         |audience| audience.kind != AudienceKind::Bridge,
-        "{tool} is the Concierge Bridge's alone: only the token in Ensemblr's control file may \
+        "{tool} is the Ensemblr Bridge's alone: only the token in Ensemblr's control file may \
          call it. Use the tools you were given instead.",
     ),
     (
@@ -220,6 +221,12 @@ const WITHHELD: [Rule; 8] = [
     ),
 ];
 
+/// A sub-agent in a tree a Concierge Task started may write to that Task
+/// too: `message_concierge`'s `SUB` doesn't hold it back.
+fn reports_up(audience: Audience, op: Op, set: Withheld) -> bool {
+    op == Op::MessageConcierge && set == Withheld::SUB && audience.concierge_tree
+}
+
 /// The static refusal of `op` for `audience`, if it is withheld from it.
 fn withheld(audience: Audience, op: Op, spelling: Spelling) -> Option<Envelope> {
     let refusal = if audience.retired && !matches!(op, Op::GetSessionBrief | Op::CheckPlanModeTool)
@@ -229,14 +236,13 @@ fn withheld(audience: Audience, op: Op, spelling: Spelling) -> Option<Envelope> 
             .to_owned()
     } else if audience.kind == AudienceKind::Bridge && !op.def().withheld.has(Withheld::BRIDGE) {
         format!(
-            "{} isn't open to the Concierge Bridge's token, which takes only the Bridge's five \
+            "{} isn't open to the Ensemblr Bridge's token, which takes only the Bridge's six \
              ops. Mint a Concierge Task token and call it with that.",
             named(op, spelling)
         )
-    } else if let Some((_, _, refusal)) = WITHHELD
-        .iter()
-        .find(|(set, holds, _)| op.def().withheld.has(*set) && holds(&audience))
-    {
+    } else if let Some((_, _, refusal)) = WITHHELD.iter().find(|(set, holds, _)| {
+        op.def().withheld.has(*set) && holds(&audience) && !reports_up(audience, op, *set)
+    }) {
         refusal.replace("{tool}", &named(op, spelling))
     } else if op == Op::StartReview && audience.review {
         "A review may not open a review. Finish this one and report what you found.".to_owned()
@@ -262,6 +268,7 @@ mod tests {
         delegation: Delegation::Ensemblr,
         review: false,
         retired: false,
+        concierge_tree: false,
     };
 
     const fn moment(plan: bool, afk: bool, mode: PermissionMode) -> Moment {
@@ -273,6 +280,24 @@ mod tests {
             Verdict::Refuse(envelope) => Some(envelope.code),
             _ => None,
         }
+    }
+
+    #[test]
+    fn a_sub_agent_of_a_concierge_tree_may_write_to_its_task_alone() {
+        let manager = Audience {
+            kind: AudienceKind::Manager,
+            ..ROOT
+        };
+        let none = OpFacts::default();
+        let refused = decide(&manager, None, Op::MessageConcierge, &none);
+        assert_eq!(code(&refused), Some(Code::DeniedScope));
+        let reporting = Audience {
+            concierge_tree: true,
+            ..manager
+        };
+        assert!(listed(&reporting, Op::MessageConcierge));
+        let other = decide(&reporting, None, Op::SetBranchName, &none);
+        assert_eq!(code(&other), Some(Code::DeniedScope), "only its message");
     }
 
     #[test]

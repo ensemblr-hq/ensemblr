@@ -231,6 +231,7 @@ fn project(n: u8, account: AccountChoice) -> ProjectInfo {
         conflicts: Vec::new(),
         places: Vec::new(),
         account,
+        ensemblr_projects: Vec::new(),
     }
 }
 
@@ -260,6 +261,7 @@ fn task(n: u8, project: Option<&ProjectInfo>, account: AccountChoice) -> TaskInf
         places: Vec::new(),
         account,
         can_change_account: false,
+        ensemblr_projects: Vec::new(),
     }
 }
 

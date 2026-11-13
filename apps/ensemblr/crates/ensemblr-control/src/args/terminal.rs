@@ -42,12 +42,19 @@ pub struct StartTerminal {
     /// Stop the one already running and start it again (with `setup` or
     /// `run` only).
     pub restart: Option<bool>,
+    /// The Workspace to act in. The Concierge, which has none of its own,
+    /// names one; every other caller acts in its own and leaves it out.
+    pub workspace_id: Option<String>,
 }
 
 /// `ensemblr_list_run_scripts`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ListRunScripts {}
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ListRunScripts {
+    /// The Workspace to act in. The Concierge, which has none of its own,
+    /// names one; every other caller acts in its own and leaves it out.
+    pub workspace_id: Option<String>,
+}
 
 /// `ensemblr_stop_terminal`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -59,6 +66,9 @@ pub struct StopTerminal {
     pub kind: Option<ScriptKind>,
     /// Also close its dock tab.
     pub close: Option<bool>,
+    /// The Workspace to act in. The Concierge, which has none of its own,
+    /// names one; every other caller acts in its own and leaves it out.
+    pub workspace_id: Option<String>,
 }
 
 /// `ensemblr_write_terminal`.

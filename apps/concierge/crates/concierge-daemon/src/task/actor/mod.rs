@@ -196,6 +196,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         held_remote: Vec::new(),
         held_bridge: VecDeque::new(),
         bridge_release_due: false,
+        ensemblr_roots: shared.ensemblr.read_only_roots(&shared.ensemblr.link()),
         ensemblr_link: shared.ensemblr.subscribe(),
         ensemblr: None,
         held_retry: None,
@@ -491,6 +492,8 @@ struct Actor {
     bridge_release_due: bool,
     /// Ensemblr's link: a change may leave the running Harness out of date.
     ensemblr_link: watch::Receiver<Link>,
+    /// Protected roots last applied, even when the Connector is off.
+    ensemblr_roots: Vec<PathBuf>,
     /// The token of the running Harness's Ensemblr server. Dropped once
     /// that Harness has stopped, which releases it.
     ensemblr: Option<Box<Attached>>,
@@ -623,7 +626,7 @@ impl Actor {
                     self.mcp_status_answered(status).await;
                 }
                 Ok(()) = self.offered.changed() => self.offered_changed(),
-                Ok(()) = self.ensemblr_link.changed() => self.ensemblr_changed(),
+                Ok(()) = self.ensemblr_link.changed() => self.ensemblr_changed().await,
                 signal = next_signal(&mut self.session) => match signal {
                     Signal::Started(started) => self.started(*started).await,
                     Signal::Event(event) => match *event {
@@ -708,6 +711,7 @@ impl Actor {
             | Command::SetAccessLevel { .. }
             | Command::SetGrant { .. }
             | Command::SetConnectors { .. }
+            | Command::SetEnsemblrProjects { .. }
             | Command::AttachFolder { .. }
             | Command::SetFolderMode { .. }
             | Command::DetachFolder { .. }) => self.change_setting(setting).await,
@@ -719,8 +723,11 @@ impl Actor {
             Command::ComputerUseStopped { notice, reply } => {
                 let _gone = reply.send(self.computer_use_stopped(notice).await);
             }
-            Command::ProjectChanged { project } => self.project_changed(project),
-            change @ Command::ProjectFolderModeChanged { .. } => self.project_mode(change).await,
+            project @ (Command::ProjectChanged { .. }
+            | Command::ProjectFolderModeChanged { .. }
+            | Command::ProjectEnsemblrProjectsChanged { .. }) => {
+                self.handle_project(project).await;
+            }
             Command::MapFolder {
                 candidates,
                 path,
@@ -741,6 +748,22 @@ impl Actor {
             }
             Command::Remote { .. } | Command::Delete { .. } | Command::Stop { .. } => {
                 tracing::error!("an ending Task command reached the continuing dispatcher");
+            }
+        }
+    }
+
+    /// Carries out a change to the Task's Project.
+    async fn handle_project(&mut self, command: Command) {
+        match command {
+            Command::ProjectChanged { project } => self.project_changed(project),
+            change @ Command::ProjectFolderModeChanged { .. } => self.project_mode(change).await,
+            Command::ProjectEnsemblrProjectsChanged {
+                project,
+                before,
+                after,
+            } => self.project_links_changed(project, &before, &after).await,
+            other => {
+                tracing::error!(task = %self.task.id(), command = ?other, "not a command about the Project; ignored");
             }
         }
     }
@@ -795,6 +818,9 @@ impl Actor {
                 reply,
             } => {
                 let _gone = reply.send(self.set_connectors(replace, &changes).await);
+            }
+            Command::SetEnsemblrProjects { projects, reply } => {
+                let _gone = reply.send(self.set_ensemblr_projects(projects).await);
             }
             Command::AttachFolder {
                 folder,

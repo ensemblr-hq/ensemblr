@@ -422,6 +422,7 @@ impl Actor {
             status: self.status.clone(),
             created: self.created,
             last_activity: self.last_activity,
+            ensemblr_projects: crate::ensemblr::link_infos(self.task.own_ensemblr_projects()),
         }
     }
 

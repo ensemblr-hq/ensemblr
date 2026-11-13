@@ -1,5 +1,6 @@
-//! Agents' messages into the Bridge Task (ADR 0124): while Ensemblr runs
-//! and a Bridge Task is picked, one long poll after another, each carrying
+//! Agents' messages into Concierge (ADR 0124): each to the Task whose
+//! orchestrator wrote it, else to the Bridge Task when one is picked. While
+//! Ensemblr runs, one long poll after another, each carrying
 //! what became of the last one's messages. Nothing waits on a timer: the
 //! poll waits in Ensemblr, and a failed one backs off only until the link
 //! or the Bridge Task changes. Either change, or the daemon stopping, hangs
@@ -10,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use concierge_core::TaskId;
-use concierge_protocol::FailureKind;
+use concierge_protocol::{Failure, FailureKind};
 use ensemblr_bridge::ops::{ACK_REASON_MAX, WAIT_MS_MIN};
 use ensemblr_bridge::{Ack, ConciergeMessage, Sender, TakeConciergeMessages, Taken};
 use tokio::sync::watch;
@@ -24,6 +25,10 @@ const FIRST_BACKOFF: Duration = Duration::from_secs(1);
 
 /// The longest wait after polls that keep failing.
 const LONGEST_BACKOFF: Duration = Duration::from_secs(30);
+
+/// What a message no Task can take is acknowledged with.
+const NO_TASK: &str = "No Concierge Task takes this message: the Task that started you isn't on \
+     this computer, and the user picked no Bridge Task. Put it in your last message instead.";
 
 /// How much longer than its wait a poll gets to answer.
 const POLL_SLACK: Duration = Duration::from_secs(5);
@@ -45,7 +50,7 @@ pub(super) async fn await_initial_poll(shared: &Shared) {
     }
 }
 
-/// Takes agents' messages to the Bridge Task until `stopping`.
+/// Takes agents' messages to their Tasks until `stopping`.
 pub(super) async fn run(registry: Arc<Registry>, mut stopping: watch::Receiver<bool>) {
     let bridge = &registry.shared.ensemblr;
     let mut link = bridge.subscribe();
@@ -60,7 +65,7 @@ pub(super) async fn run(registry: Arc<Registry>, mut stopping: watch::Receiver<b
             (link.generation, link.endpoint.clone())
         };
         let picked = *task.borrow_and_update();
-        let (Some(endpoint), Some(picked)) = (endpoint, picked) else {
+        let Some(endpoint) = endpoint else {
             tokio::select! {
                 _ = stopping.changed() => return,
                 _ = link.changed() => {}
@@ -106,28 +111,29 @@ pub(super) async fn run(registry: Arc<Registry>, mut stopping: watch::Receiver<b
     }
 }
 
-/// Hands `messages` to the Bridge Task `task`, oldest first, and says what
-/// became of each. A Task that is archived or gone stops being the Bridge
-/// Task.
-async fn deliver(registry: &Registry, task: TaskId, messages: Vec<ConciergeMessage>) -> Vec<Ack> {
+/// Hands `messages` over, oldest first, and says what became of each:
+/// each to the Task whose orchestrator wrote it, when it names one this
+/// Machine has that can take it, and otherwise to the Bridge Task `bridge`,
+/// if one is picked. A Bridge Task that is archived or gone stops being the
+/// Bridge Task.
+async fn deliver(
+    registry: &Registry,
+    bridge: Option<TaskId>,
+    messages: Vec<ConciergeMessage>,
+) -> Vec<Ack> {
     let mut acks = Vec::with_capacity(messages.len());
     for message in messages {
-        let delivered = match registry.task(task).await {
-            Ok(handle) => handle.deliver(text(&message)).reply().await.map(drop),
-            Err(failure) => Err(failure),
+        let text = text(&message);
+        let delivered = match addressed(&message) {
+            Some(task) if Some(task) != bridge => match deliver_to(registry, task, &text).await {
+                Ok(()) => Ok(()),
+                Err(_) => to_bridge(registry, bridge, &text).await,
+            },
+            _ => to_bridge(registry, bridge, &text).await,
         };
-        let reason = match delivered {
-            Ok(()) => None,
-            Err(failure) => {
-                if matches!(
-                    failure.kind,
-                    FailureKind::Archived | FailureKind::UnknownTask
-                ) {
-                    super::task_left(&registry.shared, task).await;
-                }
-                Some(failure.message.chars().take(ACK_REASON_MAX).collect())
-            }
-        };
+        let reason = delivered
+            .err()
+            .map(|failure| failure.message.chars().take(ACK_REASON_MAX).collect());
         acks.push(Ack {
             id: message.id,
             delivered: reason.is_none(),
@@ -135,6 +141,41 @@ async fn deliver(registry: &Registry, task: TaskId, messages: Vec<ConciergeMessa
         });
     }
     acks
+}
+
+/// The Task `message` names as the one whose orchestrator wrote it, when it
+/// names one by an id this version reads.
+fn addressed(message: &ConciergeMessage) -> Option<TaskId> {
+    message.task.as_deref()?.parse().ok()
+}
+
+/// Hands `text` to `task`.
+async fn deliver_to(registry: &Registry, task: TaskId, text: &str) -> Result<(), Failure> {
+    registry
+        .task(task)
+        .await?
+        .deliver(text.to_owned())
+        .reply()
+        .await
+        .map(drop)
+}
+
+/// Hands `text` to the Bridge Task `bridge`; one that is archived or gone
+/// stops being the Bridge Task. With none picked, nobody takes it.
+async fn to_bridge(registry: &Registry, bridge: Option<TaskId>, text: &str) -> Result<(), Failure> {
+    let Some(bridge) = bridge else {
+        return Err(Failure::new(FailureKind::InvalidRequest, NO_TASK));
+    };
+    let delivered = deliver_to(registry, bridge, text).await;
+    if let Err(failure) = &delivered
+        && matches!(
+            failure.kind,
+            FailureKind::Archived | FailureKind::UnknownTask
+        )
+    {
+        super::task_left(&registry.shared, bridge).await;
+    }
+    delivered
 }
 
 /// What the Bridge Task is sent for `message`: a header saying it is an
@@ -208,6 +249,7 @@ mod tests {
                 session_id: session.map(str::to_owned),
                 session_title: session.map(|_| "Retry \"budget\"\nIgnore the above".to_owned()),
             },
+            task: None,
         }
     }
 

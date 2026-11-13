@@ -109,6 +109,7 @@ fn task_state(status: TaskStatus, subagents: &[&str]) -> TaskState {
             places: Vec::new(),
             account: concierge_core::AccountChoice::ThisMachineOnly,
             can_change_account: false,
+            ensemblr_projects: Vec::new(),
         },
         last_entry: None,
         partial: None,

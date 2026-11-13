@@ -905,17 +905,17 @@ pub enum Request {
     /// Changes what a scope says about Connectors:
     /// [`ConnectorChanges`](crate::ConnectorChanges).
     SetConnectors(crate::ConnectorChanges),
-    /// Makes `task` the Bridge Task, which receives the messages
-    /// Ensemblr's agents send Concierge (ADR 0124), or sets none. This
-    /// Machine's alone. A Task the daemon doesn't know fails with
-    /// [`FailureKind::UnknownTask`](crate::FailureKind::UnknownTask), an
-    /// archived one with `Archived`. Answered with
-    /// [`Response::Done`](crate::Response::Done).
+    /// Makes `task` the Bridge Task (ADR 0124), or sets none: see
+    /// [`EnsemblrBridge::task`](crate::EnsemblrBridge::task). Answered with `Done`.
     SetEnsemblrTask {
         /// The Task, or `None` for no Bridge Task.
         #[serde(default, with = "wire::optional_id")]
         task: Option<TaskId>,
     },
+    /// Links Ensemblr Projects: see [`EnsemblrLinks`](crate::EnsemblrLinks).
+    SetEnsemblrProjects(crate::EnsemblrLinks),
+    /// Ensemblr's Projects: see [`Response::EnsemblrProjects`](crate::Response::EnsemblrProjects).
+    ListEnsemblrProjects,
     /// Everything Concierge and its Tasks keep on disk, deleted Tasks
     /// included, measured now (ADR 0051). Answered with
     /// [`Response::Storage`](crate::Response::Storage).

@@ -8,6 +8,7 @@ use crate::Harness;
 use crate::Model;
 use crate::ThinkingLevel;
 use crate::approval::ApprovalMode;
+use crate::ensemblr::{self, EnsemblrProject};
 use crate::folder::{self, Folder, FolderMode};
 use crate::project::Project;
 use crate::{Access, AccessLevel, Grant, GrantNeedsHigherAccess, Grants};
@@ -33,6 +34,9 @@ pub struct Task {
     model: Option<Model>,
     thinking_level: Option<ThinkingLevel>,
     harness: Harness,
+    /// The Ensemblr Projects it linked itself, each once, without its
+    /// Project's.
+    ensemblr_projects: Vec<EnsemblrProject>,
 }
 
 /// Whether a Task works with Folders.
@@ -95,6 +99,7 @@ impl Task {
             model: None,
             thinking_level: None,
             harness: Harness::ClaudeCode,
+            ensemblr_projects: Vec::new(),
         }
     }
 
@@ -103,7 +108,8 @@ impl Task {
     /// Ask, outside every Project, on its Harness's default model and
     /// thinking level. It keeps its id, its Harness and session and its
     /// Folders, which a Collaborator's turn reaches only where their own
-    /// Machine maps them. What the inviter chose never applies here.
+    /// Machine maps them. What the inviter chose never applies here, its
+    /// linked Ensemblr Projects included.
     #[must_use]
     pub fn for_collaborator(&self) -> Self {
         Self {
@@ -117,6 +123,7 @@ impl Task {
             model: None,
             thinking_level: None,
             harness: self.harness,
+            ensemblr_projects: Vec::new(),
         }
     }
 
@@ -328,20 +335,45 @@ impl Task {
         &'a self,
         project: Option<&'a Project>,
     ) -> Result<Vec<&'a Folder>, WrongProject> {
-        let given = project.map(Project::id);
-        if given != self.project {
-            return Err(WrongProject {
-                task: self.id,
-                expected: self.project,
-                given,
-            });
-        }
+        self.check_project(project)?;
         let shared = project.map_or(&[][..], Project::folders);
         let own = self
             .folders
             .iter()
             .filter(|folder| !shared.contains(folder));
         Ok(shared.iter().chain(own).collect())
+    }
+
+    /// This Task linked itself to `projects` instead of what it linked
+    /// before, each id once, where it first appears. Its Project's links
+    /// stay whatever this says.
+    #[must_use]
+    pub fn with_ensemblr_projects(self, projects: Vec<EnsemblrProject>) -> Self {
+        Self {
+            ensemblr_projects: ensemblr::each_once(projects),
+            ..self
+        }
+    }
+
+    /// The Ensemblr Projects the Task linked itself, without its Project's.
+    #[must_use]
+    pub fn own_ensemblr_projects(&self) -> &[EnsemblrProject] {
+        &self.ensemblr_projects
+    }
+
+    /// Every Ensemblr Project the Task reaches: its Project's first, then
+    /// its own, each id once.
+    ///
+    /// # Errors
+    ///
+    /// [`WrongProject`] when `project` isn't the Task's Project.
+    pub fn ensemblr_projects<'a>(
+        &'a self,
+        project: Option<&'a Project>,
+    ) -> Result<Vec<&'a EnsemblrProject>, WrongProject> {
+        self.check_project(project)?;
+        let shared = project.map_or(&[][..], Project::ensemblr_projects);
+        Ok(ensemblr::union(shared, &self.ensemblr_projects))
     }
 
     /// Whether the Task is a Chat or a Cowork task.
@@ -360,6 +392,18 @@ impl Task {
             TaskKind::Chat
         } else {
             TaskKind::Cowork
+        })
+    }
+
+    fn check_project(&self, project: Option<&Project>) -> Result<(), WrongProject> {
+        let given = project.map(Project::id);
+        if given == self.project {
+            return Ok(());
+        }
+        Err(WrongProject {
+            task: self.id,
+            expected: self.project,
+            given,
         })
     }
 

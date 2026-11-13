@@ -1,11 +1,11 @@
-//! The arguments of the Concierge Bridge's five ops (phase 13, Builder A;
+//! The arguments of the Ensemblr Bridge's six ops (phase 13, Builder A;
 //! ADR 0124, amended by ADR 0126). The structs are `ensemblr_bridge`'s, so Ensemblr parses
 //! exactly what Concierge sends, and [`Args::check`] calls their own
 //! checks.
 
 pub use ensemblr_bridge::ops::{
-    ApproveConciergeSettings, MintConciergeToken, ReleaseConciergeToken, RenewConciergeToken,
-    TakeConciergeMessages,
+    ApproveConciergeSettings, ListConciergeProjects, MintConciergeToken, ReleaseConciergeToken,
+    RenewConciergeToken, TakeConciergeMessages,
 };
 
 use super::invalid;
@@ -24,6 +24,8 @@ pub enum Args {
     ApproveConciergeSettings(ApproveConciergeSettings),
     /// `renewConciergeToken`.
     RenewConciergeToken(RenewConciergeToken),
+    /// `listConciergeProjects`.
+    ListConciergeProjects(ListConciergeProjects),
 }
 
 impl Args {
@@ -40,6 +42,7 @@ impl Args {
             Self::TakeConciergeMessages(args) => args.check(),
             Self::ApproveConciergeSettings(args) => args.check(),
             Self::RenewConciergeToken(args) => args.check(),
+            Self::ListConciergeProjects(_) => Ok(()),
         };
         checked.map_err(invalid)
     }
@@ -61,15 +64,33 @@ mod tests {
     fn the_bridges_arguments_are_the_wires_and_strict() {
         let minted = parse(
             Op::MintConciergeToken,
-            json!({"task": "t-1", "title": "Plan"}),
+            json!({"task": "t-1", "title": "Plan", "projects": ["p-1"]}),
         );
         assert!(matches!(minted, Ok(OpArgs::Bridge(_))), "{minted:?}");
         assert_eq!(
-            refused(Op::MintConciergeToken, json!({"task": "t 1", "title": "x"})),
+            refused(
+                Op::MintConciergeToken,
+                json!({"task": "t-1", "title": "Plan", "projects": []})
+            ),
+            Some(Code::InvalidArgs)
+        );
+        assert!(parse(Op::ListConciergeProjects, json!({})).is_ok());
+        assert_eq!(
+            refused(Op::ListConciergeProjects, json!({"all": true})),
             Some(Code::InvalidArgs)
         );
         assert_eq!(
-            refused(Op::MintConciergeToken, json!({"task": "t", "title": " x"})),
+            refused(
+                Op::MintConciergeToken,
+                json!({"task": "t 1", "title": "x", "projects": ["p"]})
+            ),
+            Some(Code::InvalidArgs)
+        );
+        assert_eq!(
+            refused(
+                Op::MintConciergeToken,
+                json!({"task": "t", "title": " x", "projects": ["p"]})
+            ),
             Some(Code::InvalidArgs)
         );
         assert_eq!(

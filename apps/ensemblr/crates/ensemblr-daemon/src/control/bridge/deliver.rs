@@ -1,6 +1,7 @@
 //! `message_concierge` (ADR 0124): an agent's message to the Concierge
 //! daemon, posted to the mailbox with its sender read from its token's
-//! origin, never from its arguments. With nobody listening the call is
+//! origin, never from its arguments, and with the Concierge Task that
+//! started its tree, if one did. With nobody listening the call is
 //! `not-found` and keeps nothing; otherwise it answers once Concierge
 //! acknowledges the message, or fails after the wait for that runs out.
 //! The guardrails (10 a Session, 3 a minute) are the dispatcher's: a
@@ -45,7 +46,12 @@ pub(crate) async fn message_concierge(
         .control
         .bridge
         .mailbox
-        .deliver(word(args.reason).to_owned(), args.message, sender)
+        .deliver(
+            super::task_of(shared, origin).map(|by| by.task),
+            word(args.reason).to_owned(),
+            args.message,
+            sender,
+        )
         .await;
     match posted {
         Ok(Outcome::Delivered) => Ok(json!({ "status": "delivered" })),

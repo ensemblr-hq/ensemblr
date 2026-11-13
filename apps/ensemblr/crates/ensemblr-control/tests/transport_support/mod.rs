@@ -79,6 +79,7 @@ impl Dispatch for Shared {
             delegation: Delegation::Ensemblr,
             review: false,
             retired: false,
+            concierge_tree: false,
         }
     }
 

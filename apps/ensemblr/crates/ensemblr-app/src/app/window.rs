@@ -153,13 +153,6 @@ mod tests {
         assert_eq!(app_id(release), "dev.soldunov.ensemblr");
         assert_eq!(
             app_id(Product {
-                channel: Channel::Canary,
-                ..release
-            }),
-            "dev.soldunov.ensemblr-canary"
-        );
-        assert_eq!(
-            app_id(Product {
                 channel: Channel::Dev,
                 ..release
             }),

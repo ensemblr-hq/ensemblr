@@ -141,15 +141,19 @@ An MCP server Claude Code would load in a Task: one claude.ai provides, one a pl
 _Avoid_: MCP server (in the UI), Integration, Plugin, Extension, Tool
 
 **Ensemblr Connector**:
-Concierge's Connector to Ensemblr's control layer on the same Machine, through the Concierge Bridge. It is Off unless a setting names it, and it works at every Access level, so a Task that has it can have Ensemblr's agents change the user's repositories (ADR 0124).
+Concierge's Connector to Release Ensemblr on the same Machine, through the Ensemblr Bridge. It is Off unless a setting names it and works at every Access level. A Task needs it on and at least one Linked Ensemblr Project to drive Ensemblr (ADR 0180).
 _Avoid_: Ensemblr integration, Ensemblr plugin
 
-**Concierge Bridge**:
-How the Concierge app takes the role of 0.2's built-in Concierge: its daemon reads Ensemblr's control file on the same Machine, and each Concierge Task with the Ensemblr Connector on drives Ensemblr through the Control layer as the Concierge Origin (ADR 0112).
-_Avoid_: Concierge integration, Built-in Concierge
+**Ensemblr Bridge**:
+How the Concierge app supervises repository work in Release Ensemblr on the same Machine. A Concierge Task with the Ensemblr Connector on drives only its Linked Ensemblr Projects through the Control layer, and delegates changes in Ensemblr's root to Ensemblr's agents (ADR 0180).
+_Avoid_: Concierge Bridge, Concierge integration, Built-in Concierge
+
+**Linked Ensemblr Project**:
+An Ensemblr Project the user links to a Concierge Project or Task so the Task can drive it through the Ensemblr Bridge. A Task reaches the union of its Project's links and its own; an Automation's Runs take their Project's links.
+_Avoid_: Connected repository, Allowed Project
 
 **Bridge Task**:
-The Task the user picked in the Ensemblr Connector's settings to receive the messages Ensemblr's agents send Concierge. A message waits while the Task is working.
+The Task the user picks in the Ensemblr Connector's settings to receive messages from Ensemblr's agents when no initiating Concierge Task is known. A message waits while the Task is working.
 _Avoid_: Inbox, Concierge conversation
 
 **Allowed**:

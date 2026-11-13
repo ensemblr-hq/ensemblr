@@ -2,7 +2,10 @@
 //! every argument's name and whether it is required, as the reference in
 //! 0.2's `agent-control.md` lists them, transcribed by hand into
 //! `fixtures/tools-0.2.json`. Any difference fails, either way round, but
-//! for the Concierge Bridge's five ops, which are phase 13's (ADRs 0124 and 0126).
+//! for the Ensemblr Bridge's six ops, which are phase 13's (ADRs 0124 and 0126),
+//! and the `workspaceId` phase 13's linked Projects added to the six tools
+//! they opened to the Concierge, which has no Workspace of its own
+//! (`ADDED`).
 //! ADR 0141 removed three of 0.2's tools, `launch_harness` and the
 //! architecture diagram's two, and their rows went from the fixture with them.
 
@@ -56,10 +59,26 @@ fn arguments(op: Op) -> BTreeMap<String, bool> {
         .unwrap_or_default()
 }
 
+/// The arguments Ensemblr added to 0.2's tools: each optional, so 0.2's
+/// calls still parse.
+const ADDED: [(&str, &str); 6] = [
+    ("ensemblr_start_terminal", "workspaceId"),
+    ("ensemblr_list_run_scripts", "workspaceId"),
+    ("ensemblr_stop_terminal", "workspaceId"),
+    ("ensemblr_merge_pull_request", "workspaceId"),
+    ("ensemblr_set_branch_name", "workspaceId"),
+    ("ensemblr_start_review", "workspaceId"),
+];
+
 fn expected(row: &Row) -> BTreeMap<String, bool> {
+    let added = ADDED
+        .iter()
+        .filter(|(tool, _)| *tool == row.name)
+        .map(|(_, arg)| ((*arg).to_owned(), false));
     row.args
         .iter()
         .map(|arg| (arg.name.clone(), arg.required))
+        .chain(added)
         .collect()
 }
 
@@ -82,13 +101,13 @@ fn every_tool_and_argument_matches_ensemblr_0_2() {
     }
     seen.sort();
     seen.dedup();
-    // The Concierge Bridge's five ops are phase 13's, not 0.2's.
+    // The Ensemblr Bridge's six ops are phase 13's, not 0.2's.
     let ours: Vec<Op> = Op::ALL
         .into_iter()
         .filter(|op| !op.def().withheld.has(Withheld::BRIDGE))
         .collect();
     assert_eq!(seen, ours, "the table has ops the fixture lacks");
-    assert_eq!(Op::ALL.len() - ours.len(), 5);
+    assert_eq!(Op::ALL.len() - ours.len(), 6);
     assert_eq!(fixture.tools.len(), 51);
     assert_eq!(fixture.invoke.len(), 5);
 }

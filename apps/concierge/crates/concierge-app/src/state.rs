@@ -16,6 +16,7 @@ pub(crate) mod connectors;
 pub(crate) mod defaults;
 pub(crate) mod diagnostics;
 pub(crate) mod dictation;
+pub(crate) mod ensemblr_links;
 #[cfg(test)]
 pub(crate) mod fake_daemon;
 pub(crate) mod folder_chooser;

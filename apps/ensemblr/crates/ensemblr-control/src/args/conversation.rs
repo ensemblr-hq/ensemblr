@@ -180,6 +180,9 @@ pub struct SetBranchName {
     pub name: String,
     /// The user asked for this name, so it replaces one already set.
     pub user_requested: Option<bool>,
+    /// The Workspace to act in. The Concierge, which has none of its own,
+    /// names one; every other caller acts in its own and leaves it out.
+    pub workspace_id: Option<String>,
 }
 
 /// `ensemblr_set_summary`.
@@ -228,6 +231,9 @@ pub struct ReadConversation {
 pub struct StartReview {
     /// The review tab's title.
     pub title: Option<String>,
+    /// The Workspace to act in. The Concierge, which has none of its own,
+    /// names one; every other caller acts in its own and leaves it out.
+    pub workspace_id: Option<String>,
 }
 
 /// One option of a question.

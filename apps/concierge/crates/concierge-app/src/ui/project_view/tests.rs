@@ -28,6 +28,7 @@ fn taxes(name: &str) -> ProjectInfo {
         places: Vec::new(),
         conflicts: Vec::new(),
         account: concierge_core::AccountChoice::ThisMachineOnly,
+        ensemblr_projects: Vec::new(),
     }
 }
 

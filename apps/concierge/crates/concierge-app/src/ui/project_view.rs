@@ -6,6 +6,7 @@
 //! sections, groups and rows Settings uses (ADR 0072).
 
 mod automations;
+mod ensemblr;
 mod folders;
 mod header;
 mod instructions;
@@ -31,6 +32,7 @@ use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use crate::model::projects::screen::ProjectTab;
 use crate::state::app::AppState;
+use crate::state::ensemblr_links::{EnsemblrLinksModel, Owner};
 use crate::state::project::ProjectModel;
 use crate::ui::automation_view::{FORM_WIDTH, INSET};
 use crate::ui::connectors::{ConnectorList, Place};
@@ -90,6 +92,8 @@ pub(crate) struct ProjectView {
     name: Entity<InputState>,
     /// The Connectors every Task in the Project gets.
     connectors: Entity<ConnectorList>,
+    /// The Ensemblr Projects every Task in the Project reaches.
+    ensemblr_links: Entity<EnsemblrLinksModel>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -115,7 +119,10 @@ impl ProjectView {
         });
         let listed = model.read(cx).connectors().clone();
         let connectors = cx.new(|cx| ConnectorList::new(listed, Place::Project, cx));
+        let ensemblr_links =
+            cx.new(|cx| EnsemblrLinksModel::new(app.clone(), Owner::Project(project), cx));
         let subscriptions = vec![
+            cx.observe(&ensemblr_links, |_, _, cx| cx.notify()),
             // A rename from the sidebar or another client shows here, unless
             // the user is typing a name of their own.
             cx.observe_in(&app, window, |this, _, window, cx| {
@@ -140,6 +147,7 @@ impl ProjectView {
             tab,
             name,
             connectors,
+            ensemblr_links,
             _subscriptions: subscriptions,
         }
     }
@@ -158,6 +166,12 @@ impl ProjectView {
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn model(&self) -> &Entity<ProjectModel> {
         &self.model
+    }
+
+    /// The Ensemblr Projects the Project links.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) const fn ensemblr_links(&self) -> &Entity<EnsemblrLinksModel> {
+        &self.ensemblr_links
     }
 
     /// The tab that shows.
@@ -287,7 +301,7 @@ impl ProjectView {
             }
             ProjectTab::Memory => Self::column("project-memory", vec![self.memory_section(cx)]),
             ProjectTab::Connectors => {
-                Self::column("project-connectors", vec![self.connectors_section(cx)])
+                Self::column("project-connectors", self.connectors_sections(cx))
             }
         }
     }
