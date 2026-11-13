@@ -1,4 +1,4 @@
-//! Which archived Workspaces History has ticked for Delete N…: plain data,
+//! Which archived Workspaces History has ticked for Delete N: plain data,
 //! kept by id, so a tick holds while the rows around it change. Only a
 //! row that can be ticked counts: one being restored or deleted can't.
 

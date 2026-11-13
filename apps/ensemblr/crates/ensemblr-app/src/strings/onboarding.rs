@@ -63,9 +63,9 @@ pub(crate) const fn start_line(start: Start) -> &'static str {
 /// Ready's primary for the start picked; `None` finishes without one.
 pub(crate) const fn perform(start: Option<Start>) -> &'static str {
     match start {
-        Some(Start::Github) => "Open a GitHub Project…",
-        Some(Start::Folder) => "Open a folder…",
-        Some(Start::New) => "Create a Project…",
+        Some(Start::Github) => "Open a GitHub Project",
+        Some(Start::Folder) => "Open a folder",
+        Some(Start::New) => "Create a Project",
         None => OPEN_ENSEMBLR,
     }
 }
@@ -162,7 +162,7 @@ pub(crate) const fn consequence(consequence: Consequence) -> &'static str {
     }
 }
 
-/// The folder prompt's button for Open a folder….
+/// The folder prompt's button for Open a folder.
 pub(crate) const OPEN_FOLDER_PROMPT: &str = "Open";
 
 /// Why onboarding can't connect Linear yet.

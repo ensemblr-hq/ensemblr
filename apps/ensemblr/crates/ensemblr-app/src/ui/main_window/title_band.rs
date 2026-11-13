@@ -262,7 +262,7 @@ fn command_button(
     command: CommandId,
     ctx: &Ctx,
 ) -> impl IntoElement {
-    let label = commands::label(command);
+    let label = commands::button_label(command);
     let (live, tooltip) = match command::availability(command, ctx) {
         Availability::Live => (true, SharedString::from(label)),
         Availability::Disabled(reason) => (false, shell::disabled(label, commands::reason(reason))),

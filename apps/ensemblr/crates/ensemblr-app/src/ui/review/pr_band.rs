@@ -411,7 +411,9 @@ fn archive_button(to: &Target<'_>, cx: &App) -> Button {
     let button = sized(Button::new("pr-archive"))
         .probe("pr-archive")
         .icon(Icon::default().path("icons/archive.svg"))
-        .label(crate::strings::commands::label(CommandId::ArchiveWorkspace))
+        .label(crate::strings::commands::button_label(
+            CommandId::ArchiveWorkspace,
+        ))
         .on_click(move |_, window, cx| {
             handlers::run(CommandId::ArchiveWorkspace, &app, workspace, window, cx);
         });

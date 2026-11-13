@@ -237,6 +237,39 @@ fn every_string_keeps_the_glossarys_capitals() {
     );
 }
 
+/// The words that end in "…" but are neither a menu item nor progress: a
+/// field's placeholder, and the review panel's cut.
+const ELLIPSIS_PLACEHOLDERS: [&str; 5] = [
+    "…",
+    "Something else…",
+    "A note for {}…",
+    "A note for the agent…",
+    "Write a reply…",
+];
+
+#[test]
+fn only_menu_items_and_progress_end_in_an_ellipsis() {
+    let menus = menu_labels();
+    let broken: Vec<String> = literals(&["strings"])
+        .into_iter()
+        .filter(|(_, text)| text.ends_with('…'))
+        .filter(|(_, text)| {
+            // Progress: "Loading…", "Asking GitHub…", "Moving to {machine}…".
+            let first = text.split_whitespace().next().unwrap_or_default();
+            !first.trim_end_matches('…').ends_with("ing")
+                && !menus.contains(&text.as_str())
+                && !ELLIPSIS_PLACEHOLDERS.contains(&text.as_str())
+        })
+        .map(|(at, text)| format!("{at}: {text}"))
+        .collect();
+    assert!(
+        broken.is_empty(),
+        "a button's label never ends in \"…\"; only a menu item, progress or a \
+         placeholder does:\n{}",
+        broken.join("\n")
+    );
+}
+
 /// Names that keep their own capitals in a sentence-case label: themes,
 /// other products and another product's feature.
 const NAMED: [&str; 8] = [

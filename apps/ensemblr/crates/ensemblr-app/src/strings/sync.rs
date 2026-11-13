@@ -363,7 +363,7 @@ pub(crate) fn remote_line(project: &str, lease: &str) -> String {
 pub(crate) const SYNC_NOW: &str = "Sync now";
 
 /// The popover's way to the Account sheet.
-pub(crate) const ACCOUNT: &str = "Account…";
+pub(crate) const ACCOUNT: &str = "Account";
 
 /// The Settings nav's row for the Account sheet.
 pub(crate) const NAV_ACCOUNT: &str = "Account";
@@ -455,7 +455,7 @@ pub(crate) const fn app(app: ensemblr_client::MachineApp) -> &'static str {
 }
 
 /// The signed-in sheet's sign-out button.
-pub(crate) const SIGN_OUT: &str = "Sign out…";
+pub(crate) const SIGN_OUT: &str = "Sign out";
 
 /// The sign-out confirmation's title.
 pub(crate) const SIGN_OUT_TITLE: &str = "Sign out of sync?";
@@ -507,7 +507,7 @@ pub(crate) const MAP_LINE: &str = "A Workspace moves here into a clone of its Pr
 pub(crate) const CLONE_HERE: &str = "Clone here";
 
 /// Its button that maps.
-pub(crate) const MAP_TO_FOLDER: &str = "Use a folder…";
+pub(crate) const MAP_TO_FOLDER: &str = "Use a folder";
 
 /// When there is nothing to map.
 pub(crate) const NOTHING_TO_MAP: &str = "Every Project another Machine opened is on this Machine.";

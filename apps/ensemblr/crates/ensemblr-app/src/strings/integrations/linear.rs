@@ -75,7 +75,7 @@ pub(crate) fn notice(notice: &IntegrationsNotice) -> String {
 
 pub(crate) const ISSUES: &str = "Issues";
 pub(crate) const RESET_FILTERS: &str = "Reset filters";
-pub(crate) const CONNECT: &str = "Connect Linear…";
+pub(crate) const CONNECT: &str = "Connect Linear";
 pub(crate) const DISCONNECT: &str = "Disconnect";
 /// The question before a Linear organization is disconnected.
 pub(crate) const DISCONNECT_TITLE: &str = "Disconnect this Linear organization?";

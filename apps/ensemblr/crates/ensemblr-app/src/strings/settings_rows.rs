@@ -306,7 +306,7 @@ pub(crate) const ROOT: &str = "Root folder";
 pub(crate) const ROOT_LINE: &str = "Where new Projects and Workspaces are kept.";
 
 /// The root row's button.
-pub(crate) const CHANGE: &str = "Change…";
+pub(crate) const CHANGE: &str = "Change";
 
 /// Why the root row is locked: this channel's environment variable sets
 /// it.
@@ -444,7 +444,7 @@ pub(crate) mod harnesses {
     /// Under it, with no override: true whether or not it was found.
     pub(crate) const FROM_PATH: &str = "Looked for on your PATH.";
     /// Its button.
-    pub(crate) const CHOOSE: &str = "Choose…";
+    pub(crate) const CHOOSE: &str = "Choose";
     /// The file picker's button.
     pub(crate) const CHOOSE_PROMPT: &str = "Use this program";
     /// Back to PATH's.
@@ -498,7 +498,7 @@ pub(crate) mod diagnostics {
     /// Copy diagnostics bundle.
     pub(crate) const COPY_BUNDLE: &str = "Copy diagnostics bundle";
     /// Compact store, first click.
-    pub(crate) const COMPACT: &str = "Compact store…";
+    pub(crate) const COMPACT: &str = "Compact store";
     /// Second click.
     pub(crate) const COMPACT_NOW: &str = "Compact now";
     /// The question before compacting.

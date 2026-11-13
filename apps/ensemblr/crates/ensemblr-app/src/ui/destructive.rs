@@ -30,6 +30,21 @@ pub(crate) fn ghost(button: Button, cx: &App) -> Button {
     )
 }
 
+/// `button`, the one destructive action of a bar: the trash icon and the
+/// label in the danger ink on the danger tint at rest, deeper under the
+/// pointer and pressed, so it reads as a button without the weight of a
+/// solid red one.
+pub(crate) fn tinted(button: Button, cx: &App) -> Button {
+    let tint = ensemblr_ui::state::danger_tint(cx);
+    button.icon(Icon::default().path(TRASH)).custom(
+        ButtonCustomVariant::new(cx)
+            .color(tint.hover)
+            .foreground(cx.theme().danger)
+            .hover(tint.pressed)
+            .active(tint.pressed),
+    )
+}
+
 /// `button`, a ghost action in a list where every row repeats it: in the
 /// text ink at rest, so a column of them doesn't read as a column of
 /// warnings, and on the danger tint under the pointer and pressed, so the
