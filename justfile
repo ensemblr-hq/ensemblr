@@ -37,8 +37,8 @@ boundaries:
     scripts/tests/check-crate-boundaries.sh
     scripts/check-crate-boundaries.sh
 
-# Shell-only contract for all three Ensemblr macOS channels and both artifact
-# architectures. It runs on Linux too, so CI catches packaging drift.
+# Shell-only contract for Ensemblr's two macOS channels, both artifact
+# architectures and its place in the release. It runs on Linux too, so CI catches packaging drift.
 ensemblr-macos-packaging-test:
     packaging/macos/tests/ensemblr.sh
 
@@ -149,8 +149,8 @@ dmg:
 notarize file:
     packaging/macos/notarize.sh "{{ file }}"
 
-# ENSEMBLR_BUILD_CHANNEL selects release, canary or dev. The default is
-# release. ARCH is native, arm64 or x64.
+# ENSEMBLR_BUILD_CHANNEL selects release or dev; dev is never released. The
+# default is release. ARCH is native, arm64 or x64.
 # Build and sign one Ensemblr app bundle.
 [macos]
 ensemblr-bundle arch="native":
@@ -588,17 +588,19 @@ mac-ui-capture:
 
 # --- Releases (ADR 0068) ----------------------------------------------------
 
-# Needs the Apple secrets, which Ensemblr's `release` run script takes from
-# Infisical, the Mac at CONCIERGE_MAC_HOST, and Docker. Only a pushed commit
-# with both `just check` statuses and an untagged version is published.
-# Build the AppImage and the notarized DMG and publish them as v<version>.
+# Releases Concierge and Ensemblr together at the workspace version: one tag,
+# one GitHub Release, one SHA256SUMS. Needs the Apple secrets, which
+# Ensemblr's `release` run script takes from Infisical, the Mac at
+# CONCIERGE_MAC_HOST, and Docker. Only a pushed commit with both `just check`
+# statuses and an untagged version is published.
+# Build Concierge's AppImage and both apps' notarized DMGs and publish them as v<version>.
 [linux]
 release:
     packaging/release.sh
 
-# Builds nothing: the secrets, the Mac's signing and notarization, and the
-# commit's signoffs.
-# Check that this commit could be released.
+# Builds nothing: the secrets, the Mac's signing and notarization, the Mac's
+# readiness to build both apps, and the commit's signoffs.
+# Check that this commit could be released, Concierge and Ensemblr both.
 [linux]
 release-check:
     packaging/release.sh --check

@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# The Mac half of `just release` (ADR 0068): builds the app, signs it with
-# the Developer ID, notarizes and staples it, then does the same for the DMG,
-# leaving target/macos/Concierge-<version>-<arch>.dmg. With --preflight it
-# only checks that it could: that the certificate signs and the notary
-# service takes the key.
+# The Mac half of `just release` (ADR 0068): builds both apps, Concierge and
+# Ensemblr's Release channel, signs each with the Developer ID, notarizes and
+# staples it, then does the same for its DMG, leaving
+# target/macos/Concierge-<version>-<arch>.dmg and
+# target/macos/Ensemblr-<version>-<arch>.dmg, both for this Mac's own
+# architecture. With --preflight it only checks that it could: that the
+# certificate signs, the notary service takes the key, and Ensemblr's Release
+# channel has what its build needs.
 #
 # packaging/release.sh runs it on the Mac over SSH and writes the secrets to
 # its standard input, one per line as `NAME BASE64-OF-VALUE`, so they stay
@@ -25,6 +28,9 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 here="$root/packaging/macos"
+# Ensemblr releases one channel, for the architecture Concierge's DMG gets;
+# dev builds are never released.
+export ENSEMBLR_BUILD_CHANNEL=release ENSEMBLR_MAC_ARCH=native
 # Removed on exit: the keychain and the key file.
 scratch=""
 keychain=""
@@ -141,6 +147,28 @@ preflight() {
         fail "the certificate belongs to team $team, not $APPLE_TEAM_ID"
     fi
     echo "release (macOS): the Developer ID of team $team signs"
+    codesign "${options[@]}" --entitlements "$here/ensemblr/app.entitlements" \
+        --sign "$APPLE_SIGNING_IDENTITY" "$probe" ||
+        fail "the Developer ID didn't sign with Ensemblr's entitlements"
+    ensemblr_preflight
+}
+
+# Ensemblr's Release channel resolves, and the Mac has the tools and the Rust
+# target its bundle needs, so a missing one fails before the build.
+ensemblr_preflight() {
+    local identity tool target
+    identity=$("$here/ensemblr/common.sh" describe) ||
+        fail "Ensemblr's Release channel doesn't resolve"
+    grep -qx 'app_id=dev.soldunov.ensemblr' <<<"$identity" ||
+        fail "Ensemblr would build another channel than Release"
+    for tool in cargo rustc plutil otool lipo hdiutil ditto; do
+        command -v "$tool" >/dev/null || fail "no $tool; Ensemblr's bundle needs it"
+    done
+    xcrun --find actool >/dev/null 2>&1 || fail "no actool; Ensemblr's icon needs a full Xcode"
+    target=$(sed -n 's/^rust_target=//p' <<<"$identity")
+    [ -d "$(rustc --print target-libdir --target "$target")" ] ||
+        fail "the pinned toolchain has no Rust target $target"
+    echo "release (macOS): Ensemblr builds as $(sed -n 's/^artifact_base=//p' <<<"$identity")"
 }
 
 main() {
@@ -158,7 +186,10 @@ main() {
     lock
     [ "$mode" = build ] || return 0
 
+    # Both apps build before anything is unlocked.
     "$here/bundle.sh"
+    ENSEMBLR_GIT_COMMIT=${CONCIERGE_GIT_COMMIT:-} ENSEMBLR_BUILD_DATE=${CONCIERGE_BUILD_DATE:-} \
+        "$here/ensemblr-bundle.sh"
     unlock
     "$here/sign.sh"
     "$here/notarize.sh" "$root/target/macos/Concierge.app"
@@ -168,6 +199,21 @@ main() {
     for dmg in "$root"/target/macos/Concierge-"$version"-*.dmg; do
         "$here/notarize.sh" "$dmg"
     done
+    release_ensemblr
+}
+
+# Ensemblr's half of ensemblr-artifacts.sh, which can't be called whole: it
+# builds, and here nothing builds while the keys are out. No ZIP: the release
+# ships the DMG.
+release_ensemblr() {
+    # shellcheck source=packaging/macos/ensemblr/common.sh
+    source "$here/ensemblr/common.sh"
+    ensemblr_packaging_identity
+    "$here/ensemblr-sign.sh"
+    "$here/ensemblr-notarize.sh" "$ENSEMBLR_APP"
+    ensemblr_packaging_require_app_staple
+    "$here/ensemblr-dmg.sh"
+    "$here/ensemblr-notarize.sh" "$ENSEMBLR_PACKAGING_OUT/$ENSEMBLR_ARTIFACT_BASE.dmg"
 }
 
 main "$@"
