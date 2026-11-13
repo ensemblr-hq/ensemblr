@@ -723,13 +723,11 @@ impl Actor {
             Command::ComputerUseStopped { notice, reply } => {
                 let _gone = reply.send(self.computer_use_stopped(notice).await);
             }
-            Command::ProjectChanged { project } => self.project_changed(project),
-            change @ Command::ProjectFolderModeChanged { .. } => self.project_mode(change).await,
-            Command::ProjectEnsemblrProjectsChanged {
-                project,
-                before,
-                after,
-            } => self.project_links_changed(project, &before, &after).await,
+            project @ (Command::ProjectChanged { .. }
+            | Command::ProjectFolderModeChanged { .. }
+            | Command::ProjectEnsemblrProjectsChanged { .. }) => {
+                self.handle_project(project).await;
+            }
             Command::MapFolder {
                 candidates,
                 path,
@@ -750,6 +748,22 @@ impl Actor {
             }
             Command::Remote { .. } | Command::Delete { .. } | Command::Stop { .. } => {
                 tracing::error!("an ending Task command reached the continuing dispatcher");
+            }
+        }
+    }
+
+    /// Carries out a change to the Task's Project.
+    async fn handle_project(&mut self, command: Command) {
+        match command {
+            Command::ProjectChanged { project } => self.project_changed(project),
+            change @ Command::ProjectFolderModeChanged { .. } => self.project_mode(change).await,
+            Command::ProjectEnsemblrProjectsChanged {
+                project,
+                before,
+                after,
+            } => self.project_links_changed(project, &before, &after).await,
+            other => {
+                tracing::error!(task = %self.task.id(), command = ?other, "not a command about the Project; ignored");
             }
         }
     }

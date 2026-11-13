@@ -143,22 +143,22 @@ fn bridge_report(state: EnsemblrState) -> ConnectorsReport {
     }
 }
 
-/// The sample Projects, the first linking `links`.
-fn linked_projects(links: Vec<EnsemblrProjectInfo>) -> Vec<ProjectInfo> {
-    let mut all = projects();
+/// `all`, its first item changed by `change`.
+fn with_first<T>(mut all: Vec<T>, change: impl FnOnce(&mut T)) -> Vec<T> {
     if let Some(first) = all.first_mut() {
-        first.ensemblr_projects = links;
+        change(first);
     }
     all
 }
 
+/// The sample Projects, the first linking `links`.
+fn linked_projects(links: Vec<EnsemblrProjectInfo>) -> Vec<ProjectInfo> {
+    with_first(projects(), |first| first.ensemblr_projects = links)
+}
+
 /// The sample Tasks, the first, in the first Project, linking `links`.
 fn linked_tasks(links: Vec<EnsemblrProjectInfo>) -> Vec<TaskInfo> {
-    let mut all = tasks();
-    if let Some(first) = all.first_mut() {
-        first.ensemblr_projects = links;
-    }
-    all
+    with_first(tasks(), |first| first.ensemblr_projects = links)
 }
 
 /// Fills `links` and the scope's `connectors` as `scene` has them.
