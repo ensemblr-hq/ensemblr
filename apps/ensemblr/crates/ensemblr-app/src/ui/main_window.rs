@@ -248,6 +248,12 @@ impl MainWindow {
         &self.dock
     }
 
+    /// History, for the scenes to tick its rows.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) const fn history(&self) -> &Entity<HistoryView> {
+        &self.history
+    }
+
     /// The review side, for the bench to open a diff, the scenes to fill
     /// the right panel (phase 10) and phase 11's views to open a file in a
     /// preview tab.
@@ -349,15 +355,18 @@ impl MainWindow {
     }
 
     /// Escape: closes the nearest open layer the window owns, the title
-    /// band's menu, then a dialog; with nothing open it does nothing
-    /// (the design language, §4.3). Menus, fields and the Board's drag
-    /// close their own first, inside.
+    /// band's menu, then a dialog; with nothing open it unticks History's
+    /// rows, if it shows, and otherwise does nothing (the design language,
+    /// §4.3). Menus, fields and the Board's drag close their own first,
+    /// inside.
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if self.main_menu.take().is_some() {
             self.focus.focus(window, cx);
             cx.notify();
         } else if window.has_active_dialog(cx) {
             window.close_dialog(cx);
+        } else if self.app.read(cx).view() == View::History {
+            self.history.update(cx, HistoryView::clear_selection);
         }
     }
 

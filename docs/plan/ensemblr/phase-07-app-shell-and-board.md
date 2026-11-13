@@ -55,6 +55,7 @@ The GPUI app's frame, designed fresh in Concierge's visual language (ADR 0116, 0
    - **Notifications:** an approval or question in a hidden window posts a desktop notification that opens the right chat.
    - **Open at login:** a setting, off by default, as Concierge ADR 0081 does it. It starts the app hidden in the tray.
    - **Snapshots:** add the tray menu to `just ui-snapshots`. Check the icon on the Mac with `just mac-ui-capture`.
+6b. **History:** archived Workspaces, with Restore and Delete… on each row. Each row also has a box to tick it, and the bar over the rows deletes every ticked Workspace after one confirmation ([`design/shell.md`](design/shell.md)).
 7. **App frame timing** in `just bench`. `ensemblr-app --bench` connects to the bench daemon, shows the scenario's visible workspace, and records frame times from GPUI's frame callbacks and the time from a synthetic key event to the frame that shows it. The bench report gains the app's p99 frame time, input latency, workspace switch time, and the app's CPU and RSS.
 8. **Snapshots:** `just ui-snapshots` covers `ensemblr-app` through `ensemblr-ui`'s snapshot helper. Each view and state is rendered at the minimum size, 1280x800, 1440x900, 1920x1080 and 2560x1440, light and dark, and with both platform chromes. Linux renders the macOS title bar through the platform parameter, so every size is checked without a Mac.
 9. **Taste review:** run the skill again on the rendered snapshots of every view, fix what it flags, and record what changed in the design note.

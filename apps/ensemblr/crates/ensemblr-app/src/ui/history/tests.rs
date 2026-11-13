@@ -51,6 +51,9 @@ fn a_project_s_archive_lists_its_workspaces_alone() {
     assert_eq!(of(3), Vec::<WorkspaceId>::new());
 }
 
+/// No row ticked.
+const NONE: [WorkspaceId; 0] = [];
+
 /// Workspace `n`, archived in the first Project.
 fn archived(n: u128) -> WorkspaceSummary {
     WorkspaceSummary {
@@ -62,7 +65,11 @@ fn archived(n: u128) -> WorkspaceSummary {
 /// History over three archived Workspaces, drawn in a window.
 fn history(
     cx: &mut TestAppContext,
-) -> (Entity<AppState>, Entity<HistoryView>, &mut VisualTestContext) {
+) -> (
+    Entity<AppState>,
+    Entity<HistoryView>,
+    &mut VisualTestContext,
+) {
     cx.update(ensemblr_ui::theme::init);
     let app = cx.new(|_| AppState::offline());
     app.update(cx, |app, cx| {
@@ -107,10 +114,7 @@ fn ticked(view: &Entity<HistoryView>, window: &mut VisualTestContext) -> Vec<Wor
 /// `summary` as the daemon says it changed.
 fn changed(app: &Entity<AppState>, summary: WorkspaceSummary, window: &mut VisualTestContext) {
     app.update(window, |app, cx| {
-        app.receive(
-            Feed::Event(WorkspacesEvent::WorkspaceChanged(summary)),
-            cx,
-        );
+        app.receive(Feed::Event(WorkspacesEvent::WorkspaceChanged(summary)), cx);
     });
     window.run_until_parked();
 }
@@ -122,7 +126,7 @@ fn a_click_on_a_row_ticks_it_and_a_second_unticks_it(cx: &mut TestAppContext) {
     click(window, format!("history-row-{id}"));
     assert_eq!(ticked(&view, window), [id]);
     click(window, format!("history-row-{id}"));
-    assert!(ticked(&view, window).is_empty());
+    assert_eq!(ticked(&view, window), NONE);
 }
 
 #[gpui::test]
@@ -137,7 +141,7 @@ fn a_click_on_a_rows_box_ticks_it_once(cx: &mut TestAppContext) {
 fn a_click_on_a_rows_actions_leaves_it_unticked(cx: &mut TestAppContext) {
     let (_, view, window) = history(cx);
     click(window, format!("history-actions-{}", workspace_id(3)));
-    assert!(ticked(&view, window).is_empty());
+    assert_eq!(ticked(&view, window), NONE);
 }
 
 #[gpui::test]
@@ -151,7 +155,7 @@ fn select_all_ticks_every_row_that_can_be_then_none(cx: &mut TestAppContext) {
     click(window, "history-select-all".to_owned());
     assert_eq!(ticked(&view, window), [workspace_id(1), workspace_id(2)]);
     click(window, "history-select-all".to_owned());
-    assert!(ticked(&view, window).is_empty());
+    assert_eq!(ticked(&view, window), NONE);
 }
 
 #[gpui::test]
@@ -178,7 +182,7 @@ fn narrowing_history_to_a_project_unticks_every_row(cx: &mut TestAppContext) {
     click(window, "history-select-all".to_owned());
     app.update(window, |app, cx| app.show_history(Some(project_id(1)), cx));
     window.run_until_parked();
-    assert!(ticked(&view, window).is_empty());
+    assert_eq!(ticked(&view, window), NONE);
 }
 
 /// History filling a window, as the Main window's centre holds it.

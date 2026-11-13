@@ -101,10 +101,9 @@ mod tests {
     }
 
     fn ticked(ns: &[u128]) -> Selection {
-        ns.iter()
-            .fold(Selection::default(), |selection, n| {
-                selection.toggled(workspace_id(*n))
-            })
+        ns.iter().fold(Selection::default(), |selection, n| {
+            selection.toggled(workspace_id(*n))
+        })
     }
 
     #[test]

@@ -51,7 +51,7 @@ pub(super) fn bar(
             .label(label)
             .on_click(move |_, _, cx| {
                 if let Some(view) = view.upgrade() {
-                    view.update(cx, |view, cx| view.select_all_clicked(cx));
+                    view.update(cx, HistoryView::select_all_clicked);
                 }
             })
     };
@@ -91,15 +91,13 @@ fn delete(
             Availability::Disabled(why) => Some(why),
         }
     });
-    match refused {
-        Some(why) => button
+    if let Some(why) = refused {
+        return button
             .disabled(true)
-            .tip(shell::disabled(&label, commands::reason(why))),
-        None => {
-            let (app, view) = (app.clone(), view.clone());
-            button.on_click(move |_, window, cx| confirm(&ticked, &app, &view, window, cx))
-        }
+            .tip(shell::disabled(&label, commands::reason(why)));
     }
+    let (app, view) = (app.clone(), view.clone());
+    button.on_click(move |_, window, cx| confirm(&ticked, &app, &view, window, cx))
 }
 
 /// Asks before deleting `ticked`: one alone as its row's Delete… asks, more
@@ -135,7 +133,7 @@ fn confirm(
                     }
                 });
                 if let Some(view) = view.upgrade() {
-                    view.update(cx, |view, cx| view.clear_selection(cx));
+                    view.update(cx, HistoryView::clear_selection);
                 }
                 true
             })
