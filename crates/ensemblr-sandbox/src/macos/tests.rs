@@ -25,6 +25,7 @@ fn places(home: &Path) -> Places {
         project: None,
         folders: vec![home.join("Taxes")],
         read_only: Vec::new(),
+        mandatory_read_only: Vec::new(),
         private: vec![home.join("data")],
         programs: Vec::new(),
         working_directory: home.join("data/scratch/me"),

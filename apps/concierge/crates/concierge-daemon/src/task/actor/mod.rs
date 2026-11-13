@@ -196,6 +196,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, initial: Initial) -> TaskHandle {
         held_remote: Vec::new(),
         held_bridge: VecDeque::new(),
         bridge_release_due: false,
+        ensemblr_roots: shared.ensemblr.read_only_roots(&shared.ensemblr.link()),
         ensemblr_link: shared.ensemblr.subscribe(),
         ensemblr: None,
         held_retry: None,
@@ -491,6 +492,8 @@ struct Actor {
     bridge_release_due: bool,
     /// Ensemblr's link: a change may leave the running Harness out of date.
     ensemblr_link: watch::Receiver<Link>,
+    /// Protected roots last applied, even when the Connector is off.
+    ensemblr_roots: Vec<PathBuf>,
     /// The token of the running Harness's Ensemblr server. Dropped once
     /// that Harness has stopped, which releases it.
     ensemblr: Option<Box<Attached>>,
@@ -623,7 +626,7 @@ impl Actor {
                     self.mcp_status_answered(status).await;
                 }
                 Ok(()) = self.offered.changed() => self.offered_changed(),
-                Ok(()) = self.ensemblr_link.changed() => self.ensemblr_changed(),
+                Ok(()) = self.ensemblr_link.changed() => self.ensemblr_changed().await,
                 signal = next_signal(&mut self.session) => match signal {
                     Signal::Started(started) => self.started(*started).await,
                     Signal::Event(event) => match *event {

@@ -67,6 +67,11 @@ pub struct Places {
     /// otherwise has no sandbox, gets one that keeps everything as it is but
     /// these.
     pub read_only: Vec<PathBuf>,
+    /// Paths, such as the installed Ensemblr root, whose write restriction
+    /// beats attached Folders, even when the root itself is a Folder.
+    /// No writable exceptions apply inside these paths. Required Task state
+    /// inside one prevents the sandbox from starting.
+    pub mandatory_read_only: Vec<PathBuf>,
     /// Directories no sandbox sees, except for the Scratch and the Project
     /// directory inside them: the daemon's data directory, which holds every
     /// Task's history and Scratch, and the directory of its socket.

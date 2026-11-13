@@ -1,7 +1,7 @@
 //! The Ensemblr Projects a Concierge Project or Task links, as clients set
 //! them, and Ensemblr's Projects, as clients pick from them.
 
-use concierge_core::{EnsemblrProject, MAX_LINKED_ENSEMBLR_PROJECTS, ProjectId};
+use concierge_core::{EnsemblrProject, MAX_LINKED_ENSEMBLR_PROJECTS, Project, ProjectId, Task};
 use concierge_event::ProjectEvent;
 use concierge_protocol::{
     EnsemblrLinkOwner, EnsemblrLinks, EnsemblrProjectInfo, EnsemblrState, Failure, FailureKind,
@@ -9,7 +9,22 @@ use concierge_protocol::{
 use ensemblr_bridge::ops::{LIST_PROJECTS, ListConciergeProjects, Projects};
 
 use super::client;
-use crate::registry::{Registry, Shared};
+use crate::registry::{Registry, Shared, internal, unknown_task};
+
+pub(crate) fn validate_scope(task: &Task, project: Option<&Project>) -> Result<(), Failure> {
+    let projects = task
+        .ensemblr_projects(project)
+        .map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
+    if projects.len() > MAX_LINKED_ENSEMBLR_PROJECTS {
+        return Err(Failure::new(
+            FailureKind::InvalidRequest,
+            format!(
+                "Link at most {MAX_LINKED_ENSEMBLR_PROJECTS} Ensemblr Projects across a Task and its Project."
+            ),
+        ));
+    }
+    Ok(())
+}
 
 /// `projects` as the wire names them.
 pub(crate) fn infos(projects: &[EnsemblrProject]) -> Vec<EnsemblrProjectInfo> {
@@ -51,6 +66,23 @@ impl Registry {
         match links.owner {
             EnsemblrLinkOwner::Project { id } => self.set_project_links(id, projects).await,
             EnsemblrLinkOwner::Task { id } => {
+                let _changing = self.projects.lock().await;
+                let task = self
+                    .shared
+                    .store
+                    .read(move |reader| reader.task(id))
+                    .await
+                    .map_err(|error| internal(&error))?
+                    .ok_or_else(|| unknown_task(id))?
+                    .task;
+                let project = match task.project() {
+                    Some(id) => Some(self.project(id).await?),
+                    None => None,
+                };
+                validate_scope(
+                    &task.with_ensemblr_projects(projects.clone()),
+                    project.as_ref(),
+                )?;
                 self.task(id)
                     .await?
                     .set_ensemblr_projects(projects)
@@ -73,6 +105,17 @@ impl Registry {
         let changed = current.clone().with_ensemblr_projects(projects);
         if changed.ensemblr_projects() == current.ensemblr_projects() {
             return Ok(());
+        }
+        let tasks = self
+            .shared
+            .store
+            .read(concierge_store::Reader::tasks)
+            .await
+            .map_err(|error| internal(&error))?;
+        for summary in tasks {
+            if summary.task.project() == Some(project) {
+                validate_scope(&summary.task, Some(&changed))?;
+            }
         }
         self.save(ProjectEvent::EnsemblrProjectsSet {
             project,

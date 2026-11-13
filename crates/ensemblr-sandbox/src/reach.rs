@@ -87,6 +87,8 @@ pub struct Reach {
     home: PathBuf,
     /// How the OS sandbox shows each path.
     shown: Rules<Show>,
+    /// Required writable state blocked by a mandatory root; preparation fails.
+    pub(crate) required_read_only: Option<PathBuf>,
     /// The paths Claude Code's file tools may write: the Scratch, the
     /// Project directory, the Folders and, at Home access, the home
     /// directory, less what's shown read-only or not at all.
@@ -217,6 +219,7 @@ impl Reach {
             level,
             harness: places.harness,
             home: fs::canonicalize(&places.home).unwrap_or_else(|_| places.home.clone()),
+            required_read_only: builder.mandatory_state_conflict(places),
             shown: builder.shown,
             editable: builder.editable,
             exceptions: builder.exceptions,

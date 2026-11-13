@@ -207,13 +207,17 @@ impl Actor {
             .await;
     }
 
-    /// Another Machine made one of the Task's Folders read only for it, in
-    /// `recorded`, while a turn runs here. That narrows what Claude can do,
+    /// Another Machine made a Folder read only or removed an Ensemblr
+    /// link in `recorded` (or a rebuild). That narrows what Claude can do,
     /// so it can't wait for the turn: Claude stops at once and the Task is
     /// read again now, as for a change made here (ADR 0083, 0093). Returns
     /// whether it was. One that widens waits for the turn like any other
     /// change from elsewhere.
-    pub(super) async fn narrowed_elsewhere(&mut self, recorded: &[Recorded]) -> bool {
+    pub(super) async fn narrowed_elsewhere(
+        &mut self,
+        recorded: &[Recorded],
+        rebuilt: bool,
+    ) -> bool {
         let folders: Vec<&Folder> = recorded
             .iter()
             .filter_map(|recorded| match &recorded.event {
@@ -224,7 +228,14 @@ impl Actor {
                 _ => None,
             })
             .collect();
-        if folders.is_empty() || !self.is_working() {
+        let links = rebuilt
+            || recorded.iter().any(|recorded| {
+                matches!(
+                    recorded.event,
+                    Event::Task(TaskEvent::EnsemblrProjectsSet { .. })
+                )
+            });
+        if !links && (folders.is_empty() || !self.is_working()) {
             return false;
         }
         let Some(fresh) = read_task(&self.shared, self.task.id()).await else {
@@ -233,20 +244,30 @@ impl Actor {
         // A Project that can't be read keeps nothing read only here; the
         // Task's own marks still count.
         let project = self.project().await.ok().flatten();
-        let Some(&folder) = folders.iter().find(|folder| {
+        let shared = project.as_ref().map_or(&[][..], Project::ensemblr_projects);
+        let links_narrowed = links
+            && self.task.own_ensemblr_projects().iter().any(|old| {
+                !fresh
+                    .task
+                    .own_ensemblr_projects()
+                    .iter()
+                    .chain(shared)
+                    .any(|now| now.id() == old.id())
+            });
+        let reason = if links_narrowed {
+            "the Task's linked Ensemblr Projects changed".to_owned()
+        } else if let Some(folder) = folders.iter().find(|folder| {
             fresh.task.folder_mode(folder, project.as_ref())
                 > self.task.folder_mode(folder, project.as_ref())
-        }) else {
+        }) {
+            format!("{} became read only", folder.path().display())
+        } else {
             return false;
         };
-        let folder = folder.clone();
-        let before = self.task.folder_mode(&folder, project.as_ref());
-        let after = fresh.task.folder_mode(&folder, project.as_ref());
         let stopped = self.stop_for_narrowing().await;
         let reload = self.reload_due.take().unwrap_or_default();
         self.take_fresh(fresh, reload).await;
-        self.folder_mode_changed(&folder, before, after, stopped)
-            .await;
+        self.narrowed(stopped, &reason).await;
         true
     }
 

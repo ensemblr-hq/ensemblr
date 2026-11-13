@@ -127,6 +127,7 @@ fn places(root: &Path, id: &str) -> Places {
         project: None,
         folders: Vec::new(),
         read_only: Vec::new(),
+        mandatory_read_only: Vec::new(),
         private: vec![data],
         programs: env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect(),
         working_directory: scratch,

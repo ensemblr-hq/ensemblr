@@ -36,7 +36,7 @@ impl Registry {
         let project = self.list_of(next_to).await?;
         // A move winds down a turn in progress, so it goes first, without
         // holding up the other pins and places.
-        handle.move_to(project).reply().await?;
+        self.move_task(task, project).await?;
         let _order = self.pins.lock().await;
         handle.set_pinned(None).reply().await?;
         let summaries = self

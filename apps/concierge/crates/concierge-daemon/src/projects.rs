@@ -378,10 +378,7 @@ impl Registry {
             .map(|summary| summary.task.id())
             .collect();
         for task in inside {
-            let moved = match self.task(task).await {
-                Ok(handle) => handle.move_to(None).reply().await,
-                Err(failure) => Err(failure),
-            };
+            let moved = self.move_task(task, None).await;
             match moved {
                 Err(failure) if failure.kind != FailureKind::UnknownTask => return Err(failure),
                 Ok(()) | Err(_) => {}

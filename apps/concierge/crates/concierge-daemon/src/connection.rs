@@ -405,7 +405,10 @@ impl Client {
         let message = matches!(request, Request::SendMessage { .. });
         let copies =
             matches!(&request, Request::SendMessage { attachments, .. } if !attachments.is_empty());
-        let Some(place) = self.line.join(task, message, copies) else {
+        // Filing waits for the Project lock and the actor off the read
+        // loop, so an Interrupt can still reach the Task meanwhile.
+        let prepares = copies || matches!(request, Request::MoveTask { .. });
+        let Some(place) = self.line.join(task, message, prepares) else {
             return act(&self.registry, task, request).await;
         };
         let registry = Arc::clone(&self.registry);
@@ -585,7 +588,11 @@ async fn act(registry: &Registry, task: TaskId, request: Request) -> Result<Answ
             FolderMode::read_only_if(read_only),
         ),
         Request::DetachFolder { path, .. } => handle.detach_folder(folder::candidates(&path).await),
-        other => direct(registry, &handle, other).await?,
+        Request::MoveTask { project, .. } => {
+            registry.move_task(task, project).await?;
+            return Ok(Box::pin(ready(Ok(Response::Done))));
+        }
+        other => direct(&handle, other)?,
     };
     Ok(Box::pin(async move {
         pending.reply().await?;
@@ -595,11 +602,7 @@ async fn act(registry: &Registry, task: TaskId, request: Request) -> Result<Answ
 
 /// Queues a request the Task takes as it comes: a model or thinking level,
 /// an interrupt, an answer, a Grant or the archive, or else filing it.
-async fn direct(
-    registry: &Registry,
-    handle: &TaskHandle,
-    request: Request,
-) -> Result<Pending<()>, Failure> {
+fn direct(handle: &TaskHandle, request: Request) -> Result<Pending<()>, Failure> {
     Ok(match request {
         Request::SetModel { model, .. } => handle.set_model(options::chosen_model(model)?),
         Request::SetThinkingLevel { level, .. } => handle.set_thinking_level(level),
@@ -618,7 +621,8 @@ async fn direct(
         Request::InviteCollaborator { email, .. } => handle.invite_collaborator(email),
         Request::RemoveCollaborator { account, .. } => handle.remove_collaborator(account),
         Request::SetTyping { typing, .. } => handle.set_typing(typing),
-        filing => file(registry, handle, filing).await?,
+        Request::RenameTask { title, .. } => handle.rename(record::chosen_title(&title)?),
+        other => return Err(misrouted(&other)),
     })
 }
 
@@ -632,26 +636,6 @@ fn remembering(registry: &Registry, pending: Pending<()>, choice: Choice) -> Ans
         remembered::remember(&shared, choice).await;
         Ok(Response::Done)
     })
-}
-
-/// Queues a request that renames a Task or moves it between Projects
-/// (ADR 0028).
-async fn file(
-    registry: &Registry,
-    handle: &TaskHandle,
-    request: Request,
-) -> Result<Pending<()>, Failure> {
-    match request {
-        Request::RenameTask { title, .. } => Ok(handle.rename(record::chosen_title(&title)?)),
-        Request::MoveTask { project, .. } => {
-            if let Some(project) = project {
-                // Fails for a Project the store doesn't know.
-                registry.project(project).await?;
-            }
-            Ok(handle.move_to(project))
-        }
-        other => Err(misrouted(&other)),
-    }
 }
 
 /// The answer to a message. A Task whose actor ended before it took the

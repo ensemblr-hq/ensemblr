@@ -11,16 +11,43 @@ use std::future::pending;
 use std::mem;
 use std::sync::Arc;
 
-use concierge_core::{Name, ProjectId};
+use concierge_core::{Name, ProjectId, TaskId};
 use concierge_event::TaskEvent;
 use concierge_protocol::{Failure, WaitingChange};
 use ensemblr_harness::{PendingTitle, Session, SessionError};
 
 use super::{Actor, Slot, describe};
 use crate::projects::unknown_project;
-use crate::registry::internal;
+use crate::registry::{Registry, internal, unknown_task};
 use crate::sync;
 use crate::task::{Command, Filing, record};
+
+impl Registry {
+    /// Validates and files a Task while its effective links cannot change.
+    pub(crate) async fn move_task(
+        &self,
+        task: TaskId,
+        project: Option<ProjectId>,
+    ) -> Result<(), Failure> {
+        // Lock before queuing: link changes hold this lock while awaiting
+        // the same actor, so the actor must never acquire it itself.
+        let _changing = self.projects.lock().await;
+        let current = self
+            .shared
+            .store
+            .read(move |reader| reader.task(task))
+            .await
+            .map_err(|error| internal(&error))?
+            .ok_or_else(|| unknown_task(task))?
+            .task;
+        let target = match project {
+            Some(id) => Some(self.project(id).await?),
+            None => None,
+        };
+        crate::ensemblr::validate_scope(&current.moved_to(project), target.as_ref())?;
+        self.task(task).await?.move_to(project).reply().await
+    }
+}
 
 /// Where the Task stands with the title Claude Code makes for it.
 #[derive(Default)]

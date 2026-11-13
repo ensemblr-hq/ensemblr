@@ -76,7 +76,8 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     // its root is read only (ADR 0093), so the sandbox and the prompt need
     // it, and with the Bridge its server comes from the same link.
     let link = crate::ensemblr::link_for(shared, &plan).await;
-    let ensemblr_root = crate::ensemblr::read_only_root(shared, link.as_ref()).await;
+    let ensemblr_roots = crate::ensemblr::read_only_roots(shared, link.as_ref()).await;
+    let ensemblr_root = ensemblr_roots.first().cloned();
     let linked = crate::ensemblr::scope(task, project.as_ref(), plan.ensemblr)?;
     let surroundings = Surroundings {
         terminal_client: shared.terminal_client.as_deref(),
@@ -92,10 +93,10 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     let settings = settings(task, project.as_ref(), &places, surroundings, &folders)?;
     let settings = fitted(settings, task, &shared.offered_by(task.harness()).models());
     check_folders(&settings).await?;
-    let read_only = with_root(
-        read_only_here(task, project.as_ref(), &folders)?,
-        ensemblr_root,
-    );
+    let read_only = read_only_here(task, project.as_ref(), &folders)?
+        .into_iter()
+        .chain(ensemblr_roots.iter().cloned())
+        .collect::<Vec<_>>();
     let level = task.access().level();
     let sandboxed = runs_sandboxed(level, &read_only, shared.sandboxing.sandbox.as_ref().err())?;
     // Only Codex reads it, and only a Codex Task's plan has any (ADR 0096).
@@ -115,15 +116,18 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         let launch = unsandboxed(shared, task, settings, &plan, memory.as_deref());
         return with_ensemblr(launch, ensemblr);
     }
-    let reachable = reachable(
-        shared,
-        task,
-        &settings,
-        scratch,
-        project_directory,
-        memory,
-        read_only,
-    );
+    let reachable = ensemblr_sandbox::Places {
+        mandatory_read_only: ensemblr_roots,
+        ..reachable(
+            shared,
+            task,
+            &settings,
+            scratch,
+            project_directory,
+            memory,
+            read_only,
+        )
+    };
     if level == AccessLevel::FullAccess {
         return with_ensemblr(
             guarded(shared, task, settings, &plan, reachable).await,
@@ -134,13 +138,6 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         contained(shared, task, settings, plan, reachable).await,
         ensemblr,
     )
-}
-
-/// The paths a Task only reads, `read_only`, and Ensemblr's `root` while
-/// Ensemblr is installed: every change there goes through an Ensemblr
-/// agent, never through Concierge.
-fn with_root(read_only: Vec<PathBuf>, root: Option<PathBuf>) -> Vec<PathBuf> {
-    read_only.into_iter().chain(root).collect()
 }
 
 /// `launch` holding what it got of the Ensemblr Connector, when it was on.
@@ -552,6 +549,7 @@ fn reachable(
             .cloned()
             .collect(),
         read_only,
+        mandatory_read_only: Vec::new(),
         // Ensemblr's control file holds the token that mints Task tokens.
         private: [
             shared.layout.data().to_owned(),

@@ -67,6 +67,7 @@ impl Fixture {
             project: Some(self.project.clone()),
             folders,
             read_only: Vec::new(),
+            mandatory_read_only: Vec::new(),
             private: Vec::new(),
             programs: Vec::new(),
             working_directory: self.project.clone(),

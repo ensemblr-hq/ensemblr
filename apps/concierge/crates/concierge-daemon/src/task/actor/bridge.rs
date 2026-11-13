@@ -73,18 +73,29 @@ impl Actor {
         self.held_changed();
     }
 
-    /// Ensemblr's link changed: a Harness that started at another one, or
-    /// without the server it can have now, starts again before the next
-    /// message. A turn still running keeps what it has.
-    pub(super) fn ensemblr_changed(&mut self) {
-        let generation = self.ensemblr_link.borrow_and_update().generation;
-        if matches!(self.session, Slot::Running(_))
-            && self
-                .connectors
-                .ensemblr
-                .is_some_and(|started| started != generation)
+    /// Root protection narrows at once; endpoint changes wait for the turn.
+    pub(super) async fn ensemblr_changed(&mut self) {
+        let link = self.ensemblr_link.borrow_and_update().clone();
+        let roots = self.shared.ensemblr.read_only_roots(&link);
+        let narrowed = roots.iter().any(|root| {
+            !self
+                .ensemblr_roots
+                .iter()
+                .any(|before| root.starts_with(before))
+        });
+        let roots_changed = roots != self.ensemblr_roots;
+        self.ensemblr_roots = roots;
+        if narrowed {
+            let stopped = self.stop_for_narrowing().await;
+            self.narrowed(stopped, "Ensemblr's root protection changed")
+                .await;
+        } else if matches!(self.session, Slot::Running(_))
+            && (roots_changed
+                || self
+                    .connectors
+                    .ensemblr
+                    .is_some_and(|started| started != link.generation))
         {
-            tracing::info!(task = %self.task.id(), "Ensemblr's link changed; the Harness starts again before the next message");
             self.stale.ensemblr = true;
         }
     }

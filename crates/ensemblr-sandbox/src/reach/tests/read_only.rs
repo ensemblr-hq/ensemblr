@@ -325,6 +325,241 @@ fn a_read_only_path_that_isnt_a_folder_takes_writes_away_where_the_task_has_them
 }
 
 #[test]
+fn an_ensemblr_root_beats_writable_folder_descendants_at_every_level() {
+    let home = Fixture::new(&["Ensemblr/workspaces/repo/file.txt"]);
+    let root = home.home.join("Ensemblr");
+    let folder = root.join("workspaces/repo");
+    for level in [
+        AccessLevel::Sandboxed,
+        AccessLevel::FolderAccess,
+        AccessLevel::HomeAccess,
+        AccessLevel::FullAccess,
+    ] {
+        let places = Places {
+            mandatory_read_only: vec![root.clone()],
+            ..home.read_only_places(vec![folder.clone()], Vec::new())
+        };
+        let config = Config {
+            servers: vec![ServerException {
+                name: "repo".to_owned(),
+                read: Vec::new(),
+                write: vec![folder.clone()],
+                hosts: Vec::new(),
+                ports: Vec::new(),
+            }],
+            ..Config::default()
+        };
+        let reach = Reach::new(level, &places, &config).unwrap();
+        assert_ne!(
+            reach.shown().get(&folder.join("file.txt")),
+            Show::Write,
+            "{level}"
+        );
+        assert!(!reach.editable().get(&folder.join("file.txt")), "{level}");
+        let settings = claude_settings(&reach);
+        let deny: Vec<&str> = settings["permissions"]["deny"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|rule| rule.as_str())
+            .collect();
+        assert!(covers(&deny, "Edit", &folder), "{level}: {deny:?}");
+    }
+}
+
+#[test]
+fn an_ensemblr_root_attached_as_a_folder_still_beats_writable_child_folders() {
+    let home = Fixture::new(&["Ensemblr/workspaces/repo/file.txt"]);
+    let root = home.home.join("Ensemblr");
+    let folder = root.join("workspaces/repo");
+    for level in [
+        AccessLevel::FolderAccess,
+        AccessLevel::HomeAccess,
+        AccessLevel::FullAccess,
+    ] {
+        let places = Places {
+            mandatory_read_only: vec![root.clone()],
+            ..home.read_only_places(vec![root.clone(), folder.clone()], Vec::new())
+        };
+        let reach = Reach::new(level, &places, &Config::default()).unwrap();
+        assert_eq!(reach.shown().get(&folder), Show::Read, "{level}");
+        assert!(!reach.editable().get(&folder.join("file.txt")), "{level}");
+        let settings = claude_settings(&reach);
+        let deny: Vec<&str> = settings["permissions"]["deny"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|rule| rule.as_str())
+            .collect();
+        assert!(covers(&deny, "Edit", &folder), "{level}: {deny:?}");
+        #[cfg(target_os = "linux")]
+        assert!(
+            crate::linux::mounts(&reach, false).iter().all(
+                |mount| !matches!(mount, crate::linux::Mount::Bind { path, writable: true }
+                if path.starts_with(&folder))
+            ),
+            "{level}"
+        );
+        #[cfg(target_os = "macos")]
+        {
+            let profile = if level == AccessLevel::FullAccess {
+                crate::macos::full_profile(&reach).unwrap()
+            } else {
+                crate::macos::profile(
+                    &reach,
+                    &home.home.join("session"),
+                    4000,
+                    &home.home.join("init"),
+                )
+                .unwrap()
+            };
+            assert!(
+                profile.contains(&format!(
+                    "(deny file-write* (subpath \"{}\"))",
+                    folder.display()
+                )),
+                "{level}: {profile}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_mandatory_root_inside_writable_scratch_is_read_only_at_every_level() {
+    let home = Fixture::new(&["scratch/Ensemblr/workspaces/repo/file.txt"]);
+    let root = home.home.join("scratch/Ensemblr");
+    for level in [
+        AccessLevel::Sandboxed,
+        AccessLevel::FolderAccess,
+        AccessLevel::HomeAccess,
+        AccessLevel::FullAccess,
+    ] {
+        let places = Places {
+            mandatory_read_only: vec![root.clone()],
+            ..home.read_only_places(Vec::new(), Vec::new())
+        };
+        let reach = Reach::new(level, &places, &Config::default()).unwrap();
+        assert_eq!(
+            reach.shown().get(&root.join("workspaces/repo/file.txt")),
+            Show::Read,
+            "{level}"
+        );
+        assert!(
+            !reach.editable().get(&root.join("workspaces/repo/file.txt")),
+            "{level}"
+        );
+        assert_eq!(home.shown(&reach, "scratch"), Show::Write, "{level}");
+        assert!(reach.required_read_only.is_none(), "{level}");
+        let settings = claude_settings(&reach);
+        let deny: Vec<&str> = settings["permissions"]["deny"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|rule| rule.as_str())
+            .collect();
+        assert!(covers(&deny, "Edit", &root), "{level}: {deny:?}");
+    }
+}
+
+#[test]
+fn an_ensemblr_root_reached_through_a_link_keeps_its_write_restriction() {
+    let home = Fixture::new(&["Ensemblr/workspaces/repo/file.txt"]);
+    let root = home.home.join("Ensemblr");
+    let alias = home.home.join("alias");
+    symlink(&root, &alias).unwrap();
+    let folder = root.join("workspaces/repo");
+    for level in [
+        AccessLevel::FolderAccess,
+        AccessLevel::HomeAccess,
+        AccessLevel::FullAccess,
+    ] {
+        let places = Places {
+            mandatory_read_only: vec![alias.clone()],
+            ..home.read_only_places(
+                vec![alias.join("workspaces/repo"), home.folder.clone()],
+                Vec::new(),
+            )
+        };
+        let reach = Reach::new(level, &places, &Config::default()).unwrap();
+        assert_eq!(
+            reach.shown().get(&folder.join("file.txt")),
+            Show::Read,
+            "{level}"
+        );
+        assert!(!reach.editable().get(&folder.join("file.txt")), "{level}");
+        assert_eq!(reach.shown().get(&home.folder), Show::Write, "{level}");
+        assert!(reach.editable().get(&home.folder), "{level}");
+    }
+}
+
+#[test]
+fn mandatory_read_only_overrides_scratch_project_memory_and_harness_state() {
+    let home = Fixture::new(&[
+        ".claude/settings.json",
+        ".codex/config.toml",
+        ".pi/agent/settings.json",
+        "memory/MEMORY.md",
+        "codex-state/state.sqlite",
+    ]);
+    for harness in [Harness::ClaudeCode, Harness::Codex, Harness::Pi] {
+        let places = Places {
+            harness,
+            mandatory_read_only: vec![home.home.clone()],
+            memory: Some(home.home.join("memory")),
+            codex_state: Some(home.home.join("codex-state")),
+            ..home.read_only_places(Vec::new(), Vec::new())
+        };
+        for level in [
+            AccessLevel::Sandboxed,
+            AccessLevel::FolderAccess,
+            AccessLevel::HomeAccess,
+            AccessLevel::FullAccess,
+        ] {
+            let reach = Reach::new(level, &places, &Config::default()).unwrap();
+            for path in [
+                ".claude",
+                ".codex",
+                ".pi/agent",
+                "scratch",
+                "project",
+                "memory",
+                "codex-state",
+            ] {
+                let path = home.home.join(path);
+                assert_ne!(
+                    reach.shown().get(&path),
+                    Show::Write,
+                    "{harness}: {level}: {}",
+                    path.display()
+                );
+                assert!(
+                    !reach.editable().get(&path),
+                    "{harness}: {level}: {}",
+                    path.display()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn missing_required_state_under_a_mandatory_root_also_blocks_launch() {
+    let home = Fixture::new(&["Ensemblr/marker"]);
+    let alias = home.home.join("alias");
+    symlink(home.home.join("Ensemblr"), &alias).unwrap();
+    let places = Places {
+        mandatory_read_only: vec![home.home.join("Ensemblr")],
+        memory: Some(alias.join("new/memory")),
+        ..home.read_only_places(Vec::new(), Vec::new())
+    };
+    let reach = Reach::new(AccessLevel::FullAccess, &places, &Config::default()).unwrap();
+    assert_eq!(
+        reach.required_read_only,
+        Some(home.home.join("Ensemblr/new/memory"))
+    );
+}
+
+#[test]
 fn full_access_has_no_sandbox_without_a_read_only_folder_that_exists() {
     let home = Fixture::new(&FILES);
     let album = home.home.join("Photos/Album");
