@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Tasks drive other apps, such as Mail, through AppleScript (ADR 0182).
+       The daemon starts `claude` and its MCP servers, so macOS holds it
+       responsible for the Apple Events they send, and the hardened runtime
+       refuses them all with -10004 without this. sign.sh signs the daemon
+       and the app with it. -->
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
+</dict>
+</plist>
