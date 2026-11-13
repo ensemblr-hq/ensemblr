@@ -22,4 +22,5 @@ The terminal service already runs one setup script and one run script per Worksp
 
 - A sub-agent can stop or restart a run script that the user or another agent relies on. The playbook and the `conflict` answer tell it not to without reason; nothing enforces that.
 - A Leaf's terminals count against its tree's limit of 8, so a fan-out of Leaves that each open a shell reaches the limit sooner.
+- A terminal is no way around the compute queue. A heavy line typed at a Dock shell is refused before anything is typed, as before, and a heavy setup or run script holds one of the queue's slots while it runs (ADR 0114). The playbook says so beside the run script guidance.
 - The Leaf and Manager playbooks no longer list terminals among what they can't do.
