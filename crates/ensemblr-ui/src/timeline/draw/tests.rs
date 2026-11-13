@@ -509,3 +509,53 @@ fn a_token_in_a_prompt_draws_as_a_chip_in_its_words_not_under_them(cx: &mut Test
     assert!(cx.debug_bounds("sent-p-0").is_some(), "notes.md under it");
     assert!(cx.debug_bounds("sent-p-1").is_none(), ".claude drawn twice");
 }
+
+#[gpui::test]
+fn a_click_on_stored_text_hands_its_file_to_the_app(cx: &mut TestAppContext) {
+    use gpui::{InteractiveElement as _, StatefulInteractiveElement as _};
+
+    use crate::timeline::actions::FilePlace;
+
+    cx.update(gpui_component::init);
+    let opened: Rc<RefCell<Vec<(std::path::PathBuf, FilePlace)>>> = Rc::default();
+    let seen = Rc::clone(&opened);
+    let actions = Actions {
+        wrap_file: Some(Rc::new(move |_, path, place, element, _| {
+            let (seen, path) = (Rc::clone(&seen), path.to_path_buf());
+            gpui::div()
+                .id(SharedString::from(format!("open-{}", path.display())))
+                .child(element)
+                .on_click(move |_, _, _| seen.borrow_mut().push((path.clone(), place)))
+                .into_any_element()
+        })),
+        ..Actions::default()
+    };
+    let prompt = Prompt {
+        text: "new test results".into(),
+        stored: vec![Stored {
+            name: "Pasted text.txt".into(),
+            preview: "Full retest log\nPosition 100%".into(),
+            path: ".context/attachments/ab/Pasted text.txt".into(),
+        }],
+        ..Prompt::default()
+    };
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|_| Rows {
+            column: Column::new(Preset::ensemblr(), actions),
+            lines: vec![line("p", Entry::Prompt(prompt))],
+        });
+        Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+
+    let card = cx.debug_bounds("stored-p-0").expect("the stored card");
+    cx.simulate_click(card.center(), Modifiers::none());
+
+    assert_eq!(
+        *opened.borrow(),
+        [(
+            ".context/attachments/ab/Pasted text.txt".into(),
+            FilePlace::Attachment
+        )]
+    );
+}

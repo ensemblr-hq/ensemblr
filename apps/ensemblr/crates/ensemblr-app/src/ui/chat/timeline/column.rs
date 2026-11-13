@@ -190,9 +190,10 @@ fn recover(timeline: &WeakEntity<SessionTimeline>) -> OnChoice {
     )
 }
 
-/// A prompt's file chip, sent or on its way, with a click that opens its
-/// file in a preview tab, or shows its folder (`ui::chat::attachment`).
-/// The shared chip draws the pointer, the hover and its path's tooltip.
+/// A prompt's file chip or stored text's card, sent or on its way, with a
+/// click that opens its file in a preview tab, or shows its folder
+/// (`ui::chat::attachment`). The shared chip and card draw the pointer, the
+/// hover and its path's tooltip.
 fn wrap_file(timeline: &WeakEntity<SessionTimeline>) -> WrapFile {
     let timeline = timeline.clone();
     Rc::new(

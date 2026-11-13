@@ -1,6 +1,7 @@
 //! The composer's pieces: an attachment's token in the field (icon, name,
 //! a remove ×, 22 px, round), the tray of stored text with its two-line
-//! previews, the problem strip and the popup over the field. The queue's
+//! previews, each opening its file on a click as a token does, the problem
+//! strip and the popup over the field. The queue's
 //! strip is in `queue`.
 
 use ensemblr_client::{FileMatch, IndexState};
@@ -14,8 +15,8 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px, rems,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
+    Window, div, px, rems,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{InlineTokenContext, TextareaState};
@@ -126,6 +127,24 @@ pub(super) fn token_click(
     }
 }
 
+/// What a click on a stored tray card does, past its ×: its file opens in
+/// a preview tab, or comes to the front, as a token's does.
+fn tray_click(
+    composer: &WeakEntity<ComposerState>,
+    attachment: &Attachment,
+    window: &Window,
+    cx: &mut App,
+) {
+    let Some(composer) = composer.upgrade() else {
+        return;
+    };
+    let composer = composer.read(cx);
+    let (app, workspace) = (composer.app().clone(), composer.workspace());
+    let chip = (workspace, attachment.kind);
+    let window = window.window_handle();
+    crate::ui::chat::attachment::click(&app, chip, &attachment.path, window, cx);
+}
+
 /// How the field draws each token: the attachment's icon and name, dimmed
 /// with "Attaching…" while it is stored, and a remove ×. The field keeps
 /// the renderer, so it holds both weakly: a strong `input` would keep the
@@ -227,7 +246,9 @@ pub(super) fn token_renderer(
 }
 
 /// The tray: stored text above the draft, each with its name, two lines
-/// of preview and a remove ×. A delete in the field never takes one.
+/// of preview and a remove ×. A delete in the field never takes one; a
+/// click on a stored one, past its ×, opens its file as a token's does
+/// ([`tray_click`]).
 pub(super) fn tray(
     state: &Entity<ComposerState>,
     room: TrayRoom,
@@ -240,9 +261,12 @@ pub(super) fn tray(
     let (shown, more) = room.split(items.len());
     let toggle = (more > 0 || (room.open && room.split_closed(items.len()) > 0))
         .then(|| tray_toggle(more, cx));
+    let hover = Fill::Quiet.on(cx.theme().muted, cx);
     let cards = items.iter().take(shown).map(|item| {
         let (state, id) = (state.clone(), item.id.clone());
         let storing = item.attachment.is_none();
+        let opens = item.attachment.clone();
+        let composer = state.downgrade();
         v_flex()
             .id(SharedString::from(format!("tray-{}", item.id)))
             .flex_none()
@@ -253,6 +277,17 @@ pub(super) fn tray(
             .border_1()
             .border_color(cx.theme().border)
             .bg(cx.theme().muted)
+            .map(|card| match opens {
+                Some(attachment) => card
+                    .cursor_pointer()
+                    .hover(|card| card.bg(hover))
+                    .tip(SharedString::from(
+                        crate::ui::chat::attachment::ChipClick::of(attachment.kind)
+                            .tip_text(&attachment.name),
+                    ))
+                    .on_click(move |_, window, cx| tray_click(&composer, &attachment, window, cx)),
+                None => card.tip(words::STILL_ATTACHING),
+            })
             .child(
                 h_flex()
                     .gap_2()

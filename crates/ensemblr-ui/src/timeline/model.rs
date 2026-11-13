@@ -223,6 +223,8 @@ pub struct Stored {
     pub name: SharedString,
     /// Its first two lines.
     pub preview: SharedString,
+    /// The file it is kept in, which a click on its card opens.
+    pub path: PathBuf,
 }
 
 /// A file a prompt carries.
