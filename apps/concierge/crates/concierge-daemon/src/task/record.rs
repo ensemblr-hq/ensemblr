@@ -524,6 +524,7 @@ pub(crate) fn task_info(
         status,
         created: summary.created.wall_millis(),
         last_activity: summary.last_activity.wall_millis(),
+        ensemblr_projects: crate::ensemblr::link_infos(summary.task.own_ensemblr_projects()),
     }
 }
 

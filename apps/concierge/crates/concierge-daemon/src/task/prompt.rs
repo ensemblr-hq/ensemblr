@@ -9,8 +9,8 @@
 use std::path::{Path, PathBuf};
 
 use concierge_core::{
-    AccessLevel, ApprovalMode, Automation, Grant, Harness, Project, Run, RunCause, Task, Trigger,
-    TriggerKind,
+    AccessLevel, ApprovalMode, Automation, EnsemblrProject, Grant, Harness, Project, Run, RunCause,
+    Task, Trigger, TriggerKind,
 };
 
 /// What a Task's `claude` is told beyond the Task itself.
@@ -36,9 +36,10 @@ pub(crate) struct Surroundings<'a> {
 pub(crate) struct EnsemblrRoot<'a> {
     /// The directory of Ensemblr's Projects' clones and Workspaces.
     pub(crate) path: &'a Path,
-    /// Whether the Task has the Ensemblr Connector on, so its agents are
-    /// in its reach.
-    pub(crate) bridge: bool,
+    /// The Ensemblr Projects the Task reaches with the Ensemblr Connector
+    /// on, its Project's first: their agents are in its reach. None
+    /// without the Connector or without links.
+    pub(crate) linked: &'a [&'a EnsemblrProject],
 }
 
 /// A Project's Memory, as a Task is told of it.
@@ -221,15 +222,27 @@ fn read_only(folders: &[PathBuf]) -> String {
 }
 
 /// The line that says the Task never changes Ensemblr's Workspaces under
-/// `root` itself: with the Bridge it asks an Ensemblr agent to.
+/// `root` itself: with linked Ensemblr Projects it asks their agents to.
 fn ensemblr_root(root: EnsemblrRoot<'_>) -> String {
     let path = quoted(&root.path.display().to_string());
-    let changes = if root.bridge {
-        "Every change to them goes through an Ensemblr agent."
-    } else {
-        "Concierge changes them only through Ensemblr's agents."
-    };
-    format!("- Ensemblr: the Ensemblr Workspaces under {path} are read-only. {changes}")
+    let read_only = format!(
+        "- Ensemblr: the Ensemblr Workspaces under {path} are read-only: you can read their \
+         files, but never write them."
+    );
+    if root.linked.is_empty() {
+        return format!("{read_only} Concierge changes them only through Ensemblr's agents.");
+    }
+    let names: Vec<String> = root
+        .linked
+        .iter()
+        .map(|project| quoted(project.name()))
+        .collect();
+    format!(
+        "{read_only} Your linked Ensemblr Projects: {}. In them you can create Workspaces and \
+         start and steer their orchestrators with Ensemblr's tools, and every change to their \
+         files goes through an Ensemblr agent.",
+        names.join(", ")
+    )
 }
 
 /// What `level` lets the Task reach.

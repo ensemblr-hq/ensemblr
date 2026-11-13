@@ -210,7 +210,8 @@ fn project_of(event: &ProjectEvent) -> Option<ProjectId> {
         | ProjectEvent::Placed { project, .. }
         | ProjectEvent::Deleted { project }
         | ProjectEvent::ConnectorsChanged { project, .. }
-        | ProjectEvent::FolderMapped { project, .. } => Some(*project),
+        | ProjectEvent::FolderMapped { project, .. }
+        | ProjectEvent::EnsemblrProjectsSet { project, .. } => Some(*project),
         _ => None,
     }
 }

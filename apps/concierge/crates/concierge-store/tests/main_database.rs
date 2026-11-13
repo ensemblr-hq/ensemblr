@@ -224,6 +224,13 @@ fn a_database_main_wrote_opens_unchanged_replays_the_same_and_keeps_working() {
     );
 }
 
+/// The fixtures of event kinds `main` didn't have yet, so never wrote.
+const NEWER_THAN_MAIN: [&str; 3] = [
+    "project-ensemblr-projects-set",
+    "project-ensemblr-projects-set-empty",
+    "task-ensemblr-projects-set",
+];
+
 #[test]
 fn main_wrote_every_event_as_this_version_writes_it() {
     let expected: Json =
@@ -240,6 +247,10 @@ fn main_wrote_every_event_as_this_version_writes_it() {
             continue;
         }
         let payload = encode_event(&event).unwrap();
+        if NEWER_THAN_MAIN.contains(&fixture) {
+            assert!(!payloads.contains(&payload.as_str()), "{fixture}");
+            continue;
+        }
         assert!(
             payloads.contains(&payload.as_str()),
             "main wrote {fixture} otherwise"

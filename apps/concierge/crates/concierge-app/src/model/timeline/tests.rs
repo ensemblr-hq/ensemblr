@@ -62,6 +62,7 @@ fn state(partial: Option<&str>, prompts: Vec<PermissionPrompt>) -> TaskState {
             places: Vec::new(),
             account: concierge_core::AccountChoice::ThisMachineOnly,
             can_change_account: false,
+            ensemblr_projects: Vec::new(),
         },
         last_entry: None,
         partial: partial.map(str::to_owned),

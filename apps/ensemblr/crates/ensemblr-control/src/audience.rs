@@ -22,15 +22,20 @@ pub enum AudienceKind {
     /// A Workspace terminal's origin: an interactive shell.
     Terminal,
     /// A Concierge Task (phase 13): no Workspace of its own, the five
-    /// Concierge-only ops, none of the 17 withheld from it.
+    /// Concierge-only ops, none of the 11 withheld from it, and only the
+    /// Projects its token links.
     Concierge,
     /// The Concierge daemon's Bridge token (ADR 0124): no tools listed, no
-    /// playbook, and only the Bridge's five ops answer it.
+    /// playbook, and only the Bridge's six ops answer it.
     Bridge,
 }
 
 /// The static half of who is calling: what cuts the tool list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is one independent axis of the caller, as the withheld sets read them"
+)]
 pub struct Audience {
     /// Role and depth, or the kind of origin.
     pub kind: AudienceKind,
@@ -45,6 +50,10 @@ pub struct Audience {
     /// A retired origin (phase 13's Concierge after a handover): only the
     /// brief and the gate.
     pub retired: bool,
+    /// It is a Session of a tree a Concierge Task started, so even a
+    /// sub-agent may write to that Task with `message_concierge`. Only
+    /// the daemon knows it; [`crate::policy::audience`] leaves it `false`.
+    pub concierge_tree: bool,
 }
 
 /// The live half: what the caller's Session is doing now.

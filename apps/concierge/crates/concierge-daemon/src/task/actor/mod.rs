@@ -708,6 +708,7 @@ impl Actor {
             | Command::SetAccessLevel { .. }
             | Command::SetGrant { .. }
             | Command::SetConnectors { .. }
+            | Command::SetEnsemblrProjects { .. }
             | Command::AttachFolder { .. }
             | Command::SetFolderMode { .. }
             | Command::DetachFolder { .. }) => self.change_setting(setting).await,
@@ -721,6 +722,11 @@ impl Actor {
             }
             Command::ProjectChanged { project } => self.project_changed(project),
             change @ Command::ProjectFolderModeChanged { .. } => self.project_mode(change).await,
+            Command::ProjectEnsemblrProjectsChanged {
+                project,
+                before,
+                after,
+            } => self.project_links_changed(project, &before, &after).await,
             Command::MapFolder {
                 candidates,
                 path,
@@ -795,6 +801,9 @@ impl Actor {
                 reply,
             } => {
                 let _gone = reply.send(self.set_connectors(replace, &changes).await);
+            }
+            Command::SetEnsemblrProjects { projects, reply } => {
+                let _gone = reply.send(self.set_ensemblr_projects(projects).await);
             }
             Command::AttachFolder {
                 folder,

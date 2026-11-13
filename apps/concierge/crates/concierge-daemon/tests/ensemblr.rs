@@ -1,6 +1,7 @@
-//! The Concierge half of the Concierge Bridge through `concierge-client`:
-//! discovery, the off-by-default Connector, per-Task launch credentials and
-//! the Bridge Task's busy queue. Every path and server is temporary.
+//! The Concierge half of the Ensemblr Bridge through `concierge-client`:
+//! discovery, the off-by-default Connector, per-Task launch credentials
+//! scoped to the Task's linked Ensemblr Projects ([`links`]), and the
+//! Bridge Task's busy queue. Every path and server is temporary.
 #![expect(
     clippy::unwrap_used,
     reason = "a broken test fixture should fail at the point that made it"
@@ -12,17 +13,20 @@
 )]
 mod support;
 
+#[path = "ensemblr/links.rs"]
+mod links;
+
 use std::time::Duration;
 
 use concierge_client::{
-    Author, Client, ClientError, ConnectorChangeSpec, ConnectorScope, EntryKind, FailureKind,
-    PermissionAnswer, TaskStatus, Update,
+    Author, Client, ClientError, ConnectorChangeSpec, ConnectorScope, EnsemblrProjectInfo,
+    EntryKind, FailureKind, PermissionAnswer, TaskStatus, Update,
 };
 use concierge_core::AccessLevel;
 use concierge_core::{ApprovalMode, ConnectorSetting, Harness as HarnessKind};
 use concierge_protocol::EnsemblrState;
 use ensemblr_bridge::{ConciergeMessage, Sender};
-use support::ensemblr::{FakeEnsemblr, VERSION};
+use support::ensemblr::{FakeEnsemblr, PROJECT, VERSION};
 use support::{
     Fake, Gate, HANDSHAKE, Harness, PATIENCE, REPLY, eventually, turn_finished, updates_until,
 };
@@ -57,7 +61,17 @@ async fn running(client: &Client) {
     .unwrap();
 }
 
+/// Turns the Ensemblr Connector on for `task` and links it to the fake's
+/// [`PROJECT`], so it gets Ensemblr's server.
 async fn enable(client: &Client, task: concierge_core::TaskId) {
+    connector_on(client, task).await;
+    client
+        .set_task_ensemblr_projects(task, vec![linked(PROJECT.0, PROJECT.1)])
+        .await
+        .unwrap();
+}
+
+async fn connector_on(client: &Client, task: concierge_core::TaskId) {
     client
         .set_connectors(
             ConnectorScope::Task { task },
@@ -66,6 +80,13 @@ async fn enable(client: &Client, task: concierge_core::TaskId) {
         )
         .await
         .unwrap();
+}
+
+fn linked(id: &str, name: &str) -> EnsemblrProjectInfo {
+    EnsemblrProjectInfo {
+        id: id.to_owned(),
+        name: name.to_owned(),
+    }
 }
 
 async fn send_and_finish(client: &Client, task: concierge_core::TaskId) {
@@ -352,7 +373,11 @@ async fn a_full_access_task_with_the_bridge_runs_sandboxed_and_only_reads_ensemb
     );
     let prompt = harness.system_prompt();
     assert!(
-        prompt.contains("Every change to them goes through an Ensemblr agent."),
+        prompt.contains("Your linked Ensemblr Projects: \"Shop\"."),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains("every change to their files goes through an Ensemblr agent."),
         "{prompt}"
     );
 }
@@ -642,8 +667,6 @@ async fn the_bridge_task_polls_holds_while_busy_and_releases_one_message() {
     });
     let client = harness.client().await;
     running(&client).await;
-    sleep(Duration::from_millis(100)).await;
-    assert_eq!(ensemblr.polls(), 0);
     let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
     client.set_ensemblr_task(Some(task)).await.unwrap();
     assert!(
@@ -728,10 +751,16 @@ async fn stopping_concierge_hangs_up_its_open_message_poll() {
 }
 
 fn message() -> ConciergeMessage {
+    message_from("m1", "Need a decision", None)
+}
+
+/// A message `id` saying `text`, from the orchestrator of the Concierge
+/// Task `task` names, if any.
+fn message_from(id: &str, text: &str, task: Option<String>) -> ConciergeMessage {
     ConciergeMessage {
-        id: "m1".to_owned(),
+        id: id.to_owned(),
         reason: "need_decision".to_owned(),
-        message: "Need a decision".to_owned(),
+        message: text.to_owned(),
         sender: Sender {
             workspace_id: "ws-1".to_owned(),
             workspace_name: "Payments".to_owned(),
@@ -740,5 +769,6 @@ fn message() -> ConciergeMessage {
             session_id: Some("s-1".to_owned()),
             session_title: Some("Checkout".to_owned()),
         },
+        task,
     }
 }

@@ -15,6 +15,7 @@ Ok(
                         },
                     ],
                     read_only: [],
+                    ensemblr_projects: [],
                 },
             ),
         ),

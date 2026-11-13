@@ -1,6 +1,7 @@
-//! A fake Ensemblr control server for the Concierge Bridge tests. It runs
+//! A fake Ensemblr control server for the Ensemblr Bridge tests. It runs
 //! only on a temporary loopback address, writes its discovery file into a
-//! temporary directory and records the Bridge's observable calls.
+//! temporary directory and records the Bridge's observable calls. It has
+//! one Project, [`PROJECT`], until a test gives it others.
 
 use std::collections::{HashSet, VecDeque};
 use std::fs;
@@ -14,7 +15,10 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use ensemblr_bridge::ops::{APPROVE_SETTINGS, MINT, RELEASE, RENEW, TAKE, TAKE_MAX};
+use ensemblr_bridge::ops::{
+    APPROVE_SETTINGS, EnsemblrProject, LIST_PROJECTS, MINT, Projects, RELEASE, RENEW, TAKE,
+    TAKE_MAX,
+};
 use ensemblr_bridge::{
     Ack, ApproveConciergeSettings, Approved, ConciergeMessage, ControlFile, MintConciergeToken,
     Minted, ReleaseConciergeToken, Released, RenewConciergeToken, Renewed, TakeConciergeMessages,
@@ -28,6 +32,9 @@ use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 const BRIDGE_TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+/// The id and name of the one Project the fake starts with.
+pub(crate) const PROJECT: (&str, &str) = ("p-1", "Shop");
 
 #[derive(Debug, Default)]
 struct Recorded {
@@ -50,6 +57,7 @@ struct Inner {
     next_token: AtomicU64,
     live_tokens: Mutex<HashSet<String>>,
     bridge_token: Mutex<String>,
+    projects: Mutex<Vec<EnsemblrProject>>,
 }
 
 /// A fake Ensemblr whose control file and all state live below [`Self::root`].
@@ -71,6 +79,7 @@ impl FakeEnsemblr {
         let port = listener.local_addr().unwrap().port();
         let inner = Arc::new(Inner {
             bridge_token: Mutex::new(BRIDGE_TOKEN.to_owned()),
+            projects: Mutex::new(vec![project(PROJECT.0, PROJECT.1)]),
             ..Inner::default()
         });
         let app = Router::new()
@@ -148,6 +157,25 @@ impl FakeEnsemblr {
     /// Removes the discovery file, as a clean Ensemblr stop does.
     pub(crate) fn remove_file(&self) {
         fs::remove_file(&self.file).unwrap();
+    }
+
+    /// Makes the fake's Projects `projects`, each an id and a name.
+    pub(crate) fn set_projects(&self, projects: &[(&str, &str)]) {
+        *self.inner.projects.lock().unwrap() = projects
+            .iter()
+            .map(|(id, name)| project(id, name))
+            .collect();
+    }
+
+    /// The Ensemblr Projects each mint asked for, oldest first.
+    pub(crate) fn mint_scopes(&self) -> Vec<Vec<String>> {
+        self.recorded(|recorded| {
+            recorded
+                .mints
+                .iter()
+                .map(|mint| mint.projects.clone())
+                .collect()
+        })
     }
 
     /// The Task-token mint requests, oldest first.
@@ -273,6 +301,9 @@ async fn invoke(
     let args = body.get("args").cloned().unwrap_or(Value::Null);
     match op {
         MINT => mint(&inner, args),
+        LIST_PROJECTS => ok(success(&Projects {
+            projects: inner.projects.lock().unwrap().clone(),
+        })),
         RELEASE => release(&inner, args),
         RENEW => renew(&inner, args),
         APPROVE_SETTINGS => approve_settings(&inner, args),
@@ -288,13 +319,30 @@ fn mint(inner: &Inner, args: Value) -> (StatusCode, Json<Value>) {
     let Ok(args) = serde_json::from_value::<MintConciergeToken>(args) else {
         return ok(refused("invalid-args", "The mint arguments are invalid."));
     };
-    inner.recorded.lock().unwrap().mints.push(args);
+    inner.recorded.lock().unwrap().mints.push(args.clone());
+    let known: Vec<EnsemblrProject> = inner
+        .projects
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|project| args.projects.contains(&project.project_id))
+        .cloned()
+        .collect();
+    if known.is_empty() {
+        return ok(refused(
+            "not-found",
+            "Ensemblr knows none of those Projects.",
+        ));
+    }
     let token = format!(
         "{:032x}",
         inner.next_token.fetch_add(1, Ordering::AcqRel) + 1
     );
     inner.live_tokens.lock().unwrap().insert(token.clone());
-    ok(success(&Minted { token }))
+    ok(success(&Minted {
+        token,
+        projects: known,
+    }))
 }
 
 fn release(inner: &Inner, args: Value) -> (StatusCode, Json<Value>) {
@@ -430,4 +478,11 @@ fn refused(code: &str, error: &str) -> Value {
 
 fn ok(body: Value) -> (StatusCode, Json<Value>) {
     (StatusCode::OK, Json(body))
+}
+
+fn project(id: &str, name: &str) -> EnsemblrProject {
+    EnsemblrProject {
+        project_id: id.to_owned(),
+        name: name.to_owned(),
+    }
 }

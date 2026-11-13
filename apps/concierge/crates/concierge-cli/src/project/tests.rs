@@ -20,6 +20,7 @@ fn project(id: &str, name: &str) -> ProjectInfo {
         places: Vec::new(),
         conflicts: Vec::new(),
         account: concierge_core::AccountChoice::ThisMachineOnly,
+        ensemblr_projects: Vec::new(),
     }
 }
 
@@ -78,6 +79,7 @@ fn task(id: &str) -> concierge_client::TaskInfo {
         place: 0,
         account: concierge_core::AccountChoice::ThisMachineOnly,
         can_change_account: false,
+        ensemblr_projects: Vec::new(),
     }
 }
 

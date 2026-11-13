@@ -1,4 +1,4 @@
-//! Both sides of the Concierge Bridge, through the two daemon processes'
+//! Both sides of the Ensemblr Bridge, through the two daemon processes'
 //! public boundaries. The test has no dependency on an Ensemblr app crate.
 #![expect(
     clippy::unwrap_used,
@@ -19,7 +19,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use concierge_client::{Client, ConnectorChangeSpec, ConnectorScope, TaskStatus, Update};
-use concierge_core::{ApprovalMode, ConnectorSetting};
+use concierge_core::{ApprovalMode, ConnectorSetting, TaskId};
 use concierge_protocol::EnsemblrState;
 use ensemblr_bridge::ControlFile;
 use ensemblr_bridge::ops::GRACE_MS;
@@ -136,18 +136,8 @@ async fn both_daemons_supervise_a_workspace_and_deliver_an_agent_message() {
     });
     let client = concierge.client().await;
     bridge_running(&client).await;
-    let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
-    client
-        .set_connectors(
-            ConnectorScope::Task { task },
-            false,
-            vec![ConnectorChangeSpec {
-                connector: Some("ensemblr".to_owned()),
-                setting: Some(ConnectorSetting::Allowed),
-            }],
-        )
-        .await
-        .unwrap();
+    add_project(&ensemblr);
+    let task = linked_task(&client).await;
     let mut task_updates = client.subscribe_task(task).await.unwrap();
     client
         .send_message(task, "Supervise Ensemblr", Vec::new())
@@ -186,7 +176,7 @@ async fn both_daemons_supervise_a_workspace_and_deliver_an_agent_message() {
     .await
     .expect("the Task's Ensemblr token and MCP server");
 
-    let workspace = create_workspace(&ensemblr, &mcp, &token);
+    let workspace = create_workspace(&mcp, &token);
     prove_agent_round_trip(&mcp, &token, &workspace).await;
 
     client.set_ensemblr_task(Some(task)).await.unwrap();
@@ -258,7 +248,31 @@ async fn wait_for_tool_result(ensemblr: &ProcessFixture, session: &str) {
     .expect("Concierge to acknowledge the agent's message");
 }
 
-fn create_workspace(ensemblr: &ProcessFixture, mcp: &str, token: &str) -> String {
+/// A Task with the Ensemblr Connector on, linked to Ensemblr's one Project.
+async fn linked_task(client: &Client) -> TaskId {
+    let linked = client.ensemblr_projects().await.unwrap();
+    assert_eq!(linked.len(), 1, "{linked:?}");
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    client
+        .set_connectors(
+            ConnectorScope::Task { task },
+            false,
+            vec![ConnectorChangeSpec {
+                connector: Some("ensemblr".to_owned()),
+                setting: Some(ConnectorSetting::Allowed),
+            }],
+        )
+        .await
+        .unwrap();
+    client
+        .set_task_ensemblr_projects(task, linked)
+        .await
+        .unwrap();
+    task
+}
+
+/// Adds a Project to Ensemblr, which the Task links before it starts.
+fn add_project(ensemblr: &ProcessFixture) {
     let repository = repository(&ensemblr.root);
     let added = ensemblr.cli(&[
         OsStr::new("project"),
@@ -267,7 +281,10 @@ fn create_workspace(ensemblr: &ProcessFixture, mcp: &str, token: &str) -> String
         OsStr::new("--json"),
     ]);
     assert!(added.status.success(), "{}", output(&added));
+}
 
+/// Creates a Workspace in the one Project the Task's token reaches.
+fn create_workspace(mcp: &str, token: &str) -> String {
     let projects = call(mcp, token, "ensemblr_list_projects", &json!({})).unwrap();
     let project = projects["projects"][0]["projectId"].as_str().unwrap();
     call(

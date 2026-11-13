@@ -654,6 +654,19 @@ mod tests {
     }
 
     #[test]
+    fn a_runs_task_reaches_its_projects_linked_ensemblr_projects() {
+        let web = crate::EnsemblrProject::new("web", "Website").unwrap();
+        let project = crate::Project::new(
+            ProjectId::from_uuid(Uuid::from_u128(9)),
+            Name::new("Receipts").unwrap(),
+        )
+        .with_ensemblr_projects(vec![web.clone()]);
+        let task = definition().to_task(ids().task, ids().session);
+
+        assert_eq!(task.ensemblr_projects(Some(&project)).unwrap(), [&web]);
+    }
+
+    #[test]
     fn a_definition_needs_a_prompt() {
         let access = Access::new(AccessLevel::Sandboxed);
 

@@ -252,7 +252,7 @@ impl Actor {
 
     /// The Task's Project as the store has it now.
     // `&mut`: the actor isn't `Sync`, so a shared borrow can't cross the await.
-    async fn project(&mut self) -> Result<Option<Project>, Failure> {
+    pub(super) async fn project(&mut self) -> Result<Option<Project>, Failure> {
         let Some(project) = self.task.project() else {
             return Ok(None);
         };

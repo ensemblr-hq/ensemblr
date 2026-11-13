@@ -1,9 +1,10 @@
 //! Connectors, as Settings, the Project and Automation editors, a Task's
 //! header and `concierge connectors` show and change them (ADR 0056).
 
-use concierge_core::TaskId;
+use concierge_core::{ProjectId, TaskId};
 use concierge_protocol::{
-    ConnectorChangeSpec, ConnectorChanges, ConnectorScope, ConnectorsReport, Request, Response,
+    ConnectorChangeSpec, ConnectorChanges, ConnectorScope, ConnectorsReport, EnsemblrLinkOwner,
+    EnsemblrLinks, EnsemblrProjectInfo, Request, Response,
 };
 
 use super::Client;
@@ -70,6 +71,70 @@ impl Client {
     pub async fn set_ensemblr_task(&self, task: Option<TaskId>) -> Result<(), ClientError> {
         match self.request(Request::SetEnsemblrTask { task }).await? {
             Response::Done => Ok(()),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Links every Task in `project` to `projects`, instead of what it
+    /// linked before; none unlinks them all. See
+    /// [`EnsemblrLinks`] for what a link may hold.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses: a
+    /// Project it doesn't know fails with
+    /// [`FailureKind::UnknownProject`](concierge_protocol::FailureKind::UnknownProject),
+    /// a link it can't keep with
+    /// [`FailureKind::InvalidRequest`](concierge_protocol::FailureKind::InvalidRequest).
+    pub async fn set_project_ensemblr_projects(
+        &self,
+        project: ProjectId,
+        projects: Vec<EnsemblrProjectInfo>,
+    ) -> Result<(), ClientError> {
+        let owner = EnsemblrLinkOwner::Project { id: project };
+        self.set_ensemblr_projects(owner, projects).await
+    }
+
+    /// Links `task` itself to `projects`, instead of what it linked before.
+    /// Its Project's links stay; it reaches both.
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::set_project_ensemblr_projects`], with
+    /// [`FailureKind::UnknownTask`](concierge_protocol::FailureKind::UnknownTask)
+    /// for a Task the daemon doesn't know.
+    pub async fn set_task_ensemblr_projects(
+        &self,
+        task: TaskId,
+        projects: Vec<EnsemblrProjectInfo>,
+    ) -> Result<(), ClientError> {
+        let owner = EnsemblrLinkOwner::Task { id: task };
+        self.set_ensemblr_projects(owner, projects).await
+    }
+
+    async fn set_ensemblr_projects(
+        &self,
+        owner: EnsemblrLinkOwner,
+        projects: Vec<EnsemblrProjectInfo>,
+    ) -> Result<(), ClientError> {
+        let links = EnsemblrLinks { owner, projects };
+        match self.request(Request::SetEnsemblrProjects(links)).await? {
+            Response::Done => Ok(()),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// The Projects Ensemblr has on this Machine, to link from.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses: while
+    /// the Bridge isn't running, or Ensemblr refuses, with
+    /// [`FailureKind::EnsemblrUnavailable`](concierge_protocol::FailureKind::EnsemblrUnavailable),
+    /// whose message says why.
+    pub async fn ensemblr_projects(&self) -> Result<Vec<EnsemblrProjectInfo>, ClientError> {
+        match self.request(Request::ListEnsemblrProjects).await? {
+            Response::EnsemblrProjects { projects } => Ok(projects),
             _ => Err(ClientError::Unexpected),
         }
     }

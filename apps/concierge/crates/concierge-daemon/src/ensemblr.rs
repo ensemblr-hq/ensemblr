@@ -17,8 +17,11 @@
 mod client;
 mod file;
 mod inbox;
+mod links;
 mod server;
 mod watcher;
+
+pub(crate) use links::{infos as link_infos, list as list_projects};
 
 use std::fmt;
 use std::mem;
@@ -27,7 +30,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use concierge_core::{AccessLevel, ENSEMBLR_CONNECTOR, Task, TaskId};
+use concierge_core::{
+    AccessLevel, ENSEMBLR_CONNECTOR, EnsemblrProject, MAX_LINKED_ENSEMBLR_PROJECTS, Project, Task,
+    TaskId,
+};
 use concierge_protocol::{ConnectorTool, EnsemblrBridge, EnsemblrState, Failure, FailureKind};
 use ensemblr_bridge::ops::{APPROVE_SETTINGS, CONCIERGE_LEASE_MS, MINT, RELEASE, RENEW};
 use ensemblr_bridge::{
@@ -569,19 +575,50 @@ pub(crate) async fn link_for(shared: &Shared, plan: &Plan) -> Option<Link> {
     }
 }
 
+/// What [`attach`] works from: the link from [`link_for`], and the
+/// Ensemblr Projects the Task reaches, from [`scope`].
+pub(crate) struct Attaching<'a> {
+    pub(crate) link: Option<Link>,
+    pub(crate) scope: &'a [&'a EnsemblrProject],
+}
+
+/// The Ensemblr Projects `task`, in `project`, reaches with the Connector
+/// on: its Project's links first, then its own, each once, the first
+/// [`MAX_LINKED_ENSEMBLR_PROJECTS`]. None when `connector` is off.
+///
+/// # Errors
+///
+/// A message for the user when `project` isn't the Task's.
+pub(crate) fn scope<'a>(
+    task: &'a Task,
+    project: Option<&'a Project>,
+    connector: bool,
+) -> Result<Vec<&'a EnsemblrProject>, String> {
+    if !connector {
+        return Ok(Vec::new());
+    }
+    let mut linked = task
+        .ensemblr_projects(project)
+        .map_err(|error| error.to_string())?;
+    linked.truncate(MAX_LINKED_ENSEMBLR_PROJECTS);
+    Ok(linked)
+}
+
 /// Gives the Harness `settings` start for `task` Ensemblr's server when
-/// `link`, from [`link_for`], has Ensemblr answering: a token minted for
-/// the Task, its entry and its variables, and below Full access the port
-/// let through the sandbox. `None` when the Connector is off. When
-/// Ensemblr isn't there or refuses, the Task starts without the server.
+/// the link has Ensemblr answering and the Task reaches an Ensemblr
+/// Project: a token minted for the Task and those Projects, its entry and
+/// its variables, and below Full access the port let through the sandbox.
+/// `None` when the Connector is off. A Task that links no Ensemblr
+/// Project, or none Ensemblr knows, or whose Ensemblr isn't there or
+/// refuses, starts without the server.
 pub(crate) async fn attach(
     shared: &Shared,
     task: &Task,
-    link: Option<Link>,
+    attaching: Attaching<'_>,
     plan: &mut Plan,
     settings: &mut SpawnSettings,
 ) -> Option<Attachment> {
-    let link = link?;
+    let link = attaching.link?;
     let none = Attachment {
         generation: link.generation,
         token: None,
@@ -589,7 +626,10 @@ pub(crate) async fn attach(
     let Some(endpoint) = link.endpoint.clone() else {
         return Some(none);
     };
-    let token = match mint(shared, task, &endpoint).await {
+    if attaching.scope.is_empty() {
+        return Some(none);
+    }
+    let token = match mint(shared, task, attaching.scope, &endpoint).await {
         Ok(token) => token,
         Err(error) => {
             tracing::warn!(task = %task.id(), %error, "Ensemblr gave no token; the Task starts without its server");
@@ -652,8 +692,15 @@ async fn renew(endpoint: Endpoint, token: String, every: Duration, invalidated: 
     }
 }
 
-/// A token for `task` from the server at `endpoint`.
-async fn mint(shared: &Shared, task: &Task, endpoint: &Endpoint) -> Result<String, String> {
+/// A token for `task`, reaching the Ensemblr Projects of `scope` that
+/// Ensemblr knows, from the server at `endpoint`. Ensemblr refuses when it
+/// knows none of them.
+async fn mint(
+    shared: &Shared,
+    task: &Task,
+    scope: &[&EnsemblrProject],
+    endpoint: &Endpoint,
+) -> Result<String, String> {
     let id = task.id();
     let title = shared
         .store
@@ -661,8 +708,12 @@ async fn mint(shared: &Shared, task: &Task, endpoint: &Endpoint) -> Result<Strin
         .await
         .map_err(|error| error.to_string())?;
     let title = title.as_ref().map_or(UNTITLED, |title| title.as_str());
-    let args = MintConciergeToken::new(id.to_string(), title);
-    let Minted { token } = client::invoke(endpoint, MINT, &args, client::CALL_TIMEOUT)
+    let scope = scope
+        .iter()
+        .map(|project| project.id().to_owned())
+        .collect();
+    let args = MintConciergeToken::new(id.to_string(), title, scope);
+    let Minted { token, .. } = client::invoke(endpoint, MINT, &args, client::CALL_TIMEOUT)
         .await
         .map_err(|error| error.to_string())?;
     // It goes into a process's environment: only what a token looks like.

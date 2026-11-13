@@ -478,29 +478,34 @@ fn without_read_only_folders_the_prompt_says_nothing_of_them() {
 
 #[test]
 fn ensemblrs_workspaces_are_read_only_and_changed_only_through_its_agents() {
-    let root = |bridge| Surroundings {
+    let website = concierge_core::EnsemblrProject::new("web", "Website").unwrap();
+    let api = concierge_core::EnsemblrProject::new("api", "API").unwrap();
+    let both = [&website, &api];
+    let root = |linked| Surroundings {
         ensemblr_root: Some(EnsemblrRoot {
             path: Path::new("/home/ada/Ensemblr"),
-            bridge,
+            linked,
         }),
         ..client()
     };
+    let read_only = "- Ensemblr: the Ensemblr Workspaces under \"/home/ada/Ensemblr\" are \
+                     read-only: you can read their files, but never write them.";
 
     for level in LEVELS {
-        let with = system_prompt(&task(1, level), None, scratch(), root(true));
-        let without = system_prompt(&task(1, level), None, scratch(), root(false));
+        let with = system_prompt(&task(1, level), None, scratch(), root(&both));
+        let without = system_prompt(&task(1, level), None, scratch(), root(&[]));
         assert!(
-            with.contains(
-                "- Ensemblr: the Ensemblr Workspaces under \"/home/ada/Ensemblr\" are \
-                 read-only. Every change to them goes through an Ensemblr agent."
-            ),
+            with.contains(&format!(
+                "{read_only} Your linked Ensemblr Projects: \"Website\", \"API\". In them you \
+                 can create Workspaces and start and steer their orchestrators with Ensemblr's \
+                 tools, and every change to their files goes through an Ensemblr agent."
+            )),
             "{level}: {with}"
         );
         assert!(
-            without.contains(
-                "- Ensemblr: the Ensemblr Workspaces under \"/home/ada/Ensemblr\" are \
-                 read-only. Concierge changes them only through Ensemblr's agents."
-            ),
+            without.contains(&format!(
+                "{read_only} Concierge changes them only through Ensemblr's agents."
+            )),
             "{level}: {without}"
         );
     }

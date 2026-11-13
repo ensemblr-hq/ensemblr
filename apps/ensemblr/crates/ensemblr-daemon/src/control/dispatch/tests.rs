@@ -82,6 +82,7 @@ async fn concierge_create_workspace_fails_closed_when_the_app_default_requires_a
             task: "task-1".to_owned(),
             title: "Concierge task".to_owned(),
             lease: LeaseId::from_bytes([1; 16]),
+            projects: vec![project],
         },
         workspace: None,
         lineage: Lineage::ROOT,

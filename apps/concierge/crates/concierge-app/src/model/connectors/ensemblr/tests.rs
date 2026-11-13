@@ -52,6 +52,7 @@ fn task(n: u8, title: &str, project: bool, hours_ago: u64) -> TaskInfo {
         places: Vec::new(),
         account: concierge_core::AccountChoice::ThisMachineOnly,
         can_change_account: false,
+        ensemblr_projects: Vec::new(),
     }
 }
 
@@ -65,6 +66,7 @@ fn projects() -> ProjectList {
         conflicts: Vec::new(),
         places: Vec::new(),
         account: concierge_core::AccountChoice::ThisMachineOnly,
+        ensemblr_projects: Vec::new(),
     };
     list.reset(vec![project]);
     list
@@ -180,7 +182,11 @@ fn a_report_from_a_computer_without_ensemblr_shows_no_part_of_the_bridge() {
         task: None,
     })));
 
-    let names: Vec<&str> = shown.connectors.iter().map(|info| info.name.as_str()).collect();
+    let names: Vec<&str> = shown
+        .connectors
+        .iter()
+        .map(|info| info.name.as_str())
+        .collect();
     assert_eq!(names, vec!["claude.ai Slack"]);
     assert_eq!(shown.ensemblr, None);
     // What the scope says stays, so nothing saved from it loses a choice.

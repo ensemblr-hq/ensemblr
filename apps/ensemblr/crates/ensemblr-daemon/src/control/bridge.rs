@@ -1,17 +1,20 @@
-//! The Concierge Bridge on Ensemblr's side (phase 13, Builder A; ADR 0112,
+//! The Ensemblr Bridge on Ensemblr's side (phase 13, Builder A; ADR 0112,
 //! ADR 0124, ADR 0126). Once the control server listens, the daemon writes
 //! `control.json` beside its socket with this run's Bridge token, its
 //! version and its root ([`file`]); a clean stop removes it before the server stops. The Bridge
-//! token's five ops ([`ops`]) mint, release and renew a Concierge Task
-//! token for each Concierge Harness process, grant exact settings permits,
-//! and take agents' messages by long poll; `message_concierge` posts to the
-//! same mailbox ([`deliver`]).
+//! token's six ops ([`ops`]) list Ensemblr's Projects, mint, release and
+//! renew a Concierge Task token for each Concierge Harness process, scoped
+//! to the Projects its Task links, grant exact settings permits, and take
+//! agents' messages by long poll; `message_concierge` posts to the same
+//! mailbox ([`deliver`]), naming the Task whose root started the sender's
+//! tree ([`started`]).
 //! Everything lives in memory for the daemon's run, so a restart rotates
 //! every token and drops every waiting message.
 
 mod deliver;
 mod file;
 mod ops;
+mod started;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -21,6 +24,7 @@ use ensemblr_control::bridge::Mailbox;
 
 pub(crate) use self::deliver::{listening, message_concierge, nobody};
 pub(crate) use self::ops::run;
+pub(crate) use self::started::{StartedBy, brief, task_of};
 use super::server;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -30,6 +34,8 @@ use crate::state::lock;
 pub(crate) struct Bridge {
     /// Where agents' messages wait for Concierge's poll.
     pub(crate) mailbox: Mailbox,
+    /// The roots Concierge Tasks started.
+    pub(crate) started: started::Started,
     /// The control file this run wrote, until a clean stop removes it.
     written: Mutex<Option<PathBuf>>,
 }
@@ -52,11 +58,11 @@ pub(crate) fn listening_on(shared: &Shared, port: u16) {
     let control = ControlFile::new(port, token.hex(), env!("CARGO_PKG_VERSION"), root);
     match file::write(&path, &control) {
         Ok(()) => {
-            tracing::info!(path = %path.display(), "the Concierge Bridge's control file is written");
+            tracing::info!(path = %path.display(), "the Ensemblr Bridge's control file is written");
             *lock(&shared.control.bridge.written) = Some(path);
         }
         Err(error) => {
-            tracing::error!(%error, path = %path.display(), "couldn't write the Concierge Bridge's control file");
+            tracing::error!(%error, path = %path.display(), "couldn't write the Ensemblr Bridge's control file");
         }
     }
 }

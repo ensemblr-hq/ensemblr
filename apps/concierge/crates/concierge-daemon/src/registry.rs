@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use concierge_core::{
-    AccessLevel, AccountChoice, Folder, FolderMode, Harness, MachineId, Project, ProjectId, RunId,
-    SessionId, Task, TaskId,
+    AccessLevel, AccountChoice, EnsemblrProject, Folder, FolderMode, Harness, MachineId, Project,
+    ProjectId, RunId, SessionId, Task, TaskId,
 };
 use concierge_event::{Event, Recorded, TaskEvent};
 use concierge_protocol::{
@@ -613,6 +613,7 @@ impl Registry {
             status: TaskStatus::Idle,
             created: at,
             last_activity: at,
+            ensemblr_projects: crate::ensemblr::link_infos(task.own_ensemblr_projects()),
         };
         let initial = Initial {
             task,
@@ -746,6 +747,19 @@ impl Registry {
     pub(crate) async fn project_changed(&self, project: ProjectId) {
         for handle in self.tasks.lock().await.values() {
             handle.project_changed(project);
+        }
+    }
+
+    /// Tells each running Task that `project`'s linked Ensemblr Projects
+    /// went from `before` to `after`.
+    pub(crate) async fn project_ensemblr_projects_changed(
+        &self,
+        project: ProjectId,
+        before: &[EnsemblrProject],
+        after: &[EnsemblrProject],
+    ) {
+        for handle in self.tasks.lock().await.values() {
+            handle.project_ensemblr_projects_changed(project, before.to_vec(), after.to_vec());
         }
     }
 

@@ -44,7 +44,22 @@ pub(super) fn failed_task_info() -> TaskInfo {
         place: 7,
         account: concierge_core::AccountChoice::ThisMachineOnly,
         can_change_account: false,
+        ensemblr_projects: vec![crate::EnsemblrProjectInfo {
+            id: "4f1c2b7e".to_owned(),
+            name: "Website".to_owned(),
+        }],
     }
+}
+
+#[test]
+fn a_task_from_a_daemon_from_before_links_has_no_ensemblr_project_of_its_own() {
+    let mut json = serde_json::to_value(failed_task_info()).unwrap();
+    assert_eq!(json["ensemblr_projects"][0]["name"], "Website");
+    json.as_object_mut().unwrap().remove("ensemblr_projects");
+
+    let read: TaskInfo = serde_json::from_value(json).unwrap();
+
+    assert_eq!(read.ensemblr_projects, []);
 }
 
 #[test]

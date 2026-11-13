@@ -1,16 +1,20 @@
-//! The Bridge token's five ops (ADR 0124, amended by ADR 0126), which only it reaches (the
+//! The Bridge token's six ops (ADR 0124, amended by ADR 0126), which only it reaches (the
 //! policy refuses them to every other token, and it every other op):
-//! `mintConciergeToken` and `releaseConciergeToken` on the registry, and
-//! `takeConciergeMessages`, the long poll on the mailbox. The Bridge also
-//! renews short-lived Task tokens and grants one-use settings permits.
+//! `listConciergeProjects` on the records, `mintConciergeToken` (scoped to
+//! the Projects a Task links that Ensemblr has) and `releaseConciergeToken`
+//! on the registry, and `takeConciergeMessages`, the long poll on the
+//! mailbox. The Bridge also renews short-lived Task tokens and grants
+//! one-use settings permits.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
-use ensemblr_bridge::ops::LIVE_TOKENS_MAX;
+use ensemblr_bridge::ops::{EnsemblrProject, LIVE_TOKENS_MAX, MintConciergeToken};
 use ensemblr_control::args::bridge::Args;
 use ensemblr_control::args::workspace;
 use ensemblr_control::registry::Refused;
 use ensemblr_control::{Code, Envelope, Op, OpArgs, Reply};
+use ensemblr_core::ProjectId;
 use serde_json::json;
 
 use crate::control::server;
@@ -19,22 +23,8 @@ use crate::shared::Shared;
 /// Runs one of the Bridge's ops; the policy let only the Bridge call it.
 pub(crate) async fn run(shared: &Arc<Shared>, args: Args) -> Reply {
     match args {
-        Args::MintConciergeToken(args) => {
-            match server::registry(shared).mint_concierge(&args.task, &args.title) {
-                Ok(token) => Ok(json!({ "token": token.hex() })),
-                Err(Refused::Full) => Err(Envelope::new(
-                    Code::DeniedQuota,
-                    format!(
-                        "{LIVE_TOKENS_MAX} Concierge Task tokens are live already. Release the \
-                         ones whose processes stopped, then mint again."
-                    ),
-                )),
-                Err(Refused::NoRandomness) => Err(Envelope::new(
-                    Code::Internal,
-                    "The system gave Ensemblr no randomness for a token. Try again.",
-                )),
-            }
-        }
+        Args::ListConciergeProjects(_) => Ok(json!({ "projects": projects(shared) })),
+        Args::MintConciergeToken(args) => mint(shared, &args),
         Args::ReleaseConciergeToken(args) => {
             let released = server::registry(shared).release_concierge(&args.token);
             Ok(json!({ "released": released }))
@@ -64,6 +54,74 @@ pub(crate) async fn run(shared: &Arc<Shared>, args: Args) -> Reply {
             }
             Ok(json!({ "renewed": true }))
         }
+    }
+}
+
+/// Every Project Ensemblr has, by name.
+fn projects(shared: &Shared) -> Vec<EnsemblrProject> {
+    let mut projects: Vec<EnsemblrProject> = shared
+        .state
+        .records()
+        .projects
+        .values()
+        .map(|entry| EnsemblrProject {
+            project_id: entry.project.id.to_string(),
+            name: entry.project.name.as_str().to_owned(),
+        })
+        .collect();
+    projects.sort_by(|one, other| {
+        (one.name.to_lowercase(), &one.project_id)
+            .cmp(&(other.name.to_lowercase(), &other.project_id))
+    });
+    projects
+}
+
+/// The Projects of `asked` Ensemblr has, in the order asked, no two the
+/// same.
+fn kept(shared: &Shared, asked: &[String]) -> Vec<(ProjectId, EnsemblrProject)> {
+    let records = shared.state.records();
+    let mut seen = HashSet::new();
+    asked
+        .iter()
+        .filter_map(|id| id.parse::<ProjectId>().ok())
+        .filter(|id| seen.insert(*id))
+        .filter_map(|id| {
+            let entry = records.projects.get(&id)?;
+            Some((
+                id,
+                EnsemblrProject {
+                    project_id: id.to_string(),
+                    name: entry.project.name.as_str().to_owned(),
+                },
+            ))
+        })
+        .collect()
+}
+
+/// `mintConciergeToken`: a token scoped to the Projects of the Task's that
+/// Ensemblr has; none minted when it has none of them.
+fn mint(shared: &Shared, args: &MintConciergeToken) -> Reply {
+    let (ids, projects): (Vec<ProjectId>, Vec<EnsemblrProject>) =
+        kept(shared, &args.projects).into_iter().unzip();
+    if ids.is_empty() {
+        return Err(Envelope::new(
+            Code::NotFound,
+            "None of these Ensemblr Projects is on this computer.",
+        ));
+    }
+    match server::registry(shared).mint_concierge(&args.task, &args.title, ids) {
+        Ok(token) => Ok(json!({ "token": token.hex(), "projects": projects })),
+        Err(Refused::Full) => Err(Envelope::new(
+            Code::DeniedQuota,
+            format!(
+                "{LIVE_TOKENS_MAX} Concierge Task tokens are live already. Release the ones whose \
+                 processes stopped, then mint again."
+            ),
+        )),
+        Err(Refused::NoRandomness) => Err(Envelope::new(
+            Code::Internal,
+            "The system gave Ensemblr no randomness for a token. Try again.",
+        )),
     }
 }
 

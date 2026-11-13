@@ -182,7 +182,11 @@ fn a_computer_that_never_ran_ensemblr_shows_neither_its_connector_nor_its_bridge
 
     model.read_with(cx, |model, _| {
         let shown = model.shown().unwrap();
-        let names: Vec<&str> = shown.connectors.iter().map(|info| info.name.as_str()).collect();
+        let names: Vec<&str> = shown
+            .connectors
+            .iter()
+            .map(|info| info.name.as_str())
+            .collect();
         assert_eq!(names, vec![SLACK]);
         assert_eq!(shown.ensemblr, None);
     });

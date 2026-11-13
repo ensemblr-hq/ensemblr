@@ -1234,3 +1234,25 @@ fn an_account_pick_names_the_account_or_null_for_this_machine_only() {
     assert_eq!(round_trip(&here), Some(here));
     assert!(!picked.is_activity());
 }
+
+#[test]
+fn a_project_and_a_task_keep_their_linked_ensemblr_projects_through_json() {
+    let web = concierge_core::EnsemblrProject::new("web", "Website").unwrap();
+    let project = concierge_core::Project::new(
+        ProjectId::from_uuid(Uuid::from_u128(3)),
+        concierge_core::Name::new("Taxes").unwrap(),
+    )
+    .with_ensemblr_projects(vec![web.clone()]);
+    for event in [
+        Event::Project(ProjectEvent::Created(project)),
+        Event::Task(TaskEvent::Created(task().with_ensemblr_projects(vec![web]))),
+    ] {
+        assert_eq!(round_trip(&event), Some(event));
+    }
+}
+
+#[test]
+fn a_linked_ensemblr_project_without_an_id_reads_as_corrupt() {
+    let json = r#"{"group":"task","kind":"ensemblr_projects_set","task":"00000000-0000-0000-0000-000000000001","projects":[{"id":" ","name":"Website"}]}"#;
+    assert!(from_json::<StoredEvent>(json).unwrap().to_event().is_err());
+}

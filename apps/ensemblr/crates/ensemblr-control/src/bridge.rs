@@ -105,7 +105,8 @@ impl Mailbox {
         self.lock().listening(Instant::now())
     }
 
-    /// Posts `message` from `sender` for `reason`, and waits for what
+    /// Posts `message` from `sender` for `reason`, for the Concierge Task
+    /// `task` names when its tree is one a Task started, and waits for what
     /// became of it: delivered, failed with Concierge's reason, or failed
     /// once [`ACK_TIMEOUT_MS`] passes. Dropping the future leaves a posted
     /// message in place: a poll still takes it.
@@ -115,11 +116,12 @@ impl Mailbox {
     /// [`Refused::NotListening`] or [`Refused::Full`]; nothing is kept.
     pub async fn deliver(
         &self,
+        task: Option<String>,
         reason: String,
         message: String,
         sender: Sender,
     ) -> Result<Outcome, Refused> {
-        let (id, answered) = self.post(reason, message, sender)?;
+        let (id, answered) = self.post(task, reason, message, sender)?;
         let timeout = Duration::from_millis(ACK_TIMEOUT_MS);
         if let Ok(Ok(outcome)) = tokio::time::timeout(timeout, answered).await {
             return Ok(outcome);
@@ -189,6 +191,7 @@ impl Mailbox {
     /// Queues a message and wakes the open poll.
     fn post(
         &self,
+        task: Option<String>,
         reason: String,
         message: String,
         sender: Sender,
@@ -221,6 +224,7 @@ impl Mailbox {
         inner.waiting.insert(id.clone(), answer);
         inner.pending.push_back(ConciergeMessage {
             id: id.clone(),
+            task,
             reason,
             message,
             sender,

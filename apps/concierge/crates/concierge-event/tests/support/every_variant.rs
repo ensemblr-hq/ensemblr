@@ -10,10 +10,10 @@
 use concierge_core::{
     Access, AccessLevel, AccountChoice, AccountId, ApprovalMode, AskReason, Automation,
     AutomationId, ConnectorChange, ConnectorChoices, ConnectorName, ConnectorSetting, EmailAddress,
-    Folder, FolderMode, Grant, Harness, MachineId, Model, Name, Output, OutputChange, Project,
-    ProjectId, Run, RunCause, RunId, RunMachines, RunOutcome, Schedule, SessionId, Skill,
-    SkillName, Slug, Task, TaskDefinition, TaskId, ThinkingLevel, Trigger, TriggerKind,
-    WebhookSecret,
+    EnsemblrProject, Folder, FolderMode, Grant, Harness, MachineId, Model, Name, Output,
+    OutputChange, Project, ProjectId, Run, RunCause, RunId, RunMachines, RunOutcome, Schedule,
+    SessionId, Skill, SkillName, Slug, Task, TaskDefinition, TaskId, ThinkingLevel, Trigger,
+    TriggerKind, WebhookSecret,
 };
 use concierge_event::{
     AnsweredQuestion, Author, AutomationEvent, BlobHash, BlobRef, BlobSeal, Event, FileContent,
@@ -29,6 +29,7 @@ pub(crate) fn every_variant() -> Vec<(&'static str, Event)> {
         created_tasks(),
         task_changes(),
         task_settings(),
+        links(),
         task_sharing(),
         messages_and_tools(),
         outputs(),
@@ -40,6 +41,45 @@ pub(crate) fn every_variant() -> Vec<(&'static str, Event)> {
         deletes(),
     ]
     .concat()
+}
+
+/// The Ensemblr Projects a Project and a Task link.
+fn links() -> Vec<(&'static str, Event)> {
+    let project = project_id(1);
+    let task = task_id(1);
+    vec![
+        (
+            "project-ensemblr-projects-set",
+            ProjectEvent::EnsemblrProjectsSet {
+                project,
+                projects: ensemblr_projects(),
+            }
+            .into(),
+        ),
+        (
+            "project-ensemblr-projects-set-empty",
+            ProjectEvent::EnsemblrProjectsSet {
+                project,
+                projects: Vec::new(),
+            }
+            .into(),
+        ),
+        (
+            "task-ensemblr-projects-set",
+            TaskEvent::EnsemblrProjectsSet {
+                task,
+                projects: ensemblr_projects(),
+            }
+            .into(),
+        ),
+    ]
+}
+
+fn ensemblr_projects() -> Vec<EnsemblrProject> {
+    vec![
+        EnsemblrProject::new("4f1c2b7e-website", "Website").unwrap(),
+        EnsemblrProject::new("9a0d3e5f-api", "API").unwrap(),
+    ]
 }
 
 fn task_id(n: u128) -> TaskId {

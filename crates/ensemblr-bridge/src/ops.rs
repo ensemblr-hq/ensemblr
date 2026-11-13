@@ -1,4 +1,4 @@
-//! The five ops only the Bridge token may call (ADR 0124, ADR 0126), served only
+//! The six ops only the Bridge token may call (ADR 0124, ADR 0126), served only
 //! over `POST /invoke` as `{"op": <name>, "args": {…}}` with
 //! `Authorization: Bearer <Bridge token>`, and answered in the control
 //! layer's envelope: `{"ok": true, "result": …}` or `{"ok": false, "code":
@@ -6,8 +6,11 @@
 //! Ensemblr doesn't know gets 401.
 //!
 //! - [`MINT`]: a Concierge Task token for one Harness process of one
-//!   Concierge Task. It stands for the Concierge Origin, and replaces the
-//!   Task's earlier one, so a Task holds one at a time.
+//!   Concierge Task. It stands for the Concierge Origin, scoped to the
+//!   Ensemblr Projects the Task links, and replaces the Task's earlier one,
+//!   so a Task holds one at a time.
+//! - [`LIST_PROJECTS`]: Ensemblr's Projects, by id and name, for
+//!   Concierge's picker of the Projects a Task links.
 //! - [`RELEASE`]: that token goes, when the process stops.
 //! - [`TAKE`]: the long poll that takes `message_concierge`'s messages and
 //!   acknowledges the last ones. While one is open, or ended less than
@@ -38,11 +41,17 @@ pub const TAKE: &str = "takeConciergeMessages";
 pub const APPROVE_SETTINGS: &str = "approveConciergeSettings";
 /// `renewConciergeToken`.
 pub const RENEW: &str = "renewConciergeToken";
+/// `listConciergeProjects`: `listProjects` is the agents' own op.
+pub const LIST_PROJECTS: &str = "listConciergeProjects";
 
 /// The longest Task id, in characters.
 pub const TASK_MAX: usize = 64;
 /// The longest title, in characters.
 pub const TITLE_MAX: usize = 120;
+/// The most Ensemblr Projects one mint names.
+pub const PROJECTS_MAX: usize = 64;
+/// The longest Ensemblr Project id, in characters.
+pub const PROJECT_ID_MAX: usize = 64;
 /// The most Concierge Task tokens live at once: the next mint is
 /// `denied-quota`.
 pub const LIVE_TOKENS_MAX: usize = 64;
@@ -82,15 +91,19 @@ pub struct MintConciergeToken {
     /// The Task's title as `fit_title` leaves it: one line, trimmed, at
     /// most 120 characters. What Ensemblr shows of who asked.
     pub title: String,
+    /// The ids of the Ensemblr Projects the Task links, 1 to 64: the
+    /// token reaches only them. Ids Ensemblr doesn't know are dropped.
+    pub projects: Vec<String>,
 }
 
 impl MintConciergeToken {
-    /// The arguments for `task`, its title fitted.
+    /// The arguments for `task`, its title fitted, scoped to `projects`.
     #[must_use]
-    pub fn new(task: impl Into<String>, title: &str) -> Self {
+    pub fn new(task: impl Into<String>, title: &str, projects: Vec<String>) -> Self {
         Self {
             task: task.into(),
             title: fit_title(title),
+            projects,
         }
     }
 
@@ -100,19 +113,38 @@ impl MintConciergeToken {
     ///
     /// The rule broken, as `invalid-args` says it.
     pub fn check(&self) -> Result<(), &'static str> {
-        let task_fits = (1..=TASK_MAX).contains(&self.task.chars().count())
-            && self
-                .task
-                .chars()
-                .all(|character| character.is_ascii_alphanumeric() || character == '-');
-        if !task_fits {
+        if !is_id(&self.task, TASK_MAX) {
             return Err("`task` must be 1 to 64 letters, digits or hyphens.");
         }
         if fit_title(&self.title) != self.title {
             return Err("`title` must be one trimmed line of at most 120 characters.");
         }
+        if !(1..=PROJECTS_MAX).contains(&self.projects.len()) {
+            return Err("`projects` must name 1 to 64 Ensemblr Projects.");
+        }
+        if !self.projects.iter().all(|id| is_id(id, PROJECT_ID_MAX)) {
+            return Err("Each of `projects` must be 1 to 64 letters, digits or hyphens.");
+        }
         Ok(())
     }
+}
+
+/// Whether `id` is 1 to `max` ASCII letters, digits or hyphens.
+fn is_id(id: &str, max: usize) -> bool {
+    (1..=max).contains(&id.chars().count())
+        && id
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '-')
+}
+
+/// One Ensemblr Project, as the Bridge names it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EnsemblrProject {
+    /// Its id, the same on every Machine.
+    pub project_id: String,
+    /// Its name.
+    pub name: String,
 }
 
 /// `mintConciergeToken`'s result.
@@ -120,12 +152,31 @@ impl MintConciergeToken {
 pub struct Minted {
     /// The Concierge Task token, 32 lowercase hex digits.
     pub token: String,
+    /// The Projects it reaches: those of the mint's that Ensemblr knows.
+    #[serde(default)]
+    pub projects: Vec<EnsemblrProject>,
 }
 
 impl fmt::Debug for Minted {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("Minted { token: … }")
+        formatter
+            .debug_struct("Minted")
+            .field("token", &"…")
+            .field("projects", &self.projects)
+            .finish()
     }
+}
+
+/// `listConciergeProjects`' arguments: none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListConciergeProjects {}
+
+/// `listConciergeProjects`' result: every Project Ensemblr has.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Projects {
+    /// The Projects, by name.
+    pub projects: Vec<EnsemblrProject>,
 }
 
 /// `releaseConciergeToken`'s arguments.
@@ -319,6 +370,11 @@ pub struct Taken {
 pub struct ConciergeMessage {
     /// Its id, which the next poll acknowledges.
     pub id: String,
+    /// The Concierge Task whose orchestrator wrote it: the one whose token
+    /// started the root of the sender's tree. `None` from any other tree,
+    /// which Concierge hands to its Bridge Task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
     /// Why the agent wrote: `need_decision`, `blocked`, `brief_wrong`,
     /// `progress` or `done`. A word Concierge doesn't know is shown as it
     /// is.

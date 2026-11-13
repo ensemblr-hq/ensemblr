@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use concierge_core::{AccountChoice, OutputChange, ProjectId, TaskId};
 use serde::{Deserialize, Serialize};
 
+use crate::ensemblr::EnsemblrProjectInfo;
 use crate::wire;
 
 /// A Project as a list shows it.
@@ -37,6 +38,10 @@ pub struct ProjectInfo {
         with = "wire::account_choice"
     )]
     pub account: AccountChoice,
+    /// The Ensemblr Projects every Task in it reaches, in the order they
+    /// were linked. None from a daemon from before they could be linked.
+    #[serde(default)]
+    pub ensemblr_projects: Vec<EnsemblrProjectInfo>,
 }
 
 /// Where a Folder is on this Machine: Folders are attached on one Machine

@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
-    Corrupt, StoredConnectorChoices, StoredFolderMode, folder_paths, to_folder, to_folders,
-    to_mapped_path, to_name,
+    Corrupt, StoredConnectorChoices, StoredEnsemblrProject, StoredFolderMode, folder_paths,
+    to_folder, to_folders, to_mapped_path, to_name,
 };
 use crate::event::ProjectEvent;
 
@@ -61,6 +61,11 @@ pub enum StoredProjectEvent {
         #[serde(default)]
         path: Option<PathBuf>,
     },
+    EnsemblrProjectsSet {
+        project: Uuid,
+        #[serde(default)]
+        projects: Vec<StoredEnsemblrProject>,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -75,6 +80,10 @@ pub struct StoredProject {
     /// the Folders as it always did.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub read_only: Vec<PathBuf>,
+    /// The Ensemblr Projects its Tasks reach. Absent from a Project with
+    /// none, and from every Project recorded before they could be linked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ensemblr_projects: Vec<StoredEnsemblrProject>,
 }
 
 impl StoredProjectEvent {
@@ -128,6 +137,10 @@ impl StoredProjectEvent {
                 project: project.uuid(),
                 folder: folder.path().to_owned(),
                 path: path.as_ref().map(|path| path.path().to_owned()),
+            },
+            ProjectEvent::EnsemblrProjectsSet { project, projects } => Self::EnsemblrProjectsSet {
+                project: project.uuid(),
+                projects: StoredEnsemblrProject::from_list(projects),
             },
         }
     }
@@ -190,6 +203,15 @@ impl StoredProjectEvent {
                 folder: to_folder(folder)?,
                 path: to_mapped_path(path.as_deref())?,
             }),
+            Self::EnsemblrProjectsSet {
+                project: id,
+                projects,
+            } => StoredEnsemblrProject::to_list(projects).map(|projects| {
+                ProjectEvent::EnsemblrProjectsSet {
+                    project: project(id),
+                    projects,
+                }
+            }),
             Self::Unknown => return Ok(None),
         }
         .map(Some)
@@ -203,11 +225,13 @@ impl StoredProject {
             name: project.name().as_str().to_owned(),
             folders: folder_paths(project.folders()),
             read_only: folder_paths(project.read_only_folders()),
+            ensemblr_projects: StoredEnsemblrProject::from_list(project.ensemblr_projects()),
         }
     }
 
     pub fn to_project(&self) -> Result<Project, Corrupt> {
-        let project = Project::new(ProjectId::from_uuid(self.id), to_name(&self.name)?);
+        let project = Project::new(ProjectId::from_uuid(self.id), to_name(&self.name)?)
+            .with_ensemblr_projects(StoredEnsemblrProject::to_list(&self.ensemblr_projects)?);
         let project = to_folders(&self.folders)?
             .into_iter()
             .fold(project, Project::with_folder);

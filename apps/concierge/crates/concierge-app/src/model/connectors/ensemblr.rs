@@ -14,8 +14,10 @@ use crate::model::projects::ProjectList;
 use crate::model::share::{PickerRow, project_name, rows};
 use crate::model::tasks::{TaskList, title};
 
+pub(crate) mod links;
+
 /// What its row is called.
-pub(crate) const TITLE: &str = "Ensemblr";
+pub(crate) const TITLE: &str = "Ensemblr Bridge";
 
 /// What its row says while it is Off.
 pub(crate) const OFF_UNLESS: &str = "Off unless you turn it on.";

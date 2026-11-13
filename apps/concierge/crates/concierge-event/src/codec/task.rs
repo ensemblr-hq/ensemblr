@@ -3,9 +3,9 @@
 
 use super::{
     Corrupt, StoredAccess, StoredActivity, StoredAnsweredQuestion, StoredApprovalMode,
-    StoredAskReason, StoredAuthor, StoredConnectorChoices, StoredFolderMode, StoredNoticeRemedy,
-    StoredOutputChange, StoredPermissionOutcome, StoredTask, StoredTaskEvent, corrupt, to_folder,
-    to_harness, to_mapped_path, to_model, to_name, to_thinking_level,
+    StoredAskReason, StoredAuthor, StoredConnectorChoices, StoredEnsemblrProject, StoredFolderMode,
+    StoredNoticeRemedy, StoredOutputChange, StoredPermissionOutcome, StoredTask, StoredTaskEvent,
+    corrupt, to_folder, to_harness, to_mapped_path, to_model, to_name, to_thinking_level,
 };
 use crate::event::{Author, TaskActivity, TaskEvent};
 use concierge_core::{
@@ -79,6 +79,10 @@ impl StoredTaskEvent {
             TaskEvent::ConnectorsChanged { choices, .. } => Self::ConnectorsChanged {
                 task: id,
                 choices: StoredConnectorChoices::from_choices(choices),
+            },
+            TaskEvent::EnsemblrProjectsSet { projects, .. } => Self::EnsemblrProjectsSet {
+                task: id,
+                projects: StoredEnsemblrProject::from_list(projects),
             },
             TaskEvent::Archived { .. }
             | TaskEvent::Unarchived { .. }
@@ -319,6 +323,14 @@ impl StoredTaskEvent {
                 task: task(id),
                 choices: choices.to_choices(),
             }),
+            Self::EnsemblrProjectsSet { task: id, projects } => {
+                StoredEnsemblrProject::to_list(projects).map(|projects| {
+                    TaskEvent::EnsemblrProjectsSet {
+                        task: task(id),
+                        projects,
+                    }
+                })
+            }
             Self::Created { .. }
             | Self::Renamed { .. }
             | Self::Pinned { .. }

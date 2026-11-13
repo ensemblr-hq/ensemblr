@@ -11,6 +11,7 @@ use ensemblr_harness::{PermissionDecision, Reply, Session, SessionError};
 use tokio::time::{Instant, timeout};
 
 mod access;
+mod ensemblr;
 mod lifecycle;
 
 use super::session::WIND_DOWN;

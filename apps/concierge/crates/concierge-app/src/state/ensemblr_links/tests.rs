@@ -1,0 +1,336 @@
+//! The Ensemblr Projects a Project or a Task links, through the model: what
+//! the picker offers while Ensemblr runs and while it doesn't, and what a
+//! check sends.
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use concierge_client::{EnsemblrProjectInfo, TaskInfo, TaskListEvent, TaskStatus};
+use concierge_core::{AccessLevel, ApprovalMode, ProjectId, TaskId};
+use gpui::{AppContext as _, Entity, TestAppContext};
+use serde_json::{Value, json};
+use tokio::runtime::Runtime;
+
+use super::{EnsemblrLinksModel, Listing, Owner};
+use crate::model::connectors::ensemblr::links::{LinkRow, REFUSED};
+use crate::runtime::{self, Io};
+use crate::state::app::{AppState, ListFeed};
+use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
+
+const PROJECT: &str = "0190f0e2-6c1e-7b1a-9f00-0000000001bb";
+const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000cc";
+
+fn project() -> ProjectId {
+    PROJECT.parse().unwrap()
+}
+
+fn task_id() -> TaskId {
+    TASK.parse().unwrap()
+}
+
+fn info(id: &str, name: &str) -> EnsemblrProjectInfo {
+    EnsemblrProjectInfo {
+        id: id.to_owned(),
+        name: name.to_owned(),
+    }
+}
+
+/// The Task in the Project, linking `own` itself.
+fn task(own: Vec<EnsemblrProjectInfo>) -> TaskInfo {
+    TaskInfo {
+        id: task_id(),
+        title: Some("Ship the site".to_owned()),
+        archived: false,
+        pinned: None,
+        project: Some(project()),
+        folders: Vec::new(),
+        read_only: Vec::new(),
+        access: AccessLevel::FullAccess,
+        grants: Vec::new(),
+        approval_mode: ApprovalMode::Ask,
+        model: None,
+        thinking_level: None,
+        harness: concierge_core::Harness::ClaudeCode,
+        harness_missing: false,
+        can_change_harness: false,
+        status: TaskStatus::Idle,
+        created: 0,
+        last_activity: 0,
+        place: 0,
+        places: Vec::new(),
+        account: concierge_core::AccountChoice::ThisMachineOnly,
+        can_change_account: false,
+        ensemblr_projects: own,
+    }
+}
+
+/// What the fake daemon answers with, and keeps.
+struct Stored {
+    /// The Bridge's state, as the defaults' report has it.
+    state: Value,
+    /// The Project's links.
+    links: Value,
+}
+
+/// A daemon whose Ensemblr is in `state`, listing Website and API, and
+/// whose Project links Website. It keeps the links it is given, unless
+/// one is called "refuse".
+fn daemon(state: Value) -> FakeDaemon {
+    let stored = Arc::new(Mutex::new(Stored {
+        state,
+        links: json!([{"id": "web", "name": "Website"}]),
+    }));
+    FakeDaemon::start(move |request| {
+        let mut stored = stored.lock().unwrap_or_else(PoisonError::into_inner);
+        match request["type"].as_str() {
+            Some("connectors") => json!({"ok": {"type": "connectors", "report": {
+                "connectors": [],
+                "named": [],
+                "ensemblr": {"state": stored.state},
+            }}}),
+            Some("list_projects") => json!({"ok": {"type": "projects", "projects": [{
+                "id": PROJECT,
+                "name": "Launch",
+                "folders": [],
+                "places": [],
+                "conflicts": [],
+                "ensemblr_projects": stored.links,
+            }]}}),
+            Some("list_ensemblr_projects") => {
+                json!({"ok": {"type": "ensemblr_projects", "projects": [
+                    {"id": "web", "name": "Website"},
+                    {"id": "api", "name": "API"},
+                ]}})
+            }
+            Some("set_ensemblr_projects")
+                if request["projects"]
+                    .as_array()
+                    .is_some_and(|all| all.iter().any(|p| p["name"] == "refuse")) =>
+            {
+                refused("invalid_request", "that name is refused")
+            }
+            Some("set_ensemblr_projects") => {
+                if request["owner"]["type"] == "project" {
+                    stored.links = request["projects"].clone();
+                }
+                done()
+            }
+            _ => refused("unsupported", "not in this test"),
+        }
+    })
+}
+
+fn running() -> Value {
+    json!({"kind": "running"})
+}
+
+/// The app connected to `fake` with the Task listed, once it has read the
+/// Projects, and the model for `owner`, once the defaults' report says how
+/// Ensemblr is.
+fn connected(
+    fake: &FakeDaemon,
+    owner: Owner,
+    task_links: Vec<EnsemblrProjectInfo>,
+    cx: &mut TestAppContext,
+) -> (Entity<AppState>, Entity<EnsemblrLinksModel>, Runtime) {
+    let runtime = runtime::start().unwrap();
+    let client = fake.client(&runtime, cx);
+    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+    app.update(cx, |app, cx| {
+        let tasks = vec![task(task_links)];
+        app.receive(ListFeed::Connected { client, tasks }, cx);
+    });
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| app.projects().get(project()).is_some())
+    });
+    let model = cx.new(|cx| EnsemblrLinksModel::new(app.clone(), owner, cx));
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, cx| model.bridge().read(cx).shown().is_some())
+    });
+    (app, model, runtime)
+}
+
+fn rows(model: &Entity<EnsemblrLinksModel>, cx: &TestAppContext) -> Vec<LinkRow> {
+    model.read_with(cx, EnsemblrLinksModel::rows)
+}
+
+fn row(id: &str, name: &str, checked: bool, inherited: bool) -> LinkRow {
+    LinkRow {
+        project: info(id, name),
+        checked,
+        inherited,
+        missing: false,
+    }
+}
+
+fn listed(model: &Entity<EnsemblrLinksModel>, cx: &mut TestAppContext) {
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| matches!(model.listing(), Listing::Read))
+    });
+}
+
+#[gpui::test]
+fn while_ensemblr_runs_its_projects_show_beside_the_links(cx: &mut TestAppContext) {
+    let fake = daemon(running());
+    let (_app, model, _runtime) = connected(&fake, Owner::Project(project()), Vec::new(), cx);
+    listed(&model, cx);
+
+    assert_eq!(
+        rows(&model, cx),
+        [
+            row("web", "Website", true, false),
+            row("api", "API", false, false)
+        ]
+    );
+    model.read_with(cx, |model, cx| {
+        assert!(!model.is_hidden(cx));
+        assert_eq!(model.unavailable(cx), None);
+    });
+}
+
+#[gpui::test]
+fn checking_a_project_shows_at_once_and_sends_the_whole_list(cx: &mut TestAppContext) {
+    let fake = daemon(running());
+    let (app, model, _runtime) = connected(&fake, Owner::Project(project()), Vec::new(), cx);
+    listed(&model, cx);
+
+    model.update(cx, |model, cx| model.toggle(&info("api", "API"), true, cx));
+    // It shows at once.
+    assert!(rows(&model, cx)[1].checked);
+    wait_until(cx, |_| fake.requests("set_ensemblr_projects").len() == 1);
+    assert_eq!(
+        fake.requests("set_ensemblr_projects"),
+        vec![json!({
+            "type": "set_ensemblr_projects",
+            "owner": {"type": "project", "id": PROJECT},
+            "projects": [{"id": "web", "name": "Website"}, {"id": "api", "name": "API"}],
+        })]
+    );
+
+    // The daemon says the Projects changed; the list it reads holds both.
+    app.update(cx, |app, cx| {
+        app.receive(ListFeed::Event(TaskListEvent::ProjectsChanged), cx);
+    });
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| {
+            app.projects()
+                .get(project())
+                .is_some_and(|info| info.ensemblr_projects.len() == 2)
+        })
+    });
+    assert_eq!(
+        rows(&model, cx),
+        [
+            row("web", "Website", true, false),
+            row("api", "API", true, false)
+        ]
+    );
+    model.read_with(cx, |model, _| assert_eq!(model.refusal(), None));
+}
+
+#[gpui::test]
+fn a_refused_change_goes_back_and_says_why(cx: &mut TestAppContext) {
+    let fake = daemon(running());
+    let (_app, model, _runtime) = connected(&fake, Owner::Project(project()), Vec::new(), cx);
+    listed(&model, cx);
+
+    model.update(cx, |model, cx| {
+        model.toggle(&info("bad", "refuse"), true, cx);
+    });
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.refusal().is_some())
+    });
+
+    model.read_with(cx, |model, _| {
+        assert!(model.refusal().unwrap().starts_with(REFUSED));
+    });
+    assert_eq!(
+        rows(&model, cx),
+        [
+            row("web", "Website", true, false),
+            row("api", "API", false, false)
+        ]
+    );
+}
+
+#[gpui::test]
+fn while_ensemblr_isnt_running_only_the_links_show_with_why(cx: &mut TestAppContext) {
+    let fake = daemon(json!({"kind": "not_running"}));
+    let (_app, model, _runtime) = connected(&fake, Owner::Project(project()), Vec::new(), cx);
+
+    assert_eq!(rows(&model, cx), [row("web", "Website", true, false)]);
+    model.read_with(cx, |model, cx| {
+        assert!(!model.is_hidden(cx));
+        assert!(
+            model
+                .unavailable(cx)
+                .unwrap()
+                .starts_with("Ensemblr isn't running.")
+        );
+    });
+    // Nothing asks Ensemblr for its Projects.
+    assert_eq!(fake.requests("list_ensemblr_projects"), Vec::<Value>::new());
+
+    // An unlinked one still goes.
+    model.update(cx, |model, cx| {
+        model.toggle(&info("web", "Website"), false, cx);
+    });
+    wait_until(cx, |_| fake.requests("set_ensemblr_projects").len() == 1);
+    assert_eq!(
+        fake.requests("set_ensemblr_projects")[0]["projects"],
+        json!([])
+    );
+}
+
+#[gpui::test]
+fn nothing_shows_while_ensemblr_isnt_installed(cx: &mut TestAppContext) {
+    let fake = daemon(json!({"kind": "not_installed"}));
+    let (_app, model, _runtime) = connected(&fake, Owner::Project(project()), Vec::new(), cx);
+
+    model.read_with(cx, |model, cx| assert!(model.is_hidden(cx)));
+}
+
+#[gpui::test]
+fn a_task_shows_its_projects_links_locked_and_sends_only_its_own(cx: &mut TestAppContext) {
+    let fake = daemon(running());
+    let (_app, model, _runtime) = connected(&fake, Owner::Task(task_id()), Vec::new(), cx);
+    listed(&model, cx);
+
+    assert_eq!(
+        rows(&model, cx),
+        [
+            row("web", "Website", true, true),
+            row("api", "API", false, false)
+        ]
+    );
+    model.read_with(cx, |model, cx| assert!(model.has_links(cx)));
+
+    model.update(cx, |model, cx| model.toggle(&info("api", "API"), true, cx));
+    wait_until(cx, |_| fake.requests("set_ensemblr_projects").len() == 1);
+    assert_eq!(
+        fake.requests("set_ensemblr_projects"),
+        vec![json!({
+            "type": "set_ensemblr_projects",
+            "owner": {"type": "task", "id": TASK},
+            "projects": [{"id": "api", "name": "API"}],
+        })]
+    );
+}
+
+#[gpui::test]
+fn a_task_whose_project_links_none_has_no_links_until_it_links_one(cx: &mut TestAppContext) {
+    let fake = daemon(running());
+    let (app, model, _runtime) = connected(&fake, Owner::Task(task_id()), Vec::new(), cx);
+    // The Project unlinks its one.
+    app.update(cx, |app, cx| {
+        let mut projects: Vec<_> = app.projects().iter().cloned().collect();
+        projects[0].ensemblr_projects.clear();
+        app.projects_loaded(projects, cx);
+    });
+    model.read_with(cx, |model, cx| assert!(!model.has_links(cx)));
+
+    app.update(cx, |app, cx| {
+        let linked = task(vec![info("api", "API")]);
+        app.receive(ListFeed::Event(TaskListEvent::Changed(linked)), cx);
+    });
+    model.read_with(cx, |model, cx| assert!(model.has_links(cx)));
+}

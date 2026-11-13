@@ -409,6 +409,7 @@ impl Registry {
             places,
             conflicts: files::conflicts(&self.shared, project).await,
             account: self.shared.store.home_now(&Thing::Project(project.id())),
+            ensemblr_projects: crate::ensemblr::link_infos(project.ensemblr_projects()),
         }
     }
 

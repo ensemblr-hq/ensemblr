@@ -48,7 +48,11 @@ fn polling(mailbox: &Arc<Mailbox>, wait_ms: u32, acks: Vec<Ack>) -> JoinHandle<T
 fn sending(mailbox: &Arc<Mailbox>, text: &str) -> JoinHandle<Result<Outcome, Refused>> {
     let mailbox = Arc::clone(mailbox);
     let text = text.to_owned();
-    tokio::spawn(async move { mailbox.deliver("blocked".to_owned(), text, sender()).await })
+    tokio::spawn(async move {
+        mailbox
+            .deliver(None, "blocked".to_owned(), text, sender())
+            .await
+    })
 }
 
 /// Lets every spawned task run until it waits.
@@ -69,7 +73,7 @@ async fn not_connected_is_not_found_and_free() {
     let mailbox = Mailbox::default();
     assert!(!mailbox.listening());
     let refused = mailbox
-        .deliver("done".to_owned(), "x".to_owned(), sender())
+        .deliver(None, "done".to_owned(), "x".to_owned(), sender())
         .await;
     assert_eq!(refused, Err(Refused::NotListening));
     assert_eq!(mailbox.pending(), 0);
@@ -87,7 +91,7 @@ async fn a_concierge_listens_for_the_grace_after_a_poll_ends() {
     tokio::time::advance(Duration::from_millis(2)).await;
     assert!(!mailbox.listening());
     let refused = mailbox
-        .deliver("done".to_owned(), "too late".to_owned(), sender())
+        .deliver(None, "done".to_owned(), "too late".to_owned(), sender())
         .await;
     assert_eq!(refused, Err(Refused::NotListening));
     kept.abort();
@@ -150,14 +154,19 @@ async fn sixteen_wait_at_most() {
     settle().await;
     assert_eq!(mailbox.pending(), PENDING_MAX);
     let refused = mailbox
-        .deliver("progress".to_owned(), "one more".to_owned(), sender())
+        .deliver(None, "progress".to_owned(), "one more".to_owned(), sender())
         .await;
     assert_eq!(refused, Err(Refused::Full));
     let taken = mailbox.take(&poll(1_000, Vec::new())).await;
     assert_eq!(taken.messages.len(), TAKE_MAX);
     assert_eq!(mailbox.pending(), PENDING_MAX);
     let refused = mailbox
-        .deliver("progress".to_owned(), "still full".to_owned(), sender())
+        .deliver(
+            None,
+            "progress".to_owned(),
+            "still full".to_owned(),
+            sender(),
+        )
         .await;
     assert_eq!(refused, Err(Refused::Full), "in-flight messages count");
     for sent in senders {
@@ -199,14 +208,14 @@ async fn unacknowledged_messages_are_redelivered_before_pending_ones() {
     let open = polling(&mailbox, 60_000, Vec::new());
     settle().await;
     let (_first_id, first_answered) = mailbox
-        .post("blocked".to_owned(), "first".to_owned(), sender())
+        .post(None, "blocked".to_owned(), "first".to_owned(), sender())
         .unwrap();
     let (_second_id, second_answered) = mailbox
-        .post("blocked".to_owned(), "second".to_owned(), sender())
+        .post(None, "blocked".to_owned(), "second".to_owned(), sender())
         .unwrap();
     let first = open.await.unwrap();
     let (_later_id, later_answered) = mailbox
-        .post("blocked".to_owned(), "later".to_owned(), sender())
+        .post(None, "blocked".to_owned(), "later".to_owned(), sender())
         .unwrap();
 
     let redelivered = mailbox.take(&poll(1_000, Vec::new())).await;
@@ -251,7 +260,7 @@ async fn a_poll_that_hangs_up_leaves_the_messages_pending() {
     // Post without yielding back to the poll: cancellation wins the race,
     // so this proves its drop path does not drain what was waiting.
     let (_id, answered) = mailbox
-        .post("blocked".to_owned(), "kept".to_owned(), sender())
+        .post(None, "blocked".to_owned(), "kept".to_owned(), sender())
         .unwrap();
     assert_eq!(mailbox.pending(), 1);
     open.abort();
@@ -270,4 +279,30 @@ async fn an_idle_poll_is_never_woken() {
     tokio::time::advance(Duration::from_secs(25)).await;
     assert_eq!(open.await.unwrap(), Taken::default());
     assert_eq!(mailbox.wakeups(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_names_the_concierge_task_whose_tree_wrote_it() {
+    let mailbox = Arc::new(Mailbox::default());
+    let open = polling(&mailbox, 60_000, Vec::new());
+    settle().await;
+    let task = Some("task-1".to_owned());
+    let _posted = mailbox
+        .post(
+            task.clone(),
+            "done".to_owned(),
+            "shipped".to_owned(),
+            sender(),
+        )
+        .unwrap();
+    let _other = mailbox
+        .post(None, "done".to_owned(), "elsewhere".to_owned(), sender())
+        .unwrap();
+    let taken = open.await.unwrap();
+    let tasks: Vec<_> = taken
+        .messages
+        .iter()
+        .map(|message| message.task.clone())
+        .collect();
+    assert_eq!(tasks, [task, None]);
 }

@@ -149,6 +149,9 @@ pub enum MergeMethod {
 pub struct MergePullRequest {
     /// `squash` (the default), `merge` or `rebase`.
     pub method: Option<MergeMethod>,
+    /// The Workspace to act in. The Concierge, which has none of its own,
+    /// names one; every other caller acts in its own and leaves it out.
+    pub workspace_id: Option<String>,
 }
 
 /// `ensemblr_get_workspace_status`.

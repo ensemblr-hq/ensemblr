@@ -6,8 +6,8 @@ table, an argument's doc comment or a tool's description, then run
 `GOLDEN_UPDATE=1 cargo nextest run -p ensemblr-control --test reference`.
 
 Agents drive Ensemblr with these tools. Pi holds each tool as it is named here, and Claude Code
-and Codex hold it with the prefix `mcp__ensemblr__`. The ten ops at the end have no tool: only
-`POST /invoke` serves them, and only the Concierge Bridge's token may call the last five.
+and Codex hold it with the prefix `mcp__ensemblr__`. The eleven ops at the end have no tool: only
+`POST /invoke` serves them, and only the Ensemblr Bridge's token may call the last six.
 
 Each tool lists:
 
@@ -91,7 +91,7 @@ Tells the Session that started you something, with `reason` and `message`. `need
 
 Op `messageConcierge`. Gate: write. Withheld from sub-agents; the Concierge.
 
-Writes to the user's Concierge, with `reason` and `message` (at most 4000 characters); the sender is you, from your token. It answers once Concierge has it: `{status: "delivered"}`, or `{status: "failed", reason}`. With no Concierge listening it answers `not-found` and nothing is kept: put what you meant to say in your final message instead. A conversation may send 10, and 3 a minute.
+Writes to the user's Concierge, with `reason` and `message` (at most 4000 characters); the sender is you, from your token. It answers once Concierge has it: `{status: "delivered"}`, or `{status: "failed", reason}`. With no Concierge listening it answers `not-found` and nothing is kept: put what you meant to say in your final message instead. A conversation may send 10, and 3 a minute. When a Concierge Task started your tree, it reaches that Task.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -118,35 +118,39 @@ Closes a chat tab of your Workspace by its `chatTabId`: the tab goes now, and a 
 
 ### `ensemblr_start_terminal`
 
-Op `startTerminal`. Gate: write, terminal. Withheld from the Concierge.
+Op `startTerminal`. Gate: write, terminal. Withheld from nobody.
 
-Starts a terminal of your Workspace: its setup script (`kind: "setup"`), a run script (`kind: "run"`, with `scriptName` from `ensemblr_list_run_scripts`; without one, the repository's default), or a shell (`kind: "spawn"`). A run script is where a dev server or a watcher runs: the user sees it in the Dock, and every agent of the Workspace shares it. The Workspace runs one setup script and one run script at a time, so read `ensemblr_list_terminals` first: use the one you need if it runs already, and when another holds the slot, use a shell rather than stop it. `restart: true` replaces a setup or run script already running; without it that is `conflict`, naming the terminal that holds the slot. A heavy script waits in the compute queue and answers `{queued, note}`; otherwise `{terminalId}`. Read it with `ensemblr_read_terminal_output` and stop it with `ensemblr_stop_terminal`. At most 8 terminals open per tree and 10 starts a minute; a refused start costs nothing. Refused while planning.
+Starts a terminal of your Workspace: its setup script (`kind: "setup"`), a run script (`kind: "run"`, with `scriptName` from `ensemblr_list_run_scripts`; without one, the repository's default), or a shell (`kind: "spawn"`). A run script is where a dev server or a watcher runs: the user sees it in the Dock, and every agent of the Workspace shares it. The Workspace runs one setup script and one run script at a time, so read `ensemblr_list_terminals` first: use the one you need if it runs already, and when another holds the slot, use a shell rather than stop it. `restart: true` replaces a setup or run script already running; without it that is `conflict`, naming the terminal that holds the slot. A heavy script waits in the compute queue and answers `{queued, note}`; otherwise `{terminalId}`. Read it with `ensemblr_read_terminal_output` and stop it with `ensemblr_stop_terminal`. At most 8 terminals open per tree and 10 starts a minute; a refused start costs nothing. Refused while planning. The Concierge names the Workspace with `workspaceId` and starts only its setup or run scripts.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `kind` | 'setup' \| 'run' \| 'spawn' | yes | `setup`, `run` or `spawn` (a shell). |
 | `restart` | boolean | no | Stop the one already running and start it again (with `setup` or `run` only). |
 | `scriptName` | string | no | Which run script, from `list_run_scripts` (with `run` only). |
+| `workspaceId` | string | no | The Workspace to act in. The Concierge, which has none of its own, names one; every other caller acts in its own and leaves it out. |
 
 ### `ensemblr_list_run_scripts`
 
-Op `listRunScripts`. Gate: read. Withheld from the Concierge.
+Op `listRunScripts`. Gate: read. Withheld from nobody.
 
-Lists the run scripts `.ensemblr/settings.toml` declares: `{scripts}`, each `{name, command, default, icon?}`. Pass a `name` as `ensemblr_start_terminal`'s `scriptName` with `kind: "run"`.
+Lists the run scripts `.ensemblr/settings.toml` declares: `{scripts}`, each `{name, command, default, icon?}`. Pass a `name` as `ensemblr_start_terminal`'s `scriptName` with `kind: "run"`. The Concierge names the Workspace with `workspaceId`.
 
-No arguments.
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `workspaceId` | string | no | The Workspace to act in. The Concierge, which has none of its own, names one; every other caller acts in its own and leaves it out. |
 
 ### `ensemblr_stop_terminal`
 
-Op `stopTerminal`. Gate: write. Withheld from the Concierge.
+Op `stopTerminal`. Gate: write. Withheld from nobody.
 
-Stops a terminal of your Workspace, named by `terminalId` or by `kind` (`setup` or `run`), exactly one of them. `close: true` also closes its dock tab, which frees its place in your tree's open-terminal count. Answers `{terminalId, stopped, closed}`. `ensemblr_list_terminals` shows the ids.
+Stops a terminal of your Workspace, named by `terminalId` or by `kind` (`setup` or `run`), exactly one of them. `close: true` also closes its dock tab, which frees its place in your tree's open-terminal count. Answers `{terminalId, stopped, closed}`. `ensemblr_list_terminals` shows the ids. The Concierge names a script by `kind` with `workspaceId`.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `close` | boolean | no | Also close its dock tab. |
 | `kind` | 'setup' \| 'run' | no | `setup` or `run`; or name it by `terminalId`, not both. |
 | `terminalId` | string | no | The terminal; or name it by `kind`, not both. |
+| `workspaceId` | string | no | The Workspace to act in. The Concierge, which has none of its own, names one; every other caller acts in its own and leaves it out. |
 
 ### `ensemblr_write_terminal`
 
@@ -288,13 +292,14 @@ Moves your Workspace on the Board: `backlog`, `in-progress`, `in-review`, `done`
 
 ### `ensemblr_merge_pull_request`
 
-Op `mergePullRequest`. Gate: write. Withheld from sub-agents; the Concierge.
+Op `mergePullRequest`. Gate: write. Withheld from sub-agents.
 
-Merges your Workspace's pull request as the Merge button does, with `method` `squash` (the default), `merge` or `rebase`. Answers the outcome: `merged` (with the pull request's number, its close-out and the base branch), `queued` (a merge queue took it), or `failed` with the reason; a failed merge is an answer, not an error. It never archives the Workspace. Refused while planning and under AFK. Merge only when the user asked you to.
+Merges your Workspace's pull request as the Merge button does, with `method` `squash` (the default), `merge` or `rebase`. Answers the outcome: `merged` (with the pull request's number, its close-out and the base branch), `queued` (a merge queue took it), or `failed` with the reason; a failed merge is an answer, not an error. It never archives the Workspace. Refused while planning and under AFK. Merge only when the user asked you to. The Concierge names the Workspace with `workspaceId`.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `method` | 'squash' \| 'merge' \| 'rebase' | no | `squash` (the default), `merge` or `rebase`. |
+| `workspaceId` | string | no | The Workspace to act in. The Concierge, which has none of its own, names one; every other caller acts in its own and leaves it out. |
 
 ### `ensemblr_get_workspace_status`
 
@@ -310,7 +315,7 @@ Reads a Workspace's place on the Board: `{workspaceId, status}`. Yours unless yo
 
 Op `listProjects`. Gate: read. Withheld from every Workspace agent.
 
-Lists the Projects: `{projects}`, each `{projectId, name, workspaceCount}`. Pass a `projectId` to `ensemblr_create_workspace`.
+Lists the Projects: `{projects}`, each `{projectId, name, workspaceCount}`. Pass a `projectId` to `ensemblr_create_workspace`. The Concierge sees only the Projects its Concierge Task links.
 
 No arguments.
 
@@ -318,7 +323,7 @@ No arguments.
 
 Op `listWorkspaces`. Gate: read. Withheld from nobody.
 
-Lists the open Workspaces: `{workspaces}`, each `{workspaceId, projectId, name, branch, status}`.
+Lists the open Workspaces: `{workspaces}`, each `{workspaceId, projectId, name, branch, status}`. The Concierge sees only those of the Projects its Concierge Task links.
 
 No arguments.
 
@@ -354,14 +359,15 @@ Names your chat tab with `title`: a few words for what this Session is doing. An
 
 ### `ensemblr_set_branch_name`
 
-Op `setBranchName`. Gate: write. Withheld from sub-agents; the Concierge.
+Op `setBranchName`. Gate: write. Withheld from sub-agents.
 
-Names your Workspace and its branch with `name` (at most 120 characters), once. Answers `{applied, name, branchName, message}`. Once the Workspace is named it answers `applied: false`, unless you pass `userRequested: true` because the user asked for this name; a branch the Workspace adopted never moves, and the user's `git.renameWorkspaceOnBranch` setting decides over everything. `applied: false` isn't an error: don't retry, and never rename the branch with git.
+Names your Workspace and its branch with `name` (at most 120 characters), once. Answers `{applied, name, branchName, message}`. Once the Workspace is named it answers `applied: false`, unless you pass `userRequested: true` because the user asked for this name; a branch the Workspace adopted never moves, and the user's `git.renameWorkspaceOnBranch` setting decides over everything. `applied: false` isn't an error: don't retry, and never rename the branch with git. The Concierge names the Workspace with `workspaceId`.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `name` | string | yes | The Workspace's name and branch, at most 120 characters. |
 | `userRequested` | boolean | no | The user asked for this name, so it replaces one already set. |
+| `workspaceId` | string | no | The Workspace to act in. The Concierge, which has none of its own, names one; every other caller acts in its own and leaves it out. |
 
 ### `ensemblr_set_summary`
 
@@ -454,13 +460,14 @@ Marks review comments of your Workspace resolved by `commentIds`, one to 50. Res
 
 ### `ensemblr_start_review`
 
-Op `startReview`. Gate: write, spawn. Withheld from sub-agents; the Concierge; roots that delegate through their Harness.
+Op `startReview`. Gate: write, spawn. Withheld from sub-agents; roots that delegate through their Harness.
 
-Opens your Workspace's review Session over your change, as the Review button does, on the model and instructions the user set for reviews, with `title` if you pass one. Only when the user asked for a review. Answers `{chatTabId, agentSessionId, reused, message}`; a second call hands back the same review (`reused: true`). The review is a root of its own: `ensemblr_wait_for_agents` waits on it only when you name it in `targets`. It shares your checkout, so don't write while it works; you stay the one who commits, and `ensemblr_send_follow_up` sends its findings back to it to fix. A review can't open a review. Counts as a spawn; refused while planning.
+Opens your Workspace's review Session over your change, as the Review button does, on the model and instructions the user set for reviews, with `title` if you pass one. Only when the user asked for a review. Answers `{chatTabId, agentSessionId, reused, message}`; a second call hands back the same review (`reused: true`). The review is a root of its own: `ensemblr_wait_for_agents` waits on it only when you name it in `targets`. It shares your checkout, so don't write while it works; you stay the one who commits, and `ensemblr_send_follow_up` sends its findings back to it to fix. A review can't open a review. Counts as a spawn; refused while planning. The Concierge names the Workspace with `workspaceId`.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `title` | string | no | The review tab's title. |
+| `workspaceId` | string | no | The Workspace to act in. The Concierge, which has none of its own, names one; every other caller acts in its own and leaves it out. |
 
 ### `ensemblr_linear_list_issues`
 
@@ -641,16 +648,17 @@ No arguments.
 
 ### `mintConciergeToken`
 
-`/invoke` only, for the Concierge Bridge's token. A 120-second Concierge Task token for one Harness process of the Concierge Task `task` (1 to 64 letters, digits or hyphens), whose `title` is one trimmed line of at most 120 characters: `{token}`. It stands for the Concierge and replaces the Task's earlier one. Renew it with `renewConciergeToken` while the process lives. Refused with `denied-quota` while 64 are live.
+`/invoke` only, for the Ensemblr Bridge's token. A 120-second Concierge Task token for one Harness process of the Concierge Task `task` (1 to 64 letters, digits or hyphens), whose `title` is one trimmed line of at most 120 characters, scoped to the Ensemblr Projects the Task links (`projects`, 1 to 64 ids): `{token, projects}`, `projects` being those Ensemblr has, each `{projectId, name}`. It stands for the Concierge, reaches only those Projects, and replaces the Task's earlier one. When Ensemblr has none of them it is refused with `not-found` and nothing is minted. Renew it with `renewConciergeToken` while the process lives. Refused with `denied-quota` while 64 are live.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
+| `projects` | string[] | yes | The ids of the Ensemblr Projects the Task links, 1 to 64: the token reaches only them. Ids Ensemblr doesn't know are dropped. |
 | `task` | string | yes | The Concierge Task's id, as text: 1 to 64 letters, digits or hyphens. Opaque to Ensemblr. |
 | `title` | string | yes | The Task's title as `fit_title` leaves it: one line, trimmed, at most 120 characters. What Ensemblr shows of who asked. |
 
 ### `releaseConciergeToken`
 
-`/invoke` only, for the Concierge Bridge's token. The Concierge Task token `token` goes, as its process stops: `{released}`, false when it had gone already.
+`/invoke` only, for the Ensemblr Bridge's token. The Concierge Task token `token` goes, as its process stops: `{released}`, false when it had gone already.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -658,7 +666,7 @@ No arguments.
 
 ### `takeConciergeMessages`
 
-`/invoke` only, for the Concierge Bridge's token. The long poll for agents' `message_concierge` messages: it acknowledges the last answer's messages (`acks`, at most 32, each `{id, delivered, reason?}`), redelivers any unacknowledged messages, then waits up to `waitMs` (1000 to 60000, 25000 by default) for a new batch and answers `{messages}`, at most 8, oldest first. A newer poll makes an open one answer no messages at once.
+`/invoke` only, for the Ensemblr Bridge's token. The long poll for agents' `message_concierge` messages: it acknowledges the last answer's messages (`acks`, at most 32, each `{id, delivered, reason?}`), redelivers any unacknowledged messages, then waits up to `waitMs` (1000 to 60000, 25000 by default) for a new batch and answers `{messages}`, at most 8, oldest first. A newer poll makes an open one answer no messages at once.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -667,7 +675,7 @@ No arguments.
 
 ### `approveConciergeSettings`
 
-`/invoke` only, for the Concierge Bridge's token. Grants the live Concierge Task `token` one 120-second permit for the exact strictly parsed `updateAppSettings` `input`: `{approved: true}`. The matching settings call consumes it once; another input, a replay, an expired permit or a replaced token is refused with `denied-permission`.
+`/invoke` only, for the Ensemblr Bridge's token. Grants the live Concierge Task `token` one 120-second permit for the exact strictly parsed `updateAppSettings` `input`: `{approved: true}`. The matching settings call consumes it once; another input, a replay, an expired permit or a replaced token is refused with `denied-permission`.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -676,8 +684,14 @@ No arguments.
 
 ### `renewConciergeToken`
 
-`/invoke` only, for the Concierge Bridge's token. Starts the live Concierge Task `token`'s 120-second lease again: `{renewed: true}`. An expired, released or replaced token is refused with `denied-permission` and must be minted again.
+`/invoke` only, for the Ensemblr Bridge's token. Starts the live Concierge Task `token`'s 120-second lease again: `{renewed: true}`. An expired, released or replaced token is refused with `denied-permission` and must be minted again.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `token` | string | yes | The live Concierge Task token whose lease starts again. |
+
+### `listConciergeProjects`
+
+`/invoke` only, for the Ensemblr Bridge's token. Every Project Ensemblr has, for Concierge's picker of the Projects a Task links: `{projects}`, each `{projectId, name}`, by name.
+
+No arguments.

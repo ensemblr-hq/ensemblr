@@ -692,6 +692,7 @@ mod tests {
             place: 1_000,
             account: concierge_core::AccountChoice::ThisMachineOnly,
             can_change_account: false,
+            ensemblr_projects: Vec::new(),
         };
 
         let table = task_table(&[task], 1_000 + 3 * 60_000);

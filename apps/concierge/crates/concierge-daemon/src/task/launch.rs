@@ -77,6 +77,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     // it, and with the Bridge its server comes from the same link.
     let link = crate::ensemblr::link_for(shared, &plan).await;
     let ensemblr_root = crate::ensemblr::read_only_root(shared, link.as_ref()).await;
+    let linked = crate::ensemblr::scope(task, project.as_ref(), plan.ensemblr)?;
     let surroundings = Surroundings {
         terminal_client: shared.terminal_client.as_deref(),
         run: run.as_ref(),
@@ -85,7 +86,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         read_only: &[],
         ensemblr_root: ensemblr_root.as_deref().map(|path| EnsemblrRoot {
             path,
-            bridge: plan.ensemblr,
+            linked: &linked,
         }),
     };
     let settings = settings(task, project.as_ref(), &places, surroundings, &folders)?;
@@ -102,7 +103,11 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         codex_apps: plan.codex_apps.clone(),
         ..settings
     };
-    let ensemblr = crate::ensemblr::attach(shared, task, link, &mut plan, &mut settings).await;
+    let attaching = crate::ensemblr::Attaching {
+        link,
+        scope: &linked,
+    };
+    let ensemblr = crate::ensemblr::attach(shared, task, attaching, &mut plan, &mut settings).await;
     if task.harness() == Harness::Pi {
         prepare_pi(shared, task, sandboxed).await?;
     }

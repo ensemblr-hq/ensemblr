@@ -52,7 +52,9 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
         | Request::CollaboratorKeys(_)) => return answer_published(&registry, published).await,
         connectors @ (Request::Connectors { .. }
         | Request::SetConnectors(_)
-        | Request::SetEnsemblrTask { .. }) => {
+        | Request::SetEnsemblrTask { .. }
+        | Request::SetEnsemblrProjects(_)
+        | Request::ListEnsemblrProjects) => {
             return answer_connectors(&registry, connectors).await;
         }
         request if account::is_account(&request) => {
@@ -203,6 +205,13 @@ async fn answer_connectors(registry: &Registry, request: Request) -> Result<Resp
             crate::ensemblr::set_task(&registry.shared, task).await?;
             Response::Done
         }
+        Request::SetEnsemblrProjects(links) => {
+            registry.set_ensemblr_projects(links).await?;
+            Response::Done
+        }
+        Request::ListEnsemblrProjects => Response::EnsemblrProjects {
+            projects: crate::ensemblr::list_projects(&registry.shared).await?,
+        },
         // `answer` sends only Connectors' requests here.
         other => return answer_automation(registry, other).await,
     })

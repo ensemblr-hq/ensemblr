@@ -199,6 +199,7 @@ mod tests {
             conflicts: Vec::new(),
             places: Vec::new(),
             account: concierge_core::AccountChoice::ThisMachineOnly,
+            ensemblr_projects: Vec::new(),
         };
 
         let modes = FolderModes::in_task(folder, &[], Some(&project));

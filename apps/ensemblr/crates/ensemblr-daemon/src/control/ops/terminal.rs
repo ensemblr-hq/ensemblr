@@ -5,7 +5,9 @@
 //! Every start goes through `crate::terminals`, so the queue's admission,
 //! the environment and the terminal origin apply as they do to the user's.
 //! A `terminalId` names a terminal of the caller's own Workspace; another
-//! Workspace's is `denied-scope`. What a model reads is English and ends
+//! Workspace's is `denied-scope`. The Concierge names the Workspace with
+//! `workspaceId`, reaches only its linked Projects' terminals, and starts
+//! only setup and run scripts. What a model reads is English and ends
 //! with what to do instead; it names tools as the caller spells them.
 
 mod queue;
@@ -25,7 +27,7 @@ use ensemblr_control::args::terminal::{
     WriteTerminal,
 };
 use ensemblr_control::fit::{self, MAX_AGENT_PAYLOAD_CHARS};
-use ensemblr_control::{Code, Envelope, Origin, Reply, Tree};
+use ensemblr_control::{Code, Envelope, Origin, OriginKind, Reply, Tree};
 use ensemblr_core::terminal::{Input, TerminalId, TerminalKind, TerminalState};
 use ensemblr_core::{Lifecycle, WorkspaceId};
 use ensemblr_policy::Spelling;
@@ -36,6 +38,8 @@ use ensemblr_protocol::{
 use serde_json::{Value, json};
 
 pub(crate) use self::redact::redact;
+use crate::control::dispatch::linked;
+use crate::control::dispatch::scope::target;
 use crate::control::server;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -51,7 +55,9 @@ const RESTART_WAIT: Duration = Duration::from_secs(15);
 pub(crate) async fn run(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Reply {
     match args {
         Args::StartTerminal(args) => start_terminal(shared, origin, args).await,
-        Args::ListRunScripts(_) => list_run_scripts(shared, origin),
+        Args::ListRunScripts(args) => {
+            list_run_scripts(shared, origin, args.workspace_id.as_deref())
+        }
         Args::StopTerminal(args) => stop_terminal(shared, origin, &args).await,
         Args::WriteTerminal(args) => write_terminal(shared, origin, args).await,
         Args::ReadTerminalOutput(args) => read_terminal_output(shared, origin, &args).await,
@@ -124,7 +130,14 @@ fn poll_once<F: Future>(future: std::pin::Pin<&mut F>) -> Option<F::Output> {
 
 /// `start_terminal`: the setup script, a run script or a shell.
 async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTerminal) -> Reply {
-    let workspace = own_workspace(origin)?;
+    if args.kind == StartKind::Spawn && matches!(origin.kind, OriginKind::Concierge { .. }) {
+        return Err(Envelope::new(
+            Code::DeniedPermission,
+            "Only a Workspace's setup and run scripts are the Concierge's to start; a shell is \
+             its agents'. Start a conversation in that Workspace and ask it to run what you need.",
+        ));
+    }
+    let workspace = acting(shared, origin, args.workspace_id.as_deref())?;
     let restart = args.restart.unwrap_or(false);
     let start = match args.kind {
         StartKind::Spawn => Start::Shell,
@@ -185,9 +198,10 @@ fn started(shared: &Shared, origin: &Origin, workspace: WorkspaceId, terminal: T
     lock(&shared.control.server.started).insert(terminal, (workspace, origin.tree()));
 }
 
-/// `list_run_scripts`: the caller's Workspace's run scripts.
-fn list_run_scripts(shared: &Shared, origin: &Origin) -> Reply {
-    let workspace = own_workspace(origin)?;
+/// `list_run_scripts`: the caller's Workspace's run scripts, or the named
+/// one's.
+fn list_run_scripts(shared: &Shared, origin: &Origin, named: Option<&str>) -> Reply {
+    let workspace = acting(shared, origin, named)?;
     let scripts: Vec<Value> = shared
         .state
         .records()
@@ -215,7 +229,15 @@ fn list_run_scripts(shared: &Shared, origin: &Origin) -> Reply {
 
 /// `stop_terminal`: stops one, and closes its dock tab with `close`.
 async fn stop_terminal(shared: &Arc<Shared>, origin: &Origin, args: &StopTerminal) -> Reply {
-    let (_, info) = find(shared, origin, args.terminal_id.as_deref(), args.kind).await?;
+    let named = args.workspace_id.as_deref();
+    let (_, info) = find(
+        shared,
+        origin,
+        args.terminal_id.as_deref(),
+        args.kind,
+        named,
+    )
+    .await?;
     let close = args.close.unwrap_or(false);
     let stop = TerminalRequest::Stop {
         terminal: info.id,
@@ -238,7 +260,7 @@ async fn stop_terminal(shared: &Arc<Shared>, origin: &Origin, args: &StopTermina
 /// command line typed at a shell is refused, nothing typed: it goes
 /// through `run_queued`.
 async fn write_terminal(shared: &Arc<Shared>, origin: &Origin, args: WriteTerminal) -> Reply {
-    let (_, info) = find(shared, origin, Some(&args.terminal_id), None).await?;
+    let (_, info) = find(shared, origin, Some(&args.terminal_id), None, None).await?;
     if info.kind.is_script() {
         return Err(Envelope::new(
             Code::Conflict,
@@ -321,7 +343,8 @@ async fn read_terminal_output(
     origin: &Origin,
     args: &ReadTerminalOutput,
 ) -> Reply {
-    let (workspace, info) = find(shared, origin, args.terminal_id.as_deref(), args.kind).await?;
+    let (workspace, info) =
+        find(shared, origin, args.terminal_id.as_deref(), args.kind, None).await?;
     let read = TerminalRequest::Read {
         terminal: info.id,
         ansi: args.ansi.unwrap_or(false),
@@ -387,17 +410,19 @@ async fn listed(shared: &Arc<Shared>, workspace: WorkspaceId) -> Vec<TerminalInf
     }
 }
 
-/// The terminal a call names, by its id or as the caller's Workspace's
-/// setup or run script, and its Workspace. Another Workspace's terminal is
-/// `denied-scope` (the Concierge may name any).
+/// The terminal a call names, by its id or as the setup or run script of
+/// the caller's Workspace (or the one `named` names), and its Workspace.
+/// Another Workspace's terminal is `denied-scope`; the Concierge may name
+/// any of its linked Projects'.
 async fn find(
     shared: &Arc<Shared>,
     origin: &Origin,
     id: Option<&str>,
     kind: Option<ScriptKind>,
+    named: Option<&str>,
 ) -> Result<(WorkspaceId, TerminalInfo), Envelope> {
     if let Some(kind) = kind {
-        let workspace = own_workspace(origin)?;
+        let workspace = acting(shared, origin, named)?;
         let wanted = |info: &TerminalInfo| match kind {
             ScriptKind::Setup => info.kind == TerminalKind::Setup,
             ScriptKind::Run => matches!(info.kind, TerminalKind::Run { .. }),
@@ -438,6 +463,7 @@ async fn find(
                     "That terminal is another Workspace's. Use your own Workspace's terminals.",
                 ));
             }
+            linked::within(shared, origin, workspace)?;
             return Ok((workspace, info));
         }
     }
@@ -457,6 +483,16 @@ fn live_workspaces(shared: &Shared, first: Option<WorkspaceId>) -> Vec<Workspace
         .map(|entry| entry.workspace.id)
         .filter(|id| Some(*id) != first);
     first.into_iter().chain(others).collect()
+}
+
+/// The Workspace a call acts in: the live one `named` names, else the
+/// caller's own. The dispatcher refused a Workspace agent's write naming
+/// another, and the Concierge's naming one outside its linked Projects.
+fn acting(shared: &Shared, origin: &Origin, named: Option<&str>) -> Result<WorkspaceId, Envelope> {
+    match named {
+        Some(_) => target(shared, origin, named),
+        None => own_workspace(origin),
+    }
 }
 
 /// The caller's Workspace; the Concierge has none.

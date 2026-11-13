@@ -140,6 +140,7 @@ fn task_info(title: &str) -> TaskInfo {
         last_activity: 0,
         account: concierge_core::AccountChoice::ThisMachineOnly,
         can_change_account: false,
+        ensemblr_projects: Vec::new(),
     }
 }
 

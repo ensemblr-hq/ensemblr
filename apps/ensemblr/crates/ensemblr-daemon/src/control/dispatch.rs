@@ -8,6 +8,7 @@
 //!
 //! The order inside [`dispatch`]: the decision (static axes, Plan Mode,
 //! AFK, the Permission mode, the overlays), the write scope, the
+//! Concierge's linked Projects ([`linked`]), the
 //! reservation, each confirmation (AFK approves a control write and a
 //! settings change at this boundary only; a peer and a frontier model it
 //! has refused already), then the handler. A non-blocking call's
@@ -18,6 +19,7 @@
 //! a wait's deadlock) are their handlers'.
 
 mod confirm;
+pub(crate) mod linked;
 mod moment;
 pub(crate) mod scope;
 mod spend;
@@ -62,7 +64,10 @@ struct Dispatcher {
 
 impl Dispatch for Dispatcher {
     fn audience(&self, origin: &Origin) -> Audience {
-        policy::audience(origin)
+        self.shared.upgrade().map_or_else(
+            || policy::audience(origin),
+            |shared| audience(&shared, origin),
+        )
     }
 
     fn call(&self, origin: Arc<Origin>, args: OpArgs) -> Pending {
@@ -79,6 +84,14 @@ impl Dispatch for Dispatcher {
     }
 }
 
+/// `origin`'s audience, knowing which trees a Concierge Task started.
+fn audience(shared: &Shared, origin: &Origin) -> Audience {
+    Audience {
+        concierge_tree: super::bridge::task_of(shared, origin).is_some(),
+        ..policy::audience(origin)
+    }
+}
+
 /// One call, from the decision to the handler's answer.
 async fn dispatch(shared: &Arc<Shared>, origin: &Origin, args: OpArgs) -> Reply {
     let op = args.op();
@@ -88,7 +101,7 @@ async fn dispatch(shared: &Arc<Shared>, origin: &Origin, args: OpArgs) -> Reply 
         super::ops::workspace::validate_update_app_settings(input)?;
     }
     let workspace = scope::workspace_of(origin, &args);
-    let audience = policy::audience(origin);
+    let audience = audience(shared, origin);
     let Some(moment) = moment::moment(shared, origin, workspace) else {
         return Err(Envelope::new(
             Code::Internal,
@@ -102,6 +115,7 @@ async fn dispatch(shared: &Arc<Shared>, origin: &Origin, args: OpArgs) -> Reply 
         Verdict::Confirm(kind) => confirm::asks(kind, facts),
     };
     scope::check(origin, &args)?;
+    linked::check(shared, origin, &args)?;
     // Nobody to read it: refused before the guardrails count it, so it's
     // free (ADR 0124).
     if op == Op::MessageConcierge && !super::bridge::listening(shared) {

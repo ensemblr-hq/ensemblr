@@ -47,7 +47,7 @@ pub(super) fn remove(path: &Path) {
         Ok(()) => {}
         Err(error) if error.kind() == ErrorKind::NotFound => {}
         Err(error) => {
-            tracing::warn!(%error, path = %path.display(), "couldn't remove the Concierge Bridge's control file");
+            tracing::warn!(%error, path = %path.display(), "couldn't remove the Ensemblr Bridge's control file");
         }
     }
 }

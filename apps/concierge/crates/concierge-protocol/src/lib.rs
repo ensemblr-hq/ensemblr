@@ -73,7 +73,9 @@ pub use defaults::{HarnessModels, NewTaskDefaults, StarModel};
 pub use diagnostics::{
     Diagnostics, HarnessCheck, HarnessStatus, LogSink, StorageKind, StorageUsage, Support,
 };
-pub use ensemblr::{EnsemblrBridge, EnsemblrState};
+pub use ensemblr::{
+    EnsemblrBridge, EnsemblrLinkOwner, EnsemblrLinks, EnsemblrProjectInfo, EnsemblrState,
+};
 pub use grant::{GrantAvailability, GrantStatus};
 pub use handshake::PROTOCOL_VERSION;
 pub use media::{BlockReason, Media, MediaProblem, MediaRequest, MediaSettings};

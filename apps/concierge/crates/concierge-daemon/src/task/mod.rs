@@ -22,8 +22,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use concierge_core::{
-    AccessLevel, AccountChoice, AccountId, ApprovalMode, ConnectorChange, Folder, FolderMode,
-    Grant, Harness, MachineId, Model, Name, ProjectId, TaskId, ThinkingLevel,
+    AccessLevel, AccountChoice, AccountId, ApprovalMode, ConnectorChange, EnsemblrProject, Folder,
+    FolderMode, Grant, Harness, MachineId, Model, Name, ProjectId, TaskId, ThinkingLevel,
 };
 use concierge_event::Recorded;
 use concierge_protocol::{
@@ -118,6 +118,12 @@ enum Command {
         changes: Vec<ConnectorChange>,
         reply: Reply<()>,
     },
+    /// Links the Task itself to these Ensemblr Projects, instead of what
+    /// it linked before.
+    SetEnsemblrProjects {
+        projects: Vec<EnsemblrProject>,
+        reply: Reply<()>,
+    },
     /// Titles, pins, places or moves the Task.
     File {
         change: Filing,
@@ -160,6 +166,12 @@ enum Command {
     /// The Folders or the name of `project` changed.
     ProjectChanged {
         project: ProjectId,
+    },
+    /// `project`'s linked Ensemblr Projects went from `before` to `after`.
+    ProjectEnsemblrProjectsChanged {
+        project: ProjectId,
+        before: Vec<EnsemblrProject>,
+        after: Vec<EnsemblrProject>,
     },
     /// `project`'s `folder` went from `before` to `after` (ADR 0093).
     ProjectFolderModeChanged {
@@ -384,6 +396,11 @@ impl TaskHandle {
         })
     }
 
+    /// Links the Task itself to `projects`, its Project's links aside.
+    pub(crate) fn set_ensemblr_projects(&self, projects: Vec<EnsemblrProject>) -> Pending<()> {
+        self.enqueue(|reply| Command::SetEnsemblrProjects { projects, reply })
+    }
+
     /// Picks the Account the Task's first message takes it to (ADR 0097).
     pub(crate) fn set_account(&self, account: AccountChoice) -> Pending<()> {
         self.enqueue(|reply| Command::File {
@@ -499,6 +516,23 @@ impl TaskHandle {
     pub(crate) fn project_changed(&self, project: ProjectId) {
         // An actor that has ended starts afresh next time anyway.
         let _ended = self.commands.send(Command::ProjectChanged { project });
+    }
+
+    /// Tells the Task that `project`'s linked Ensemblr Projects went from
+    /// `before` to `after`. A Task in that Project that reaches less stops
+    /// Claude at once; one that reaches more waits for the turn.
+    pub(crate) fn project_ensemblr_projects_changed(
+        &self,
+        project: ProjectId,
+        before: Vec<EnsemblrProject>,
+        after: Vec<EnsemblrProject>,
+    ) {
+        // An actor that has ended starts afresh next time anyway.
+        let _ended = self.commands.send(Command::ProjectEnsemblrProjectsChanged {
+            project,
+            before,
+            after,
+        });
     }
 
     /// Tells the Task that `project`'s `folder` went from `before` to

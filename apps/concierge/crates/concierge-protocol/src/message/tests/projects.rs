@@ -25,6 +25,10 @@ fn project_and_output_responses_survive_the_wire() {
                 places: Vec::new(),
                 conflicts: Vec::new(),
                 account: concierge_core::AccountChoice::ThisMachineOnly,
+                ensemblr_projects: vec![crate::EnsemblrProjectInfo {
+                    id: "4f1c2b7e".to_owned(),
+                    name: "Website".to_owned(),
+                }],
             }],
         },
         Response::Instructions {
@@ -174,4 +178,17 @@ fn an_output_from_a_daemon_that_doesnt_judge_work_files_is_an_output() {
         ),
         "{kind:?}"
     );
+}
+
+#[test]
+fn a_project_from_a_daemon_from_before_links_has_no_ensemblr_project() {
+    let json = json!({
+        "id": project().to_string(),
+        "name": "Taxes",
+        "folders": []
+    });
+
+    let read: ProjectInfo = serde_json::from_value(json).unwrap();
+
+    assert_eq!(read.ensemblr_projects, []);
 }

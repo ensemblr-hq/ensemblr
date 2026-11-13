@@ -19,7 +19,7 @@ Blocks until Sessions you started settle, without polling. `targets` defaults to
 Tells the Session that started you something, with `reason` and `message`. `need_decision` and `blocked` end its wait at once, so use them only when you can't produce your deliverable until someone answers; `progress` and `done` only inform. The signal is kept until its next wait reports it, and the answer is `{notified: true}`. Decisions you could take yourself belong in the `Open questions` of your final message instead. A Session nobody started gets `not-found`.
 
 ## messageConcierge
-Writes to the user's Concierge, with `reason` and `message` (at most 4000 characters); the sender is you, from your token. It answers once Concierge has it: `{status: "delivered"}`, or `{status: "failed", reason}`. With no Concierge listening it answers `not-found` and nothing is kept: put what you meant to say in your final message instead. A conversation may send 10, and 3 a minute.
+Writes to the user's Concierge, with `reason` and `message` (at most 4000 characters); the sender is you, from your token. It answers once Concierge has it: `{status: "delivered"}`, or `{status: "failed", reason}`. With no Concierge listening it answers `not-found` and nothing is kept: put what you meant to say in your final message instead. A conversation may send 10, and 3 a minute. When a Concierge Task started your tree, it reaches that Task.
 
 ## listModels
 Lists the models you may start a Session on: `{allowedRuntimes, callerRuntime, crossRuntimeDelegationEnabled, defaultModelId, models}`, each model `{id, runtime, vendor, displayName, roles, tier, thinkingLevels, thinkingAxis}`. `runtime` is the Harness (`claude`, `codex` or `pi`), not the company behind the model (`vendor`). The list holds only your Harness's models unless the user allowed delegating across Harnesses. `roles` are the advisory roles the user tagged the model for, `thinkingLevels` its ladder for `thinkingLevel`, and a `frontier` `tier` asks the user before a Session starts on it. Pass a model's `id` as `{tool:start_conversation}`'s `model`.
@@ -28,13 +28,13 @@ Lists the models you may start a Session on: `{allowedRuntimes, callerRuntime, c
 Closes a chat tab of your Workspace by its `chatTabId`: the tab goes now, and a Session still running its turn finishes it and then stops. Its record and last message stay readable. Answers `{closed}`; a tab that is closed already, or the Workspace's last open chat tab, is left as it is. Close a sub-agent's tab as soon as you hold its report.
 
 ## startTerminal
-Starts a terminal of your Workspace: its setup script (`kind: "setup"`), a run script (`kind: "run"`, with `scriptName` from `{tool:list_run_scripts}`; without one, the repository's default), or a shell (`kind: "spawn"`). A run script is where a dev server or a watcher runs: the user sees it in the Dock, and every agent of the Workspace shares it. The Workspace runs one setup script and one run script at a time, so read `{tool:list_terminals}` first: use the one you need if it runs already, and when another holds the slot, use a shell rather than stop it. `restart: true` replaces a setup or run script already running; without it that is `conflict`, naming the terminal that holds the slot. A heavy script waits in the compute queue and answers `{queued, note}`; otherwise `{terminalId}`. Read it with `{tool:read_terminal_output}` and stop it with `{tool:stop_terminal}`. At most 8 terminals open per tree and 10 starts a minute; a refused start costs nothing. Refused while planning.
+Starts a terminal of your Workspace: its setup script (`kind: "setup"`), a run script (`kind: "run"`, with `scriptName` from `{tool:list_run_scripts}`; without one, the repository's default), or a shell (`kind: "spawn"`). A run script is where a dev server or a watcher runs: the user sees it in the Dock, and every agent of the Workspace shares it. The Workspace runs one setup script and one run script at a time, so read `{tool:list_terminals}` first: use the one you need if it runs already, and when another holds the slot, use a shell rather than stop it. `restart: true` replaces a setup or run script already running; without it that is `conflict`, naming the terminal that holds the slot. A heavy script waits in the compute queue and answers `{queued, note}`; otherwise `{terminalId}`. Read it with `{tool:read_terminal_output}` and stop it with `{tool:stop_terminal}`. At most 8 terminals open per tree and 10 starts a minute; a refused start costs nothing. Refused while planning. The Concierge names the Workspace with `workspaceId` and starts only its setup or run scripts.
 
 ## listRunScripts
-Lists the run scripts `.ensemblr/settings.toml` declares: `{scripts}`, each `{name, command, default, icon?}`. Pass a `name` as `{tool:start_terminal}`'s `scriptName` with `kind: "run"`.
+Lists the run scripts `.ensemblr/settings.toml` declares: `{scripts}`, each `{name, command, default, icon?}`. Pass a `name` as `{tool:start_terminal}`'s `scriptName` with `kind: "run"`. The Concierge names the Workspace with `workspaceId`.
 
 ## stopTerminal
-Stops a terminal of your Workspace, named by `terminalId` or by `kind` (`setup` or `run`), exactly one of them. `close: true` also closes its dock tab, which frees its place in your tree's open-terminal count. Answers `{terminalId, stopped, closed}`. `{tool:list_terminals}` shows the ids.
+Stops a terminal of your Workspace, named by `terminalId` or by `kind` (`setup` or `run`), exactly one of them. `close: true` also closes its dock tab, which frees its place in your tree's open-terminal count. Answers `{terminalId, stopped, closed}`. `{tool:list_terminals}` shows the ids. The Concierge names a script by `kind` with `workspaceId`.
 
 ## writeTerminal
 Types `input` into a terminal of your Workspace; end it with a newline to submit a line. Answers `{terminalId, written}`. A heavy command typed at a shell is refused with `denied-scope`: run it with `{tool:run_queued}`. Read what it printed with `{tool:read_terminal_output}`. Refused while planning.
@@ -73,16 +73,16 @@ Creates a Workspace in a Project (`projectId`) with a `name` that says what it i
 Moves your Workspace on the Board: `backlog`, `in-progress`, `in-review`, `done` or `canceled`. Answers `{workspaceId, status}`; `{tool:get_workspace_status}` reads it.
 
 ## mergePullRequest
-Merges your Workspace's pull request as the Merge button does, with `method` `squash` (the default), `merge` or `rebase`. Answers the outcome: `merged` (with the pull request's number, its close-out and the base branch), `queued` (a merge queue took it), or `failed` with the reason; a failed merge is an answer, not an error. It never archives the Workspace. Refused while planning and under AFK. Merge only when the user asked you to.
+Merges your Workspace's pull request as the Merge button does, with `method` `squash` (the default), `merge` or `rebase`. Answers the outcome: `merged` (with the pull request's number, its close-out and the base branch), `queued` (a merge queue took it), or `failed` with the reason; a failed merge is an answer, not an error. It never archives the Workspace. Refused while planning and under AFK. Merge only when the user asked you to. The Concierge names the Workspace with `workspaceId`.
 
 ## getWorkspaceStatus
 Reads a Workspace's place on the Board: `{workspaceId, status}`. Yours unless you pass `workspaceId`.
 
 ## listProjects
-Lists the Projects: `{projects}`, each `{projectId, name, workspaceCount}`. Pass a `projectId` to `{tool:create_workspace}`.
+Lists the Projects: `{projects}`, each `{projectId, name, workspaceCount}`. Pass a `projectId` to `{tool:create_workspace}`. The Concierge sees only the Projects its Concierge Task links.
 
 ## listWorkspaces
-Lists the open Workspaces: `{workspaces}`, each `{workspaceId, projectId, name, branch, status}`.
+Lists the open Workspaces: `{workspaces}`, each `{workspaceId, projectId, name, branch, status}`. The Concierge sees only those of the Projects its Concierge Task links.
 
 ## listTabs
 Lists a Workspace's chat tabs, yours unless you pass `workspaceId`: `{tabs}`, each `{chatTabId, agentSessionId, title, subAgent, running, closed}`. `{tool:focus_tab}` brings one to the front.
@@ -94,7 +94,7 @@ Lists a Workspace's terminals, yours unless you pass `workspaceId`: `{terminals}
 Names your chat tab with `title`: a few words for what this Session is doing. Answers `{applied, title, message}`. A title the user chose stays, and the answer is `applied: false`; that isn't an error, so don't retry.
 
 ## setBranchName
-Names your Workspace and its branch with `name` (at most 120 characters), once. Answers `{applied, name, branchName, message}`. Once the Workspace is named it answers `applied: false`, unless you pass `userRequested: true` because the user asked for this name; a branch the Workspace adopted never moves, and the user's `git.renameWorkspaceOnBranch` setting decides over everything. `applied: false` isn't an error: don't retry, and never rename the branch with git.
+Names your Workspace and its branch with `name` (at most 120 characters), once. Answers `{applied, name, branchName, message}`. Once the Workspace is named it answers `applied: false`, unless you pass `userRequested: true` because the user asked for this name; a branch the Workspace adopted never moves, and the user's `git.renameWorkspaceOnBranch` setting decides over everything. `applied: false` isn't an error: don't retry, and never rename the branch with git. The Concierge names the Workspace with `workspaceId`.
 
 ## setSummary
 Records what this Session has covered: a `title` (at most 80 characters) and a `summary` (at most 4000). Longer fields are cut, not refused. Ensemblr also saves it in your Workspace as `.context/summaries/<session id>.md`, one file per Session that each call replaces, so a later chat of the Workspace can attach it. Answers `{capturedAtOrdinal, path?, message, truncated?}`: `path` is that file, relative to the Workspace, and is left out when the file couldn't be saved. Keep it current as the work moves.
@@ -121,7 +121,7 @@ Leaves review comments on lines of your Workspace's diff: `comments`, one to 50,
 Marks review comments of your Workspace resolved by `commentIds`, one to 50. Resolve only what you fixed, in the turn you fixed it, and say what you left open. Answers `{resolved, resolvedIds, alreadyResolved, notFound, message}`; an id of another Workspace, or unknown, lands in `notFound`. `{tool:get_diff_comments}` shows the ids. Refused while planning.
 
 ## startReview
-Opens your Workspace's review Session over your change, as the Review button does, on the model and instructions the user set for reviews, with `title` if you pass one. Only when the user asked for a review. Answers `{chatTabId, agentSessionId, reused, message}`; a second call hands back the same review (`reused: true`). The review is a root of its own: `{tool:wait_for_agents}` waits on it only when you name it in `targets`. It shares your checkout, so don't write while it works; you stay the one who commits, and `{tool:send_follow_up}` sends its findings back to it to fix. A review can't open a review. Counts as a spawn; refused while planning.
+Opens your Workspace's review Session over your change, as the Review button does, on the model and instructions the user set for reviews, with `title` if you pass one. Only when the user asked for a review. Answers `{chatTabId, agentSessionId, reused, message}`; a second call hands back the same review (`reused: true`). The review is a root of its own: `{tool:wait_for_agents}` waits on it only when you name it in `targets`. It shares your checkout, so don't write while it works; you stay the one who commits, and `{tool:send_follow_up}` sends its findings back to it to fix. A review can't open a review. Counts as a spawn; refused while planning. The Concierge names the Workspace with `workspaceId`.
 
 ## linearListIssues
 Searches Linear's issues across every connected account, or `accountId`'s, by `query` and `teamId`: `{status, message, issues, omittedIssues}`, without descriptions. Check `status` first: `not-connected` means the user hasn't linked Linear, which is not an empty list. `refresh: true` reads past the cache. `{tool:linear_get_issue}` reads one issue whole; `{tool:linear_get_metadata}` has the ids of teams, states, users, projects and labels.
@@ -172,16 +172,19 @@ Submits your plan for the user's review while Plan Mode is on: a `title` (at mos
 `/invoke` only. The Linear issue the Workspace was created from, its description cut at 8000 characters: `{issue}`, null when there is none or Linear can't be read.
 
 ## mintConciergeToken
-`/invoke` only, for the Concierge Bridge's token. A 120-second Concierge Task token for one Harness process of the Concierge Task `task` (1 to 64 letters, digits or hyphens), whose `title` is one trimmed line of at most 120 characters: `{token}`. It stands for the Concierge and replaces the Task's earlier one. Renew it with `renewConciergeToken` while the process lives. Refused with `denied-quota` while 64 are live.
+`/invoke` only, for the Ensemblr Bridge's token. A 120-second Concierge Task token for one Harness process of the Concierge Task `task` (1 to 64 letters, digits or hyphens), whose `title` is one trimmed line of at most 120 characters, scoped to the Ensemblr Projects the Task links (`projects`, 1 to 64 ids): `{token, projects}`, `projects` being those Ensemblr has, each `{projectId, name}`. It stands for the Concierge, reaches only those Projects, and replaces the Task's earlier one. When Ensemblr has none of them it is refused with `not-found` and nothing is minted. Renew it with `renewConciergeToken` while the process lives. Refused with `denied-quota` while 64 are live.
 
 ## releaseConciergeToken
-`/invoke` only, for the Concierge Bridge's token. The Concierge Task token `token` goes, as its process stops: `{released}`, false when it had gone already.
+`/invoke` only, for the Ensemblr Bridge's token. The Concierge Task token `token` goes, as its process stops: `{released}`, false when it had gone already.
 
 ## takeConciergeMessages
-`/invoke` only, for the Concierge Bridge's token. The long poll for agents' `message_concierge` messages: it acknowledges the last answer's messages (`acks`, at most 32, each `{id, delivered, reason?}`), redelivers any unacknowledged messages, then waits up to `waitMs` (1000 to 60000, 25000 by default) for a new batch and answers `{messages}`, at most 8, oldest first. A newer poll makes an open one answer no messages at once.
+`/invoke` only, for the Ensemblr Bridge's token. The long poll for agents' `message_concierge` messages: it acknowledges the last answer's messages (`acks`, at most 32, each `{id, delivered, reason?}`), redelivers any unacknowledged messages, then waits up to `waitMs` (1000 to 60000, 25000 by default) for a new batch and answers `{messages}`, at most 8, oldest first. A newer poll makes an open one answer no messages at once.
 
 ## approveConciergeSettings
-`/invoke` only, for the Concierge Bridge's token. Grants the live Concierge Task `token` one 120-second permit for the exact strictly parsed `updateAppSettings` `input`: `{approved: true}`. The matching settings call consumes it once; another input, a replay, an expired permit or a replaced token is refused with `denied-permission`.
+`/invoke` only, for the Ensemblr Bridge's token. Grants the live Concierge Task `token` one 120-second permit for the exact strictly parsed `updateAppSettings` `input`: `{approved: true}`. The matching settings call consumes it once; another input, a replay, an expired permit or a replaced token is refused with `denied-permission`.
 
 ## renewConciergeToken
-`/invoke` only, for the Concierge Bridge's token. Starts the live Concierge Task `token`'s 120-second lease again: `{renewed: true}`. An expired, released or replaced token is refused with `denied-permission` and must be minted again.
+`/invoke` only, for the Ensemblr Bridge's token. Starts the live Concierge Task `token`'s 120-second lease again: `{renewed: true}`. An expired, released or replaced token is refused with `denied-permission` and must be minted again.
+
+## listConciergeProjects
+`/invoke` only, for the Ensemblr Bridge's token. Every Project Ensemblr has, for Concierge's picker of the Projects a Task links: `{projects}`, each `{projectId, name}`, by name.

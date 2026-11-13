@@ -33,6 +33,7 @@ fn project(places: Vec<FolderPlace>) -> ProjectInfo {
         places,
         conflicts: Vec::new(),
         account: concierge_core::AccountChoice::ThisMachineOnly,
+        ensemblr_projects: Vec::new(),
     }
 }
 

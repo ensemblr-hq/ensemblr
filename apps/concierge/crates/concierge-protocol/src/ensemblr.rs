@@ -2,12 +2,14 @@
 //! ADR 0124): whether Ensemblr's control server can be reached, and the
 //! Bridge Task, which receives the messages Ensemblr's agents send
 //! Concierge. A report for [`ConnectorScope::Defaults`] carries it; a
-//! change to either publishes [`Update::ConnectorsChanged`].
+//! change to either publishes [`Update::ConnectorsChanged`]. Also the
+//! Ensemblr Projects a Concierge Project or Task links: its Tasks reach
+//! those and no other through the Bridge.
 //!
 //! [`ConnectorScope::Defaults`]: crate::ConnectorScope::Defaults
 //! [`Update::ConnectorsChanged`]: crate::Update::ConnectorsChanged
 
-use concierge_core::TaskId;
+use concierge_core::{ProjectId, TaskId};
 use serde::{Deserialize, Serialize};
 
 use crate::wire;
@@ -60,13 +62,70 @@ pub enum EnsemblrState {
     },
 }
 
+/// An Ensemblr Project: its id, the same on every Machine, and its name. A
+/// Concierge Project or Task keeps the name it had when it was linked, so
+/// a Machine without that Project can still show it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct EnsemblrProjectInfo {
+    /// Its id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+}
+
+/// Replaces the Ensemblr Projects a Concierge Project links for every Task
+/// in it, or a Task links itself: a Task reaches its Project's and its own,
+/// each id once, and a Task that reaches none gets no Ensemblr server.
+/// An empty list unlinks every one.
+///
+/// Each id and name is 1 to
+/// [`MAX_ENSEMBLR_PROJECT_ID`](concierge_core::MAX_ENSEMBLR_PROJECT_ID)
+/// bytes and 1 to
+/// [`MAX_ENSEMBLR_PROJECT_NAME`](concierge_core::MAX_ENSEMBLR_PROJECT_NAME)
+/// characters, without control characters, and a list holds at most
+/// [`MAX_LINKED_ENSEMBLR_PROJECTS`](concierge_core::MAX_LINKED_ENSEMBLR_PROJECTS);
+/// anything else fails with
+/// [`FailureKind::InvalidRequest`](crate::FailureKind::InvalidRequest).
+/// An id given twice is kept once. A Project or Task the daemon doesn't
+/// know fails with `UnknownProject` or `UnknownTask`. Answered with
+/// [`Response::Done`](crate::Response::Done).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnsemblrLinks {
+    /// Whose links they are.
+    pub owner: EnsemblrLinkOwner,
+    /// The Ensemblr Projects, in the order to show them.
+    pub projects: Vec<EnsemblrProjectInfo>,
+}
+
+/// Whose links an [`EnsemblrLinks`] replaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum EnsemblrLinkOwner {
+    /// A Concierge Project's, for every Task in it.
+    Project {
+        /// The Project.
+        #[serde(with = "wire::id")]
+        id: ProjectId,
+    },
+    /// A Task's own, beside its Project's.
+    Task {
+        /// The Task.
+        #[serde(with = "wire::id")]
+        id: TaskId,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use concierge_core::TaskId;
     use serde_json::json;
 
-    use super::{EnsemblrBridge, EnsemblrState};
-    use crate::{ConnectorsReport, Request};
+    use concierge_core::ProjectId;
+
+    use super::{
+        EnsemblrBridge, EnsemblrLinkOwner, EnsemblrLinks, EnsemblrProjectInfo, EnsemblrState,
+    };
+    use crate::{ConnectorsReport, Request, Response};
 
     #[test]
     fn the_bridge_names_its_state_and_its_task() {
@@ -139,5 +198,60 @@ mod tests {
         let cleared: Request =
             serde_json::from_value(json!({"type": "set_ensemblr_task"})).unwrap();
         assert_eq!(cleared, Request::SetEnsemblrTask { task: None });
+    }
+
+    fn website() -> EnsemblrProjectInfo {
+        EnsemblrProjectInfo {
+            id: "4f1c2b7e".to_owned(),
+            name: "Website".to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_project_or_a_task_is_linked_to_ensemblr_projects_by_id_and_name() {
+        let project: ProjectId = "00000000-0000-0000-0000-000000000003".parse().unwrap();
+        let task: TaskId = "00000000-0000-0000-0000-000000000007".parse().unwrap();
+        for (owner, owner_json) in [
+            (
+                EnsemblrLinkOwner::Project { id: project },
+                json!({"type": "project", "id": project.to_string()}),
+            ),
+            (
+                EnsemblrLinkOwner::Task { id: task },
+                json!({"type": "task", "id": task.to_string()}),
+            ),
+        ] {
+            let set = Request::SetEnsemblrProjects(EnsemblrLinks {
+                owner,
+                projects: vec![website()],
+            });
+            let value = serde_json::to_value(&set).unwrap();
+            assert_eq!(
+                value,
+                json!({
+                    "type": "set_ensemblr_projects",
+                    "owner": owner_json,
+                    "projects": [{"id": "4f1c2b7e", "name": "Website"}]
+                })
+            );
+            assert_eq!(serde_json::from_value::<Request>(value).unwrap(), set);
+        }
+    }
+
+    #[test]
+    fn ensemblrs_projects_are_listed_by_id_and_name() {
+        assert_eq!(
+            serde_json::to_value(Request::ListEnsemblrProjects).unwrap(),
+            json!({"type": "list_ensemblr_projects"})
+        );
+        let answer = Response::EnsemblrProjects {
+            projects: vec![website()],
+        };
+        let value = serde_json::to_value(&answer).unwrap();
+        assert_eq!(
+            value["projects"],
+            json!([{"id": "4f1c2b7e", "name": "Website"}])
+        );
+        assert_eq!(serde_json::from_value::<Response>(value).unwrap(), answer);
     }
 }

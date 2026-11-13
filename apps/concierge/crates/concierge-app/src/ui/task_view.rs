@@ -249,7 +249,7 @@ impl TaskView {
                 cx,
             )
         });
-        let connector_list = cx.new(|cx| ConnectorList::new(connectors.clone(), Place::Task, cx));
+        let connector_list = cx.new(|cx| ConnectorList::for_task(connectors.clone(), task, cx));
         let connector_others =
             cx.new(|cx| ConnectorList::others(connectors.clone(), Place::Task, cx));
         let invite = cx.new(|cx| InputState::new(window, cx).placeholder(INVITE_PLACEHOLDER));

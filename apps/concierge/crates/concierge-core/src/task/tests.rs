@@ -418,3 +418,60 @@ fn a_codex_task_takes_the_thread_codex_started() {
     assert_eq!(started.id(), task.id());
     assert_eq!(started.harness(), Harness::Codex);
 }
+
+mod ensemblr_projects {
+    use super::{project, task_at};
+    use crate::AccessLevel;
+    use crate::ensemblr::EnsemblrProject;
+
+    fn linked(id: &str, name: &str) -> EnsemblrProject {
+        EnsemblrProject::new(id, name).unwrap()
+    }
+
+    #[test]
+    fn a_task_reaches_its_projects_links_first_then_its_own_each_once() {
+        let taxes =
+            project(3).with_ensemblr_projects(vec![linked("web", "Website"), linked("api", "API")]);
+        let task = task_at(AccessLevel::Sandboxed)
+            .in_project(taxes.id())
+            .with_ensemblr_projects(vec![linked("api", "API (old name)"), linked("app", "App")]);
+        let ids: Vec<&str> = task
+            .ensemblr_projects(Some(&taxes))
+            .unwrap()
+            .into_iter()
+            .map(EnsemblrProject::id)
+            .collect();
+        assert_eq!(ids, ["web", "api", "app"]);
+        assert_eq!(task.own_ensemblr_projects().len(), 2);
+    }
+
+    #[test]
+    fn a_task_outside_every_project_reaches_only_its_own_links() {
+        let task =
+            task_at(AccessLevel::Sandboxed).with_ensemblr_projects(vec![linked("app", "App")]);
+        assert_eq!(
+            task.ensemblr_projects(None).unwrap(),
+            [&linked("app", "App")]
+        );
+        assert!(task.ensemblr_projects(Some(&project(3))).is_err());
+    }
+
+    #[test]
+    fn a_link_given_twice_is_kept_once_and_an_empty_list_clears_them() {
+        let task = task_at(AccessLevel::Sandboxed)
+            .with_ensemblr_projects(vec![linked("app", "App"), linked("app", "Other")]);
+        assert_eq!(task.own_ensemblr_projects(), [linked("app", "App")]);
+        assert_eq!(
+            task.with_ensemblr_projects(Vec::new())
+                .own_ensemblr_projects(),
+            []
+        );
+    }
+
+    #[test]
+    fn a_collaborators_copy_has_no_links() {
+        let task =
+            task_at(AccessLevel::Sandboxed).with_ensemblr_projects(vec![linked("app", "App")]);
+        assert_eq!(task.for_collaborator().own_ensemblr_projects(), []);
+    }
+}

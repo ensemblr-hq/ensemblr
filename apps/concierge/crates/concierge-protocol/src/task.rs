@@ -10,6 +10,7 @@ use concierge_core::{
 use serde::{Deserialize, Serialize};
 
 use crate::composer::ClaudeOptions;
+use crate::ensemblr::EnsemblrProjectInfo;
 use crate::network::NoticeRemedy;
 use crate::project::FolderPlace;
 use crate::question::{AnsweredQuestion, QuestionPrompt};
@@ -106,6 +107,11 @@ pub struct TaskInfo {
     /// When anything last happened in it, in milliseconds since the Unix
     /// epoch.
     pub last_activity: u64,
+    /// The Ensemblr Projects it linked itself, without its Project's,
+    /// which its Project's [`ProjectInfo`](crate::ProjectInfo) lists: it
+    /// reaches both, each id once.
+    #[serde(default)]
+    pub ensemblr_projects: Vec<EnsemblrProjectInfo>,
 }
 
 /// What a Task is doing now.

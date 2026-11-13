@@ -20,6 +20,7 @@ use ensemblr_protocol::{
 use serde_json::{Value, json};
 
 use super::failed;
+use crate::control::dispatch::linked::reaches;
 use crate::control::dispatch::scope::target;
 use crate::control::feed;
 use crate::shared::Shared;
@@ -31,8 +32,8 @@ pub(super) async fn route(shared: &Arc<Shared>, origin: &Origin, args: &Args) ->
         Args::SetWorkspaceStatus(args) => set_status(shared, origin, args),
         Args::MergePullRequest(args) => merge(shared, origin, args).await,
         Args::GetWorkspaceStatus(args) => status(shared, origin, args),
-        Args::ListProjects(_) => Ok(projects(shared)),
-        Args::ListWorkspaces(_) => Ok(workspaces(shared)),
+        Args::ListProjects(_) => Ok(projects(shared, origin)),
+        Args::ListWorkspaces(_) => Ok(workspaces(shared, origin)),
         _ => return None,
     })
 }
@@ -148,13 +149,14 @@ pub(super) fn status(shared: &Arc<Shared>, origin: &Origin, args: &GetWorkspaceS
     }))
 }
 
-/// `list_projects` (the Concierge's): every Project and its open
-/// Workspaces.
-pub(super) fn projects(shared: &Shared) -> Value {
+/// `list_projects` (the Concierge's): every Project its Task links and
+/// their open Workspaces.
+pub(super) fn projects(shared: &Shared, origin: &Origin) -> Value {
     let records = shared.state.records();
     let projects: Vec<Value> = records
         .projects
         .values()
+        .filter(|entry| reaches(origin, entry.project.id))
         .map(|entry| {
             let count = records
                 .workspaces
@@ -174,13 +176,14 @@ pub(super) fn projects(shared: &Shared) -> Value {
     json!({ "projects": fit_list(projects).0 })
 }
 
-/// `list_workspaces`: every open Workspace.
-pub(super) fn workspaces(shared: &Shared) -> Value {
+/// `list_workspaces`: every open Workspace the caller reaches.
+pub(super) fn workspaces(shared: &Shared, origin: &Origin) -> Value {
     let records = shared.state.records();
     let mut workspaces: Vec<(WorkspaceId, Value)> = records
         .workspaces
         .values()
         .filter(|entry| entry.workspace.lifecycle == Lifecycle::Live)
+        .filter(|entry| reaches(origin, entry.workspace.project))
         .map(|entry| {
             let workspace = &entry.workspace;
             (
@@ -219,7 +222,7 @@ pub(super) fn fit_list(rows: Vec<Value>) -> (Vec<Value>, usize) {
 
 /// `merge_pull_request`: merges the Workspace's pull request as an agent.
 pub(super) async fn merge(shared: &Arc<Shared>, origin: &Origin, args: &MergePullRequest) -> Reply {
-    let workspace = target(shared, origin, None)?;
+    let workspace = target(shared, origin, args.workspace_id.as_deref())?;
     let method = match args.method.unwrap_or(MergeMethod::Squash) {
         MergeMethod::Squash => ensemblr_core::review::merge::MergeMethod::Squash,
         MergeMethod::Merge => ensemblr_core::review::merge::MergeMethod::Merge,

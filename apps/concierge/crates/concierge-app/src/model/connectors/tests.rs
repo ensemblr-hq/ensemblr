@@ -406,14 +406,14 @@ fn a_scopes_others_never_reaches_the_ensemblr_connector() {
 }
 
 #[test]
-fn the_ensemblr_connector_is_named_ensemblr_and_warns_unless_off() {
+fn the_ensemblr_connector_is_named_ensemblr_bridge_and_warns_unless_off() {
     let ensemblr = info(
         "ensemblr",
         ConnectorKind::AppOnThisComputer,
         ConnectorSetting::Off,
     );
-    assert_eq!(title("ensemblr"), "Ensemblr");
-    assert_eq!(ConnectorRow::of(&ensemblr).title, "Ensemblr");
+    assert_eq!(title("ensemblr"), "Ensemblr Bridge");
+    assert_eq!(ConnectorRow::of(&ensemblr).title, "Ensemblr Bridge");
     assert_eq!(
         warning(&ensemblr, ConnectorSetting::AskFirst),
         Some(ENSEMBLR_WARNING)

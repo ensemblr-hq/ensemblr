@@ -13,6 +13,7 @@ use crate::computer_use::ComputerUseState;
 use crate::connector::ConnectorsReport;
 use crate::defaults::NewTaskDefaults;
 use crate::diagnostics::Diagnostics;
+use crate::ensemblr::EnsemblrProjectInfo;
 use crate::grant::GrantStatus;
 use crate::network::NetworkSettings;
 use crate::placement::ReachWarning;
@@ -279,5 +280,14 @@ pub enum Response {
     AccountReach {
         /// The warnings.
         warnings: Vec<Option<ReachWarning>>,
+    },
+    /// The Projects Ensemblr has on this Machine, for linking, in its
+    /// order. Asked for while the Bridge isn't
+    /// [`Running`](crate::EnsemblrState::Running), or refused by Ensemblr,
+    /// the request fails with
+    /// [`FailureKind::EnsemblrUnavailable`](crate::FailureKind::EnsemblrUnavailable).
+    EnsemblrProjects {
+        /// The Projects.
+        projects: Vec<EnsemblrProjectInfo>,
     },
 }

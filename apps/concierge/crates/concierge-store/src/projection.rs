@@ -237,6 +237,12 @@ fn apply_project(
             path.as_deref(),
             machine,
         ),
+        StoredProjectEvent::EnsemblrProjectsSet { project, projects } => {
+            change_project(transaction, *project, |stored| StoredProject {
+                ensemblr_projects: projects.clone(),
+                ..stored
+            })
+        }
         StoredProjectEvent::Unknown => Ok(()),
     }
 }
@@ -269,7 +275,8 @@ fn apply_task(
         | StoredTaskEvent::ApprovalModeChanged { .. }
         | StoredTaskEvent::ModelChanged { .. }
         | StoredTaskEvent::ThinkingLevelChanged { .. }
-        | StoredTaskEvent::ConnectorsChanged { .. } => apply_task_setting(transaction, at, event),
+        | StoredTaskEvent::ConnectorsChanged { .. }
+        | StoredTaskEvent::EnsemblrProjectsSet { .. } => apply_task_setting(transaction, at, event),
         StoredTaskEvent::SessionStarted { task, session } => {
             rewrite_task(transaction, *task, |stored| StoredTask {
                 claude_session: *session,
@@ -309,7 +316,8 @@ fn apply_task_created(
 }
 
 /// The events that change what a Task runs with: its Access level,
-/// Approval mode, model, thinking level and Connectors.
+/// Approval mode, model, thinking level, Connectors and linked Ensemblr
+/// Projects.
 fn apply_task_setting(
     transaction: &Transaction<'_>,
     at: Hlc,
@@ -344,6 +352,12 @@ fn apply_task_setting(
         StoredTaskEvent::ConnectorsChanged { task, choices } => {
             set_connectors(transaction, "tasks", *task, choices)?;
             touch(transaction, *task, at)
+        }
+        StoredTaskEvent::EnsemblrProjectsSet { task, projects } => {
+            change_task(transaction, *task, at, |stored| StoredTask {
+                ensemblr_projects: projects.clone(),
+                ..stored
+            })
         }
         _ => Ok(()),
     }
