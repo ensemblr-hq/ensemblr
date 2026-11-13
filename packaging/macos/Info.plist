@@ -37,6 +37,10 @@
        window, so a start at login never shows it. -->
   <key>LSUIElement</key>
   <true/>
+  <!-- Without it macOS never asks for Automation, and every Apple Event a
+       Task sends fails (ADR 0182). -->
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Tasks can control other apps, such as Mail, when you allow it.</string>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>

@@ -60,15 +60,21 @@ main() {
         options+=(--keychain "$CONCIERGE_SIGN_KEYCHAIN")
     fi
 
+    # The daemon and the app may send Apple Events (ADR 0182).
+    local entitlements=(--entitlements "$root/packaging/macos/app.entitlements")
     local program name id
     for program in "$app"/Contents/MacOS/*; do
         name=$(basename "$program")
         [ "$name" = concierge-app ] && continue
         id=$(identifier "$name")
-        codesign "${options[@]}" --identifier "$id" "$program"
+        if [ "$name" = concierge-daemon ]; then
+            codesign "${options[@]}" "${entitlements[@]}" --identifier "$id" "$program"
+        else
+            codesign "${options[@]}" --identifier "$id" "$program"
+        fi
     done
     # Signs concierge-app, the main executable, and seals the rest.
-    codesign "${options[@]}" "$app"
+    codesign "${options[@]}" "${entitlements[@]}" "$app"
 
     codesign --verify --deep --strict --verbose=2 "$app"
     codesign --display --verbose=2 "$app" 2>&1 | grep -E '^(Identifier|Authority|TeamIdentifier|Runtime Version|Signature)='

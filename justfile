@@ -22,12 +22,12 @@ setup:
 # CI runs only the gates that compile nothing (ADR 0019). This runs them all,
 # and `just signoff` reports it to the pull request.
 # Every gate.
-check: nix-fmt-check flake-check boundaries ensemblr-macos-packaging-test rust-check
+check: nix-fmt-check flake-check boundaries ensemblr-macos-packaging-test concierge-macos-packaging-test rust-check
 
 # CI runs this, and nothing else, on every push.
 # The gates that compile nothing: Nix and Rust formatting, the flake's
 # evaluation, the crate boundaries, cargo-deny.
-ci: nix-fmt-check flake-check boundaries ensemblr-macos-packaging-test rust-fmt-check deny
+ci: nix-fmt-check flake-check boundaries ensemblr-macos-packaging-test concierge-macos-packaging-test rust-fmt-check deny
 
 # ADR 0102: nothing in crates/ or apps/ensemblr/ may depend on Concierge's
 # crates, nor anything in crates/ on Ensemblr's own, and each crate's license
@@ -41,6 +41,11 @@ boundaries:
 # architectures and its place in the release. It runs on Linux too, so CI catches packaging drift.
 ensemblr-macos-packaging-test:
     packaging/macos/tests/ensemblr.sh
+
+# Shell-only contract for Concierge's Mac bundle: the hardened runtime, and
+# the Apple Events entitlement and usage string Tasks need (ADR 0182).
+concierge-macos-packaging-test:
+    packaging/macos/tests/concierge.sh
 
 # Vouches for HEAD as GitHub has it, so it refuses uncommitted or unpushed
 # work, and checks a detached worktree of that commit, not this live one
