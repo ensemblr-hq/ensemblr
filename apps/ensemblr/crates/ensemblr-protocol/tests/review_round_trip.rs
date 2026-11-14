@@ -230,6 +230,7 @@ const fn request_tag(request: &ReviewRequest) -> &'static str {
         ReviewRequest::PreviewDiscard { .. } => "preview_discard",
         ReviewRequest::Discard { .. } => "discard",
         ReviewRequest::ListDirectory { .. } => "list_directory",
+        ReviewRequest::IgnoredPaths { .. } => "ignored_paths",
         ReviewRequest::SubscribeFiles { .. } => "subscribe_files",
         ReviewRequest::ListConflicts { .. } => "list_conflicts",
         ReviewRequest::ReadConflict { .. } => "read_conflict",
@@ -310,6 +311,10 @@ fn every_review_request_reads_back_as_it_was_written() {
                 dir: Some(RepoPath::parse("src").unwrap()),
                 offset: 500,
                 limit: 500,
+            },
+            ReviewRequest::IgnoredPaths {
+                workspace,
+                paths: vec![RepoPath::parse(".context/plan.md").unwrap()],
             },
             ReviewRequest::SubscribeFiles { workspace },
             ReviewRequest::ListConflicts { workspace },
@@ -414,6 +419,7 @@ const fn response_tag(response: &ReviewResponse) -> &'static str {
         ReviewResponse::DiscardPreview { .. } => "discard_preview",
         ReviewResponse::Discarded { .. } => "discarded",
         ReviewResponse::Directory { .. } => "directory",
+        ReviewResponse::Ignored { .. } => "ignored",
         ReviewResponse::FilesSubscribed => "files_subscribed",
         ReviewResponse::Conflicts { .. } => "conflicts",
         ReviewResponse::Conflict { .. } => "conflict",
@@ -522,6 +528,9 @@ fn every_review_response_reads_back_as_it_was_written() {
             ReviewResponse::Discarded {
                 tracked: 2,
                 untracked: 1,
+            },
+            ReviewResponse::Ignored {
+                paths: vec![RepoPath::parse(".context/plan.md").unwrap()],
             },
             ReviewResponse::Directory {
                 listing: DirListing {

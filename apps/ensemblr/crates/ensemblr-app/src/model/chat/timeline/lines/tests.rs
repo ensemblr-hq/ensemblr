@@ -1,6 +1,7 @@
 //! The rows' lines: how a turn reads while it runs and once it settled.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use ensemblr_client::{PendingApproval, SessionDetail};
@@ -95,22 +96,34 @@ fn said(seq: u64, turn: u32, text: &str) -> Row {
 /// The lines of `rows`, `running` the turn that runs, the turns in
 /// `opened` with their work line open.
 fn lines_of(rows: &[Row], running: Option<u32>, detail: &SessionDetail, opened: &[u32]) -> Built {
-    let flipped = HashSet::new();
     let turns: HashSet<u32> = opened.iter().copied().collect();
+    let ignored = HashSet::new();
     build(
         rows,
         &Facts {
             running,
-            detail: Some(detail),
-            agent: None,
-            root: None,
-            now: 0,
-            calls_open: false,
-            flipped: &flipped,
             turns_flipped: &turns,
-            branch: None,
+            ..facts(detail, &ignored)
         },
     )
+}
+
+/// The facts of a settled timeline, git leaving out `ignored`.
+fn facts<'a>(detail: &'a SessionDetail, ignored: &'a HashSet<PathBuf>) -> Facts<'a> {
+    static NONE: std::sync::LazyLock<(HashSet<TimelineSeq>, HashSet<u32>)> =
+        std::sync::LazyLock::new(Default::default);
+    Facts {
+        running: None,
+        detail: Some(detail),
+        agent: None,
+        root: None,
+        now: 0,
+        calls_open: false,
+        flipped: &NONE.0,
+        turns_flipped: &NONE.1,
+        branch: None,
+        ignored,
+    }
 }
 
 /// What each line is, in a word, and whether it is a step.
@@ -251,6 +264,52 @@ fn an_edit_leaves_a_diff_summary_and_the_checkpoint_after_the_answer() {
     assert_eq!(
         (files[0].path.as_ref(), files[0].added, files[0].removed),
         ("src/a.rs", 2, 1)
+    );
+}
+
+#[test]
+fn a_diff_summary_leaves_out_the_files_git_ignores() {
+    let write = |seq, path: &str| {
+        call(
+            seq,
+            1,
+            "Write",
+            json!({"file_path": path, "content": "notes"}),
+            Some(false),
+        )
+    };
+    let rows = [
+        prompt(1, 1, true),
+        write(2, "src/a.rs"),
+        write(4, ".context/plan.md"),
+        said(6, 1, "Wrote them."),
+    ];
+    let detail = idle_detail();
+    assert_eq!(
+        super::edited(&rows),
+        [PathBuf::from(".context/plan.md"), PathBuf::from("src/a.rs")],
+        "what the daemon is asked about"
+    );
+
+    let ignored = HashSet::from([PathBuf::from(".context/plan.md")]);
+    let built = build(&rows, &facts(&detail, &ignored));
+    let Some(Entry::Changes(Changes::Diff(files))) = built
+        .lines
+        .iter()
+        .map(|line| &line.entry)
+        .find(|entry| matches!(entry, Entry::Changes(_)))
+    else {
+        panic!("the summary shows: {:?}", kinds(&built));
+    };
+    let paths: Vec<&str> = files.iter().map(|file| file.path.as_ref()).collect();
+    assert_eq!(paths, ["src/a.rs"]);
+
+    let both = HashSet::from([PathBuf::from(".context/plan.md"), PathBuf::from("src/a.rs")]);
+    let built = build(&rows, &facts(&detail, &both));
+    assert!(
+        !kinds(&built).contains(&"changes".to_owned()),
+        "no summary when git ignores every file: {:?}",
+        kinds(&built)
     );
 }
 

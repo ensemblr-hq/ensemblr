@@ -405,3 +405,58 @@ fn the_levels_heading_puts_the_models_name_on_its_own_line(cx: &mut TestAppConte
         "{heading:?} {name:?}"
     );
 }
+
+#[gpui::test]
+fn a_row_crossed_on_the_way_to_the_levels_takes_them_only_once_the_pointer_rests(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{Modifiers, point, px};
+    let (picker, _, _, cx) = open(data(false), cx);
+    cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    let heading = cx
+        .debug_bounds("model-picker-levels-heading")
+        .expect("the levels column");
+    let highlighted = |cx: &mut VisualTestContext| picker.read_with(cx, |picker, _| picker.row);
+    let hover = |row, at, cx: &mut VisualTestContext| {
+        picker.update(cx, |picker, cx| picker.hover(row, at, cx));
+    };
+    let rest = |cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(super::aim::REST);
+        cx.run_until_parked();
+    };
+    let opus = point(heading.left() - px(300.), heading.bottom() + px(20.));
+    let on_the_way = opus + point(px(40.), px(12.));
+
+    hover(0, opus, cx);
+    assert_eq!(
+        highlighted(cx),
+        Some(0),
+        "the first move highlights at once"
+    );
+    hover(1, on_the_way, cx);
+    assert_eq!(highlighted(cx), Some(0), "crossed on the way to the levels");
+    rest(cx);
+    assert_eq!(highlighted(cx), Some(1), "the pointer rested on it");
+
+    hover(2, on_the_way + point(px(0.), px(32.)), cx);
+    assert_eq!(
+        highlighted(cx),
+        Some(2),
+        "a move down the list highlights at once"
+    );
+
+    hover(0, opus, cx);
+    hover(1, on_the_way, cx);
+    let in_the_levels = point(heading.left() + px(40.), heading.bottom() + px(60.));
+    cx.simulate_mouse_move(in_the_levels, None, Modifiers::none());
+    rest(cx);
+    assert_eq!(
+        highlighted(cx),
+        Some(0),
+        "the pointer reached the levels: the model it left stays"
+    );
+}

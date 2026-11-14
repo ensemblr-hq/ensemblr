@@ -52,9 +52,13 @@ use crate::ui::chat::view::ChatTabsView;
 use crate::ui::model_picks::mark;
 use crate::ui::status_mark::{TAB_ICON, tab_icon};
 
-/// How far each level of a tree indents; its guide line runs down the
-/// level's last pixel, under its parent's icon.
+/// How far each level of a tree indents, before [`GUIDE_GAP`]; its guide
+/// line runs down the level's last pixel, under its parent's icon.
 const INDENT: f32 = 16.;
+
+/// The room after each guide line, so a row's fill never touches its
+/// guide. Every level takes it, so a guide stays under its parent's icon.
+const GUIDE_GAP: f32 = space::TIGHT;
 
 /// A row's room from the panel's left and right edges.
 const INSET: f32 = space::TIGHT;
@@ -233,6 +237,7 @@ impl AgentsTab {
             .items_stretch()
             .w_full()
             .px(px(INSET))
+            .gap(px(GUIDE_GAP))
             .children(guides)
             .child(self.pill(row, model, workspace, cx))
             .into_any_element()

@@ -22,6 +22,7 @@
 
 mod column;
 pub(crate) mod empty;
+mod ignored;
 mod menu;
 mod pictures;
 pub(crate) mod row;
@@ -44,6 +45,7 @@ use gpui::{
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, IconName};
 
+use self::ignored::Ignored;
 use self::pictures::Pictures;
 use crate::command::chat::{ChatTabCommand, TIMELINE_CONTEXT};
 use crate::command::{self, CommandId};
@@ -73,11 +75,13 @@ pub(crate) struct TimelineView {
     rail: Entity<Rail>,
     /// What its image reads show.
     pictures: Pictures,
+    /// The edited files git leaves out, which no diff summary lists.
+    ignored: Ignored,
     /// The rows' lines, and what they were laid out from: the timeline's
     /// revision, the second when a line reads the clock, and the
-    /// pictures' revision.
+    /// pictures' and the ignored files' revisions.
     built: Rc<Built>,
-    built_from: Option<(u64, Option<i64>, u64)>,
+    built_from: Option<(u64, Option<i64>, u64, u64)>,
     /// The answer copied a moment ago, which shows its check.
     copied: Option<TimelineSeq>,
     uncopy: Option<Task<()>>,
@@ -112,6 +116,7 @@ impl TimelineView {
             column,
             rail,
             pictures,
+            ignored: Ignored::default(),
             built: Rc::default(),
             built_from: None,
             copied: None,
@@ -147,12 +152,14 @@ impl TimelineView {
     /// Lays the rows' lines out again when what they show changed, and
     /// measures again each row whose lines changed.
     fn refresh(&mut self, cx: &mut Context<'_, Self>) {
+        self.ask_ignored(cx);
         let now = i64::try_from(clock::now_ms(cx)).unwrap_or(i64::MAX);
         let timeline = self.timeline.read(cx);
         let from = (
             timeline.revision(),
             self.built.timed.then_some(now / 1_000),
             self.pictures.revision,
+            self.ignored.revision,
         );
         if self.built_from == Some(from) {
             return;
@@ -169,6 +176,7 @@ impl TimelineView {
             flipped: timeline.toggled(),
             turns_flipped: timeline.toggled_turns(),
             branch: timeline.branch(),
+            ignored: self.ignored.files(),
         };
         let built = lines::build(timeline.rows(), &facts);
         let prompts = rail_prompts(timeline.rows(), timeline.prompts());
@@ -183,10 +191,27 @@ impl TimelineView {
                 list.remeasure_items(index..index + 1);
             }
         }
-        self.built_from = Some((from.0, built.timed.then_some(now / 1_000), from.2));
+        self.built_from = Some((from.0, built.timed.then_some(now / 1_000), from.2, from.3));
         self.built = Rc::new(built);
         self.rail
             .update(cx, |rail, cx| rail.set_prompts(prompts, cx));
+    }
+
+    /// Asks which files the calls edit git leaves out, once the timeline
+    /// changed and its worktree is known.
+    fn ask_ignored(&mut self, cx: &mut Context<'_, Self>) {
+        let timeline = self.timeline.read(cx);
+        let revision = timeline.revision();
+        if self.ignored.seen == Some(revision) {
+            return;
+        }
+        let (Some(workspace), Some(root)) = (row::workspace(timeline, cx), row::root(timeline, cx))
+        else {
+            return;
+        };
+        let edited = lines::edited(timeline.rows());
+        self.ignored.seen = Some(revision);
+        self.ignored.ask(edited, (workspace, &root), cx);
     }
 
     /// Opens or folds the raw Details of the image read on line `id`.

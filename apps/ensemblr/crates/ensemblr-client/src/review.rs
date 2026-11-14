@@ -319,6 +319,24 @@ impl Client {
         }
     }
 
+    /// Which of `paths`, at most 500, git leaves out of the worktree:
+    /// ignored, or under an ignored directory, and not tracked.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn ignored_paths(
+        &self,
+        workspace: WorkspaceId,
+        paths: Vec<RepoPath>,
+    ) -> Result<Vec<RepoPath>, ClientError> {
+        let request = ReviewRequest::IgnoredPaths { workspace, paths };
+        match self.review(request).await? {
+            ReviewResponse::Ignored { paths } => Ok(paths),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
     /// The Workspace's conflicts.
     ///
     /// # Errors

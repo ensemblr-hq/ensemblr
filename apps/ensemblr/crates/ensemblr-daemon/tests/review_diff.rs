@@ -277,6 +277,39 @@ async fn files_outside_the_worktree_are_badged_and_one_that_climbs_out_starts_at
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn ignored_paths_names_only_what_git_leaves_out() {
+    let world = world().await;
+    let asked = vec![
+        path("node_modules/left-pad/index.js"),
+        path("secret.txt"),
+        path(".env.example"),
+        path("README.md"),
+        path("src/new.rs"),
+    ];
+
+    let ignored = world
+        .client
+        .ignored_paths(world.workspace, asked)
+        .await
+        .unwrap();
+    assert_eq!(
+        ignored,
+        [path("node_modules/left-pad/index.js"), path("secret.txt")],
+        "an ignored directory's file and an ignored file; never a tracked one"
+    );
+
+    let too_many = (0..501).map(|at| path(&format!("f{at}"))).collect();
+    assert!(
+        world
+            .client
+            .ignored_paths(world.workspace, too_many)
+            .await
+            .is_err()
+    );
+    world.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn all_files_pages_a_directory_and_flags_ignored_and_large_ones() {
     let world = world().await;
     let tree = &world.worktree;
