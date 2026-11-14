@@ -3,6 +3,10 @@
 //! settings and copying a sign-in. The second daemon is reached through a
 //! forwarded socket, so the client never touches its socket itself, as it
 //! won't over SSH.
+#![expect(
+    clippy::unwrap_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
 #[allow(
     dead_code,
     reason = "each test binary uses a different part of the support module"
@@ -20,7 +24,8 @@ use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_daemon::{Config, Daemon};
 use ensemblr_fake_harness::FakeConfig;
-use ensemblr_protocol::{NewWorkspace, SourceRequest};
+use ensemblr_infisical::fake::FakeInfisical;
+use ensemblr_protocol::{NewWorkspace, SecretValue, SourceRequest};
 use serde_json::json;
 use support::Fixture;
 use tokio::net::UnixStream;
@@ -149,7 +154,7 @@ async fn switching_an_untouched_workspace_leaves_exactly_one_on_the_environment_
     .await
     .unwrap();
 
-    assert!(live(&first.client).await.is_empty());
+    assert_eq!(live(&first.client).await, Vec::new());
     assert_eq!(live(&second.client).await, vec![moved.id]);
     first.daemon.shutdown().await;
     second.daemon.shutdown().await;
@@ -180,7 +185,7 @@ async fn switching_refuses_once_a_message_was_sent() {
 
     assert!(matches!(refused, Err(AcrossError::Touched)), "{refused:?}");
     assert_eq!(live(&first.client).await, vec![made.id]);
-    assert!(live(&second.client).await.is_empty());
+    assert_eq!(live(&second.client).await, Vec::new());
     first.daemon.shutdown().await;
     second.daemon.shutdown().await;
 }
@@ -210,7 +215,7 @@ async fn a_switch_that_fails_halfway_leaves_the_original_as_it_was() {
     assert_eq!(kept.len(), 1);
     assert_eq!((kept[0].id, &kept[0].branch), (made.id, &made.branch));
     assert_eq!(kept[0].lifecycle, made.lifecycle);
-    assert!(live(&second.client).await.is_empty());
+    assert_eq!(live(&second.client).await, Vec::new());
     first.daemon.shutdown().await;
     second.daemon.shutdown().await;
 }
@@ -225,7 +230,7 @@ async fn ensure_project_clones_a_missing_project_with_progress() {
     let client = Client::connect(daemon.socket(), "across test")
         .await
         .unwrap();
-    assert!(client.list_projects().await.unwrap().is_empty());
+    assert_eq!(client.list_projects().await.unwrap(), Vec::new());
 
     let mut lines = Vec::new();
     let project = across::ensure_project(&client, "github.com/octocat/demo", "octocat/demo", |l| {
@@ -235,7 +240,7 @@ async fn ensure_project_clones_a_missing_project_with_progress() {
     .unwrap();
 
     assert!(project.cloned);
-    assert!(!lines.is_empty());
+    assert_ne!(lines.len(), 0);
     assert_eq!(client.list_projects().await.unwrap().len(), 1);
     let none = across::ensure_project(&client, "github.com/x/y", "", |_| {}).await;
     assert!(matches!(none, Err(AcrossError::NoRemote)), "{none:?}");
@@ -281,16 +286,20 @@ async fn copy_settings_carries_only_what_the_user_set() {
     second.daemon.shutdown().await;
 }
 
-/// Waits for part B2b's daemon half: `ExportSignIn` and `ImportGhToken`
-/// answer `Unsupported` until it lands.
 #[tokio::test]
-#[ignore = "waits for B2b: ExportSignIn and ImportGhToken in the daemon"]
 async fn copy_gh_gives_the_target_the_sources_token() {
     let (first, second) = pair().await;
+    // The fake `gh` prints `token` for `auth token` and keeps what
+    // `auth login --with-token` reads there.
+    std::fs::write(first.fixture.gh.join("token"), "ghp_first_machine\n").unwrap();
+    assert!(!second.fixture.gh.join("token").exists());
+
     across::copy_gh(&first.client, &second.client)
         .await
         .unwrap();
-    // The fake `gh`'s log on the target shows `auth login --with-token`.
+
+    let given = std::fs::read_to_string(second.fixture.gh.join("token")).unwrap();
+    assert_eq!(given.trim(), "ghp_first_machine");
     let calls = std::fs::read_to_string(second.fixture.gh.join("log")).unwrap();
     assert!(calls.contains("auth login"), "{calls}");
     first.daemon.shutdown().await;
@@ -298,11 +307,40 @@ async fn copy_gh_gives_the_target_the_sources_token() {
 }
 
 #[tokio::test]
-#[ignore = "waits for B2b: ExportSignIn in the daemon, and ensemblr-infisical's fake wired in"]
 async fn copy_infisical_adds_the_account() {
-    // Sign an account in on the first daemon against `FakeInfisical`
-    // (tests/integrations_infisical.rs shows how), then
-    // `across::copy_infisical(&first.client, account, &second.client)`, and
-    // the second's `infisical_accounts()` lists it.
-    panic!("not written until B2b's daemon half lands");
+    const CLIENT_ID: &str = "machine-one";
+    const CLIENT_SECRET: &str = "client-secret-one-0d2c";
+    let (first, second) = pair().await;
+    let fake = FakeInfisical::start().await.unwrap();
+    fake.identity(CLIENT_ID, CLIENT_SECRET);
+    let info = first
+        .client
+        .add_infisical_account(
+            Some("Web".to_owned()),
+            fake.url(),
+            CLIENT_ID.to_owned(),
+            SecretValue::new(CLIENT_SECRET.to_owned()),
+        )
+        .await
+        .unwrap();
+    let account = info.infisical[0].id;
+    assert_eq!(
+        second.client.infisical_accounts().await.unwrap(),
+        Vec::new()
+    );
+
+    across::copy_infisical(&first.client, account, &second.client)
+        .await
+        .unwrap();
+
+    // The target adds an account only after logging in with the secret.
+    let copied = second.client.infisical_accounts().await.unwrap();
+    assert_eq!(copied.len(), 1);
+    assert_eq!(
+        (copied[0].label.as_str(), copied[0].client_id.as_str()),
+        ("Web", CLIENT_ID)
+    );
+    assert_eq!(copied[0].site_url, fake.url());
+    first.daemon.shutdown().await;
+    second.daemon.shutdown().await;
 }
