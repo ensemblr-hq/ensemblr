@@ -9,6 +9,8 @@
 # named in `disabled` has its Issues off, with gh's own words; and
 # `issues-<o>-<n>.fail` is printed as its error. `repo set-default --view`
 # prints `default-repo`, if there is one.
+# ADR 0191: `auth token` prints `token` (or fails like a signed-out gh), and
+# `auth login --with-token` keeps its standard input as `token`.
 # `pr list` prints `prs.json` (`[]` without one), or `prs.fail` as its error.
 # Anything else goes to `more` in the same folder, if a test put one there.
 state="$(cd "$(dirname "$0")/.." && pwd)/gh"
@@ -71,6 +73,15 @@ case "$1 $2" in
     if [ -f "$state/issues-$name.fail" ]; then cat "$state/issues-$name.fail" >&2; exit 1; fi
     if [ -f "$state/issues-$name.json" ]; then exec cat "$state/issues-$name.json"; fi
     echo '[]'
+    exit 0
+    ;;
+"auth token")
+    if [ -s "$state/token" ]; then exec cat "$state/token"; fi
+    echo "no oauth token found for github.com" >&2
+    exit 1
+    ;;
+"auth login")
+    cat > "$state/token"
     exit 0
     ;;
 "repo set-default")

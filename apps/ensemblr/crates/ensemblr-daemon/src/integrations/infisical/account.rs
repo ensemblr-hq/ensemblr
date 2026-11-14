@@ -187,6 +187,44 @@ async fn fresh(shared: &Shared, row: &Row, deadline: Duration) -> Result<AccessT
     Ok(login(client, &row.client_id, &secret).await?)
 }
 
+/// `account`, for another Environment (ADR 0191): its row and its client
+/// secret from the keyring. The one place a client secret leaves the daemon.
+pub(super) async fn export(
+    shared: &Shared,
+    account: InfisicalAccountId,
+) -> Result<ensemblr_protocol::SignInExport, Failure> {
+    let row = row(shared, account)?;
+    let secret = match shared
+        .integrations
+        .keyring
+        .get(&keys::infisical_client_secret(account))
+        .await
+    {
+        Ok(Some(secret)) => secret,
+        Ok(None) => {
+            return Err(Failure::Integrations(
+                IntegrationsFailure::UnknownInfisicalAccount { account },
+            ));
+        }
+        Err(_) => {
+            let keyring = match shared.integrations.keyring.state() {
+                ensemblr_protocol::KeyringState::Unavailable { problem } => problem,
+                _ => ensemblr_protocol::KeyringProblem::NoKeyring,
+            };
+            return Err(Failure::Integrations(
+                IntegrationsFailure::KeyringUnavailable { keyring },
+            ));
+        }
+    };
+    let info = row.info();
+    Ok(ensemblr_protocol::SignInExport::Infisical {
+        label: info.label,
+        site_url: info.site_url,
+        client_id: info.client_id,
+        client_secret: SecretValue::new(secret.as_str().unwrap_or_default().to_owned()),
+    })
+}
+
 /// Keeps how `row`'s last login went, when that changed, and tells the
 /// pane.
 fn record(shared: &Shared, row: &Row, trouble: Option<Trouble>) {

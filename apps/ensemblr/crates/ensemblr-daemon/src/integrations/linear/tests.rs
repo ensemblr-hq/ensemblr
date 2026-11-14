@@ -3,6 +3,7 @@
 //! 10), the close-out (test 9), the directive and `getLinkedIssue`.
 
 mod paging;
+mod relay;
 
 use std::sync::Arc;
 

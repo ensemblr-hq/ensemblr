@@ -84,7 +84,8 @@ sha2.workspace = true
 
 # Phase 9, A: the terminals, and the login shell from the passwd record.
 ensemblr-terminal.workspace = true
-nix.workspace = true
+# `net`: the Machine's interface addresses for `Status` (ADR 0193).
+nix = { workspace = true, features = ["net"] }
 
 # Phase 15, B: the palette's matcher.
 nucleo-matcher.workspace = true

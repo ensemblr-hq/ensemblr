@@ -14,7 +14,7 @@ use ensemblr_core::setup::CheckId;
 use ensemblr_linear::callback::{Callback, CallbackError};
 use ensemblr_linear::model::Viewer;
 use ensemblr_linear::pkce::{self, Pkce};
-use ensemblr_linear::{LinearError, Token, client, oauth, queries};
+use ensemblr_linear::{Endpoints, LinearError, Token, client, oauth, queries};
 use ensemblr_protocol::{
     Failure, IntegrationsFailure, IntegrationsNotice, IntegrationsResponse, LinearScope, Response,
 };
@@ -40,14 +40,25 @@ pub(crate) struct Attempt {
     canceled: Option<oneshot::Receiver<()>>,
     pkce: Pkce,
     started: Instant,
+    /// Set for an attempt another Environment's callback finishes (ADR
+    /// 0193): the redirect it was started with and the `state` to expect.
+    relayed: Option<Relayed>,
+}
+
+/// What a relayed attempt checks its code against.
+#[derive(Debug)]
+struct Relayed {
+    redirect_uri: String,
+    state: String,
 }
 
 fn failure(failure: IntegrationsFailure) -> Failure {
     Failure::Integrations(failure)
 }
 
-/// `LinearSignIn` → `SignInStarted { attempt, url }`.
-pub(super) fn start(shared: &Arc<Shared>) -> Result<Response, Failure> {
+/// What every sign-in needs before it starts: the client id, a usable
+/// keyring, the endpoints, a `state` and a PKCE pair.
+fn prepare(shared: &Arc<Shared>) -> Result<(String, Endpoints, String, Pkce), Failure> {
     let client_id =
         super::client_id(shared).ok_or(failure(IntegrationsFailure::LinearClientIdMissing))?;
     if let ensemblr_protocol::KeyringState::Unavailable { problem } =
@@ -64,6 +75,12 @@ pub(super) fn start(shared: &Arc<Shared>) -> Result<Response, Failure> {
     };
     lock(&shared.integrations.linear.sign_ins)
         .retain(|_, attempt| attempt.started.elapsed() < TIMEOUT);
+    Ok((client_id, endpoints, state, pkce))
+}
+
+/// `LinearSignIn` → `SignInStarted { attempt, url }`.
+pub(super) fn start(shared: &Arc<Shared>) -> Result<Response, Failure> {
+    let (client_id, endpoints, state, pkce) = prepare(shared)?;
     let callback = Callback::bind(&endpoints.callback_ports, state.clone(), TIMEOUT)
         .map_err(|_| failure(IntegrationsFailure::LinearSignInPortsBusy))?;
     let url = oauth::authorize_url(
@@ -83,12 +100,106 @@ pub(super) fn start(shared: &Arc<Shared>) -> Result<Response, Failure> {
             canceled: Some(canceled),
             pkce,
             started: Instant::now(),
+            relayed: None,
         },
     );
     tracing::info!(%attempt, "a Linear sign-in started");
     Ok(Response::Integrations(
         IntegrationsResponse::SignInStarted { attempt, url },
     ))
+}
+
+/// `LinearSignIn { relay }` → `SignInStarted`: the sign-in binds nothing; the
+/// authorize URL sends Linear to the app's callback, `relay.redirect_uri`,
+/// which must be a loopback address on one of this Environment's callback
+/// ports. The PKCE verifier stays here.
+pub(super) fn start_relayed(
+    shared: &Arc<Shared>,
+    relay: ensemblr_protocol::LinearRelay,
+) -> Result<Response, Failure> {
+    let (client_id, endpoints, _own_state, pkce) = prepare(shared)?;
+    if relay.state.is_empty() || !relayable(&relay.redirect_uri, &endpoints.callback_ports) {
+        return Err(Failure::InvalidRequest {
+            field: "relay".to_owned(),
+        });
+    }
+    let url = oauth::authorize_url(
+        &endpoints,
+        &client_id,
+        &relay.redirect_uri,
+        &pkce.challenge,
+        &relay.state,
+    );
+    let attempt = SignInId::from_uuid(uuid::Uuid::now_v7());
+    lock(&shared.integrations.linear.sign_ins).insert(
+        attempt,
+        Attempt {
+            callback: None,
+            cancel: None,
+            canceled: None,
+            pkce,
+            started: Instant::now(),
+            relayed: Some(Relayed {
+                redirect_uri: relay.redirect_uri,
+                state: relay.state,
+            }),
+        },
+    );
+    tracing::info!(%attempt, "a relayed Linear sign-in started");
+    Ok(Response::Integrations(
+        IntegrationsResponse::SignInStarted { attempt, url },
+    ))
+}
+
+/// Whether `uri` is `http://127.0.0.1:<port>/callback` with `<port>` one of
+/// `ports`.
+fn relayable(uri: &str, ports: &[u16]) -> bool {
+    uri.strip_prefix("http://127.0.0.1:")
+        .and_then(|rest| rest.strip_suffix("/callback"))
+        .and_then(|port| port.parse::<u16>().ok())
+        .is_some_and(|port| ports.contains(&port))
+}
+
+/// `FinishLinearSignIn` → `LinearSignedIn`: the code the app's callback
+/// caught, for a relayed attempt. The `state` is compared in constant time;
+/// the attempt is used up whatever the answer.
+pub(super) async fn finish_relayed(
+    shared: &Arc<Shared>,
+    attempt: SignInId,
+    code: &ensemblr_protocol::SecretValue,
+    state: &str,
+) -> Result<Response, Failure> {
+    let held = lock(&shared.integrations.linear.sign_ins).remove(&attempt);
+    let Some((relayed, pkce, started)) = held.and_then(|held| {
+        let Attempt {
+            pkce,
+            started,
+            relayed,
+            ..
+        } = held;
+        relayed.map(|relayed| (relayed, pkce, started))
+    }) else {
+        return Err(failure(IntegrationsFailure::UnknownSignIn { attempt }));
+    };
+    if started.elapsed() >= TIMEOUT {
+        return Err(failure(IntegrationsFailure::LinearSignInTimedOut));
+    }
+    if !same(relayed.state.as_bytes(), state.as_bytes()) {
+        return Err(failure(IntegrationsFailure::LinearSignInDenied));
+    }
+    let verifier = Zeroizing::new(pkce.verifier.clone());
+    finish(shared, code.expose(), &relayed.redirect_uri, &verifier).await
+}
+
+/// Whether two byte strings are equal, taking as long for any pair of the
+/// same length.
+fn same(one: &[u8], two: &[u8]) -> bool {
+    one.len() == two.len()
+        && one
+            .iter()
+            .zip(two)
+            .fold(0_u8, |different, (a, b)| different | (a ^ b))
+            == 0
 }
 
 /// `CancelLinearSignIn` → `Done`; its wait fails with

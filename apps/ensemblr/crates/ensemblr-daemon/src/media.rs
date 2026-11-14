@@ -105,7 +105,7 @@ pub(crate) async fn handle(
 }
 
 /// The folder `session`'s pictures are cached in.
-fn cache_of(shared: &Shared, session: SessionId) -> PathBuf {
+pub(crate) fn cache_of(shared: &Shared, session: SessionId) -> PathBuf {
     shared
         .config
         .places
@@ -130,7 +130,7 @@ pub(crate) fn forget(shared: &Shared, sessions: impl IntoIterator<Item = Session
 }
 
 /// What `session`'s answers reach.
-fn reach(shared: &Shared, session: SessionId) -> Result<Reach<'_>, Failure> {
+pub(crate) fn reach(shared: &Shared, session: SessionId) -> Result<Reach<'_>, Failure> {
     let workspace = shared
         .state
         .records()
@@ -166,7 +166,7 @@ pub(crate) async fn resolve(reach: &Reach<'_>, reference: &str, link: bool, aske
 }
 
 /// What a local `path` shows as.
-async fn file(reach: &Reach<'_>, path: &Path) -> Media {
+pub(crate) async fn file(reach: &Reach<'_>, path: &Path) -> Media {
     let places = Places {
         directories: vec![reach.worktree.clone()],
         files: Vec::new(),

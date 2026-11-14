@@ -21,17 +21,32 @@ use crate::{gh, workspaces};
 /// A Project's folder name when nothing usable is left of its name.
 const FALLBACK_SLUG: &str = "project";
 
+/// What `git remote get-url origin` prints in the checkout at `path`, and
+/// that address normalised (`ensemblr_core::project_key::normalize`); both
+/// `None` when it has no `origin` or isn't readable.
+fn origin_of(path: &Path) -> (Option<String>, Option<String>) {
+    let url = crate::git::read::open(path).ok().and_then(|repo| {
+        let remote = repo.find_remote("origin").ok()?;
+        let url = remote.url(gix::remote::Direction::Fetch)?;
+        Some(url.to_bstring().to_string())
+    });
+    let key = url
+        .as_deref()
+        .and_then(ensemblr_core::project_key::normalize);
+    (key, url)
+}
+
 /// `entry` as clients see it.
 fn info(entry: &ProjectEntry) -> ProjectInfo {
+    let (origin, origin_url) = origin_of(&entry.place.path);
     ProjectInfo {
         id: entry.project.id,
         name: entry.project.name.clone(),
         remote: entry.project.remote.clone(),
         path: entry.place.path.clone(),
         cloned: entry.place.cloned,
-        // Part B2a reads `origin` from the checkout.
-        origin: None,
-        origin_url: None,
+        origin,
+        origin_url,
     }
 }
 

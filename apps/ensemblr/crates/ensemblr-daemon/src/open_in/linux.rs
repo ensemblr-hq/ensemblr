@@ -160,14 +160,14 @@ fn target(
         .icon
         .as_deref()
         .and_then(|icon| find_icon(icon, dirs, theme));
+    let ssh = super::remote::editor(&id).is_some();
     Some(Found {
         target: OpenTarget {
             id,
             name: entry.name.clone(),
             kind,
             icon,
-            // Part B2b marks the editors with an SSH mode.
-            ssh: false,
+            ssh,
         },
         entry,
         file: file.to_owned(),
@@ -309,6 +309,25 @@ fn with_extension(dir: &Path, name: &str) -> Option<PathBuf> {
 /// The argv that opens `folder` in `found`.
 pub(super) fn argv(found: &Found, folder: &Path) -> Vec<String> {
     desktop_entry::expand_exec(&found.entry, &found.file, folder)
+}
+
+/// The argv that opens `remote`, a folder on another Machine, in `found`
+/// through the editor's SSH mode; `None` when `found` has none or `remote`
+/// can't be given to it.
+pub(super) fn remote_argv(
+    found: &Found,
+    remote: &ensemblr_protocol::settings::RemoteFolder,
+) -> Result<Vec<String>, super::remote::Refused> {
+    let editor =
+        super::remote::editor(&found.target.id).ok_or(super::remote::Refused::Malformed)?;
+    let program = desktop_entry::exec_words(&found.entry, &found.file)
+        .into_iter()
+        .next()
+        .ok_or(super::remote::Refused::Malformed)?;
+    let address = super::remote::address(editor, remote, false)?;
+    let mut argv = vec![program];
+    argv.extend(super::remote::words(editor, address));
+    Ok(argv)
 }
 
 /// The argv that opens `folder` in `found`, a program that runs in a

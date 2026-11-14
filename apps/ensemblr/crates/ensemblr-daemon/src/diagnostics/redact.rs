@@ -16,7 +16,7 @@ const SHORTEST_NAME: usize = 3;
 
 /// The replacements, in the order they apply.
 #[derive(Debug, Default)]
-pub(super) struct Redaction {
+pub(crate) struct Redaction {
     /// Phase 14's set: each value by its name, longest first.
     values: Vec<(String, Vec<u8>)>,
     /// Whole strings: tokens.
@@ -29,7 +29,7 @@ pub(super) struct Redaction {
 
 impl Redaction {
     /// What `shared`'s daemon knows to hide.
-    pub(super) fn of(shared: &Shared) -> Self {
+    pub(crate) fn of(shared: &Shared) -> Self {
         let home = ensemblr_protocol::places::home();
         let user = std::env::var("USER")
             .ok()
@@ -47,7 +47,7 @@ impl Redaction {
     }
 
     /// `text` without what this hides.
-    pub(super) fn apply(&self, text: &str) -> String {
+    pub(crate) fn apply(&self, text: &str) -> String {
         let mut text = if self.values.is_empty() {
             text.to_owned()
         } else {

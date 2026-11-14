@@ -19,7 +19,7 @@
 //! (the control layer's backend), `close_out`, `directive`.
 
 mod accounts;
-mod assets;
+pub(crate) mod assets;
 mod cache;
 mod call;
 mod close_out;
@@ -62,6 +62,8 @@ use crate::state;
 #[derive(Debug, Default)]
 pub(crate) struct Linear {
     sign_ins: Mutex<HashMap<SignInId, sign_in::Attempt>>,
+    /// Callbacks this Environment holds for another's relayed sign-in.
+    callbacks: Mutex<HashMap<ensemblr_core::CallbackId, relay::Bound>>,
     connecting: tokio::sync::Mutex<()>,
     refreshing: Mutex<HashMap<LinearAccountId, Arc<tokio::sync::Mutex<()>>>>,
     lanes: Mutex<HashMap<LinearAccountId, Arc<Semaphore>>>,

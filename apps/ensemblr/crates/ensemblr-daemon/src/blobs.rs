@@ -1,23 +1,354 @@
 //! Bytes in place of paths (ADR 0193): `Request::Blob` → `BlobStat` or
-//! `BlobChunk`. Part B0's stub; part B2a checks reach per `BlobPlace`, by
-//! calling the checks `media`, `review`, `avatars`, the Linear assets and
-//! Open in already make before they hand out a path.
-#![expect(
-    clippy::unused_async,
-    reason = "part B0's stub; part B2a reads the files"
-)]
+//! `BlobChunk`. Each `BlobPlace` is resolved to a file or to bytes by the
+//! check the answer that handed out its path already made, called here and
+//! not copied:
+//!
+//! - `Media`: a file inside the Session's cache of fetched pictures, else
+//!   `media::file`, the worktree's rule (inside it, links resolved, a picture
+//!   or a video by its name).
+//! - `WorkspaceFile`: `ReadText`'s resolution (`review::changes::file_path`).
+//! - `WorkspaceBlob`: an object of the Workspace's own repository.
+//! - `Avatar`, `LinearAsset`: the answers that fetch and keep them.
+//! - `OpenInIcon`: the icon the target was found with.
+//!
+//! A file's hash is kept in memory by path, size and modification time, so
+//! the chunks of one read don't hash the file again.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{Read as _, Seek as _, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 
-use ensemblr_protocol::{BlobRequest, Failure, Response};
+use ensemblr_core::attachment::STORE_MAX;
+use ensemblr_protocol::settings::SettingsResponse;
+use ensemblr_protocol::{
+    BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobRequest, BlobStat,
+    BlockReason, Failure, IntegrationsResponse, Media, MediaProblem, Response, ReviewFailure,
+};
+use sha2::{Digest as _, Sha256};
 
 use crate::shared::Shared;
+use crate::{avatars, media, open_in};
 
-/// `Request::Blob`: not yet.
+/// The most hashes remembered.
+const HASHES_MAX: usize = 1_024;
+
+/// What is measured about a file: its path, size and modification time.
+type Key = (PathBuf, u64, SystemTime);
+
+static HASHES: Mutex<Option<HashMap<Key, BlobHash>>> = Mutex::new(None);
+
+/// What a `BlobPlace` resolved to.
+enum Source {
+    File(PathBuf),
+    Bytes(Vec<u8>),
+}
+
+fn refuse(failure: BlobFailure) -> Failure {
+    Failure::Blob(failure)
+}
+
+/// `Request::Blob`.
 pub(crate) async fn handle(
     shared: &Arc<Shared>,
     request: BlobRequest,
 ) -> Result<Response, Failure> {
-    let _ = (shared, request);
-    Err(Failure::Unsupported)
+    match request {
+        BlobRequest::Stat { place } => {
+            let source = resolve(shared, place).await?;
+            let (stat, _) = measure(source).await?;
+            Ok(Response::BlobStat(stat))
+        }
+        BlobRequest::Read {
+            place,
+            hash,
+            offset,
+            len,
+        } => {
+            let source = resolve(shared, place).await?;
+            let len = len.min(BLOB_CHUNK_MAX);
+            let bytes = tokio::task::spawn_blocking(move || read(&source, &hash, offset, len))
+                .await
+                .map_err(|error| {
+                    tracing::error!(%error, "reading a blob failed");
+                    Failure::Internal
+                })??;
+            Ok(Response::BlobChunk(BlobChunk::new(offset, &bytes)))
+        }
+    }
+}
+
+/// The file or bytes `place` names, after the reach checks.
+async fn resolve(shared: &Arc<Shared>, place: BlobPlace) -> Result<Source, Failure> {
+    match place {
+        BlobPlace::Media { session, path } => {
+            let reach = media::reach(shared, session)?;
+            let cache = media::cache_of(shared, session);
+            if let (Ok(real), Ok(cache)) = (
+                tokio::fs::canonicalize(&path).await,
+                tokio::fs::canonicalize(&cache).await,
+            ) && real.starts_with(&cache)
+            {
+                return Ok(Source::File(real));
+            }
+            match media::file(&reach, &path).await {
+                Media::File { path } => Ok(Source::File(path)),
+                Media::Blocked {
+                    reason: BlockReason::Failed(MediaProblem::Missing),
+                    ..
+                } => Err(refuse(BlobFailure::NotFound)),
+                _ => Err(refuse(BlobFailure::OutsideReach)),
+            }
+        }
+        BlobPlace::WorkspaceFile { workspace, file } => {
+            crate::review::changes::file_path(shared, workspace, file)
+                .await
+                .map(Source::File)
+                .map_err(|failure| match failure {
+                    Failure::Review(
+                        ReviewFailure::NotAFile { .. } | ReviewFailure::FileUnreadable { .. },
+                    ) => refuse(BlobFailure::NotFound),
+                    other => other,
+                })
+        }
+        BlobPlace::WorkspaceBlob { workspace, hash } => {
+            crate::review::changes::git_blob(shared, workspace, hash)
+                .await?
+                .map(Source::Bytes)
+                .ok_or_else(|| refuse(BlobFailure::NotFound))
+        }
+        BlobPlace::Avatar { owner } => match avatars::avatar(shared, owner).await? {
+            Response::Settings(SettingsResponse::GhAvatar { path: Some(path) }) => {
+                Ok(Source::File(path))
+            }
+            _ => Err(refuse(BlobFailure::NotFound)),
+        },
+        BlobPlace::LinearAsset { account, url } => {
+            match crate::integrations::linear::assets::fetch(shared, account, &url).await? {
+                Response::Integrations(IntegrationsResponse::AssetFile { path }) => {
+                    Ok(Source::File(path))
+                }
+                _ => Err(refuse(BlobFailure::NotFound)),
+            }
+        }
+        BlobPlace::OpenInIcon { target } => open_in::icon_of(shared, &target)
+            .await
+            .map(Source::File)
+            .ok_or_else(|| refuse(BlobFailure::NotFound)),
+    }
+}
+
+/// What `source` is: its hash, size and media type; the bytes too for a
+/// source that is bytes already.
+async fn measure(source: Source) -> Result<(BlobStat, Source), Failure> {
+    tokio::task::spawn_blocking(move || match &source {
+        Source::File(path) => {
+            let (hash, size) = hash_file(path)?;
+            let stat = BlobStat {
+                hash,
+                size,
+                media_type: media_type(path).map(str::to_owned),
+            };
+            Ok((stat, source))
+        }
+        Source::Bytes(bytes) => {
+            let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+            let stat = BlobStat {
+                hash: hash_of(bytes),
+                size,
+                media_type: sniff(bytes).map(str::to_owned),
+            };
+            Ok((stat, source))
+        }
+    })
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "measuring a blob failed");
+        Failure::Internal
+    })?
+}
+
+fn hash_of(bytes: &[u8]) -> BlobHash {
+    BlobHash(format!("{:x}", Sha256::digest(bytes)))
+}
+
+/// `path`'s hash and size, from the memory when nothing changed.
+fn hash_file(path: &Path) -> Result<(BlobHash, u64), Failure> {
+    let metadata = std::fs::metadata(path).map_err(|_| refuse(BlobFailure::NotFound))?;
+    if !metadata.is_file() {
+        return Err(refuse(BlobFailure::NotFound));
+    }
+    let size = metadata.len();
+    if size > STORE_MAX {
+        return Err(refuse(BlobFailure::TooLarge));
+    }
+    let modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+    let key: Key = (path.to_owned(), size, modified);
+    if let Some(hash) = HASHES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .and_then(|known| known.get(&key))
+    {
+        return Ok((hash.clone(), size));
+    }
+    let mut file = File::open(path).map_err(|_| refuse(BlobFailure::NotFound))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0_u8; 64 * 1024];
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|_| refuse(BlobFailure::NotFound))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(buffer.get(..read).unwrap_or_default());
+    }
+    let hash = BlobHash(format!("{:x}", hasher.finalize()));
+    let mut guard = HASHES.lock().unwrap_or_else(PoisonError::into_inner);
+    let known = guard.get_or_insert_with(HashMap::new);
+    if known.len() >= HASHES_MAX {
+        known.clear();
+    }
+    known.insert(key, hash.clone());
+    Ok((hash, size))
+}
+
+/// Up to `len` bytes of `source` from `offset`, refused with `Changed` when
+/// the whole's hash isn't `hash`.
+fn read(source: &Source, hash: &BlobHash, offset: u64, len: u32) -> Result<Vec<u8>, Failure> {
+    match source {
+        Source::Bytes(bytes) => {
+            if hash_of(bytes) != *hash {
+                return Err(refuse(BlobFailure::Changed));
+            }
+            let from = usize::try_from(offset)
+                .unwrap_or(usize::MAX)
+                .min(bytes.len());
+            let to = from.saturating_add(len as usize).min(bytes.len());
+            Ok(bytes.get(from..to).unwrap_or_default().to_vec())
+        }
+        Source::File(path) => {
+            let (now, _) = hash_file(path)?;
+            if now != *hash {
+                return Err(refuse(BlobFailure::Changed));
+            }
+            let mut file = File::open(path).map_err(|_| refuse(BlobFailure::NotFound))?;
+            file.seek(SeekFrom::Start(offset))
+                .map_err(|_| refuse(BlobFailure::NotFound))?;
+            let mut bytes = Vec::new();
+            file.take(u64::from(len))
+                .read_to_end(&mut bytes)
+                .map_err(|_| refuse(BlobFailure::NotFound))?;
+            Ok(bytes)
+        }
+    }
+}
+
+/// A picture's or video's type by its extension.
+fn media_type(path: &Path) -> Option<&'static str> {
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match extension.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        _ => return None,
+    })
+}
+
+/// A picture's type by its first bytes.
+fn sniff(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"GIF8") {
+        Some("image/gif")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP".as_slice()) {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_protocol::{BlobFailure, BlobHash, Failure};
+
+    use super::{Source, hash_file, hash_of, media_type, read, sniff};
+
+    #[test]
+    fn a_file_is_read_in_pieces_that_join_to_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.png");
+        std::fs::write(&path, b"0123456789").unwrap();
+        let (hash, size) = hash_file(&path).unwrap();
+        let source = Source::File(path);
+
+        let first = read(&source, &hash, 0, 4).unwrap();
+        let rest = read(&source, &hash, 4, 100).unwrap();
+
+        assert_eq!(size, 10);
+        assert_eq!([first, rest].concat(), b"0123456789");
+    }
+
+    #[test]
+    fn a_file_that_changed_since_its_stat_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.png");
+        std::fs::write(&path, b"one").unwrap();
+        let (hash, _) = hash_file(&path).unwrap();
+        std::fs::write(&path, b"three").unwrap();
+
+        let refused = read(&Source::File(path), &hash, 0, 10);
+
+        assert!(matches!(refused, Err(Failure::Blob(BlobFailure::Changed))));
+    }
+
+    #[test]
+    fn bytes_are_checked_against_their_hash_too() {
+        let bytes = b"abc".to_vec();
+        let hash = hash_of(&bytes);
+
+        assert_eq!(
+            read(&Source::Bytes(bytes.clone()), &hash, 1, 5).unwrap(),
+            b"bc"
+        );
+        assert!(matches!(
+            read(&Source::Bytes(bytes), &BlobHash("x".into()), 0, 5),
+            Err(Failure::Blob(BlobFailure::Changed))
+        ));
+    }
+
+    #[test]
+    fn a_missing_file_and_a_folder_are_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+
+        assert!(matches!(
+            hash_file(&dir.path().join("none")),
+            Err(Failure::Blob(BlobFailure::NotFound))
+        ));
+        assert!(matches!(
+            hash_file(dir.path()),
+            Err(Failure::Blob(BlobFailure::NotFound))
+        ));
+    }
+
+    #[test]
+    fn types_come_from_the_name_or_the_first_bytes() {
+        assert_eq!(media_type(std::path::Path::new("a.PNG")), Some("image/png"));
+        assert_eq!(media_type(std::path::Path::new("a.rs")), None);
+        assert_eq!(sniff(b"\xff\xd8\xff\xe0"), Some("image/jpeg"));
+        assert_eq!(sniff(b"plain"), None);
+    }
 }
