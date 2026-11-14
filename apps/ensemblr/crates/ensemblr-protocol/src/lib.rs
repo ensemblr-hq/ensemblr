@@ -23,9 +23,7 @@
 //! (modes, plans, checkpoints, linked directories, the compute queue) in
 //! `agent`, behind [`Request::Agent`] and its siblings; phase 12's (the
 //! control layer's confirmations, focus requests and status) in `control`,
-//! behind [`Request::Control`]; phase 16's (the Account, sync, the
-//! Workspace lease, Collaborators) in `sync`, behind [`Request::Sync`] and
-//! its siblings; phase 14's (the keyring, Linear, Infisical, Secret rows,
+//! behind [`Request::Control`]; phase 14's (the keyring, Linear, Infisical, Secret rows,
 //! the Backlog's Tracker issues) in `integrations`, behind
 //! [`Request::Integrations`] and its siblings; dictation's (ADR 0142) in
 //! `dictation`, behind [`Request::Dictation`].
@@ -55,7 +53,6 @@ mod review;
 mod session;
 pub mod settings;
 pub mod start;
-mod sync;
 mod terminals;
 
 pub use agent::{
@@ -106,11 +103,6 @@ pub use session::{
     PendingApproval, PendingQuestion, QuestionAnswer, QuestionReply, QueuedMessage, SessionChange,
     SessionDetail, SessionState, SessionSummary, SessionView, SlashCommandInfo, TimelinePage,
     TimelinePrompt,
-};
-pub use sync::{
-    AccountView, Busy, CollaboratorView, LeaseView, MachineApp, MachineView, OrphanedRef,
-    RemoteWorkspace, SyncFailure, SyncOverview, SyncRequest, SyncResponse, SyncStatus, SyncUpdate,
-    WorkspaceSyncView,
 };
 pub use terminals::{
     Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp, TerminalRequest,

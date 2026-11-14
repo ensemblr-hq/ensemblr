@@ -19,7 +19,6 @@ use crate::dictation::DictationProblem;
 use crate::integrations::IntegrationsFailure;
 use crate::review::ReviewFailure;
 use crate::settings::SettingsFailure;
-use crate::sync::SyncFailure;
 use crate::terminals::TerminalFailure;
 
 /// The `gh` command that failed.
@@ -408,9 +407,6 @@ pub enum Failure {
     /// A control-layer code (phase 12).
     #[error(transparent)]
     Control(ControlFailure),
-    /// An Account, sync, lease, Project or Collaborator code (phase 16).
-    #[error(transparent)]
-    Sync(SyncFailure),
     /// A keyring, Linear, Infisical, Secret row or Tracker code (phase 14).
     #[error(transparent)]
     Integrations(IntegrationsFailure),

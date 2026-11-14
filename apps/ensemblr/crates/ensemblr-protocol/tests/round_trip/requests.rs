@@ -61,7 +61,6 @@ tag_fn! {
         // Phase 11's, round-tripped in `tests/agent.rs`.
         Request::Agent(_) => "agent",
         Request::Control(_) => "control",
-        Request::Sync(_) => "sync",
         Request::Integrations(_) => "integrations",
         // Round-tripped in `src/media.rs`.
         Request::Media(_) => "media",

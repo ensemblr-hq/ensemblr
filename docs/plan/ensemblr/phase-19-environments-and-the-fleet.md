@@ -19,7 +19,7 @@ The user sits at one Machine and works in Workspaces on any of their others. The
 The parts run in this order, and each ends with `just check` green for both apps.
 
 - **A. Remove Workspace sync** (ADR 0189).
-  - Remove from the daemon: the Account sign-in, the Workspace lease and its guard on requests (`lease::intercept` in `ops.rs`), Hand-over, idle Bundle parts, Orphaned refs, the outbox and Collaborators.
+  - Remove from the daemon: the Account sign-in, the Workspace lease and its guard on requests (`lease::intercept` in `ops.rs`), Hand-over, idle Bundle parts, Orphaned refs, the push of this Machine's events to the Sync server, and Collaborators. The connection's outbox (`outbox.rs`), which every feed uses, stays.
   - Keep the code that builds and restores a Workspace bundle (`handover/bundle.rs`, `handover/git.rs`) and the code that restores transcripts and `.context/`, which part C needs. Give them a module that isn't named for the Hand-over, and cut their ties to the sync port.
   - Remove the sync types and calls from `ensemblr-protocol` and `ensemblr-client`, and the app's sync views, state and commands, with their rows in the command table.
   - Leave `ensemblr-sync`, `ensemblr-server` and `ensemblr-crypto` untouched. Concierge's sync and Collaborator tests stay green.

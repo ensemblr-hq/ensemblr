@@ -35,7 +35,7 @@ The phases build on the ADRs in `docs/adr/`, from 0102 on, and use the terms in 
 | 13 | [Concierge Bridge](phase-13-concierge-bridge.md) | [TSC-325](https://linear.app/theswisscheese/issue/TSC-325) | M4 Agents and control | 12 |
 | 14 | [Linear, GitHub issues and Infisical](phase-14-integrations.md) | [TSC-326](https://linear.app/theswisscheese/issue/TSC-326) | M5 Integrations and settings | 4, 7, 12 |
 | 15 | [Settings, onboarding and the command palette](phase-15-settings-and-onboarding.md) | [TSC-327](https://linear.app/theswisscheese/issue/TSC-327) | M5 Integrations and settings | 7 |
-| 16 | [Workspaces sync between Machines](phase-16-workspace-sync.md) | [TSC-328](https://linear.app/theswisscheese/issue/TSC-328) | M6 Sync | 3, 6, 10 |
+| 16 | [Workspaces sync between Machines](phase-16-workspace-sync.md) (removed by phase 19, ADR 0189) | [TSC-328](https://linear.app/theswisscheese/issue/TSC-328) | M6 Sync | 3, 6, 10 |
 | 17 | [Linux packaging and cutover](phase-17-linux-packaging-and-cutover.md) ([ADR 0127](../../adr/0127-a-build-knows-its-channel-and-update-owner-and-release-cutover-applies-only-a-reviewed-plan.md)) | [TSC-329](https://linear.app/theswisscheese/issue/TSC-329) | M7 Release | 4 to 16 |
 | 18 | [macOS](phase-18-macos.md) | [TSC-330](https://linear.app/theswisscheese/issue/TSC-330) | M7 Release | 17 |
 | 19 | [Environments and the Fleet](phase-19-environments-and-the-fleet.md) ([ADR 0189](../../adr/0189-a-workspace-lives-on-one-environment-and-ensemblr-leaves-the-sync-server.md)) | [TSC-408](https://linear.app/theswisscheese/issue/TSC-408) | M8 Environments | 16, 18 |
@@ -67,7 +67,7 @@ flowchart LR
   P7 --> P14
   P12 --> P14
   P7 --> P15[15 Settings]
-  P3 --> P16[16 Workspace sync]
+  P3 --> P16[16 Workspace sync, removed by 19]
   P6 --> P16
   P10 --> P16
   P13 --> P17[17 Linux release]

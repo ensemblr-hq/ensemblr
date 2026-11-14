@@ -109,8 +109,6 @@ fn refused(failure: &Failure) -> String {
         Failure::Attachment { problem } => super::chat::attachment(problem),
         Failure::Agent(failure) => super::agent::failure(failure),
         Failure::Control(failure) => super::control::failure(failure),
-        // Phase 19 part A3 deletes this arm with the protocol's `Failure::Sync`.
-        Failure::Sync(_) => "That isn't available any more.".to_owned(),
         Failure::Integrations(failure) => super::integrations::failure(failure),
         Failure::Cutover(failure) => cutover(failure).to_owned(),
     }

@@ -40,7 +40,7 @@ Each crate's place says which side it is on (ADR 0102):
 
 | Place | Holds | Names | `license` |
 | --- | --- | --- | --- |
-| `crates/` | what both apps share: Harness drivers, sandbox, event log, sync, the UI's look | `ensemblr-*` | `Apache-2.0` |
+| `crates/` | what both apps share: Harness drivers, sandbox, event log, Concierge's sync, the UI's look | `ensemblr-*` | `Apache-2.0` |
 | `apps/ensemblr/crates/` | Ensemblr's own | `ensemblr-*` | `Apache-2.0` |
 | `apps/concierge/crates/` | Concierge's own | `concierge-*` | `Apache-2.0` |
 
@@ -49,8 +49,9 @@ Each app has the same set of its own: `<app>-core` for the domain model, then
 crates become shared ones, and how, is in ADR 0102. The domain types both
 apps use, the Harness drivers, the sandbox, dictation and, since phase 16,
 the Sync server, its wire types and client, and the encryption already sit
-in `crates/`; the rest of Concierge's crates live in
-`apps/concierge/crates/`.
+in `crates/`. The Sync server, its wire and the encryption are Concierge's
+alone since ADR 0189: Ensemblr left them. The rest of Concierge's crates live
+in `apps/concierge/crates/`.
 There is one `Cargo.lock` and one GPUI Kit pin for both apps.
 
 The boundary rule: nothing in `crates/` or `apps/ensemblr/` depends on a
@@ -230,7 +231,7 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-crypto/         end-to-end encryption of events, blobs and Published copies (ADR 0098)
   ensemblr-media/          the pictures answers show, as a daemon reaches them: local reach, public-only fetch, the cache (ADR 0132)
   ensemblr-sync/           daemon <-> Sync server wire types, and a daemon's client (ADR 0065, 0070)
-  ensemblr-server/         the Sync server both apps share: Accounts, Machines, the log, blobs, turn leases, its CLI `concierge-server` (ADR 0065, 0070, 0073-0078)
+  ensemblr-server/         Concierge's Sync server (Ensemblr left it, ADR 0189): Accounts, Machines, the log, blobs, turn leases, its CLI `concierge-server` (ADR 0065, 0070, 0073-0078)
 apps/ensemblr/
   GLOSSARY.md              Ensemblr's domain language
   bench/scripts/           the fake Harness's scripts, written by hand (ADR 0108)
@@ -239,7 +240,7 @@ apps/ensemblr/
     ensemblr-core/         the domain from its GLOSSARY.md, settings.toml, config.json and the places; no I/O (ADR 0106, 0107)
     ensemblr-protocol/     daemon <-> client wire types, internal (ADR 0105, 0115)
     ensemblr-client/       the client the app and the CLI use (ADR 0105)
-    ensemblr-daemon/       the headless daemon: Projects, Workspaces, git, the watcher (ADR 0105, 0108, 0113)
+    ensemblr-daemon/       the headless daemon: Projects, Workspaces, git, the watcher (ADR 0105, 0108, 0189)
     ensemblr-terminal/     the daemon's terminals: a PTY and an alacritty_terminal grid each, and frames of the rows that changed (ADR 0114)
     ensemblr-linear/       Linear's client: OAuth with PKCE, GraphQL and uploads (ADR 0103)
     ensemblr-infisical/    Infisical's client: Universal Auth, projects and secrets over its REST API (ADR 0103)

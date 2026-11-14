@@ -27,7 +27,6 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::Review(_)
         | Request::Agent(_)
         | Request::Control(_)
-        | Request::Sync(_)
         | Request::Integrations(_)
         | Request::Media(_)
         | Request::Dictation(_)
@@ -131,8 +130,6 @@ pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Res
         Request::Review(request) => review::handle(shared, request).await,
         Request::Agent(request) => agent::handle(shared, request).await,
         Request::Control(request) => crate::control::handle(shared, &request),
-        // A3 deletes this arm with the protocol's Sync request.
-        Request::Sync(_) => Err(Failure::Unsupported),
         Request::Integrations(request) => {
             Box::pin(crate::integrations::handle(shared, request)).await
         }

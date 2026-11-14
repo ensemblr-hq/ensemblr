@@ -1,5 +1,7 @@
 # Bench: phase 16
 
+> Phase 19 removed the sync-move scenario, and the 50-agent run no longer starts a Sync server. Kept as history.
+
 Two clean `nix develop -c just bench` runs on b3c7f22 passed all 28 budgets.
 Each run used the real Sync server and a second daemon, which pulled ten
 Workspaces and reached `Synced`. Both reports record the release profile,

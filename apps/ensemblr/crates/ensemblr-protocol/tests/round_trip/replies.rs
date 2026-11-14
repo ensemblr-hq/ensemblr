@@ -32,7 +32,6 @@ tag_fn! {
         Response::ChatTab(_) => "chat_tab",
         Response::Agent(_) => "agent",
         Response::Control(_) => "control",
-        Response::Sync(_) => "sync",
         Response::Integrations(_) => "integrations",
         // Round-tripped in `src/media.rs`.
         Response::Media { .. } => "media",
@@ -216,7 +215,6 @@ const fn update_tag(update: &Update) -> &'static str {
         Update::Review(_) => "review",
         Update::Agent(_) => "agent",
         Update::Control(_) => "control",
-        Update::Sync(_) => "sync",
         Update::Integrations(_) => "integrations",
         // Phase 15's own tags: `settings_round_trip.rs` checks them.
         Update::Settings(_) => "settings",
@@ -318,7 +316,6 @@ tag_fn! {
         Failure::Review(_) => "review",
         Failure::Agent(_) => "agent",
         Failure::Control(_) => "control",
-        Failure::Sync(_) => "sync",
         Failure::Integrations(_) => "integrations",
         // Phase 15's own tags: `settings_round_trip.rs` checks them.
         Failure::Settings(_) => "settings",

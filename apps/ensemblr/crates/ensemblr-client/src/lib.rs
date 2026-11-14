@@ -26,10 +26,6 @@
 //! status, and the control subscription, which [`Client::subscribe_control`]
 //! follows as a [`ControlFeed`].
 //!
-//! Phase 16's requests are in `sync`: the Account, Move here, Projects on
-//! this Machine, Collaborators, and the overview, which
-//! [`Client::subscribe_sync`] follows as a [`SyncFeed`].
-//!
 //! Phase 15's requests and their wire types are in [`settings`]: the
 //! config, the root, the setup checks, the palette, Open in and new
 //! Projects.
@@ -58,7 +54,6 @@ mod session;
 pub mod settings;
 mod start;
 mod subscription;
-mod sync;
 mod terminals;
 
 pub use agent::{Linked, QueueFeed, Restored};
@@ -67,10 +62,6 @@ pub use client::{Archived, Changed, Client};
 pub use control::{ControlEvent, ControlFeed};
 pub use ensemblr_protocol::SavedSummary;
 pub use ensemblr_protocol::start::StartRefusal;
-pub use ensemblr_protocol::{
-    AccountView, Busy, CollaboratorView, LeaseView, MachineApp, MachineView, OrphanedRef,
-    RemoteWorkspace, SyncFailure, SyncOverview, SyncStatus, WorkspaceSyncView,
-};
 pub use ensemblr_protocol::{
     AgentFailure, CheckpointInfo, CheckpointPreview, JobState, JobView, PlanAnswer,
 };
@@ -113,5 +104,4 @@ pub use subscription::{
     SessionEvent, SessionSubscription, WorkspaceEvent, WorkspaceSubscription, WorkspacesEvent,
     WorkspacesSubscription,
 };
-pub use sync::{SignedIn, SyncFeed};
 pub use terminals::{TerminalEvent, TerminalSubscription};

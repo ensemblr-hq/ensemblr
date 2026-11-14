@@ -1,5 +1,7 @@
 # Workspaces on other Machines (phase 16, part C)
 
+> Removed in phase 19 (ADR 0189). Kept as history.
+
 The views phase 16's part C adds: where a Workspace works when it isn't
 here (a sidebar row's and a Board card's second line, the header's pill
 and Move here, the banner over the composer), the notice of changes kept

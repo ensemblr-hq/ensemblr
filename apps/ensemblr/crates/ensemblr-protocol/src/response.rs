@@ -21,7 +21,6 @@ use crate::notice::Notice;
 use crate::review::ReviewResponse;
 use crate::session::{DaemonMetrics, SessionSummary, SessionView, TimelinePage, TimelinePrompt};
 use crate::settings::SettingsResponse;
-use crate::sync::SyncResponse;
 use crate::terminals::TerminalResponse;
 
 /// An answer. [`crate::Request`] says which request gets which.
@@ -160,8 +159,6 @@ pub enum Response {
     Agent(AgentResponse),
     /// An answer to a [`crate::Request::Control`] (phase 12).
     Control(ControlResponse),
-    /// An answer to a [`crate::Request::Sync`] (phase 16).
-    Sync(SyncResponse),
     /// An answer to a [`crate::Request::Integrations`] (phase 14).
     Integrations(IntegrationsResponse),
     /// What a reference in an answer shows as (ADR 0132).
