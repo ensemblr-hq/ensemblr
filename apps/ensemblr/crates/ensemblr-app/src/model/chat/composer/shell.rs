@@ -1,4 +1,4 @@
-//! The composer's `!` (ADR 0187): a draft whose text starts with `!` and
+//! The composer's `!` (ADR 0188): a draft whose text starts with `!` and
 //! that carries no attachment is a shell command. Send types it into a
 //! new Dock Shell, then sends the Session that terminal as an attachment,
 //! for its agent to follow.

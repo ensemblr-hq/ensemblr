@@ -137,7 +137,7 @@ pub(crate) fn prompt(seq: u64, turn: u32, text: &str) -> Row {
 }
 
 /// A prompt the composer's `!` sent: the Dock terminal its command runs
-/// in, as one chip over the command (ADR 0187).
+/// in, as one chip over the command (ADR 0188).
 pub(crate) fn shell_prompt(seq: u64, turn: u32, command: &str) -> Row {
     let terminal = Attachment {
         path: "01940000-0000-7000-8000-0000000000c1".into(),

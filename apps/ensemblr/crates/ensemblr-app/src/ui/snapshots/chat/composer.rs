@@ -670,7 +670,7 @@ fn gauge(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     )
 }
 
-/// The `!` (ADR 0187): a shell command in the field with its cue under it,
+/// The `!` (ADR 0188): a shell command in the field with its cue under it,
 /// below the prompt an earlier one sent, its terminal's chip.
 fn shell(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let app = app_with(three_tabs(), TabKey::Session(open_session()), None);

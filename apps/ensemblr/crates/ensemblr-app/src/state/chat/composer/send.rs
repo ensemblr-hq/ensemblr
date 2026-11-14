@@ -10,7 +10,7 @@
 //! or that can't reach it, stays in the timeline with why, Retry and Edit,
 //! which puts it back after what the draft holds (Concierge ADR 0043).
 //! A `!` draft runs in a new Dock Shell first, and the message sent is
-//! that terminal (`run_in_dock`, ADR 0187).
+//! that terminal (`run_in_dock`, ADR 0188).
 //! Here too: Stop and the failure rows' recoveries; the queue's strip is
 //! `queue`'s, the model and thinking picker `model_pick`'s.
 
@@ -88,7 +88,7 @@ impl ComposerState {
         }
     }
 
-    /// The `!` (ADR 0187): types `line` into a new Dock Shell, which the
+    /// The `!` (ADR 0188): types `line` into a new Dock Shell, which the
     /// daemon brings to the front, then sends the tab that terminal as
     /// `how` says, for its agent to follow. A refused start gives the
     /// draft, `typed`, back with why.

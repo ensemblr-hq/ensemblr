@@ -2928,7 +2928,7 @@ Each entry under `### 2026-10-24 HH:MM · Phase 15 (TSC-327)`, in the file's fie
 
 ## `!` in the composer runs in the Dock (2026-11-14)
 
-- Asked for by the user: `!` and a command in the composer, as in Claude Code, but sent to the Dock with the agent pointed at it to watch, on every Harness. Ensemblr 0.2's docs don't describe it. ADR 0187 decides it.
+- Asked for by the user: `!` and a command in the composer, as in Claude Code, but sent to the Dock with the agent pointed at it to watch, on every Harness. Ensemblr 0.2's docs don't describe it. ADR 0188 decides it.
 - A draft is a shell command when its text starts with `!` and it carries no attachment. A leading space, or a `!` later in the text, makes it a message. A `!` with nothing after it isn't sent, and the strip says to type a command.
 - Each `!` opens a new Dock Shell and types the line into the user's login shell, rather than running it under `sh -c` in a terminal of its own. The user can stop it, run it again or keep working there, and it gets their aliases and environment.
 - The line is the user's, so the heavy-command refusal, Plan Mode and Read only don't apply to it, as they don't to anything the user types in the Dock. A Plan waiting for review still locks Send, as it does for any message.

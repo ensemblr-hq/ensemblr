@@ -51,7 +51,7 @@ pub(crate) struct Control {
 
 /// Brings `workspace`'s Dock terminal `terminal` to the front in every app
 /// showing that Workspace, as `focus_dock_tab` does: the composer's `!`
-/// started it (ADR 0187).
+/// started it (ADR 0188).
 pub(crate) fn show_terminal(shared: &Arc<Shared>, workspace: WorkspaceId, terminal: TerminalId) {
     let _followed = feed::focus(shared, workspace, FocusTarget::DockTab { terminal });
 }

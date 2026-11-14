@@ -418,7 +418,7 @@ impl TrayRoom {
 
 /// The problem strip: why the last thing asked didn't happen, dismissable.
 /// The line in the box while the draft is a `!` shell command: where it
-/// runs, and that the agent watches it (ADR 0187).
+/// runs, and that the agent watches it (ADR 0188).
 pub(super) fn shell_cue(cx: &App) -> impl IntoElement {
     h_flex()
         .id("composer-shell-cue")

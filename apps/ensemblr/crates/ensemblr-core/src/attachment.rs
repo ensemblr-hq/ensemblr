@@ -67,7 +67,7 @@ pub enum AttachmentKind {
     Session,
     /// A Dock Shell the composer's `!` typed a command into: its id, stored
     /// nowhere, and the command as its name. The agent follows its output
-    /// through the control layer (ADR 0187).
+    /// through the control layer (ADR 0188).
     Terminal,
 }
 

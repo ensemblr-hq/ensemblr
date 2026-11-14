@@ -87,7 +87,7 @@ pub enum StartTerminal {
     /// Another Shell.
     Shell,
     /// Another Shell, with `line` typed at it and a return after: the
-    /// composer's `!` (ADR 0187). Its tab comes to the front in the apps
+    /// composer's `!` (ADR 0188). Its tab comes to the front in the apps
     /// showing its Workspace. A blank line is refused as an invalid
     /// `line`.
     Command {

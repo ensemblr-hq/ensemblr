@@ -1,7 +1,7 @@
 //! Starting a terminal: the kind's rules, its program, the queue's
 //! admission, the control layer's origin for a shell (phase 12), and the spawn, with the slot checked under the registry's
 //! lock so two starts can't both take it. A `command` start is a Shell
-//! with the composer's `!` line typed at it (ADR 0187).
+//! with the composer's `!` line typed at it (ADR 0188).
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -69,7 +69,7 @@ pub(crate) async fn start(
     }
     if let Some(text) = typed {
         // The user's own line, as their keyboard would type it: no heavy
-        // gate, which is for agents' input (ADR 0187).
+        // gate, which is for agents' input (ADR 0188).
         let input = TerminalOp::Input {
             input: Input::Text(text.clone()),
         };

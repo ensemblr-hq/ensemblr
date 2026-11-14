@@ -157,7 +157,7 @@ The lower region of a Workspace, with its Setup, Run and Terminal tabs.
 _Avoid_: Panel, Console
 
 **Shell command**:
-A draft that starts with `!`. Send types the command into a new Dock shell, then sends the Session that terminal as an attachment for its agent to watch (ADR 0187).
+A draft that starts with `!`. Send types the command into a new Dock shell, then sends the Session that terminal as an attachment for its agent to watch (ADR 0188).
 _Avoid_: Bash mode, Bang command
 
 **Setup script**:

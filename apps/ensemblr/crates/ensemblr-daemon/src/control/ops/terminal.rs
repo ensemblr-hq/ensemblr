@@ -368,7 +368,7 @@ async fn read_terminal_output(
 
 /// Adds `command` to `entry` while `info`'s Shell runs a program in its
 /// foreground, as the terminal last saw it: how an agent watching what the
-/// user's `!` typed knows a program still runs (ADR 0187). Its absence
+/// user's `!` typed knows a program still runs (ADR 0188). Its absence
 /// proves nothing alone: a builtin, or a line not started yet, shows none.
 fn with_command(entry: &mut Value, info: &TerminalInfo) {
     if let (Some(command), Some(fields)) = (&info.command, entry.as_object_mut()) {

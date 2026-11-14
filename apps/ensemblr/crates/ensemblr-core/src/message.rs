@@ -166,7 +166,7 @@ impl Message {
 /// the user meant; a terminal as
 /// `<attached_terminal terminalId="…" command="…"/>`, the Dock Shell the
 /// user's `!` typed `command` into, which the agent follows with the
-/// control layer's terminal tools (ADR 0187).
+/// control layer's terminal tools (ADR 0188).
 #[must_use]
 pub fn block(attachment: &Attachment) -> String {
     if attachment.kind == AttachmentKind::Terminal {
