@@ -225,6 +225,7 @@ impl EnsemblrLinksModel {
 
     /// Whether a Task reaches any Ensemblr Project: its Project's or its
     /// own.
+    #[cfg(test)]
     pub(crate) fn has_links(&self, cx: &App) -> bool {
         !self.inherited(cx).is_empty() || !self.own(cx).is_empty()
     }

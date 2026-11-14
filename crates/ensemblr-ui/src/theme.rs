@@ -270,6 +270,22 @@ pub fn accent(cx: &App) -> Hsla {
     }
 }
 
+/// Ensemblr's blue for its e, whichever app draws it: ADR 0140's royal
+/// blue in light mode and, in dark mode, the palette's lighter needs-you
+/// blue, which keeps a small glyph readable on the dark chrome where the
+/// deep fill wouldn't be. Concierge lights its Ensemblr Bridge button's e
+/// with it (ADR 0186).
+#[must_use]
+pub fn ensemblr_mark(cx: &App) -> Hsla {
+    let palette = palette(cx);
+    let hex = if cx.theme().is_dark() {
+        palette.hex(true).needs
+    } else {
+        palette.accent(false)
+    };
+    gpui::rgb(hex).into()
+}
+
 /// [`accent`] for text and icons: Concierge's darker cut in light mode,
 /// where the fill's would be too faint to read; Ensemblr's text cut, which
 /// in dark mode is lighter than a deep fill (ADR 0140).

@@ -1,5 +1,5 @@
 use concierge_client::TaskListEvent;
-use gpui::{AppContext as _, TestAppContext, VisualTestContext};
+use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 
 use crate::model::selection::SettingsSection;
@@ -39,12 +39,17 @@ fn draw(cx: &mut VisualTestContext) {
     });
 }
 
-/// Settings open on Connectors in a window of its own, connected to
-/// `fake`, with the Connectors read.
-fn connectors_section<'a>(
+/// Settings open on `section` in a window of its own, connected to `fake`,
+/// with the Connectors read.
+fn open_section<'a>(
     fake: &FakeDaemon,
+    section: SettingsSection,
     cx: &'a mut TestAppContext,
-) -> (&'a mut VisualTestContext, tokio::runtime::Runtime) {
+) -> (
+    Entity<SettingsView>,
+    &'a mut VisualTestContext,
+    tokio::runtime::Runtime,
+) {
     cx.update(gpui_component::init);
     let runtime = runtime::start().unwrap();
     let client = fake.client(&runtime, cx);
@@ -59,7 +64,7 @@ fn connectors_section<'a>(
         );
         app.receive(ListFeed::Event(TaskListEvent::Resubscribed(Vec::new())), cx);
         app.open_settings(cx);
-        app.show_settings_section(SettingsSection::Connectors, cx);
+        app.show_settings_section(section, cx);
     });
     let mut view = None;
     let (_, cx) = cx.add_window_view(|window, cx| {
@@ -69,37 +74,63 @@ fn connectors_section<'a>(
     });
     let view = view.unwrap();
     draw(cx);
-    let model = view.read_with(cx, |view, _| view.connectors_model().unwrap().clone());
+    let model = view.read_with(cx, |view, _| view.connectors_model().clone());
     wait_until(cx, |cx| {
         model.read_with(cx, |model, _| model.shown().is_some())
     });
     draw(cx);
-    (cx, runtime)
+    (view, cx, runtime)
 }
 
-/// Checks the three Ensemblr-specific bounds for one daemon state.
-fn assert_ensemblr_row(
-    cx: &mut TestAppContext,
-    state: &Value,
-    default: &str,
-    off: bool,
-    warning: bool,
-) {
+/// Checks the Ensemblr Bridge pane for one daemon state.
+fn assert_pane(cx: &mut TestAppContext, state: &Value, default: &str, off: bool, warning: bool) {
     let fake = daemon(state, default);
-    let (cx, _runtime) = connectors_section(&fake, cx);
+    let (_view, cx, _runtime) = open_section(&fake, SettingsSection::Ensemblr, cx);
+    assert!(cx.debug_bounds("ensemblr-state").is_some());
     assert_eq!(cx.debug_bounds("ensemblr-off").is_some(), off);
     assert_eq!(cx.debug_bounds("ensemblr-warning").is_some(), warning);
     assert!(cx.debug_bounds("ensemblr-bridge").is_some());
 }
 
 #[gpui::test]
-fn the_ensemblr_row_is_listed_when_ensemblr_isnt_running(cx: &mut TestAppContext) {
-    // Its row, Off until the user turns it on, and where agents' messages
-    // go, though nothing can send one now.
-    assert_ensemblr_row(cx, &json!({"kind": "not_running"}), "off", true, false);
+fn the_pane_is_off_until_the_user_turns_it_on_and_says_where_messages_go(cx: &mut TestAppContext) {
+    // Off, and where agents' messages go, though nothing can send one now.
+    assert_pane(cx, &json!({"kind": "not_running"}), "off", true, false);
 }
 
 #[gpui::test]
-fn the_ensemblr_row_warns_once_it_isnt_off(cx: &mut TestAppContext) {
-    assert_ensemblr_row(cx, &json!({"kind": "running"}), "ask", false, true);
+fn the_pane_warns_once_the_default_isnt_off(cx: &mut TestAppContext) {
+    assert_pane(cx, &json!({"kind": "running"}), "ask", false, true);
+}
+
+#[gpui::test]
+fn the_connectors_pane_doesnt_list_the_ensemblr_connector(cx: &mut TestAppContext) {
+    let fake = daemon(&json!({"kind": "running"}), "ask");
+    let (_view, cx, _runtime) = open_section(&fake, SettingsSection::Connectors, cx);
+    assert!(cx.debug_bounds("ensemblr-warning").is_none());
+    assert!(cx.debug_bounds("ensemblr-bridge").is_none());
+}
+
+#[gpui::test]
+fn the_section_is_in_the_list_only_where_ensemblr_was_run(cx: &mut TestAppContext) {
+    let fake = daemon(&json!({"kind": "not_running"}), "off");
+    let (view, cx, _runtime) = open_section(&fake, SettingsSection::Connectors, cx);
+    assert!(view.read_with(cx, SettingsView::shows_ensemblr));
+}
+
+#[gpui::test]
+fn the_section_is_left_out_while_ensemblr_isnt_installed(cx: &mut TestAppContext) {
+    let fake = daemon(&json!({"kind": "not_installed"}), "off");
+    let (view, cx, _runtime) = open_section(&fake, SettingsSection::Connectors, cx);
+    assert!(!view.read_with(cx, SettingsView::shows_ensemblr));
+}
+
+#[gpui::test]
+fn a_hidden_section_that_was_shown_shows_connectors_instead(cx: &mut TestAppContext) {
+    let fake = daemon(&json!({"kind": "not_installed"}), "off");
+    let (view, cx, _runtime) = open_section(&fake, SettingsSection::Ensemblr, cx);
+    assert_eq!(
+        view.read_with(cx, |view, _| view.built_panes()),
+        (true, false)
+    );
 }

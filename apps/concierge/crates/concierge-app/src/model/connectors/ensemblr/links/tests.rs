@@ -1,6 +1,6 @@
 use concierge_client::{EnsemblrProjectInfo, EnsemblrState};
 
-use super::{LinkRow, link_rows, toggled, unavailable_line};
+use super::{LinkRow, SUGGESTED, link_rows, more_line, suggestions, toggled, unavailable_line};
 
 fn info(id: &str, name: &str) -> EnsemblrProjectInfo {
     EnsemblrProjectInfo {
@@ -137,4 +137,37 @@ fn only_a_running_ensemblr_offers_new_links() {
         .as_deref(),
         Some("Ensemblr didn't answer. Open it to link another of its Projects.")
     );
+}
+
+#[test]
+fn the_field_offers_a_few_unlinked_projects_until_a_search_narrows_them() {
+    let rows: Vec<LinkRow> = std::iter::once(row("a", "Website", true))
+        .chain((0..8).map(|n| row(&format!("p{n}"), &format!("Project {n}"), false)))
+        .collect();
+    let (offered, hidden) = suggestions(&rows, "");
+    assert_eq!(offered.len(), SUGGESTED);
+    assert!(offered.iter().all(|row| !row.checked));
+    assert_eq!(hidden, 8 - SUGGESTED);
+    assert_eq!(more_line(hidden), "3 more. Type to find them.");
+    assert_eq!(more_line(1), "1 more. Type to find it.");
+}
+
+#[test]
+fn a_search_offers_every_unlinked_match_ignoring_case() {
+    let rows = vec![
+        row("a", "ensemblr", true),
+        row("b", "ensemblr-dev", false),
+        row("c", "Ensemblr site", false),
+        row("d", "concierge", false),
+    ];
+    let names = |search: &str| -> Vec<String> {
+        suggestions(&rows, search)
+            .0
+            .into_iter()
+            .map(|row| row.project.name)
+            .collect()
+    };
+    assert_eq!(names("ENSEM"), ["ensemblr-dev", "Ensemblr site"]);
+    assert_eq!(names("zzz"), Vec::<String>::new());
+    assert_eq!(suggestions(&rows, "e").1, 0);
 }

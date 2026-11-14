@@ -1,5 +1,7 @@
 # Concierge drives only the Ensemblr Projects linked to it and never writes to Ensemblr's root
 
+> Amended by ADR 0186: the Bridge's setting and links are set in the composer's Bridge menu, a Project's Ensemblr tab and Settings' Ensemblr Bridge section, never among the Connectors.
+
 Amends ADR 0112, ADR 0124 and ADR 0126.
 
 Concierge looked for Dev Ensemblr's control file and therefore could not connect to an installed Release. Its Task tokens reached every Ensemblr Project, and Full access Tasks could write directly into Workspaces. The Bridge needs an explicit Project scope and a filesystem boundary so Concierge delegates repository work to Ensemblr's agents.

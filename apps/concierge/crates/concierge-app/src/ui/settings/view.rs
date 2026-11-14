@@ -15,7 +15,7 @@ use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
     IntoElement, KeyDownEvent, ParentElement as _, Render, StatefulInteractiveElement as _,
     Styled as _, Subscription, Window, div, px,
 };
@@ -29,6 +29,7 @@ use super::account::AccountPane;
 use super::connectors::ConnectorsPane;
 use super::defaults::DefaultsPane;
 use super::diagnostics::DiagnosticsPane;
+use super::ensemblr::EnsemblrPane;
 use super::general::GeneralPane;
 use super::hotkeys::HotkeysPane;
 use super::network::NetworkPane;
@@ -47,9 +48,14 @@ use crate::state::network::NetworkModel;
 use crate::state::open_at_login::OpenAtLoginModel;
 use crate::state::skills::SkillsModel;
 use crate::state::storage::StorageModel;
+use crate::ui::connectors::ENSEMBLR_MARK;
 use crate::ui::main_window::SIDEBAR_WIDTH;
 use crate::ui::parts::no_text_selection;
 use crate::ui::task_view::HEADER_HEIGHT;
+
+/// The line under the Ensemblr Bridge's title.
+const INTRO: &str = "Lets Tasks here start and steer agents in Ensemblr, and lets those agents \
+     write back.";
 
 /// The least room a page keeps beside the nav. With less, the nav folds
 /// into the header's section name, a menu of the sections.
@@ -63,7 +69,12 @@ pub(crate) struct SettingsView {
     hotkeys: Option<Entity<HotkeysPane>>,
     defaults: Option<(Entity<DefaultsModel>, Entity<DefaultsPane>)>,
     account: Option<(Entity<AccountModel>, Entity<AccountPane>)>,
-    connectors: Option<(Entity<ConnectorsModel>, Entity<ConnectorsPane>)>,
+    /// The Defaults scope's Connectors, read from the start: Settings' list
+    /// needs them to know whether Ensemblr is installed, and the Connectors
+    /// and Ensemblr Bridge panes show them.
+    connectors: Entity<ConnectorsModel>,
+    connectors_pane: Option<Entity<ConnectorsPane>>,
+    ensemblr_pane: Option<Entity<EnsemblrPane>>,
     skills: Option<(Entity<SkillsModel>, Entity<SkillsPane>)>,
     network: Option<(Entity<NetworkModel>, Entity<NetworkPane>)>,
     storage: Option<(Entity<StorageModel>, Entity<StoragePane>)>,
@@ -76,13 +87,20 @@ pub(crate) struct SettingsView {
 
 impl SettingsView {
     pub(crate) fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
-        let subscriptions = vec![cx.observe(&app, |this, app, cx| {
-            // The recorder is for the Hotkeys pane on screen only.
-            if app.read(cx).settings_section() != SettingsSection::Hotkeys {
-                this.stop_recording(cx);
-            }
-            cx.notify();
-        })];
+        let target = Target::Scope(ConnectorScope::Defaults);
+        let connectors = cx.new(|cx| ConnectorsModel::new(app.clone(), target, cx));
+        let subscriptions = vec![
+            cx.observe(&app, |this, app, cx| {
+                // The recorder is for the Hotkeys pane on screen only.
+                if app.read(cx).settings_section() != SettingsSection::Hotkeys {
+                    this.stop_recording(cx);
+                }
+                cx.notify();
+            }),
+            // The list shows the Ensemblr Bridge once the Connectors say
+            // Ensemblr was run here.
+            cx.observe(&connectors, |_, _, cx| cx.notify()),
+        ];
         Self {
             app,
             focus: cx.focus_handle(),
@@ -90,7 +108,9 @@ impl SettingsView {
             hotkeys: None,
             defaults: None,
             account: None,
-            connectors: None,
+            connectors,
+            connectors_pane: None,
+            ensemblr_pane: None,
             skills: None,
             network: None,
             storage: None,
@@ -126,14 +146,29 @@ impl SettingsView {
 
     /// The Connectors model, once its pane was shown.
     #[cfg(any(test, feature = "ui-snapshots"))]
-    pub(crate) fn connectors_model(&self) -> Option<&Entity<ConnectorsModel>> {
-        self.connectors.as_ref().map(|(model, _)| model)
+    pub(crate) const fn connectors_model(&self) -> &Entity<ConnectorsModel> {
+        &self.connectors
+    }
+
+    /// Whether the Ensemblr Bridge shows in the list: the Defaults'
+    /// Connectors arrived and say Ensemblr was run on this computer.
+    pub(crate) fn shows_ensemblr(&self, cx: &App) -> bool {
+        self.connectors
+            .read(cx)
+            .shown()
+            .is_some_and(|report| report.ensemblr.is_some())
     }
 
     /// The Skills model, once its pane was shown.
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn skills_model(&self) -> Option<&Entity<SkillsModel>> {
         self.skills.as_ref().map(|(model, _)| model)
+    }
+
+    /// Which of the Connectors and Ensemblr Bridge panes were built.
+    #[cfg(test)]
+    pub(crate) const fn built_panes(&self) -> (bool, bool) {
+        (self.connectors_pane.is_some(), self.ensemblr_pane.is_some())
     }
 
     /// The Skills pane, once its section was shown.
@@ -228,23 +263,20 @@ impl SettingsView {
                 )
             }
             SettingsSection::Connectors => {
-                match &self.connectors {
-                    // Coming back to the section reads them again.
-                    Some((model, _)) if self.shown != Some(section) => {
-                        model.update(cx, ConnectorsModel::load);
-                    }
-                    Some(_) => {}
-                    None => {
-                        let target = Target::Scope(ConnectorScope::Defaults);
-                        let model = cx.new(|cx| ConnectorsModel::new(app, target, cx));
-                        let pane = cx.new(|cx| ConnectorsPane::new(model.clone(), cx));
-                        self.connectors = Some((model, pane));
-                    }
-                }
-                self.connectors.as_ref().map_or_else(
-                    || div().into_any_element(),
-                    |(_, pane)| pane.clone().into_any_element(),
-                )
+                self.reload_connectors(section, cx);
+                let model = self.connectors.clone();
+                self.connectors_pane
+                    .get_or_insert_with(|| cx.new(|cx| ConnectorsPane::new(model, cx)))
+                    .clone()
+                    .into_any_element()
+            }
+            SettingsSection::Ensemblr => {
+                self.reload_connectors(section, cx);
+                let model = self.connectors.clone();
+                self.ensemblr_pane
+                    .get_or_insert_with(|| cx.new(|cx| EnsemblrPane::new(model, cx)))
+                    .clone()
+                    .into_any_element()
             }
             SettingsSection::Skills => self.skills(window, cx),
             SettingsSection::Network => self
@@ -286,6 +318,14 @@ impl SettingsView {
                 .get_or_insert_with(|| cx.new(|cx| AboutPane::new(app, cx)))
                 .clone()
                 .into_any_element(),
+        }
+    }
+
+    /// Coming back to a section that shows the Defaults' Connectors reads
+    /// them again.
+    fn reload_connectors(&self, section: SettingsSection, cx: &mut Context<'_, Self>) {
+        if self.shown != Some(section) {
+            self.connectors.update(cx, ConnectorsModel::load);
         }
     }
 
@@ -359,7 +399,11 @@ impl SettingsView {
     /// The bar over Settings in a window too narrow for its nav: the way
     /// back, and the section shown after "Settings", muted, as a menu of
     /// every section.
-    fn header(current: SettingsSection, cx: &Context<'_, Self>) -> impl IntoElement {
+    fn header(
+        current: SettingsSection,
+        ensemblr: bool,
+        cx: &Context<'_, Self>,
+    ) -> impl IntoElement {
         no_text_selection(h_flex().id("settings-header"))
             .h(px(HEADER_HEIGHT))
             .flex_none()
@@ -387,12 +431,16 @@ impl SettingsView {
                     .small()
                     .text_color(cx.theme().muted_foreground),
             )
-            .child(Self::section_menu(current, cx))
+            .child(Self::section_menu(current, ensemblr, cx))
     }
 
     /// The section's name as a menu of every section, for a window too
     /// narrow for the nav.
-    fn section_menu(current: SettingsSection, cx: &Context<'_, Self>) -> impl IntoElement {
+    fn section_menu(
+        current: SettingsSection,
+        ensemblr: bool,
+        cx: &Context<'_, Self>,
+    ) -> impl IntoElement {
         let app = cx.entity().downgrade();
         Button::new("settings-section-menu")
             .dense()
@@ -401,25 +449,30 @@ impl SettingsView {
             .dropdown_caret(true)
             .dropdown_menu(move |menu, window, cx| {
                 Menu::new()
-                    .rows(SettingsSection::ALL.iter().map(|&section| {
-                        let app = app.clone();
-                        Row::new(section.label())
-                            .checked(section == current)
-                            .on_click(move |_, _, cx| {
-                                let _gone = app.update(cx, |this, cx| {
-                                    this.app.update(cx, |app, cx| {
-                                        app.show_settings_section(section, cx);
-                                    });
-                                });
-                            })
-                    }))
+                    .rows(
+                        SettingsSection::ALL
+                            .iter()
+                            .filter(|&&section| ensemblr || section != SettingsSection::Ensemblr)
+                            .map(|&section| {
+                                let app = app.clone();
+                                Row::new(section.label())
+                                    .checked(section == current)
+                                    .on_click(move |_, _, cx| {
+                                        let _gone = app.update(cx, |this, cx| {
+                                            this.app.update(cx, |app, cx| {
+                                                app.show_settings_section(section, cx);
+                                            });
+                                        });
+                                    })
+                            }),
+                    )
                     .build(menu, window, cx)
             })
     }
 
     /// The nav in the sidebar's place: Back, then each group of sections
     /// under its heading, the current one highlighted.
-    fn nav(current: SettingsSection, cx: &Context<'_, Self>) -> impl IntoElement {
+    fn nav(current: SettingsSection, ensemblr: bool, cx: &Context<'_, Self>) -> impl IntoElement {
         let back = nav::back("settings-back", "Back", cx)
             .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
             .into_any_element();
@@ -429,21 +482,26 @@ impl SettingsView {
                 items.push(nav::gap());
             }
             items.push(nav::heading(*heading, cx));
-            items.extend(sections.iter().map(|&section| {
-                nav::item(
-                    section.id(),
-                    icon(section),
-                    section.label(),
-                    section == current,
-                    true,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.app
-                        .update(cx, |app, cx| app.show_settings_section(section, cx));
-                }))
-                .into_any_element()
-            }));
+            items.extend(
+                sections
+                    .iter()
+                    .filter(|&&section| ensemblr || section != SettingsSection::Ensemblr)
+                    .map(|&section| {
+                        nav::item(
+                            section.id(),
+                            icon(section),
+                            section.label(),
+                            section == current,
+                            true,
+                            cx,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.app
+                                .update(cx, |app, cx| app.show_settings_section(section, cx));
+                        }))
+                        .into_any_element()
+                    }),
+            );
         }
         div()
             .w(px(SIDEBAR_WIDTH))
@@ -487,6 +545,8 @@ fn icon(section: SettingsSection) -> Icon {
         SettingsSection::Storage => Icon::new(IconName::HardDrive),
         SettingsSection::Defaults => Icon::new(IconName::Settings2),
         SettingsSection::Connectors => nav::svg_icon(nav::icons::PLUG),
+        // Ensemblr's own e, as everywhere the Bridge shows (ADR 0186).
+        SettingsSection::Ensemblr => Icon::empty().path(ENSEMBLR_MARK),
         SettingsSection::Skills => Icon::new(IconName::BookOpen),
         SettingsSection::Network => Icon::new(IconName::Globe),
         SettingsSection::Account => Icon::new(IconName::CircleUser),
@@ -500,6 +560,7 @@ const fn page_line(section: SettingsSection) -> Option<&'static str> {
     match section {
         SettingsSection::Defaults => Some(defaults::APPLIES_TO),
         SettingsSection::Connectors => Some(connectors::INTRO),
+        SettingsSection::Ensemblr => Some(INTRO),
         SettingsSection::Skills => Some(skills::INTRO),
         SettingsSection::Network => Some(network::APPLIES_TO),
         SettingsSection::General
@@ -513,7 +574,12 @@ const fn page_line(section: SettingsSection) -> Option<&'static str> {
 
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let current = self.app.read(cx).settings_section();
+        let ensemblr = self.shows_ensemblr(cx);
+        let current = match self.app.read(cx).settings_section() {
+            // Without Ensemblr on this computer the page isn't there.
+            SettingsSection::Ensemblr if !ensemblr => SettingsSection::Connectors,
+            section => section,
+        };
         let pane = self.pane(current, window, cx);
         // In a window too narrow for the nav beside a page, the nav folds
         // into the header's section name.
@@ -526,12 +592,14 @@ impl Render for SettingsView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
             .size_full()
-            .when(!narrow, |row| row.child(Self::nav(current, cx)))
+            .when(!narrow, |row| row.child(Self::nav(current, ensemblr, cx)))
             .child(panel(
                 narrow,
                 v_flex()
                     .size_full()
-                    .when(narrow, |column| column.child(Self::header(current, cx)))
+                    .when(narrow, |column| {
+                        column.child(Self::header(current, ensemblr, cx))
+                    })
                     .child(Self::page(current, pane, short, cx))
                     .into_any_element(),
                 cx,

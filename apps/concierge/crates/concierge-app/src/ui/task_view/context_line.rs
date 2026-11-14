@@ -94,16 +94,6 @@ impl TaskView {
         )
     }
 
-    /// The Task's links to Ensemblr Projects, which its Connectors panel
-    /// picks, for the snapshots.
-    #[cfg(any(test, feature = "ui-snapshots"))]
-    pub(crate) fn ensemblr_links(
-        &self,
-        cx: &gpui::App,
-    ) -> Option<gpui::Entity<crate::state::ensemblr_links::EnsemblrLinksModel>> {
-        self.connector_list.read(cx).links().cloned()
-    }
-
     /// Add Folder and its menu of the two modes, just above the button.
     /// The menu's surface is the composer's, so it opens in a raised
     /// popover frame: over the composer, a bare menu would blend into it.

@@ -622,9 +622,8 @@ pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
         if let Some(model) = settings.read(cx).storage_model().cloned() {
             show_storage(scene, &model, cx);
         }
-        if let Some(model) = settings.read(cx).connectors_model().cloned() {
-            show_connectors(scene, &model, cx);
-        }
+        let connectors = settings.read(cx).connectors_model().clone();
+        show_connectors(scene, &connectors, cx);
         if let Some(model) = network_model {
             model.update(cx, |model, cx| {
                 model.loaded(network(scene), cx);

@@ -177,7 +177,11 @@ pub(super) fn open(tab: ProjectTab, mode: ThemeMode) -> super::surfaces::Opened 
 pub(super) fn render_the_project_screen() {
     let directory = super::directory();
     fs::create_dir_all(&directory).unwrap();
-    for tab in ProjectTab::ALL {
+    // The Ensemblr tab needs Ensemblr to have run; `ensemblr_links` shoots it.
+    for tab in ProjectTab::ALL
+        .into_iter()
+        .filter(|tab| *tab != ProjectTab::Ensemblr)
+    {
         let name = format!("project-{}", tab.label().to_lowercase());
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
             render(tab, mode, &directory.join(format!("{name}-{suffix}.png")));

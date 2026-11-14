@@ -42,6 +42,45 @@ pub(crate) const TRY_AGAIN: &str = "Try again";
 /// What a refused change starts with.
 pub(crate) const REFUSED: &str = "Couldn't change the linked Ensemblr Projects";
 
+/// The field's search, where an Ensemblr Project is found to link.
+pub(crate) const SEARCH: &str = "Link an Ensemblr Project…";
+
+/// What the field says when no unlinked Ensemblr Project matches.
+pub(crate) const NO_MATCH: &str = "No other Ensemblr Project matches.";
+
+/// The most unlinked Ensemblr Projects the field offers before a search
+/// narrows them, so a long list doesn't fill the screen.
+pub(crate) const SUGGESTED: usize = 5;
+
+/// The tip on a linked Project's remove button.
+pub(crate) const UNLINK: &str = "Unlink";
+
+/// The unlinked rows whose name holds `search`, ignoring case, and how
+/// many more match than the field offers: with no search, it offers
+/// [`SUGGESTED`] at most.
+pub(crate) fn suggestions(rows: &[LinkRow], search: &str) -> (Vec<LinkRow>, usize) {
+    let search = search.trim().to_lowercase();
+    let matching: Vec<LinkRow> = rows
+        .iter()
+        .filter(|row| !row.checked && row.project.name.to_lowercase().contains(&search))
+        .cloned()
+        .collect();
+    if !search.is_empty() || matching.len() <= SUGGESTED {
+        return (matching, 0);
+    }
+    let hidden = matching.len() - SUGGESTED;
+    (matching.into_iter().take(SUGGESTED).collect(), hidden)
+}
+
+/// What the field says under the Projects it offers when it leaves
+/// `hidden` out.
+pub(crate) fn more_line(hidden: usize) -> String {
+    match hidden {
+        1 => "1 more. Type to find it.".to_owned(),
+        hidden => format!("{hidden} more. Type to find them."),
+    }
+}
+
 /// One row of the picker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LinkRow {

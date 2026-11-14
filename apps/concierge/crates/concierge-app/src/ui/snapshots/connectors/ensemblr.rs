@@ -1,11 +1,11 @@
-//! The Ensemblr Connector (ADR 0124) at the five sizes, light and dark,
-//! with Linux and Mac chrome:
-//! Settings' row while Ensemblr isn't running, running with the Connector
-//! Off, Allowed with a Bridge Task and its tools showing, Ask first when
-//! Ensemblr didn't answer, with a control file that isn't private, and
-//! with another version of Ensemblr; Settings on a computer that never ran
-//! Ensemblr, with no Ensemblr row; the Bridge Task picker's menu; a Task header's Connectors with Ensemblr
-//! down; and the Bridge Task working, with an agent's message waiting.
+//! The Ensemblr Bridge pane of Settings (ADR 0124, ADR 0186) at the five
+//! sizes, light and dark, with Linux and Mac chrome: while Ensemblr isn't
+//! running, running with the Connector Off, Allowed with a Bridge Task, Ask
+//! first when Ensemblr didn't answer, with a control file that isn't
+//! private, and with another version of Ensemblr; Settings on a computer
+//! that never ran Ensemblr, with no Ensemblr Bridge in its list; the Bridge
+//! Task picker's menu; and the Bridge Task working, with an agent's message
+//! waiting.
 //! Each goes through `ensemblr_ui::snapshots::shoot`: a frozen clock, the
 //! simulated executor, reduced motion, and two fresh renders whose PNG
 //! bytes must be the same.
@@ -30,7 +30,7 @@ use gpui_component::ThemeMode;
 use tokio::runtime::{Builder, Handle};
 
 use super::super::{entry, projects, task, task_id, tasks};
-use super::{report, scoped};
+use super::report;
 use crate::model::connectors::ensemblr::BRIDGE_PICKER_PROBE;
 use crate::model::selection::SettingsSection;
 use crate::model::status::Tray;
@@ -53,15 +53,12 @@ enum Scene {
     NotRunning,
     /// Settings: Ensemblr is running, the Connector still Off.
     RunningOff,
-    /// Settings: Allowed, with a Bridge Task and the tools showing.
+    /// Settings: Allowed, with a Bridge Task.
     Allowed,
     /// Settings: Ask first, and Ensemblr didn't answer.
     AskFirstError,
     /// Settings: Ensemblr's control file isn't private.
     Untrusted,
-    /// The Task header's Connectors, the Task allowing Ensemblr while it
-    /// isn't running.
-    TaskPopover,
     /// The Bridge Task asking before it changes Ensemblr's settings, an
     /// agent's message waiting for it to be free.
     Held,
@@ -69,18 +66,18 @@ enum Scene {
     Picker,
     /// Settings: Ensemblr's control file names another version.
     VersionMismatch,
-    /// Settings on a computer that never ran Ensemblr: no Ensemblr row.
+    /// Settings on a computer that never ran Ensemblr: no Ensemblr Bridge
+    /// section, in the list or among the Connectors.
     NotInstalled,
 }
 
 impl Scene {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 9] = [
         Self::NotRunning,
         Self::RunningOff,
         Self::Allowed,
         Self::AskFirstError,
         Self::Untrusted,
-        Self::TaskPopover,
         Self::Held,
         Self::Picker,
         Self::VersionMismatch,
@@ -94,7 +91,6 @@ impl Scene {
             Self::Allowed => "connectors-ensemblr-allowed",
             Self::AskFirstError => "connectors-ensemblr-ask-first-error",
             Self::Untrusted => "connectors-ensemblr-untrusted",
-            Self::TaskPopover => "connectors-ensemblr-task-popover",
             Self::Held => "connectors-ensemblr-held",
             Self::Picker => "connectors-ensemblr-picker",
             Self::VersionMismatch => "connectors-ensemblr-version-mismatch",
@@ -106,7 +102,7 @@ impl Scene {
     fn settings(self) -> (EnsemblrState, ConnectorSetting, Option<TaskId>) {
         let bridge = Some(task_id(SUPERVISOR));
         match self {
-            Self::NotRunning | Self::TaskPopover | Self::Held => {
+            Self::NotRunning | Self::Held => {
                 (EnsemblrState::NotRunning, ConnectorSetting::Off, None)
             }
             Self::RunningOff => (EnsemblrState::Running, ConnectorSetting::Off, None),
@@ -227,24 +223,6 @@ fn settings_report(scene: Scene) -> ConnectorsReport {
         setting: default,
     });
     report.ensemblr = Some(EnsemblrBridge { state, task });
-    report
-}
-
-/// A Task's report: it allows Ensemblr itself, and Ensemblr isn't running.
-fn task_report() -> ConnectorsReport {
-    let mut report = scoped(&[("plugin:hm:mailspring", ConnectorSetting::Off)], None);
-    let info = ConnectorInfo {
-        effective: ConnectorSetting::Allowed,
-        ..ensemblr_info(&EnsemblrState::NotRunning, ConnectorSetting::Off)
-    };
-    report.connectors.insert(0, info);
-    report.named.insert(
-        0,
-        NamedConnectorSetting {
-            name: ENSEMBLR_CONNECTOR.to_owned(),
-            setting: ConnectorSetting::Allowed,
-        },
-    );
     report
 }
 
@@ -387,10 +365,14 @@ fn main_window(
         app.projects_loaded(projects(), cx);
         app.set_tray(Tray::Shown, cx);
         match scene {
-            Scene::TaskPopover | Scene::Held => app.select(Some(task_id(SUPERVISOR)), cx),
-            _ => {
+            Scene::Held => app.select(Some(task_id(SUPERVISOR)), cx),
+            Scene::NotInstalled => {
                 app.select(Some(task_id(1)), cx);
                 app.show_settings_section(SettingsSection::Connectors, cx);
+            }
+            _ => {
+                app.select(Some(task_id(1)), cx);
+                app.show_settings_section(SettingsSection::Ensemblr, cx);
             }
         }
     });
@@ -402,26 +384,15 @@ fn main_window(
 
 /// Gives `scene`'s view what the daemon would have said.
 fn fill(scene: Scene, main: &Entity<MainWindow>, now: u64, cx: &mut App) {
-    match scene {
-        Scene::TaskPopover => {
-            attach(main, TaskStatus::Idle, now, cx);
-            let view = main.read(cx).task_view().cloned().unwrap();
-            let model = view.read(cx).connectors().clone();
-            model.update(cx, |model, cx| model.loaded_report(task_report(), cx));
-            view.update(cx, |view, cx| view.set_connectors_open(true, cx));
-        }
-        Scene::Held => attach(main, TaskStatus::AwaitingApproval, now, cx),
-        _ => {
-            let settings = main.read(cx).settings_view().cloned().unwrap();
-            let model = settings.read(cx).connectors_model().cloned().unwrap();
-            model.update(cx, |model, cx| {
-                model.loaded_report(settings_report(scene), cx);
-                if scene == Scene::Picker {
-                    model.toggle(ENSEMBLR_CONNECTOR, cx);
-                }
-            });
-        }
+    if scene == Scene::Held {
+        attach(main, TaskStatus::AwaitingApproval, now, cx);
+        return;
     }
+    let settings = main.read(cx).settings_view().cloned().unwrap();
+    let model = settings.read(cx).connectors_model().clone();
+    model.update(cx, |model, cx| {
+        model.loaded_report(settings_report(scene), cx);
+    });
 }
 
 /// Fills the open Bridge Task's view with its history in `status`: asking
@@ -478,7 +449,7 @@ fn directory() -> PathBuf {
     super::super::directory()
 }
 
-/// A view of either kind, so all eight scenes go through one runner.
+/// A view of either kind, so all nine scenes go through one runner.
 struct Shown(AnyView);
 
 impl Render for Shown {
@@ -560,7 +531,7 @@ fn open_picker(cx: &mut HeadlessAppContext, window: AnyWindowHandle) {
     );
 }
 
-/// All eight scenes at five sizes, in two themes and both chromes: 160
+/// All nine scenes at five sizes, in two themes and both chromes: 180
 /// PNGs, each rendered twice from a fresh deterministic GPUI app.
 #[cfg_attr(test, test)]
 #[cfg_attr(
@@ -646,6 +617,6 @@ fn chromes() -> [(&'static str, Chrome); 2] {
 }
 
 #[test]
-fn the_snapshot_matrix_has_all_200_bridge_images() {
-    assert_eq!(Scene::ALL.len() * SIZES.len() * 2 * chromes().len(), 200);
+fn the_snapshot_matrix_has_all_180_bridge_images() {
+    assert_eq!(Scene::ALL.len() * SIZES.len() * 2 * chromes().len(), 180);
 }

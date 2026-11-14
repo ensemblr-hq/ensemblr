@@ -1,16 +1,19 @@
 //! The composer in a window of its own: its hold on the app's dictation,
 //! what it started stops when it closes and only it gets its words, what
-//! another app shares with its Task lands in it as a draft, and which Enter
-//! sends, as the send key says.
+//! another app shares with its Task lands in it as a draft, which Enter
+//! sends, as the send key says, and that the Ensemblr Bridge button shows
+//! only where Ensemblr was run.
 
 use std::path::PathBuf;
 
+use concierge_client::{ConnectorsReport, EnsemblrBridge, EnsemblrProjectInfo, EnsemblrState};
 use concierge_core::{Share, TaskId};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualContext as _, VisualTestContext};
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
 use super::Composer;
+use super::bridge::BridgeButton;
 use crate::model::shortcuts::SendKey;
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, NOT_CONNECTED};
@@ -37,7 +40,7 @@ fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Entity<DictationModel>, Te
 fn composer(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<Composer> {
     let id = TASK.parse::<TaskId>().unwrap();
     let task = cx.new(|cx| TaskModel::new(id, app.clone(), cx));
-    cx.new_window_entity(|window, cx| Composer::new(task, window, cx))
+    cx.new_window_entity(|window, cx| Composer::of_task(task, window, cx))
 }
 
 /// What the composer's text field holds.
@@ -67,6 +70,67 @@ fn closing_a_composer_stops_the_microphone_it_was_starting(cx: &mut TestAppConte
         assert!(matches!(dictation.phase(), Phase::Idle));
         assert!(!dictation.is_owned_by(owner));
     });
+}
+
+#[gpui::test]
+fn the_ensemblr_bridge_button_shows_only_where_ensemblr_was_run(cx: &mut TestAppContext) {
+    let (app, _dictation, _models, _runtime) = app(cx);
+    let cx = cx.add_empty_window();
+    let composer = composer(&app, cx);
+    let shown_in = |state: EnsemblrState, cx: &mut VisualTestContext| {
+        let bridge = composer.read_with(cx, |composer, _| composer.bridge().clone());
+        let defaults = bridge.read_with(cx, |bridge, cx| bridge.links().read(cx).bridge().clone());
+        defaults.update(cx, |model, cx| {
+            model.loaded_report(
+                ConnectorsReport {
+                    connectors: Vec::new(),
+                    named: Vec::new(),
+                    others: None,
+                    ensemblr: Some(EnsemblrBridge { state, task: None }),
+                },
+                cx,
+            );
+        });
+        bridge.read_with(cx, BridgeButton::is_shown)
+    };
+
+    // Before the daemon says, nothing shows either.
+    assert!(!composer.read_with(cx, |composer, cx| composer.bridge().read(cx).is_shown(cx)));
+    assert!(!shown_in(EnsemblrState::NotInstalled, cx));
+    assert!(shown_in(EnsemblrState::NotRunning, cx));
+    assert!(shown_in(EnsemblrState::Running, cx));
+}
+
+#[gpui::test]
+fn the_bridge_menu_searches_only_while_there_is_a_project_to_link(cx: &mut TestAppContext) {
+    let (app, _dictation, _models, _runtime) = app(cx);
+    let cx = cx.add_empty_window();
+    let composer = composer(&app, cx);
+    let bridge = composer.read_with(cx, |composer, _| composer.bridge().clone());
+    let links = bridge.read_with(cx, |bridge, _| bridge.links().clone());
+    let defaults = links.read_with(cx, |links, _| links.bridge().clone());
+    let report = |state| ConnectorsReport {
+        connectors: Vec::new(),
+        named: Vec::new(),
+        others: None,
+        ensemblr: Some(EnsemblrBridge { state, task: None }),
+    };
+
+    // Stopped, the menu draws no search, so the keyboard stays with it.
+    defaults.update(cx, |model, cx| {
+        model.loaded_report(report(EnsemblrState::NotRunning), cx);
+    });
+    assert!(!bridge.read_with(cx, BridgeButton::has_search));
+
+    defaults.update(cx, |model, cx| {
+        model.loaded_report(report(EnsemblrState::Running), cx);
+    });
+    let website = EnsemblrProjectInfo {
+        id: "0190f0e2-6c1e-7b1a-9f00-00000000e001".to_owned(),
+        name: "Website".to_owned(),
+    };
+    links.update(cx, |links, cx| links.listed_loaded(vec![website], cx));
+    assert!(bridge.read_with(cx, BridgeButton::has_search));
 }
 
 #[gpui::test]
@@ -101,7 +165,7 @@ fn shown_composer<'a>(
     let id = TASK.parse::<TaskId>().unwrap();
     let task = cx.new(|cx| TaskModel::new(id, app.clone(), cx));
     let shown = task.clone();
-    let (composer, cx) = cx.add_window_view(|window, cx| Composer::new(shown, window, cx));
+    let (composer, cx) = cx.add_window_view(|window, cx| Composer::of_task(shown, window, cx));
     composer.update_in(cx, |composer, window, cx| {
         composer.type_text("Book the train", window, cx);
         composer.focus(window, cx);

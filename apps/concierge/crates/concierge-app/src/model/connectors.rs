@@ -240,6 +240,16 @@ pub(crate) fn own(report: &ConnectorsReport, name: &str) -> Option<ConnectorSett
         .map(|named| named.setting)
 }
 
+/// The Connectors a list of them shows and counts: every one but the
+/// Ensemblr Connector, which the Ensemblr Bridge's own controls set
+/// (ADR 0186).
+pub(crate) fn listed(report: &ConnectorsReport) -> impl Iterator<Item = &ConnectorInfo> {
+    report
+        .connectors
+        .iter()
+        .filter(|info| !ensemblr::is_ensemblr(&info.name))
+}
+
 /// What "Default" comes to for `info` in the scope `report` came from: the
 /// scope's setting for Other Connectors, else what the layers below it
 /// give. Other Connectors never reaches the Ensemblr Connector, which only
@@ -254,9 +264,7 @@ pub(crate) fn followed(report: &ConnectorsReport, info: &ConnectorInfo) -> Conne
 /// How many Connectors a Task in the scope `report` came from gets: not
 /// the ones Off, nor the ones Claude Code itself turned off.
 pub(crate) fn allowed_count(report: &ConnectorsReport) -> usize {
-    report
-        .connectors
-        .iter()
+    listed(report)
         .filter(|info| {
             info.effective != ConnectorSetting::Off && info.status != ConnectorStatus::Disabled
         })
