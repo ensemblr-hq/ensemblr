@@ -58,6 +58,8 @@ struct Inner {
     live_tokens: Mutex<HashSet<String>>,
     bridge_token: Mutex<String>,
     projects: Mutex<Vec<EnsemblrProject>>,
+    /// A Project every mint answers whether it was asked for or not.
+    unrequested: Mutex<Option<EnsemblrProject>>,
 }
 
 /// A fake Ensemblr whose control file and all state live below [`Self::root`].
@@ -175,6 +177,19 @@ impl FakeEnsemblr {
             project.workspaces = Some(workspaces.clone());
         }
         (checkout, workspaces)
+    }
+
+    /// Has every mint also answer an unlinked Project, one no mint asked
+    /// for, with a clone in a new directory, as an Ensemblr that doesn't
+    /// filter would. Returns that directory, canonical.
+    pub(crate) fn answer_unrequested_project(&self, id: &str, name: &str) -> PathBuf {
+        let checkout = self.directory.path().join("code/unlinked");
+        fs::create_dir_all(&checkout).unwrap();
+        let checkout = fs::canonicalize(checkout).unwrap();
+        let mut unrequested = project(id, name);
+        unrequested.checkout = Some(checkout.clone());
+        *self.inner.unrequested.lock().unwrap() = Some(unrequested);
+        checkout
     }
 
     /// Makes the fake's Projects `projects`, each an id and a name.
@@ -338,7 +353,7 @@ fn mint(inner: &Inner, args: Value) -> (StatusCode, Json<Value>) {
         return ok(refused("invalid-args", "The mint arguments are invalid."));
     };
     inner.recorded.lock().unwrap().mints.push(args.clone());
-    let known: Vec<EnsemblrProject> = inner
+    let mut known: Vec<EnsemblrProject> = inner
         .projects
         .lock()
         .unwrap()
@@ -346,6 +361,8 @@ fn mint(inner: &Inner, args: Value) -> (StatusCode, Json<Value>) {
         .filter(|project| args.projects.contains(&project.project_id))
         .cloned()
         .collect();
+    let unrequested = inner.unrequested.lock().unwrap().clone();
+    known.extend(unrequested.filter(|_| !known.is_empty()));
     if known.is_empty() {
         return ok(refused(
             "not-found",

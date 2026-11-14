@@ -72,7 +72,7 @@ async fn directory(
             path.display()
         ));
     }
-    Ok(Some(path.to_owned()))
+    Ok(Some(resolved))
 }
 
 #[cfg(test)]
@@ -99,9 +99,10 @@ mod tests {
     #[tokio::test]
     async fn only_existing_absolute_directories_are_read() {
         let top = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(top.path()).unwrap();
         let home = top.path().join("home");
-        let checkout = top.path().join("repos/api");
-        let workspaces = top.path().join("workspaces/api");
+        let checkout = base.join("repos/api");
+        let workspaces = base.join("workspaces/api");
         std::fs::create_dir_all(&home).unwrap();
         std::fs::create_dir_all(&checkout).unwrap();
         let file = top.path().join("file");
@@ -120,6 +121,25 @@ mod tests {
         let read = readable(&projects, &home).await.unwrap();
         assert_eq!(directories(&read), [checkout, workspaces]);
         assert_eq!(readable(&[], Path::new("/")).await, Ok(Vec::new()));
+    }
+
+    #[tokio::test]
+    async fn a_linked_path_is_read_where_it_resolves_to() {
+        let top = tempfile::tempdir().unwrap();
+        let home = top.path().join("home");
+        let real = top.path().join("real");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(real.join("code")).unwrap();
+        let link = top.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let through = link.join("../real/code");
+
+        let found = readable(&[linked("api", Some(through), Some(link))], &home)
+            .await
+            .unwrap();
+
+        let resolved = std::fs::canonicalize(&real).unwrap();
+        assert_eq!(directories(&found), [resolved.join("code"), resolved]);
     }
 
     #[tokio::test]
