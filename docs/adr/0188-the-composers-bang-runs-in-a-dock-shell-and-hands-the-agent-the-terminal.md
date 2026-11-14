@@ -26,6 +26,7 @@ Claude Code's own `!` runs the command outside any terminal and pastes its outpu
 - A message that starts with `!` by accident runs as a command. The cue under the field is what warns the user before Send.
 - Each `!` opens a new Dock Shell, which stays after its command ends, as one the user opened would. Closing them is the user's.
 - Typing at a shell that hasn't drawn its prompt yet can show the line twice, once echoed by the terminal and once by the shell's line editor. It runs once.
+- The daemon types the command into the new shell as soon as the shell starts, before its rc files finish. An rc file that reads stdin, such as one that prompts, can take the line instead of the shell's prompt, and then the command doesn't run as typed.
 - The line is typed, not passed to `sh -c`, so it runs in the user's login shell with their aliases and environment, and the user can stop it, run it again or keep working in that shell.
 - The message is sent even when the user switches tabs while the terminal starts, and a refused start puts the command back as the tab's draft.
 - The daemon flushes the Workspace's detail before the focus, so an app never opens the Dock on a terminal it hasn't heard of and starts a Shell of its own for the empty tab.
