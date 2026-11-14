@@ -40,6 +40,9 @@ pub(crate) struct EnsemblrRoot<'a> {
     /// on, its Project's first: their agents are in its reach. None
     /// without the Connector or without links.
     pub(crate) linked: &'a [&'a EnsemblrProject],
+    /// Where the Task reads the linked Projects: each one's clone and its
+    /// Workspaces' directory that it reaches (ADR 0187).
+    pub(crate) reads: &'a [ensemblr_bridge::ops::EnsemblrProject],
 }
 
 /// A Project's Memory, as a Task is told of it.
@@ -237,12 +240,38 @@ fn ensemblr_root(root: EnsemblrRoot<'_>) -> String {
         .iter()
         .map(|project| quoted(project.name()))
         .collect();
-    format!(
+    let linked = format!(
         "{read_only} Your linked Ensemblr Projects: {}. In them you can create Workspaces and \
          start and steer their orchestrators with Ensemblr's tools, and every change to their \
          files goes through an Ensemblr agent.",
         names.join(", ")
+    );
+    let reads: Vec<String> = root.reads.iter().filter_map(where_read).collect();
+    if reads.is_empty() {
+        return linked;
+    }
+    format!(
+        "{linked} Read their files with your own tools, and never write them: {}.",
+        reads.join("; ")
     )
+}
+
+/// Where the Task reads the linked `project`, or `None` where nowhere.
+fn where_read(project: &ensemblr_bridge::ops::EnsemblrProject) -> Option<String> {
+    let name = quoted(&project.name);
+    let shown = |path: &PathBuf| quoted(&path.display().to_string());
+    match (&project.checkout, &project.workspaces) {
+        (Some(checkout), Some(workspaces)) => Some(format!(
+            "{name} is cloned at {} and its Workspaces are in {}",
+            shown(checkout),
+            shown(workspaces)
+        )),
+        (Some(checkout), None) => Some(format!("{name} is cloned at {}", shown(checkout))),
+        (None, Some(workspaces)) => {
+            Some(format!("{name}'s Workspaces are in {}", shown(workspaces)))
+        }
+        (None, None) => None,
+    }
 }
 
 /// What `level` lets the Task reach.
