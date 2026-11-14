@@ -137,3 +137,50 @@ The AppImage also runs the daemon and the terminal client: `Concierge-<version>-
 - **Claude Code.** `claude` on your login shell's `PATH`, logged in with `claude /login`.
 
 Follow the daemon with `journalctl --user -u concierge-daemon -f`.
+
+## Ensemblr on a server with no display
+
+Ensemblr's app can use an Environment on another Machine over SSH. That Machine needs only the daemon and the CLI, so the flake has a package without the app and its graphics libraries: `ensemblr-headless`.
+
+### With home-manager
+
+Set the module's `headless` option:
+
+```nix
+programs.ensemblr = {
+  enable = true;
+  headless = true;
+};
+```
+
+The package becomes `ensemblr-headless`, the module starts no `ensemblr-ui` service, and `ui.autostart` defaults to off. Turning it on with `headless` set fails the evaluation.
+
+Without `nix`, or without home-manager, `nix profile install github:ensemblr-hq/ensemblr-next#ensemblr-headless` installs the same two programs.
+
+### Keep the daemon running after you log out
+
+The daemon runs as a systemd user service, which stops when your last login ends. Turn on lingering once:
+
+```sh
+loginctl enable-linger "$USER"
+```
+
+On NixOS, set `users.users.<name>.linger = true` instead.
+
+`ensemblr daemon pipe`, the command the app runs over SSH, starts that user service when it is installed, so the daemon outlives the SSH session.
+
+### Secrets without a keyring
+
+A server usually has no Secret Service. Until you accept a weaker store, the daemon refuses to keep a secret. Run this once on the server:
+
+```sh
+ensemblr secrets use-file-store
+```
+
+It keeps secrets in a file in the daemon's data folder, readable only by your user and not encrypted by a login. Pass `--yes` to skip the question in a script.
+
+### Check from the app's side
+
+The app logs in with the `ssh` on its own Machine and your `~/.ssh/config`, then runs `ensemblr daemon pipe` as your login shell sees it. If `ensemblr` isn't on that shell's `PATH`, the app says so. Set the remote command for the Environment to a full path in that case.
+
+If the daemon doesn't answer, `ensemblr --socket <path> daemon logs` prints its last log lines through a socket you forwarded yourself.

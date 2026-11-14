@@ -58,6 +58,12 @@ let
     daemon.environment.ENSEMBLR_BUILD_CHANNEL = "dev";
   };
 
+  headless = evaluate { headless = true; };
+  headlessWithApp = evaluate {
+    headless = true;
+    ui.autostart = true;
+  };
+
   daemonOf = config: config.systemd.user.services.ensemblr-daemon;
   ui = plain.systemd.user.services.ensemblr-ui;
 
@@ -90,6 +96,14 @@ let
     "a switch leaves a running app alone" = ui.Unit.X-SwitchMethod == "keep-old";
     "the app can be left out of login" =
       custom.systemd.user.services.ensemblr-ui.Install.WantedBy == [ ];
+    "headless installs the daemon and CLI package" =
+      map (installed: installed.pname) headless.home.packages == [ "ensemblr-headless" ];
+    "headless has no app service" = !(headless.systemd.user.services ? ensemblr-ui);
+    "headless still runs the daemon" = headless.systemd.user.services ? ensemblr-daemon;
+    "headless holds with the app off" = lib.all (assertion: assertion.assertion) headless.assertions;
+    "headless refuses an app at login" = lib.any (
+      assertion: !assertion.assertion
+    ) headlessWithApp.assertions;
     "compiled ownership cannot be overridden" = lib.any (
       assertion: !assertion.assertion
     ) ownershipOverride.assertions;

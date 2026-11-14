@@ -136,6 +136,11 @@ pub(crate) struct Target {
 }
 
 impl Target {
+    /// Whether `--socket` named the daemon.
+    pub(crate) const fn has_socket(&self) -> bool {
+        self.socket.is_some()
+    }
+
     /// The socket to connect to.
     pub(crate) fn socket(&self) -> Result<PathBuf, CliError> {
         match &self.socket {
@@ -280,7 +285,8 @@ async fn daemon_command(target: &Target, command: DaemonCommand) -> Result<ExitC
     match command {
         DaemonCommand::Start => daemon::start(target).await?,
         DaemonCommand::Stop => daemon::stop(target).await?,
-        DaemonCommand::Logs { follow } => return daemon::logs(follow),
+        DaemonCommand::Logs { follow } => return daemon::logs(target, follow).await,
+        DaemonCommand::Pipe => return daemon::pipe().await,
     }
     Ok(ExitCode::SUCCESS)
 }

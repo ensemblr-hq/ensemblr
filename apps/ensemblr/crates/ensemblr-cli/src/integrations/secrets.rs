@@ -42,6 +42,14 @@ pub(crate) enum SecretsCommand {
         #[command(flatten)]
         scope: ScopeArgs,
     },
+    /// Keep secrets in a file in the data folder, because this Machine has
+    /// no keyring: a server with no desktop session, say. The file is
+    /// readable only by this user but isn't encrypted by a login.
+    UseFileStore {
+        /// Accept without asking.
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 /// Which scope: the app's when neither is named.
@@ -89,7 +97,35 @@ pub(super) async fn run(client: &Client, command: SecretsCommand) -> Result<(), 
             let rows = client.delete_secret_row(scope, name).await?;
             out(&table(&rows))
         }
+        SecretsCommand::UseFileStore { yes } => {
+            eprintln!(
+                "This keeps every secret this daemon stores (sign-ins, Secret rows) in a file \
+                 in its data folder instead of a keyring. Anyone who can read your files can \
+                 read them."
+            );
+            if !yes && !confirmed()? {
+                return Err(CliError::Usage(
+                    "not accepted: pass --yes to accept".to_owned(),
+                ));
+            }
+            client.accept_weak_secret_store().await?;
+            out("Secrets now go to the file store.\n")
+        }
     }
+}
+
+/// Asks on a terminal whether to go on; anything but `y` is no.
+fn confirmed() -> Result<bool, CliError> {
+    if !std::io::stdin().is_terminal() {
+        return Ok(false);
+    }
+    eprint!("Use the file store? [y/N] ");
+    std::io::stderr().flush().map_err(stdin_failed)?;
+    let mut answer = String::new();
+    std::io::stdin()
+        .read_line(&mut answer)
+        .map_err(stdin_failed)?;
+    Ok(answer.trim().eq_ignore_ascii_case("y"))
 }
 
 /// A secret from stdin, less one line ending; `what` names it in the

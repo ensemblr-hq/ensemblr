@@ -20,11 +20,13 @@ rustix = { workspace = true, features = ["termios"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt", "time"] }
+tokio = { workspace = true, features = ["io-std", "io-util", "net", "rt", "time"] }
 
 [dev-dependencies]
 # The daemon in the tests' own process, as `concierge`'s tests have it.
 ensemblr-daemon.workspace = true
+# The fake daemon of the version-mismatch tests speaks the handshake.
+ensemblr-protocol.workspace = true
 portable-pty.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "process", "rt-multi-thread"] }

@@ -83,7 +83,7 @@ impl Env {
             home: lookup("HOME"),
             xdg_config_home: lookup("XDG_CONFIG_HOME"),
             xdg_data_home: lookup("XDG_DATA_HOME"),
-            xdg_runtime_dir: lookup("XDG_RUNTIME_DIR"),
+            xdg_runtime_dir: lookup("XDG_RUNTIME_DIR").or_else(runtime_dir_fallback),
             dirs: lookup(environment.dirs),
             root: lookup(environment.root),
             config_dir: lookup(environment.config_dir),
@@ -91,6 +91,24 @@ impl Env {
             socket: lookup(environment.socket),
         }
     }
+}
+
+/// `/run/user/<uid>` when `XDG_RUNTIME_DIR` is unset, as in an `ssh`
+/// session without PAM, and that folder is there and this user's. Linux
+/// only: the one place this crate looks at the file system, so that
+/// `ensemblr daemon pipe` finds the daemon's socket over `ssh` (ADR 0193).
+#[cfg(target_os = "linux")]
+fn runtime_dir_fallback() -> Option<OsString> {
+    use std::os::unix::fs::MetadataExt as _;
+    let uid = std::fs::metadata("/proc/self").ok()?.uid();
+    let dir = PathBuf::from(format!("/run/user/{uid}"));
+    let meta = std::fs::metadata(&dir).ok()?;
+    (meta.is_dir() && meta.uid() == uid).then(|| dir.into_os_string())
+}
+
+#[cfg(not(target_os = "linux"))]
+const fn runtime_dir_fallback() -> Option<OsString> {
+    None
 }
 
 /// Where everything is. Every path is absolute.
@@ -578,10 +596,14 @@ mod tests {
 
     #[test]
     fn the_linux_socket_needs_a_runtime_directory() {
-        let vars = [("HOME", "/h")];
+        // Built by hand: `Env::from_vars` falls back to `/run/user/<uid>`.
+        let env = Env {
+            home: Some("/h".into()),
+            ..Env::default()
+        };
 
         assert_eq!(
-            resolve(&env(&vars), Platform::Linux, Channel::Dev),
+            resolve(&env, Platform::Linux, Channel::Dev),
             Err(PlacesError::Unset {
                 variable: "XDG_RUNTIME_DIR"
             })

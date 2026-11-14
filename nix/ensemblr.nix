@@ -1,5 +1,10 @@
 # Ensemblr for Linux: the release-channel daemon, CLI and GPUI app, with the
 # daemon's systemd user unit, desktop entry and icon sizes.
+#
+# `headless = true` is the package for a server with no display (ADR 0193):
+# the daemon and the CLI and its systemd user unit, with no GPUI app, no GPUI
+# libraries, no desktop entry and no icons. Dictation's PipeWire and
+# whisper.cpp stay: they are the daemon's.
 {
   lib,
   stdenv,
@@ -18,14 +23,15 @@
   wayland,
   gitCommit ? null,
   buildDate ? null,
+  headless ? false,
 }:
 
 let
   cargoPackages = [
     "ensemblr-daemon"
     "ensemblr-cli"
-    "ensemblr-app"
-  ];
+  ]
+  ++ lib.optional (!headless) "ensemblr-app";
   programs = [
     "ensemblr-daemon"
     "ensemblr"
@@ -48,7 +54,7 @@ let
   ) ../apps/concierge/crates;
 in
 rustPlatform.buildRustPackage {
-  pname = "ensemblr";
+  pname = if headless then "ensemblr-headless" else "ensemblr";
   version = (lib.importTOML ../Cargo.toml).workspace.package.version;
 
   src = lib.fileset.toSource {
@@ -109,7 +115,9 @@ rustPlatform.buildRustPackage {
 
   nativeBuildInputs = [
     pkg-config
-    desktop-file-utils
+  ]
+  ++ lib.optional (!headless) desktop-file-utils
+  ++ [
     # Dictation's PipeWire and whisper.cpp bindings (ADR 0027).
     rustPlatform.bindgenHook
     # whisper-rs-sys builds whisper.cpp with CMake from its build script.
@@ -126,7 +134,7 @@ rustPlatform.buildRustPackage {
     # Dictation's microphone, in the daemon and the app.
     pipewire
   ]
-  ++ gpuiRuntimeLibraries;
+  ++ lib.optionals (!headless) gpuiRuntimeLibraries;
 
   postInstall = ''
     install -Dm644 apps/ensemblr/crates/ensemblr-daemon/systemd/ensemblr-daemon.service \
@@ -147,7 +155,7 @@ rustPlatform.buildRustPackage {
     done
   '';
 
-  postFixup = ''
+  postFixup = lib.optionalString (!headless) ''
     patchelf --add-rpath ${lib.makeLibraryPath gpuiRuntimeLibraries} \
       $out/bin/ensemblr-app
   '';
@@ -164,13 +172,26 @@ rustPlatform.buildRustPackage {
         *) echo "$program did not report Release channel and Nix ownership: $version" >&2; exit 1 ;;
       esac
     done
-    test -x $out/bin/ensemblr-app
-    desktop-file-validate $out/share/applications/${appId}.desktop
-    grep -qx "Exec=$out/bin/ensemblr-app" \
-      $out/share/applications/${appId}.desktop
     grep -qx "ExecStart=$out/bin/ensemblr-daemon" \
       $out/lib/systemd/user/ensemblr-daemon.service
-    test ! -e $out/share/applications/ensemblr.desktop
+  ''
+  + (
+    if headless then
+      ''
+        test ! -e $out/bin/ensemblr-app
+        test ! -e $out/share/applications
+        test ! -e $out/share/icons
+      ''
+    else
+      ''
+        test -x $out/bin/ensemblr-app
+        desktop-file-validate $out/share/applications/${appId}.desktop
+        grep -qx "Exec=$out/bin/ensemblr-app" \
+          $out/share/applications/${appId}.desktop
+        test ! -e $out/share/applications/ensemblr.desktop
+      ''
+  )
+  + ''
 
     # Only manifests and the empty Cargo target stubs made in postPatch may
     # exist on Concierge's private side of this public build.
@@ -186,7 +207,7 @@ rustPlatform.buildRustPackage {
     homepage = "https://github.com/ensemblr-hq/ensemblr-next";
     license = lib.licenses.asl20;
     platforms = lib.platforms.linux;
-    mainProgram = "ensemblr-app";
+    mainProgram = if headless then "ensemblr" else "ensemblr-app";
     # Ensemblr 0.2 keeps `bin/ensemblr` while both packages are installed.
     # Its priority 5 binary wins the temporary collision during cutover.
     priority = 6;

@@ -57,6 +57,8 @@ signoff: require-pushed
     set -euo pipefail
     sha=$(git rev-parse HEAD)
     export CONCIERGE_REQUIRE_SANDBOX=1
+    # `ensemblr daemon pipe`'s tests need a real `sshd`, not a skip.
+    export ENSEMBLR_REQUIRE_SSHD=1
     export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-{{ justfile_directory() }}/target}
     scripts/at-commit.sh "$sha" just check
     gh api --method POST "repos/{owner}/{repo}/statuses/$sha" --silent \
@@ -519,7 +521,7 @@ server-test:
 # --- Remote Mac (from Linux) ------------------------------------------------
 
 # CONCIERGE_MAC_HOST picks the Mac; it needs Nix and Xcode. A
-# CONCIERGE_REQUIRE_SANDBOX set here goes with it.
+# CONCIERGE_REQUIRE_SANDBOX and ENSEMBLR_REQUIRE_SSHD set here go with it.
 # Copy this checkout to a Mac and run `just check` there.
 [linux]
 mac-check: (mac-check-tree "." mac_dir)
@@ -530,7 +532,7 @@ mac-check: (mac-check-tree "." mac_dir)
 [private]
 mac-check-tree src dir:
     rsync -a --delete --filter=':- .gitignore' --exclude=.git {{ src }}/ {{ mac_host }}:{{ dir }}/
-    ssh {{ mac_host }} "bash -lc 'cd {{ dir }} && (test -d .git || git init -q) && git add -A && ${CONCIERGE_REQUIRE_SANDBOX:+CONCIERGE_REQUIRE_SANDBOX=1} /nix/var/nix/profiles/default/bin/nix develop -c just check'"
+    ssh {{ mac_host }} "bash -lc 'cd {{ dir }} && (test -d .git || git init -q) && git add -A && ${CONCIERGE_REQUIRE_SANDBOX:+CONCIERGE_REQUIRE_SANDBOX=1} ${ENSEMBLR_REQUIRE_SSHD:+ENSEMBLR_REQUIRE_SSHD=1} /nix/var/nix/profiles/default/bin/nix develop -c just check'"
 
 # `just signoff` for the Mac, from here: the Mac checks a detached worktree
 # of a clean, pushed HEAD, in a folder of that commit's own, so neither this
@@ -546,7 +548,7 @@ mac-signoff: require-pushed
     dir=/tmp/concierge-signoff-$sha
     # The copy and its target dir take many GB; drop them, pass or fail.
     trap 'ssh {{ mac_host }} "rm -rf $dir" || echo "mac-signoff: could not remove {{ mac_host }}:$dir" >&2' EXIT
-    CONCIERGE_REQUIRE_SANDBOX=1 scripts/at-commit.sh "$sha" \
+    CONCIERGE_REQUIRE_SANDBOX=1 ENSEMBLR_REQUIRE_SSHD=1 scripts/at-commit.sh "$sha" \
         just mac-check-tree . "$dir"
     gh api --method POST "repos/{owner}/{repo}/statuses/$sha" --silent \
         -f state=success -f context="just check (macOS)" \

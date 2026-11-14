@@ -78,13 +78,23 @@
               gitCommit = self.shortRev or self.dirtyShortRev or "unknown";
               buildDate = buildDate self;
             };
+            # The daemon and the CLI for a server with no display (ADR 0193).
+            ensemblr-headless = pkgs.callPackage ./nix/ensemblr.nix {
+              inherit rustPlatform;
+              headless = true;
+              gitCommit = self.shortRev or self.dirtyShortRev or "unknown";
+              buildDate = buildDate self;
+            };
             conciergeSlice = pkgs.callPackage ./nix/slice.nix { inherit concierge; };
+            # The daemon and CLI slices come from the headless build, so they
+            # don't pull GPUI; the app's own slice comes from the full one.
             ensemblrSlice = pkgs.callPackage ./nix/slice.nix { concierge = ensemblr; };
+            ensemblrHeadlessSlice = pkgs.callPackage ./nix/slice.nix { concierge = ensemblr-headless; };
             appId = "dev.soldunov.concierge";
             ensemblrAppId = "dev.soldunov.ensemblr";
           in
           {
-            inherit concierge ensemblr;
+            inherit concierge ensemblr ensemblr-headless;
             default = concierge;
             # The Sync server (phase 18), apart from the app's package and
             # its slices.
@@ -120,14 +130,14 @@
                 "share/concierge/nautilus/Send to Concierge"
               ];
             };
-            ensemblr-daemon = ensemblrSlice "ensemblr-daemon" {
+            ensemblr-daemon = ensemblrHeadlessSlice "ensemblr-daemon" {
               mainProgram = "ensemblr-daemon";
               paths = [
                 "bin/ensemblr-daemon"
                 "lib/systemd/user/ensemblr-daemon.service"
               ];
             };
-            ensemblr-cli = ensemblrSlice "ensemblr-cli" {
+            ensemblr-cli = ensemblrHeadlessSlice "ensemblr-cli" {
               mainProgram = "ensemblr";
               paths = [ "bin/ensemblr" ];
             };

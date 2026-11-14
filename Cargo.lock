@@ -2453,6 +2453,7 @@ dependencies = [
  "ensemblr-client",
  "ensemblr-core",
  "ensemblr-daemon",
+ "ensemblr-protocol",
  "portable-pty",
  "rustix",
  "serde",
@@ -6914,6 +6915,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases 0.1.1",
  "libc",
+ "memoffset",
 ]
 
 [[package]]
