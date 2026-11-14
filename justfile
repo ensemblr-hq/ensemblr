@@ -455,17 +455,6 @@ bench *args:
 bench-soak *args:
     just bench --soak "$@"
 
-# The phase-16 release/claim budget through two real daemon processes and one
-# real Sync server on loopback. It does not need the GPUI app.
-# Move a Workspace with 1,000 changed files; fails over 10 seconds.
-[linux]
-[positional-arguments]
-bench-sync-move *args:
-    cargo build --release --locked -p ensemblr-daemon -p ensemblr-bench --bins
-    target/release/ensemblr-bench sync-move \
-        --daemon "{{ justfile_directory() }}/target/release/ensemblr-daemon" \
-        --scripts "{{ justfile_directory() }}/apps/ensemblr/bench/scripts" "$@"
-
 # perf records the daemon for 20 s of the load, cargo-flamegraph draws it; the
 # build is release with line tables (`[profile.profiling]`). Needs a quiet
 # machine, so `check` and CI never run it.

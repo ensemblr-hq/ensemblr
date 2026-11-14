@@ -19,7 +19,7 @@ pub(crate) fn push(window: AnyWindowHandle, note: impl Into<Notification>, cx: &
 /// Puts `text` on the clipboard and says so: every Copy action's feedback.
 pub(crate) fn copy(window: AnyWindowHandle, text: String, cx: &mut App) {
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
-    info(window, crate::strings::sync::COPIED, cx);
+    info(window, crate::strings::shell::COPIED, cx);
 }
 
 /// `text` as information.

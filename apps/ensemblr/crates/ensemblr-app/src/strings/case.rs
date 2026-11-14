@@ -70,7 +70,6 @@ fn menu_labels() -> Vec<&'static str> {
             super::commands::MOVE_TO,
             super::commands::COPY_SUBMENU,
             super::commands::REPOSITORY_SUBMENU,
-            super::commands::SYNC_SUBMENU,
             super::commands::UNDO,
             super::commands::REDO,
             super::commands::CUT,

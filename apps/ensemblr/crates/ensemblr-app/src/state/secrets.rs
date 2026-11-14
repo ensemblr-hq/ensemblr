@@ -14,7 +14,7 @@ use gpui::{Context, Entity, SharedString};
 
 use crate::model::secrets::RowScope;
 use crate::state::app::AppState;
-use crate::state::sync::{ask, said};
+use crate::state::ask::{ask, said};
 
 /// Snapshot-only answers, so scenes never start a daemon or touch a keyring.
 #[cfg(any(test, feature = "ui-snapshots"))]

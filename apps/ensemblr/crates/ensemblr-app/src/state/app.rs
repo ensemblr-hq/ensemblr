@@ -124,8 +124,6 @@ pub(crate) struct AppState {
     chat: ChatTabs,
     /// The dock of the Workspace on screen (phase 9, `app/dock.rs`).
     dock: Option<crate::model::dock::DockFacts>,
-    /// The sync overview (phase 16, `model::sync`), which C's feed keeps.
-    sync: crate::model::sync::SyncModel,
     /// Linear's accounts, rows and detail (phase 14).
     pub(super) linear: LinearModel,
     /// What the Secrets of each Workspace's last launch went wrong with,
@@ -223,16 +221,6 @@ impl AppState {
     /// Every summary.
     pub(crate) const fn store(&self) -> &Store {
         &self.store
-    }
-
-    /// The sync overview (phase 16).
-    pub(crate) const fn sync(&self) -> &crate::model::sync::SyncModel {
-        &self.sync
-    }
-
-    /// The sync overview, for C's feed to change.
-    pub(crate) const fn sync_mut(&mut self) -> &mut crate::model::sync::SyncModel {
-        &mut self.sync
     }
 
     /// What the centre shows.

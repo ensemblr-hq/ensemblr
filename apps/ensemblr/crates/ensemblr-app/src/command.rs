@@ -12,7 +12,7 @@
 //! - A later phase's commands keep a table of their own, registered in
 //!   `TABLES` after phase 7's [`COMMANDS`] and read through [`all`]
 //!   (phase 9's `terminals`, phase 10's `review`, phase 15's `settings`,
-//!   phase 8's `chat`, phase 11's `agent`, phase 16's `sync`).
+//!   phase 8's `chat`, phase 11's `agent`).
 //! - A command gets a chord in a menu only when that chord means one
 //!   thing app-wide ([`Keys::Global`]): AppKit claims a menu item's key
 //!   equivalent before the view sees the key (Ensemblr 0.2 ADR 0046). A
@@ -33,7 +33,6 @@ pub(crate) mod menus;
 pub(crate) mod review;
 pub(crate) mod settings;
 mod shell;
-pub(crate) mod sync;
 pub(crate) mod terminals;
 
 use std::collections::BTreeMap;
@@ -44,7 +43,6 @@ use gpui::{Action, App, actions};
 use crate::model::agent::AgentCtx;
 use crate::model::chat::ChatCtx;
 use crate::model::integrations::IntegrationsCtx;
-use crate::model::sync::SyncCtx;
 use crate::model::work_state::Busy;
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
@@ -235,9 +233,6 @@ pub(crate) enum CommandId {
     /// Phase 11's: Plan Mode, AFK, the plan's review, checkpoints, folders,
     /// linked directories, the compute queue (`command::agent`).
     Agent(agent::AgentCommand),
-    /// Phase 16's: Move here, Collaborators, the Account and sync
-    /// (`command::sync`).
-    Sync(sync::SyncCommand),
     /// Phase 14's: Linear, Infisical, Secrets and the Backlog's Tracker
     /// issues (`command::integrations`).
     Integrations(integrations::IntegrationsCommand),
@@ -718,7 +713,6 @@ const TABLES: &[&[Command]] = &[
     settings::COMMANDS,
     chat::COMMANDS,
     agent::COMMANDS,
-    sync::COMMANDS,
     integrations::COMMANDS,
     cutover::COMMANDS,
 ];
@@ -759,8 +753,6 @@ pub(crate) struct Ctx {
     pub(crate) chat: ChatCtx,
     /// The open tab's plan and the Workspace's turns (phase 11).
     pub(crate) agent: AgentCtx,
-    /// The Account and the selected Workspace's lease (phase 16).
-    pub(crate) sync: SyncCtx,
     /// What phase 14's commands depend on.
     pub(crate) integrations: IntegrationsCtx,
     /// The Workspaces being archived, restored, deleted or made: what acts
@@ -800,7 +792,6 @@ impl Ctx {
             terminals: terminals::TerminalCtx::of(app, layout),
             review: review::Facts::of(app),
             agent: AgentCtx::of(store, &chat, app.selected()),
-            sync: SyncCtx::of(app),
             integrations,
             chat,
             busy: app.busy_workspaces(),
@@ -870,8 +861,6 @@ pub(crate) enum DisabledReason {
     TurnsRunning,
     /// The Workspace is being archived, restored, deleted or made.
     Busy(Busy),
-    /// Why a sync command can't run (phase 16).
-    Sync(sync::SyncReason),
     /// Why a phase 14 command can't run.
     Integrations(integrations::IntegrationsReason),
 }
@@ -891,7 +880,6 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         CommandId::Settings(command) => settings::availability(command, ctx),
         CommandId::ChatTab(id) => chat::availability(id, ctx),
         CommandId::Agent(id) => agent::availability(id, ctx),
-        CommandId::Sync(id) => sync::availability(id, ctx),
         CommandId::Integrations(id) => integrations::availability(id, ctx),
         CommandId::Cutover(id) => cutover::availability(id, ctx),
         id => shell::availability(id, ctx),
@@ -968,7 +956,6 @@ pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
         CommandId::Settings(command) => settings::action(command),
         CommandId::ChatTab(id) => chat::action(id),
         CommandId::Agent(id) => agent::action(id),
-        CommandId::Sync(id) => sync::action(id),
         CommandId::Integrations(id) => integrations::action(id),
         CommandId::Cutover(id) => cutover::action(id),
         id => UNIT_ACTIONS

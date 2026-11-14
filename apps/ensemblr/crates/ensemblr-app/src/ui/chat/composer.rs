@@ -124,7 +124,6 @@ pub(crate) struct ComposerView {
     /// Its tab, which never changes: a draft tab centres its heading.
     tab: TabKey,
     input: Entity<TextareaState>,
-    sync_banner: Entity<crate::ui::sync::BannerView>,
     facts: Facts,
     /// The model picker, while open.
     picker: Option<Entity<ensemblr_ui::model_picker::ModelPicker>>,
@@ -180,7 +179,6 @@ impl ComposerView {
                 .auto_grow(1, grow.rows())
         });
         let app = state.read(cx).app().clone();
-        let sync_banner = cx.new(|cx| crate::ui::sync::BannerView::new(state.clone(), cx));
         let mut subscriptions = vec![
             cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -192,7 +190,6 @@ impl ComposerView {
             cx.subscribe_in(&state, window, Self::apply),
             cx.observe(&state, |_, _, cx| cx.notify()),
             cx.observe(&app, |this, _, cx| this.refresh(cx)),
-            cx.observe(&sync_banner, |_, _, cx| cx.notify()),
         ];
         if let Some(timeline) = state.read(cx).timeline().cloned() {
             subscriptions.push(cx.observe(&timeline, |this, _, cx| this.refresh(cx)));
@@ -210,7 +207,6 @@ impl ComposerView {
             state,
             tab,
             input,
-            sync_banner,
             facts: Facts::default(),
             picker: None,
             connectors_lift: ensemblr_ui::model_picker::Lift::default(),
@@ -246,12 +242,6 @@ impl ComposerView {
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn input(&self) -> &Entity<TextareaState> {
         &self.input
-    }
-
-    /// Its sync banner.
-    #[cfg(test)]
-    pub(crate) const fn sync_banner(&self) -> &Entity<crate::ui::sync::BannerView> {
-        &self.sync_banner
     }
 
     /// Puts the keyboard in the field.
@@ -454,8 +444,6 @@ impl ComposerView {
     fn measured(&mut self, height: f32, width: f32, cx: &mut Context<'_, Self>) {
         if (self.width - width).abs() > 0.5 {
             self.width = width;
-            self.sync_banner
-                .update(cx, |banner, cx| banner.set_width(width, cx));
             cx.notify();
         }
         self.height = height;
@@ -555,12 +543,6 @@ impl ComposerView {
             .w_full()
             .gap_2()
             .children(crate::ui::agent::modes::plan_bar(&self.state, cx))
-            .children(
-                self.sync_banner
-                    .read(cx)
-                    .is_visible()
-                    .then(|| crate::ui::sync::banner(self.sync_banner.clone(), cx)),
-            )
             .children(self.facts.secrets.clone().map(|notice| {
                 crate::ui::integrations::secrets::workspace_notice(&self.state, notice, cx)
             }))

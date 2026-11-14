@@ -18,10 +18,6 @@ fn main() -> ExitCode {
 #[cfg(target_os = "linux")]
 mod checkpoint;
 
-/// `ensemblr-bench sync-move …` (phase 16).
-#[cfg(target_os = "linux")]
-mod sync_move;
-
 mod cli {
     use std::path::PathBuf;
     use std::process::ExitCode;
@@ -133,12 +129,6 @@ mod cli {
         {
             return checkpoint();
         }
-        if std::env::args_os()
-            .nth(1)
-            .is_some_and(|word| word == "sync-move")
-        {
-            return sync_move();
-        }
         let cli = Cli::parse();
         let options = match options(cli) {
             Ok(options) => options,
@@ -182,16 +172,6 @@ mod cli {
     #[cfg(not(target_os = "linux"))]
     fn checkpoint() -> ExitCode {
         couldnt(&"checkpoint runs on Linux only")
-    }
-
-    #[cfg(target_os = "linux")]
-    fn sync_move() -> ExitCode {
-        super::sync_move::main()
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    fn sync_move() -> ExitCode {
-        couldnt(&"sync-move runs on Linux only")
     }
 
     /// The options `cli` asks for, its paths made absolute.

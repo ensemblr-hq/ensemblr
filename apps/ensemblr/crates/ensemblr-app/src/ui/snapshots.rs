@@ -29,7 +29,6 @@ mod sidebar;
 mod states_sheet;
 mod surface;
 mod surfaces;
-mod sync;
 mod terminals;
 mod tooltips;
 mod tray;
@@ -103,7 +102,6 @@ fn scenes() -> Vec<Scene> {
         integrations_linear::scenes(),
         integrations_secrets::scenes(),
         integrations_trackers::scenes(),
-        sync::scenes(),
         questions::scenes(),
         dictation::scenes(),
         states_sheet::scenes(),

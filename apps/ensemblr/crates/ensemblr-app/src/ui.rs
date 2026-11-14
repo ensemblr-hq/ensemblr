@@ -40,5 +40,4 @@ pub(crate) mod snapshots;
 #[cfg(test)]
 mod source_scan;
 pub(crate) mod status_mark;
-pub(crate) mod sync;
 pub(crate) mod terminal;

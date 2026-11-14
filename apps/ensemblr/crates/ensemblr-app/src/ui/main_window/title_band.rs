@@ -73,7 +73,6 @@ impl MainWindow {
                 width,
                 cx,
             ));
-        let band = crate::ui::sync::title_band(band, &self.app, cx);
         let linked = (self.app.read(cx).view() == View::Workspace)
             .then(|| crate::ui::integrations::linear::linked_issue(&self.app, cx))
             .flatten();

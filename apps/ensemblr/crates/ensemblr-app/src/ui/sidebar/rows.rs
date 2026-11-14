@@ -725,15 +725,11 @@ const ACTION_FADE: f32 = 16.;
 
 /// A row's second line under its name: what is happening to it while it is
 /// busy or its worktree is gone, else its branch in the secondary ink,
-/// whole in its tooltip, or who has the Workspace while another Machine
-/// does (phase 16).
+/// whole in its tooltip.
 fn second_line(app: &AppState, summary: &ensemblr_client::WorkspaceSummary, cx: &App) -> gpui::Div {
     let work = crate::ui::status_mark::work_line(app.standing(summary.id), cx)
         .map(IntoElement::into_any_element);
-    let line = work.or_else(|| {
-        crate::ui::sync::lease_line(app, summary, cx).map(IntoElement::into_any_element)
-    });
-    let line = line.unwrap_or_else(|| {
+    let line = work.unwrap_or_else(|| {
         let branch: SharedString = summary.branch.as_str().to_owned().into();
         div()
             .id(ElementId::from(SharedString::from(format!(

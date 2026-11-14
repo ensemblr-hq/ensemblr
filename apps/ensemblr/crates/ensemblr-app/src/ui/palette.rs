@@ -569,7 +569,7 @@ use gpui::assets::IconName as Lucide;
 
 /// The words a command's label opens or names, and the icon each takes,
 /// tried in order: the verb first, then what it acts on.
-const COMMAND_ICONS: [(&str, Lucide); 35] = [
+const COMMAND_ICONS: [(&str, Lucide); 34] = [
     ("New", Lucide::Plus),
     ("Create", Lucide::Plus),
     ("Add", Lucide::Plus),
@@ -590,7 +590,6 @@ const COMMAND_ICONS: [(&str, Lucide); 35] = [
     ("Stop", Lucide::Square),
     ("Retry", Lucide::RefreshCw),
     ("Refresh", Lucide::RefreshCw),
-    ("Sync", Lucide::Cloud),
     ("Jump", Lucide::Bell),
     ("Next", Lucide::ArrowDown),
     ("Previous", Lucide::ArrowUp),

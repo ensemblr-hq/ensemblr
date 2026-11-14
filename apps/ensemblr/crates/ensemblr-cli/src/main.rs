@@ -27,7 +27,6 @@ mod review;
 mod session;
 mod settings;
 mod setup;
-mod sync;
 mod terminal;
 mod workspace;
 
@@ -114,9 +113,6 @@ enum Command {
     /// Phase 11's: mode, plan, checkpoint, link, queue.
     #[command(flatten)]
     Agent(agent::AgentCommand),
-    /// Phase 16's: sync, move-here, keep-it-there.
-    #[command(flatten)]
-    Sync(sync::SyncCommand),
     /// Phase 14's: linear, infisical, secrets, issues.
     #[command(flatten)]
     Integrations(integrations::IntegrationsCommand),
@@ -272,7 +268,6 @@ async fn answer(client: &Client, command: Command) -> Result<(), CliError> {
         } => session::models(client, json).await,
         Command::Settings(command) => settings::run(client, command).await,
         Command::Agent(command) => agent::run(client, command).await,
-        Command::Sync(command) => sync::run(client, command).await,
         Command::Integrations(command) => integrations::run(client, command).await,
         Command::Cutover(command) => cutover::run(client, command).await,
         // `run` answers these itself.

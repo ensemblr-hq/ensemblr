@@ -43,9 +43,6 @@ mod profile;
 mod report;
 mod setup;
 mod stats;
-#[cfg(target_os = "linux")]
-mod sync_move_bench;
-mod sync_rounds;
 mod terminals;
 
 use std::fmt;
@@ -57,8 +54,6 @@ use serde::Serialize;
 pub use app::{AppInfo, AppPhase, AppReport, AppStats, AppWindow};
 pub use printer::print_lines;
 pub use report::{ConciergeInfo, Info, Machine, ScenarioInfo, Screen};
-#[cfg(target_os = "linux")]
-pub use sync_move_bench::{SYNC_MOVE_BUDGET, SyncMoveOptions, SyncMoveReport, run_sync_move};
 
 /// What to run, and where.
 #[derive(Debug, Clone)]

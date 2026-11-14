@@ -82,7 +82,7 @@ fn face(app: &Entity<AppState>, id: WorkspaceId, cx: &App) -> Option<Face> {
         busy: standing.busy(),
         unread: summary.activity.unread,
         second: crate::ui::status_mark::work_line(standing, cx)
-            .unwrap_or_else(|| crate::ui::sync::status_line(state, summary, cx)),
+            .unwrap_or_else(|| crate::ui::sidebar::rows::status_line(summary, cx)),
         branch: summary.branch.as_str().to_owned().into(),
         project: store
             .project(summary.project)

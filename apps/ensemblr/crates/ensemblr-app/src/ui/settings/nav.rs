@@ -74,7 +74,6 @@ pub(super) fn nav(
     let items = std::iter::once(shared::heading(words::YOU, cx))
         .chain(you)
         .chain([
-            crate::ui::sync::nav_row(app, cx),
             shared::gap(),
             shared::heading(words::REPOSITORY, cx),
             project_picker(route, project, app, cx),

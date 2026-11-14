@@ -2402,7 +2402,6 @@ dependencies = [
  "ensemblr-fake-harness",
  "ensemblr-linear",
  "ensemblr-policy",
- "ensemblr-server",
  "libc",
  "rustix",
  "serde",
@@ -2546,7 +2545,6 @@ dependencies = [
 name = "ensemblr-daemon"
 version = "0.3.0"
 dependencies = [
- "base64 0.22.1",
  "chrono",
  "criterion",
  "ensemblr-base",
@@ -2558,7 +2556,6 @@ dependencies = [
  "ensemblr-codex",
  "ensemblr-control",
  "ensemblr-core",
- "ensemblr-crypto",
  "ensemblr-dictation",
  "ensemblr-event",
  "ensemblr-fake-harness",
@@ -2572,8 +2569,6 @@ dependencies = [
  "ensemblr-protocol",
  "ensemblr-sandbox",
  "ensemblr-secrets",
- "ensemblr-server",
- "ensemblr-sync",
  "ensemblr-terminal",
  "gix",
  "ignore",

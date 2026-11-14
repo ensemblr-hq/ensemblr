@@ -56,6 +56,9 @@ pub(crate) const UNREACHABLE_NEXT: &str =
 pub(crate) const COPY_PATH: &str = "Copy path";
 pub(crate) const PATH_COPIED: &str = "Copied.";
 
+/// Said once a command is copied.
+pub(crate) const COPIED: &str = "Copied";
+
 /// What the no-daemon screen says: what went wrong, what to do, and the
 /// path it is about.
 pub(crate) struct DownWords {

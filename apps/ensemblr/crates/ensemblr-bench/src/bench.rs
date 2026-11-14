@@ -3,7 +3,6 @@
 //! the report files.
 
 use std::fs;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -20,7 +19,6 @@ use crate::profile::{self, Recording};
 use crate::report::REPORT_SCHEMA;
 use crate::setup::{self, Daemon, Root};
 use crate::stats::{self, float, percentile};
-use crate::sync_rounds::Synced;
 use crate::terminals::{self, Printers};
 use crate::{
     AppInfo, AppPhase, BenchError, Budget, ConciergeInfo, Info, Machine, Measure, Miss, Options,
@@ -216,9 +214,6 @@ async fn measure(
     if let Some(integrations) = &integrations {
         integrations.sign_in(&daemon.client).await?;
     }
-    // Phase 16: everything it does goes through a Sync server to a second
-    // daemon while it is measured.
-    let synced = Synced::start(options, root.path(), &daemon.client).await?;
     let sampling = Sampler::start(daemon.pid)?;
     let epoch = Instant::now();
     let loaded = drive(options, scenario, &daemon, &repos, root.path(), refresh_hz).await;
@@ -229,9 +224,6 @@ async fn measure(
     let again = Daemon::start_with(options, root.path(), &borrowed).await?;
     let ready_loaded = again.ready;
     again.stop().await?;
-    let sync = synced.stop().await?;
-    writeln!(std::io::stderr().lock(), "{sync}")
-        .map_err(|error| BenchError::Run(format!("reporting the puller's sync: {error}")))?;
     Ok(Measured {
         daemon: DaemonSide {
             ready,

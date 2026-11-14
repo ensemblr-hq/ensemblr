@@ -32,7 +32,6 @@ use gpui_component::{Icon, IconName};
 
 use super::integrations::IntegrationsCommand;
 use super::settings::{SettingsCommand, ThemeChoice};
-use super::sync::SyncCommand;
 use super::terminals::{RunScript, TerminalCommand};
 use super::{CommandId, Ctx, MenuPlace, action, all, availability, review};
 use crate::strings::commands::{self as words, label};
@@ -91,12 +90,6 @@ const fn submenu(place: MenuPlace, id: CommandId) -> Option<&'static str> {
             | CommandId::Integrations(IntegrationsCommand::ShowRepoSecrets) => {
                 return Some(words::REPOSITORY_SUBMENU);
             }
-            CommandId::Sync(
-                SyncCommand::MoveHere
-                | SyncCommand::StopAndMoveHere
-                | SyncCommand::KeepItThere
-                | SyncCommand::InviteCollaborator,
-            ) => return Some(words::SYNC_SUBMENU),
             _ => {}
         }
     }
@@ -463,7 +456,7 @@ const fn runs_on_workspace_row(id: CommandId) -> bool {
 }
 
 /// The icon a Workspace menu's item `id` shows, `pinned` saying which way
-/// Pin goes; none for the Sync lease's moves, which read as words.
+/// Pin goes.
 fn workspace_icon(id: CommandId, pinned: bool) -> Option<Icon> {
     let path = |path: &'static str| Some(Icon::default().path(path));
     match id {
@@ -478,7 +471,6 @@ fn workspace_icon(id: CommandId, pinned: bool) -> Option<Icon> {
         CommandId::Settings(SettingsCommand::CopyWorkspacePath) => Some(IconName::Folder.into()),
         CommandId::Settings(SettingsCommand::OpenRepoSettings) => Some(IconName::Settings.into()),
         CommandId::Integrations(IntegrationsCommand::ShowRepoSecrets) => path("icons/key.svg"),
-        CommandId::Sync(SyncCommand::InviteCollaborator) => path("icons/user-plus.svg"),
         CommandId::ArchiveWorkspace => path("icons/archive.svg"),
         _ => None,
     }
@@ -491,17 +483,15 @@ fn submenu_icon(name: &str) -> Option<Icon> {
         words::COPY_SUBMENU => Some(IconName::Copy.into()),
         words::MOVE_TO => path("icons/square-kanban.svg"),
         words::REPOSITORY_SUBMENU => Some(IconName::Settings2.into()),
-        words::SYNC_SUBMENU => path("icons/arrow-right-left.svg"),
         _ => None,
     }
 }
 
 /// `menu` with `workspace`'s row and card menu: Open and the two Open in
-/// items; Pin or Unpin, Rename and Copy ▸; Move to ▸ the five columns,
-/// Repository ▸ and Sync ▸; Archive. Each item runs on `workspace`
-/// through `run` and shows its command's chord; one that can't is
-/// disabled, and a submenu none of whose items can is left out, so a
-/// Machine without Sync shows no Sync ▸.
+/// items; Pin or Unpin, Rename and Copy ▸; Move to ▸ the five columns and
+/// Repository ▸; Archive. Each item runs on `workspace` through `run`
+/// and shows its command's chord; one that can't is disabled, and a
+/// submenu none of whose items can is left out.
 pub(crate) fn workspace_items(
     menu: PopupMenu,
     ctx: &Ctx,
@@ -867,10 +857,9 @@ mod tests {
     }
 
     #[test]
-    fn the_workspace_menu_keeps_its_less_used_items_in_four_submenus() {
+    fn the_workspace_menu_keeps_its_less_used_items_in_three_submenus() {
         use crate::command::integrations::IntegrationsCommand;
         use crate::command::settings::SettingsCommand;
-        use crate::command::sync::SyncCommand;
 
         let workspace = entries(MenuPlace::Workspace);
         let submenu = |wanted: &str| {
@@ -894,8 +883,6 @@ mod tests {
                 CommandId::Integrations(IntegrationsCommand::ShowRepoSecrets),
             ])
         );
-        assert_eq!(submenu(words::SYNC_SUBMENU).map(|ids| ids.len()), Some(4));
-        assert!(!workspace.contains(&Entry::Command(CommandId::Sync(SyncCommand::MoveHere))));
         // Each name once: no submenu split in two.
         let mut names: Vec<&str> = workspace
             .iter()
@@ -908,10 +895,5 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), count);
-        // The File menu keeps the lease's moves as items of their own.
-        assert!(
-            entries(MenuPlace::File)
-                .contains(&Entry::Command(CommandId::Sync(SyncCommand::MoveHere)))
-        );
     }
 }

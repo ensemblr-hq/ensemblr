@@ -10,6 +10,7 @@
 pub(crate) mod agent;
 pub(crate) mod app;
 pub(crate) mod appearance;
+pub(crate) mod ask;
 pub(crate) mod board;
 pub(crate) mod chat;
 pub(crate) mod config;
@@ -29,7 +30,6 @@ pub(crate) mod repo_settings;
 pub(crate) mod review;
 pub(crate) mod secrets;
 pub(crate) mod setup;
-pub(crate) mod sync;
 pub(crate) mod terminal;
 pub(crate) mod toast;
 pub(crate) mod trackers;

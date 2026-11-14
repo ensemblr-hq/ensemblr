@@ -17,7 +17,6 @@ ensemblr-core.workspace = true
 ensemblr-fake-harness.workspace = true
 ensemblr-linear = { workspace = true, features = ["fake"] }
 ensemblr-policy.workspace = true
-ensemblr-server.workspace = true
 rustix = { workspace = true, features = ["param", "time"] }
 serde.workspace = true
 serde_json.workspace = true
