@@ -1,8 +1,8 @@
 //! The composer under a Task's history: the Attachments, the text field
 //! with its "/" and "@" popup, dictation's status, and the row of buttons
-//! under them (attach, model, context window meter, microphone, Stop,
-//! Send). How to send, and what "/" and "@" do, is the empty field's
-//! second line.
+//! under them (attach, the Ensemblr Bridge, model, context window meter,
+//! microphone, Stop, Send). How to send, and what "/" and "@" do, is the
+//! empty field's second line.
 //!
 //! What the composer decides lives in `state::composer` and
 //! `state::dictation`; this view renders them, hands them the text field's
@@ -37,14 +37,18 @@ use crate::model::draft::appended;
 use crate::model::grants::HELD_BACK;
 use crate::state::app::{DraftReturned, DraftWaiting};
 use crate::state::composer::{ComposerState, Popup};
+use crate::state::connectors::ConnectorsModel;
 use crate::state::dictation::{self, Dictated, DictationModel};
 use crate::state::shortcuts::{self, send_key};
 use crate::state::task::{Sent, TaskModel};
 use crate::ui::attachments::{ChipAction, attachment_chip};
 use crate::ui::paste::PasteCatcher;
 
+use self::bridge::BridgeButton;
+
 pub(crate) mod account_menu;
 mod account_reach;
+pub(crate) mod bridge;
 pub(crate) mod context_window_meter;
 pub(crate) mod model_menu;
 mod popup;
@@ -68,6 +72,9 @@ pub(crate) struct Composer {
     /// Attachments.
     paste: PasteCatcher,
     dictation: Option<Entity<DictationModel>>,
+    /// The Ensemblr Bridge's button and menu, shown once Ensemblr is
+    /// known to be on this computer (ADR 0186).
+    bridge: Entity<BridgeButton>,
     /// The Harness the placeholder names: the Task's, once it is known.
     harness: Harness,
     /// Keeps the popup's selected item in view.
@@ -82,8 +89,11 @@ pub(crate) struct Composer {
 }
 
 impl Composer {
+    /// The composer of `task`, whose Connectors `connectors` reads: the
+    /// Ensemblr Bridge button sets the Bridge's from them.
     pub(crate) fn new(
         task: Entity<TaskModel>,
+        connectors: Entity<ConnectorsModel>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
@@ -160,12 +170,17 @@ impl Composer {
         let paste = PasteCatcher::new(input.clone(), move |pasted, cx| {
             pasted_into.update(cx, |state, cx| state.take_in(pasted, cx));
         });
+        let task_id = task.read(cx).id();
+        let bridge = cx.new(|cx| BridgeButton::new(connectors, task_id, window, cx));
+        // The button joins the row once the app knows Ensemblr is here.
+        subscriptions.push(cx.observe(&bridge, |_, _, cx| cx.notify()));
         let this = Self {
             task,
             state,
             input,
             paste,
             dictation,
+            bridge,
             harness,
             popup_scroll: ScrollHandle::new(),
             max_rows: GrowCap::new(START_ROWS),
@@ -176,6 +191,28 @@ impl Composer {
         this.restore(window, cx);
         this.take_draft(window, cx);
         this
+    }
+
+    /// [`Self::new`] with `task`'s Connectors read for it alone, as a test
+    /// with no Task view needs.
+    #[cfg(test)]
+    pub(crate) fn of_task(
+        task: Entity<TaskModel>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let (app, id) = (task.read(cx).app().clone(), task.read(cx).id());
+        let scope = concierge_client::ConnectorScope::Task { task: id };
+        let connectors = cx.new(|cx| {
+            ConnectorsModel::new(app, crate::state::connectors::Target::Scope(scope), cx)
+        });
+        Self::new(task, connectors, window, cx)
+    }
+
+    /// The Ensemblr Bridge's button and menu, for the tests and snapshots.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) const fn bridge(&self) -> &Entity<BridgeButton> {
+        &self.bridge
     }
 
     /// Words the placeholder for `harness` when the Task turns out to run
@@ -524,6 +561,10 @@ impl Composer {
                                 state.update(cx, ComposerState::choose_attachments);
                             }),
                     )
+                    // Beside Attach: both say what the Task works with.
+                    .when(self.bridge.read(cx).is_shown(cx), |row| {
+                        row.child(self.bridge.clone())
+                    })
                     .children(account_picker)
                     .child(model_picker),
             )

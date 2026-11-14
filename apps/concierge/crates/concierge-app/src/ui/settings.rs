@@ -14,6 +14,7 @@ pub(crate) mod choices;
 mod connectors;
 mod defaults;
 mod diagnostics;
+mod ensemblr;
 mod general;
 pub(crate) mod hotkeys;
 mod network;

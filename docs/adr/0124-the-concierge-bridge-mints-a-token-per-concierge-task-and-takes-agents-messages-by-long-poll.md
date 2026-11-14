@@ -2,6 +2,8 @@
 
 > Amended by ADR 0180: Release-only discovery, control file v2, linked Projects, a read-only Ensemblr root and reports to the initiating Task.
 
+> Amended by ADR 0186: the Ensemblr Connector leaves the Connectors lists for controls of its own; its Off default stays.
+
 > Amended in place by ADR 0126: the Bridge now has five operations, Concierge Task tokens have renewable leases, settings writes require an exact one-use permit, and unacknowledged messages are redelivered.
 
 ADR 0112 hands the Concierge Origin to the Concierge daemon through a file in Ensemblr's runtime directory. It leaves open what the file's token may do, how a Concierge Task's Harness reaches Ensemblr, how `message_concierge` reaches Concierge, and which Access levels get the Ensemblr Connector. This ADR settles them.

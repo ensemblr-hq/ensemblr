@@ -16,7 +16,7 @@ use gpui::{AnyElement, App, Div, IntoElement, ParentElement as _, SharedString, 
 use gpui_component::button::{Button, ButtonGroup};
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, v_flex};
 
-pub(crate) use self::list::{ConnectorList, Place};
+pub(crate) use self::list::{ConnectorList, Place, setting_picker};
 pub(crate) use self::popover::connectors_popover;
 pub(crate) use self::project::open_project_connectors;
 #[cfg(any(test, feature = "ui-snapshots"))]
@@ -49,6 +49,46 @@ pub(crate) fn kind_icon(kind: ConnectorKind) -> Icon {
 /// The glyph of the Task header's Connectors button. Its SVG must be one
 /// `crate::ui::assets` serves, or the icon draws nothing.
 pub(crate) const CONNECTORS_GLYPH: Lucide = ensemblr_ui::connectors::GLYPH;
+
+/// Ensemblr's symbolic e (ADR 0137), as `ensemblr_ui::assets::Assets`
+/// serves it: the Ensemblr Bridge's icon wherever Concierge shows it.
+pub(crate) const ENSEMBLR_MARK: &str = "icons/ensemblr.svg";
+
+/// Ensemblr's e (ADR 0186): in Ensemblr's blue while `lit`, the Bridge
+/// reaching linked Projects, and in `ink` otherwise.
+pub(crate) fn ensemblr_mark(lit: bool, ink: gpui::Hsla, cx: &App) -> Icon {
+    let color = if lit {
+        ensemblr_ui::theme::ensemblr_mark(cx)
+    } else {
+        ink
+    };
+    Icon::empty().path(ENSEMBLR_MARK).text_color(color)
+}
+
+/// What `model` has to say before its controls: why the daemon refused
+/// the last change, and that a Computer use session holds changes back.
+pub(crate) fn alerts(model: &gpui::Entity<ConnectorsModel>, cx: &App) -> Vec<AnyElement> {
+    let model = model.read(cx);
+    let refusal = model.refusal().map(|refusal| {
+        alert(
+            IconName::CircleAlert,
+            cx.theme().danger,
+            refusal.to_owned(),
+            cx,
+        )
+        .into_any_element()
+    });
+    let held_back = model.is_held_back(cx).then(|| {
+        alert(
+            IconName::Info,
+            cx.theme().muted_foreground,
+            crate::model::grants::HELD_BACK,
+            cx,
+        )
+        .into_any_element()
+    });
+    refusal.into_iter().chain(held_back).collect()
+}
 
 /// `tone`'s colour, for a status.
 pub(crate) fn tone_color(tone: Tone, cx: &App) -> gpui::Hsla {

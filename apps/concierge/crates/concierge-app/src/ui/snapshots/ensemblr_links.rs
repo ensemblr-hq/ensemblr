@@ -1,8 +1,9 @@
 //! The Ensemblr Projects a Project or a Task links through the Ensemblr
 //! Bridge: the Project screen's section while Ensemblr runs, with a link
 //! this computer lacks; the same while Ensemblr isn't running; the section
-//! while Ensemblr has no Projects; and a Task's Connectors panel with its
-//! Project's link locked beside its own, and with no link at all.
+//! while Ensemblr has no Projects; and the composer's Ensemblr Bridge menu
+//! with the Task's Project's link locked beside its own, with no link at
+//! all, and over a long list with its search.
 
 use std::path::Path;
 
@@ -20,6 +21,7 @@ use crate::model::projects::screen::ProjectTab;
 use crate::state::app::ListFeed;
 use crate::state::connectors::ConnectorsModel;
 use crate::state::ensemblr_links::EnsemblrLinksModel;
+use crate::ui::composer::bridge::BridgeButton;
 use crate::ui::main_window::MainWindow;
 
 /// As tall as the Main window's other scenes.
@@ -35,15 +37,18 @@ enum Scene {
     ProjectNotRunning,
     /// Ensemblr runs and has no Projects; nothing is linked.
     ProjectEmpty,
-    /// The Task's panel: its Project links Website, the Task API.
+    /// The composer's Ensemblr Bridge menu: its Project links Website, the
+    /// Task API, and the e is lit.
     Task,
-    /// The Task's panel with nothing linked anywhere.
+    /// The menu with nothing linked anywhere, the e dim.
     TaskUnlinked,
+    /// The menu over a long list of Ensemblr Projects, with its search.
+    TaskMany,
 }
 
 impl Scene {
     const fn is_task(self) -> bool {
-        matches!(self, Self::Task | Self::TaskUnlinked)
+        matches!(self, Self::Task | Self::TaskUnlinked | Self::TaskMany)
     }
 
     fn state(self) -> EnsemblrState {
@@ -57,7 +62,7 @@ impl Scene {
     fn links(self) -> (Vec<EnsemblrProjectInfo>, Vec<EnsemblrProjectInfo>) {
         match self {
             Self::Project | Self::ProjectNotRunning => (vec![website(), old_docs()], Vec::new()),
-            Self::Task => (vec![website()], vec![api()]),
+            Self::Task | Self::TaskMany => (vec![website()], vec![api()]),
             Self::ProjectEmpty | Self::TaskUnlinked => (Vec::new(), Vec::new()),
         }
     }
@@ -70,6 +75,7 @@ impl Scene {
             Self::Project | Self::Task | Self::TaskUnlinked => {
                 Some(vec![website(), api(), mobile()])
             }
+            Self::TaskMany => Some(many()),
         }
     }
 }
@@ -91,6 +97,31 @@ fn api() -> EnsemblrProjectInfo {
 
 fn mobile() -> EnsemblrProjectInfo {
     info("0190f0e2-6c1e-7b1a-9f00-00000000e003", "Mobile app")
+}
+
+/// Website and API, then a dozen more: enough for the menu's search.
+fn many() -> Vec<EnsemblrProjectInfo> {
+    let more = [
+        "Billing",
+        "Brand site",
+        "CLI",
+        "Data pipeline",
+        "Design system",
+        "Docs",
+        "Infra",
+        "iOS app",
+        "Marketing",
+        "Mobile app",
+        "Search",
+        "Status page",
+    ];
+    let more = more.iter().enumerate().map(|(index, name)| {
+        info(
+            &format!("0190f0e2-6c1e-7b1a-9f00-00000000f{index:03}"),
+            name,
+        )
+    });
+    [website(), api()].into_iter().chain(more).collect()
 }
 
 fn old_docs() -> EnsemblrProjectInfo {
@@ -194,7 +225,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
             if scene.is_task() {
                 app.select(Some(task_id(1)), cx);
             } else {
-                app.show_project_tab(project_id(1), ProjectTab::Connectors);
+                app.show_project_tab(project_id(1), ProjectTab::Ensemblr);
                 app.select_project(project_id(1), cx);
             }
         });
@@ -217,9 +248,10 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         cx.update(|cx| {
             let view = main.read(cx).task_view().cloned().unwrap();
             let connectors = view.read(cx).connectors().clone();
-            let links = view.read(cx).ensemblr_links(cx).unwrap();
+            let bridge = view.read(cx).composer().read(cx).bridge().clone();
+            let links = bridge.read(cx).links().clone();
             fill(scene, &connectors, &links, cx);
-            view.update(cx, |view, cx| view.set_connectors_open(true, cx));
+            bridge.update(cx, BridgeButton::show_menu);
         });
     } else {
         cx.update(|cx| {
@@ -255,6 +287,7 @@ pub(super) fn render_the_ensemblr_links() {
             (Scene::ProjectEmpty, "ensemblr-links-project-empty"),
             (Scene::Task, "ensemblr-links-task"),
             (Scene::TaskUnlinked, "ensemblr-links-task-unlinked"),
+            (Scene::TaskMany, "ensemblr-links-task-many"),
         ],
         render,
     );

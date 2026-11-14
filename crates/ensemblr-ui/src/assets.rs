@@ -4,7 +4,8 @@
 //! Icons (MIT licence, `assets/icons/LICENSE-LOBE-ICONS`), Pi's mark
 //! from pi.dev, Linear's mark from Simple Icons (CC0-1.0), padded to sit
 //! on Lucide's grid, and Ensemblr's symbolic mark, the 2026-11 brand's
-//! two-line e (ADR 0137), which only Ensemblr draws. The state marks'
+//! two-line e (ADR 0137), which Ensemblr draws and Concierge draws as its
+//! Ensemblr Bridge's icon (ADR 0186). The state marks'
 //! pull request ready to merge is Lucide's git-pull-request with a check
 //! for its base circle, drawn here from Lucide's own paths.
 //!

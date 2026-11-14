@@ -5,25 +5,21 @@
 //! be limited to a few.
 
 use concierge_client::{ConnectorInfo, ConnectorsReport};
-use concierge_core::{ConnectorSetting, TaskId};
+use concierge_core::ConnectorSetting;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, Hsla, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
+    AnyElement, App, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Subscription, Window, div,
 };
 use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
-use super::ensemblr_links::{Frame, link_picker};
 use super::{Choice, empty, kind_icon, not_shown, switch, tone_color, warning_line};
-use crate::model::connectors::ensemblr::is_ensemblr;
-use crate::model::connectors::ensemblr::links::NO_LINKS;
 use crate::model::connectors::{
-    ConnectorRow, EMPTY, OTHERS, SETTINGS, followed, own, setting_hint, warning,
+    ConnectorRow, EMPTY, OTHERS, SETTINGS, followed, listed, own, setting_hint, warning,
 };
-use crate::model::diagnostics::status::{Status, Tone};
+use crate::model::diagnostics::status::Tone;
 use crate::model::grants::HELD_BACK;
 use crate::state::connectors::ConnectorsModel;
-use crate::state::ensemblr_links::{EnsemblrLinksModel, Owner};
 use crate::ui::settings::parts::{alert, group, note, rules};
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 
@@ -64,10 +60,46 @@ pub(crate) struct ConnectorList {
     /// It draws Other Connectors alone: the Task panel's footer, outside
     /// its scrolling list, so it always shows.
     others_only: bool,
-    /// A Task's links to Ensemblr Projects, picked under the Ensemblr
-    /// Bridge's row.
-    links: Option<Entity<EnsemblrLinksModel>>,
     _following: Vec<Subscription>,
+}
+
+/// One picker naming what `info` comes to in the scope `report` came
+/// from: its own setting, or the default it follows and what that is now,
+/// with Default, Allowed, Ask first and Off to pick from. A pick goes to
+/// `model` at once.
+pub(crate) fn setting_picker(
+    model: &Entity<ConnectorsModel>,
+    report: &ConnectorsReport,
+    info: &ConnectorInfo,
+    id: SharedString,
+    locked: bool,
+) -> impl IntoElement + use<> {
+    let chosen = own(report, &info.name);
+    let followed_now = followed(report, info);
+    let shown = match chosen {
+        Some(setting) => setting.to_string(),
+        None => format!("{DEFAULT} · {followed_now}"),
+    };
+    let picks: Vec<Pick> = std::iter::once(Pick {
+        label: DEFAULT.into(),
+        detail: format!("Follow the default, {followed_now} now").into(),
+        checked: chosen.is_none(),
+    })
+    .chain(SETTINGS.iter().map(|setting| Pick {
+        label: setting.to_string().into(),
+        detail: setting_hint(*setting).into(),
+        checked: chosen == Some(*setting),
+    }))
+    .collect();
+    let model = model.downgrade();
+    let name = info.name.clone();
+    picker(id, shown, locked, picks, move |picked, _, cx| {
+        let setting = picked
+            .checked_sub(1)
+            .and_then(|index| SETTINGS.get(index).copied());
+        let name = name.clone();
+        let _gone = model.update(cx, |model, cx| model.set(Some(name), setting, cx));
+    })
 }
 
 impl ConnectorList {
@@ -81,41 +113,7 @@ impl ConnectorList {
             model,
             place,
             others_only: false,
-            links: None,
         }
-    }
-
-    /// The Task `task`'s list, with its Ensemblr Projects picked under the
-    /// Ensemblr Bridge's row.
-    pub(crate) fn for_task(
-        model: Entity<ConnectorsModel>,
-        task: TaskId,
-        cx: &mut Context<'_, Self>,
-    ) -> Self {
-        let app = model.read(cx).app().clone();
-        let links = cx.new(|cx| EnsemblrLinksModel::new(app, Owner::Task(task), cx));
-        Self {
-            _following: vec![
-                cx.observe(&model, |_, _, cx| cx.notify()),
-                cx.observe(&links, |_, _, cx| cx.notify()),
-            ],
-            model,
-            place: Place::Task,
-            others_only: false,
-            links: Some(links),
-        }
-    }
-
-    /// The Task's links, for the snapshots.
-    #[cfg(any(test, feature = "ui-snapshots"))]
-    pub(crate) const fn links(&self) -> Option<&Entity<EnsemblrLinksModel>> {
-        self.links.as_ref()
-    }
-
-    /// The Ensemblr Bridge's links, when `info` is its row and the list
-    /// picks them.
-    fn links_for(&self, info: &ConnectorInfo) -> Option<&Entity<EnsemblrLinksModel>> {
-        self.links.as_ref().filter(|_| is_ensemblr(&info.name))
     }
 
     /// Other Connectors alone, for the Task panel's footer.
@@ -146,39 +144,18 @@ impl ConnectorList {
         cx: &App,
     ) -> AnyElement {
         let row = ConnectorRow::of(info);
-        let chosen = own(report, &info.name);
         // The kind is the icon's, named in its tooltip; the line under the
         // title is for a Connector that needs the user.
         let kind = SharedString::from(row.kind.to_string());
-        // One picker naming what the row comes to: its own setting, or the
-        // default it follows and what that is now.
-        let followed_now = followed(report, info);
-        let shown = match chosen {
-            Some(setting) => setting.to_string(),
-            None => format!("{DEFAULT} · {followed_now}"),
-        };
-        let picks: Vec<Pick> = std::iter::once(Pick {
-            label: DEFAULT.into(),
-            detail: format!("Follow the default, {followed_now} now").into(),
-            checked: chosen.is_none(),
-        })
-        .chain(SETTINGS.iter().map(|setting| Pick {
-            label: setting.to_string().into(),
-            detail: setting_hint(*setting).into(),
-            checked: chosen == Some(*setting),
-        }))
-        .collect();
-        let model = self.model.downgrade();
-        let name = info.name.clone();
         let id = SharedString::from(format!("{}-connector-{}", self.place.key(), info.name));
-        let control = picker(id.clone(), shown, locked, picks, move |picked, _, cx| {
-            let setting = picked
-                .checked_sub(1)
-                .and_then(|index| SETTINGS.get(index).copied());
-            let name = name.clone();
-            let _gone = model.update(cx, |model, cx| model.set(Some(name), setting, cx));
+        let control = setting_picker(&self.model, report, info, id.clone(), locked);
+        let status = (row.status.tone != Tone::Good).then(|| {
+            (
+                tone_color(row.status.tone, cx),
+                row.status.word.clone().into(),
+            )
         });
-        let (status, under) = self.status_and_under(info, &row.status, cx);
+        let under = warning(info, info.effective).map(|text| warning_line(text, cx));
         ensemblr_ui::connectors::row(
             ensemblr_ui::connectors::Row {
                 id,
@@ -194,38 +171,6 @@ impl ConnectorList {
             },
             cx,
         )
-    }
-
-    /// The line under a row's title, for a Connector that needs the user,
-    /// and what goes under it: the warning a Connector that reaches more
-    /// than its name says carries, and on a Task the Ensemblr Bridge's
-    /// picker of Ensemblr Projects. A Task that links none can't use the
-    /// Bridge, so its row says so first.
-    fn status_and_under(
-        &self,
-        info: &ConnectorInfo,
-        status: &Status,
-        cx: &App,
-    ) -> (Option<(Hsla, SharedString)>, Option<AnyElement>) {
-        let links = self
-            .links_for(info)
-            .filter(|links| !links.read(cx).is_hidden(cx));
-        let line = if links.is_some_and(|links| !links.read(cx).has_links(cx)) {
-            Some((tone_color(Tone::Muted, cx), NO_LINKS.into()))
-        } else {
-            (status.tone != Tone::Good)
-                .then(|| (tone_color(status.tone, cx), status.word.clone().into()))
-        };
-        let warned = warning(info, info.effective).map(|text| warning_line(text, cx));
-        let picker = links.and_then(|links| link_picker(links, Frame::Bare, cx));
-        let under = (warned.is_some() || picker.is_some()).then(|| {
-            v_flex()
-                .gap_2()
-                .children(warned)
-                .children(picker)
-                .into_any_element()
-        });
-        (line, under)
     }
 
     /// The row for every Connector the list doesn't set: follow the
@@ -315,9 +260,7 @@ impl Render for ConnectorList {
         let held_back = model
             .is_held_back(cx)
             .then(|| alert(IconName::Info, cx.theme().muted_foreground, HELD_BACK, cx));
-        let mut rows: Vec<AnyElement> = report
-            .connectors
-            .iter()
+        let mut rows: Vec<AnyElement> = listed(&report)
             .map(|info| self.row(&report, info, locked, cx))
             .collect();
         if rows.is_empty() {

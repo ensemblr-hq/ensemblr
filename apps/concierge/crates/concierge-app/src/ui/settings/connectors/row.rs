@@ -5,8 +5,7 @@
 //! The Ensemblr Connector's row says how Ensemblr is, and where its agents'
 //! messages go.
 
-use concierge_client::{ConnectorInfo, ConnectorTool, EnsemblrBridge};
-use concierge_core::ConnectorSetting;
+use concierge_client::{ConnectorInfo, ConnectorTool};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::parts::SmallText as _;
 use ensemblr_ui::state::Fill;
@@ -20,8 +19,6 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 use super::super::parts::{code, note, note_with_code};
-use super::ensemblr::{bridge_summary, bridge_task, marked_warning, off_line};
-use crate::model::connectors::ensemblr::state_status;
 use crate::model::connectors::{ConnectorRow, SETTINGS, tool_hints, warning};
 use crate::model::diagnostics::status::Tone;
 use crate::state::connectors::ConnectorsModel;
@@ -49,18 +46,12 @@ pub(super) struct RowState<'a> {
     pub(super) locked: bool,
     /// Whether a Task's notice pointed it out.
     pub(super) pointed: bool,
-    /// Ensemblr's state and the Bridge Task, for the Ensemblr Connector's
-    /// row.
-    pub(super) bridge: Option<&'a EnsemblrBridge>,
 }
 
 /// `info`'s row, and its tools under it while they show.
 pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App) -> AnyElement {
     let theme = cx.theme();
-    let mut row = ConnectorRow::of(info);
-    if let Some(bridge) = state.bridge {
-        row.status = state_status(&bridge.state);
-    }
+    let row = ConnectorRow::of(info);
     let expanded = state.model.read(cx).is_expanded(&info.name);
     let toggled = state.model.downgrade();
     let name = info.name.clone();
@@ -132,7 +123,7 @@ pub(super) fn connector_row(info: &ConnectorInfo, state: &RowState<'_>, cx: &App
     v_flex()
         .when(state.pointed, |row| row.bg(theme.warning.opacity(0.08)))
         .child(header)
-        .children(details(&row, info, (expanded, state.bridge), state, cx))
+        .children(details(&row, info, expanded, state, cx))
         .into_any_element()
 }
 
@@ -213,12 +204,11 @@ fn default_switch(info: &ConnectorInfo, state: &RowState<'_>, cx: &App) -> AnyEl
 }
 
 /// What shows under the row's title: why it didn't start, the warning,
-/// for the Ensemblr Connector that it is Off and where its agents' messages
-/// go, and, while expanded, where it is and its tools.
+/// and, while expanded, where it is and its tools.
 fn details(
     row: &ConnectorRow,
     info: &ConnectorInfo,
-    (expanded, bridge): (bool, Option<&EnsemblrBridge>),
+    expanded: bool,
     state: &RowState<'_>,
     cx: &App,
 ) -> Option<AnyElement> {
@@ -243,24 +233,10 @@ fn details(
             )))
             .when_some(raw, |line, raw| line.tip(raw.clone()))
     });
-    let warning = match warning(info, info.default) {
-        Some(text) if bridge.is_some() => Some(marked_warning(text, cx)),
-        Some(text) => Some(warning_line(text, cx)),
-        None if bridge.is_some() && info.default == ConnectorSetting::Off => Some(off_line(cx)),
-        None => None,
-    };
-    // Folded, the row says where messages go in one line; open, it offers
-    // the picker.
-    let bridge = bridge.map(|bridge| {
-        if expanded {
-            bridge_task(bridge, state, cx)
-        } else {
-            bridge_summary(bridge, state, cx)
-        }
-    });
+    let warning = warning(info, info.default).map(|text| warning_line(text, cx));
     let toggle = expanded.then(|| tools_toggle(info, expanded, state));
     let tools = expanded.then(|| tools(row, info, state, cx));
-    if reason.is_none() && warning.is_none() && bridge.is_none() && toggle.is_none() {
+    if reason.is_none() && warning.is_none() && toggle.is_none() {
         return None;
     }
     Some(
@@ -269,10 +245,9 @@ fn details(
             .pl(px(INDENT))
             .pr_3()
             .pb_3()
-            // What it does and where its messages go, then what it can
-            // reach, set apart, then its tools.
+            // What it does, then what it can reach, set apart, then its
+            // tools.
             .children(reason)
-            .children(bridge)
             .children(warning)
             .children(toggle)
             .children(tools)

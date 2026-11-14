@@ -45,6 +45,9 @@ pub(crate) enum SettingsSection {
     Account,
     /// Every MCP server Claude Code loads, and what Tasks may do with each.
     Connectors,
+    /// The Ensemblr Bridge: Ensemblr's state, its default for every Task
+    /// and where its messages go. Shown only where Ensemblr is installed.
+    Ensemblr,
     /// Concierge Skills, which every agent gets, beside each agent's own.
     Skills,
     /// The hosts a sandbox may reach below Home access.
@@ -61,12 +64,13 @@ pub(crate) enum SettingsSection {
 impl SettingsSection {
     /// Every section, in the list's order: [`Self::GROUPS`] one after the
     /// other.
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::General,
         Self::Hotkeys,
         Self::Storage,
         Self::Defaults,
         Self::Connectors,
+        Self::Ensemblr,
         Self::Skills,
         Self::Network,
         Self::Account,
@@ -83,6 +87,7 @@ impl SettingsSection {
             &[
                 Self::Defaults,
                 Self::Connectors,
+                Self::Ensemblr,
                 Self::Skills,
                 Self::Network,
             ],
@@ -99,6 +104,7 @@ impl SettingsSection {
             Self::Defaults => "Defaults for new Tasks",
             Self::Account => "Account",
             Self::Connectors => "Connectors",
+            Self::Ensemblr => "Ensemblr Bridge",
             Self::Skills => "Skills",
             Self::Network => "Network",
             Self::Storage => "Tasks and storage",
@@ -115,6 +121,7 @@ impl SettingsSection {
             Self::Defaults => "settings-defaults",
             Self::Account => "settings-account",
             Self::Connectors => "settings-connectors",
+            Self::Ensemblr => "settings-ensemblr",
             Self::Skills => "settings-skills",
             Self::Network => "settings-network",
             Self::Storage => "settings-storage",

@@ -14,6 +14,7 @@ use crate::model::projects::ProjectList;
 use crate::model::share::{PickerRow, project_name, rows};
 use crate::model::tasks::{TaskList, title};
 
+pub(crate) mod bridge;
 pub(crate) mod links;
 
 /// What its row is called.
@@ -63,6 +64,16 @@ pub(crate) fn is_ensemblr(name: &str) -> bool {
 /// this computer. A report that says nothing of the Bridge hides nothing.
 pub(crate) fn is_hidden(bridge: Option<&EnsemblrBridge>) -> bool {
     bridge.is_some_and(|bridge| bridge.state == EnsemblrState::NotInstalled)
+}
+
+/// The Ensemblr Connector's row in `report`, for the Bridge's own controls
+/// (ADR 0186). Only the defaults' report says how Ensemblr is, so whether
+/// the app shows the Bridge at all is [`is_hidden`]'s to say.
+pub(crate) fn bridge_info(report: &ConnectorsReport) -> Option<&ConnectorInfo> {
+    report
+        .connectors
+        .iter()
+        .find(|info| is_ensemblr(&info.name))
 }
 
 /// `report` as the app shows it: without the Ensemblr Connector's row and

@@ -234,14 +234,7 @@ impl TaskView {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let composer = cx.new(|cx| Composer::new(model.clone(), window, cx));
-        let questions = question_card(&model, &composer, window, cx);
-        let rows = cx.new(|cx| MessageScrollerState::new(0, cx));
-        let rail = rail::new(&rows, cx);
-        let previews = cx.new(Previews::new);
-        let presence = cx.new(Presence::new);
         let (app, task) = (model.read(cx).app().clone(), model.read(cx).id());
-        let (read_pictures, column) = history_parts(&model, cx);
         let connectors = cx.new(|cx| {
             ConnectorsModel::new(
                 app.clone(),
@@ -249,7 +242,14 @@ impl TaskView {
                 cx,
             )
         });
-        let connector_list = cx.new(|cx| ConnectorList::for_task(connectors.clone(), task, cx));
+        let composer = cx.new(|cx| Composer::new(model.clone(), connectors.clone(), window, cx));
+        let questions = question_card(&model, &composer, window, cx);
+        let rows = cx.new(|cx| MessageScrollerState::new(0, cx));
+        let rail = rail::new(&rows, cx);
+        let previews = cx.new(Previews::new);
+        let presence = cx.new(Presence::new);
+        let (read_pictures, column) = history_parts(&model, cx);
+        let connector_list = cx.new(|cx| ConnectorList::new(connectors.clone(), Place::Task, cx));
         let connector_others =
             cx.new(|cx| ConnectorList::others(connectors.clone(), Place::Task, cx));
         let invite = cx.new(|cx| InputState::new(window, cx).placeholder(INVITE_PLACEHOLDER));

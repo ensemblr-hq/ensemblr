@@ -2,25 +2,22 @@
 //! loads, one row each, with its kind, its status, its tools and the
 //! default every Task starts from. A change goes out at once. The rows a
 //! Task's notice named are tinted, and their tools show. The Ensemblr
-//! Connector's row also picks the Bridge Task (ADR 0124).
+//! Connector isn't one of them: the Ensemblr Bridge pane has it (ADR 0186).
 
-mod ensemblr;
 mod row;
 
 use gpui::{
     AnyElement, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
     Subscription, Window,
 };
-use gpui_component::{ActiveTheme as _, IconName};
+use gpui_component::ActiveTheme as _;
 
 use self::row::{RowState, connector_row};
 use super::parts::sections;
-use super::parts::{alert, group, section};
-use crate::model::connectors::ensemblr::is_ensemblr;
-use crate::model::connectors::{DEFAULTS_LINE, EMPTY};
-use crate::model::grants::HELD_BACK;
+use super::parts::{group, section};
+use crate::model::connectors::{DEFAULTS_LINE, EMPTY, listed};
 use crate::state::connectors::ConnectorsModel;
-use crate::ui::connectors::{empty, not_shown};
+use crate::ui::connectors::{alerts, empty, not_shown};
 
 /// The pane.
 pub(crate) struct ConnectorsPane {
@@ -77,15 +74,12 @@ impl ConnectorsPane {
         let report = model.shown()?;
         let locked = model.is_locked(cx);
         let pointed = self.pointed(cx);
-        let mut rows: Vec<AnyElement> = report
-            .connectors
-            .iter()
+        let mut rows: Vec<AnyElement> = listed(&report)
             .map(|info| {
                 let state = RowState {
                     model: &self.model,
                     locked,
                     pointed: pointed.contains(&info.name),
-                    bridge: report.ensemblr.as_ref().filter(|_| is_ensemblr(&info.name)),
                 };
                 connector_row(info, &state, cx)
             })
@@ -107,27 +101,10 @@ impl ConnectorsPane {
 
 impl Render for ConnectorsPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let refusal = self.model.read(cx).refusal().map(|refusal| {
-            alert(
-                IconName::CircleAlert,
-                cx.theme().danger,
-                refusal.to_owned(),
-                cx,
-            )
-        });
-        let held_back = self
-            .model
-            .read(cx)
-            .is_held_back(cx)
-            .then(|| alert(IconName::Info, cx.theme().muted_foreground, HELD_BACK, cx));
         let body = self.rows(cx).unwrap_or_else(|| not_shown(&self.model, cx));
         sections()
             .text_color(cx.theme().foreground)
-            .children(refusal)
-            .children(held_back)
+            .children(alerts(&self.model, cx))
             .child(body)
     }
 }
-
-#[cfg(test)]
-mod tests;

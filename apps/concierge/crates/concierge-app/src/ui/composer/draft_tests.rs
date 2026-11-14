@@ -36,7 +36,7 @@ fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
 /// A new composer of `task`, as opening the Task in the Main window makes.
 fn open(app: &Entity<AppState>, task: &str, cx: &mut VisualTestContext) -> Entity<Composer> {
     let model = cx.new(|cx| TaskModel::new(id(task), app.clone(), cx));
-    let composer = cx.new_window_entity(|window, cx| Composer::new(model, window, cx));
+    let composer = cx.new_window_entity(|window, cx| Composer::of_task(model, window, cx));
     cx.run_until_parked();
     composer
 }

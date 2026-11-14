@@ -33,11 +33,14 @@ pub(crate) enum ProjectTab {
     Memory,
     /// What its Tasks get of each Connector.
     Connectors,
+    /// What its Tasks get of the Ensemblr Bridge, and the Ensemblr Projects
+    /// they reach. Shown only where Ensemblr is installed.
+    Ensemblr,
 }
 
 impl ProjectTab {
     /// Every tab, in the bar's order. Ctrl+1 opens the first.
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::Tasks,
         Self::Outputs,
         Self::Folders,
@@ -45,6 +48,7 @@ impl ProjectTab {
         Self::Instructions,
         Self::Memory,
         Self::Connectors,
+        Self::Ensemblr,
     ];
 
     /// What the bar calls it.
@@ -57,6 +61,7 @@ impl ProjectTab {
             Self::Instructions => "Instructions",
             Self::Memory => "Memory",
             Self::Connectors => "Connectors",
+            Self::Ensemblr => "Ensemblr",
         }
     }
 }

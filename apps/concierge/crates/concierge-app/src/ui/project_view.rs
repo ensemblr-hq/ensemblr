@@ -1,8 +1,9 @@
 //! The Project screen: what a Project holds, in one place. A header holds
 //! its name, edited in place, New Task and a menu with Rename and Delete;
-//! seven tabs below it list its Tasks, the Outputs they made, its Folders
-//! with Attach and Detach, its Automations, its Instructions, its Memory
-//! and its Connectors. It is built like the Automation screen, from the
+//! eight tabs below it list its Tasks, the Outputs they made, its Folders
+//! with Attach and Detach, its Automations, its Instructions, its Memory,
+//! its Connectors and, where Ensemblr is installed, its Ensemblr Bridge
+//! under Ensemblr's e. It is built like the Automation screen, from the
 //! sections, groups and rows Settings uses (ADR 0072).
 
 mod automations;
@@ -35,6 +36,7 @@ use crate::state::app::AppState;
 use crate::state::ensemblr_links::{EnsemblrLinksModel, Owner};
 use crate::state::project::ProjectModel;
 use crate::ui::automation_view::{FORM_WIDTH, INSET};
+use crate::ui::connectors::ensemblr_links::LinkField;
 use crate::ui::connectors::{ConnectorList, Place};
 use crate::ui::keyboard::{Reach as _, Reachable};
 use crate::ui::parts::muted;
@@ -55,14 +57,16 @@ actions!(
         /// Shows the Memory tab.
         ShowMemoryTab,
         /// Shows the Connectors tab.
-        ShowConnectorsTab
+        ShowConnectorsTab,
+        /// Shows the Ensemblr tab.
+        ShowEnsemblrTab
     ]
 );
 
 /// The key context the screen's own keys work in.
 const KEY_CONTEXT: &str = "Project";
 
-/// Binds the screen's keys: Ctrl+1 to Ctrl+7 show the tabs while the
+/// Binds the screen's keys: Ctrl+1 to Ctrl+8 show the tabs while the
 /// keyboard is anywhere in the screen; ⌘ takes Ctrl's place on macOS, as
 /// on the Automation screen.
 pub(crate) fn bind_keys(cx: &mut App) {
@@ -76,6 +80,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
             ("secondary-5", Box::new(ShowInstructionsTab)),
             ("secondary-6", Box::new(ShowMemoryTab)),
             ("secondary-7", Box::new(ShowConnectorsTab)),
+            ("secondary-8", Box::new(ShowEnsemblrTab)),
         ],
         cx,
     ));
@@ -94,6 +99,8 @@ pub(crate) struct ProjectView {
     connectors: Entity<ConnectorList>,
     /// The Ensemblr Projects every Task in the Project reaches.
     ensemblr_links: Entity<EnsemblrLinksModel>,
+    /// The Project's links as the Ensemblr tab picks them.
+    ensemblr_field: Entity<LinkField>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -121,6 +128,7 @@ impl ProjectView {
         let connectors = cx.new(|cx| ConnectorList::new(listed, Place::Project, cx));
         let ensemblr_links =
             cx.new(|cx| EnsemblrLinksModel::new(app.clone(), Owner::Project(project), cx));
+        let ensemblr_field = cx.new(|cx| LinkField::new(ensemblr_links.clone(), window, cx));
         let subscriptions = vec![
             cx.observe(&ensemblr_links, |_, _, cx| cx.notify()),
             // A rename from the sidebar or another client shows here, unless
@@ -148,6 +156,7 @@ impl ProjectView {
             name,
             connectors,
             ensemblr_links,
+            ensemblr_field,
             _subscriptions: subscriptions,
         }
     }
@@ -174,10 +183,14 @@ impl ProjectView {
         &self.ensemblr_links
     }
 
-    /// The tab that shows.
-    #[cfg(test)]
-    pub(crate) const fn tab(&self) -> ProjectTab {
-        self.tab
+    /// The tab that shows: the one the user chose, except the Ensemblr tab
+    /// while Ensemblr isn't installed, which falls back to Tasks.
+    pub(crate) fn tab(&self, cx: &App) -> ProjectTab {
+        if self.tab == ProjectTab::Ensemblr && self.ensemblr_links.read(cx).is_hidden(cx) {
+            ProjectTab::Tasks
+        } else {
+            self.tab
+        }
     }
 
     /// Reads the Outputs, the Instructions and the Memory again, as when
@@ -195,7 +208,7 @@ impl ProjectView {
     /// run. The Outputs are read again as their tab shows: a Task may have
     /// made one since.
     pub(crate) fn show_tab(&mut self, tab: ProjectTab, cx: &mut Context<'_, Self>) {
-        if self.tab == tab {
+        if self.tab == tab || (tab == ProjectTab::Ensemblr && self.ensemblr_hidden(cx)) {
             return;
         }
         self.tab = tab;
@@ -256,15 +269,26 @@ impl ProjectView {
 
     fn tab_bar(&self, cx: &Context<'_, Self>) -> impl IntoElement {
         // The first label lines up with the Project's name.
+        let shown = self.tab(cx);
+        let ensemblr = !self.ensemblr_hidden(cx);
         tab_strip::strip("project-tabs", cx)
             .pl(px(INSET - tab_strip::TAB_PAD))
-            .children(ProjectTab::ALL.map(|tab| {
-                let active = tab == self.tab;
-                tab_strip::tab(tab.label(), active, cx)
-                    .child(tab_strip::label(tab.label(), active, cx))
-                    .when(active, |row| row.child(tab_strip::underline(cx)))
-                    .on_click(cx.listener(move |this, _, _, cx| this.show_tab(tab, cx)))
-            }))
+            .children(
+                ProjectTab::ALL
+                    .into_iter()
+                    .filter(|&tab| ensemblr || tab != ProjectTab::Ensemblr)
+                    .map(|tab| {
+                        let active = tab == shown;
+                        tab_strip::tab(tab.label(), active, cx)
+                            .children(
+                                (tab == ProjectTab::Ensemblr)
+                                    .then(|| self.ensemblr_tab_mark(active, cx)),
+                            )
+                            .child(tab_strip::label(tab.label(), active, cx))
+                            .when(active, |row| row.child(tab_strip::underline(cx)))
+                            .on_click(cx.listener(move |this, _, _, cx| this.show_tab(tab, cx)))
+                    }),
+            )
     }
 
     /// A tab's sections in a column as wide as Settings' panes, scrolling
@@ -289,7 +313,7 @@ impl ProjectView {
 
     /// What the tab that shows holds.
     fn tab_content(&self, cx: &Context<'_, Self>) -> AnyElement {
-        match self.tab {
+        match self.tab(cx) {
             ProjectTab::Tasks => Self::column("project-tasks", vec![self.tasks_section(cx)]),
             ProjectTab::Outputs => Self::column("project-outputs", vec![self.outputs_section(cx)]),
             ProjectTab::Folders => Self::column("project-folders", vec![self.folders_section(cx)]),
@@ -301,8 +325,9 @@ impl ProjectView {
             }
             ProjectTab::Memory => Self::column("project-memory", vec![self.memory_section(cx)]),
             ProjectTab::Connectors => {
-                Self::column("project-connectors", self.connectors_sections(cx))
+                Self::column("project-connectors", vec![self.connectors_section(cx)])
             }
+            ProjectTab::Ensemblr => Self::column("project-ensemblr", self.ensemblr_sections(cx)),
         }
     }
 }
@@ -333,6 +358,9 @@ impl Render for ProjectView {
             }))
             .on_action(cx.listener(|this, _: &ShowConnectorsTab, _, cx| {
                 this.show_tab(ProjectTab::Connectors, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowEnsemblrTab, _, cx| {
+                this.show_tab(ProjectTab::Ensemblr, cx);
             }))
             .size_full()
             .text_color(cx.theme().foreground)

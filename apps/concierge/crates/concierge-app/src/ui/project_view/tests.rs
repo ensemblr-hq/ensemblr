@@ -162,28 +162,107 @@ fn an_output_only_another_machine_has_says_where_it_is_and_opens_nothing(cx: &mu
 fn the_tab_keys_show_each_tab_and_the_project_opens_on_it_again(cx: &mut TestAppContext) {
     let fake = FakeDaemon::start(answer);
     let (view, app, cx, _runtime) = screen(&fake, cx);
-    assert_eq!(view.read_with(cx, |view, _| view.tab()), ProjectTab::Tasks);
+    assert_eq!(view.read_with(cx, ProjectView::tab), ProjectTab::Tasks);
 
     cx.simulate_keystrokes("secondary-5");
     assert_eq!(
-        view.read_with(cx, |view, _| view.tab()),
+        view.read_with(cx, ProjectView::tab),
         ProjectTab::Instructions
     );
     cx.simulate_keystrokes("secondary-7");
-    assert_eq!(
-        view.read_with(cx, |view, _| view.tab()),
-        ProjectTab::Connectors
-    );
+    assert_eq!(view.read_with(cx, ProjectView::tab), ProjectTab::Connectors);
     cx.simulate_keystrokes("secondary-2");
-    assert_eq!(
-        view.read_with(cx, |view, _| view.tab()),
-        ProjectTab::Outputs
-    );
+    assert_eq!(view.read_with(cx, ProjectView::tab), ProjectTab::Outputs);
 
     assert_eq!(
         app.read_with(cx, |app, _| app.project_tab(project_id())),
         ProjectTab::Outputs
     );
+}
+
+/// A daemon that lists the Ensemblr Connector with Ensemblr in `state`.
+fn with_ensemblr(state: &Value) -> FakeDaemon {
+    let report = json!({
+        "connectors": [{
+            "name": "ensemblr",
+            "kind": "app_on_this_computer",
+            "status": "failed",
+            "default": "off",
+            "inherited": "off",
+            "effective": "off",
+            "seen": 0,
+        }],
+        "named": [],
+        "ensemblr": {"state": state},
+    });
+    FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("connectors") => json!({"ok": {"type": "connectors", "report": report}}),
+        _ => answer(request),
+    })
+}
+
+#[gpui::test]
+fn the_ensemblr_tab_isnt_there_while_ensemblr_was_never_run(cx: &mut TestAppContext) {
+    let fake = with_ensemblr(&json!({"kind": "not_installed"}));
+    let (view, app, cx, _runtime) = screen(&fake, cx);
+    cx.run_until_parked();
+    assert!(view.read_with(cx, ProjectView::ensemblr_hidden));
+
+    // Its key does nothing.
+    cx.simulate_keystrokes("secondary-8");
+    assert_eq!(view.read_with(cx, ProjectView::tab), ProjectTab::Tasks);
+    assert_eq!(
+        app.read_with(cx, |app, _| app.project_tab(project_id())),
+        ProjectTab::Tasks
+    );
+}
+
+#[gpui::test]
+fn a_chosen_ensemblr_tab_falls_back_to_tasks_while_it_is_hidden(cx: &mut TestAppContext) {
+    // The tab the Project last opened on was the Ensemblr tab, and Ensemblr
+    // is gone from this computer now.
+    let fake = with_ensemblr(&json!({"kind": "not_installed"}));
+    let runtime = runtime::start().unwrap();
+    let client = fake.client(&runtime, cx);
+    cx.update(gpui_component::init);
+    let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+    app.update(cx, |app, cx| {
+        app.receive(
+            ListFeed::Connected {
+                client,
+                tasks: Vec::new(),
+            },
+            cx,
+        );
+        app.projects_loaded(vec![taxes("Taxes")], cx);
+        app.show_project_tab(project_id(), ProjectTab::Ensemblr);
+    });
+    let mut shown: Option<Entity<ProjectView>> = None;
+    let (_root, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| ProjectView::new(app.clone(), project_id(), window, cx));
+        shown = Some(view.clone());
+        gpui::base::Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+    let view = shown.unwrap();
+    assert_eq!(view.read_with(cx, ProjectView::tab), ProjectTab::Tasks);
+}
+
+#[gpui::test]
+fn the_ensemblr_tab_shows_once_ensemblr_was_run(cx: &mut TestAppContext) {
+    let fake = with_ensemblr(&json!({"kind": "running"}));
+    let (view, _app, cx, _runtime) = screen(&fake, cx);
+    let links = view.read_with(cx, |view, _| view.ensemblr_links.clone());
+    wait_until(cx, |cx| {
+        links.read_with(cx, |links, cx| !links.is_hidden(cx))
+    });
+
+    cx.simulate_keystrokes("secondary-8");
+    assert_eq!(view.read_with(cx, ProjectView::tab), ProjectTab::Ensemblr);
+    cx.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    assert!(cx.debug_bounds("ensemblr-warning").is_none());
 }
 
 #[gpui::test]
