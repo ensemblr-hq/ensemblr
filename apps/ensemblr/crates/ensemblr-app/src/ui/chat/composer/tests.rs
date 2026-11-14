@@ -441,6 +441,87 @@ fn the_model_control_opens_the_picker_where_a_level_is_picked(cx: &mut TestAppCo
     assert!(cx.update(|_, cx| view.read(cx).picker().is_none()));
 }
 
+#[gpui::test]
+fn a_draft_tab_runs_on_the_configured_model_and_level_until_it_picks_one(cx: &mut TestAppContext) {
+    use ensemblr_core::catalogue::{Catalogue, ModelEntry, ProviderGroup};
+    use ensemblr_core::config::spec::SettingId;
+    use ensemblr_core::{HarnessId, ThinkingLevel};
+    let app = offline(Vec::new(), cx);
+    cx.update(|cx| crate::state::prefs::Prefs::offline(&app, cx));
+    let (chat, cx) = window(&app, cx);
+    let view = composer(&chat, cx);
+    let state = cx.update(|_, cx| view.read(cx).state().clone());
+    let entry = |id: &str, is_default| ModelEntry {
+        id: id.to_owned(),
+        harness: HarnessId::ClaudeCode,
+        provider: "anthropic".to_owned(),
+        display_name: id.to_owned(),
+        levels: vec![
+            ThinkingLevel::Low,
+            ThinkingLevel::Medium,
+            ThinkingLevel::High,
+        ],
+        default_level: Some(ThinkingLevel::Medium),
+        is_default,
+        context_window: None,
+    };
+    let (opus, sonnet) = (entry("opus", true), entry("sonnet", false));
+    cx.update(|_, cx| {
+        state.update(cx, |state, _| {
+            state.set_catalogue(Catalogue {
+                groups: vec![ProviderGroup {
+                    provider: "anthropic".to_owned(),
+                    models: vec![opus.clone(), sonnet],
+                }],
+            });
+        });
+    });
+    let set = |id, value: &str, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let config = crate::state::prefs::Prefs::get(cx).unwrap().config.clone();
+            config.update(cx, |config, cx| config.set(id, Some(json!(value)), cx));
+        });
+    };
+    let shown = |cx: &mut VisualTestContext| cx.update(|_, cx| state.read(cx).model(cx));
+    assert_eq!(
+        shown(cx),
+        (None, None),
+        "the Harness's default, with no default configured"
+    );
+
+    set(SettingId::DefaultModel, "sonnet", cx);
+    set(SettingId::DefaultThinkingLevel, "xhigh", cx);
+    assert_eq!(
+        shown(cx),
+        (Some("sonnet".to_owned()), Some(ThinkingLevel::High)),
+        "Settings' defaults, the level the closest the model takes"
+    );
+
+    set(SettingId::DefaultModel, "gone", cx);
+    assert_eq!(
+        shown(cx),
+        (None, Some(ThinkingLevel::High)),
+        "a default the catalogue doesn't list is passed over"
+    );
+
+    let pick = |level, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| state.update(cx, |state, cx| state.pick_model(&opus, level, cx)));
+    };
+    pick(None, cx);
+    assert_eq!(
+        draft(&app, &chat, cx).thinking,
+        Some(ThinkingLevel::High),
+        "a model picked with no level takes the configured one, not its own Medium"
+    );
+
+    pick(Some(ThinkingLevel::Low), cx);
+    assert_eq!(
+        shown(cx),
+        (Some("opus".to_owned()), Some(ThinkingLevel::Low)),
+        "the draft's pick wins"
+    );
+}
+
 /// A model of `harness`, its default when `default`.
 fn model(
     id: &str,

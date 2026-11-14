@@ -197,6 +197,11 @@ impl ComposerView {
         if let Some(timeline) = state.read(cx).timeline().cloned() {
             subscriptions.push(cx.observe(&timeline, |this, _, cx| this.refresh(cx)));
         }
+        // A draft tab's model button shows config.json's defaults.
+        if let Some(config) = crate::state::prefs::Prefs::get(cx).map(|prefs| prefs.config.clone())
+        {
+            subscriptions.push(cx.observe(&config, |_, _, cx| cx.notify()));
+        }
         let dictation = crate::state::dictation::dictation(cx);
         if let Some(dictation) = &dictation {
             subscriptions.extend(Self::follow_dictation(dictation, window, cx));

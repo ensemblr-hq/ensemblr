@@ -5,23 +5,35 @@
 use ensemblr_client::{ClientError, SessionSummary, WorkspacesEvent};
 use ensemblr_core::ThinkingLevel;
 use ensemblr_core::catalogue::ModelEntry;
+use ensemblr_core::config::spec::SettingId;
 use gpui::Context;
 
 use super::ComposerState;
 use crate::model::chat::TabKey;
-use crate::model::chat::composer::next_level;
+use crate::model::chat::composer::{find_model, next_level};
 use crate::state::app::Feed;
+use crate::state::prefs::Prefs;
 use crate::strings::chat::composer as words;
 use crate::strings::failures;
 
 impl ComposerState {
-    /// The model and level the tab runs on: a draft tab's pick, a
-    /// Session's own.
+    /// The model and level the tab runs on: a draft tab's pick, else
+    /// config.json's defaults, which its Session opens on; a Session's own.
     pub(crate) fn model(&self, cx: &gpui::App) -> (Option<String>, Option<ThinkingLevel>) {
         match self.tab {
             TabKey::Draft(_) => {
                 let draft = self.draft(cx);
-                (draft.model, draft.thinking)
+                let (model, level) = configured(cx);
+                // Only one the catalogue lists: the daemon passes over a
+                // default it can't run.
+                let model = draft.model.or_else(|| {
+                    let catalogue = self.catalogue.as_ref()?;
+                    model.filter(|model| find_model(catalogue, Some(model)).is_some())
+                });
+                let thinking = draft
+                    .thinking
+                    .or_else(|| self.closest(model.as_deref(), level?));
+                (model, thinking)
             }
             TabKey::Session(session) => self
                 .app
@@ -34,14 +46,30 @@ impl ComposerState {
         }
     }
 
-    /// Picks `entry` at `level` (`None`: its default).
+    /// `level`, or the closest level `model`'s entry offers, as the daemon
+    /// opens a Session at.
+    fn closest(&self, model: Option<&str>, level: ThinkingLevel) -> Option<ThinkingLevel> {
+        let levels = self
+            .catalogue
+            .as_ref()
+            .and_then(|catalogue| find_model(catalogue, model))
+            .map(|entry| entry.levels.as_slice())
+            .filter(|levels| !levels.is_empty());
+        levels.map_or(Some(level), |levels| level.closest_supported(levels))
+    }
+
+    /// Picks `entry` at `level` (`None`: the closest it takes to
+    /// config.json's default level, else its own default).
     pub(crate) fn pick_model(
         &mut self,
         entry: &ModelEntry,
         level: Option<ThinkingLevel>,
         cx: &mut Context<'_, Self>,
     ) {
-        let (model, level) = (entry.id.clone(), level.or(entry.default_level));
+        let level = level
+            .or_else(|| configured(cx).1?.closest_supported(&entry.levels))
+            .or(entry.default_level);
+        let model = entry.id.clone();
         match self.tab {
             TabKey::Draft(_) => {
                 let tab = self.tab;
@@ -133,4 +161,21 @@ impl ComposerState {
         })
         .detach();
     }
+}
+
+/// config.json's Default model and Default thinking level, as shown.
+fn configured(cx: &gpui::App) -> (Option<String>, Option<ThinkingLevel>) {
+    let Some(prefs) = Prefs::get(cx) else {
+        return (None, None);
+    };
+    let config = prefs.config.read(cx);
+    let word = |id| {
+        config
+            .value(id)
+            .and_then(|value| value.as_str().map(str::to_owned))
+    };
+    let level = word(SettingId::DefaultThinkingLevel)
+        .as_deref()
+        .and_then(ThinkingLevel::from_word);
+    (word(SettingId::DefaultModel), level)
 }
