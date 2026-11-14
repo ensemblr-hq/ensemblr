@@ -9,10 +9,12 @@
 //! The field empties the moment a message leaves. One the daemon refuses,
 //! or that can't reach it, stays in the timeline with why, Retry and Edit,
 //! which puts it back after what the draft holds (Concierge ADR 0043).
+//! A `!` draft runs in a new Dock Shell first, and the message sent is
+//! that terminal (`run_in_dock`, ADR 0187).
 //! Here too: Stop and the failure rows' recoveries; the queue's strip is
 //! `queue`'s, the model and thinking picker `model_pick`'s.
 
-use ensemblr_client::{ClientError, NewSession, SessionSummary, WorkspacesEvent};
+use ensemblr_client::{ClientError, NewSession, SessionSummary, StartTerminal, WorkspacesEvent};
 use ensemblr_core::SessionId;
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, PromptId};
@@ -20,6 +22,7 @@ use gpui::Context;
 use gpui_component::input::InputContent;
 
 use super::{ComposerEvent, ComposerState};
+use crate::model::chat::composer::shell;
 use crate::model::chat::echo::{EchoState, new_prompt_id};
 use crate::model::chat::failure::Recovery;
 use crate::model::chat::{ChatTabs, TabKey};
@@ -55,6 +58,11 @@ impl ComposerState {
         if message.is_blank() {
             return;
         }
+        let line = shell::command(&message).map(str::to_owned);
+        if line.is_none() && shell::is_shell(&message) {
+            self.say(words::SHELL_EMPTY, cx);
+            return;
+        }
         self.problem = None;
         self.popup = None;
         self.tray.clear();
@@ -65,11 +73,76 @@ impl ComposerState {
             draft.cursor = 0;
         });
         cx.emit(ComposerEvent::Sent);
+        match line {
+            Some(line) => self.run_in_dock(line, how, message, cx),
+            None => self.deliver(message, how, cx),
+        }
+        cx.notify();
+    }
+
+    /// Sends `message` as `how` says: a draft tab's opens its Session.
+    fn deliver(&mut self, message: Message, how: SendHow, cx: &mut Context<'_, Self>) {
         match self.tab {
             TabKey::Draft(_) => self.open_session(message, None, cx),
             TabKey::Session(session) => self.send_to(session, message, (how, None), cx),
         }
-        cx.notify();
+    }
+
+    /// The `!` (ADR 0187): types `line` into a new Dock Shell, which the
+    /// daemon brings to the front, then sends the tab that terminal as
+    /// `how` says, for its agent to follow. A refused start gives the
+    /// draft, `typed`, back with why.
+    fn run_in_dock(
+        &mut self,
+        line: String,
+        how: SendHow,
+        typed: Message,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let workspace = self.workspace;
+        let start = StartTerminal::Command { line: line.clone() };
+        let Some(starting) = self.client_run(cx, move |client| async move {
+            client.start_terminal(workspace, start).await
+        }) else {
+            cx.emit(ComposerEvent::GiveBack(typed));
+            self.say(words::NOT_CONNECTED, cx);
+            return;
+        };
+        self.sending = true;
+        // Held, not weak: switching tabs drops the view's composer, and a
+        // terminal that has started must still reach its Session.
+        let composer = cx.entity();
+        cx.spawn(async move |_, cx| {
+            let started = starting.await;
+            cx.update(|cx| {
+                composer.update(cx, |this, cx| match started {
+                    Ok(info) => {
+                        this.sending = false;
+                        this.deliver(shell::handed(&line, info.id), how, cx);
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        this.keep_draft(&typed, cx);
+                        this.take_back(typed, failures::of(&error), cx);
+                    }
+                });
+            });
+        })
+        .detach();
+    }
+
+    /// Puts `typed` back as the tab's draft, emptied at Send, unless
+    /// something was written since: the tab's next composer shows it when
+    /// this one's field has gone.
+    fn keep_draft(&self, typed: &Message, cx: &mut Context<'_, Self>) {
+        let tab = self.tab;
+        self.app.update(cx, |app, _| {
+            let draft = app.chat_mut().drafts.entry(tab).or_default();
+            if draft.message.is_blank() {
+                draft.message = typed.clone();
+                draft.cursor = typed.text.len();
+            }
+        });
     }
 
     /// What a prompt that wasn't sent offers: Retry sends echo `id` again,

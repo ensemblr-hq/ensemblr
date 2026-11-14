@@ -357,11 +357,23 @@ async fn read_terminal_output(
     };
     let (text, _) = redact(shared, Some(workspace), &text);
     let fitted = fit::tail(&text, MAX_AGENT_PAYLOAD_CHARS);
-    Ok(json!({
+    let mut answer = json!({
         "terminalId": info.id,
         "output": fitted.text,
         "truncated": fitted.omitted > 0,
-    }))
+    });
+    with_command(&mut answer, &info);
+    Ok(answer)
+}
+
+/// Adds `command` to `entry` while `info`'s Shell runs a program in its
+/// foreground, as the terminal last saw it: how an agent watching what the
+/// user's `!` typed knows a program still runs (ADR 0187). Its absence
+/// proves nothing alone: a builtin, or a line not started yet, shows none.
+fn with_command(entry: &mut Value, info: &TerminalInfo) {
+    if let (Some(command), Some(fields)) = (&info.command, entry.as_object_mut()) {
+        fields.insert("command".to_owned(), command.as_str().into());
+    }
 }
 
 /// `list_terminals`: a Workspace's terminals, the caller's own by default.
@@ -396,6 +408,7 @@ async fn list_terminals(shared: &Arc<Shared>, origin: &Origin, args: &ListTermin
                     fields.insert("exitCode".to_owned(), code.into());
                 }
             }
+            with_command(&mut entry, info);
             entry
         })
         .collect();

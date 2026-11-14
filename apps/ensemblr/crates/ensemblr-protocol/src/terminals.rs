@@ -86,6 +86,14 @@ pub enum TerminalRequest {
 pub enum StartTerminal {
     /// Another Shell.
     Shell,
+    /// Another Shell, with `line` typed at it and a return after: the
+    /// composer's `!` (ADR 0187). Its tab comes to the front in the apps
+    /// showing its Workspace. A blank line is refused as an invalid
+    /// `line`.
+    Command {
+        /// The command, as the user wrote it after the `!`.
+        line: String,
+    },
     /// The setup script, even when its fingerprint is unchanged.
     Setup,
     /// A run script: the default when `script` is `None`. One already

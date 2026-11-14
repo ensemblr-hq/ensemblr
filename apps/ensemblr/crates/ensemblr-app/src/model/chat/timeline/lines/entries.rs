@@ -277,7 +277,9 @@ pub(crate) fn attachment(attachment: &ensemblr_core::attachment::Attachment) -> 
                 ensemblr_ui::file_icon::folder(&attachment.name, false).into()
             }
             AttachmentKind::Image => IconName::Image.into(),
-            AttachmentKind::TerminalSelection => IconName::SquareTerminal.into(),
+            AttachmentKind::TerminalSelection | AttachmentKind::Terminal => {
+                IconName::SquareTerminal.into()
+            }
             AttachmentKind::Diff => IconName::FilePen.into(),
             AttachmentKind::ReviewThreads => IconName::StickyNote.into(),
             AttachmentKind::File => ensemblr_ui::file_icon::file(&attachment.name).into(),
@@ -287,8 +289,8 @@ pub(crate) fn attachment(attachment: &ensemblr_core::attachment::Attachment) -> 
             AttachmentKind::PullRequest => Glyph::Svg(composer::PULL_MARK),
             AttachmentKind::Session => Glyph::Svg(composer::CHAT_MARK),
         },
-        // A link's path is its page, a Session's its id: the chip says its
-        // name instead.
+        // A link's path is its page, a Session's or a terminal's its id:
+        // the chip says its name instead.
         label: attachment
             .kind
             .is_reference()

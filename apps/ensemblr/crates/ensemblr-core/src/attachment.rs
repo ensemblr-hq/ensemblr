@@ -65,6 +65,10 @@ pub enum AttachmentKind {
     /// Another Session, a sub-agent's included, picked from `@`: its id,
     /// stored nowhere. The agent reads it through the control layer.
     Session,
+    /// A Dock Shell the composer's `!` typed a command into: its id, stored
+    /// nowhere, and the command as its name. The agent follows its output
+    /// through the control layer (ADR 0187).
+    Terminal,
 }
 
 impl AttachmentKind {
@@ -85,6 +89,7 @@ impl AttachmentKind {
             Self::GithubIssue => "github_issue",
             Self::PullRequest => "pull_request",
             Self::Session => "session",
+            Self::Terminal => "terminal",
         }
     }
 
@@ -105,11 +110,12 @@ impl AttachmentKind {
         )
     }
 
-    /// Whether it names something that is no file: a link, or a Session,
-    /// its [`Attachment::path`] the Session's id. Its chip says its name.
+    /// Whether it names something that is no file: a link, a Session or a
+    /// terminal, its [`Attachment::path`] the Session's or the terminal's
+    /// id. Its chip says its name.
     #[must_use]
     pub const fn is_reference(self) -> bool {
-        self.is_link() || matches!(self, Self::Session)
+        self.is_link() || matches!(self, Self::Session | Self::Terminal)
     }
 }
 
@@ -124,7 +130,8 @@ pub struct Attachment {
     /// Where the agent reads it: relative to the worktree for what is in
     /// it, a stored copy under [`STORE_DIR`] included; absolute for a file
     /// referenced outside it; the page's URL for a link
-    /// ([`AttachmentKind::is_link`]); the Session's id for a Session.
+    /// ([`AttachmentKind::is_link`]); the Session's id for a Session; the
+    /// terminal's id for a terminal.
     pub path: PathBuf,
     /// Its size; for a folder, 0.
     pub bytes: u64,
@@ -345,6 +352,13 @@ mod tests {
         assert_eq!(serde_json::to_string(&kind).unwrap(), "\"session\"");
         assert!(AttachmentKind::PullRequest.is_reference());
         assert!(!AttachmentKind::File.is_reference());
+    }
+
+    #[test]
+    fn a_terminal_is_a_reference_in_the_field_but_no_link() {
+        let kind = AttachmentKind::Terminal;
+        assert!(kind.is_reference() && !kind.is_link() && !kind.in_tray());
+        assert_eq!(serde_json::to_string(&kind).unwrap(), "\"terminal\"");
     }
 
     #[test]

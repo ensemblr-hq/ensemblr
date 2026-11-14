@@ -136,6 +136,32 @@ pub(crate) fn prompt(seq: u64, turn: u32, text: &str) -> Row {
     ))
 }
 
+/// A prompt the composer's `!` sent: the Dock terminal its command runs
+/// in, as one chip over the command (ADR 0187).
+pub(crate) fn shell_prompt(seq: u64, turn: u32, command: &str) -> Row {
+    let terminal = Attachment {
+        path: "01940000-0000-7000-8000-0000000000c1".into(),
+        bytes: 0,
+        ..attachment(AttachmentKind::Terminal, command, None)
+    };
+    alone(entry(
+        seq,
+        turn,
+        EntryKind::UserPrompt {
+            text: command.to_owned(),
+            steered: false,
+            tokens: vec![Token {
+                range: 0..u32::try_from(command.len()).unwrap_or_default(),
+                attachment: terminal,
+            }],
+            tray: Vec::new(),
+            linked: Vec::new(),
+            checkpoint: None,
+            prompt_id: None,
+        },
+    ))
+}
+
 /// A block of the answer.
 pub(crate) fn text(seq: u64, turn: u32, text: &str) -> Row {
     alone(entry(

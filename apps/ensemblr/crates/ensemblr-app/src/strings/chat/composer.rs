@@ -12,7 +12,13 @@ use crate::model::chat::sub_agent::Kind;
 
 /// The empty field, in a draft tab and a Session's alike.
 pub(crate) const PLACEHOLDER: &str =
-    "Message the agent. @ to attach a file or a chat, / for commands";
+    "Message the agent. @ to attach a file or a chat, / for commands, ! for a shell";
+/// The line in the box while the draft is a `!` shell command.
+pub(crate) const SHELL_CUE: &str = "Runs in a new terminal in the Dock. The agent watches it.";
+/// Send's tooltip while the draft is a `!` shell command.
+pub(crate) const RUN_IN_DOCK: &str = "Run in the Dock";
+/// Send with a `!` and no command after it.
+pub(crate) const SHELL_EMPTY: &str = "Type a command after the !, then send.";
 /// The composer's accessible name.
 pub(crate) const FIELD: &str = "Message";
 /// The Send button.
@@ -44,6 +50,10 @@ pub(crate) fn open_in_browser(name: &str) -> String {
 /// A Session's chip's tooltip: a click brings its tab to the front.
 pub(crate) fn show_chat(name: &str) -> String {
     format!("Go to {name}")
+}
+/// A terminal's chip's tooltip: a click shows it in the Dock.
+pub(crate) fn show_terminal(name: &str) -> String {
+    format!("Show {name} in the Dock")
 }
 /// An attachment chip's tooltip while the daemon stores it.
 pub(crate) const STILL_ATTACHING: &str = "Opens once it's attached";

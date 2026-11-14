@@ -1,7 +1,7 @@
 //! The composer's pieces: an attachment's token in the field (icon, name,
 //! a remove ×, 22 px, round), the tray of stored text with its two-line
 //! previews, each opening its file on a click as a token does, the problem
-//! strip and the popup over the field. The queue's
+//! strip, the `!` shell command's cue and the popup over the field. The queue's
 //! strip is in `queue`.
 
 use ensemblr_client::{FileMatch, IndexState};
@@ -75,7 +75,9 @@ fn kind_icon(kind: AttachmentKind) -> Icon {
     match kind {
         AttachmentKind::Folder => Icon::new(IconName::Folder),
         AttachmentKind::Image => Icon::new(gpui::assets::IconName::Image),
-        AttachmentKind::TerminalSelection => Icon::new(IconName::SquareTerminal),
+        AttachmentKind::TerminalSelection | AttachmentKind::Terminal => {
+            Icon::new(IconName::SquareTerminal)
+        }
         AttachmentKind::Text
         | AttachmentKind::Diff
         | AttachmentKind::ReviewThreads
@@ -415,6 +417,24 @@ impl TrayRoom {
 }
 
 /// The problem strip: why the last thing asked didn't happen, dismissable.
+/// The line in the box while the draft is a `!` shell command: where it
+/// runs, and that the agent watches it (ADR 0187).
+pub(super) fn shell_cue(cx: &App) -> impl IntoElement {
+    h_flex()
+        .id("composer-shell-cue")
+        .debug_selector(|| "composer-shell-cue".to_owned())
+        .px_1()
+        .gap_2()
+        .text_body()
+        .text_color(cx.theme().muted_foreground)
+        .child(
+            Icon::new(IconName::SquareTerminal)
+                .size(px(14.))
+                .text_color(cx.theme().primary),
+        )
+        .child(div().flex_1().min_w_0().child(words::SHELL_CUE))
+}
+
 pub(super) fn problem(
     problem: SharedString,
     state: &Entity<ComposerState>,

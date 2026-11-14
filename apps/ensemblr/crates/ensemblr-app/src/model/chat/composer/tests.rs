@@ -41,6 +41,10 @@ fn trigger_at() {
     assert_eq!(at("me@host", 7), None);
     // The caret after a space has left the word.
     assert_eq!(at("@src ", 5), None);
+    // In a shell command, `@`, `#` and `/` are the shell's.
+    assert_eq!(at("!git log @{u}", 13), None);
+    assert_eq!(at("!gh pr view #12", 15), None);
+    assert_eq!(at("! /bin/ls", 9), None);
     // Inside an attachment's token, nothing opens.
     let token = 0..7;
     assert_eq!(

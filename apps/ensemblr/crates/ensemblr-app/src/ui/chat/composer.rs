@@ -608,7 +608,8 @@ impl ComposerView {
             )
     }
 
-    /// The box: the field, the problem, and the toolbar.
+    /// The box: the field, the shell command's cue, the problem, and the
+    /// toolbar.
     fn field_box(&self, window: &Window, cx: &Context<'_, Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let problem = state.problem().cloned();
@@ -644,6 +645,9 @@ impl ComposerView {
                     .update(cx, |state, cx| state.attach_paths(paths, cx));
             }))
             .child(div().text_reading().child(field))
+            .when(self.shell_mode(cx), |column| {
+                column.child(parts::shell_cue(cx))
+            })
             .when_some(problem, |column, problem| {
                 column.child(parts::problem(problem, &self.state, cx))
             })

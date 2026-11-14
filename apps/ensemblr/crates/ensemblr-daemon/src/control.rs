@@ -28,8 +28,9 @@ mod server;
 
 use std::sync::Arc;
 
-use ensemblr_core::SessionId;
-use ensemblr_protocol::{ControlRequest, Failure, RequestId, Response};
+use ensemblr_core::terminal::TerminalId;
+use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_protocol::{ControlRequest, Failure, FocusTarget, RequestId, Response};
 
 use crate::outbox::{ConnectionId, Subscriber};
 use crate::shared::Shared;
@@ -46,6 +47,13 @@ pub(crate) struct Control {
     pub(crate) conversations: ops::conversation::Conversations,
     /// The Concierge Bridge's control file and mailbox (phase 13).
     pub(crate) bridge: bridge::Bridge,
+}
+
+/// Brings `workspace`'s Dock terminal `terminal` to the front in every app
+/// showing that Workspace, as `focus_dock_tab` does: the composer's `!`
+/// started it (ADR 0187).
+pub(crate) fn show_terminal(shared: &Arc<Shared>, workspace: WorkspaceId, terminal: TerminalId) {
+    let _followed = feed::focus(shared, workspace, FocusTarget::DockTab { terminal });
 }
 
 /// Whether a confirmation waits for one of `session`'s calls: it needs the

@@ -192,6 +192,9 @@ fn a_frame_update_and_a_terminals_info_read_back() {
 fn every_start_reads_back() {
     let starts = [
         StartTerminal::Shell,
+        StartTerminal::Command {
+            line: "cargo test".to_owned(),
+        },
         StartTerminal::Setup,
         StartTerminal::Run {
             script: None,

@@ -1,6 +1,7 @@
 //! Starting a terminal: the kind's rules, its program, the queue's
 //! admission, the control layer's origin for a shell (phase 12), and the spawn, with the slot checked under the registry's
-//! lock so two starts can't both take it.
+//! lock so two starts can't both take it. A `command` start is a Shell
+//! with the composer's `!` line typed at it (ADR 0187).
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -9,10 +10,12 @@ use std::sync::Arc;
 
 use ensemblr_core::settings::{RunMode, Scripts};
 use ensemblr_core::terminal::{
-    GridSize, Redactor, TerminalId, TerminalKind, TerminalState, offered_locally,
+    GridSize, Input, Redactor, TerminalId, TerminalKind, TerminalState, offered_locally,
 };
 use ensemblr_core::{Lifecycle, WorkspaceId, layers};
-use ensemblr_protocol::{Failure, StartTerminal, TerminalFailure, TerminalInfo, WorkState};
+use ensemblr_protocol::{
+    Failure, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp, WorkState,
+};
 use ensemblr_terminal::{Program, SpawnSpec, StopHow, Terminal};
 
 use super::registry::{self, Entry};
@@ -40,13 +43,15 @@ struct Plan {
 /// Workspace with no live worktree; the kind's own refusals
 /// (`no_setup_script`, `no_run_scripts`, `unknown_run_script`,
 /// `not_available_locally`, `conflict`, `agents_disabled`,
-/// `harness_not_found`); `spawn_failed`.
+/// `harness_not_found`); `spawn_failed`; for a `command`, an invalid
+/// `line` when it is blank, and the input's refusals.
 pub(crate) async fn start(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     start: StartTerminal,
 ) -> Result<TerminalInfo, Failure> {
     live(shared, workspace)?;
+    let typed = typed(&start)?;
     let (worktree, env) = environment(shared, workspace)
         .await
         .ok_or(Failure::UnknownWorkspace { workspace })?;
@@ -62,7 +67,45 @@ pub(crate) async fn start(
     if nonconcurrent {
         stop_siblings(shared, workspace);
     }
+    if let Some(text) = typed {
+        // The user's own line, as their keyboard would type it: no heavy
+        // gate, which is for agents' input (ADR 0187).
+        let input = TerminalOp::Input {
+            input: Input::Text(text.clone()),
+        };
+        super::ops::run(shared, info.id, input)?;
+        // The grid has no prompt yet to read the line from, as a typed
+        // one's is read: the review side sees the line itself.
+        crate::review::terminal_line(shared, workspace, &text);
+        // The dock with the new tab goes out now, ahead of the focus that
+        // names it: an app told to show a terminal it doesn't know yet
+        // would start a Shell of its own for the empty tab.
+        shared.live.hub.flush();
+        crate::control::show_terminal(shared, workspace, info.id);
+    }
     Ok(info)
+}
+
+/// What a `command` start types: its line, trimmed, with a return after
+/// and each newline a return, as a keyboard submits it.
+///
+/// # Errors
+///
+/// An invalid `line` when it is blank.
+fn typed(start: &StartTerminal) -> Result<Option<String>, Failure> {
+    let StartTerminal::Command { line } = start else {
+        return Ok(None);
+    };
+    let line = line.trim();
+    if line.is_empty() {
+        return Err(Failure::InvalidRequest {
+            field: "line".to_owned(),
+        });
+    }
+    Ok(Some(format!(
+        "{}\r",
+        line.replace("\r\n", "\r").replace('\n', "\r")
+    )))
 }
 
 /// What `start` runs, and whether it is a run script whose start stops
@@ -73,7 +116,7 @@ async fn what(
     start: StartTerminal,
 ) -> Result<(TerminalKind, Program, bool), Failure> {
     let (kind, program) = match start {
-        StartTerminal::Shell => (
+        StartTerminal::Shell | StartTerminal::Command { .. } => (
             TerminalKind::Shell { ordinal: 0 },
             Program::LoginShell {
                 shell: shared.terminals.login_shell.clone(),

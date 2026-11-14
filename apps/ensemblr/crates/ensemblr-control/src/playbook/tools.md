@@ -40,7 +40,7 @@ Stops a terminal of your Workspace, named by `terminalId` or by `kind` (`setup` 
 Types `input` into a terminal of your Workspace; end it with a newline to submit a line. Answers `{terminalId, written}`. A heavy command typed at a shell is refused with `denied-scope`: run it with `{tool:run_queued}`. Read what it printed with `{tool:read_terminal_output}`. Refused while planning.
 
 ## readTerminalOutput
-Reads what a terminal printed, named by `terminalId` or by `kind` (`setup` or `run`), exactly one of them: `{terminalId, output, truncated}`. The output is made readable (escape codes dropped, carriage returns and backspaces applied) unless you pass `ansi: true`. `{tool:list_terminals}` shows the ids.
+Reads what a terminal printed, named by `terminalId` or by `kind` (`setup` or `run`), exactly one of them: `{terminalId, output, truncated, command?}`. `command` names the program in a shell's foreground as last seen, twice a second; a shell builtin, or a line the shell hasn't started yet, shows none. The output is made readable (escape codes dropped, carriage returns and backspaces applied) unless you pass `ansi: true`. `{tool:list_terminals}` shows the ids.
 
 ## runQueued
 Runs a heavy `command` (a test suite, a build, a type check, an install, a Nix build) through Ensemblr's compute queue, which every agent of the app shares, in your Workspace with its full environment; `cwd` is a directory relative to the Workspace's root. Ensemblr refuses those commands in a shell. By default it blocks until the job ends and answers `{jobs, timedOut?, interrupted?, note}`, each job `{jobId, label, state, position, exitCode, signal, waitedMs, ranMs, tail, omittedChars, logPath}`: the end of the output in `tail`, the whole of it at `logPath`. The wait lasts at most 300000 ms: `timedOut: true` is a lap, not a failure, and the job keeps its place, so collect it with `{tool:wait_for_job}`. `wait: false` queues it and answers at once. `interrupted: "user-message"` means the user wrote to you: answer them first. Queue a command once: a duplicate takes a second slot. A tree may hold 6 unfinished jobs, and queue 20 a minute.
@@ -88,7 +88,7 @@ Lists the open Workspaces: `{workspaces}`, each `{workspaceId, projectId, name, 
 Lists a Workspace's chat tabs, yours unless you pass `workspaceId`: `{tabs}`, each `{chatTabId, agentSessionId, title, subAgent, running, closed}`. `{tool:focus_tab}` brings one to the front.
 
 ## listTerminals
-Lists a Workspace's terminals, yours unless you pass `workspaceId`: `{terminals}`, each `{terminalId, kind, scriptName?, running, exitCode?}`. `{tool:read_terminal_output}` reads one.
+Lists a Workspace's terminals, yours unless you pass `workspaceId`: `{terminals}`, each `{terminalId, kind, scriptName?, running, exitCode?, command?}`, `command` the program a shell runs in its foreground. `{tool:read_terminal_output}` reads one.
 
 ## setName
 Names your chat tab with `title`: a few words for what this Session is doing. Answers `{applied, title, message}`. A title the user chose stays, and the answer is `applied: false`; that isn't an error, so don't retry.

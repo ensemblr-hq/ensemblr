@@ -7,19 +7,22 @@
 //! issue opens in the Linear view through the account of its organization,
 //! or in the browser when no account here reaches it; a GitHub issue or a
 //! pull request opens in the browser. A Session's brings its tab to the
-//! front, while it is open. A link in a chat's text that names a file opens
-//! it in a preview tab the same way ([`on_link`]).
+//! front, while it is open. A terminal's, from the composer's `!`, shows it
+//! in the Dock. A link in a chat's text that names a file opens it in a
+//! preview tab the same way ([`on_link`]).
 
 use std::path::{Path, PathBuf};
 
 use ensemblr_client::FileRef;
 use ensemblr_client::SessionState;
 use ensemblr_core::attachment::AttachmentKind;
+use ensemblr_core::terminal::TerminalId;
 use ensemblr_core::{RepoPath, SessionId, WorkspaceId};
 use ensemblr_ui::markdown::{self, LinkTarget};
 use gpui::{AnyWindowHandle, App, ClickEvent, Entity, SharedString, Window};
 
 use crate::model::View;
+use crate::model::dock::DockTab;
 use crate::state::app::AppState;
 use crate::state::review::{Preview, ReviewState};
 use crate::strings::chat::composer as words;
@@ -38,6 +41,8 @@ pub(crate) enum ChipClick {
     Browser,
     /// Brings its Session's tab to the front.
     Chat,
+    /// Shows its terminal in the Dock.
+    Terminal,
 }
 
 impl ChipClick {
@@ -55,6 +60,7 @@ impl ChipClick {
             AttachmentKind::LinearIssue => Self::Linear,
             AttachmentKind::GithubIssue | AttachmentKind::PullRequest => Self::Browser,
             AttachmentKind::Session => Self::Chat,
+            AttachmentKind::Terminal => Self::Terminal,
         }
     }
 
@@ -66,6 +72,7 @@ impl ChipClick {
             Self::Linear => words::open_in_linear(name),
             Self::Browser => words::open_in_browser(name),
             Self::Chat => words::show_chat(name),
+            Self::Terminal => words::show_terminal(name),
         }
     }
 }
@@ -104,7 +111,35 @@ pub(crate) fn click(
         ChipClick::Linear => open_linear(app, &path.to_string_lossy(), cx),
         ChipClick::Browser => browse(&path.to_string_lossy(), cx),
         ChipClick::Chat => show_chat(app, &path.to_string_lossy(), cx),
+        ChipClick::Terminal => show_terminal(workspace, &path.to_string_lossy(), window, cx),
     }
+}
+
+/// Shows the terminal whose id is `id` in `workspace`'s Dock, opening it,
+/// in `window`'s Main window. One that has ended has no tab, and the Dock
+/// shows the one it would have shown.
+fn show_terminal(workspace: WorkspaceId, id: &str, window: AnyWindowHandle, cx: &mut App) {
+    let Ok(terminal) = id.parse::<TerminalId>() else {
+        return;
+    };
+    // Deferred: a click's window is out of reach until its handler returns.
+    cx.defer(move |cx| {
+        let Some(main) = main_window(window, cx) else {
+            return;
+        };
+        let layout = main.read(cx).layout().clone();
+        layout.update(cx, |layout, cx| {
+            layout.update(
+                |saved| {
+                    saved.open.dock = true;
+                    saved
+                        .dock_tabs
+                        .insert(workspace, DockTab::Terminal { terminal });
+                },
+                cx,
+            );
+        });
+    });
 }
 
 /// Brings the tab of the Session whose id is `id` to the front, in its
@@ -237,21 +272,21 @@ pub(crate) fn show(preview: Preview, window: AnyWindowHandle, cx: &mut App) {
 
 /// The review state of `window`'s Main window, if it is one.
 pub(crate) fn review_of(window: AnyWindowHandle, cx: &mut App) -> Option<Entity<ReviewState>> {
+    let main = main_window(window, cx)?;
+    Some(main.read(cx).review().clone())
+}
+
+/// `window`'s Main window, if it is one.
+fn main_window(window: AnyWindowHandle, cx: &mut App) -> Option<Entity<MainWindow>> {
     window
         .update(cx, |root, _, cx| {
-            let main = root
+            let view = root
                 .downcast::<gpui::base::Root>()
                 .ok()?
                 .read(cx)
                 .view()
                 .clone();
-            Some(
-                main.downcast::<MainWindow>()
-                    .ok()?
-                    .read(cx)
-                    .review()
-                    .clone(),
-            )
+            view.downcast::<MainWindow>().ok()
         })
         .ok()
         .flatten()
@@ -312,6 +347,15 @@ mod tests {
     fn a_session_chip_goes_to_its_tab() {
         assert_eq!(ChipClick::of(AttachmentKind::Session), ChipClick::Chat);
         assert_eq!(ChipClick::Chat.tip_text("Explore"), "Go to Explore");
+    }
+
+    #[test]
+    fn a_terminal_chip_shows_its_terminal_in_the_dock() {
+        assert_eq!(ChipClick::of(AttachmentKind::Terminal), ChipClick::Terminal);
+        assert_eq!(
+            ChipClick::Terminal.tip_text("cargo test"),
+            "Show cargo test in the Dock"
+        );
     }
 
     #[test]
