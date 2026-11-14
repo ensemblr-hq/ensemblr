@@ -19,6 +19,19 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-14 · Phase 19's step 0: the SSH route, the client's seam, Linear's copy, headless sign-ins
+
+- **Phase:** 19, TSC-408.
+- **Decision:**
+  - The SSH route spawns the system's `ssh`, which runs `ensemblr daemon pipe` on the other Machine under the user's login shell (`exec "$SHELL" -lc ...`). That subcommand starts the daemon if needed and joins its stdin and stdout to the socket. Passwords and passphrases reach `ssh` through `SSH_ASKPASS_REQUIRE=force` and the app's own executable, which answers from the app Machine's keyring. `ControlMaster` keeps reconnects from logging in again. No `russh`.
+  - `UnixStream` isn't in `ensemblr-client`'s public types. The client gains a dial seam over any pair of `AsyncRead`/`AsyncWrite` halves, and `Client::connect(socket)` stays as it is.
+  - Linear rotates its refresh token on every refresh, so "copy a Linear sign-in" runs a fresh authorization for the target Environment instead of copying tokens, the fallback ADR 0191 names. Infisical's and `gh`'s copies carry the credential.
+  - `claude` (`/login` with a pasted code, or `claude setup-token`) and `gh` (device flow, `--with-token`) both sign in from a terminal with no browser, so a headless Environment's Harness and `gh` sign-ins run in a Dock terminal.
+  - A protocol mismatch names the older side from the two version numbers the client already holds; the wire doesn't change.
+- **Why:** only the system's `ssh` honours the user's whole `~/.ssh/config` (jump hosts, agents, `Include`), and `russh` would bring a second generation of the RustCrypto crates with release-candidate pins. Linear's OAuth docs say a refresh "returns a new access token and refresh token", so two Environments sharing a pair would sign each other out within a day.
+- **How to undo:** the SSH route sits behind the client's dial seam, so `russh` can replace `ssh` there without touching callers; about a day. The Linear copy is one action in the daemon's Linear integration.
+- **ADR:** [0192](../../adr/0192-the-fleets-connection-is-noise-ik-over-tcp-keyed-by-each-machines-x25519-key.md) for the Fleet's handshake, cipher and port.
+
 ### 2026-11-13 · Delegation preferences guide explicit choices; agent branch names keep the configured prefix
 
 - **Phase:** 12, TSC-324.
