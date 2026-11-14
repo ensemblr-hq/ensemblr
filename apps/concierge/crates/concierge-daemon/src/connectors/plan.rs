@@ -6,9 +6,11 @@
 //! and claude.ai servers too; Ask first adds an `ask` rule on its tools.
 //! Below Full access a Connector that loads is also let through the
 //! sandbox: an Online service's host on its own port and an App on this
-//! computer's port on the loopback. An allowed Program on this computer is
-//! started on the host; one that asks first stays in the sandbox, where
-//! nothing else in the sandbox can reach it without the question.
+//! computer's port on the loopback. At every level an allowed Program on
+//! this computer is started on the host whenever `claude` runs in a
+//! sandbox, Full access's included, which refuses Apple Events (ADR 0185);
+//! one that asks first stays in the sandbox, where nothing else in the
+//! sandbox can reach it without the question.
 //!
 //! A server Claude Code won't load, one the user turned off in Claude Code
 //! or a project's server waiting for their approval, opens nothing.
@@ -63,8 +65,8 @@ pub(crate) struct Plan {
     /// Below Full access, the ports of the Apps on this computer it gets,
     /// on the loopback.
     pub(crate) ports: Vec<u16>,
-    /// Below Full access, the allowed Programs on this computer it gets,
-    /// which the daemon runs on the host for it.
+    /// The allowed Programs on this computer it gets, which the daemon runs
+    /// on the host for it when it runs in a sandbox.
     pub(crate) programs: Vec<Program>,
     /// For a Codex Task, the setting each id of each Codex app gets.
     pub(crate) codex_apps: Vec<(String, ConnectorSetting)>,
@@ -141,11 +143,14 @@ impl Plan {
                 ConnectorSetting::AskFirst => plan.ask_first.push(name.clone()),
                 ConnectorSetting::Allowed => {}
             }
-            if level != AccessLevel::FullAccess
-                && let Some(entry) = applying.iter().find(|entry| entry.name == name)
+            if let Some(entry) = applying.iter().find(|entry| entry.name == name)
                 && loads(entry, working_directory)
             {
-                plan.let_through(entry, setting);
+                // Even Full access's sandbox refuses Apple Events (ADR 0185).
+                plan.host(entry, setting);
+                if level != AccessLevel::FullAccess {
+                    plan.let_through(entry);
+                }
             }
         }
         plan.ensemblr = ConnectorName::new(ENSEMBLR_CONNECTOR)
@@ -153,9 +158,8 @@ impl Plan {
         plan
     }
 
-    /// Lets the Connector `entry` describes through the sandbox, as its
-    /// `setting` allows.
-    fn let_through(&mut self, entry: &CatalogEntry, setting: ConnectorSetting) {
+    /// Lets the Connector `entry` describes through the sandbox's network.
+    fn let_through(&mut self, entry: &CatalogEntry) {
         match &entry.transport {
             CatalogTransport::Http { url }
             | CatalogTransport::Sse { url }
@@ -174,22 +178,7 @@ impl Plan {
                     }
                 }
             }
-            // Concierge's own Computer use server needs Full access, and a
-            // Program without a command can't be started. One that asks
-            // first stays in the sandbox: anything there could reach it on
-            // the host without the question.
-            CatalogTransport::Program { command, args, env }
-                if setting == ConnectorSetting::Allowed
-                    && !command.is_empty()
-                    && entry.name.as_str() != SERVER_NAME =>
-            {
-                self.programs.push(Program {
-                    name: entry.name.clone(),
-                    command: command.clone(),
-                    args: args.clone(),
-                    env: env.clone(),
-                });
-            }
+            // A Program on this computer runs on the host ([`Plan::host`]).
             // A claude.ai connector goes through Anthropic's API, which every
             // level reaches.
             // A Codex app goes through `chatgpt.com`, which every level
@@ -198,6 +187,27 @@ impl Plan {
             | CatalogTransport::ClaudeAi { .. }
             | CatalogTransport::CodexApp { .. }
             | CatalogTransport::Unknown => {}
+        }
+    }
+
+    /// Has the daemon run the Program on this computer `entry` describes
+    /// on the host, when its `setting` allows it, for a `claude` that runs
+    /// in a sandbox. Concierge's own Computer use server needs Full access
+    /// without one, and a Program without a command can't be started. One
+    /// that asks first stays in the sandbox: anything there could reach it
+    /// on the host without the question.
+    fn host(&mut self, entry: &CatalogEntry, setting: ConnectorSetting) {
+        if let CatalogTransport::Program { command, args, env } = &entry.transport
+            && setting == ConnectorSetting::Allowed
+            && !command.is_empty()
+            && entry.name.as_str() != SERVER_NAME
+        {
+            self.programs.push(Program {
+                name: entry.name.clone(),
+                command: command.clone(),
+                args: args.clone(),
+                env: env.clone(),
+            });
         }
     }
 
@@ -392,11 +402,48 @@ mod tests {
         assert_eq!(
             Plan {
                 decided: Vec::new(),
+                programs: Vec::new(),
                 ..plan.clone()
             },
             Plan::default()
         );
         assert_eq!(plan.settings(), None);
+    }
+
+    #[test]
+    fn at_full_access_an_allowed_program_is_hosted_and_nothing_let_through() {
+        let asks = set(
+            ConnectorChoices::new(),
+            "plugin:hm:rea",
+            ConnectorSetting::AskFirst,
+        );
+        let hosted = |layers: &[&ConnectorChoices]| {
+            Plan::new(
+                &catalog(),
+                layers,
+                AccessLevel::FullAccess,
+                Path::new("/work"),
+                Harness::ClaudeCode,
+            )
+        };
+
+        let allowed = hosted(&[]);
+        let asking = hosted(&[&asks]);
+
+        assert_eq!(
+            (allowed.hosts, allowed.ports, allowed.programs),
+            (
+                Vec::new(),
+                Vec::new(),
+                vec![Program {
+                    name: name("plugin:hm:rea"),
+                    command: "rea".to_owned(),
+                    args: vec!["mcp".to_owned()],
+                    env: Vec::new(),
+                }],
+            ),
+        );
+        assert_eq!(asking.programs, Vec::new());
     }
 
     #[test]
@@ -427,7 +474,7 @@ mod tests {
             plan.ask_prefixes(),
             [("mcp__claude_ai_Slack__".to_owned(), name("claude.ai Slack"))]
         );
-        assert!(plan.hosts.is_empty() && plan.ports.is_empty() && plan.programs.is_empty());
+        assert!(plan.hosts.is_empty() && plan.ports.is_empty());
     }
 
     #[test]

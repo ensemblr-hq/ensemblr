@@ -23,8 +23,8 @@ use concierge_client::{
     TriggerSpec, Update,
 };
 use concierge_core::{
-    AccessLevel, ApprovalMode, AskReason, AutomationId, ConnectorKind, ConnectorSetting, ProjectId,
-    TaskId,
+    AccessLevel, ApprovalMode, AskReason, AutomationId, ConnectorKind, ConnectorSetting,
+    FolderMode, ProjectId, TaskId,
 };
 use support::{
     Fake, HANDSHAKE, Harness, PATIENCE, REPLY, eventually, turn_finished, updates_until,
@@ -536,6 +536,48 @@ async fn below_full_access_a_program_runs_on_the_host_in_place_of_the_users() {
     // The catalog keeps the user's own definition of it.
     let report = client.connectors(ConnectorScope::Defaults).await.unwrap();
     assert_eq!(named(&report, "rea").location.as_deref(), Some("rea mcp"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn at_full_access_with_a_read_only_folder_a_program_runs_on_the_host() {
+    let harness = harness(true);
+    let client = harness.client().await;
+    run_task(&client, AccessLevel::FullAccess, ApprovalMode::Ask).await;
+    learned(&client).await;
+    let photos = harness.directory.path().join("Photos");
+    fs::create_dir(&photos).unwrap();
+    let task = client
+        .create_task_at(AccessLevel::FullAccess, ApprovalMode::Ask, None, Vec::new())
+        .await
+        .unwrap();
+    client
+        .attach_folder_as(
+            task.id,
+            &fs::canonicalize(&photos).unwrap(),
+            FolderMode::ReadOnly,
+        )
+        .await
+        .unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+
+    // The sandbox that keeps the Folder read only would keep Apple Events
+    // from rea too, so rea runs on the host and the init pipes to it there.
+    assert!(
+        harness.sandbox_arguments().is_some(),
+        "an unsandboxed claude"
+    );
+    let given = flag(&harness, "--mcp-config").expect("a server in rea's place");
+    let config: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(given).unwrap()).unwrap();
+    let rea = &config["mcpServers"]["rea"];
+    assert_eq!(rea["args"][0], "--pipe", "{config}");
+    // This sandbox shows the file system where it is, so the init too.
+    assert_eq!(rea["command"], "/nowhere/init", "{config}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

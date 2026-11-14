@@ -55,24 +55,33 @@ async fn a_program_on_the_machine_answers_through_the_inits_pipe_at_every_level(
     let hosted = HostedPrograms::start(vec![echo], Vec::new(), world.scratch.clone())
         .await
         .unwrap();
-    let server = &hosted.mcp_config(&world.sandbox)["mcpServers"]["echo"];
-    let action = format!(
-        "pipe:{} {} {}",
-        server["command"].as_str().unwrap(),
-        hosted.port(),
-        server["env"]["CONCIERGE_PIPE_TOKEN"].as_str().unwrap()
-    );
+    let action = |level| {
+        let server = &hosted.mcp_config(&world.sandbox, level)["mcpServers"]["echo"];
+        format!(
+            "pipe:{} {} {}",
+            server["command"].as_str().unwrap(),
+            hosted.port(),
+            server["env"]["CONCIERGE_PIPE_TOKEN"].as_str().unwrap()
+        )
+    };
 
-    for level in &LEVELS[..3] {
+    // At Full access only a read-only Folder puts a Task in a sandbox.
+    for level in LEVELS {
         assert!(
             world
-                .tries_forwarding(*level, &[hosted.port()], &action)
+                .tries_forwarding_in(
+                    level,
+                    &world.read_only_places(),
+                    &[hosted.port()],
+                    &action(level)
+                )
                 .await,
             "{level}"
         );
     }
     // Without the port forwarded, the pipe finds nothing to connect to.
-    assert!(!world.tries(AccessLevel::Sandboxed, &action).await);
+    let sandboxed = AccessLevel::Sandboxed;
+    assert!(!world.tries(sandboxed, &action(sandboxed)).await);
 }
 
 #[tokio::test(flavor = "multi_thread")]

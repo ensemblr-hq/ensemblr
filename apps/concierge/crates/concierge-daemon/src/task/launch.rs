@@ -130,7 +130,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     };
     if level == AccessLevel::FullAccess {
         return with_ensemblr(
-            guarded(shared, task, settings, &plan, reachable).await,
+            guarded(shared, task, settings, plan, reachable).await,
             ensemblr,
         );
     }
@@ -172,20 +172,14 @@ async fn contained(
             .await
             .map_err(|error| format!("Couldn't make the directory for Codex's state. ({error})"))?;
     }
-    // A Scratch holds nothing of the user's configuration: what loads
-    // there is what loads in the home directory.
-    let probed = if settings.working_directory == reachable.scratch {
-        shared.layout.home().to_owned()
-    } else {
-        settings.working_directory.clone()
-    };
+    let probed = probed(shared, &settings, &reachable.scratch);
     reachable.earlier = other_projects(shared, task).await?;
     let Hosting {
         plan,
         programs,
         names: hosted,
         servers,
-    } = host_programs(shared, plan, &settings).await;
+    } = host_programs(shared, plan, &settings, task.access().level()).await;
     let prepared = sandbox::enter(
         shared,
         task.access().level(),
@@ -231,8 +225,19 @@ async fn prepare_pi(shared: &Shared, task: &Task, sandboxed: bool) -> Result<(),
     Ok(())
 }
 
+/// Where the catalog probe goes for the `claude` that `settings` describe:
+/// a Scratch holds nothing of the user's configuration, so what loads in
+/// `scratch` is what loads in the home directory.
+fn probed(shared: &Shared, settings: &SpawnSettings, scratch: &Path) -> PathBuf {
+    if settings.working_directory == scratch {
+        shared.layout.home().to_owned()
+    } else {
+        settings.working_directory.clone()
+    }
+}
+
 /// The Programs on this computer the daemon runs on the host for one
-/// `claude` below Full access.
+/// sandboxed `claude`.
 struct Hosting {
     /// The plan, with their port forwarded.
     plan: Plan,
@@ -247,10 +252,15 @@ struct Hosting {
 }
 
 /// Runs the Programs on this computer `plan` gives the `claude` that
-/// `settings` describe on the host, and forwards their port. A daemon that
-/// can't run them, or has no sandbox, leaves them to start inside the
-/// sandbox.
-async fn host_programs(shared: &Shared, mut plan: Plan, settings: &SpawnSettings) -> Hosting {
+/// `settings` describe, in a sandbox at `level`, on the host, and forwards
+/// their port. A daemon that can't run them, or has no sandbox, leaves them
+/// to start inside the sandbox.
+async fn host_programs(
+    shared: &Shared,
+    mut plan: Plan,
+    settings: &SpawnSettings,
+    level: AccessLevel,
+) -> Hosting {
     let none = |plan| Hosting {
         plan,
         programs: None,
@@ -268,7 +278,7 @@ async fn host_programs(shared: &Shared, mut plan: Plan, settings: &SpawnSettings
     plan.ports.push(programs.port());
     Hosting {
         plan,
-        servers: Some(programs.mcp_config(sandbox)),
+        servers: Some(programs.mcp_config(sandbox, level)),
         programs: Some(programs),
         names,
     }
@@ -354,13 +364,14 @@ fn unsandboxed(
 /// through but the Folders `places` names read only, so a shell can't
 /// write them either (ADR 0093). What `plan` leaves out and the Project's
 /// Memory go in the sandbox's settings file, under its rules, rather than
-/// inline. Its Programs on this computer start inside the sandbox, which
-/// keeps them from nothing else. The error is a message for the user.
+/// inline. Its allowed Programs on this computer run on the host, as below
+/// Full access: the sandbox would keep Apple Events from them (ADR 0185).
+/// The error is a message for the user.
 async fn guarded(
     shared: &Shared,
     task: &Task,
     mut settings: SpawnSettings,
-    plan: &Plan,
+    plan: Plan,
     places: ensemblr_sandbox::Places,
 ) -> Result<Launch, String> {
     let ComputerUse {
@@ -368,23 +379,34 @@ async fn guarded(
         notices,
         overridden,
     } = attach_computer_use(shared, task, &mut settings)?;
+    let probed = probed(shared, &settings, &places.scratch);
+    let Hosting {
+        plan,
+        programs,
+        names: hosted,
+        servers,
+    } = host_programs(shared, plan, &settings, AccessLevel::FullAccess).await;
     let prepared = sandbox::enter(
         shared,
         AccessLevel::FullAccess,
         task.access().grants(),
         places,
-        plan,
-        None,
+        &plan,
+        servers.as_ref(),
         &mut settings,
     )
     .await?;
-    let connectors = Launched::new(plan, settings.working_directory.clone(), overridden);
+    // As in `contained`; Concierge's Computer use server needs no probe.
+    let probe = (!hosted.is_empty()).then_some(probed);
+    let mut connectors = Launched::new(
+        &plan,
+        settings.working_directory.clone(),
+        [overridden, hosted].concat(),
+    );
+    connectors.probe = probe;
     Ok(Launch {
         settings,
-        sandbox: Some(Sandboxed {
-            prepared,
-            programs: None,
-        }),
+        sandbox: Some(Sandboxed { prepared, programs }),
         computer_use,
         notices,
         connectors,

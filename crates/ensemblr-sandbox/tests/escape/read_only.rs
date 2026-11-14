@@ -94,7 +94,7 @@ impl World {
     /// The places of a Task with `Photos/Album`, in the home directory, and
     /// `Taxes/Receipts`, in the writable Folder `Taxes`, read-only, and
     /// `Taxes/Receipts/out`, inside that, writable.
-    fn read_only_places(&self) -> Places {
+    pub(crate) fn read_only_places(&self) -> Places {
         for name in [
             "Photos/Album/pic.txt",
             "Photos/other.txt",

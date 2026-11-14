@@ -2,7 +2,9 @@
 //! outside the sandbox.
 //!
 //! A stdio MCP server inside the sandbox hits every limit of the Access
-//! level: files, hosts, caches and Unix sockets. So the daemon starts a
+//! level: files, hosts, caches and Unix sockets. Even at Full access,
+//! where the sandbox only keeps read-only Folders, macOS refuses every
+//! Apple Event from inside Seatbelt (ADR 0185). So the daemon starts a
 //! Connector's program on the host instead, with the user's environment, and
 //! `claude` reaches it through a forwarded port: Claude Code starts
 //! `concierge-sandbox-init --pipe <port>` in its place, which connects,
@@ -22,6 +24,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use ensemblr_base::AccessLevel;
 use rustix::process::{Pid, Signal, kill_process_group};
 use serde_json::{Map, Value, json};
 use subtle::ConstantTimeEq as _;
@@ -204,11 +207,12 @@ impl HostedPrograms {
     /// `{"mcpServers": {<name>: {"type":"stdio","command":<the init's path
     /// inside the sandbox>,"args":["--pipe","<port>"],"env":
     /// {"CONCIERGE_PIPE_TOKEN":"<that program's token>"}}}}`, one entry per
-    /// program, for the `--mcp-config` of a `claude` in `sandbox`. An entry
-    /// by the same name as a server the user configured takes its place.
+    /// program, for the `--mcp-config` of a `claude` in `sandbox` at
+    /// `level`. An entry by the same name as a server the user configured
+    /// takes its place.
     #[must_use]
-    pub fn mcp_config(&self, sandbox: &Sandbox) -> Value {
-        let init = sandbox.init_inside();
+    pub fn mcp_config(&self, sandbox: &Sandbox, level: AccessLevel) -> Value {
+        let init = sandbox.init_inside(level);
         let port = self.port.to_string();
         let servers: Map<String, Value> = self
             .shared
