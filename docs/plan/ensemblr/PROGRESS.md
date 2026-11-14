@@ -1,6 +1,6 @@
 # Progress
 
-**Resume here (2026-10-27 12:35):** Phases 1–17 are In Review. The final Linux tree passed `just check` with 6,802 tests, the Ensemblr Nix package and Home Manager check, the redirected package smoke, `just server-test` and all 28 benchmark budgets. Linux soak moves to user QA in TSC-334. Phase 18's clean Mac benchmark passed all 28 budgets. Its completed soak passed every daemon, app, memory and interaction budget except one 5-second diff-scroll window at 8.5 ms p99 against 8.3 ms; focused telemetry traced the tail to macOS display presentation while Ensemblr's draw work stayed within budget. Future Mac soaks move to user QA in TSC-335. The missing Mac snapshot command now has a main-thread runner, and its focused render passes twice. TSC-336 owns the full Mac snapshot matrix and manual visual checks during user QA. Next: run `just check`, finish review, commit, push and signoff, then move TSC-330 to In Review. AppImage remains in TSC-333 until Nix QA is complete.
+**Resume here (2026-11-14 18:30):** Phase 19 (TSC-408) is In progress, run AFK by a peer Orchestrator. Its design docs are committed. Job 1 first: the ten review findings on #183 and #184 (`.context/reports/review-183.md`, `review-184.md`), fixed through sub-agents as `fix:`/`test:`/`docs:` commits outside TSC-408. Then parts A to D of `phase-19-environments-and-the-fleet.md` in order. Commit locally; never push.
 
 This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
 
@@ -40,6 +40,7 @@ Account `044c32db-d73c-417f-8778-e19ec9921199`. States: In Progress `ed1d6c53-53
 | TSC-328 | `b2826c22-bfc0-453a-8c14-743eb7de9f98` |
 | TSC-329 | `91c23559-5ee3-4ca0-a804-80cc3c914879` |
 | TSC-330 | `3d48ad3a-5bb4-4590-80be-9811245cf96c` |
+| TSC-408 | `621676c1-3392-44cd-8632-74ef5138ccf8` |
 
 ## Phases
 
@@ -65,6 +66,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 16 | Workspaces sync between Machines | TSC-328 | In Review | integration, two clean benches and 0.22 s loopback green; future Linux soak in TSC-334 |
 | 17 | Linux packaging and cutover | TSC-329 | In Review | final-tree Nix package, Home Manager check, cutover tests and isolated package smoke green |
 | 18 | macOS | TSC-330 | In progress | arm64/x64 packaging, normal bench and focused Mac snapshots green; final Mac gate running; future soaks and full visual QA in TSC-335 and TSC-336 |
+| 19 | Environments and the Fleet | TSC-408 | In progress | planned 2026-11-14; ADRs 0189 to 0191; removes phase 16's sync |
 
 ## Blockers
 
@@ -94,6 +96,8 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 ## Log
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
+
+- 2026-11-14 17:54 · Phase 19 (TSC-408) · planned with the user: Ensemblr leaves the Sync server, a Workspace lives on one Environment, and an app reaches Environments over SSH or the Fleet's connection. ADRs 0189 to 0191, the glossary's Machine, Environment, Fleet and Move, the phase file and its issue are written. No code yet, and no commit; `just check` not run.
 
 - 2026-10-27 12:35 · Final integration (TSC-312) · Linux `just check`, all-system flake evaluation, the Ensemblr Nix package, Home Manager check, redirected package smoke and `just server-test` pass on `37066f2`; the final benchmark passes all 28 budgets. Phase 13, 14, 16 and 17 moved to In Review. TSC-334 and TSC-335 own future Linux and macOS soaks during user QA. On the Mac, a new main-thread snapshot runner fixes AppKit startup from `just ui-snapshots`; its focused render passes twice. TSC-336 owns the full matrix and manual visual checks during user QA. Final Mac gates remain.
 - 2026-10-27 08:40 · Final review (TSC-312) · fixed all five findings in build identity, Linear asset publication, Infisical request/write ordering and GitHub remote parsing. Focused regressions and daemon all-target Clippy pass; code and security re-reviews approve the result. Phase 18's Keychain, IOPM assertion, Open-in and native-menu tests also pass. Commits `08a0bca` and `ea2de7f`; final clean platform gates remain.

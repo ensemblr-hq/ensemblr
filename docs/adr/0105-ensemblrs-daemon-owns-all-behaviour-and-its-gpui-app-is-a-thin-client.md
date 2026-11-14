@@ -31,3 +31,5 @@ In Ensemblr 0.2, behaviour is split between Electron's main process and its Reac
 - `ensemblr-cli` can do anything the app can, which also makes it the benchmark's client before the app exists (ADR 0108).
 - Notifications come from the daemon's events, so they still arrive when no window is open, as long as the app is running.
 - The daemon has to start fast and stay light while idle, since it runs all the time (ADR 0108).
+
+Update (ADR 0189, 0190): the app holds one connection per Environment. The Unix socket stays the way in on the daemon's own Machine and over SSH, and an Environment whose Machine joined a Fleet also listens on a TCP port. Sync no longer runs in Ensemblr's daemon.

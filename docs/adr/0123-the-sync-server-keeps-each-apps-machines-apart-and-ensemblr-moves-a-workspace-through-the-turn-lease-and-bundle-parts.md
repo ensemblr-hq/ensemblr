@@ -1,5 +1,7 @@
 # The Sync server keeps each app's Machines apart, and Ensemblr moves a Workspace through the turn lease and Bundle parts
 
+Partly superseded by ADR 0189. Ensemblr no longer signs in to a Sync server, so the Workspace lease, Bundle parts and Orphaned refs described below are gone. The server, its wire types and the encryption stay in `crates/`, where Concierge uses them. The text below is kept as the record of the earlier decision.
+
 Phase 16 (TSC-328) lets a Workspace move between Machines (ADR 0113) through the Sync server Concierge already runs (Concierge ADR 0065, 0070). Phase 3 moved the log's mechanics to the shared side (ADR 0117), but the server, its wire types and the encryption stayed in `apps/concierge/crates/`, under `LicenseRef-Proprietary`. ADR 0102's boundary forbids Ensemblr's crates from depending on them, even in a test. The server never reads a payload (ADR 0098), and its "task" is an opaque UUID column everywhere. But it hands every event, lease and push of an Account to every Machine of that Account. A Concierge Machine would pull Ensemblr's events, fail to open them, and try them again on every pull.
 
 ## Decision
