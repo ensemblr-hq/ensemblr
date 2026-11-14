@@ -15,7 +15,12 @@
 //! (ADR 0108).
 //!
 //! A secret's value goes down once, as a [`SecretValue`], and never comes
-//! back: no answer carries one.
+//! back: no answer carries one. There are two exceptions, both ADR 0191's
+//! and both for an app giving one Environment another's sign-in:
+//! [`IntegrationsRequest::ExportSignIn`]'s [`SignInExport`], and the code
+//! [`IntegrationsResponse::LinearCallbackCaught`] hands over, which is
+//! worthless without the verifier that never leaves the Environment that
+//! started the sign-in.
 
 mod codes;
 mod info;
@@ -27,7 +32,7 @@ use ensemblr_core::integrations::{
     InfisicalAccountId, LinearAccountId, LinearIssueId, LinearTeamId, SecretScope, SignInId,
     TrackerIssue, TrackerKey,
 };
-use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_core::{CallbackId, ProjectId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
 pub use codes::{IntegrationsFailure, IntegrationsNotice, SecretValue};
@@ -55,8 +60,55 @@ pub enum IntegrationsRequest {
     AcceptWeakSecretStore,
     /// Start signing in to Linear → `Integrations(SignInStarted)`; the app
     /// opens its `url`, the CLI prints it. `linear_client_id_missing` with
-    /// no client id (B).
-    LinearSignIn,
+    /// no client id (B). With a `relay`, this Environment binds no callback
+    /// of its own: the app catches Linear's redirect on its Machine and
+    /// finishes the sign-in with [`Self::FinishLinearSignIn`] (ADR 0193).
+    LinearSignIn {
+        /// Where the app's own Environment caught the redirect, and the
+        /// `state` it chose; `None` is the sign-in as before.
+        #[serde(default)]
+        relay: Option<LinearRelay>,
+    },
+    /// The code the app's callback caught, for an attempt started with a
+    /// `relay` → `Integrations(LinearSignedIn)`. The `state` is checked in
+    /// constant time.
+    FinishLinearSignIn {
+        /// The sign-in.
+        attempt: SignInId,
+        /// The authorization code.
+        code: SecretValue,
+        /// The `state` the redirect carried.
+        state: String,
+    },
+    /// On the app's own Environment: bind Linear's loopback callback for a
+    /// sign-in another Environment runs → `Integrations(LinearCallbackBound)`.
+    BindLinearCallback,
+    /// Wait for that callback's code, at most five minutes →
+    /// `Integrations(LinearCallbackCaught)`.
+    AwaitLinearCallback {
+        /// The callback.
+        callback: CallbackId,
+    },
+    /// Stop waiting and free its port → `Done`.
+    CancelLinearCallback {
+        /// The callback.
+        callback: CallbackId,
+    },
+    /// A sign-in of this Environment, for the app to give another →
+    /// `Integrations(SignInExported)`. The one request whose answer carries
+    /// a secret (ADR 0191). There is no Linear arm: Linear rotates its
+    /// refresh token, so a copy runs a fresh, relayed authorization on the
+    /// target.
+    ExportSignIn {
+        /// Which.
+        what: SignInRef,
+    },
+    /// Give this Environment's `gh` a token, as `gh auth login --hostname
+    /// github.com --with-token` does → `Done` (ADR 0191).
+    ImportGhToken {
+        /// The token.
+        token: SecretValue,
+    },
     /// Wait for the sign-in's callback, at most five minutes →
     /// `Integrations(LinearSignedIn)` (B).
     AwaitLinearSignIn {
@@ -236,6 +288,53 @@ impl IntegrationsRequest {
     }
 }
 
+/// Where a relayed Linear sign-in's redirect goes: the app's own
+/// Environment holds a loopback callback, and the Environment signing in
+/// checks the address is one of its own callback ports.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinearRelay {
+    /// `http://127.0.0.1:<port>/callback`.
+    pub redirect_uri: String,
+    /// The `state` the app's callback expects.
+    pub state: String,
+}
+
+/// A sign-in one Environment can give another (ADR 0191).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "sign_in", rename_all = "snake_case")]
+pub enum SignInRef {
+    /// A Machine Identity.
+    Infisical {
+        /// The account.
+        account: InfisicalAccountId,
+    },
+    /// `gh`'s token for github.com.
+    Gh,
+}
+
+/// What [`IntegrationsRequest::ExportSignIn`] answers: a secret, once, for
+/// the app to pass on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "provider", rename_all = "snake_case")]
+pub enum SignInExport {
+    /// What `InfisicalAddAccount` takes on the other Environment.
+    Infisical {
+        /// What the user calls it.
+        label: String,
+        /// The instance.
+        site_url: String,
+        /// The Machine Identity's client id.
+        client_id: String,
+        /// Its client secret.
+        client_secret: SecretValue,
+    },
+    /// What `ImportGhToken` takes.
+    Gh {
+        /// The token.
+        token: SecretValue,
+    },
+}
+
 /// A phase 14 answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "integrations", rename_all = "snake_case")]
@@ -274,6 +373,23 @@ pub enum IntegrationsResponse {
         /// The tables.
         metadata: LinearMetadata,
     },
+    /// The own Environment's callback is bound: the app puts `redirect_uri`
+    /// and `state` in the relayed sign-in's request.
+    LinearCallbackBound {
+        /// The callback.
+        callback: CallbackId,
+        /// Linear's redirect address, `http://127.0.0.1:<port>/callback`.
+        redirect_uri: String,
+        /// The `state` the redirect will carry.
+        state: String,
+    },
+    /// The callback caught Linear's redirect.
+    LinearCallbackCaught {
+        /// The authorization code.
+        code: SecretValue,
+    },
+    /// A sign-in, for the app to give another Environment (ADR 0191).
+    SignInExported(SignInExport),
     /// A fetched image, `0600` under the daemon's data folder.
     AssetFile {
         /// Where.

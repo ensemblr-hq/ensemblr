@@ -66,7 +66,7 @@ pub(crate) async fn stop(target: &Target) -> Result<(), CliError> {
     if let Ok(stopped) = stopped {
         stopped?;
     }
-    while exists(client.socket()) {
+    while client.socket().is_some_and(exists) {
         if Instant::now() >= deadline {
             eprintln!("The daemon is stopping; its socket is still there.");
             return Ok(());

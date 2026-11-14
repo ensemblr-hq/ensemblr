@@ -283,6 +283,23 @@ fn environment(launch: &LaunchEnv) -> Vec<(String, String)> {
     env
 }
 
+/// `OpenRemote`: starts `target` on this Machine with `remote`, a folder on
+/// another Machine, through the editor's SSH mode (ADR 0193). Part B0's
+/// stub; part B2b builds each editor's command line.
+#[expect(
+    clippy::unused_async,
+    reason = "part B0's stub; part B2b launches the editor"
+)]
+pub(crate) async fn open_remote(
+    shared: &Arc<Shared>,
+    target: String,
+    remote: ensemblr_protocol::settings::RemoteFolder,
+    launch: LaunchEnv,
+) -> Result<Response, Failure> {
+    let _ = (shared, target, remote, launch);
+    Err(Failure::Unsupported)
+}
+
 #[cfg(test)]
 mod tests {
     use ensemblr_core::RepoPath;

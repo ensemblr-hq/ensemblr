@@ -33,11 +33,13 @@
 //! English fallback for logs and the CLI.
 
 mod agent;
+mod blob;
 mod chat_tab;
 mod control;
 mod cutover;
 mod dictation;
 mod failure;
+mod folder;
 pub mod frame;
 pub mod handshake;
 mod harness;
@@ -46,6 +48,7 @@ mod integrations;
 mod media;
 mod message;
 mod notice;
+pub mod pipe;
 pub mod places;
 mod request;
 mod response;
@@ -54,10 +57,14 @@ mod session;
 pub mod settings;
 pub mod start;
 mod terminals;
+mod upload;
 
 pub use agent::{
     AgentFailure, AgentRequest, AgentResponse, AgentUpdate, CheckpointInfo, CheckpointPreview,
     JobState, JobView, PlanAnswer,
+};
+pub use blob::{
+    BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobRequest, BlobStat,
 };
 pub use chat_tab::{
     AttachmentProblem, AttachmentSource, ChatTabRequest, ChatTabResponse, FileMatch, IndexState,
@@ -76,6 +83,7 @@ pub use dictation::{
     encode_audio,
 };
 pub use failure::{Capture, Failure, GhCommand, GitCommand, ReplyProblem, ResumeProblem};
+pub use folder::{FolderEntry, FolderEntryKind, FolderFailure, FolderListing};
 pub use handshake::PROTOCOL_VERSION;
 pub use harness::{HarnessInfo, Readiness};
 pub use info::{
@@ -89,8 +97,9 @@ pub use integrations::{
     IntegrationsFailure, IntegrationsInfo, IntegrationsNotice, IntegrationsRequest,
     IntegrationsResponse, IntegrationsUpdate, IssuePatch, KeyringProblem, KeyringState,
     LinearAccountInfo, LinearAccountState, LinearComment, LinearFilter, LinearIssueDetail,
-    LinearMetadata, LinearNamed, LinearProblem, LinearScope, LinearState, LinearTeam, LinkOrigin,
-    SecretRow, SecretValue, SourceFreshness, SourceProblem, TrackerSource,
+    LinearMetadata, LinearNamed, LinearProblem, LinearRelay, LinearScope, LinearState, LinearTeam,
+    LinkOrigin, SecretRow, SecretValue, SignInExport, SignInRef, SourceFreshness, SourceProblem,
+    TrackerSource,
 };
 pub use media::{BlockReason, Media, MediaProblem, MediaRequest};
 pub use message::{ClientFrame, Outcome, RequestId, ServerFrame, Update};
@@ -108,3 +117,4 @@ pub use terminals::{
     Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp, TerminalRequest,
     TerminalResponse,
 };
+pub use upload::{UploadFailure, UploadRequest, UploadStarted};

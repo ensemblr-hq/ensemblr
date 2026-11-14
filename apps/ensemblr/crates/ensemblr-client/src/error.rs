@@ -7,6 +7,8 @@ use ensemblr_protocol::frame::FrameError;
 use ensemblr_protocol::start::StartRefusal;
 use ensemblr_protocol::{Failure, PROTOCOL_VERSION};
 
+use crate::dial::DialError;
+
 /// A call to the daemon that failed.
 #[derive(Debug, thiserror::Error)]
 pub enum ClientError {
@@ -19,10 +21,14 @@ pub enum ClientError {
         #[source]
         source: io::Error,
     },
+    /// The route to another Machine failed before any daemon answered.
+    #[error(transparent)]
+    Unroutable(#[from] DialError),
     /// The daemon speaks another version of the protocol.
     #[error(
         "the Ensemblr daemon speaks protocol version {daemon} and this client {PROTOCOL_VERSION} \
-         ({reason}); stop the daemon so the matching one starts"
+         ({reason}): {}",
+        older_clause(*daemon)
     )]
     Incompatible {
         /// The version the daemon speaks.
@@ -108,9 +114,57 @@ impl ClientError {
     /// away by waiting.
     #[must_use]
     pub const fn is_transient(&self) -> bool {
-        matches!(
-            self,
-            Self::Unreachable { .. } | Self::Handshake(_) | Self::Disconnected | Self::Protocol(_)
-        )
+        match self {
+            Self::Unreachable { .. }
+            | Self::Handshake(_)
+            | Self::Disconnected
+            | Self::Protocol(_) => true,
+            Self::Unroutable(error) => error.is_transient(),
+            _ => false,
+        }
+    }
+
+    /// For [`Self::Incompatible`], which side is older: versions only rise
+    /// (ADR 0174), so the smaller one is. `None` for any other error, and
+    /// for a daemon that rejected the same version.
+    #[must_use]
+    pub const fn older(&self) -> Option<Older> {
+        match self {
+            Self::Incompatible { daemon, .. } => Older::of(*daemon),
+            _ => None,
+        }
+    }
+}
+
+/// Which side of a protocol mismatch is older.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Older {
+    /// The Environment's daemon: update Ensemblr there.
+    Environment,
+    /// This app or CLI: update it.
+    App,
+}
+
+impl Older {
+    /// The older side when the daemon speaks protocol version `daemon` and
+    /// this client [`PROTOCOL_VERSION`].
+    #[must_use]
+    pub const fn of(daemon: u32) -> Option<Self> {
+        if daemon < PROTOCOL_VERSION {
+            Some(Self::Environment)
+        } else if daemon > PROTOCOL_VERSION {
+            Some(Self::App)
+        } else {
+            None
+        }
+    }
+}
+
+/// The end of [`ClientError::Incompatible`]'s message.
+fn older_clause(daemon: u32) -> &'static str {
+    match Older::of(daemon) {
+        Some(Older::Environment) => "the daemon is older",
+        Some(Older::App) => "this client is older",
+        None => "the versions agree, so the daemon refused for another reason",
     }
 }

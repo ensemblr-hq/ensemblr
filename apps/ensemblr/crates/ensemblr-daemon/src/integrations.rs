@@ -18,6 +18,7 @@
 //! `LOCAL_V11`. Nothing here
 //! polls (ADR 0108): data refreshes when something asks for it.
 
+pub(crate) mod export;
 pub(crate) mod feed;
 pub(crate) mod infisical;
 pub(crate) mod keyring;
@@ -128,7 +129,14 @@ pub(crate) async fn handle(
         | R::InfisicalLinkStatus { .. }
         | R::ChooseInfisicalAccount { .. }
         | R::DismissDetectedInfisical { .. }) => infisical::handle(shared, request).await,
-        request @ (R::LinearSignIn
+        request @ (R::ExportSignIn { .. } | R::ImportGhToken { .. }) => {
+            export::handle(shared, request).await
+        }
+        request @ (R::LinearSignIn { .. }
+        | R::FinishLinearSignIn { .. }
+        | R::BindLinearCallback
+        | R::AwaitLinearCallback { .. }
+        | R::CancelLinearCallback { .. }
         | R::AwaitLinearSignIn { .. }
         | R::CancelLinearSignIn { .. }
         | R::LinearSignOut { .. }

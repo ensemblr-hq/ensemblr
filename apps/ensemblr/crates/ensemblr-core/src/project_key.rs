@@ -1,0 +1,124 @@
+//! What makes two clones one Project across Environments (ADR 0193): their
+//! `origin`, written the one way. Pure, no I/O.
+
+/// A Project's `origin`, normalised so clones of one repository on different
+/// Machines give the same text: `git@github.com:Owner/Repo.git`,
+/// `https://github.com/owner/repo` and `ssh://git@github.com:22/owner/repo`
+/// all give `github.com/owner/repo`.
+///
+/// It drops the scheme, a user (and password), a port, a trailing `.git` and
+/// trailing slashes, and lowercases the rest: GitHub, GitLab and Bitbucket
+/// treat names without regard to case, so `Owner/Repo` and `owner/repo` are
+/// one repository there. `None` for a local path, a `file://` URL, and
+/// anything with no host or no path after it.
+#[must_use]
+pub fn normalize(origin: &str) -> Option<String> {
+    let (host, path) = split(origin.trim())?;
+    let path = path
+        .trim_matches('/')
+        .trim_end_matches(".git")
+        .trim_end_matches('/');
+    if path.is_empty() || path.chars().any(char::is_whitespace) {
+        return None;
+    }
+    Some(format!("{host}/{path}").to_lowercase())
+}
+
+/// The host and the path of a URL or an scp-like address.
+fn split(origin: &str) -> Option<(String, &str)> {
+    if let Some((scheme, rest)) = origin.split_once("://") {
+        if scheme.eq_ignore_ascii_case("file") {
+            return None;
+        }
+        let (authority, path) = rest.split_once('/')?;
+        return Some((host_of(authority)?, path));
+    }
+    // scp-like: `[user@]host:path`. Anything starting with `.`, `/` or `~`
+    // is a local path, and so is a `/` before the first `:`.
+    if origin.starts_with(['/', '.', '~']) {
+        return None;
+    }
+    let (authority, path) = origin.split_once(':')?;
+    if authority.contains('/') {
+        return None;
+    }
+    Some((host_of(authority)?, path))
+}
+
+/// The host of `[user[:password]@]host[:port]`, without the rest. A bracketed
+/// IPv6 address keeps its brackets.
+fn host_of(authority: &str) -> Option<String> {
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    let host = if host.starts_with('[') {
+        host.split_once(']')
+            .map(|(address, _)| format!("{address}]"))?
+    } else {
+        host.split_once(':')
+            .map_or(host, |(host, _)| host)
+            .to_owned()
+    };
+    (!host.is_empty() && !host.chars().any(char::is_whitespace)).then_some(host)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize;
+
+    #[test]
+    fn the_same_repository_written_four_ways_is_one_key() {
+        let key = Some("github.com/owner/repo".to_owned());
+
+        assert_eq!(normalize("git@github.com:Owner/Repo.git"), key);
+        assert_eq!(normalize("https://github.com/owner/repo"), key);
+        assert_eq!(normalize("ssh://git@github.com:22/owner/repo"), key);
+        assert_eq!(
+            normalize("https://user:token@GitHub.com/owner/repo.git/"),
+            key
+        );
+    }
+
+    #[test]
+    fn a_nested_group_on_another_host_keeps_every_segment() {
+        assert_eq!(
+            normalize("git@gitlab.example.com:group/sub/repo.git"),
+            Some("gitlab.example.com/group/sub/repo".to_owned())
+        );
+        assert_eq!(
+            normalize("https://gitlab.example.com:8443/group/repo"),
+            Some("gitlab.example.com/group/repo".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_local_path_has_no_key() {
+        for local in [
+            "/srv/git/repo.git",
+            "./repo",
+            "../repo",
+            "~/repo",
+            "repo",
+            "file:///srv/git/repo.git",
+            "",
+        ] {
+            assert_eq!(normalize(local), None, "{local:?}");
+        }
+    }
+
+    #[test]
+    fn an_address_with_no_path_has_no_key() {
+        assert_eq!(normalize("https://github.com"), None);
+        assert_eq!(normalize("https://github.com/"), None);
+        assert_eq!(normalize("git@github.com:"), None);
+        assert_eq!(normalize("https:///owner/repo"), None);
+    }
+
+    #[test]
+    fn an_ipv6_host_keeps_its_brackets() {
+        assert_eq!(
+            normalize("ssh://git@[::1]:2222/owner/repo.git"),
+            Some("[::1]/owner/repo".to_owned())
+        );
+    }
+}

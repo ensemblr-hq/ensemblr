@@ -166,6 +166,8 @@ fn target(
             name: entry.name.clone(),
             kind,
             icon,
+            // Part B2b marks the editors with an SSH mode.
+            ssh: false,
         },
         entry,
         file: file.to_owned(),

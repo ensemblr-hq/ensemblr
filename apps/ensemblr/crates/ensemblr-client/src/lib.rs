@@ -39,14 +39,18 @@
 //! starts over with `Resubscribed`. One whose reader falls 1024 updates
 //! behind is dropped and opened again the same way.
 
+pub mod across;
 mod agent;
+mod blob;
 mod chat_tab;
 mod client;
 mod connection;
 mod control;
 mod cutover;
+mod dial;
 mod dictation;
 mod error;
+mod folder;
 pub mod integrations;
 mod media;
 mod review;
@@ -55,12 +59,17 @@ pub mod settings;
 mod start;
 mod subscription;
 mod terminals;
+mod upload;
 
 pub use agent::{Linked, QueueFeed, Restored};
 pub use chat_tab::FileMatches;
 pub use client::{Archived, Changed, Client};
 pub use control::{ControlEvent, ControlFeed};
+pub use dial::{
+    Askpass, Dial, DialError, Dialing, PipeFailure, Reader, SocketDial, SshDial, SshTarget, Writer,
+};
 pub use ensemblr_protocol::SavedSummary;
+pub use ensemblr_protocol::pipe::{self, Banner};
 pub use ensemblr_protocol::start::StartRefusal;
 pub use ensemblr_protocol::{
     AgentFailure, CheckpointInfo, CheckpointPreview, JobState, JobView, PlanAnswer,
@@ -75,6 +84,10 @@ pub use ensemblr_protocol::{
     ResumeProblem, SEARCH_MAX, SessionChange, SessionDetail, SessionState, SessionSummary,
     SessionView, SetupState, SlashCommandInfo, SourceRequest, TimelinePage, TimelinePrompt,
     WatchProblem, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, places,
+};
+pub use ensemblr_protocol::{
+    BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobStat, FolderEntry,
+    FolderEntryKind, FolderFailure, FolderListing, UploadFailure, UploadStarted,
 };
 pub use ensemblr_protocol::{BlockReason, Media, MediaProblem};
 pub use ensemblr_protocol::{
@@ -94,7 +107,7 @@ pub use ensemblr_protocol::{
 };
 pub use ensemblr_protocol::{DictationProblem, DictationStatus, SpeechModel};
 pub use ensemblr_protocol::{Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp};
-pub use error::ClientError;
+pub use error::{ClientError, Older};
 pub use review::{
     ActionSent, ChangesFeed, ChecksFeed, Discarded, Documents, Feed, FeedEvent, FilesFeed,
     Resolved, ReviewFeed,

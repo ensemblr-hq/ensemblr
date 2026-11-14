@@ -40,6 +40,7 @@
 mod agent;
 mod attachments;
 mod avatars;
+mod blobs;
 mod chat_tab;
 mod checkpoints;
 mod compute_queue;
@@ -51,8 +52,10 @@ mod cutover;
 mod daemon;
 mod diagnostics;
 mod dictation;
+mod environment;
 mod fake;
 mod files;
+mod folders;
 mod gh;
 mod git;
 mod hub;
@@ -86,6 +89,7 @@ mod summaries;
 mod terminals;
 #[doc(hidden)]
 pub mod testing;
+mod uploads;
 mod user_config;
 mod watch;
 #[expect(

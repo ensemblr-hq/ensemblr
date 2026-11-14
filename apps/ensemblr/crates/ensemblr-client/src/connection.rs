@@ -7,7 +7,6 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -16,13 +15,12 @@ use ensemblr_protocol::handshake::{HANDSHAKE_TIMEOUT, Hello, HelloReply};
 use ensemblr_protocol::{
     ClientFrame, Outcome, PROTOCOL_VERSION, Request, RequestId, Response, ServerFrame, Update,
 };
-use tokio::net::UnixStream;
-use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
+use crate::dial::{Dial, DialError, Reader, Writer};
 use crate::error::ClientError;
 
 /// How many updates a subscription holds before its reader falls too far
@@ -85,17 +83,14 @@ impl fmt::Debug for Connection {
 }
 
 impl Connection {
-    /// Connects to `socket` and runs the handshake, introducing this client
-    /// as `client`.
-    pub(crate) async fn open(socket: &Path, client: &str) -> Result<Self, ClientError> {
-        let stream =
-            UnixStream::connect(socket)
-                .await
-                .map_err(|source| ClientError::Unreachable {
-                    socket: socket.to_owned(),
-                    source,
-                })?;
-        let (mut reader, mut writer) = stream.into_split();
+    /// Dials `route` and runs the handshake, introducing this client as
+    /// `client`.
+    pub(crate) async fn open(route: &dyn Dial, client: &str) -> Result<Self, ClientError> {
+        let (mut reader, mut writer) = route.dial().await.map_err(|error| match error {
+            // What `connect_or_start` matches on to start the daemon.
+            DialError::Socket { socket, source } => ClientError::Unreachable { socket, source },
+            other => ClientError::Unroutable(other),
+        })?;
         let daemon = timeout(
             HANDSHAKE_TIMEOUT,
             handshake(&mut reader, &mut writer, client),
@@ -109,7 +104,7 @@ impl Connection {
 
     /// Starts the writer and the reader of a connection whose handshake is
     /// done.
-    fn run(daemon: String, reader: OwnedReadHalf, writer: OwnedWriteHalf) -> Self {
+    fn run(daemon: String, reader: Reader, writer: Writer) -> Self {
         let routes = Arc::new(Mutex::new(Routes::default()));
         let (frames, queued) = mpsc::unbounded_channel();
         let outgoing = Outgoing {
@@ -294,8 +289,8 @@ async fn receive(answer: oneshot::Receiver<Outcome>) -> Result<Response, ClientE
 }
 
 async fn handshake(
-    reader: &mut OwnedReadHalf,
-    writer: &mut OwnedWriteHalf,
+    reader: &mut Reader,
+    writer: &mut Writer,
     client: &str,
 ) -> Result<String, ClientError> {
     write_message(writer, &Hello::new(client)).await?;
@@ -317,7 +312,7 @@ async fn handshake(
 /// Writes queued frames, one whole frame at a time, until every sender is
 /// gone or the socket fails.
 async fn write(
-    mut writer: OwnedWriteHalf,
+    mut writer: Writer,
     mut queued: mpsc::UnboundedReceiver<ClientFrame>,
     routes: Arc<Mutex<Routes>>,
 ) {
@@ -333,7 +328,7 @@ async fn write(
 /// Reads frames until the connection drops, and hands each to whoever
 /// waits for it.
 async fn route(
-    mut reader: OwnedReadHalf,
+    mut reader: Reader,
     routes: Arc<Mutex<Routes>>,
     outgoing: Outgoing,
     ended: watch::Sender<bool>,
@@ -406,6 +401,7 @@ mod tests {
     use tokio::net::UnixListener;
 
     use super::Connection;
+    use crate::dial::SocketDial;
     use crate::error::ClientError;
 
     /// Something listening on a socket that reads a hello and answers it
@@ -433,7 +429,9 @@ mod tests {
             reason: "protocol_mismatch".to_owned(),
         }));
 
-        let error = Connection::open(&socket, "test").await.unwrap_err();
+        let error = Connection::open(&SocketDial { socket }, "test")
+            .await
+            .unwrap_err();
 
         assert!(
             matches!(&error, ClientError::Incompatible { daemon: 99, .. }),
@@ -450,7 +448,9 @@ mod tests {
             daemon: "9.8.7".to_owned(),
         }));
 
-        let connection = Connection::open(&socket, "test").await.unwrap();
+        let connection = Connection::open(&SocketDial { socket }, "test")
+            .await
+            .unwrap();
 
         assert_eq!(connection.daemon_version(), "9.8.7");
     }
@@ -459,7 +459,9 @@ mod tests {
     async fn a_daemon_that_never_answers_the_handshake_is_given_up_on() {
         let (_directory, socket) = fake_daemon(None);
 
-        let error = Connection::open(&socket, "test").await.unwrap_err();
+        let error = Connection::open(&SocketDial { socket }, "test")
+            .await
+            .unwrap_err();
 
         assert!(matches!(error, ClientError::Handshake(_)), "{error:?}");
     }
@@ -468,9 +470,14 @@ mod tests {
     async fn nothing_on_the_socket_means_the_daemon_isnt_running() {
         let directory = tempfile::tempdir().unwrap();
 
-        let error = Connection::open(&directory.path().join("daemon.sock"), "test")
-            .await
-            .unwrap_err();
+        let error = Connection::open(
+            &SocketDial {
+                socket: directory.path().join("daemon.sock"),
+            },
+            "test",
+        )
+        .await
+        .unwrap_err();
 
         assert!(
             matches!(error, ClientError::Unreachable { .. }),

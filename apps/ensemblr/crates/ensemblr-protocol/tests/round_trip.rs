@@ -222,6 +222,8 @@ fn project_info() -> ProjectInfo {
         remote: Some("psoldunov/concierge".to_owned()),
         path: path(),
         cloned: false,
+        origin: Some("github.com/psoldunov/concierge".to_owned()),
+        origin_url: Some("git@github.com:psoldunov/concierge.git".to_owned()),
     }
 }
 

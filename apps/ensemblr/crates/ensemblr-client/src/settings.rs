@@ -219,6 +219,28 @@ impl Client {
         self.done(Request::Settings(request)).await
     }
 
+    /// Starts `target` on this Machine with `remote`, a folder on another
+    /// Machine, through the editor's own SSH mode (ADR 0193). Sent to the
+    /// app's own Environment, which finds and launches editors.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses:
+    /// `unknown_open_target`, `launch_failed`.
+    pub async fn open_remote(
+        &self,
+        target: String,
+        remote: RemoteFolder,
+        launch: LaunchEnv,
+    ) -> Result<(), ClientError> {
+        let request = SettingsRequest::OpenRemote {
+            target,
+            remote,
+            launch,
+        };
+        self.done(Request::Settings(request)).await
+    }
+
     /// The owners a new repository can go under.
     ///
     /// # Errors

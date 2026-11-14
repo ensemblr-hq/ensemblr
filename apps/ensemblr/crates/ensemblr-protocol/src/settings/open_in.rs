@@ -16,6 +16,23 @@ pub struct OpenTarget {
     pub kind: TargetKind,
     /// Its icon, a PNG or an SVG, when one was found.
     pub icon: Option<PathBuf>,
+    /// It has an SSH mode, so it can open a folder on another Machine: VS
+    /// Code, VS Code Insiders, Cursor and Zed (ADR 0193).
+    #[serde(default)]
+    pub ssh: bool,
+}
+
+/// A folder on another Machine, for an editor's SSH mode to open.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteFolder {
+    /// The host, as the app reaches it.
+    pub host: String,
+    /// The user to log in as.
+    pub user: Option<String>,
+    /// The port, when it isn't 22.
+    pub port: Option<u16>,
+    /// The folder's absolute path there.
+    pub path: String,
 }
 
 /// What a launched program needs from the app's session: the daemon may

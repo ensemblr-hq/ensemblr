@@ -28,6 +28,7 @@ mod directive;
 pub(crate) mod port;
 mod problem;
 mod reads;
+mod relay;
 mod sign_in;
 mod sync;
 #[cfg(test)]
@@ -89,7 +90,12 @@ pub(super) async fn handle(
 ) -> Result<Response, Failure> {
     use IntegrationsRequest as R;
     match request {
-        R::LinearSignIn => sign_in::start(shared),
+        R::LinearSignIn { relay: None } => sign_in::start(shared),
+        request @ (R::LinearSignIn { relay: Some(_) }
+        | R::FinishLinearSignIn { .. }
+        | R::BindLinearCallback
+        | R::AwaitLinearCallback { .. }
+        | R::CancelLinearCallback { .. }) => relay::handle(shared, request).await,
         R::AwaitLinearSignIn { attempt } => sign_in::wait(shared, attempt).await,
         R::CancelLinearSignIn { attempt } => sign_in::cancel(shared, attempt),
         R::LinearSignOut { account } => sign_in::sign_out(shared, account).await,

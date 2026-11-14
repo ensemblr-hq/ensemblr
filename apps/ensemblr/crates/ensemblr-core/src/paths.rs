@@ -157,6 +157,20 @@ impl Places {
         self.data_dir.join("daemon.log")
     }
 
+    /// The Environment's id, one line its daemon mints the first time it
+    /// starts and keeps (ADR 0193).
+    #[must_use]
+    pub fn environment_id_file(&self) -> PathBuf {
+        self.data_dir.join("environment-id")
+    }
+
+    /// Where the app keeps what it fetched from other Environments, such as
+    /// pictures (ADR 0193): beside the app's own view state.
+    #[must_use]
+    pub fn app_cache_dir(&self) -> PathBuf {
+        self.data_dir.join("app-cache")
+    }
+
     /// Why the daemon last refused to start, which it writes as it stops
     /// and removes once it starts: under launchd a client can't read the
     /// daemon's exit status, so it reads this instead.

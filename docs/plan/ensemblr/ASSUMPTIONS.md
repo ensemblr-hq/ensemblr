@@ -2949,3 +2949,23 @@ Each entry under `### 2026-10-24 HH:MM · Phase 15 (TSC-327)`, in the file's fie
 - `read_terminal_output` and `list_terminals` now answer `command`, the program a Shell runs in its foreground. A blocking wait was left out because the tools' arguments are held to 0.2's contract.
 - The placeholder now ends "! for a shell".
 - The protocol is at 26.
+
+## Phase 19 part B0: the contract for several Environments (2026-11-14)
+
+Decided without the user while the protocol went to 28. ADR 0193 holds the decisions the user can read; these are the smaller ones.
+
+- An Environment is identified by an id its daemon mints and keeps in `<data>/environment-id`. A copied disk gives two Machines one id, which the app says and nothing regenerates.
+- `DaemonStatus.addresses` is filled in part B with the Machine's interface addresses. If `cargo deny` refuses the crate that lists them, the field ships empty and the Fleet part fills it.
+- Existing answers keep their paths. The app passes each back in a `BlobPlace`, so no answer's shape changes for bytes.
+- "Same git remote" means the same normalised `origin`, lowercased whole: GitHub, GitLab and Bitbucket ignore case in names, so `Owner/Repo` and `owner/repo` are one Project. GitHub's `owner/repo` stays in `ProjectInfo.remote` for GitHub features, and `origin_url` carries the raw URL another Environment clones.
+- The own Environment's daemon binds Linear's callback for a sign-in another Environment runs, so the client and the app gain no web server.
+- Folders on the app's disk can't be attached to a Workspace on another Environment. The app offers that Environment's folder browser instead.
+- Each Workspace row and Board card shows its Environment's mark once the app's list holds more than one Environment.
+- A Board drop sends a `before` from the card's own Environment, and the display sorts by `(rank, id)` across Environments.
+- Bytes from another Environment are cached under `<data>/app-cache/blobs/<sha256>`, swept after 7 days unused. The own Environment's files are used where they are.
+- The picker is disabled while the draft has attachments. A terminal the user opened doesn't make a Workspace touched.
+- "Copy settings to…" copies the `copyable` values of `config.json` only. A setting is left out when it belongs to one Machine: the app's look, dictation, notifications and updates, the compute queue's size, the wizard's mark, the built-in Concierge, and the Harnesses' executables. Repository settings travel with git and personal layers stay per Environment.
+- The picker's switch, Copy settings and sign-in copies live in `ensemblr-client`'s `across` module, the one place that holds two daemons' clients, so two real daemons test them.
+- Uploads are used for another Environment only. The own Environment keeps `AttachmentSource::External`.
+- A folder that can't be listed has its own failure, `Failure::Folder` with `not_found`, `not_a_folder` or `denied`, so the folder browser needs no second protocol change.
+- The protocol is at 28.

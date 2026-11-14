@@ -330,6 +330,8 @@ pub(crate) mod tests {
             remote: None,
             path: PathBuf::from("/tmp/root/repos").join(name),
             cloned: false,
+            origin: None,
+            origin_url: None,
         }
     }
 

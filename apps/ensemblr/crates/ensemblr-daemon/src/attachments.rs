@@ -83,6 +83,8 @@ fn resolve(worktree: &Path, source: AttachmentSource) -> Result<Attachment, Fail
             }
             attached
         }
+        // Part B2a stores a finished upload.
+        AttachmentSource::Uploaded { .. } => Err(Failure::Unsupported),
         AttachmentSource::Text { text, kind, name } => stored_text(worktree, &text, kind, &name),
     }
 }

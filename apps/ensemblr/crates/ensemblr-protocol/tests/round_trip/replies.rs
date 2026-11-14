@@ -38,21 +38,33 @@ tag_fn! {
         // Round-tripped in `src/dictation.rs`.
         Response::Dictation { .. } => "dictation",
         Response::Transcribed { .. } => "transcribed",
+        // Round-tripped in `tests/environments.rs`.
+        Response::BlobStat(_) => "blob_stat",
+        Response::BlobChunk(_) => "blob_chunk",
+        Response::UploadStarted(_) => "upload_started",
+        Response::Folder(_) => "folder",
+        Response::LogTail { .. } => "log_tail",
     }
 }
+fn status() -> DaemonStatus {
+    DaemonStatus {
+        product: Product::development(),
+        version: "0.1.0".to_owned(),
+        pid: 42,
+        places: Places::under(Path::new("/tmp/next")),
+        environment: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d90".parse().unwrap(),
+        machine: "bach".to_owned(),
+        home: path(),
+        addresses: vec!["192.168.1.20".parse().unwrap(), "fe80::1".parse().unwrap()],
+    }
+}
+
 #[test]
 fn every_response_reads_back_as_it_was_written() {
     check_all(
         &[
             Response::Done,
-            Response::Status {
-                status: DaemonStatus {
-                    product: Product::development(),
-                    version: "0.1.0".to_owned(),
-                    pid: 42,
-                    places: Places::under(Path::new("/tmp/next")),
-                },
-            },
+            Response::Status { status: status() },
             Response::Cutover(CutoverResponse::Plan {
                 plan: cutover_plan(),
             }),
@@ -317,6 +329,10 @@ tag_fn! {
         Failure::Agent(_) => "agent",
         Failure::Control(_) => "control",
         Failure::Integrations(_) => "integrations",
+        // Round-tripped in `tests/environments.rs`.
+        Failure::Blob(_) => "blob",
+        Failure::Upload(_) => "upload",
+        Failure::Folder(_) => "folder",
         // Phase 15's own tags: `settings_round_trip.rs` checks them.
         Failure::Settings(_) => "settings",
     }

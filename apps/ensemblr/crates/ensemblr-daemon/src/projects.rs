@@ -29,6 +29,9 @@ fn info(entry: &ProjectEntry) -> ProjectInfo {
         remote: entry.project.remote.clone(),
         path: entry.place.path.clone(),
         cloned: entry.place.cloned,
+        // Part B2a reads `origin` from the checkout.
+        origin: None,
+        origin_url: None,
     }
 }
 

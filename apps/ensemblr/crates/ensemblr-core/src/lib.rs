@@ -69,6 +69,7 @@ pub mod plan;
 pub mod port;
 pub mod product;
 mod project;
+pub mod project_key;
 pub mod queue;
 mod repo_path;
 pub mod resume;
@@ -85,7 +86,9 @@ pub mod workspace;
 pub use branch::{BaseBranch, BranchName, Holder, InvalidBranchName, Refusal};
 pub use diagnostics::{Diagnostic, DiagnosticCode, Format, Severity, ValueKind};
 pub use ensemblr_base::{AccountId, EmailAddress, MachineId, ThinkingLevel};
-pub use id::{HarnessSessionId, ProjectId, SessionId, WorkspaceId};
+pub use id::{
+    CallbackId, EnvironmentId, HarnessSessionId, ProjectId, SessionId, UploadId, WorkspaceId,
+};
 pub use name::NameProblem;
 pub use permission::PermissionMode;
 pub use project::{Project, ProjectName};

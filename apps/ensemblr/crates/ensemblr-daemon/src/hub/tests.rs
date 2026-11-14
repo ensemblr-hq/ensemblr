@@ -230,6 +230,8 @@ fn projects_come_before_their_workspaces_and_unsubscribing_names_the_unfollowed(
         remote: None,
         path: PathBuf::from("/nowhere"),
         cloned: false,
+        origin: None,
+        origin_url: None,
     });
     hub.flush();
     let added = updates(&mut received);

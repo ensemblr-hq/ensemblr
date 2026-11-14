@@ -3,7 +3,7 @@
 - Linear: [TSC-408](https://linear.app/theswisscheese/issue/TSC-408)
 - Milestone: M8 Environments
 - Depends on: [phase 16](phase-16-workspace-sync.md), whose sync it removes, and [phase 18](phase-18-macos.md)
-- ADRs: 0105, 0108, 0116, 0125, 0127, 0189, 0190, 0191
+- ADRs: 0105, 0108, 0116, 0125, 0127, 0189, 0190, 0191, 0192, 0193
 - Superseded here: ADR 0113, and the Workspace lease and Bundle parts of ADR 0123
 - Crates:
   - Ensemblr: `ensemblr-daemon`, `ensemblr-protocol`, `ensemblr-client`, `ensemblr-core`, `ensemblr-app`, `ensemblr-cli`, `ensemblr-bench`
@@ -27,7 +27,7 @@ The parts run in this order, and each ends with `just check` green for both apps
   - Remove the bench's sync scenario (`run_sync_move`), and update `AGENTS.md` and the docs that describe the lease.
 - **B. Several Environments in the app, over SSH** (ADR 0189, 0190, 0191).
   - **State.** The app holds one connection per Environment. Every Workspace, Session and Project id it keeps is qualified by its Environment: the client, `Prefs`, confirmations, modes, composers, the file and text caches, and notifications.
-  - **The SSH route.** The user adds an Environment with a host, a user, and a key or a password. The app reaches the daemon's Unix socket through the login and starts the daemon if it isn't running. Step 0 chooses between the system's `ssh` and a library, with `deny.toml` in hand, and checks whether `UnixStream` shows in the public types of `ensemblr-client`. Passwords and passphrases stay in the keyring of the app's Machine.
+  - **The SSH route.** The user adds an Environment with a host, a user, and a key or a password. The app reaches the daemon's Unix socket through the login and starts the daemon if it isn't running. The app runs the system's `ssh`, which runs `ensemblr daemon pipe` on the other Machine (ADR 0193), and the client reaches a daemon through a `Dial`, so `UnixStream` stays out of its public types. An Environment is known by an id its daemon mints (ADR 0193). Passwords and passphrases stay in the keyring of the app's Machine.
   - **Unreachable and mismatched.** An Environment the app can't reach is one greyed row. A protocol mismatch says which side is older.
   - **Bytes in place of paths.** Chat pictures and video, image previews in review, avatars, Linear's upload images, Open in icons and the Project mark arrive as bytes. Files the user drops, picks or pastes are uploaded. Folder pickers browse the Environment's disk. This leaves alone the attachments whose `Attachment::path` holds a reference instead of a file, such as a terminal's id (`apps/ensemblr/crates/ensemblr-app/src/model/chat/composer/shell.rs`).
   - **One Project, one Board.** Clones with the same git remote show as one Project. The Board marks each Workspace with its Environment.

@@ -91,7 +91,7 @@ async fn world() -> (FakeLinear, Fixture) {
 async fn sign_in(shared: &Arc<Shared>, fake: &FakeLinear, organization: &str) -> LinearAccountId {
     fake.sign_in_to(organization);
     let Ok(Response::Integrations(IntegrationsResponse::SignInStarted { attempt, url })) =
-        handle(shared, R::LinearSignIn).await
+        handle(shared, R::LinearSignIn { relay: None }).await
     else {
         panic!("no sign-in");
     };

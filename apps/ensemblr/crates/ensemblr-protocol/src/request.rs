@@ -13,6 +13,7 @@ use ensemblr_core::{BoardColumn, ProjectId, SessionId, ThinkingLevel, WorkspaceI
 use serde::{Deserialize, Serialize};
 
 use crate::agent::AgentRequest;
+use crate::blob::BlobRequest;
 use crate::chat_tab::ChatTabRequest;
 use crate::control::ControlRequest;
 use crate::cutover::CutoverRequest;
@@ -24,6 +25,7 @@ use crate::review::ReviewRequest;
 use crate::session::{NewSession, QuestionAnswer};
 use crate::settings::SettingsRequest;
 use crate::terminals::TerminalRequest;
+use crate::upload::UploadRequest;
 
 /// A request. The comment on each names the [`crate::Response`] it gets.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -411,6 +413,27 @@ pub enum Request {
         workspace: WorkspaceId,
         /// The branch: `main`, or `origin/main`.
         base: String,
+    },
+    /// Bytes of something on this Environment's disk, for an app on another
+    /// Machine (ADR 0193): `BlobRequest` says which answer each gets.
+    Blob(BlobRequest),
+    /// A file from the app's disk, given to this Environment (ADR 0193):
+    /// `UploadRequest` says which answer each gets.
+    Upload(UploadRequest),
+    /// The contents of a folder on this Environment's disk, for the folder
+    /// browser (ADR 0193) → `Folder`.
+    ListFolder {
+        /// The folder; `None` for the home folder of the user the daemon
+        /// runs as.
+        path: Option<PathBuf>,
+        /// Files too, not only folders.
+        files: bool,
+    },
+    /// The last `lines` lines of the daemon's log, redacted, at most 200 →
+    /// `LogTail`.
+    LogTail {
+        /// How many.
+        lines: u16,
     },
     /// Phase 15's: settings, setup, diagnostics, the palette, Open in, new
     /// Projects.

@@ -403,11 +403,16 @@ async fn subscription(
 
 /// What `Status` answers.
 fn status(shared: &Shared) -> DaemonStatus {
+    let facts = crate::environment::facts(shared);
     DaemonStatus {
         product: shared.config.product,
         version: env!("CARGO_PKG_VERSION").to_owned(),
         pid: std::process::id(),
         places: shared.config.places.clone(),
+        environment: facts.environment,
+        machine: facts.machine,
+        home: facts.home,
+        addresses: facts.addresses,
     }
 }
 

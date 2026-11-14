@@ -41,7 +41,7 @@ async fn a_daemon_that_answers_is_connected_to_and_not_started() {
     };
     let (_peer, client) = within(async { tokio::join!(daemon.accept(), client) }).await;
 
-    assert_eq!(client.unwrap().socket(), daemon.socket);
+    assert_eq!(client.unwrap().socket(), Some(daemon.socket.as_path()));
 }
 
 #[tokio::test]

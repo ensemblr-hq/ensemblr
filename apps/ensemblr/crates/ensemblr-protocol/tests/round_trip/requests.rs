@@ -67,6 +67,11 @@ tag_fn! {
         // Round-tripped in `src/dictation.rs`.
         Request::Dictation(_) => "dictation",
         Request::SetBase { .. } => "set_base",
+        // Round-tripped in `tests/environments.rs`.
+        Request::Blob(_) => "blob",
+        Request::Upload(_) => "upload",
+        Request::ListFolder { .. } => "list_folder",
+        Request::LogTail { .. } => "log_tail",
     }
 }
 #[test]

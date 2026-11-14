@@ -92,6 +92,7 @@ pub(crate) mod testing {
             name: name.to_owned(),
             kind,
             icon: Some(PathBuf::from(icons).join(format!("{icon}.png"))),
+            ssh: false,
         })
         .collect()
     }

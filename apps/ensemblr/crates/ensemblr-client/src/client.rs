@@ -13,6 +13,7 @@ use ensemblr_protocol::{
 };
 
 use crate::connection::Connection;
+use crate::dial::{Dial, SocketDial};
 use crate::error::ClientError;
 use crate::subscription::{Live, Summaries, WorkspaceSubscription, WorkspacesSubscription};
 
@@ -24,7 +25,10 @@ pub struct Client {
 }
 
 struct Inner {
-    socket: PathBuf,
+    /// How to reach the daemon, dialed again each time the connection drops.
+    route: Arc<dyn Dial>,
+    /// The socket, when the route is one.
+    socket: Option<PathBuf>,
     name: String,
     connection: tokio::sync::Mutex<Option<Arc<Connection>>>,
 }
@@ -32,7 +36,7 @@ struct Inner {
 impl fmt::Debug for Client {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Client")
-            .field("socket", &self.inner.socket)
+            .field("route", &self.inner.route.describe())
             .field("name", &self.inner.name)
             .finish_non_exhaustive()
     }
@@ -74,9 +78,40 @@ impl Client {
         socket: impl Into<PathBuf>,
         name: impl Into<String>,
     ) -> Result<Self, ClientError> {
+        let socket = socket.into();
+        Self::open(
+            Arc::new(SocketDial {
+                socket: socket.clone(),
+            }),
+            Some(socket),
+            name.into(),
+        )
+        .await
+    }
+
+    /// Connects through any route: another Machine over SSH, say (ADR
+    /// 0193). The route is dialed again each time the connection drops.
+    ///
+    /// # Errors
+    ///
+    /// [`ClientError::Unreachable`] when the route is a socket nobody
+    /// listens on, [`ClientError::Unroutable`] when another route fails,
+    /// [`ClientError::Incompatible`] when the daemon speaks another
+    /// protocol version, and [`ClientError::Handshake`] when whatever
+    /// answers isn't an Ensemblr daemon.
+    pub async fn dial(route: Arc<dyn Dial>, name: impl Into<String>) -> Result<Self, ClientError> {
+        Self::open(route, None, name.into()).await
+    }
+
+    async fn open(
+        route: Arc<dyn Dial>,
+        socket: Option<PathBuf>,
+        name: String,
+    ) -> Result<Self, ClientError> {
         let inner = Inner {
-            socket: socket.into(),
-            name: name.into(),
+            route,
+            socket,
+            name,
             connection: tokio::sync::Mutex::default(),
         };
         let client = Self {
@@ -86,10 +121,17 @@ impl Client {
         Ok(client)
     }
 
-    /// The socket this client connects to.
+    /// The socket this client connects to; `None` when its route isn't one.
     #[must_use]
-    pub fn socket(&self) -> &Path {
-        &self.inner.socket
+    pub fn socket(&self) -> Option<&Path> {
+        self.inner.socket.as_deref()
+    }
+
+    /// What the route reaches, for rows in the app and the CLI's errors: a
+    /// socket's path, `ssh://user@host`.
+    #[must_use]
+    pub fn route(&self) -> String {
+        self.inner.route.describe()
     }
 
     /// The version of the daemon this client talks to (`0.1.0`), as it said
@@ -539,7 +581,7 @@ impl Client {
         if let Some(open) = slot.as_ref().filter(|connection| !connection.is_closed()) {
             return Ok(Arc::clone(open));
         }
-        let opened = Connection::open(&self.inner.socket, &self.inner.name).await?;
+        let opened = Connection::open(self.inner.route.as_ref(), &self.inner.name).await?;
         Ok(Arc::clone(slot.insert(Arc::new(opened))))
     }
 

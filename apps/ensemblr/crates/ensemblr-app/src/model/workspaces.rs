@@ -304,6 +304,8 @@ pub(crate) mod testing {
             remote: Some(format!("you/{name}")),
             path: PathBuf::from(format!("/home/you/code/{name}")),
             cloned: false,
+            origin: None,
+            origin_url: None,
         }
     }
 

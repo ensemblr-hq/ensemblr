@@ -104,6 +104,8 @@ fn discover_with(
                     name: app.name.to_owned(),
                     kind: app.kind,
                     icon: icon.clone(),
+                    // Part B2b marks the editors with an SSH mode.
+                    ssh: false,
                 },
                 entry: DesktopEntry {
                     name: app.name.to_owned(),

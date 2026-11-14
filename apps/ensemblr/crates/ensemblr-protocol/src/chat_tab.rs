@@ -142,6 +142,14 @@ pub enum AttachmentSource {
         #[serde(default)]
         remove_after: bool,
     },
+    /// A file the app uploaded ([`crate::UploadRequest`]), copied into the
+    /// store and its upload removed (ADR 0193).
+    Uploaded {
+        /// The finished upload.
+        upload: ensemblr_core::UploadId,
+        /// The name the attachment shows.
+        name: String,
+    },
     /// Text to store: a long paste, a terminal selection (phase 9), a diff
     /// or review threads written out (phase 10), an issue (phase 14).
     Text {
