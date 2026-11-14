@@ -139,7 +139,12 @@ async fn a_full_access_task_reads_a_linked_clone_outside_ensemblrs_root_and_neve
     let client = harness.client().await;
     running(&client).await;
     let task = client
-        .create_task_at(AccessLevel::FullAccess, ApprovalMode::Auto, None, Vec::new())
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            None,
+            Vec::new(),
+        )
         .await
         .unwrap()
         .id;
@@ -169,7 +174,12 @@ async fn a_launch_refused_by_a_local_check_mints_no_token() {
     let client = harness.client().await;
     running(&client).await;
     let task = client
-        .create_task_at(AccessLevel::FullAccess, ApprovalMode::Auto, None, Vec::new())
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            None,
+            Vec::new(),
+        )
         .await
         .unwrap()
         .id;

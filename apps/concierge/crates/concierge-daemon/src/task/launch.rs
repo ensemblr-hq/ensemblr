@@ -83,7 +83,11 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     // before its token is minted, so a refused launch mints none.
     let own_read_only = read_only_here(task, project.as_ref(), &folders)?;
     let level = task.access().level();
-    runs_sandboxed(level, &own_read_only, shared.sandboxing.sandbox.as_ref().err())?;
+    runs_sandboxed(
+        level,
+        &own_read_only,
+        shared.sandboxing.sandbox.as_ref().err(),
+    )?;
     let attaching = crate::ensemblr::Attaching {
         link,
         scope: &linked,

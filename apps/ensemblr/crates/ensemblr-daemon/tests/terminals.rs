@@ -720,6 +720,9 @@ async fn a_command_starts_the_docks_new_tab_before_it_focuses_it() {
             _ => {}
         }
     }
-    assert!(dock_had_it, "the focus named a tab the app hadn't been told of");
+    assert!(
+        dock_had_it,
+        "the focus named a tab the app hadn't been told of"
+    );
     daemon.shutdown().await;
 }
