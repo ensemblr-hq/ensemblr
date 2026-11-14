@@ -23,6 +23,7 @@
 //! results are read tolerantly, so Ensemblr can add to them.
 
 use std::fmt;
+use std::path::PathBuf;
 
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
@@ -145,6 +146,14 @@ pub struct EnsemblrProject {
     pub project_id: String,
     /// Its name.
     pub name: String,
+    /// Its clone on this Machine, which a mint names so the Task can read
+    /// it (ADR 0187).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkout: Option<PathBuf>,
+    /// The directory its Workspaces' worktrees go in, which a mint names
+    /// so the Task can read them (ADR 0187).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspaces: Option<PathBuf>,
 }
 
 /// `mintConciergeToken`'s result.

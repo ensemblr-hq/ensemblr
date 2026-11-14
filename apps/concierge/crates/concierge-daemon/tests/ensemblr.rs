@@ -19,6 +19,9 @@ mod links;
 #[path = "ensemblr/roots.rs"]
 mod roots;
 
+#[path = "ensemblr/reads.rs"]
+mod reads;
+
 use std::time::Duration;
 
 use concierge_client::{

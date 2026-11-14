@@ -159,6 +159,24 @@ impl FakeEnsemblr {
         fs::remove_file(&self.file).unwrap();
     }
 
+    /// Makes [`Self::ensemblr_root`], a clone outside it and the
+    /// Workspaces' directory inside it, each canonical, and has every mint
+    /// name them for each of the fake's Projects (ADR 0187). Returns the
+    /// clone and the Workspaces' directory.
+    pub(crate) fn make_places(&self) -> (PathBuf, PathBuf) {
+        let root = self.make_root();
+        let checkout = self.directory.path().join("code/shop");
+        let workspaces = root.join("workspaces/shop");
+        fs::create_dir_all(&checkout).unwrap();
+        fs::create_dir_all(&workspaces).unwrap();
+        let checkout = fs::canonicalize(checkout).unwrap();
+        for project in self.inner.projects.lock().unwrap().iter_mut() {
+            project.checkout = Some(checkout.clone());
+            project.workspaces = Some(workspaces.clone());
+        }
+        (checkout, workspaces)
+    }
+
     /// Makes the fake's Projects `projects`, each an id and a name.
     pub(crate) fn set_projects(&self, projects: &[(&str, &str)]) {
         *self.inner.projects.lock().unwrap() = projects
@@ -484,5 +502,7 @@ fn project(id: &str, name: &str) -> EnsemblrProject {
     EnsemblrProject {
         project_id: id.to_owned(),
         name: name.to_owned(),
+        checkout: None,
+        workspaces: None,
     }
 }

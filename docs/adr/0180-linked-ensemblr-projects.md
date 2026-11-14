@@ -1,6 +1,8 @@
 # Concierge drives only the Ensemblr Projects linked to it and never writes to Ensemblr's root
 
 > Amended by ADR 0186: the Bridge's setting and links are set in the composer's Bridge menu, a Project's Ensemblr tab and Settings' Ensemblr Bridge section, never among the Connectors.
+>
+> Amended by ADR 0187: a Task at Folder access and above reads each linked Project's clone and Workspaces, which are read-only even outside the root.
 
 Amends ADR 0112, ADR 0124 and ADR 0126.
 

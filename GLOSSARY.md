@@ -149,7 +149,7 @@ How the Concierge app supervises repository work in Release Ensemblr on the same
 _Avoid_: Concierge Bridge, Concierge integration, Built-in Concierge
 
 **Linked Ensemblr Project**:
-An Ensemblr Project the user links to a Concierge Project or Task so the Task can drive it through the Ensemblr Bridge. A Task reaches the union of its Project's links and its own; an Automation's Runs take their Project's links.
+An Ensemblr Project the user links to a Concierge Project or Task so the Task can drive it through the Ensemblr Bridge. A Task reaches the union of its Project's links and its own; an Automation's Runs take their Project's links. At Folder access and above it reads each one's clone and Workspaces, and never writes them (ADR 0187).
 _Avoid_: Connected repository, Allowed Project
 
 **Bridge Task**:

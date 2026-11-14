@@ -8,9 +8,10 @@
 //!   [`watcher`] notices it change, and Ensemblr being installed. What the last read and `/health` found is the [`Link`]: a
 //!   change publishes `ConnectorsChanged`, and a Task whose Harness
 //!   started against another link is out of date.
-//! - [`attach`] gives a starting Harness the `ensemblr` server
-//!   ([`server`]) with a token minted for its Task alone, released when the
-//!   Harness stops ([`Attached`]).
+//! - [`connect`] mints a starting Harness a token for its Task alone,
+//!   released when the Harness stops ([`Attached`]), and [`attach`] gives
+//!   it the `ensemblr` server ([`server`]). [`reads`] picks what the Task
+//!   reads of its linked Projects (ADR 0187).
 //! - [`inbox`] takes agents' messages to the Bridge Task the user picked,
 //!   a meta key of this Machine's that never syncs.
 
@@ -18,10 +19,12 @@ mod client;
 mod file;
 mod inbox;
 mod links;
+mod reads;
 mod server;
 mod watcher;
 
 pub(crate) use links::{infos as link_infos, list as list_projects, validate_scope};
+pub(crate) use reads::{directories, readable};
 
 use std::fmt;
 use std::mem;
@@ -600,6 +603,9 @@ pub(crate) struct Attachment {
     pub(crate) generation: u64,
     /// The token of the server it got, when it got one.
     pub(crate) token: Option<Attached>,
+    /// The linked Ensemblr Projects that token reaches, each naming its
+    /// clone and its Workspaces' directory (ADR 0187).
+    pub(crate) projects: Vec<ensemblr_bridge::ops::EnsemblrProject>,
 }
 
 /// The link a launch whose Connectors `plan` gives works from, read afresh,
@@ -610,7 +616,7 @@ pub(crate) async fn link_for(shared: &Shared, plan: &Plan) -> Option<Link> {
     plan.ensemblr.then_some(link)
 }
 
-/// What [`attach`] works from: the link from [`link_for`], and the
+/// What [`connect`] works from: the link from [`link_for`], and the
 /// Ensemblr Projects the Task reaches, from [`scope`].
 pub(crate) struct Attaching<'a> {
     pub(crate) link: Option<Link>,
@@ -636,24 +642,23 @@ pub(crate) fn scope<'a>(
         .map_err(|error| error.to_string())
 }
 
-/// Gives the Harness `settings` start for `task` Ensemblr's server when
-/// the link has Ensemblr answering and the Task reaches an Ensemblr
-/// Project: a token minted for the Task and those Projects, its entry and
-/// its variables, and below Full access the port let through the sandbox.
-/// `None` when the Connector is off. A Task that links no Ensemblr
-/// Project, or none Ensemblr knows, or whose Ensemblr isn't there or
-/// refuses, starts without the server.
-pub(crate) async fn attach(
+/// Mints `task` a token for Ensemblr's server when the link has Ensemblr
+/// answering and the Task reaches an Ensemblr Project: scoped to the Task
+/// and those Projects, and renewed until it is dropped. `None` when the
+/// Connector is off. A Task that links no Ensemblr Project, or none
+/// Ensemblr knows, or whose Ensemblr isn't there or refuses, gets no
+/// token and starts without the server. [`attach`] gives it to the
+/// Harness.
+pub(crate) async fn connect(
     shared: &Shared,
     task: &Task,
     attaching: Attaching<'_>,
-    plan: &mut Plan,
-    settings: &mut SpawnSettings,
 ) -> Option<Attachment> {
     let link = attaching.link?;
     let none = Attachment {
         generation: link.generation,
         token: None,
+        projects: Vec::new(),
     };
     let Some(endpoint) = link.endpoint.clone() else {
         return Some(none);
@@ -661,19 +666,23 @@ pub(crate) async fn attach(
     if attaching.scope.is_empty() {
         return Some(none);
     }
-    let token = match mint(shared, task, attaching.scope, &endpoint).await {
-        Ok(token) => token,
+    let Minted { token, projects } = match mint(shared, task, attaching.scope, &endpoint).await {
+        Ok(minted) => minted,
         Err(error) => {
             tracing::warn!(task = %task.id(), %error, "Ensemblr gave no token; the Task starts without its server");
             return Some(none);
         }
     };
-    if task.access().level() != AccessLevel::FullAccess && !plan.ports.contains(&endpoint.port) {
-        plan.ports.push(endpoint.port);
-    }
-    let (config, environment) = server::entry(task.harness(), &endpoint.mcp_url(), &token);
-    settings.mcp_configs.push(config);
-    settings.environment.extend(environment);
+    // Only what the Task links, whatever the answer names.
+    let projects = projects
+        .into_iter()
+        .filter(|minted| {
+            attaching
+                .scope
+                .iter()
+                .any(|linked| linked.id() == minted.project_id)
+        })
+        .collect();
     let invalidated = Arc::new(AtomicBool::new(false));
     let renewal = tokio::spawn(renew(
         endpoint.clone(),
@@ -691,7 +700,29 @@ pub(crate) async fn attach(
             invalidated,
             renewal,
         }),
+        projects,
     })
+}
+
+/// Gives the Harness `settings` start for `task` the server of
+/// `attachment`'s token, when it has one: its entry and its variables,
+/// and below Full access the port let through the sandbox.
+pub(crate) fn attach(
+    attachment: &Attachment,
+    task: &Task,
+    plan: &mut Plan,
+    settings: &mut SpawnSettings,
+) {
+    let Some(attached) = &attachment.token else {
+        return;
+    };
+    let endpoint = &attached.endpoint;
+    if task.access().level() != AccessLevel::FullAccess && !plan.ports.contains(&endpoint.port) {
+        plan.ports.push(endpoint.port);
+    }
+    let (config, environment) = server::entry(task.harness(), &endpoint.mcp_url(), &attached.token);
+    settings.mcp_configs.push(config);
+    settings.environment.extend(environment);
 }
 
 /// Keeps a Task token's 120-second lease alive until its Harness stops.
@@ -725,14 +756,14 @@ async fn renew(endpoint: Endpoint, token: String, every: Duration, invalidated: 
 }
 
 /// A token for `task`, reaching the Ensemblr Projects of `scope` that
-/// Ensemblr knows, from the server at `endpoint`. Ensemblr refuses when it
-/// knows none of them.
+/// Ensemblr knows, from the server at `endpoint`, and those Projects.
+/// Ensemblr refuses when it knows none of them.
 async fn mint(
     shared: &Shared,
     task: &Task,
     scope: &[&EnsemblrProject],
     endpoint: &Endpoint,
-) -> Result<String, String> {
+) -> Result<Minted, String> {
     let id = task.id();
     let title = shared
         .store
@@ -745,12 +776,12 @@ async fn mint(
         .map(|project| project.id().to_owned())
         .collect();
     let args = MintConciergeToken::new(id.to_string(), title, scope);
-    let Minted { token, .. } = client::invoke(endpoint, MINT, &args, client::CALL_TIMEOUT)
+    let minted: Minted = client::invoke(endpoint, MINT, &args, client::CALL_TIMEOUT)
         .await
         .map_err(|error| error.to_string())?;
     // It goes into a process's environment: only what a token looks like.
-    if is_token(&token) {
-        Ok(token)
+    if is_token(&minted.token) {
+        Ok(minted)
     } else {
         Err("its token isn't 32 lowercase hex digits".to_owned())
     }

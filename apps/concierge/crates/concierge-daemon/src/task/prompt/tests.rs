@@ -485,6 +485,7 @@ fn ensemblrs_workspaces_are_read_only_and_changed_only_through_its_agents() {
         ensemblr_root: Some(EnsemblrRoot {
             path: Path::new("/home/ada/Ensemblr"),
             linked,
+            reads: &[],
         }),
         ..client()
     };
@@ -509,6 +510,56 @@ fn ensemblrs_workspaces_are_read_only_and_changed_only_through_its_agents() {
             "{level}: {without}"
         );
     }
+}
+
+#[test]
+fn a_task_is_told_where_it_reads_its_linked_ensemblr_projects() {
+    let website = concierge_core::EnsemblrProject::new("web", "Website").unwrap();
+    let api = concierge_core::EnsemblrProject::new("api", "API").unwrap();
+    let read = |name: &str, checkout: Option<&str>, workspaces: Option<&str>| {
+        ensemblr_bridge::ops::EnsemblrProject {
+            project_id: name.to_owned(),
+            name: name.to_owned(),
+            checkout: checkout.map(Into::into),
+            workspaces: workspaces.map(Into::into),
+        }
+    };
+    let reads = [
+        read(
+            "Website",
+            Some("/home/ada/Ensemblr/repos/web"),
+            Some("/home/ada/Ensemblr/workspaces/web"),
+        ),
+        read("API", Some("/home/ada/code/api"), None),
+        read("Docs", None, Some("/home/ada/Ensemblr/workspaces/docs")),
+    ];
+    let surroundings = Surroundings {
+        ensemblr_root: Some(EnsemblrRoot {
+            path: Path::new("/home/ada/Ensemblr"),
+            linked: &[&website, &api],
+            reads: &reads,
+        }),
+        ..client()
+    };
+
+    let prompt = system_prompt(
+        &task(1, AccessLevel::FolderAccess),
+        None,
+        scratch(),
+        surroundings,
+    );
+
+    assert!(
+        prompt.contains(
+            "every change to their files goes through an Ensemblr agent. Read their files with \
+             your own tools, and never write them: \"Website\" is cloned at \
+             \"/home/ada/Ensemblr/repos/web\" and its Workspaces are in \
+             \"/home/ada/Ensemblr/workspaces/web\"; \"API\" is cloned at \
+             \"/home/ada/code/api\"; \"Docs\"'s Workspaces are in \
+             \"/home/ada/Ensemblr/workspaces/docs\"."
+        ),
+        "{prompt}"
+    );
 }
 
 #[test]
