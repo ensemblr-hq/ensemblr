@@ -67,6 +67,8 @@ fn projects(shared: &Shared) -> Vec<EnsemblrProject> {
         .map(|entry| EnsemblrProject {
             project_id: entry.project.id.to_string(),
             name: entry.project.name.as_str().to_owned(),
+            checkout: None,
+            workspaces: None,
         })
         .collect();
     projects.sort_by(|one, other| {
@@ -77,8 +79,10 @@ fn projects(shared: &Shared) -> Vec<EnsemblrProject> {
 }
 
 /// The Projects of `asked` Ensemblr has, in the order asked, no two the
-/// same.
+/// same, each with its clone and its Workspaces' directory, which the
+/// Task may read (ADR 0187).
 fn kept(shared: &Shared, asked: &[String]) -> Vec<(ProjectId, EnsemblrProject)> {
+    let workspaces = crate::root::places(shared).workspaces();
     let records = shared.state.records();
     let mut seen = HashSet::new();
     asked
@@ -92,6 +96,8 @@ fn kept(shared: &Shared, asked: &[String]) -> Vec<(ProjectId, EnsemblrProject)> 
                 EnsemblrProject {
                     project_id: id.to_string(),
                     name: entry.project.name.as_str().to_owned(),
+                    checkout: Some(entry.place.path.clone()),
+                    workspaces: Some(workspaces.join(&entry.place.slug)),
                 },
             ))
         })
@@ -108,6 +114,16 @@ fn mint(shared: &Shared, args: &MintConciergeToken) -> Reply {
             Code::NotFound,
             "None of these Ensemblr Projects is on this computer.",
         ));
+    }
+    // There before the first Workspace, so a sandbox that shows it shows
+    // every Workspace made after the Task started (ADR 0187).
+    for folder in projects
+        .iter()
+        .filter_map(|project| project.workspaces.as_ref())
+    {
+        if let Err(error) = std::fs::create_dir_all(folder) {
+            tracing::warn!(folder = %folder.display(), %error, "couldn't make a Project's Workspaces folder for a Concierge Task to read");
+        }
     }
     match server::registry(shared).mint_concierge(&args.task, &args.title, ids) {
         Ok(token) => Ok(json!({ "token": token.hex(), "projects": projects })),

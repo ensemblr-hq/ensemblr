@@ -79,6 +79,11 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     let ensemblr_roots = crate::ensemblr::read_only_roots(shared, link.as_ref()).await;
     let ensemblr_root = ensemblr_roots.first().cloned();
     let linked = crate::ensemblr::scope(task, project.as_ref(), plan.ensemblr)?;
+    let attaching = crate::ensemblr::Attaching {
+        link,
+        scope: &linked,
+    };
+    let (ensemblr, reads) = connect_ensemblr(shared, task, attaching).await?;
     let surroundings = Surroundings {
         terminal_client: shared.terminal_client.as_deref(),
         run: run.as_ref(),
@@ -88,14 +93,22 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         ensemblr_root: ensemblr_root.as_deref().map(|path| EnsemblrRoot {
             path,
             linked: &linked,
+            reads: &reads,
         }),
     };
-    let settings = settings(task, project.as_ref(), &places, surroundings, &folders)?;
+    let mut settings = settings(task, project.as_ref(), &places, surroundings, &folders)?;
+    let mandatory_read_only: Vec<PathBuf> = ensemblr_roots
+        .into_iter()
+        .chain(crate::ensemblr::directories(&reads))
+        .collect();
+    settings
+        .additional_directories
+        .extend(crate::ensemblr::directories(&reads));
     let settings = fitted(settings, task, &shared.offered_by(task.harness()).models());
     check_folders(&settings).await?;
     let read_only = read_only_here(task, project.as_ref(), &folders)?
         .into_iter()
-        .chain(ensemblr_roots.iter().cloned())
+        .chain(mandatory_read_only.iter().cloned())
         .collect::<Vec<_>>();
     let level = task.access().level();
     let sandboxed = runs_sandboxed(level, &read_only, shared.sandboxing.sandbox.as_ref().err())?;
@@ -104,11 +117,9 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         codex_apps: plan.codex_apps.clone(),
         ..settings
     };
-    let attaching = crate::ensemblr::Attaching {
-        link,
-        scope: &linked,
-    };
-    let ensemblr = crate::ensemblr::attach(shared, task, attaching, &mut plan, &mut settings).await;
+    if let Some(attachment) = &ensemblr {
+        crate::ensemblr::attach(attachment, task, &mut plan, &mut settings);
+    }
     if task.harness() == Harness::Pi {
         prepare_pi(shared, task, sandboxed).await?;
     }
@@ -117,7 +128,7 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         return with_ensemblr(launch, ensemblr);
     }
     let reachable = ensemblr_sandbox::Places {
-        mandatory_read_only: ensemblr_roots,
+        mandatory_read_only,
         ..reachable(
             shared,
             task,
@@ -138,6 +149,31 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         contained(shared, task, settings, plan, reachable).await,
         ensemblr,
     )
+}
+
+/// Mints `task` its token for Ensemblr's server when the Connector is on,
+/// and finds the linked Projects' clones and Workspaces it reads and never
+/// writes: none at Sandboxed, which reaches no Folder (ADR 0187). The
+/// error is a message for the user.
+async fn connect_ensemblr(
+    shared: &Shared,
+    task: &Task,
+    attaching: crate::ensemblr::Attaching<'_>,
+) -> Result<
+    (
+        Option<EnsemblrAttachment>,
+        Vec<ensemblr_bridge::ops::EnsemblrProject>,
+    ),
+    String,
+> {
+    let ensemblr = crate::ensemblr::connect(shared, task, attaching).await;
+    let reads = match &ensemblr {
+        Some(attachment) if task.access().level().reaches_folders() => {
+            crate::ensemblr::readable(&attachment.projects, shared.layout.home()).await?
+        }
+        _ => Vec::new(),
+    };
+    Ok((ensemblr, reads))
 }
 
 /// `launch` holding what it got of the Ensemblr Connector, when it was on.

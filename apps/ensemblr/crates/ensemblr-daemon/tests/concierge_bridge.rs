@@ -707,10 +707,25 @@ async fn a_concierge_task_reaches_only_the_projects_it_links() {
         linked.project_id.clone(),
     ];
     let minted = mint_for(&file, "task-a", ids).await.unwrap();
+    let [project] = minted.projects.as_slice() else {
+        panic!("the unknown and the repeat go: {:?}", minted.projects);
+    };
     assert_eq!(
-        minted.projects,
-        std::slice::from_ref(&linked),
-        "the unknown and the repeat go"
+        (&project.project_id, &project.name),
+        (&linked.project_id, &linked.name)
+    );
+    let checkout = project.checkout.as_ref().expect("a mint names the clone");
+    assert_eq!(
+        checkout.canonicalize().unwrap(),
+        world.fixture.root.canonicalize().unwrap()
+    );
+    let workspaces = project
+        .workspaces
+        .clone()
+        .expect("a mint names the Workspaces' directory");
+    assert!(
+        workspaces.is_dir(),
+        "the mint makes it before the first Workspace, so a Task's sandbox can show it"
     );
     let token = minted.token;
     assert_linked_only(&file, &token, &linked, &other, &other_workspace).await;
@@ -718,6 +733,10 @@ async fn a_concierge_task_reaches_only_the_projects_it_links() {
     let create = json!({"projectId": linked.project_id, "name": "linked-work"});
     let (created, error) = tool(&file, &token, "ensemblr_create_workspace", &create).await;
     assert!(!error, "{created}");
+    assert!(
+        workspaces.join("linked-work").is_dir(),
+        "a new Workspace's worktree is in the directory the mint named"
+    );
     assert_scripts_only(&file, &token, &created["workspaceId"]).await;
     let start = json!({
         "workspaceId": created["workspaceId"],

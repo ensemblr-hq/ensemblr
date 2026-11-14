@@ -17,6 +17,8 @@ fn project(id: &str, name: &str) -> EnsemblrProject {
     EnsemblrProject {
         project_id: id.to_owned(),
         name: name.to_owned(),
+        checkout: None,
+        workspaces: None,
     }
 }
 
@@ -60,6 +62,27 @@ fn mint_carries_the_task_its_title_and_its_projects_and_answers_a_token() {
     assert!(!format!("{minted:?}").contains(TOKEN));
     let older = serde_json::from_value::<Minted>(json!({"token": TOKEN}));
     assert!(older.is_ok_and(|minted| minted.projects.is_empty()));
+}
+
+#[test]
+fn a_minted_project_names_its_checkout_and_its_workspaces_directory() {
+    let minted = Minted {
+        token: TOKEN.to_owned(),
+        projects: vec![EnsemblrProject {
+            checkout: Some("/home/u/Ensemblr/repos/api".into()),
+            workspaces: Some("/home/u/Ensemblr/workspaces/api".into()),
+            ..project(PROJECT, "api")
+        }],
+    };
+    round_trip(
+        &minted,
+        &json!({"token": TOKEN, "projects": [{
+            "projectId": PROJECT,
+            "name": "api",
+            "checkout": "/home/u/Ensemblr/repos/api",
+            "workspaces": "/home/u/Ensemblr/workspaces/api",
+        }]}),
+    );
 }
 
 #[test]

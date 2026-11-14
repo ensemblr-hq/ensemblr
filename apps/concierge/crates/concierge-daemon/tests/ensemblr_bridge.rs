@@ -129,9 +129,12 @@ async fn both_daemons_supervise_a_workspace_and_deliver_an_agent_message() {
     let control = ensemblr.wait_for_control().await;
     let gate = Gate::new();
     let scenario = format!("{HANDSHAKE}<\n{INIT}{}{ANSWER}{RESULT}", gate.wait());
+    // Full access keeps the linked clone read-only in the sandbox
+    // (ADR 0187), so the Task needs the stand-in.
     let mut concierge = Harness::with(&Fake {
         scenario: &scenario,
         ensemblr: Some(&ensemblr.control_file()),
+        sandbox: true,
         ..Fake::default()
     });
     let client = concierge.client().await;
