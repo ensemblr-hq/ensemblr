@@ -68,7 +68,7 @@ impl ComposerState {
         tokens: &[Range<usize>],
         cx: &mut Context<'_, Self>,
     ) {
-        let trigger = composer::trigger_at(text, cursor, tokens)
+        let trigger = composer::trigger_at(text, cursor, tokens, self.tray.is_empty())
             .filter(|trigger| self.dismissed_at() != Some(trigger.at));
         let Some(trigger) = trigger else {
             self.close_popup(cx);

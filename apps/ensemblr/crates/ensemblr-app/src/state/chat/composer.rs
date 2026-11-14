@@ -160,13 +160,23 @@ impl ComposerState {
         timeline: Option<Entity<SessionTimeline>>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let draft = app
-            .read(cx)
-            .chat()
-            .drafts
-            .get(&tab)
-            .cloned()
-            .unwrap_or_default();
+        // A message refused while the tab had no composer waits for this one.
+        let (given, problem) = app.update(cx, |app, _| {
+            let chat = app.chat_mut();
+            let given = chat.given_back.remove(&tab);
+            let mut draft = chat.drafts.get(&tab).cloned().unwrap_or_default();
+            let problem = given.map(|(message, why)| {
+                let held = std::mem::take(&mut draft.message);
+                draft.message = crate::model::chat::composer::appended(held, message);
+                draft.cursor = draft.message.text.len();
+                SharedString::from(why)
+            });
+            if problem.is_some() {
+                chat.drafts.insert(tab, draft.clone());
+            }
+            (draft, problem)
+        });
+        let draft = given;
         let mut this = Self {
             app,
             workspace,
@@ -180,7 +190,7 @@ impl ComposerState {
             dismissed: None,
             searches: 0,
             search: None,
-            problem: None,
+            problem,
             sending: false,
             catalogue: None,
             storing: Vec::new(),

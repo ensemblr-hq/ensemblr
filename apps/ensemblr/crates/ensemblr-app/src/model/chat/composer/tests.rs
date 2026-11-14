@@ -27,7 +27,7 @@ fn trigger(sigil: Sigil, at: usize, query: &str) -> Trigger {
 
 #[test]
 fn trigger_at() {
-    let at = |text: &str, cursor| super::trigger_at(text, cursor, &[]);
+    let at = |text: &str, cursor| super::trigger_at(text, cursor, &[], true);
     assert_eq!(at("@", 1), Some(trigger(Sigil::Files, 0, "")));
     assert_eq!(
         at("look at @src/li", 15),
@@ -45,10 +45,20 @@ fn trigger_at() {
     assert_eq!(at("!git log @{u}", 13), None);
     assert_eq!(at("!gh pr view #12", 15), None);
     assert_eq!(at("! /bin/ls", 9), None);
+    // A `!` draft with an attachment is a message: its popups open.
+    assert_eq!(
+        super::trigger_at("!look @src", 10, &[], false),
+        Some(trigger(Sigil::Files, 6, "src"))
+    );
+    let token = 1..4;
+    assert_eq!(
+        super::trigger_at("!ab @src", 8, std::slice::from_ref(&token), true),
+        Some(trigger(Sigil::Files, 4, "src"))
+    );
     // Inside an attachment's token, nothing opens.
     let token = 0..7;
     assert_eq!(
-        super::trigger_at("@lib.rs", 7, std::slice::from_ref(&token)),
+        super::trigger_at("@lib.rs", 7, std::slice::from_ref(&token), true),
         None
     );
     // A caret off a character boundary, or past the end, opens nothing.

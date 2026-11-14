@@ -56,9 +56,15 @@ impl Trigger {
 /// starts with `@` or `#` after a space or at the start, or with `/` at the
 /// start of the message. Nothing inside an attachment's token (`tokens`,
 /// their byte ranges) opens one, nor anything in a shell command
-/// ([`shell`]), where `@`, `#` and `/` are the shell's.
-pub(crate) fn trigger_at(text: &str, cursor: usize, tokens: &[Range<usize>]) -> Option<Trigger> {
-    if text.starts_with(shell::SIGIL) {
+/// ([`shell`]), where `@`, `#` and `/` are the shell's: a draft that
+/// starts with `!` and has no token and an empty tray (`tray_empty`).
+pub(crate) fn trigger_at(
+    text: &str,
+    cursor: usize,
+    tokens: &[Range<usize>],
+    tray_empty: bool,
+) -> Option<Trigger> {
+    if text.starts_with(shell::SIGIL) && tokens.is_empty() && tray_empty {
         return None;
     }
     let before = text.get(..cursor)?;
