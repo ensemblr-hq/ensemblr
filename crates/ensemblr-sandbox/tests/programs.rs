@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use ensemblr_base::AccessLevel;
 use ensemblr_sandbox::{HostedProgram, HostedPrograms, OnStarted, Sandbox};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -56,7 +57,7 @@ fn init_inside() -> String {
 }
 
 fn token(hosted: &HostedPrograms, name: &str) -> String {
-    hosted.mcp_config(&sandbox())["mcpServers"][name]["env"]["CONCIERGE_PIPE_TOKEN"]
+    hosted.mcp_config(&sandbox(), AccessLevel::FolderAccess)["mcpServers"][name]["env"]["CONCIERGE_PIPE_TOKEN"]
         .as_str()
         .unwrap()
         .to_owned()
@@ -123,7 +124,7 @@ async fn mcp_config_starts_the_init_as_a_pipe_with_each_programs_token() {
         directory.path(),
     )
     .await;
-    let config = hosted.mcp_config(&sandbox());
+    let config = hosted.mcp_config(&sandbox(), AccessLevel::FolderAccess);
     let port = hosted.port().to_string();
 
     for name in ["mail", "notes"] {
@@ -141,6 +142,16 @@ async fn mcp_config_starts_the_init_as_a_pipe_with_each_programs_token() {
     }
     assert_ne!(token(&hosted, "mail"), token(&hosted, "notes"));
     assert_eq!(config["mcpServers"].as_object().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn at_full_access_mcp_config_starts_the_init_where_it_is() {
+    let directory = TempDir::new().unwrap();
+    let hosted = start(vec![program("mail", "cat")], directory.path()).await;
+
+    let config = hosted.mcp_config(&sandbox(), AccessLevel::FullAccess);
+
+    assert_eq!(config["mcpServers"]["mail"]["command"], INIT);
 }
 
 #[tokio::test]
@@ -283,7 +294,7 @@ async fn a_program_that_cant_start_closes_the_connection() {
 async fn the_inits_pipe_reaches_a_hosted_program_end_to_end() {
     let directory = TempDir::new().unwrap();
     let hosted = start(vec![program("echo", "cat")], directory.path()).await;
-    let server = &hosted.mcp_config(&sandbox())["mcpServers"]["echo"];
+    let server = &hosted.mcp_config(&sandbox(), AccessLevel::FolderAccess)["mcpServers"]["echo"];
     let args: Vec<&str> = server["args"]
         .as_array()
         .unwrap()

@@ -222,18 +222,8 @@ impl World {
         self.tries_forwarding_in(level, places, &[], action).await
     }
 
-    /// Whether the probe's `action` worked at `level` for a Task whose
-    /// Connectors need `ports` forwarded.
-    pub(crate) async fn tries_forwarding(
-        &self,
-        level: AccessLevel,
-        ports: &[u16],
-        action: &str,
-    ) -> bool {
-        self.tries_forwarding_in(level, &self.places(), ports, action)
-            .await
-    }
-
+    /// Whether the probe's `action` worked at `level` for a Task in
+    /// `places` whose Connectors need `ports` forwarded.
     pub(crate) async fn tries_forwarding_in(
         &self,
         level: AccessLevel,

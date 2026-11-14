@@ -219,12 +219,18 @@ impl Sandbox {
         &self.program
     }
 
-    /// The path `claude` inside this sandbox starts `concierge-sandbox-init`
-    /// by: where bubblewrap binds it on Linux, its own path on macOS, where
-    /// the profile lets the sandbox read it.
+    /// The path `claude` inside this sandbox at `level` starts
+    /// `concierge-sandbox-init` by: below Full access, where bubblewrap
+    /// binds it on Linux and its own path on macOS, where the profile lets
+    /// the sandbox read it. At Full access the sandbox shows the file system
+    /// where it is, so the init is at its own path on both.
     #[must_use]
-    pub fn init_inside(&self) -> PathBuf {
-        platform::init_inside(&self.init)
+    pub fn init_inside(&self, level: AccessLevel) -> PathBuf {
+        if level == AccessLevel::FullAccess {
+            self.init.clone()
+        } else {
+            platform::init_inside(&self.init)
+        }
     }
 
     /// Whether the sandbox shows the user's caches under a layer of its own,

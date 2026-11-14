@@ -2,9 +2,10 @@
 //! sandbox (ADR 0056).
 //!
 //! A stdio MCP server inside the sandbox hits every limit of the Access
-//! level, so below Full access the daemon starts each Program on this
-//! computer the Task gets on the host, with the login shell's `PATH`, and
-//! `claude` reaches it through a forwarded port in its place.
+//! level, and even Full access's sandbox refuses Apple Events (ADR 0185),
+//! so whenever a Task runs in a sandbox the daemon starts each Program on
+//! this computer the Task gets on the host, with the login shell's `PATH`,
+//! and `claude` reaches it through a forwarded port in its place.
 
 use std::ffi::OsString;
 use std::path::Path;
