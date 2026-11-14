@@ -15,7 +15,12 @@
 //! that has the keyboard; → goes from the rail to the list and from the
 //! list to the levels, ← back; ↵ picks; ⎋ closes a footer list, then
 //! clears the search, then the picker.
+//!
+//! The pointer: a row highlights as the pointer moves over it, but one it
+//! only crosses heading for the levels waits until it rests there
+//! (`aim`), so the levels shown stay the model's it left.
 
+mod aim;
 mod data;
 mod lift;
 mod render;
@@ -149,6 +154,9 @@ pub struct ModelPicker {
     footer_open: Option<usize>,
     query: Entity<InputState>,
     scroll: UniformListScrollHandle,
+    /// Where the pointer heads, so crossing rows on the way to the levels
+    /// keeps the model highlighted.
+    aim: aim::Aim,
     on_pick: OnPick,
     _subscriptions: Vec<Subscription>,
 }
@@ -200,6 +208,7 @@ impl ModelPicker {
             footer_open: None,
             query,
             scroll: UniformListScrollHandle::new(),
+            aim: aim::Aim::default(),
             on_pick,
             _subscriptions: subscriptions,
         };

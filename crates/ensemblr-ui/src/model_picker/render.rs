@@ -9,9 +9,9 @@ use std::ops::Range;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
-    uniform_list,
+    AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement, MouseMoveEvent,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, px, uniform_list,
 };
 use gpui_component::input::Input;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
@@ -60,6 +60,7 @@ impl Render for ModelPicker {
         let viewport = window.viewport_size();
         let width = (f32::from(viewport.width) - 2. * space::CARD).clamp(MIN_WIDTH, WIDTH);
         let compact = width < COMPACT_BELOW;
+        self.aim.redraw();
         let room = f32::from(viewport.height) * LIST_SHARE / rows::ROW;
         #[expect(
             clippy::cast_possible_truncation,
@@ -421,7 +422,9 @@ impl ModelPicker {
                 row_el.child(keycap(shortcut_label(row + 1, cx), cx))
             })
             .when_some(held, Tipped::tip)
-            .on_mouse_move(cx.listener(move |this, _, _, cx| this.highlight(row, cx)))
+            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                this.hover(row, event.position, cx);
+            }))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.choose(model, None, window, cx);
             }))

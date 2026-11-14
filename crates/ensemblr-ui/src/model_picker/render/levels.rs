@@ -20,9 +20,13 @@ impl ModelPicker {
         let muted = cx.theme().muted_foreground;
         let name = self.highlighted_model().map(|model| model.name.clone());
         v_flex()
+            .relative()
             .flex_none()
             .w(px(LEVELS))
             .h_full()
+            .child(self.aim.probe())
+            // Arrived: the row last crossed on the way stays unhighlighted.
+            .on_mouse_move(cx.listener(|this, _, _, _| this.aim.left_list()))
             .child(
                 v_flex()
                     .debug_selector(|| "model-picker-levels-heading".to_owned())
