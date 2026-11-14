@@ -30,9 +30,8 @@
 //! - Phase 11: `agent`, which routes `Request::Agent` and keeps its parts'
 //!   state; `sessions::{modes, gate}`, `plans`, `compute_queue` and `power`
 //!   (Builder B); `checkpoints` and `links` (Builder C).
-//! - Phase 16: `sync`, which routes `Request::Sync` and keeps its parts'
-//!   state, with the engine, the Account and the feed (Builder A);
-//!   `handover` (Builder B); `lease` and `collaborators` (Builder C).
+//! - Phase 19: `workspace_bundle`, the Workspace bundle a Move builds and
+//!   restores (ADR 0189); Workspace sync is gone.
 //! - Phase 14: `integrations`, which routes `Request::Integrations` and
 //!   keeps its parts' state: the keyring, Secret rows and Infisical
 //!   (Builder A), Linear and the Integrations feed (Builder B), the
@@ -43,7 +42,6 @@ mod attachments;
 mod avatars;
 mod chat_tab;
 mod checkpoints;
-mod collaborators;
 mod compute_queue;
 mod config;
 mod connection;
@@ -57,10 +55,8 @@ mod fake;
 mod files;
 mod gh;
 mod git;
-mod handover;
 mod hub;
 mod integrations;
-mod lease;
 mod links;
 mod live;
 mod media;
@@ -87,12 +83,16 @@ mod state;
 mod stats;
 mod store;
 mod summaries;
-mod sync;
 mod terminals;
 #[doc(hidden)]
 pub mod testing;
 mod user_config;
 mod watch;
+#[expect(
+    dead_code,
+    reason = "phase 19 part C's Move builds and restores the Workspace bundle"
+)]
+mod workspace_bundle;
 mod workspaces;
 
 pub use config::Config;

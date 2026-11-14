@@ -15,9 +15,7 @@ use ensemblr_event::{Recorded, Subject, SubjectKind, SystemClock};
 use ensemblr_log::{LOG_V1, Log, LogError, Subjects};
 use rusqlite::{Connection, Transaction, params};
 
-mod ingest;
-
-/// The Machine's own tables, never synced (ADR 0113).
+/// The Machine's own tables, this Machine's own.
 const LOCAL_V1: &str = r"
 CREATE TABLE project_places (
     project TEXT PRIMARY KEY,
@@ -121,7 +119,7 @@ CREATE TABLE harness_catalogue (
 ";
 
 /// Phase 9: the Shells that come back after a restart, one row from start
-/// to close; never synced (ADR 0113). Script runs never come back, so they
+/// to close; this Machine's own. Script runs never come back, so they
 /// have none. `kind` is `shell`; an `agent:<harness>` row an older build
 /// wrote is dropped at the next start (ADR 0141).
 const LOCAL_V4: &str = r"
@@ -171,8 +169,77 @@ CREATE TABLE session_links (
 /// that reads it.
 const LOCAL_V9: &str = crate::control::ledger::LOCAL;
 
-/// Phase 16: sync's local tables, kept beside the code that reads them.
-const LOCAL_V10: &str = crate::sync::local::LOCAL;
+/// Phase 16: sync's local tables, dropped by `LOCAL_V15`.
+const LOCAL_V10: &str = r"
+CREATE TABLE sync_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE inbound_waiting (
+    machine TEXT NOT NULL,
+    sequence INTEGER NOT NULL,
+    envelope TEXT NOT NULL,
+    PRIMARY KEY (machine, sequence)
+) STRICT;
+
+CREATE TABLE event_epochs (
+    sequence INTEGER PRIMARY KEY,
+    epoch INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE removed_subjects (
+    kind TEXT NOT NULL,
+    id TEXT NOT NULL,
+    removed_at INTEGER NOT NULL,
+    PRIMARY KEY (kind, id)
+) STRICT;
+
+CREATE TABLE workspace_sync (
+    workspace TEXT PRIMARY KEY,
+    lease_held INTEGER NOT NULL DEFAULT 0,
+    lease_number INTEGER,
+    applied_bundle TEXT,
+    uploaded_part INTEGER,
+    state_digest BLOB
+) STRICT;
+
+CREATE TABLE context_hashes (
+    workspace TEXT NOT NULL,
+    path TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    mtime_ns INTEGER NOT NULL,
+    hash TEXT NOT NULL,
+    PRIMARY KEY (workspace, path)
+) STRICT;
+
+CREATE TABLE transcript_held (
+    session TEXT PRIMARY KEY,
+    bytes INTEGER NOT NULL,
+    hash TEXT NOT NULL,
+    parts TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE timeline_sent (
+    session TEXT PRIMARY KEY,
+    through INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE parked_messages (
+    workspace TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    session TEXT NOT NULL,
+    message TEXT NOT NULL,
+    parked_at INTEGER NOT NULL,
+    PRIMARY KEY (workspace, position)
+) STRICT;
+
+CREATE TABLE pinned_keys (
+    account TEXT PRIMARY KEY,
+    public_key TEXT NOT NULL,
+    fingerprint TEXT NOT NULL
+) STRICT;
+";
 
 /// Phase 14: the integrations' local tables, kept beside the code that
 /// reads them.
@@ -190,10 +257,24 @@ const LOCAL_V13: &str = crate::integrations::local::LOCAL_STATE_NAME;
 /// kept beside the code that reads them.
 const LOCAL_V14: &str = crate::integrations::local::LOCAL_APPROVED;
 
+/// Phase 19: Workspace sync is gone (ADR 0189); its tables go with it.
+const LOCAL_V15: &str = r"
+DROP TABLE IF EXISTS sync_meta;
+DROP TABLE IF EXISTS inbound_waiting;
+DROP TABLE IF EXISTS event_epochs;
+DROP TABLE IF EXISTS removed_subjects;
+DROP TABLE IF EXISTS workspace_sync;
+DROP TABLE IF EXISTS context_hashes;
+DROP TABLE IF EXISTS transcript_held;
+DROP TABLE IF EXISTS timeline_sent;
+DROP TABLE IF EXISTS parked_messages;
+DROP TABLE IF EXISTS pinned_keys;
+";
+
 /// The store's migrations, in order. Append only.
-const MIGRATIONS: [&str; 15] = [
+const MIGRATIONS: [&str; 16] = [
     LOG_V1, LOCAL_V1, LOCAL_V2, LOCAL_V3, LOCAL_V4, LOCAL_V5, LOCAL_V6, LOCAL_V7, LOCAL_V8,
-    LOCAL_V9, LOCAL_V10, LOCAL_V11, LOCAL_V12, LOCAL_V13, LOCAL_V14,
+    LOCAL_V9, LOCAL_V10, LOCAL_V11, LOCAL_V12, LOCAL_V13, LOCAL_V14, LOCAL_V15,
 ];
 
 /// How many events the startup fold reads at once, so the daemon never
@@ -808,7 +889,57 @@ mod tests {
     use ensemblr_core::SessionId;
     use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 
-    use super::{Store, TimelineRow, drop_workspace, local_setting, put_local_setting};
+    use super::{
+        LOCAL_V10, LOCAL_V15, Store, TimelineRow, drop_workspace, local_setting, put_local_setting,
+    };
+
+    const SYNC_TABLES: [&str; 10] = [
+        "sync_meta",
+        "inbound_waiting",
+        "event_epochs",
+        "removed_subjects",
+        "workspace_sync",
+        "context_hashes",
+        "transcript_held",
+        "timeline_sent",
+        "parked_messages",
+        "pinned_keys",
+    ];
+
+    fn present(connection: &rusqlite::Connection) -> Vec<String> {
+        SYNC_TABLES
+            .iter()
+            .filter(|name| {
+                connection
+                    .query_row(
+                        "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?1",
+                        [name],
+                        |row| row.get::<_, i64>(0),
+                    )
+                    .unwrap()
+                    > 0
+            })
+            .map(|name| (*name).to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn the_migration_drops_the_sync_tables_a_store_held() {
+        let connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection.execute_batch(LOCAL_V10).unwrap();
+        assert_eq!(present(&connection).len(), 10);
+        connection.execute_batch(LOCAL_V15).unwrap();
+        assert_eq!(present(&connection), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_store_opened_fresh_has_no_sync_tables() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("store.sqlite3");
+        drop(Store::open(&path).unwrap());
+        let connection = rusqlite::Connection::open(&path).unwrap();
+        assert_eq!(present(&connection), Vec::<String>::new());
+    }
 
     #[test]
     fn a_dropped_workspace_leaves_no_review_rows() {

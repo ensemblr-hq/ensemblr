@@ -13,10 +13,10 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
-use ensemblr_core::sync::{BundledRef, GitOid};
+use ensemblr_core::bundle::{BundledRef, GitOid};
 use tokio::process::Command;
 
-use super::HandoverError;
+use super::BundleError;
 use crate::config::Config;
 use crate::git::cli;
 
@@ -58,11 +58,11 @@ impl Git<'_> {
     }
 
     /// Runs `command`: its output when it exits 0, else
-    /// [`HandoverError::Failed`] (logged unless `quiet`).
-    async fn output(mut command: Command, quiet: bool) -> Result<Vec<u8>, HandoverError> {
+    /// [`BundleError::Failed`] (logged unless `quiet`).
+    async fn output(mut command: Command, quiet: bool) -> Result<Vec<u8>, BundleError> {
         let output = command.output().await.map_err(|error| {
             tracing::warn!(%error, "couldn't start git for a Bundle part");
-            HandoverError::Failed("git didn't start".to_owned())
+            BundleError::Failed("git didn't start".to_owned())
         })?;
         if output.status.success() {
             return Ok(output.stdout);
@@ -77,14 +77,14 @@ impl Git<'_> {
             );
         }
         let what = args.first().map(|arg| arg.to_string_lossy().into_owned());
-        Err(HandoverError::Failed(format!(
+        Err(BundleError::Failed(format!(
             "git {} failed",
             what.unwrap_or_default()
         )))
     }
 
     /// Runs `git <args>`: its output.
-    pub(super) async fn run<I, S>(&self, args: I) -> Result<Vec<u8>, HandoverError>
+    pub(super) async fn run<I, S>(&self, args: I) -> Result<Vec<u8>, BundleError>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
@@ -97,7 +97,7 @@ impl Git<'_> {
         &self,
         args: I,
         input: &Path,
-    ) -> Result<Vec<u8>, HandoverError>
+    ) -> Result<Vec<u8>, BundleError>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
@@ -129,17 +129,17 @@ impl Git<'_> {
     }
 
     /// The tree of `commit`.
-    pub(super) async fn tree(&self, commit: &GitOid) -> Result<GitOid, HandoverError> {
+    pub(super) async fn tree(&self, commit: &GitOid) -> Result<GitOid, BundleError> {
         let tree = format!("{commit}^{{tree}}");
         let out = self
             .run(["rev-parse", "--verify", "--end-of-options", &tree])
             .await?;
         GitOid::parse(String::from_utf8_lossy(&out).trim())
-            .map_err(|_| HandoverError::Failed("git printed no tree".to_owned()))
+            .map_err(|_| BundleError::Failed("git printed no tree".to_owned()))
     }
 
     /// The refs under each of `prefixes`, with their tips, sorted by name.
-    pub(super) async fn refs(&self, prefixes: &[String]) -> Result<Vec<BundledRef>, HandoverError> {
+    pub(super) async fn refs(&self, prefixes: &[String]) -> Result<Vec<BundledRef>, BundleError> {
         let mut args = vec![
             "for-each-ref".to_owned(),
             "--format=%(objectname) %(refname)".to_owned(),
@@ -162,14 +162,14 @@ impl Git<'_> {
 
     /// Creates `name` at `oid`; refused if it exists, so nothing is ever
     /// overwritten.
-    pub(super) async fn create_ref(&self, name: &str, oid: &GitOid) -> Result<(), HandoverError> {
+    pub(super) async fn create_ref(&self, name: &str, oid: &GitOid) -> Result<(), BundleError> {
         self.run(["update-ref", "--no-deref", name, oid.as_str(), ""])
             .await
             .map(|_| ())
     }
 
     /// Points `name`, one of Ensemblr's own refs, at `oid`.
-    pub(super) async fn set_ref(&self, name: &str, oid: &GitOid) -> Result<(), HandoverError> {
+    pub(super) async fn set_ref(&self, name: &str, oid: &GitOid) -> Result<(), BundleError> {
         self.run(["update-ref", "--no-deref", name, oid.as_str()])
             .await
             .map(|_| ())

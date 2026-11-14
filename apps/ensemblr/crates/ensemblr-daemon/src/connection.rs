@@ -301,7 +301,6 @@ const fn is_subscription(request: &Request) -> bool {
     ) || matches!(request, Request::Review(review) if review.subscribes())
         || matches!(request, Request::Agent(agent) if agent.subscribes())
         || matches!(request, Request::Control(control) if control.subscribes())
-        || matches!(request, Request::Sync(sync) if sync.subscribes())
         || matches!(request, Request::Integrations(request) if request.subscribes())
         || matches!(request, Request::Settings(request) if settings_ops::subscribes(request))
 }
@@ -388,7 +387,6 @@ async fn subscription(
         Request::Settings(request) => settings_ops::subscribe(shared, &request, subscriber),
         Request::Agent(request) => crate::agent::subscribe(shared, &request, subscriber),
         Request::Control(request) => crate::control::subscribe(shared, &request, subscriber),
-        Request::Sync(request) => crate::sync::subscribe(shared, &request, subscriber),
         Request::Integrations(request) => {
             crate::integrations::subscribe(shared, &request, subscriber)
         }

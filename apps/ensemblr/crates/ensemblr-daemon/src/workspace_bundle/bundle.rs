@@ -4,7 +4,7 @@
 //! included, `.context/` and ignored files not, through a temporary index
 //! (`git::cli::snapshot`, so the user's index is never touched), points
 //! `refs/ensemblr/wip/<ws>` at it, and bundles the Owned branch, that WIP
-//! commit and the Workspace's checkpoint, Orphaned and archive refs, with
+//! commit and the Workspace's checkpoint and archive refs, with
 //! what origin has (the Base branch's and the branch's remote tips) and,
 //! for a part after part 0, what the part before held left out.
 //!
@@ -20,15 +20,13 @@ use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
-use ensemblr_core::sync::{BundleBase, BundleRecord, BundledRef, GitOid, REF_ROOT};
-use ensemblr_core::{BranchName, MachineId, WorkspaceId};
-use ensemblr_sync::files::disk;
-use ensemblr_sync::files::parts::Staged;
+use ensemblr_core::bundle::{BundleBase, BundleRecord, BundledRef, GitOid, REF_ROOT};
+use ensemblr_core::{BranchName, WorkspaceId};
 use sha2::{Digest as _, Sha256};
 
+use super::files::{self, Staged};
 use super::git::Git;
-use super::{HandoverError, PREFIX, blocking, disk_failed};
+use super::{BundleError, PREFIX, blocking, disk_failed};
 use crate::git::{WorkspaceGit, cli};
 
 /// After how many parts since the last part 0 the next is a part 0 again,
@@ -41,22 +39,16 @@ const HEADER_MOST: u64 = 16 * 1024 * 1024;
 /// How long a fetch from origin may take before a part is applied.
 const FETCH_PATIENCE: Duration = Duration::from_secs(30);
 
-/// How many Orphaned refs one second may make before the next is refused.
-const ORPHANS_A_SECOND: u32 = 100;
-
 /// The ref of `workspace`'s WIP commit.
 pub(super) fn wip_ref(workspace: WorkspaceId) -> String {
     format!("{REF_ROOT}wip/{workspace}")
 }
 
 /// The refs a part of `workspace` carries besides its branch and WIP:
-/// its checkpoints and Orphaned refs, and its archive ref when it is being
+/// its checkpoints, and its archive ref when it is being
 /// archived.
 fn prefixes(workspace: WorkspaceId, archived: bool) -> Vec<String> {
-    let mut prefixes = vec![
-        format!("{REF_ROOT}checkpoints/{workspace}/"),
-        format!("{REF_ROOT}orphaned/{workspace}/"),
-    ];
+    let mut prefixes = vec![format!("{REF_ROOT}checkpoints/{workspace}/")];
     if archived {
         prefixes.push(format!("{REF_ROOT}archived/{workspace}"));
     }
@@ -64,7 +56,7 @@ fn prefixes(workspace: WorkspaceId, archived: bool) -> Vec<String> {
 }
 
 /// Whether `name` is a ref a part of `workspace` may create: under its
-/// checkpoints or Orphaned refs, or its archive ref, made of plain names.
+/// checkpoints, or its archive ref, made of plain names.
 pub(super) fn allowed(workspace: WorkspaceId, name: &str) -> bool {
     let Some(rest) = name.strip_prefix(REF_ROOT) else {
         return false;
@@ -83,10 +75,8 @@ pub(super) fn allowed(workspace: WorkspaceId, name: &str) -> bool {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
     };
-    ["checkpoints", "orphaned"].iter().any(|kind| {
-        rest.strip_prefix(&format!("{kind}/{workspace}/"))
-            .is_some_and(|tail| tail.split('/').all(plain))
-    })
+    rest.strip_prefix(&format!("checkpoints/{workspace}/"))
+        .is_some_and(|tail| tail.split('/').all(plain))
 }
 
 /// What a worktree holds now.
@@ -113,13 +103,13 @@ pub(super) async fn now(
     workspace: WorkspaceId,
     branch: &BranchName,
     (archived, staging): (bool, &Path),
-) -> Result<Now, HandoverError> {
+) -> Result<Now, BundleError> {
     let head = git
         .resolve("HEAD")
         .await
-        .ok_or_else(|| HandoverError::Failed("the worktree has no HEAD".to_owned()))?;
+        .ok_or_else(|| BundleError::Failed("the worktree has no HEAD".to_owned()))?;
     let mut staged = Staged::default();
-    let index = staged.add(disk::temporary_in(staging, PREFIX));
+    let index = staged.add(files::temporary_in(staging, PREFIX));
     let mut lock = index.clone().into_os_string();
     lock.push(".lock");
     staged.add(lock.into());
@@ -132,9 +122,9 @@ pub(super) async fn now(
         &message,
     )
     .await
-    .map_err(|failure| HandoverError::Failed(failure.to_string()))?;
-    let wip = GitOid::parse(&wip)
-        .map_err(|_| HandoverError::Failed("git printed no commit".to_owned()))?;
+    .map_err(|failure| BundleError::Failed(failure.to_string()))?;
+    let wip =
+        GitOid::parse(&wip).map_err(|_| BundleError::Failed("git printed no commit".to_owned()))?;
     let tree = git.tree(&wip).await?;
     let refs = git.refs(&prefixes(workspace, archived)).await?;
     let digest = digest(&head, &tree, branch, &refs);
@@ -152,7 +142,7 @@ pub(super) async fn refreshed(
     git: Git<'_>,
     (workspace, branch): (WorkspaceId, &BranchName),
     now: Now,
-) -> Result<Now, HandoverError> {
+) -> Result<Now, BundleError> {
     let refs = git.refs(&prefixes(workspace, false)).await?;
     Ok(Now {
         digest: digest(&now.head, &now.tree, branch, &refs),
@@ -236,7 +226,7 @@ pub(super) async fn write(
     now: &Now,
     chain: &[BundleRecord],
     (staging, staged): (&Path, &mut Staged),
-) -> Result<Written, HandoverError> {
+) -> Result<Written, BundleError> {
     git.set_ref(&wip_ref(workspace), &now.wip).await?;
     let (base, upstream) = origin(git, place, branch).await;
     let previous = match chain.last() {
@@ -269,44 +259,6 @@ pub(super) async fn write(
     })
 }
 
-/// Writes a part that carries only the Orphaned ref `name` at `commit`,
-/// leaving out what origin has and what `latest`, the newest part, held,
-/// where this clone has it.
-pub(super) async fn write_orphan(
-    git: Git<'_>,
-    (place, branch): (&WorkspaceGit, &BranchName),
-    (name, commit, head): (&str, &GitOid, &GitOid),
-    latest: Option<&BundleRecord>,
-    (staging, staged): (&Path, &mut Staged),
-) -> Result<Written, HandoverError> {
-    let (base, upstream) = origin(git, place, branch).await;
-    let mut exclude: Vec<GitOid> = base.iter().map(|base| base.tip.clone()).collect();
-    exclude.extend(upstream);
-    if let Some(latest) = latest
-        && holds(git, latest).await
-    {
-        exclude.extend(tips(latest).cloned());
-    }
-    let made = create(git, &[name.to_owned()], &exclude, (staging, staged)).await?;
-    Ok(Written {
-        record: BundleRecord {
-            part: 0,
-            head: head.clone(),
-            branch: branch.clone(),
-            base,
-            wip: commit.clone(),
-            prerequisites: made.prerequisites,
-            refs: vec![BundledRef {
-                name: name.to_owned(),
-                tip: commit.clone(),
-            }],
-            chunks: Vec::new(),
-            size: made.size,
-        },
-        file: made.file,
-    })
-}
-
 /// A bundle made, and what its header asks for.
 struct Made {
     file: PathBuf,
@@ -321,17 +273,17 @@ async fn create(
     include: &[String],
     exclude: &[GitOid],
     (staging, staged): (&Path, &mut Staged),
-) -> Result<Made, HandoverError> {
+) -> Result<Made, BundleError> {
     let list: String = include
         .iter()
         .map(|name| format!("{name}\n"))
         .chain(exclude.iter().map(|oid| format!("^{oid}\n")))
         .collect();
-    let revisions = staged.add(disk::temporary_in(staging, PREFIX));
-    let file = staged.add(disk::temporary_in(staging, PREFIX));
+    let revisions = staged.add(files::temporary_in(staging, PREFIX));
+    let file = staged.add(files::temporary_in(staging, PREFIX));
     let written = revisions.clone();
     blocking(move || {
-        disk::create_private(&written)
+        files::create_private(&written)
             .and_then(|mut out| out.write_all(list.as_bytes()))
             .map_err(|error| disk_failed(&error, &written))
     })
@@ -404,12 +356,12 @@ async fn missing(git: Git<'_>, oids: &[GitOid]) -> Vec<GitOid> {
 ///
 /// # Errors
 ///
-/// [`HandoverError::BaseMissing`] naming a commit that is still missing.
+/// [`BundleError::BaseMissing`] naming a commit that is still missing.
 pub(super) async fn fetch_missing(
     git: Git<'_>,
     remote: &str,
     part: &BundleRecord,
-) -> Result<(), HandoverError> {
+) -> Result<(), BundleError> {
     let lacking = missing(git, &part.prerequisites).await;
     if lacking.is_empty() {
         return Ok(());
@@ -425,7 +377,7 @@ pub(super) async fn fetch_missing(
         git.fetch_commit(remote, &oid).await;
     }
     match missing(git, &lacking).await.into_iter().next() {
-        Some(oid) => Err(HandoverError::BaseMissing(oid.to_string())),
+        Some(oid) => Err(BundleError::BaseMissing(oid.to_string())),
         None => Ok(()),
     }
 }
@@ -438,14 +390,14 @@ pub(super) async fn apply(
     workspace: WorkspaceId,
     part: &BundleRecord,
     file: &Path,
-) -> Result<(), HandoverError> {
+) -> Result<(), BundleError> {
     if let Some(bundled) = part
         .refs
         .iter()
         .find(|bundled| !allowed(workspace, &bundled.name))
     {
         tracing::warn!(name = %bundled.name, %workspace, "a part names a ref it may not");
-        return Err(HandoverError::Failed(
+        return Err(BundleError::Failed(
             "a part names a ref it may not".to_owned(),
         ));
     }
@@ -458,7 +410,7 @@ pub(super) async fn apply(
             Some(tip) if tip == bundled.tip => {}
             Some(_) => {
                 tracing::error!(name = %bundled.name, %workspace, "a ref a part carries points elsewhere here");
-                return Err(HandoverError::Failed(
+                return Err(BundleError::Failed(
                     "a ref a part carries points elsewhere here".to_owned(),
                 ));
             }
@@ -468,7 +420,7 @@ pub(super) async fn apply(
     if holds(git, part).await {
         Ok(())
     } else {
-        Err(HandoverError::Failed("a part lacks its commits".to_owned()))
+        Err(BundleError::Failed("a part lacks its commits".to_owned()))
     }
 }
 
@@ -479,7 +431,7 @@ pub(super) async fn check_out(
     branch: &BranchName,
     head: &GitOid,
     wip: &GitOid,
-) -> Result<(), HandoverError> {
+) -> Result<(), BundleError> {
     worktree.run(["clean", "-f", "-d", "-q"]).await?;
     worktree
         .run([
@@ -497,38 +449,6 @@ pub(super) async fn check_out(
     worktree.run(["reset", "--quiet"]).await.map(|_| ())
 }
 
-/// The Orphaned ref `workspace`'s changes on `machine` get at `at`:
-/// `refs/ensemblr/orphaned/<workspace>/<machine>/<yyyymmddThhmmssZ>`.
-pub(super) fn orphan_name(workspace: WorkspaceId, machine: MachineId, at: DateTime<Utc>) -> String {
-    format!(
-        "{REF_ROOT}orphaned/{workspace}/{machine}/{}",
-        at.format("%Y%m%dT%H%M%SZ")
-    )
-}
-
-/// Creates the Orphaned ref `name` at `commit`, or `name-<n>` when it is
-/// taken: never over another. The name it got.
-pub(super) async fn create_orphan(
-    git: Git<'_>,
-    name: &str,
-    commit: &GitOid,
-) -> Result<String, HandoverError> {
-    for n in 0..ORPHANS_A_SECOND {
-        let candidate = if n == 0 {
-            name.to_owned()
-        } else {
-            format!("{name}-{n}")
-        };
-        if git.resolve(&candidate).await.is_none() {
-            git.create_ref(&candidate, commit).await?;
-            return Ok(candidate);
-        }
-    }
-    Err(HandoverError::Failed(
-        "too many Orphaned refs in one second".to_owned(),
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use ensemblr_core::WorkspaceId;
@@ -542,7 +462,6 @@ mod tests {
 
         for name in [
             format!("refs/ensemblr/checkpoints/{workspace}/12"),
-            format!("refs/ensemblr/orphaned/{workspace}/machine/20261026T120000Z-1"),
             format!("refs/ensemblr/archived/{workspace}"),
         ] {
             assert!(allowed(workspace, &name), "{name}");
@@ -553,9 +472,10 @@ mod tests {
             format!("refs/ensemblr/wip/{workspace}"),
             format!("refs/ensemblr/checkpoints/{workspace}/"),
             format!("refs/ensemblr/checkpoints/{workspace}/../x"),
-            format!("refs/ensemblr/orphaned/{workspace}/a/.hidden"),
-            format!("refs/ensemblr/orphaned/{workspace}/a.lock"),
-            format!("refs/ensemblr/orphaned/{workspace}/a b"),
+            format!("refs/ensemblr/checkpoints/{workspace}/a/.hidden"),
+            format!("refs/ensemblr/checkpoints/{workspace}/a.lock"),
+            format!("refs/ensemblr/checkpoints/{workspace}/a b"),
+            format!("refs/ensemblr/orphaned/{workspace}/machine/1"),
             format!("refs/ensemblr/archived/{workspace}/x"),
         ] {
             assert!(!allowed(workspace, &name), "{name}");

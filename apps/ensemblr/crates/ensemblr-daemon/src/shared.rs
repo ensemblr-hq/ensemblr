@@ -46,9 +46,6 @@ pub(crate) struct Shared {
     /// The control layer's state (phase 12): the server and its tokens,
     /// the policy's ledger and confirmations, the conversations' waits.
     pub(crate) control: crate::control::Control,
-    /// Phase 16's parts' state: the sync engine, its feed, the leases, the
-    /// hand-over.
-    pub(crate) sync: crate::sync::SyncState,
     /// Phase 14's parts' state: the keyring, Linear, Infisical, the
     /// Secret rows and the Backlog.
     pub(crate) integrations: crate::integrations::Integrations,
@@ -72,7 +69,6 @@ impl Shared {
         let terminals = Terminals::new(&config);
         let review = Review::new(&config);
         let settings = Services::new(&config);
-        let sync = crate::sync::SyncState::new(&config);
         let integrations = crate::integrations::Integrations::new(&config);
         let dictation = Arc::new(crate::dictation::Dictations::new(&config.places.data_dir));
         let shared = Arc::new(Self {
@@ -87,7 +83,6 @@ impl Shared {
             settings,
             agent: crate::agent::Agent::default(),
             control: crate::control::Control::default(),
-            sync,
             integrations,
             media: crate::media::Fetches::default(),
             dictation,

@@ -89,12 +89,7 @@ nix.workspace = true
 # Phase 15, B: the palette's matcher.
 nucleo-matcher.workspace = true
 
-# Phase 16, A: the Sync server's API and client, the encryption of what goes
-# to it (ADR 0098), and its payloads' base64.
-ensemblr-sync = { workspace = true, features = ["client", "files"] }
-ensemblr-crypto.workspace = true
-base64.workspace = true
-# The sealed blobs on their way up and down, beside their place.
+# Temporary files beside the files the daemon writes, and in its tests.
 tempfile.workspace = true
 
 # Phase 16, B: the Claude Code entry a transcript goes in.
@@ -143,9 +138,6 @@ ensemblr-bench.workspace = true
 
 # Phase 10, A: the diff engine's Criterion bench (`benches/diff_engine.rs`).
 criterion.workspace = true
-
-# Phase 16: a Sync server in a temporary directory (A's and C's tests).
-ensemblr-server = { workspace = true, features = ["testing"] }
 
 # Phase 14, A: the fake Infisical the secrets' tests run.
 ensemblr-infisical = { workspace = true, features = ["fake"] }

@@ -513,11 +513,15 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     }
 }
 
-/// Takes in the Sessions of `workspace` as the hand-over brought it from
-/// another Machine (phase 16): a feed for each one the hub doesn't know
+/// Takes in the Sessions of `workspace` as the cutover brought them in
+/// (phase 17): a feed for each one the hub doesn't know
 /// yet, and for every one with no Harness running here, its timeline's end
 /// as the store has it now, after the imported rows, so the next turn
 /// continues after them rather than writing over them from the start.
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(dead_code, reason = "only the Linux cutover brings Sessions in")
+)]
 pub(crate) fn imported(shared: &Shared, workspace: WorkspaceId) {
     let recorded: Vec<(SessionId, SessionRecord)> = shared
         .state

@@ -23,7 +23,6 @@ use crate::permission::PermissionMode;
 use crate::project::{Project, ProjectName};
 use crate::review::ReviewEvent;
 use crate::session::{BranchOrigin, HarnessId, SessionRecord};
-use crate::sync::SyncEvent;
 use crate::timeline::TimelineSeq;
 use crate::workspace::{
     BoardColumn, Lifecycle, NameState, Ownership, Source, Workspace, WorkspaceName,
@@ -235,10 +234,6 @@ pub enum WorkspaceEvent {
     Review(ReviewEvent),
     /// A Session's modes or plan changed (phase 11, [`crate::modes::fold`]).
     Mode(ModeEvent),
-    /// Its lease, Bundle parts, files elsewhere or Collaborators changed
-    /// (phase 16), folded apart from the record ([`crate::sync::fold`]):
-    /// the record ignores it.
-    Sync(SyncEvent),
 }
 
 impl NamedBy {
@@ -335,10 +330,9 @@ fn created(id: WorkspaceId, event: &WorkspaceEvent) -> Option<Workspace> {
 /// `workspace` after any event but `Deleted`.
 fn changed(workspace: Workspace, event: &WorkspaceEvent) -> Workspace {
     match event {
-        WorkspaceEvent::Created { .. }
-        | WorkspaceEvent::Deleted
-        | WorkspaceEvent::Review(_)
-        | WorkspaceEvent::Sync(_) => workspace,
+        WorkspaceEvent::Created { .. } | WorkspaceEvent::Deleted | WorkspaceEvent::Review(_) => {
+            workspace
+        }
         WorkspaceEvent::Named { name, branch, by } => Workspace {
             name: name.clone().unwrap_or(workspace.name),
             branch: branch.clone().unwrap_or(workspace.branch),
