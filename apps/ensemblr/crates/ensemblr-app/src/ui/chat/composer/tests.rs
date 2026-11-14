@@ -9,15 +9,17 @@ use std::rc::Rc;
 
 use ensemblr_client::{
     LeaseView, MachineApp, MachineView, OrphanedRef, SavedSummary, SessionDetail, SessionState,
-    SyncOverview, SyncStatus, WorkspaceSyncView,
+    SyncOverview, SyncStatus, TerminalInfo, WorkspaceSyncView,
 };
 use ensemblr_core::MachineId;
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::message::Message;
+use ensemblr_core::terminal::{TerminalId, TerminalKind, TerminalState};
 use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, px};
 use gpui_component::input::InlineToken;
 use serde_json::json;
 
+use crate::command::chat::ChatTabCommand;
 use crate::model::chat::draft::Draft;
 use crate::model::chat::{SendKey, TabKey};
 use crate::model::sync::SyncModel;
@@ -27,7 +29,7 @@ use crate::state::fake_daemon::FakeDaemon;
 use crate::ui::chat::composer::ComposerView;
 use crate::ui::chat::view::ChatTabsView;
 use crate::ui::chat::view::tests::{
-    connected, fake, field, offline, session, session_id, settle, tabs, window,
+    connected, fake, field, offline, run, session, session_id, settle, tabs, window,
 };
 
 /// The shown composer.
@@ -235,6 +237,145 @@ fn enter_sends_or_breaks_the_line_by_the_send_key(cx: &mut TestAppContext) {
     assert_eq!(
         fake.requests("send_message")[1]["message"]["text"],
         "second\n"
+    );
+}
+
+/// The Dock Shell the fake starts for a `!`.
+const SHELL: &str = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e";
+
+/// The fake's answer to a terminal start: the Shell [`SHELL`] started.
+fn shell_started() -> serde_json::Value {
+    let info = serde_json::to_value(TerminalInfo {
+        id: SHELL.parse().unwrap(),
+        kind: TerminalKind::Shell { ordinal: 2 },
+        state: TerminalState::Running,
+        title: None,
+        prompt: None,
+        port: None,
+        restored: false,
+        command: None,
+    })
+    .unwrap();
+    json!({"ok": {"type": "terminal", "answer": "started", "info": info}})
+}
+
+#[gpui::test]
+fn a_bang_starts_a_dock_shell_then_sends_the_session_its_terminal(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let terminal: TerminalId = SHELL.parse().unwrap();
+    let sessions = vec![session(5, SessionState::Idle, 0)];
+    let fake = fake(sessions, move |request| match request["type"].as_str() {
+        Some("terminal") => Some(shell_started()),
+        Some("send_message") => Some(json!({"ok": {"type": "sent", "disposition": "start"}})),
+        _ => None,
+    });
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (chat, cx) = window(&app, cx);
+
+    cx.simulate_input("!cargo test");
+    assert!(
+        cx.debug_bounds("composer-shell-cue").is_some(),
+        "the cue shows"
+    );
+    cx.simulate_keystrokes("enter");
+    settle(cx, |_| fake.requests("send_message").len() == 1);
+
+    let start = &fake.requests("terminal")[0];
+    assert_eq!(start["request"], "start");
+    assert_eq!(
+        start["start"],
+        json!({"kind": "command", "line": "cargo test"})
+    );
+    let sent = &fake.requests("send_message")[0]["message"];
+    assert_eq!(sent["text"], "cargo test");
+    let attachment = &sent["tokens"][0]["attachment"];
+    assert_eq!(attachment["kind"], "terminal");
+    assert_eq!(attachment["path"], terminal.to_string());
+    assert_eq!(attachment["name"], "cargo test");
+    assert_eq!(field(&chat, cx), "");
+}
+
+#[gpui::test]
+fn a_bang_reaches_its_session_though_the_tab_was_left_while_the_shell_started(
+    cx: &mut TestAppContext,
+) {
+    FakeDaemon::allow(cx);
+    let sessions = vec![session(5, SessionState::Idle, 0)];
+    let fake = fake(sessions, |request| match request["type"].as_str() {
+        Some("terminal") => {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            Some(shell_started())
+        }
+        Some("send_message") => Some(json!({"ok": {"type": "sent", "disposition": "start"}})),
+        _ => None,
+    });
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (chat, cx) = window(&app, cx);
+
+    cx.simulate_input("!cargo test");
+    cx.simulate_keystrokes("enter");
+    run(&chat, ChatTabCommand::NewTab, cx);
+    settle(cx, |_| fake.requests("send_message").len() == 1);
+
+    let sent = &fake.requests("send_message")[0];
+    assert_eq!(sent["session"], session_id(5).to_string());
+    assert_eq!(sent["message"]["tokens"][0]["attachment"]["path"], SHELL);
+}
+
+#[gpui::test]
+fn a_refused_bang_waits_as_the_left_tabs_draft(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let sessions = vec![session(5, SessionState::Idle, 0)];
+    let fake = fake(sessions, |request| {
+        (request["type"] == "terminal").then(|| {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            json!({"err": {"code": "no_live_workspace"}})
+        })
+    });
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (chat, cx) = window(&app, cx);
+
+    cx.simulate_input("!cargo test");
+    cx.simulate_keystrokes("enter");
+    run(&chat, ChatTabCommand::NewTab, cx);
+    settle(cx, |cx| {
+        cx.update(|_, cx| {
+            app.read(cx)
+                .chat()
+                .drafts
+                .get(&TabKey::Session(session_id(5)))
+                .is_some_and(|draft| draft.message.text == "!cargo test")
+        })
+    });
+    run(&chat, ChatTabCommand::GoToTab(1), cx);
+
+    assert_eq!(field(&chat, cx), "!cargo test");
+    assert_eq!(
+        fake.requests("send_message"),
+        Vec::<serde_json::Value>::new()
+    );
+}
+
+#[gpui::test]
+fn a_bang_alone_is_not_sent_and_says_to_type_a_command(cx: &mut TestAppContext) {
+    let app = offline(Vec::new(), cx);
+    let (chat, cx) = window(&app, cx);
+
+    cx.simulate_input("!");
+    cx.simulate_keystrokes("enter");
+
+    assert_eq!(field(&chat, cx), "!");
+    let view = composer(&chat, cx);
+    let said = cx.update(|_, cx| {
+        view.read(cx)
+            .state()
+            .read(cx)
+            .problem()
+            .map(ToString::to_string)
+    });
+    assert_eq!(
+        said.as_deref(),
+        Some(crate::strings::chat::composer::SHELL_EMPTY)
     );
 }
 

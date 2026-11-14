@@ -163,9 +163,20 @@ impl Message {
 /// attachment from a link the user pasted; a Session as
 /// `<attached_session agentSessionId="…" name="…"/>`, the id the control
 /// layer's conversation tools take, so the agent reads the very Session
-/// the user meant.
+/// the user meant; a terminal as
+/// `<attached_terminal terminalId="…" command="…"/>`, the Dock Shell the
+/// user's `!` typed `command` into, which the agent follows with the
+/// control layer's terminal tools (ADR 0188).
 #[must_use]
 pub fn block(attachment: &Attachment) -> String {
+    if attachment.kind == AttachmentKind::Terminal {
+        let mut block = String::from("<attached_terminal terminalId=\"");
+        escape(&attachment.path.to_string_lossy(), &mut block);
+        block.push_str("\" command=\"");
+        escape(&attachment.name, &mut block);
+        block.push_str("\"/>");
+        return block;
+    }
     if attachment.kind == AttachmentKind::Session {
         let mut block = String::from("<attached_session agentSessionId=\"");
         escape(&attachment.path.to_string_lossy(), &mut block);
@@ -315,6 +326,33 @@ mod tests {
             )
         );
         assert_eq!(message.own_words(), "ask Fix \"lexer\" what it found");
+    }
+
+    #[test]
+    fn a_terminal_composes_as_its_id_and_the_command_typed_into_it() {
+        let id = "019a1b2c-0000-7000-8000-0000000000aa";
+        let command = "cargo test -p \"core\" && echo <done>";
+        let message = Message {
+            text: command.to_owned(),
+            tokens: vec![Token {
+                range: 0..u32::try_from(command.len()).unwrap(),
+                attachment: Attachment {
+                    bytes: 0,
+                    ..attachment(AttachmentKind::Terminal, command, id)
+                },
+            }],
+            tray: Vec::new(),
+        };
+
+        assert_eq!(message.check(), Ok(()));
+        assert_eq!(
+            message.compose(),
+            format!(
+                "<attached_terminal terminalId=\"{id}\" command=\"cargo test -p &quot;core&quot; \
+                 &amp;&amp; echo &lt;done&gt;\"/>"
+            )
+        );
+        assert_eq!(message.own_words(), command);
     }
 
     #[test]

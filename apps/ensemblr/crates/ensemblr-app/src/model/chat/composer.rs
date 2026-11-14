@@ -4,7 +4,8 @@
 //! what a pick replaces, what a long paste turns into
 //! ([`ensemblr_core::attachment::AUTO_CONVERT_CHARS`]), the message the
 //! field and its tokens make, a refused message given back, the thinking
-//! levels ⌥T steps through, and when the context gauge shows.
+//! levels ⌥T steps through, when the context gauge shows, and the `!`
+//! shell command ([`shell`]).
 
 use std::ops::Range;
 
@@ -54,8 +55,12 @@ impl Trigger {
 /// The popup the word ending at byte `cursor` of `text` opens: a word that
 /// starts with `@` or `#` after a space or at the start, or with `/` at the
 /// start of the message. Nothing inside an attachment's token (`tokens`,
-/// their byte ranges) opens one.
+/// their byte ranges) opens one, nor anything in a shell command
+/// ([`shell`]), where `@`, `#` and `/` are the shell's.
 pub(crate) fn trigger_at(text: &str, cursor: usize, tokens: &[Range<usize>]) -> Option<Trigger> {
+    if text.starts_with(shell::SIGIL) {
+        return None;
+    }
     let before = text.get(..cursor)?;
     let start = before
         .char_indices()
@@ -263,6 +268,7 @@ fn offset(at: usize) -> u32 {
 mod chats;
 mod matching;
 mod references;
+pub(crate) mod shell;
 
 pub(crate) use chats::{CHAT_MARK, ChatRef, chats};
 pub(crate) use references::{

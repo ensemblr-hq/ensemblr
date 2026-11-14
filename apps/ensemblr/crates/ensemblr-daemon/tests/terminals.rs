@@ -295,6 +295,50 @@ async fn a_shell_comes_back_after_a_restart_with_its_scrollback() {
 }
 
 #[tokio::test]
+async fn a_command_start_is_a_new_shell_with_the_line_typed_and_run() {
+    let (fixture, _) = fixture("");
+    let daemon = fixture.open();
+    let summary = workspace(&daemon, &fixture).await;
+    let command = StartTerminal::Command {
+        line: "  echo ba''ng-$((6*7))\n".to_owned(),
+    };
+
+    let shell = start(&daemon, summary.id, command).await.unwrap();
+
+    assert!(
+        matches!(shell.kind, TerminalKind::Shell { .. }),
+        "{shell:?}"
+    );
+    // Only the shell's run of the line prints this: the echo of what was
+    // typed keeps the quotes and the arithmetic.
+    eventually("the shell runs the line", || async {
+        read(&daemon, shell.id).await.contains("bang-42")
+    })
+    .await;
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_blank_command_start_is_refused_and_starts_nothing() {
+    let (fixture, _) = fixture("");
+    let daemon = fixture.open();
+    let summary = workspace(&daemon, &fixture).await;
+    let before = list(&daemon, summary.id).await.len();
+
+    let blank = StartTerminal::Command {
+        line: " \n ".to_owned(),
+    };
+    let refused = start(&daemon, summary.id, blank).await;
+
+    assert!(
+        matches!(&refused, Err(Failure::InvalidRequest { field }) if field == "line"),
+        "{refused:?}"
+    );
+    assert_eq!(list(&daemon, summary.id).await.len(), before);
+    daemon.close();
+}
+
+#[tokio::test]
 async fn a_terminal_agent_an_older_build_kept_is_forgotten_at_the_next_start() {
     let (fixture, _) = fixture("");
     let daemon = fixture.open();

@@ -254,6 +254,12 @@ impl MainWindow {
         &self.history
     }
 
+    /// The window's layout, for a terminal chip to open the Dock on its
+    /// terminal.
+    pub(crate) const fn layout(&self) -> &Entity<Layout> {
+        &self.layout
+    }
+
     /// The review side, for the bench to open a diff, the scenes to fill
     /// the right panel (phase 10) and phase 11's views to open a file in a
     /// preview tab.

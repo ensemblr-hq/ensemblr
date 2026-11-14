@@ -2925,3 +2925,14 @@ Each entry under `### 2026-10-24 HH:MM · Phase 15 (TSC-327)`, in the file's fie
 - Asked by the user: moving from Opus to its High level, the pointer crossed Fable's row on the way, and the levels column switched to Fable's. The model picker in `ensemblr-ui` now treats the levels column the way macOS treats a submenu. A move that heads for the column, inside the triangle between the pointer's last place and the column's left edge, highlights the row under it only once the pointer has rested there for 200 ms. Any other move highlights at once, as before. Reaching the column drops the wait. Where the picker is narrow and the levels sit under the list, nothing changes. Concierge's picker gets the same behaviour, since both apps share the picker.
 - Asked by the user: the diff summary under a turn listed files in `.context/` and other directories git ignores. The daemon answers a new request, `IgnoredPaths { workspace, paths }`, with the paths git leaves out: ignored, or under an ignored directory, and not tracked. It uses the matcher All files already uses and takes at most 500 paths. The protocol is at 25.
 - The timeline asks once for each file its calls edit or write, and the summary leaves out those the daemon names. A summary whose every file is ignored doesn't show. Until the answer comes, and when it never does, a file shows, so a lost answer hides nothing. A file outside the worktree is never asked about and always shows.
+
+## `!` in the composer runs in the Dock (2026-11-14)
+
+- Asked for by the user: `!` and a command in the composer, as in Claude Code, but sent to the Dock with the agent pointed at it to watch, on every Harness. Ensemblr 0.2's docs don't describe it. ADR 0188 decides it.
+- A draft is a shell command when its text starts with `!` and it carries no attachment. A leading space, or a `!` later in the text, makes it a message. A `!` with nothing after it isn't sent, and the strip says to type a command.
+- Each `!` opens a new Dock Shell and types the line into the user's login shell, rather than running it under `sh -c` in a terminal of its own. The user can stop it, run it again or keep working there, and it gets their aliases and environment.
+- The line is the user's, so the heavy-command refusal, Plan Mode and Read only don't apply to it, as they don't to anything the user types in the Dock. A Plan waiting for review still locks Send, as it does for any message.
+- The message is the command as one `terminal` chip. While a turn runs, config.json's follow-up behaviour steers or queues it like any message. The terminal starts at once either way.
+- `read_terminal_output` and `list_terminals` now answer `command`, the program a Shell runs in its foreground. A blocking wait was left out because the tools' arguments are held to 0.2's contract.
+- The placeholder now ends "! for a shell".
+- The protocol is at 26.

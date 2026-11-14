@@ -139,7 +139,7 @@ A private git ref recorded for each turn, under `refs/ensemblr/checkpoints/`, th
 _Avoid_: Snapshot, Save point
 
 **Attachment**:
-Anything pinned into a message: a file, a folder, a diff, an image, long pasted text, an issue, a review thread, a terminal selection, a link to a Linear issue, a GitHub issue or a pull request, or another Session of the Workspace, a sub-agent's included. Attachments keep the order they were added in. All but links and Sessions are stored by content in `.context/attachments/`; a link is its page's address, and a Session is its id, which the agent reads it by.
+Anything pinned into a message: a file, a folder, a diff, an image, long pasted text, an issue, a review thread, a terminal selection, a link to a Linear issue, a GitHub issue or a pull request, another Session of the Workspace, a sub-agent's included, or the Dock terminal a Shell command runs in. Attachments keep the order they were added in. All but links, Sessions and terminals are stored by content in `.context/attachments/`; a link is its page's address, and a Session or a terminal is its id, which the agent reads it by.
 _Avoid_: Chip, Upload
 
 **Linked directory**:
@@ -155,6 +155,10 @@ _Avoid_: MCP server (in the UI), Integration, Plugin, Tool
 **Dock**:
 The lower region of a Workspace, with its Setup, Run and Terminal tabs.
 _Avoid_: Panel, Console
+
+**Shell command**:
+A draft that starts with `!`. Send types the command into a new Dock shell, then sends the Session that terminal as an attachment for its agent to watch (ADR 0188).
+_Avoid_: Bash mode, Bang command
 
 **Setup script**:
 The command a Project runs in each new Workspace. It is skipped while its fingerprint is unchanged.

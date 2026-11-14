@@ -59,6 +59,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("composer-drop", drop),
         scene("composer-gauge", gauge),
         scene("composer-new-chat", new_chat),
+        scene("composer-shell", shell),
     ]
 }
 
@@ -664,6 +665,38 @@ fn gauge(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         |_, composer, _, cx| {
             if let Some(composer) = composer {
                 composer.update(cx, ComposerView::show_gauge);
+            }
+        },
+    )
+}
+
+/// The `!` (ADR 0188): a shell command in the field with its cue under it,
+/// below the prompt an earlier one sent, its terminal's chip.
+fn shell(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = app_with(three_tabs(), TabKey::Session(open_session()), None);
+    let make: MakeTimeline = Box::new(|session, cx| {
+        let rows = super::fixtures::kinds()
+            .into_iter()
+            .chain([super::fixtures::shell_prompt(
+                60,
+                3,
+                "cargo test -p ensemblr-core",
+            )])
+            .collect();
+        let detail = Some(SessionDetail::default());
+        cx.new(|_| SessionTimeline::with_rows(session, rows, Vec::new(), detail))
+    });
+    timeline_window(
+        app,
+        Some(make),
+        chrome,
+        window,
+        cx,
+        |_, composer, window, cx| {
+            if let Some(composer) = composer {
+                composer.update(cx, |composer, cx| {
+                    composer.fill("!just ui-snapshots-fast ensemblr", window, cx);
+                });
             }
         },
     )

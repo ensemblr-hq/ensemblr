@@ -22,7 +22,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
 use super::{ComposerView, Gauge};
 use crate::command::chat::AttachFile;
-use crate::model::chat::composer::fullness;
+use crate::model::chat::composer::{fullness, shell};
 use crate::state::chat::composer::ComposerState;
 use crate::strings::chat::composer as words;
 
@@ -83,6 +83,13 @@ impl ComposerView {
                     .children(self.microphone(cx))
                     .child(self.send_or_stop(cx)),
             )
+    }
+
+    /// Whether the draft in the field is a `!` shell command: the box
+    /// shows its cue and Send says it runs in the Dock.
+    pub(super) fn shell_mode(&self, cx: &App) -> bool {
+        let content = self.input.read(cx).content();
+        shell::is_shell(&self.state.read(cx).message(&content))
     }
 
     /// Send and Stop in one icon-only button: Stop while a turn runs and
@@ -167,9 +174,14 @@ impl ComposerView {
                 } else if storing {
                     words::STILL_STORING.to_owned()
                 } else {
+                    // A `!` draft starts a terminal before anything is sent.
+                    let does = if self.shell_mode(cx) {
+                        words::RUN_IN_DOCK
+                    } else {
+                        words::send_does(disposition)
+                    };
                     format!(
-                        "{} · {}",
-                        words::send_does(disposition),
+                        "{does} · {}",
                         words::send_hint(self.facts.send_with, crate::ui::shortcuts::mac(cx))
                     )
                 }),

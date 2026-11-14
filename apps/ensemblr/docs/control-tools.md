@@ -167,7 +167,7 @@ Types `input` into a terminal of your Workspace; end it with a newline to submit
 
 Op `readTerminalOutput`. Gate: read. Withheld from nobody.
 
-Reads what a terminal printed, named by `terminalId` or by `kind` (`setup` or `run`), exactly one of them: `{terminalId, output, truncated}`. The output is made readable (escape codes dropped, carriage returns and backspaces applied) unless you pass `ansi: true`. `ensemblr_list_terminals` shows the ids.
+Reads what a terminal printed, named by `terminalId` or by `kind` (`setup` or `run`), exactly one of them: `{terminalId, output, truncated, command?}`. `command` names the program in a shell's foreground as last seen, twice a second; a shell builtin, or a line the shell hasn't started yet, shows none. The output is made readable (escape codes dropped, carriage returns and backspaces applied) unless you pass `ansi: true`. `ensemblr_list_terminals` shows the ids.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -341,7 +341,7 @@ Lists a Workspace's chat tabs, yours unless you pass `workspaceId`: `{tabs}`, ea
 
 Op `listTerminals`. Gate: read. Withheld from nobody.
 
-Lists a Workspace's terminals, yours unless you pass `workspaceId`: `{terminals}`, each `{terminalId, kind, scriptName?, running, exitCode?}`. `ensemblr_read_terminal_output` reads one.
+Lists a Workspace's terminals, yours unless you pass `workspaceId`: `{terminals}`, each `{terminalId, kind, scriptName?, running, exitCode?, command?}`, `command` the program a shell runs in its foreground. `ensemblr_read_terminal_output` reads one.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
