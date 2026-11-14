@@ -222,28 +222,59 @@ fn failure_of(line: &Line) -> Option<gpui::SharedString> {
     )
 }
 
+/// The files the calls of `rows` edit or write, as they name them: what
+/// a diff summary may list, before what git leaves out is taken away.
+pub(crate) fn edited(rows: &[Row]) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = rows
+        .iter()
+        .filter_map(|row| match row {
+            Row::Entry(entry) => match &entry.entry.kind {
+                EntryKind::ToolCall { tool, input, .. } => super::calls::edited_file(tool, input),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    files.sort();
+    files.dedup();
+    files
+}
+
+/// The file `row` edited or wrote, as shown, and its +/−; `None` for
+/// another call, or one that failed.
+fn edit(row: &EntryRow, facts: &Facts<'_>) -> Option<(PathBuf, String, usize, usize)> {
+    let EntryKind::ToolCall { tool, input, .. } = &row.entry.kind else {
+        return None;
+    };
+    let call = super::calls::said(tool, input, facts.root);
+    let failed = super::calls::result(&row.followers).is_some_and(|(_, out)| out.is_error);
+    let (Some(diff), Some(file), Some(shown), false) =
+        (call.diff, call.call.file, call.call.target, failed)
+    else {
+        return None;
+    };
+    let (added, removed) = super::edits::counts(&diff);
+    Some((file, shown.to_string(), added, removed))
+}
+
 /// The files a settled turn edited or wrote, each with its +/−, as its
-/// diff summary; `None` when it changed nothing.
+/// diff summary, but those git leaves out (`.context/` and the rest it
+/// ignores); `None` when it changed nothing else.
 fn changes(group: &[(usize, &EntryRow)], facts: &Facts<'_>, turn: u32) -> Option<Line> {
     let mut files: Vec<(PathBuf, String, usize, usize)> = Vec::new();
     for (_, row) in group {
-        let EntryKind::ToolCall { tool, input, .. } = &row.entry.kind else {
+        let Some((file, shown, added, removed)) = edit(row, facts) else {
             continue;
         };
-        let call = super::calls::said(tool, input, facts.root);
-        let failed = super::calls::result(&row.followers).is_some_and(|(_, out)| out.is_error);
-        let (Some(diff), Some(file), Some(shown), false) =
-            (call.diff, call.call.file, call.call.target, failed)
-        else {
+        if facts.ignored.contains(&file) {
             continue;
-        };
-        let (added, removed) = super::edits::counts(&diff);
+        }
         match files.iter_mut().find(|(path, ..)| *path == file) {
             Some(known) => {
                 known.2 += added;
                 known.3 += removed;
             }
-            None => files.push((file, shown.to_string(), added, removed)),
+            None => files.push((file, shown, added, removed)),
         }
     }
     (!files.is_empty()).then(|| {

@@ -20,7 +20,7 @@ mod turns;
 
 use std::collections::HashSet;
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ensemblr_client::SessionDetail;
 use ensemblr_core::HarnessId;
@@ -31,6 +31,7 @@ use gpui::SharedString;
 pub(crate) use self::calls::input_text;
 pub(crate) use self::entries::{attachment as prompt_file, inline as token_ranges};
 pub(crate) use self::live::{LiveBlock, UnderWay, live_lines};
+pub(crate) use self::turns::edited;
 
 use super::Row;
 use super::rows::EntryRow;
@@ -108,6 +109,9 @@ pub(crate) struct Facts<'a> {
     pub(crate) turns_flipped: &'a HashSet<u32>,
     /// The prompt a Session branch was last asked from, and where it is.
     pub(crate) branch: Option<(TimelineSeq, &'a ensemblr_ui::timeline::BranchState)>,
+    /// The edited files git leaves out of the worktree, as the calls name
+    /// them: no diff summary lists them.
+    pub(crate) ignored: &'a HashSet<PathBuf>,
 }
 
 impl Facts<'_> {

@@ -102,6 +102,14 @@ pub enum ReviewRequest {
         /// The most to list, at most 500.
         limit: u32,
     },
+    /// Which of `paths` git leaves out of the worktree: ignored, or under
+    /// an ignored directory, and not tracked → `ignored`.
+    IgnoredPaths {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// The paths, at most 500.
+        paths: Vec<RepoPath>,
+    },
     /// Follow the worktree's files and folders → `files_subscribed`, then
     /// a `files` update whenever one appears, goes or is renamed outside
     /// the folders git ignores, so All files lists again. The app holds it

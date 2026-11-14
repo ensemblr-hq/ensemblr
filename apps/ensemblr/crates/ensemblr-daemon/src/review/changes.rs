@@ -27,6 +27,7 @@ mod requests;
 mod sources;
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use ensemblr_core::review::hunks::LineMap;
@@ -253,7 +254,11 @@ pub(crate) async fn handle(
     Ok(Response::Review(answer))
 }
 
-/// The rest of [`handle`]: `ListDirectory`, `ListConflicts`, `ReadConflict`.
+/// The most paths one `IgnoredPaths` asks about.
+const MOST_PATHS: usize = 500;
+
+/// The rest of [`handle`]: `ListDirectory`, `IgnoredPaths`,
+/// `ListConflicts`, `ReadConflict`.
 async fn directories_and_conflicts(
     shared: &Arc<Shared>,
     request: ReviewRequest,
@@ -270,6 +275,23 @@ async fn directories_and_conflicts(
             })
             .await?,
         },
+        ReviewRequest::IgnoredPaths { workspace, paths } => {
+            if paths.len() > MOST_PATHS {
+                return Err(Failure::InvalidRequest {
+                    field: "paths".to_owned(),
+                });
+            }
+            ReviewResponse::Ignored {
+                paths: blocking(shared, workspace, move |repo, _, _| {
+                    let mut ignores = read::Ignores::new(repo)?;
+                    Ok(paths
+                        .into_iter()
+                        .filter(|path| ignores.ignores(Path::new(path.as_str()), false))
+                        .collect())
+                })
+                .await?,
+            }
+        }
         ReviewRequest::ListConflicts { workspace } => ReviewResponse::Conflicts {
             conflicts: conflicts(shared, workspace).await?,
         },

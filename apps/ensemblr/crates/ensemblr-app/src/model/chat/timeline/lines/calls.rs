@@ -239,6 +239,19 @@ enum Target {
 }
 
 /// A call's kind, verb and target.
+/// The file a call of `tool` edits or writes, as it names it; read
+/// without working out the edit.
+pub(crate) fn edited_file(tool: &str, input: &Value) -> Option<PathBuf> {
+    match known(tool, input) {
+        (Some(ToolKind::Edit | ToolKind::Write), _, Target::Path { path, .. })
+            if !path.is_empty() =>
+        {
+            Some(PathBuf::from(path))
+        }
+        _ => None,
+    }
+}
+
 fn words(tool: &str, input: &Value) -> (ToolKind, String, Target) {
     let (kind, verb, target) = known(tool, input);
     if let Some(kind) = kind {

@@ -135,6 +135,7 @@ pub(crate) async fn handle(
         | ReviewRequest::PreviewDiscard { .. }
         | ReviewRequest::Discard { .. }
         | ReviewRequest::ListDirectory { .. }
+        | ReviewRequest::IgnoredPaths { .. }
         | ReviewRequest::ListConflicts { .. }
         | ReviewRequest::ReadConflict { .. }) => changes::handle(shared, request).await,
         request @ (ReviewRequest::AddComments { .. }

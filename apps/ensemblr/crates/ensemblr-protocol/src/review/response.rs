@@ -61,6 +61,11 @@ pub enum ReviewResponse {
         /// The page.
         listing: DirListing,
     },
+    /// The paths asked about that git leaves out of the worktree.
+    Ignored {
+        /// Those paths.
+        paths: Vec<ensemblr_core::RepoPath>,
+    },
     /// A files subscription opened: list what shows.
     FilesSubscribed,
     /// The Workspace's conflicts.
