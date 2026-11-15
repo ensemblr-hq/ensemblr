@@ -23,8 +23,13 @@ use support::Fixture;
 use tokio::process::{Child, Command};
 use tokio::time::{Instant, sleep, timeout};
 
-/// How long the daemon may take to exit once asked: half the bench's wait.
-const EXIT: Duration = Duration::from_secs(10);
+/// How long the daemon may take to exit once asked. Held up, its stop waits
+/// out two busy timeouts of the store, one after the other: the write the
+/// timeline writer has in flight (up to 5 s), then the stop's own flush
+/// (5 s). That is 10 s by design, so a budget of 10 s left no room for a
+/// loaded machine. 15 s is still under the bench's 20 s wait, and far under
+/// what a row-by-row retry cost (a busy timeout for each of 25 or more rows).
+const EXIT: Duration = Duration::from_secs(15);
 
 /// How long it may take to start and answer.
 const PATIENCE: Duration = Duration::from_secs(30);
