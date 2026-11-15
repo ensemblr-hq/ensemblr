@@ -443,7 +443,7 @@ ensemblr-test-live-gh:
 # Run the 50-agent benchmark; fails on a missed budget.
 [positional-arguments]
 bench *args:
-    cargo build --release --locked -p ensemblr-daemon -p ensemblr-bench --bins
+    cargo build --release --locked -p ensemblr-daemon -p ensemblr-cli -p ensemblr-bench --bins
     cargo build --release --locked -p ensemblr-app --features bench
     target/release/ensemblr-bench --daemon target/release/ensemblr-daemon \
         --app target/release/ensemblr-app \

@@ -41,6 +41,7 @@ mod proc;
 #[cfg(target_os = "linux")]
 mod profile;
 mod report;
+mod second;
 mod setup;
 mod stats;
 mod terminals;

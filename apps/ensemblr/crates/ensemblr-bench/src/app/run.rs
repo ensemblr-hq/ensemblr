@@ -47,6 +47,19 @@ pub(crate) struct AppScenario {
     pub(crate) warmup_ms: u64,
     pub(crate) steps: Vec<AppStep>,
     pub(crate) stay_open: bool,
+    /// Other Environments the app is connected to; it isn't ready until each
+    /// is (phase 19).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) environments: usize,
+}
+
+/// `serde`'s `skip_serializing_if`: the field is left out when `0`.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes a reference"
+)]
+const fn is_zero(value: &usize) -> bool {
+    *value == 0
 }
 
 /// A window's size, in logical pixels.
@@ -250,6 +263,7 @@ fn measured(
         ])
         .collect(),
         stay_open: true,
+        environments: 0,
     }
 }
 
@@ -465,6 +479,7 @@ pub(crate) async fn start(
     root: &Path,
     workspaces: &[WorkspaceId],
     (refresh_hz, soak): (f64, bool),
+    environments: usize,
 ) -> Result<Running, BenchError> {
     graphical_session()?;
     let visible = *workspaces
@@ -473,7 +488,11 @@ pub(crate) async fn start(
     let mut cold_starts_ms = Vec::new();
     for run in 0..COLD_STARTS {
         let started = monotonic_ns();
-        let (mut child, report) = launch(binary, root, &cold(visible, refresh_hz), run)?;
+        let scenario = AppScenario {
+            environments,
+            ..cold(visible, refresh_hz)
+        };
+        let (mut child, report) = launch(binary, root, &scenario, run)?;
         let report = wait_for(&report, COLD_PATIENCE, &mut child).await?;
         // It quits once it reported.
         let _quit = child.wait().await;
@@ -487,6 +506,10 @@ pub(crate) async fn start(
         soaked(visible, workspaces, fixtures, refresh_hz)
     } else {
         measured(visible, workspaces, fixtures, refresh_hz)
+    };
+    let scenario = AppScenario {
+        environments,
+        ..scenario
     };
     let (mut child, file) = launch(binary, root, &scenario, COLD_STARTS)?;
     let pid = child
@@ -667,6 +690,9 @@ fn launch(
         .stdin(Stdio::null())
         .stdout(log)
         .stderr(errors);
+    if let Some(shim) = crate::second::shim_path(root) {
+        command.env("PATH", shim);
+    }
     let child = tokio::process::Command::from(command)
         .kill_on_drop(true)
         .spawn()

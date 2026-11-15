@@ -114,11 +114,13 @@ pub(super) fn start(args: &Args, cx: &mut App) {
     gpui::profiler::set_trace_enabled(true);
     let ready = Rc::new(Cell::new(None));
     let stamp = Rc::clone(&ready);
+    let others = scenario.environments;
     let watching = cx.observe(&app, move |app, cx| {
         let app = app.read(cx);
         if stamp.get().is_none()
             && app.connection() == Connection::Ready
             && app.store().revision() > 0
+            && app.project_stores().len() > others
         {
             stamp.set(Some(Instant::now()));
         }

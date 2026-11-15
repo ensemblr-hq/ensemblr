@@ -26,6 +26,10 @@ pub(crate) struct Scenario {
     /// After the steps, keep the window open, for the bench to measure the
     /// app idle; otherwise quit.
     pub(crate) stay_open: bool,
+    /// How many other Environments are connected for the run: the app
+    /// isn't ready until each is Ready (phase 19).
+    #[serde(default)]
+    pub(crate) environments: usize,
 }
 
 /// A window's size.

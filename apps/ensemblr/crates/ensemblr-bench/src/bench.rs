@@ -211,14 +211,25 @@ async fn measure(
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
     let daemon = Daemon::start_with(options, root.path(), &borrowed).await?;
+    let second = crate::second::Second::start(options, root.path()).await?;
     if let Some(integrations) = &integrations {
         integrations.sign_in(&daemon.client).await?;
     }
     let sampling = Sampler::start(daemon.pid)?;
     let epoch = Instant::now();
-    let loaded = drive(options, scenario, &daemon, &repos, root.path(), refresh_hz).await;
+    let loaded = drive(
+        options,
+        scenario,
+        &daemon,
+        &repos,
+        (root.path(), refresh_hz, usize::from(second.is_some())),
+    )
+    .await;
     let samples = sampling.finish();
     let loaded = loaded?;
+    if let Some(second) = second {
+        second.stop().await?;
+    }
     let ready = daemon.ready;
     daemon.stop().await?;
     let again = Daemon::start_with(options, root.path(), &borrowed).await?;
@@ -278,8 +289,7 @@ async fn drive(
     scenario: &Scenario,
     daemon: &Daemon,
     repos: &[PathBuf],
-    root: &Path,
-    refresh_hz: Option<f64>,
+    (root, refresh_hz, environments): (&Path, Option<f64>, usize),
 ) -> Result<Loaded, BenchError> {
     let client = &daemon.client;
     let Underway {
@@ -323,7 +333,7 @@ async fn drive(
         Some(binary) => {
             let refresh_hz =
                 refresh_hz.ok_or_else(|| BenchError::Setup(MISSING_REFRESH.to_owned()))?;
-            Some(app::start(binary, root, &workspaces, (refresh_hz, options.soak)).await?)
+            Some(app::start(binary, root, &workspaces, (refresh_hz, options.soak), environments).await?)
         }
         None => None,
     };
