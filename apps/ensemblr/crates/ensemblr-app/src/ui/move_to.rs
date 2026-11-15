@@ -179,7 +179,7 @@ impl MoveView {
         cx.notify();
     }
 
-    #[cfg(any(test, feature = "ui-snapshots"))]
+    #[cfg(test)]
     pub(crate) fn stage(&self) -> &Stage {
         &self.stage
     }

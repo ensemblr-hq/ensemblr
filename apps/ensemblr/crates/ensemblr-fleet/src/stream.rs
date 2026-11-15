@@ -113,10 +113,11 @@ impl<R> FleetReader<R> {
         if self.nonce == u64::MAX {
             return Err(self.fail("the connection's nonces are used up"));
         }
+        let Some(wire) = self.wire.get(..self.body_len) else {
+            return Err(self.fail("a Fleet message shorter than its header"));
+        };
         self.plain.resize(self.body_len, 0);
-        let opened =
-            self.state
-                .read_message(self.nonce, &self.wire[..self.body_len], &mut self.plain);
+        let opened = self.state.read_message(self.nonce, wire, &mut self.plain);
         self.body_len = 0;
         self.body_filled = 0;
         match opened {
@@ -132,6 +133,74 @@ impl<R> FleetReader<R> {
     }
 }
 
+/// Where a step of reading left the stream.
+#[derive(PartialEq, Eq)]
+enum Progress {
+    /// Bytes arrived; look again.
+    More,
+    /// The peer closed cleanly between messages.
+    Closed,
+}
+
+impl<R: AsyncRead + Unpin> FleetReader<R> {
+    /// Hands out what is left of the decrypted message; false when none is.
+    fn drain_plain(&mut self, out: &mut ReadBuf<'_>) -> bool {
+        let Some(rest) = self.plain.get(self.plain_pos..).filter(|r| !r.is_empty()) else {
+            return false;
+        };
+        let take = rest.len().min(out.remaining());
+        out.put_slice(rest.get(..take).unwrap_or_default());
+        self.plain_pos += take;
+        true
+    }
+
+    /// Reads toward the two-byte length that opens a message.
+    fn poll_head(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<Progress>> {
+        let Some(room) = self.head.get_mut(self.head_filled..) else {
+            return Poll::Ready(Err(self.fail("a Fleet header overran")));
+        };
+        let mut head = ReadBuf::new(room);
+        ready!(Pin::new(&mut self.inner).poll_read(cx, &mut head))?;
+        let got = head.filled().len();
+        if got == 0 {
+            // The peer closed: cleanly between messages, not inside one.
+            return Poll::Ready(if self.head_filled == 0 {
+                Ok(Progress::Closed)
+            } else {
+                Err(io::ErrorKind::UnexpectedEof.into())
+            });
+        }
+        self.head_filled += got;
+        if self.head_filled == 2 {
+            self.head_filled = 0;
+            self.body_len = usize::from(u16::from_be_bytes(self.head));
+            if self.body_len == 0 {
+                return Poll::Ready(Err(self.fail("a Fleet message of length 0")));
+            }
+            self.wire.resize(self.body_len, 0);
+        }
+        Poll::Ready(Ok(Progress::More))
+    }
+
+    /// Reads toward the ciphertext, and opens it once it is whole.
+    fn poll_body(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<Progress>> {
+        let Some(room) = self.wire.get_mut(self.body_filled..self.body_len) else {
+            return Poll::Ready(Err(self.fail("a Fleet body overran")));
+        };
+        let mut body = ReadBuf::new(room);
+        ready!(Pin::new(&mut self.inner).poll_read(cx, &mut body))?;
+        let got = body.filled().len();
+        if got == 0 {
+            return Poll::Ready(Err(io::ErrorKind::UnexpectedEof.into()));
+        }
+        self.body_filled += got;
+        if self.body_filled == self.body_len {
+            self.open()?;
+        }
+        Poll::Ready(Ok(Progress::More))
+    }
+}
+
 impl<R: AsyncRead + Unpin> AsyncRead for FleetReader<R> {
     fn poll_read(
         self: Pin<&mut Self>,
@@ -143,57 +212,31 @@ impl<R: AsyncRead + Unpin> AsyncRead for FleetReader<R> {
             if this.failed {
                 return Poll::Ready(Err(invalid("the Fleet stream failed before")));
             }
-            if this.plain_pos < this.plain.len() {
-                let take = (this.plain.len() - this.plain_pos).min(out.remaining());
-                out.put_slice(&this.plain[this.plain_pos..this.plain_pos + take]);
-                this.plain_pos += take;
+            if this.drain_plain(out) || out.remaining() == 0 {
                 return Poll::Ready(Ok(()));
             }
-            if out.remaining() == 0 {
-                return Poll::Ready(Ok(()));
-            }
-            if this.body_len == 0 {
-                let mut head = ReadBuf::new(&mut this.head[this.head_filled..]);
-                ready!(Pin::new(&mut this.inner).poll_read(cx, &mut head))?;
-                let got = head.filled().len();
-                if got == 0 {
-                    // The peer closed: cleanly between messages, not inside one.
-                    return Poll::Ready(if this.head_filled == 0 {
-                        Ok(())
-                    } else {
-                        Err(io::ErrorKind::UnexpectedEof.into())
-                    });
-                }
-                this.head_filled += got;
-                if this.head_filled == 2 {
-                    this.head_filled = 0;
-                    this.body_len = usize::from(u16::from_be_bytes(this.head));
-                    if this.body_len == 0 {
-                        return Poll::Ready(Err(this.fail("a Fleet message of length 0")));
-                    }
-                    this.wire.resize(this.body_len, 0);
-                }
+            let step = if this.body_len == 0 {
+                this.poll_head(cx)
             } else {
-                let mut body = ReadBuf::new(&mut this.wire[this.body_filled..this.body_len]);
-                ready!(Pin::new(&mut this.inner).poll_read(cx, &mut body))?;
-                let got = body.filled().len();
-                if got == 0 {
-                    return Poll::Ready(Err(io::ErrorKind::UnexpectedEof.into()));
-                }
-                this.body_filled += got;
-                if this.body_filled == this.body_len {
-                    this.open()?;
-                }
+                this.poll_body(cx)
+            };
+            if ready!(step)? == Progress::Closed {
+                return Poll::Ready(Ok(()));
             }
         }
     }
 }
 
+/// What both halves' `Debug` shows: the direction and its nonce.
+fn debug_half(f: &mut fmt::Formatter<'_>, name: &str, nonce: u64) -> fmt::Result {
+    f.debug_struct(name)
+        .field("nonce", &nonce)
+        .finish_non_exhaustive()
+}
+
 impl<R> fmt::Debug for FleetReader<R> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("FleetReader")
-            .field("nonce", &self.nonce)
-            .finish_non_exhaustive()
+        debug_half(f, "FleetReader", self.nonce)
     }
 }
 
@@ -232,13 +275,20 @@ impl<W> FleetWriter<W> {
         let take = buf.len().min(PLAINTEXT_MOST);
         self.out.clear();
         self.out.resize(2 + take + TAG, 0);
+        let sealed = || invalid("a Fleet message could not be sealed");
+        let (Some(chunk), Some(room)) = (buf.get(..take), self.out.get_mut(2..)) else {
+            return Err(sealed());
+        };
         let written = self
             .state
-            .write_message(self.nonce, &buf[..take], &mut self.out[2..])
-            .map_err(|_| invalid("a Fleet message could not be sealed"))?;
+            .write_message(self.nonce, chunk, room)
+            .map_err(|_| sealed())?;
         let length = u16::try_from(written).map_err(|_| invalid("a Fleet message is too long"))?;
         self.out.truncate(2 + written);
-        self.out[..2].copy_from_slice(&length.to_be_bytes());
+        let Some((head, _)) = self.out.split_first_chunk_mut::<2>() else {
+            return Err(sealed());
+        };
+        *head = length.to_be_bytes();
         self.out_pos = 0;
         self.nonce += 1;
         Ok(take)
@@ -248,8 +298,8 @@ impl<W> FleetWriter<W> {
 impl<W: AsyncWrite + Unpin> FleetWriter<W> {
     /// Writes what `out` still holds.
     fn poll_drain(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        while self.out_pos < self.out.len() {
-            match ready!(Pin::new(&mut self.inner).poll_write(cx, &self.out[self.out_pos..])) {
+        while let Some(rest) = self.out.get(self.out_pos..).filter(|r| !r.is_empty()) {
+            match ready!(Pin::new(&mut self.inner).poll_write(cx, rest)) {
                 Ok(0) => {
                     self.failed = true;
                     return Poll::Ready(Err(io::ErrorKind::WriteZero.into()));
@@ -264,6 +314,16 @@ impl<W: AsyncWrite + Unpin> FleetWriter<W> {
         self.out.clear();
         self.out_pos = 0;
         Poll::Ready(Ok(()))
+    }
+
+    /// Writes what `out` still holds, then asks the inner stream to `next`.
+    fn poll_drain_then(
+        &mut self,
+        cx: &mut Context<'_>,
+        next: fn(Pin<&mut W>, &mut Context<'_>) -> Poll<io::Result<()>>,
+    ) -> Poll<io::Result<()>> {
+        ready!(self.poll_drain(cx))?;
+        next(Pin::new(&mut self.inner), cx)
     }
 }
 
@@ -288,22 +348,16 @@ impl<W: AsyncWrite + Unpin> AsyncWrite for FleetWriter<W> {
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        let this = self.get_mut();
-        ready!(this.poll_drain(cx))?;
-        Pin::new(&mut this.inner).poll_flush(cx)
+        self.get_mut().poll_drain_then(cx, W::poll_flush)
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        let this = self.get_mut();
-        ready!(this.poll_drain(cx))?;
-        Pin::new(&mut this.inner).poll_shutdown(cx)
+        self.get_mut().poll_drain_then(cx, W::poll_shutdown)
     }
 }
 
 impl<W> fmt::Debug for FleetWriter<W> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("FleetWriter")
-            .field("nonce", &self.nonce)
-            .finish_non_exhaustive()
+        debug_half(f, "FleetWriter", self.nonce)
     }
 }

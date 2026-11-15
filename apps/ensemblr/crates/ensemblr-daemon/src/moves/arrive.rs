@@ -272,25 +272,11 @@ async fn run_apply(shared: &Arc<Shared>, row: &InRow) -> Result<PathBuf, MoveFai
     let manifest = &row.manifest;
     let mv = manifest.mv;
     let staging = staging_dir(shared, mv);
-    let package = package_of(&staging);
-    check_package(&package, manifest).await?;
-    let opened = {
-        let (package, staging) = (package.clone(), staging.clone());
-        blocking(move || unpack::first_pass(&package, &staging)).await??
-    };
-    let kept = staging.join("state.json");
-    let json = serde_json::to_vec(&opened.state).map_err(|_| failed("couldn't keep state.json"))?;
-    std::fs::write(&kept, json).map_err(|error| disk(&error, &kept))?;
+    let opened = unpack_package(&staging, manifest).await?;
     let workspace = fold(&opened.state, manifest.workspace)?;
 
     let mut created = Created::from_json(&row.created);
-    let project = created
-        .project
-        .ok_or_else(|| failed("the arrival lacks its Project"))?;
-    let root = created
-        .root
-        .clone()
-        .ok_or_else(|| failed("the arrival lacks its checkout"))?;
+    let (project, root) = project_and_root(&created)?;
     let record = match opened.state.bundle.clone() {
         Some(record) => record,
         None => {
@@ -303,18 +289,7 @@ async fn run_apply(shared: &Arc<Shared>, row: &InRow) -> Result<PathBuf, MoveFai
             .await?
         }
     };
-    let allocated =
-        crate::workspaces::allocate(shared, project, manifest.workspace, &workspace.name).map_err(
-            |failure| {
-                tracing::warn!(?failure, "couldn't choose a place for an arrival");
-                failed("couldn't choose a folder for the Workspace")
-            },
-        )?;
-    created.chosen = Some(Chosen {
-        path: allocated.path.clone(),
-        slug: allocated.slug,
-        port: allocated.port,
-    });
+    let allocated = choose_place(shared, project, manifest, &workspace, &mut created)?;
     created.branch = Some(manifest.branch.clone());
     // Before anything can fail: a discard deletes the branch only if this
     // Move made it.
@@ -350,6 +325,58 @@ async fn run_apply(shared: &Arc<Shared>, row: &InRow) -> Result<PathBuf, MoveFai
     .map_err(|error| bundle_failed(error, manifest))?;
     place_files(shared, row, &workspace, created, &staging).await?;
     Ok(allocated.path)
+}
+
+/// Checks the package, opens it and keeps its `state.json` beside it.
+async fn unpack_package(
+    staging: &Path,
+    manifest: &MoveManifest,
+) -> Result<unpack::Opened, MoveFailure> {
+    let package = package_of(staging);
+    check_package(&package, manifest).await?;
+    let opened = {
+        let (package, staging) = (package.clone(), staging.to_path_buf());
+        blocking(move || unpack::first_pass(&package, &staging)).await??
+    };
+    let kept = staging.join("state.json");
+    let json = serde_json::to_vec(&opened.state).map_err(|_| failed("couldn't keep state.json"))?;
+    std::fs::write(&kept, json).map_err(|error| disk(&error, &kept))?;
+    Ok(opened)
+}
+
+/// The Project and checkout the arrival's ledger row already names.
+fn project_and_root(created: &Created) -> Result<(ProjectId, PathBuf), MoveFailure> {
+    let project = created
+        .project
+        .ok_or_else(|| failed("the arrival lacks its Project"))?;
+    let root = created
+        .root
+        .clone()
+        .ok_or_else(|| failed("the arrival lacks its checkout"))?;
+    Ok((project, root))
+}
+
+/// Chooses the arrival's folder and notes it in `created`.
+fn choose_place(
+    shared: &Arc<Shared>,
+    project: ProjectId,
+    manifest: &MoveManifest,
+    workspace: &Workspace,
+    created: &mut Created,
+) -> Result<crate::workspaces::Allocated, MoveFailure> {
+    let allocated =
+        crate::workspaces::allocate(shared, project, manifest.workspace, &workspace.name).map_err(
+            |failure| {
+                tracing::warn!(?failure, "couldn't choose a place for an arrival");
+                failed("couldn't choose a folder for the Workspace")
+            },
+        )?;
+    created.chosen = Some(Chosen {
+        path: allocated.path.clone(),
+        slug: allocated.slug.clone(),
+        port: allocated.port,
+    });
+    Ok(allocated)
 }
 
 /// The package must be all here, and be the one the source hashed.

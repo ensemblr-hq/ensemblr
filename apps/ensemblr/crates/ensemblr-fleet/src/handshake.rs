@@ -104,7 +104,7 @@ where
     let mut out = Vec::with_capacity(16 + 2 + length);
     out.extend_from_slice(&preamble(version));
     out.extend_from_slice(&frame_length(length)?);
-    out.extend_from_slice(&first[..length]);
+    out.extend_from_slice(sent(&first, length)?);
     stream.write_all(&out).await?;
     stream.flush().await?;
 
@@ -203,14 +203,40 @@ async fn accept_inner<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
+    let first = read_first(&mut stream, version).await?;
+    let (mut state, key) = open_first(ours, channel, version, &first)?;
+    if !admit(&key) {
+        return Err(FleetError::Closed);
+    }
+
+    let mut second = [0_u8; FIRST_MESSAGE_MOST];
+    let written = state.write_message(&[], &mut second)?;
+    let mut out = Vec::with_capacity(2 + written);
+    out.extend_from_slice(&frame_length(written)?);
+    out.extend_from_slice(sent(&second, written)?);
+    stream.write_all(&out).await?;
+    stream.flush().await?;
+    let transport = state.into_stateless_transport_mode()?;
+    Ok((key, FleetStream::new(stream, Arc::new(transport), key)))
+}
+
+/// The caller's preamble and first message, checked for ours and its length.
+async fn read_first<S>(stream: &mut S, version: u16) -> Result<Vec<u8>, FleetError>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
     let mut head = [0_u8; 16];
-    read_exact(&mut stream, &mut head).await?;
-    if &head[..14] != MAGIC {
+    read_exact(stream, &mut head).await?;
+    let (magic, rest) = head.split_at(14);
+    if magic != MAGIC {
         return Err(FleetError::NotFleet);
     }
-    let theirs = u16::from_be_bytes([head[14], head[15]]);
+    let theirs = u16::from_be_bytes([
+        rest.first().copied().unwrap_or(0),
+        rest.get(1).copied().unwrap_or(0),
+    ]);
     if theirs != version {
-        answer_version(&mut stream, version).await?;
+        answer_version(stream, version).await?;
         return Err(FleetError::Version {
             ours: version,
             theirs,
@@ -218,21 +244,31 @@ where
     }
 
     let mut length = [0_u8; 2];
-    read_exact(&mut stream, &mut length).await?;
+    read_exact(stream, &mut length).await?;
     let length = usize::from(u16::from_be_bytes(length));
     if length > FIRST_MESSAGE_MOST {
         return Err(FleetError::TooLong);
     }
     let mut first = vec![0_u8; length];
-    read_exact(&mut stream, &mut first).await?;
+    read_exact(stream, &mut first).await?;
+    Ok(first)
+}
 
+/// Reads the caller's first message into a responder, and names the key it
+/// came from.
+fn open_first(
+    ours: &MachineSecret,
+    channel: Channel,
+    version: u16,
+    first: &[u8],
+) -> Result<(snow::HandshakeState, MachineKey), FleetError> {
     let prologue = prologue(version, channel);
     let mut state = snow::Builder::new(params()?)
         .local_private_key(ours.as_slice())?
         .prologue(&prologue)?
         .build_responder()?;
     let mut payload = [0_u8; FIRST_MESSAGE_MOST];
-    if state.read_message(&first, &mut payload)? != 0 {
+    if state.read_message(first, &mut payload)? != 0 {
         return Err(FleetError::Noise(
             "the first message carries a payload".to_owned(),
         ));
@@ -242,19 +278,12 @@ where
         .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
         .map(MachineKey)
         .ok_or_else(|| FleetError::Noise("the first message names no key".to_owned()))?;
-    if !admit(&key) {
-        return Err(FleetError::Closed);
-    }
+    Ok((state, key))
+}
 
-    let mut second = [0_u8; FIRST_MESSAGE_MOST];
-    let written = state.write_message(&[], &mut second)?;
-    let mut out = Vec::with_capacity(2 + written);
-    out.extend_from_slice(&frame_length(written)?);
-    out.extend_from_slice(&second[..written]);
-    stream.write_all(&out).await?;
-    stream.flush().await?;
-    let transport = state.into_stateless_transport_mode()?;
-    Ok((key, FleetStream::new(stream, Arc::new(transport), key)))
+/// The first `length` bytes `write_message` filled.
+fn sent(buf: &[u8], length: usize) -> Result<&[u8], FleetError> {
+    buf.get(..length).ok_or(FleetError::TooLong)
 }
 
 /// `0x0000` and this side's version, then a close that lets the caller read

@@ -21,11 +21,11 @@ impl MachineKey {
     /// The key as 64 lowercase hex digits.
     #[must_use]
     pub fn to_hex(&self) -> String {
-        const DIGITS: &[u8; 16] = b"0123456789abcdef";
+        let digit = |nibble: u8| char::from_digit(u32::from(nibble), 16).unwrap_or('0');
         let mut out = String::with_capacity(64);
         for byte in self.0 {
-            out.push(char::from(DIGITS[usize::from(byte >> 4)]));
-            out.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
+            out.push(digit(byte >> 4));
+            out.push(digit(byte & 0x0f));
         }
         out
     }
@@ -53,14 +53,9 @@ impl MachineKey {
     /// `3f9a 01c2 77de 9b40`.
     #[must_use]
     pub fn fingerprint(&self) -> String {
-        let hex = self.to_hex();
-        format!(
-            "{} {} {} {}",
-            &hex[0..4],
-            &hex[4..8],
-            &hex[8..12],
-            &hex[12..16]
-        )
+        let digits: Vec<char> = self.to_hex().chars().take(16).collect();
+        let groups: Vec<String> = digits.chunks(4).map(|c| c.iter().collect()).collect();
+        groups.join(" ")
     }
 }
 
