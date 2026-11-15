@@ -29,6 +29,7 @@ pub(crate) const fn pane_line(pane: SettingsPane) -> &'static str {
         SettingsPane::Git => "How Workspaces name, push and clean up their branches.",
         SettingsPane::Appearance => "Theme, colour, motion, code and the terminal.",
         SettingsPane::Integrations => "Dictation and the services Ensemblr connects to.",
+        SettingsPane::Environments => crate::strings::environments::PANE_LINE,
         SettingsPane::Diagnostics => "Whether everything Ensemblr needs is in place.",
         SettingsPane::Shortcuts => "Every command's keys. Shortcuts can't be changed yet.",
         SettingsPane::Experimental => "Features still taking shape.",

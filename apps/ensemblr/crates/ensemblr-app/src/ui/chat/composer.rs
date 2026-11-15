@@ -14,6 +14,8 @@
 //! notifies only when that changed: while an agent streams it draws
 //! nothing; a keystroke draws it alone.
 
+mod cloning;
+mod environment_picker;
 mod keys;
 mod parts;
 mod picker;
@@ -103,6 +105,8 @@ struct Facts {
     connectors: Option<crate::model::agent::connectors::Connectors>,
     /// What went wrong with the Workspace's Secrets at its last launch.
     secrets: Option<String>,
+    /// The Environment picker, on an untouched Workspace's draft (phase 19).
+    environment: Option<crate::model::environment_picker::PickerFacts>,
 }
 
 /// What the gauge and its popover say.
@@ -136,6 +140,8 @@ pub(crate) struct ComposerView {
     gauge_open: bool,
     /// The Connectors panel is open, in this window only.
     connectors_open: bool,
+    /// The Environment picker's menu is open.
+    environment_menu: environment_picker::Menu,
     /// Where the caret was when the field last told the state.
     caret: usize,
     /// How tall it last drew.
@@ -190,6 +196,11 @@ impl ComposerView {
             cx.subscribe_in(&state, window, Self::apply),
             cx.observe(&state, |_, _, cx| cx.notify()),
             cx.observe(&app, |this, _, cx| this.refresh(cx)),
+            cx.subscribe(&app, |this, _, ask: &crate::state::app::Ask, cx| {
+                if matches!(ask, crate::state::app::Ask::OpenEnvironmentPicker) {
+                    this.open_environment_picker(cx);
+                }
+            }),
         ];
         if let Some(timeline) = state.read(cx).timeline().cloned() {
             subscriptions.push(cx.observe(&timeline, |this, _, cx| this.refresh(cx)));
@@ -213,6 +224,7 @@ impl ComposerView {
             reported: None,
             gauge_open: false,
             connectors_open: false,
+            environment_menu: environment_picker::Menu::default(),
             caret: 0,
             height: 0.,
             grow,
@@ -437,6 +449,12 @@ impl ComposerView {
             }),
             connectors: crate::state::agent::connectors::facts(&self.state, cx),
             secrets: app.secrets_notice(state.workspace()).map(str::to_owned),
+            environment: match state.tab() {
+                TabKey::Draft(_) => {
+                    app.environment_picker(state.workspace(), !state.tray().is_empty())
+                }
+                TabKey::Session(_) => None,
+            },
         }
     }
 
@@ -560,7 +578,10 @@ impl ComposerView {
                     .relative()
                     .w_full()
                     .gap_1()
-                    .child(self.field_box(window, cx))
+                    .child(match self.cloning(cx) {
+                        Some(cloning) => cloning,
+                        None => self.field_box(window, cx).into_any_element(),
+                    })
                     .child(self.footer(cx))
                     .children(self.popup(cx)),
             )
@@ -634,6 +655,7 @@ impl ComposerView {
                 column.child(parts::problem(problem, &self.state, cx))
             })
             .children(self.dictation_status(cx))
+            .children(self.switch_error(cx))
             .child(self.toolbar(window, cx))
             .child(ensemblr_ui::composer_frame::drop_cue::<ExternalPaths>(
                 lit, cx,

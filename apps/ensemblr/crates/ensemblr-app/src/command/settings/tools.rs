@@ -263,14 +263,21 @@ fn copy_bundle(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
         return;
     };
     let facts = facts(window, cx);
+    // Another Machine's daemon saves the bundle on its own disk, where this
+    // one's file manager can't show it: the text is kept here instead.
+    let remote = client.socket().is_none();
     let built = io.run(async move { client.diagnostics_bundle(facts).await });
     let handle = window.window_handle();
     cx.spawn(async move |cx| {
         let answer = built.await.unwrap_or(Err(ClientError::Disconnected));
         let _closed = handle.update(cx, |_, window, cx| match answer {
             Ok(bundle) => {
+                let saved = if remote {
+                    keep_here(&bundle.text).unwrap_or(bundle.saved)
+                } else {
+                    bundle.saved
+                };
                 cx.write_to_clipboard(ClipboardItem::new_string(bundle.text));
-                let saved = bundle.saved;
                 let said = words::bundle_copied(&saved);
                 window.push_notification(
                     Notification::info(said).action(move |_, _, _| {
@@ -290,6 +297,26 @@ fn copy_bundle(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
     .detach();
 }
 
+/// Writes the bundle's `text` to a new file only this user can read, in the
+/// temporary folder of this Machine; where it went.
+fn keep_here(text: &str) -> Option<std::path::PathBuf> {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("ensemblr-diagnostics-{nanos}.txt"));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+        .ok()?;
+    file.write_all(text.as_bytes()).ok()?;
+    Some(path)
+}
+
 /// Opens `config.json` in the system's editor: the daemon says where it is.
 fn open_config(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
     let Some((client, io)) = connected(app, cx) else {
@@ -305,4 +332,17 @@ fn open_config(app: &Entity<AppState>, window: &mut Window, cx: &mut App) {
         });
     })
     .detach();
+}
+
+#[cfg(test)]
+mod keep_tests {
+    #[test]
+    fn a_bundle_from_another_machine_is_kept_here_for_its_user_alone() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let path = super::keep_here("bundle text").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "bundle text");
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        std::fs::remove_file(path).unwrap();
+    }
 }

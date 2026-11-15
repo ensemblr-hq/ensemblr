@@ -47,6 +47,7 @@ pub(super) fn icon(pane: Pane) -> Icon {
         Pane::Git | Pane::RepoGit => lucide(icons::GIT_BRANCH),
         Pane::Appearance => Icon::new(IconName::Palette),
         Pane::Integrations => lucide(icons::PLUG),
+        Pane::Environments => Icon::new(IconName::Globe),
         Pane::Diagnostics => lucide(icons::STETHOSCOPE),
         Pane::Shortcuts => lucide(icons::KEYBOARD),
         Pane::Experimental => lucide(icons::FLASK),

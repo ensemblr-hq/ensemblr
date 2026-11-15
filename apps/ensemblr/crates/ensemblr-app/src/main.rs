@@ -22,6 +22,7 @@
 //! - `runtime`: the tokio runtime the client and the tray run on.
 
 mod app;
+mod askpass;
 mod command;
 mod model;
 mod runtime;
@@ -59,6 +60,11 @@ static MALLOC_CONF: &[u8; 33] = b"narenas:1,background_thread:true\0";
 static MALLOC_CONF: &[u8; 10] = b"narenas:1\0";
 
 fn main() -> ExitCode {
+    // `ssh` runs this program as its askpass: answer it before anything else,
+    // before the single-instance claim would forward it to the running app.
+    if askpass::wanted() {
+        return askpass::run();
+    }
     tree_sitter_in_jemalloc();
     app::run()
 }

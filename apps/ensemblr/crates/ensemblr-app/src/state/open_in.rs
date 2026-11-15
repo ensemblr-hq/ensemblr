@@ -12,6 +12,7 @@ use gpui_component::menu::PopupMenu;
 
 use crate::model::Connection;
 use crate::model::open_in;
+use crate::model::open_remote::{self, Mode};
 use crate::runtime::Io;
 use crate::state::app::AppState;
 
@@ -100,6 +101,25 @@ impl OpenIn {
         &self.targets
     }
 
+    /// The targets Open in offers for `workspace`, and how it opens it: the
+    /// whole list for a Workspace here; for one on another Environment only
+    /// the editors that can use its SSH details, or none (`Mode::Hidden`)
+    /// without them (ADR 0190).
+    pub(crate) fn targets_for(
+        &self,
+        workspace: WorkspaceId,
+        cx: &gpui::App,
+    ) -> (Vec<OpenTarget>, Mode) {
+        let remote = self.app.read(cx).remote_of(workspace);
+        let mode = open_remote::mode(remote, &self.targets);
+        let targets = match &mode {
+            Mode::Local => self.targets.clone(),
+            Mode::Remote(ssh) => open_remote::remote_targets(&self.targets, ssh),
+            Mode::Hidden => Vec::new(),
+        };
+        (targets, mode)
+    }
+
     /// The primary's id.
     pub(crate) fn primary_id(&self) -> Option<&str> {
         self.primary.as_deref()
@@ -144,9 +164,10 @@ impl OpenIn {
         index: Option<usize>,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<(), ClientError>> {
+        let (targets, mode) = self.targets_for(workspace, cx);
         let target = match index {
-            Some(index) => self.targets.get(index),
-            None => self.primary(),
+            Some(index) => targets.get(index),
+            None => open_in::primary(&targets, self.primary.as_deref()),
         };
         let (Some(target), Some(client), Some(io)) = (
             target.map(|target| target.id.clone()),
@@ -155,10 +176,31 @@ impl OpenIn {
         ) else {
             return Task::ready(Ok(()));
         };
+        // The folder on the other computer, from its detail.
+        let remote = match &mode {
+            Mode::Remote(ssh) => {
+                let path = self.app.read(cx).model(workspace).and_then(|model| {
+                    model
+                        .read(cx)
+                        .detail()
+                        .map(|detail| detail.path.to_string_lossy().into_owned())
+                });
+                match path {
+                    Some(path) => Some(open_remote::folder(ssh, &path)),
+                    None => return Task::ready(Err(ClientError::Unexpected)),
+                }
+            }
+            Mode::Local => None,
+            Mode::Hidden => return Task::ready(Ok(())),
+        };
         self.primary = Some(target.clone());
         cx.notify();
-        let asked =
-            io.run(async move { client.open_in(workspace, path, target, launch_env()).await });
+        let asked = io.run(async move {
+            match remote {
+                Some(folder) => client.open_remote(target, folder, launch_env()).await,
+                None => client.open_in(workspace, path, target, launch_env()).await,
+            }
+        });
         cx.background_executor()
             .spawn(async move { asked.await.unwrap_or(Err(ClientError::Disconnected)) })
     }
@@ -206,5 +248,120 @@ fn launch_env() -> LaunchEnv {
             .iter()
             .filter_map(|name| Some(((*name).to_owned(), std::env::var(name).ok()?)))
             .collect(),
+    }
+}
+
+#[cfg(test)]
+mod remote_tests {
+    use ensemblr_client::settings::OpenTarget;
+    use ensemblr_client::{SshTarget, WorkspacesEvent};
+    use ensemblr_core::EnvironmentId;
+    use ensemblr_core::desktop_entry::TargetKind;
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::*;
+    use crate::model::Connection;
+    use crate::model::environment::Reach;
+    use crate::model::workspaces::testing::{project, workspace, workspace_id};
+    use crate::state::environments::EnvironmentConn;
+
+    fn target(id: &str, ssh: bool) -> OpenTarget {
+        OpenTarget {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            kind: TargetKind::Editor,
+            icon: None,
+            ssh,
+        }
+    }
+
+    fn app_with_remote_workspace(cx: &mut TestAppContext, port: Option<u16>) -> Entity<AppState> {
+        cx.new(|_| {
+            let ssh = SshTarget {
+                host: "studio".to_owned(),
+                user: None,
+                port,
+                identity: None,
+            };
+            let mut conn = EnvironmentConn::saved(
+                EnvironmentId::from_uuid(uuid::Uuid::from_u128(2)),
+                "studio".to_owned(),
+                Reach::Ssh(ssh, None),
+            );
+            conn.connection = Connection::Ready;
+            let mut state = AppState::offline().with_environments(None, vec![conn]);
+            state.fold_into_saved(0, WorkspacesEvent::ProjectChanged(project(9, "p")));
+            state.fold_into_saved(0, WorkspacesEvent::WorkspaceChanged(workspace(9, 9, "w")));
+            state
+        })
+    }
+
+    fn found(
+        cx: &mut TestAppContext,
+        app: &Entity<AppState>,
+        targets: Vec<OpenTarget>,
+    ) -> Entity<OpenIn> {
+        let open_in = cx.new(|cx| OpenIn::new(app.clone(), None, cx));
+        open_in.update(cx, |open_in, cx| {
+            open_in.receive(
+                OpenTargets {
+                    targets,
+                    primary: None,
+                },
+                cx,
+            );
+        });
+        open_in
+    }
+
+    #[gpui::test]
+    fn a_remote_workspace_lists_only_editors_that_can_open_it_over_ssh(cx: &mut TestAppContext) {
+        let app = app_with_remote_workspace(cx, None);
+        let open_in = found(
+            cx,
+            &app,
+            vec![target("code.desktop", true), target("kate.desktop", false)],
+        );
+        open_in.read_with(cx, |open_in, cx| {
+            let (shown, mode) = open_in.targets_for(workspace_id(9), cx);
+            assert_eq!(shown.len(), 1);
+            assert!(matches!(mode, Mode::Remote(_)));
+            let (here, mode) = open_in.targets_for(workspace_id(1), cx);
+            assert_eq!(here.len(), 2);
+            assert_eq!(mode, Mode::Local);
+        });
+    }
+
+    #[gpui::test]
+    fn open_in_is_hidden_for_a_remote_workspace_when_no_editor_has_an_ssh_mode(
+        cx: &mut TestAppContext,
+    ) {
+        let app = app_with_remote_workspace(cx, None);
+        let open_in = found(cx, &app, vec![target("kate.desktop", false)]);
+        open_in.read_with(cx, |open_in, cx| {
+            let (shown, mode) = open_in.targets_for(workspace_id(9), cx);
+            assert_eq!(shown, []);
+            assert_eq!(mode, Mode::Hidden);
+        });
+    }
+
+    #[gpui::test]
+    fn a_port_leaves_only_zed_for_a_remote_workspace(cx: &mut TestAppContext) {
+        let app = app_with_remote_workspace(cx, Some(2222));
+        let open_in = found(
+            cx,
+            &app,
+            vec![
+                target("code.desktop", true),
+                target("dev.zed.Zed.desktop", true),
+            ],
+        );
+        open_in.read_with(cx, |open_in, cx| {
+            let (shown, _) = open_in.targets_for(workspace_id(9), cx);
+            assert_eq!(
+                shown.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+                ["dev.zed.Zed.desktop"]
+            );
+        });
     }
 }

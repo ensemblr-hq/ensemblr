@@ -10,7 +10,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_core::{EnvironmentId, WorkspaceId};
 use gpui::{Context, Pixels, Task, WindowBounds};
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +18,7 @@ use crate::model::dock::DockTab;
 use crate::model::layout;
 use crate::model::linear::LinearSaved;
 use crate::model::palette::Pick;
+use crate::model::project::ProjectKey;
 
 /// The default sidebar width (the design language, §3.1), 40 px past the
 /// first one so Workspace names and status lines cut less.
@@ -47,13 +48,16 @@ pub(crate) struct SavedLayout {
     pub(crate) dock_height: Option<f32>,
     /// The Projects in the sidebar, in the user's order; one missing goes
     /// last, by creation.
-    pub(crate) project_order: Vec<ProjectId>,
+    pub(crate) project_order: Vec<ProjectKey>,
     /// Each Project's Workspaces, in the user's order, likewise.
-    pub(crate) workspace_order: BTreeMap<ProjectId, Vec<WorkspaceId>>,
+    pub(crate) workspace_order: BTreeMap<ProjectKey, Vec<WorkspaceId>>,
     /// The pinned group's Workspaces, in the user's order, likewise.
     pub(crate) pinned_order: Vec<WorkspaceId>,
     /// The Projects whose Workspaces are folded away.
-    pub(crate) collapsed: BTreeSet<ProjectId>,
+    pub(crate) collapsed: BTreeSet<ProjectKey>,
+    /// The Environment each Project's last Workspace was made on, which `+`
+    /// makes the next one on while it is Ready (phase 19).
+    pub(crate) last_environment: BTreeMap<ProjectKey, EnvironmentId>,
     /// The app has said once that it stays in the tray when its window
     /// closes (phase 7, Builder C).
     pub(crate) told_about_tray: bool,
@@ -83,6 +87,7 @@ impl Default for SavedLayout {
             workspace_order: BTreeMap::new(),
             pinned_order: Vec::new(),
             collapsed: BTreeSet::new(),
+            last_environment: BTreeMap::new(),
             told_about_tray: false,
             window: None,
             dock_tabs: BTreeMap::new(),

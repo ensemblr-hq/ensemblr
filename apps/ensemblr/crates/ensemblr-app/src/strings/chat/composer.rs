@@ -126,6 +126,10 @@ pub(crate) const CAPPED: &str = "Only part of this worktree is indexed";
 pub(crate) const NOT_CONNECTED: &str = "Not connected to the daemon, so nothing was sent.";
 /// Send while an attachment is still on its way.
 pub(crate) const STILL_STORING: &str = "Wait for the attachments to finish, then send.";
+/// A file on this computer that couldn't be read to send to another one.
+pub(crate) const UNREADABLE: &str = "Couldn't read that file to send it.";
+/// A folder dropped on a chat whose Workspace is on another computer.
+pub(crate) const FOLDER_REMOTE: &str = "A folder on this computer can't go to a Workspace on another one. Attach files, or pick a folder on that computer.";
 /// A pasted picture that couldn't be kept.
 pub(crate) const PICTURE_UNKEPT: &str = "Couldn't keep the pasted picture.";
 /// A message refused because the Workspace blocks follow-ups.

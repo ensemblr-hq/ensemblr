@@ -1,0 +1,157 @@
+//! Copying one Environment's settings and sign-ins to another (phase 19 §7.2,
+//! §7.3, §7.4): what a copy would write, and the requests that do it. The
+//! secret passes through the app once, never kept; Linear gets its own
+//! authorization on the target instead of copied tokens.
+
+use ensemblr_client::across::{self, AcrossError};
+use ensemblr_client::integrations::KeyringState;
+use ensemblr_client::{Client, ClientError};
+use ensemblr_core::config::copy::copyable;
+use ensemblr_core::config::resolve::{Resolved, Source};
+use ensemblr_core::integrations::InfisicalAccountId;
+
+/// What "Copy settings to…" would do: how many values it writes, and which
+/// it leaves because they belong to one computer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct CopyPlan {
+    /// The values the user set that travel.
+    pub(crate) count: usize,
+    /// The keys of values the user set that stay: a theme, a font, a path to
+    /// a program.
+    pub(crate) left_out: Vec<&'static str>,
+}
+
+impl CopyPlan {
+    /// The plan for `values`, a config's resolved settings.
+    pub(crate) fn of(values: &[Resolved]) -> Self {
+        let mut plan = Self::default();
+        for set in values.iter().filter(|set| set.source == Source::Config) {
+            if copyable(set.id) {
+                plan.count += 1;
+            } else {
+                plan.left_out.push(set.id.key());
+            }
+        }
+        plan
+    }
+}
+
+/// The plan for `from`'s config as it stands.
+///
+/// # Errors
+///
+/// When `from` can't be reached or refuses.
+pub(crate) async fn plan(from: &Client) -> Result<CopyPlan, ClientError> {
+    let followed = from.subscribe_config().await?;
+    Ok(CopyPlan::of(&followed.current().values))
+}
+
+/// A sign-in that can be copied.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum What {
+    /// `gh`'s token for github.com.
+    Gh,
+    /// One Machine Identity.
+    Infisical {
+        /// Its id on the source.
+        account: InfisicalAccountId,
+        /// What the user calls it.
+        label: String,
+    },
+    /// A fresh Linear authorization for the target.
+    Linear,
+}
+
+/// What `from` has to copy, and how `to` keeps secrets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SignIns {
+    /// Every sign-in `from` holds.
+    pub(crate) what: Vec<What>,
+}
+
+/// The sign-ins `from` holds: `gh` and Linear always offer themselves, each
+/// Machine Identity by its label.
+///
+/// # Errors
+///
+/// When `from` can't be reached or refuses.
+pub(crate) async fn sign_ins(from: &Client) -> Result<SignIns, ClientError> {
+    let info = from.integrations_overview().await?;
+    let mut what = vec![What::Gh, What::Linear];
+    what.extend(info.infisical.into_iter().map(|account| What::Infisical {
+        account: account.id,
+        label: account.label,
+    }));
+    Ok(SignIns { what })
+}
+
+/// Whether `to` keeps secrets in the weaker file store: the dialog repeats
+/// the Integrations pane's warning (ADR 0191).
+///
+/// # Errors
+///
+/// When `to` can't be reached or refuses.
+pub(crate) async fn keeps_in_file(to: &Client) -> Result<bool, ClientError> {
+    Ok(matches!(
+        to.integrations_overview().await?.keyring,
+        KeyringState::WeakFile
+    ))
+}
+
+/// Copies `what` from `from` to `to`. `own` is this computer's Environment,
+/// whose daemon catches Linear's callback; `open_url` opens Linear's page in
+/// the browser here.
+///
+/// # Errors
+///
+/// When an Environment fails.
+pub(crate) async fn copy_sign_in(
+    own: &Client,
+    from: &Client,
+    what: &What,
+    to: &Client,
+    open_url: impl FnOnce(&str) + Send,
+) -> Result<(), AcrossError> {
+    match what {
+        What::Gh => across::copy_gh(from, to).await,
+        What::Infisical { account, .. } => across::copy_infisical(from, *account, to).await,
+        What::Linear => across::linear_sign_in_for(own, to, open_url)
+            .await
+            .map(|_account| ()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_core::config::spec::SettingId;
+    use serde_json::json;
+
+    use super::*;
+
+    fn set(id: SettingId, source: Source) -> Resolved {
+        Resolved {
+            id,
+            value: json!(true),
+            source,
+            locked: false,
+        }
+    }
+
+    #[test]
+    fn only_what_the_user_set_counts_and_machine_bound_values_are_named_as_left_out() {
+        let values = [
+            set(SettingId::DefaultModel, Source::Config),
+            set(SettingId::FollowUpBehavior, Source::Config),
+            set(SettingId::Theme, Source::Config),
+            set(SettingId::Language, Source::BuiltIn),
+        ];
+        let plan = CopyPlan::of(&values);
+        assert_eq!(plan.count, 2);
+        assert_eq!(plan.left_out, [SettingId::Theme.key()]);
+    }
+
+    #[test]
+    fn nothing_set_is_an_empty_plan() {
+        assert_eq!(CopyPlan::of(&[]), CopyPlan::default());
+    }
+}

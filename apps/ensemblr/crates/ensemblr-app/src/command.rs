@@ -26,6 +26,7 @@ pub(crate) mod agent;
 mod busy;
 pub(crate) mod chat;
 pub(crate) mod cutover;
+pub(crate) mod environments;
 pub(crate) mod handlers;
 pub(crate) mod integrations;
 pub(crate) mod keys;
@@ -238,6 +239,8 @@ pub(crate) enum CommandId {
     Integrations(integrations::IntegrationsCommand),
     /// Phase 17's legacy Release cutover (`command::cutover`).
     Cutover(cutover::CutoverCommand),
+    /// Phase 19's: the app's Environments (`command::environments`).
+    Environment(environments::EnvironmentCommand),
 }
 
 /// Where a command shows in a menu.
@@ -715,6 +718,7 @@ const TABLES: &[&[Command]] = &[
     agent::COMMANDS,
     integrations::COMMANDS,
     cutover::COMMANDS,
+    environments::COMMANDS,
 ];
 
 /// Every command of every table, in table order. Menus, keys, the palette
@@ -758,6 +762,8 @@ pub(crate) struct Ctx {
     /// The Workspaces being archived, restored, deleted or made: what acts
     /// on one waits (`busy`).
     pub(crate) busy: BTreeMap<WorkspaceId, Busy>,
+    /// What phase 19's commands depend on.
+    pub(crate) environments: environments::EnvironmentFacts,
 }
 
 impl Ctx {
@@ -795,6 +801,7 @@ impl Ctx {
             integrations,
             chat,
             busy: app.busy_workspaces(),
+            environments: environments::EnvironmentFacts::of(app),
         }
     }
 
@@ -863,6 +870,16 @@ pub(crate) enum DisabledReason {
     Busy(Busy),
     /// Why a phase 14 command can't run.
     Integrations(integrations::IntegrationsReason),
+    /// Every Environment is connected: nothing to reconnect.
+    AllConnected,
+    /// No other Environment is connected to copy to.
+    NoOtherEnvironment,
+    /// The Workspace has a message or a changed file: it can't move.
+    NotUntouched,
+    /// It works from Settings.
+    NotInSettings,
+    /// It works from Settings' Integrations pane.
+    NotInIntegrations,
 }
 
 /// Whether `id` can run in `ctx`: one arm per command.
@@ -882,6 +899,7 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         CommandId::Agent(id) => agent::availability(id, ctx),
         CommandId::Integrations(id) => integrations::availability(id, ctx),
         CommandId::Cutover(id) => cutover::availability(id, ctx),
+        CommandId::Environment(id) => environments::availability(id, ctx),
         id => shell::availability(id, ctx),
     }
 }
@@ -958,6 +976,7 @@ pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
         CommandId::Agent(id) => agent::action(id),
         CommandId::Integrations(id) => integrations::action(id),
         CommandId::Cutover(id) => cutover::action(id),
+        CommandId::Environment(id) => environments::action(id),
         id => UNIT_ACTIONS
             .iter()
             .find(|(listed, _)| *listed == id)

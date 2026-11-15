@@ -2,8 +2,9 @@
 //! many columns fit expanded (the design language, §3.4; phase 7,
 //! Builder B). The app keeps no Board order of its own (ADR 0105).
 
-use ensemblr_core::{BoardColumn, ProjectId, WorkspaceId};
+use ensemblr_core::{BoardColumn, WorkspaceId};
 
+use crate::model::project::AppProject;
 use crate::model::sidebar::matches;
 use crate::model::workspaces::Store;
 
@@ -91,13 +92,15 @@ pub(crate) fn with_issues(mut columns: [Column; 5], issues: &[usize]) -> [Column
 }
 
 /// The live Workspaces in each column, by `(rank, id)`, that match
-/// `filter` and belong to `facet` when one is chosen.
-pub(crate) fn columns(store: &Store, filter: &str, facet: Option<ProjectId>) -> [Column; 5] {
+/// `filter` and belong to `facet` (a clone of it on any Environment) when one
+/// is chosen. The store holds every Ready Environment's, so one Board lists
+/// them all.
+pub(crate) fn columns(store: &Store, filter: &str, facet: Option<&AppProject>) -> [Column; 5] {
     COLUMNS.map(|kind| {
         let mut cards: Vec<_> = store
             .live()
             .filter(|workspace| workspace.column == kind)
-            .filter(|workspace| facet.is_none_or(|facet| workspace.project == facet))
+            .filter(|workspace| facet.is_none_or(|facet| facet.holds(workspace.project)))
             .filter(|workspace| matches(store, workspace, filter))
             .map(|workspace| (workspace.rank.as_str(), workspace.id))
             .collect();
@@ -464,7 +467,13 @@ mod tests {
             ]
         );
         assert_eq!(columns[3].cards, [CardRef::Workspace(workspace_id(4))]);
-        let faceted = super::columns(&store, "", Some(project_id(2)));
+        let faceted = super::columns(
+            &store,
+            "",
+            crate::model::project::of_store(&store)
+                .iter()
+                .find(|project| project.holds(project_id(2))),
+        );
         assert_eq!(faceted[1].cards, [CardRef::Workspace(workspace_id(3))]);
         store.apply(WorkspacesEvent::WorkspaceRemoved(workspace_id(3)));
         assert_eq!(super::columns(&store, "", None)[1].cards.len(), 2);

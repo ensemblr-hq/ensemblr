@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use ensemblr_client::{ClientError, WorkspacesEvent};
+use ensemblr_client::{ClientError, SocketDial, WorkspacesEvent};
 use ensemblr_core::Lifecycle;
 use ensemblr_core::paths::Places;
 use gpui::{AppContext as _, Entity, TestAppContext};
@@ -210,5 +210,51 @@ fn settings_cover_the_view_under_them_and_back_returns_to_it(cx: &mut TestAppCon
     app.read_with(cx, |app, _| {
         assert_eq!(app.view(), View::Board);
         assert_eq!(app.target(), Some(workspace_id(1)));
+    });
+}
+
+#[gpui::test]
+fn a_second_environment_follows_its_own_daemon_and_keeps_its_own_store_apart(
+    cx: &mut TestAppContext,
+) {
+    FakeDaemon::allow(cx);
+    let own = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("subscribe_workspaces") => summaries(&[(1, "Mine")]),
+        _ => done(),
+    });
+    let other = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("subscribe_workspaces") => summaries(&[(2, "Theirs"), (3, "Also theirs")]),
+        _ => done(),
+    });
+    let runtime = runtime::start().unwrap();
+    let io = Io::new(runtime.handle().clone());
+    let places = places(own.socket());
+    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    let env = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(77));
+    let route = std::sync::Arc::new(SocketDial {
+        socket: other.socket().to_path_buf(),
+    });
+    app.update(cx, |app, cx| app.add_dialed(env, "the server", route, cx));
+
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| {
+            app.environments.others[0].store.workspaces().count() == 2
+        })
+    });
+    app.read_with(cx, |app, _| {
+        assert_eq!(
+            app.environments.own.store.workspaces().count(),
+            1,
+            "the own store holds the own Workspaces only"
+        );
+        assert_eq!(
+            app.store().workspaces().count(),
+            3,
+            "the views read both Environments together"
+        );
+        assert_eq!(app.environments.others[0].connection, Connection::Ready);
+        assert_eq!(app.key(workspace_id(2)).env, env);
+        assert_eq!(app.key(workspace_id(1)).env, app.environments.own_key());
+        assert!(app.client_of(app.key(workspace_id(2))).is_some());
     });
 }

@@ -259,10 +259,17 @@ fn run(
 
 /// Shows `project`'s header unfolded and selects its newest Workspace.
 fn reveal(project: ProjectId, app: &Entity<AppState>, layout: &Entity<Layout>, cx: &mut App) {
+    let held = app
+        .read(cx)
+        .projects(layout.read(cx).saved())
+        .into_iter()
+        .find(|held| held.holds(project));
     layout.update(cx, |layout, cx| {
         layout.update(
             |saved| {
-                saved.collapsed.remove(&project);
+                if let Some(held) = &held {
+                    saved.set_collapsed(held, false);
+                }
             },
             cx,
         );
@@ -271,7 +278,11 @@ fn reveal(project: ProjectId, app: &Entity<AppState>, layout: &Entity<Layout>, c
         .read(cx)
         .store()
         .live()
-        .filter(|workspace| workspace.project == project && workspace.lifecycle == Lifecycle::Live)
+        .filter(|workspace| {
+            held.as_ref().map_or(workspace.project == project, |held| {
+                held.holds(workspace.project)
+            }) && workspace.lifecycle == Lifecycle::Live
+        })
         .map(|workspace| workspace.id)
         .max();
     if let Some(newest) = newest {

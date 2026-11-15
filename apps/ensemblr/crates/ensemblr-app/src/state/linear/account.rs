@@ -19,7 +19,7 @@ impl AppState {
         if self.linear.sign_in_starting || self.linear.sign_in.is_some() {
             return;
         }
-        let (Some(client), Some(io)) = (&self.client, &self.io) else {
+        let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
             return;
         };
         self.linear.sign_in_starting = true;
@@ -73,7 +73,7 @@ impl AppState {
 
     /// Stops the browser sign-in that is waiting now.
     pub(crate) fn cancel_linear_sign_in(&mut self, attempt: SignInId, cx: &mut Context<'_, Self>) {
-        let (Some(client), Some(io)) = (&self.client, &self.io) else {
+        let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
             return;
         };
         self.linear.sign_in = None;
@@ -99,7 +99,7 @@ impl AppState {
         account: LinearAccountId,
         cx: &mut Context<'_, Self>,
     ) {
-        let (Some(client), Some(io)) = (&self.client, &self.io) else {
+        let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
             return;
         };
         self.linear.failure = None;

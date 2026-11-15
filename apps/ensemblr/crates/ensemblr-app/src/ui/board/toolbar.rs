@@ -219,12 +219,17 @@ type Faceted = (ProjectId, SharedString, Option<String>);
 
 /// The Project facet, each Project with its owner's avatar.
 fn facet_button(view: &BoardView, cx: &mut Context<'_, BoardView>) -> impl IntoElement {
-    let store = view.app.read(cx).store();
-    let projects: Vec<Faceted> = store
-        .projects()
+    let app = view.app.read(cx);
+    // One entry for each Project, whichever Environments hold a clone.
+    let projects: Vec<Faceted> = crate::model::project::merge(app.project_stores())
+        .into_iter()
         .map(|project| {
             let name = project.name.as_str().to_owned().into();
-            (project.id, name, project.remote.clone())
+            let remote = app
+                .store()
+                .project(project.rep())
+                .and_then(|info| info.remote.clone());
+            (project.rep(), name, remote)
         })
         .collect();
     let facet = view.facet;

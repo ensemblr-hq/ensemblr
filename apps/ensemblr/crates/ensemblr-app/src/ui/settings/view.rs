@@ -9,7 +9,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::collections::BTreeMap;
 
 use ensemblr_client::settings::FileState;
-use ensemblr_core::ProjectId;
+use ensemblr_core::{EnvironmentId, ProjectId};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::{chrome, settings_parts};
@@ -21,6 +21,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
+use super::header::{self, Pick};
 use super::nav;
 use super::pane::{self, PaneContext};
 use crate::command::settings::{OpenConfigFile, RecheckSetup, SETTINGS_CONTEXT};
@@ -50,6 +51,10 @@ pub(crate) struct SettingsView {
     /// The panes built in this visit, by pane and Project.
     panes: BTreeMap<(Pane, Option<ProjectId>), AnyView>,
     scroll: ScrollHandle,
+    /// The Environment Settings names, when it isn't this computer's: the
+    /// switcher sets it, and opening Settings from a Workspace on another
+    /// Environment starts on that one.
+    env: Option<EnvironmentId>,
     /// The route the last pane was built for.
     shown: Option<(Pane, Option<ProjectId>)>,
     /// What of the app's state Settings shows: the view and the Projects.
@@ -99,13 +104,43 @@ impl SettingsView {
             focus,
             panes: BTreeMap::new(),
             scroll: ScrollHandle::new(),
+            env: None,
             shown: None,
             last_seen: Seen::default(),
             _subscriptions: subscriptions,
         };
+        view.env = view.workspace_environment(cx);
+        #[cfg(any(test, feature = "ui-snapshots"))]
+        if let Some(start) = cx.try_global::<header::StartEditing>().map(|start| start.0) {
+            view.env = Some(start);
+            cx.remove_global::<header::StartEditing>();
+        }
+        cx.set_global(header::Editing(view.env));
         view.last_seen = view.seen(cx);
         view.build_shown(window, cx);
         view
+    }
+
+    /// The Environment of the selected Workspace, when it isn't this
+    /// computer's.
+    fn workspace_environment(&self, cx: &App) -> Option<EnvironmentId> {
+        let app = self.app.read(cx);
+        let env = app.selected().map(|workspace| app.key(workspace).env)?;
+        let choices = app.environment_choices();
+        choices
+            .iter()
+            .find(|choice| choice.id == env && !choice.own)
+            .map(|choice| choice.id)
+    }
+
+    /// Settings edits `env`'s settings from now on; `None` is this
+    /// computer's.
+    fn edit(&mut self, env: Option<EnvironmentId>, cx: &mut Context<'_, Self>) {
+        if self.env != env {
+            self.env = env;
+            cx.set_global(header::Editing(env));
+            cx.notify();
+        }
     }
 
     /// What of the app's state Settings shows now.
@@ -229,8 +264,30 @@ impl SettingsView {
     }
 
     /// The content panel: the pane's column, centred, scrolling.
-    fn content(&self, route: Route, project: Option<ProjectId>, cx: &App) -> AnyElement {
-        let pane = self.panes.get(&(route.pane, project)).cloned();
+    fn content(
+        &self,
+        route: Route,
+        project: Option<ProjectId>,
+        pick: &Pick,
+        cx: &App,
+    ) -> AnyElement {
+        let choices = self.app.read(cx).environment_choices();
+        let other = header::editing(&choices, self.env).filter(|choice| !choice.own);
+        // Another Environment's own settings aren't edited from here: its
+        // Environments pane is this computer's list, and the rest says how
+        // to copy.
+        let elsewhere = other
+            .filter(|_| route.pane != Pane::Environments)
+            .map(|choice| {
+                let pick = std::rc::Rc::clone(pick);
+                header::elsewhere(&choice.name, move |_, cx| pick(None, cx), cx)
+            });
+        let pane = if elsewhere.is_some() {
+            None
+        } else {
+            self.panes.get(&(route.pane, project)).cloned()
+        };
+        let bar = header::bar(&self.app, self.env, pick, cx);
         let error = (!route.pane.is_repo() && route.pane != Pane::About)
             .then(|| Self::block_error(cx))
             .flatten();
@@ -244,7 +301,11 @@ impl SettingsView {
             .child(settings_parts::page(
                 names::pane_name(route.pane),
                 line.map(IntoElement::into_any_element),
-                settings_parts::sections().children(error).children(pane),
+                settings_parts::sections()
+                    .children(bar)
+                    .children(error)
+                    .children(elsewhere)
+                    .children(pane),
                 cx,
             ));
         // Probed outside the scroll, so the probe stays where the pane shows.
@@ -263,6 +324,10 @@ impl SettingsView {
 impl Render for SettingsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let (route, project) = self.route(cx);
+        let this = cx.entity().downgrade();
+        let pick: Pick = std::rc::Rc::new(move |env, cx| {
+            let _gone = this.update(cx, |this, cx| this.edit(env, cx));
+        });
         let width = self.layout.read(cx).saved().sidebar_width;
         h_flex()
             .id("settings")
@@ -277,7 +342,11 @@ impl Render for SettingsView {
                 &self.app,
                 cx,
             )))
-            .child(chrome::panel(false, self.content(route, project, cx), cx))
+            .child(chrome::panel(
+                false,
+                self.content(route, project, &pick, cx),
+                cx,
+            ))
     }
 }
 

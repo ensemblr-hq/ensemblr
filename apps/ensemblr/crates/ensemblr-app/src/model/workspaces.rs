@@ -123,6 +123,25 @@ pub(crate) enum Changed {
 }
 
 impl Store {
+    /// The summaries of `stores` together, at `revision`: each Workspace,
+    /// Project and Session of each, and the Harnesses of the first (the
+    /// own Environment's). Ids are UUID v7, so none clash.
+    pub(crate) fn merged<'a>(stores: impl IntoIterator<Item = &'a Self>, revision: u64) -> Self {
+        let mut merged = Self {
+            revision,
+            ..Self::default()
+        };
+        for (at, store) in stores.into_iter().enumerate() {
+            merged.projects.extend(store.projects.clone());
+            merged.workspaces.extend(store.workspaces.clone());
+            merged.sessions.extend(store.sessions.clone());
+            if at == 0 {
+                merged.harnesses.clone_from(&store.harnesses);
+            }
+        }
+        merged
+    }
+
     /// Holds `everything` instead of what it held.
     pub(crate) fn reset(&mut self, everything: Everything) -> Changed {
         let next = Self {

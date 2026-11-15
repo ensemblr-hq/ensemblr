@@ -72,7 +72,7 @@ impl ComposerState {
         let app = self.app.read(cx);
         let source = app
             .models
-            .get(&self.workspace)
+            .get(&app.key(self.workspace))
             .and_then(|model| model.read(cx).detail())
             .map(|detail| &detail.source);
         let pull = app

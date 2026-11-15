@@ -20,13 +20,16 @@
 mod about;
 mod appearance;
 mod confirm_root;
+pub(crate) mod copy_settings;
 mod diagnostics;
 mod dictation;
 mod environment;
+mod environments;
 mod experimental;
 mod general;
 mod git;
 pub(crate) mod harnesses;
+pub(crate) mod header;
 mod integrations;
 mod models;
 mod nav;

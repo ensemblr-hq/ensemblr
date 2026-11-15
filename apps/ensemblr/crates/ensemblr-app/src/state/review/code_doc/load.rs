@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ensemblr_client::{
-    ClientError, ConflictKind, FileDiff, FileRef, TextAnswer, TextMeta, TextRef,
+    BlobPlace, ClientError, ConflictKind, FileDiff, FileRef, TextAnswer, TextMeta, TextRef,
 };
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::{ContentHash, DiffSource};
@@ -17,7 +17,9 @@ use gpui::{AppContext as _, Context};
 use super::{CodeDoc, Content, SideDoc, slot_mut};
 use crate::model::review::diff_rows;
 use crate::model::review::language;
+use crate::model::review::markdown_doc;
 use crate::model::review::text::Lines;
+use crate::state::blobs::Blobs;
 use crate::state::review::Preview;
 use crate::state::review::highlight::{self, HighlightCache, Key};
 use crate::state::review::text_cache::TextCache;
@@ -32,10 +34,11 @@ impl CodeDoc {
             Some(path) if !self.retried => self.held(path, cx),
             _ => Vec::new(),
         };
+        let blobs = Blobs::get(cx);
         let read = self.review.update(cx, |review, cx| {
             review.call_in(
                 workspace,
-                move |client, workspace| read(client, workspace, preview, have),
+                move |client, workspace| read(client, workspace, preview, have, blobs),
                 cx,
             )
         });
@@ -257,6 +260,7 @@ async fn read(
     workspace: WorkspaceId,
     preview: Preview,
     have: Vec<ContentHash>,
+    blobs: Blobs,
 ) -> Result<Read, ClientError> {
     match preview {
         Preview::Diff { source, path, .. } => {
@@ -266,7 +270,10 @@ async fn read(
                 .read_file_diff(workspace, source, path.clone(), have)
                 .await?;
             let picture = if worktree && pictured(&path, &diff.new) {
-                resolved(&client, workspace, &path).await
+                match resolved(&client, workspace, &path).await {
+                    Some(own) => localised(&blobs, &client, workspace, &path, own).await,
+                    None => None,
+                }
             } else {
                 None
             };
@@ -293,6 +300,12 @@ async fn read(
                 }
                 _ => None,
             };
+            let image_path = match &file {
+                FileRef::Workspace { path } if language::is_image(path.as_str()) => {
+                    Some(path.clone())
+                }
+                _ => None,
+            };
             let file = match file {
                 // A picture is drawn from where it is on this Machine: asked
                 // as a path the daemon resolves, it answers with that too.
@@ -308,8 +321,15 @@ async fn read(
                 FileRef::External { path } => language::is_image(&path.to_string_lossy()),
             };
             let answer = client.read_text(workspace, TextRef::File { file }).await?;
-            let picture = answer.resolved.clone().filter(|_| image);
+            let picture = match (answer.resolved.clone().filter(|_| image), &image_path) {
+                (Some(own), Some(path)) => localised(&blobs, &client, workspace, path, own).await,
+                (picture, _) => picture,
+            };
             let root = match markdown {
+                Some(path) if client.socket().is_none() => {
+                    let body = answer.text.as_deref().unwrap_or_default();
+                    mirrored(&blobs, &client, workspace, &path, body).await
+                }
                 Some(path) => root_of(&client, workspace, &path).await,
                 None => None,
             };
@@ -326,6 +346,48 @@ async fn read(
 /// picture format, binary, that still exists. An SVG's text diff stays one.
 fn pictured(path: &RepoPath, new: &TextMeta) -> bool {
     language::is_image(path.as_str()) && new.binary && new.hash.is_some()
+}
+
+/// `path` of the worktree as a file on this Machine: the daemon's own path
+/// when it shares this disk, else the bytes read through `BlobPlace`.
+async fn localised(
+    blobs: &Blobs,
+    client: &ensemblr_client::Client,
+    workspace: WorkspaceId,
+    path: &RepoPath,
+    own: PathBuf,
+) -> Option<PathBuf> {
+    let place = BlobPlace::WorkspaceFile {
+        workspace,
+        file: FileRef::Workspace { path: path.clone() },
+    };
+    blobs
+        .local(client, own, place)
+        .await
+        .inspect_err(|error| tracing::warn!(%error, "couldn't fetch a picture of the worktree"))
+        .ok()
+}
+
+/// For a document of a Workspace on another Machine: fetches the images its
+/// `body` names and lays them out under a folder here as they are in the
+/// worktree, so the preview, which draws a path under a root, draws them.
+async fn mirrored(
+    blobs: &Blobs,
+    client: &ensemblr_client::Client,
+    workspace: WorkspaceId,
+    document: &RepoPath,
+    body: &str,
+) -> Option<PathBuf> {
+    let root = blobs.tree_root(&workspace.to_string());
+    for image in markdown_doc::images_of(body, document) {
+        let Some(local) = localised(blobs, client, workspace, &image, PathBuf::new()).await else {
+            continue;
+        };
+        if let Err(error) = Blobs::link_in_tree(&root, image.as_str(), &local) {
+            tracing::warn!(%error, "couldn't lay out a Markdown image");
+        }
+    }
+    Some(root)
 }
 
 /// Where `path` is on this Machine, asked as a path the daemon resolves.

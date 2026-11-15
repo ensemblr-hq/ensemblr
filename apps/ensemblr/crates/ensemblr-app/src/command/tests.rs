@@ -71,6 +71,7 @@ fn every_id() -> Vec<CommandId> {
     ids.extend(AgentCommand::ALL.map(CommandId::Agent));
     ids.extend(super::integrations::IntegrationsCommand::ALL.map(CommandId::Integrations));
     ids.extend(super::cutover::CutoverCommand::ALL.map(CommandId::Cutover));
+    ids.extend(super::environments::EnvironmentCommand::ALL.map(CommandId::Environment));
     ids.iter().copied().for_each(exhaustive);
     ids
 }
@@ -136,7 +137,8 @@ const fn exhaustive(id: CommandId) {
         | CommandId::ChatTab(_)
         | CommandId::Agent(_)
         | CommandId::Integrations(_)
-        | CommandId::Cutover(_) => {}
+        | CommandId::Cutover(_)
+        | CommandId::Environment(_) => {}
     }
 }
 
@@ -156,6 +158,7 @@ pub(crate) fn contexts() -> Vec<(&'static str, Ctx)> {
         chat: crate::model::chat::ChatCtx::default(),
         agent: crate::model::agent::AgentCtx::default(),
         integrations: crate::model::integrations::IntegrationsCtx::default(),
+        environments: super::environments::EnvironmentFacts::default(),
         busy: BTreeMap::new(),
     };
     vec![
@@ -314,6 +317,8 @@ fn every_command_is_live_somewhere_or_says_why() {
                 // A client id, a linked issue or a selected Tracker issue,
                 // which `command::integrations`' own test sets up.
                 | CommandId::Integrations(_)
+                // Disabled until B5, B7 and B8 land their handlers.
+                | CommandId::Environment(_)
         );
         assert!(live || later, "{:?} is never live", command.id);
     }

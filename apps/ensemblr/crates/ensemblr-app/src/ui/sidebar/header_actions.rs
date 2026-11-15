@@ -26,7 +26,7 @@ const FADE: f32 = 16.;
 /// at rest, so Tab still reaches them (as a Workspace row's pin and menu).
 pub(super) fn actions(
     app: &Entity<AppState>,
-    id: ProjectId,
+    (id, create_in): (ProjectId, ProjectId),
     (group, keyboard): (&SharedString, bool),
     fill: gpui::Hsla,
 ) -> gpui::Div {
@@ -65,7 +65,7 @@ pub(super) fn actions(
                     gpui::assets::IconName::Link,
                     words::CREATE_FROM,
                     move |window, cx| {
-                        crate::ui::create_from::open(&create, id, window, cx);
+                        crate::ui::create_from::open(&create, create_in, window, cx);
                     },
                 )),
         )

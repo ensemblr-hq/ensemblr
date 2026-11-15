@@ -56,6 +56,7 @@ use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::live::LiveTail;
 use crate::model::chat::timeline::window::{NEAR, Window};
 use crate::runtime::Io;
+use crate::state::blobs::Blobs;
 use ensemblr_ui::highlight::HighlightCache;
 
 /// How far past the viewport the list lays rows out, each side.
@@ -242,7 +243,7 @@ impl SessionTimeline {
     ) -> Self {
         HighlightCache::install(cx);
         let highlights = cx.observe_global::<HighlightCache>(|_, cx| cx.notify());
-        let media = super::pictures::resolver(session, client.clone(), io.clone());
+        let media = super::pictures::resolver(session, client.clone(), io.clone(), Blobs::get(cx));
         let mut timeline = Self {
             client: Some(client),
             io: Some(io.clone()),
@@ -629,6 +630,7 @@ impl SessionTimeline {
                 self.session,
                 client.clone(),
                 io.clone(),
+                Blobs::get(cx),
             ));
         }
         self.client = Some(client);

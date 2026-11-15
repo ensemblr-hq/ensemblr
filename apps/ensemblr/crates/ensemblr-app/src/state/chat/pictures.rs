@@ -6,12 +6,13 @@
 
 use std::sync::Arc;
 
-use ensemblr_client::{BlockReason, Client, ClientError, MediaProblem};
+use ensemblr_client::{BlobPlace, BlockReason, Client, ClientError, MediaProblem};
 use ensemblr_core::SessionId;
 use ensemblr_ui::markdown::{Media, Resolver, Resolving, is_web, name_of};
 use gpui::{App, SharedString};
 
 use crate::runtime::Io;
+use crate::state::blobs::Blobs;
 use crate::strings::chat::pictures::{UNASKED, why};
 
 /// Resolves the pictures in one Session's answers through the daemon.
@@ -19,14 +20,23 @@ struct SessionPictures {
     session: SessionId,
     client: Client,
     io: Io,
+    blobs: Blobs,
 }
 
-/// The resolver of `session`'s answers, on `client`.
-pub(crate) fn resolver(session: SessionId, client: Client, io: Io) -> Arc<dyn Resolver> {
+/// The resolver of `session`'s answers, on `client`. A picture of an
+/// Environment on another Machine is read into `blobs` and drawn from
+/// there (ADR 0193).
+pub(crate) fn resolver(
+    session: SessionId,
+    client: Client,
+    io: Io,
+    blobs: Blobs,
+) -> Arc<dyn Resolver> {
     Arc::new(SessionPictures {
         session,
         client,
         io,
+        blobs,
     })
 }
 
@@ -38,8 +48,31 @@ impl SessionPictures {
     {
         let reference = reference.to_owned();
         let answered = self.io.run(asked(self.client.clone()));
+        let (session, client, io, blobs) = (
+            self.session,
+            self.client.clone(),
+            self.io.clone(),
+            self.blobs.clone(),
+        );
         Box::pin(async move {
             match answered.await {
+                Some(Ok(ensemblr_client::Media::File { path })) => {
+                    let place = BlobPlace::Media {
+                        session,
+                        path: path.clone(),
+                    };
+                    let local = io
+                        .run(async move { blobs.local(&client, path, place).await })
+                        .await;
+                    match local {
+                        Some(Ok(path)) => Media::file(path),
+                        Some(Err(error)) => {
+                            tracing::warn!(%error, "couldn't fetch a picture in an answer");
+                            unasked(&reference)
+                        }
+                        None => unasked(&reference),
+                    }
+                }
                 Some(Ok(media)) => shown(media, &reference),
                 Some(Err(error)) => {
                     tracing::warn!(%error, "couldn't resolve a picture in an answer");

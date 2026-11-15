@@ -72,6 +72,7 @@ pub(crate) fn label(id: CommandId) -> &'static str {
         CommandId::Agent(id) => super::agent::label(id),
         CommandId::Integrations(id) => super::integrations::label(id),
         CommandId::Cutover(id) => crate::command::cutover::label(id),
+        CommandId::Environment(id) => crate::command::environments::label(id),
         id => LABELS
             .iter()
             .find(|(listed, _)| *listed == id)
@@ -175,6 +176,11 @@ const fn plain_reason(plain: DisabledReason) -> &'static str {
         DisabledReason::NotOnBoard => "Works on the Board.",
         DisabledReason::NoSidebar => "This view has no sidebar.",
         DisabledReason::WrongChannel => "Only a Release build can move Ensemblr 0.2.",
+        DisabledReason::AllConnected => "Every Environment is connected.",
+        DisabledReason::NoOtherEnvironment => "No other Environment is connected.",
+        DisabledReason::NotUntouched => "Only a Workspace with no message and no changes can move.",
+        DisabledReason::NotInSettings => "Open Settings first.",
+        DisabledReason::NotInIntegrations => "Open Settings, Integrations first.",
         DisabledReason::NothingWaits => "No agent is waiting for you.",
         DisabledReason::Connected => "Ensemblr is connected to its daemon.",
         DisabledReason::NoChatTabs => "Works in a Workspace's Chat tabs.",

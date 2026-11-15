@@ -5,7 +5,7 @@ use ensemblr_ui::settings_parts::group;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, PathPromptOptions, Styled as _, Window, div, px,
+    ParentElement as _, Styled as _, Window, div, px,
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
@@ -96,22 +96,24 @@ pub(super) fn perform(app: &Entity<AppState>, start: Start, window: &mut Window,
         Start::Github => crate::ui::projects::open_github(app, window, cx),
         Start::New => crate::ui::projects::quick_start(app, window, cx),
         Start::Folder => {
-            let paths = cx.prompt_for_paths(PathPromptOptions {
-                files: false,
-                directories: true,
-                multiple: false,
-                prompt: Some(words::OPEN_FOLDER_PROMPT.into()),
-            });
+            let own = crate::state::folders::own(app, cx);
+            let picked = crate::state::folders::pick(
+                app,
+                own,
+                crate::state::folders::Pick::folder(words::OPEN_FOLDER_PROMPT),
+                window,
+                cx,
+            );
             let (app, handle) = (app.clone(), window.window_handle());
             cx.spawn(async move |cx| {
-                let picked = paths.await.ok().and_then(Result::ok).flatten();
-                let Some(path) = picked.and_then(|paths| paths.into_iter().next()) else {
+                let Some(picked) = picked.await else {
+                    return;
+                };
+                let Some(path) = picked.paths.into_iter().next() else {
                     return;
                 };
                 cx.update(|cx| {
-                    app.update(cx, |app, cx| {
-                        app.add_project(path, Some(handle), cx).detach();
-                    });
+                    crate::state::folders::add_project_at(&app, picked.env, path, Some(handle), cx);
                 });
             })
             .detach();

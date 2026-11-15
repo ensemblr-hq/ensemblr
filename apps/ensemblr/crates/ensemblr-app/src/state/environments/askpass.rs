@@ -1,0 +1,450 @@
+//! The app's side of askpass (phase 19 §8.2, ADR 0190): a listener on a
+//! Unix socket beside the single-instance one, a one-time token per dial,
+//! and what to do with each question `ssh` asks. A password or passphrase is
+//! answered from the app's keyring, else asked in a dialog; the secret never
+//! reaches the Environment.
+
+use std::collections::HashMap;
+use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
+use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use ensemblr_client::Askpass;
+use ensemblr_core::EnvironmentId;
+use ensemblr_core::product::{Channel, Product};
+use ensemblr_secrets::{Key, Secret, Store};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+use crate::askpass::{LINE_MAX, Reply, Request, variable};
+
+/// How long a connection may sit idle before the listener drops it.
+const READ_WAIT: Duration = Duration::from_secs(10);
+
+/// What `ssh` is asking for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PromptKind {
+    /// `user@host's password:`.
+    Password,
+    /// `Enter passphrase for key '<file>':`.
+    Passphrase {
+        /// The key file `ssh` names.
+        file: String,
+    },
+    /// `Are you sure you want to continue connecting (yes/no/[fingerprint])?`
+    HostKey,
+    /// Two-factor, keyboard-interactive, anything else: shown verbatim.
+    Other,
+}
+
+impl PromptKind {
+    /// What `prompt` is, by `ssh`'s own words, or by its `confirm` kind.
+    pub(crate) fn of(prompt: &str, kind: Option<&str>) -> Self {
+        let lower = prompt.to_lowercase();
+        if kind == Some("confirm") || lower.contains("are you sure you want to continue connecting")
+        {
+            return Self::HostKey;
+        }
+        if let Some(file) = passphrase_file(prompt) {
+            return Self::Passphrase { file };
+        }
+        if lower.trim_end().ends_with("password:") || lower.contains("'s password") {
+            return Self::Password;
+        }
+        Self::Other
+    }
+
+    /// The text `ssh` takes for a "yes".
+    pub(crate) const YES: &'static str = "yes";
+    /// And for a "no".
+    pub(crate) const NO: &'static str = "no";
+}
+
+/// The key file in `Enter passphrase for key '<file>':`.
+fn passphrase_file(prompt: &str) -> Option<String> {
+    let rest = prompt.split("passphrase for").nth(1)?;
+    let rest = rest.trim().trim_start_matches("key").trim();
+    let rest = rest.trim_end_matches(':').trim();
+    let file = rest.trim_matches('\'').trim_matches('"');
+    (!file.is_empty()).then(|| file.to_owned())
+}
+
+/// The keyring key of an Environment's password (§8.2).
+pub(crate) fn password_key(env: EnvironmentId) -> Key {
+    Key::new(format!("ssh:{env}:password"))
+}
+
+/// The keyring key of the passphrase of the key at `file`: the digest of
+/// its path, so a path never sits in a key name.
+pub(crate) fn passphrase_key(env: EnvironmentId, file: &str) -> Key {
+    use sha2::{Digest as _, Sha256};
+    let digest = Sha256::digest(file.as_bytes());
+    Key::new(format!("ssh:{env}:passphrase:{}", hex(&digest)))
+}
+
+/// The key a `kind` is remembered under for `env`, when it can be.
+pub(crate) fn key_for(kind: &PromptKind, env: EnvironmentId) -> Option<Key> {
+    match kind {
+        PromptKind::Password => Some(password_key(env)),
+        PromptKind::Passphrase { file } => Some(passphrase_key(env, file)),
+        PromptKind::HostKey | PromptKind::Other => None,
+    }
+}
+
+/// Whom a dial's questions are about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Context {
+    /// What to call it in a dialog: the host, or the Machine's name.
+    pub(crate) label: String,
+    /// Its id, when it is known: keys the keyring. An Environment being
+    /// added has none until its first connection.
+    pub(crate) env: Option<EnvironmentId>,
+}
+
+/// One question, waiting for an answer.
+pub(crate) struct Incoming {
+    /// Whom it is about.
+    pub(crate) context: Context,
+    /// `ssh`'s words.
+    pub(crate) prompt: String,
+    /// What it is.
+    pub(crate) kind: PromptKind,
+    reply: Sender<Option<String>>,
+}
+
+impl Incoming {
+    /// A question nobody is waiting on, for fixtures.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn detached(context: Context, prompt: &str) -> Self {
+        let (reply, _waiting) = channel();
+        Self {
+            kind: PromptKind::of(prompt, None),
+            prompt: prompt.to_owned(),
+            context,
+            reply,
+        }
+    }
+
+    /// Tells `ssh` `answer`, or that the user declined.
+    pub(crate) fn answer(self, answer: Option<String>) {
+        // The program may have been killed meanwhile: nothing to tell.
+        let _gone = self.reply.send(answer);
+    }
+}
+
+type Tokens = Arc<Mutex<HashMap<String, Context>>>;
+
+/// The listener and the tokens it accepts.
+pub(crate) struct Broker {
+    socket: PathBuf,
+    tokens: Tokens,
+    requests: Mutex<Option<UnboundedReceiver<Incoming>>>,
+}
+
+static BROKER: OnceLock<Option<Broker>> = OnceLock::new();
+
+impl Broker {
+    /// The app's broker, started the first time: its socket is under
+    /// `folder`, which is the user's own (0700). `None` when the socket
+    /// can't be made; the dials then fail instead of asking.
+    pub(crate) fn global(folder: &Path) -> Option<&'static Self> {
+        BROKER
+            .get_or_init(|| match Self::start(folder) {
+                Ok(broker) => Some(broker),
+                Err(error) => {
+                    tracing::warn!(%error, "askpass has no socket: ssh can't ask for passwords");
+                    None
+                }
+            })
+            .as_ref()
+    }
+
+    /// The broker, if it was started.
+    pub(crate) fn running() -> Option<&'static Self> {
+        BROKER.get().and_then(Option::as_ref)
+    }
+
+    fn start(folder: &Path) -> io::Result<Self> {
+        std::fs::create_dir_all(folder)?;
+        let socket = folder.join(format!("askpass-{}.sock", std::process::id()));
+        // A socket left by a process that died with this id.
+        let _stale = std::fs::remove_file(&socket);
+        let listener = UnixListener::bind(&socket)?;
+        std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
+        let tokens: Tokens = Arc::default();
+        let (sender, receiver) = unbounded_channel();
+        let accepting = Arc::clone(&tokens);
+        std::thread::Builder::new()
+            .name("askpass".to_owned())
+            .spawn(move || accept(&listener, &accepting, &sender))?;
+        Ok(Self {
+            socket,
+            tokens,
+            requests: Mutex::new(Some(receiver)),
+        })
+    }
+
+    /// A dial's askpass: this program with the variable naming the socket
+    /// and a fresh token that answers for `context`.
+    pub(crate) fn issue(&self, context: Context) -> Option<Askpass> {
+        let token = token()?;
+        self.tokens.lock().ok()?.insert(token.clone(), context);
+        Some(Askpass {
+            program: std::env::current_exe().ok()?,
+            variable: (
+                variable(Product::built().channel).to_owned(),
+                format!("{}\t{token}", self.socket.display()),
+            ),
+        })
+    }
+
+    /// Forgets `token`'s dial: its questions are refused from now on.
+    pub(crate) fn revoke(&self, askpass: &Askpass) {
+        let (_, value) = &askpass.variable;
+        if let (Some((_, token)), Ok(mut tokens)) = (value.split_once('\t'), self.tokens.lock()) {
+            tokens.remove(token);
+        }
+    }
+
+    /// The questions, once: the window's handler takes them.
+    pub(crate) fn take_requests(&self) -> Option<UnboundedReceiver<Incoming>> {
+        self.requests.lock().ok()?.take()
+    }
+}
+
+impl Drop for Broker {
+    fn drop(&mut self) {
+        let _gone = std::fs::remove_file(&self.socket);
+    }
+}
+
+/// A token nobody can guess: 128 bits of the system's randomness.
+fn token() -> Option<String> {
+    let mut bytes = [0_u8; 16];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut file| file.read_exact(&mut bytes))
+        .ok()?;
+    Some(hex(&bytes))
+}
+
+/// `bytes` as lowercase hexadecimal.
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::new(), |mut out, byte| {
+        let _written = write!(out, "{byte:02x}");
+        out
+    })
+}
+
+/// Compares in time that doesn't depend on where the strings differ.
+pub(crate) fn same(left: &str, right: &str) -> bool {
+    let (left, right) = (left.as_bytes(), right.as_bytes());
+    let mut diff = left.len() ^ right.len();
+    for (at, byte) in left.iter().enumerate() {
+        diff |= usize::from(*byte ^ right.get(at).copied().unwrap_or(0));
+    }
+    diff == 0
+}
+
+fn accept(listener: &UnixListener, tokens: &Tokens, sender: &UnboundedSender<Incoming>) {
+    for stream in listener.incoming() {
+        let Ok(stream) = stream else { continue };
+        let (tokens, sender) = (Arc::clone(tokens), sender.clone());
+        let spawned = std::thread::Builder::new()
+            .name("askpass-ask".to_owned())
+            .spawn(move || {
+                if let Err(error) = serve(&stream, &tokens, &sender) {
+                    tracing::debug!(%error, "an askpass question ended without an answer");
+                }
+            });
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "couldn't serve an askpass question");
+        }
+    }
+}
+
+/// One question: read it, check its token, hand it to the app, and write
+/// back what the app says.
+fn serve(
+    stream: &UnixStream,
+    tokens: &Tokens,
+    sender: &UnboundedSender<Incoming>,
+) -> io::Result<()> {
+    stream.set_read_timeout(Some(READ_WAIT))?;
+    let mut line = String::new();
+    BufReader::new(stream.take(LINE_MAX)).read_line(&mut line)?;
+    let request: Request = serde_json::from_str(&line).map_err(io::Error::other)?;
+    let context = tokens.lock().ok().and_then(|tokens| {
+        tokens
+            .iter()
+            .find(|(token, _)| same(token, &request.token))
+            .map(|(_, context)| context.clone())
+    });
+    let answer = match context {
+        None => None,
+        Some(context) => {
+            let (reply, waiting) = channel();
+            let incoming = Incoming {
+                kind: PromptKind::of(&request.prompt, request.kind.as_deref()),
+                prompt: request.prompt,
+                context,
+                reply,
+            };
+            if sender.send(incoming).is_err() {
+                None
+            } else {
+                // The user may take a while; `ssh` has its own limit.
+                waiting.recv().ok().flatten()
+            }
+        }
+    };
+    let mut out = serde_json::to_string(&Reply { answer }).map_err(io::Error::other)?;
+    out.push('\n');
+    let mut stream = stream;
+    stream.write_all(out.as_bytes())
+}
+
+/// Answers the user asked to keep while an Environment was being added,
+/// before it had an id to key them by.
+static PARKED: Mutex<Vec<(PromptKind, String)>> = Mutex::new(Vec::new());
+
+/// Holds `value` until [`take_parked`].
+pub(crate) fn park(kind: PromptKind, value: String) {
+    if let Ok(mut parked) = PARKED.lock() {
+        parked.push((kind, value));
+    }
+}
+
+/// What [`park`] held, emptied.
+pub(crate) fn take_parked() -> Vec<(PromptKind, String)> {
+    PARKED
+        .lock()
+        .map(|mut parked| std::mem::take(&mut *parked))
+        .unwrap_or_default()
+}
+
+/// The keyring's service name for this channel, as the daemon's.
+const fn service(channel: Channel) -> &'static str {
+    match channel {
+        Channel::Release => "ensemblr",
+        Channel::Dev => "ensemblr-next",
+    }
+}
+
+/// The app's keyring, where it has one.
+pub(crate) async fn keyring() -> Option<Store> {
+    Store::open(service(Product::built().channel)).await.ok()
+}
+
+/// What the keyring holds for `key`.
+pub(crate) async fn recalled(store: &Store, key: &Key) -> Option<String> {
+    let secret = store.get(key).await.ok().flatten()?;
+    secret.as_str().map(str::to_owned)
+}
+
+/// Keeps `value` under `key`.
+pub(crate) async fn remember(store: &Store, key: &Key, label: &str, value: &str) {
+    let secret = Secret::from(value.to_owned());
+    if let Err(error) = store.set(key, label, &secret).await {
+        tracing::warn!(%error, "couldn't keep an ssh secret in the keychain");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env(n: u128) -> EnvironmentId {
+        EnvironmentId::from_uuid(uuid::Uuid::from_u128(n))
+    }
+
+    #[test]
+    fn ssh_s_questions_are_told_apart() {
+        assert_eq!(
+            PromptKind::of("me@build's password: ", None),
+            PromptKind::Password
+        );
+        assert_eq!(
+            PromptKind::of(
+                "Enter passphrase for key '/home/me/.ssh/id_ed25519': ",
+                None
+            ),
+            PromptKind::Passphrase {
+                file: "/home/me/.ssh/id_ed25519".to_owned()
+            }
+        );
+        assert_eq!(
+            PromptKind::of(
+                "The authenticity of host 'x' can't be established.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? ",
+                None
+            ),
+            PromptKind::HostKey
+        );
+        assert_eq!(
+            PromptKind::of("Verification code: ", None),
+            PromptKind::Other
+        );
+    }
+
+    #[test]
+    fn keys_follow_the_environment_and_never_hold_a_path() {
+        assert_eq!(
+            password_key(env(5)).as_str(),
+            format!("ssh:{}:password", env(5))
+        );
+        let one = passphrase_key(env(5), "/home/me/.ssh/id_a");
+        let other = passphrase_key(env(5), "/home/me/.ssh/id_b");
+        assert_ne!(one, other);
+        assert!(!one.as_str().contains("id_a"));
+        assert!(key_for(&PromptKind::HostKey, env(5)).is_none());
+    }
+
+    #[test]
+    fn tokens_compare_whole() {
+        assert!(same("abc", "abc"));
+        assert!(!same("abc", "abd"));
+        assert!(!same("abc", "abcd"));
+        assert!(!same("", "a"));
+    }
+
+    #[test]
+    fn a_question_with_a_good_token_reaches_the_app_and_its_answer_reaches_ssh() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let broker = Broker::start(dir.path()).expect("starts");
+        let mut requests = broker.take_requests().expect("the receiver");
+        let askpass = broker
+            .issue(Context {
+                label: "build".to_owned(),
+                env: Some(env(9)),
+            })
+            .expect("a token");
+        let target = askpass.variable.1.clone();
+        let asking = std::thread::spawn(move || {
+            crate::askpass::ask(&target, "me@build's password: ", None).expect("answers")
+        });
+        let incoming = loop {
+            if let Ok(incoming) = requests.try_recv() {
+                break incoming;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(incoming.kind, PromptKind::Password);
+        assert_eq!(incoming.context.env, Some(env(9)));
+        incoming.answer(Some("hunter2".to_owned()));
+        assert_eq!(asking.join().expect("joins"), Some("hunter2".to_owned()));
+    }
+
+    #[test]
+    fn a_question_with_a_wrong_token_is_refused_and_never_reaches_the_app() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let broker = Broker::start(dir.path()).expect("starts");
+        let mut requests = broker.take_requests().expect("the receiver");
+        let target = format!("{}\tnot-a-token", broker.socket.display());
+        let answer = crate::askpass::ask(&target, "password:", None).expect("answers");
+        assert_eq!(answer, None);
+        assert!(requests.try_recv().is_err());
+    }
+}

@@ -5,7 +5,7 @@
 
 use std::collections::VecDeque;
 
-use ensemblr_core::WorkspaceId;
+use crate::model::environment::WsKey;
 
 /// How many Workspace views stay cached.
 pub(crate) const CACHED: usize = 8;
@@ -13,7 +13,7 @@ pub(crate) const CACHED: usize = 8;
 /// The most recently shown Workspaces, the latest first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Recent {
-    order: VecDeque<WorkspaceId>,
+    order: VecDeque<WsKey>,
     cap: usize,
 }
 
@@ -34,7 +34,7 @@ impl Recent {
 
     /// `workspace` was shown: it goes first. Answers the one that falls
     /// out of the cache, if any.
-    pub(crate) fn touch(&mut self, workspace: WorkspaceId) -> Option<WorkspaceId> {
+    pub(crate) fn touch(&mut self, workspace: WsKey) -> Option<WsKey> {
         self.order.retain(|kept| *kept != workspace);
         self.order.push_front(workspace);
         (self.order.len() > self.cap)
@@ -43,19 +43,19 @@ impl Recent {
     }
 
     /// `workspace` is gone: deleted, or archived.
-    pub(crate) fn forget(&mut self, workspace: WorkspaceId) {
+    pub(crate) fn forget(&mut self, workspace: WsKey) {
         self.order.retain(|kept| *kept != workspace);
     }
 
     /// Whether `workspace` is cached.
     #[cfg(test)]
-    pub(crate) fn contains(&self, workspace: WorkspaceId) -> bool {
+    pub(crate) fn contains(&self, workspace: WsKey) -> bool {
         self.order.contains(&workspace)
     }
 
     /// The cached Workspaces, the latest first.
     #[cfg(test)]
-    pub(crate) fn iter(&self) -> impl Iterator<Item = WorkspaceId> + '_ {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = WsKey> + '_ {
         self.order.iter().copied()
     }
 }
@@ -65,9 +65,10 @@ mod tests {
     use ensemblr_core::WorkspaceId;
 
     use super::Recent;
+    use crate::model::environment::{At, UNKNOWN, WsKey};
 
-    fn id(n: u128) -> WorkspaceId {
-        WorkspaceId::from_uuid(uuid::Uuid::from_u128(n))
+    fn id(n: u128) -> WsKey {
+        At::new(UNKNOWN, WorkspaceId::from_uuid(uuid::Uuid::from_u128(n)))
     }
 
     #[test]

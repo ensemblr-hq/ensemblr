@@ -63,8 +63,9 @@ pub(super) fn scenes() -> Vec<Surface> {
         surface("surface-sidebar-archive", crowded, |d| {
             dialog(d, |d| {
                 open_row_menu(d);
-                // … | Move to ▸, Repository ▸ | Archive….
-                d.click_item("open-menu", 8, 3);
+                // Open, Open in Editor, Open in… | Pin, Rename…, Change Base
+                // Branch…, Copy ▸ | Move to ▸, Repository ▸ | Archive….
+                d.click_item("open-menu", 9, 3);
             });
         }),
         surface("surface-sidebar-delete-repository", crowded, |d| {

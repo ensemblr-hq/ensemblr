@@ -8,8 +8,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::model::environment::WsKey;
 use ensemblr_client::WorkState;
-use ensemblr_core::WorkspaceId;
 
 /// Work on a Workspace the user waits out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,21 +67,21 @@ pub(crate) const fn standing(state: WorkState, pending: Option<Busy>) -> Standin
 /// The Workspaces the user confirmed an archive, a restore or a delete of,
 /// each until its request is answered.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Pending(BTreeMap<WorkspaceId, Busy>);
+pub(crate) struct Pending(BTreeMap<WsKey, Busy>);
 
 impl Pending {
     /// `workspace` waits for `busy` from now on.
-    pub(crate) fn hold(&mut self, workspace: WorkspaceId, busy: Busy) {
+    pub(crate) fn hold(&mut self, workspace: WsKey, busy: Busy) {
         self.0.insert(workspace, busy);
     }
 
     /// `workspace`'s request was answered; whether it was held.
-    pub(crate) fn settle(&mut self, workspace: WorkspaceId) -> bool {
+    pub(crate) fn settle(&mut self, workspace: WsKey) -> bool {
         self.0.remove(&workspace).is_some()
     }
 
     /// What `workspace` waits for, if the user asked for something.
-    pub(crate) fn get(&self, workspace: WorkspaceId) -> Option<Busy> {
+    pub(crate) fn get(&self, workspace: WsKey) -> Option<Busy> {
         self.0.get(&workspace).copied()
     }
 }
@@ -91,6 +91,7 @@ mod tests {
     use ensemblr_client::WorkState;
 
     use super::{Busy, Pending, Standing, standing};
+    use crate::model::environment::{At, UNKNOWN};
     use crate::model::workspaces::testing::workspace_id;
 
     #[test]
@@ -126,7 +127,8 @@ mod tests {
     #[test]
     fn a_held_workspace_settles_once_its_request_is_answered() {
         let mut pending = Pending::default();
-        let (one, two) = (workspace_id(1), workspace_id(2));
+        let key = |n| At::new(UNKNOWN, workspace_id(n));
+        let (one, two) = (key(1), key(2));
         pending.hold(one, Busy::Archiving);
         assert_eq!(pending.get(one), Some(Busy::Archiving));
         assert_eq!(pending.get(two), None);

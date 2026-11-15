@@ -8,6 +8,7 @@
 //! alone (`model::sidebar::splice`).
 
 pub(crate) mod dialogs;
+pub(crate) mod environments;
 mod footer;
 mod header_actions;
 mod keys;
@@ -30,6 +31,7 @@ use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, v_flex};
 
 use crate::command::{Ctx, SIDEBAR_CONTEXT};
+use crate::model::project::AppProject;
 use crate::model::sidebar::{self, Row};
 use crate::state::app::{AppState, Ask};
 use crate::state::layout::Layout;
@@ -50,6 +52,9 @@ pub(crate) struct Sidebar {
     layout: Entity<Layout>,
     list: ListState,
     rows: Vec<Row>,
+    /// The Projects the rows were made from: one for each origin, however
+    /// many Environments hold a clone.
+    projects: Vec<AppProject>,
     /// The store's revision the rows were worked out at.
     revision: Option<u64>,
     /// The filter field, made with the first frame (it needs the window).
@@ -68,6 +73,8 @@ pub(crate) struct Sidebar {
     menu: Option<OpenMenu>,
     /// The Workspace the open menu is for.
     menu_for: Option<ensemblr_core::WorkspaceId>,
+    /// The Environment whose details popover is open.
+    details_open: Option<crate::state::environments::Slot>,
     /// The Project the open menu is for: its header's.
     project_menu_for: Option<ensemblr_core::ProjectId>,
     /// Kept for as long as the view lives.
@@ -111,16 +118,30 @@ impl Sidebar {
                 }
                 // A Workspace arrived in a folded Project: unfold it, so
                 // its row shows.
-                Ask::Reveal(project) => this.layout.update(cx, |layout, cx| {
-                    if layout.saved().collapsed.contains(&project) {
-                        layout.update(
-                            |saved| {
-                                saved.collapsed.remove(&project);
-                            },
-                            cx,
-                        );
-                    }
-                }),
+                Ask::LastEnvironment(made) => {
+                    let held = this
+                        .projects
+                        .iter()
+                        .find(|held| held.holds(made.id))
+                        .cloned();
+                    this.layout.update(cx, |layout, cx| {
+                        if let Some(held) = held {
+                            layout.update(|saved| saved.set_last_environment(&held, made.env), cx);
+                        }
+                    });
+                }
+                Ask::Reveal(project) => {
+                    let held = this
+                        .projects
+                        .iter()
+                        .find(|held| held.holds(project))
+                        .cloned();
+                    this.layout.update(cx, |layout, cx| {
+                        if let Some(held) = held.filter(|held| layout.saved().is_collapsed(held)) {
+                            layout.update(|saved| saved.set_collapsed(&held, false), cx);
+                        }
+                    });
+                }
                 _ => {}
             }),
         ];
@@ -140,6 +161,7 @@ impl Sidebar {
             layout,
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
             rows: Vec::new(),
+            projects: Vec::new(),
             revision: None,
             filter: None,
             filter_text: String::new(),
@@ -150,6 +172,7 @@ impl Sidebar {
             health_open: false,
             menu: None,
             menu_for: None,
+            details_open: None,
             project_menu_for: None,
             subscriptions,
         };
@@ -174,7 +197,9 @@ impl Sidebar {
         if !force && self.revision == Some(revision) {
             return;
         }
-        let rows = sidebar::rows(app.store(), self.layout.read(cx).saved(), &self.filter_text);
+        let layout = self.layout.read(cx).saved();
+        let projects = app.projects(layout);
+        let rows = sidebar::rows(app.store(), &projects, layout, &self.filter_text);
         let changed = match app.last_change() {
             Some(crate::model::workspaces::Changed::Workspace(id)) => Some(id),
             _ => None,
@@ -186,6 +211,7 @@ impl Sidebar {
         }
         keys::keep(&mut self.row_focus, &rows);
         self.rows = rows;
+        self.projects = projects;
         self.revision = Some(revision);
     }
 
@@ -286,6 +312,23 @@ impl Sidebar {
         cx.notify();
     }
 
+    /// The clone of the Project `project` is a header of that `+` makes a
+    /// Workspace in: the one on the Environment last used for it, else the
+    /// own (`model::environment_picker::target`).
+    pub(crate) fn create_in(
+        &self,
+        project: ensemblr_core::ProjectId,
+        cx: &gpui::App,
+    ) -> ensemblr_core::ProjectId {
+        let layout = self.layout.read(cx).saved();
+        self.projects
+            .iter()
+            .find(|held| held.rep() == project)
+            .map_or(project, |held| {
+                self.app.read(cx).create_target(held, layout)
+            })
+    }
+
     /// Opens `project`'s header menu at `at`.
     pub(crate) fn open_project_menu(
         &mut self,
@@ -295,11 +338,15 @@ impl Sidebar {
         cx: &mut Context<'_, Self>,
     ) {
         let app = self.app.clone();
+        // New workspace and Create from… act on the clone `+` would use.
+        let create_in = self.create_in(project, cx);
         self.menu = Some(OpenMenu::open(
             self.beside_row(at),
             window,
             cx,
-            move |menu, window, cx| project_menu::items(menu, &app, project, window, cx),
+            move |menu, window, cx| {
+                project_menu::items(menu, &app, (project, create_in), window, cx)
+            },
             |this: &mut Self, cx| {
                 this.menu = None;
                 this.project_menu_for = None;
@@ -339,6 +386,18 @@ impl Sidebar {
                 .child(ensemblr_ui::chrome::fade_into(chrome).relative())
                 .child(div().flex_1().bg(chrome)),
         )
+    }
+
+    /// Opens the details popover of `slot`'s Environment, or closes it.
+    pub(crate) fn set_details_open(
+        &mut self,
+        slot: Option<crate::state::environments::Slot>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.details_open != slot {
+            self.details_open = slot;
+            cx.notify();
+        }
     }
 
     /// Opens or closes the health popover.
@@ -434,6 +493,7 @@ impl Render for Sidebar {
                         area.child(ensemblr_ui::scrollbars::pane_edge(&self.list))
                     }),
             )
+            .children(environments::section(self, app, cx))
             .child(self.queue.clone())
             .children(under_popover)
             .child(footer::footer(self, app, cx))

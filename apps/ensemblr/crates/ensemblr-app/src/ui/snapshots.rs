@@ -11,6 +11,7 @@ pub(crate) mod chat;
 mod control;
 mod cutover;
 mod dictation;
+mod environments;
 pub(crate) mod fixtures;
 mod integrations_linear;
 mod integrations_secrets;
@@ -105,6 +106,7 @@ fn scenes() -> Vec<Scene> {
         questions::scenes(),
         dictation::scenes(),
         states_sheet::scenes(),
+        environments::scenes(),
     ]
     .into_iter()
     .flatten()

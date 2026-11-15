@@ -19,6 +19,12 @@ use gpui::{
 use super::{MAC, TerminalView, send_paste};
 use crate::model::terminal::cell_at;
 
+/// Whether the link key and a click open `url`: on a terminal of another
+/// Machine only the web, since a path in it isn't one here.
+fn openable(url: &str, remote: bool) -> bool {
+    !remote || url.starts_with("http://") || url.starts_with("https://")
+}
+
 /// What a held button is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Pressed {
@@ -101,14 +107,17 @@ impl TerminalView {
             return;
         };
         if link_key(event.modifiers) {
-            let url = self
-                .model
-                .read(cx)
+            let model = self.model.read(cx);
+            let remote = model.is_remote();
+            let url = model
                 .screen()
                 .and_then(|screen| screen.link_at(line, col))
                 .map(|link| link.url.clone());
             if let Some(url) = url {
-                cx.open_url(&url);
+                // A remote terminal's `file://` link names a file on its disk.
+                if openable(&url, remote) {
+                    cx.open_url(&url);
+                }
                 return;
             }
         }
@@ -317,4 +326,23 @@ fn read_primary(cx: &mut gpui::App) -> Option<String> {
 #[cfg(not(target_os = "linux"))]
 fn read_primary(_: &mut gpui::App) -> Option<String> {
     None
+}
+
+#[cfg(test)]
+mod link_tests {
+    use super::openable;
+
+    #[test]
+    fn a_remote_terminal_opens_only_web_links() {
+        assert!(openable("https://example.com/a", true));
+        assert!(openable("http://example.com", true));
+        assert!(!openable("file:///home/x/a.png", true));
+        assert!(!openable("mailto:a@b.c", true));
+    }
+
+    #[test]
+    fn the_own_terminal_opens_what_it_always_did() {
+        assert!(openable("file:///home/x/a.png", false));
+        assert!(openable("https://example.com", false));
+    }
 }

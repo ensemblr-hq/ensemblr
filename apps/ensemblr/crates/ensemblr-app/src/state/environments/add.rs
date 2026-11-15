@@ -1,0 +1,637 @@
+//! Adding, editing, removing and reconnecting Environments (phase 19 §8.1):
+//! the Add dialog's form as plain data, the dial it makes, and what the app
+//! does with a saved entry. An entry is saved only after one successful
+//! connection, so every saved entry has its daemon's id.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use ensemblr_client::{
+    Askpass, Client, ClientError, DaemonStatus, Dial, DialError, Older, SshDial, SshTarget,
+};
+use ensemblr_core::EnvironmentId;
+use ensemblr_runtime::Io;
+use gpui::{Context, Entity, Task};
+
+use super::Slot;
+use super::askpass::{Broker, Context as AskContext};
+use crate::model::Connection;
+use crate::model::environment::{Reach, SavedEnvironment};
+use crate::state::app::AppState;
+use crate::strings::environments as words;
+
+/// What the user typed in the Add dialog.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct AddForm {
+    /// A host, an address or an alias from `~/.ssh/config`.
+    pub(crate) host: String,
+    /// The user, when `ssh`'s own choice isn't wanted.
+    pub(crate) user: String,
+    /// The port, as typed.
+    pub(crate) port: String,
+    /// The key file, when one is chosen.
+    pub(crate) key: Option<PathBuf>,
+    /// The remote command, when the default script isn't wanted.
+    pub(crate) command: String,
+}
+
+/// What is wrong with a form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AddProblem {
+    /// No host.
+    Host,
+    /// A host `ssh` would read as an option.
+    HostDash,
+    /// A port that isn't one.
+    Port,
+    /// A user `ssh` would read as an option.
+    User,
+}
+
+impl AddProblem {
+    /// In words.
+    pub(crate) const fn text(self) -> &'static str {
+        match self {
+            Self::Host => words::PROBLEM_HOST,
+            Self::HostDash => words::PROBLEM_HOST_DASH,
+            Self::Port => words::PROBLEM_PORT,
+            Self::User => words::PROBLEM_USER,
+        }
+    }
+}
+
+/// A form that can be dialed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Draft {
+    /// Where to log in.
+    pub(crate) target: SshTarget,
+    /// The remote command, when one was typed.
+    pub(crate) command: Option<String>,
+}
+
+impl AddForm {
+    /// A form showing `saved`, for Edit.
+    pub(crate) fn of(saved: &SavedEnvironment) -> Self {
+        Self {
+            host: saved.ssh.host.clone(),
+            user: saved.ssh.user.clone().unwrap_or_default(),
+            port: saved
+                .ssh
+                .port
+                .map(|port| port.to_string())
+                .unwrap_or_default(),
+            key: saved.ssh.identity.clone(),
+            command: saved.command.clone().unwrap_or_default(),
+        }
+    }
+
+    /// The dial the form asks for.
+    ///
+    /// # Errors
+    ///
+    /// The first problem, in field order.
+    pub(crate) fn draft(&self) -> Result<Draft, AddProblem> {
+        let host = self.host.trim();
+        if host.is_empty() {
+            return Err(AddProblem::Host);
+        }
+        if host.starts_with('-') {
+            return Err(AddProblem::HostDash);
+        }
+        let user = self.user.trim();
+        if user.starts_with('-') {
+            return Err(AddProblem::User);
+        }
+        let port = match self.port.trim() {
+            "" => None,
+            text => match text.parse::<u16>() {
+                Ok(port) if port > 0 => Some(port),
+                _ => return Err(AddProblem::Port),
+            },
+        };
+        let command = self.command.trim();
+        Ok(Draft {
+            target: SshTarget {
+                host: host.to_owned(),
+                user: (!user.is_empty()).then(|| user.to_owned()),
+                port,
+                identity: self.key.clone(),
+            },
+            command: (!command.is_empty()).then(|| command.to_owned()),
+        })
+    }
+}
+
+/// What a good connection found out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Found {
+    /// Its id.
+    pub(crate) id: EnvironmentId,
+    /// Its Machine's name.
+    pub(crate) machine: String,
+    /// Its version.
+    pub(crate) version: String,
+}
+
+impl Found {
+    fn of(status: &DaemonStatus) -> Self {
+        Self {
+            id: status.environment,
+            machine: status.machine.clone(),
+            version: status.version.clone(),
+        }
+    }
+}
+
+/// Why a dial failed: a sentence, and `ssh`'s own words verbatim under it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Failure {
+    /// What went wrong, in words.
+    pub(crate) headline: String,
+    /// What `ssh` or the other computer's Ensemblr said, as it said it.
+    pub(crate) detail: String,
+    /// Which side is older, for a version mismatch.
+    pub(crate) older: Option<Older>,
+}
+
+impl Failure {
+    /// The failure `error` is, about `host`.
+    pub(crate) fn of(host: &str, error: &ClientError) -> Self {
+        let older = error.older();
+        let (headline, detail) = match error {
+            ClientError::Unroutable(dial) => {
+                let detail = match dial {
+                    DialError::Ssh { stderr, .. } => stderr.clone(),
+                    DialError::Pipe { failure, .. } => failure.to_string(),
+                    other => other.to_string(),
+                };
+                (words::dial_problem(host, dial), detail)
+            }
+            ClientError::Incompatible { .. } => (words::mismatch(host, older), error.to_string()),
+            other => (words::FAILED.to_owned(), other.to_string()),
+        };
+        Self {
+            headline,
+            detail,
+            older,
+        }
+    }
+}
+
+/// Where the Add dialog stands.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) enum Progress {
+    /// Nothing tried yet.
+    #[default]
+    Idle,
+    /// Dialing.
+    Dialing,
+    /// It didn't work.
+    Failed(Failure),
+    /// It answered.
+    Connected(Found),
+}
+
+/// The `ssh` dial of one saved or new entry.
+pub(crate) fn dial_for(
+    target: SshTarget,
+    command: Option<String>,
+    control_dir: PathBuf,
+    askpass: Option<Askpass>,
+) -> SshDial {
+    SshDial {
+        target,
+        command,
+        askpass,
+        config_file: None,
+        options: Vec::new(),
+        control_dir,
+    }
+}
+
+/// The Add dialog's state: what is happening, and the task doing it.
+#[derive(Default)]
+pub(crate) struct Adding {
+    /// Where it stands.
+    pub(crate) progress: Progress,
+    task: Option<Task<()>>,
+    askpass: Option<Askpass>,
+}
+
+impl Adding {
+    /// A fresh one.
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    /// Dials `draft`: asks go through the app's askpass, under `label`.
+    pub(crate) fn connect(
+        &mut self,
+        app: &Entity<AppState>,
+        draft: Draft,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(ssh) = app.read(cx).ssh_places() else {
+            self.progress = Progress::Failed(Failure {
+                headline: words::FAILED.to_owned(),
+                detail: String::new(),
+                older: None,
+            });
+            cx.notify();
+            return;
+        };
+        self.revoke();
+        let label = draft.target.host.clone();
+        let askpass = Broker::global(&ssh.folder).and_then(|broker| {
+            broker.issue(AskContext {
+                label: label.clone(),
+                env: None,
+            })
+        });
+        self.askpass.clone_from(&askpass);
+        let dial = Arc::new(dial_for(
+            draft.target,
+            draft.command,
+            ssh.control_dir,
+            askpass,
+        ));
+        self.progress = Progress::Dialing;
+        let running = ssh.io.run(find(dial));
+        self.task = Some(cx.spawn(async move |this, cx| {
+            let result = running.await.unwrap_or(Err(ClientError::Disconnected));
+            let _gone = this.update(cx, |this, cx| {
+                this.progress = match result {
+                    Ok(found) => Progress::Connected(found),
+                    Err(error) => Progress::Failed(Failure::of(&label, &error)),
+                };
+                this.revoke();
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// Forgets the dial's token.
+    fn revoke(&mut self) {
+        if let (Some(askpass), Some(broker)) = (self.askpass.take(), Broker::running()) {
+            broker.revoke(&askpass);
+        }
+    }
+
+    /// Shows `progress` without dialing, for fixtures.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn show(&mut self, progress: Progress, cx: &mut Context<'_, Self>) {
+        self.progress = progress;
+        cx.notify();
+    }
+}
+
+impl Drop for Adding {
+    fn drop(&mut self) {
+        self.revoke();
+    }
+}
+
+/// Logs in once and asks who answers.
+async fn find(dial: Arc<dyn Dial>) -> Result<Found, ClientError> {
+    let client = Client::dial(dial, "ensemblr-app add").await?;
+    let status = client.status().await?;
+    Ok(Found::of(&status))
+}
+
+/// What an `ssh` dial needs from the app.
+pub(crate) struct SshPlaces {
+    /// The I/O runtime.
+    pub(crate) io: Io,
+    /// Where `ssh`'s control sockets go.
+    pub(crate) control_dir: PathBuf,
+    /// Where the askpass socket goes.
+    pub(crate) folder: PathBuf,
+}
+
+impl AppState {
+    /// What a dial over `ssh` needs, once the app follows a daemon.
+    pub(crate) fn ssh_places(&self) -> Option<SshPlaces> {
+        let (io, places) = (self.io.clone()?, self.places.as_ref()?);
+        Some(SshPlaces {
+            io,
+            control_dir: control_dir(&places.socket),
+            folder: places.app_instance_dir(),
+        })
+    }
+
+    /// The saved list as `environments.json` keeps it, in order.
+    pub(crate) fn saved_environments(&self) -> Vec<SavedEnvironment> {
+        self.environments
+            .others
+            .iter()
+            .filter_map(|conn| {
+                let Reach::Ssh(ssh, command) = &conn.reach else {
+                    return None;
+                };
+                Some(SavedEnvironment {
+                    id: conn.id?,
+                    name: conn.name.clone().unwrap_or_default(),
+                    ssh: ssh.clone(),
+                    command: command.clone(),
+                })
+            })
+            .collect()
+    }
+
+    /// Where the list is kept.
+    fn saved_file(&self) -> Option<PathBuf> {
+        self.places.as_ref().map(super::saved::file)
+    }
+
+    fn persist_environments(&self) {
+        let (Some(file), list) = (self.saved_file(), self.saved_environments()) else {
+            return;
+        };
+        if let Err(error) = super::saved::save(&file, &list) {
+            tracing::warn!(%error, "couldn't write the Environments list");
+        }
+    }
+
+    /// The dial of `saved`, asking through the app's askpass.
+    fn dial_of(&self, saved: &SavedEnvironment) -> Option<Arc<dyn Dial>> {
+        let ssh = self.ssh_places()?;
+        let askpass = Broker::global(&ssh.folder).and_then(|broker| {
+            broker.issue(AskContext {
+                label: saved.name.clone(),
+                env: Some(saved.id),
+            })
+        });
+        Some(Arc::new(dial_for(
+            saved.ssh.clone(),
+            saved.command.clone(),
+            ssh.control_dir,
+            askpass,
+        )))
+    }
+
+    /// Adds `saved`, connects to it and keeps the list. An entry for an
+    /// Environment already listed replaces that one.
+    pub(crate) fn add_environment(&mut self, saved: &SavedEnvironment, cx: &mut Context<'_, Self>) {
+        let conn = self.connection_of(saved);
+        let at = self
+            .environments
+            .others
+            .iter()
+            .position(|other| other.id == Some(saved.id));
+        let slot = if let Some(at) = at {
+            self.environments.others[at] = conn;
+            Slot::Other(at)
+        } else {
+            self.environments.others.push(conn);
+            Slot::Other(self.environments.others.len() - 1)
+        };
+        self.persist_environments();
+        self.follow_slot(slot, cx);
+        cx.notify();
+    }
+
+    pub(in crate::state) fn connection_of(
+        &self,
+        saved: &SavedEnvironment,
+    ) -> super::EnvironmentConn {
+        let mut conn = super::EnvironmentConn::saved(saved.id, saved.name.clone(), saved.reach());
+        conn.dial = self.dial_of(saved);
+        conn
+    }
+
+    /// Replaces the entry at `index` with `saved` and dials it again.
+    pub(crate) fn edit_environment(
+        &mut self,
+        index: usize,
+        saved: &SavedEnvironment,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if index >= self.environments.others.len() {
+            return;
+        }
+        self.environments.others[index] = self.connection_of(saved);
+        self.persist_environments();
+        self.follow_slot(Slot::Other(index), cx);
+        cx.notify();
+    }
+
+    /// Drops the entry at `index`: nothing about it is kept, and nothing on
+    /// that computer changes.
+    pub(crate) fn remove_environment(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        if index >= self.environments.others.len() {
+            return;
+        }
+        self.environments.others.remove(index);
+        self.persist_environments();
+        // The later entries moved up a place: each pump names its own.
+        for at in index..self.environments.others.len() {
+            self.follow_slot(Slot::Other(at), cx);
+        }
+        cx.notify();
+    }
+
+    /// Dials `slot` again now.
+    pub(crate) fn reconnect_environment(&mut self, slot: Slot, cx: &mut Context<'_, Self>) {
+        if slot == Slot::Own {
+            self.retry(cx);
+            return;
+        }
+        let Some(conn) = self.environments.slot_mut(slot) else {
+            return;
+        };
+        conn.connection = Connection::Connecting;
+        conn.older = None;
+        cx.notify();
+        self.follow_slot(slot, cx);
+    }
+
+    /// Dials every Environment that isn't Ready again.
+    pub(crate) fn reconnect_environments(&mut self, cx: &mut Context<'_, Self>) {
+        let slots: Vec<Slot> = self
+            .environments
+            .all()
+            .filter(|(_, conn)| conn.connection != Connection::Ready)
+            .map(|(slot, _)| slot)
+            .collect();
+        for slot in slots {
+            self.reconnect_environment(slot, cx);
+        }
+    }
+
+    /// Every Environment as the Environments pane shows it.
+    pub(crate) fn environment_rows(&self) -> Vec<super::list::Row> {
+        super::list::rows(&self.environments)
+    }
+
+    /// Every Environment as a choice: the Settings switcher's entries.
+    pub(crate) fn environment_choices(&self) -> Vec<super::list::Choice> {
+        super::list::choices(&self.environments)
+    }
+
+    /// The Ready Environments but `from`, where a copy can go.
+    pub(crate) fn copy_targets(&self, from: EnvironmentId) -> Vec<super::list::Choice> {
+        super::list::targets(&self.environments, from)
+    }
+
+    /// The client of the connection in `slot`, once it is connected.
+    pub(crate) fn client_in(&self, slot: Slot) -> Option<Client> {
+        self.environments
+            .slot(slot)
+            .and_then(|conn| conn.client.clone())
+    }
+
+    /// The state with `others` as its saved Environments and `own`'s answer
+    /// to `Status`, for fixtures: nothing is dialed.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn with_environments(
+        mut self,
+        own: Option<DaemonStatus>,
+        others: Vec<super::EnvironmentConn>,
+    ) -> Self {
+        if let Some(status) = own {
+            self.environments.identify(Slot::Own, status);
+        }
+        self.environments.own.connection = Connection::Ready;
+        self.environments.others = others;
+        self
+    }
+
+    /// Which side is older, while this computer's daemon speaks another
+    /// protocol version.
+    pub(crate) fn own_older(&self) -> Option<Older> {
+        self.environments.own.older
+    }
+
+    /// The state with this computer's daemon of another version, for
+    /// fixtures.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn with_own_mismatch(mut self, older: Older) -> Self {
+        self.environments.own.connection = Connection::Incompatible;
+        self.environments.own.older = Some(older);
+        self
+    }
+
+    /// Where `workspace` is, for Open in: this computer, another reached over
+    /// `ssh`, or another with no `ssh` details to give an editor.
+    pub(crate) fn remote_of(
+        &self,
+        workspace: ensemblr_core::WorkspaceId,
+    ) -> crate::model::open_remote::Remote {
+        use crate::model::open_remote::Remote;
+        let Some(env) = self.environments.holding(workspace) else {
+            return Remote::Own;
+        };
+        match self.environments.get(env) {
+            Some(conn) => match &conn.reach {
+                Reach::Ssh(target, _) => Remote::Ssh(target.clone()),
+                Reach::Own => Remote::Own,
+            },
+            None => Remote::NoSsh,
+        }
+    }
+
+    /// Folds `event` into the Store of the saved Environment at `index`, for
+    /// fixtures.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn fold_into_saved(
+        &mut self,
+        index: usize,
+        event: ensemblr_client::WorkspacesEvent,
+    ) {
+        if let Some(conn) = self.environments.others.get_mut(index) {
+            conn.store.apply(event);
+        }
+    }
+
+    /// Whether any Environment isn't Ready: Reconnect has something to do.
+    pub(crate) fn any_not_ready(&self) -> bool {
+        self.environments
+            .all()
+            .any(|(_, conn)| conn.connection != Connection::Ready)
+    }
+}
+
+/// `ssh`'s control sockets: `<run>/ssh`, beside the daemon's socket.
+fn control_dir(socket: &Path) -> PathBuf {
+    socket
+        .parent()
+        .map_or_else(|| PathBuf::from("ssh"), |run| run.join("ssh"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn form(host: &str) -> AddForm {
+        AddForm {
+            host: host.to_owned(),
+            ..AddForm::default()
+        }
+    }
+
+    #[test]
+    fn a_host_alone_is_enough() {
+        let draft = form(" build ").draft().expect("a draft");
+        assert_eq!(draft.target.host, "build");
+        assert_eq!(draft.target.user, None);
+        assert_eq!(draft.target.port, None);
+        assert_eq!(draft.command, None);
+    }
+
+    #[test]
+    fn every_field_the_user_filled_reaches_the_target() {
+        let mut full = form("build.example.com");
+        full.user = "me".to_owned();
+        full.port = "2222".to_owned();
+        full.key = Some("/home/me/.ssh/id_ed25519".into());
+        full.command = "/opt/ensemblr/bin/ensemblr daemon pipe".to_owned();
+        let draft = full.draft().expect("a draft");
+        assert_eq!(draft.target.describe(), "ssh://me@build.example.com:2222");
+        assert_eq!(draft.target.identity, full.key);
+        assert_eq!(
+            draft.command.as_deref(),
+            Some("/opt/ensemblr/bin/ensemblr daemon pipe")
+        );
+    }
+
+    #[test]
+    fn what_ssh_would_read_as_an_option_or_can_not_be_a_port_is_refused() {
+        assert_eq!(form("").draft(), Err(AddProblem::Host));
+        assert_eq!(form("-oProxyCommand=x").draft(), Err(AddProblem::HostDash));
+        let mut user = form("h");
+        user.user = "-l".to_owned();
+        assert_eq!(user.draft(), Err(AddProblem::User));
+        for bad in ["0", "70000", "ssh", "-1"] {
+            let mut port = form("h");
+            port.port = bad.to_owned();
+            assert_eq!(port.draft(), Err(AddProblem::Port), "{bad}");
+        }
+    }
+
+    #[test]
+    fn editing_shows_the_saved_entry_and_makes_the_same_draft() {
+        let mut full = form("h");
+        full.user = "me".to_owned();
+        full.port = "22".to_owned();
+        let saved = SavedEnvironment {
+            id: EnvironmentId::from_uuid(uuid::Uuid::from_u128(4)),
+            name: "h".to_owned(),
+            ssh: full.draft().expect("a draft").target,
+            command: None,
+        };
+        assert_eq!(AddForm::of(&saved), full);
+    }
+
+    #[test]
+    fn a_failed_ssh_login_shows_ssh_s_words_verbatim() {
+        let error = ClientError::Unroutable(DialError::Ssh {
+            target: "ssh://me@build".to_owned(),
+            status: Some(255),
+            stderr: "me@build: Permission denied (publickey).".to_owned(),
+        });
+        let failure = Failure::of("build", &error);
+        assert_eq!(failure.detail, "me@build: Permission denied (publickey).");
+        assert!(failure.headline.contains("build"));
+    }
+}

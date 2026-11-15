@@ -10,9 +10,7 @@
 
 use ensemblr_core::WorkspaceId;
 use gpui::prelude::FluentBuilder;
-use gpui::{
-    Action, App, ClipboardItem, Div, Entity, InteractiveElement, PathPromptOptions, Window,
-};
+use gpui::{Action, App, ClipboardItem, Div, Entity, InteractiveElement, Window};
 
 use super::{
     ArchiveWorkspace, CardMenu, ChangeBaseBranch, CloseWindow, CommandId, CopyBranchName,
@@ -125,10 +123,12 @@ fn sidebar_order(root: Div, ctx: &Ctx, app: &Entity<AppState>, layout: &Entity<L
             let Some(target) = app.read(cx).target() else {
                 return;
             };
-            let moved = sidebar::moved(app.read(cx).store(), layout.read(cx).saved(), target, down);
+            let (app, saved) = (app.read(cx), layout.read(cx).saved());
+            let projects = app.projects(saved);
+            let moved = sidebar::moved(app.store(), &projects, saved, target, down);
             if let Some(moved) = moved {
                 layout.update(cx, |layout, cx| {
-                    layout.update(|saved| sidebar::keep(saved, moved), cx);
+                    layout.update(|saved| sidebar::keep(saved, &projects, moved), cx);
                 });
             }
         }
@@ -529,21 +529,34 @@ fn create_workspace_from(app: &Entity<AppState>, cx: &mut App) {
     });
 }
 
-/// Asks for a checkout and opens it as a Project.
+/// Asks for a checkout and opens it as a Project, on the own Environment or,
+/// when the folder browser's choice says so, another.
 fn open_project(app: &Entity<AppState>, cx: &mut App) {
-    let paths = cx.prompt_for_paths(PathPromptOptions {
-        files: false,
-        directories: true,
-        multiple: false,
-        prompt: Some(words::OPEN_PROJECT_PROMPT.into()),
+    let Some(active) = cx.active_window() else {
+        return;
+    };
+    let app = app.clone();
+    let _gone = active.update(cx, |_, window, cx| {
+        let handle = window.window_handle();
+        let own = crate::state::folders::own(&app, cx);
+        let picked = crate::state::folders::pick(
+            &app,
+            own,
+            crate::state::folders::Pick::folder(words::OPEN_PROJECT_PROMPT),
+            window,
+            cx,
+        );
+        cx.spawn(async move |cx| {
+            let Some(picked) = picked.await else {
+                return;
+            };
+            let Some(path) = picked.paths.into_iter().next() else {
+                return;
+            };
+            cx.update(|cx| {
+                crate::state::folders::add_project_at(&app, picked.env, path, Some(handle), cx);
+            });
+        })
+        .detach();
     });
-    let (app, window) = (app.clone(), cx.active_window());
-    cx.spawn(async move |cx| {
-        let picked = paths.await.ok().and_then(Result::ok).flatten();
-        let Some(path) = picked.and_then(|paths| paths.into_iter().next()) else {
-            return;
-        };
-        cx.update(|cx| app.update(cx, |app, cx| app.add_project(path, window, cx).detach()));
-    })
-    .detach();
 }

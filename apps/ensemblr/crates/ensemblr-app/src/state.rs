@@ -11,6 +11,7 @@ pub(crate) mod agent;
 pub(crate) mod app;
 pub(crate) mod appearance;
 pub(crate) mod ask;
+pub(crate) mod blobs;
 pub(crate) mod board;
 pub(crate) mod chat;
 pub(crate) mod config;
@@ -18,8 +19,10 @@ pub(crate) mod control;
 pub(crate) mod cutover;
 pub(crate) mod dictation;
 pub(crate) mod dock;
+pub(crate) mod environments;
 #[cfg(test)]
 pub(crate) mod fake_daemon;
+pub(crate) mod folders;
 pub(crate) mod layout;
 pub(crate) mod linear;
 pub(crate) mod onboarding;

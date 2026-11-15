@@ -281,6 +281,15 @@ fn row_actions_sit_inside_their_rows(cx: &mut TestAppContext) {
     }
 }
 
+/// What the layout keeps for fixture Project `n`: one with no origin, on the
+/// own Environment, which has no id before its daemon answers.
+fn key(n: u128) -> crate::model::project::ProjectKey {
+    crate::model::project::ProjectKey::Only(crate::model::environment::At::new(
+        crate::model::environment::UNKNOWN,
+        crate::model::workspaces::testing::project_id(n),
+    ))
+}
+
 /// [`sidebar`]'s list with Project 1 folded, and the layout.
 fn folded(cx: &mut TestAppContext) -> (Entity<AppState>, Entity<Layout>, Entity<Sidebar>) {
     let (app, sidebar) = sidebar(cx);
@@ -288,9 +297,7 @@ fn folded(cx: &mut TestAppContext) -> (Entity<AppState>, Entity<Layout>, Entity<
     layout.update(cx, |layout, cx| {
         layout.update(
             |saved| {
-                saved
-                    .collapsed
-                    .insert(crate::model::workspaces::testing::project_id(1));
+                saved.collapsed.insert(key(1));
             },
             cx,
         );
@@ -299,12 +306,7 @@ fn folded(cx: &mut TestAppContext) -> (Entity<AppState>, Entity<Layout>, Entity<
 }
 
 fn is_folded(layout: &Entity<Layout>, cx: &mut TestAppContext) -> bool {
-    layout.read_with(cx, |layout, _| {
-        layout
-            .saved()
-            .collapsed
-            .contains(&crate::model::workspaces::testing::project_id(1))
-    })
+    layout.read_with(cx, |layout, _| layout.saved().collapsed.contains(&key(1)))
 }
 
 #[gpui::test]
@@ -552,14 +554,14 @@ fn a_project_dragged_onto_the_one_below_moves_below_it(cx: &mut TestAppContext) 
         middle(&format!("project-{two}")),
     );
 
-    assert_eq!(saved(&layout, window).project_order, [two, one]);
+    assert_eq!(saved(&layout, window).project_order, [key(2), key(1)]);
     // And back up again, onto the header now above it.
     drag(
         window,
         middle(&format!("project-{one}")),
         middle(&format!("project-{two}")),
     );
-    assert_eq!(saved(&layout, window).project_order, [one, two]);
+    assert_eq!(saved(&layout, window).project_order, [key(1), key(2)]);
 }
 
 #[gpui::test]
@@ -574,9 +576,7 @@ fn a_workspace_dragged_onto_its_projects_last_row_goes_last(cx: &mut TestAppCont
     );
 
     assert_eq!(
-        saved(&layout, window)
-            .workspace_order
-            .get(&crate::model::workspaces::testing::project_id(1)),
+        saved(&layout, window).workspace_order.get(&key(1)),
         Some(&vec![workspace_id(2), three, one])
     );
 }

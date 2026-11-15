@@ -204,6 +204,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     pane(SettingsPane::Git),
     pane(SettingsPane::Appearance),
     pane(SettingsPane::Integrations),
+    pane(SettingsPane::Environments),
     pane(SettingsPane::Diagnostics),
     pane(SettingsPane::Shortcuts),
     pane(SettingsPane::Experimental),
