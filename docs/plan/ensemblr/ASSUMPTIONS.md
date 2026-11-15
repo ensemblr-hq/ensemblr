@@ -19,6 +19,18 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-15 · Phase 19 in use across three Machines: remote routing, the Fleet's refresh, ssh on a Mac and the NixOS port
+
+- **Phase:** 19, TSC-408.
+- **Decision:**
+  - `ssh`'s control sockets go in `<run>/ssh` when the longest socket `ssh` makes there fits in `sun_path`, and otherwise in `/tmp/ensemblr-<uid>`. That folder is made 0700, an open one is tightened, and a link or another user's folder is refused, which fails the dial.
+  - Requests about a Workspace, a Session or a Project go to the Environment that holds it, and a Session's answer folds into that Environment's Store. Setup, `config.json`, Linear and GitHub sign-in, Open in, dictation, secrets and the Fleet keep the own Environment.
+  - Three paths still follow only the own Environment: the palette's file search for a remote Workspace, the job queue (a `JobView` carries no Environment) and Ensemblr Control's confirmations.
+  - The daemon pushes `Update::FleetChanged`, with no payload, on the summaries subscription, and the app reads the Fleet again on it and on every new subscription. The protocol is at 32.
+  - `nixosModules.ensemblr` holds only `programs.ensemblr.fleet.openFirewall` and `.port`, 7362 by default (Release's). It opens TCP only.
+- **Why:** each was the smallest fix that let the user work in a Workspace on another Machine. A shorter hash in `<run>/ssh` would still overflow for a long user name. A pushed flag follows the Harnesses' one and needs no polling. The three paths left alone each need an Environment carried through the protocol or a second request merged into one answer, which is a design choice. A Home Manager module can't touch the system firewall, so the port needed a NixOS module of its own.
+- **How to undo:** the socket folder is `ssh_control_dir` in `ensemblr-client`'s `dial/control.rs` (about fifteen minutes). The routing is `client_of_workspace`, `client_of_session`, `client_of_project` and `session_changed` in `ensemblr-app`'s `state/app.rs` and `state/app/fold.rs`, used by about twenty call sites. The push is `Hub::fleet_changed` in `ensemblr-daemon`'s `hub.rs` and a protocol bump. The module is `nix/ensemblr-nixos.nix` and its check.
+
 ### 2026-11-15 · Phase 19's run: review fixes, test budgets and the Environment mark
 
 - **Phase:** 19, TSC-408.

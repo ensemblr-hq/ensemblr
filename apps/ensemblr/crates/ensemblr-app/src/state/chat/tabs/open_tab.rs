@@ -188,7 +188,10 @@ impl TabsModel {
         cx: &mut Context<'_, Self>,
     ) -> Option<Entity<SessionTimeline>> {
         let app = self.app.read(cx);
-        let (client, io) = (app.client()?.clone(), app.io()?.clone());
+        let (client, io) = (
+            app.client_of_workspace(self.workspace)?.clone(),
+            app.io()?.clone(),
+        );
         let tool_calls = app.chat().preferences.tool_calls;
         let known = app.store().sessions.get(&session).cloned();
         Some(cx.new(|cx| SessionTimeline::new(session, known, client, &io, tool_calls, cx)))

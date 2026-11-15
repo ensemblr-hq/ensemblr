@@ -259,7 +259,9 @@ impl DockState {
             return Some(cx.new(|_| TerminalModel::offline(terminal, takes_input, output)));
         }
         let app = self.app.read(cx);
-        let (client, io, window) = (app.client()?.clone(), app.io()?.clone(), self.window?);
+        // The terminal runs where the selected Workspace lives.
+        let client = app.client_of_workspace(app.selected()?)?.clone();
+        let (io, window) = (app.io()?.clone(), self.window?);
         Some(cx.new(|cx| TerminalModel::new(terminal, takes_input, client, io, window, cx)))
     }
 
@@ -368,6 +370,7 @@ pub(crate) fn start(
     let layout = layout.clone();
     request(
         app,
+        Some(workspace),
         window,
         cx,
         move |client| async move { client.start_terminal(workspace, start).await },
@@ -399,6 +402,7 @@ pub(crate) fn stop(
 ) {
     request(
         app,
+        None,
         window,
         cx,
         move |client| async move { client.stop_terminal(terminal, close).await },
@@ -406,11 +410,13 @@ pub(crate) fn stop(
     );
 }
 
-/// Runs `work` on the client on the I/O runtime, then `then` with its
+/// Runs `work` on the client of the Environment that holds `workspace`
+/// (the selected one when `None`) on the I/O runtime, then `then` with its
 /// answer; a refusal is said in `window`, in a toast. Nothing runs while
 /// disconnected.
 pub(crate) fn request<T, F>(
     app: &Entity<AppState>,
+    workspace: Option<WorkspaceId>,
     window: AnyWindowHandle,
     cx: &mut App,
     work: impl FnOnce(Client) -> F,
@@ -420,7 +426,11 @@ pub(crate) fn request<T, F>(
     F: Future<Output = Result<T, ClientError>> + Send + 'static,
 {
     let state = app.read(cx);
-    let (Some(client), Some(io)) = (state.client().cloned(), state.io().cloned()) else {
+    let client = workspace
+        .or_else(|| state.selected())
+        .and_then(|workspace| state.client_of_workspace(workspace))
+        .cloned();
+    let (Some(client), Some(io)) = (client, state.io().cloned()) else {
         return;
     };
     let running = io.run(work(client));

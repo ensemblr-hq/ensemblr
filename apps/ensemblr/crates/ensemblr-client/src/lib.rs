@@ -70,7 +70,7 @@ pub use client::{Archived, Changed, Client};
 pub use control::{ControlEvent, ControlFeed};
 pub use dial::{
     Askpass, Dial, DialError, Dialing, FallbackDial, FleetDial, PipeFailure, Reader, SocketDial,
-    SshDial, SshTarget, TunnelFailure, Writer,
+    SshDial, SshTarget, TunnelFailure, Writer, ssh_control_dir,
 };
 pub use ensemblr_protocol::SavedSummary;
 pub use ensemblr_protocol::pipe::{self, Banner};

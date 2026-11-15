@@ -23,13 +23,13 @@
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use ensemblr_client::{SessionSummary, WorkspacesEvent};
+use ensemblr_client::SessionSummary;
 use ensemblr_core::{SessionId, WorkspaceId};
 use gpui::{Context, Entity, EventEmitter, SharedString, Subscription};
 
 use crate::model::chat::previews::Previews;
 use crate::model::chat::{TabKey, tabs};
-use crate::state::app::{AppState, Feed};
+use crate::state::app::AppState;
 use crate::state::chat::composer::ComposerState;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::state::review::Preview;
@@ -339,7 +339,10 @@ impl TabsModel {
         }
         self.suspended = false;
         let app = self.app.read(cx);
-        let connected = app.client().cloned().zip(app.io().cloned());
+        let connected = app
+            .client_of_workspace(self.workspace)
+            .cloned()
+            .zip(app.io().cloned());
         // A draft tab's timeline follows nothing: it shows its echoes.
         let following = matches!(self.active(), Some(TabKey::Session(_)));
         if let (Some(timeline), Some((client, io)), true) =
@@ -448,7 +451,7 @@ impl TabsModel {
         T: Send + 'static,
     {
         let app = self.app.read(cx);
-        let (client, io) = (app.client()?.clone(), app.io()?);
+        let (client, io) = (app.client_of_workspace(self.workspace)?.clone(), app.io()?);
         let running = io.run(work(client));
         Some(async move {
             running
@@ -481,10 +484,7 @@ impl TabsModel {
     /// it.
     fn changed(&self, summary: SessionSummary, cx: &mut Context<'_, Self>) {
         self.app.update(cx, |app, cx| {
-            app.receive(
-                Feed::Event(WorkspacesEvent::SessionsChanged(vec![summary])),
-                cx,
-            );
+            app.session_changed(summary, cx);
         });
     }
 }

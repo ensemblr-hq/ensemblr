@@ -118,6 +118,16 @@ impl RepoSettings {
         }
     }
 
+    /// The client of the Environment that holds the Project's clone, the
+    /// one Settings edits; the own before a Project is picked.
+    fn client(&self, app: &AppState) -> Option<Client> {
+        match self.project {
+            Some(project) => app.client_of_project(project),
+            None => app.client(),
+        }
+        .cloned()
+    }
+
     /// The Project.
     pub(crate) const fn project(&self) -> Option<ProjectId> {
         self.project
@@ -185,7 +195,7 @@ impl RepoSettings {
             return;
         };
         let app = self.app.read(cx);
-        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+        let (Some(client), Some(io)) = (self.client(app), app.io().cloned()) else {
             return;
         };
         let listed = io.run(async move { client.list_branches(project).await });
@@ -302,7 +312,7 @@ impl RepoSettings {
         F: Future<Output = Result<T, ClientError>> + Send + 'static,
     {
         let app = self.app.read(cx);
-        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+        let (Some(client), Some(io)) = (self.client(app), app.io().cloned()) else {
             return;
         };
         let running = io.run(work(client));

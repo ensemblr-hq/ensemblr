@@ -307,6 +307,7 @@ fn install(shared: &Shared, next: &FleetList, me: MachineKey) -> Result<(), Fail
     }
     store::write_list(&shared.state, next).map_err(|error| store_failed(&error))?;
     *lock(&fleet.list) = next.clone();
+    shared.live.hub.fleet_changed();
     accept::kick(fleet, |peer| !ensemblr_fleet::admits(next, peer));
     // Those in the list before and after: one removed by this change is told
     // too, and a later entry's reach wins over an earlier.
@@ -343,5 +344,6 @@ pub(super) async fn leave(shared: &Arc<Shared>) {
         }
     }
     *lock(&fleet.list) = FleetList::default();
+    shared.live.hub.fleet_changed();
     tracing::info!("left the Fleet");
 }

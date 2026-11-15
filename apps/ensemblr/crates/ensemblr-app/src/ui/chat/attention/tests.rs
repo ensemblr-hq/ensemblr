@@ -48,6 +48,41 @@ fn the_approval_card_answers_one_request_at_a_time(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn an_approval_on_a_remote_session_is_answered_through_the_environment_that_holds_it(
+    cx: &mut TestAppContext,
+) {
+    use crate::state::app::tests::{remote, remote_session};
+
+    let remote = remote(cx);
+    cx.update(gpui_component::init);
+    let (rows, detail) = fixtures::approvals();
+    let timeline =
+        cx.new(|_| SessionTimeline::with_rows(remote_session(), rows, Vec::new(), Some(detail)));
+    let app = remote.app.clone();
+    let (card, window) = cx.add_window_view(|_, cx| AttentionCard::new(app, timeline, cx));
+    window.run_until_parked();
+
+    window.update(|_, cx| {
+        card.update(cx, |card, cx| {
+            approval::press(card, ApprovalAnswer::Allow, cx);
+        });
+    });
+    let started = std::time::Instant::now();
+    while remote.other.requests("answer_approval").is_empty() {
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "the answer never reached the Environment that holds the Session"
+        );
+        window.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(
+        remote.own.requests("answer_approval").is_empty(),
+        "the own daemon knows no Session of another Environment"
+    );
+}
+
+#[gpui::test]
 fn an_answer_with_no_daemon_says_not_sent_and_leaves_the_card_open(cx: &mut TestAppContext) {
     let (card, window) = card(fixtures::approvals(), cx);
     window.update(|_, cx| {

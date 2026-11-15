@@ -111,6 +111,9 @@ pub enum Update {
         /// Every Harness, as it is now.
         harnesses: Vec<HarnessInfo>,
     },
+    /// The Fleet's list changed, by a change here or by gossip from another
+    /// member. Summaries subscriptions get it; ask `fleet_view` again.
+    FleetChanged,
     /// Sessions were opened or changed. Summaries subscriptions get it:
     /// each Session's latest summary, once per frame at most, and a change
     /// of nothing but its last line or context at most four times a

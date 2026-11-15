@@ -36,6 +36,7 @@ pub(crate) fn set(
     };
     super::modes::request(
         &app,
+        Some(session),
         window,
         cx,
         move |client| async move { client.set_session_connector(session, server, setting).await },

@@ -14,7 +14,7 @@
 //! Here too: Stop and the failure rows' recoveries; the queue's strip is
 //! `queue`'s, the model and thinking picker `model_pick`'s.
 
-use ensemblr_client::{ClientError, NewSession, SessionSummary, StartTerminal, WorkspacesEvent};
+use ensemblr_client::{ClientError, NewSession, SessionSummary, StartTerminal};
 use ensemblr_core::SessionId;
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, PromptId};
@@ -26,7 +26,7 @@ use crate::model::chat::composer::shell;
 use crate::model::chat::echo::{EchoState, new_prompt_id};
 use crate::model::chat::failure::Recovery;
 use crate::model::chat::{ChatTabs, TabKey};
-use crate::state::app::{AppState, Feed};
+use crate::state::app::AppState;
 use crate::strings::chat::composer as words;
 use crate::strings::failures;
 
@@ -418,7 +418,7 @@ impl ComposerState {
         T: Send + 'static,
     {
         let app = self.app.read(cx);
-        let (client, io) = (app.client()?.clone(), app.io()?);
+        let (client, io) = (app.client_of_workspace(self.workspace)?.clone(), app.io()?);
         let running = io.run(work(client));
         Some(async move { running.await.unwrap_or(Err(ClientError::Disconnected)) })
     }
@@ -435,10 +435,7 @@ fn opened(
 ) {
     // The id the daemon gave, should it not be the one asked for.
     app.chat_mut().opening(workspace, draft, summary.id);
-    app.receive(
-        Feed::Event(WorkspacesEvent::SessionsChanged(vec![summary])),
-        cx,
-    );
+    app.session_changed(summary, cx);
 }
 
 /// `message`, sent from `tab` as `prompt_id`, as its echo in `state`:

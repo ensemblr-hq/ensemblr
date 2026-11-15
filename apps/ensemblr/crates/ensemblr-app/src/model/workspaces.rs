@@ -228,7 +228,8 @@ impl Store {
                     Changed::Other
                 }
             }
-            WorkspacesEvent::Disconnected => Changed::Nothing,
+            // The app asks for the Fleet itself; the Store holds none of it.
+            WorkspacesEvent::FleetChanged | WorkspacesEvent::Disconnected => Changed::Nothing,
             WorkspacesEvent::Resubscribed {
                 projects,
                 workspaces,

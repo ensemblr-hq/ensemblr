@@ -5,9 +5,7 @@
 
 use std::collections::HashMap;
 
-use ensemblr_client::{
-    Client, ClientError, FeedEvent, JobView, PlanAnswer, SessionSummary, WorkspacesEvent,
-};
+use ensemblr_client::{Client, ClientError, FeedEvent, JobView, PlanAnswer, SessionSummary};
 use ensemblr_core::modes::{ModeChange, SessionModes, apply_mode_change};
 use ensemblr_core::queue::JobId;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
@@ -20,7 +18,7 @@ use gpui::{
 use crate::model::agent::modes::ComposerModes;
 use crate::model::chat::TabKey;
 use crate::model::chat::timeline::Row;
-use crate::state::app::{AppState, Feed};
+use crate::state::app::AppState;
 use crate::state::chat::composer::{ComposerEvent, ComposerState};
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::failures;
@@ -147,6 +145,7 @@ pub(crate) fn toggle(
     let target = app.clone();
     request(
         app,
+        Some(session),
         window,
         cx,
         move |client| async move { client.set_session_modes(session, change).await },
@@ -155,10 +154,7 @@ pub(crate) fn toggle(
                 let summary = app.store().sessions.get(&session).cloned();
                 if let Some(summary) = summary {
                     let summary = SessionSummary { modes, ..summary };
-                    app.receive(
-                        Feed::Event(WorkspacesEvent::SessionsChanged(vec![summary])),
-                        cx,
-                    );
+                    app.session_changed(summary, cx);
                 }
             });
         },
@@ -194,16 +190,14 @@ pub(crate) fn answer(
     let target = app.clone();
     request_settled(
         app,
+        Some(session),
         window,
         cx,
         move |client| async move { client.answer_plan(session, answer).await },
         move |opened, cx| {
             if let Some(summary) = opened {
                 target.update(cx, |app, cx| {
-                    app.receive(
-                        Feed::Event(WorkspacesEvent::SessionsChanged(vec![summary])),
-                        cx,
-                    );
+                    app.session_changed(summary, cx);
                 });
             }
             if let Some(composer) = composer.filter(|_| carried) {
@@ -260,6 +254,7 @@ pub(crate) fn cancel_job(
 ) {
     request(
         app,
+        None,
         window,
         cx,
         move |client| async move { client.cancel_job(job).await },
@@ -276,6 +271,7 @@ pub(crate) fn start_job_now(
 ) {
     request(
         app,
+        None,
         window,
         cx,
         move |client| async move { client.start_job_now(job).await },
@@ -283,10 +279,12 @@ pub(crate) fn start_job_now(
     );
 }
 
-/// Runs `work` through `app`'s client on its runtime, then `done` with the
-/// answer; a refusal or a lost daemon is said in `window`.
+/// Runs `work` through the client of the Environment that holds
+/// `session`'s Workspace (the own for `None`) on `app`'s runtime, then
+/// `done` with the answer; a refusal or a lost daemon is said in `window`.
 pub(crate) fn request<T, W, F>(
     app: &Entity<AppState>,
+    session: Option<SessionId>,
     window: AnyWindowHandle,
     cx: &mut App,
     work: W,
@@ -296,12 +294,13 @@ pub(crate) fn request<T, W, F>(
     F: Future<Output = Result<T, ClientError>> + Send + 'static,
     T: Send + 'static,
 {
-    request_settled(app, window, cx, work, done, |_| {});
+    request_settled(app, session, window, cx, work, done, |_| {});
 }
 
 /// [`request`], then `settled` however it ended.
 fn request_settled<T, W, F>(
     app: &Entity<AppState>,
+    session: Option<SessionId>,
     window: AnyWindowHandle,
     cx: &mut App,
     work: W,
@@ -314,7 +313,8 @@ fn request_settled<T, W, F>(
 {
     let running = {
         let app = app.read(cx);
-        let (Some(client), Some(io)) = (app.client(), app.io()) else {
+        let client = session.map_or_else(|| app.client(), |at| app.client_of_session(at));
+        let (Some(client), Some(io)) = (client, app.io()) else {
             failed(window, failures::of(&ClientError::Disconnected), cx);
             settled(cx);
             return;

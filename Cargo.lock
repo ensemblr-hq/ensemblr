@@ -2483,6 +2483,7 @@ dependencies = [
  "ensemblr-desktop",
  "ensemblr-protocol",
  "objc2-foundation 0.3.2",
+ "rustix",
  "serde",
  "sha2 0.10.9",
  "tempfile",

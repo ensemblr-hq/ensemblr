@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use ensemblr_client::{
     Askpass, Client, ClientError, DaemonStatus, Dial, DialError, FallbackDial, FleetDial, Older,
-    SshDial, SshTarget,
+    SshDial, SshTarget, ssh_control_dir,
 };
 use ensemblr_core::EnvironmentId;
 use ensemblr_runtime::Io;
@@ -598,11 +598,13 @@ pub(in crate::state) fn saved_of(conn: &super::EnvironmentConn) -> Option<SavedE
     })
 }
 
-/// `ssh`'s control sockets: `<run>/ssh`, beside the daemon's socket.
+/// `ssh`'s control sockets: `<run>/ssh`, beside the daemon's socket, or a
+/// shorter private folder where that is too deep for a socket's path.
 fn control_dir(socket: &Path) -> PathBuf {
-    socket
+    let preferred = socket
         .parent()
-        .map_or_else(|| PathBuf::from("ssh"), |run| run.join("ssh"))
+        .map_or_else(|| PathBuf::from("ssh"), |run| run.join("ssh"));
+    ssh_control_dir(&preferred)
 }
 
 #[cfg(test)]

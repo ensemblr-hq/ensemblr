@@ -261,7 +261,10 @@ impl ComposerState {
             .and_then(|timeline| timeline.read(cx).detail())
             .is_some_and(|detail| !detail.commands.is_empty());
         let app = self.app.read(cx);
-        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+        let (Some(client), Some(io)) = (
+            app.client_of_workspace(self.workspace).cloned(),
+            app.io().cloned(),
+        ) else {
             return;
         };
         if listed {
@@ -323,7 +326,10 @@ impl ComposerState {
         self.searches += 1;
         let generation = self.searches;
         let app = self.app.read(cx);
-        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+        let (Some(client), Some(io)) = (
+            app.client_of_workspace(self.workspace).cloned(),
+            app.io().cloned(),
+        ) else {
             self.search = None;
             return false;
         };

@@ -176,6 +176,8 @@
       # `services.concierge-server`; nix/nixos-module.nix has the options.
       nixosModules.default = import ./nix/nixos-module.nix self;
       nixosModules.concierge-server = self.nixosModules.default;
+      # `programs.ensemblr.fleet`: opens the Fleet's port for a NixOS Machine.
+      nixosModules.ensemblr = import ./nix/ensemblr-nixos.nix self;
 
       checks = forAllSystems (
         pkgs:
@@ -192,6 +194,9 @@
           nixos-module = pkgs.callPackage ./nix/nixos-module-check.nix {
             module = self.nixosModules.default;
             package = self.packages.${pkgs.stdenv.hostPlatform.system}.concierge-server;
+          };
+          ensemblr-nixos-module = pkgs.callPackage ./nix/ensemblr-nixos-check.nix {
+            module = self.nixosModules.ensemblr;
           };
           # A NixOS VM that runs the module and signs up over SMTP. It builds
           # the server and boots a VM, so `just check` doesn't run it; build

@@ -51,6 +51,13 @@ cover the remaining service settings. A Home Manager switch leaves a running
 daemon and app on their current binaries. The new store path takes effect when
 each process next starts.
 
+On NixOS, the other Machines in a Fleet reach this one only once its firewall
+lets the Fleet's port through, and a Home Manager module can't open it. Add
+`ensemblr.nixosModules.ensemblr` to the system configuration and set
+`programs.ensemblr.fleet.openFirewall = true;`. That opens TCP 7362, the
+Release channel's port. Set `programs.ensemblr.fleet.port` as well when the
+Environment's Fleet settings move it.
+
 Ensemblr 0.2 has package priority 5 and this package has priority 6. If both
 are present during cutover, the old profile command still wins. Run the new
 CLI by flake reference until cutover is complete:
