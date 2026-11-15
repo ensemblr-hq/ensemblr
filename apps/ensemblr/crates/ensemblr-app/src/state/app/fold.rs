@@ -60,6 +60,7 @@ impl AppState {
         }
         if connected {
             self.finish_pending_moves(cx);
+            self.compare_on_connect(slot, cx);
         }
         cx.notify();
     }
@@ -80,6 +81,7 @@ impl AppState {
         if connected {
             self.follow_integrations(cx);
             self.finish_pending_moves(cx);
+            self.refresh_fleet(cx);
         }
         if let Some(selected) = self.selected()
             && self.environments.own.connection == Connection::Ready

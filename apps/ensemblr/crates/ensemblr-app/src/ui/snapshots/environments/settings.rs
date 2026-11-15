@@ -48,12 +48,12 @@ pub(super) fn scenes() -> Vec<Scene> {
 }
 
 /// A fixed id.
-pub(super) fn env(n: u128) -> EnvironmentId {
+pub(in crate::ui::snapshots) fn env(n: u128) -> EnvironmentId {
     EnvironmentId::from_uuid(uuid::Uuid::from_u128(n))
 }
 
 /// What a daemon says about itself.
-pub(super) fn status(
+pub(in crate::ui::snapshots) fn status(
     id: EnvironmentId,
     machine: &str,
     version: &str,
@@ -135,7 +135,7 @@ pub(super) fn state() -> AppState {
 }
 
 /// The Main window on Settings at `pane`, over `app`.
-pub(super) fn on_pane(
+pub(in crate::ui::snapshots) fn on_pane(
     app: AppState,
     pane: Pane,
     chrome: Chrome,

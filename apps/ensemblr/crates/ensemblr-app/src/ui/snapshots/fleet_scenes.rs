@@ -1,0 +1,223 @@
+//! D6's scenes: the Fleet section (not joined, with members, listening on
+//! chosen addresses with a problem), the Remove confirmation, and an
+//! Environment's card with "Add to My Fleet" and with "Not in this Fleet any
+//! more" (phase 19, part D6 §7.4).
+
+use std::collections::BTreeMap;
+use std::net::{IpAddr, SocketAddr};
+
+use ensemblr_client::{
+    ClientError, DialError, FleetList, FleetMember, FleetView, Listen, ListenSetting, SshTarget,
+    TunnelFailure,
+};
+use ensemblr_core::fleet::MachineKey;
+use ensemblr_ui::snapshots::SIZES;
+use ensemblr_ui::title_bar::Chrome;
+use gpui::{AnyView, App, Window};
+
+use super::environments::settings::{env, on_pane, status};
+use super::{Chromes, Scene};
+use crate::model::Connection;
+use crate::model::environment::Reach;
+use crate::model::fleet::Pick;
+use crate::model::settings::Pane;
+use crate::state::app::AppState;
+use crate::state::environments::EnvironmentConn;
+use crate::state::environments::add::Failure;
+use crate::ui::fleet::remove;
+use crate::ui::snapshots::fixtures::crowded;
+
+pub(super) fn scenes() -> Vec<Scene> {
+    let scene = |name, build| Scene {
+        name,
+        sizes: &SIZES,
+        chromes: Chromes::Both,
+        build,
+    };
+    vec![
+        scene("fleet-not-joined", not_joined),
+        scene("fleet-members", members),
+        scene("fleet-listen-chosen", listen_chosen),
+        scene("fleet-remove-confirm", remove_confirm),
+        scene("environment-row-add-to-fleet", add_to_fleet),
+        scene("environment-row-not-admitted", not_admitted),
+    ]
+}
+
+fn key(n: u8) -> MachineKey {
+    MachineKey([n; 32])
+}
+
+fn ip(text: &str) -> IpAddr {
+    text.parse()
+        .unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED))
+}
+
+fn member(n: u8, name: &str, added_by: u8, addresses: &[&str], hostnames: &[&str]) -> FleetMember {
+    FleetMember {
+        key: key(n),
+        environment: env(u128::from(n)),
+        name: name.to_owned(),
+        added_by: key(added_by),
+        revision: 1,
+        addresses: addresses.iter().map(|text| ip(text)).collect(),
+        hostnames: hostnames.iter().map(|text| (*text).to_owned()).collect(),
+        port: 7733,
+    }
+}
+
+/// The Fleet this Machine, `ci-mac`, is in: the studio, which it added, and
+/// a build box the studio added.
+fn view(joined: bool, setting: ListenSetting, problem: Option<&str>) -> FleetView {
+    let mine = member(
+        1,
+        "ci-mac",
+        1,
+        &["192.168.1.10", "fd00::10"],
+        &["ci-mac.tailnet.ts.net"],
+    );
+    let all = [
+        mine.clone(),
+        member(2, "studio", 1, &["192.168.1.20"], &[]),
+        member(3, "build-box", 2, &["203.0.113.7"], &["build.example.com"]),
+    ];
+    let listening = match &setting.mode {
+        Listen::Off => Vec::new(),
+        Listen::All => vec![SocketAddr::new(ip("::"), 7733)],
+        Listen::Addresses(addresses) => addresses
+            .iter()
+            .map(|address| SocketAddr::new(*address, 7733))
+            .collect(),
+    };
+    FleetView {
+        me: joined.then_some(mine),
+        list: FleetList {
+            members: if joined {
+                all.into_iter().map(|m| (m.key, m)).collect()
+            } else {
+                BTreeMap::new()
+            },
+            removed: BTreeMap::new(),
+        },
+        listening: if joined { listening } else { Vec::new() },
+        setting,
+        listen_problem: problem.map(str::to_owned),
+    }
+}
+
+fn ssh(host: &str) -> SshTarget {
+    SshTarget {
+        host: host.to_owned(),
+        user: Some("you".to_owned()),
+        port: None,
+        identity: None,
+    }
+}
+
+fn fleet_entry(n: u8, name: &str, connection: Connection, with_ssh: bool) -> EnvironmentConn {
+    let ssh = with_ssh.then(|| (ssh(&format!("{name}.local")), None));
+    let mut conn = EnvironmentConn::saved(
+        env(u128::from(n)),
+        name.to_owned(),
+        Reach::Fleet {
+            member: Box::new(member(n, name, 1, &["192.168.1.20"], &[])),
+            ssh,
+        },
+    );
+    conn.connection = connection;
+    conn
+}
+
+fn own() -> ensemblr_client::DaemonStatus {
+    status(env(1), "ci-mac", "0.3.0", &["192.168.1.10", "fd00::10"])
+}
+
+/// This Machine alone: nothing else to scroll past.
+fn alone(fleet: FleetView) -> AppState {
+    crowded()
+        .with_environments(Some(own()), Vec::new())
+        .with_fleet(fleet)
+}
+
+/// This Machine in the Fleet with the studio answering and the build box not.
+fn with_members(fleet: FleetView) -> AppState {
+    let mut studio = fleet_entry(2, "studio", Connection::Ready, true);
+    studio.status = Some(status(env(2), "studio", "0.3.0", &["192.168.1.20"]));
+    let build = fleet_entry(3, "build-box", Connection::Unreachable, false);
+    crowded()
+        .with_environments(Some(own()), vec![studio, build])
+        .with_fleet(fleet)
+}
+
+fn all_interfaces() -> ListenSetting {
+    ListenSetting::default()
+}
+
+fn not_joined(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = alone(view(false, all_interfaces(), None));
+    on_pane(app, Pane::Environments, chrome, window, cx).0
+}
+
+fn members(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = with_members(view(true, all_interfaces(), None));
+    on_pane(app, Pane::Environments, chrome, window, cx).0
+}
+
+fn listen_chosen(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let setting = ListenSetting {
+        mode: Listen::Addresses(vec![ip("192.168.1.10")]),
+        port: Some(7800),
+    };
+    let problem = "Couldn't listen on 192.168.1.10:7800: Address already in use.";
+    let app = alone(view(true, setting, Some(problem)));
+    on_pane(app, Pane::Environments, chrome, window, cx).0
+}
+
+fn remove_confirm(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = with_members(view(true, all_interfaces(), None));
+    let (view, app) = on_pane(app, Pane::Environments, chrome, window, cx);
+    window.defer(cx, move |window, cx| {
+        remove::confirm(
+            &app,
+            key(2),
+            "studio",
+            &["build-box".to_owned()],
+            window,
+            cx,
+        );
+    });
+    view
+}
+
+fn add_to_fleet(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut studio = EnvironmentConn::saved(
+        env(2),
+        "studio".to_owned(),
+        Reach::Ssh(ssh("studio.local"), None),
+    );
+    studio.connection = Connection::Ready;
+    studio.status = Some(status(env(2), "studio", "0.3.0", &["192.168.1.20"]));
+    let app = crowded()
+        .with_environments(Some(own()), vec![studio])
+        .with_fleet(view(false, all_interfaces(), None));
+    let (view, state) = on_pane(app, Pane::Environments, chrome, window, cx);
+    state.update(cx, |app, cx| {
+        app.pick_in_fleet(Pick::Environment(env(2)), cx);
+    });
+    view
+}
+
+fn not_admitted(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut build = fleet_entry(3, "build-box", Connection::Unreachable, false);
+    build.failure = Some(Failure::of(
+        "build-box",
+        &ClientError::Unroutable(DialError::Fleet {
+            target: "fleet://build-box".to_owned(),
+            failure: TunnelFailure::NotAdmitted,
+        }),
+    ));
+    let app = crowded()
+        .with_environments(Some(own()), vec![build])
+        .with_fleet(view(true, all_interfaces(), None));
+    on_pane(app, Pane::Environments, chrome, window, cx).0
+}

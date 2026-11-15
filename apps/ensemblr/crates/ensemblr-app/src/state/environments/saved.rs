@@ -54,17 +54,17 @@ mod tests {
     use super::*;
 
     fn entry(n: u128, host: &str) -> SavedEnvironment {
-        SavedEnvironment {
-            id: EnvironmentId::from_uuid(uuid::Uuid::from_u128(n)),
-            name: format!("box {n}"),
-            ssh: SshTarget {
+        SavedEnvironment::over_ssh(
+            EnvironmentId::from_uuid(uuid::Uuid::from_u128(n)),
+            format!("box {n}"),
+            SshTarget {
                 host: host.to_owned(),
                 user: Some("me".to_owned()),
                 port: None,
                 identity: None,
             },
-            command: None,
-        }
+            None,
+        )
     }
 
     #[test]

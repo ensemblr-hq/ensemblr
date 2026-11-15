@@ -17,6 +17,7 @@ pub(crate) mod cutover;
 pub(crate) mod dictation;
 pub(crate) mod environments;
 pub(crate) mod failures;
+pub(crate) mod fleet;
 pub(crate) mod folders;
 pub(crate) mod integrations;
 pub(crate) mod moving;

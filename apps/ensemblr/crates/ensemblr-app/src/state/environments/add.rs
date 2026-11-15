@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_client::{
-    Askpass, Client, ClientError, DaemonStatus, Dial, DialError, Older, SshDial, SshTarget,
+    Askpass, Client, ClientError, DaemonStatus, Dial, DialError, FallbackDial, FleetDial, Older,
+    SshDial, SshTarget,
 };
 use ensemblr_core::EnvironmentId;
 use ensemblr_runtime::Io;
@@ -17,6 +18,7 @@ use super::Slot;
 use super::askpass::{Broker, Context as AskContext};
 use crate::model::Connection;
 use crate::model::environment::{Reach, SavedEnvironment};
+use crate::model::fleet::{DialOrder, dial_order};
 use crate::state::app::AppState;
 use crate::strings::environments as words;
 
@@ -72,15 +74,14 @@ pub(crate) struct Draft {
 impl AddForm {
     /// A form showing `saved`, for Edit.
     pub(crate) fn of(saved: &SavedEnvironment) -> Self {
+        let Some(ssh) = &saved.ssh else {
+            return Self::default();
+        };
         Self {
-            host: saved.ssh.host.clone(),
-            user: saved.ssh.user.clone().unwrap_or_default(),
-            port: saved
-                .ssh
-                .port
-                .map(|port| port.to_string())
-                .unwrap_or_default(),
-            key: saved.ssh.identity.clone(),
+            host: ssh.host.clone(),
+            user: ssh.user.clone().unwrap_or_default(),
+            port: ssh.port.map(|port| port.to_string()).unwrap_or_default(),
+            key: ssh.identity.clone(),
             command: saved.command.clone().unwrap_or_default(),
         }
     }
@@ -325,17 +326,7 @@ impl AppState {
         self.environments
             .others
             .iter()
-            .filter_map(|conn| {
-                let Reach::Ssh(ssh, command) = &conn.reach else {
-                    return None;
-                };
-                Some(SavedEnvironment {
-                    id: conn.id?,
-                    name: conn.name.clone().unwrap_or_default(),
-                    ssh: ssh.clone(),
-                    command: command.clone(),
-                })
-            })
+            .filter_map(saved_of)
             .collect()
     }
 
@@ -344,7 +335,7 @@ impl AppState {
         self.places.as_ref().map(super::saved::file)
     }
 
-    fn persist_environments(&self) {
+    pub(in crate::state) fn persist_environments(&self) {
         let (Some(file), list) = (self.saved_file(), self.saved_environments()) else {
             return;
         };
@@ -354,20 +345,43 @@ impl AppState {
     }
 
     /// The dial of `saved`, asking through the app's askpass.
-    fn dial_of(&self, saved: &SavedEnvironment) -> Option<Arc<dyn Dial>> {
+    pub(in crate::state) fn dial_of(&self, saved: &SavedEnvironment) -> Option<Arc<dyn Dial>> {
         let ssh = self.ssh_places()?;
-        let askpass = Broker::global(&ssh.folder).and_then(|broker| {
-            broker.issue(AskContext {
-                label: saved.name.clone(),
-                env: Some(saved.id),
-            })
+        let tunnel = self.places.as_ref()?.fleet_tunnel_socket();
+        let by_ssh = saved.ssh.clone().map(|target| {
+            let askpass = Broker::global(&ssh.folder).and_then(|broker| {
+                broker.issue(AskContext {
+                    label: saved.name.clone(),
+                    env: Some(saved.id),
+                })
+            });
+            Arc::new(dial_for(
+                target,
+                saved.command.clone(),
+                ssh.control_dir.clone(),
+                askpass,
+            )) as Arc<dyn Dial>
         });
-        Some(Arc::new(dial_for(
-            saved.ssh.clone(),
-            saved.command.clone(),
-            ssh.control_dir,
-            askpass,
-        )))
+        // The Fleet first, since it needs no login (ADR 0195); only once
+        // this Machine has a key to dial with.
+        let by_fleet = saved
+            .fleet
+            .clone()
+            .map(|member| Arc::new(FleetDial { tunnel, member }) as Arc<dyn Dial>);
+        let order = dial_order(
+            saved.fleet.is_some(),
+            self.fleet.joined(),
+            saved.ssh.is_some(),
+        );
+        match (order, by_fleet) {
+            (DialOrder::FleetThenSsh, Some(first)) => Some(Arc::new(FallbackDial {
+                first,
+                then: by_ssh,
+            })),
+            (DialOrder::Fleet, fleet) => fleet,
+            (DialOrder::Ssh, _) => by_ssh,
+            (DialOrder::FleetThenSsh | DialOrder::Nothing, _) => None,
+        }
     }
 
     /// Adds `saved`, connects to it and keeps the list. An entry for an
@@ -402,6 +416,9 @@ impl AppState {
     ) -> super::EnvironmentConn {
         let mut conn = super::EnvironmentConn::saved(saved.id, saved.name.clone(), saved.reach());
         conn.dial = self.dial_of(saved);
+        if conn.dial.is_none() && saved.ssh.is_none() {
+            conn.connection = Connection::Unreachable;
+        }
         conn
     }
 
@@ -529,9 +546,10 @@ impl AppState {
             return Remote::Own;
         };
         match self.environments.get(env) {
-            Some(conn) => match &conn.reach {
-                Reach::Ssh(target, _) => Remote::Ssh(target.clone()),
-                Reach::Own => Remote::Own,
+            Some(conn) => match (&conn.reach, conn.reach.ssh_target()) {
+                (Reach::Own, _) => Remote::Own,
+                (_, Some(target)) => Remote::Ssh(target.clone()),
+                (_, None) => Remote::NoSsh,
             },
             None => Remote::NoSsh,
         }
@@ -556,6 +574,27 @@ impl AppState {
             .all()
             .any(|(_, conn)| conn.connection != Connection::Ready)
     }
+}
+
+/// The entry `conn` is in `environments.json`; the own Environment has none.
+pub(in crate::state) fn saved_of(conn: &super::EnvironmentConn) -> Option<SavedEnvironment> {
+    let (ssh, command, fleet) = match &conn.reach {
+        Reach::Own => return None,
+        Reach::Ssh(ssh, command) => (Some(ssh.clone()), command.clone(), None),
+        Reach::Fleet { member, ssh } => (
+            ssh.as_ref().map(|(target, _)| target.clone()),
+            ssh.as_ref().and_then(|(_, command)| command.clone()),
+            Some((**member).clone()),
+        ),
+        Reach::Removed => (None, None, None),
+    };
+    Some(SavedEnvironment {
+        id: conn.id?,
+        name: conn.name.clone().unwrap_or_default(),
+        ssh,
+        command,
+        fleet,
+    })
 }
 
 /// `ssh`'s control sockets: `<run>/ssh`, beside the daemon's socket.
@@ -620,12 +659,12 @@ mod tests {
         let mut full = form("h");
         full.user = "me".to_owned();
         full.port = "22".to_owned();
-        let saved = SavedEnvironment {
-            id: EnvironmentId::from_uuid(uuid::Uuid::from_u128(4)),
-            name: "h".to_owned(),
-            ssh: full.draft().expect("a draft").target,
-            command: None,
-        };
+        let saved = SavedEnvironment::over_ssh(
+            EnvironmentId::from_uuid(uuid::Uuid::from_u128(4)),
+            "h".to_owned(),
+            full.draft().expect("a draft").target,
+            None,
+        );
         assert_eq!(AddForm::of(&saved), full);
     }
 

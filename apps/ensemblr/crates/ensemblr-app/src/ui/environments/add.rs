@@ -154,11 +154,19 @@ impl AddView {
         else {
             return;
         };
+        // Editing keeps the Fleet entry the Environment already had.
+        let fleet = self
+            .editing
+            .as_ref()
+            .and_then(|(_, entry)| entry.fleet.clone());
         let saved = SavedEnvironment {
-            id: found.id,
-            name: found.machine.clone(),
-            ssh: draft.target,
-            command: draft.command,
+            fleet,
+            ..SavedEnvironment::over_ssh(
+                found.id,
+                found.machine.clone(),
+                draft.target,
+                draft.command,
+            )
         };
         let editing = self.editing.as_ref().map(|(index, _)| *index);
         self.app.update(cx, |app, cx| match editing {

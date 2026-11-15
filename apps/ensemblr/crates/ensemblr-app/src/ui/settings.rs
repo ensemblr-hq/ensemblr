@@ -26,6 +26,7 @@ mod dictation;
 mod environment;
 mod environments;
 mod experimental;
+mod fleet;
 mod general;
 mod git;
 pub(crate) mod harnesses;

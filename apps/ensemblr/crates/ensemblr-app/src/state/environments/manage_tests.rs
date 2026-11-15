@@ -20,23 +20,27 @@ fn env(n: u128) -> EnvironmentId {
 }
 
 fn saved(n: u128, host: &str) -> SavedEnvironment {
-    SavedEnvironment {
-        id: env(n),
-        name: format!("box {n}"),
-        ssh: SshTarget {
+    SavedEnvironment::over_ssh(
+        env(n),
+        format!("box {n}"),
+        SshTarget {
             host: host.to_owned(),
             user: Some("me".to_owned()),
             port: None,
             identity: None,
         },
-        command: None,
-    }
+        None,
+    )
+}
+
+fn ssh_of(host: &str) -> SshTarget {
+    saved(2, host).ssh.expect("an ssh login")
 }
 
 fn names(app: &AppState) -> Vec<String> {
     app.saved_environments()
         .into_iter()
-        .map(|saved| saved.ssh.host)
+        .filter_map(|saved| saved.ssh.map(|ssh| ssh.host))
         .collect()
 }
 
@@ -99,7 +103,7 @@ fn a_workspace_is_here_or_on_a_computer_with_ssh_details(cx: &mut TestAppContext
         let mut remote = EnvironmentConn::saved(
             env(2),
             "studio".to_owned(),
-            Reach::Ssh(saved(2, "studio.local").ssh, None),
+            Reach::Ssh(ssh_of("studio.local"), None),
         );
         remote.connection = Connection::Ready;
         let mut state = AppState::offline().with_environments(None, vec![remote]);
@@ -113,7 +117,7 @@ fn a_workspace_is_here_or_on_a_computer_with_ssh_details(cx: &mut TestAppContext
     app.read_with(cx, |app, _| {
         assert_eq!(
             app.remote_of(workspace_id(50)),
-            Remote::Ssh(saved(2, "studio.local").ssh)
+            Remote::Ssh(ssh_of("studio.local"))
         );
         assert_eq!(app.remote_of(workspace_id(51)), Remote::Own);
     });

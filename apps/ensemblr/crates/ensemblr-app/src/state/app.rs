@@ -114,6 +114,9 @@ pub(crate) struct AppState {
     /// (phase 19). The window-wide reads (`client`, `connection`, `store`)
     /// are the own Environment's.
     pub(super) environments: Environments,
+    /// The own Environment's Fleet, and what the user waits on (phase 19,
+    /// part D6).
+    pub(super) fleet: crate::model::fleet::FleetModel,
     /// Every Ready Environment's summaries in one [`Store`], while more than
     /// one is Ready: what the sidebar, the Board and everything that looks a
     /// Workspace up read (phase 19). Ids are UUID v7, so nothing clashes.

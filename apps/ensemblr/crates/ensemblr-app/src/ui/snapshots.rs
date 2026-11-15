@@ -13,6 +13,7 @@ mod cutover;
 mod dictation;
 mod environments;
 pub(crate) mod fixtures;
+mod fleet_scenes;
 mod integrations_linear;
 mod integrations_secrets;
 mod integrations_trackers;
@@ -109,6 +110,7 @@ fn scenes() -> Vec<Scene> {
         states_sheet::scenes(),
         environments::scenes(),
         move_scenes::scenes(),
+        fleet_scenes::scenes(),
     ]
     .into_iter()
     .flatten()

@@ -22,6 +22,7 @@ pub(crate) mod dock;
 pub(crate) mod environments;
 #[cfg(test)]
 pub(crate) mod fake_daemon;
+pub(crate) mod fleet;
 pub(crate) mod folders;
 pub(crate) mod layout;
 pub(crate) mod linear;

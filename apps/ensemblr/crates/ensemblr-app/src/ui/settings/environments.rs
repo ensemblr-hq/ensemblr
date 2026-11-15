@@ -12,25 +12,30 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, Entity, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
-    px,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
+};
 
+use super::fleet::FleetSection;
 use super::pane::PaneContext;
+use crate::model::fleet::{Busy, Pick};
 use crate::state::app::AppState;
 use crate::state::environments::Slot;
 use crate::state::environments::list::{Row, RowState};
 use crate::strings::environments as words;
+use crate::strings::fleet as fleet_words;
 use crate::ui::environments::add;
 
 /// How many lines of an Environment's log Show log asks for.
 const LOG_LINES: u16 = 40;
 
-pub(super) fn pane(context: &PaneContext, _: &mut Window, cx: &mut App) -> AnyView {
+pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
     let app = context.app.clone();
-    cx.new(|cx| EnvironmentsPane::new(app, cx)).into()
+    cx.new(|cx| EnvironmentsPane::new(app, window, cx)).into()
 }
 
 /// A log the user opened.
@@ -44,17 +49,52 @@ enum Log {
 struct EnvironmentsPane {
     app: Entity<AppState>,
     logs: BTreeMap<Slot, Log>,
+    /// The Fleet section under the list (part D6).
+    fleet: Entity<FleetSection>,
     _app: Subscription,
 }
 
 impl EnvironmentsPane {
-    fn new(app: Entity<AppState>, cx: &mut Context<'_, Self>) -> Self {
+    fn new(app: Entity<AppState>, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
         let subscription = cx.observe(&app, |_, _, cx| cx.notify());
+        let fleet = cx.new(|cx| FleetSection::new(app.clone(), window, cx));
         Self {
             app,
             logs: BTreeMap::new(),
+            fleet,
             _app: subscription,
         }
+    }
+
+    /// "Add to My Fleet" for an Environment reached over `ssh` only: both
+    /// Machines join, and each learns how to reach the other. On a Mac, a
+    /// line says the system will ask about incoming connections.
+    fn add_to_fleet(&self, row: &Row, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
+        let slot = row.slot;
+        if !row.over_ssh_only || row.state != RowState::Ready {
+            return None;
+        }
+        let adding = {
+            let app = self.app.read(cx);
+            matches!(
+                (&app.fleet().busy, row.id),
+                (Some(Busy::Adding(env)), Some(id)) if *env == id
+            )
+        };
+        let button = Button::new(SharedString::from(format!("environment-fleet-{slot:?}")))
+            .dense()
+            .outline()
+            .label(if adding {
+                fleet_words::ADDING
+            } else {
+                fleet_words::ADD_TO_FLEET
+            })
+            .tip(fleet_words::ADD_TIP)
+            .disabled(self.app.read(cx).fleet().busy.is_some())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.app.update(cx, |app, cx| app.add_to_fleet(slot, cx));
+            }));
+        Some(button.into_any_element())
     }
 
     fn toggle_log(&mut self, row: &Row, cx: &mut Context<'_, Self>) {
@@ -94,6 +134,10 @@ impl EnvironmentsPane {
     fn chip(row: &Row, cx: &App) -> AnyElement {
         let hues = ensemblr_ui::theme::hues(cx);
         let (text, ink): (SharedString, Hsla) = match &row.state {
+            RowState::Unreachable if row.removed => (
+                fleet_words::REMOVED_FROM_FLEET.into(),
+                cx.theme().muted_foreground,
+            ),
             RowState::Ready => (words::STATE_READY.into(), hues.finished_text),
             RowState::Connecting => (words::STATE_CONNECTING.into(), cx.theme().muted_foreground),
             RowState::Unreachable => (words::STATE_UNREACHABLE.into(), hues.failed_text),
@@ -162,6 +206,7 @@ impl EnvironmentsPane {
             .gap_2()
             .flex_wrap()
             .child(reconnect)
+            .children(self.add_to_fleet(row, cx))
             .child(show_log)
             .children(saved.map(|index| {
                 Button::new(id("edit"))
@@ -198,7 +243,10 @@ impl EnvironmentsPane {
         let problem = row
             .message
             .as_ref()
-            .filter(|_| matches!(row.state, RowState::Unreachable | RowState::Incompatible));
+            .filter(|_| matches!(row.state, RowState::Unreachable | RowState::Incompatible))
+            .filter(|_| !row.removed);
+        let picked = self.app.read(cx).fleet().pick == row.id.map(Pick::Environment);
+        let accent = cx.theme().accent;
         let ink = if row.state == RowState::Incompatible {
             hues.attention
         } else {
@@ -213,12 +261,10 @@ impl EnvironmentsPane {
                 .bg(cx.theme().muted)
                 .into_any_element(),
         });
-        card(
+        let (slot, id) = (row.slot, row.id);
+        let body = card(
             v_flex()
-                .debug_selector({
-                    let slot = row.slot;
-                    move || format!("environment-row-{slot:?}")
-                })
+                .debug_selector(move || format!("environment-row-{slot:?}"))
                 .gap_3()
                 .p_4()
                 .child(
@@ -262,10 +308,26 @@ impl EnvironmentsPane {
                 }))
                 .children(Self::facts(row, cx))
                 .child(self.actions(row, cx))
+                .children(
+                    (cfg!(target_os = "macos")
+                        && row.over_ssh_only
+                        && row.state == RowState::Ready)
+                        .then(|| note(fleet_words::ADD_MAC_NOTE, cx)),
+                )
                 .children(log),
             cx,
         )
-        .into_any_element()
+        .when(picked, |card| card.border_color(accent.opacity(0.6)));
+        div()
+            .id(SharedString::from(format!("environment-card-{slot:?}")))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(id) = id {
+                    this.app
+                        .update(cx, |app, cx| app.pick_in_fleet(Pick::Environment(id), cx));
+                }
+            }))
+            .child(body)
+            .into_any_element()
     }
 }
 
@@ -317,14 +379,16 @@ impl Render for EnvironmentsPane {
                 let _view = add::open(&this.app, None, window, cx);
             }));
         let cards: Vec<AnyElement> = rows.iter().map(|row| self.card(row, cx)).collect();
-        sections().child(section_with_action(
-            words::LIST_TITLE,
-            None,
-            add.into_any_element(),
-            v_flex().gap_3().children(cards).when(alone, |column| {
-                column.child(div().px(px(16.)).child(note(words::NONE_ADDED, cx)))
-            }),
-            cx,
-        ))
+        sections()
+            .child(section_with_action(
+                words::LIST_TITLE,
+                None,
+                add.into_any_element(),
+                v_flex().gap_3().children(cards).when(alone, |column| {
+                    column.child(div().px(px(16.)).child(note(words::NONE_ADDED, cx)))
+                }),
+                cx,
+            ))
+            .child(self.fleet.clone())
     }
 }

@@ -21,6 +21,7 @@ pub(crate) mod dictation;
 pub(crate) mod dock;
 pub(crate) mod environment;
 pub(crate) mod environment_picker;
+pub(crate) mod fleet;
 pub(crate) mod folder_browser;
 pub(crate) mod health;
 pub(crate) mod integrations;

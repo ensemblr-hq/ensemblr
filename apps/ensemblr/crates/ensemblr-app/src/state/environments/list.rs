@@ -38,6 +38,12 @@ pub(crate) struct Row {
     pub(crate) own: bool,
     /// How the app reaches it: `ssh://user@host`.
     pub(crate) route: String,
+    /// Its Fleet key, when the app reaches it as a member.
+    pub(crate) member: Option<ensemblr_core::fleet::MachineKey>,
+    /// Reached over `ssh` and nothing else: "Add to My Fleet" is offered.
+    pub(crate) over_ssh_only: bool,
+    /// Left the Fleet, with no other route.
+    pub(crate) removed: bool,
     /// How it stands.
     pub(crate) state: RowState,
     /// Its version, when known.
@@ -56,8 +62,10 @@ pub(crate) struct Row {
 pub(crate) fn name_of(conn: &EnvironmentConn) -> String {
     match (&conn.reach, &conn.name) {
         (Reach::Own, _) => words::THIS_MACHINE.to_owned(),
+        (_, Some(name)) => name.clone(),
         (Reach::Ssh(target, _), None) => target.host.clone(),
-        (Reach::Ssh(..), Some(name)) => name.clone(),
+        (Reach::Fleet { member, .. }, None) => member.name.clone(),
+        (Reach::Removed, None) => words::UNKNOWN.to_owned(),
     }
 }
 
@@ -92,9 +100,18 @@ fn row(slot: Slot, conn: &EnvironmentConn, all: &Environments) -> Row {
         slot,
         id: conn.id,
         own: slot == Slot::Own,
+        member: conn.reach.member().map(|member| member.key),
+        over_ssh_only: matches!(conn.reach, Reach::Ssh(..)),
+        removed: matches!(conn.reach, Reach::Removed),
         route: match &conn.reach {
             Reach::Own => words::ROUTE_OWN.to_owned(),
             Reach::Ssh(target, _) => target.describe(),
+            Reach::Fleet { ssh: None, .. } => crate::strings::fleet::ROUTE_FLEET.to_owned(),
+            Reach::Fleet {
+                ssh: Some((target, _)),
+                ..
+            } => crate::strings::fleet::route_fleet_or_ssh(&target.describe()),
+            Reach::Removed => crate::strings::fleet::REMOVED_FROM_FLEET.to_owned(),
         },
         version: conn.status.as_ref().map(|status| status.version.clone()),
         addresses: conn

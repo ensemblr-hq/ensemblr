@@ -4,7 +4,7 @@
 mod bytes;
 mod copy;
 mod picker;
-mod settings;
+pub(in crate::ui::snapshots) mod settings;
 
 use super::Scene;
 
