@@ -10,6 +10,7 @@
 pub(crate) mod dialogs;
 pub(crate) mod environments;
 mod footer;
+mod globe;
 mod header_actions;
 mod keys;
 pub(crate) mod menu;
@@ -47,6 +48,10 @@ const ROW_INSET: f32 = 8.;
 const MENU_GAP: f32 = 4.;
 
 /// The sidebar's view.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one independent piece of view state"
+)]
 pub(crate) struct Sidebar {
     app: Entity<AppState>,
     layout: Entity<Layout>,
@@ -73,8 +78,8 @@ pub(crate) struct Sidebar {
     menu: Option<OpenMenu>,
     /// The Workspace the open menu is for.
     menu_for: Option<ensemblr_core::WorkspaceId>,
-    /// The Environment whose details popover is open.
-    details_open: Option<crate::state::environments::Slot>,
+    /// The Environments popover is open.
+    environments_open: bool,
     /// The Project the open menu is for: its header's.
     project_menu_for: Option<ensemblr_core::ProjectId>,
     /// Kept for as long as the view lives.
@@ -172,7 +177,7 @@ impl Sidebar {
             health_open: false,
             menu: None,
             menu_for: None,
-            details_open: None,
+            environments_open: false,
             project_menu_for: None,
             subscriptions,
         };
@@ -371,7 +376,7 @@ impl Sidebar {
     /// popover's top, then the sidebar's chrome down to the footer.
     fn under_popover(&self, cx: &Context<'_, Self>) -> Option<gpui::Div> {
         let (top, bottom) = (self.popover_top?, self.bottom.get()?);
-        if !self.health_open {
+        if !(self.health_open || self.environments_open) {
             return None;
         }
         let chrome = ensemblr_ui::window_frame::see_through(cx.theme().sidebar, cx);
@@ -388,14 +393,14 @@ impl Sidebar {
         )
     }
 
-    /// Opens the details popover of `slot`'s Environment, or closes it.
-    pub(crate) fn set_details_open(
-        &mut self,
-        slot: Option<crate::state::environments::Slot>,
-        cx: &mut Context<'_, Self>,
-    ) {
-        if self.details_open != slot {
-            self.details_open = slot;
+    /// Opens or closes the Environments popover; one popover is open at a time.
+    pub(crate) fn set_environments_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
+        if self.environments_open != open {
+            self.environments_open = open;
+            if open {
+                self.health_open = false;
+            }
+            self.popover_top = None;
             cx.notify();
         }
     }
@@ -404,6 +409,10 @@ impl Sidebar {
     pub(crate) fn set_health_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
         if self.health_open != open {
             self.health_open = open;
+            if open {
+                self.environments_open = false;
+            }
+            self.popover_top = None;
             cx.notify();
         }
     }
@@ -493,7 +502,6 @@ impl Render for Sidebar {
                         area.child(ensemblr_ui::scrollbars::pane_edge(&self.list))
                     }),
             )
-            .children(environments::section(self, app, cx))
             .child(self.queue.clone())
             .children(under_popover)
             .child(footer::footer(self, app, cx))

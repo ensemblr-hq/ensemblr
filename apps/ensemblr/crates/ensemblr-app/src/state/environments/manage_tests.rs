@@ -123,6 +123,44 @@ fn a_workspace_is_here_or_on_a_computer_with_ssh_details(cx: &mut TestAppContext
     });
 }
 
+#[gpui::test]
+fn a_workspace_on_a_fleet_member_with_no_login_opens_by_its_hostname(cx: &mut TestAppContext) {
+    let member = ensemblr_core::fleet::FleetMember {
+        key: ensemblr_core::fleet::MachineKey([2; 32]),
+        environment: env(2),
+        name: "BigMac".to_owned(),
+        added_by: ensemblr_core::fleet::MachineKey([3; 32]),
+        revision: 1,
+        addresses: vec!["192.168.1.5".parse().expect("an address")],
+        hostnames: vec!["bigmac.lan".to_owned()],
+        port: 7733,
+    };
+    let app = cx.new(|_| {
+        let mut remote = EnvironmentConn::saved(
+            env(2),
+            "BigMac".to_owned(),
+            Reach::Fleet {
+                member: Box::new(member),
+                ssh: None,
+            },
+        );
+        remote.connection = Connection::Ready;
+        let mut state = AppState::offline().with_environments(None, vec![remote]);
+        state.fold_into_saved(0, WorkspacesEvent::ProjectChanged(project(50, "p")));
+        state.fold_into_saved(
+            0,
+            WorkspacesEvent::WorkspaceChanged(workspace(50, 50, "there")),
+        );
+        state
+    });
+    app.read_with(cx, |app, _| {
+        let Remote::Ssh(ssh) = app.remote_of(workspace_id(50)) else {
+            panic!("Open in is offered over ssh");
+        };
+        assert_eq!((ssh.host.as_str(), ssh.user), ("bigmac.lan", None));
+    });
+}
+
 fn block_on<T>(future: impl Future<Output = T>) -> T {
     tokio::runtime::Builder::new_current_thread()
         .build()

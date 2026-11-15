@@ -19,7 +19,8 @@ impl AppState {
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
-        self.request(
+        self.request_on(
+            workspace,
             move |client| async move {
                 client
                     .set_column(workspace, column, before)
@@ -39,7 +40,8 @@ impl AppState {
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
-        self.request(
+        self.request_on(
+            workspace,
             move |client| async move { client.set_pinned(workspace, pinned).await.map(changed) },
             window,
             cx,
@@ -55,7 +57,8 @@ impl AppState {
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
-        self.request(
+        self.request_on(
+            workspace,
             move |client| async move { client.set_base(workspace, base).await.map(changed) },
             window,
             cx,
@@ -71,7 +74,8 @@ impl AppState {
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
-        self.request(
+        self.request_on(
+            workspace,
             move |client| async move {
                 client
                     .rename_workspace(workspace, Some(name), None)
@@ -92,7 +96,8 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
         let request = move |app: &Self, cx: &mut Context<'_, Self>| {
-            app.request(
+            app.request_on(
+                workspace,
                 move |client| async move {
                     client
                         .archive_workspace(workspace)
@@ -115,7 +120,8 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
         let request = move |app: &Self, cx: &mut Context<'_, Self>| {
-            app.request(
+            app.request_on(
+                workspace,
                 move |client| async move { client.restore_workspace(workspace).await.map(changed) },
                 window,
                 cx,
@@ -134,7 +140,8 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
         let request = move |app: &Self, cx: &mut Context<'_, Self>| {
-            app.request(
+            app.request_on(
+                workspace,
                 move |client| async move {
                     client
                         .continue_workspace(workspace)
@@ -157,7 +164,8 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
         let request = move |app: &Self, cx: &mut Context<'_, Self>| {
-            app.request(
+            app.request_on(
+                workspace,
                 move |client| async move {
                     client
                         .delete_workspace(workspace)

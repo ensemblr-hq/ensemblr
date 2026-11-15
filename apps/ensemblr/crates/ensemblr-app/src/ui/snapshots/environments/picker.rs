@@ -15,7 +15,6 @@ use crate::model::environment_picker::Switching;
 use crate::model::workspaces::Everything;
 use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
 use crate::state::app::{AppState, Feed};
-use crate::state::environments::Slot;
 use crate::state::layout::Layout;
 use crate::ui::chat::composer::ComposerView;
 use crate::ui::main_window::MainWindow;
@@ -31,7 +30,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     };
     vec![
         scene("environment-sidebar", sidebar),
-        scene("environment-unreachable-details", details),
+        scene("environment-popover", popover),
         scene("environment-board", board),
         scene("environment-picker", |chrome, window, cx| {
             picker(false, None, chrome, window, cx)
@@ -135,17 +134,18 @@ fn main_window(
 }
 
 /// Two Environments' Workspaces under one header each, the Machine on every
-/// row, and the Environments that can't be used at the foot.
+/// row, and the globe in the footer, badged for the one that needs an update.
 fn sidebar(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     main_window(several(), chrome, window, cx).into()
 }
 
-/// The unreachable one's popover: `ssh`'s words as it wrote them.
-fn details(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+/// The globe's popover: every Environment, a sleeping one greyed with `ssh`'s
+/// words under it, the one that needs an update with what to do.
+fn popover(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let main = main_window(several(), chrome, window, cx);
     let sidebar = main.read(cx).sidebar().clone();
     sidebar.update(cx, |sidebar, cx| {
-        sidebar.set_details_open(Some(Slot::Other(1)), cx);
+        sidebar.set_environments_open(true, cx);
     });
     main.into()
 }

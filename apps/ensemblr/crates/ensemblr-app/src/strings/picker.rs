@@ -14,14 +14,20 @@ pub(crate) const CONNECTING: &str = "Connecting";
 /// update.
 pub(crate) const NEEDS_UPDATE: &str = "Needs an update";
 
-/// The tip on a row's details button.
-pub(crate) const DETAILS_TIP: &str = "What went wrong";
+/// What a Ready Environment's row says in the footer's popover.
+pub(crate) const CONNECTED: &str = "Connected";
 
-/// The details popover's heading.
-pub(crate) const DETAILS: &str = "What went wrong";
+/// The popover's button to the Environments pane of Settings.
+pub(crate) const OPEN_SETTINGS: &str = "Open settings";
 
-/// What the details popover says when nothing was said.
-pub(crate) const NO_DETAILS: &str = "Nothing came back. Try again.";
+/// The globe's tip: its name, and the worst state when something isn't Ready.
+pub(crate) fn globe_tip(worst: Option<EnvState>) -> String {
+    match worst {
+        None => SECTION.to_owned(),
+        Some(EnvState::Duplicate(_)) => format!("{SECTION}: a duplicate"),
+        Some(state) => format!("{SECTION}: {}", self::state(state)),
+    }
+}
 
 /// A row for an Environment that is another entry's.
 pub(crate) fn same_as(name: &str) -> String {

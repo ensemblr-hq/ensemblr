@@ -845,6 +845,73 @@ fn reconnecting_keeps_the_same_tabs_and_the_open_one(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_remote_workspaces_tabs_wait_while_its_environment_reconnects(cx: &mut TestAppContext) {
+    use crate::model::Connection;
+    use crate::model::environment::Reach;
+    use crate::state::environments::EnvironmentConn;
+
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|_| {
+        let mut remote = EnvironmentConn::saved(
+            ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(2)),
+            "BigMac".to_owned(),
+            Reach::Ssh(
+                ensemblr_client::SshTarget {
+                    host: "bigmac".to_owned(),
+                    user: None,
+                    port: None,
+                    identity: None,
+                },
+                None,
+            ),
+        );
+        remote.connection = Connection::Ready;
+        let mut state = AppState::offline().with_environments(None, vec![remote]);
+        state.fold_into_saved(
+            0,
+            WorkspacesEvent::Resubscribed {
+                projects: vec![project(1, "ensemblr")],
+                workspaces: vec![workspace(1, 1, "One")],
+                sessions: vec![
+                    session(1, SessionState::Idle, 0),
+                    session(2, SessionState::Idle, 0),
+                ],
+                harnesses: Vec::new(),
+            },
+        );
+        state.selecting(workspace_id(1))
+    });
+    app.update(cx, |app, cx| {
+        app.set_saved_connection(0, Connection::Ready, cx);
+    });
+    let (chat, cx) = window(&app, cx);
+    run(&chat, ChatTabCommand::GoToTab(2), cx);
+    let before = tab_state(&chat, cx);
+    assert_eq!(before.1, Some(TabKey::Session(session_id(2))));
+
+    // The laptop slept: BigMac's Sessions leave the Store for a while.
+    for connection in [Connection::Connecting, Connection::Unreachable] {
+        cx.update(|_, cx| {
+            app.update(cx, |app, cx| app.set_saved_connection(0, connection, cx));
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            tab_state(&chat, cx).1,
+            before.1,
+            "no New chat while it's away"
+        );
+    }
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.set_saved_connection(0, Connection::Ready, cx);
+        });
+    });
+    cx.run_until_parked();
+
+    assert_eq!(tab_state(&chat, cx), before);
+}
+
+#[gpui::test]
 fn tabs_shown_before_the_first_summaries_arrive_end_as_the_sessions(cx: &mut TestAppContext) {
     cx.update(ensemblr_ui::theme::init);
     let app = cx.new(|_| AppState::offline().selecting(workspace_id(1)));

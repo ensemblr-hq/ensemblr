@@ -1,7 +1,7 @@
 //! The Fleet's words (phase 19, part D6): the Settings section, "Add to My
 //! Fleet", Remove and what a Fleet route says when it fails.
 
-use ensemblr_client::TunnelFailure;
+use ensemblr_client::{ClientError, Failure, FleetFailure, TunnelFailure};
 
 pub(crate) const SECTION_TITLE: &str = "Fleet";
 pub(crate) const SECTION_NOTE: &str = "Machines in your Fleet reach each other's Environments without logging in. Each Machine keeps its own key; nothing leaves it.";
@@ -52,6 +52,31 @@ pub(crate) const ADDING: &str = "Adding";
 pub(crate) const ADD_TIP: &str =
     "Both Machines join the Fleet, and each learns how to reach the other.";
 pub(crate) const ADD_FAILED: &str = "Couldn't add it to the Fleet.";
+
+/// Why "Add to My Fleet" failed. A keyring that can't keep `machine`'s key,
+/// as on a computer reached over SSH with nobody signed in, has a way out
+/// (ADR 0191): the encrypted file store. This computer's is chosen in
+/// Integrations (`here`); Settings can't edit another's, whose CLI can.
+pub(crate) fn add_failed(machine: &str, here: bool, error: &ClientError) -> String {
+    if !matches!(
+        error,
+        ClientError::Daemon(Failure::Fleet(FleetFailure::Keyring { .. }))
+    ) {
+        return format!("{ADD_FAILED} {}", super::failures::of(error));
+    }
+    if here {
+        format!(
+            "{machine} has no keyring that can keep its Fleet key. Open Settings, \
+             Integrations and choose {}, then add it again.",
+            super::integrations::secrets::ACCEPT_WEAK
+        )
+    } else {
+        format!(
+            "{machine} has no keyring that can keep its Fleet key. On {machine}, run \
+             `ensemblr secrets use-file-store`, then add it again."
+        )
+    }
+}
 pub(crate) const REMOVED_FROM_FLEET: &str = "Removed from the Fleet";
 pub(crate) const NOT_ADMITTED: &str = "Not in this Fleet any more";
 pub(crate) const REMOVE_FAILED: &str = "Couldn't remove it from the Fleet. Try again.";
@@ -100,5 +125,30 @@ pub(crate) fn tunnel_failure(failure: &TunnelFailure, name: &str) -> String {
             format!("{older} needs an update: it speaks Fleet version {theirs}, this side {ours}.")
         }
         TunnelFailure::Timeout => format!("{name} took too long to answer."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::{ClientError, Failure, FleetFailure};
+
+    use super::add_failed;
+
+    #[test]
+    fn a_keyring_refusal_names_the_machine_and_the_way_out() {
+        let refused = ClientError::Daemon(Failure::Fleet(FleetFailure::Keyring {
+            reason: "no keyring answers (Denied)".to_owned(),
+        }));
+        let there = add_failed("bigTasty", false, &refused);
+        assert!(there.starts_with("bigTasty has no keyring"), "{there}");
+        assert!(there.contains("ensemblr secrets use-file-store"), "{there}");
+        let here = add_failed("This Mac", true, &refused);
+        assert!(here.contains("Use encrypted file"), "{here}");
+    }
+
+    #[test]
+    fn another_failure_keeps_the_plain_headline() {
+        let said = add_failed("bigTasty", false, &ClientError::Disconnected);
+        assert!(said.starts_with(super::ADD_FAILED), "{said}");
     }
 }

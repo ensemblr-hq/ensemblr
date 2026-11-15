@@ -3,13 +3,13 @@
 //! tab's modes or plan changed, and the requests the toggles and the
 //! plan's review make.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use ensemblr_client::{Client, ClientError, FeedEvent, JobView, PlanAnswer, SessionSummary};
 use ensemblr_core::modes::{ModeChange, SessionModes, apply_mode_change};
 use ensemblr_core::queue::JobId;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
-use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_core::{EnvironmentId, SessionId, WorkspaceId};
 use gpui::{
     AnyWindowHandle, App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Global,
     Subscription, Task, WeakEntity,
@@ -245,37 +245,41 @@ pub(crate) fn reveal_plan(timeline: &Entity<SessionTimeline>, cx: &mut App) {
     });
 }
 
-/// Cancels `job`.
+/// Cancels `job`, on the Machine of `workspace`, whose queue it is in.
 pub(crate) fn cancel_job(
     app: &Entity<AppState>,
+    workspace: WorkspaceId,
     job: JobId,
     window: AnyWindowHandle,
     cx: &mut App,
 ) {
-    request(
+    request_to(
         app,
-        None,
+        At::Workspace(workspace),
         window,
         cx,
         move |client| async move { client.cancel_job(job).await },
         |(), _| {},
+        |_| {},
     );
 }
 
-/// Starts `job` now, past the slots.
+/// Starts `job` now, past the slots of the Machine of `workspace`.
 pub(crate) fn start_job_now(
     app: &Entity<AppState>,
+    workspace: WorkspaceId,
     job: JobId,
     window: AnyWindowHandle,
     cx: &mut App,
 ) {
-    request(
+    request_to(
         app,
-        None,
+        At::Workspace(workspace),
         window,
         cx,
         move |client| async move { client.start_job_now(job).await },
         |(), _| {},
+        |_| {},
     );
 }
 
@@ -297,6 +301,16 @@ pub(crate) fn request<T, W, F>(
     request_settled(app, session, window, cx, work, done, |_| {});
 }
 
+/// Whose client a request goes to.
+#[derive(Debug, Clone, Copy)]
+enum At {
+    /// The Environment that holds this Session's Workspace; the own for
+    /// `None`.
+    Session(Option<SessionId>),
+    /// The Environment that holds this Workspace.
+    Workspace(WorkspaceId),
+}
+
 /// [`request`], then `settled` however it ended.
 fn request_settled<T, W, F>(
     app: &Entity<AppState>,
@@ -311,9 +325,30 @@ fn request_settled<T, W, F>(
     F: Future<Output = Result<T, ClientError>> + Send + 'static,
     T: Send + 'static,
 {
+    request_to(app, At::Session(session), window, cx, work, done, settled);
+}
+
+/// [`request_settled`] on the client `at` names.
+fn request_to<T, W, F>(
+    app: &Entity<AppState>,
+    at: At,
+    window: AnyWindowHandle,
+    cx: &mut App,
+    work: W,
+    done: impl FnOnce(T, &mut App) + 'static,
+    settled: impl FnOnce(&mut App) + 'static,
+) where
+    W: FnOnce(Client) -> F,
+    F: Future<Output = Result<T, ClientError>> + Send + 'static,
+    T: Send + 'static,
+{
     let running = {
         let app = app.read(cx);
-        let client = session.map_or_else(|| app.client(), |at| app.client_of_session(at));
+        let client = match at {
+            At::Session(None) => app.client(),
+            At::Session(Some(session)) => app.client_of_session(session),
+            At::Workspace(workspace) => app.client_of_workspace(workspace),
+        };
         let (Some(client), Some(io)) = (client, app.io()) else {
             failed(window, failures::of(&ClientError::Disconnected), cx);
             settled(cx);
@@ -370,15 +405,20 @@ fn set_deciding(session: SessionId, on: bool, cx: &mut App) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Reveal;
 
-/// The compute queue, followed through the daemon for as long as the app
-/// runs: one subscription however many panels show it.
+/// The compute queue of every Ready Environment, followed through its
+/// daemon for as long as the app runs: one subscription per Machine however
+/// many panels show it, their jobs together as the sidebar's Workspaces are.
 pub(crate) struct Queue {
     jobs: Vec<JobView>,
-    follow: Option<Task<()>>,
+    each: BTreeMap<EnvironmentId, Vec<JobView>>,
+    follows: BTreeMap<EnvironmentId, Task<()>>,
     _app: Option<Subscription>,
 }
 
 impl EventEmitter<Reveal> for Queue {}
+
+/// How long after an Environment's queue feed ended it is followed again.
+const REFOLLOW: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The app's one [`Queue`].
 struct Shared(Entity<Queue>);
@@ -394,7 +434,8 @@ impl Queue {
         let queue = cx.new(|cx| {
             let mut queue = Self {
                 jobs: Vec::new(),
-                follow: None,
+                each: BTreeMap::new(),
+                follows: BTreeMap::new(),
                 _app: Some(cx.observe(
                     app,
                     |queue: &mut Self, app: Entity<AppState>, cx: &mut Context<'_, Self>| {
@@ -415,40 +456,86 @@ impl Queue {
     pub(crate) fn showing(jobs: Vec<JobView>, cx: &mut App) -> Entity<Self> {
         let queue = cx.new(|_| Self {
             jobs,
-            follow: None,
+            each: BTreeMap::new(),
+            follows: BTreeMap::new(),
             _app: None,
         });
         cx.set_global(Shared(queue.clone()));
         queue
     }
 
-    /// Every job, as the daemon last said.
+    /// Every job of every Ready Environment, as their daemons last said.
     pub(crate) fn jobs(&self) -> &[JobView] {
         &self.jobs
     }
 
-    /// Follows the queue once `app` has a client; the client's feed
-    /// reconnects by itself after that.
-    fn follow(&mut self, app: &Entity<AppState>, cx: &mut Context<'_, Self>) {
-        if self.follow.is_some() {
-            return;
-        }
-        let app = app.read(cx);
-        let (Some(client), Some(io)) = (app.client(), app.io()) else {
+    /// Follows the queue of each Environment that became Ready, and lets go
+    /// of each that isn't any more, its jobs with it. A followed client's
+    /// feed reconnects by itself.
+    fn follow(&mut self, entity: &Entity<AppState>, cx: &mut Context<'_, Self>) {
+        let app = entity.read(cx);
+        let Some(io) = app.io().cloned() else {
             return;
         };
-        let client = client.clone();
-        let mut feed = io.forward(move |sender| follow_queue(client, sender));
-        self.follow = Some(cx.spawn(async move |this, cx| {
-            while let Some(jobs) = feed.recv().await {
-                if this
-                    .update(cx, |queue, cx| queue.receive(jobs, cx))
-                    .is_err()
-                {
-                    return;
-                }
+        let ready = app.ready_clients();
+        self.follows
+            .retain(|env, _| ready.iter().any(|(ready, _)| ready == env));
+        let follows = &self.follows;
+        let before = self.each.len();
+        self.each.retain(|env, _| follows.contains_key(env));
+        if self.each.len() != before {
+            self.merge(cx);
+        }
+        for (env, client) in ready {
+            if self.follows.contains_key(&env) {
+                continue;
             }
-        }));
+            let mut feed = io.forward(move |sender| follow_queue(client, sender));
+            let entity = entity.clone();
+            let task = cx.spawn(async move |this, cx| {
+                while let Some(jobs) = feed.recv().await {
+                    if this
+                        .update(cx, |queue, cx| queue.receive_from(env, jobs, cx))
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+                // The feed ended for a reason waiting won't fix, such as a
+                // daemon that came back on another version: its jobs go now,
+                // and after a pause it is followed again, if still Ready.
+                let _gone = this.update(cx, |queue, cx| queue.forget(env, cx));
+                cx.background_executor().timer(REFOLLOW).await;
+                let _gone = this.update(cx, |queue, cx| {
+                    if let Some(ended) = queue.follows.remove(&env) {
+                        ended.detach();
+                    }
+                    queue.follow(&entity, cx);
+                });
+            });
+            self.follows.insert(env, task);
+        }
+    }
+
+    /// Drops `env`'s jobs, whose feed ended.
+    fn forget(&mut self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
+        if self.each.remove(&env).is_some() {
+            self.merge(cx);
+        }
+    }
+
+    /// Takes `env`'s jobs as they are now.
+    fn receive_from(&mut self, env: EnvironmentId, jobs: Vec<JobView>, cx: &mut Context<'_, Self>) {
+        if self.each.get(&env) != Some(&jobs) {
+            self.each.insert(env, jobs);
+            self.merge(cx);
+        }
+    }
+
+    /// Joins every Environment's jobs; draws again only when they changed.
+    fn merge(&mut self, cx: &mut Context<'_, Self>) {
+        let jobs: Vec<JobView> = self.each.values().flatten().cloned().collect();
+        self.receive(jobs, cx);
     }
 
     /// Takes the jobs as they are now; draws again only when they changed.

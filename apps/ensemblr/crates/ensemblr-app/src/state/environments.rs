@@ -158,6 +158,13 @@ impl Environments {
             .filter(|conn| conn.is_ready())
     }
 
+    /// Every Ready Environment's client, for what follows each Machine's own
+    /// feed, as the compute queue's panel does.
+    pub(crate) fn ready_clients(&self) -> impl Iterator<Item = (EnvironmentId, &Client)> {
+        self.ready()
+            .filter_map(|conn| Some((conn.id.unwrap_or(UNKNOWN), conn.client.as_ref()?)))
+    }
+
     /// Every Ready Environment's Store, for the sidebar, the Board, the tray
     /// and notifications.
     pub(crate) fn stores(&self) -> impl Iterator<Item = (EnvironmentId, &Store)> {

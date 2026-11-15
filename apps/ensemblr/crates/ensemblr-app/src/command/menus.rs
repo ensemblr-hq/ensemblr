@@ -95,7 +95,7 @@ const fn submenu(place: MenuPlace, id: CommandId) -> Option<&'static str> {
         }
     }
     match id {
-        CommandId::MoveToColumn(_) => Some(words::MOVE_TO),
+        CommandId::MoveToColumn(_) => Some(words::STATUS_SUBMENU),
         // The menu bar files them under Pull Request and Changes; a row's
         // or a thread's own menu lists them flat.
         CommandId::Review(command) if !matches!(place, MenuPlace::Review(_)) => {
@@ -483,7 +483,7 @@ fn submenu_icon(name: &str) -> Option<Icon> {
     let path = |path: &'static str| Some(Icon::default().path(path));
     match name {
         words::COPY_SUBMENU => Some(IconName::Copy.into()),
-        words::MOVE_TO => path("icons/square-kanban.svg"),
+        words::STATUS_SUBMENU => path("icons/square-kanban.svg"),
         words::REPOSITORY_SUBMENU => Some(IconName::Settings2.into()),
         _ => None,
     }
@@ -848,7 +848,7 @@ mod tests {
     fn the_workspace_menu_moves_to_every_column() {
         let workspace = entries(MenuPlace::Workspace);
         let columns = workspace.iter().find_map(|entry| match entry {
-            Entry::Submenu(name, ids) if *name == words::MOVE_TO => Some(ids.len()),
+            Entry::Submenu(name, ids) if *name == words::STATUS_SUBMENU => Some(ids.len()),
             _ => None,
         });
         assert_eq!(columns, Some(5));

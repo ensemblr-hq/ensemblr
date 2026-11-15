@@ -47,7 +47,9 @@ pub(crate) const fn pane_name(pane: SettingsPane) -> &'static str {
         SettingsPane::General => "General",
         SettingsPane::Models => "Models",
         SettingsPane::Harnesses => "Harnesses",
-        SettingsPane::Environment | SettingsPane::RepoEnvironment => "Environment",
+        // "Variables", so the panes of environment variables don't read as
+        // the Environments pane of Machines (phase 19).
+        SettingsPane::Environment | SettingsPane::RepoEnvironment => "Variables",
         SettingsPane::Git | SettingsPane::RepoGit => "Git",
         SettingsPane::Appearance => "Appearance",
         SettingsPane::Integrations => "Integrations",

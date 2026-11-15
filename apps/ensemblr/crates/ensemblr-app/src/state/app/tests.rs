@@ -139,6 +139,28 @@ fn a_failure_says_whether_waiting_helps() {
     assert_eq!(app.connection(), Connection::Incompatible);
 }
 
+#[test]
+fn a_refusal_on_the_same_version_is_not_a_reason_to_update() {
+    let mut app = AppState::offline();
+    app.fold(Feed::Failed(ClientError::Incompatible {
+        daemon: ensemblr_client::PROTOCOL_VERSION,
+        reason: "not_a_client".to_owned(),
+    }));
+    assert_eq!(app.connection(), Connection::Unreachable);
+}
+
+#[test]
+fn a_fleet_route_on_another_version_needs_an_update() {
+    let mut app = AppState::offline();
+    app.fold(Feed::Failed(ClientError::Unroutable(
+        ensemblr_client::DialError::Fleet {
+            target: "fleet://Mini".to_owned(),
+            failure: ensemblr_client::TunnelFailure::FleetVersion { ours: 2, theirs: 1 },
+        },
+    )));
+    assert_eq!(app.connection(), Connection::Incompatible);
+}
+
 /// The summaries the fake starts from: one Project and `names`.
 fn summaries(names: &[(u128, &str)]) -> Value {
     let workspaces: Vec<Value> = names

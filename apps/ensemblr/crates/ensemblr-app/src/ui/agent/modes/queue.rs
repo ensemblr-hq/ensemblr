@@ -88,7 +88,18 @@ impl QueuePanel {
         if jobs.is_empty() && self.rows.is_empty() {
             return;
         }
-        let rows = rows(jobs, self.app.read(cx).store());
+        let app = self.app.read(cx);
+        // Each Machine numbers its own queue: its name tells two #1s apart.
+        let rows: Vec<QueueRow> = rows(jobs, app.store())
+            .into_iter()
+            .map(|row| match app.environment_mark(row.workspace) {
+                Some(machine) => QueueRow {
+                    place: words::on_machine(&row.place, &machine),
+                    ..row
+                },
+                None => row,
+            })
+            .collect();
         if *rows != *self.rows {
             self.rows = rows.into();
             cx.notify();
@@ -268,13 +279,18 @@ fn actions(row: &QueueRow, key: u64, fill: gpui::Hsla, app: &Entity<AppState>) -
     let start = queued.then(|| {
         let app = app.clone();
         icon_button(("job-start", key), IconName::Play, words::START_NOW).on_click(
-            move |_, window, cx| state::start_job_now(&app, job, window.window_handle(), cx),
+            move |_, window, cx| {
+                state::start_job_now(&app, workspace, job, window.window_handle(), cx);
+            },
         )
     });
     let cancel = {
         let app = app.clone();
-        icon_button(("job-cancel", key), IconName::Close, words::CANCEL)
-            .on_click(move |_, window, cx| state::cancel_job(&app, job, window.window_handle(), cx))
+        icon_button(("job-cancel", key), IconName::Close, words::CANCEL).on_click(
+            move |_, window, cx| {
+                state::cancel_job(&app, workspace, job, window.window_handle(), cx);
+            },
+        )
     };
     // A queued job has no log yet: the file is made when it starts.
     let open = (!queued).then(|| {

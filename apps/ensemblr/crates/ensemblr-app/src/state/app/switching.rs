@@ -72,9 +72,10 @@ impl AppState {
             .then(|| environment_name(&self.environments, self.key(workspace).env))
     }
 
-    /// The Environments that aren't Ready, for the sidebar's section.
-    pub(crate) fn down_environments(&self) -> Vec<environment_picker::Down> {
-        environment_picker::down(&self.environments)
+    /// Every Environment, This Machine first, for the footer's popover;
+    /// empty while the app has only its own.
+    pub(crate) fn listed_environments(&self) -> Vec<environment_picker::Down> {
+        environment_picker::listed(&self.environments)
     }
 
     /// Whether `workspace` is untouched: no message sent, none on its way

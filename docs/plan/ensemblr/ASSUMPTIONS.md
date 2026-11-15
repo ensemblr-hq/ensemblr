@@ -3089,3 +3089,26 @@ Decided without the user while the protocol went to 29. ADR 0194 holds the plan'
 - `tests/handshake_frozen.rs` gets no version 29 line: no version after 27 has changed the handshake.
 - `MOVE_MOST` and `HOLD_EXPIRES` are constants of the daemon's `moves` module; `MoveCheck.limit` carries the first to the app.
 - The protocol is at 29.
+
+## The Environments popover replaces the sidebar section (2026-11-15)
+
+- The "Environments" section at the foot of the Workspace list is gone. A globe in the footer, beside the health mark, opens a popover of **every** Environment, This Machine first. A Ready one has the finished mark and "Connected"; a down one has its mark and the words the section used (Connecting, Can't be reached, Needs an update, Same Environment as X). An unreachable row keeps click-to-retry.
+- The globe shows only while the app has more than one Environment, as the section did. Its tooltip says "Environments" and the worst state.
+- The badge marks only a real error: an Environment that **needs an update** (Incompatible). Can't be reached never badges it, because Machines sleep and the user doesn't want a permanent reminder of that; Connecting and Duplicate don't either. The tooltip still names an unreachable one, and the trigger looks calm when that is the only problem.
+- A down row's details sit inline under it, small, muted and mono, at most three lines, instead of a nested (i) popover: the update's words for Incompatible, `ssh`'s own for Unreachable. Nothing is shown when nothing came back, so a sleeping Machine adds no noise.
+- The popover ends with a hairline and "Open settings", which opens Settings at the Environments pane (buttons are sentence case, and only "Environment" is a glossary term). The health and Environments popovers are exclusive: opening one closes the other, and either hides the rows beneath it.
+- `Sidebar` gets `environments_open` in place of `details_open`; `struct_excessive_bools` is expected on it.
+
+## Fixes after phase 19's first use across Machines (2026-11-15)
+
+- A Workspace's own requests (column, pin, Base branch, rename, archive, restore, continue, delete, Permission mode) go to the daemon of the Environment that holds it, through `request_on`. Before, they went to the own daemon, which answered that a remote Workspace "is no longer there".
+- The app keeps dialing an Environment whose daemon speaks another protocol version, with the same 2 s to 30 s backoff as an unreachable one, and starts over when a subscription ends. A Machine updated while the app runs is seen within 30 s; before, "Needs an update" stayed until the user reconnected by hand.
+- "Needs an update" means the versions differ, the daemon's protocol or the Fleet's. A daemon that refuses a hello on the same version (`not_a_client`, a garbled hello) reads as Can't be reached, with the error in the details.
+- `close_tab` closes the target's own sub-agents with it, every level down, through closed ones too, and lists them in `alsoClosed`, even when the target's tab was closed already (the user's × closes one tab alone). A Leaf whose Manager closed has nobody left to report to. It never leaves the Workspace with no open chat: when the target and its sub-agents hold the last open ones, nothing closes. Closing a tab in the app's tab strip is unchanged.
+- A sub-agent's tab never shows the AFK glyph or tint: a sub-agent always runs AFK, so its tab keeps its bot or leaf icon.
+- "Add to My Fleet" names the Machine whose keyring refused, found by joining the own Machine first, and says how to accept the encrypted file store there (ADR 0191): Integrations' "Use encrypted file" for this computer, and `ensemblr secrets use-file-store` on another, since Settings doesn't edit another Environment's panes. Any other failure keeps the plain headline with the failure's words.
+- The Workspace menu's Board-column submenu is "Change Status"; "Move to…" stays the Move to another Environment. The palette's column commands still read "Move to In review".
+- Open in for a Workspace on a Fleet member the app has no `ssh` login for (learned from the Fleet's list) uses the member's first hostname, else its first IPv4 address, with `ssh`'s own user, port and key. The editor's own `ssh` and the user's `~/.ssh/config` decide the rest.
+- The sidebar's compute-queue panel follows the queue of every Ready Environment, its jobs together, and each row names its Machine beside its Workspace while the app has several. Start now and Cancel go to the Machine of the job's Workspace. A Machine's queue feed that ends drops its jobs at once and is followed again 30 s later.
+- The Settings panes of environment variables, You's and the Repository's, are named "Variables" in the nav and the palette, so they don't read as the Environments pane of Machines. `SettingsPane::Environment` and `RepoEnvironment` keep their names in code and in `config.json`.
+- While the Environment that holds a Workspace isn't Ready (Connecting or Can't be reached, as after either Machine slept), its Sessions are missing from the merged Store, and the Workspace's chat tabs keep their order and their open tab instead of opening a New chat. They catch up when it is Ready again.

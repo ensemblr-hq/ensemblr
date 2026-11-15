@@ -27,16 +27,58 @@ use crate::{summaries, workspaces};
 /// The longest tab title `set_name` keeps.
 const TAB_TITLE_MAX: usize = 80;
 
-/// `close_tab`.
+/// `close_tab`. The target's own sub-agents close with it, every level
+/// down, even when its tab was closed already: a Leaf whose Manager closed
+/// has nobody left to report to, and its tab would stay open for good.
 pub(super) async fn close_tab(shared: &Arc<Shared>, origin: &Origin, args: &CloseTab) -> Reply {
     let target = scope::session_id(&args.chat_tab_id)?;
     let (workspace, record) = scope::recorded(shared, origin, target)?;
     scope::writes_in(origin, workspace)?;
     scope::manager_reaches(origin, &record, target)?;
-    if record.closed {
+    let below = open_sub_agents(shared, workspace, target);
+    if record.closed && below.is_empty() {
         return Ok(json!({ "closed": true }));
     }
-    let open = shared
+    if open_besides(shared, workspace, target, &below) == 0 {
+        return Ok(json!({
+            "closed": record.closed,
+            "note": if below.is_empty() {
+                "It is the Workspace's last open chat, which stays open."
+            } else {
+                "It and its sub-agents hold the Workspace's last open chats, which stay open."
+            },
+        }));
+    }
+    if !record.closed {
+        sessions::close_when_idle(shared, target)
+            .await
+            .map_err(|failure| failed(origin, &failure))?;
+    }
+    let mut also = Vec::new();
+    for session in below {
+        match sessions::close_when_idle(shared, session).await {
+            Ok(_) => also.push(session.to_string()),
+            Err(failure) => {
+                tracing::warn!(%session, %failure, "a sub-agent's tab stayed open");
+            }
+        }
+    }
+    if also.is_empty() {
+        Ok(json!({ "closed": true }))
+    } else {
+        Ok(json!({ "closed": true, "alsoClosed": also }))
+    }
+}
+
+/// How many of `workspace`'s chats stay open once `target` and `below`
+/// close.
+fn open_besides(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    target: SessionId,
+    below: &[SessionId],
+) -> usize {
+    shared
         .state
         .records()
         .workspaces
@@ -45,20 +87,32 @@ pub(super) async fn close_tab(shared: &Arc<Shared>, origin: &Origin, args: &Clos
             entry
                 .workspace
                 .sessions
-                .values()
-                .filter(|record| !record.closed)
+                .iter()
+                .filter(|(id, record)| !record.closed && **id != target && !below.contains(id))
                 .count()
-        });
-    if open <= 1 {
-        return Ok(json!({
-            "closed": false,
-            "note": "It is the Workspace's last open chat, which stays open.",
-        }));
+        })
+}
+
+/// The open sub-agents under `parent` in `workspace`, every level down,
+/// through closed ones too.
+fn open_sub_agents(shared: &Shared, workspace: WorkspaceId, parent: SessionId) -> Vec<SessionId> {
+    let records = shared.state.records();
+    let Some(entry) = records.workspaces.get(&workspace) else {
+        return Vec::new();
+    };
+    let sessions = &entry.workspace.sessions;
+    let mut found: Vec<SessionId> = Vec::new();
+    let mut parents = vec![parent];
+    while let Some(above) = parents.pop() {
+        for (id, record) in sessions {
+            if scope::own_child(record, above) && !found.contains(id) {
+                found.push(*id);
+                parents.push(*id);
+            }
+        }
     }
-    sessions::close_when_idle(shared, target)
-        .await
-        .map_err(|failure| failed(origin, &failure))?;
-    Ok(json!({ "closed": true }))
+    found.retain(|id| sessions.get(id).is_some_and(|record| !record.closed));
+    found
 }
 
 /// `set_name`: the caller's tab's title, unless the user named it.

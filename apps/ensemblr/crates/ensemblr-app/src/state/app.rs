@@ -353,6 +353,14 @@ impl AppState {
         self.environments.client(env)
     }
 
+    /// Every Ready Environment's client.
+    pub(crate) fn ready_clients(&self) -> Vec<(ensemblr_core::EnvironmentId, Client)> {
+        self.environments
+            .ready_clients()
+            .map(|(env, client)| (env, client.clone()))
+            .collect()
+    }
+
     /// The client of the Environment that holds `key`.
     pub(crate) fn client_of(&self, key: WsKey) -> Option<&Client> {
         self.client_for(key.env)
@@ -363,6 +371,15 @@ impl AppState {
     /// the own Environment's daemon, which knows none of them.
     pub(crate) fn client_of_workspace(&self, workspace: WorkspaceId) -> Option<&Client> {
         self.client_of(self.key(workspace))
+    }
+
+    /// Whether the Environment that holds `workspace` follows its daemon. While
+    /// it doesn't, after a sleep say, its Sessions are missing from the
+    /// Store, not gone.
+    pub(crate) fn holder_ready(&self, workspace: WorkspaceId) -> bool {
+        self.environments
+            .get(self.key(workspace).env)
+            .is_some_and(EnvironmentConn::is_ready)
     }
 
     /// The client of the Environment that holds `session`'s Workspace; the
@@ -598,7 +615,9 @@ enum Route {
 
 /// Connects, then follows every summary until nobody listens. While the
 /// daemon can't be reached it tries again, waiting longer each time the
-/// same reason stands ([`next_wait`]).
+/// same reason stands ([`next_wait`]). A daemon on another version is
+/// asked again too, as is one whose subscription ended: the other Machine
+/// may be updated, or its daemon restarted, while the app runs.
 async fn follow_summaries(sender: UnboundedSender<Feed>, route: Route) {
     // Waiting on the daemon is cancel safe, so stop the moment nobody
     // listens rather than at the next thing to send.
@@ -611,27 +630,43 @@ async fn follow_summaries(sender: UnboundedSender<Feed>, route: Route) {
 async fn pump(sender: &UnboundedSender<Feed>, route: &Route) {
     let mut wait = None;
     let mut reason = String::new();
-    let (client, status, mut subscription) = loop {
-        match subscribe(route).await {
-            Ok(connected) => break connected,
-            Err(error) => {
-                let retry = !matches!(error, ClientError::Incompatible { .. });
-                let said = error.to_string();
-                let next = next_wait(wait, said == reason);
-                (wait, reason) = (Some(next), said);
-                if sender.send(Feed::Failed(error)).is_err() || !retry {
-                    return;
+    loop {
+        let error = match subscribe(route).await {
+            Ok(connected) => {
+                (wait, reason) = (None, String::new());
+                match follow(sender, connected).await {
+                    Some(error) => error,
+                    None => return,
                 }
-                tokio::time::sleep(next).await;
             }
+            Err(error) => error,
+        };
+        let said = error.to_string();
+        let next = next_wait(wait, said == reason);
+        (wait, reason) = (Some(next), said);
+        if sender.send(Feed::Failed(error)).is_err() {
+            return;
         }
-    };
+        tokio::time::sleep(next).await;
+    }
+}
+
+/// Sends what a fresh subscription starts from, then every change, until
+/// it fails (the error) or nobody listens (`None`).
+async fn follow(
+    sender: &UnboundedSender<Feed>,
+    (client, status, mut subscription): (
+        Client,
+        Option<DaemonStatus>,
+        ensemblr_client::WorkspacesSubscription,
+    ),
+) -> Option<ClientError> {
     // Asked once. A daemon that won't say keeps what the app already knows
     // of it; it still runs, so its Workspaces are not lost to a refusal.
     if let Some(status) = status
         && sender.send(Feed::Status(status)).is_err()
     {
-        return;
+        return None;
     }
     let connected = Feed::Connected {
         client,
@@ -643,18 +678,16 @@ async fn pump(sender: &UnboundedSender<Feed>, route: &Route) {
         },
     };
     if sender.send(connected).is_err() {
-        return;
+        return None;
     }
     loop {
-        let feed = match subscription.next().await {
-            Ok(event) => Feed::Event(event),
-            Err(error) => {
-                let _gone = sender.send(Feed::Failed(error));
-                return;
+        match subscription.next().await {
+            Ok(event) => {
+                if sender.send(Feed::Event(event)).is_err() {
+                    return None;
+                }
             }
-        };
-        if sender.send(feed).is_err() {
-            return;
+            Err(error) => return Some(error),
         }
     }
 }

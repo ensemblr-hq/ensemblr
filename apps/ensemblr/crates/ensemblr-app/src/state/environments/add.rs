@@ -521,6 +521,22 @@ impl AppState {
         self
     }
 
+    /// Puts the saved Environment at `index` in `connection`, as its pump
+    /// would, for tests.
+    #[cfg(test)]
+    pub(crate) fn set_saved_connection(
+        &mut self,
+        index: usize,
+        connection: Connection,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if let Some(conn) = self.environments.others.get_mut(index) {
+            conn.connection = connection;
+        }
+        self.environments_changed();
+        cx.notify();
+    }
+
     /// Which side is older, while this computer's daemon speaks another
     /// protocol version.
     pub(crate) fn own_older(&self) -> Option<Older> {
@@ -550,6 +566,10 @@ impl AppState {
             Some(conn) => match (&conn.reach, conn.reach.ssh_target()) {
                 (Reach::Own, _) => Remote::Own,
                 (_, Some(target)) => Remote::Ssh(target.clone()),
+                // Learned from the Fleet's list, with no login of its own.
+                (Reach::Fleet { member, .. }, None) => {
+                    crate::model::open_remote::fleet_ssh(member).map_or(Remote::NoSsh, Remote::Ssh)
+                }
                 (_, None) => Remote::NoSsh,
             },
             None => Remote::NoSsh,

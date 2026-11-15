@@ -186,7 +186,11 @@ impl AppState {
                         .unwrap_or(crate::strings::environments::THIS_MACHINE),
                     &error,
                 ));
-                conn.connection = if matches!(error, ClientError::Incompatible { .. }) {
+                // Only versions that differ need an update, the daemon's or
+                // the Fleet's. A refusal on the same version means the hello
+                // arrived garbled, which no update fixes: it reads as a route
+                // that didn't work.
+                conn.connection = if conn.older.is_some() {
                     Connection::Incompatible
                 } else {
                     Connection::Unreachable
