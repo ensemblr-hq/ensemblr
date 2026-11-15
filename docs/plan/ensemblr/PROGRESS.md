@@ -1,6 +1,6 @@
 # Progress
 
-**Resume here (2026-11-15 15:40):** Phase 19 (TSC-408), AFK, one PR at the end (push, `just signoff`, PR via the `pr` skill, watch checks, never merge; `just mac-signoff` is Linux-only). Every part (A-D) is built and committed; `just check` green on ca83af4f (8373 tests); design pass and snapshots done (00a8c10d: 700 new shots deterministic, full set's 44 failures fixed); assumptions written (c7adcea0). `just bench --refresh-hz 120` on c7adcea0: all daemon budgets pass, 9 app budgets miss (frame p99 13.0 ms, hidden-terminals CPU 16.9 %, diff open 473 ms, ...); the report shows 100 Sessions running where the scenario has 50, so B9's second Environment may double the load. A Coder is diagnosing and fixing. Then: bench summary `docs/plan/ensemblr/bench/phase-19.md`, `just check`, review (`ensemblr_start_review`), push, `just signoff`, PR, TSC-408 In Review.
+**Resume here (2026-11-15 19:20):** Phase 19 (TSC-408) is In Review in PR #185 (https://github.com/psoldunov/concierge/pull/185). Every part is built; the Workspace review's 11 findings are fixed (5a05ec28); `just check` green on macOS (8388 tests) and `just check (macOS)` posted by `just signoff`. Open: the Linux `just check` and `just mac-signoff` need a Linux machine; `just bench` misses six app budgets on this M1 Pro, as master does here (`bench/phase-19.md`), so it needs a run on the Mac mini that passed phase 18; the Linux headless package build is unverified. Never merge: the user does.
 
 This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
 
@@ -66,7 +66,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 16 | Workspaces sync between Machines | TSC-328 | In Review | integration, two clean benches and 0.22 s loopback green; future Linux soak in TSC-334 |
 | 17 | Linux packaging and cutover | TSC-329 | In Review | final-tree Nix package, Home Manager check, cutover tests and isolated package smoke green |
 | 18 | macOS | TSC-330 | In progress | arm64/x64 packaging, normal bench and focused Mac snapshots green; final Mac gate running; future soaks and full visual QA in TSC-335 and TSC-336 |
-| 19 | Environments and the Fleet | TSC-408 | In progress | all parts built; ADRs 0189 to 0195; bench app budgets under diagnosis |
+| 19 | Environments and the Fleet | TSC-408 | In Review | PR #185; ADRs 0189 to 0195; macOS check green; Linux check and bench on the Mac mini open |
 
 ## Blockers
 
@@ -97,6 +97,7 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
 
+- 2026-11-15 19:20 · Phase 19 (TSC-408) · review: 8 HIGH and 3 MEDIUM findings fixed with tests (5a05ec28, protocol 31); `just check` green, 8388 tests, no flaky; `just signoff` posted `just check (macOS)`; bench: daemon budgets pass, six app budgets miss on this M1 Pro and on master here (ada273e2); PR #185 opened.
 - 2026-11-15 15:40 · Phase 19 (TSC-408) · part C done (79deb1ca), part D done (883c081b, 2ee4d34a, b2552c28, b3ee804a, e0fd1ee8, 9d283142, afefee63), rust-doctor cleanup (ca83af4f), `just check` green: 8373 tests, no flaky. Design pass (00a8c10d). Bench: daemon budgets pass; 9 app budgets miss, under diagnosis.
 - 2026-11-15 09:10 · Phase 19 (TSC-408) · part C built except C3 (a732b6b3, dbf14de3, 114eaf52); `ensemblr-fleet` (883c081b, 43 tests, deny passes, no new duplicates); bench gains a second Environment (d4ec023b). The stop test's budget was 10 s for a stop that waits out two 5 s busy timeouts by design (6833a791).
 - 2026-11-15 06:30 · Phase 19 (TSC-408) · part B built and committed: daemon (44eb9e68), SSH route and headless (7419b193), across Environments (95c79990, 87470ebc), the app (9feaf100), rust-doctor fixes (cdcb1700). Full suite 8140/8141 (stop test under load). Disk ran out twice; pruned 57 GB of stale workspace build artifacts.
