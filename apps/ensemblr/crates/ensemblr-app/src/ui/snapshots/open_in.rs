@@ -173,16 +173,22 @@ fn github_offline(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
 /// the Project stays on this computer.
 fn quick_start_offline(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let (app, main) = window_with_targets(chrome, window, cx);
+    quick_start_filled(app, main, "/home/you/code", window, cx)
+}
+
+/// `main` with the Quick start dialog open and filled in with `parent`.
+pub(super) fn quick_start_filled(
+    app: Entity<AppState>,
+    main: Entity<MainWindow>,
+    parent: &str,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let parent = PathBuf::from(parent);
     window.defer(cx, move |window, cx| {
         let dialog = projects::show_quick_start(&app, window, cx);
         dialog.update(cx, |dialog, cx| {
-            dialog.fill(
-                "billing-dashboard",
-                PathBuf::from("/home/you/code"),
-                false,
-                window,
-                cx,
-            );
+            dialog.fill("billing-dashboard", parent, false, window, cx);
         });
     });
     main.into()

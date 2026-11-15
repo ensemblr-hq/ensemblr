@@ -379,8 +379,13 @@ impl AppState {
             .others
             .iter()
             .position(|other| other.id == Some(saved.id));
-        let slot = if let Some(at) = at {
-            self.environments.others[at] = conn;
+        let slot = if let Some((at, entry)) = at.and_then(|at| {
+            self.environments
+                .others
+                .get_mut(at)
+                .map(|entry| (at, entry))
+        }) {
+            *entry = conn;
             Slot::Other(at)
         } else {
             self.environments.others.push(conn);
@@ -407,10 +412,11 @@ impl AppState {
         saved: &SavedEnvironment,
         cx: &mut Context<'_, Self>,
     ) {
-        if index >= self.environments.others.len() {
+        let conn = self.connection_of(saved);
+        let Some(entry) = self.environments.others.get_mut(index) else {
             return;
-        }
-        self.environments.others[index] = self.connection_of(saved);
+        };
+        *entry = conn;
         self.persist_environments();
         self.follow_slot(Slot::Other(index), cx);
         cx.notify();

@@ -6,10 +6,10 @@
 
 use std::rc::Rc;
 
-use ensemblr_core::EnvironmentId;
 use ensemblr_ui::dialog::{self, Kind, Size};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{alert, note};
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -28,7 +28,7 @@ use crate::state::environments::Slot;
 use crate::state::environments::copy::{self, What};
 use crate::state::environments::list::Choice;
 use crate::strings::copy as words;
-use crate::ui::environments::targets;
+use crate::ui::environments::targets::{self, Route};
 use crate::ui::settings::header::{self, Editing};
 
 /// Opens the dialog for the Environment Settings names, or this computer's.
@@ -45,7 +45,7 @@ pub(crate) fn open(
     if targets.is_empty() {
         return None;
     }
-    let view = cx.new(|cx| SignInView::new(app.clone(), from, targets, cx));
+    let view = cx.new(|cx| SignInView::new(Route::new(app.clone(), from, targets), cx));
     let shown = view.clone();
     dialog::open(Kind::Form, Size::Medium, window, cx, move |dialog, _, _| {
         (words::SIGN_IN_TITLE.into(), dialog.child(shown.clone()))
@@ -55,36 +55,20 @@ pub(crate) fn open(
 
 /// What the dialog holds.
 pub(crate) struct SignInView {
-    app: Entity<AppState>,
-    from: Choice,
-    targets: Vec<Choice>,
-    selected: Option<EnvironmentId>,
+    route: Route,
     what: Vec<What>,
     chosen: usize,
     /// Whether the chosen target keeps secrets in a file.
     file_store: bool,
-    busy: bool,
-    error: Option<String>,
 }
 
 impl SignInView {
-    pub(crate) fn new(
-        app: Entity<AppState>,
-        from: Choice,
-        targets: Vec<Choice>,
-        cx: &mut Context<'_, Self>,
-    ) -> Self {
-        let selected = targets.first().map(|target| target.id);
+    pub(crate) fn new(route: Route, cx: &mut Context<'_, Self>) -> Self {
         let view = Self {
-            app,
-            from,
-            targets,
-            selected,
+            route,
             what: vec![What::Gh, What::Linear],
             chosen: 0,
             file_store: false,
-            busy: false,
-            error: None,
         };
         view.ask_sign_ins(cx);
         view.ask_store(cx);
@@ -92,9 +76,11 @@ impl SignInView {
     }
 
     fn ask_sign_ins(&self, cx: &mut Context<'_, Self>) {
-        let app = self.app.read(cx);
-        let (Some(client), Some(ssh)) = (app.client_for(self.from.id).cloned(), app.ssh_places())
-        else {
+        let app = self.route.app.read(cx);
+        let (Some(client), Some(ssh)) = (
+            app.client_for(self.route.from.id).cloned(),
+            app.ssh_places(),
+        ) else {
             return;
         };
         let running = ssh.io.run(async move { copy::sign_ins(&client).await });
@@ -110,8 +96,10 @@ impl SignInView {
     }
 
     fn ask_store(&self, cx: &mut Context<'_, Self>) {
-        let app = self.app.read(cx);
-        let Some(target) = self.selected else { return };
+        let app = self.route.app.read(cx);
+        let Some(target) = self.route.selected else {
+            return;
+        };
         let (Some(client), Some(ssh)) = (app.client_for(target).cloned(), app.ssh_places()) else {
             return;
         };
@@ -121,7 +109,7 @@ impl SignInView {
         cx.spawn(async move |this, cx| {
             let file = matches!(running.await, Some(Ok(true)));
             let _gone = this.update(cx, |this, cx| {
-                if this.selected == Some(target) {
+                if this.route.selected == Some(target) {
                     this.file_store = file;
                     cx.notify();
                 }
@@ -146,9 +134,10 @@ impl SignInView {
     }
 
     fn target(&self) -> Option<&Choice> {
-        self.targets
+        self.route
+            .targets
             .iter()
-            .find(|target| Some(target.id) == self.selected)
+            .find(|target| Some(target.id) == self.route.selected)
     }
 
     fn what_name(what: &What) -> String {
@@ -171,15 +160,15 @@ impl SignInView {
         let (Some(target), Some(what), false) = (
             self.target().cloned(),
             self.what.get(self.chosen).cloned(),
-            self.busy,
+            self.route.busy,
         ) else {
             return;
         };
         let (own, from, to, ssh) = {
-            let app = self.app.read(cx);
+            let app = self.route.app.read(cx);
             (
                 app.client_in(Slot::Own),
-                app.client_for(self.from.id).cloned(),
+                app.client_for(self.route.from.id).cloned(),
                 app.client_for(target.id).cloned(),
                 app.ssh_places(),
             )
@@ -187,8 +176,8 @@ impl SignInView {
         let (Some(own), Some(from), Some(to), Some(ssh)) = (own, from, to, ssh) else {
             return;
         };
-        self.busy = true;
-        self.error = None;
+        self.route.busy = true;
+        self.route.error = None;
         // Linear's page opens in the browser here: the request runs on the
         // I/O runtime, so the address comes back over a channel.
         let (url_sender, url) = tokio::sync::oneshot::channel::<String>();
@@ -215,7 +204,7 @@ impl SignInView {
         cx.spawn(async move |this, cx| {
             let result = running.await;
             let _gone = this.update(cx, |this, cx| {
-                this.busy = false;
+                this.route.busy = false;
                 match result {
                     Some(Ok(())) => {
                         let text = if linear {
@@ -228,8 +217,8 @@ impl SignInView {
                             window.push_notification(Notification::info(text), cx);
                         });
                     }
-                    Some(Err(error)) => this.error = Some(error.to_string()),
-                    None => this.error = Some(words::NO_SIGN_INS.to_owned()),
+                    Some(Err(error)) => this.route.error = Some(error.to_string()),
+                    None => this.route.error = Some(words::NO_SIGN_INS.to_owned()),
                 }
                 cx.notify();
             });
@@ -256,7 +245,7 @@ impl SignInView {
                     } else {
                         cx.theme().border
                     })
-                    .hover(|row| row.bg(cx.theme().muted))
+                    .hover(|row| row.bg(Fill::Hover.color(cx)))
                     .child(div().w(gpui::px(16.)).children(
                         chosen.then(|| Icon::new(IconName::Check).text_color(cx.theme().primary)),
                     ))
@@ -274,7 +263,7 @@ impl Render for SignInView {
         let this = cx.entity().downgrade();
         let pick: targets::OnPick = Rc::new(move |id, cx| {
             let _gone = this.update(cx, |this, cx| {
-                this.selected = Some(id);
+                this.route.selected = Some(id);
                 this.file_store = false;
                 this.ask_store(cx);
                 cx.notify();
@@ -299,7 +288,7 @@ impl Render for SignInView {
                 div()
                     .text_body()
                     .text_color(cx.theme().muted_foreground)
-                    .child(words::sign_in_body(&self.from.name)),
+                    .child(words::sign_in_body(&self.route.from.name)),
             )
             .child(
                 v_flex()
@@ -314,8 +303,8 @@ impl Render for SignInView {
                     .child(heading(words::COPY_TO))
                     .child(targets::list(
                         "copy-sign-in-to",
-                        &self.targets,
-                        self.selected,
+                        &self.route.targets,
+                        self.route.selected,
                         &pick,
                         cx,
                     )),
@@ -328,7 +317,7 @@ impl Render for SignInView {
                     cx,
                 )
             }))
-            .children(self.error.as_ref().map(|error| {
+            .children(self.route.error.as_ref().map(|error| {
                 alert(
                     IconName::TriangleAlert,
                     ensemblr_ui::theme::hues(cx).failed,
@@ -337,7 +326,7 @@ impl Render for SignInView {
                 )
             }))
             .when(
-                self.busy && self.what.get(self.chosen) == Some(&What::Linear),
+                self.route.busy && self.what.get(self.chosen) == Some(&What::Linear),
                 |column| column.child(note(words::WAITING_BROWSER, cx)),
             )
             .child(
@@ -356,12 +345,12 @@ impl Render for SignInView {
                         Button::new("copy-sign-in-ok")
                             .dense()
                             .primary()
-                            .label(if self.busy {
+                            .label(if self.route.busy {
                                 words::COPYING
                             } else {
                                 words::SIGN_IN_OK
                             })
-                            .disabled(self.busy || self.selected.is_none())
+                            .disabled(self.route.busy || self.route.selected.is_none())
                             .on_click(cx.listener(|this, _, window, cx| this.copy(window, cx))),
                     )
                     .children(dialog::footer_mark()),

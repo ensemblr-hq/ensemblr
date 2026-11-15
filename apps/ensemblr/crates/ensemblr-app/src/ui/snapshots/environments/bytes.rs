@@ -20,7 +20,7 @@ use crate::ui::folder_browser;
 use crate::ui::main_window::MainWindow;
 use crate::ui::projects;
 use crate::ui::snapshots::fixtures::crowded;
-use crate::ui::snapshots::open_in::no_targets;
+use crate::ui::snapshots::open_in::{no_targets, quick_start_filled};
 use crate::ui::snapshots::{Chromes, Scene};
 
 pub(super) fn scenes() -> Vec<Scene> {
@@ -174,19 +174,7 @@ fn two_environments(
 /// Quick start with the choice of Environment at the top.
 fn quick_start(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let (app, main) = two_environments(chrome, window, cx);
-    window.defer(cx, move |window, cx| {
-        let dialog = projects::show_quick_start(&app, window, cx);
-        dialog.update(cx, |dialog, cx| {
-            dialog.fill(
-                "billing-dashboard",
-                PathBuf::from("/home/ci/code"),
-                false,
-                window,
-                cx,
-            );
-        });
-    });
-    main.into()
+    quick_start_filled(app, main, "/home/ci/code", window, cx)
 }
 
 /// Clone from GitHub with the choice of Environment at the top.

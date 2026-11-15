@@ -110,8 +110,10 @@ fn log_tail(log: &Path) -> Vec<String> {
         return Vec::new();
     };
     let lines: Vec<&str> = text.lines().collect();
-    lines[lines.len().saturating_sub(LOG_TAIL_LINES)..]
+    let skip = lines.len().saturating_sub(LOG_TAIL_LINES);
+    lines
         .iter()
+        .skip(skip)
         .map(|line| line.chars().take(LOG_LINE_MAX).collect())
         .collect()
 }

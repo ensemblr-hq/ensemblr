@@ -6,7 +6,6 @@
 use std::rc::Rc;
 
 use ensemblr_client::across;
-use ensemblr_core::EnvironmentId;
 use ensemblr_ui::dialog::{self, Kind, Size};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{alert, note};
@@ -26,7 +25,7 @@ use crate::state::app::AppState;
 use crate::state::environments::copy::{CopyPlan, plan};
 use crate::state::environments::list::Choice;
 use crate::strings::copy as words;
-use crate::ui::environments::targets;
+use crate::ui::environments::targets::{self, Route};
 
 /// Opens the dialog for the Environment Settings names, or this computer's.
 /// `None` while there is nowhere to copy to.
@@ -52,13 +51,8 @@ pub(crate) fn open(
 
 /// What the dialog holds.
 pub(crate) struct CopyView {
-    app: Entity<AppState>,
-    from: Choice,
-    targets: Vec<Choice>,
-    selected: Option<EnvironmentId>,
+    route: Route,
     plan: Option<Result<CopyPlan, ()>>,
-    busy: bool,
-    error: Option<String>,
 }
 
 impl CopyView {
@@ -68,24 +62,20 @@ impl CopyView {
         targets: Vec<Choice>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let selected = targets.first().map(|target| target.id);
         let view = Self {
-            app,
-            from,
-            targets,
-            selected,
+            route: Route::new(app, from, targets),
             plan: None,
-            busy: false,
-            error: None,
         };
         view.ask_plan(cx);
         view
     }
 
     fn ask_plan(&self, cx: &mut Context<'_, Self>) {
-        let app = self.app.read(cx);
-        let (Some(client), Some(ssh)) = (app.client_for(self.from.id).cloned(), app.ssh_places())
-        else {
+        let app = self.route.app.read(cx);
+        let (Some(client), Some(ssh)) = (
+            app.client_for(self.route.from.id).cloned(),
+            app.ssh_places(),
+        ) else {
             return;
         };
         let running = ssh.io.run(async move { plan(&client).await });
@@ -114,19 +104,20 @@ impl CopyView {
     }
 
     fn target(&self) -> Option<&Choice> {
-        self.targets
+        self.route
+            .targets
             .iter()
-            .find(|target| Some(target.id) == self.selected)
+            .find(|target| Some(target.id) == self.route.selected)
     }
 
     fn copy(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let (Some(target), false) = (self.target().cloned(), self.busy) else {
+        let (Some(target), false) = (self.target().cloned(), self.route.busy) else {
             return;
         };
         let (from, to, ssh) = {
-            let app = self.app.read(cx);
+            let app = self.route.app.read(cx);
             (
-                app.client_for(self.from.id).cloned(),
+                app.client_for(self.route.from.id).cloned(),
                 app.client_for(target.id).cloned(),
                 app.ssh_places(),
             )
@@ -134,8 +125,8 @@ impl CopyView {
         let (Some(from), Some(to), Some(ssh)) = (from, to, ssh) else {
             return;
         };
-        self.busy = true;
-        self.error = None;
+        self.route.busy = true;
+        self.route.error = None;
         let running = ssh
             .io
             .run(async move { across::copy_settings(&from, &to).await });
@@ -143,7 +134,7 @@ impl CopyView {
         cx.spawn(async move |this, cx| {
             let result = running.await;
             let _gone = this.update(cx, |this, cx| {
-                this.busy = false;
+                this.route.busy = false;
                 match result {
                     Some(Ok(done)) => {
                         let text = words::settings_copied(done.count, &target.name);
@@ -152,8 +143,8 @@ impl CopyView {
                             window.push_notification(Notification::info(text), cx);
                         });
                     }
-                    Some(Err(error)) => this.error = Some(error.to_string()),
-                    None => this.error = Some(words::PLAN_FAILED.to_owned()),
+                    Some(Err(error)) => this.route.error = Some(error.to_string()),
+                    None => this.route.error = Some(words::PLAN_FAILED.to_owned()),
                 }
                 cx.notify();
             });
@@ -168,7 +159,7 @@ impl Render for CopyView {
         let this = cx.entity().downgrade();
         let pick: targets::OnPick = Rc::new(move |id, cx| {
             let _gone = this.update(cx, |this, cx| {
-                this.selected = Some(id);
+                this.route.selected = Some(id);
                 cx.notify();
             });
         });
@@ -193,12 +184,14 @@ impl Render for CopyView {
             Some(Ok(plan)) => Some(plan.count),
             _ => None,
         };
-        let label = if self.busy {
+        let label = if self.route.busy {
             words::COPYING.to_owned()
         } else {
             count.map_or_else(|| words::SETTINGS_OK_PLAIN.to_owned(), words::settings_ok)
         };
-        let ready = self.selected.is_some() && count.is_some_and(|count| count > 0) && !self.busy;
+        let ready = self.route.selected.is_some()
+            && count.is_some_and(|count| count > 0)
+            && !self.route.busy;
         v_flex()
             .debug_selector(|| "environment-copy-settings".to_owned())
             .gap_4()
@@ -206,7 +199,7 @@ impl Render for CopyView {
                 div()
                     .text_body()
                     .text_color(cx.theme().muted_foreground)
-                    .child(words::settings_body(&self.from.name)),
+                    .child(words::settings_body(&self.route.from.name)),
             )
             .child(
                 v_flex()
@@ -219,14 +212,14 @@ impl Render for CopyView {
                     )
                     .child(targets::list(
                         "copy-settings-to",
-                        &self.targets,
-                        self.selected,
+                        &self.route.targets,
+                        self.route.selected,
                         &pick,
                         cx,
                     )),
             )
             .child(summary)
-            .children(self.error.as_ref().map(|error| {
+            .children(self.route.error.as_ref().map(|error| {
                 alert(
                     IconName::TriangleAlert,
                     ensemblr_ui::theme::hues(cx).failed,
@@ -261,6 +254,7 @@ impl Render for CopyView {
 
 #[cfg(test)]
 mod tests {
+    use ensemblr_core::EnvironmentId;
     use gpui::TestAppContext;
 
     use super::*;
@@ -290,7 +284,7 @@ mod tests {
             )
         });
         view.read_with(cx, |view, _| {
-            assert_eq!(view.selected, Some(env(2)));
+            assert_eq!(view.route.selected, Some(env(2)));
             assert!(view.plan.is_none());
         });
         view.update(cx, |view, cx| {

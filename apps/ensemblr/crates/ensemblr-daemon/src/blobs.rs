@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
+use ensemblr_core::SessionId;
 use ensemblr_core::attachment::STORE_MAX;
 use ensemblr_protocol::settings::SettingsResponse;
 use ensemblr_protocol::{
@@ -80,28 +81,35 @@ pub(crate) async fn handle(
     }
 }
 
+/// A media file: one in the session's cache, or one inside its reach.
+async fn resolve_media(
+    shared: &Arc<Shared>,
+    session: SessionId,
+    path: PathBuf,
+) -> Result<Source, Failure> {
+    let reach = media::reach(shared, session)?;
+    let cache = media::cache_of(shared, session);
+    if let (Ok(real), Ok(cache)) = (
+        tokio::fs::canonicalize(&path).await,
+        tokio::fs::canonicalize(&cache).await,
+    ) && real.starts_with(&cache)
+    {
+        return Ok(Source::File(real));
+    }
+    match media::file(&reach, &path).await {
+        Media::File { path } => Ok(Source::File(path)),
+        Media::Blocked {
+            reason: BlockReason::Failed(MediaProblem::Missing),
+            ..
+        } => Err(refuse(BlobFailure::NotFound)),
+        _ => Err(refuse(BlobFailure::OutsideReach)),
+    }
+}
+
 /// The file or bytes `place` names, after the reach checks.
 async fn resolve(shared: &Arc<Shared>, place: BlobPlace) -> Result<Source, Failure> {
     match place {
-        BlobPlace::Media { session, path } => {
-            let reach = media::reach(shared, session)?;
-            let cache = media::cache_of(shared, session);
-            if let (Ok(real), Ok(cache)) = (
-                tokio::fs::canonicalize(&path).await,
-                tokio::fs::canonicalize(&cache).await,
-            ) && real.starts_with(&cache)
-            {
-                return Ok(Source::File(real));
-            }
-            match media::file(&reach, &path).await {
-                Media::File { path } => Ok(Source::File(path)),
-                Media::Blocked {
-                    reason: BlockReason::Failed(MediaProblem::Missing),
-                    ..
-                } => Err(refuse(BlobFailure::NotFound)),
-                _ => Err(refuse(BlobFailure::OutsideReach)),
-            }
-        }
+        BlobPlace::Media { session, path } => resolve_media(shared, session, path).await,
         BlobPlace::WorkspaceFile { workspace, file } => {
             crate::review::changes::file_path(shared, workspace, file)
                 .await

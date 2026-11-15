@@ -4,13 +4,15 @@
 use std::rc::Rc;
 
 use ensemblr_core::EnvironmentId;
+use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    AnyElement, App, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div,
+    AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div,
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
+use crate::state::app::AppState;
 use crate::state::environments::list::Choice;
 
 /// What picking a row does.
@@ -46,7 +48,7 @@ pub(crate) fn list(
                 } else {
                     cx.theme().border
                 })
-                .hover(|row| row.bg(cx.theme().muted))
+                .hover(|row| row.bg(Fill::Hover.color(cx)))
                 .child(div().w(gpui::px(16.)).children(
                     chosen.then(|| Icon::new(IconName::Check).text_color(cx.theme().primary)),
                 ))
@@ -54,4 +56,32 @@ pub(crate) fn list(
                 .on_click(move |_, _, cx| pick(id, cx))
         }))
         .into_any_element()
+}
+
+/// What a copy dialog holds about where the copy goes: the app, the
+/// Environment copied from, those it can go to and the one picked.
+pub(crate) struct Route {
+    pub(crate) app: Entity<AppState>,
+    pub(crate) from: Choice,
+    pub(crate) targets: Vec<Choice>,
+    pub(crate) selected: Option<EnvironmentId>,
+    /// Whether a copy is running.
+    pub(crate) busy: bool,
+    /// What went wrong with the last copy.
+    pub(crate) error: Option<String>,
+}
+
+impl Route {
+    /// A route with the first target picked.
+    pub(crate) fn new(app: Entity<AppState>, from: Choice, targets: Vec<Choice>) -> Self {
+        let selected = targets.first().map(|target| target.id);
+        Self {
+            app,
+            from,
+            targets,
+            selected,
+            busy: false,
+            error: None,
+        }
+    }
 }

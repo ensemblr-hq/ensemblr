@@ -639,10 +639,13 @@ impl GithubDialog {
     /// Clones on `env` instead: its `gh` lists the repositories, and the
     /// Location is a folder there.
     fn switch_env(&mut self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
-        if env == self.env || self.cloning {
-            return;
+        if crate::ui::folder_browser::move_to(&mut self.env, env, self.cloning) {
+            self.reset_listing(cx);
         }
-        self.env = env;
+    }
+
+    /// Forgets the Location and the list, and asks the new Environment's `gh`.
+    fn reset_listing(&mut self, cx: &mut Context<'_, Self>) {
         self.location = None;
         self.repositories = Loaded::Loading;
         self.refilter(cx);

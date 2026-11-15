@@ -145,6 +145,16 @@ impl Render for Browse {
 /// What a click on an Environment's segment does.
 pub(crate) type OnPick = std::rc::Rc<dyn Fn(EnvironmentId, &mut Window, &mut App)>;
 
+/// Moves `current` to `env` unless it is there already or `busy`; whether it
+/// moved. The dialogs that run on a chosen Environment start over only then.
+pub(crate) fn move_to(current: &mut EnvironmentId, env: EnvironmentId, busy: bool) -> bool {
+    if env == *current || busy {
+        return false;
+    }
+    *current = env;
+    true
+}
+
 /// An [`OnPick`] from `act`, which gives the closure its signature.
 pub(crate) fn on_pick(act: impl Fn(EnvironmentId, &mut Window, &mut App) + 'static) -> OnPick {
     std::rc::Rc::new(act)

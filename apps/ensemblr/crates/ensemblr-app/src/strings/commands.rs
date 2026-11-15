@@ -179,6 +179,13 @@ const fn plain_reason(plain: DisabledReason) -> &'static str {
         DisabledReason::AllConnected => "Every Environment is connected.",
         DisabledReason::NoOtherEnvironment => "No other Environment is connected.",
         DisabledReason::NotUntouched => "Only a Workspace with no message and no changes can move.",
+        other => tab_reason(other),
+    }
+}
+
+/// The words of the reasons about Settings, the daemon and a Chat tab.
+const fn tab_reason(plain: DisabledReason) -> &'static str {
+    match plain {
         DisabledReason::NotInSettings => "Open Settings first.",
         DisabledReason::NotInIntegrations => "Open Settings, Integrations first.",
         DisabledReason::NothingWaits => "No agent is waiting for you.",

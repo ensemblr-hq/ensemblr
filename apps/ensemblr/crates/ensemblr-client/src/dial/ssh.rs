@@ -257,9 +257,13 @@ async fn read_banner(
     let mut from = 0;
     let mut chunk = [0u8; 4096];
     loop {
-        while let Some(end) = seen[from..].iter().position(|byte| *byte == b'\n') {
+        while let Some(end) = seen
+            .get(from..)
+            .and_then(|tail| tail.iter().position(|byte| *byte == b'\n'))
+        {
             let end = from + end;
-            let line = String::from_utf8_lossy(&seen[from..end]).into_owned();
+            let line =
+                String::from_utf8_lossy(seen.get(from..end).unwrap_or_default()).into_owned();
             if let Some(banner) = Banner::parse(&line) {
                 let rest = seen.split_off(end + 1);
                 return Ok((banner, rest, stdout));
@@ -271,7 +275,7 @@ async fn read_banner(
         }
         match stdout.read(&mut chunk).await {
             Ok(0) => return Err(BannerError::Closed),
-            Ok(read) => seen.extend_from_slice(&chunk[..read]),
+            Ok(read) => seen.extend(chunk.iter().take(read)),
             Err(error) => return Err(BannerError::Io(error)),
         }
     }

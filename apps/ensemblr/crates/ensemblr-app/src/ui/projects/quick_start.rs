@@ -387,10 +387,9 @@ impl QuickStartDialog {
     /// Makes the Project on `env` instead: its `gh` names the owners, and
     /// the Parent folder is one there.
     fn switch_env(&mut self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
-        if env == self.env || self.creating {
+        if !crate::ui::folder_browser::move_to(&mut self.env, env, self.creating) {
             return;
         }
-        self.env = env;
         self.parent = None;
         self.owner = None;
         self.owners = Loaded::Loading;
