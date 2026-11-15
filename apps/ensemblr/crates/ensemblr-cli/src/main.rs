@@ -19,6 +19,7 @@ mod agent;
 mod config;
 mod cutover;
 mod daemon;
+mod fleet;
 mod integrations;
 mod project;
 mod refs;
@@ -116,6 +117,11 @@ enum Command {
     /// Phase 14's: linear, infisical, secrets, issues.
     #[command(flatten)]
     Integrations(integrations::IntegrationsCommand),
+    /// The Fleet of Machines this one reaches: list, remove, addresses.
+    Fleet {
+        #[command(subcommand)]
+        command: fleet::FleetCommand,
+    },
 }
 
 /// A listing.
@@ -275,6 +281,7 @@ async fn answer(client: &Client, command: Command) -> Result<(), CliError> {
         Command::Agent(command) => agent::run(client, command).await,
         Command::Integrations(command) => integrations::run(client, command).await,
         Command::Cutover(command) => cutover::run(client, command).await,
+        Command::Fleet { command } => fleet::run(client, command).await,
         // `run` answers these itself.
         Command::Review(_) | Command::Daemon { .. } => Ok(()),
     }
