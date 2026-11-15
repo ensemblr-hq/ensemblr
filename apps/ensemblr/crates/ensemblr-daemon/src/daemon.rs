@@ -16,7 +16,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{sleep, timeout};
 
 use crate::config::Config;
-use crate::connection::{self, Server};
+use crate::connection::{self, Peer, Server};
 use crate::outbox::ConnectionId;
 use crate::shared::{Shared, StartError};
 use crate::socket;
@@ -125,7 +125,8 @@ impl Daemon {
             stop: Arc::clone(&stop),
             stopping: stopping_receiver,
         };
-        let acceptor = tokio::spawn(accept(listener, server));
+        let acceptor = tokio::spawn(accept(listener, server.clone()));
+        crate::fleet::start(&shared, server).await;
         tracing::info!(socket = %socket.display(), "listening");
         Ok(Self {
             shared,
@@ -134,6 +135,12 @@ impl Daemon {
             stopping,
             acceptor,
         })
+    }
+
+    /// Its state, for the in-crate tests of the Fleet.
+    #[cfg(test)]
+    pub(crate) fn shared(&self) -> &Arc<Shared> {
+        &self.shared
     }
 
     /// The socket it listens on.
@@ -174,6 +181,7 @@ impl Daemon {
                 self.acceptor.abort();
             }
         }
+        crate::fleet::stop(&self.shared, CONNECTIONS_GRACE).await;
         let shared = Arc::clone(&self.shared);
         let closing = tokio::task::spawn_blocking(move || shared.close());
         match timeout(close_grace, closing).await {
@@ -241,7 +249,14 @@ async fn accept(listener: UnixListener, server: Server) {
                         continue;
                     }
                     next += 1;
-                    connections.spawn(connection::serve(stream, server.clone(), ConnectionId(next)));
+                    let (reader, writer) = stream.into_split();
+                    connections.spawn(connection::serve(
+                        reader,
+                        writer,
+                        server.clone(),
+                        ConnectionId(next),
+                        Peer::Local,
+                    ));
                 }
                 Err(error) => {
                     tracing::warn!(%error, "couldn't accept a connection");

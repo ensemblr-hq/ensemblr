@@ -1,1 +1,336 @@
-//! One function for each `FleetRequest`: view, join, merge, remove, set listen, set hostnames. Written in part D2.
+//! One function for each `FleetRequest`: view, join, merge, remove, set
+//! listen, set hostnames (ADR 0195), and what each leaves behind.
+//!
+//! Every change goes through [`commit`], under the Fleet's change lock: the
+//! list is stored first and installed second, the connections it no longer
+//! admits end, and the members are told. A Machine whose own key the list
+//! has removed leaves the Fleet instead (ADR 0195): it deletes its key,
+//! clears its list and stops listening.
+
+use std::sync::Arc;
+
+use ensemblr_core::fleet::{FleetList, FleetMember, ListenSetting, MachineKey, check_hostname};
+use ensemblr_protocol::{Failure, FleetFailure, FleetRequest, FleetResponse, FleetView, Response};
+
+use super::{accept, gossip, key, listen, store};
+use crate::shared::Shared;
+use crate::state::lock;
+
+fn not_joined() -> Failure {
+    Failure::Fleet(FleetFailure::NotJoined)
+}
+
+fn store_failed(error: &impl std::fmt::Display) -> Failure {
+    tracing::error!(%error, "couldn't write the Fleet's list");
+    Failure::Internal
+}
+
+/// The answer to one request.
+pub(super) async fn handle(
+    shared: &Arc<Shared>,
+    request: FleetRequest,
+) -> Result<Response, Failure> {
+    let answer = match request {
+        FleetRequest::View => FleetResponse::View(view(shared).await),
+        FleetRequest::Join => FleetResponse::Joined(join(shared).await?),
+        FleetRequest::Merge { list } => FleetResponse::View(merge(shared, &list).await?),
+        FleetRequest::Remove { key } => FleetResponse::View(remove(shared, key).await?),
+        FleetRequest::SetListen { setting } => {
+            FleetResponse::View(set_listen(shared, setting).await?)
+        }
+        FleetRequest::SetHostnames { hostnames } => {
+            FleetResponse::View(set_hostnames(shared, hostnames).await?)
+        }
+    };
+    Ok(Response::Fleet(answer))
+}
+
+/// What this Environment knows of its Fleet now.
+fn snapshot(shared: &Shared) -> FleetView {
+    let fleet = &shared.fleet;
+    let list = fleet.list();
+    let me = fleet
+        .secret()
+        .and_then(|secret| list.members.get(&secret.public()).cloned());
+    let (listening, listen_problem) = {
+        let held = lock(&fleet.listeners);
+        (held.bound.clone(), held.problem.clone())
+    };
+    FleetView {
+        me,
+        list,
+        listening,
+        setting: fleet.setting(),
+        listen_problem,
+    }
+}
+
+/// `View`: its own entry is read again first, so the addresses are current.
+async fn view(shared: &Arc<Shared>) -> FleetView {
+    refresh(shared).await;
+    snapshot(shared)
+}
+
+/// Reads this Machine's own addresses again and passes a change on.
+pub(super) async fn refresh(shared: &Arc<Shared>) {
+    let fleet = &shared.fleet;
+    let _turn = fleet.change.lock().await;
+    if fleet.secret().is_some()
+        && let Err(failure) = commit(shared, fleet.list()).await
+    {
+        tracing::warn!(%failure, "couldn't update this Machine's entry in the Fleet");
+    }
+}
+
+/// `Join`: makes the key if there is none, adds this Machine's entry and
+/// starts listening → its entry.
+async fn join(shared: &Arc<Shared>) -> Result<FleetMember, Failure> {
+    let fleet = &shared.fleet;
+    let _turn = fleet.change.lock().await;
+    if fleet.secret().is_none() {
+        let secret = if fleet.list().members.is_empty() {
+            // Joining again makes a new key (ADR 0192).
+            key::make(shared).await?
+        } else {
+            // It joined before, and its key didn't load at start.
+            match key::load(shared).await? {
+                Some(secret) => secret,
+                None => key::make(shared).await?,
+            }
+        };
+        *lock(&fleet.secret) = Some(Arc::new(secret));
+        listen::rebind(shared).await;
+    }
+    commit(shared, fleet.list()).await?;
+    let me = own_key(shared).ok_or_else(not_joined)?;
+    fleet.list().members.remove(&me).ok_or_else(not_joined)
+}
+
+/// Loads the key of a Machine that joined before and listens again. Call it
+/// holding the change lock.
+async fn resume_held(shared: &Arc<Shared>) {
+    let fleet = &shared.fleet;
+    match key::load(shared).await {
+        Ok(Some(secret)) => {
+            *lock(&fleet.secret) = Some(Arc::new(secret));
+            listen::rebind(shared).await;
+            // Its port may be another one than it listed last time.
+            if let Err(failure) = commit(shared, fleet.list()).await {
+                tracing::warn!(%failure, "couldn't update this Machine's entry in the Fleet");
+            }
+        }
+        Ok(None) => tracing::warn!(
+            "this Machine's Fleet list has members but the keyring holds no key for it; join the Fleet again"
+        ),
+        Err(failure) => {
+            tracing::warn!(%failure, "couldn't read this Machine's Fleet key; not listening");
+        }
+    }
+}
+
+/// At start: a Machine that joined listens again.
+pub(super) async fn resume(shared: &Arc<Shared>) {
+    let _turn = shared.fleet.change.lock().await;
+    resume_held(shared).await;
+}
+
+/// Upkeep every 30 s: a key that didn't load is read again, a port that was
+/// taken is bound again.
+pub(super) async fn retry(shared: &Arc<Shared>) {
+    let fleet = &shared.fleet;
+    let _turn = fleet.change.lock().await;
+    if fleet.secret().is_none() {
+        if !fleet.list().members.is_empty() {
+            resume_held(shared).await;
+        }
+        return;
+    }
+    let problem = lock(&fleet.listeners).problem.is_some();
+    if problem {
+        listen::rebind(shared).await;
+        if let Err(failure) = commit(shared, fleet.list()).await {
+            tracing::warn!(%failure, "couldn't update this Machine's entry in the Fleet");
+        }
+    }
+}
+
+/// `Merge`: the two lists merged, stored if that changed this one, passed on
+/// if it did → the result. This Machine's own entry is never taken from
+/// another's list: it alone writes it.
+async fn merge(shared: &Arc<Shared>, theirs: &FleetList) -> Result<FleetView, Failure> {
+    let fleet = &shared.fleet;
+    let _turn = fleet.change.lock().await;
+    let me = own_key(shared).ok_or_else(not_joined)?;
+    let ours = fleet.list();
+    let mut next = ensemblr_fleet::merge(&ours, theirs);
+    if !next.removed.contains_key(&me)
+        && let Some(mine) = ours.members.get(&me)
+    {
+        next.members.insert(me, mine.clone());
+    }
+    commit(shared, next).await?;
+    Ok(snapshot(shared))
+}
+
+/// `Remove`: a tombstone for `key`; its live connections end and the list is
+/// passed on, to the removed Machine too, so it leaves. Removing this Machine
+/// is leaving, after the others were told.
+async fn remove(shared: &Arc<Shared>, key: MachineKey) -> Result<FleetView, Failure> {
+    let fleet = &shared.fleet;
+    let _turn = fleet.change.lock().await;
+    let me = own_key(shared).ok_or_else(not_joined)?;
+    let ours = fleet.list();
+    if !ours.members.contains_key(&key) && !ours.removed.contains_key(&key) {
+        return Err(Failure::Fleet(FleetFailure::UnknownMember { key }));
+    }
+    let next = ensemblr_fleet::remove(&ours, key, me);
+    if key == me {
+        install(shared, &next, me)?;
+        gossip::pass_on(shared).await;
+        leave(shared).await;
+    } else {
+        commit(shared, next).await?;
+    }
+    Ok(snapshot(shared))
+}
+
+/// `SetListen`: kept, and, for a Machine that joined, bound again.
+async fn set_listen(shared: &Arc<Shared>, setting: ListenSetting) -> Result<FleetView, Failure> {
+    let fleet = &shared.fleet;
+    let _turn = fleet.change.lock().await;
+    store::write_setting(&shared.state, &setting).map_err(|error| store_failed(&error))?;
+    *lock(&fleet.setting) = setting;
+    if fleet.secret().is_some() {
+        listen::rebind(shared).await;
+        commit(shared, fleet.list()).await?;
+    }
+    Ok(snapshot(shared))
+}
+
+/// `SetHostnames`: this Machine's own, checked, in its own entry.
+async fn set_hostnames(shared: &Arc<Shared>, hostnames: Vec<String>) -> Result<FleetView, Failure> {
+    let fleet = &shared.fleet;
+    let _turn = fleet.change.lock().await;
+    let me = own_key(shared).ok_or_else(not_joined)?;
+    let mut chosen: Vec<String> = Vec::new();
+    for host in hostnames {
+        check_hostname(&host).map_err(|reason| {
+            Failure::Fleet(FleetFailure::BadHostname {
+                host: host.clone(),
+                reason,
+            })
+        })?;
+        if !chosen.contains(&host) {
+            chosen.push(host);
+        }
+    }
+    let mut next = fleet.list();
+    reconcile(shared, &mut next, me);
+    if let Some(entry) = next.members.get_mut(&me)
+        && entry.hostnames != chosen
+    {
+        entry.hostnames = chosen;
+        entry.revision += 1;
+    }
+    commit(shared, next).await?;
+    Ok(snapshot(shared))
+}
+
+/// This Machine's key, when it has joined.
+fn own_key(shared: &Shared) -> Option<MachineKey> {
+    shared.fleet.secret().map(|secret| secret.public())
+}
+
+/// Makes `list`'s entry for this Machine say what is true of it now: its
+/// addresses and port, and its Environment and name when it has none yet. A
+/// change raises its `revision`.
+fn reconcile(shared: &Shared, list: &mut FleetList, me: MachineKey) {
+    let (addresses, port) = listen::reach(shared);
+    match list.members.get_mut(&me) {
+        Some(entry) if entry.addresses == addresses && entry.port == port => {}
+        Some(entry) => {
+            entry.addresses = addresses;
+            entry.port = port;
+            entry.revision += 1;
+        }
+        None => {
+            let facts = crate::environment::facts(shared);
+            list.members.insert(
+                me,
+                FleetMember {
+                    key: me,
+                    environment: facts.environment,
+                    name: facts.machine,
+                    added_by: me,
+                    revision: 1,
+                    addresses,
+                    hostnames: Vec::new(),
+                    port,
+                },
+            );
+        }
+    }
+}
+
+/// The step every change ends in. Call it holding the change lock and with a
+/// key. A list that removes this Machine makes it leave; any other is made
+/// true of this Machine's entry, and when it differs from the list now it is
+/// installed and passed on.
+async fn commit(shared: &Arc<Shared>, mut next: FleetList) -> Result<(), Failure> {
+    let me = own_key(shared).ok_or_else(not_joined)?;
+    if next.removed.contains_key(&me) {
+        leave(shared).await;
+        return Ok(());
+    }
+    reconcile(shared, &mut next, me);
+    install(shared, &next, me)
+}
+
+/// Stores `next` and, when it differs from the list now, installs it, ends the
+/// connections it no longer admits and notes whom to tell.
+fn install(shared: &Shared, next: &FleetList, me: MachineKey) -> Result<(), Failure> {
+    let fleet = &shared.fleet;
+    let before = fleet.list();
+    if *next == before {
+        return Ok(());
+    }
+    store::write_list(&shared.state, next).map_err(|error| store_failed(&error))?;
+    *lock(&fleet.list) = next.clone();
+    accept::kick(fleet, |peer| !ensemblr_fleet::admits(next, peer));
+    // Those in the list before and after: one removed by this change is told
+    // too, and a later entry's reach wins over an earlier.
+    fleet.gossip.changed(
+        before
+            .members
+            .values()
+            .chain(next.members.values())
+            .filter(|member| member.key != me)
+            .cloned(),
+    );
+    Ok(())
+}
+
+/// Leaves the Fleet: stops listening, ends every connection, deletes the key
+/// and clears the list. The key goes first, so a keyring that refuses leaves
+/// the list as it was for another try.
+pub(super) async fn leave(shared: &Arc<Shared>) {
+    let fleet = &shared.fleet;
+    listen::stop(fleet).await;
+    accept::kick_all(fleet);
+    fleet.gossip.clear();
+    *lock(&fleet.secret) = None;
+    let cleared = key::delete_and_commit(shared, || {
+        store::write_list(&shared.state, &FleetList::default())
+            .map_err(|error| store_failed(&error))
+    })
+    .await;
+    if let Err(failure) = cleared {
+        // Nothing may keep it listening: it is out of the Fleet either way.
+        tracing::error!(%failure, "couldn't delete the Fleet key; clearing the list anyway");
+        if let Err(error) = store::write_list(&shared.state, &FleetList::default()) {
+            tracing::error!(%error, "couldn't clear the Fleet's list");
+        }
+    }
+    *lock(&fleet.list) = FleetList::default();
+    tracing::info!("left the Fleet");
+}

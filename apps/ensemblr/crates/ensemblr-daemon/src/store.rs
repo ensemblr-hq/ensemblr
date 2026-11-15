@@ -298,9 +298,26 @@ CREATE TABLE moves_in (
 ";
 
 /// The store's migrations, in order. Append only.
-const MIGRATIONS: [&str; 17] = [
-    LOG_V1, LOCAL_V1, LOCAL_V2, LOCAL_V3, LOCAL_V4, LOCAL_V5, LOCAL_V6, LOCAL_V7, LOCAL_V8,
-    LOCAL_V9, LOCAL_V10, LOCAL_V11, LOCAL_V12, LOCAL_V13, LOCAL_V14, LOCAL_V15, LOCAL_V16,
+const MIGRATIONS: [&str; 18] = [
+    LOG_V1,
+    LOCAL_V1,
+    LOCAL_V2,
+    LOCAL_V3,
+    LOCAL_V4,
+    LOCAL_V5,
+    LOCAL_V6,
+    LOCAL_V7,
+    LOCAL_V8,
+    LOCAL_V9,
+    LOCAL_V10,
+    LOCAL_V11,
+    LOCAL_V12,
+    LOCAL_V13,
+    LOCAL_V14,
+    LOCAL_V15,
+    LOCAL_V16,
+    // The Fleet's list (phase 19, D2); its SQL is beside its code.
+    crate::fleet::MIGRATION,
 ];
 
 /// How many events the startup fold reads at once, so the daemon never

@@ -96,6 +96,20 @@ pub(crate) fn listen(socket: &Path) -> Result<UnixListener, StartError> {
     Ok(listener)
 }
 
+/// [`listen`] for a second socket of the daemon's, the Fleet's tunnel
+/// (ADR 0195): its directory is made private first. The daemon's own
+/// [`lock`] already guards the pair, so a socket here that something
+/// answers on can only be another daemon's.
+pub(crate) fn listen_beside(socket: &Path) -> Result<UnixListener, StartError> {
+    if let Some(directory) = socket
+        .parent()
+        .filter(|directory| !directory.as_os_str().is_empty())
+    {
+        prepare_directory(directory)?;
+    }
+    listen(socket)
+}
+
 /// Creates `directory` with mode 0700, or checks that the one there belongs
 /// to this user and makes it 0700.
 fn prepare_directory(directory: &Path) -> Result<(), StartError> {

@@ -53,6 +53,8 @@ pub(crate) struct Shared {
     pub(crate) media: crate::media::Fetches,
     /// The speech model, its download and transcription (ADR 0142).
     pub(crate) dictation: Arc<crate::dictation::Dictations>,
+    /// This Machine's key, its Fleet's list and where it listens (ADR 0192).
+    pub(crate) fleet: crate::fleet::Fleet,
     /// Serializes each cutover scan and the writes made from its exact
     /// fingerprint, so two clients cannot apply one reviewed plan twice.
     #[cfg(target_os = "linux")]
@@ -64,6 +66,10 @@ impl Shared {
     /// the hub what it holds. Call it inside a tokio runtime.
     pub(crate) fn open(config: Config) -> Result<Arc<Self>, StartError> {
         let state = State::open(&config)?;
+        let fleet = crate::fleet::Fleet::load(&state).map_err(|error| StartError::Store {
+            path: config.places.database(),
+            source: Box::new(error),
+        })?;
         let live = Live::start(&config)?;
         let sessions = Sessions::new(&config);
         let terminals = Terminals::new(&config);
@@ -86,6 +92,7 @@ impl Shared {
             integrations,
             media: crate::media::Fetches::default(),
             dictation,
+            fleet,
             #[cfg(target_os = "linux")]
             cutover: tokio::sync::Mutex::new(()),
         });

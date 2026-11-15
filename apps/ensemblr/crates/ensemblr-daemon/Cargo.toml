@@ -29,7 +29,7 @@ ensemblr-media.workspace = true
 # The speech model and whisper.cpp; the app records (ADR 0142).
 ensemblr-dictation.workspace = true
 # `system` (phase 16, A): the host name a Machine signs in to its Account with.
-rustix = { workspace = true, features = ["fs", "process", "stdio", "system"] }
+rustix = { workspace = true, features = ["fs", "net", "process", "stdio", "system"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = [
   "fs",
@@ -107,6 +107,10 @@ url.workspace = true
 # GitHub owners' avatars for the app's dialogs and sidebar.
 ureq.workspace = true
 
+# Phase 19, D2: the Fleet's handshake (ADR 0192). `rustix`'s `net` feature
+# below turns IPV6_V6ONLY off on the dual-stack listener.
+ensemblr-fleet.workspace = true
+
 # Phase 13, A: the Concierge Bridge's wire, the control file it writes and
 # the three ops it serves (ADR 0124).
 ensemblr-bridge.workspace = true
@@ -133,6 +137,9 @@ tokio = { workspace = true, features = ["test-util"] }
 
 # B: the server, the client's auto-start and the end-to-end tests.
 ensemblr-client.workspace = true
+
+# Phase 19, D2: the Fleet's tests speak the handshake with another version.
+ensemblr-fleet = { workspace = true, features = ["test-support"] }
 
 # Phase 5, C: the bench's gate test (`tests/bench_gate.rs`).
 ensemblr-bench.workspace = true

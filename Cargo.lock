@@ -2573,6 +2573,7 @@ dependencies = [
  "ensemblr-dictation",
  "ensemblr-event",
  "ensemblr-fake-harness",
+ "ensemblr-fleet",
  "ensemblr-harness",
  "ensemblr-infisical",
  "ensemblr-linear",
