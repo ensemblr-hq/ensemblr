@@ -154,6 +154,8 @@ struct Summaries {
     sessions: BTreeSet<SessionId>,
     /// It has yet to hear the Harnesses changed.
     harnesses: bool,
+    /// It has yet to hear the Fleet's list changed.
+    fleet: bool,
 }
 
 /// A subscriber to one Workspace's detail.
@@ -201,6 +203,7 @@ impl State {
                 !subscriber.dirty.is_empty()
                     || !subscriber.sessions.is_empty()
                     || subscriber.harnesses
+                    || subscriber.fleet
             })
             || self
                 .followers
@@ -394,6 +397,16 @@ impl Hub {
         });
     }
 
+    /// The Fleet's list changed, by a request or by gossip: every summaries
+    /// subscriber hears of it and asks for the Fleet again.
+    pub(crate) fn fleet_changed(&self) {
+        self.change(|state| {
+            for subscriber in &mut state.summaries {
+                subscriber.fleet = true;
+            }
+        });
+    }
+
     /// A Workspace's latest changes, for answers the lifecycle builds.
     pub(crate) fn changes(&self, workspace: WorkspaceId) -> Option<ChangeTotals> {
         self.lock()
@@ -465,6 +478,7 @@ impl Hub {
             dirty: BTreeSet::new(),
             sessions: BTreeSet::new(),
             harnesses: false,
+            fleet: false,
         });
         (projects, workspaces, sessions)
     }
@@ -562,6 +576,7 @@ impl Hub {
         state.summaries.retain_mut(|subscriber| {
             send_summaries(subscriber, projects, workspaces)
                 && send_harnesses(subscriber, harnesses)
+                && send_fleet(subscriber)
                 && send_sessions(subscriber, sessions)
         });
         for follower in &mut state.followers {
@@ -680,10 +695,30 @@ fn send_harnesses(subscriber: &mut Summaries, harnesses: &[HarnessInfo]) -> bool
     }
 }
 
+/// Tells `subscriber` the Fleet's list changed, if it hasn't heard. Answers
+/// whether to keep it.
+fn send_fleet(subscriber: &mut Summaries) -> bool {
+    if !subscriber.fleet || !subscriber.dirty.is_empty() || subscriber.harnesses {
+        return true;
+    }
+    match subscriber.subscriber.send(Update::FleetChanged) {
+        Delivery::Sent => {
+            subscriber.fleet = false;
+            true
+        }
+        Delivery::Full => true,
+        Delivery::Closed => false,
+    }
+}
+
 /// Sends `subscriber` the latest summary of each Session dirty for it, in
 /// one update. Answers whether to keep it.
 fn send_sessions(subscriber: &mut Summaries, feeds: &HashMap<SessionId, Arc<SessionFeed>>) -> bool {
-    if subscriber.sessions.is_empty() || !subscriber.dirty.is_empty() || subscriber.harnesses {
+    if subscriber.sessions.is_empty()
+        || !subscriber.dirty.is_empty()
+        || subscriber.harnesses
+        || subscriber.fleet
+    {
         // Nothing to say, or its queue filled up with the rest.
         return true;
     }

@@ -36,7 +36,9 @@ pub(crate) fn start(
     cx: &mut App,
 ) {
     let read = app.read(cx);
-    let (Some(client), Some(io)) = (read.client().cloned(), read.io().cloned()) else {
+    let session = timeline.read(cx).session();
+    let (Some(client), Some(io)) = (read.client_of_session(session).cloned(), read.io().cloned())
+    else {
         crate::state::toast::error(window, failures::of(&ClientError::Disconnected), cx);
         return;
     };

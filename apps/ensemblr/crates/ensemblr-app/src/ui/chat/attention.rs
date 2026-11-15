@@ -184,7 +184,7 @@ impl AttentionCard {
         self.sent.push((request.clone(), answer.clone()));
         let session = self.timeline.read(cx).session();
         let app = self.app.read(cx);
-        if let (Some(client), Some(io)) = (app.client().cloned(), app.io()) {
+        if let (Some(client), Some(io)) = (app.client_of_session(session).cloned(), app.io()) {
             let running = io.run(async move {
                 match answer {
                     Answer::Approval(answer) => {

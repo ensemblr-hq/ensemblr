@@ -88,6 +88,8 @@ pub enum WorkspacesEvent {
     SessionsChanged(Vec<SessionSummary>),
     /// A Harness's readiness changed: every Harness as it is now.
     HarnessesChanged(Vec<HarnessInfo>),
+    /// The daemon's Fleet list changed: ask `fleet_view` again.
+    FleetChanged,
     /// The connection dropped, or this client fell too far behind the
     /// updates. The next call to [`WorkspacesSubscription::next`]
     /// subscribes again.
@@ -194,6 +196,7 @@ impl WorkspacesSubscription {
                     Update::HarnessesChanged { harnesses } => {
                         return Ok(WorkspacesEvent::HarnessesChanged(harnesses));
                     }
+                    Update::FleetChanged => return Ok(WorkspacesEvent::FleetChanged),
                     Update::Detail { .. }
                     | Update::SessionChanges { .. }
                     | Update::SessionResync { .. }

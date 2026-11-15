@@ -28,10 +28,14 @@ enum Got<T> {
 }
 
 impl ReviewState {
-    /// The client and the runtime, when connected.
-    fn wire(&self, cx: &Context<'_, Self>) -> Option<(Client, Io)> {
+    /// The client of the Environment that holds `workspace` and the
+    /// runtime, when connected.
+    fn wire(&self, workspace: WorkspaceId, cx: &Context<'_, Self>) -> Option<(Client, Io)> {
         let app = self.app.read(cx);
-        Some((app.client()?.clone(), app.io()?.clone()))
+        Some((
+            app.client_of_workspace(workspace)?.clone(),
+            app.io()?.clone(),
+        ))
     }
 
     /// Follows `workspace`'s change list for `source`, unless it does.
@@ -49,7 +53,7 @@ impl ReviewState {
         {
             return;
         }
-        let Some((client, io)) = self.wire(cx) else {
+        let Some((client, io)) = self.wire(workspace, cx) else {
             return;
         };
         let task = follow(
@@ -68,7 +72,7 @@ impl ReviewState {
         if self.follows.review.is_some() {
             return;
         }
-        let Some((client, io)) = self.wire(cx) else {
+        let Some((client, io)) = self.wire(workspace, cx) else {
             return;
         };
         self.follows.review = Some(follow(
@@ -89,6 +93,7 @@ impl ReviewState {
         cx: &mut Context<'_, Self>,
     ) {
         self.follow_while(
+            workspace,
             shows,
             |follows| &mut follows.checks,
             move |client| async move { client.subscribe_checks(workspace).await },
@@ -106,6 +111,7 @@ impl ReviewState {
         cx: &mut Context<'_, Self>,
     ) {
         self.follow_while(
+            workspace,
             shows,
             |follows| &mut follows.files,
             move |client| async move { client.subscribe_files(workspace).await },
@@ -118,6 +124,7 @@ impl ReviewState {
     /// each value to `apply`; drops it otherwise, which ends it.
     fn follow_while<T, F>(
         &mut self,
+        workspace: WorkspaceId,
         shows: bool,
         slot: fn(&mut Follows) -> &mut Option<Task<()>>,
         open: impl FnOnce(Client) -> F + Send + 'static,
@@ -134,7 +141,7 @@ impl ReviewState {
         if slot(&mut self.follows).is_some() {
             return;
         }
-        let Some((client, io)) = self.wire(cx) else {
+        let Some((client, io)) = self.wire(workspace, cx) else {
             return;
         };
         *slot(&mut self.follows) = Some(follow(&io, client, open, apply, cx));
@@ -169,7 +176,7 @@ impl ReviewState {
         offset: u32,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some((client, io)) = self.wire(cx) else {
+        let Some((client, io)) = self.wire(workspace, cx) else {
             return;
         };
         let listed =

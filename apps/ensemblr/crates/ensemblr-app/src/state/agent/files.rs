@@ -139,10 +139,23 @@ pub(crate) fn take_pending(cx: &mut App) -> Option<(WorkspaceId, TurnId)> {
     cx.default_global::<Files>().pending.take()
 }
 
-/// The client and its runtime, once connected.
-fn client(app: &Entity<AppState>, cx: &App) -> Option<(Client, Io)> {
+/// The client of the Environment that holds `workspace` and its runtime,
+/// once connected.
+fn client(app: &Entity<AppState>, workspace: WorkspaceId, cx: &App) -> Option<(Client, Io)> {
     let app = app.read(cx);
-    Some((app.client()?.clone(), app.io()?.clone()))
+    Some((
+        app.client_of_workspace(workspace)?.clone(),
+        app.io()?.clone(),
+    ))
+}
+
+/// [`client`] for the selected Workspace, or the own before one is.
+fn selected_client(app: &Entity<AppState>, cx: &App) -> Option<(Client, Io)> {
+    let state = app.read(cx);
+    match state.selected() {
+        Some(workspace) => client(app, workspace, cx),
+        None => Some((state.client()?.clone(), state.io()?.clone())),
+    }
 }
 
 /// The words for what failed: `None` when no daemon answered.
@@ -328,7 +341,9 @@ pub(crate) fn attach_folders(
         );
         return;
     }
-    let (Some((client, io)), Some(workspace)) = (client(&app, cx), app.read(cx).selected()) else {
+    let Some((client, io, workspace)) = app.read(cx).selected().and_then(|workspace| {
+        client(&app, workspace, cx).map(|(client, io)| (client, io, workspace))
+    }) else {
         window_say(window, failure(None), cx);
         return;
     };
@@ -367,7 +382,7 @@ pub(crate) fn refresh_recents(
     cx: &mut App,
     then: impl FnOnce(&mut App) + 'static,
 ) {
-    let Some((client, io)) = client(app, cx) else {
+    let Some((client, io)) = selected_client(app, cx) else {
         return;
     };
     let asked = io.run(async move { client.linked_recents().await });
@@ -446,7 +461,7 @@ impl Picker {
 
     /// Asks for the list again: the first time, and Retry's.
     pub(crate) fn load(&mut self, cx: &mut Context<'_, Self>) {
-        let Some((client, io)) = client(&self.app, cx) else {
+        let Some((client, io)) = client(&self.app, self.workspace, cx) else {
             self.rows = Load::Failed(failure(None));
             cx.notify();
             return;
@@ -545,7 +560,7 @@ impl Restore {
     /// Asks for the preview again, and the prompt while it isn't known:
     /// the first time, and Retry's.
     pub(crate) fn load(&mut self, cx: &mut Context<'_, Self>) {
-        let Some((client, io)) = client(&self.app, cx) else {
+        let Some((client, io)) = client(&self.app, self.workspace, cx) else {
             self.preview = Load::Failed(failure(None));
             cx.notify();
             return;
@@ -630,7 +645,7 @@ impl Restore {
         if !self.can_restore() {
             return;
         }
-        let Some((client, io)) = client(&self.app, cx) else {
+        let Some((client, io)) = client(&self.app, self.workspace, cx) else {
             self.failure = Some(failure(None));
             cx.notify();
             return;

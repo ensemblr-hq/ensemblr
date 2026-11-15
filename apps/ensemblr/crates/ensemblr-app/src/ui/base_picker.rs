@@ -102,9 +102,11 @@ impl BasePicker {
             .store()
             .workspace(self.workspace)
             .map(|summary| summary.project);
-        let (Some(client), Some(io), Some(project)) =
-            (app.client().cloned(), app.io().cloned(), project)
-        else {
+        let (Some(client), Some(io), Some(project)) = (
+            app.client_of_workspace(self.workspace).cloned(),
+            app.io().cloned(),
+            project,
+        ) else {
             self.branches = Loaded::Failed(failures::of(&ClientError::Disconnected));
             cx.notify();
             return;

@@ -71,9 +71,36 @@ impl AppState {
         cx.notify();
     }
 
+    /// Folds a request's answer about a Session into the Store of the
+    /// Environment that holds its Workspace, as that Environment's
+    /// subscription would, so a remote Session never lands in the own Store.
+    /// An answer from an Environment that has since gone is dropped.
+    pub(crate) fn session_changed(
+        &mut self,
+        summary: ensemblr_client::SessionSummary,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let env = self.key(summary.workspace).env;
+        let slot = if env == self.environments.own_key() {
+            Some(Slot::Own)
+        } else {
+            self.environments.slot_of(env)
+        };
+        if let Some(slot) = slot {
+            let feed = Feed::Event(WorkspacesEvent::SessionsChanged(vec![summary]));
+            self.receive_from(slot, feed, cx);
+        }
+    }
+
     /// Applies one feed: the one entry point every change goes through.
     pub(crate) fn receive(&mut self, feed: Feed, cx: &mut Context<'_, Self>) {
         let connected = matches!(&feed, Feed::Connected { .. });
+        // A change while the subscription was down comes with no flag, so a
+        // new subscription asks again too.
+        let fleet_stale = matches!(
+            &feed,
+            Feed::Event(WorkspacesEvent::FleetChanged | WorkspacesEvent::Resubscribed { .. })
+        );
         let before = self.selected();
         let arrival = self.arrival(&feed);
         let changed = self.fold(feed);
@@ -87,6 +114,9 @@ impl AppState {
         if connected {
             self.follow_integrations(cx);
             self.finish_pending_moves(cx);
+        }
+        // The Fleet's list changed in the daemon, or the app just met it.
+        if connected || fleet_stale {
             self.refresh_fleet(cx);
         }
         if let Some(selected) = self.selected()

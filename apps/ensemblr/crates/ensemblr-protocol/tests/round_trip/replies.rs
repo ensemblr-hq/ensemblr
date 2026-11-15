@@ -224,6 +224,7 @@ const fn update_tag(update: &Update) -> &'static str {
         Update::WorkspaceRemoved { .. } => "workspace_removed",
         Update::Detail { .. } => "detail",
         Update::HarnessesChanged { .. } => "harnesses_changed",
+        Update::FleetChanged => "fleet_changed",
         Update::SessionsChanged { .. } => "sessions_changed",
         Update::SessionChanges { .. } => "session_changes",
         Update::SessionResync { .. } => "session_resync",
@@ -252,6 +253,7 @@ fn every_update_reads_back_as_it_was_written() {
             Update::Detail {
                 detail: Box::new(detail()),
             },
+            Update::FleetChanged,
             Update::HarnessesChanged {
                 harnesses: vec![harness()],
             },

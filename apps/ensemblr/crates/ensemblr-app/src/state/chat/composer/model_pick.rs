@@ -2,7 +2,7 @@
 //! draft tab's pick or its Session's own, ⌥T's next level, and the
 //! models the picker offers.
 
-use ensemblr_client::{ClientError, SessionSummary, WorkspacesEvent};
+use ensemblr_client::{ClientError, SessionSummary};
 use ensemblr_core::ThinkingLevel;
 use ensemblr_core::catalogue::ModelEntry;
 use ensemblr_core::config::spec::SettingId;
@@ -11,7 +11,6 @@ use gpui::Context;
 use super::ComposerState;
 use crate::model::chat::TabKey;
 use crate::model::chat::composer::{find_model, next_level};
-use crate::state::app::Feed;
 use crate::state::prefs::Prefs;
 use crate::strings::chat::composer as words;
 use crate::strings::failures;
@@ -119,7 +118,10 @@ impl ComposerState {
     /// Asks for the models the picker offers.
     pub(super) fn load_catalogue(&self, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
-        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+        let (Some(client), Some(io)) = (
+            app.client_of_workspace(self.workspace).cloned(),
+            app.io().cloned(),
+        ) else {
             return;
         };
         let listing = io.run(async move { client.list_models().await });
@@ -149,10 +151,7 @@ impl ComposerState {
         cx.spawn(async move |this, cx| match working.await {
             Ok(summary) => cx.update(|cx| {
                 app.update(cx, |app, cx| {
-                    app.receive(
-                        Feed::Event(WorkspacesEvent::SessionsChanged(vec![summary])),
-                        cx,
-                    );
+                    app.session_changed(summary, cx);
                 });
             }),
             Err(error) => {

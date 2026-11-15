@@ -51,7 +51,10 @@ impl ReviewState {
         F: Future<Output = Result<T, ClientError>> + Send + 'static,
     {
         let app = self.app.read(cx);
-        let (Some(client), Some(io), Some(workspace)) = (app.client(), app.io(), workspace) else {
+        let (Some(workspace), Some(io)) = (workspace, app.io()) else {
+            return Task::ready(Err(ClientError::Disconnected));
+        };
+        let Some(client) = app.client_of_workspace(workspace) else {
             return Task::ready(Err(ClientError::Disconnected));
         };
         let running = io.run(work(client.clone(), workspace));
@@ -226,7 +229,7 @@ impl ReviewState {
             return (session, None);
         }
         let claimed = self.app.update(cx, |app, cx| {
-            let reachable = app.client().is_some() && app.io().is_some();
+            let reachable = app.client_of_workspace(workspace).is_some() && app.io().is_some();
             let draft = app
                 .chat()
                 .free_front_draft(workspace)
@@ -474,10 +477,11 @@ impl ReviewState {
     /// for the daemon to refresh its pull request.
     pub(crate) fn app_focused(&self, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
-        let (Some(client), Some(io)) = (app.client().cloned(), app.io()) else {
+        let workspace = self.shown.workspace;
+        let client = workspace.map_or_else(|| app.client(), |at| app.client_of_workspace(at));
+        let (Some(client), Some(io)) = (client.cloned(), app.io()) else {
             return;
         };
-        let workspace = self.shown.workspace;
         // `run` spawns at once and a dropped tokio handle doesn't cancel.
         drop(io.run(async move {
             if let Err(error) = client.app_focused(workspace).await {

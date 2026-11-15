@@ -358,6 +358,28 @@ impl AppState {
         self.client_for(key.env)
     }
 
+    /// The client of the Environment that holds `workspace`: its Sessions
+    /// live there, so a timeline or a Session's request goes to it, not to
+    /// the own Environment's daemon, which knows none of them.
+    pub(crate) fn client_of_workspace(&self, workspace: WorkspaceId) -> Option<&Client> {
+        self.client_of(self.key(workspace))
+    }
+
+    /// The client of the Environment that holds `session`'s Workspace; the
+    /// own for a Session the app doesn't know yet.
+    pub(crate) fn client_of_session(&self, session: ensemblr_core::SessionId) -> Option<&Client> {
+        self.store().sessions.get(&session).map_or_else(
+            || self.client(),
+            |summary| self.client_of_workspace(summary.workspace),
+        )
+    }
+
+    /// The client of the Environment that holds `project`: the one whose
+    /// Store lists it, else the own.
+    pub(crate) fn client_of_project(&self, project: ProjectId) -> Option<&Client> {
+        self.client_for(self.project_key(project).env)
+    }
+
     /// The selected Workspace.
     pub(crate) fn selected(&self) -> Option<WorkspaceId> {
         self.selected.map(|key| key.id)
@@ -667,5 +689,5 @@ mod fold;
 mod request;
 mod switching;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod views;

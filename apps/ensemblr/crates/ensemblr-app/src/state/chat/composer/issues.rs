@@ -130,7 +130,10 @@ impl ComposerState {
             return;
         };
         let app = self.app.read(cx);
-        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+        let (Some(client), Some(io)) = (
+            app.client_of_workspace(self.workspace).cloned(),
+            app.io().cloned(),
+        ) else {
             return;
         };
         self.lookup.listing = true;
@@ -154,7 +157,10 @@ impl ComposerState {
             return;
         };
         let app = self.app.read(cx);
-        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+        let (Some(client), Some(io)) = (
+            app.client_of_workspace(self.workspace).cloned(),
+            app.io().cloned(),
+        ) else {
             return;
         };
         self.lookup.searching = true;

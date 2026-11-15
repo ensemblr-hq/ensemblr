@@ -53,7 +53,10 @@ impl Ignored {
             return;
         };
         let app = app.read(cx);
-        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+        let (Some(client), Some(io)) = (
+            app.client_of_workspace(workspace).cloned(),
+            app.io().cloned(),
+        ) else {
             return;
         };
         for chunk in fresh.chunks(MOST_PATHS) {

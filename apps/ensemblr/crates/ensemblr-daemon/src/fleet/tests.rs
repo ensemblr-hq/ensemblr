@@ -192,3 +192,32 @@ async fn revocation_survives_its_own_connection_closing_while_the_keyring_is_blo
     restarted.shutdown().await;
     a.daemon.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subscriber_hears_of_a_change_gossip_made_to_its_daemons_list() {
+    use ensemblr_client::WorkspacesEvent;
+
+    let (a, b) = (node().await, node().await);
+    pair(&a, &b).await;
+    quiet(&a, &b).await;
+    let mut subscription = b.client.subscribe_workspaces().await.unwrap();
+
+    // Nothing B's app asked for: A's change reaches B by gossip.
+    a.client
+        .fleet_set_hostnames(vec!["a.example.test".to_owned()])
+        .await
+        .unwrap();
+
+    let heard = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Ok(WorkspacesEvent::FleetChanged) = subscription.next().await {
+                return;
+            }
+        }
+    })
+    .await;
+    assert!(
+        heard.is_ok(),
+        "B's subscriber never heard the Fleet changed"
+    );
+}
