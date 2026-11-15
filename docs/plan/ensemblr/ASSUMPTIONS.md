@@ -19,6 +19,98 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-15 · Phase 19's run: review fixes, test budgets and the Environment mark
+
+- **Phase:** 19, TSC-408.
+- **Decision:**
+  - Review of #183 and #184, finding 2 (a Task in a linked Project can read `.env`, `.git/config` and `.context/`, which holds terminal scrollback): ADR 0187's Consequences now say so. `.context/` stays reachable.
+  - Finding 8 (a `!` line typed before the shell's rc files finish): ADR 0188 documents it and nothing is fixed. Waiting for the shell's first output needs a hook in `ensemblr-terminal` and a timeout on every `!`.
+  - Finding 7: a multi-line `!` shows its first line and an ellipsis; the attachment's name holds the full command.
+  - Finding 3: the local checks now run before the token is minted. At Full access, `runs_sandboxed` still needs Ensemblr's read-only paths, so that case mints first and releases the token on drop.
+  - The held-up stop test's budget went from 10 s to 15 s (`6833a791`), because the stop waits out two 5 s busy timeouts by design.
+  - An Infisical test's fake key was renamed because rust-doctor's credential rule matched its `sk-` prefix (`7bcf5f52`). The CLI end-to-end test creates a `main` branch when it clones a detached checkout (`22c9fbae`, `a181ef0a`).
+  - The Environment mark ("This Mac") shows on every sidebar row and Board card once the app has more than one Environment, the own one included.
+  - Part B's app commits (B1, B5 to B8) landed as one commit, `9feaf100`: the parts' files referenced each other and wouldn't compile apart.
+- **Why:** the first four follow the cheapest fix that stays honest. Closing `.context/` or hooking the terminal would change a design, which is the user's call. The mark on the own Environment keeps every row the same shape; hiding it is a taste choice left to the user.
+- **How to undo:** ADR 0187 and 0188 hold the two documented findings. Finding 7 and finding 3 are in the commits `ce5542de`, `dfb2d79e`, `68f9dfd2` and `eb6bbe33`. The mark is a one-line condition in the app's Environment model (about ten minutes). `9feaf100` can't be split without making each half compile.
+- **ADR:** [0187](../../adr/0187-a-concierge-task-reads-its-linked-ensemblr-projects-and-never-writes-them.md) and [0188](../../adr/0188-the-composers-bang-runs-in-a-dock-shell-and-hands-the-agent-the-terminal.md), Consequences amended.
+
+### 2026-11-15 · Phase 19 part D: the Fleet
+
+- **Phase:** 19, TSC-408.
+- **Decision:**
+  - The app reaches the Fleet through a tunnel socket on its own Environment's daemon; only a daemon holds a Fleet key.
+  - A daemon whose list changes passes it to every member it reaches, once per change, using the protocol's frame codec rather than `ensemblr-client`.
+  - The version answer is `0x0000` followed by the responder's `u16`. The writer encrypts each write at once and never buffers plaintext.
+  - `All` is one dual-stack listener on `[::]`, or `0.0.0.0` where IPv6 is off.
+  - A member's listed addresses leave out loopback and IPv6 link-local, and are re-read every 60 s.
+  - Candidates are tried 250 ms apart, all at once; the first to connect wins, and a handshake closed by one moves on to the next.
+  - An Environment with both routes dials the Fleet first and falls back to SSH.
+  - A Machine that finds itself removed deletes its key, clears its list and stops listening. Removing a Machine removes only that one, not the ones it added.
+  - Hostnames are written to the member's own entry, so an Environment has to be reachable once to get one.
+  - The protocol version is 30, after C's 29.
+- **Why:** the plan and ADR 0192 fix the handshake but not these edges. Each choice keeps the key in one process, keeps a removal local and predictable, and avoids a second client in the daemon.
+- **How to undo:** `ensemblr-fleet`, the daemon's Fleet listener (`b2552c28`), the client's dial (`b3ee804a`), the contract (`2ee4d34a`) and the app's views (`afefee63`, `00a8c10d`). The list passing and the dial order are each one function. About a day for any single choice.
+- **ADR:** [0195](../../adr/0195-an-app-reaches-the-fleet-through-its-own-environment-and-members-pass-the-list-on.md).
+
+### 2026-11-15 · Phase 19 part C: Move to...
+
+- **Phase:** 19, TSC-408.
+- **Decision:**
+  - The source's Finish is the commit point: before it the Move rolls back, after it forward. The hold expires after 10 minutes without a `Read`, `Status` or `Finish`.
+  - A Move is one package file in a format of the daemon's own, so there is no `tar` dependency. It holds at most 4 GiB; the target needs twice that plus 512 MiB free.
+  - Shells stay open during a Move. What is typed after Prepare stays in the source's archive.
+  - The archive a Move makes never deletes the branch, whatever the settings say.
+  - Claude Code's `<id>/` folder beside a transcript travels with it. Its `file-history` and `todos` don't, and neither does the control layer's guardrail ledger.
+  - Parked queued messages travel; unparked ones refuse the Move.
+  - A moved-away copy can be restored after a question, which marks the Move Reclaimed. A move back replaces the archived copy's local leftovers; its events stay in the log.
+  - The target runs the setup script and the files to copy after Commit, as for a new Workspace.
+  - The dialog lists what is busy and offers no button to stop it.
+  - "Move to..." is in the app only; the CLI holds one daemon and gets no Move command.
+  - The protocol version is 29, after B's 28.
+- **Why:** a Move has to be safe to interrupt, so the commit point sits on the one side that can finish. Claude Code's extra folders either belong to the transcript (so they travel) or are caches. Refusing busy work is safer than stopping it for the user.
+- **How to undo:** `a732b6b3` (contract), `114eaf52` (daemon), `dbf14de3` (app) and `79deb1ca` (client). The limits are constants in the daemon's handover module (`HOLD_EXPIRES`, `MOVE_MOST`); changing one is a minute. Dropping the package format means rewriting `handover`, about two days.
+- **ADR:** [0194](../../adr/0194-a-move-commits-when-the-source-archives-its-copy.md).
+
+### 2026-11-15 · Phase 19 part B: several Environments in one app
+
+- **Phase:** 19, TSC-408.
+- **Decision:**
+  - An Environment is identified by an `EnvironmentId` its daemon mints and keeps in `<data>/environment-id`. The app keys everything by it and saves an SSH entry only after one successful connection. A copied disk gives two Machines one id; the app says so and nothing regenerates it.
+  - `DaemonStatus.addresses` is filled with `nix::ifaddrs`.
+  - Existing answers keep their paths as handles the app passes back in a `BlobPlace`. Bytes from another Environment are cached under `<data>/app-cache/blobs/<sha256>` and swept after 7 days unused. Uploads are used for another Environment only; the own one keeps `AttachmentSource::External`.
+  - "Same git remote" means the same normalised `origin`. GitHub's `owner/repo` stays for GitHub features, and `ProjectInfo` gains `origin_url`, the raw URL `ensure_project` clones.
+  - The own Environment's daemon binds Linear's callback for a sign-in another Environment runs, so the client and the app gain no axum.
+  - Folders on the app's disk can't be attached to a Workspace on another Environment; the app offers that Environment's folder browser.
+  - Each Workspace row and Board card shows its Environment's mark once the list holds more than one Environment.
+  - A Board drop sends a `before` from the card's own Environment; display sorts by `(rank, id)` across Environments.
+  - The picker is disabled while the draft has attachments. A terminal the user opened doesn't make a Workspace touched.
+  - "Copy settings to..." copies the `copyable` values of `config.json` only. Repository settings travel with git; personal layers stay per Environment.
+  - The picker's switch, Copy settings and the sign-in copies live in `ensemblr-client/src/across.rs`, the one place that holds two daemons' clients.
+  - The askpass variable is per channel and is checked before the single-instance claim.
+  - Headless is a `programs.ensemblr.headless` flag on the existing Nix module, with the daemon's dictation kept.
+  - Taken from the edges inventory: Cursor's CLI takes VS Code's remote forms; VS Code and Cursor are hidden for a remote Workspace unless the host is an `ssh_config` alias or the port is the default; macOS bundle CLIs are at `Contents/Resources/app/bin/`; the pipe falls back to `/run/user/<uid>` when `XDG_RUNTIME_DIR` is missing. None was checked on a Mac or a non-PAM session.
+- **Why:** an id the daemon mints survives renames and address changes, where a host name doesn't. Keeping bytes behind handles meant no answer's shape changed. `ifaddrs` was already in `Cargo.lock`.
+- **How to undo:** `2b0ded9d` (contract), `95c79990` (client), `7419b193` (SSH route), `44eb9e68` (daemon serving) and `87470ebc` (tests); the app is in `9feaf100`. Each decision is local to the file named above. The blob cache's 7 days is `KEEP_DAYS` in the app. The mark's condition is the one decision wider than a file.
+- **ADR:** [0193](../../adr/0193-the-ssh-route-runs-the-systems-ssh-and-the-other-machines-ensemblr-daemon-pipe-and-an-environment-is-known-by-an-id-its-daemon-mints.md).
+
+### 2026-11-15 · Phase 19 part A: Workspace sync leaves Ensemblr
+
+- **Phase:** 19, TSC-408.
+- **Decision:**
+  - "The outbox" in the phase file is the sync engine's push of own events, not the daemon's `outbox.rs`, which every connection uses and stays.
+  - Only the pure parts of the transcript and `.context/` restore are kept (`Homes`/`place`, `ignore`, the safe-placement helpers). The part-streaming restore goes: part C sends whole files and writes its own restore on these helpers.
+  - Temporary files are renamed `.ensemblr-bundle.` in `bundle-tmp/`. No store carries the old names, so nothing sweeps them.
+  - `account.json`, any Account key in the keyring and an old `sync-tmp/` stay on disk, since nobody signed in (ADR 0189).
+  - The lease's busy check goes with the lease. Part C rebuilt "refused while busy" for the Move; the old code is in git history.
+  - `handover/place.rs` goes. Part B's "clone the Project first" is a different flow on a different type.
+  - `MachineId` and `AccountId` stay in `ensemblr-core`, because part D's Fleet keys Machines.
+  - The app's sync commands are deleted, not renamed; "Move to..." is a new command.
+  - An interim `Failure::Sync(_)` arm in `strings/failures.rs` showed a generic string for one commit's life.
+- **Why:** removing the Sync server from Ensemblr (ADR 0189) left a few modules whose purpose outlived it. Keeping the pure helpers saved rewriting path safety; deleting the rest avoids carrying dead code that nothing could test.
+- **How to undo:** `881ff9e4`, `6838632a` and `5053b2e0`, which restore the daemon, the app and the protocol. The old sync code is also in git history before them. Bringing it back would be a phase of work, not a revert, because the Sync server is Concierge's alone now.
+- **ADR:** [0189](../../adr/0189-a-workspace-lives-on-one-environment-and-ensemblr-leaves-the-sync-server.md).
+
 ### 2026-11-14 · Phase 19's step 0: the SSH route, the client's seam, Linear's copy, headless sign-ins
 
 - **Phase:** 19, TSC-408.
