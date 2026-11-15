@@ -7,6 +7,7 @@
 //! another Machine ([`SshDial`]), and later the Fleet's encrypted stream. The
 //! handshake and everything after it are the same on each.
 
+mod control;
 mod fallback;
 mod fleet;
 mod ssh;
@@ -21,6 +22,7 @@ pub use ensemblr_protocol::pipe::PipeFailure;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::UnixStream;
 
+pub use control::ssh_control_dir;
 pub use fallback::FallbackDial;
 pub use fleet::FleetDial;
 pub use ssh::{Askpass, SshDial, SshTarget};

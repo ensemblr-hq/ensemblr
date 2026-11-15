@@ -178,7 +178,7 @@ impl World {
                 "ControlPersist=no".to_owned(),
             ]
             .to_vec(),
-            control_dir: self.dir().join("ssh"),
+            control_dir: ensemblr_client::ssh_control_dir(&self.dir().join("ssh")),
         }
     }
 

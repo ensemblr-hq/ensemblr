@@ -82,7 +82,8 @@ pub struct SshDial {
     /// Extra `-o` options: tests only (`UserKnownHostsFile`,
     /// `IdentitiesOnly`, `IdentityAgent=none`).
     pub options: Vec<String>,
-    /// The folder the `ControlPath` sockets go in, `<run>/ssh`.
+    /// The folder the `ControlPath` sockets go in: [`super::ssh_control_dir`]
+    /// of `<run>/ssh`.
     pub control_dir: PathBuf,
 }
 
@@ -145,7 +146,7 @@ impl SshDial {
         {
             return Err(self.failure(None, "that isn't a host name or a user name"));
         }
-        std::fs::create_dir_all(&self.control_dir).map_err(|error| {
+        super::control::prepare(&self.control_dir).map_err(|error| {
             self.failure(None, format!("{}: {error}", self.control_dir.display()))
         })?;
         let ours = Product::built().channel;
