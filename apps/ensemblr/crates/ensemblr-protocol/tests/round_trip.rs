@@ -265,6 +265,7 @@ fn summary() -> WorkspaceSummary {
         },
         pr: Some(PrPill::Checking),
         pr_number: Some(93),
+        moved_to: None,
     }
 }
 

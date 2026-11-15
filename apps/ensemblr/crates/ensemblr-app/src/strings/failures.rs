@@ -119,6 +119,8 @@ fn refused(failure: &Failure) -> String {
         Failure::Blob(failure) => blob(*failure).to_owned(),
         Failure::Upload(failure) => upload(*failure),
         Failure::Folder(failure) => folder(*failure).to_owned(),
+        // The code's own English until part C4 words each one.
+        Failure::Move(failure) => failure.to_string(),
     }
 }
 

@@ -70,6 +70,8 @@ tag_fn! {
         // Round-tripped in `tests/environments.rs`.
         Request::Blob(_) => "blob",
         Request::Upload(_) => "upload",
+        // Round-tripped in `tests/moves.rs`.
+        Request::Move(_) => "move",
         Request::ListFolder { .. } => "list_folder",
         Request::LogTail { .. } => "log_tail",
     }

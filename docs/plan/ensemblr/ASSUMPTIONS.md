@@ -2969,3 +2969,19 @@ Decided without the user while the protocol went to 28. ADR 0193 holds the decis
 - Uploads are used for another Environment only. The own Environment keeps `AttachmentSource::External`.
 - A folder that can't be listed has its own failure, `Failure::Folder` with `not_found`, `not_a_folder` or `denied`, so the folder browser needs no second protocol change.
 - The protocol is at 28.
+
+## Phase 19 part C0: the contract for the Move (2026-11-15)
+
+Decided without the user while the protocol went to 29. ADR 0194 holds the plan's own assumptions (C1 to C16: the commit point, the hold's expiry, one package file, the size limits, the branch kept, restoring a moved-away copy and the rest); these are the smaller ones C0 added.
+
+- `MoveResponse` is tagged `answer`, and `State` and `Pending` carry their payload in a field (`state`, `arrivals`). serde can't put an internal tag on a newtype variant that holds a bare enum or a list, so the plan's `State(MoveState)` and `Pending(Vec<_>)` would not have serialized.
+- `Homes` moved from `workspace_bundle::transcripts` to `config`, public and re-exported from the daemon's root, so `Config.harness_homes` can be set from a test in `tests/`. `transcripts` re-exports it, and `Homes::here` keeps its `shortcut:` comment.
+- `MovedState.events` is a `Vec<MovedEvent>` of `{ machine, sequence, at, payload }`, with the machine as its id's text and `at` the packed clock, because the log's `Recorded` has no serde form. `LocalRows` holds one array of JSON rows per table that travels. C2 may tighten the row types; the table names are fixed.
+- The pack's reader names and streams a record and leaves placing it to the caller, who goes through the bundle code's `place_inside`. A name is a duplicate per kind, so `a` in `.context/` and `a` in a transcript are two files. Names that differ only by case are the caller's, through `Placed`.
+- A pack's names are refused when they hold a NUL, and a record whose body is shorter than its length is `Truncated`, never partly taken.
+- `MoveError::Refused` prints the refusal's own English, not its debug form.
+- The app words a Move refusal with the code's English until C4 writes `strings/moving.rs`. A held Workspace maps to a new `Busy::Moving` in `model::work_state`, with its three lines in `strings::work_state`, so the tree compiles; C4 may reword them.
+- The client's driver is reached as `ensemblr_client::move_workspace::{move_workspace, finish_pending}`, as `across` is, with no re-export at the crate root.
+- `tests/handshake_frozen.rs` gets no version 29 line: no version after 27 has changed the handshake.
+- `MOVE_MOST` and `HOLD_EXPIRES` are constants of the daemon's `moves` module; `MoveCheck.limit` carries the first to the app.
+- The protocol is at 29.

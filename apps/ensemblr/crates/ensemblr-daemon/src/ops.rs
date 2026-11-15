@@ -31,6 +31,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::Media(_)
         | Request::Blob(_)
         | Request::Upload(_)
+        | Request::Move(_)
         | Request::ListFolder { .. }
         | Request::LogTail { .. }
         | Request::Dictation(_)
@@ -141,6 +142,7 @@ pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Res
         Request::Media(request) => crate::media::handle(shared, request).await,
         Request::Blob(request) => crate::blobs::handle(shared, request).await,
         Request::Upload(request) => crate::uploads::handle(shared, request).await,
+        Request::Move(request) => crate::moves::handle(shared, request).await,
         Request::ListFolder { path, files } => crate::folders::handle(shared, path, files).await,
         Request::LogTail { lines } => crate::environment::log_tail(shared, lines).await,
         Request::Dictation(request) => crate::dictation::handle(shared, request).await,

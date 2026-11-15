@@ -7,7 +7,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::branch::{BaseBranch, BranchName};
-use crate::id::{ProjectId, SessionId, WorkspaceId};
+use crate::id::{EnvironmentId, MoveId, ProjectId, SessionId, WorkspaceId};
 use crate::integrations::LinearIssueRef;
 use crate::name::NameProblem;
 use crate::permission::PermissionMode;
@@ -219,4 +219,20 @@ pub struct Workspace {
     /// Its own Permission mode; `None` takes config.json's
     /// ([`crate::permission::effective_mode`]).
     pub permission_mode: Option<PermissionMode>,
+    /// Where it went, while this copy is archived after a Move; cleared by
+    /// `Restored` and by `Arrived` (ADR 0194).
+    #[serde(default)]
+    pub moved_to: Option<MovedTo>,
+}
+
+/// Where a Workspace went in a Move: the Environment, the name of its
+/// Machine as the source knew it, and the Move.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MovedTo {
+    /// The target Environment.
+    pub environment: EnvironmentId,
+    /// Its Machine's name, so a row can say where without reaching it.
+    pub machine: String,
+    /// The Move.
+    pub mv: MoveId,
 }

@@ -87,7 +87,8 @@ pub use branch::{BaseBranch, BranchName, Holder, InvalidBranchName, Refusal};
 pub use diagnostics::{Diagnostic, DiagnosticCode, Format, Severity, ValueKind};
 pub use ensemblr_base::{AccountId, EmailAddress, MachineId, ThinkingLevel};
 pub use id::{
-    CallbackId, EnvironmentId, HarnessSessionId, ProjectId, SessionId, UploadId, WorkspaceId,
+    CallbackId, EnvironmentId, HarnessSessionId, MoveId, ProjectId, SessionId, UploadId,
+    WorkspaceId,
 };
 pub use name::NameProblem;
 pub use permission::PermissionMode;
@@ -95,5 +96,6 @@ pub use project::{Project, ProjectName};
 pub use repo_path::{PathProblem, RepoPath};
 pub use session::{BranchOrigin, HarnessId, SessionRecord};
 pub use workspace::{
-    BoardColumn, Lifecycle, NameState, Ownership, Source, Tracker, Workspace, WorkspaceName,
+    BoardColumn, Lifecycle, MovedTo, NameState, Ownership, Source, Tracker, Workspace,
+    WorkspaceName,
 };

@@ -19,6 +19,7 @@ use crate::info::{
 };
 use crate::integrations::IntegrationsResponse;
 use crate::media::Media;
+use crate::moves::MoveResponse;
 use crate::notice::Notice;
 use crate::review::ReviewResponse;
 use crate::session::{DaemonMetrics, SessionSummary, SessionView, TimelinePage, TimelinePrompt};
@@ -185,6 +186,8 @@ pub enum Response {
     BlobChunk(BlobChunk),
     /// An upload began (ADR 0193).
     UploadStarted(UploadStarted),
+    /// An answer about a Move (ADR 0194).
+    Move(MoveResponse),
     /// A folder's contents (ADR 0193).
     Folder(FolderListing),
     /// The daemon's log, oldest line first.

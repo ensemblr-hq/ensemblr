@@ -22,6 +22,8 @@ pub(crate) enum Busy {
     Restoring,
     /// It is being deleted.
     Deleting,
+    /// It is held for a Move to another Environment (ADR 0194).
+    Moving,
     /// Its pull request merged, and it is moving onto a new branch from
     /// its updated base (ADR 0156).
     Continuing,
@@ -58,6 +60,7 @@ pub(crate) const fn standing(state: WorkState, pending: Option<Busy>) -> Standin
         (WorkState::Archiving, _) => Standing::Busy(Busy::Archiving),
         (WorkState::Restoring, _) => Standing::Busy(Busy::Restoring),
         (WorkState::Deleting, _) => Standing::Busy(Busy::Deleting),
+        (WorkState::Moving, _) => Standing::Busy(Busy::Moving),
         (WorkState::Ready | WorkState::Missing, Some(busy)) => Standing::Busy(busy),
         (WorkState::Missing, None) => Standing::Missing,
         (WorkState::Ready, None) => Standing::Ready,
@@ -101,6 +104,7 @@ mod tests {
             (WorkState::Archiving, Busy::Archiving),
             (WorkState::Restoring, Busy::Restoring),
             (WorkState::Deleting, Busy::Deleting),
+            (WorkState::Moving, Busy::Moving),
         ] {
             assert_eq!(standing(state, None), Standing::Busy(busy));
             // The daemon's word wins over what the user asked.

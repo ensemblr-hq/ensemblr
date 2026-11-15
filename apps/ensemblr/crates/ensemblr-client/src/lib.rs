@@ -53,6 +53,8 @@ mod error;
 mod folder;
 pub mod integrations;
 mod media;
+pub mod move_workspace;
+mod moves;
 mod review;
 mod session;
 pub mod settings;
@@ -107,6 +109,9 @@ pub use ensemblr_protocol::{
 };
 pub use ensemblr_protocol::{DictationProblem, DictationStatus, SpeechModel};
 pub use ensemblr_protocol::{Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp};
+pub use ensemblr_protocol::{
+    MoveBusy, MoveCheck, MoveFailure, MoveManifest, MovePrepared, MoveState, PendingArrival,
+};
 pub use error::{ClientError, Older};
 pub use review::{
     ActionSent, ChangesFeed, ChecksFeed, Discarded, Documents, Feed, FeedEvent, FilesFeed,

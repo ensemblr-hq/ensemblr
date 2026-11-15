@@ -9,7 +9,7 @@ use ensemblr_core::product::Product;
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::{
-    BaseBranch, BoardColumn, BranchName, Diagnostic, EnvironmentId, Lifecycle, NameState,
+    BaseBranch, BoardColumn, BranchName, Diagnostic, EnvironmentId, Lifecycle, MovedTo, NameState,
     Ownership, ProjectId, ProjectName, Source, WorkspaceId, WorkspaceName,
 };
 use serde::{Deserialize, Serialize};
@@ -141,6 +141,8 @@ pub enum WorkState {
     Restoring,
     /// It is being deleted.
     Deleting,
+    /// It is held for a Move to another Environment (ADR 0194).
+    Moving,
     /// It is live, but its worktree is gone; restoring brings it back.
     Missing,
 }
@@ -228,6 +230,10 @@ pub struct WorkspaceSummary {
     /// pull request, or from a daemon older than the field.
     #[serde(default)]
     pub pr_number: Option<u64>,
+    /// Where it went, while this copy is archived after a Move; `None`
+    /// otherwise, or from a daemon older than the field (ADR 0194).
+    #[serde(default)]
+    pub moved_to: Option<MovedTo>,
 }
 
 /// How a file differs from the merge base.

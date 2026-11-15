@@ -19,6 +19,7 @@ use crate::cutover::CutoverFailure;
 use crate::dictation::DictationProblem;
 use crate::folder::FolderFailure;
 use crate::integrations::IntegrationsFailure;
+use crate::moves::MoveFailure;
 use crate::review::ReviewFailure;
 use crate::settings::SettingsFailure;
 use crate::terminals::TerminalFailure;
@@ -419,6 +420,9 @@ pub enum Failure {
     /// An upload request was refused (ADR 0193).
     #[error(transparent)]
     Upload(UploadFailure),
+    /// A Move request was refused (ADR 0194).
+    #[error(transparent)]
+    Move(MoveFailure),
     /// A folder couldn't be listed (ADR 0193).
     #[error(transparent)]
     Folder(FolderFailure),

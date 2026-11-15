@@ -4,7 +4,7 @@
 //! first on `PATH`.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -59,6 +59,43 @@ pub struct Config {
     /// refuses it: [`ensemblr_harness::TOOL_GATE_HOLD`], which tests
     /// shorten.
     pub tool_gate_hold: Duration,
+    /// Where Claude Code, Codex and Pi keep their transcripts on this
+    /// Machine, which a Move reads and writes (ADR 0194). Tests point them
+    /// at temporary directories so nothing reads the user's.
+    pub harness_homes: Homes,
+}
+
+/// Where each Harness keeps its files on this Machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Homes {
+    /// The user's home, where `~/.claude/projects` is.
+    pub home: PathBuf,
+    /// Codex's home, `$CODEX_HOME` or `~/.codex`.
+    pub codex: PathBuf,
+    /// Pi's, `$PI_CODING_AGENT_DIR` or `~/.pi/agent`.
+    pub pi: PathBuf,
+}
+
+impl Homes {
+    /// This daemon's: from its own environment.
+    ///
+    /// shortcut: the daemon's environment, not the login shell's that the
+    /// Harness probe reads; upgrade when `sessions` hands its backends'
+    /// homes out.
+    #[must_use]
+    pub fn here() -> Self {
+        let variable = |name: &str| {
+            std::env::var_os(name)
+                .filter(|value| Path::new(value).is_absolute())
+                .map(PathBuf::from)
+        };
+        let home = variable("HOME").unwrap_or_else(|| PathBuf::from("/"));
+        Self {
+            codex: variable("CODEX_HOME").unwrap_or_else(|| home.join(".codex")),
+            pi: variable("PI_CODING_AGENT_DIR").unwrap_or_else(|| home.join(".pi/agent")),
+            home,
+        }
+    }
 }
 
 impl Config {
@@ -77,6 +114,7 @@ impl Config {
             harnesses: true,
             integrations: crate::IntegrationsConfig::default(),
             tool_gate_hold: ensemblr_harness::TOOL_GATE_HOLD,
+            harness_homes: Homes::here(),
         }
     }
 }

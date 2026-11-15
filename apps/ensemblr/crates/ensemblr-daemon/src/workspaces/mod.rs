@@ -182,6 +182,7 @@ fn summary_of(shared: &Shared, records: &Records, entry: &WorkspaceEntry) -> Wor
         activity: shared.live.hub.activity(workspace.id),
         pr: shared.live.hub.pr(workspace.id),
         pr_number: shared.live.hub.pr_number(workspace.id),
+        moved_to: workspace.moved_to.clone(),
     }
 }
 

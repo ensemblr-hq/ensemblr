@@ -147,6 +147,7 @@ fn summary(name: &str) -> WorkspaceSummary {
         activity: ensemblr_core::activity::Activity::default(),
         pr: None,
         pr_number: None,
+        moved_to: None,
     }
 }
 

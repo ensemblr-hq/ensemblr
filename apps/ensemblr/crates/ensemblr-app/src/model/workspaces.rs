@@ -360,6 +360,7 @@ pub(crate) mod testing {
             activity: Activity::default(),
             pr: None,
             pr_number: None,
+            moved_to: None,
         }
     }
 }

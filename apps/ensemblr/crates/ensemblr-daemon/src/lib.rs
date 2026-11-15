@@ -32,6 +32,8 @@
 //!   (Builder B); `checkpoints` and `links` (Builder C).
 //! - Phase 19: `workspace_bundle`, the Workspace bundle a Move builds and
 //!   restores (ADR 0189); Workspace sync is gone.
+//! - Phase 19's Move: `moves`, which answers `Request::Move` for the source
+//!   and the target of a Workspace's move (ADR 0194).
 //! - Phase 14: `integrations`, which routes `Request::Integrations` and
 //!   keeps its parts' state: the keyring, Secret rows and Infisical
 //!   (Builder A), Linear and the Integrations feed (Builder B), the
@@ -64,6 +66,11 @@ mod links;
 mod live;
 mod media;
 mod metrics;
+#[expect(
+    dead_code,
+    reason = "phase 19 part C's source and target fill the Move's stubs in"
+)]
+mod moves;
 mod open_in;
 mod ops;
 mod outbox;
@@ -99,7 +106,7 @@ mod watch;
 mod workspace_bundle;
 mod workspaces;
 
-pub use config::Config;
+pub use config::{Config, Homes};
 pub use daemon::Daemon;
 pub use fake::{FakeEnvError, fake_from_env, fake_from_env_for};
 pub use integrations::{IntegrationsConfig, StoreChoice};

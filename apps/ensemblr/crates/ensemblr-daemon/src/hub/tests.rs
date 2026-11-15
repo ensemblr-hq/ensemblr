@@ -51,6 +51,7 @@ pub(crate) fn detail(id: WorkspaceId, name: &str) -> WorkspaceDetail {
             activity: ensemblr_core::activity::Activity::default(),
             pr: None,
             pr_number: None,
+            moved_to: None,
         },
         path: PathBuf::from("/nowhere").join(name),
         port: 41_000,

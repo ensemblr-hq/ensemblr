@@ -421,6 +421,7 @@ mod tests {
             lifecycle: Lifecycle::Live,
             sessions: std::collections::BTreeMap::new(),
             permission_mode: None,
+            moved_to: None,
         }
     }
 

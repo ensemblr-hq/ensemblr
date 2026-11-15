@@ -47,6 +47,7 @@ mod info;
 mod integrations;
 mod media;
 mod message;
+mod moves;
 mod notice;
 pub mod pipe;
 pub mod places;
@@ -103,6 +104,10 @@ pub use integrations::{
 };
 pub use media::{BlockReason, Media, MediaProblem, MediaRequest};
 pub use message::{ClientFrame, Outcome, RequestId, ServerFrame, Update};
+pub use moves::{
+    MoveBusy, MoveCheck, MoveFailure, MoveManifest, MovePrepared, MoveRequest, MoveResponse,
+    MoveState, PendingArrival,
+};
 pub use notice::{ForkedBecause, KeptBecause, Notice, RefreshSkip};
 pub use request::{NewWorkspace, Request, SourceRequest};
 pub use response::Response;

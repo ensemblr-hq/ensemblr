@@ -21,6 +21,7 @@ use crate::dictation::DictationRequest;
 use crate::integrations::IntegrationsRequest;
 use crate::media::MediaRequest;
 use crate::message::RequestId;
+use crate::moves::MoveRequest;
 use crate::review::ReviewRequest;
 use crate::session::{NewSession, QuestionAnswer};
 use crate::settings::SettingsRequest;
@@ -420,6 +421,9 @@ pub enum Request {
     /// A file from the app's disk, given to this Environment (ADR 0193):
     /// `UploadRequest` says which answer each gets.
     Upload(UploadRequest),
+    /// Sending a Workspace to another Environment (ADR 0194):
+    /// `MoveRequest` says which answer each gets.
+    Move(MoveRequest),
     /// The contents of a folder on this Environment's disk, for the folder
     /// browser (ADR 0193) → `Folder`.
     ListFolder {

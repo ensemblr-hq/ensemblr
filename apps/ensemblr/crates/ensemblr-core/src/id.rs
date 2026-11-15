@@ -57,6 +57,12 @@ ensemblr_base::id! {
 }
 
 ensemblr_base::id! {
+    /// Identifies one Move of one Workspace between two Environments. The
+    /// source mints it (UUID v7) when it prepares the Move (ADR 0194).
+    MoveId
+}
+
+ensemblr_base::id! {
     /// Identifies a loopback callback the app's own daemon holds for a
     /// sign-in another Environment runs.
     CallbackId
@@ -91,6 +97,7 @@ as_string!(
     HarnessSessionId,
     EnvironmentId,
     UploadId,
+    MoveId,
     CallbackId
 );
 
