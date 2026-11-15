@@ -30,6 +30,7 @@ use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use gpui_component::menu::PopupMenu;
 use gpui_component::{Icon, IconName};
 
+use super::environments::EnvironmentCommand;
 use super::integrations::IntegrationsCommand;
 use super::settings::{SettingsCommand, ThemeChoice};
 use super::terminals::{RunScript, TerminalCommand};
@@ -471,6 +472,7 @@ fn workspace_icon(id: CommandId, pinned: bool) -> Option<Icon> {
         CommandId::Settings(SettingsCommand::CopyWorkspacePath) => Some(IconName::Folder.into()),
         CommandId::Settings(SettingsCommand::OpenRepoSettings) => Some(IconName::Settings.into()),
         CommandId::Integrations(IntegrationsCommand::ShowRepoSecrets) => path("icons/key.svg"),
+        CommandId::Environment(EnvironmentCommand::MoveTo) => Some(IconName::Globe.into()),
         CommandId::ArchiveWorkspace => path("icons/archive.svg"),
         _ => None,
     }

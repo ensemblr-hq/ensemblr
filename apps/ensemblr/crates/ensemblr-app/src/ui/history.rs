@@ -497,7 +497,7 @@ fn identity(
                     })
                     .child(
                         div()
-                            .min_w_0()
+                            .min_w(px(48.))
                             .truncate()
                             .font_family(cx.theme().mono_font_family.clone())
                             .child(row.branch.clone()),

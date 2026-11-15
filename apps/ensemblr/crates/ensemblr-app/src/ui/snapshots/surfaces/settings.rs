@@ -10,6 +10,14 @@ use super::{dialog, on, surface};
 /// Every Settings surface.
 pub(super) fn scenes() -> Vec<Surface> {
     vec![
+        // The Environments pane's switcher, opened from its button.
+        surface(
+            "environment-switcher-open",
+            on("environment-settings-pane"),
+            |d| {
+                d.click("settings-environment-switcher");
+            },
+        ),
         surface(
             "surface-settings-project",
             on("settings-environment"),

@@ -7,11 +7,12 @@ use std::rc::Rc;
 use ensemblr_core::EnvironmentId;
 use ensemblr_ui::menu::Menu;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{MENU_WIDTH, choice, choice_extra};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    Action as _, AnyElement, App, Entity, InteractiveElement as _, IntoElement as _,
+    Action as _, Anchor, AnyElement, App, Entity, InteractiveElement as _, IntoElement as _,
     ParentElement as _, Styled as _, Window, div, px,
 };
 use gpui_component::button::Button;
@@ -74,7 +75,7 @@ pub(super) fn bar(
             .label(words::SWITCH)
             .icon(IconName::ChevronsUpDown)
             .tip(words::SWITCH_TIP)
-            .dropdown_menu(move |menu, window, cx| {
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
                 choices
                     .iter()
                     .fold(Menu::new(), |rows, entry| {
@@ -118,7 +119,17 @@ pub(super) fn bar(
                     .truncate()
                     .child(words::header(&shown.name)),
             )
-            .child(h_flex().gap_2().child(switcher).child(copy))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .relative()
+                            .probe("settings-environment-switcher")
+                            .child(switcher),
+                    )
+                    .child(copy),
+            )
             .into_any_element(),
     )
 }

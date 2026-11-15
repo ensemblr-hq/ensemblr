@@ -58,12 +58,20 @@ fn rows() -> Vec<Row> {
 /// Rests the pointer at `at` until its tooltip shows; panics, naming
 /// `name`, when that changes nothing on screen, as the control has moved
 /// away, and leaves the window as it was beside the scenes.
-fn hover(name: &str, at: At, dir: &Path, cx: &mut HeadlessAppContext, window: AnyWindowHandle) {
+fn hover(
+    name: &str,
+    scene: &str,
+    fixed: At,
+    dir: &Path,
+    cx: &mut HeadlessAppContext,
+    window: AnyWindowHandle,
+) {
     let frame = |cx: &mut HeadlessAppContext| {
         cx.capture_screenshot(window)
             .unwrap_or_else(|error| panic!("{name}: couldn't capture the window: {error}"))
     };
     let before = frame(cx);
+    let at = resting_place(scene, fixed);
     cx.update_window(window, |_, window, cx| {
         let event = MouseMoveEvent {
             position: Point::new(px(at.0), px(at.1)),
@@ -86,6 +94,19 @@ fn hover(name: &str, at: At, dir: &Path, cx: &mut HeadlessAppContext, window: An
             missed.display()
         );
     }
+}
+
+/// Where the pointer rests for `scene`: on the control it names, wherever
+/// the composer's toolbar puts it, else at `fixed`.
+fn resting_place(scene: &str, fixed: At) -> At {
+    let control = match scene {
+        "long" => "composer-plan-mode",
+        _ => return fixed,
+    };
+    ensemblr_ui::probe::bounds(control).map_or(fixed, |bounds| {
+        let centre = bounds.center();
+        (f32::from(centre.x), f32::from(centre.y))
+    })
 }
 
 /// Renders each scene light and dark, in both chromes, into `dir`;
@@ -116,7 +137,7 @@ pub(super) fn render(dir: &Path) -> Vec<(String, String)> {
                         let view = idle_with(rows(), chrome, window, cx);
                         cx.new(|_| Shown(view))
                     },
-                    |cx, window| hover(&name, at, dir, cx, window),
+                    |cx, window| hover(&name, scene, at, dir, cx, window),
                 );
                 files.push((format!("{name}.png"), hash));
             }

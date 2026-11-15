@@ -47,7 +47,7 @@ fn choices() -> Vec<EnvChoice> {
     vec![
         EnvChoice {
             id: env(1),
-            name: "this mac".into(),
+            name: "This Mac".into(),
         },
         EnvChoice {
             id: env(2),
@@ -154,7 +154,7 @@ fn two_environments(
         pid: 1,
         places: ensemblr_core::paths::Places::under(std::path::Path::new("/tmp/none")),
         environment: env(1),
-        machine: "this mac".to_owned(),
+        machine: "This Mac".to_owned(),
         home: PathBuf::from("/Users/you"),
         addresses: Vec::new(),
     };

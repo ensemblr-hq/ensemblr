@@ -5,14 +5,15 @@
 use ensemblr_client::{FleetMember, FleetView, ListenSetting};
 use ensemblr_core::fleet::{HostnameProblem, check_hostname};
 use ensemblr_ui::parts::{Dense as _, heading};
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{alert, card, chips, code, group, note, section};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, px,
+    ParentElement as _, Render, ScrollAnchor, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
@@ -33,6 +34,8 @@ const PORT_WIDTH: f32 = 96.;
 /// The Fleet section: its inputs, over what the app says.
 pub(super) struct FleetSection {
     app: Entity<AppState>,
+    /// Where the section starts on the Settings page, for `Fleet…`.
+    anchor: ScrollAnchor,
     hostname: Entity<InputState>,
     port: Entity<InputState>,
     /// What is wrong with the text in the hostname or port field.
@@ -54,6 +57,7 @@ fn hostname_problem(problem: HostnameProblem) -> &'static str {
 impl FleetSection {
     pub(super) fn new(
         app: Entity<AppState>,
+        scroll: ScrollHandle,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
@@ -67,7 +71,11 @@ impl FleetSection {
             .unwrap_or_default();
         let hostname =
             cx.new(|cx| InputState::new(window, cx).placeholder(words::HOSTNAME_PLACEHOLDER));
-        let port = cx.new(|cx| InputState::new(window, cx).default_value(port_now));
+        let port = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(words::PORT_PLACEHOLDER)
+                .default_value(port_now)
+        });
         let subscriptions = vec![
             cx.observe(&app, |_, _, cx| cx.notify()),
             cx.subscribe_in(
@@ -87,6 +95,7 @@ impl FleetSection {
         ];
         Self {
             app,
+            anchor: ScrollAnchor::for_handle(scroll),
             hostname,
             port,
             problem: None,
@@ -486,7 +495,13 @@ impl FleetSection {
 }
 
 impl Render for FleetSection {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        if self.app.update(cx, |app, _| app.take_fleet_in_view()) {
+            // The anchor learns where the section is as this frame paints;
+            // the scroll lands right after, and the page draws again.
+            self.anchor.scroll_to(window, cx);
+            window.on_next_frame(|window, _| window.refresh());
+        }
         let (view, rows, picked, busy, notice) = {
             let app = self.app.read(cx);
             let fleet = app.fleet();
@@ -509,6 +524,16 @@ impl Render for FleetSection {
                 column.child(Self::members(&rows, picked, working, cx))
             })
             .children(problem.map(|text| alert(IconName::TriangleAlert, hues.failed, text, cx)));
-        section(words::SECTION_TITLE, Some(words::SECTION_NOTE), body, cx)
+        div()
+            .id("settings-fleet")
+            .relative()
+            .probe("settings-fleet")
+            .anchor_scroll(Some(self.anchor.clone()))
+            .child(section(
+                words::SECTION_TITLE,
+                Some(words::SECTION_NOTE),
+                body,
+                cx,
+            ))
     }
 }

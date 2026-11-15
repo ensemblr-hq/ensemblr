@@ -6,7 +6,9 @@
 //! own.
 
 use ensemblr_core::ProjectId;
-use gpui::{AnyView, App, AppContext as _, Context, Entity, IntoElement, Render, Window};
+use gpui::{
+    AnyView, App, AppContext as _, Context, Entity, IntoElement, Render, ScrollHandle, Window,
+};
 
 use super::{
     about, appearance, diagnostics, environment, environments, experimental, general, git,
@@ -22,6 +24,9 @@ pub(crate) struct PaneContext {
     pub(crate) app: Entity<AppState>,
     /// The Project a Repository pane is about.
     pub(crate) project: Option<ProjectId>,
+    /// The Settings page's scroll, for a pane that brings a section into
+    /// view.
+    pub(crate) scroll: ScrollHandle,
 }
 
 /// `pane`, built.

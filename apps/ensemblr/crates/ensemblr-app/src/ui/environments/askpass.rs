@@ -160,7 +160,7 @@ impl PromptView {
             prompt,
             env,
             input,
-            remember: secret,
+            remember: false,
         }
     }
 

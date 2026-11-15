@@ -73,6 +73,18 @@ impl AppState {
         })
     }
 
+    /// Asks the Fleet section to scroll itself into view, as `Fleet…` does.
+    pub(crate) fn request_fleet_in_view(&mut self, cx: &mut Context<'_, Self>) {
+        self.fleet.show_requested = true;
+        cx.notify();
+    }
+
+    /// Whether the Fleet section was asked to scroll into view; asking
+    /// again is needed for the next time.
+    pub(crate) fn take_fleet_in_view(&mut self) -> bool {
+        std::mem::take(&mut self.fleet.show_requested)
+    }
+
     /// Picks what the Fleet commands act on; picking it again lets go.
     pub(crate) fn pick_in_fleet(&mut self, pick: Pick, cx: &mut Context<'_, Self>) {
         self.fleet.pick = (self.fleet.pick != Some(pick)).then_some(pick);
@@ -473,6 +485,20 @@ mod tests {
                 app.fleet_remove_candidate(),
                 None,
                 "this Machine can't be removed"
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn asking_for_the_fleet_in_view_is_answered_once(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        app.update(cx, |app, cx| {
+            assert!(!app.take_fleet_in_view(), "nobody asked yet");
+            app.request_fleet_in_view(cx);
+            assert!(app.take_fleet_in_view());
+            assert!(
+                !app.take_fleet_in_view(),
+                "the section scrolls once per ask"
             );
         });
     }

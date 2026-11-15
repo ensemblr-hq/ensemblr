@@ -26,6 +26,9 @@ pub(crate) const LISTEN_NONE_CHOSEN: &str =
 pub(crate) const LISTENING_ON: &str = "Listening on";
 pub(crate) const PORT: &str = "Port";
 
+/// The port field while it is empty: the Channel picks one.
+pub(crate) const PORT_PLACEHOLDER: &str = "Default";
+
 pub(crate) const HOSTNAMES_TITLE: &str = "Hostnames";
 pub(crate) const HOSTNAMES_NOTE: &str =
     "Names other Machines can try when an address changes, such as a name from DNS or a tailnet.";

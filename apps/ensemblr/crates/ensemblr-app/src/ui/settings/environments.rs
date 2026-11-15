@@ -12,8 +12,8 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, Entity, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, px,
+    IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{
@@ -35,7 +35,9 @@ const LOG_LINES: u16 = 40;
 
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
     let app = context.app.clone();
-    cx.new(|cx| EnvironmentsPane::new(app, window, cx)).into()
+    let scroll = context.scroll.clone();
+    cx.new(|cx| EnvironmentsPane::new(app, scroll, window, cx))
+        .into()
 }
 
 /// A log the user opened.
@@ -55,9 +57,14 @@ struct EnvironmentsPane {
 }
 
 impl EnvironmentsPane {
-    fn new(app: Entity<AppState>, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
+    fn new(
+        app: Entity<AppState>,
+        scroll: ScrollHandle,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
         let subscription = cx.observe(&app, |_, _, cx| cx.notify());
-        let fleet = cx.new(|cx| FleetSection::new(app.clone(), window, cx));
+        let fleet = cx.new(|cx| FleetSection::new(app.clone(), scroll, window, cx));
         Self {
             app,
             logs: BTreeMap::new(),
@@ -129,6 +136,19 @@ impl EnvironmentsPane {
         })
         .detach();
         cx.notify();
+    }
+
+    /// How the Environment is reached: an `ssh` address in the code font,
+    /// the words for the other routes in the text one.
+    fn route(row: &Row, cx: &App) -> AnyElement {
+        let line = if row.route.starts_with("ssh://") {
+            code(row.route.clone(), cx)
+        } else {
+            div().text_small().child(row.route.clone())
+        };
+        line.text_color(cx.theme().muted_foreground)
+            .truncate()
+            .into_any_element()
     }
 
     fn chip(row: &Row, cx: &App) -> AnyElement {
@@ -290,11 +310,7 @@ impl EnvironmentsPane {
                                         .truncate()
                                         .child(row.name.clone()),
                                 )
-                                .child(
-                                    code(row.route.clone(), cx)
-                                        .text_color(cx.theme().muted_foreground)
-                                        .truncate(),
-                                ),
+                                .child(Self::route(row, cx)),
                         )
                         .child(Self::chip(row, cx)),
                 )

@@ -16,6 +16,7 @@ use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
 
 use super::environments::settings::{env, on_pane, status};
+use super::surface::{Driver, Surface};
 use super::{Chromes, Scene};
 use crate::model::Connection;
 use crate::model::environment::Reach;
@@ -35,12 +36,35 @@ pub(super) fn scenes() -> Vec<Scene> {
         build,
     };
     vec![
-        scene("fleet-not-joined", not_joined),
-        scene("fleet-members", members),
-        scene("fleet-listen-chosen", listen_chosen),
         scene("fleet-remove-confirm", remove_confirm),
         scene("environment-row-add-to-fleet", add_to_fleet),
         scene("environment-row-not-admitted", not_admitted),
+    ]
+}
+
+/// What `Fleet…` does to the page, as a person's scroll: a headless window
+/// never runs the next-frame callback the real scroll uses, so the scene
+/// scrolls the Fleet section's top to the page's, a little below it.
+fn scroll_to_fleet(driver: &mut Driver<'_>) {
+    const MARGIN: f32 = 24.;
+    let fleet = driver.find("settings-fleet").top();
+    let page = driver.find("settings-pane").top();
+    driver.scroll_down("settings-pane", f32::from(fleet - page) - MARGIN);
+}
+
+/// The scenes `Fleet…` opens, scrolled to the Fleet section.
+pub(super) fn surfaces() -> Vec<Surface> {
+    let surface = |name, build| Surface {
+        name,
+        sizes: &SIZES,
+        chromes: Chromes::Both,
+        build,
+        act: Some(scroll_to_fleet),
+    };
+    vec![
+        surface("fleet-not-joined", not_joined),
+        surface("fleet-members", members),
+        surface("fleet-listen-chosen", listen_chosen),
     ]
 }
 

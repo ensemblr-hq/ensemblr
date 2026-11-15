@@ -192,6 +192,7 @@ impl SettingsView {
         let context = PaneContext {
             app: self.app.clone(),
             project,
+            scroll: self.scroll.clone(),
         };
         let view = pane::build(route.pane, &context, window, cx);
         self.panes.insert(key, view);

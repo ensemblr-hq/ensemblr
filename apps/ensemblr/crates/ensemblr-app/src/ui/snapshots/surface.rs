@@ -232,6 +232,20 @@ impl<'a> Driver<'a> {
         );
     }
 
+    /// Clicks the last item of the menu probed as `menu`, counted from its
+    /// bottom edge: a long menu's rows drift from [`Self::menu_item`]'s
+    /// pitch by a pixel or so each, and a click at the end would miss.
+    pub(super) fn click_last_item(&mut self, menu: &str) {
+        let area = self.find(menu);
+        // The menu's padding, then half an item.
+        let at = Point::new(area.origin.x + px(40.), area.bottom() - px(4. + 13.));
+        self.press_at(
+            &format!("a click on the last item of {menu:?}"),
+            at,
+            MouseButton::Left,
+        );
+    }
+
     /// Moves the pointer onto item `row` of the menu probed as `menu`, to
     /// open its submenu.
     pub(super) fn hover_item(&mut self, menu: &str, row: u16, separators: u16) {

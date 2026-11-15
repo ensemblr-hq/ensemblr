@@ -6,18 +6,21 @@
 use ensemblr_client::WorkspaceSummary;
 use ensemblr_core::WorkspaceId;
 use ensemblr_ui::dialog::{self, Size};
+use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::theme::hues;
+use ensemblr_ui::tooltip::Tipped as _;
 use gpui::{
     App, Div, ElementId, Entity, InteractiveElement as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div,
+    Styled as _, Window, div, px,
 };
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{Icon, IconName, Sizable as _, h_flex};
 
 use crate::state::app::AppState;
 use crate::strings::moving as words;
 
 /// The piece after an archived Workspace's branch in History when a Move
-/// left it: "Waiting for Studio to finish the Move" with Retry, else "Moved
+/// left it: "Move waiting" with Retry (its tip says for whom), else "Moved
 /// to Studio".
 pub(crate) fn history_line(
     app: &Entity<AppState>,
@@ -30,35 +33,55 @@ pub(crate) fn history_line(
         let ink = hues(cx).attention_text;
         return Some(
             h_flex()
-                .flex_none()
+                .min_w_0()
                 .gap_1()
                 .items_center()
                 .text_color(ink)
-                .child(Icon::new(IconName::TriangleAlert).small().text_color(ink))
-                .child(div().child(words::waiting(&waiting.machine)))
+                .child(
+                    Icon::new(IconName::TriangleAlert)
+                        .small()
+                        .flex_none()
+                        .text_color(ink),
+                )
                 .child(
                     div()
                         .id(ElementId::from(SharedString::from(format!(
-                            "move-retry-{workspace}"
+                            "move-waiting-{workspace}"
                         ))))
-                        .cursor_pointer()
-                        .underline()
-                        .child(words::RETRY)
-                        .on_click(move |_, _, cx| {
-                            cx.stop_propagation();
-                            retry.update(cx, |app, cx| app.retry_move(workspace, cx));
-                        }),
+                        .flex_none()
+                        .tip(words::waiting(&waiting.machine))
+                        .child(words::WAITING_SHORT),
+                )
+                .child(
+                    Button::new(ElementId::from(SharedString::from(format!(
+                        "move-retry-{workspace}"
+                    ))))
+                    .dense()
+                    .ghost()
+                    // History's rows have a fixed height: the 28 px target
+                    // overhangs the line, not the row.
+                    .my(px(-6.))
+                    .label(words::RETRY)
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        retry.update(cx, |app, cx| app.retry_move(workspace, cx));
+                    }),
                 ),
         );
     }
     let moved = state.store().workspace(workspace)?.moved_to.as_ref()?;
     Some(
         h_flex()
-            .flex_none()
+            .min_w_0()
             .gap_1()
             .items_center()
-            .child(Icon::new(IconName::ArrowRight).small())
-            .child(div().child(words::moved_to(&moved.machine))),
+            .child(Icon::new(IconName::ArrowRight).small().flex_none())
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(words::moved_to(&moved.machine)),
+            ),
     )
 }
 

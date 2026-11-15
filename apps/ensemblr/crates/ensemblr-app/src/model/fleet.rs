@@ -41,6 +41,9 @@ pub(crate) struct FleetModel {
     pub(crate) busy: Option<Busy>,
     /// Why the last change failed, in words.
     pub(crate) notice: Option<String>,
+    /// `Fleet…` asked Settings to bring the Fleet section into view; the
+    /// section clears it when it has scrolled there.
+    pub(crate) show_requested: bool,
 }
 
 impl FleetModel {

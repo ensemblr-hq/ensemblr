@@ -76,6 +76,7 @@ fn all() -> Vec<surface::Surface> {
     scenes()
         .into_iter()
         .map(surface::Surface::from)
+        .chain(fleet_scenes::surfaces())
         .chain(surfaces::scenes())
         .collect()
 }

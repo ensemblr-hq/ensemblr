@@ -150,6 +150,10 @@ pub(crate) fn waiting(machine: &str) -> String {
 }
 /// The banner's button.
 pub(crate) const RETRY: &str = "Retry";
+
+/// History's short line for a Move that waits on its target; the machine is
+/// in its tip.
+pub(crate) const WAITING_SHORT: &str = "Move waiting";
 /// A finished arrival's toast.
 pub(crate) fn finished(workspace: &str, machine: &str) -> String {
     format!("{workspace} finished moving to {machine}")

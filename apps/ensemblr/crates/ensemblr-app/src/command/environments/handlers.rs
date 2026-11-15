@@ -58,6 +58,6 @@ pub(crate) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
     });
     on(root, id(EnvironmentCommand::FleetSettings), ctx, {
         let app = app.clone();
-        move |_: &FleetSettings, _, cx| settings::manage(&app, cx)
+        move |_: &FleetSettings, _, cx| settings::manage_fleet(&app, cx)
     })
 }
