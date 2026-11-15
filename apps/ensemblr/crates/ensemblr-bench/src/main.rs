@@ -90,6 +90,9 @@ mod cli {
         /// agents messaging it once a minute (phase 13).
         #[arg(long)]
         concierge: bool,
+        /// Leaves the second Environment out of an app run (phase 19, B9).
+        #[arg(long)]
+        no_second_environment: bool,
     }
 
     /// The bench's terminals' run script: stamped, coloured lines on a
@@ -205,6 +208,7 @@ mod cli {
             app: cli.app.map(std::path::absolute).transpose()?,
             printer: Some(std::env::current_exe()?),
             concierge: cli.concierge,
+            no_second: cli.no_second_environment,
         })
     }
 
@@ -231,6 +235,19 @@ mod cli {
             let options = options(cli).unwrap();
 
             assert_eq!(options.warm_up, Some(Duration::from_secs(60)));
+        }
+
+        #[test]
+        fn the_second_environment_is_left_out_on_request() {
+            let base = ["ensemblr-bench", "--daemon", "/x/d", "--scripts", "/x/s"];
+            let with = options(Cli::try_parse_from(base).unwrap()).unwrap();
+            let without = options(
+                Cli::try_parse_from(base.into_iter().chain(["--no-second-environment"])).unwrap(),
+            )
+            .unwrap();
+
+            assert!(!with.no_second);
+            assert!(without.no_second);
         }
 
         #[cfg(target_os = "macos")]

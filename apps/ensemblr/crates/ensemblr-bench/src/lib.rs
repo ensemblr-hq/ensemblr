@@ -105,6 +105,9 @@ pub struct Options {
     /// Phase 13's Concierge load beside the load window: a poller on the
     /// Bridge token and 50 agents messaging it once a minute.
     pub concierge: bool,
+    /// Leaves out the second Environment the app is connected to (phase 19,
+    /// B9), to tell what it costs from what the app costs alone.
+    pub no_second: bool,
 }
 
 impl Default for Options {
@@ -130,6 +133,7 @@ impl Default for Options {
             app: None,
             printer: None,
             concierge: false,
+            no_second: false,
         }
     }
 }

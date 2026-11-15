@@ -45,7 +45,7 @@ impl Second {
     /// tells the app about it: `environments.json` and the `ssh` shim in
     /// `first`. `None` unless the bench measures the app.
     pub(crate) async fn start(options: &Options, first: &Path) -> Result<Option<Self>, BenchError> {
-        if options.app.is_none() {
+        if options.app.is_none() || options.no_second {
             return Ok(None);
         }
         let cli = options.daemon.with_file_name("ensemblr");
