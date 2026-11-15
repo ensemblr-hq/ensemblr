@@ -1,6 +1,6 @@
 # Progress
 
-**Resume here (2026-11-15 09:10):** Phase 19 (TSC-408), AFK, one PR at the end (push, `just signoff`, PR via the `pr` skill, watch checks, never merge; `just mac-signoff` is Linux-only). Committed since part B: stop-test budget (6833a791), C0 (a732b6b3, protocol 29, ADR 0194), bench with a second Environment (d4ec023b), `ensemblr-fleet` and core's Fleet types (883c081b), C4 Move UI (dbf14de3), C1+C2 daemon Move (114eaf52). Running: C3 (Move client + Done-when tests), D0b (protocol 30, ADR 0195). Next: D2 daemon, D3 CLI, D4 client dials, D5 tests, D6 app; then final gates: one full `just check`, a real `design-taste-frontend` pass, a clean full `just ui-snapshots`, `just bench` on a quiet machine, review, push, `just signoff`, PR. Disk: `CARGO_INCREMENTAL=0` for Builders; prune with `.context/prune-deps.py`.
+**Resume here (2026-11-15 15:40):** Phase 19 (TSC-408), AFK, one PR at the end (push, `just signoff`, PR via the `pr` skill, watch checks, never merge; `just mac-signoff` is Linux-only). Every part (A-D) is built and committed; `just check` green on ca83af4f (8373 tests); design pass and snapshots done (00a8c10d: 700 new shots deterministic, full set's 44 failures fixed); assumptions written (c7adcea0). `just bench --refresh-hz 120` on c7adcea0: all daemon budgets pass, 9 app budgets miss (frame p99 13.0 ms, hidden-terminals CPU 16.9 %, diff open 473 ms, ...); the report shows 100 Sessions running where the scenario has 50, so B9's second Environment may double the load. A Coder is diagnosing and fixing. Then: bench summary `docs/plan/ensemblr/bench/phase-19.md`, `just check`, review (`ensemblr_start_review`), push, `just signoff`, PR, TSC-408 In Review.
 
 This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
 
@@ -66,7 +66,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 16 | Workspaces sync between Machines | TSC-328 | In Review | integration, two clean benches and 0.22 s loopback green; future Linux soak in TSC-334 |
 | 17 | Linux packaging and cutover | TSC-329 | In Review | final-tree Nix package, Home Manager check, cutover tests and isolated package smoke green |
 | 18 | macOS | TSC-330 | In progress | arm64/x64 packaging, normal bench and focused Mac snapshots green; final Mac gate running; future soaks and full visual QA in TSC-335 and TSC-336 |
-| 19 | Environments and the Fleet | TSC-408 | In progress | planned 2026-11-14; ADRs 0189 to 0191; removes phase 16's sync |
+| 19 | Environments and the Fleet | TSC-408 | In progress | all parts built; ADRs 0189 to 0195; bench app budgets under diagnosis |
 
 ## Blockers
 
@@ -97,6 +97,7 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
 
+- 2026-11-15 15:40 · Phase 19 (TSC-408) · part C done (79deb1ca), part D done (883c081b, 2ee4d34a, b2552c28, b3ee804a, e0fd1ee8, 9d283142, afefee63), rust-doctor cleanup (ca83af4f), `just check` green: 8373 tests, no flaky. Design pass (00a8c10d). Bench: daemon budgets pass; 9 app budgets miss, under diagnosis.
 - 2026-11-15 09:10 · Phase 19 (TSC-408) · part C built except C3 (a732b6b3, dbf14de3, 114eaf52); `ensemblr-fleet` (883c081b, 43 tests, deny passes, no new duplicates); bench gains a second Environment (d4ec023b). The stop test's budget was 10 s for a stop that waits out two 5 s busy timeouts by design (6833a791).
 - 2026-11-15 06:30 · Phase 19 (TSC-408) · part B built and committed: daemon (44eb9e68), SSH route and headless (7419b193), across Environments (95c79990, 87470ebc), the app (9feaf100), rust-doctor fixes (cdcb1700). Full suite 8140/8141 (stop test under load). Disk ran out twice; pruned 57 GB of stale workspace build artifacts.
 - 2026-11-14 20:50 · Phase 19 (TSC-408) · B0, the contract for several Environments (2b0ded9d): protocol 28, `EnvironmentId`, the `Dial` seam, ADR 0193; store tests moved out of store.rs for rust-doctor (5a7b1457). `just check` green on 2b0ded9d, 7998 tests, one flaky stop test passed on retry. Removed the detached check worktree (65 GB) for disk.
