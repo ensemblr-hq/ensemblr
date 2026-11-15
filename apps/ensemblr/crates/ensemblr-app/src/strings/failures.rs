@@ -121,6 +121,8 @@ fn refused(failure: &Failure) -> String {
         Failure::Folder(failure) => folder(*failure).to_owned(),
         // The code's own English until part C4 words each one.
         Failure::Move(failure) => failure.to_string(),
+        // The code's own English until part D6 words each one.
+        Failure::Fleet(failure) => failure.to_string(),
     }
 }
 

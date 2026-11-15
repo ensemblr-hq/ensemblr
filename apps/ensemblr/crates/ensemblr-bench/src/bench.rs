@@ -333,7 +333,16 @@ async fn drive(
         Some(binary) => {
             let refresh_hz =
                 refresh_hz.ok_or_else(|| BenchError::Setup(MISSING_REFRESH.to_owned()))?;
-            Some(app::start(binary, root, &workspaces, (refresh_hz, options.soak), environments).await?)
+            Some(
+                app::start(
+                    binary,
+                    root,
+                    &workspaces,
+                    (refresh_hz, options.soak),
+                    environments,
+                )
+                .await?,
+            )
         }
         None => None,
     };

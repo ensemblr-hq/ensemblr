@@ -72,6 +72,8 @@ tag_fn! {
         Request::Upload(_) => "upload",
         // Round-tripped in `tests/moves.rs`.
         Request::Move(_) => "move",
+        // Round-tripped in `tests/fleet.rs`.
+        Request::Fleet(_) => "fleet",
         Request::ListFolder { .. } => "list_folder",
         Request::LogTail { .. } => "log_tail",
     }

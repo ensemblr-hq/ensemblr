@@ -7,6 +7,8 @@
 //! another Machine ([`SshDial`]), and later the Fleet's encrypted stream. The
 //! handshake and everything after it are the same on each.
 
+mod fallback;
+mod fleet;
 mod ssh;
 
 use std::future::Future;
@@ -14,10 +16,13 @@ use std::path::PathBuf;
 use std::pin::Pin;
 
 use ensemblr_core::product::Channel;
+pub use ensemblr_protocol::TunnelFailure;
 pub use ensemblr_protocol::pipe::PipeFailure;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::UnixStream;
 
+pub use fallback::FallbackDial;
+pub use fleet::FleetDial;
 pub use ssh::{Askpass, SshDial, SshTarget};
 
 /// The read half of one connection to a daemon, before its handshake.
@@ -117,17 +122,33 @@ pub enum DialError {
         /// What it reached for.
         target: String,
     },
+    /// The Fleet route failed (ADR 0195); `failure` says how.
+    #[error("{target} over the Fleet: {failure}")]
+    Fleet {
+        /// What it reached for.
+        target: String,
+        /// What the tunnel answered.
+        failure: TunnelFailure,
+    },
 }
 
 impl DialError {
     /// Whether trying again later could work: the network or the login
-    /// failed, or the daemon over there didn't start. Another Channel, or
-    /// an Ensemblr with no `daemon pipe`, won't change by waiting.
+    /// failed, the daemon over there didn't start, or nothing answered on
+    /// the Fleet's TCP port. Another Channel, an Ensemblr with no
+    /// `daemon pipe`, a Machine the Fleet doesn't admit or another Fleet
+    /// version won't change by waiting.
     #[must_use]
     pub const fn is_transient(&self) -> bool {
         matches!(
             self,
-            Self::Socket { .. } | Self::Ssh { .. } | Self::Pipe { .. }
+            Self::Socket { .. }
+                | Self::Ssh { .. }
+                | Self::Pipe { .. }
+                | Self::Fleet {
+                    failure: TunnelFailure::Unreachable { .. } | TunnelFailure::Timeout,
+                    ..
+                }
         )
     }
 }
@@ -141,9 +162,11 @@ mod tests {
     use ensemblr_protocol::{PROTOCOL_VERSION, Request, Response};
     use tokio::io::{DuplexStream, ReadHalf, WriteHalf, split};
 
-    use super::{Dial, DialError, Dialing, Reader, SocketDial, Writer};
+    use super::{
+        Dial, DialError, Dialing, FallbackDial, Reader, SocketDial, TunnelFailure, Writer,
+    };
     use crate::client::Client;
-    use crate::error::ClientError;
+    use crate::error::{ClientError, Older};
 
     /// A route that hands out the client's half of one `duplex` pair per
     /// dial: the far halves go to `daemons`.
@@ -279,6 +302,96 @@ mod tests {
             matches!(&error, ClientError::Unreachable { socket: found, .. } if *found == socket),
             "{error:?}"
         );
+    }
+
+    /// A route that never connects.
+    struct Down;
+
+    impl Dial for Down {
+        fn dial(&self) -> Dialing<'_> {
+            Box::pin(async {
+                Err(DialError::Fleet {
+                    target: "down".to_owned(),
+                    failure: TunnelFailure::Timeout,
+                })
+            })
+        }
+
+        fn describe(&self) -> String {
+            "down".to_owned()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_route_that_cant_connect_gives_way_to_the_next() {
+        let (daemons, mut incoming) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Some(stream) = incoming.recv().await {
+                tokio::spawn(daemon(stream, welcome()));
+            }
+        });
+        let route = FallbackDial {
+            first: Arc::new(Down),
+            then: Some(Arc::new(Duplex { daemons })),
+        };
+
+        let client = Client::dial(Arc::new(route), "test").await.unwrap();
+
+        assert_eq!(client.daemon_version().await.unwrap(), "1.2.3");
+        assert_eq!(client.route(), "down or duplex");
+    }
+
+    #[tokio::test]
+    async fn a_route_with_no_next_one_answers_with_its_own_error() {
+        let route = FallbackDial {
+            first: Arc::new(Down),
+            then: None,
+        };
+
+        let error = Client::dial(Arc::new(route), "test").await.unwrap_err();
+
+        assert!(
+            matches!(
+                error,
+                ClientError::Unroutable(DialError::Fleet {
+                    failure: TunnelFailure::Timeout,
+                    ..
+                })
+            ),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn a_fleet_route_that_met_another_version_names_the_older_side() {
+        let version = |ours, theirs| {
+            ClientError::Unroutable(DialError::Fleet {
+                target: "fleet://ravel".to_owned(),
+                failure: TunnelFailure::FleetVersion { ours, theirs },
+            })
+        };
+
+        assert_eq!(version(1, 2).older(), Some(Older::App));
+        assert_eq!(version(2, 1).older(), Some(Older::Environment));
+        assert_eq!(version(1, 1).older(), None);
+        assert_eq!(
+            version(1, 2).to_string(),
+            "fleet://ravel over the Fleet: the other side speaks Fleet version 2, this one 1"
+        );
+    }
+
+    #[test]
+    fn only_a_fleet_route_that_could_answer_later_is_transient() {
+        let fleet = |failure| DialError::Fleet {
+            target: "fleet://ravel".to_owned(),
+            failure,
+        };
+
+        assert!(fleet(TunnelFailure::Timeout).is_transient());
+        assert!(fleet(TunnelFailure::Unreachable { tried: Vec::new() }).is_transient());
+        assert!(!fleet(TunnelFailure::NotAdmitted).is_transient());
+        assert!(!fleet(TunnelFailure::NotJoined).is_transient());
+        assert!(!fleet(TunnelFailure::FleetVersion { ours: 1, theirs: 2 }).is_transient());
     }
 
     #[test]

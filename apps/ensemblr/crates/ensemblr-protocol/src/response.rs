@@ -11,6 +11,7 @@ use crate::chat_tab::ChatTabResponse;
 use crate::control::ControlResponse;
 use crate::cutover::CutoverResponse;
 use crate::dictation::DictationStatus;
+use crate::fleet::FleetResponse;
 use crate::folder::FolderListing;
 use crate::harness::HarnessInfo;
 use crate::info::{
@@ -188,6 +189,8 @@ pub enum Response {
     UploadStarted(UploadStarted),
     /// An answer about a Move (ADR 0194).
     Move(MoveResponse),
+    /// An answer about the Fleet (ADR 0195).
+    Fleet(FleetResponse),
     /// A folder's contents (ADR 0193).
     Folder(FolderListing),
     /// The daemon's log, oldest line first.

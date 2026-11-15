@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use ensemblr_protocol::frame::FrameError;
 use ensemblr_protocol::start::StartRefusal;
-use ensemblr_protocol::{Failure, PROTOCOL_VERSION};
+use ensemblr_protocol::{Failure, PROTOCOL_VERSION, TunnelFailure};
 
 use crate::dial::DialError;
 
@@ -124,13 +124,27 @@ impl ClientError {
         }
     }
 
-    /// For [`Self::Incompatible`], which side is older: versions only rise
-    /// (ADR 0174), so the smaller one is. `None` for any other error, and
-    /// for a daemon that rejected the same version.
+    /// For [`Self::Incompatible`] and a Fleet route that met another Fleet
+    /// version, which side is older: versions only rise (ADR 0174), so the
+    /// smaller one is. `None` for any other error, and for a daemon that
+    /// rejected the same version.
     #[must_use]
     pub const fn older(&self) -> Option<Older> {
         match self {
             Self::Incompatible { daemon, .. } => Older::of(*daemon),
+            // `ours` is the app's own daemon, which runs this app's build.
+            Self::Unroutable(DialError::Fleet {
+                failure: TunnelFailure::FleetVersion { ours, theirs },
+                ..
+            }) => {
+                if *theirs < *ours {
+                    Some(Older::Environment)
+                } else if *theirs > *ours {
+                    Some(Older::App)
+                } else {
+                    None
+                }
+            }
             _ => None,
         }
     }

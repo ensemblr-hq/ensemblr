@@ -57,6 +57,7 @@ mod dictation;
 mod environment;
 mod fake;
 mod files;
+mod fleet;
 mod folders;
 mod gh;
 mod git;

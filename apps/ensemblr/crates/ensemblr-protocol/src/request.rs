@@ -18,6 +18,7 @@ use crate::chat_tab::ChatTabRequest;
 use crate::control::ControlRequest;
 use crate::cutover::CutoverRequest;
 use crate::dictation::DictationRequest;
+use crate::fleet::FleetRequest;
 use crate::integrations::IntegrationsRequest;
 use crate::media::MediaRequest;
 use crate::message::RequestId;
@@ -424,6 +425,10 @@ pub enum Request {
     /// Sending a Workspace to another Environment (ADR 0194):
     /// `MoveRequest` says which answer each gets.
     Move(MoveRequest),
+    /// The Fleet this Environment's Machine is in (ADR 0190, 0195):
+    /// `FleetRequest` says which answer each gets. Members send them to each
+    /// other over the Fleet as they do on the socket.
+    Fleet(FleetRequest),
     /// The contents of a folder on this Environment's disk, for the folder
     /// browser (ADR 0193) → `Folder`.
     ListFolder {

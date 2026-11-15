@@ -44,6 +44,8 @@ tag_fn! {
         Response::UploadStarted(_) => "upload_started",
         // Round-tripped in `tests/moves.rs`.
         Response::Move(_) => "move",
+        // Round-tripped in `tests/fleet.rs`.
+        Response::Fleet(_) => "fleet",
         Response::Folder(_) => "folder",
         Response::LogTail { .. } => "log_tail",
     }
@@ -335,6 +337,7 @@ tag_fn! {
         Failure::Blob(_) => "blob",
         Failure::Upload(_) => "upload",
         Failure::Move(_) => "move",
+        Failure::Fleet(_) => "fleet",
         Failure::Folder(_) => "folder",
         // Phase 15's own tags: `settings_round_trip.rs` checks them.
         Failure::Settings(_) => "settings",

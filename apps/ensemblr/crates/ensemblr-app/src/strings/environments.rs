@@ -2,7 +2,7 @@
 //! the version-mismatch message (phase 19 §3.5, §7.1, §8). Plain words for
 //! people: an Environment is another computer running Ensemblr.
 
-use ensemblr_client::{DialError, Older};
+use ensemblr_client::{DialError, Older, TunnelFailure};
 
 /// The pane's name in the nav and its title.
 pub(crate) const PANE: &str = "Environments";
@@ -187,6 +187,19 @@ pub(crate) fn dial_problem(machine: &str, error: &DialError) -> String {
         DialError::Ssh { .. } => format!("ssh couldn't reach {machine}."),
         DialError::Pipe { .. } => format!("Ensemblr couldn't start on {machine}."),
         DialError::Socket { .. } => format!("Nothing answers on {machine}."),
+        // Part D6 words the Fleet's failures again, with its own copy.
+        DialError::Fleet { failure, .. } => match failure {
+            TunnelFailure::NotJoined => "This computer isn't in a Fleet.".to_owned(),
+            TunnelFailure::NotAdmitted => {
+                format!("{machine} doesn't admit this computer to its Fleet.")
+            }
+            TunnelFailure::FleetVersion { .. } => {
+                format!("{machine} runs another version of the Fleet's connection.")
+            }
+            TunnelFailure::Unreachable { .. } | TunnelFailure::Timeout => {
+                format!("Nothing answers on {machine}.")
+            }
+        },
     }
 }
 

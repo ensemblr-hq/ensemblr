@@ -32,6 +32,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::Blob(_)
         | Request::Upload(_)
         | Request::Move(_)
+        | Request::Fleet(_)
         | Request::ListFolder { .. }
         | Request::LogTail { .. }
         | Request::Dictation(_)
@@ -146,11 +147,6 @@ pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Res
         }
         Request::Cutover(request) => crate::cutover::handle(shared, request).await,
         Request::Media(request) => crate::media::handle(shared, request).await,
-        Request::Blob(request) => crate::blobs::handle(shared, request).await,
-        Request::Upload(request) => crate::uploads::handle(shared, request).await,
-        Request::Move(request) => crate::moves::handle(shared, request).await,
-        Request::ListFolder { path, files } => crate::folders::handle(shared, path, files).await,
-        Request::LogTail { lines } => crate::environment::log_tail(shared, lines).await,
         Request::Dictation(request) => crate::dictation::handle(shared, request).await,
         Request::Settings(request) => settings_ops::handle(shared, request).await,
         Request::ListBranches { project } => workspaces::branches(shared, project).await,
@@ -158,6 +154,21 @@ pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Res
         Request::ListIssues { project, search } => {
             workspaces::issues(shared, project, &search).await
         }
+        request => environments(shared, request).await,
+    }
+}
+
+/// What phase 19 added to [`answer`]: bytes, uploads, Moves, the Fleet, the
+/// folder browser and the log. A request that isn't one of them goes on to
+/// [`handle`].
+async fn environments(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
+    match request {
+        Request::Blob(request) => crate::blobs::handle(shared, request).await,
+        Request::Upload(request) => crate::uploads::handle(shared, request).await,
+        Request::Move(request) => crate::moves::handle(shared, request).await,
+        Request::Fleet(request) => crate::fleet::handle(shared, request).await,
+        Request::ListFolder { path, files } => crate::folders::handle(shared, path, files).await,
+        Request::LogTail { lines } => crate::environment::log_tail(shared, lines).await,
         request => handle(shared, request).await,
     }
 }

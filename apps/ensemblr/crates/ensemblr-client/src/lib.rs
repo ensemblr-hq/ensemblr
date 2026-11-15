@@ -50,6 +50,7 @@ mod cutover;
 mod dial;
 mod dictation;
 mod error;
+pub mod fleet;
 mod folder;
 pub mod integrations;
 mod media;
@@ -68,7 +69,8 @@ pub use chat_tab::FileMatches;
 pub use client::{Archived, Changed, Client};
 pub use control::{ControlEvent, ControlFeed};
 pub use dial::{
-    Askpass, Dial, DialError, Dialing, PipeFailure, Reader, SocketDial, SshDial, SshTarget, Writer,
+    Askpass, Dial, DialError, Dialing, FallbackDial, FleetDial, PipeFailure, Reader, SocketDial,
+    SshDial, SshTarget, TunnelFailure, Writer,
 };
 pub use ensemblr_protocol::SavedSummary;
 pub use ensemblr_protocol::pipe::{self, Banner};
@@ -109,6 +111,10 @@ pub use ensemblr_protocol::{
 };
 pub use ensemblr_protocol::{DictationProblem, DictationStatus, SpeechModel};
 pub use ensemblr_protocol::{Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp};
+pub use ensemblr_protocol::{
+    FleetFailure, FleetList, FleetMember, FleetView, HostnameProblem, Listen, ListenSetting,
+    MachineKey, Removal,
+};
 pub use ensemblr_protocol::{
     MoveBusy, MoveCheck, MoveFailure, MoveManifest, MovePrepared, MoveState, PendingArrival,
 };

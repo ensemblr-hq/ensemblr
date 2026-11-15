@@ -65,7 +65,13 @@ impl Second {
             .status()
             .await
             .map_err(|error| setup_failed("the second Environment's status", &error))?;
-        install(first, root.path(), &cli, &json!(status.environment), &status.machine)?;
+        install(
+            first,
+            root.path(),
+            &cli,
+            &json!(status.environment),
+            &status.machine,
+        )?;
         Ok(Some(Self {
             _root: root,
             daemon,
@@ -160,7 +166,10 @@ mod tests {
         let list: serde_json::Value = serde_json::from_str(&list).expect("json");
         assert_eq!(list[0]["id"], id);
         let command = list[0]["command"].as_str().expect("a command");
-        assert!(command.ends_with(" exec '/x/ensemblr' daemon pipe"), "{command}");
+        assert!(
+            command.ends_with(" exec '/x/ensemblr' daemon pipe"),
+            "{command}"
+        );
         assert!(command.contains(second.to_str().expect("utf-8")));
         assert!(shim_path(&first).is_some());
         assert!(shim_path(&second).is_none());

@@ -26,7 +26,8 @@
 //! behind [`Request::Control`]; phase 14's (the keyring, Linear, Infisical, Secret rows,
 //! the Backlog's Tracker issues) in `integrations`, behind
 //! [`Request::Integrations`] and its siblings; dictation's (ADR 0142) in
-//! `dictation`, behind [`Request::Dictation`].
+//! `dictation`, behind [`Request::Dictation`]; the Fleet's (ADR 0190, 0195)
+//! in `fleet`, behind [`Request::Fleet`], with the tunnel socket's two lines.
 //!
 //! Whatever a person reads is a code with arguments, never a sentence
 //! ([`Failure`], [`Notice`], ADR 0115). Each code's `Display` is the
@@ -39,6 +40,7 @@ mod control;
 mod cutover;
 mod dictation;
 mod failure;
+mod fleet;
 mod folder;
 pub mod frame;
 pub mod handshake;
@@ -83,7 +85,14 @@ pub use dictation::{
     AUDIO_RATE, DictationProblem, DictationRequest, DictationStatus, SpeechModel, decode_audio,
     encode_audio,
 };
+pub use ensemblr_core::fleet::{
+    FleetList, FleetMember, HostnameProblem, Listen, ListenSetting, MachineKey, Removal,
+};
 pub use failure::{Capture, Failure, GhCommand, GitCommand, ReplyProblem, ResumeProblem};
+pub use fleet::{
+    FleetFailure, FleetRequest, FleetResponse, FleetView, TUNNEL_LINE_MAX, TUNNEL_MAGIC,
+    TunnelAnswer, TunnelFailure, TunnelRequest, parse_tunnel_line, tunnel_line,
+};
 pub use folder::{FolderEntry, FolderEntryKind, FolderFailure, FolderListing};
 pub use handshake::PROTOCOL_VERSION;
 pub use harness::{HarnessInfo, Readiness};
