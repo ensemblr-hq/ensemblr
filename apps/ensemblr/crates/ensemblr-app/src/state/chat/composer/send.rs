@@ -122,8 +122,8 @@ impl ComposerState {
                         cx.notify();
                     }
                     Err(error) => {
-                        this.keep_draft(&typed, cx);
-                        this.take_back(typed, failures::of(&error), cx);
+                        this.sending = false;
+                        this.refuse(typed, failures::of(&error), cx);
                     }
                 });
             });
@@ -131,17 +131,20 @@ impl ComposerState {
         .detach();
     }
 
-    /// Puts `typed` back as the tab's draft, emptied at Send, unless
-    /// something was written since: the tab's next composer shows it when
-    /// this one's field has gone.
-    fn keep_draft(&self, typed: &Message, cx: &mut Context<'_, Self>) {
+    /// Leaves `typed`, refused for `why`, with the tab for its open
+    /// composer to take back: this one may be long gone from the view, and
+    /// the tab's next one, or the one showing now, is the one the user
+    /// sees. What an earlier refusal left stays, in front.
+    fn refuse(&self, typed: Message, why: String, cx: &mut Context<'_, Self>) {
         let tab = self.tab;
-        self.app.update(cx, |app, _| {
-            let draft = app.chat_mut().drafts.entry(tab).or_default();
-            if draft.message.is_blank() {
-                draft.message = typed.clone();
-                draft.cursor = typed.text.len();
-            }
+        self.app.update(cx, |app, cx| {
+            let given = &mut app.chat_mut().given_back;
+            let message = match given.remove(&tab) {
+                Some((earlier, _)) => crate::model::chat::composer::appended(earlier, typed),
+                None => typed,
+            };
+            given.insert(tab, (message, why));
+            cx.notify();
         });
     }
 

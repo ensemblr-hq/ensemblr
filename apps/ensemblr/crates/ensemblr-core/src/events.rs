@@ -17,16 +17,15 @@ use ensemblr_base::ThinkingLevel;
 
 use crate::branch::{BaseBranch, BranchName};
 use crate::control::Lineage;
-use crate::id::{HarnessSessionId, ProjectId, SessionId, WorkspaceId};
+use crate::id::{EnvironmentId, HarnessSessionId, MoveId, ProjectId, SessionId, WorkspaceId};
 use crate::modes::{ModeEvent, SessionModes};
 use crate::permission::PermissionMode;
 use crate::project::{Project, ProjectName};
 use crate::review::ReviewEvent;
 use crate::session::{BranchOrigin, HarnessId, SessionRecord};
-use crate::sync::SyncEvent;
 use crate::timeline::TimelineSeq;
 use crate::workspace::{
-    BoardColumn, Lifecycle, NameState, Ownership, Source, Workspace, WorkspaceName,
+    BoardColumn, Lifecycle, MovedTo, NameState, Ownership, Source, Workspace, WorkspaceName,
 };
 
 /// The Subject kind of a Project's events.
@@ -122,6 +121,27 @@ pub enum WorkspaceEvent {
     },
     /// Its worktree was restored.
     Restored,
+    /// The Workspace arrived here by a Move. The target writes it after
+    /// the source's events, which it took in unchanged, so the fold takes
+    /// the Project from here on (ADR 0194).
+    Arrived {
+        /// The target's Project, which the source's events don't name.
+        project: ProjectId,
+        /// The Environment it came from.
+        from: EnvironmentId,
+        /// The Move.
+        mv: MoveId,
+    },
+    /// The Workspace was moved away; the source writes it right after it
+    /// archived its copy (ADR 0194).
+    MovedAway {
+        /// The target Environment.
+        to: EnvironmentId,
+        /// The name of the target's Machine.
+        machine: String,
+        /// The Move.
+        mv: MoveId,
+    },
     /// It was deleted for good.
     Deleted,
     /// A Session was opened in it, pinned to `harness` (ADR 0110).
@@ -235,10 +255,6 @@ pub enum WorkspaceEvent {
     Review(ReviewEvent),
     /// A Session's modes or plan changed (phase 11, [`crate::modes::fold`]).
     Mode(ModeEvent),
-    /// Its lease, Bundle parts, files elsewhere or Collaborators changed
-    /// (phase 16), folded apart from the record ([`crate::sync::fold`]):
-    /// the record ignores it.
-    Sync(SyncEvent),
 }
 
 impl NamedBy {
@@ -329,16 +345,16 @@ fn created(id: WorkspaceId, event: &WorkspaceEvent) -> Option<Workspace> {
         lifecycle: Lifecycle::Live,
         sessions: BTreeMap::new(),
         permission_mode: None,
+        moved_to: None,
     })
 }
 
 /// `workspace` after any event but `Deleted`.
 fn changed(workspace: Workspace, event: &WorkspaceEvent) -> Workspace {
     match event {
-        WorkspaceEvent::Created { .. }
-        | WorkspaceEvent::Deleted
-        | WorkspaceEvent::Review(_)
-        | WorkspaceEvent::Sync(_) => workspace,
+        WorkspaceEvent::Created { .. } | WorkspaceEvent::Deleted | WorkspaceEvent::Review(_) => {
+            workspace
+        }
         WorkspaceEvent::Named { name, branch, by } => Workspace {
             name: name.clone().unwrap_or(workspace.name),
             branch: branch.clone().unwrap_or(workspace.branch),
@@ -364,6 +380,21 @@ fn changed(workspace: Workspace, event: &WorkspaceEvent) -> Workspace {
         },
         WorkspaceEvent::Restored => Workspace {
             lifecycle: Lifecycle::Live,
+            moved_to: None,
+            ..workspace
+        },
+        WorkspaceEvent::Arrived { project, .. } => Workspace {
+            project: *project,
+            lifecycle: Lifecycle::Live,
+            moved_to: None,
+            ..workspace
+        },
+        WorkspaceEvent::MovedAway { to, machine, mv } => Workspace {
+            moved_to: Some(MovedTo {
+                environment: *to,
+                machine: machine.clone(),
+                mv: *mv,
+            }),
             ..workspace
         },
         WorkspaceEvent::PermissionModeChanged { mode } => Workspace {
@@ -453,6 +484,9 @@ fn session_changed(
     }
     sessions
 }
+
+#[cfg(test)]
+mod move_tests;
 
 #[cfg(test)]
 mod tests {

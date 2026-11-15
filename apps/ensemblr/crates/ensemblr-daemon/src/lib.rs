@@ -30,9 +30,10 @@
 //! - Phase 11: `agent`, which routes `Request::Agent` and keeps its parts'
 //!   state; `sessions::{modes, gate}`, `plans`, `compute_queue` and `power`
 //!   (Builder B); `checkpoints` and `links` (Builder C).
-//! - Phase 16: `sync`, which routes `Request::Sync` and keeps its parts'
-//!   state, with the engine, the Account and the feed (Builder A);
-//!   `handover` (Builder B); `lease` and `collaborators` (Builder C).
+//! - Phase 19: `workspace_bundle`, the Workspace bundle a Move builds and
+//!   restores (ADR 0189); Workspace sync is gone.
+//! - Phase 19's Move: `moves`, which answers `Request::Move` for the source
+//!   and the target of a Workspace's move (ADR 0194).
 //! - Phase 14: `integrations`, which routes `Request::Integrations` and
 //!   keeps its parts' state: the keyring, Secret rows and Infisical
 //!   (Builder A), Linear and the Integrations feed (Builder B), the
@@ -41,9 +42,9 @@
 mod agent;
 mod attachments;
 mod avatars;
+mod blobs;
 mod chat_tab;
 mod checkpoints;
-mod collaborators;
 mod compute_queue;
 mod config;
 mod connection;
@@ -53,18 +54,24 @@ mod cutover;
 mod daemon;
 mod diagnostics;
 mod dictation;
+mod environment;
 mod fake;
 mod files;
+mod fleet;
+mod folders;
 mod gh;
 mod git;
-mod handover;
 mod hub;
 mod integrations;
-mod lease;
 mod links;
 mod live;
 mod media;
 mod metrics;
+#[expect(
+    dead_code,
+    reason = "phase 19 part C's source and target fill the Move's stubs in"
+)]
+mod moves;
 mod open_in;
 mod ops;
 mod outbox;
@@ -87,15 +94,20 @@ mod state;
 mod stats;
 mod store;
 mod summaries;
-mod sync;
 mod terminals;
 #[doc(hidden)]
 pub mod testing;
+mod uploads;
 mod user_config;
 mod watch;
+#[expect(
+    dead_code,
+    reason = "phase 19 part C's Move builds and restores the Workspace bundle"
+)]
+mod workspace_bundle;
 mod workspaces;
 
-pub use config::Config;
+pub use config::{Config, Homes};
 pub use daemon::Daemon;
 pub use fake::{FakeEnvError, fake_from_env, fake_from_env_for};
 pub use integrations::{IntegrationsConfig, StoreChoice};

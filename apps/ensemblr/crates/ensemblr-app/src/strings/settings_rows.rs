@@ -19,6 +19,20 @@ pub(crate) use options::{option, option_line};
 /// What a pane is for, under its title.
 pub(crate) const fn pane_line(pane: SettingsPane) -> &'static str {
     match pane {
+        SettingsPane::RepoEnvironment
+        | SettingsPane::RepoSecrets
+        | SettingsPane::RepoGit
+        | SettingsPane::RepoScripts
+        | SettingsPane::RepoSettingsFile
+        | SettingsPane::RepoActions
+        | SettingsPane::RepoSecurity => project_pane_line(pane),
+        _ => you_pane_line(pane),
+    }
+}
+
+/// What a You pane is for.
+const fn you_pane_line(pane: SettingsPane) -> &'static str {
+    match pane {
         SettingsPane::About => "Version, creator and open source software.",
         SettingsPane::General => "How the composer, notifications and agents behave.",
         SettingsPane::Models => {
@@ -29,9 +43,17 @@ pub(crate) const fn pane_line(pane: SettingsPane) -> &'static str {
         SettingsPane::Git => "How Workspaces name, push and clean up their branches.",
         SettingsPane::Appearance => "Theme, colour, motion, code and the terminal.",
         SettingsPane::Integrations => "Dictation and the services Ensemblr connects to.",
+        SettingsPane::Environments => crate::strings::environments::PANE_LINE,
         SettingsPane::Diagnostics => "Whether everything Ensemblr needs is in place.",
         SettingsPane::Shortcuts => "Every command's keys. Shortcuts can't be changed yet.",
         SettingsPane::Experimental => "Features still taking shape.",
+        _ => "",
+    }
+}
+
+/// What a Project's pane is for.
+const fn project_pane_line(pane: SettingsPane) -> &'static str {
+    match pane {
         SettingsPane::RepoEnvironment => "This Project's variables, shared and your own.",
         SettingsPane::RepoSecrets => "The secrets this Project's agents get.",
         SettingsPane::RepoGit => "How this Project's Workspaces branch, push and merge.",
@@ -41,6 +63,7 @@ pub(crate) const fn pane_line(pane: SettingsPane) -> &'static str {
         }
         SettingsPane::RepoActions => "The extra instructions agents get for each action.",
         SettingsPane::RepoSecurity => "How freely this Project's agents act.",
+        _ => "",
     }
 }
 

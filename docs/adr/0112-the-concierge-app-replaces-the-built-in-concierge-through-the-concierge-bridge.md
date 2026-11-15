@@ -22,7 +22,7 @@ Ensemblr 0.2 has a Concierge of its own: a panel with a top-level assistant that
 
 **The old memory stays where it is.** v1 doesn't import `~/Ensemblr/concierge/` into a Concierge Project. The user can attach it as a Folder.
 
-**The Bridge works on one Machine only.** Reaching another Machine's Ensemblr through the Sync server is a later decision.
+**The Bridge works on one Machine only.** Reaching another Machine's Ensemblr goes through Environments and the Fleet (ADR 0189, 0190), not the Sync server.
 
 ## Considered options
 

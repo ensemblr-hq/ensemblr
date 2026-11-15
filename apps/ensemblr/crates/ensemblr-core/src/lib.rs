@@ -34,6 +34,8 @@
 //!   ([`config::spec`]), how a value resolves and a patch applies, the root
 //!   directory's verdict ([`root`]), the setup checks ([`setup`]), and the
 //!   `.desktop` files Open in reads ([`desktop_entry`]).
+//! - Phase 19: a Machine's key and the list of a Fleet's Machines ([`fleet`],
+//!   ADR 0190, 0192).
 //!
 //! Pure: no I/O, no async runtime, no platform `cfg`. The types carry serde
 //! derives, because the log's events and the daemon's wire both hold them.
@@ -42,6 +44,7 @@ pub mod activity;
 pub mod attachment;
 pub mod board;
 pub mod branch;
+pub mod bundle;
 pub mod catalogue;
 pub mod checkpoint;
 pub mod config;
@@ -53,6 +56,7 @@ mod diagnostics;
 pub mod env;
 pub mod events;
 pub mod fingerprint;
+pub mod fleet;
 pub mod followup;
 mod id;
 pub mod integrations;
@@ -68,6 +72,7 @@ pub mod plan;
 pub mod port;
 pub mod product;
 mod project;
+pub mod project_key;
 pub mod queue;
 mod repo_path;
 pub mod resume;
@@ -76,7 +81,6 @@ pub mod root;
 pub mod session;
 pub mod settings;
 pub mod setup;
-pub mod sync;
 pub mod terminal;
 pub mod text_generation;
 pub mod timeline;
@@ -85,12 +89,16 @@ pub mod workspace;
 pub use branch::{BaseBranch, BranchName, Holder, InvalidBranchName, Refusal};
 pub use diagnostics::{Diagnostic, DiagnosticCode, Format, Severity, ValueKind};
 pub use ensemblr_base::{AccountId, EmailAddress, MachineId, ThinkingLevel};
-pub use id::{HarnessSessionId, ProjectId, SessionId, WorkspaceId};
+pub use id::{
+    CallbackId, EnvironmentId, HarnessSessionId, MoveId, ProjectId, SessionId, UploadId,
+    WorkspaceId,
+};
 pub use name::NameProblem;
 pub use permission::PermissionMode;
 pub use project::{Project, ProjectName};
 pub use repo_path::{PathProblem, RepoPath};
 pub use session::{BranchOrigin, HarnessId, SessionRecord};
 pub use workspace::{
-    BoardColumn, Lifecycle, NameState, Ownership, Source, Tracker, Workspace, WorkspaceName,
+    BoardColumn, Lifecycle, MovedTo, NameState, Ownership, Source, Tracker, Workspace,
+    WorkspaceName,
 };

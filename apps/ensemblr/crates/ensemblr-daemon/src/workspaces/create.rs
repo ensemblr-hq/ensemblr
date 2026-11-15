@@ -133,6 +133,85 @@ pub(crate) fn adopt(
     Ok(id)
 }
 
+/// A place for a Workspace that arrives by a Move (ADR 0194): the worktree's
+/// folder, its slug and its port, chosen like a new Workspace's, nothing
+/// written yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Allocated {
+    /// The worktree.
+    pub(crate) path: PathBuf,
+    /// Its folder's name.
+    pub(crate) slug: String,
+    /// Its `ENSEMBLR_PORT`.
+    pub(crate) port: u16,
+}
+
+/// Chooses the place of `workspace`, called `name`, in `project`'s folder:
+/// the name's slug made free, else a placeholder, and a free port. Writes
+/// nothing.
+pub(crate) fn allocate(
+    shared: &Shared,
+    project: ProjectId,
+    workspace: WorkspaceId,
+    name: &WorkspaceName,
+) -> Result<Allocated, Failure> {
+    let (root, slug, _) = project_place(shared, project)?;
+    let folder = workspaces::project_folder(shared, &slug);
+    let taken = workspaces::taken(shared, project, &root, Some(&folder))?;
+    let slug = naming::slug(name.as_str()).map_or_else(
+        || naming::placeholder(workspace.uuid().as_u64_pair().1, &taken),
+        |slug| naming::allocate(&slug, &taken),
+    );
+    let path = folder.join(&slug);
+    if path.exists() {
+        return Err(Failure::DestinationExists { path });
+    }
+    let ports = shared
+        .state
+        .records()
+        .workspaces
+        .values()
+        .map(|entry| entry.place.port)
+        .collect();
+    let port = port::allocate(workspace, &ports).ok_or_else(|| {
+        tracing::error!("every Workspace port is taken");
+        Failure::Internal
+    })?;
+    Ok(Allocated { path, slug, port })
+}
+
+/// What a Workspace that arrived by a Move gets once it is live, as a new
+/// one does: its files copied in from the Project's checkout, the
+/// watcher told, and its setup script started.
+pub(crate) async fn arrived(shared: &Arc<Shared>, workspace: WorkspaceId) {
+    let found = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .map(|entry| (entry.workspace.project, entry.place.path.clone()));
+    let Some((project, path)) = found else {
+        return;
+    };
+    if let Ok((root, _, _)) = project_place(shared, project) {
+        let worktree_settings = settings::read(&path);
+        match settings::layer_data(shared, project, settings::read(&root).settings) {
+            Ok(layers) => {
+                let copy_layers = LayerData {
+                    committed: worktree_settings.settings,
+                    ..layers
+                };
+                copy_files::copy_in(shared, &root, &path, &copy_layers).await;
+            }
+            Err(failure) => tracing::warn!(?failure, "couldn't read the layers for an arrival"),
+        }
+    }
+    if let Ok(git) = workspaces::git(shared, workspace) {
+        shared.live.worktree_changed(workspace, Some(&git));
+    }
+    setup::start(shared, workspace);
+}
+
 /// `CreateWorkspace`.
 pub(crate) async fn create(shared: &Arc<Shared>, new: NewWorkspace) -> Result<Response, Failure> {
     let project = new.project;

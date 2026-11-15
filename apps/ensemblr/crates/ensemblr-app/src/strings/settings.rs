@@ -51,6 +51,7 @@ pub(crate) const fn pane_name(pane: SettingsPane) -> &'static str {
         SettingsPane::Git | SettingsPane::RepoGit => "Git",
         SettingsPane::Appearance => "Appearance",
         SettingsPane::Integrations => "Integrations",
+        SettingsPane::Environments => crate::strings::environments::PANE,
         SettingsPane::Diagnostics => "Diagnostics",
         SettingsPane::Shortcuts => "Shortcuts",
         SettingsPane::Experimental => "Experimental",

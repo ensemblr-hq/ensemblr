@@ -48,9 +48,32 @@ in
 
     package = mkOption {
       type = types.package;
-      default = self.packages.${pkgs.stdenv.hostPlatform.system}.ensemblr;
-      defaultText = literalExpression "ensemblr.packages.\${pkgs.stdenv.hostPlatform.system}.ensemblr";
+      default =
+        self.packages.${pkgs.stdenv.hostPlatform.system}.${
+          if cfg.headless then "ensemblr-headless" else "ensemblr"
+        };
+      defaultText = literalExpression "ensemblr.packages.\${pkgs.stdenv.hostPlatform.system}.ensemblr (ensemblr-headless when headless)";
       description = "The Ensemblr package built from the flake's revision.";
+    };
+
+    headless = mkOption {
+      type = types.bool;
+      default = false;
+      description = ''
+        Run Ensemblr on a server with no display, for an app on another
+        Machine to reach over SSH (ADR 0193). The package is
+        `ensemblr-headless`: the daemon and the CLI, with no app and no
+        GPUI libraries. There is no `ensemblr-ui` service, and
+        `ui.autostart` must stay off.
+
+        The daemon's user service stops when the last login ends unless
+        lingering is on. Enable it with `loginctl enable-linger <user>`, or
+        on NixOS with `users.users.<name>.linger = true`.
+
+        With no keyring on the server, run `ensemblr secrets
+        use-file-store` once, so the daemon keeps secrets in a file only
+        you can read.
+      '';
     };
 
     logLevel = mkOption {
@@ -82,7 +105,8 @@ in
 
     ui.autostart = mkOption {
       type = types.bool;
-      default = true;
+      default = !cfg.headless;
+      defaultText = literalExpression "!config.programs.ensemblr.headless";
       description = ''
         Whether to start the app hidden with the graphical session. The
         app's Settings › General shows this choice as managed by Nix and
@@ -96,6 +120,10 @@ in
       {
         assertion = pkgs.stdenv.hostPlatform.isLinux;
         message = "programs.ensemblr is for Linux; use the Mac bundle on macOS.";
+      }
+      {
+        assertion = !(cfg.headless && cfg.ui.autostart);
+        message = "programs.ensemblr.headless has no app, so ui.autostart must be off.";
       }
       {
         assertion = environmentIsUnowned;
@@ -126,7 +154,7 @@ in
     # The unit is always there, so the app can tell Nix decides whether it
     # opens at login (ADR 0143); only `ui.autostart` makes the graphical
     # session want it.
-    systemd.user.services.ensemblr-ui = {
+    systemd.user.services.ensemblr-ui = mkIf (!cfg.headless) {
       Unit = {
         Description = "Ensemblr app";
         After = [

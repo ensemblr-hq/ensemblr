@@ -27,9 +27,14 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::Review(_)
         | Request::Agent(_)
         | Request::Control(_)
-        | Request::Sync(_)
         | Request::Integrations(_)
         | Request::Media(_)
+        | Request::Blob(_)
+        | Request::Upload(_)
+        | Request::Move(_)
+        | Request::Fleet(_)
+        | Request::ListFolder { .. }
+        | Request::LogTail { .. }
         | Request::Dictation(_)
         | Request::Cutover(_)
         | Request::Settings(_)
@@ -70,6 +75,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
             workspaces::continue_on(shared, workspace).await
         }
         Request::DeleteWorkspace { workspace } => workspaces::delete(shared, workspace).await,
+        Request::DeleteUntouchedWorkspace { workspace } => workspaces::delete_untouched(shared, workspace).await,
         Request::WriteScripts { workspace, scripts } => {
             settings::write_scripts(shared, workspace, &scripts).await
         }
@@ -124,18 +130,19 @@ async fn project(shared: &Arc<Shared>, request: Request) -> Result<Response, Fai
 
 /// The answer to `request`: later phases' own enums and the Create from…
 /// dialog's lists go straight to their modules, so [`handle`] stays within
-/// rust-doctor's complexity; the rest goes through it. The Workspace lease sees every request first (phase
-/// 16): one another Machine holds the Workspace for waits or is refused.
+/// rust-doctor's complexity; the rest goes through it.
 pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
-    if let Some(answer) = crate::lease::intercept(shared, &request).await {
-        return answer;
+    // A Workspace held for a Move refuses what would change it, before any
+    // routing (ADR 0194); the choke points check again for what the daemon
+    // starts itself.
+    if let Some(failure) = crate::moves::hold::refuses(shared, &request) {
+        return Err(failure);
     }
     match request {
         Request::Terminal(request) => terminals::handle(shared, request).await,
         Request::Review(request) => review::handle(shared, request).await,
         Request::Agent(request) => agent::handle(shared, request).await,
         Request::Control(request) => crate::control::handle(shared, &request),
-        Request::Sync(request) => crate::sync::handle(shared, request).await,
         Request::Integrations(request) => {
             Box::pin(crate::integrations::handle(shared, request)).await
         }
@@ -148,6 +155,21 @@ pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Res
         Request::ListIssues { project, search } => {
             workspaces::issues(shared, project, &search).await
         }
+        request => environments(shared, request).await,
+    }
+}
+
+/// What phase 19 added to [`answer`]: bytes, uploads, Moves, the Fleet, the
+/// folder browser and the log. A request that isn't one of them goes on to
+/// [`handle`].
+async fn environments(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
+    match request {
+        Request::Blob(request) => crate::blobs::handle(shared, request).await,
+        Request::Upload(request) => crate::uploads::handle(shared, request).await,
+        Request::Move(request) => crate::moves::handle(shared, request).await,
+        Request::Fleet(request) => crate::fleet::handle(shared, request).await,
+        Request::ListFolder { path, files } => crate::folders::handle(shared, path, files).await,
+        Request::LogTail { lines } => crate::environment::log_tail(shared, lines).await,
         request => handle(shared, request).await,
     }
 }
@@ -163,12 +185,12 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     terminals::started(shared);
     review::started(shared);
     workspaces::sweep_archived(shared);
+    crate::moves::recover(shared);
     log_strays(shared);
     user_config::follow(shared);
     settings_ops::started(shared);
     agent::started(shared);
     crate::control::started(shared);
-    crate::sync::started(shared);
 }
 
 /// Logs folders under `workspaces/` no Workspace holds, and leaves them
@@ -210,5 +232,4 @@ pub(crate) fn stopping(shared: &Shared) {
     review::stopping(shared);
     agent::stopping(shared);
     crate::control::stopping(shared);
-    crate::sync::stopping(shared);
 }

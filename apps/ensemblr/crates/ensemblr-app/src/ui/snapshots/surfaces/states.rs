@@ -117,23 +117,6 @@ fn states() -> Vec<Surface> {
                 d.right_click("issue-#327");
             },
         ),
-        surface("surface-sync-map", super::on("sync-board"), |d| {
-            super::dialog(d, |d| {
-                command(d, Box::new(crate::command::sync::MapOrCloneProject));
-            });
-        }),
-        surface(
-            "surface-sync-sign-out",
-            super::on("sync-account-signed-in"),
-            |d| {
-                super::dialog(d, |d| d.click("sync-sign-out"));
-            },
-        ),
-        surface(
-            "surface-sync-remove-collaborator",
-            super::on("sync-collaborators"),
-            |d| super::dialog(d, |d| d.click("sync-remove-grace@example.com")),
-        ),
         surface("pressed-button", crowded, |d| d.hold("search-workspaces")),
         surface("focus-ring-button", board, |d| {
             // The first tab stop: the Board's filter, then its buttons.
@@ -219,16 +202,6 @@ fn reveal(d: &mut Driver<'_>, n: u128) {
 fn toast(d: &mut Driver<'_>, toast: Notification) {
     d.in_window("a toast", move |window, cx| {
         window.push_notification(toast, cx);
-    });
-}
-
-/// Runs `action` as its menu item or shortcut would, from inside the
-/// window: the keyboard on its first control, so the window's handlers
-/// hear it.
-fn command(d: &mut Driver<'_>, action: Box<dyn gpui::Action>) {
-    d.in_window("a command", move |window, cx| {
-        window.focus_next(cx);
-        window.dispatch_action(action, cx);
     });
 }
 

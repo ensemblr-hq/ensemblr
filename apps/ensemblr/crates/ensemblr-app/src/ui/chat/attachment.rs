@@ -104,7 +104,14 @@ pub(crate) fn click(
     match ChipClick::of(kind) {
         ChipClick::Preview => open(workspace, path, window, cx),
         ChipClick::Reveal => {
-            if let Some(folder) = absolute(app, workspace, path, cx) {
+            // A folder of another Machine can't be shown in this one's file manager.
+            let state = app.read(cx);
+            let remote = state
+                .client_of(state.key(workspace))
+                .is_some_and(|client| client.socket().is_none());
+            if remote {
+                crate::state::toast::error(window, crate::strings::folders::REVEAL_REMOTE, cx);
+            } else if let Some(folder) = absolute(app, workspace, path, cx) {
                 cx.reveal_path(&folder);
             }
         }

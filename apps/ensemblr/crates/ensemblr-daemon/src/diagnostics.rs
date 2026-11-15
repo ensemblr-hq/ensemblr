@@ -13,6 +13,8 @@
 
 mod redact;
 
+pub(crate) use redact::Redaction;
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::{Read as _, Seek as _, SeekFrom};
@@ -72,7 +74,7 @@ type Models = BTreeMap<HarnessId, usize>;
 /// The bundle, redacted, saved.
 fn write(shared: &Shared, app: &AppFacts, models: &Models) -> Result<Response, Failure> {
     let now = chrono::Utc::now();
-    let text = redact::Redaction::of(shared).apply(&text(shared, app, models, &now.to_rfc3339()));
+    let text = Redaction::of(shared).apply(&text(shared, app, models, &now.to_rfc3339()));
     let folder = shared.config.places.data_dir.join(FOLDER);
     let saved = folder.join(format!(
         "ensemblr-diagnostics-{}.txt",
@@ -335,23 +337,39 @@ fn counts(out: &mut String, shared: &Shared) {
 
 /// The last [`LOG_LINES`] lines of `path`, or why there are none.
 fn log_tail(path: &Path) -> String {
-    let Ok(mut file) = std::fs::File::open(path) else {
+    if !path.is_file() {
         return "(none: the daemon logs to the journal, or hasn't logged yet)\n".to_owned();
+    }
+    let Some(lines) = log_lines(path, LOG_LINES) else {
+        return "(unreadable)\n".to_owned();
     };
+    let mut tail = lines.join("\n");
+    tail.push('\n');
+    tail
+}
+
+/// The last `count` lines of the log at `path`, from at most its last
+/// [`LOG_TAIL_BYTES`]; `None` when there is no such file or it can't be read.
+pub(crate) fn log_lines(path: &Path, count: usize) -> Option<Vec<String>> {
+    let mut file = std::fs::File::open(path).ok()?;
     let length = file.metadata().map_or(0, |metadata| metadata.len());
     let start = length.saturating_sub(LOG_TAIL_BYTES);
     let mut bytes = Vec::new();
-    if file.seek(SeekFrom::Start(start)).is_err() || file.read_to_end(&mut bytes).is_err() {
-        return "(unreadable)\n".to_owned();
-    }
+    file.seek(SeekFrom::Start(start)).ok()?;
+    file.read_to_end(&mut bytes).ok()?;
     let text = String::from_utf8_lossy(&bytes);
     let lines: Vec<&str> = text.lines().collect();
     // The first line read from mid-file is likely cut.
     let skip = usize::from(start > 0);
-    let from = lines.len().saturating_sub(LOG_LINES).max(skip);
-    let mut tail = lines.get(from..).unwrap_or_default().join("\n");
-    tail.push('\n');
-    tail
+    let from = lines.len().saturating_sub(count).max(skip);
+    Some(
+        lines
+            .get(from..)
+            .unwrap_or_default()
+            .iter()
+            .map(|line| (*line).to_owned())
+            .collect(),
+    )
 }
 
 /// Reclaims the store's free pages under its write lock, through

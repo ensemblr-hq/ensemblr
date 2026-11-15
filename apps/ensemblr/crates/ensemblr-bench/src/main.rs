@@ -18,10 +18,6 @@ fn main() -> ExitCode {
 #[cfg(target_os = "linux")]
 mod checkpoint;
 
-/// `ensemblr-bench sync-move …` (phase 16).
-#[cfg(target_os = "linux")]
-mod sync_move;
-
 mod cli {
     use std::path::PathBuf;
     use std::process::ExitCode;
@@ -94,6 +90,9 @@ mod cli {
         /// agents messaging it once a minute (phase 13).
         #[arg(long)]
         concierge: bool,
+        /// Leaves the second Environment out of an app run (phase 19, B9).
+        #[arg(long)]
+        no_second_environment: bool,
     }
 
     /// The bench's terminals' run script: stamped, coloured lines on a
@@ -132,12 +131,6 @@ mod cli {
             .is_some_and(|word| word == "checkpoint")
         {
             return checkpoint();
-        }
-        if std::env::args_os()
-            .nth(1)
-            .is_some_and(|word| word == "sync-move")
-        {
-            return sync_move();
         }
         let cli = Cli::parse();
         let options = match options(cli) {
@@ -184,16 +177,6 @@ mod cli {
         couldnt(&"checkpoint runs on Linux only")
     }
 
-    #[cfg(target_os = "linux")]
-    fn sync_move() -> ExitCode {
-        super::sync_move::main()
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    fn sync_move() -> ExitCode {
-        couldnt(&"sync-move runs on Linux only")
-    }
-
     /// The options `cli` asks for, its paths made absolute.
     fn options(cli: Cli) -> std::io::Result<Options> {
         #[cfg(target_os = "macos")]
@@ -225,6 +208,7 @@ mod cli {
             app: cli.app.map(std::path::absolute).transpose()?,
             printer: Some(std::env::current_exe()?),
             concierge: cli.concierge,
+            no_second: cli.no_second_environment,
         })
     }
 
@@ -251,6 +235,19 @@ mod cli {
             let options = options(cli).unwrap();
 
             assert_eq!(options.warm_up, Some(Duration::from_secs(60)));
+        }
+
+        #[test]
+        fn the_second_environment_is_left_out_on_request() {
+            let base = ["ensemblr-bench", "--daemon", "/x/d", "--scripts", "/x/s"];
+            let with = options(Cli::try_parse_from(base).unwrap()).unwrap();
+            let without = options(
+                Cli::try_parse_from(base.into_iter().chain(["--no-second-environment"])).unwrap(),
+            )
+            .unwrap();
+
+            assert!(!with.no_second);
+            assert!(without.no_second);
         }
 
         #[cfg(target_os = "macos")]

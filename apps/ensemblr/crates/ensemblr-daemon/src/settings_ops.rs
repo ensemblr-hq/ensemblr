@@ -170,6 +170,11 @@ async fn tool_requests(
             target,
             launch,
         } => open_in::open(shared, workspace, path.as_ref(), &target, launch).await,
+        SettingsRequest::OpenRemote {
+            target,
+            remote,
+            launch,
+        } => open_in::open_remote(shared, target, remote, launch).await,
         SettingsRequest::ListGhOwners => quick_start::owners(shared).await,
         SettingsRequest::ListGhRepositories { owner } => {
             quick_start::repositories(shared, owner).await

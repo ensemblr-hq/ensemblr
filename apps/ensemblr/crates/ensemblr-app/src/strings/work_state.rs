@@ -11,6 +11,7 @@ pub(crate) const fn doing(busy: Busy) -> &'static str {
         Busy::Archiving => "Archiving…",
         Busy::Restoring => "Restoring…",
         Busy::Deleting => "Deleting…",
+        Busy::Moving => "Moving…",
         Busy::Continuing => "Continuing…",
     }
 }
@@ -22,6 +23,7 @@ pub(crate) const fn waits(busy: Busy) -> &'static str {
         Busy::Archiving => "Wait until this Workspace is archived.",
         Busy::Restoring => "Wait until this Workspace is restored.",
         Busy::Deleting => "Wait until this Workspace is deleted.",
+        Busy::Moving => "Wait until this Workspace is moved.",
         Busy::Continuing => "Wait until this Workspace is on its new branch.",
     }
 }
@@ -34,6 +36,7 @@ pub(crate) const fn cover_line(busy: Busy) -> &'static str {
         Busy::Archiving => "Stopping its agents and terminals, then removing its worktree.",
         Busy::Restoring => "Putting its worktree back.",
         Busy::Deleting => "Its worktree and archive go for good.",
+        Busy::Moving => "Its files and Sessions are going to another Environment.",
         Busy::Continuing => "Fetching its base and starting a new branch from it.",
     }
 }

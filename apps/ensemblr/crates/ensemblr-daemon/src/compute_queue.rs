@@ -166,6 +166,9 @@ pub(crate) struct Report {
 ///
 /// `no_live_workspace` and the Workspace's lookups.
 pub(crate) async fn submit(shared: &Arc<Shared>, submit: Submit) -> Result<JobView, Failure> {
+    // A Workspace held for a Move queues no job (ADR 0194); the queue drains
+    // only jobs admitted before it, and a Move waits for those.
+    shared.state.refuse_if_held(submit.workspace)?;
     let worktree = workspaces::live_worktree(shared, submit.workspace)?;
     let (_, env) = terminals::environment(shared, submit.workspace)
         .await

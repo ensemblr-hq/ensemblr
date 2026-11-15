@@ -69,7 +69,8 @@ impl ComposerView {
                         h_flex()
                             .flex_none()
                             .gap(px(CONTROL_GAP))
-                            .child(self.picker_buttons(cx)),
+                            .child(self.picker_buttons(cx))
+                            .children(self.environment_picker(cx)),
                     ),
             )
             .child(

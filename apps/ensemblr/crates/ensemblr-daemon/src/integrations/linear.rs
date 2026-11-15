@@ -19,7 +19,7 @@
 //! (the control layer's backend), `close_out`, `directive`.
 
 mod accounts;
-mod assets;
+pub(crate) mod assets;
 mod cache;
 mod call;
 mod close_out;
@@ -28,6 +28,7 @@ mod directive;
 pub(crate) mod port;
 mod problem;
 mod reads;
+mod relay;
 mod sign_in;
 mod sync;
 #[cfg(test)]
@@ -61,6 +62,8 @@ use crate::state;
 #[derive(Debug, Default)]
 pub(crate) struct Linear {
     sign_ins: Mutex<HashMap<SignInId, sign_in::Attempt>>,
+    /// Callbacks this Environment holds for another's relayed sign-in.
+    callbacks: Mutex<HashMap<ensemblr_core::CallbackId, relay::Bound>>,
     connecting: tokio::sync::Mutex<()>,
     refreshing: Mutex<HashMap<LinearAccountId, Arc<tokio::sync::Mutex<()>>>>,
     lanes: Mutex<HashMap<LinearAccountId, Arc<Semaphore>>>,
@@ -89,7 +92,12 @@ pub(super) async fn handle(
 ) -> Result<Response, Failure> {
     use IntegrationsRequest as R;
     match request {
-        R::LinearSignIn => sign_in::start(shared),
+        R::LinearSignIn { relay: None } => sign_in::start(shared),
+        request @ (R::LinearSignIn { relay: Some(_) }
+        | R::FinishLinearSignIn { .. }
+        | R::BindLinearCallback
+        | R::AwaitLinearCallback { .. }
+        | R::CancelLinearCallback { .. }) => relay::handle(shared, request).await,
         R::AwaitLinearSignIn { attempt } => sign_in::wait(shared, attempt).await,
         R::CancelLinearSignIn { attempt } => sign_in::cancel(shared, attempt),
         R::LinearSignOut { account } => sign_in::sign_out(shared, account).await,

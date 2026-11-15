@@ -12,13 +12,14 @@ use std::path::PathBuf;
 
 use ensemblr_client::ClientError;
 use ensemblr_client::settings::{GhOwners, OwnerKind};
+use ensemblr_core::EnvironmentId;
 use ensemblr_ui::menu::Menu;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, App, AppContext as _, Context, DismissEvent, Entity, FocusHandle,
-    Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
-    PathPromptOptions, Render, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
-    anchored, deferred, div, px,
+    Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, anchored, deferred, div,
+    px,
 };
 use gpui_component::input::{Enter, Input, InputEvent, InputState};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
@@ -42,6 +43,8 @@ const OWNER_AVATAR: f32 = 20.;
 /// What the dialog keeps.
 pub(crate) struct QuickStartDialog {
     app: Entity<AppState>,
+    /// The Environment the Project is made on.
+    env: EnvironmentId,
     name: Entity<InputState>,
     parent: Option<PathBuf>,
     owners: Loaded<GhOwners>,
@@ -75,8 +78,10 @@ impl QuickStartDialog {
                 cx.notify();
             }
         });
+        let env = crate::state::folders::own(&app, cx);
         let mut dialog = Self {
             app,
+            env,
             name,
             parent: None,
             owners: Loaded::Loading,
@@ -94,8 +99,7 @@ impl QuickStartDialog {
 
     /// Asks `gh` for the owners, through the daemon.
     fn load(&mut self, cx: &mut Context<'_, Self>) {
-        let app = self.app.read(cx);
-        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+        let Some((client, io)) = crate::state::folders::link(&self.app, self.env, cx) else {
             // Nothing to ask: say so instead of loading for ever.
             self.owners = Loaded::Failed(failures::of(&ClientError::Disconnected));
             return;
@@ -214,20 +218,18 @@ impl QuickStartDialog {
         cx.notify();
     }
 
-    fn choose_parent(cx: &mut Context<'_, Self>) {
-        let picked = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(words::PARENT.into()),
-        });
+    fn choose_parent(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let picked = crate::state::folders::pick(
+            &self.app,
+            self.env,
+            crate::state::folders::Pick::folder_on(words::PARENT),
+            window,
+            cx,
+        );
         cx.spawn(async move |this, cx| {
             let Some(path) = picked
                 .await
-                .ok()
-                .and_then(Result::ok)
-                .flatten()
-                .and_then(|paths| paths.into_iter().next())
+                .and_then(|picked| picked.paths.into_iter().next())
             else {
                 return;
             };
@@ -251,8 +253,8 @@ impl QuickStartDialog {
         if name.is_empty() || self.creating {
             return;
         }
-        let app = self.app.read(cx);
-        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+        let env = self.env;
+        let Some((client, io)) = crate::state::folders::link(&self.app, env, cx) else {
             return;
         };
         let (parent, owner) = (self.parent.clone(), self.owner.clone());
@@ -280,10 +282,13 @@ impl QuickStartDialog {
                     for notice in &created.notices {
                         window.push_notification(Notification::info(notices::of(notice)), cx);
                     }
-                    let shown = Some(window.window_handle());
-                    app.update(cx, |app, cx| {
-                        app.create_workspace(created.project.id, shown, cx).detach();
-                    });
+                    crate::state::folders::open_first_workspace(
+                        &app,
+                        env,
+                        created.project.id,
+                        window.window_handle(),
+                        cx,
+                    );
                 }
                 Err(error) => {
                     window.push_notification(Notification::error(failures::of(&error)), cx);
@@ -365,10 +370,36 @@ impl QuickStartDialog {
 }
 
 impl QuickStartDialog {
+    /// The choice of Environment to make the Project on, when there is one.
+    fn environment_field(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
+        let this = cx.entity().downgrade();
+        super::environment_field(
+            &self.app,
+            "quick-start-env",
+            self.env,
+            &crate::ui::folder_browser::on_pick(move |env, _, cx| {
+                let _gone = this.update(cx, |this, cx| this.switch_env(env, cx));
+            }),
+            cx,
+        )
+    }
+
+    /// Makes the Project on `env` instead: its `gh` names the owners, and
+    /// the Parent folder is one there.
+    fn switch_env(&mut self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
+        if !crate::ui::folder_browser::move_to(&mut self.env, env, self.creating) {
+            return;
+        }
+        self.parent = None;
+        self.owner = None;
+        self.owners = Loaded::Loading;
+        self.load(cx);
+        cx.notify();
+    }
+
     /// Whether the daemon is there to make the Project: Create waits for it.
     fn online(&self, cx: &App) -> bool {
-        let app = self.app.read(cx);
-        self.scene_online || (app.client().is_some() && app.io().is_some())
+        self.scene_online || crate::state::folders::link(&self.app, self.env, cx).is_some()
     }
 
     /// For a scene: draws the dialog as a connected daemon would.
@@ -415,6 +446,7 @@ impl Render for QuickStartDialog {
             .gap_4()
             .capture_action(cx.listener(Self::on_enter))
             .children(offline)
+            .children(self.environment_field(cx))
             .child(
                 div()
                     .text_body()
@@ -433,7 +465,7 @@ impl Render for QuickStartDialog {
                 location_row(
                     self.parent.as_deref(),
                     self.creating,
-                    cx.listener(|_, _, _, cx| Self::choose_parent(cx)),
+                    cx.listener(|this, _, window, cx| this.choose_parent(window, cx)),
                     cx,
                 ),
             ))

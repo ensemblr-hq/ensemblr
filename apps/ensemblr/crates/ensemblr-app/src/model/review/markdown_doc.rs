@@ -144,11 +144,34 @@ pub(crate) fn rewrite_images(
     out
 }
 
+/// The files of the worktree `body`'s inline images name, each once: what
+/// a preview on another Machine has to fetch before it can draw them.
+pub(crate) fn images_of(body: &str, document: &RepoPath) -> Vec<RepoPath> {
+    let mut found: Vec<RepoPath> = Vec::new();
+    let mut rest = body;
+    while let Some((_, after)) = rest.split_once("![") {
+        let Some((_, tail)) = after.split_once("](") else {
+            break;
+        };
+        let Some((inner, next)) = tail.split_once(')') else {
+            break;
+        };
+        let destination = inner.split_whitespace().next().unwrap_or_default();
+        if let Target::Workspace(path) = resolve(document, destination)
+            && !found.contains(&path)
+        {
+            found.push(path);
+        }
+        rest = next;
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use ensemblr_core::RepoPath;
 
-    use super::{Target, resolve, rewrite_images, split};
+    use super::{Target, images_of, resolve, rewrite_images, split};
 
     #[test]
     fn images_inside_the_worktree_draw_and_the_rest_become_their_words() {
@@ -161,6 +184,17 @@ mod tests {
         );
         assert_eq!(rewrite_images("no images", &doc, None), "no images");
         assert_eq!(rewrite_images("![a](b.png)", &doc, None), "*a*");
+    }
+
+    #[test]
+    fn the_worktree_images_of_a_body_are_listed_once_each() {
+        let doc = RepoPath::parse("docs/guide.md").unwrap();
+        let body = "![a](img/a.png) ![b](../b.png) ![a](img/a.png) ![w](https://e.com/p.png) ![o](/etc/x.png)";
+        let found: Vec<String> = images_of(body, &doc)
+            .iter()
+            .map(|path| path.as_str().to_owned())
+            .collect();
+        assert_eq!(found, ["docs/img/a.png", "b.png"]);
     }
 
     #[test]

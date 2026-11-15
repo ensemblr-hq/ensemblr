@@ -23,4 +23,4 @@ Restore applies a snapshot only when its parent is still the branch tip. When th
 
 - The setting still deletes `refs/heads/<branch>`; the commits stay reachable through the archive ref until the Workspace is deleted, so `gc` reclaims less.
 - `ArchivedChangesNotApplied` doesn't name the `unapplied` ref yet. The daemon logs it, and `git for-each-ref refs/ensemblr/unapplied/` lists them.
-- A handover carries the `archived` ref, not the `unapplied` ones, which stay on the Machine that made them.
+- A Move carries the `archived` ref, not the `unapplied` ones, which stay on the Machine that made them.

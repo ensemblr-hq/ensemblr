@@ -27,4 +27,5 @@ ADR 0180 keeps Ensemblr's root read-only for every Concierge Task, and the promp
 - A Task at Folder access or above that links a Project whose clone holds the home directory doesn't start. The Task writes its own state under the home directory, so Concierge couldn't keep that clone read-only; the message asks the user to unlink it.
 - The composer's file search and its check of mentioned files still don't look in a linked Project's clone or Workspaces. Only the Task's own tools read them.
 - A Full access or Home access Task can no longer write a linked clone outside Ensemblr's root.
+- A Task reads a linked clone and each of its Workspaces' worktrees whole, with no file excluded. That includes `.env` files, `.git/config`, which can hold credentials in a remote URL, and each worktree's `.context/`, whose `terminals/<id>.log` keeps the scrollback of that Workspace's terminals. Keeping `.context/` out of reach would take a code change, so for now the exposure is accepted: a user who links a Project lets the Task read everything its checkouts hold.
 - A clone or Workspaces' directory that moves while a Task runs is read where it was until the Harness starts again.

@@ -50,6 +50,9 @@ pub(crate) async fn start(
     workspace: WorkspaceId,
     start: StartTerminal,
 ) -> Result<TerminalInfo, Failure> {
+    // A Workspace held for a Move starts nothing (ADR 0194): not a shell,
+    // not a script, not the setup runner's.
+    shared.state.refuse_if_held(workspace)?;
     live(shared, workspace)?;
     let typed = typed(&start)?;
     let (worktree, env) = environment(shared, workspace)
@@ -73,7 +76,13 @@ pub(crate) async fn start(
         let input = TerminalOp::Input {
             input: Input::Text(text.clone()),
         };
-        super::ops::run(shared, info.id, input)?;
+        if let Err(failure) = super::ops::run(shared, info.id, input) {
+            // Not left behind as an empty shell for each retry.
+            if let Err(error) = registry::stop(shared, info.id, true) {
+                tracing::warn!(?error, terminal = %info.id, "a shell that couldn't be typed into didn't close");
+            }
+            return Err(failure);
+        }
         // The grid has no prompt yet to read the line from, as a typed
         // one's is read: the review side sees the line itself.
         crate::review::terminal_line(shared, workspace, &text);

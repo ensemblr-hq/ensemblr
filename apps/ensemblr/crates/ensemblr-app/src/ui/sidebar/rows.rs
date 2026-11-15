@@ -25,8 +25,9 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 use super::Sidebar;
 use super::keys::Stop;
 use crate::command::{self, CommandId, OpenProject};
+use crate::model::project::AppProject;
 use crate::model::sidebar::{
-    Group, HEADER_HEIGHT, ROW_HEIGHT, Row, keep, projects_placed, workspace_placed,
+    Group, HEADER_HEIGHT, ROW_HEIGHT, Row, group_of, keep, projects_placed, workspace_placed,
 };
 use crate::model::status::{self, Weight};
 use crate::model::workspaces::Store;
@@ -375,7 +376,7 @@ fn project_mark(
 /// A Project header's +, which makes a Workspace in Project `id`, named
 /// `name`, through `app`, and turns while `creating`.
 fn add_workspace(
-    id: ProjectId,
+    (id, create_in): (ProjectId, ProjectId),
     name: &str,
     creating: bool,
     app: gpui::Entity<AppState>,
@@ -400,7 +401,9 @@ fn add_workspace(
             .tip(words::new_in(name))
             .on_click(move |_, window, cx| {
                 let handle = Some(window.window_handle());
-                app.update(cx, |app, cx| app.create_workspace(id, handle, cx).detach());
+                app.update(cx, |app, cx| {
+                    app.create_workspace(create_in, handle, cx).detach();
+                });
             }),
         )
 }
@@ -419,16 +422,28 @@ fn project_header(
     let (id, ix, count) = (facts.id, facts.ix, facts.count);
     let group = SharedString::from(format!("project-{id}"));
     let mark = project_mark(sidebar, &facts, group.clone(), cx);
-    let actions =
-        super::header_actions::actions(&sidebar.app, id, (&group, facts.keyboard), hover_fill(cx));
+    let create_in = sidebar.create_in(id, cx);
+    let actions = super::header_actions::actions(
+        &sidebar.app,
+        (id, create_in),
+        (&group, facts.keyboard),
+        hover_fill(cx),
+    );
     let app = sidebar.app.read(cx);
-    let name: SharedString = app
-        .store()
-        .project(id)
+    let project = sidebar
+        .projects
+        .iter()
+        .find(|project| project.rep() == id)
+        .cloned();
+    let name: SharedString = project
+        .as_ref()
         .map(|project| project.name.as_str().to_owned())
         .unwrap_or_default()
         .into();
-    let creating = app.is_creating(id);
+    let creating = project.as_ref().map_or_else(
+        || app.is_creating(id),
+        |project| project.clones.iter().any(|clone| app.is_creating(clone.id)),
+    );
     // The header a menu is open for keeps the pointer's fill meanwhile.
     let targeted = sidebar.project_menu_for == Some(id);
     let fold = sidebar.layout.clone();
@@ -465,14 +480,16 @@ fn project_header(
             )
         })
         .child(actions)
-        .child(add_workspace(id, &name, creating, creator))
+        .child(add_workspace((id, create_in), &name, creating, creator))
         .on_click(move |_, _, cx| {
+            let Some(project) = &project else {
+                return;
+            };
             fold.update(cx, |layout, cx| {
                 layout.update(
                     |saved| {
-                        if !saved.collapsed.remove(&id) {
-                            saved.collapsed.insert(id);
-                        }
+                        let folded = saved.is_collapsed(project);
+                        saved.set_collapsed(project, !folded);
                     },
                     cx,
                 );
@@ -497,8 +514,8 @@ fn project_header(
         // The dragged Project takes this one's place in the user's order.
         .on_drop(move |dragged: &DraggedProject, _, cx| {
             let moved = dragged.id;
-            dropped(&reorder, cx, |store, saved| {
-                let order = projects_placed(store, saved, moved, id)?;
+            dropped(&reorder, cx, |_, projects, _| {
+                let order = projects_placed(projects, moved, id)?;
                 Some(move |saved: &mut SavedLayout| saved.project_order = order)
             });
         })
@@ -507,15 +524,16 @@ fn project_header(
 /// The app and the layout a drop reads and changes.
 type DropOn = (gpui::Entity<AppState>, gpui::Entity<Layout>);
 
-/// Keeps what a drop changes in the layout: `placed` reads the store and
-/// the layout and answers the change, or `None` when the drop moves
-/// nothing.
+/// Keeps what a drop changes in the layout: `placed` reads the store, the
+/// Projects and the layout and answers the change, or `None` when the drop
+/// moves nothing.
 fn dropped<F: FnOnce(&mut SavedLayout)>(
     (app, layout): &DropOn,
     cx: &mut App,
-    placed: impl FnOnce(&Store, &SavedLayout) -> Option<F>,
+    placed: impl FnOnce(&Store, &[AppProject], &SavedLayout) -> Option<F>,
 ) {
-    let Some(change) = placed(app.read(cx).store(), layout.read(cx).saved()) else {
+    let (app, saved) = (app.read(cx), layout.read(cx).saved());
+    let Some(change) = placed(app.store(), &app.projects(saved), saved) else {
         return;
     };
     layout.update(cx, |layout, cx| layout.update(change, cx));
@@ -559,7 +577,7 @@ fn workspace_row(
     let group = if pinned {
         Group::Pinned
     } else {
-        Group::Project(summary.project)
+        group_of(app.store(), &sidebar.projects, id)?
     };
     let dragged = DraggedRow {
         id,
@@ -639,9 +657,10 @@ fn workspace_row(
         // a drop on another group's row moves nothing.
         .on_drop(move |dragged: &DraggedRow, _, cx| {
             let moved = dragged.id;
-            dropped(&reorder, cx, |store, saved| {
-                let placed = workspace_placed(store, saved, moved, id)?;
-                Some(move |saved: &mut SavedLayout| keep(saved, placed))
+            dropped(&reorder, cx, |store, projects, saved| {
+                let placed = workspace_placed(store, projects, saved, moved, id)?;
+                let projects = projects.to_vec();
+                Some(move |saved: &mut SavedLayout| keep(saved, &projects, placed))
             });
         });
     Some(row)
@@ -725,15 +744,12 @@ const ACTION_FADE: f32 = 16.;
 
 /// A row's second line under its name: what is happening to it while it is
 /// busy or its worktree is gone, else its branch in the secondary ink,
-/// whole in its tooltip, or who has the Workspace while another Machine
-/// does (phase 16).
+/// whole in its tooltip.
 fn second_line(app: &AppState, summary: &ensemblr_client::WorkspaceSummary, cx: &App) -> gpui::Div {
-    let work = crate::ui::status_mark::work_line(app.standing(summary.id), cx)
+    let work = crate::ui::move_to::progress::row_line(app, summary.id, cx)
+        .or_else(|| crate::ui::status_mark::work_line(app.standing(summary.id), cx))
         .map(IntoElement::into_any_element);
-    let line = work.or_else(|| {
-        crate::ui::sync::lease_line(app, summary, cx).map(IntoElement::into_any_element)
-    });
-    let line = line.unwrap_or_else(|| {
+    let line = work.unwrap_or_else(|| {
         let branch: SharedString = summary.branch.as_str().to_owned().into();
         div()
             .id(ElementId::from(SharedString::from(format!(
@@ -748,10 +764,19 @@ fn second_line(app: &AppState, summary: &ensemblr_client::WorkspaceSummary, cx: 
             .child(branch)
             .into_any_element()
     });
+    let mark = super::environments::mark_text(app, summary.id);
     h_flex()
         .w_full()
         .pl(px(SLOT + 7.5))
+        .gap_2()
         .child(div().flex_1().min_w_0().child(line))
+        .children(mark.map(|name| {
+            super::environments::chip(
+                ElementId::from(SharedString::from(format!("environment-{}", summary.id))),
+                &name,
+                cx,
+            )
+        }))
 }
 
 /// What the agent last said, as text: its last line, or its mark's name.

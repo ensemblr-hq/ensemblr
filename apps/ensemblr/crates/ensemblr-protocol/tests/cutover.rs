@@ -72,5 +72,9 @@ fn protocol_v8_round_trips_cutover_and_product_status() {
         version: "0.1.0".to_owned(),
         pid: 42,
         places: Places::under(Path::new("/tmp/ensemblr")),
+        environment: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d90".parse().unwrap(),
+        machine: "bach".to_owned(),
+        home: "/home/bach".into(),
+        addresses: Vec::new(),
     });
 }

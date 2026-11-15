@@ -46,9 +46,6 @@ pub(crate) struct Shared {
     /// The control layer's state (phase 12): the server and its tokens,
     /// the policy's ledger and confirmations, the conversations' waits.
     pub(crate) control: crate::control::Control,
-    /// Phase 16's parts' state: the sync engine, its feed, the leases, the
-    /// hand-over.
-    pub(crate) sync: crate::sync::SyncState,
     /// Phase 14's parts' state: the keyring, Linear, Infisical, the
     /// Secret rows and the Backlog.
     pub(crate) integrations: crate::integrations::Integrations,
@@ -56,6 +53,8 @@ pub(crate) struct Shared {
     pub(crate) media: crate::media::Fetches,
     /// The speech model, its download and transcription (ADR 0142).
     pub(crate) dictation: Arc<crate::dictation::Dictations>,
+    /// This Machine's key, its Fleet's list and where it listens (ADR 0192).
+    pub(crate) fleet: crate::fleet::Fleet,
     /// Serializes each cutover scan and the writes made from its exact
     /// fingerprint, so two clients cannot apply one reviewed plan twice.
     #[cfg(target_os = "linux")]
@@ -67,12 +66,15 @@ impl Shared {
     /// the hub what it holds. Call it inside a tokio runtime.
     pub(crate) fn open(config: Config) -> Result<Arc<Self>, StartError> {
         let state = State::open(&config)?;
+        let fleet = crate::fleet::Fleet::load(&state).map_err(|error| StartError::Store {
+            path: config.places.database(),
+            source: Box::new(error),
+        })?;
         let live = Live::start(&config)?;
         let sessions = Sessions::new(&config);
         let terminals = Terminals::new(&config);
         let review = Review::new(&config);
         let settings = Services::new(&config);
-        let sync = crate::sync::SyncState::new(&config);
         let integrations = crate::integrations::Integrations::new(&config);
         let dictation = Arc::new(crate::dictation::Dictations::new(&config.places.data_dir));
         let shared = Arc::new(Self {
@@ -87,10 +89,10 @@ impl Shared {
             settings,
             agent: crate::agent::Agent::default(),
             control: crate::control::Control::default(),
-            sync,
             integrations,
             media: crate::media::Fetches::default(),
             dictation,
+            fleet,
             #[cfg(target_os = "linux")]
             cutover: tokio::sync::Mutex::new(()),
         });

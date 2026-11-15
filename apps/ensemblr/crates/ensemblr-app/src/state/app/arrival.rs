@@ -23,9 +23,9 @@ impl AppState {
         let Feed::Event(WorkspacesEvent::WorkspaceChanged(summary)) = feed else {
             return None;
         };
-        (self.connection == Connection::Ready
+        (self.environments.own.connection == Connection::Ready
             && summary.lifecycle == Lifecycle::Live
-            && self.store.workspace(summary.id).is_none())
+            && self.environments.own.store.workspace(summary.id).is_none())
         .then_some((summary.project, summary.id))
     }
 
@@ -49,7 +49,7 @@ impl AppState {
         if self.view != View::Workspace {
             return false;
         }
-        self.selected
+        self.selected()
             .and_then(|shown| self.chat.workspaces.get(&shown))
             .and_then(|tabs| tabs.active)
             .and_then(|tab| self.chat.drafts.get(&tab))

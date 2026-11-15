@@ -645,3 +645,84 @@ async fn a_client_that_never_reads_costs_the_daemon_no_memory_while_a_terminal_f
     drop(stalled);
     daemon.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_command_whose_line_cannot_be_typed_leaves_no_shell_in_the_dock() {
+    let (fixture, _) = fixture("");
+    let daemon = fixture.open();
+    let summary = workspace(&daemon, &fixture).await;
+
+    // Over the most one input may carry: the shell starts, the typing fails.
+    let command = StartTerminal::Command {
+        line: "a".repeat(ensemblr_core::terminal::MAX_PASTE + 1),
+    };
+    let refused = start(&daemon, summary.id, command).await;
+
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(list(&daemon, summary.id).await, Vec::new());
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_command_starts_the_docks_new_tab_before_it_focuses_it() {
+    let (fixture, _) = fixture("");
+    let daemon = Daemon::start(fixture.config()).await.unwrap();
+    let client = ensemblr_client::Client::connect(daemon.socket(), "terminal tests")
+        .await
+        .unwrap();
+    let project = client.add_project(fixture.root.clone()).await.unwrap();
+    let created = client
+        .create_workspace(support::new_workspace(
+            project.id,
+            ensemblr_protocol::SourceRequest::DefaultBranch,
+        ))
+        .await
+        .unwrap();
+    let workspace = created.summary.id;
+    // One socket carries both lanes, so the order the daemon sent them in
+    // is the order read here.
+    let mut stream = connect(&daemon).await;
+    send(
+        &mut stream,
+        1,
+        Request::Control(ensemblr_protocol::ControlRequest::Subscribe),
+    )
+    .await;
+    send(&mut stream, 2, Request::SubscribeWorkspace { workspace }).await;
+    let mut answered = 0;
+    while answered < 2 {
+        if let ServerFrame::Response { .. } = next(&mut stream, PATIENCE).await.expect("an answer")
+        {
+            answered += 1;
+        }
+    }
+
+    let command = StartTerminal::Command {
+        line: "true".to_owned(),
+    };
+    let shell = client.start_terminal(workspace, command).await.unwrap();
+
+    let mut dock_had_it = false;
+    loop {
+        match next(&mut stream, PATIENCE).await.expect("the focus") {
+            ServerFrame::Update {
+                update: Update::Detail { detail },
+                ..
+            } => dock_had_it |= detail.dock.terminals.iter().any(|info| info.id == shell.id),
+            ServerFrame::Update {
+                update:
+                    Update::Control(ensemblr_protocol::ControlUpdate::Focus {
+                        target: ensemblr_protocol::FocusTarget::DockTab { terminal },
+                        ..
+                    }),
+                ..
+            } if terminal == shell.id => break,
+            _ => {}
+        }
+    }
+    assert!(
+        dock_had_it,
+        "the focus named a tab the app hadn't been told of"
+    );
+    daemon.shutdown().await;
+}

@@ -13,18 +13,21 @@ use ensemblr_core::{BoardColumn, ProjectId, SessionId, ThinkingLevel, WorkspaceI
 use serde::{Deserialize, Serialize};
 
 use crate::agent::AgentRequest;
+use crate::blob::BlobRequest;
 use crate::chat_tab::ChatTabRequest;
 use crate::control::ControlRequest;
 use crate::cutover::CutoverRequest;
 use crate::dictation::DictationRequest;
+use crate::fleet::FleetRequest;
 use crate::integrations::IntegrationsRequest;
 use crate::media::MediaRequest;
 use crate::message::RequestId;
+use crate::moves::MoveRequest;
 use crate::review::ReviewRequest;
 use crate::session::{NewSession, QuestionAnswer};
 use crate::settings::SettingsRequest;
-use crate::sync::SyncRequest;
 use crate::terminals::TerminalRequest;
+use crate::upload::UploadRequest;
 
 /// A request. The comment on each names the [`crate::Response`] it gets.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,6 +156,11 @@ pub enum Request {
     /// Delete a Workspace for good: its archive, worktree, cut branch and
     /// record → `Done`. The CLI asks for `--yes` before it sends this.
     DeleteWorkspace {
+        /// The Workspace.
+        workspace: WorkspaceId,
+    },
+    /// Delete only while the Workspace has no Sessions or current git changes → `Done`.
+    DeleteUntouchedWorkspace {
         /// The Workspace.
         workspace: WorkspaceId,
     },
@@ -391,10 +399,6 @@ pub enum Request {
     /// The control layer's confirmations, focus requests and status
     /// (phase 12); its `subscribe` opens a subscription.
     Control(ControlRequest),
-    /// The Account, sync, the Workspace lease, Projects here and
-    /// Collaborators (phase 16): `SyncRequest` says which answer each gets;
-    /// its `subscribe` opens a subscription.
-    Sync(SyncRequest),
     /// The keyring, Linear, Infisical, Secret rows and the Backlog's
     /// Tracker issues (phase 14): `IntegrationsRequest` says which answer
     /// each gets; its `subscribe` and `subscribe_trackers` open
@@ -416,6 +420,34 @@ pub enum Request {
         workspace: WorkspaceId,
         /// The branch: `main`, or `origin/main`.
         base: String,
+    },
+    /// Bytes of something on this Environment's disk, for an app on another
+    /// Machine (ADR 0193): `BlobRequest` says which answer each gets.
+    Blob(BlobRequest),
+    /// A file from the app's disk, given to this Environment (ADR 0193):
+    /// `UploadRequest` says which answer each gets.
+    Upload(UploadRequest),
+    /// Sending a Workspace to another Environment (ADR 0194):
+    /// `MoveRequest` says which answer each gets.
+    Move(MoveRequest),
+    /// The Fleet this Environment's Machine is in (ADR 0190, 0195):
+    /// `FleetRequest` says which answer each gets. Members send them to each
+    /// other over the Fleet as they do on the socket.
+    Fleet(FleetRequest),
+    /// The contents of a folder on this Environment's disk, for the folder
+    /// browser (ADR 0193) → `Folder`.
+    ListFolder {
+        /// The folder; `None` for the home folder of the user the daemon
+        /// runs as.
+        path: Option<PathBuf>,
+        /// Files too, not only folders.
+        files: bool,
+    },
+    /// The last `lines` lines of the daemon's log, redacted, at most 200 →
+    /// `LogTail`.
+    LogTail {
+        /// How many.
+        lines: u16,
     },
     /// Phase 15's: settings, setup, diagnostics, the palette, Open in, new
     /// Projects.

@@ -123,6 +123,34 @@ pub(crate) enum Changed {
 }
 
 impl Store {
+    /// The summaries of `stores` together, at `revision`: each Workspace,
+    /// Project and Session of each, and the Harnesses of the first (the
+    /// own Environment's). Ids are UUID v7, so none clash.
+    pub(crate) fn merged<'a>(stores: impl IntoIterator<Item = &'a Self>, revision: u64) -> Self {
+        let mut merged = Self {
+            revision,
+            ..Self::default()
+        };
+        for (at, store) in stores.into_iter().enumerate() {
+            merged.projects.extend(store.projects.clone());
+            // A Move leaves an archived copy on its source with the id the
+            // live one has on its target: the live one is shown.
+            for summary in store.workspaces.values() {
+                let live_held = merged.workspaces.get(&summary.id).is_some_and(|held| {
+                    held.lifecycle == Lifecycle::Live && summary.lifecycle != Lifecycle::Live
+                });
+                if !live_held {
+                    merged.workspaces.insert(summary.id, summary.clone());
+                }
+            }
+            merged.sessions.extend(store.sessions.clone());
+            if at == 0 {
+                merged.harnesses.clone_from(&store.harnesses);
+            }
+        }
+        merged
+    }
+
     /// Holds `everything` instead of what it held.
     pub(crate) fn reset(&mut self, everything: Everything) -> Changed {
         let next = Self {
@@ -304,6 +332,8 @@ pub(crate) mod testing {
             remote: Some(format!("you/{name}")),
             path: PathBuf::from(format!("/home/you/code/{name}")),
             cloned: false,
+            origin: None,
+            origin_url: None,
         }
     }
 
@@ -339,6 +369,7 @@ pub(crate) mod testing {
             activity: Activity::default(),
             pr: None,
             pr_number: None,
+            moved_to: None,
         }
     }
 }

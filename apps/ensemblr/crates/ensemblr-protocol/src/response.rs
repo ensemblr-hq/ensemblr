@@ -6,10 +6,13 @@ use ensemblr_core::catalogue::Catalogue;
 use ensemblr_core::followup::Disposition;
 
 use crate::agent::AgentResponse;
+use crate::blob::{BlobChunk, BlobStat};
 use crate::chat_tab::ChatTabResponse;
 use crate::control::ControlResponse;
 use crate::cutover::CutoverResponse;
 use crate::dictation::DictationStatus;
+use crate::fleet::FleetResponse;
+use crate::folder::FolderListing;
 use crate::harness::HarnessInfo;
 use crate::info::{
     BranchInfo, DaemonStatus, IssueInfo, ProjectInfo, PullRequestInfo, WorkspaceDetail,
@@ -17,12 +20,13 @@ use crate::info::{
 };
 use crate::integrations::IntegrationsResponse;
 use crate::media::Media;
+use crate::moves::MoveResponse;
 use crate::notice::Notice;
 use crate::review::ReviewResponse;
 use crate::session::{DaemonMetrics, SessionSummary, SessionView, TimelinePage, TimelinePrompt};
 use crate::settings::SettingsResponse;
-use crate::sync::SyncResponse;
 use crate::terminals::TerminalResponse;
+use crate::upload::UploadStarted;
 
 /// An answer. [`crate::Request`] says which request gets which.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,8 +164,6 @@ pub enum Response {
     Agent(AgentResponse),
     /// An answer to a [`crate::Request::Control`] (phase 12).
     Control(ControlResponse),
-    /// An answer to a [`crate::Request::Sync`] (phase 16).
-    Sync(SyncResponse),
     /// An answer to a [`crate::Request::Integrations`] (phase 14).
     Integrations(IntegrationsResponse),
     /// What a reference in an answer shows as (ADR 0132).
@@ -178,6 +180,26 @@ pub enum Response {
     Transcribed {
         /// The words, trimmed.
         text: String,
+    },
+    /// What a place on the disk is (ADR 0193).
+    BlobStat(BlobStat),
+    /// Bytes of a place on the disk (ADR 0193).
+    BlobChunk(BlobChunk),
+    /// An upload began (ADR 0193).
+    UploadStarted(UploadStarted),
+    /// An answer about a Move (ADR 0194).
+    Move(MoveResponse),
+    /// An answer about the Fleet (ADR 0195).
+    Fleet(FleetResponse),
+    /// A folder's contents (ADR 0193).
+    Folder(FolderListing),
+    /// The daemon's log, oldest line first.
+    LogTail {
+        /// The lines, redacted.
+        lines: Vec<String>,
+        /// They came from the system's journal, not from the daemon's log
+        /// file.
+        journal: bool,
     },
     /// Phase 15's answers.
     #[serde(untagged)]

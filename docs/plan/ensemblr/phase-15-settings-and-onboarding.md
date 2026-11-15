@@ -58,7 +58,7 @@ Every setting is reachable and honest about where its value comes from. A new us
   - macOS detection comes in phase 18.
 - **About (QA follow-up, ADR 0166).** The About command opens Settings → About in place of the dialog. The pane uses Concierge’s composition with Ensemblr’s version/build/install facts, creator, app id, Apache-2.0 license, software credits and Copy version info. It works offline and without valid config. Every screen’s shared title band shows the e.
 - **Diagnostics.**
-  - The sidebar footer shows the daemon's health, Harness readiness and sync status.
+  - The sidebar footer shows the daemon's health, Harness readiness.
   - The diagnostics bundle goes through phase 14's redactor before it's written.
 - **Appearance.** Light, dark or follow the system, plus the accessible colour options for protanopia, deuteranopia and tritanopia, and the terminal font and size.
 - **Strings.** Everything user-facing the daemon sends is a code with arguments (ADR 0115). The app turns those codes into English text in one place.

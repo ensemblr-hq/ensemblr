@@ -28,6 +28,7 @@ use crate::model::chat::TabKey;
 use crate::runtime::Io;
 use crate::state::app::AppState;
 use crate::state::chat::composer::ComposerState;
+use crate::state::folders::{self, Pick};
 use crate::strings::agent::files as words;
 use crate::strings::chat::composer as composer_words;
 use crate::strings::failures;
@@ -184,7 +185,13 @@ fn set_links(composer: &Entity<ComposerState>, dirs: Vec<PathBuf>, window: &Wind
         return;
     };
     let handle = window.window_handle();
-    let Some((client, io)) = client(&app, cx) else {
+    // The Session lives on the Environment that holds its Workspace.
+    let link = {
+        let state = app.read(cx);
+        let held = state.client_of(state.key(composer.read(cx).workspace()));
+        held.cloned().zip(state.io().cloned())
+    };
+    let Some((client, io)) = link else {
         window_say(window, failure(None), cx);
         return;
     };
@@ -259,11 +266,31 @@ fn pick(
 
 /// Link Directory…: asks for directories, then links them to
 /// `composer`'s tab.
-pub(crate) fn pick_to_link(composer: &Entity<ComposerState>, window: &Window, cx: &mut App) {
-    let composer = composer.clone();
-    pick(words::PICK_LINK, window, cx, move |dirs, window, cx| {
-        link(&composer, dirs, window, cx);
-    });
+pub(crate) fn pick_to_link(composer: &Entity<ComposerState>, window: &mut Window, cx: &mut App) {
+    let (app, workspace) = {
+        let state = composer.read(cx);
+        (state.app().clone(), state.workspace())
+    };
+    // Linked directories are on the disk of the Environment that holds the
+    // Workspace, so the picker shows that one's.
+    let env = app.read(cx).key(workspace).env;
+    let what = Pick {
+        folders: true,
+        files: false,
+        multiple: true,
+        accept: words::PICK_LINK,
+        pinned: true,
+    };
+    let picked = folders::pick(&app, env, what, window, cx);
+    let (composer, handle) = (composer.clone(), window.window_handle());
+    cx.spawn(async move |cx| {
+        if let Some(picked) = picked.await {
+            let _closed = handle.update(cx, |_, window, cx| {
+                link(&composer, picked.paths, window, cx);
+            });
+        }
+    })
+    .detach();
 }
 
 /// Attach Folder…: asks for folders, then attaches them to `composer`.
@@ -284,6 +311,23 @@ pub(crate) fn attach_folders(
     cx: &mut App,
 ) {
     let app = composer.read(cx).app().clone();
+    let remote = {
+        let state = app.read(cx);
+        state
+            .selected()
+            .and_then(|workspace| state.client_of(state.key(workspace)))
+            .is_some_and(|client| client.socket().is_none())
+    };
+    if remote {
+        // This computer's folders can't go to another one: its own browser
+        // (Link Directory…) picks folders on that computer.
+        window_say(
+            window,
+            crate::strings::chat::composer::FOLDER_REMOTE.into(),
+            cx,
+        );
+        return;
+    }
     let (Some((client, io)), Some(workspace)) = (client(&app, cx), app.read(cx).selected()) else {
         window_say(window, failure(None), cx);
         return;

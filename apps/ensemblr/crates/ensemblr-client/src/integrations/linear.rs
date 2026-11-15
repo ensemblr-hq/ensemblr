@@ -78,7 +78,10 @@ impl Client {
     ///
     /// `linear_client_id_missing`, `linear_sign_in_ports_busy`.
     pub async fn linear_sign_in(&self) -> Result<SignIn, ClientError> {
-        match self.integrations(IntegrationsRequest::LinearSignIn).await? {
+        match self
+            .integrations(IntegrationsRequest::LinearSignIn { relay: None })
+            .await?
+        {
             IntegrationsResponse::SignInStarted { attempt, url } => Ok(SignIn { attempt, url }),
             _ => Err(ClientError::Unexpected),
         }

@@ -2,8 +2,7 @@
 //! its phrase naming the worst problem in its tooltip, which opens a popover with the
 //! daemon and each Harness, then Settings and the keyboard shortcuts (the
 //! design language, §3.5). Phase 15 (Builder B) adds the setup rollup to
-//! the popover: what wants a look, and Open Diagnostics. Sync's status
-//! takes the slot after it in phase 16.
+//! the popover: what wants a look, and Open Diagnostics.
 
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -93,13 +92,7 @@ pub(super) fn footer(
         .justify_between()
         .text_body()
         .text_color(cx.theme().sidebar_foreground)
-        .child(
-            h_flex()
-                .min_w_0()
-                .gap_1()
-                .child(popover)
-                .child(crate::ui::sync::footer(&sidebar.app, app, cx)),
-        )
+        .child(h_flex().min_w_0().gap_1().child(popover))
         .child(h_flex().flex_none().child(settings).child(shortcuts))
 }
 

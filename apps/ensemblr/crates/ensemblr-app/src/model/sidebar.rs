@@ -13,6 +13,7 @@ use std::ops::Range;
 use ensemblr_client::WorkspaceSummary;
 use ensemblr_core::{ProjectId, WorkspaceId};
 
+use crate::model::project::{AppProject, ProjectKey};
 use crate::model::workspaces::Store;
 use crate::state::layout::SavedLayout;
 
@@ -64,52 +65,65 @@ pub(crate) fn matches(store: &Store, workspace: &WorkspaceSummary, filter: &str)
         || project.is_some_and(|project| project.contains(&filter))
 }
 
-/// The Projects in the user's order; one the order doesn't hold goes
-/// last, by creation.
-pub(crate) fn projects(store: &Store, layout: &SavedLayout) -> Vec<ProjectId> {
-    let listed = store.projects().map(|project| project.id).collect();
-    in_order(listed, &layout.project_order)
-}
-
 /// Where a Workspace's row is listed, and so the order it moves in: the
-/// pinned group, or its Project.
+/// pinned group, or its Project (by the clone that stands for it,
+/// [`AppProject::rep`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Group {
     /// The pinned group.
     Pinned,
-    /// A Project, its unpinned Workspaces.
+    /// A Project, its unpinned Workspaces, on every Environment.
     Project(ProjectId),
 }
 
+/// The Project `rep` stands for.
+fn project_of(projects: &[AppProject], rep: ProjectId) -> Option<&AppProject> {
+    projects.iter().find(|project| project.rep() == rep)
+}
+
 /// The group `workspace`'s row is listed in.
-pub(crate) fn group_of(store: &Store, workspace: WorkspaceId) -> Option<Group> {
+pub(crate) fn group_of(
+    store: &Store,
+    projects: &[AppProject],
+    workspace: WorkspaceId,
+) -> Option<Group> {
     let summary = store.workspace(workspace)?;
     Some(if summary.pinned {
         Group::Pinned
     } else {
-        Group::Project(summary.project)
+        let project = projects
+            .iter()
+            .find(|project| project.holds(summary.project))?;
+        Group::Project(project.rep())
     })
 }
 
 /// `group`'s live Workspaces in the user's order; one the order doesn't
 /// hold goes last, by creation.
-pub(crate) fn members(store: &Store, layout: &SavedLayout, group: Group) -> Vec<WorkspaceId> {
+pub(crate) fn members(
+    store: &Store,
+    projects: &[AppProject],
+    layout: &SavedLayout,
+    group: Group,
+) -> Vec<WorkspaceId> {
     let (listed, kept): (Vec<WorkspaceId>, &[WorkspaceId]) = match group {
         Group::Pinned => (
             store.live().filter(|w| w.pinned).map(|w| w.id).collect(),
             &layout.pinned_order,
         ),
-        Group::Project(project) => (
-            store
-                .live()
-                .filter(|w| w.project == project && !w.pinned)
-                .map(|w| w.id)
-                .collect(),
-            layout
-                .workspace_order
-                .get(&project)
-                .map_or(&[], Vec::as_slice),
-        ),
+        Group::Project(rep) => {
+            let Some(project) = project_of(projects, rep) else {
+                return Vec::new();
+            };
+            (
+                store
+                    .live()
+                    .filter(|w| project.holds(w.project) && !w.pinned)
+                    .map(|w| w.id)
+                    .collect(),
+                layout.order_of(project),
+            )
+        }
     };
     in_order(listed, kept)
 }
@@ -134,10 +148,11 @@ fn in_order<T: Copy + PartialEq>(listed: Vec<T>, kept: &[T]) -> Vec<T> {
 /// order doesn't hold goes last, by creation.
 pub(crate) fn workspaces_of(
     store: &Store,
+    projects: &[AppProject],
     layout: &SavedLayout,
     project: ProjectId,
 ) -> Vec<WorkspaceId> {
-    members(store, layout, Group::Project(project))
+    members(store, projects, layout, Group::Project(project))
 }
 
 /// `order` with `moved` taken out and put in `onto`'s place: dropped on a
@@ -158,12 +173,18 @@ pub(crate) fn placed<T: Copy + PartialEq>(order: &[T], moved: T, onto: T) -> Opt
 
 /// The Projects' order with `moved` dropped on `onto`.
 pub(crate) fn projects_placed(
-    store: &Store,
-    layout: &SavedLayout,
+    projects: &[AppProject],
     moved: ProjectId,
     onto: ProjectId,
-) -> Option<Vec<ProjectId>> {
-    placed(&projects(store, layout), moved, onto)
+) -> Option<Vec<ProjectKey>> {
+    let reps: Vec<ProjectId> = projects.iter().map(AppProject::rep).collect();
+    let order = placed(&reps, moved, onto)?;
+    Some(
+        order
+            .into_iter()
+            .filter_map(|rep| project_of(projects, rep).map(|project| project.key.clone()))
+            .collect(),
+    )
 }
 
 /// The order of `moved`'s group with it dropped on `onto`; `None` when
@@ -171,24 +192,31 @@ pub(crate) fn projects_placed(
 /// Workspace to another Project.
 pub(crate) fn workspace_placed(
     store: &Store,
+    projects: &[AppProject],
     layout: &SavedLayout,
     moved: WorkspaceId,
     onto: WorkspaceId,
 ) -> Option<(Group, Vec<WorkspaceId>)> {
-    let group = group_of(store, moved)?;
-    if group_of(store, onto)? != group {
+    let group = group_of(store, projects, moved)?;
+    if group_of(store, projects, onto)? != group {
         return None;
     }
-    let order = placed(&members(store, layout, group), moved, onto)?;
+    let order = placed(&members(store, projects, layout, group), moved, onto)?;
     Some((group, order))
 }
 
 /// Keeps `order` as `group`'s order.
-pub(crate) fn keep(saved: &mut SavedLayout, (group, order): (Group, Vec<WorkspaceId>)) {
+pub(crate) fn keep(
+    saved: &mut SavedLayout,
+    projects: &[AppProject],
+    (group, order): (Group, Vec<WorkspaceId>),
+) {
     match group {
         Group::Pinned => saved.pinned_order = order,
-        Group::Project(project) => {
-            saved.workspace_order.insert(project, order);
+        Group::Project(rep) => {
+            if let Some(project) = project_of(projects, rep) {
+                saved.set_order_of(project, order);
+            }
         }
     }
 }
@@ -197,10 +225,15 @@ pub(crate) fn keep(saved: &mut SavedLayout, (group, order): (Group, Vec<Workspac
 /// Workspaces unless folded, under the Projects' header when the pinned
 /// group is listed. While filtering, folding is ignored, and only
 /// matching Workspaces and the Projects that hold one are listed.
-pub(crate) fn rows(store: &Store, layout: &SavedLayout, filter: &str) -> Vec<Row> {
+pub(crate) fn rows(
+    store: &Store,
+    projects: &[AppProject],
+    layout: &SavedLayout,
+    filter: &str,
+) -> Vec<Row> {
     let filtering = !filter.trim().is_empty();
     let mut rows = Vec::new();
-    let pinned: Vec<WorkspaceId> = members(store, layout, Group::Pinned)
+    let pinned: Vec<WorkspaceId> = members(store, projects, layout, Group::Pinned)
         .into_iter()
         .filter(|id| {
             store
@@ -218,8 +251,8 @@ pub(crate) fn rows(store: &Store, layout: &SavedLayout, filter: &str) -> Vec<Row
         );
     }
     let projects_start = rows.len();
-    for project in projects(store, layout) {
-        let listed: Vec<WorkspaceId> = workspaces_of(store, layout, project)
+    for project in projects {
+        let listed: Vec<WorkspaceId> = workspaces_of(store, projects, layout, project.rep())
             .into_iter()
             .filter(|id| {
                 store
@@ -230,9 +263,9 @@ pub(crate) fn rows(store: &Store, layout: &SavedLayout, filter: &str) -> Vec<Row
         if filtering && listed.is_empty() {
             continue;
         }
-        let collapsed = !filtering && layout.collapsed.contains(&project);
+        let collapsed = !filtering && layout.is_collapsed(project);
         rows.push(Row::ProjectHeader {
-            id: project,
+            id: project.rep(),
             count: u32::try_from(listed.len()).unwrap_or(u32::MAX),
             collapsed,
         });
@@ -252,13 +285,17 @@ pub(crate) fn rows(store: &Store, layout: &SavedLayout, filter: &str) -> Vec<Row
 
 /// The Workspaces in the order the sidebar lists them, folded ones
 /// included: what Next and Previous Workspace step through.
-pub(crate) fn order(store: &Store, layout: &SavedLayout) -> Vec<WorkspaceId> {
-    members(store, layout, Group::Pinned)
+pub(crate) fn order(
+    store: &Store,
+    projects: &[AppProject],
+    layout: &SavedLayout,
+) -> Vec<WorkspaceId> {
+    members(store, projects, layout, Group::Pinned)
         .into_iter()
         .chain(
-            projects(store, layout)
-                .into_iter()
-                .flat_map(|project| workspaces_of(store, layout, project)),
+            projects
+                .iter()
+                .flat_map(|project| workspaces_of(store, projects, layout, project.rep())),
         )
         .collect()
 }
@@ -270,12 +307,13 @@ pub(crate) use super::step;
 /// or isn't there.
 pub(crate) fn moved(
     store: &Store,
+    projects: &[AppProject],
     layout: &SavedLayout,
     workspace: WorkspaceId,
     down: bool,
 ) -> Option<(Group, Vec<WorkspaceId>)> {
-    let group = group_of(store, workspace)?;
-    let mut order = members(store, layout, group);
+    let group = group_of(store, projects, workspace)?;
+    let mut order = members(store, projects, layout, group);
     let at = order.iter().position(|id| *id == workspace)?;
     let to = if down {
         at.checked_add(1)?
@@ -350,13 +388,54 @@ pub(crate) fn next_stop(rows: &[Row], from: usize, forward: bool) -> Option<usiz
 mod tests {
     use ensemblr_client::WorkspacesEvent;
 
-    use super::{
-        Group, Row, keep, moved, next_stop, order, placed, projects_placed, rows, splice, step,
-        workspace_placed,
-    };
+    use super::{Group, Row, next_stop, placed, splice, step};
+    use crate::model::project::{AppProject, ProjectKey, of_store};
     use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
     use crate::model::workspaces::{Everything, Store};
     use crate::state::layout::SavedLayout;
+    use ensemblr_core::{ProjectId, WorkspaceId};
+
+    /// What a layout from before phase 19 holds for Project `n`.
+    fn old(n: u128) -> ProjectKey {
+        project_id(n).to_string().parse().expect("a bare id reads")
+    }
+    fn projects_of(store: &Store, layout: &SavedLayout) -> Vec<AppProject> {
+        crate::model::project::ordered(of_store(store), layout)
+    }
+    fn rows(store: &Store, layout: &SavedLayout, filter: &str) -> Vec<Row> {
+        super::rows(store, &projects_of(store, layout), layout, filter)
+    }
+    fn order(store: &Store, layout: &SavedLayout) -> Vec<WorkspaceId> {
+        super::order(store, &projects_of(store, layout), layout)
+    }
+    fn moved(
+        store: &Store,
+        layout: &SavedLayout,
+        workspace: WorkspaceId,
+        down: bool,
+    ) -> Option<(Group, Vec<WorkspaceId>)> {
+        super::moved(store, &projects_of(store, layout), layout, workspace, down)
+    }
+    fn projects_placed(
+        store: &Store,
+        layout: &SavedLayout,
+        moved: ProjectId,
+        onto: ProjectId,
+    ) -> Option<Vec<ProjectKey>> {
+        super::projects_placed(&projects_of(store, layout), moved, onto)
+    }
+    fn workspace_placed(
+        store: &Store,
+        layout: &SavedLayout,
+        moved: WorkspaceId,
+        onto: WorkspaceId,
+    ) -> Option<(Group, Vec<WorkspaceId>)> {
+        super::workspace_placed(store, &projects_of(store, layout), layout, moved, onto)
+    }
+    fn keep(store: &Store, layout: &mut SavedLayout, placed: (Group, Vec<WorkspaceId>)) {
+        let projects = projects_of(store, layout);
+        super::keep(layout, &projects, placed);
+    }
 
     fn store() -> Store {
         let mut pinned = workspace(4, 2, "Pinned one");
@@ -435,9 +514,9 @@ mod tests {
     #[test]
     fn the_users_order_and_folding_hold() {
         let layout = SavedLayout {
-            project_order: vec![project_id(2)],
-            workspace_order: [(project_id(1), vec![workspace_id(2)])].into(),
-            collapsed: [project_id(2)].into(),
+            project_order: vec![old(2)],
+            workspace_order: [(old(1), vec![workspace_id(2)])].into(),
+            collapsed: [old(2)].into(),
             ..SavedLayout::default()
         };
 
@@ -458,7 +537,7 @@ mod tests {
     #[test]
     fn the_filter_keeps_matches_and_their_projects_and_unfolds() {
         let mut layout = SavedLayout::default();
-        layout.collapsed.insert(project_id(1));
+        layout.collapsed.insert(old(1));
 
         assert_eq!(
             rows(&store(), &layout, "drag"),
@@ -544,7 +623,7 @@ mod tests {
             step(&order, Some(workspace_id(4)), false),
             Some(workspace_id(3))
         );
-        assert_eq!(step::<ensemblr_core::WorkspaceId>(&[], None, true), None);
+        assert_eq!(step::<WorkspaceId>(&[], None, true), None);
     }
 
     #[test]
@@ -593,7 +672,16 @@ mod tests {
         let layout = SavedLayout::default();
         assert_eq!(
             projects_placed(&store(), &layout, project_id(1), project_id(2)),
-            Some(vec![project_id(2), project_id(1)])
+            Some(vec![
+                ProjectKey::Only(crate::model::environment::At::new(
+                    crate::model::environment::UNKNOWN,
+                    project_id(2)
+                )),
+                ProjectKey::Only(crate::model::environment::At::new(
+                    crate::model::environment::UNKNOWN,
+                    project_id(1)
+                ))
+            ])
         );
     }
 
@@ -640,8 +728,8 @@ mod tests {
             "nor move to another Project"
         );
 
-        keep(&mut layout, pinned.unwrap());
-        keep(&mut layout, in_project.unwrap());
+        keep(&store, &mut layout, pinned.unwrap());
+        keep(&store, &mut layout, in_project.unwrap());
         assert_eq!(layout.pinned_order, [workspace_id(6), workspace_id(4)]);
         assert_eq!(
             rows(&store, &layout, "")[..7],

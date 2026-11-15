@@ -10,7 +10,7 @@ use std::sync::Arc;
 use ensemblr_core::branch::Placement;
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::{Lifecycle, WorkspaceId};
-use ensemblr_protocol::{Failure, Notice, Response, WorkState};
+use ensemblr_protocol::{Failure, MoveState, Notice, Response, WorkState};
 
 use super::archive::{blocking_failed, current};
 use super::{base, copy_files, create, setup};
@@ -18,7 +18,7 @@ use crate::files;
 use crate::git::cli;
 use crate::shared::Shared;
 use crate::state::WorkspaceEntry;
-use crate::store::{self, ArchiveRow};
+use crate::store::{self, ArchiveRow, StoreError};
 use crate::workspaces;
 
 /// `RestoreWorkspace`: an archived Workspace, or a live one whose worktree
@@ -44,7 +44,17 @@ pub(crate) async fn restore(
         }
     };
     if archived {
-        workspaces::record(shared, workspace, &WorkspaceEvent::Restored, |_| Ok(()))?;
+        // Restoring a copy a Move left behind takes the Workspace back: the
+        // Move is Reclaimed in the same transaction, so a later
+        // `finish_pending` discards the target's staged arrival instead of
+        // making a second live copy (ADR 0194).
+        let moved = entry.workspace.moved_to.as_ref().map(|moved| moved.mv);
+        workspaces::record(shared, workspace, &WorkspaceEvent::Restored, |sql| {
+            moved.map_or(Ok(()), |mv| {
+                crate::moves::ledger::out_set(sql, mv, MoveState::Reclaimed)
+                    .map_err(|failure| StoreError::Encode(failure.to_string()))
+            })
+        })?;
     }
     workspaces::set_work(shared, workspace, WorkState::Ready);
     workspaces::reread_settings(shared, workspace);

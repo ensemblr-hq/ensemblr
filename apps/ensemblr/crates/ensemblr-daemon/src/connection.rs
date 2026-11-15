@@ -8,10 +8,12 @@
 //! subscription it ends. A client that disconnects doesn't cancel what it
 //! asked for: its requests finish, and their answers go nowhere.
 
+use std::fmt;
 use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ensemblr_core::fleet::MachineKey;
 use ensemblr_protocol::frame::{FrameError, read_message, write_frame, write_message};
 use ensemblr_protocol::handshake::{
     HANDSHAKE_TIMEOUT, Hello, HelloReply, NOT_A_CLIENT, PROTOCOL_MISMATCH,
@@ -21,8 +23,7 @@ use ensemblr_protocol::{
     ClientFrame, DaemonStatus, Failure, Outcome, PROTOCOL_VERSION, Request, RequestId, Response,
     ServerFrame, TerminalRequest, Update,
 };
-use tokio::net::UnixStream;
-use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
@@ -62,25 +63,87 @@ pub(crate) struct Server {
     pub(crate) stopping: watch::Receiver<bool>,
 }
 
-/// Serves one client until it hangs up or the daemon stops.
-pub(crate) async fn serve(stream: UnixStream, server: Server, connection: ConnectionId) {
+/// Who is on the other end of a connection: a process of this user's on
+/// the socket, or a Machine of the Fleet, whose key its handshake proved
+/// (ADR 0192). The tag is for logs and for ending a removed Machine's
+/// connections.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Peer {
+    /// A client on the daemon's Unix socket.
+    Local,
+    /// A member of the Fleet.
+    Fleet(MachineKey),
+}
+
+impl fmt::Display for Peer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Local => f.write_str("local"),
+            Self::Fleet(key) => write!(f, "fleet {}", key.fingerprint()),
+        }
+    }
+}
+
+/// Ends a connection's subscriptions when it is dropped, so a connection
+/// that is aborted, as a removed Machine's is, leaves none behind.
+struct Gone {
+    shared: Arc<Shared>,
+    connection: ConnectionId,
+    done: bool,
+}
+
+impl Gone {
+    /// Ends them now, once.
+    fn now(&mut self) {
+        if !self.done {
+            self.done = true;
+            live::disconnected(&self.shared, self.connection);
+        }
+    }
+}
+
+impl Drop for Gone {
+    fn drop(&mut self) {
+        self.now();
+    }
+}
+
+/// Serves one client until it hangs up or the daemon stops. `reader` and
+/// `writer` are its two halves: a Unix socket's, or a Fleet connection's
+/// once its Noise handshake has passed. Nothing is read from them before
+/// the client's `Hello`.
+pub(crate) async fn serve<R, W>(
+    reader: R,
+    writer: W,
+    server: Server,
+    connection: ConnectionId,
+    peer: Peer,
+) where
+    R: AsyncRead + Unpin + Send + 'static,
+    W: AsyncWrite + Unpin + Send + 'static,
+{
     let Server {
         shared,
         stop,
         mut stopping,
     } = server;
-    let (mut reader, mut writer) = stream.into_split();
+    let (mut reader, mut writer) = (reader, writer);
     match timeout(HANDSHAKE_TIMEOUT, handshake(&mut reader, &mut writer)).await {
-        Ok(Ok(client)) => tracing::debug!(%connection, %client, "client connected"),
+        Ok(Ok(client)) => tracing::debug!(%connection, %peer, %client, "client connected"),
         Ok(Err(reason)) => {
-            tracing::info!(%connection, %reason, "turned a client away");
+            tracing::info!(%connection, %peer, %reason, "turned a client away");
             return;
         }
         Err(_) => {
-            tracing::info!(%connection, "a client didn't finish the handshake in time");
+            tracing::info!(%connection, %peer, "a client didn't finish the handshake in time");
             return;
         }
     }
+    let mut gone = Gone {
+        shared: Arc::clone(&shared),
+        connection,
+        done: false,
+    };
 
     let (frames, outgoing) = mpsc::channel(OUTBOX_CAPACITY);
     let outbox = Outbox::new(connection, frames);
@@ -149,7 +212,7 @@ pub(crate) async fn serve(stream: UnixStream, server: Server, connection: Connec
     if let Err(error) = subscriptions.await {
         tracing::error!(%connection, %error, "a subscription request failed");
     }
-    live::disconnected(&shared, connection);
+    gone.now();
     drop(outbox);
     // The hub may still hold the outbox for a moment; the writer stops
     // taking frames now and sends what is already queued.
@@ -157,23 +220,24 @@ pub(crate) async fn serve(stream: UnixStream, server: Server, connection: Connec
     if let Err(error) = sender.await {
         tracing::error!(%connection, %error, "a connection's writer failed");
     }
-    tracing::debug!(%connection, "client disconnected");
+    tracing::debug!(%connection, %peer, "client disconnected");
 }
 
 /// Reads the next frame, handing the reader back with it.
-async fn read_frame(
-    mut reader: OwnedReadHalf,
-) -> (OwnedReadHalf, Result<Option<ClientFrame>, FrameError>) {
+async fn read_frame<R: AsyncRead + Unpin>(
+    mut reader: R,
+) -> (R, Result<Option<ClientFrame>, FrameError>) {
     let frame = read_message(&mut reader).await;
     (reader, frame)
 }
 
 /// Reads the client's hello and answers it. Returns who the client says it
 /// is, or why it was turned away, for the log.
-async fn handshake(
-    reader: &mut OwnedReadHalf,
-    writer: &mut OwnedWriteHalf,
-) -> Result<String, String> {
+async fn handshake<R, W>(reader: &mut R, writer: &mut W) -> Result<String, String>
+where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
     let hello: Hello = match read_message(reader).await {
         Ok(Some(hello)) => hello,
         Ok(None) => return Err("it hung up before saying hello".to_owned()),
@@ -200,7 +264,7 @@ async fn handshake(
     Ok(hello.client)
 }
 
-async fn reject(writer: &mut OwnedWriteHalf, reason: &str) {
+async fn reject<W: AsyncWrite + Unpin>(writer: &mut W, reason: &str) {
     let rejected = HelloReply::Rejected {
         protocol: PROTOCOL_VERSION,
         reason: reason.to_owned(),
@@ -214,8 +278,8 @@ async fn reject(writer: &mut OwnedWriteHalf, reason: &str) {
 /// queued, for at most [`DRAIN`]: a `Stop`'s `Done`, say. Counts the
 /// update frames in `shared`'s metrics and gives their bytes back to
 /// `backlog`.
-async fn send_frames(
-    mut writer: OwnedWriteHalf,
+async fn send_frames<W: AsyncWrite + Unpin>(
+    mut writer: W,
     mut outgoing: mpsc::Receiver<ServerFrame>,
     closing: oneshot::Receiver<()>,
     shared: Arc<Shared>,
@@ -260,7 +324,11 @@ struct Sent<'a> {
 }
 
 /// Writes one frame; whether the client is still there.
-async fn write(writer: &mut OwnedWriteHalf, frame: &ServerFrame, sent: &Sent<'_>) -> bool {
+async fn write<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    frame: &ServerFrame,
+    sent: &Sent<'_>,
+) -> bool {
     let body = match serde_json::to_vec(frame) {
         Ok(body) => body,
         Err(error) => {
@@ -301,7 +369,6 @@ const fn is_subscription(request: &Request) -> bool {
     ) || matches!(request, Request::Review(review) if review.subscribes())
         || matches!(request, Request::Agent(agent) if agent.subscribes())
         || matches!(request, Request::Control(control) if control.subscribes())
-        || matches!(request, Request::Sync(sync) if sync.subscribes())
         || matches!(request, Request::Integrations(request) if request.subscribes())
         || matches!(request, Request::Settings(request) if settings_ops::subscribes(request))
 }
@@ -388,7 +455,6 @@ async fn subscription(
         Request::Settings(request) => settings_ops::subscribe(shared, &request, subscriber),
         Request::Agent(request) => crate::agent::subscribe(shared, &request, subscriber),
         Request::Control(request) => crate::control::subscribe(shared, &request, subscriber),
-        Request::Sync(request) => crate::sync::subscribe(shared, &request, subscriber),
         Request::Integrations(request) => {
             crate::integrations::subscribe(shared, &request, subscriber)
         }
@@ -405,11 +471,16 @@ async fn subscription(
 
 /// What `Status` answers.
 fn status(shared: &Shared) -> DaemonStatus {
+    let facts = crate::environment::facts(shared);
     DaemonStatus {
         product: shared.config.product,
         version: env!("CARGO_PKG_VERSION").to_owned(),
         pid: std::process::id(),
         places: shared.config.places.clone(),
+        environment: facts.environment,
+        machine: facts.machine,
+        home: facts.home,
+        addresses: facts.addresses,
     }
 }
 

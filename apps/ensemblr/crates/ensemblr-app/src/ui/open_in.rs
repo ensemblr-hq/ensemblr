@@ -28,6 +28,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex};
 
 use crate::command::settings::OpenInTarget;
 use crate::model::open_in::{Entry, entries};
+use crate::model::open_remote::Mode;
 use crate::state::app::AppState;
 use crate::state::open_in::OpenIn;
 use crate::state::prefs::Prefs;
@@ -87,7 +88,13 @@ pub(crate) fn button(
 ) -> Option<AnyElement> {
     let open_in = Prefs::get(cx)?.open_in.clone();
     let state = open_in.read(cx);
-    let primary = state.primary().cloned();
+    // A Workspace on another Environment: only the editors that can use its
+    // SSH details, and no button at all without them.
+    let (targets, mode) = state.targets_for(workspace, cx);
+    if mode == Mode::Hidden {
+        return None;
+    }
+    let primary = crate::model::open_in::primary(&targets, state.primary_id()).cloned();
     let menu = state
         .menu()
         .filter(|menu| menu.workspace == workspace)
@@ -124,7 +131,7 @@ pub(crate) fn button(
                 }
             }
         });
-    let more = ensemblr_ui::chrome::raised(Button::new("open-in-more"), cx)
+    let chevron = ensemblr_ui::chrome::raised(Button::new("open-in-more"), cx)
         .rounded(corner)
         .icon(IconName::ChevronDown)
         .tip(words::MORE)
@@ -153,7 +160,7 @@ pub(crate) fn button(
             // As tall as the pull request's band beside it.
             .child(ensemblr_ui::split_button::split_button(
                 main,
-                more,
+                chevron,
                 crate::ui::review::pr_band::BAND,
             ))
             .when_some(menu, |button, menu| {
@@ -207,11 +214,13 @@ pub(crate) fn show_menu(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let (targets, primary) = {
+    let (targets, primary, remote) = {
         let state = open_in.read(cx);
+        let (targets, mode) = state.targets_for(workspace, cx);
         (
-            state.targets().to_vec(),
+            targets,
             state.primary_id().map(str::to_owned),
+            mode != Mode::Local,
         )
     };
     let (app, held) = (app.clone(), open_in.clone());
@@ -220,6 +229,7 @@ pub(crate) fn show_menu(
             app: &app,
             open_in: &held,
             workspace,
+            remote,
         };
         items(
             menu.min_w(px(MENU_WIDTH)),
@@ -252,6 +262,9 @@ struct Shown<'a> {
     app: &'a Entity<AppState>,
     open_in: &'a Entity<OpenIn>,
     workspace: WorkspaceId,
+    /// The Workspace is on another Environment: the editors open it over
+    /// SSH.
+    remote: bool,
 }
 
 /// The menu's items: each target with its number, then Copy path and
@@ -292,6 +305,9 @@ fn items(
         };
     }
     let (app, refresh) = (shown.app.clone(), shown.open_in.clone());
+    if shown.remote {
+        rows = rows.row(Row::new(crate::strings::copy::REMOTE_NOTE).disabled(true));
+    }
     rows.separator()
         .item_with_icon(
             PopupMenuItem::element(|_, cx| glyph_row(IconName::Copy, words::COPY_PATH, cx))

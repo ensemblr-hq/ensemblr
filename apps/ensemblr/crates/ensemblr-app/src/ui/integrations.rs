@@ -7,6 +7,7 @@
 //! new Workspace dialog's Issues tab (`trackers`, Builder C). Each enters a
 //! view another phase owns through one call there.
 
+pub(crate) mod copy_sign_in;
 pub(crate) mod linear;
 pub(crate) mod secrets;
 pub(crate) mod trackers;

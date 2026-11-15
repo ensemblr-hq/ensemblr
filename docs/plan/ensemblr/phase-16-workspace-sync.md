@@ -1,5 +1,7 @@
 # Phase 16: Workspaces sync between Machines
 
+> Removed in phase 19 (ADR 0189). Kept as history.
+
 - Linear: [TSC-328](https://linear.app/theswisscheese/issue/TSC-328)
 - Milestone: M6 Sync
 - Depends on: [phase 3](phase-03-shared-event-log.md), [phase 6](phase-06-agent-sessions.md), [phase 10](phase-10-review-and-prs.md)

@@ -326,7 +326,7 @@ pub(crate) enum FetchFailed {
 /// What a fetch runs with on top of the daemon's quiet environment: no
 /// askpass helper, git's or ssh's, so a key the agent doesn't hold fails
 /// the fetch instead of opening a passphrase dialog. Every fetch runs in
-/// the background, for a base refresh or a handover, never because the
+/// the background, for a base refresh or a bundle, never because the
 /// user asked for one. Not in `spawn::QUIET`: terminals strip those, and a
 /// terminal keeps the user's own `GIT_ASKPASS`. An agent's own dialog,
 /// such as gpg-agent's pinentry, isn't ssh's to stop: what keeps git off

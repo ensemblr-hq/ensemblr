@@ -122,7 +122,12 @@ impl BoardView {
         if !force && self.revision == Some(revision) {
             return;
         }
-        let columns = board::columns(app.store(), &self.filter_text, self.facet);
+        let faceted = self.facet.and_then(|facet| {
+            crate::model::project::merge(app.project_stores())
+                .into_iter()
+                .find(|project| project.holds(facet))
+        });
+        let columns = board::columns(app.store(), &self.filter_text, faceted.as_ref());
         let issues = crate::model::trackers::shown(
             backlog.issues(),
             &backlog.board,
@@ -147,7 +152,10 @@ impl BoardView {
                 self.menu_asked = true;
                 cx.notify();
             }
-            Ask::SearchWorkspaces | Ask::Reveal(_) => {}
+            Ask::SearchWorkspaces
+            | Ask::Reveal(_)
+            | Ask::LastEnvironment(_)
+            | Ask::OpenEnvironmentPicker => {}
             #[cfg(any(test, feature = "ui-snapshots"))]
             Ask::ShowDrag {
                 workspace,

@@ -15,6 +15,11 @@ use tokio::time::{Instant, sleep, timeout_at};
 use crate::render::visible;
 use crate::{CliError, Target};
 
+mod pipe;
+
+/// The name `daemon pipe` gives itself in the daemon's log.
+const PIPE_CLIENT_NAME: &str = "ensemblr daemon pipe";
+
 /// How long `daemon stop` waits for the daemon to remove its socket.
 const STOP_PATIENCE: Duration = Duration::from_secs(15);
 
@@ -34,6 +39,15 @@ pub(crate) enum DaemonCommand {
         #[arg(long)]
         follow: bool,
     },
+    /// Join this process's stdin and stdout to the daemon's socket, starting
+    /// the daemon first. The app runs this over `ssh` to reach an
+    /// Environment on this Machine; there is no reason to run it by hand.
+    Pipe,
+}
+
+/// `daemon pipe`.
+pub(crate) async fn pipe() -> Result<ExitCode, CliError> {
+    pipe::run().await
 }
 
 /// `daemon start`: connects, starting the daemon when needed, and says
@@ -66,7 +80,7 @@ pub(crate) async fn stop(target: &Target) -> Result<(), CliError> {
     if let Ok(stopped) = stopped {
         stopped?;
     }
-    while exists(client.socket()) {
+    while client.socket().is_some_and(exists) {
         if Instant::now() >= deadline {
             eprintln!("The daemon is stopping; its socket is still there.");
             return Ok(());
@@ -82,7 +96,27 @@ fn exists(path: &Path) -> bool {
 }
 
 /// `daemon logs`: prints the daemon's log file, or follows it with `tail`.
-pub(crate) fn logs(follow: bool) -> Result<ExitCode, CliError> {
+/// With `--socket`, asks that daemon for its last lines instead: its log
+/// may be on another Machine.
+pub(crate) async fn logs(target: &Target, follow: bool) -> Result<ExitCode, CliError> {
+    if target.has_socket() {
+        if follow {
+            return Err(CliError::Usage(
+                "`daemon logs --follow` can't follow a daemon through `--socket`".to_owned(),
+            ));
+        }
+        let client = target.connect().await?;
+        let (lines, journal) = client.log_tail(200).await?;
+        if journal {
+            eprintln!("These lines come from the system's journal.");
+        }
+        crate::out(
+            &lines
+                .iter()
+                .fold(String::new(), |text, line| text + line + "\n"),
+        )?;
+        return Ok(ExitCode::SUCCESS);
+    }
     let log = places::places()?.log_file();
     if follow {
         let status = Command::new("tail")

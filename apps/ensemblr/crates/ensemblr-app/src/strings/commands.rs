@@ -70,9 +70,9 @@ pub(crate) fn label(id: CommandId) -> &'static str {
         CommandId::Settings(command) => super::settings::label(command),
         CommandId::ChatTab(id) => super::chat::label(id),
         CommandId::Agent(id) => super::agent::label(id),
-        CommandId::Sync(id) => super::sync::label(id),
         CommandId::Integrations(id) => super::integrations::label(id),
         CommandId::Cutover(id) => crate::command::cutover::label(id),
+        CommandId::Environment(id) => crate::command::environments::label(id),
         id => LABELS
             .iter()
             .find(|(listed, _)| *listed == id)
@@ -100,9 +100,6 @@ pub(crate) const COPY_SUBMENU: &str = "Copy";
 
 /// A Workspace menu's submenu of its Project's repository.
 pub(crate) const REPOSITORY_SUBMENU: &str = "Repository";
-
-/// A Workspace menu's submenu of its lease and Collaborators (phase 16).
-pub(crate) const SYNC_SUBMENU: &str = "Sync";
 
 /// What `id` is called inside a Workspace menu's submenu, which already
 /// says the rest: Copy ▸ Branch Name, Repository ▸ Settings….
@@ -163,7 +160,6 @@ pub(crate) const fn reason(reason: DisabledReason) -> &'static str {
         DisabledReason::SubAgent => super::chat::sub_agent::NO_COMPOSER,
         DisabledReason::Terminal(reason) => super::terminals::reason(reason),
         DisabledReason::Review(reason) => super::review::reason(reason),
-        DisabledReason::Sync(why) => super::sync::reason(why),
         DisabledReason::Integrations(why) => super::integrations::reason(why),
         DisabledReason::Busy(busy) => super::work_state::waits(busy),
         plain => plain_reason(plain),
@@ -180,6 +176,18 @@ const fn plain_reason(plain: DisabledReason) -> &'static str {
         DisabledReason::NotOnBoard => "Works on the Board.",
         DisabledReason::NoSidebar => "This view has no sidebar.",
         DisabledReason::WrongChannel => "Only a Release build can move Ensemblr 0.2.",
+        DisabledReason::AllConnected => "Every Environment is connected.",
+        DisabledReason::NoOtherEnvironment => "No other Environment is connected.",
+        DisabledReason::NotUntouched => "Only a Workspace with no message and no changes can move.",
+        other => tab_reason(other),
+    }
+}
+
+/// The words of the reasons about Settings, the daemon and a Chat tab.
+const fn tab_reason(plain: DisabledReason) -> &'static str {
+    match plain {
+        DisabledReason::NotInSettings => "Open Settings first.",
+        DisabledReason::NotInIntegrations => "Open Settings, Integrations first.",
         DisabledReason::NothingWaits => "No agent is waiting for you.",
         DisabledReason::Connected => "Ensemblr is connected to its daemon.",
         DisabledReason::NoChatTabs => "Works in a Workspace's Chat tabs.",

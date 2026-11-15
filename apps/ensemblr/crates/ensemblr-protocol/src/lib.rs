@@ -23,23 +23,25 @@
 //! (modes, plans, checkpoints, linked directories, the compute queue) in
 //! `agent`, behind [`Request::Agent`] and its siblings; phase 12's (the
 //! control layer's confirmations, focus requests and status) in `control`,
-//! behind [`Request::Control`]; phase 16's (the Account, sync, the
-//! Workspace lease, Collaborators) in `sync`, behind [`Request::Sync`] and
-//! its siblings; phase 14's (the keyring, Linear, Infisical, Secret rows,
+//! behind [`Request::Control`]; phase 14's (the keyring, Linear, Infisical, Secret rows,
 //! the Backlog's Tracker issues) in `integrations`, behind
 //! [`Request::Integrations`] and its siblings; dictation's (ADR 0142) in
-//! `dictation`, behind [`Request::Dictation`].
+//! `dictation`, behind [`Request::Dictation`]; the Fleet's (ADR 0190, 0195)
+//! in `fleet`, behind [`Request::Fleet`], with the tunnel socket's two lines.
 //!
 //! Whatever a person reads is a code with arguments, never a sentence
 //! ([`Failure`], [`Notice`], ADR 0115). Each code's `Display` is the
 //! English fallback for logs and the CLI.
 
 mod agent;
+mod blob;
 mod chat_tab;
 mod control;
 mod cutover;
 mod dictation;
 mod failure;
+mod fleet;
+mod folder;
 pub mod frame;
 pub mod handshake;
 mod harness;
@@ -47,7 +49,9 @@ mod info;
 mod integrations;
 mod media;
 mod message;
+mod moves;
 mod notice;
+pub mod pipe;
 pub mod places;
 mod request;
 mod response;
@@ -55,12 +59,15 @@ mod review;
 mod session;
 pub mod settings;
 pub mod start;
-mod sync;
 mod terminals;
+mod upload;
 
 pub use agent::{
     AgentFailure, AgentRequest, AgentResponse, AgentUpdate, CheckpointInfo, CheckpointPreview,
     JobState, JobView, PlanAnswer,
+};
+pub use blob::{
+    BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobRequest, BlobStat,
 };
 pub use chat_tab::{
     AttachmentProblem, AttachmentSource, ChatTabRequest, ChatTabResponse, FileMatch, IndexState,
@@ -78,7 +85,15 @@ pub use dictation::{
     AUDIO_RATE, DictationProblem, DictationRequest, DictationStatus, SpeechModel, decode_audio,
     encode_audio,
 };
+pub use ensemblr_core::fleet::{
+    FleetList, FleetMember, HostnameProblem, Listen, ListenSetting, MachineKey, Removal,
+};
 pub use failure::{Capture, Failure, GhCommand, GitCommand, ReplyProblem, ResumeProblem};
+pub use fleet::{
+    FleetFailure, FleetRequest, FleetResponse, FleetView, TUNNEL_LINE_MAX, TUNNEL_MAGIC,
+    TunnelAnswer, TunnelFailure, TunnelRequest, parse_tunnel_line, tunnel_line,
+};
+pub use folder::{FolderEntry, FolderEntryKind, FolderFailure, FolderListing};
 pub use handshake::PROTOCOL_VERSION;
 pub use harness::{HarnessInfo, Readiness};
 pub use info::{
@@ -92,11 +107,16 @@ pub use integrations::{
     IntegrationsFailure, IntegrationsInfo, IntegrationsNotice, IntegrationsRequest,
     IntegrationsResponse, IntegrationsUpdate, IssuePatch, KeyringProblem, KeyringState,
     LinearAccountInfo, LinearAccountState, LinearComment, LinearFilter, LinearIssueDetail,
-    LinearMetadata, LinearNamed, LinearProblem, LinearScope, LinearState, LinearTeam, LinkOrigin,
-    SecretRow, SecretValue, SourceFreshness, SourceProblem, TrackerSource,
+    LinearMetadata, LinearNamed, LinearProblem, LinearRelay, LinearScope, LinearState, LinearTeam,
+    LinkOrigin, SecretRow, SecretValue, SignInExport, SignInRef, SourceFreshness, SourceProblem,
+    TrackerSource,
 };
 pub use media::{BlockReason, Media, MediaProblem, MediaRequest};
 pub use message::{ClientFrame, Outcome, RequestId, ServerFrame, Update};
+pub use moves::{
+    MoveBusy, MoveCheck, MoveFailure, MoveManifest, MovePrepared, MoveRequest, MoveResponse,
+    MoveState, PendingArrival,
+};
 pub use notice::{ForkedBecause, KeptBecause, Notice, RefreshSkip};
 pub use request::{NewWorkspace, Request, SourceRequest};
 pub use response::Response;
@@ -107,12 +127,8 @@ pub use session::{
     SessionDetail, SessionState, SessionSummary, SessionView, SlashCommandInfo, TimelinePage,
     TimelinePrompt,
 };
-pub use sync::{
-    AccountView, Busy, CollaboratorView, LeaseView, MachineApp, MachineView, OrphanedRef,
-    RemoteWorkspace, SyncFailure, SyncOverview, SyncRequest, SyncResponse, SyncStatus, SyncUpdate,
-    WorkspaceSyncView,
-};
 pub use terminals::{
     Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp, TerminalRequest,
     TerminalResponse,
 };
+pub use upload::{UploadFailure, UploadRequest, UploadStarted};

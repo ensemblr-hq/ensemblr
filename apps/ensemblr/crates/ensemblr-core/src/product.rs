@@ -16,6 +16,15 @@ pub enum Channel {
     Dev,
 }
 
+impl std::fmt::Display for Channel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Release => "release",
+            Self::Dev => "dev",
+        })
+    }
+}
+
 /// The package manager that owns updates for a packaged build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -133,6 +142,17 @@ pub struct ChannelSpec {
 }
 
 impl Channel {
+    /// The TCP port an Environment of this Channel listens on in a Fleet
+    /// unless its settings say otherwise (ADR 0192). Both are unassigned at
+    /// IANA.
+    #[must_use]
+    pub const fn fleet_port(self) -> u16 {
+        match self {
+            Self::Release => 7362,
+            Self::Dev => 7363,
+        }
+    }
+
     /// The complete identity table for this channel.
     #[must_use]
     pub const fn spec(self) -> ChannelSpec {
@@ -293,6 +313,12 @@ const fn dev_environment() -> ProductEnvironment {
 #[cfg(test)]
 mod tests {
     use super::{Channel, PackageManager, Product, UpdatePolicy};
+
+    #[test]
+    fn the_fleet_ports_are_7362_for_release_and_7363_for_dev() {
+        assert_eq!(Channel::Release.fleet_port(), 7362);
+        assert_eq!(Channel::Dev.fleet_port(), 7363);
+    }
 
     #[test]
     fn the_channel_table_has_every_independent_identity() {

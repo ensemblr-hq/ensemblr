@@ -12,15 +12,19 @@ use ensemblr_core::{
 use serde::{Deserialize, Serialize};
 
 use crate::agent::AgentFailure;
+use crate::blob::BlobFailure;
 use crate::chat_tab::AttachmentProblem;
 use crate::control::ControlFailure;
 use crate::cutover::CutoverFailure;
 use crate::dictation::DictationProblem;
+use crate::fleet::FleetFailure;
+use crate::folder::FolderFailure;
 use crate::integrations::IntegrationsFailure;
+use crate::moves::MoveFailure;
 use crate::review::ReviewFailure;
 use crate::settings::SettingsFailure;
-use crate::sync::SyncFailure;
 use crate::terminals::TerminalFailure;
+use crate::upload::UploadFailure;
 
 /// The `gh` command that failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,6 +153,12 @@ pub enum Failure {
     /// Another operation on the Workspace is under way.
     #[error("Workspace {workspace} is busy")]
     WorkspaceBusy {
+        /// The Workspace.
+        workspace: WorkspaceId,
+    },
+    /// The picker may only remove a Workspace that has no work to keep.
+    #[error("Workspace {workspace} is no longer untouched")]
+    WorkspaceTouched {
         /// The Workspace.
         workspace: WorkspaceId,
     },
@@ -408,12 +418,24 @@ pub enum Failure {
     /// A control-layer code (phase 12).
     #[error(transparent)]
     Control(ControlFailure),
-    /// An Account, sync, lease, Project or Collaborator code (phase 16).
-    #[error(transparent)]
-    Sync(SyncFailure),
     /// A keyring, Linear, Infisical, Secret row or Tracker code (phase 14).
     #[error(transparent)]
     Integrations(IntegrationsFailure),
+    /// A read of a place on the disk was refused (ADR 0193).
+    #[error(transparent)]
+    Blob(BlobFailure),
+    /// An upload request was refused (ADR 0193).
+    #[error(transparent)]
+    Upload(UploadFailure),
+    /// A Move request was refused (ADR 0194).
+    #[error(transparent)]
+    Move(MoveFailure),
+    /// A Fleet request was refused (ADR 0195).
+    #[error(transparent)]
+    Fleet(FleetFailure),
+    /// A folder couldn't be listed (ADR 0193).
+    #[error(transparent)]
+    Folder(FolderFailure),
     /// Phase 15's.
     #[serde(untagged)]
     #[error(transparent)]

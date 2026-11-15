@@ -47,6 +47,7 @@ pub(super) fn icon(pane: Pane) -> Icon {
         Pane::Git | Pane::RepoGit => lucide(icons::GIT_BRANCH),
         Pane::Appearance => Icon::new(IconName::Palette),
         Pane::Integrations => lucide(icons::PLUG),
+        Pane::Environments => Icon::new(IconName::Globe),
         Pane::Diagnostics => lucide(icons::STETHOSCOPE),
         Pane::Shortcuts => lucide(icons::KEYBOARD),
         Pane::Experimental => lucide(icons::FLASK),
@@ -74,7 +75,6 @@ pub(super) fn nav(
     let items = std::iter::once(shared::heading(words::YOU, cx))
         .chain(you)
         .chain([
-            crate::ui::sync::nav_row(app, cx),
             shared::gap(),
             shared::heading(words::REPOSITORY, cx),
             project_picker(route, project, app, cx),

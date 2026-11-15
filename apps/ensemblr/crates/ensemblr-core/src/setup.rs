@@ -180,6 +180,8 @@ pub enum SettingsPane {
     Appearance,
     /// You: Integrations (phase 14's body).
     Integrations,
+    /// You: Environments, the computers the app reaches (phase 19).
+    Environments,
     /// You: Diagnostics.
     Diagnostics,
     /// You: Shortcuts.
@@ -206,7 +208,7 @@ pub enum SettingsPane {
 
 impl SettingsPane {
     /// The You panes, in the nav's order.
-    pub const YOU: [Self; 11] = [
+    pub const YOU: [Self; 12] = [
         Self::General,
         Self::Models,
         Self::Harnesses,
@@ -214,6 +216,7 @@ impl SettingsPane {
         Self::Git,
         Self::Appearance,
         Self::Integrations,
+        Self::Environments,
         Self::Diagnostics,
         Self::Shortcuts,
         Self::Experimental,

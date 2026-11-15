@@ -93,7 +93,14 @@ fn clone_this_repository(destination: &Path) {
     .unwrap();
     git(destination, &["add", ".ensemblr/settings.toml"]);
     git(destination, &["commit", "--message", "test settings"]);
-    let branch = git(destination, &["branch", "--show-current"]);
+    let current = git(destination, &["branch", "--show-current"]);
+    // A clone of a detached checkout (`just signoff`'s worktree) has no branch.
+    let branch = if current.trim().is_empty() {
+        git(destination, &["switch", "--create", "main"]);
+        "main".to_owned()
+    } else {
+        current
+    };
     let tracking = format!("refs/remotes/origin/{}", branch.trim());
     git(destination, &["update-ref", &tracking, "HEAD"]);
 }

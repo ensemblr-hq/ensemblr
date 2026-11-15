@@ -17,7 +17,6 @@ use crate::response::Response;
 use crate::review::ReviewUpdate;
 use crate::session::{SessionChange, SessionSummary, SessionView};
 use crate::settings::SettingsUpdate;
-use crate::sync::SyncUpdate;
 
 /// Identifies a request on its connection. The client picks it and never
 /// reuses one on the same connection. A subscription is identified by the
@@ -144,9 +143,6 @@ pub enum Update {
     /// The control subscription's: a confirmation or a focus request
     /// (phase 12).
     Control(ControlUpdate),
-    /// A phase 16 subscription's value changed: sync's state or the
-    /// Workspaces' leases.
-    Sync(SyncUpdate),
     /// A phase 14 subscription's change: the accounts, a notice, or the
     /// Backlog's Tracker issues.
     Integrations(IntegrationsUpdate),

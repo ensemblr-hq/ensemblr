@@ -145,7 +145,7 @@ pub struct HunkWords {
 }
 
 /// A file to read, in the worktree or anywhere an agent cited.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FileRef {
     /// A file in the worktree.

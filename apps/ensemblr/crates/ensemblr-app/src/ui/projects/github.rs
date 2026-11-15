@@ -13,12 +13,13 @@ use std::rc::Rc;
 
 use ensemblr_client::settings::{CloneLine, GhRepo};
 use ensemblr_client::{ClientError, ProjectInfo};
+use ensemblr_core::EnvironmentId;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, PathPromptOptions, Render, ScrollHandle, ScrollStrategy,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
-    UniformListScrollHandle, Window, div, px, uniform_list,
+    IntoElement, ParentElement as _, Render, ScrollHandle, ScrollStrategy, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, UniformListScrollHandle, Window,
+    div, px, uniform_list,
 };
 use gpui_component::input::{Enter, Input, InputEvent, InputState, MoveDown, MoveUp};
 use gpui_component::notification::Notification;
@@ -64,6 +65,8 @@ enum Cloned {
 /// What the dialog keeps.
 pub(crate) struct GithubDialog {
     app: Entity<AppState>,
+    /// The Environment the repository is cloned on.
+    env: EnvironmentId,
     filter: Entity<InputState>,
     text: String,
     repositories: Loaded<Vec<GhRepo>>,
@@ -102,8 +105,10 @@ impl GithubDialog {
                 this.refilter(cx);
             }
         });
+        let env = crate::state::folders::own(&app, cx);
         let mut dialog = Self {
             app,
+            env,
             filter,
             text: String::new(),
             repositories: Loaded::Loading,
@@ -124,8 +129,7 @@ impl GithubDialog {
 
     /// Whether the daemon answers: nothing clones without it.
     fn online(&self, cx: &App) -> bool {
-        let app = self.app.read(cx);
-        self.scene_online || (app.client().is_some() && app.io().is_some())
+        self.scene_online || crate::state::folders::link(&self.app, self.env, cx).is_some()
     }
 
     /// For a scene: draws the dialog as a connected daemon would.
@@ -137,8 +141,7 @@ impl GithubDialog {
 
     /// Asks `gh` for the repositories, through the daemon.
     fn load(&mut self, cx: &mut Context<'_, Self>) {
-        let app = self.app.read(cx);
-        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+        let Some((client, io)) = crate::state::folders::link(&self.app, self.env, cx) else {
             // Nothing to ask: say so instead of loading for ever.
             self.repositories = Loaded::Failed(failures::of(&ClientError::Disconnected));
             return;
@@ -264,20 +267,18 @@ impl GithubDialog {
     }
 
     /// Asks for another Location.
-    fn choose_location(cx: &mut Context<'_, Self>) {
-        let picked = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(words::LOCATION.into()),
-        });
+    fn choose_location(&self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let picked = crate::state::folders::pick(
+            &self.app,
+            self.env,
+            crate::state::folders::Pick::folder_on(words::LOCATION),
+            window,
+            cx,
+        );
         cx.spawn(async move |this, cx| {
             let Some(path) = picked
                 .await
-                .ok()
-                .and_then(Result::ok)
-                .flatten()
-                .and_then(|paths| paths.into_iter().next())
+                .and_then(|picked| picked.paths.into_iter().next())
             else {
                 return;
             };
@@ -329,8 +330,8 @@ impl GithubDialog {
         let Some(repository) = self.repository(self.selected) else {
             return;
         };
-        let app = self.app.read(cx);
-        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+        let env = self.env;
+        let Some((client, io)) = crate::state::folders::link(&self.app, env, cx) else {
             let why = failures::of(&ClientError::Disconnected);
             crate::state::toast::error(window.window_handle(), why, cx);
             return;
@@ -361,7 +362,7 @@ impl GithubDialog {
                             .update_in(cx, |this, window, cx| this.finish(&done, window, cx))
                             .unwrap_or(false);
                         let _closed = handle.update(cx, |_, window, cx| {
-                            opened(&app, done, shown, window, cx);
+                            opened(&app, env, done, shown, window, cx);
                         });
                         return;
                     }
@@ -538,6 +539,7 @@ impl GithubDialog {
 /// becomes a toast.
 fn opened(
     app: &Entity<AppState>,
+    env: EnvironmentId,
     done: Result<ProjectInfo, ClientError>,
     shown: bool,
     window: &mut Window,
@@ -545,10 +547,13 @@ fn opened(
 ) {
     match done {
         Ok(project) => {
-            let handle = Some(window.window_handle());
-            app.update(cx, |app, cx| {
-                app.create_workspace(project.id, handle, cx).detach();
-            });
+            crate::state::folders::open_first_workspace(
+                app,
+                env,
+                project.id,
+                window.window_handle(),
+                cx,
+            );
         }
         Err(error) if !shown => {
             window.push_notification(Notification::error(failures::of(&error)), cx);
@@ -592,6 +597,7 @@ impl Render for GithubDialog {
             .w_full()
             .gap_4()
             .children(offline)
+            .children(self.environment_field(cx))
             .capture_action(cx.listener(Self::on_up))
             .capture_action(cx.listener(Self::on_down))
             .capture_action(cx.listener(Self::on_enter))
@@ -607,7 +613,7 @@ impl Render for GithubDialog {
                 location_row(
                     self.location.as_deref(),
                     self.cloning,
-                    cx.listener(|_, _, _, cx| Self::choose_location(cx)),
+                    cx.listener(|this, _, window, cx| this.choose_location(window, cx)),
                     cx,
                 ),
             ))
@@ -616,6 +622,36 @@ impl Render for GithubDialog {
 }
 
 impl GithubDialog {
+    /// The choice of Environment to clone on, when there is one.
+    fn environment_field(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
+        let this = cx.entity().downgrade();
+        super::environment_field(
+            &self.app,
+            "github-env",
+            self.env,
+            &crate::ui::folder_browser::on_pick(move |env, _, cx| {
+                let _gone = this.update(cx, |this, cx| this.switch_env(env, cx));
+            }),
+            cx,
+        )
+    }
+
+    /// Clones on `env` instead: its `gh` lists the repositories, and the
+    /// Location is a folder there.
+    fn switch_env(&mut self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
+        if crate::ui::folder_browser::move_to(&mut self.env, env, self.cloning) {
+            self.reset_listing(cx);
+        }
+    }
+
+    /// Forgets the Location and the list, and asks the new Environment's `gh`.
+    fn reset_listing(&mut self, cx: &mut Context<'_, Self>) {
+        self.location = None;
+        self.repositories = Loaded::Loading;
+        self.refilter(cx);
+        self.load(cx);
+    }
+
     /// The foot: Clone repo, or Cloning… while it runs.
     pub(super) fn foot(view: &Entity<Self>, cx: &App) -> AnyElement {
         let this = view.read(cx);

@@ -19,6 +19,7 @@ mod agent;
 mod config;
 mod cutover;
 mod daemon;
+mod fleet;
 mod integrations;
 mod project;
 mod refs;
@@ -27,7 +28,6 @@ mod review;
 mod session;
 mod settings;
 mod setup;
-mod sync;
 mod terminal;
 mod workspace;
 
@@ -114,12 +114,14 @@ enum Command {
     /// Phase 11's: mode, plan, checkpoint, link, queue.
     #[command(flatten)]
     Agent(agent::AgentCommand),
-    /// Phase 16's: sync, move-here, keep-it-there.
-    #[command(flatten)]
-    Sync(sync::SyncCommand),
     /// Phase 14's: linear, infisical, secrets, issues.
     #[command(flatten)]
     Integrations(integrations::IntegrationsCommand),
+    /// The Fleet of Machines this one reaches: list, remove, addresses.
+    Fleet {
+        #[command(subcommand)]
+        command: fleet::FleetCommand,
+    },
 }
 
 /// A listing.
@@ -140,6 +142,11 @@ pub(crate) struct Target {
 }
 
 impl Target {
+    /// Whether `--socket` named the daemon.
+    pub(crate) const fn has_socket(&self) -> bool {
+        self.socket.is_some()
+    }
+
     /// The socket to connect to.
     pub(crate) fn socket(&self) -> Result<PathBuf, CliError> {
         match &self.socket {
@@ -272,9 +279,9 @@ async fn answer(client: &Client, command: Command) -> Result<(), CliError> {
         } => session::models(client, json).await,
         Command::Settings(command) => settings::run(client, command).await,
         Command::Agent(command) => agent::run(client, command).await,
-        Command::Sync(command) => sync::run(client, command).await,
         Command::Integrations(command) => integrations::run(client, command).await,
         Command::Cutover(command) => cutover::run(client, command).await,
+        Command::Fleet { command } => fleet::run(client, command).await,
         // `run` answers these itself.
         Command::Review(_) | Command::Daemon { .. } => Ok(()),
     }
@@ -285,7 +292,8 @@ async fn daemon_command(target: &Target, command: DaemonCommand) -> Result<ExitC
     match command {
         DaemonCommand::Start => daemon::start(target).await?,
         DaemonCommand::Stop => daemon::stop(target).await?,
-        DaemonCommand::Logs { follow } => return daemon::logs(follow),
+        DaemonCommand::Logs { follow } => return daemon::logs(target, follow).await,
+        DaemonCommand::Pipe => return daemon::pipe().await,
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -335,6 +343,8 @@ pub(crate) mod tests {
             remote: None,
             path: PathBuf::from("/tmp/root/repos").join(name),
             cloned: false,
+            origin: None,
+            origin_url: None,
         }
     }
 
@@ -359,6 +369,7 @@ pub(crate) mod tests {
             activity: ensemblr_core::activity::Activity::default(),
             pr: None,
             pr_number: None,
+            moved_to: None,
         }
     }
 

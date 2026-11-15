@@ -15,13 +15,14 @@ use crate::state::app::AppState;
 use crate::strings::create_from as words;
 
 /// What an item does to its Project.
-type Act = fn(&Entity<AppState>, ProjectId, &mut Window, &mut App);
+type Act = fn(&Entity<AppState>, (ProjectId, ProjectId), &mut Window, &mut App);
 
-/// `menu` with `project`'s items.
+/// `menu` with `project`'s items; `project.1` is the clone of it that New
+/// workspace and Create from… act on.
 pub(super) fn items(
     menu: PopupMenu,
     app: &Entity<AppState>,
-    project: ProjectId,
+    project: (ProjectId, ProjectId),
     window: &Window,
     cx: &App,
 ) -> PopupMenu {
@@ -59,25 +60,50 @@ pub(super) fn items(
         .build(menu, window, cx)
 }
 
-fn new_workspace(app: &Entity<AppState>, project: ProjectId, window: &mut Window, cx: &mut App) {
+fn new_workspace(
+    app: &Entity<AppState>,
+    (_, create_in): (ProjectId, ProjectId),
+    window: &mut Window,
+    cx: &mut App,
+) {
     let handle = Some(window.window_handle());
     app.update(cx, |app, cx| {
-        app.create_workspace(project, handle, cx).detach();
+        app.create_workspace(create_in, handle, cx).detach();
     });
 }
 
-fn create_from(app: &Entity<AppState>, project: ProjectId, window: &mut Window, cx: &mut App) {
-    crate::ui::create_from::open(app, project, window, cx);
+fn create_from(
+    app: &Entity<AppState>,
+    (_, create_in): (ProjectId, ProjectId),
+    window: &mut Window,
+    cx: &mut App,
+) {
+    crate::ui::create_from::open(app, create_in, window, cx);
 }
 
-fn archive(app: &Entity<AppState>, project: ProjectId, _: &mut Window, cx: &mut App) {
+fn archive(
+    app: &Entity<AppState>,
+    (project, _): (ProjectId, ProjectId),
+    _: &mut Window,
+    cx: &mut App,
+) {
     app.update(cx, |app, cx| app.show_history(Some(project), cx));
 }
 
-fn settings(app: &Entity<AppState>, project: ProjectId, _: &mut Window, cx: &mut App) {
+fn settings(
+    app: &Entity<AppState>,
+    (project, _): (ProjectId, ProjectId),
+    _: &mut Window,
+    cx: &mut App,
+) {
     crate::command::settings::open_project_settings(app, project, cx);
 }
 
-fn delete(app: &Entity<AppState>, project: ProjectId, window: &mut Window, cx: &mut App) {
+fn delete(
+    app: &Entity<AppState>,
+    (project, _): (ProjectId, ProjectId),
+    window: &mut Window,
+    cx: &mut App,
+) {
     super::dialogs::delete_project(app.clone(), project, window, cx);
 }

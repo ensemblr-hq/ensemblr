@@ -259,10 +259,17 @@ fn run(
 
 /// Shows `project`'s header unfolded and selects its newest Workspace.
 fn reveal(project: ProjectId, app: &Entity<AppState>, layout: &Entity<Layout>, cx: &mut App) {
+    let held = app
+        .read(cx)
+        .projects(layout.read(cx).saved())
+        .into_iter()
+        .find(|held| held.holds(project));
     layout.update(cx, |layout, cx| {
         layout.update(
             |saved| {
-                saved.collapsed.remove(&project);
+                if let Some(held) = &held {
+                    saved.set_collapsed(held, false);
+                }
             },
             cx,
         );
@@ -271,7 +278,11 @@ fn reveal(project: ProjectId, app: &Entity<AppState>, layout: &Entity<Layout>, c
         .read(cx)
         .store()
         .live()
-        .filter(|workspace| workspace.project == project && workspace.lifecycle == Lifecycle::Live)
+        .filter(|workspace| {
+            held.as_ref().map_or(workspace.project == project, |held| {
+                held.holds(workspace.project)
+            }) && workspace.lifecycle == Lifecycle::Live
+        })
         .map(|workspace| workspace.id)
         .max();
     if let Some(newest) = newest {
@@ -569,7 +580,7 @@ use gpui::assets::IconName as Lucide;
 
 /// The words a command's label opens or names, and the icon each takes,
 /// tried in order: the verb first, then what it acts on.
-const COMMAND_ICONS: [(&str, Lucide); 35] = [
+const COMMAND_ICONS: [(&str, Lucide); 34] = [
     ("New", Lucide::Plus),
     ("Create", Lucide::Plus),
     ("Add", Lucide::Plus),
@@ -590,7 +601,6 @@ const COMMAND_ICONS: [(&str, Lucide); 35] = [
     ("Stop", Lucide::Square),
     ("Retry", Lucide::RefreshCw),
     ("Refresh", Lucide::RefreshCw),
-    ("Sync", Lucide::Cloud),
     ("Jump", Lucide::Bell),
     ("Next", Lucide::ArrowDown),
     ("Previous", Lucide::ArrowUp),

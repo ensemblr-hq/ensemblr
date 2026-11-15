@@ -1,0 +1,264 @@
+//! Folding the daemon's feeds into the state, one Environment at a time,
+//! and keeping the models of what has gone.
+
+use super::*;
+
+impl AppState {
+    pub(in crate::state) fn environments_changed(&mut self) {
+        self.sync_merged(None);
+        self.forget_the_gone();
+        self.changed = Some(Changed::Structure);
+    }
+
+    /// Runs the pump of each Environment.
+    pub(super) fn follow(&mut self, cx: &mut Context<'_, Self>) {
+        let slots: Vec<Slot> = self.environments.all().map(|(slot, _)| slot).collect();
+        for slot in slots {
+            self.follow_slot(slot, cx);
+        }
+    }
+
+    /// Runs the pump that follows every summary of `slot`'s Environment, in
+    /// place of one already running: dropping its task drops the channel,
+    /// and the pump stops.
+    pub(in crate::state) fn follow_slot(&mut self, slot: Slot, cx: &mut Context<'_, Self>) {
+        let (Some(io), Some(places)) = (&self.io, &self.places) else {
+            return;
+        };
+        let route = match slot {
+            Slot::Own => Route::Own(places.clone()),
+            Slot::Other(_) => match self
+                .environments
+                .slot(slot)
+                .and_then(|conn| conn.dial.clone())
+            {
+                Some(dial) => Route::Dialed(dial),
+                None => return,
+            },
+        };
+        let mut feed = io.forward(move |sender| follow_summaries(sender, route));
+        let task = cx.spawn(async move |this, cx| {
+            while let Some(feed) = feed.recv().await {
+                if this
+                    .update(cx, |app, cx| app.receive_from(slot, feed, cx))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        });
+        if let Some(conn) = self.environments.slot_mut(slot) {
+            conn.pump = Some(task);
+        }
+    }
+
+    /// Applies one feed of another Environment: its Store is kept current
+    /// and merged into the one the views read.
+    pub(super) fn receive_from(&mut self, slot: Slot, feed: Feed, cx: &mut Context<'_, Self>) {
+        if slot == Slot::Own {
+            self.receive(feed, cx);
+            return;
+        }
+        let connected = matches!(&feed, Feed::Connected { .. });
+        let changed = self.fold_slot(slot, feed);
+        if changed != Changed::Nothing || self.changed.is_none() {
+            self.changed = Some(changed);
+        }
+        if connected {
+            self.finish_pending_moves(cx);
+            self.compare_on_connect(slot, cx);
+        }
+        cx.notify();
+    }
+
+    /// Applies one feed: the one entry point every change goes through.
+    pub(crate) fn receive(&mut self, feed: Feed, cx: &mut Context<'_, Self>) {
+        let connected = matches!(&feed, Feed::Connected { .. });
+        let before = self.selected();
+        let arrival = self.arrival(&feed);
+        let changed = self.fold(feed);
+        if let Some(status) = &self.environments.own.status {
+            crate::state::blobs::Blobs::place(cx, &status.places);
+        }
+        // Archived while shown: stop following the detail it no longer has.
+        if let Some(left) = before.filter(|_| self.selected.is_none()) {
+            self.close(left, cx);
+        }
+        if connected {
+            self.follow_integrations(cx);
+            self.finish_pending_moves(cx);
+            self.refresh_fleet(cx);
+        }
+        if let Some(selected) = self.selected()
+            && self.environments.own.connection == Connection::Ready
+        {
+            // A new client after a failure: the detail follows it too.
+            self.open_if_shown(selected, cx);
+        }
+        if changed != Changed::Nothing || self.changed.is_none() {
+            self.changed = Some(changed);
+        }
+        if let Some(arrival) = arrival {
+            self.arrived(arrival, cx);
+        }
+        crate::state::trackers::follow(self, cx);
+        cx.notify();
+    }
+
+    /// The feed folded in, without a GPUI context: fixtures use it.
+    pub(crate) fn fold(&mut self, feed: Feed) -> Changed {
+        self.fold_slot(Slot::Own, feed)
+    }
+
+    /// `feed` folded into `slot`'s connection.
+    pub(super) fn fold_slot(&mut self, slot: Slot, feed: Feed) -> Changed {
+        if let Feed::Status(status) = feed {
+            self.environments.identify(slot, status);
+            return Changed::Nothing;
+        }
+        let Some(conn) = self.environments.slot_mut(slot) else {
+            return Changed::Nothing;
+        };
+        // An Environment that is another's folds nothing.
+        let duplicate = conn.duplicate_of.is_some();
+        let mut incremental = None;
+        let changed = match feed {
+            Feed::Status(_) => Changed::Nothing,
+            Feed::Connected { .. } | Feed::Event(_) if duplicate => Changed::Nothing,
+            Feed::Connected { client, everything } => {
+                conn.client = Some(client);
+                conn.connection = Connection::Ready;
+                conn.older = None;
+                conn.failure = None;
+                conn.store.reset(everything)
+            }
+            Feed::Event(event) => {
+                match &event {
+                    WorkspacesEvent::Disconnected => conn.connection = Connection::Connecting,
+                    WorkspacesEvent::Resubscribed { .. } => conn.connection = Connection::Ready,
+                    // These fold in place, so the merged Store can too.
+                    _ => incremental = Some(event.clone()),
+                }
+                conn.store.apply(event)
+            }
+            Feed::Failed(error) => {
+                conn.down = DaemonDown::of(&error);
+                // A few KB, read once per failed start, which backs off
+                // to one every 30 s.
+                conn.down_log = conn.down.log().map_or_else(
+                    || crate::model::environment_picker::dial_details(&error),
+                    crate::model::daemon_down::log_tail,
+                );
+                conn.older = error.older();
+                conn.failure = Some(Failure::of(
+                    conn.name
+                        .as_deref()
+                        .unwrap_or(crate::strings::environments::THIS_MACHINE),
+                    &error,
+                ));
+                conn.connection = if matches!(error, ClientError::Incompatible { .. }) {
+                    Connection::Incompatible
+                } else {
+                    Connection::Unreachable
+                };
+                Changed::Nothing
+            }
+        };
+        self.sync_merged(incremental);
+        self.forget_the_gone();
+        // A draft tab's Session may land here before its answer does.
+        self.chat
+            .adopt(self.merged.as_ref().unwrap_or(&self.environments.own.store));
+        changed
+    }
+
+    /// Keeps `merged` equal to the Ready Environments' Stores together:
+    /// `event`, when it folded in place, goes in as it is; anything else
+    /// (an Environment arriving, leaving, or starting over) rebuilds it.
+    pub(super) fn sync_merged(&mut self, event: Option<WorkspacesEvent>) {
+        let event = event.map(|event| {
+            let id = match &event {
+                WorkspacesEvent::WorkspaceChanged(summary) => summary.id,
+                WorkspacesEvent::WorkspaceRemoved(id) => *id,
+                _ => return event,
+            };
+            self.environments
+                .stores()
+                .filter_map(|(_, store)| store.workspace(id))
+                .max_by_key(|summary| summary.lifecycle == ensemblr_core::Lifecycle::Live)
+                .cloned()
+                .map_or(
+                    WorkspacesEvent::WorkspaceRemoved(id),
+                    WorkspacesEvent::WorkspaceChanged,
+                )
+        });
+        let ready: Vec<ensemblr_core::EnvironmentId> =
+            self.environments.stores().map(|(env, _)| env).collect();
+        if ready.is_empty() || ready == [self.environments.own_key()] {
+            self.merged = None;
+            self.merged_from.clear();
+            return;
+        }
+        if let (Some(merged), Some(event), true) =
+            (self.merged.as_mut(), event, ready == self.merged_from)
+        {
+            merged.apply(event);
+            return;
+        }
+        let revision = self
+            .merged
+            .as_ref()
+            .map_or(0, Store::revision)
+            .max(self.environments.own.store.revision());
+        self.merged = Some(Store::merged(
+            self.environments.stores().map(|(_, store)| store),
+            revision + 1,
+        ));
+        self.merged_from = ready;
+    }
+
+    /// Follows `workspace`'s detail again if it is on screen and its
+    /// follow ended with the old client.
+    pub(super) fn open_if_shown(&self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
+        let following = self
+            .models
+            .get(&self.key(workspace))
+            .is_some_and(|model| model.read(cx).is_following());
+        if self.view == View::Workspace && !following {
+            self.open(workspace, cx);
+        }
+    }
+
+    /// Drops the selection, the Board's and the cache of Workspaces that
+    /// are no longer there; an archived one leaves the selection too.
+    pub(super) fn forget_the_gone(&mut self) {
+        let environments = &self.environments;
+        let gone = |key: &WsKey| {
+            environments
+                .get(key.env)
+                .is_none_or(|conn| conn.store.workspace(key.id).is_none())
+        };
+        let live = |key: &WsKey| {
+            environments
+                .get(key.env)
+                .is_some_and(|conn| conn.store.live().any(|workspace| workspace.id == key.id))
+        };
+        if self.selected.as_ref().is_some_and(|key| !live(key)) {
+            self.selected = None;
+            self.selected_model = None;
+        }
+        if self.cursor.as_ref().is_some_and(gone) {
+            self.cursor = None;
+        }
+        let dropped: Vec<WsKey> = self
+            .models
+            .keys()
+            .copied()
+            .filter(|key| gone(key))
+            .collect();
+        for id in dropped {
+            self.models.remove(&id);
+            self.recent.forget(id);
+        }
+    }
+}

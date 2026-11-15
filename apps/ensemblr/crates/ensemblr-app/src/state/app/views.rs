@@ -25,7 +25,7 @@ impl AppState {
             cx.notify();
             return;
         }
-        if let Some(selected) = self.selected {
+        if let Some(selected) = self.selected() {
             if view == View::Workspace {
                 self.open(selected, cx);
             } else {
@@ -41,6 +41,7 @@ impl AppState {
     /// Shows History, of `project`'s archived Workspaces or, with `None`,
     /// of every Project's.
     pub(crate) fn show_history(&mut self, project: Option<ProjectId>, cx: &mut Context<'_, Self>) {
+        let project = project.map(|id| self.project_key(id));
         if self.history_project != project {
             self.history_project = project;
             cx.notify();
@@ -49,8 +50,8 @@ impl AppState {
     }
 
     /// The Project History is narrowed to, if any.
-    pub(crate) const fn history_project(&self) -> Option<ProjectId> {
-        self.history_project
+    pub(crate) fn history_project(&self) -> Option<ProjectId> {
+        self.history_project.map(|key| key.id)
     }
 
     /// Leaves an overlay for the view under it.

@@ -104,6 +104,7 @@ fn discover_with(
                     name: app.name.to_owned(),
                     kind: app.kind,
                     icon: icon.clone(),
+                    ssh: super::remote::editor(app.id).is_some(),
                 },
                 entry: DesktopEntry {
                     name: app.name.to_owned(),
@@ -223,6 +224,26 @@ pub(super) fn argv(found: &Found, folder: &Path) -> Vec<String> {
         found.file.to_string_lossy().into_owned(),
         folder.to_string_lossy().into_owned(),
     ]
+}
+
+/// The argv that opens `remote`, a folder on another Machine, in `found`
+/// through the editor's SSH mode: the bundle's own command line tool for the
+/// VS Code family, and `open zed://ssh/…` for Zed.
+pub(super) fn remote_argv(
+    found: &Found,
+    remote: &ensemblr_protocol::settings::RemoteFolder,
+) -> Result<Vec<String>, super::remote::Refused> {
+    let editor =
+        super::remote::editor(&found.target.id).ok_or(super::remote::Refused::Malformed)?;
+    let address = super::remote::address(editor, remote, true)?;
+    match super::remote::bundle_cli(editor) {
+        Some(cli) => {
+            let mut argv = vec![found.file.join(cli).to_string_lossy().into_owned()];
+            argv.extend(super::remote::words(editor, address));
+            Ok(argv)
+        }
+        None => Ok(vec![OPEN.to_owned(), address]),
+    }
 }
 
 /// Curated apps are native app bundles, so none needs an outer terminal.
@@ -420,6 +441,48 @@ mod tests {
                 "/System/Library/CoreServices/Finder.app",
                 "/tmp/a folder",
             ]
+        );
+    }
+
+    #[test]
+    fn remote_folders_open_through_the_bundles_cli_or_zeds_scheme() {
+        use ensemblr_protocol::settings::{OpenTarget, RemoteFolder};
+
+        use super::{Found, remote_argv};
+
+        let found = |id: &str, bundle: &str| Found {
+            target: OpenTarget {
+                id: id.to_owned(),
+                name: String::new(),
+                kind: TargetKind::Editor,
+                icon: None,
+                ssh: true,
+            },
+            entry: ensemblr_core::desktop_entry::DesktopEntry::default(),
+            file: PathBuf::from(bundle),
+        };
+        let remote = RemoteFolder {
+            host: "box".to_owned(),
+            user: None,
+            port: None,
+            path: "/srv/app".to_owned(),
+        };
+
+        assert_eq!(
+            remote_argv(
+                &found("com.microsoft.VSCode", "/Applications/Code.app"),
+                &remote
+            )
+            .unwrap(),
+            [
+                "/Applications/Code.app/Contents/Resources/app/bin/code",
+                "--folder-uri",
+                "vscode-remote://ssh-remote+box/srv/app"
+            ]
+        );
+        assert_eq!(
+            remote_argv(&found("dev.zed.Zed", "/Applications/Zed.app"), &remote).unwrap(),
+            [OPEN, "zed://ssh/box/srv/app"]
         );
     }
 }

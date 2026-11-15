@@ -26,7 +26,6 @@ impl AppState {
 
     /// The selected Workspace's model, whose detail holds its dock.
     pub(crate) fn selected_model(&self) -> Option<&Entity<WorkspaceModel>> {
-        self.selected
-            .and_then(|workspace| self.models.get(&workspace))
+        self.selected.and_then(|key| self.models.get(&key))
     }
 }

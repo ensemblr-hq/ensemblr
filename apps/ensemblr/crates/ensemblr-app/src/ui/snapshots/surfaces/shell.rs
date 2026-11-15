@@ -63,8 +63,10 @@ pub(super) fn scenes() -> Vec<Surface> {
         surface("surface-sidebar-archive", crowded, |d| {
             dialog(d, |d| {
                 open_row_menu(d);
-                // … | Move to ▸, Repository ▸ | Archive….
-                d.click_item("open-menu", 8, 3);
+                // Archive… is the last item, below Move to… (which the
+                // menu's eleven rows push a pixel or so off `click_item`'s
+                // pitch).
+                d.click_last_item("open-menu");
             });
         }),
         surface("surface-sidebar-delete-repository", crowded, |d| {

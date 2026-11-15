@@ -3,7 +3,9 @@
 //! words. The daemon's own `Display` is for logs only. [`refused`] sorts
 //! the codes by what they are about, and each group words its own.
 
-use ensemblr_client::{ClientError, CutoverFailure, Failure};
+use ensemblr_client::{
+    BlobFailure, ClientError, CutoverFailure, Failure, FolderFailure, UploadFailure,
+};
 use ensemblr_core::NameProblem;
 use ensemblr_core::branch::Holder;
 
@@ -22,6 +24,9 @@ pub(crate) fn of(error: &ClientError) -> String {
         | ClientError::Protocol(_)
         | ClientError::Unexpected => {
             "Ensemblr lost its daemon. It's reconnecting; try again in a moment.".to_owned()
+        }
+        ClientError::Unroutable(_) => {
+            "Ensemblr couldn't reach that computer. Its entry in the sidebar says why.".to_owned()
         }
         ClientError::Incompatible { .. } => "The daemon running is another version. Quit \
                                              Ensemblr and stop the daemon so the matching one \
@@ -63,6 +68,7 @@ fn refused(failure: &Failure) -> String {
         | Failure::UnknownProject { .. }
         | Failure::UnknownWorkspace { .. }
         | Failure::WorkspaceBusy { .. }
+        | Failure::WorkspaceTouched { .. }
         | Failure::NoLiveWorkspace
         | Failure::AlreadyArchived
         | Failure::NotArchived
@@ -109,9 +115,51 @@ fn refused(failure: &Failure) -> String {
         Failure::Attachment { problem } => super::chat::attachment(problem),
         Failure::Agent(failure) => super::agent::failure(failure),
         Failure::Control(failure) => super::control::failure(failure),
-        Failure::Sync(failure) => super::sync::failure(failure),
         Failure::Integrations(failure) => super::integrations::failure(failure),
         Failure::Cutover(failure) => cutover(failure).to_owned(),
+        Failure::Blob(failure) => blob(*failure).to_owned(),
+        Failure::Upload(failure) => upload(*failure),
+        Failure::Folder(failure) => folder(*failure).to_owned(),
+        // The code's own English until part C4 words each one.
+        Failure::Move(failure) => failure.to_string(),
+        // The code's own English until part D6 words each one.
+        Failure::Fleet(failure) => failure.to_string(),
+    }
+}
+
+/// Why a read of a file on another Environment was refused (phase 19).
+const fn blob(failure: BlobFailure) -> &'static str {
+    match failure {
+        BlobFailure::NotFound => "That file isn't there any more.",
+        BlobFailure::OutsideReach => "Ensemblr can't open that file.",
+        BlobFailure::Changed => "That file changed while it was being read. Try again.",
+        BlobFailure::TooLarge => "That file is too large to open here.",
+    }
+}
+
+/// Why an upload to another Environment was refused (phase 19).
+fn upload(failure: UploadFailure) -> String {
+    match failure {
+        UploadFailure::TooLarge { max } => {
+            format!(
+                "That file is larger than the {} MB an attachment can hold.",
+                max / (1024 * 1024)
+            )
+        }
+        UploadFailure::Unknown => "That upload is gone. Attach the file again.".to_owned(),
+        UploadFailure::OutOfOrder { .. } | UploadFailure::HashMismatch => {
+            "The file didn't arrive intact. Try attaching it again.".to_owned()
+        }
+        UploadFailure::Disk => "The other computer couldn't save the file.".to_owned(),
+    }
+}
+
+/// Why a folder on another Environment couldn't be listed (phase 19).
+const fn folder(failure: FolderFailure) -> &'static str {
+    match failure {
+        FolderFailure::NotFound => "That folder isn't there.",
+        FolderFailure::NotAFolder => "That isn't a folder.",
+        FolderFailure::Denied => "Ensemblr can't read that folder.",
     }
 }
 
@@ -151,6 +199,7 @@ fn request(failure: &Failure) -> String {
         Failure::Internal => "Something went wrong in the daemon. Its log says what.".to_owned(),
         Failure::UnknownProject { .. } => "That Project is no longer there.".to_owned(),
         Failure::UnknownWorkspace { .. } => "That Workspace is no longer there.".to_owned(),
+        Failure::WorkspaceTouched { .. } => super::picker::TOUCHED.to_owned(),
         Failure::WorkspaceBusy { .. } => {
             "That Workspace is busy with something else. Try again when it's done.".to_owned()
         }

@@ -69,9 +69,9 @@ fn every_id() -> Vec<CommandId> {
     // Phase 8's table has no `ALL`; `command::chat`'s own test counts it.
     ids.extend(super::chat::COMMANDS.iter().map(|command| command.id));
     ids.extend(AgentCommand::ALL.map(CommandId::Agent));
-    ids.extend(super::sync::SyncCommand::ALL.map(CommandId::Sync));
     ids.extend(super::integrations::IntegrationsCommand::ALL.map(CommandId::Integrations));
     ids.extend(super::cutover::CutoverCommand::ALL.map(CommandId::Cutover));
+    ids.extend(super::environments::EnvironmentCommand::ALL.map(CommandId::Environment));
     ids.iter().copied().for_each(exhaustive);
     ids
 }
@@ -136,9 +136,9 @@ const fn exhaustive(id: CommandId) {
         | CommandId::Settings(_)
         | CommandId::ChatTab(_)
         | CommandId::Agent(_)
-        | CommandId::Sync(_)
         | CommandId::Integrations(_)
-        | CommandId::Cutover(_) => {}
+        | CommandId::Cutover(_)
+        | CommandId::Environment(_) => {}
     }
 }
 
@@ -157,8 +157,8 @@ pub(crate) fn contexts() -> Vec<(&'static str, Ctx)> {
         review: super::review::Facts::default(),
         chat: crate::model::chat::ChatCtx::default(),
         agent: crate::model::agent::AgentCtx::default(),
-        sync: crate::model::sync::SyncCtx::default(),
         integrations: crate::model::integrations::IntegrationsCtx::default(),
+        environments: super::environments::EnvironmentFacts::default(),
         busy: BTreeMap::new(),
     };
     vec![
@@ -314,12 +314,11 @@ fn every_command_is_live_somewhere_or_says_why() {
                         | AgentCommand::HandOffPlan
                         | AgentCommand::OpenPlan
                 )
-                // An Account or another Machine's lease, which
-                // `command::sync`'s own test sets up.
-                | CommandId::Sync(_)
                 // A client id, a linked issue or a selected Tracker issue,
                 // which `command::integrations`' own test sets up.
                 | CommandId::Integrations(_)
+                // Disabled until B5, B7 and B8 land their handlers.
+                | CommandId::Environment(_)
         );
         assert!(live || later, "{:?} is never live", command.id);
     }

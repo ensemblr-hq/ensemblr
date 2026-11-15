@@ -2,7 +2,7 @@
 
 A desktop app for macOS and Linux that runs coding agents in isolated git worktrees, many at once, and lets the user review and ship their work. It is Concierge's sibling app and shares its core crates (ADR 0102).
 
-Shared terms are defined in the root `GLOSSARY.md` and mean the same here: Machine, Account, Sync server, Harness, Collaborator. Where a word means something else in Concierge, the entry says so. Use these terms exactly in prose and identifiers.
+Harness is defined in the root `GLOSSARY.md` and means the same here. Account, Sync server and Collaborator are Concierge's alone: Ensemblr has none of them (ADR 0189). Where a word means something else in Concierge, the entry says so. Use these terms exactly in prose and identifiers.
 
 ## Language
 
@@ -16,16 +16,28 @@ _Avoid_: Edition, Distribution
 One independently installable Ensemblr identity: Release, Canary or Dev. Each has its own app id, paths, variables, service and keyring name.
 _Avoid_: Environment, Update track
 
+**Machine**:
+One of the user's computers. It runs an Environment, the app, or both: a laptop both, a headless server only an Environment, a phone only the app. It is the computer the root glossary calls a Machine; what that entry says about Accounts is Concierge's.
+_Avoid_: Device, Node, Peer, Host
+
+**Environment**:
+One Ensemblr daemon and the Projects and Workspaces it holds. A Machine hosts one for each Channel installed on it, and none when it runs only the app.
+_Avoid_: Server, Host, Node, Instance
+
+**Fleet**:
+One user's paired Machines. A Machine joins once, through any Machine already in the Fleet, and its app then reaches every Environment there.
+_Avoid_: Group, Mesh, Cluster, Account
+
 **Cutover plan**:
 The canonical dry-run facts for moving Ensemblr 0.2 projects, workspaces and Sessions into Release, together with their SHA-256 fingerprint. Apply rescans and proceeds only when the fingerprint is unchanged.
 _Avoid_: Migration script, Import batch
 
 **Project**:
-A codebase Ensemblr tracks, with one clone per Machine, which Workspaces are cut from. Concierge's Project is a different thing, a group of Tasks; the two never meet in one crate.
+A codebase Ensemblr tracks, which Workspaces are cut from. Each Environment that works on it keeps its own clone, and the app shows clones with the same git remote as one Project. Concierge's Project is a different thing, a group of Tasks; the two never meet in one crate.
 _Avoid_: Repo entry, App folder
 
 **Workspace**:
-One stream of work on a Project: a git worktree with its own branch, sessions, terminals and review path.
+One stream of work on a Project: a git worktree with its own branch, sessions, terminals and review path. It lives on one Environment.
 _Avoid_: Tab, Chat, Copy, Checkout
 
 **Base branch**:
@@ -40,28 +52,13 @@ _Avoid_: Feature branch, Workspace branch
 The view of every Workspace in five columns: Backlog, In progress, In review, Done and Canceled. Backlog also shows tracker issues that no Workspace exists for yet. Nothing on the Board is written back to the tracker.
 _Avoid_: Kanban, Dashboard
 
-**Workspace lease**:
-The right to change a Workspace, held by one Machine at a time and granted by the Sync server (ADR 0113).
-_Avoid_: Lock, Turn lease
+**Move**:
+Sending a Workspace to another Environment because the user asked: its Workspace bundle and its Sessions. The Workspace then lives there, and the copy left behind is archived.
+_Avoid_: Hand-over, Move here, Transfer, Sync, Migrate
 
 **Workspace bundle**:
-The git bundle that carries a Workspace's unpushed commits, uncommitted and untracked files, and checkpoint refs when its lease moves to another Machine. It moves in Bundle parts.
-_Avoid_: Snapshot, Archive
-
-**Bundle part**:
-One upload of a Workspace bundle. Part 0 holds everything origin doesn't have; each later part holds only what changed since the one before.
-_Avoid_: Snapshot, Backup
-
-**Orphaned ref**:
-A private ref under `refs/ensemblr/orphaned/` that keeps what a Machine changed in a Workspace after its lease went elsewhere. Nothing overwrites it, and every Machine keeps a copy.
-_Avoid_: Snapshot ref, Backup
-
-**Hand-over**:
-The holder giving up a Workspace lease because another Machine asked for it, once nothing runs there.
-
-**Move here**:
-The action that asks the holder for a Hand-over.
-_Avoid_: Steal, Take over
+The git bundle that carries a Workspace's unpushed commits, uncommitted and untracked files, and checkpoint refs in a Move.
+_Avoid_: Snapshot, Archive, Bundle part
 
 ### Agents
 
@@ -191,15 +188,15 @@ An issue in Linear or GitHub that the Board's Backlog shows until a Workspace is
 _Avoid_: Ticket, Task, Backlog item
 
 **Linked issue**:
-The Tracker issue a Workspace was created from. It names the issue's Linear organization or GitHub repository, never a Machine's account.
+The Tracker issue a Workspace was created from. It names the issue's Linear organization or GitHub repository, never an Environment's account.
 _Avoid_: Source issue, Attached issue
 
 **Linear account**:
-One Linear organization connected on one Machine. Each Machine connects its own, and they never sync. It isn't an Account.
+One Linear organization connected on one Environment. Each Environment has its own, connected there or copied to it when the user asks (ADR 0191). It isn't Concierge's Account.
 _Avoid_: Linear workspace, Linear connection
 
 **Infisical account**:
-A Machine Identity, Infisical's name for a client id and secret, added on one Machine to read projects' secrets. It never syncs, and it isn't an Account.
+A Machine Identity, Infisical's name for a client id and secret, added on one Environment to read projects' secrets. It reaches another Environment only as a copy the user asks for (ADR 0191), and it isn't Concierge's Account.
 _Avoid_: Infisical login, Service token
 
 **Secrets link**:

@@ -79,6 +79,15 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
     let ensemblr_roots = crate::ensemblr::read_only_roots(shared, link.as_ref()).await;
     let ensemblr_root = ensemblr_roots.first().cloned();
     let linked = crate::ensemblr::scope(task, project.as_ref(), plan.ensemblr)?;
+    // The local refusals that don't depend on what Ensemblr reads come
+    // before its token is minted, so a refused launch mints none.
+    let own_read_only = read_only_here(task, project.as_ref(), &folders)?;
+    let level = task.access().level();
+    runs_sandboxed(
+        level,
+        &own_read_only,
+        shared.sandboxing.sandbox.as_ref().err(),
+    )?;
     let attaching = crate::ensemblr::Attaching {
         link,
         scope: &linked,
@@ -106,11 +115,10 @@ pub(crate) async fn launch(shared: &Arc<Shared>, task: &Task) -> Result<Launch, 
         .extend(crate::ensemblr::directories(&reads));
     let settings = fitted(settings, task, &shared.offered_by(task.harness()).models());
     check_folders(&settings).await?;
-    let read_only = read_only_here(task, project.as_ref(), &folders)?
+    let read_only = own_read_only
         .into_iter()
         .chain(mandatory_read_only.iter().cloned())
         .collect::<Vec<_>>();
-    let level = task.access().level();
     let sandboxed = runs_sandboxed(level, &read_only, shared.sandboxing.sandbox.as_ref().err())?;
     // Only Codex reads it, and only a Codex Task's plan has any (ADR 0096).
     let mut settings = SpawnSettings {

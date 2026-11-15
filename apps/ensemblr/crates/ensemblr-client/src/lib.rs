@@ -26,10 +26,6 @@
 //! status, and the control subscription, which [`Client::subscribe_control`]
 //! follows as a [`ControlFeed`].
 //!
-//! Phase 16's requests are in `sync`: the Account, Move here, Projects on
-//! this Machine, Collaborators, and the overview, which
-//! [`Client::subscribe_sync`] follows as a [`SyncFeed`].
-//!
 //! Phase 15's requests and their wire types are in [`settings`]: the
 //! config, the root, the setup checks, the palette, Open in and new
 //! Projects.
@@ -43,34 +39,42 @@
 //! starts over with `Resubscribed`. One whose reader falls 1024 updates
 //! behind is dropped and opened again the same way.
 
+pub mod across;
 mod agent;
+mod blob;
 mod chat_tab;
 mod client;
 mod connection;
 mod control;
 mod cutover;
+mod dial;
 mod dictation;
 mod error;
+pub mod fleet;
+mod folder;
 pub mod integrations;
 mod media;
+pub mod move_workspace;
+mod moves;
 mod review;
 mod session;
 pub mod settings;
 mod start;
 mod subscription;
-mod sync;
 mod terminals;
+mod upload;
 
 pub use agent::{Linked, QueueFeed, Restored};
 pub use chat_tab::FileMatches;
 pub use client::{Archived, Changed, Client};
 pub use control::{ControlEvent, ControlFeed};
-pub use ensemblr_protocol::SavedSummary;
-pub use ensemblr_protocol::start::StartRefusal;
-pub use ensemblr_protocol::{
-    AccountView, Busy, CollaboratorView, LeaseView, MachineApp, MachineView, OrphanedRef,
-    RemoteWorkspace, SyncFailure, SyncOverview, SyncStatus, WorkspaceSyncView,
+pub use dial::{
+    Askpass, Dial, DialError, Dialing, FallbackDial, FleetDial, PipeFailure, Reader, SocketDial,
+    SshDial, SshTarget, TunnelFailure, Writer,
 };
+pub use ensemblr_protocol::SavedSummary;
+pub use ensemblr_protocol::pipe::{self, Banner};
+pub use ensemblr_protocol::start::StartRefusal;
 pub use ensemblr_protocol::{
     AgentFailure, CheckpointInfo, CheckpointPreview, JobState, JobView, PlanAnswer,
 };
@@ -84,6 +88,10 @@ pub use ensemblr_protocol::{
     ResumeProblem, SEARCH_MAX, SessionChange, SessionDetail, SessionState, SessionSummary,
     SessionView, SetupState, SlashCommandInfo, SourceRequest, TimelinePage, TimelinePrompt,
     WatchProblem, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, places,
+};
+pub use ensemblr_protocol::{
+    BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobStat, FolderEntry,
+    FolderEntryKind, FolderFailure, FolderListing, UploadFailure, UploadStarted,
 };
 pub use ensemblr_protocol::{BlockReason, Media, MediaProblem};
 pub use ensemblr_protocol::{
@@ -103,7 +111,14 @@ pub use ensemblr_protocol::{
 };
 pub use ensemblr_protocol::{DictationProblem, DictationStatus, SpeechModel};
 pub use ensemblr_protocol::{Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp};
-pub use error::ClientError;
+pub use ensemblr_protocol::{
+    FleetFailure, FleetList, FleetMember, FleetView, HostnameProblem, Listen, ListenSetting,
+    MachineKey, Removal,
+};
+pub use ensemblr_protocol::{
+    MoveBusy, MoveCheck, MoveFailure, MoveManifest, MovePrepared, MoveState, PendingArrival,
+};
+pub use error::{ClientError, Older};
 pub use review::{
     ActionSent, ChangesFeed, ChecksFeed, Discarded, Documents, Feed, FeedEvent, FilesFeed,
     Resolved, ReviewFeed,
@@ -113,5 +128,4 @@ pub use subscription::{
     SessionEvent, SessionSubscription, WorkspaceEvent, WorkspaceSubscription, WorkspacesEvent,
     WorkspacesSubscription,
 };
-pub use sync::{SignedIn, SyncFeed};
 pub use terminals::{TerminalEvent, TerminalSubscription};

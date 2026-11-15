@@ -26,6 +26,7 @@ use spec::SettingId;
 
 mod agents;
 pub mod control;
+pub mod copy;
 pub mod linear;
 mod managed;
 pub mod patch;

@@ -17,6 +17,7 @@
     reason = "step 0: Builder B and phase 12 call these; the last to merge deletes this"
 )]
 
+mod blobs;
 mod conflicts;
 mod discard;
 mod engine;
@@ -25,6 +26,8 @@ mod lists;
 mod lru;
 mod requests;
 mod sources;
+
+pub(crate) use blobs::{file_path, git_blob};
 
 use std::collections::HashMap;
 use std::path::Path;

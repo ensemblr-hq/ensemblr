@@ -68,6 +68,8 @@ struct Face {
     project: SharedString,
     branch: SharedString,
     stats: Option<gpui::Div>,
+    /// The Machine it runs on, while the app has more than one Environment.
+    environment: Option<String>,
 }
 
 fn face(app: &Entity<AppState>, id: WorkspaceId, cx: &App) -> Option<Face> {
@@ -81,8 +83,9 @@ fn face(app: &Entity<AppState>, id: WorkspaceId, cx: &App) -> Option<Face> {
         mark: crate::ui::status_mark::of_workspace(summary),
         busy: standing.busy(),
         unread: summary.activity.unread,
-        second: crate::ui::status_mark::work_line(standing, cx)
-            .unwrap_or_else(|| crate::ui::sync::status_line(state, summary, cx)),
+        second: crate::ui::move_to::progress::card_line(app, id, cx)
+            .or_else(|| crate::ui::status_mark::work_line(standing, cx))
+            .unwrap_or_else(|| crate::ui::sidebar::rows::status_line(summary, cx)),
         branch: summary.branch.as_str().to_owned().into(),
         project: store
             .project(summary.project)
@@ -90,6 +93,7 @@ fn face(app: &Entity<AppState>, id: WorkspaceId, cx: &App) -> Option<Face> {
             .unwrap_or_default()
             .into(),
         stats: crate::ui::review::parts::change_stats(summary.changes.as_ref(), cx),
+        environment: crate::ui::sidebar::environments::mark_text(state, id),
     })
 }
 
@@ -155,6 +159,17 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
         )
         // One line of status: the name leads, and the card stays compact.
         .child(face.second.pl(px(NAME_INDENT)))
+        // The Machine it runs on, on a line of its own so the Project's
+        // name keeps its room.
+        .children(face.environment.as_ref().map(|name| {
+            h_flex().pl(px(NAME_INDENT)).child(
+                crate::ui::sidebar::environments::chip(
+                    SharedString::from(format!("card-environment-{}", face.id)).into(),
+                    name,
+                    cx,
+                ),
+            )
+        }))
         // The Project and the stats share one line at every width: the
         // stats keep their own column on the right, the Project truncates.
         .child(

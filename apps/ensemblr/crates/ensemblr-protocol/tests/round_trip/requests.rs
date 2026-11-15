@@ -22,6 +22,7 @@ tag_fn! {
         Request::RestoreWorkspace { .. } => "restore_workspace",
         Request::ContinueWorkspace { .. } => "continue_workspace",
         Request::DeleteWorkspace { .. } => "delete_workspace",
+        Request::DeleteUntouchedWorkspace { .. } => "delete_untouched_workspace",
         Request::WriteScripts { .. } => "write_scripts",
         Request::WriteInfisical { .. } => "write_infisical",
         Request::SetPersonalSetting { .. } => "set_personal_setting",
@@ -61,13 +62,21 @@ tag_fn! {
         // Phase 11's, round-tripped in `tests/agent.rs`.
         Request::Agent(_) => "agent",
         Request::Control(_) => "control",
-        Request::Sync(_) => "sync",
         Request::Integrations(_) => "integrations",
         // Round-tripped in `src/media.rs`.
         Request::Media(_) => "media",
         // Round-tripped in `src/dictation.rs`.
         Request::Dictation(_) => "dictation",
         Request::SetBase { .. } => "set_base",
+        // Round-tripped in `tests/environments.rs`.
+        Request::Blob(_) => "blob",
+        Request::Upload(_) => "upload",
+        // Round-tripped in `tests/moves.rs`.
+        Request::Move(_) => "move",
+        // Round-tripped in `tests/fleet.rs`.
+        Request::Fleet(_) => "fleet",
+        Request::ListFolder { .. } => "list_folder",
+        Request::LogTail { .. } => "log_tail",
     }
 }
 #[test]
@@ -342,4 +351,15 @@ fn strip_id(value: &mut serde_json::Value) -> bool {
         }
         _ => false,
     }
+}
+
+#[test]
+fn an_untouched_delete_round_trips_separately_from_an_unconditional_delete() {
+    round_trip(
+        &Request::DeleteUntouchedWorkspace {
+            workspace: workspace(),
+        },
+        "type",
+        "delete_untouched_workspace",
+    );
 }

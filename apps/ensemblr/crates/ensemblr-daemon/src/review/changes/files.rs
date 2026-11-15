@@ -31,26 +31,8 @@ pub(super) fn read(
     caches: &Caches,
     file: &FileRef,
 ) -> Result<TextAnswer, Fault> {
-    let root = worktree(repo)?;
-    let (wanted, unreadable) = match file {
-        FileRef::Workspace { path } => (
-            root.join(path.as_str()),
-            Fault::from(ReviewFailure::NotAFile { path: path.clone() }),
-        ),
-        FileRef::External { path } => (
-            anchored(
-                path,
-                &root,
-                std::env::var_os("HOME").map(PathBuf::from).as_deref(),
-            ),
-            Fault::from(ReviewFailure::FileUnreadable {
-                path: path.display().to_string(),
-            }),
-        ),
-    };
-    let Some(real) = fs::canonicalize(&wanted).ok().filter(|real| real.is_file()) else {
-        return Err(unreadable);
-    };
+    let (root, real) = resolve(repo, file)?;
+    let unreadable = unreadable(file);
     let inside = real
         .strip_prefix(&root)
         .ok()
@@ -63,6 +45,36 @@ pub(super) fn read(
     let known = caches.put_text(&side);
     let resolved = matches!(file, FileRef::External { .. }).then_some(real);
     Ok(answer(&known, inside.is_none(), resolved))
+}
+
+/// The refusal for a `file` that can't be read.
+fn unreadable(file: &FileRef) -> Fault {
+    match file {
+        FileRef::Workspace { path } => ReviewFailure::NotAFile { path: path.clone() }.into(),
+        FileRef::External { path } => ReviewFailure::FileUnreadable {
+            path: path.display().to_string(),
+        }
+        .into(),
+    }
+}
+
+/// The worktree's root and the real path of `file`, symbolic links
+/// followed: what [`read`] reads, and what a picture's bytes are read from.
+pub(super) fn resolve(repo: &Repository, file: &FileRef) -> Result<(PathBuf, PathBuf), Fault> {
+    let root = worktree(repo)?;
+    let wanted = match file {
+        FileRef::Workspace { path } => root.join(path.as_str()),
+        FileRef::External { path } => anchored(
+            path,
+            &root,
+            std::env::var_os("HOME").map(PathBuf::from).as_deref(),
+        ),
+    };
+    let real = fs::canonicalize(&wanted)
+        .ok()
+        .filter(|real| real.is_file())
+        .ok_or_else(|| unreadable(file))?;
+    Ok((root, real))
 }
 
 /// The worktree's root, symbolic links resolved.

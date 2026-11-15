@@ -15,8 +15,8 @@ use crate::strings::failures;
 const CREATE_SPACING: Duration = Duration::from_millis(800);
 
 impl AppState {
-    /// Creates a Workspace in `project` from its default branch (phase 7
-    /// Q4) and selects it. While one is being made in `project`, and for
+    /// Creates a Workspace in `project`, a clone on one Environment, from its
+    /// default branch (phase 7 Q4) and selects it. While one is being made in `project`, and for
     /// [`CREATE_SPACING`] after it was asked for, another isn't: a double
     /// click, a held key or a second path to the same command makes one.
     pub(crate) fn create_workspace(
@@ -38,7 +38,7 @@ impl AppState {
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
-        if self.client.is_none() || self.io.is_none() {
+        if self.client_for(self.project_key(project).env).is_none() || self.io.is_none() {
             return Task::ready(false);
         }
         let made = self.create(project, (None, source), true, window, cx);
@@ -79,7 +79,7 @@ impl AppState {
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<Option<WorkspaceId>, ClientError>> {
-        if self.client.is_none() || self.io.is_none() {
+        if self.client_for(self.project_key(project).env).is_none() || self.io.is_none() {
             return Task::ready(Err(ClientError::Disconnected));
         }
         self.create(project, (Some(id), source), true, window, cx)
@@ -95,7 +95,8 @@ impl AppState {
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<Option<WorkspaceId>, ClientError>> {
-        if !self.creating.insert(project) {
+        let project_key = self.project_key(project);
+        if !self.creating.insert(project_key) {
             return Task::ready(Ok(None));
         }
         cx.notify();
@@ -108,13 +109,21 @@ impl AppState {
             name: None,
             prompt: None,
         };
-        let created = self.answer(
+        let remembered = new.clone();
+        let created = self.answer_in(
+            project_key.env,
             move |client| async move { client.create_workspace(new).await.map(changed) },
             window,
             cx,
         );
         cx.spawn(async move |this, cx| {
             let made = created.await;
+            if let Ok(Some(id)) = made {
+                let _gone = this.update(cx, |app, cx| {
+                    app.sources.insert(id, remembered);
+                    cx.emit(super::Ask::LastEnvironment(project_key));
+                });
+            }
             if open && let Ok(Some(id)) = made {
                 // The answer can land before the feed brings the Workspace,
                 // which unfolds its Project (`arrival`): unfold it here too.
@@ -132,7 +141,7 @@ impl AppState {
                     spacing.await;
                 }
                 let _gone = this.update(cx, |app, cx| {
-                    app.creating.remove(&project);
+                    app.creating.remove(&project_key);
                     cx.notify();
                 });
             })
@@ -141,10 +150,24 @@ impl AppState {
         })
     }
 
+    /// The clone of `project` that `+` makes a Workspace in: the one on the
+    /// Environment last used for it while that is Ready, else the own
+    /// Environment's (`model::environment_picker::target`).
+    pub(crate) fn create_target(
+        &self,
+        project: &crate::model::project::AppProject,
+        layout: &crate::state::layout::SavedLayout,
+    ) -> ProjectId {
+        let env = crate::model::environment_picker::target(project, layout, &self.environments);
+        project
+            .clone_in(env)
+            .map_or_else(|| project.rep(), |clone| clone.id)
+    }
+
     /// Whether a new Workspace is being made in `project`, which its `+`
     /// shows.
     pub(crate) fn is_creating(&self, project: ProjectId) -> bool {
-        self.creating.contains(&project)
+        self.creating.iter().any(|creating| creating.id == project)
     }
 
     /// Forgets `project`; its files stay. The daemon refuses while it has
@@ -155,7 +178,8 @@ impl AppState {
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
-        self.request(
+        self.request_in(
+            self.project_key(project).env,
             move |client| async move {
                 client
                     .remove_project(project)

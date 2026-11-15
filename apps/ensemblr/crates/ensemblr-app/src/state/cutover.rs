@@ -31,7 +31,7 @@ pub(crate) fn open(app: &Entity<AppState>, cx: &mut App) {
         state.show(View::Cutover, cx);
         state.cutover.begin_scan()
     });
-    let asked = crate::state::sync::ask(
+    let asked = crate::state::ask::ask(
         app,
         |client| async move { client.cutover_dry_run().await },
         cx,
@@ -79,7 +79,7 @@ pub(crate) fn apply(app: &Entity<AppState>, cx: &mut App) {
     }) else {
         return;
     };
-    let asked = crate::state::sync::ask(
+    let asked = crate::state::ask::ask(
         app,
         move |client| async move { client.apply_cutover(fingerprint).await },
         cx,

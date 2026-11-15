@@ -807,6 +807,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "blake2"
+version = "0.10.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "46502ad458c9a52b69d4d4d32775c788b7a1b85e8bc9d482d92250fc0e3f8efe"
+dependencies = [
+ "digest 0.10.7",
+]
+
+[[package]]
 name = "block"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2357,6 +2366,7 @@ dependencies = [
  "ensemblr-desktop",
  "ensemblr-dictation",
  "ensemblr-runtime",
+ "ensemblr-secrets",
  "ensemblr-ui",
  "futures-util",
  "gpui-component",
@@ -2369,6 +2379,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tikv-jemalloc-sys",
  "tikv-jemallocator",
@@ -2402,7 +2413,6 @@ dependencies = [
  "ensemblr-fake-harness",
  "ensemblr-linear",
  "ensemblr-policy",
- "ensemblr-server",
  "libc",
  "rustix",
  "serde",
@@ -2454,6 +2464,7 @@ dependencies = [
  "ensemblr-client",
  "ensemblr-core",
  "ensemblr-daemon",
+ "ensemblr-protocol",
  "portable-pty",
  "rustix",
  "serde",
@@ -2472,6 +2483,8 @@ dependencies = [
  "ensemblr-desktop",
  "ensemblr-protocol",
  "objc2-foundation 0.3.2",
+ "serde",
+ "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -2546,7 +2559,6 @@ dependencies = [
 name = "ensemblr-daemon"
 version = "0.3.0"
 dependencies = [
- "base64 0.22.1",
  "chrono",
  "criterion",
  "ensemblr-base",
@@ -2558,10 +2570,10 @@ dependencies = [
  "ensemblr-codex",
  "ensemblr-control",
  "ensemblr-core",
- "ensemblr-crypto",
  "ensemblr-dictation",
  "ensemblr-event",
  "ensemblr-fake-harness",
+ "ensemblr-fleet",
  "ensemblr-harness",
  "ensemblr-infisical",
  "ensemblr-linear",
@@ -2572,8 +2584,6 @@ dependencies = [
  "ensemblr-protocol",
  "ensemblr-sandbox",
  "ensemblr-secrets",
- "ensemblr-server",
- "ensemblr-sync",
  "ensemblr-terminal",
  "gix",
  "ignore",
@@ -2662,6 +2672,17 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "ensemblr-fleet"
+version = "0.3.0"
+dependencies = [
+ "ensemblr-core",
+ "snow",
+ "thiserror 2.0.21",
+ "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -6917,6 +6938,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases 0.1.1",
  "libc",
+ "memoffset",
 ]
 
 [[package]]
@@ -9623,6 +9645,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eeb7109d23f319619d4cc0de5464613c8b7b1a09db2774a58101459cf6be2f10"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "snow"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "599b506ccc4aff8cf7844bc42cf783009a434c1e26c964432560fb6d6ad02d82"
+dependencies = [
+ "blake2",
+ "chacha20poly1305",
+ "curve25519-dalek",
+ "getrandom 0.3.4",
+ "ring",
+ "rustc_version",
+ "sha2 0.10.9",
+ "subtle",
 ]
 
 [[package]]

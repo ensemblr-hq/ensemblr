@@ -262,6 +262,7 @@ mod tests {
             activity,
             pr: None,
             pr_number: None,
+            moved_to: None,
         }
     }
 

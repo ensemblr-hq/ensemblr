@@ -43,6 +43,31 @@ impl HarnessSessionId {
     }
 }
 
+ensemblr_base::id! {
+    /// Identifies an Environment: one daemon of one Channel on one Machine.
+    /// Its daemon mints it (UUID v7) the first time it starts and keeps it
+    /// in `<data>/environment-id` (ADR 0193).
+    EnvironmentId
+}
+
+ensemblr_base::id! {
+    /// Identifies a file the app is uploading to an Environment; the daemon
+    /// mints it when the upload starts.
+    UploadId
+}
+
+ensemblr_base::id! {
+    /// Identifies one Move of one Workspace between two Environments. The
+    /// source mints it (UUID v7) when it prepares the Move (ADR 0194).
+    MoveId
+}
+
+ensemblr_base::id! {
+    /// Identifies a loopback callback the app's own daemon holds for a
+    /// sign-in another Environment runs.
+    CallbackId
+}
+
 /// Serde as the hyphenated lowercase string, in events and on the wire
 /// (phase 10's review ids use it too).
 macro_rules! as_string {
@@ -65,7 +90,16 @@ macro_rules! as_string {
 
 pub(crate) use as_string;
 
-as_string!(ProjectId, WorkspaceId, SessionId, HarnessSessionId);
+as_string!(
+    ProjectId,
+    WorkspaceId,
+    SessionId,
+    HarnessSessionId,
+    EnvironmentId,
+    UploadId,
+    MoveId,
+    CallbackId
+);
 
 #[cfg(test)]
 mod tests {

@@ -51,6 +51,7 @@ pub(crate) fn detail(id: WorkspaceId, name: &str) -> WorkspaceDetail {
             activity: ensemblr_core::activity::Activity::default(),
             pr: None,
             pr_number: None,
+            moved_to: None,
         },
         path: PathBuf::from("/nowhere").join(name),
         port: 41_000,
@@ -230,6 +231,8 @@ fn projects_come_before_their_workspaces_and_unsubscribing_names_the_unfollowed(
         remote: None,
         path: PathBuf::from("/nowhere"),
         cloned: false,
+        origin: None,
+        origin_url: None,
     });
     hub.flush();
     let added = updates(&mut received);

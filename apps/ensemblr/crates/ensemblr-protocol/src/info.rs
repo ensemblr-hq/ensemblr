@@ -9,8 +9,8 @@ use ensemblr_core::product::Product;
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::{
-    BaseBranch, BoardColumn, BranchName, Diagnostic, Lifecycle, NameState, Ownership, ProjectId,
-    ProjectName, Source, WorkspaceId, WorkspaceName,
+    BaseBranch, BoardColumn, BranchName, Diagnostic, EnvironmentId, Lifecycle, MovedTo, NameState,
+    Ownership, ProjectId, ProjectName, Source, WorkspaceId, WorkspaceName,
 };
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +27,17 @@ pub struct DaemonStatus {
     pub pid: u32,
     /// Where it keeps everything.
     pub places: Places,
+    /// The Environment's id, which its daemon minted the first time it
+    /// started and keeps in `<data>/environment-id` (ADR 0193).
+    pub environment: EnvironmentId,
+    /// Its Machine's name: the host name, as `uname` reads it.
+    pub machine: String,
+    /// The home folder of the user the daemon runs as: the folder browser's
+    /// start, and what paths shorten to `~` with.
+    pub home: PathBuf,
+    /// The addresses of the Machine's interfaces, loopback left out, in the
+    /// order the system lists them.
+    pub addresses: Vec<std::net::IpAddr>,
 }
 
 /// A Project, as this Machine has it.
@@ -43,6 +54,15 @@ pub struct ProjectInfo {
     /// Whether Ensemblr cloned it into `repos/`, rather than opening it in
     /// place.
     pub cloned: bool,
+    /// Its `origin`, normalised (`ensemblr_core::project_key::normalize`):
+    /// `github.com/owner/repo`. `None` when it has no `origin`. The app
+    /// shows clones with the same one as one Project (ADR 0193).
+    #[serde(default)]
+    pub origin: Option<String>,
+    /// The same `origin` as `git remote get-url origin` prints it: what
+    /// another Environment clones.
+    #[serde(default)]
+    pub origin_url: Option<String>,
 }
 
 /// One of a Project's branches, as the Create from… dialog lists it.
@@ -121,6 +141,8 @@ pub enum WorkState {
     Restoring,
     /// It is being deleted.
     Deleting,
+    /// It is held for a Move to another Environment (ADR 0194).
+    Moving,
     /// It is live, but its worktree is gone; restoring brings it back.
     Missing,
 }
@@ -208,6 +230,10 @@ pub struct WorkspaceSummary {
     /// pull request, or from a daemon older than the field.
     #[serde(default)]
     pub pr_number: Option<u64>,
+    /// Where it went, while this copy is archived after a Move; `None`
+    /// otherwise, or from a daemon older than the field (ADR 0194).
+    #[serde(default)]
+    pub moved_to: Option<MovedTo>,
 }
 
 /// How a file differs from the merge base.

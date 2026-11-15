@@ -58,6 +58,10 @@ unicode-width.workspace = true
 tikv-jemallocator.workspace = true
 tikv-jemalloc-sys.workspace = true
 tree-sitter.workspace = true
+# Phase 19, B5: ssh's passwords and passphrases, kept in the app's own
+# keyring (ADR 0190); the passphrase key names a key file by its digest.
+ensemblr-secrets.workspace = true
+sha2.workspace = true
 # Phase 15, B: the palette's command matching, the daemon's scorer.
 nucleo-matcher.workspace = true
 

@@ -1,0 +1,359 @@
+//! The composer's Environment picker (phase 19, ADR 0189): on a draft tab of
+//! a Workspace nothing has happened in, a button beside the model's names the
+//! Machine it runs on and lists the others. Picking one makes the Workspace
+//! again there and removes this empty one; once a message is sent the button
+//! is gone. It shows only with more than one Environment in the app's list.
+
+use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::state::Fill;
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
+use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Anchor, AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+};
+use gpui_component::Disableable as _;
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::popover::Popover;
+use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
+
+use super::ComposerView;
+use crate::model::environment_picker::{Choice, PickerFacts, Switching};
+use crate::strings::picker as words;
+
+/// Whether the menu shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Menu {
+    #[default]
+    Closed,
+    Open,
+}
+
+/// The menu's width.
+const MENU_WIDTH: f32 = 288.;
+
+impl ComposerView {
+    /// The button and its menu, or nothing when this isn't an untouched
+    /// Workspace's draft or the app has only one Environment.
+    pub(super) fn environment_picker(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        let facts = self.facts.environment.clone()?;
+        let running = facts.switching.as_ref().is_some_and(Switching::running);
+        let blocked = facts.held || running;
+        let workspace = self.state.read(cx).workspace();
+        let app = self.state.read(cx).app().clone();
+        let view = cx.entity().downgrade();
+        let tip = if facts.held {
+            words::PICKER_HELD
+        } else {
+            words::PICKER_TIP
+        };
+        let current = facts.current.clone();
+        Some(
+            ensemblr_ui::chrome::overlay(Popover::new("composer-environment"), cx)
+                .anchor(Anchor::BottomLeft)
+                .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
+                .p_0()
+                .open(self.environment_menu == Menu::Open && !blocked)
+                .on_open_change(cx.listener(|this, open: &bool, _, cx| {
+                    this.set_environment_open(*open, cx);
+                }))
+                .trigger(
+                    Button::new("composer-environment-button")
+                        .ghost()
+                        .icon(Icon::default().path("icons/server.svg"))
+                        .label(current)
+                        .dropdown_caret(true)
+                        .disabled(blocked)
+                        .tip(Tip::new(tip))
+                        .probe("composer-environment-button"),
+                )
+                .content(move |_, window, cx| {
+                    let handle = window.window_handle();
+                    menu(&facts, &app, &view, workspace, handle, cx)
+                })
+                .into_any_element(),
+        )
+    }
+
+    /// Opens the menu when this is the draft in front, which Switch
+    /// Environment asks for.
+    pub(super) fn open_environment_picker(&mut self, cx: &mut Context<'_, Self>) {
+        let state = self.state.read(cx);
+        let front = state
+            .app()
+            .read(cx)
+            .chat()
+            .workspaces
+            .get(&state.workspace())
+            .and_then(|tabs| tabs.active);
+        if self.facts.environment.is_some() && front.is_none_or(|active| active == self.tab) {
+            self.set_environment_open(true, cx);
+        }
+    }
+
+    /// Opens or closes the menu.
+    pub(super) fn set_environment_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
+        let menu = if open { Menu::Open } else { Menu::Closed };
+        if self.environment_menu != menu {
+            self.environment_menu = menu;
+            cx.notify();
+        }
+    }
+
+    /// Why the last switch stopped, in the box above the toolbar, with a way
+    /// to dismiss it.
+    pub(super) fn switch_error(&self, cx: &Context<'_, Self>) -> Option<AnyElement> {
+        let error = self
+            .facts
+            .environment
+            .as_ref()?
+            .switching
+            .as_ref()?
+            .error
+            .clone()?;
+        let state = self.state.clone();
+        Some(
+            h_flex()
+                .id("composer-switch-error")
+                .probe("composer-switch-error")
+                .w_full()
+                .gap_2()
+                .px_3()
+                .pb_2()
+                .items_start()
+                .text_small()
+                .text_color(cx.theme().danger)
+                .child(div().flex_1().min_w_0().child(error))
+                .child(
+                    Button::new("composer-switch-dismiss")
+                        .ghost()
+                        .icon(IconName::Close)
+                        .tip(Tip::new(crate::strings::picker::DISMISS))
+                        .on_click(move |_, _, cx| {
+                            let (app, workspace) = {
+                                let state = state.read(cx);
+                                (state.app().clone(), state.workspace())
+                            };
+                            app.update(cx, |app, cx| app.cancel_switch(workspace, cx));
+                        }),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// Opens the menu without the pointer, for the scenes.
+    #[cfg(any(test, feature = "ui-snapshots"))]
+    pub(crate) fn show_environment_menu(&mut self, cx: &mut Context<'_, Self>) {
+        self.set_environment_open(true, cx);
+    }
+
+    /// Whether the button shows, for the tests.
+    #[cfg(test)]
+    pub(crate) fn shows_environment_picker(&self) -> bool {
+        self.facts.environment.is_some()
+    }
+}
+
+/// The menu's body: a heading, each Environment, and what picking one does.
+fn menu(
+    facts: &PickerFacts,
+    app: &gpui::Entity<crate::state::app::AppState>,
+    view: &gpui::WeakEntity<ComposerView>,
+    workspace: ensemblr_core::WorkspaceId,
+    handle: gpui::AnyWindowHandle,
+    cx: &App,
+) -> AnyElement {
+    v_flex()
+        .w(px(MENU_WIDTH))
+        .py_1()
+        .probe("composer-environment-menu")
+        .child(
+            div()
+                .px_3()
+                .py_1()
+                .text_small()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(cx.theme().muted_foreground)
+                .child(words::PICKER_HEADING),
+        )
+        .children(
+            facts
+                .choices
+                .iter()
+                .enumerate()
+                .map(|(at, choice)| entry(at, choice, app, view, workspace, handle, cx)),
+        )
+        .child(
+            div()
+                .mt_1()
+                .px_3()
+                .pt_2()
+                .pb_1()
+                .border_t_1()
+                .border_color(cx.theme().border)
+                .text_small()
+                .text_color(cx.theme().muted_foreground)
+                .child(words::PICKER_NOTE),
+        )
+        .into_any_element()
+}
+
+/// One Environment in the menu: ticked when the Workspace is there, grey with
+/// its reason when it can't be picked.
+fn entry(
+    at: usize,
+    choice: &Choice,
+    app: &gpui::Entity<crate::state::app::AppState>,
+    view: &gpui::WeakEntity<ComposerView>,
+    workspace: ensemblr_core::WorkspaceId,
+    handle: gpui::AnyWindowHandle,
+    cx: &App,
+) -> AnyElement {
+    let pickable = choice.unavailable.is_none() && !choice.current;
+    let said: Option<SharedString> = match &choice.unavailable {
+        Some(why) => Some(words::unavailable(why).into()),
+        None if choice.clones && !choice.current => Some(words::CLONES_FIRST.into()),
+        None => None,
+    };
+    let (app, view, env) = (app.clone(), view.clone(), choice.env);
+    let row = h_flex()
+        .id(ElementId::NamedInteger(
+            "composer-environment-entry".into(),
+            at as u64,
+        ))
+        .probe(format!("composer-environment-entry-{at}"))
+        .h(px(32.))
+        .gap_2()
+        .px_3()
+        .text_body()
+        .text_color(if choice.unavailable.is_some() {
+            cx.theme().muted_foreground
+        } else {
+            cx.theme().foreground
+        })
+        .child(div().flex_none().w(px(14.)).when(choice.current, |slot| {
+            slot.child(Icon::new(IconName::Check).size(px(14.)))
+        }))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(choice.name.clone()),
+        )
+        .children(said.map(|said| {
+            div()
+                .flex_none()
+                .text_small()
+                .text_color(cx.theme().muted_foreground)
+                .child(said)
+        }));
+    if pickable {
+        row.cursor_pointer()
+            .hover(|style| style.bg(Fill::Hover.color(cx)))
+            .on_click(move |_, _, cx| {
+                let _gone = view.update(cx, |this, cx| this.set_environment_open(false, cx));
+                app.update(cx, |app, cx| {
+                    app.switch_environment(workspace, env, Some(handle), cx);
+                });
+            })
+            .into_any_element()
+    } else {
+        row.into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::{SessionState, WorkspacesEvent};
+    use ensemblr_core::EnvironmentId;
+    use gpui::{AppContext as _, TestAppContext};
+
+    use crate::model::workspaces::Everything;
+    use crate::model::workspaces::testing::{project, workspace, workspace_id};
+    use crate::state::app::{AppState, Feed};
+    use crate::ui::chat::view::tests::{session, window};
+
+    fn env(n: u128) -> EnvironmentId {
+        EnvironmentId::from_uuid(uuid::Uuid::from_u128(n))
+    }
+
+    /// Workspace 1, untouched, selected, of a Project both Environments
+    /// clone.
+    fn two_environments(cx: &mut TestAppContext) -> gpui::Entity<AppState> {
+        cx.update(ensemblr_ui::theme::init);
+        let origin = Some("github.com/you/ensemblr".to_owned());
+        let (mut mine, mut theirs) = (project(1, "ensemblr"), project(101, "ensemblr"));
+        mine.origin.clone_from(&origin);
+        theirs.origin = origin;
+        let mut app = AppState::offline();
+        app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
+            projects: vec![mine],
+            workspaces: vec![workspace(1, 1, "One")],
+            sessions: Vec::new(),
+            harnesses: Vec::new(),
+        }));
+        let app = app.with_own_environment(env(1)).with_ready_environment(
+            env(2),
+            "Studio server",
+            Everything {
+                projects: vec![theirs],
+                ..Everything::default()
+            },
+        );
+        cx.new(|_| app.selecting(workspace_id(1)))
+    }
+
+    #[gpui::test]
+    fn the_picker_shows_on_an_untouched_workspaces_draft_and_goes_with_its_first_session(
+        cx: &mut TestAppContext,
+    ) {
+        let app = two_environments(cx);
+        let (chat, cx) = window(&app, cx);
+        let composer = cx
+            .update(|_, cx| chat.read(cx).composer().cloned())
+            .expect("a Workspace shows a composer");
+        assert!(
+            cx.update(|_, cx| composer.read(cx).shows_environment_picker()),
+            "two Environments and nothing sent: the picker shows"
+        );
+
+        cx.update(|_, cx| {
+            app.update(cx, |app, cx| {
+                app.receive(
+                    Feed::Event(WorkspacesEvent::SessionsChanged(vec![session(
+                        1,
+                        SessionState::Running,
+                        0,
+                    )])),
+                    cx,
+                );
+            });
+        });
+        cx.run_until_parked();
+
+        assert!(
+            !cx.update(|_, cx| composer.read(cx).shows_environment_picker()),
+            "a Session exists: the picker is gone"
+        );
+    }
+
+    #[gpui::test]
+    fn with_one_environment_there_is_no_picker(cx: &mut TestAppContext) {
+        cx.update(ensemblr_ui::theme::init);
+        let mut app = AppState::offline();
+        app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
+            projects: vec![project(1, "ensemblr")],
+            workspaces: vec![workspace(1, 1, "One")],
+            sessions: Vec::new(),
+            harnesses: Vec::new(),
+        }));
+        let app = cx.new(|_| app.selecting(workspace_id(1)));
+        let (chat, cx) = window(&app, cx);
+        let composer = cx
+            .update(|_, cx| chat.read(cx).composer().cloned())
+            .expect("a Workspace shows a composer");
+        assert!(!cx.update(|_, cx| composer.read(cx).shows_environment_picker()));
+    }
+}

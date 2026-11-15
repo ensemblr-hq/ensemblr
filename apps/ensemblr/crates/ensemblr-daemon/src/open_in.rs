@@ -10,6 +10,8 @@
 //! Platform code goes in `open_in/linux.rs` and `open_in/macos.rs`, declared
 //! here.
 
+mod remote;
+
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -281,6 +283,45 @@ fn environment(launch: &LaunchEnv) -> Vec<(String, String)> {
         env.push(("XDG_ACTIVATION_TOKEN".to_owned(), token.clone()));
     }
     env
+}
+
+/// The icon file of the target `id`, when it was found and has one.
+pub(crate) async fn icon_of(shared: &Arc<Shared>, id: &str) -> Option<PathBuf> {
+    targets(shared, false)
+        .await
+        .iter()
+        .find(|found| found.target.id == id)
+        .and_then(|found| found.target.icon.clone())
+}
+
+/// `OpenRemote`: starts `target` on this Machine with `remote`, a folder on
+/// another Machine, through the editor's SSH mode (ADR 0193). The editors
+/// use the user's own `ssh` setup. A target with no SSH mode, or a host, user
+/// or path that is no plain one, or a port the editor can't name, is
+/// refused; it doesn't become the primary.
+///
+/// # Errors
+///
+/// `unknown_open_target`, `invalid_request` (`remote`), `launch_failed`.
+pub(crate) async fn open_remote(
+    shared: &Arc<Shared>,
+    target: String,
+    remote: ensemblr_protocol::settings::RemoteFolder,
+    launch: LaunchEnv,
+) -> Result<Response, Failure> {
+    let found = targets(shared, false).await;
+    let chosen = found
+        .iter()
+        .find(|found| found.target.id == target && found.target.ssh)
+        .ok_or_else(|| {
+            Failure::Settings(SettingsFailure::UnknownOpenTarget { id: target.clone() })
+        })?;
+    let argv = platform::remote_argv(chosen, &remote).map_err(|_| Failure::InvalidRequest {
+        field: "remote".to_owned(),
+    })?;
+    let start = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
+    platform::launch(&shared.config, &argv, &start, &environment(&launch)).await?;
+    Ok(Response::Done)
 }
 
 #[cfg(test)]

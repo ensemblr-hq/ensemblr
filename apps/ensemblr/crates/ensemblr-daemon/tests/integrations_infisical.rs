@@ -397,7 +397,7 @@ async fn a_link_an_agent_writes_in_its_worktree_is_never_resolved() {
 }
 
 const OTHER_PROJECT: &str = "proj-payroll";
-const OTHER_KEY: &str = "sk-live-payroll-key-55e0";
+const OTHER_KEY: &str = "payroll-live-key-55e0";
 
 /// Sets `workspace`'s link to [`PROJECT`] at `site` the way the app's
 /// Infisical settings do.

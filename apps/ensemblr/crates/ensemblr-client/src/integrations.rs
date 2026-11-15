@@ -5,6 +5,7 @@
 //! the wire's types from here, never from the protocol (ADR 0105).
 
 mod linear;
+mod relay;
 mod secrets;
 mod trackers;
 
@@ -13,8 +14,9 @@ pub use ensemblr_protocol::{
     InfisicalLinkStatus, InfisicalNarrowed, InfisicalProblem, InfisicalProject,
     IntegrationsFailure, IntegrationsInfo, IntegrationsNotice, IssuePatch, KeyringProblem,
     KeyringState, LinearAccountInfo, LinearAccountState, LinearComment, LinearFilter,
-    LinearIssueDetail, LinearMetadata, LinearNamed, LinearProblem, LinearScope, LinearState,
-    LinearTeam, LinkOrigin, SecretRow, SecretValue, SourceFreshness, SourceProblem, TrackerSource,
+    LinearIssueDetail, LinearMetadata, LinearNamed, LinearProblem, LinearRelay, LinearScope,
+    LinearState, LinearTeam, LinkOrigin, SecretRow, SecretValue, SignInExport, SignInRef,
+    SourceFreshness, SourceProblem, TrackerSource,
 };
 use ensemblr_protocol::{IntegrationsRequest, IntegrationsResponse, Request, Response};
 pub use linear::{IntegrationsEvent, IntegrationsFeed, LinearList, SignIn};

@@ -12,12 +12,10 @@ use ensemblr_core::layers::{PersonalSetting, PersonalSettings};
 use ensemblr_core::timeline::TimelineEntry;
 use ensemblr_core::{Project, ProjectId, SessionId, Workspace, WorkspaceId};
 use ensemblr_event::{Recorded, Subject, SubjectKind, SystemClock};
-use ensemblr_log::{LOG_V1, Log, LogError, Subjects};
+use ensemblr_log::{LOG_V1, Log, LogError, Subjects, Write};
 use rusqlite::{Connection, Transaction, params};
 
-mod ingest;
-
-/// The Machine's own tables, never synced (ADR 0113).
+/// The Machine's own tables, this Machine's own.
 const LOCAL_V1: &str = r"
 CREATE TABLE project_places (
     project TEXT PRIMARY KEY,
@@ -121,7 +119,7 @@ CREATE TABLE harness_catalogue (
 ";
 
 /// Phase 9: the Shells that come back after a restart, one row from start
-/// to close; never synced (ADR 0113). Script runs never come back, so they
+/// to close; this Machine's own. Script runs never come back, so they
 /// have none. `kind` is `shell`; an `agent:<harness>` row an older build
 /// wrote is dropped at the next start (ADR 0141).
 const LOCAL_V4: &str = r"
@@ -171,8 +169,77 @@ CREATE TABLE session_links (
 /// that reads it.
 const LOCAL_V9: &str = crate::control::ledger::LOCAL;
 
-/// Phase 16: sync's local tables, kept beside the code that reads them.
-const LOCAL_V10: &str = crate::sync::local::LOCAL;
+/// Phase 16: sync's local tables, dropped by `LOCAL_V15`.
+const LOCAL_V10: &str = r"
+CREATE TABLE sync_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE inbound_waiting (
+    machine TEXT NOT NULL,
+    sequence INTEGER NOT NULL,
+    envelope TEXT NOT NULL,
+    PRIMARY KEY (machine, sequence)
+) STRICT;
+
+CREATE TABLE event_epochs (
+    sequence INTEGER PRIMARY KEY,
+    epoch INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE removed_subjects (
+    kind TEXT NOT NULL,
+    id TEXT NOT NULL,
+    removed_at INTEGER NOT NULL,
+    PRIMARY KEY (kind, id)
+) STRICT;
+
+CREATE TABLE workspace_sync (
+    workspace TEXT PRIMARY KEY,
+    lease_held INTEGER NOT NULL DEFAULT 0,
+    lease_number INTEGER,
+    applied_bundle TEXT,
+    uploaded_part INTEGER,
+    state_digest BLOB
+) STRICT;
+
+CREATE TABLE context_hashes (
+    workspace TEXT NOT NULL,
+    path TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    mtime_ns INTEGER NOT NULL,
+    hash TEXT NOT NULL,
+    PRIMARY KEY (workspace, path)
+) STRICT;
+
+CREATE TABLE transcript_held (
+    session TEXT PRIMARY KEY,
+    bytes INTEGER NOT NULL,
+    hash TEXT NOT NULL,
+    parts TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE timeline_sent (
+    session TEXT PRIMARY KEY,
+    through INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE parked_messages (
+    workspace TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    session TEXT NOT NULL,
+    message TEXT NOT NULL,
+    parked_at INTEGER NOT NULL,
+    PRIMARY KEY (workspace, position)
+) STRICT;
+
+CREATE TABLE pinned_keys (
+    account TEXT PRIMARY KEY,
+    public_key TEXT NOT NULL,
+    fingerprint TEXT NOT NULL
+) STRICT;
+";
 
 /// Phase 14: the integrations' local tables, kept beside the code that
 /// reads them.
@@ -190,10 +257,67 @@ const LOCAL_V13: &str = crate::integrations::local::LOCAL_STATE_NAME;
 /// kept beside the code that reads them.
 const LOCAL_V14: &str = crate::integrations::local::LOCAL_APPROVED;
 
+/// Phase 19: Workspace sync is gone (ADR 0189); its tables go with it.
+const LOCAL_V15: &str = r"
+DROP TABLE IF EXISTS sync_meta;
+DROP TABLE IF EXISTS inbound_waiting;
+DROP TABLE IF EXISTS event_epochs;
+DROP TABLE IF EXISTS removed_subjects;
+DROP TABLE IF EXISTS workspace_sync;
+DROP TABLE IF EXISTS context_hashes;
+DROP TABLE IF EXISTS transcript_held;
+DROP TABLE IF EXISTS timeline_sent;
+DROP TABLE IF EXISTS parked_messages;
+DROP TABLE IF EXISTS pinned_keys;
+";
+
+/// Phase 19's Move ledgers (ADR 0194), kept across restarts so `Status`
+/// still answers: `moves_out` on the source, `moves_in` on the target.
+/// `state` is the text of `MoveState` (out) or of the arrival's state (in);
+/// `manifest` is the package's manifest as JSON; `created` is the JSON list
+/// of what `Apply` made, so a discard undoes exactly that; `at` is Unix
+/// seconds of the last change.
+const LOCAL_V16: &str = r"
+CREATE TABLE moves_out (
+    mv TEXT PRIMARY KEY,
+    workspace TEXT NOT NULL,
+    target TEXT NOT NULL,
+    state TEXT NOT NULL,
+    at INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE moves_in (
+    mv TEXT PRIMARY KEY,
+    workspace TEXT NOT NULL,
+    source TEXT NOT NULL,
+    state TEXT NOT NULL,
+    manifest TEXT NOT NULL,
+    created TEXT NOT NULL,
+    at INTEGER NOT NULL
+) STRICT;
+";
+
 /// The store's migrations, in order. Append only.
-const MIGRATIONS: [&str; 15] = [
-    LOG_V1, LOCAL_V1, LOCAL_V2, LOCAL_V3, LOCAL_V4, LOCAL_V5, LOCAL_V6, LOCAL_V7, LOCAL_V8,
-    LOCAL_V9, LOCAL_V10, LOCAL_V11, LOCAL_V12, LOCAL_V13, LOCAL_V14,
+const MIGRATIONS: [&str; 18] = [
+    LOG_V1,
+    LOCAL_V1,
+    LOCAL_V2,
+    LOCAL_V3,
+    LOCAL_V4,
+    LOCAL_V5,
+    LOCAL_V6,
+    LOCAL_V7,
+    LOCAL_V8,
+    LOCAL_V9,
+    LOCAL_V10,
+    LOCAL_V11,
+    LOCAL_V12,
+    LOCAL_V13,
+    LOCAL_V14,
+    LOCAL_V15,
+    LOCAL_V16,
+    // The Fleet's list (phase 19, D2); its SQL is beside its code.
+    crate::fleet::MIGRATION,
 ];
 
 /// How many events the startup fold reads at once, so the daemon never
@@ -447,6 +571,39 @@ impl Store {
         }
     }
 
+    /// Every event of `subject`, in log order, a page at a time (phase 19's
+    /// Move sends a Workspace's whole Subject).
+    pub(crate) fn subject_events(
+        &self,
+        subject: Subject,
+    ) -> Result<Vec<Recorded<String>>, StoreError> {
+        let connection = self.log.connection();
+        let mut events = Vec::new();
+        let mut after = None;
+        loop {
+            let page = self
+                .log
+                .table()
+                .subject_events(connection, subject, after, PAGE)?;
+            let full = page.len() == PAGE;
+            after = page.last().map(|last| (last.at, last.id));
+            events.extend(page);
+            if !full {
+                return Ok(events);
+            }
+        }
+    }
+
+    /// Runs `work` in one log transaction: it may append this Machine's own
+    /// events and take in another Machine's, and write local rows through
+    /// `Write::sql`. Everything commits together, or nothing does.
+    pub(crate) fn write<T>(
+        &mut self,
+        work: impl FnOnce(&mut Write<'_>) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        self.log.write(work)
+    }
+
     /// Appends `event` about the Subject `id` of `kind`, and writes `local`
     /// in the same transaction.
     pub(crate) fn record(
@@ -497,10 +654,10 @@ impl Store {
     }
 
     /// Writes only the local tables, in one transaction.
-    pub(crate) fn local(
+    pub(crate) fn local<T>(
         &mut self,
-        work: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
-    ) -> Result<(), StoreError> {
+        work: impl FnOnce(&Transaction<'_>) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
         self.log.write(|write| work(write.sql()))
     }
 }
@@ -804,127 +961,4 @@ fn personal_settings(
 }
 
 #[cfg(test)]
-mod tests {
-    use ensemblr_core::SessionId;
-    use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
-
-    use super::{Store, TimelineRow, drop_workspace, local_setting, put_local_setting};
-
-    #[test]
-    fn a_dropped_workspace_leaves_no_review_rows() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("store.sqlite3")).unwrap();
-        let (gone, kept) = (
-            "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d01",
-            "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d02",
-        );
-        let rows = |store: &Store, workspace: &str| -> i64 {
-            store
-                .read(|sql| {
-                    let mut count = 0;
-                    for table in ["comment_positions", "pr_snapshots", "github_threads"] {
-                        count += sql.query_row(
-                            &format!("SELECT count(*) FROM {table} WHERE workspace = ?1"),
-                            [workspace],
-                            |row| row.get::<_, i64>(0),
-                        )?;
-                    }
-                    Ok(count)
-                })
-                .unwrap()
-        };
-        store
-            .local(|sql| {
-                for (n, workspace) in [gone, kept].into_iter().enumerate() {
-                    sql.execute(
-                        "INSERT INTO comment_positions (comment, workspace, content, placement) \
-                         VALUES (?1, ?2, 'c', 'p')",
-                        [format!("comment-{n}"), workspace.to_owned()],
-                    )?;
-                    sql.execute(
-                        "INSERT INTO pr_snapshots (workspace, snapshot, fetched_at) \
-                         VALUES (?1, '{}', 1)",
-                        [workspace],
-                    )?;
-                    sql.execute(
-                        "INSERT INTO github_threads (workspace, threads, fetched_at) \
-                         VALUES (?1, '[]', 1)",
-                        [workspace],
-                    )?;
-                }
-                Ok(())
-            })
-            .unwrap();
-
-        store
-            .local(|sql| drop_workspace(sql, gone.parse().unwrap()))
-            .unwrap();
-
-        assert_eq!((rows(&store, gone), rows(&store, kept)), (0, 3));
-    }
-
-    #[test]
-    fn a_local_setting_is_set_replaced_and_removed() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("store.sqlite3")).unwrap();
-        let read = |store: &Store| store.read(|sql| local_setting(sql, "root")).unwrap();
-        assert_eq!(read(&store), None);
-        for value in ["/tmp/a", "/tmp/b"] {
-            store
-                .local(|sql| put_local_setting(sql, "root", Some(value)))
-                .unwrap();
-            assert_eq!(read(&store).as_deref(), Some(value));
-        }
-        store
-            .local(|sql| put_local_setting(sql, "root", None))
-            .unwrap();
-        assert_eq!(read(&store), None);
-    }
-
-    #[test]
-    fn a_batch_of_timeline_entries_reads_back_in_order() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut store = Store::open(&directory.path().join("store.sqlite3")).unwrap();
-        let session: SessionId = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70".parse().unwrap();
-        let entry = |seq, text: &str| TimelineEntry {
-            seq: TimelineSeq(seq),
-            turn: 1,
-            at: 1_700_000_000_000,
-            parent_call: None,
-            kind: EntryKind::Text {
-                text: text.to_owned(),
-                incomplete: false,
-            },
-        };
-        let entries = [entry(1, "one"), entry(2, "two")];
-        let rows: Vec<_> = entries
-            .iter()
-            .map(|entry| TimelineRow::new(session, entry).unwrap())
-            .collect();
-
-        store.append_timeline(&rows).unwrap();
-
-        let mut select = store
-            .log
-            .connection()
-            .prepare("SELECT kind, body FROM timeline WHERE session = ?1 ORDER BY seq")
-            .unwrap();
-        let read: Vec<(String, TimelineEntry)> = select
-            .query_map([session.to_string()], |row| {
-                Ok((row.get(0)?, row.get::<_, String>(1)?))
-            })
-            .unwrap()
-            .map(|row| {
-                let (kind, body) = row.unwrap();
-                (kind, serde_json::from_str(&body).unwrap())
-            })
-            .collect();
-        assert_eq!(
-            read,
-            [
-                ("text".to_owned(), entries[0].clone()),
-                ("text".to_owned(), entries[1].clone())
-            ]
-        );
-    }
-}
+mod tests;

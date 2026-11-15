@@ -26,7 +26,7 @@ use ensemblr_core::{DiagnosticCode, ProjectId, RepoPath, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
 pub use config::{AppFacts, ConfigDiagnostic, ConfigSnapshot, FileState};
-pub use open_in::{LaunchEnv, OpenTarget};
+pub use open_in::{LaunchEnv, OpenTarget, RemoteFolder};
 pub use palette::{FilesIndex, Hit, MatchedOn, PaletteResults};
 pub use projects::{CloneLine, GhOwner, GhRepo, OwnerBlock, OwnerKind};
 pub use repo::{
@@ -109,6 +109,18 @@ pub enum SettingsRequest {
         path: Option<RepoPath>,
         /// The target's id.
         target: String,
+        /// The app's display, for the launched program.
+        launch: LaunchEnv,
+    },
+    /// Start `target` on this Machine with `remote`, a folder on another
+    /// Machine, through the editor's own SSH mode → `Done` (ADR 0193). The
+    /// app sends it to its own Environment, which finds and launches
+    /// editors.
+    OpenRemote {
+        /// The target's id.
+        target: String,
+        /// The folder.
+        remote: RemoteFolder,
         /// The app's display, for the launched program.
         launch: LaunchEnv,
     },

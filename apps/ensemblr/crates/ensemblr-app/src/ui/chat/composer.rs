@@ -14,6 +14,8 @@
 //! notifies only when that changed: while an agent streams it draws
 //! nothing; a keystroke draws it alone.
 
+mod cloning;
+mod environment_picker;
 mod keys;
 mod parts;
 mod picker;
@@ -103,6 +105,8 @@ struct Facts {
     connectors: Option<crate::model::agent::connectors::Connectors>,
     /// What went wrong with the Workspace's Secrets at its last launch.
     secrets: Option<String>,
+    /// The Environment picker, on an untouched Workspace's draft (phase 19).
+    environment: Option<crate::model::environment_picker::PickerFacts>,
 }
 
 /// What the gauge and its popover say.
@@ -124,7 +128,6 @@ pub(crate) struct ComposerView {
     /// Its tab, which never changes: a draft tab centres its heading.
     tab: TabKey,
     input: Entity<TextareaState>,
-    sync_banner: Entity<crate::ui::sync::BannerView>,
     facts: Facts,
     /// The model picker, while open.
     picker: Option<Entity<ensemblr_ui::model_picker::ModelPicker>>,
@@ -137,6 +140,8 @@ pub(crate) struct ComposerView {
     gauge_open: bool,
     /// The Connectors panel is open, in this window only.
     connectors_open: bool,
+    /// The Environment picker's menu is open.
+    environment_menu: environment_picker::Menu,
     /// Where the caret was when the field last told the state.
     caret: usize,
     /// How tall it last drew.
@@ -180,7 +185,6 @@ impl ComposerView {
                 .auto_grow(1, grow.rows())
         });
         let app = state.read(cx).app().clone();
-        let sync_banner = cx.new(|cx| crate::ui::sync::BannerView::new(state.clone(), cx));
         let mut subscriptions = vec![
             cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -192,7 +196,11 @@ impl ComposerView {
             cx.subscribe_in(&state, window, Self::apply),
             cx.observe(&state, |_, _, cx| cx.notify()),
             cx.observe(&app, |this, _, cx| this.refresh(cx)),
-            cx.observe(&sync_banner, |_, _, cx| cx.notify()),
+            cx.subscribe(&app, |this, _, ask: &crate::state::app::Ask, cx| {
+                if matches!(ask, crate::state::app::Ask::OpenEnvironmentPicker) {
+                    this.open_environment_picker(cx);
+                }
+            }),
         ];
         if let Some(timeline) = state.read(cx).timeline().cloned() {
             subscriptions.push(cx.observe(&timeline, |this, _, cx| this.refresh(cx)));
@@ -210,13 +218,13 @@ impl ComposerView {
             state,
             tab,
             input,
-            sync_banner,
             facts: Facts::default(),
             picker: None,
             connectors_lift: ensemblr_ui::model_picker::Lift::default(),
             reported: None,
             gauge_open: false,
             connectors_open: false,
+            environment_menu: environment_picker::Menu::default(),
             caret: 0,
             height: 0.,
             grow,
@@ -246,12 +254,6 @@ impl ComposerView {
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) const fn input(&self) -> &Entity<TextareaState> {
         &self.input
-    }
-
-    /// Its sync banner.
-    #[cfg(test)]
-    pub(crate) const fn sync_banner(&self) -> &Entity<crate::ui::sync::BannerView> {
-        &self.sync_banner
     }
 
     /// Puts the keyboard in the field.
@@ -447,6 +449,12 @@ impl ComposerView {
             }),
             connectors: crate::state::agent::connectors::facts(&self.state, cx),
             secrets: app.secrets_notice(state.workspace()).map(str::to_owned),
+            environment: match state.tab() {
+                TabKey::Draft(_) => {
+                    app.environment_picker(state.workspace(), !state.tray().is_empty())
+                }
+                TabKey::Session(_) => None,
+            },
         }
     }
 
@@ -454,8 +462,6 @@ impl ComposerView {
     fn measured(&mut self, height: f32, width: f32, cx: &mut Context<'_, Self>) {
         if (self.width - width).abs() > 0.5 {
             self.width = width;
-            self.sync_banner
-                .update(cx, |banner, cx| banner.set_width(width, cx));
             cx.notify();
         }
         self.height = height;
@@ -555,12 +561,6 @@ impl ComposerView {
             .w_full()
             .gap_2()
             .children(crate::ui::agent::modes::plan_bar(&self.state, cx))
-            .children(
-                self.sync_banner
-                    .read(cx)
-                    .is_visible()
-                    .then(|| crate::ui::sync::banner(self.sync_banner.clone(), cx)),
-            )
             .children(self.facts.secrets.clone().map(|notice| {
                 crate::ui::integrations::secrets::workspace_notice(&self.state, notice, cx)
             }))
@@ -578,7 +578,10 @@ impl ComposerView {
                     .relative()
                     .w_full()
                     .gap_1()
-                    .child(self.field_box(window, cx))
+                    .child(match self.cloning(cx) {
+                        Some(cloning) => cloning,
+                        None => self.field_box(window, cx).into_any_element(),
+                    })
                     .child(self.footer(cx))
                     .children(self.popup(cx)),
             )
@@ -652,6 +655,7 @@ impl ComposerView {
                 column.child(parts::problem(problem, &self.state, cx))
             })
             .children(self.dictation_status(cx))
+            .children(self.switch_error(cx))
             .child(self.toolbar(window, cx))
             .child(ensemblr_ui::composer_frame::drop_cue::<ExternalPaths>(
                 lit, cx,

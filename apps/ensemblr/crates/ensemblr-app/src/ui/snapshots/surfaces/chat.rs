@@ -43,7 +43,7 @@ pub(super) fn scenes() -> Vec<Surface> {
         }),
         surface("surface-chat-text-menu", chat, |d| {
             // The last answer's text, just above the composer.
-            d.right_click_above_bottom("chat-timeline", 144.);
+            d.right_click_above_bottom("chat-timeline", 170.);
         }),
         surface(
             "surface-chat-permission-mode",

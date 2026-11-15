@@ -156,6 +156,7 @@ fn status(workspace: &WorkspaceSummary) -> String {
         (_, WorkState::Archiving) => "archiving",
         (_, WorkState::Restoring) => "restoring",
         (_, WorkState::Deleting) => "deleting",
+        (_, WorkState::Moving) => "moving",
         (_, WorkState::Missing) => "missing",
     }
     .to_owned();

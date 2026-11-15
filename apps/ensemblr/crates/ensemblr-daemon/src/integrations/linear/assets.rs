@@ -30,7 +30,7 @@ fn folder(shared: &Shared) -> PathBuf {
 }
 
 /// `LinearAsset` → `AssetFile { path }`.
-pub(super) async fn fetch(
+pub(crate) async fn fetch(
     shared: &Arc<Shared>,
     account: LinearAccountId,
     url: &str,

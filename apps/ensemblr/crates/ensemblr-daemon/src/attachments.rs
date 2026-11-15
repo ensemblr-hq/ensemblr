@@ -56,6 +56,20 @@ pub(crate) async fn store(
     source: AttachmentSource,
 ) -> Result<Attachment, Failure> {
     let worktree = crate::workspaces::live_worktree(shared, workspace)?;
+    if let AttachmentSource::Uploaded { upload, .. } = &source {
+        // The file keeps the name the upload was started with.
+        let file = crate::uploads::take(*upload, workspace)?;
+        return tokio::task::spawn_blocking(move || {
+            let attached = external(&worktree, &file, true);
+            crate::uploads::discard(&file);
+            attached
+        })
+        .await
+        .map_err(|error| {
+            tracing::warn!(%error, "the attachment store's task failed");
+            Failure::Internal
+        })?;
+    }
     tokio::task::spawn_blocking(move || resolve(&worktree, source))
         .await
         .map_err(|error| {
@@ -83,6 +97,8 @@ fn resolve(worktree: &Path, source: AttachmentSource) -> Result<Attachment, Fail
             }
             attached
         }
+        // `store` took a finished upload before it got here.
+        AttachmentSource::Uploaded { .. } => Err(invalid("upload")),
         AttachmentSource::Text { text, kind, name } => stored_text(worktree, &text, kind, &name),
     }
 }

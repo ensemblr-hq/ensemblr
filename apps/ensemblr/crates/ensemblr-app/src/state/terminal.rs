@@ -222,6 +222,14 @@ impl TerminalModel {
         self.link.as_ref().is_some_and(|link| link.pump.is_some())
     }
 
+    /// It runs on an Environment on another Machine: a `file://` link its
+    /// program prints names a file on that disk, not this one's.
+    pub(crate) fn is_remote(&self) -> bool {
+        self.link
+            .as_ref()
+            .is_some_and(|link| link.client.socket().is_none())
+    }
+
     /// What the terminal was last fitted to, if anything.
     pub(crate) const fn fitted(&self) -> Option<Fit> {
         self.fit

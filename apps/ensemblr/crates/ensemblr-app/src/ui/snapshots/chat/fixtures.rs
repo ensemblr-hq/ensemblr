@@ -103,7 +103,8 @@ pub(crate) fn echoed_message() -> ensemblr_core::message::Message {
     ensemblr_core::message::Message {
         text: text.to_owned(),
         tokens: vec![token(text, AttachmentKind::Issue, "issue-TSC-333.md")],
-        tray: Vec::new(),
+        // A file sent with it: its chip sits under the prompt, which opens it.
+        tray: vec![attachment(AttachmentKind::File, "title_bar.rs", None)],
     }
 }
 

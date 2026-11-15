@@ -142,7 +142,7 @@ impl AppState {
             return Some(linked.clone());
         }
 
-        let detail = self.selected.and_then(|id| self.models.get(&id))?;
+        let detail = self.selected.and_then(|key| self.models.get(&key))?;
         let model = detail.read(cx);
         let Source::Issue {
             title,
@@ -192,7 +192,7 @@ impl AppState {
         if self.integrations_pump.is_some() {
             return;
         }
-        let (Some(client), Some(io)) = (&self.client, &self.io) else {
+        let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
             return;
         };
         let client = client.clone();
@@ -229,7 +229,7 @@ impl AppState {
 
     /// Loads the Linear view's cached window.
     pub(crate) fn refresh_linear(&mut self, cx: &mut Context<'_, Self>) {
-        let (Some(client), Some(io)) = (&self.client, &self.io) else {
+        let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
             return;
         };
         self.linear.loading = true;
@@ -273,7 +273,7 @@ impl AppState {
             account,
             identifier: identifier.clone(),
         });
-        let (Some(client), Some(io)) = (&self.client, &self.io) else {
+        let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
             return;
         };
         self.linear.loading = true;
@@ -339,9 +339,11 @@ impl AppState {
         request: u64,
         cx: &mut Context<'_, Self>,
     ) {
-        let (Some(client), Some(io), Some(account)) =
-            (&self.client, &self.io, detail.issue.account)
-        else {
+        let (Some(client), Some(io), Some(account)) = (
+            &self.environments.own.client,
+            &self.io,
+            detail.issue.account,
+        ) else {
             return;
         };
         self.linear.assets.clear();
@@ -371,9 +373,11 @@ impl AppState {
     }
 
     fn load_linear_metadata(&mut self, detail: &LinearIssueDetail, cx: &mut Context<'_, Self>) {
-        let (Some(client), Some(io), Some(account)) =
-            (&self.client, &self.io, detail.issue.account)
-        else {
+        let (Some(client), Some(io), Some(account)) = (
+            &self.environments.own.client,
+            &self.io,
+            detail.issue.account,
+        ) else {
             return;
         };
         if self.linear.metadata.contains_key(&account) {
@@ -436,7 +440,7 @@ impl AppState {
     /// Changes one field optimistically; a refusal restores the detail.
     pub(crate) fn update_linear_issue(&mut self, patch: IssuePatch, cx: &mut Context<'_, Self>) {
         let (Some(client), Some(io), Some(detail), Some(account)) = (
-            &self.client,
+            &self.environments.own.client,
             &self.io,
             self.linear.detail.clone(),
             self.linear.selected_account(),
@@ -525,8 +529,9 @@ impl AppState {
         if !integrations::about_secrets(notice) {
             self.linear.notice = Some(text);
         } else if let Some(workspace) = workspace {
-            if !self.secrets_dismissed.contains(&workspace) {
-                self.secrets_notices.insert(workspace, text);
+            let key = self.key(workspace);
+            if !self.secrets_dismissed.contains(&key) {
+                self.secrets_notices.insert(key, text);
             }
         } else {
             // The keyring's own row in Settings shows the weaker store.
@@ -536,14 +541,17 @@ impl AppState {
 
     /// What went wrong with `workspace`'s Secrets at its last launch.
     pub(crate) fn secrets_notice(&self, workspace: WorkspaceId) -> Option<&str> {
-        self.secrets_notices.get(&workspace).map(String::as_str)
+        self.secrets_notices
+            .get(&self.key(workspace))
+            .map(String::as_str)
     }
 
     /// Hides `workspace`'s Secrets notice, and every later one there, until
     /// the app starts again.
     pub(crate) fn dismiss_secrets_notice(&mut self, workspace: WorkspaceId) {
-        self.secrets_dismissed.insert(workspace);
-        self.secrets_notices.remove(&workspace);
+        let key = self.key(workspace);
+        self.secrets_dismissed.insert(key);
+        self.secrets_notices.remove(&key);
     }
 }
 

@@ -31,9 +31,13 @@ pub(crate) fn command(message: &Message) -> Option<&str> {
 }
 
 /// The message that hands the Session `terminal`, where `line` runs: the
-/// command as one terminal token over the whole text.
+/// command as one terminal token over the whole text: its first line, with
+/// an ellipsis when it runs on, the attachment's name keeping all of it.
 pub(crate) fn handed(line: &str, terminal: TerminalId) -> Message {
-    let text = token_text(line);
+    let mut text = token_text(line.lines().next().unwrap_or_default());
+    if line.lines().nth(1).is_some() {
+        text.push('…');
+    }
     let end = u32::try_from(text.len()).unwrap_or(u32::MAX);
     Message {
         text,
@@ -104,11 +108,11 @@ mod tests {
         let message = handed("npm test\n-- --watch", terminal);
 
         assert_eq!(message.check(), Ok(()));
-        assert_eq!(message.text, "npm test -- --watch");
+        assert_eq!(message.text, "npm test…");
         let [token] = message.tokens.as_slice() else {
             panic!("one token: {message:?}");
         };
-        assert_eq!(token.range, 0..19);
+        assert_eq!(token.range, 0..u32::try_from(message.text.len()).unwrap());
         assert_eq!(token.attachment.kind, AttachmentKind::Terminal);
         assert_eq!(token.attachment.name, "npm test\n-- --watch");
         assert_eq!(token.attachment.path, PathBuf::from(terminal.to_string()));

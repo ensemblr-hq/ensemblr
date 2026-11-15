@@ -83,7 +83,7 @@ impl Env {
             home: lookup("HOME"),
             xdg_config_home: lookup("XDG_CONFIG_HOME"),
             xdg_data_home: lookup("XDG_DATA_HOME"),
-            xdg_runtime_dir: lookup("XDG_RUNTIME_DIR"),
+            xdg_runtime_dir: lookup("XDG_RUNTIME_DIR").or_else(runtime_dir_fallback),
             dirs: lookup(environment.dirs),
             root: lookup(environment.root),
             config_dir: lookup(environment.config_dir),
@@ -91,6 +91,24 @@ impl Env {
             socket: lookup(environment.socket),
         }
     }
+}
+
+/// `/run/user/<uid>` when `XDG_RUNTIME_DIR` is unset, as in an `ssh`
+/// session without PAM, and that folder is there and this user's. Linux
+/// only: the one place this crate looks at the file system, so that
+/// `ensemblr daemon pipe` finds the daemon's socket over `ssh` (ADR 0193).
+#[cfg(target_os = "linux")]
+fn runtime_dir_fallback() -> Option<OsString> {
+    use std::os::unix::fs::MetadataExt as _;
+    let uid = std::fs::metadata("/proc/self").ok()?.uid();
+    let dir = PathBuf::from(format!("/run/user/{uid}"));
+    let meta = std::fs::metadata(&dir).ok()?;
+    (meta.is_dir() && meta.uid() == uid).then(|| dir.into_os_string())
+}
+
+#[cfg(not(target_os = "linux"))]
+const fn runtime_dir_fallback() -> Option<OsString> {
+    None
 }
 
 /// Where everything is. Every path is absolute.
@@ -157,6 +175,20 @@ impl Places {
         self.data_dir.join("daemon.log")
     }
 
+    /// The Environment's id, one line its daemon mints the first time it
+    /// starts and keeps (ADR 0193).
+    #[must_use]
+    pub fn environment_id_file(&self) -> PathBuf {
+        self.data_dir.join("environment-id")
+    }
+
+    /// Where the app keeps what it fetched from other Environments, such as
+    /// pictures (ADR 0193): beside the app's own view state.
+    #[must_use]
+    pub fn app_cache_dir(&self) -> PathBuf {
+        self.data_dir.join("app-cache")
+    }
+
     /// Why the daemon last refused to start, which it writes as it stops
     /// and removes once it starts: under launchd a client can't read the
     /// daemon's exit status, so it reads this instead.
@@ -180,6 +212,13 @@ impl Places {
         self.socket
             .parent()
             .map_or_else(|| self.data_dir.clone(), Path::to_path_buf)
+    }
+
+    /// The tunnel socket the app's Fleet route connects to (ADR 0195),
+    /// `fleet.sock` beside the daemon's socket.
+    #[must_use]
+    pub fn fleet_tunnel_socket(&self) -> PathBuf {
+        self.app_instance_dir().join("fleet.sock")
     }
 
     /// The Concierge Bridge's `control.json` (ADR 0112, ADR 0124), beside
@@ -564,10 +603,14 @@ mod tests {
 
     #[test]
     fn the_linux_socket_needs_a_runtime_directory() {
-        let vars = [("HOME", "/h")];
+        // Built by hand: `Env::from_vars` falls back to `/run/user/<uid>`.
+        let env = Env {
+            home: Some("/h".into()),
+            ..Env::default()
+        };
 
         assert_eq!(
-            resolve(&env(&vars), Platform::Linux, Channel::Dev),
+            resolve(&env, Platform::Linux, Channel::Dev),
             Err(PlacesError::Unset {
                 variable: "XDG_RUNTIME_DIR"
             })
@@ -596,6 +639,20 @@ mod tests {
         assert_eq!(places.data_dir, support);
         assert_eq!(places.socket, support.join("daemon.sock"));
         assert_eq!(places.control_file(), support.join("control.json"));
+    }
+
+    #[test]
+    fn the_fleet_tunnel_socket_sits_beside_the_daemons_socket() {
+        let linux = [("HOME", "/h"), ("XDG_RUNTIME_DIR", "/run/user/1000")];
+        let places = resolve(&env(&linux), Platform::Linux, Channel::Dev).unwrap();
+        assert_eq!(
+            places.fleet_tunnel_socket(),
+            Path::new("/run/user/1000/ensemblr-next/fleet.sock")
+        );
+        assert_eq!(
+            Places::under(Path::new("/tmp/e")).fleet_tunnel_socket(),
+            Path::new("/tmp/e/run/fleet.sock")
+        );
     }
 
     #[test]

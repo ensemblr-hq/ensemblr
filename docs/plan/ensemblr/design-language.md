@@ -452,7 +452,7 @@ text 600, ⌘J; hidden at 0). Then the Projects, virtualized:
 - Workspace row, 44, Concierge's row shape (`rounded_md`, 7% selected, 4.2% hover), laid out as
   Ensemblr 0.2's: line 1 the mark, the name on one line (13/500, 600 selected; unread is the accent
   dot after it), change stats right (12, the diff's green and red, `tnum`); line 2 the branch (12
-  secondary) indented to the name, or another Machine's lease. The agent's last line is in the
+  secondary) indented to the name. The agent's last line is in the
   name's tooltip. Under the pointer the pin and menu cover the ends of both lines on the row's fill.
 - Footer, 40, no rule (Concierge's): the health mark and one phrase naming the worst problem
   ("Ready", "Daemon not running", "Claude Code not signed in"), then Settings and Help. A click on

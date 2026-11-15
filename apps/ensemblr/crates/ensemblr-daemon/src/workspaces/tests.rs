@@ -212,3 +212,74 @@ async fn a_new_workspace_takes_the_id_the_client_picked_once() {
     );
     shared.close();
 }
+
+#[tokio::test]
+async fn untouched_deletion_reads_git_even_when_the_watcher_still_says_clean() {
+    use ensemblr_protocol::{ChangeTotals, Failure};
+    let fixture = crate::control::ops::workspace::tests::fixture::Fixture::new().await;
+    fixture.shared.live.hub.put_changes(
+        fixture.workspace,
+        ChangeTotals {
+            files: 0,
+            added: 0,
+            removed: 0,
+            ahead: 0,
+            behind: 0,
+        },
+        Vec::new(),
+    );
+    let file = fixture.worktree.join("new-work.txt");
+    fs::write(&file, "keep this work").unwrap();
+    assert_eq!(
+        fixture
+            .shared
+            .live
+            .hub
+            .changes(fixture.workspace)
+            .unwrap()
+            .files,
+        0
+    );
+    let refused = ops::answer(
+        &fixture.shared,
+        Request::DeleteUntouchedWorkspace {
+            workspace: fixture.workspace,
+        },
+    )
+    .await;
+    assert_eq!(
+        refused,
+        Err(Failure::WorkspaceTouched {
+            workspace: fixture.workspace
+        })
+    );
+    assert_eq!(fs::read_to_string(file).unwrap(), "keep this work");
+}
+
+#[tokio::test]
+async fn untouched_deletion_refuses_an_unresolved_base() {
+    let fixture = crate::control::ops::workspace::tests::fixture::Fixture::new().await;
+    fixture
+        .shared
+        .state
+        .records()
+        .workspaces
+        .get_mut(&fixture.workspace)
+        .unwrap()
+        .workspace
+        .base = Some(ensemblr_core::BaseBranch::new("missing-base").unwrap());
+    let refused = ops::answer(
+        &fixture.shared,
+        Request::DeleteUntouchedWorkspace {
+            workspace: fixture.workspace,
+        },
+    )
+    .await;
+    assert_eq!(
+        refused,
+        Err(ensemblr_protocol::Failure::WorkspaceTouched {
+            workspace: fixture.workspace
+        })
+    );
+    assert!(fixture.worktree.exists());
+}

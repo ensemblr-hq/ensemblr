@@ -11,7 +11,8 @@ use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use ensemblr_client::{AttachmentSource, FileMatch, SavedSummary};
+use ensemblr_client::{AttachmentSource, Client, ClientError, FileMatch, SavedSummary};
+use ensemblr_core::WorkspaceId;
 use ensemblr_core::attachment::{self, Attachment, AttachmentKind};
 use ensemblr_ui::parts::{extension, file_name};
 use gpui::{Context, Image, SharedString};
@@ -126,6 +127,17 @@ impl ComposerState {
     /// thread, which the daemon stores and removes. Its chip shows the
     /// file's name, the one the store keeps and its preview tab shows.
     pub(crate) fn attach_picture(&mut self, image: Image, cx: &mut Context<'_, Self>) {
+        if self.is_remote(cx) {
+            // No temporary file: the bytes go straight to the other computer.
+            let name = format!("pasted.{}", extension(image.format));
+            let id = self.token(None, &name, cx);
+            let source = Sourced::Bytes {
+                name,
+                bytes: image.bytes.clone(),
+            };
+            self.store_sourced(id, Goes::Field, source, cx);
+            return;
+        }
         let file = std::env::temp_dir().join(format!(
             "ensemblr-paste-{}-{}.{}",
             std::process::id(),
@@ -208,13 +220,32 @@ impl ComposerState {
         source: AttachmentSource,
         cx: &mut Context<'_, Self>,
     ) {
+        self.store_sourced(id, into, Sourced::Source(source), cx);
+    }
+
+    /// Whether this composer's Workspace is held by an Environment on
+    /// another Machine, whose daemon can't read this one's disk.
+    fn is_remote(&self, cx: &Context<'_, Self>) -> bool {
         let app = self.app.read(cx);
-        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+        app.client_of(app.key(self.workspace))
+            .is_some_and(|client| client.socket().is_none())
+    }
+
+    fn store_sourced(
+        &mut self,
+        id: SharedString,
+        into: Goes,
+        source: Sourced,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let app = self.app.read(cx);
+        let client = app.client_of(app.key(self.workspace)).cloned();
+        let (Some(client), Some(io)) = (client, app.io().cloned()) else {
             self.failed(&id, into, words::NOT_CONNECTED.into(), cx);
             return;
         };
         let workspace = self.workspace;
-        let stored = io.run(async move { client.store_attachment(workspace, source).await });
+        let stored = io.run(async move { send(&client, workspace, source).await });
         let task = cx.spawn(async move |this, cx| {
             let stored = stored.await;
             let _closed = this.update(cx, |this, cx| match stored {
@@ -237,7 +268,15 @@ impl ComposerState {
                     cx.emit(ComposerEvent::Stored);
                     cx.notify();
                 }
-                Some(Err(error)) => {
+                Some(Err(Unsent::Unreadable(folder))) => {
+                    let why = if folder {
+                        words::FOLDER_REMOTE
+                    } else {
+                        words::UNREADABLE
+                    };
+                    this.failed(&id, into, why.into(), cx);
+                }
+                Some(Err(Unsent::Client(error))) => {
                     if let Some(folder) = outside_folder(&error).map(Path::to_path_buf) {
                         // Deferred: offering re-enters this composer's update.
                         let composer = cx.entity();
@@ -271,6 +310,68 @@ impl ComposerState {
         }
         self.say(why, cx);
     }
+}
+
+/// What a composer has to store: a source for the daemon, or bytes the
+/// app holds that an Environment on another Machine gets by upload.
+enum Sourced {
+    Source(AttachmentSource),
+    Bytes { name: String, bytes: Vec<u8> },
+}
+
+/// Why nothing was stored.
+#[derive(Debug)]
+enum Unsent {
+    /// The daemon refused or couldn't be reached.
+    Client(ClientError),
+    /// A file of this computer couldn't be read; `true` when it is a folder.
+    Unreadable(bool),
+}
+
+impl From<ClientError> for Unsent {
+    fn from(error: ClientError) -> Self {
+        Self::Client(error)
+    }
+}
+
+/// Stores `source` through `client`. On an Environment on another Machine
+/// a file of this computer is read here and uploaded, and attached as
+/// `Uploaded`; on the own one `External` goes as it is.
+async fn send(
+    client: &Client,
+    workspace: WorkspaceId,
+    source: Sourced,
+) -> Result<Attachment, Unsent> {
+    let remote = client.socket().is_none();
+    let source = match source {
+        Sourced::Source(AttachmentSource::External { path, remove_after }) if remote => {
+            let bytes = read_file(&path, remove_after)?;
+            let name = file_name(&path);
+            let upload = client.upload(workspace, &name, &bytes).await?;
+            AttachmentSource::Uploaded { upload, name }
+        }
+        Sourced::Source(source) => source,
+        Sourced::Bytes { name, bytes } => {
+            let upload = client.upload(workspace, &name, &bytes).await?;
+            AttachmentSource::Uploaded { upload, name }
+        }
+    };
+    Ok(client.store_attachment(workspace, source).await?)
+}
+
+/// A file's bytes, removing it after when `remove`; a folder is refused.
+fn read_file(path: &Path, remove: bool) -> Result<Vec<u8>, Unsent> {
+    if path.is_dir() {
+        return Err(Unsent::Unreadable(true));
+    }
+    let read = fs::read(path).map_err(|error| {
+        tracing::warn!(%error, "couldn't read a file to upload");
+        Unsent::Unreadable(false)
+    });
+    if remove {
+        let _gone = fs::remove_file(path);
+    }
+    read
 }
 
 /// Writes a pasted picture's `bytes` to `path` as a new file only its user
@@ -325,5 +426,116 @@ mod tests {
         assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read(&target).unwrap(), b"theirs");
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_file_to_upload_is_read_and_a_folder_is_refused() {
+        let directory = scratch("upload");
+        let file = directory.join("a.txt");
+        fs::write(&file, b"hi").unwrap();
+        assert_eq!(read_file(&file, false).unwrap(), b"hi");
+        assert!(matches!(
+            read_file(&directory, false),
+            Err(Unsent::Unreadable(true))
+        ));
+        assert!(matches!(
+            read_file(&directory.join("gone"), false),
+            Err(Unsent::Unreadable(false))
+        ));
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_pasted_temp_file_is_removed_once_read() {
+        let directory = scratch("temp");
+        let file = directory.join("p.png");
+        fs::write(&file, b"png").unwrap();
+        assert_eq!(read_file(&file, true).unwrap(), b"png");
+        assert!(!file.exists());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// A route that isn't a socket: the client takes it for another Machine.
+    struct Elsewhere(ensemblr_client::SocketDial);
+
+    impl ensemblr_client::Dial for Elsewhere {
+        fn dial(&self) -> ensemblr_client::Dialing<'_> {
+            self.0.dial()
+        }
+
+        fn describe(&self) -> String {
+            "ssh://elsewhere".to_owned()
+        }
+    }
+
+    fn answer(request: &serde_json::Value) -> serde_json::Value {
+        use serde_json::json;
+        match (request["type"].as_str(), request["op"].as_str()) {
+            (Some("upload"), Some("start")) => json!({"ok": {
+                "type": "upload_started",
+                "upload": "0192f0aa-0000-7000-8000-000000000001",
+                "chunk": 1024,
+            }}),
+            (Some("upload"), _) => crate::state::fake_daemon::done(),
+            _ => json!({"err": {"code": "unsupported"}}),
+        }
+    }
+
+    fn run(socket: &Path, source: Sourced) -> Result<Attachment, Unsent> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let route = std::sync::Arc::new(Elsewhere(ensemblr_client::SocketDial {
+                socket: socket.to_path_buf(),
+            }));
+            let client = Client::dial(route, "test").await.unwrap();
+            assert!(client.socket().is_none());
+            send(
+                &client,
+                WorkspaceId::from_uuid(uuid::Uuid::from_u128(1)),
+                source,
+            )
+            .await
+        })
+    }
+
+    #[test]
+    fn on_another_machine_a_dropped_file_is_uploaded_and_attached_as_uploaded() {
+        use crate::state::fake_daemon::FakeDaemon;
+        let directory = scratch("remote");
+        let file = directory.join("spec.pdf");
+        fs::write(&file, b"pdf bytes").unwrap();
+        let fake = FakeDaemon::start(answer);
+        let source = Sourced::Source(AttachmentSource::External {
+            path: file,
+            remove_after: false,
+        });
+        // The fake can't store it, which doesn't matter: what it was asked does.
+        let _stored = run(fake.socket(), source);
+        let uploads = fake.requests("upload");
+        let ops: Vec<&str> = uploads.iter().filter_map(|r| r["op"].as_str()).collect();
+        assert_eq!(ops, ["start", "chunk", "finish"]);
+        assert_eq!(uploads[0]["name"], "spec.pdf");
+        assert_eq!(uploads[0]["size"], 9);
+        let stored = fake.requests("chat_tab");
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0]["source"]["from"], "uploaded");
+        assert_eq!(stored[0]["source"]["name"], "spec.pdf");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn on_another_machine_a_pasted_picture_uploads_its_bytes_with_no_file() {
+        use crate::state::fake_daemon::FakeDaemon;
+        let fake = FakeDaemon::start(answer);
+        let source = Sourced::Bytes {
+            name: "pasted.png".to_owned(),
+            bytes: b"png".to_vec(),
+        };
+        let _stored = run(fake.socket(), source);
+        assert_eq!(fake.requests("upload").len(), 3);
+        assert_eq!(fake.requests("chat_tab")[0]["source"]["from"], "uploaded");
     }
 }

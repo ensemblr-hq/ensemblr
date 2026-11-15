@@ -1,16 +1,23 @@
 //! Settings' surfaces: the nav's Repository picker and two panes'
 //! pickers, the Models pane's default model and General's send shortcut,
 //! each opened from its button; the confirmations the two Remove buttons
-//! ask; Scripts' Writes to picker and a run script's icon menu; the Sync
-//! status popover from the sidebar's footer; Integrations' Add Machine
-//! Identity dialog, and its refusal.
+//! ask; Scripts' Writes to picker and a run script's icon menu;
+//! Integrations' Add Machine Identity dialog, and its refusal.
 
 use super::super::surface::Surface;
 use super::{dialog, on, surface};
 
-/// Every Settings and Sync surface.
+/// Every Settings surface.
 pub(super) fn scenes() -> Vec<Surface> {
     vec![
+        // The Environments pane's switcher, opened from its button.
+        surface(
+            "environment-switcher-open",
+            on("environment-settings-pane"),
+            |d| {
+                d.click("settings-environment-switcher");
+            },
+        ),
         surface(
             "surface-settings-project",
             on("settings-environment"),
@@ -72,9 +79,6 @@ pub(super) fn scenes() -> Vec<Surface> {
         }),
         surface("surface-settings-writes-to", on("repo-scripts"), |d| {
             d.click("scripts-writes-to");
-        }),
-        surface("surface-sync-status", on("sync-board"), |d| {
-            d.click("sync-status");
         }),
     ]
 }

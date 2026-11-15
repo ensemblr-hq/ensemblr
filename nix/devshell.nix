@@ -19,6 +19,7 @@
   jq,
   just,
   nixfmt,
+  openssh,
   # macOS
   resvg,
   # Linux
@@ -52,6 +53,9 @@ let
     jq
     just
     nixfmt
+    # A real `sshd` and `ssh-keygen` on loopback for `ensemblr daemon pipe`'s
+    # tests, and the `ssh` the app runs (ADR 0193).
+    openssh
   ];
 
   # GPUI opens these with dlopen at runtime, so linking alone does not find

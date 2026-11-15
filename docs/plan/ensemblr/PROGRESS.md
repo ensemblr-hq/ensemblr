@@ -1,6 +1,6 @@
 # Progress
 
-**Resume here (2026-10-27 12:35):** Phases 1–17 are In Review. The final Linux tree passed `just check` with 6,802 tests, the Ensemblr Nix package and Home Manager check, the redirected package smoke, `just server-test` and all 28 benchmark budgets. Linux soak moves to user QA in TSC-334. Phase 18's clean Mac benchmark passed all 28 budgets. Its completed soak passed every daemon, app, memory and interaction budget except one 5-second diff-scroll window at 8.5 ms p99 against 8.3 ms; focused telemetry traced the tail to macOS display presentation while Ensemblr's draw work stayed within budget. Future Mac soaks move to user QA in TSC-335. The missing Mac snapshot command now has a main-thread runner, and its focused render passes twice. TSC-336 owns the full Mac snapshot matrix and manual visual checks during user QA. Next: run `just check`, finish review, commit, push and signoff, then move TSC-330 to In Review. AppImage remains in TSC-333 until Nix QA is complete.
+**Resume here (2026-11-15 19:20):** Phase 19 (TSC-408) is In Review in PR #185 (https://github.com/psoldunov/concierge/pull/185). Every part is built; the Workspace review's 11 findings are fixed (5a05ec28); `just check` green on macOS (8388 tests) and `just check (macOS)` posted by `just signoff`. Open: the Linux `just check` and `just mac-signoff` need a Linux machine; `just bench` misses six app budgets on this M1 Pro, as master does here (`bench/phase-19.md`), so it needs a run on the Mac mini that passed phase 18; the Linux headless package build is unverified. Never merge: the user does.
 
 This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
 
@@ -40,6 +40,7 @@ Account `044c32db-d73c-417f-8778-e19ec9921199`. States: In Progress `ed1d6c53-53
 | TSC-328 | `b2826c22-bfc0-453a-8c14-743eb7de9f98` |
 | TSC-329 | `91c23559-5ee3-4ca0-a804-80cc3c914879` |
 | TSC-330 | `3d48ad3a-5bb4-4590-80be-9811245cf96c` |
+| TSC-408 | `621676c1-3392-44cd-8632-74ef5138ccf8` |
 
 ## Phases
 
@@ -65,6 +66,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 16 | Workspaces sync between Machines | TSC-328 | In Review | integration, two clean benches and 0.22 s loopback green; future Linux soak in TSC-334 |
 | 17 | Linux packaging and cutover | TSC-329 | In Review | final-tree Nix package, Home Manager check, cutover tests and isolated package smoke green |
 | 18 | macOS | TSC-330 | In progress | arm64/x64 packaging, normal bench and focused Mac snapshots green; final Mac gate running; future soaks and full visual QA in TSC-335 and TSC-336 |
+| 19 | Environments and the Fleet | TSC-408 | In Review | PR #185; ADRs 0189 to 0195; macOS check green; Linux check and bench on the Mac mini open |
 
 ## Blockers
 
@@ -94,6 +96,15 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 ## Log
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
+
+- 2026-11-15 19:20 · Phase 19 (TSC-408) · review: 8 HIGH and 3 MEDIUM findings fixed with tests (5a05ec28, protocol 31); `just check` green, 8388 tests, no flaky; `just signoff` posted `just check (macOS)`; bench: daemon budgets pass, six app budgets miss on this M1 Pro and on master here (ada273e2); PR #185 opened.
+- 2026-11-15 15:40 · Phase 19 (TSC-408) · part C done (79deb1ca), part D done (883c081b, 2ee4d34a, b2552c28, b3ee804a, e0fd1ee8, 9d283142, afefee63), rust-doctor cleanup (ca83af4f), `just check` green: 8373 tests, no flaky. Design pass (00a8c10d). Bench: daemon budgets pass; 9 app budgets miss, under diagnosis.
+- 2026-11-15 09:10 · Phase 19 (TSC-408) · part C built except C3 (a732b6b3, dbf14de3, 114eaf52); `ensemblr-fleet` (883c081b, 43 tests, deny passes, no new duplicates); bench gains a second Environment (d4ec023b). The stop test's budget was 10 s for a stop that waits out two 5 s busy timeouts by design (6833a791).
+- 2026-11-15 06:30 · Phase 19 (TSC-408) · part B built and committed: daemon (44eb9e68), SSH route and headless (7419b193), across Environments (95c79990, 87470ebc), the app (9feaf100), rust-doctor fixes (cdcb1700). Full suite 8140/8141 (stop test under load). Disk ran out twice; pruned 57 GB of stale workspace build artifacts.
+- 2026-11-14 20:50 · Phase 19 (TSC-408) · B0, the contract for several Environments (2b0ded9d): protocol 28, `EnvironmentId`, the `Dial` seam, ADR 0193; store tests moved out of store.rs for rust-doctor (5a7b1457). `just check` green on 2b0ded9d, 7998 tests, one flaky stop test passed on retry. Removed the detached check worktree (65 GB) for disk.
+- 2026-11-14 21:00 · Phase 19 (TSC-408) · part A: Ensemblr left the Sync server; daemon and core (881ff9e4), app, CLI and bench (6838632a), protocol 27, client and docs (5053b2e0). No Ensemblr crate names ensemblr-sync, -server or -crypto. Two gate fixes: a fake key rust-doctor read as a credential (7bcf5f52) and the CLI end-to-end test on a detached checkout (22c9fbae). `just check` on ce5542de had stopped on that test; rerun on 22c9fbae pending.
+- 2026-11-14 19:10 · Phase 19 (TSC-408) · design docs committed (8fe0ea60); review fixes for #183 and #184 committed apart from the phase (16cb3667, eb6bbe33, 68f9dfd2, dfb2d79e, 5569a4cf), each with a test seen red first; finding 8 documented in ADR 0188 rather than fixed (waiting for the shell needs a hook in ensemblr-terminal), finding 2 documented in ADR 0187 rather than keeping `.context/` out of reach; step 0 decided: ADR 0192 (Noise IK, `snow`, ports 7362/7363) and the system's ssh (00702a14). `just check` on the fixes running.
+- 2026-11-14 17:54 · Phase 19 (TSC-408) · planned with the user: Ensemblr leaves the Sync server, a Workspace lives on one Environment, and an app reaches Environments over SSH or the Fleet's connection. ADRs 0189 to 0191, the glossary's Machine, Environment, Fleet and Move, the phase file and its issue are written. No code yet, and no commit; `just check` not run.
 
 - 2026-10-27 12:35 · Final integration (TSC-312) · Linux `just check`, all-system flake evaluation, the Ensemblr Nix package, Home Manager check, redirected package smoke and `just server-test` pass on `37066f2`; the final benchmark passes all 28 budgets. Phase 13, 14, 16 and 17 moved to In Review. TSC-334 and TSC-335 own future Linux and macOS soaks during user QA. On the Mac, a new main-thread snapshot runner fixes AppKit startup from `just ui-snapshots`; its focused render passes twice. TSC-336 owns the full matrix and manual visual checks during user QA. Final Mac gates remain.
 - 2026-10-27 08:40 · Final review (TSC-312) · fixed all five findings in build identity, Linear asset publication, Infisical request/write ordering and GitHub remote parsing. Focused regressions and daemon all-target Clippy pass; code and security re-reviews approve the result. Phase 18's Keychain, IOPM assertion, Open-in and native-menu tests also pass. Commits `08a0bca` and `ea2de7f`; final clean platform gates remain.

@@ -7,22 +7,17 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use ensemblr_client::{
-    LeaseView, MachineApp, MachineView, OrphanedRef, SavedSummary, SessionDetail, SessionState,
-    SyncOverview, SyncStatus, TerminalInfo, WorkspaceSyncView,
-};
-use ensemblr_core::MachineId;
+use ensemblr_client::{SavedSummary, SessionDetail, SessionState, TerminalInfo};
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
 use ensemblr_core::message::Message;
 use ensemblr_core::terminal::{TerminalId, TerminalKind, TerminalState};
-use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext, px};
+use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext};
 use gpui_component::input::InlineToken;
 use serde_json::json;
 
 use crate::command::chat::ChatTabCommand;
 use crate::model::chat::draft::Draft;
 use crate::model::chat::{SendKey, TabKey};
-use crate::model::sync::SyncModel;
 use crate::state::app::AppState;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::state::fake_daemon::FakeDaemon;
@@ -52,28 +47,9 @@ fn draft(app: &Entity<AppState>, chat: &Entity<ChatTabsView>, cx: &mut VisualTes
     })
 }
 
-fn sync_model(lease: LeaseView, orphaned: Vec<OrphanedRef>) -> SyncModel {
-    SyncModel {
-        overview: Some(SyncOverview {
-            status: SyncStatus::SignedOut,
-            account: None,
-            workspaces: vec![WorkspaceSyncView {
-                workspace: crate::model::workspaces::testing::workspace_id(1),
-                lease,
-                orphaned,
-                collaborators: Vec::new(),
-                remote: None,
-            }],
-        }),
-    }
-}
-
 #[gpui::test]
 fn a_keystroke_renders_the_composer_and_not_the_timeline(cx: &mut TestAppContext) {
     let app = offline(vec![session(1, SessionState::Idle, 0)], cx);
-    app.update(cx, |app, _| {
-        *app.sync_mut() = sync_model(LeaseView::Free, Vec::new());
-    });
     let (chat, cx) = window(&app, cx);
     let tabs = tabs(&chat, cx);
     let timeline = cx.new(|_| {
@@ -87,7 +63,6 @@ fn a_keystroke_renders_the_composer_and_not_the_timeline(cx: &mut TestAppContext
     cx.update(|_, cx| tabs.update(cx, |tabs, cx| tabs.show_timeline(timeline.clone(), cx)));
     cx.run_until_parked();
     let view = composer(&chat, cx);
-    let banner = cx.update(|_, cx| view.read(cx).sync_banner().clone());
     cx.update(|window, cx| view.update(cx, |view, cx| view.focus(window, cx)));
     cx.run_until_parked();
 
@@ -116,87 +91,25 @@ fn a_keystroke_renders_the_composer_and_not_the_timeline(cx: &mut TestAppContext
     // the pointer; the keys after it are what typing costs.
     cx.simulate_input("a");
     cx.run_until_parked();
-    let (composer_at, strip_at, banner_at) = cx.update(|_, cx| {
-        (
-            view.read(cx).renders(),
-            strip.read(cx).renders(),
-            banner.read(cx).renders(),
-        )
-    });
-    assert!(banner_at > 0, "the sync banner never drew");
+    let (composer_at, strip_at) =
+        cx.update(|_, cx| (view.read(cx).renders(), strip.read(cx).renders()));
 
     cx.simulate_input("b");
     cx.run_until_parked();
 
-    let (composer_now, strip_now, banner_now) = cx.update(|_, cx| {
-        (
-            view.read(cx).renders(),
-            strip.read(cx).renders(),
-            banner.read(cx).renders(),
-        )
-    });
+    let (composer_now, strip_now) =
+        cx.update(|_, cx| (view.read(cx).renders(), strip.read(cx).renders()));
     assert!(
         composer_now > composer_at,
         "the composer didn't draw the key"
     );
     assert_eq!(strip_now, strip_at, "the strip drew again");
-    assert_eq!(banner_now, banner_at, "the sync banner drew again");
     assert_eq!(
         notified.get(),
         0,
         "the timeline or the app was told of a keystroke"
     );
     assert_eq!(draft(&app, &chat, cx).message.text, "ab");
-}
-
-#[gpui::test]
-fn the_sync_banner_follows_lease_changes_and_dismisses_a_notice(cx: &mut TestAppContext) {
-    const EXPECTED_TWO_LINE_HEIGHT: f32 = 56.;
-
-    let app = offline(vec![session(1, SessionState::Idle, 0)], cx);
-    let (chat, cx) = window(&app, cx);
-    let banner = composer(&chat, cx).read_with(cx, |view, _| view.sync_banner().clone());
-    cx.run_until_parked();
-    assert!(!banner.read_with(cx, |banner, _| banner.is_visible()));
-
-    cx.update(|_, cx| {
-        app.update(cx, |app, cx| {
-            *app.sync_mut() = sync_model(LeaseView::Free, Vec::new());
-            cx.notify();
-        });
-    });
-    cx.run_until_parked();
-    assert!(banner.read_with(cx, |banner, _| banner.is_visible()));
-    assert!(banner.read_with(cx, |banner, _| banner.renders()) > 0);
-    assert_eq!(
-        cx.debug_bounds("sync-banner-view").unwrap().size.height,
-        px(EXPECTED_TWO_LINE_HEIGHT)
-    );
-
-    let machine = MachineView {
-        id: MachineId::from_uuid(uuid::Uuid::from_u128(7)),
-        name: "other".to_owned(),
-        app: MachineApp::Ensemblr,
-        email: None,
-    };
-    let orphaned = OrphanedRef {
-        name: "refs/ensemblr/orphaned/test".to_owned(),
-        machine,
-        at: 1,
-    };
-    cx.update(|_, cx| {
-        app.update(cx, |app, cx| {
-            *app.sync_mut() = sync_model(LeaseView::Free, vec![orphaned]);
-            cx.notify();
-        });
-    });
-    cx.run_until_parked();
-    let dismiss = cx.debug_bounds("sync-orphaned-dismiss").unwrap();
-    cx.simulate_click(dismiss.center(), Modifiers::none());
-    cx.run_until_parked();
-
-    assert!(banner.read_with(cx, |banner, _| banner.is_visible()));
-    assert!(cx.debug_bounds("sync-orphaned-dismiss").is_none());
 }
 
 #[gpui::test]
@@ -322,16 +235,33 @@ fn a_bang_reaches_its_session_though_the_tab_was_left_while_the_shell_started(
     assert_eq!(sent["message"]["tokens"][0]["attachment"]["path"], SHELL);
 }
 
-#[gpui::test]
-fn a_refused_bang_waits_as_the_left_tabs_draft(cx: &mut TestAppContext) {
-    FakeDaemon::allow(cx);
+/// A fake daemon whose Dock Shell start is refused after a pause.
+fn refusing_shell() -> FakeDaemon {
     let sessions = vec![session(5, SessionState::Idle, 0)];
-    let fake = fake(sessions, |request| {
+    fake(sessions, |request| {
         (request["type"] == "terminal").then(|| {
             std::thread::sleep(std::time::Duration::from_millis(300));
             json!({"err": {"code": "no_live_workspace"}})
         })
-    });
+    })
+}
+
+/// What the shown composer's strip says.
+fn said(chat: &Entity<ChatTabsView>, cx: &mut VisualTestContext) -> Option<String> {
+    let view = composer(chat, cx);
+    cx.update(|_, cx| {
+        view.read(cx)
+            .state()
+            .read(cx)
+            .problem()
+            .map(ToString::to_string)
+    })
+}
+
+#[gpui::test]
+fn a_refused_bang_waits_for_the_left_tabs_next_composer_with_why(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let fake = refusing_shell();
     let (app, _runtime) = connected(&fake, 1, cx);
     let (chat, cx) = window(&app, cx);
 
@@ -342,18 +272,55 @@ fn a_refused_bang_waits_as_the_left_tabs_draft(cx: &mut TestAppContext) {
         cx.update(|_, cx| {
             app.read(cx)
                 .chat()
-                .drafts
-                .get(&TabKey::Session(session_id(5)))
-                .is_some_and(|draft| draft.message.text == "!cargo test")
+                .given_back
+                .contains_key(&TabKey::Session(session_id(5)))
         })
     });
     run(&chat, ChatTabCommand::GoToTab(1), cx);
 
     assert_eq!(field(&chat, cx), "!cargo test");
+    assert!(said(&chat, cx).is_some(), "the strip says why");
     assert_eq!(
         fake.requests("send_message"),
         Vec::<serde_json::Value>::new()
     );
+}
+
+#[gpui::test]
+fn a_refused_bang_reaches_the_composer_showing_when_the_tab_was_left_and_reopened(
+    cx: &mut TestAppContext,
+) {
+    FakeDaemon::allow(cx);
+    let fake = refusing_shell();
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (chat, cx) = window(&app, cx);
+
+    cx.simulate_input("!cargo test");
+    cx.simulate_keystrokes("enter");
+    run(&chat, ChatTabCommand::NewTab, cx);
+    run(&chat, ChatTabCommand::GoToTab(1), cx);
+    assert_eq!(field(&chat, cx), "", "the new composer starts empty");
+    settle(cx, |cx| field(&chat, cx) == "!cargo test");
+
+    assert!(said(&chat, cx).is_some(), "the strip says why");
+    // The next edit keeps the command in the draft.
+    cx.simulate_input(" --all");
+    assert_eq!(draft(&app, &chat, cx).message.text, "!cargo test --all");
+}
+
+#[gpui::test]
+fn a_refused_bang_returns_to_the_open_tabs_field_with_why(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    let fake = refusing_shell();
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (chat, cx) = window(&app, cx);
+
+    cx.simulate_input("!cargo test");
+    cx.simulate_keystrokes("enter");
+    settle(cx, |cx| field(&chat, cx) == "!cargo test");
+
+    assert!(said(&chat, cx).is_some(), "the strip says why");
+    assert_eq!(draft(&app, &chat, cx).message.text, "!cargo test");
 }
 
 #[gpui::test]

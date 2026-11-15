@@ -1,5 +1,7 @@
 # A Workspace syncs as a whole, leased to one Machine, with its code in a git bundle
 
+Superseded by ADR 0189. A Workspace now lives on one Environment and changes Environment only by a Move the user asks for, and Ensemblr no longer uses the Sync server, a lease or Collaborators. The text below is kept as the record of the earlier decision.
+
 The user wants to start work on one Machine, carry on with it on another, and share it with Collaborators. Concierge already syncs a Task: events through the Sync server (ADR 0073), Scratch and transcripts as blobs (ADR 0074), and a turn leased to one Machine (ADR 0077). A Workspace is harder: several sessions share one worktree, and code that isn't on origin has to move with it. Concierge never moves Folders (ADR 0076), and Ensemblr 0.2 ruled sync out (Ensemblr 0.2 ADR 0019).
 
 ## Decision

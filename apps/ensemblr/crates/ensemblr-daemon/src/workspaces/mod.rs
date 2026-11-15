@@ -31,11 +31,12 @@ use ensemblr_protocol::{
 };
 use rusqlite::Transaction;
 
-pub(crate) use archive::{archive, delete};
+pub(crate) use archive::{archive, archive_for_move, delete, delete_untouched};
 pub(crate) use board::set_column;
 #[cfg(target_os = "linux")]
 pub(crate) use create::adopt;
 pub(crate) use create::create;
+pub(crate) use create::{Allocated, allocate, arrived};
 pub(crate) use names::{propose_name, rename, retitle, set_base, set_branch_name, set_pinned};
 pub(crate) use restore::restore;
 pub(crate) use setup::stop_all as stop_setups;
@@ -182,6 +183,7 @@ fn summary_of(shared: &Shared, records: &Records, entry: &WorkspaceEntry) -> Wor
         activity: shared.live.hub.activity(workspace.id),
         pr: shared.live.hub.pr(workspace.id),
         pr_number: shared.live.hub.pr_number(workspace.id),
+        moved_to: workspace.moved_to.clone(),
     }
 }
 
@@ -280,6 +282,13 @@ pub(crate) fn record(
     event: &WorkspaceEvent,
     local: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
 ) -> Result<(), Failure> {
+    let opening = matches!(event, WorkspaceEvent::SessionOpened { .. });
+    let _held = opening
+        .then(|| shared.state.workspace_lock(workspace))
+        .transpose()?;
+    if opening {
+        live_worktree(shared, workspace)?;
+    }
     shared
         .state
         .store()

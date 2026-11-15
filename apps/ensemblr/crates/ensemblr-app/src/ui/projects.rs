@@ -252,3 +252,23 @@ fn location_row(
             .on_click(browse),
     )
 }
+
+/// The choice of Environment a new Project goes to, at the top of its flow:
+/// `None` unless more than one Environment is Ready. `pick` gets the one
+/// chosen.
+pub(super) fn environment_field(
+    app: &Entity<AppState>,
+    prefix: &'static str,
+    current: ensemblr_core::EnvironmentId,
+    pick: &crate::ui::folder_browser::OnPick,
+    cx: &App,
+) -> Option<AnyElement> {
+    let choices = crate::state::folders::ready(app, cx);
+    (choices.len() > 1).then(|| {
+        field(
+            crate::strings::folders::ENVIRONMENT,
+            crate::ui::folder_browser::segments(prefix, &choices, current, pick),
+        )
+        .into_any_element()
+    })
+}

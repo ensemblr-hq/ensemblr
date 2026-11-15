@@ -11,10 +11,13 @@ pub(crate) mod chat;
 mod control;
 mod cutover;
 mod dictation;
+mod environments;
 pub(crate) mod fixtures;
+mod fleet_scenes;
 mod integrations_linear;
 mod integrations_secrets;
 mod integrations_trackers;
+mod move_scenes;
 mod onboarding;
 mod open_in;
 mod palette;
@@ -29,7 +32,6 @@ mod sidebar;
 mod states_sheet;
 mod surface;
 mod surfaces;
-mod sync;
 mod terminals;
 mod tooltips;
 mod tray;
@@ -74,6 +76,7 @@ fn all() -> Vec<surface::Surface> {
     scenes()
         .into_iter()
         .map(surface::Surface::from)
+        .chain(fleet_scenes::surfaces())
         .chain(surfaces::scenes())
         .collect()
 }
@@ -103,10 +106,12 @@ fn scenes() -> Vec<Scene> {
         integrations_linear::scenes(),
         integrations_secrets::scenes(),
         integrations_trackers::scenes(),
-        sync::scenes(),
         questions::scenes(),
         dictation::scenes(),
         states_sheet::scenes(),
+        environments::scenes(),
+        move_scenes::scenes(),
+        fleet_scenes::scenes(),
     ]
     .into_iter()
     .flatten()

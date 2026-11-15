@@ -228,7 +228,9 @@ impl CreateFrom {
         self.pulls = Loaded::Loading;
         self.refilter(true, cx);
         let app = self.app.read(cx);
-        let (Some(client), Some(io)) = (app.client().cloned(), app.io().cloned()) else {
+        // The clone's own Environment lists its branches and pull requests.
+        let env = app.project_key(self.project).env;
+        let (Some(client), Some(io)) = (app.client_for(env).cloned(), app.io().cloned()) else {
             let why = failures::of(&ClientError::Disconnected);
             self.branches = Loaded::Failed(why.clone());
             self.pulls = Loaded::Failed(why);
@@ -408,6 +410,17 @@ impl CreateFrom {
 
     /// Shows `project`'s sources instead.
     fn choose_project(&mut self, project: ProjectId, cx: &mut Context<'_, Self>) {
+        // The same Project here is the clone on the Environment this
+        // dialog is already working on, when it has one.
+        let app = self.app.read(cx);
+        let here = app.project_key(self.project).env;
+        let project = crate::model::project::merge(app.project_stores())
+            .into_iter()
+            .find(|held| held.holds(project))
+            .map_or(project, |held| {
+                held.clone_in(here)
+                    .map_or_else(|| held.rep(), |clone| clone.id)
+            });
         if self.project != project && self.creating.is_none() {
             self.failed = None;
             self.project = project;
@@ -539,18 +552,23 @@ impl CreateFrom {
     /// The Project's avatar and name, which opens a menu of every Project.
     fn project_picker(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let app = self.app.read(cx);
-        let projects: Vec<(ProjectId, SharedString)> = app
-            .store()
-            .projects()
-            .map(|project| (project.id, project.name.as_str().to_owned().into()))
-            .collect();
+        // One entry for each Project, whichever Environments hold a clone.
+        let projects: Vec<(ProjectId, SharedString)> =
+            crate::model::project::merge(app.project_stores())
+                .into_iter()
+                .map(|project| (project.rep(), project.name.as_str().to_owned().into()))
+                .collect();
+        let chosen = crate::model::project::merge(app.project_stores())
+            .into_iter()
+            .find(|project| project.holds(self.project))
+            .map_or(self.project, |project| project.rep());
         let name = app
             .store()
             .project(self.project)
             .map(|project| project.name.as_str().to_owned())
             .unwrap_or_default();
         let avatar = project_avatar(&self.app.clone(), self.project, px(AVATAR), cx);
-        let (picker, chosen) = (cx.entity().downgrade(), self.project);
+        let (picker, chosen) = (cx.entity().downgrade(), chosen);
         Button::new("create-from-project")
             .ghost()
             .dense()

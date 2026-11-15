@@ -32,9 +32,9 @@ use ensemblr_core::{
 use ensemblr_protocol::settings::{
     AppFacts, CloneLine, ConfigDiagnostic, ConfigSnapshot, DiffLine, DiffLineKind, FileState,
     FilesIndex, GhOwner, GhRepo, Hit, IoKind, LaunchEnv, LayerValue, MatchedOn, MergePreview,
-    MergeToken, OpenTarget, OwnerBlock, OwnerKind, PaletteResults, PublishProblem, RepoFile,
-    RepoKey, RepoKeyView, RepoSettingsView, SettingsFailure, SettingsNotice, SettingsRequest,
-    SettingsResponse, SettingsUpdate,
+    MergeToken, OpenTarget, OwnerBlock, OwnerKind, PaletteResults, PublishProblem, RemoteFolder,
+    RepoFile, RepoKey, RepoKeyView, RepoSettingsView, SettingsFailure, SettingsNotice,
+    SettingsRequest, SettingsResponse, SettingsUpdate,
 };
 use ensemblr_protocol::{Failure, Notice, ProjectInfo, Request, Response, Update};
 use serde::Serialize;
@@ -194,6 +194,7 @@ const fn request_tag(request: &SettingsRequest) -> &'static str {
         SettingsRequest::PaletteSearch { .. } => "palette_search",
         SettingsRequest::ListOpenTargets { .. } => "list_open_targets",
         SettingsRequest::OpenIn { .. } => "open_in",
+        SettingsRequest::OpenRemote { .. } => "open_remote",
         SettingsRequest::ListGhOwners => "list_gh_owners",
         SettingsRequest::ListGhRepositories { .. } => "list_gh_repositories",
         SettingsRequest::CreateProject { .. } => "create_project",
@@ -332,6 +333,16 @@ fn every_settings_request_reads_back_through_the_shared_enum() {
                 display: vec![("WAYLAND_DISPLAY".to_owned(), "wayland-0".to_owned())],
             },
         },
+        SettingsRequest::OpenRemote {
+            target: "dev.zed.Zed.desktop".to_owned(),
+            remote: RemoteFolder {
+                host: "bach.local".to_owned(),
+                user: Some("psoldunov".to_owned()),
+                port: Some(2222),
+                path: "/home/psoldunov/Ensemblr/workspaces/demo".to_owned(),
+            },
+            launch: LaunchEnv::default(),
+        },
         SettingsRequest::ListGhOwners,
         SettingsRequest::ListGhRepositories {
             owner: Some("theswisscheese".to_owned()),
@@ -368,6 +379,8 @@ fn every_settings_response_reads_back_through_the_shared_enum() {
         remote: None,
         path: path(),
         cloned: true,
+        origin: None,
+        origin_url: None,
     };
     let samples = vec![
         SettingsResponse::ConfigSubscribed {
@@ -402,6 +415,7 @@ fn every_settings_response_reads_back_through_the_shared_enum() {
                 name: "Visual Studio Code".to_owned(),
                 kind: TargetKind::Editor,
                 icon: Some(path()),
+                ssh: true,
             }],
             primary: Some("code.desktop".to_owned()),
         },

@@ -393,10 +393,15 @@ pub fn fact(label: impl Into<SharedString>, value: impl IntoElement, cx: &App) -
         .into_any_element()
 }
 
-/// Text in the code font, for paths and commands.
+/// Text in the code font, for paths and commands. Ligatures are off: the
+/// code font joins `://` into one wide glyph that reads as `ssh: //`.
 pub fn code(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .font_family(cx.theme().mono_font_family.clone())
+        .font_features(gpui::FontFeatures(std::sync::Arc::new(vec![
+            ("calt".into(), 0),
+            ("liga".into(), 0),
+        ])))
         .text_small()
         .child(text.into())
 }

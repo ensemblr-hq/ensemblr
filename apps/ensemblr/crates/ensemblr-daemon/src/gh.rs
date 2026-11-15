@@ -1,5 +1,7 @@
 //! `gh`, through `spawn::command`: `repo clone`, `pr view`, `pr list`,
 //! `issue view`, `issue list` and `api user`, whose login is cached for the daemon's run
+//! (and, to copy a sign-in to another Environment, `auth token` and
+//! `auth login --with-token`, ADR 0191; neither's token is ever logged)
 //! (phase 4, Builder C). `repo clone` hands its log over line by line as it
 //! runs (`progress`).
 
@@ -420,6 +422,67 @@ pub(crate) async fn login(config: &Config) -> Option<String> {
     let stdout = succeeded(ran, GhCommand::ApiUser).ok()?;
     let login = String::from_utf8(stdout).ok()?.trim().to_owned();
     (!login.is_empty()).then_some(login)
+}
+
+/// `gh auth token --hostname github.com`: the token `gh` uses for
+/// github.com, which is the `GH_TOKEN` of the daemon's environment when one
+/// is set. The token is never logged.
+///
+/// # Errors
+///
+/// `GhUnavailable`; `GhFailed` when `gh` has no token (it is signed out).
+/// The wire has no command of its own for `auth` yet: `GhFailed` names
+/// `api_user`, the identity check.
+pub(crate) async fn auth_token(config: &Config) -> Result<String, Failure> {
+    let ran = run(config, None, ["auth", "token", "--hostname", "github.com"]).await?;
+    let stdout = succeeded(ran, GhCommand::ApiUser)?;
+    let token = String::from_utf8(stdout).map_err(|_| Failure::Internal)?;
+    let token = token.trim();
+    if token.is_empty() {
+        return Err(Failure::GhFailed {
+            command: GhCommand::ApiUser,
+            status: Some(1),
+        });
+    }
+    Ok(token.to_owned())
+}
+
+/// `gh auth login --hostname github.com --with-token`, the token on its
+/// standard input: it checks the token with GitHub and keeps it.
+///
+/// # Errors
+///
+/// `GhUnavailable`; `GhFailed` when `gh` refuses the token.
+pub(crate) async fn auth_login(config: &Config, token: &str) -> Result<(), Failure> {
+    use tokio::io::AsyncWriteExt as _;
+
+    let mut command = spawn::command(config, &config.gh);
+    command
+        .args(["auth", "login", "--hostname", "github.com", "--with-token"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().map_err(|error| {
+        tracing::warn!(%error, gh = %config.gh.display(), "couldn't start gh");
+        Failure::GhUnavailable
+    })?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let written = stdin.write_all(format!("{token}\n").as_bytes()).await;
+        drop(stdin);
+        if let Err(error) = written {
+            tracing::warn!(%error, "couldn't give gh the token");
+        }
+    }
+    let output = child.wait_with_output().await.map_err(|error| {
+        tracing::warn!(%error, "gh didn't finish");
+        Failure::GhUnavailable
+    })?;
+    let ran = Ran {
+        status: output.status.code(),
+        stdout: Vec::new(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+    };
+    succeeded(ran, GhCommand::ApiUser).map(drop)
 }
 
 #[cfg(test)]
