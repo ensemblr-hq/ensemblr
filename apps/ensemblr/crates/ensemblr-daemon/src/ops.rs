@@ -130,6 +130,12 @@ async fn project(shared: &Arc<Shared>, request: Request) -> Result<Response, Fai
 /// dialog's lists go straight to their modules, so [`handle`] stays within
 /// rust-doctor's complexity; the rest goes through it.
 pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
+    // A Workspace held for a Move refuses what would change it, before any
+    // routing (ADR 0194); the choke points check again for what the daemon
+    // starts itself.
+    if let Some(failure) = crate::moves::hold::refuses(shared, &request) {
+        return Err(failure);
+    }
     match request {
         Request::Terminal(request) => terminals::handle(shared, request).await,
         Request::Review(request) => review::handle(shared, request).await,
@@ -167,6 +173,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     terminals::started(shared);
     review::started(shared);
     workspaces::sweep_archived(shared);
+    crate::moves::recover(shared);
     log_strays(shared);
     user_config::follow(shared);
     settings_ops::started(shared);

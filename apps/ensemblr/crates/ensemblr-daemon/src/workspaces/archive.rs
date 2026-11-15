@@ -78,6 +78,24 @@ pub(crate) async fn archive(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
 ) -> Result<Response, Failure> {
+    archive_with(shared, workspace, false).await
+}
+
+/// The archive a Move's `Finish` makes (ADR 0194): as [`archive`], but the
+/// branch stays whatever the settings say about deleting a branch the
+/// Workspace cut, since the target builds on it and a restore here needs it.
+pub(crate) async fn archive_for_move(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+) -> Result<Response, Failure> {
+    archive_with(shared, workspace, true).await
+}
+
+async fn archive_with(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    keep_branch: bool,
+) -> Result<Response, Failure> {
     let _held = shared.state.workspace_lock(workspace)?;
     let (entry, root, project_slug) = current(shared, workspace)?;
     if entry.workspace.lifecycle == Lifecycle::Archived {
@@ -85,7 +103,7 @@ pub(crate) async fn archive(
     }
     workspaces::set_work(shared, workspace, WorkState::Archiving);
     quiesce(shared, workspace).await;
-    let archived = archive_live(shared, &entry, &root, &project_slug).await;
+    let archived = archive_live(shared, &entry, (&root, &project_slug), keep_branch).await;
     if archived.is_err() {
         workspaces::set_work(shared, workspace, settled(&entry));
         if let Ok(git) = workspaces::git(shared, workspace) {
@@ -122,8 +140,8 @@ async fn quiesce(shared: &Arc<Shared>, workspace: WorkspaceId) {
 async fn archive_live(
     shared: &Arc<Shared>,
     entry: &WorkspaceEntry,
-    root: &Path,
-    project_slug: &str,
+    (root, project_slug): (&Path, &str),
+    keep_branch: bool,
 ) -> Result<Response, Failure> {
     let workspace = entry.workspace.id;
     let present = workspaces::is_worktree(&entry.place.path);
@@ -132,7 +150,7 @@ async fn archive_live(
     if present {
         notices.extend(archive_script(shared, entry, &layers).await);
     }
-    let delete_branch = branch_goes(entry, &layers, &mut notices);
+    let delete_branch = !keep_branch && branch_goes(entry, &layers, &mut notices);
     shared.live.worktree_changed(workspace, None);
 
     let directory = new_directory(shared, project_slug, &entry.place.slug)?;

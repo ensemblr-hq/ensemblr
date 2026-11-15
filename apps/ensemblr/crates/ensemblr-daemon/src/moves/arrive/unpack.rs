@@ -1,0 +1,277 @@
+//! Reading the package the target holds (ADR 0194): its hash, then two
+//! passes. The first takes out the git bundle and `state.json`, which tell
+//! what the second needs; the second puts `.context/` and the transcripts
+//! where they go. Blocking: callers run it off the async threads.
+
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{self, BufReader, Write as _};
+use std::path::{Path, PathBuf};
+
+use ensemblr_core::session::HarnessId;
+use ensemblr_core::{SessionId, Workspace};
+use ensemblr_protocol::{BlobHash, MoveFailure};
+use sha2::{Digest as _, Sha256};
+
+use super::created::Placed;
+use super::place::{destination, place_at};
+use crate::config::Homes;
+use crate::moves::pack::{Kind, PackError, Reader};
+use crate::moves::state::MovedState;
+
+/// The most `state.json` may be: events and rows as text, far more than
+/// any Workspace has.
+const STATE_MOST: u64 = 256 * 1024 * 1024;
+
+/// What the first pass found.
+#[derive(Debug)]
+pub(super) struct Opened {
+    /// The git bundle, in the staging directory.
+    pub(super) bundle: PathBuf,
+    /// `state.json`, read.
+    pub(super) state: MovedState,
+}
+
+fn failed(reason: impl Into<String>) -> MoveFailure {
+    MoveFailure::Failed {
+        reason: reason.into(),
+    }
+}
+
+fn unreadable(error: &PackError) -> MoveFailure {
+    tracing::warn!(%error, "a Move package didn't read");
+    failed(format!("the package doesn't read: {error}"))
+}
+
+fn disk(error: &io::Error, what: &Path) -> MoveFailure {
+    tracing::warn!(%error, path = %what.display(), "a Move couldn't use a file");
+    failed(format!("couldn't use {}", what.display()))
+}
+
+/// The SHA-256 of the file at `path`.
+///
+/// # Errors
+///
+/// The disk's, as a refusal.
+pub(super) fn hash_of(path: &Path) -> Result<BlobHash, MoveFailure> {
+    let mut file = File::open(path).map_err(|error| disk(&error, path))?;
+    let mut hasher = Sha256::new();
+    io::copy(&mut file, &mut hasher).map_err(|error| disk(&error, path))?;
+    Ok(BlobHash(format!("{:x}", hasher.finalize())))
+}
+
+/// First pass over the package at `package`: the bundle into `staging`, and
+/// `state.json`. The package must hold both, and only one of each.
+///
+/// # Errors
+///
+/// A refusal naming what is wrong with the package or the disk.
+pub(super) fn first_pass(package: &Path, staging: &Path) -> Result<Opened, MoveFailure> {
+    let file = File::open(package).map_err(|error| disk(&error, package))?;
+    let mut reader = Reader::new(BufReader::new(file)).map_err(|error| unreadable(&error))?;
+    let bundle = staging.join("bundle");
+    let (mut have_bundle, mut state) = (false, None);
+    while let Some(record) = reader.next_record().map_err(|error| unreadable(&error))? {
+        match record.kind {
+            Kind::Bundle if record.name == "bundle" => {
+                let mut out = File::create(&bundle).map_err(|error| disk(&error, &bundle))?;
+                reader
+                    .copy_body(&mut out)
+                    .map_err(|error| unreadable(&error))?;
+                out.flush().map_err(|error| disk(&error, &bundle))?;
+                have_bundle = true;
+            }
+            Kind::State if record.name == "state.json" => {
+                if record.len > STATE_MOST {
+                    return Err(failed("state.json is far too large"));
+                }
+                let mut bytes = Vec::new();
+                reader
+                    .copy_body(&mut bytes)
+                    .map_err(|error| unreadable(&error))?;
+                state = Some(
+                    serde_json::from_slice::<MovedState>(&bytes)
+                        .map_err(|error| failed(format!("state.json doesn't read: {error}")))?,
+                );
+            }
+            _ => {}
+        }
+    }
+    match (have_bundle, state) {
+        (true, Some(state)) => Ok(Opened { bundle, state }),
+        _ => Err(failed("the package lacks its bundle or its state.json")),
+    }
+}
+
+/// How a Session's transcripts are placed: its Harness and the id that
+/// Harness knows its conversation by.
+pub(super) type Plans = HashMap<SessionId, (HarnessId, ensemblr_base::SessionId)>;
+
+/// The Harness and conversation id of each of `workspace`'s Sessions that has
+/// both.
+pub(super) fn plans(workspace: &Workspace) -> Plans {
+    workspace
+        .sessions
+        .iter()
+        .filter_map(|(id, record)| {
+            let conversation = record.harness_session?.to_base();
+            Some((*id, (record.harness, conversation)))
+        })
+        .collect()
+}
+
+/// Where the second pass puts things.
+pub(super) struct Targets<'a> {
+    /// The new worktree.
+    pub(super) worktree: &'a Path,
+    /// Where each Harness keeps its files.
+    pub(super) homes: &'a Homes,
+    /// How to place each Session's transcripts.
+    pub(super) plans: &'a Plans,
+    /// Where the copy of a replaced transcript goes.
+    pub(super) staging: &'a Path,
+}
+
+/// Second pass: `.context/` into the worktree, each transcript where its
+/// Harness looks for it. `before` is told of each transcript before it is
+/// touched, so the ledger can undo it.
+///
+/// # Errors
+///
+/// A refusal naming what is wrong with the package or the disk.
+pub(super) fn second_pass(
+    package: &Path,
+    targets: &Targets<'_>,
+    mut before: impl FnMut(&Placed) -> Result<(), MoveFailure>,
+) -> Result<(), MoveFailure> {
+    let file = File::open(package).map_err(|error| disk(&error, package))?;
+    let mut reader = Reader::new(BufReader::new(file)).map_err(|error| unreadable(&error))?;
+    let context = targets.worktree.join(".context");
+    let mut replaced = 0_u32;
+    while let Some(record) = reader.next_record().map_err(|error| unreadable(&error))? {
+        match record.kind {
+            Kind::Context => {
+                let dest = context.join(&record.name);
+                place_at(&context, &dest, record.mode, |out| {
+                    reader.copy_body(out).map(|_| ())
+                })
+                .map_err(|error: PackError| unreadable(&error))?;
+            }
+            Kind::Transcript => {
+                let Some((root, dest)) = transcript_place(targets, &record.name) else {
+                    continue;
+                };
+                let backup = targets.staging.join(format!("replaced-{replaced}"));
+                replaced += 1;
+                let had = std::fs::symlink_metadata(&dest).is_ok();
+                before(&Placed {
+                    dest: dest.clone(),
+                    had,
+                    backup: backup.clone(),
+                })?;
+                if had {
+                    std::fs::copy(&dest, &backup).map_err(|error| disk(&error, &dest))?;
+                }
+                place_at(&root, &dest, record.mode, |out| {
+                    reader.copy_body(out).map(|_| ())
+                })
+                .map_err(|error: PackError| unreadable(&error))?;
+            }
+            Kind::Bundle | Kind::State => {}
+        }
+    }
+    Ok(())
+}
+
+/// The root and the file a transcript record of `name`, `<session>/<rest>`,
+/// goes to; `None` for a Session this Move doesn't place.
+fn transcript_place(targets: &Targets<'_>, name: &str) -> Option<(PathBuf, PathBuf)> {
+    let (session, rest) = name.split_once('/')?;
+    let session: SessionId = session.parse().ok()?;
+    let (harness, conversation) = targets.plans.get(&session)?;
+    let (dest, root) = destination(
+        targets.homes,
+        *harness,
+        *conversation,
+        targets.worktree,
+        rest,
+    )?;
+    Some((root, dest))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::moves::pack::Writer;
+
+    fn package(directory: &Path, with_bundle: bool) -> PathBuf {
+        let path = directory.join("package");
+        let mut writer = Writer::new(File::create(&path).unwrap()).unwrap();
+        if with_bundle {
+            writer
+                .add_bytes(Kind::Bundle, "bundle", 0o600, b"BUNDLE")
+                .unwrap();
+        }
+        writer
+            .add_bytes(
+                Kind::State,
+                "state.json",
+                0o600,
+                br#"{"events":[],"rows":{"timeline":[],"branch_points":[],"session_allowances":[],"session_connectors":[],"queued_messages":[],"comment_positions":[]}}"#,
+            )
+            .unwrap();
+        writer
+            .add_bytes(Kind::Context, "notes/a.md", 0o644, b"context")
+            .unwrap();
+        writer.finish().unwrap();
+        path
+    }
+
+    #[test]
+    fn the_first_pass_takes_the_bundle_and_the_state_and_wants_both() {
+        let directory = tempfile::tempdir().unwrap();
+        let staging = directory.path().join("staging");
+        std::fs::create_dir_all(&staging).unwrap();
+        let opened = first_pass(&package(directory.path(), true), &staging).unwrap();
+        assert_eq!(std::fs::read(opened.bundle).unwrap(), b"BUNDLE");
+        assert_eq!(opened.state.events, []);
+        assert!(opened.state.bundle.is_none());
+
+        let lacking = tempfile::tempdir().unwrap();
+        assert!(first_pass(&package(lacking.path(), false), &staging).is_err());
+    }
+
+    #[test]
+    fn the_second_pass_puts_context_in_the_worktree_and_the_hash_is_the_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let worktree = directory.path().join("worktree");
+        let staging = directory.path().join("staging");
+        std::fs::create_dir_all(&worktree).unwrap();
+        std::fs::create_dir_all(&staging).unwrap();
+        let path = package(directory.path(), true);
+        let homes = Homes {
+            home: directory.path().join("home"),
+            codex: directory.path().join("codex"),
+            pi: directory.path().join("pi"),
+        };
+        let plans = Plans::new();
+        second_pass(
+            &path,
+            &Targets {
+                worktree: &worktree,
+                homes: &homes,
+                plans: &plans,
+                staging: &staging,
+            },
+            |_| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read(worktree.join(".context/notes/a.md")).unwrap(),
+            b"context"
+        );
+        let bytes = std::fs::read(&path).unwrap();
+        let expected = format!("{:x}", Sha256::digest(&bytes));
+        assert_eq!(hash_of(&path).unwrap(), BlobHash(expected));
+    }
+}

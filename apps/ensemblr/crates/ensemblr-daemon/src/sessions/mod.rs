@@ -518,10 +518,6 @@ pub(crate) fn started(shared: &Arc<Shared>) {
 /// yet, and for every one with no Harness running here, its timeline's end
 /// as the store has it now, after the imported rows, so the next turn
 /// continues after them rather than writing over them from the start.
-#[cfg_attr(
-    not(target_os = "linux"),
-    expect(dead_code, reason = "only the Linux cutover brings Sessions in")
-)]
 pub(crate) fn imported(shared: &Shared, workspace: WorkspaceId) {
     let recorded: Vec<(SessionId, SessionRecord)> = shared
         .state

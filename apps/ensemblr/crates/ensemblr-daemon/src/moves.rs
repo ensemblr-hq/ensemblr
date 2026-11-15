@@ -17,8 +17,8 @@
 mod arrive;
 mod busy;
 mod depart;
-mod hold;
-mod ledger;
+pub(crate) mod hold;
+pub(crate) mod ledger;
 pub(crate) mod pack;
 mod state;
 
@@ -26,6 +26,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ensemblr_protocol::{Failure, MoveFailure, MoveRequest, MoveResponse, Response};
+
+pub(crate) use arrive::recover;
 
 use crate::shared::Shared;
 

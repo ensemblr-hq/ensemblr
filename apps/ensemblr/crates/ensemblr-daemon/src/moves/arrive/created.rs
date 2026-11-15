@@ -1,0 +1,186 @@
+//! What `Apply` made, kept in the ledger *before* each thing is made, so a
+//! `Discard` (or `recover`, after a crash) undoes exactly that and nothing
+//! the target had before (ADR 0194, §5).
+
+use std::path::{Path, PathBuf};
+
+use ensemblr_core::{BranchName, ProjectId};
+use serde::{Deserialize, Serialize};
+
+use crate::shared::Shared;
+
+/// A transcript `Apply` put in place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Placed {
+    /// Where it is now.
+    pub(super) dest: PathBuf,
+    /// Whether a file was already there: a move back. If so, its copy is in
+    /// `backup` once the placing began.
+    pub(super) had: bool,
+    /// The copy of the file that was there, in the staging directory.
+    pub(super) backup: PathBuf,
+}
+
+/// The worktree `Apply` chose for the Workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Chosen {
+    pub(super) path: PathBuf,
+    pub(super) slug: String,
+    pub(super) port: u16,
+}
+
+/// Everything `Apply` made or will make next.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Created {
+    /// The target's Project.
+    pub(super) project: Option<ProjectId>,
+    /// Its checkout, where git runs.
+    pub(super) root: Option<PathBuf>,
+    /// The worktree's place and port.
+    pub(super) chosen: Option<Chosen>,
+    /// Git may have added the worktree: set before it is asked to.
+    pub(super) worktree_may_exist: bool,
+    /// The branch, and whether the clone had it before.
+    pub(super) branch: Option<BranchName>,
+    pub(super) branch_existed: bool,
+    /// The refs the bundle carries that the clone didn't have.
+    pub(super) refs_new: Vec<String>,
+    /// The transcripts placed.
+    pub(super) transcripts: Vec<Placed>,
+}
+
+impl Created {
+    /// The ledger's text for it.
+    pub(super) fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+
+    /// From the ledger's text; empty when nothing was made yet.
+    pub(super) fn from_json(text: &str) -> Self {
+        if text.is_empty() {
+            return Self::default();
+        }
+        serde_json::from_str(text).unwrap_or_else(|error| {
+            tracing::error!(%error, "a Move's list of what it made doesn't read");
+            Self::default()
+        })
+    }
+
+    /// The worktree, once chosen.
+    pub(super) fn worktree(&self) -> Option<&Path> {
+        self.chosen.as_ref().map(|chosen| chosen.path.as_path())
+    }
+}
+
+/// Removes what `created` lists, in reverse: the transcripts put back as they
+/// were, the branch and refs this Move made, the worktree. Never touches a
+/// ref or a branch the clone had before, and never a worktree it didn't
+/// make. Logs what it can't undo and carries on.
+pub(super) async fn undo(shared: &Shared, created: &Created) {
+    for placed in created.transcripts.iter().rev() {
+        put_back(placed);
+    }
+    let (Some(root), Some(path)) = (created.root.as_deref(), created.worktree()) else {
+        return;
+    };
+    let config = &shared.config;
+    if created.worktree_may_exist {
+        if path.exists()
+            && let Err(failure) = crate::git::cli::worktree_remove(config, root, path).await
+        {
+            tracing::warn!(%failure, path = %path.display(), "couldn't remove a half-applied worktree");
+        }
+        if path.exists()
+            && path.starts_with(crate::root::places(shared).workspaces())
+            && let Err(error) = std::fs::remove_dir_all(path)
+        {
+            tracing::warn!(%error, path = %path.display(), "couldn't clear a half-applied worktree");
+        }
+        if let Err(failure) = crate::git::cli::worktree_prune(config, root).await {
+            tracing::warn!(%failure, "couldn't prune worktrees");
+        }
+    }
+    for name in &created.refs_new {
+        if let Err(failure) = crate::git::cli::delete_ref(config, root, name).await {
+            tracing::warn!(%failure, name, "couldn't remove a ref a Move made");
+        }
+    }
+    if let Some(branch) = created.branch.as_ref().filter(|_| !created.branch_existed) {
+        let name = format!("refs/heads/{branch}");
+        let there = crate::git::cli::rev_parse(config, root, &name).await;
+        if matches!(there, Ok(Some(_)))
+            && let Err(failure) = crate::git::cli::branch_delete(config, root, branch).await
+        {
+            tracing::warn!(%failure, %branch, "couldn't delete the branch a Move made");
+        }
+    }
+}
+
+/// Puts a transcript back as it was before the Move: the old file where
+/// there was one, nothing where there wasn't.
+fn put_back(placed: &Placed) {
+    let result = if placed.had {
+        if placed.backup.exists() {
+            std::fs::copy(&placed.backup, &placed.dest).map(|_| ())
+        } else {
+            // The placing never got as far as the backup: the file is as it was.
+            Ok(())
+        }
+    } else {
+        match std::fs::remove_file(&placed.dest) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            other => other,
+        }
+    };
+    if let Err(error) = result {
+        tracing::warn!(%error, path = %placed.dest.display(), "couldn't put a transcript back");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_made_reads_back_and_a_blank_ledger_is_empty() {
+        let created = Created {
+            refs_new: vec!["refs/ensemblr/checkpoints/x/1".to_owned()],
+            branch_existed: true,
+            ..Created::default()
+        };
+        assert_eq!(Created::from_json(&created.to_json()), created);
+        assert_eq!(Created::from_json(""), Created::default());
+    }
+
+    #[test]
+    fn a_transcript_is_put_back_where_it_was_replaced_and_removed_where_it_was_new() {
+        let directory = tempfile::tempdir().unwrap();
+        let (old, new, backup) = (
+            directory.path().join("old.jsonl"),
+            directory.path().join("new.jsonl"),
+            directory.path().join("backup"),
+        );
+        std::fs::write(&backup, "the original").unwrap();
+        std::fs::write(&old, "moved in").unwrap();
+        std::fs::write(&new, "moved in").unwrap();
+        put_back(&Placed {
+            dest: old.clone(),
+            had: true,
+            backup,
+        });
+        put_back(&Placed {
+            dest: new.clone(),
+            had: false,
+            backup: directory.path().join("none"),
+        });
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "the original");
+        assert!(!new.exists());
+        // A placing that never made its backup leaves the old file alone.
+        put_back(&Placed {
+            dest: old.clone(),
+            had: true,
+            backup: directory.path().join("never-made"),
+        });
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "the original");
+    }
+}

@@ -108,6 +108,8 @@ pub(crate) async fn open(
     if let Some(message) = &opened.prompt {
         checked(message)?;
     }
+    // A Workspace held for a Move opens no Session (ADR 0194).
+    shared.state.refuse_if_held(opened.workspace)?;
     let harnesses = &shared.sessions.harnesses;
     let config = shared.state.user_config();
     let asked = opened.model.as_deref().or(config.default_model.as_deref());
@@ -320,10 +322,13 @@ pub(crate) async fn send(
     how: (SendHow, Option<PromptId>),
 ) -> Result<Response, Failure> {
     checked(&message)?;
+    let (workspace, _) = super::recorded(shared, session)?;
+    // A Workspace held for a Move starts no turn (ADR 0194), whoever asks:
+    // the control layer's follow-ups come through here too.
+    shared.state.refuse_if_held(workspace)?;
     super::modes::check_send(shared, session)?;
     crate::links::settle(shared, session).await?;
     let commands = running(shared, session).await?;
-    let (workspace, _) = super::recorded(shared, session)?;
     let disposition = deliver(shared, (workspace, session), &commands, message, how).await?;
     Ok(Response::Sent { disposition })
 }

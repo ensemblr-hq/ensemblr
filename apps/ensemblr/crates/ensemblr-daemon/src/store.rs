@@ -12,7 +12,7 @@ use ensemblr_core::layers::{PersonalSetting, PersonalSettings};
 use ensemblr_core::timeline::TimelineEntry;
 use ensemblr_core::{Project, ProjectId, SessionId, Workspace, WorkspaceId};
 use ensemblr_event::{Recorded, Subject, SubjectKind, SystemClock};
-use ensemblr_log::{LOG_V1, Log, LogError, Subjects};
+use ensemblr_log::{LOG_V1, Log, LogError, Subjects, Write};
 use rusqlite::{Connection, Transaction, params};
 
 /// The Machine's own tables, this Machine's own.
@@ -271,10 +271,36 @@ DROP TABLE IF EXISTS parked_messages;
 DROP TABLE IF EXISTS pinned_keys;
 ";
 
+/// Phase 19's Move ledgers (ADR 0194), kept across restarts so `Status`
+/// still answers: `moves_out` on the source, `moves_in` on the target.
+/// `state` is the text of `MoveState` (out) or of the arrival's state (in);
+/// `manifest` is the package's manifest as JSON; `created` is the JSON list
+/// of what `Apply` made, so a discard undoes exactly that; `at` is Unix
+/// seconds of the last change.
+const LOCAL_V16: &str = r"
+CREATE TABLE moves_out (
+    mv TEXT PRIMARY KEY,
+    workspace TEXT NOT NULL,
+    target TEXT NOT NULL,
+    state TEXT NOT NULL,
+    at INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE moves_in (
+    mv TEXT PRIMARY KEY,
+    workspace TEXT NOT NULL,
+    source TEXT NOT NULL,
+    state TEXT NOT NULL,
+    manifest TEXT NOT NULL,
+    created TEXT NOT NULL,
+    at INTEGER NOT NULL
+) STRICT;
+";
+
 /// The store's migrations, in order. Append only.
-const MIGRATIONS: [&str; 16] = [
+const MIGRATIONS: [&str; 17] = [
     LOG_V1, LOCAL_V1, LOCAL_V2, LOCAL_V3, LOCAL_V4, LOCAL_V5, LOCAL_V6, LOCAL_V7, LOCAL_V8,
-    LOCAL_V9, LOCAL_V10, LOCAL_V11, LOCAL_V12, LOCAL_V13, LOCAL_V14, LOCAL_V15,
+    LOCAL_V9, LOCAL_V10, LOCAL_V11, LOCAL_V12, LOCAL_V13, LOCAL_V14, LOCAL_V15, LOCAL_V16,
 ];
 
 /// How many events the startup fold reads at once, so the daemon never
@@ -528,6 +554,39 @@ impl Store {
         }
     }
 
+    /// Every event of `subject`, in log order, a page at a time (phase 19's
+    /// Move sends a Workspace's whole Subject).
+    pub(crate) fn subject_events(
+        &self,
+        subject: Subject,
+    ) -> Result<Vec<Recorded<String>>, StoreError> {
+        let connection = self.log.connection();
+        let mut events = Vec::new();
+        let mut after = None;
+        loop {
+            let page = self
+                .log
+                .table()
+                .subject_events(connection, subject, after, PAGE)?;
+            let full = page.len() == PAGE;
+            after = page.last().map(|last| (last.at, last.id));
+            events.extend(page);
+            if !full {
+                return Ok(events);
+            }
+        }
+    }
+
+    /// Runs `work` in one log transaction: it may append this Machine's own
+    /// events and take in another Machine's, and write local rows through
+    /// `Write::sql`. Everything commits together, or nothing does.
+    pub(crate) fn write<T>(
+        &mut self,
+        work: impl FnOnce(&mut Write<'_>) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        self.log.write(work)
+    }
+
     /// Appends `event` about the Subject `id` of `kind`, and writes `local`
     /// in the same transaction.
     pub(crate) fn record(
@@ -578,10 +637,10 @@ impl Store {
     }
 
     /// Writes only the local tables, in one transaction.
-    pub(crate) fn local(
+    pub(crate) fn local<T>(
         &mut self,
-        work: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
-    ) -> Result<(), StoreError> {
+        work: impl FnOnce(&Transaction<'_>) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
         self.log.write(|write| work(write.sql()))
     }
 }

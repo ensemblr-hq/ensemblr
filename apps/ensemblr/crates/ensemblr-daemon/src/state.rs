@@ -7,15 +7,17 @@
 //! Workspace's lock, and git writes to one repository the Project's.
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ensemblr_core::config::UserConfig;
 use ensemblr_core::layers::PersonalSettings;
 use ensemblr_core::settings::Parsed;
-use ensemblr_core::{Lifecycle, Project, ProjectId, Workspace, WorkspaceId};
-use ensemblr_protocol::{Failure, SetupState, WorkState};
+use ensemblr_core::{EnvironmentId, Lifecycle, MoveId, Project, ProjectId, Workspace, WorkspaceId};
+use ensemblr_protocol::{Failure, MoveFailure, SetupState, WorkState};
 use tokio::sync::{Mutex as AsyncMutex, OnceCell, OwnedMutexGuard};
 use tokio::task::AbortHandle;
+use tokio::time::Instant;
 
 use crate::config::Config;
 use crate::settings;
@@ -35,8 +37,27 @@ pub(crate) struct State {
     pub(crate) gh_login: OnceCell<Option<String>>,
     /// The setup scripts running, by Workspace: their process group.
     setups: Mutex<HashMap<WorkspaceId, Running>>,
+    /// The Workspaces held for a Move, by Workspace (ADR 0194).
+    holds: Mutex<HashMap<WorkspaceId, Held>>,
     /// Tasks to stop with the daemon.
     tasks: Mutex<Vec<AbortHandle>>,
+}
+
+/// A Workspace held for a Move: from Prepare until Finish, Abandon or the
+/// hold's expiry. Its Move's package is at `package`.
+#[derive(Debug, Clone)]
+pub(crate) struct Held {
+    /// The Move.
+    pub(crate) mv: MoveId,
+    /// The Environment it goes to.
+    pub(crate) to: EnvironmentId,
+    /// What the Workspace was doing when the hold began: what Abandon puts
+    /// back.
+    pub(crate) before: WorkState,
+    /// The package, once it is written.
+    pub(crate) package: Option<PathBuf>,
+    /// When a `Read`, `Status` or `Finish` last came for the Move.
+    pub(crate) touched: Instant,
 }
 
 /// A setup script that is running.
@@ -171,6 +192,7 @@ impl State {
             ),
             gh_login: OnceCell::new(),
             setups: Mutex::default(),
+            holds: Mutex::default(),
             tasks: Mutex::default(),
         })
     }
@@ -214,6 +236,25 @@ impl State {
     /// The setup scripts running.
     pub(crate) fn setups(&self) -> MutexGuard<'_, HashMap<WorkspaceId, Running>> {
         lock(&self.setups)
+    }
+
+    /// The Workspaces held for a Move.
+    pub(crate) fn holds(&self) -> MutexGuard<'_, HashMap<WorkspaceId, Held>> {
+        lock(&self.holds)
+    }
+
+    /// Refuses a request that would change `workspace` or start work in it
+    /// while a Move holds it: the check every choke point makes (ADR 0194).
+    ///
+    /// # Errors
+    ///
+    /// `Failure::Move(MoveFailure::Moving)` when the Workspace is held.
+    pub(crate) fn refuse_if_held(&self, workspace: WorkspaceId) -> Result<(), Failure> {
+        if lock(&self.holds).contains_key(&workspace) {
+            Err(Failure::Move(MoveFailure::Moving { workspace }))
+        } else {
+            Ok(())
+        }
     }
 
     /// Stops `task` with the daemon.

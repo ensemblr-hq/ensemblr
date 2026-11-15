@@ -50,6 +50,9 @@ pub(crate) async fn start(
     workspace: WorkspaceId,
     start: StartTerminal,
 ) -> Result<TerminalInfo, Failure> {
+    // A Workspace held for a Move starts nothing (ADR 0194): not a shell,
+    // not a script, not the setup runner's.
+    shared.state.refuse_if_held(workspace)?;
     live(shared, workspace)?;
     let typed = typed(&start)?;
     let (worktree, env) = environment(shared, workspace)

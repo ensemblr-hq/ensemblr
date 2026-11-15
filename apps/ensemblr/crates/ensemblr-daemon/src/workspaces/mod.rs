@@ -31,11 +31,12 @@ use ensemblr_protocol::{
 };
 use rusqlite::Transaction;
 
-pub(crate) use archive::{archive, delete};
+pub(crate) use archive::{archive, archive_for_move, delete};
 pub(crate) use board::set_column;
 #[cfg(target_os = "linux")]
 pub(crate) use create::adopt;
 pub(crate) use create::create;
+pub(crate) use create::{allocate, arrived};
 pub(crate) use names::{propose_name, rename, retitle, set_base, set_branch_name, set_pinned};
 pub(crate) use restore::restore;
 pub(crate) use setup::stop_all as stop_setups;
