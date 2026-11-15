@@ -1,0 +1,31 @@
+[package]
+name = "ensemblr-fleet"
+description = "The Fleet's connection: the preamble, the Noise IK handshake, the stream adapter and the list's merge (ADR 0192)"
+license = "Apache-2.0"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[features]
+# `accept_with_version` and `connect_with_version`, for the version tests of
+# the daemon and the client. The daemon's build never has them.
+test-support = []
+
+[dependencies]
+# `Channel`, `MachineKey` and the Fleet's list.
+ensemblr-core.workspace = true
+# Noise IK (ADR 0192).
+snow.workspace = true
+# The stream is the caller's; the one timer is the responder's handshake timeout.
+tokio = { workspace = true, features = ["io-util", "time"] }
+thiserror.workspace = true
+# A Machine's secret is zeroed on drop.
+zeroize.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util", "macros", "rt", "test-util", "time"] }
+
+[lints]
+workspace = true

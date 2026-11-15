@@ -214,6 +214,13 @@ impl Places {
             .map_or_else(|| self.data_dir.clone(), Path::to_path_buf)
     }
 
+    /// The tunnel socket the app's Fleet route connects to (ADR 0195),
+    /// `fleet.sock` beside the daemon's socket.
+    #[must_use]
+    pub fn fleet_tunnel_socket(&self) -> PathBuf {
+        self.app_instance_dir().join("fleet.sock")
+    }
+
     /// The Concierge Bridge's `control.json` (ADR 0112, ADR 0124), beside
     /// the daemon's socket in its private directory. Its name is
     /// `ensemblr_bridge::file::FILE_NAME`.
@@ -632,6 +639,20 @@ mod tests {
         assert_eq!(places.data_dir, support);
         assert_eq!(places.socket, support.join("daemon.sock"));
         assert_eq!(places.control_file(), support.join("control.json"));
+    }
+
+    #[test]
+    fn the_fleet_tunnel_socket_sits_beside_the_daemons_socket() {
+        let linux = [("HOME", "/h"), ("XDG_RUNTIME_DIR", "/run/user/1000")];
+        let places = resolve(&env(&linux), Platform::Linux, Channel::Dev).unwrap();
+        assert_eq!(
+            places.fleet_tunnel_socket(),
+            Path::new("/run/user/1000/ensemblr-next/fleet.sock")
+        );
+        assert_eq!(
+            Places::under(Path::new("/tmp/e")).fleet_tunnel_socket(),
+            Path::new("/tmp/e/run/fleet.sock")
+        );
     }
 
     #[test]

@@ -34,6 +34,8 @@
 //!   ([`config::spec`]), how a value resolves and a patch applies, the root
 //!   directory's verdict ([`root`]), the setup checks ([`setup`]), and the
 //!   `.desktop` files Open in reads ([`desktop_entry`]).
+//! - Phase 19: a Machine's key and the list of a Fleet's Machines ([`fleet`],
+//!   ADR 0190, 0192).
 //!
 //! Pure: no I/O, no async runtime, no platform `cfg`. The types carry serde
 //! derives, because the log's events and the daemon's wire both hold them.
@@ -54,6 +56,7 @@ mod diagnostics;
 pub mod env;
 pub mod events;
 pub mod fingerprint;
+pub mod fleet;
 pub mod followup;
 mod id;
 pub mod integrations;
