@@ -48,7 +48,6 @@ fn stderr(output: &Output) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "waits for D2"]
 async fn a_machine_outside_a_fleet_says_so_and_one_inside_lists_itself() {
     let directory = tempfile::tempdir().unwrap();
     let daemon = Daemon::start(Config {
@@ -91,7 +90,6 @@ async fn a_machine_outside_a_fleet_says_so_and_one_inside_lists_itself() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "waits for D2"]
 async fn listen_hostname_and_addresses_go_through_the_daemon() {
     let directory = tempfile::tempdir().unwrap();
     let daemon = Daemon::start(Config {
@@ -121,7 +119,6 @@ async fn listen_hostname_and_addresses_go_through_the_daemon() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "waits for D2"]
 async fn removing_takes_a_name_or_a_fingerprint_and_leaving_is_removing_itself() {
     let directory = tempfile::tempdir().unwrap();
     let daemon = Daemon::start(Config {
