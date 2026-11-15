@@ -17,6 +17,7 @@
 //! the preview tabs the same way.
 
 use ensemblr_core::SessionId;
+use ensemblr_core::modes::SessionModes;
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
@@ -194,6 +195,20 @@ fn drop_halves<E: gpui::ParentElement>(
         .child(chat_drop(target, Side::After, tabs, cx))
 }
 
+/// The modes a tab shows. A sub-agent always runs AFK, so saying so adds
+/// nothing: its tab keeps its bot or leaf icon, untinted, whatever its
+/// root's mode.
+fn shown_modes(kind: Kind, modes: SessionModes) -> SessionModes {
+    if kind == Kind::Chat {
+        modes
+    } else {
+        SessionModes {
+            afk: false,
+            ..modes
+        }
+    }
+}
+
 /// The tab of `facts`, the `index`th, at `place`, its name being edited in
 /// `renaming`.
 pub(super) fn tab(
@@ -234,7 +249,8 @@ pub(super) fn tab(
     };
     // A mode's tint marks a tab behind; the one in front keeps the shared
     // fill under its underline.
-    let tint = crate::ui::agent::modes::tab_tint(facts.modes, cx).filter(|_| !active);
+    let modes = shown_modes(facts.kind, facts.modes);
+    let tint = crate::ui::agent::modes::tab_tint(modes, cx).filter(|_| !active);
     let close = tab_strip::Close::new(
         SharedString::from(format!("chat-tab-close-{index}")),
         group.clone(),
@@ -257,7 +273,7 @@ pub(super) fn tab(
             tab.ml(px(DIVIDER_ROOM)).child(group_divider(line, cx))
         })
         .child(
-            crate::ui::agent::modes::afk_mark(facts.mark, facts.modes, cx).unwrap_or_else(|| {
+            crate::ui::agent::modes::afk_mark(facts.mark, modes, cx).unwrap_or_else(|| {
                 let ink = facts
                     .hue
                     .map_or_else(|| ink(active, cx), |hue| tree_ink(hue, cx));
@@ -560,4 +576,30 @@ pub(super) fn end_drop(tabs: &Entity<TabsModel>, cx: &App) -> impl IntoElement {
             let moved = dragged.session;
             tabs.update(cx, |tabs, cx| tabs.move_tab(moved, None, cx));
         })
+}
+
+#[cfg(test)]
+mod shown_modes_tests {
+    use ensemblr_core::modes::SessionModes;
+
+    use super::shown_modes;
+    use crate::model::chat::sub_agent::Kind;
+
+    #[test]
+    fn only_a_chat_tab_shows_afk_and_every_tab_keeps_plan_mode() {
+        let both = SessionModes {
+            plan: true,
+            afk: true,
+        };
+        assert_eq!(shown_modes(Kind::Chat, both), both);
+        for kind in [Kind::Manager, Kind::Leaf] {
+            assert_eq!(
+                shown_modes(kind, both),
+                SessionModes {
+                    plan: true,
+                    afk: false
+                }
+            );
+        }
+    }
 }

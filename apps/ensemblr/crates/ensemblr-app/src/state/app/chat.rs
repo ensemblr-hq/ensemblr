@@ -48,7 +48,8 @@ impl AppState {
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
-        self.request(
+        self.request_on(
+            workspace,
             move |client| async move {
                 client
                     .set_permission_mode(workspace, mode)

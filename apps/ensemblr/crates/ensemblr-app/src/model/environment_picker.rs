@@ -75,7 +75,7 @@ pub(crate) fn environment_name(envs: &Environments, env: EnvironmentId) -> Strin
         .unwrap_or_else(|| "Another Machine".to_owned())
 }
 
-/// Where one Environment stands, as the picker and the sidebar's section
+/// Where one Environment stands, as the picker and the footer's popover
 /// tell it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EnvState {
@@ -106,14 +106,14 @@ impl EnvState {
     }
 }
 
-/// An Environment that isn't Ready, as the sidebar's section lists it.
+/// An Environment as the footer's popover lists it, Ready or not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Down {
     /// Its place in the app's list: what a click retries.
     pub(crate) slot: Slot,
     /// Its Machine's name, as it last said it.
     pub(crate) name: String,
-    /// Why it isn't Ready.
+    /// Where it stands.
     pub(crate) state: EnvState,
     /// What went wrong: `ssh`'s own words, or the other Machine's log, as
     /// they were; empty when nothing was said.
@@ -122,32 +122,65 @@ pub(crate) struct Down {
     pub(crate) same_as: Option<String>,
 }
 
-/// The saved Environments that aren't Ready, in the app's order. The own
-/// one isn't listed: the centre says why its daemon is down.
-pub(crate) fn down(envs: &Environments) -> Vec<Down> {
+/// One Environment as the popover lists it, whatever its state.
+fn row(envs: &Environments, slot: Slot, conn: &EnvironmentConn) -> Down {
+    let state = EnvState::of(conn);
+    let same_as = match state {
+        EnvState::Duplicate(of) => Some(environment_name(envs, of)),
+        _ => None,
+    };
+    Down {
+        slot,
+        name: if slot == Slot::Own {
+            environment_name(envs, envs.own_key())
+        } else {
+            conn.name
+                .clone()
+                .unwrap_or_else(|| "Another Machine".to_owned())
+        },
+        state,
+        details: conn.down_log.clone(),
+        same_as,
+    }
+}
+
+/// Every Environment the app has, This Machine first, Ready or not: what the
+/// footer's Environments popover lists. Empty while the app has only its own,
+/// since nothing Environment-related shows then.
+pub(crate) fn listed(envs: &Environments) -> Vec<Down> {
+    if envs.others.is_empty() {
+        return Vec::new();
+    }
     envs.all()
-        .filter(|(slot, _)| *slot != Slot::Own)
-        .filter_map(|(slot, conn)| {
-            let state = EnvState::of(conn);
-            if state == EnvState::Ready {
-                return None;
-            }
-            let same_as = match state {
-                EnvState::Duplicate(of) => Some(environment_name(envs, of)),
-                _ => None,
-            };
-            Some(Down {
-                slot,
-                name: conn
-                    .name
-                    .clone()
-                    .unwrap_or_else(|| "Another Machine".to_owned()),
-                state,
-                details: conn.down_log.clone(),
-                same_as,
-            })
-        })
+        .map(|(slot, conn)| row(envs, slot, conn))
         .collect()
+}
+
+/// How loudly a state speaks: the order of the tooltip's worst state.
+const fn rank(state: EnvState) -> u8 {
+    match state {
+        EnvState::Ready => 0,
+        EnvState::Duplicate(_) => 1,
+        EnvState::Connecting => 2,
+        EnvState::Unreachable => 3,
+        EnvState::Incompatible(_) => 4,
+    }
+}
+
+/// The worst state among `rows`, or `None` when all are Ready.
+pub(crate) fn worst(rows: &[Down]) -> Option<EnvState> {
+    rows.iter()
+        .map(|row| row.state)
+        .filter(|state| *state != EnvState::Ready)
+        .max_by_key(|state| rank(*state))
+}
+
+/// Whether the globe wears a badge: only a real error, an Environment that
+/// needs an update. A sleeping Machine (Unreachable), one still dialing or a
+/// duplicate never badges it: Machines sleep, and the globe stays calm.
+pub(crate) fn badged(rows: &[Down]) -> bool {
+    rows.iter()
+        .any(|row| matches!(row.state, EnvState::Incompatible(_)))
 }
 
 /// What a failed dial says, line by line, for the details popover: `ssh`'s
@@ -308,6 +341,48 @@ mod tests {
         (workspace(1, 1, "new"), Store::default())
     }
 
+    fn down_row(state: EnvState) -> Down {
+        Down {
+            slot: Slot::Other(0),
+            name: "Mini".to_owned(),
+            state,
+            details: Vec::new(),
+            same_as: None,
+        }
+    }
+
+    #[test]
+    fn only_a_needed_update_badges_the_globe() {
+        assert!(!badged(&[]), "nothing listed");
+        assert!(!badged(&[down_row(EnvState::Ready)]));
+        assert!(!badged(&[down_row(EnvState::Unreachable)]), "asleep");
+        assert!(!badged(&[down_row(EnvState::Connecting)]));
+        assert!(!badged(&[down_row(EnvState::Duplicate(env(2)))]));
+        assert!(badged(&[
+            down_row(EnvState::Unreachable),
+            down_row(EnvState::Incompatible(None)),
+        ]));
+    }
+
+    #[test]
+    fn the_worst_state_names_the_loudest_problem() {
+        assert_eq!(worst(&[down_row(EnvState::Ready)]), None);
+        assert_eq!(
+            worst(&[
+                down_row(EnvState::Connecting),
+                down_row(EnvState::Unreachable),
+            ]),
+            Some(EnvState::Unreachable)
+        );
+        assert_eq!(
+            worst(&[
+                down_row(EnvState::Unreachable),
+                down_row(EnvState::Incompatible(None)),
+            ]),
+            Some(EnvState::Incompatible(None))
+        );
+    }
+
     #[test]
     fn a_new_workspace_is_untouched() {
         let (summary, store) = fresh();
@@ -442,15 +517,26 @@ mod tests {
     }
 
     #[test]
-    fn the_unreachable_section_lists_the_saved_ones_that_are_not_ready() {
+    fn the_popover_lists_every_environment_this_machine_first() {
         let mut envs = envs_with(&[(1, true), (2, true), (3, false)]);
         envs.others[1].down_log =
             vec!["ssh: connect to host box port 22: Operation timed out".into()];
-        let down = down(&envs);
-        assert_eq!(down.len(), 1);
-        assert_eq!(down[0].slot, Slot::Other(1));
-        assert_eq!(down[0].state, EnvState::Unreachable);
-        assert_eq!(down[0].details.len(), 1);
+        let rows = listed(&envs);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].slot, Slot::Own);
+        assert_eq!(rows[0].state, EnvState::Ready);
+        assert_eq!(rows[1].state, EnvState::Ready);
+        assert_eq!(rows[2].slot, Slot::Other(1));
+        assert_eq!(rows[2].state, EnvState::Unreachable);
+        assert_eq!(rows[2].details.len(), 1);
+        assert!(!badged(&rows), "a sleeping Machine doesn't badge the globe");
+    }
+
+    #[test]
+    fn with_only_its_own_the_popover_lists_nothing() {
+        let mut envs = Environments::default();
+        envs.own.id = Some(env(1));
+        assert_eq!(listed(&envs), Vec::<Down>::new());
     }
 
     #[test]

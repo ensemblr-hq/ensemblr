@@ -456,8 +456,10 @@ text 600, ⌘J; hidden at 0). Then the Projects, virtualized:
   name's tooltip. Under the pointer the pin and menu cover the ends of both lines on the row's fill.
 - Footer, 40, no rule (Concierge's): the health mark and one phrase naming the worst problem
   ("Ready", "Daemon not running", "Claude Code not signed in"), then Settings and Help. A click on
-  the phrase opens a popover with the daemon and each Harness. The Compute queue panel sits above it
-  while jobs run.
+  the phrase opens a popover with the daemon and each Harness. While the app has more than one
+  Environment a globe sits beside the health mark; it opens a popover of every Environment, This
+  Machine first, and wears a badge only for one that needs an update. The Compute queue panel sits
+  above the footer while jobs run.
 
 ### 3.6 Concierge cues kept, and where Ensemblr departs
 

@@ -92,8 +92,13 @@ pub(crate) const fn pin(pinned: bool) -> &'static str {
     if pinned { "Unpin" } else { "Pin" }
 }
 
-/// The submenu the five `MoveToColumn` items sit in.
+/// The palette's prefix of the five `MoveToColumn` items: "Move to In
+/// review".
 pub(crate) const MOVE_TO: &str = "Move to";
+
+/// The submenu the five `MoveToColumn` items sit in. A Workspace's column is
+/// its status; "Move to…" beside it moves it to another Environment.
+pub(crate) const STATUS_SUBMENU: &str = "Change Status";
 
 /// A Workspace menu's submenu of what it copies.
 pub(crate) const COPY_SUBMENU: &str = "Copy";

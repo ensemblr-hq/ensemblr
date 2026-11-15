@@ -100,6 +100,15 @@ pub(crate) const START_NOW: &str = "Start now";
 pub(crate) const CANCEL: &str = "Cancel";
 /// Opens a job's log.
 pub(crate) const OPEN_LOG: &str = "Open log";
+/// A job's Workspace, `place`, on the Machine `machine` whose queue it is
+/// in, while the app has several Environments.
+pub(crate) fn on_machine(place: &str, machine: &str) -> String {
+    if place.is_empty() {
+        machine.to_owned()
+    } else {
+        format!("{place} · {machine}")
+    }
+}
 /// Show Compute Queue with nothing in it.
 pub(crate) const QUEUE_EMPTY: &str = "Nothing is in the Compute queue.";
 /// Where a file the app can't open yet is: `path` in the Workspace

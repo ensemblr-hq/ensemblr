@@ -274,18 +274,38 @@ impl AppState {
         if self.fleet.busy.is_some() {
             return;
         }
+        // Whose keyring refused, for the notice: this Machine joins first.
+        let name_of = |conn: &EnvironmentConn| {
+            conn.name
+                .clone()
+                .unwrap_or_else(|| crate::strings::environments::THIS_MACHINE.to_owned())
+        };
+        let names = (
+            name_of(&self.environments.own),
+            self.environments
+                .slot(slot)
+                .map_or_else(String::new, name_of),
+        );
         self.fleet.busy = Some(Busy::Adding(env));
         self.fleet.notice = None;
         cx.notify();
-        let running = io.run(async move { fleet::join(&own, &other).await });
+        let running = io.run(async move {
+            // Joining twice changes nothing, so the own join runs alone
+            // first: a refusal after it is the other Machine's.
+            own.fleet_join().await.map_err(|error| (true, error))?;
+            fleet::join(&own, &other)
+                .await
+                .map_err(|error| (false, error))
+        });
         cx.spawn(async move |this, cx| {
             let answer = running.await;
             let _gone = this.update(cx, |app, cx| {
                 app.fleet.busy = None;
                 match answer {
                     Some(Ok(_entry)) => app.refresh_fleet(cx),
-                    Some(Err(error)) => {
-                        app.fleet.notice = Some(format!("{} {error}", words::ADD_FAILED));
+                    Some(Err((ours, error))) => {
+                        let machine = if ours { &names.0 } else { &names.1 };
+                        app.fleet.notice = Some(words::add_failed(machine, ours, &error));
                     }
                     None => app.fleet.notice = Some(words::ADD_FAILED.to_owned()),
                 }

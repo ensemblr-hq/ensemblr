@@ -1,4 +1,5 @@
-//! The sidebar's foot, 40 px and no rule (Concierge's): the health mark,
+//! The sidebar's foot, 40 px and no rule (Concierge's): the health mark, the
+//! Environments globe beside it while the app has several,
 //! its phrase naming the worst problem in its tooltip, which opens a popover with the
 //! daemon and each Harness, then Settings and the keyboard shortcuts (the
 //! design language, §3.5). Phase 15 (Builder B) adds the setup rollup to
@@ -92,13 +93,19 @@ pub(super) fn footer(
         .justify_between()
         .text_body()
         .text_color(cx.theme().sidebar_foreground)
-        .child(h_flex().min_w_0().gap_1().child(popover))
+        .child(
+            h_flex()
+                .min_w_0()
+                .gap_1()
+                .child(popover)
+                .children(super::globe::globe(sidebar, app, cx)),
+        )
         .child(h_flex().flex_none().child(settings).child(shortcuts))
 }
 
 /// A probe over the popover's whole frame that tells the sidebar where
 /// its top edge painted, so the rows under it can be hidden.
-fn top_probe(cx: &Context<'_, Sidebar>) -> impl IntoElement + use<> {
+pub(super) fn top_probe(cx: &Context<'_, Sidebar>) -> impl IntoElement + use<> {
     let view = cx.entity().downgrade();
     gpui::canvas(
         move |bounds, _, cx| {

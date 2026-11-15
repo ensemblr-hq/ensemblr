@@ -18,6 +18,22 @@ impl AppState {
         self.request_in(self.environments.own_key(), work, window, cx)
     }
 
+    /// [`Self::request`] on the client of the Environment that holds
+    /// `workspace`: only its daemon knows it, so the own one would answer
+    /// that the Workspace is no longer there.
+    pub(super) fn request_on<F>(
+        &self,
+        workspace: WorkspaceId,
+        work: impl FnOnce(Client) -> F,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<'_, Self>,
+    ) -> Task<bool>
+    where
+        F: Future<Output = Result<Answer, ClientError>> + Send + 'static,
+    {
+        self.request_in(self.key(workspace).env, work, window, cx)
+    }
+
     /// [`Self::request`] on Environment `env`'s client.
     pub(super) fn request_in<F>(
         &self,

@@ -36,6 +36,60 @@ async fn close(world: &World, closer: SessionId, tab: SessionId) {
 }
 
 #[tokio::test]
+async fn closing_a_sub_agent_closes_its_own_sub_agents_with_it() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let manager = world.child(root, "fake/hello").await;
+    let leaf = world.child(manager, "fake/hello").await;
+    let sibling = world.child(root, "fake/hello").await;
+    for tab in [manager, leaf, sibling] {
+        world.settled(tab).await;
+    }
+
+    let answer = world
+        .call(
+            &world.origin(root),
+            Op::CloseTab,
+            json!({"chatTabId": manager.to_string()}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(answer["closed"], true, "{answer}");
+    assert_eq!(answer["alsoClosed"], json!([leaf.to_string()]), "{answer}");
+    assert!(world.record(leaf).closed, "the leaf went with its manager");
+    assert!(!world.record(sibling).closed, "another branch stays open");
+    world.close();
+}
+
+#[tokio::test]
+async fn closing_a_manager_the_user_closed_already_still_closes_its_leaves() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let manager = world.child(root, "fake/hello").await;
+    let leaf = world.child(manager, "fake/hello").await;
+    for tab in [manager, leaf] {
+        world.settled(tab).await;
+    }
+    // The user's ×, which closes that tab alone.
+    let closed = ops::handle(&world.shared, Request::CloseSession { session: manager }).await;
+    assert!(matches!(closed, Ok(Response::Closed { .. })), "{closed:?}");
+
+    let answer = world
+        .call(
+            &world.origin(root),
+            Op::CloseTab,
+            json!({"chatTabId": manager.to_string()}),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(answer["alsoClosed"], json!([leaf.to_string()]), "{answer}");
+    assert!(world.record(leaf).closed, "the leaf went too");
+    world.close();
+}
+
+#[tokio::test]
 async fn steering_a_closed_sub_agent_opens_its_tab_again_and_sends() {
     let world = world().await;
     let root = world.root("fake/hello", None, None).await;

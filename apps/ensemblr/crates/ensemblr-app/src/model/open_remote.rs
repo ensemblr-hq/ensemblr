@@ -1,10 +1,12 @@
 //! Open in for a Workspace on another Environment (phase 19 §9): which
 //! editors can open a folder there through their own SSH mode, and what to
-//! send. Shown only when the app has the SSH details of that Environment
-//! and this computer has an editor that can use them (ADR 0190).
+//! send. Shown when the app has the SSH details of that Environment, or a
+//! name or address of its Fleet member to give `ssh`, and this computer has
+//! an editor that can use them (ADR 0190).
 
 use ensemblr_client::SshTarget;
 use ensemblr_client::settings::{OpenTarget, RemoteFolder};
+use ensemblr_core::fleet::FleetMember;
 
 /// Where a Workspace is, as far as Open in cares.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +56,26 @@ pub(crate) fn mode(remote: Remote, targets: &[OpenTarget]) -> Mode {
     }
 }
 
+/// An `ssh` host for a Fleet member the app has no login for, as when the
+/// app learned it from the Fleet's list: a hostname the user gave it, else
+/// the first IPv4 address it reported, with `ssh`'s own user, port and key.
+/// `None` when it reported neither.
+pub(crate) fn fleet_ssh(member: &FleetMember) -> Option<SshTarget> {
+    let host = member.hostnames.first().cloned().or_else(|| {
+        member
+            .addresses
+            .iter()
+            .find(|address| address.is_ipv4())
+            .map(ToString::to_string)
+    })?;
+    Some(SshTarget {
+        host,
+        user: None,
+        port: None,
+        identity: None,
+    })
+}
+
 /// The folder at `path` on `ssh`'s computer.
 pub(crate) fn folder(ssh: &SshTarget, path: &str) -> RemoteFolder {
     RemoteFolder {
@@ -96,6 +118,31 @@ mod tests {
             target("dev.zed.Zed.desktop", true),
             target("org.gnome.Nautilus.desktop", false),
         ]
+    }
+
+    fn member(addresses: &[&str], hostnames: &[&str]) -> FleetMember {
+        FleetMember {
+            key: ensemblr_core::fleet::MachineKey([1; 32]),
+            environment: ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(1)),
+            name: "BigMac".to_owned(),
+            added_by: ensemblr_core::fleet::MachineKey([1; 32]),
+            revision: 1,
+            addresses: addresses.iter().map(|a| a.parse().unwrap()).collect(),
+            hostnames: hostnames.iter().map(|&h| h.to_owned()).collect(),
+            port: 7790,
+        }
+    }
+
+    #[test]
+    fn a_fleet_member_with_no_login_opens_by_its_hostname_else_its_ipv4_address() {
+        let named = fleet_ssh(&member(&["192.168.1.5"], &["bigmac.lan"])).unwrap();
+        assert_eq!(
+            (named.host.as_str(), named.user, named.port),
+            ("bigmac.lan", None, None)
+        );
+        let bare = fleet_ssh(&member(&["fd00::5", "192.168.1.5"], &[])).unwrap();
+        assert_eq!(bare.host, "192.168.1.5");
+        assert_eq!(fleet_ssh(&member(&["fd00::5"], &[])), None);
     }
 
     #[test]

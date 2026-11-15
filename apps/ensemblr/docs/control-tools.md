@@ -110,7 +110,7 @@ No arguments.
 
 Op `closeTab`. Gate: write. Withheld from Leaves.
 
-Closes a chat tab of your Workspace by its `chatTabId`: the tab goes now, and a Session still running its turn finishes it and then stops. Its record and last message stay readable. Answers `{closed}`; a tab that is closed already, or the Workspace's last open chat tab, is left as it is. Close a sub-agent's tab as soon as you hold its report.
+Closes a chat tab of your Workspace by its `chatTabId`: the tab goes now, and a Session still running its turn finishes it and then stops. Its record and last message stay readable. Its own sub-agents' open tabs close with it, and the answer lists them in `alsoClosed`. Answers `{closed}`; a tab that is closed already, or the Workspace's last open chat tab, is left as it is. Close a sub-agent's tab as soon as you hold its report.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
