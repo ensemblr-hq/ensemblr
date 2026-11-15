@@ -83,7 +83,8 @@ fn face(app: &Entity<AppState>, id: WorkspaceId, cx: &App) -> Option<Face> {
         mark: crate::ui::status_mark::of_workspace(summary),
         busy: standing.busy(),
         unread: summary.activity.unread,
-        second: crate::ui::status_mark::work_line(standing, cx)
+        second: crate::ui::move_to::progress::card_line(app, id, cx)
+            .or_else(|| crate::ui::status_mark::work_line(standing, cx))
             .unwrap_or_else(|| crate::ui::sidebar::rows::status_line(summary, cx)),
         branch: summary.branch.as_str().to_owned().into(),
         project: store

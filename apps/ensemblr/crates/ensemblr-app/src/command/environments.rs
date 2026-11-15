@@ -25,7 +25,9 @@ actions!(
         /// Copies this Environment's settings to another.
         CopySettings,
         /// Copies a sign-in to another Environment.
-        CopySignIn
+        CopySignIn,
+        /// Opens the dialog that moves the selected Workspace to another Environment.
+        MoveTo
     ]
 );
 
@@ -44,18 +46,21 @@ pub(crate) enum EnvironmentCommand {
     CopySettings,
     /// "Copy Sign-in to…".
     CopySignIn,
+    /// "Move to…" (part C4).
+    MoveTo,
 }
 
 impl EnvironmentCommand {
     /// Every command in table order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::Add,
         Self::Manage,
         Self::Reconnect,
         Self::Switch,
         Self::CopySettings,
         Self::CopySignIn,
+        Self::MoveTo,
     ];
 }
 
@@ -76,6 +81,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     row(EnvironmentCommand::Switch, &[(MenuPlace::File, 1)]),
     row(EnvironmentCommand::CopySettings, &[(MenuPlace::App, 2)]),
     row(EnvironmentCommand::CopySignIn, &[(MenuPlace::App, 2)]),
+    row(EnvironmentCommand::MoveTo, &[(MenuPlace::Workspace, 2)]),
 ];
 
 /// What phase 19's commands depend on, as plain data.
@@ -88,6 +94,8 @@ pub(crate) struct EnvironmentFacts {
     /// The Workspace the commands act on has no message and no changed
     /// file: Switch Environment has a Workspace to move.
     pub(crate) untouched: bool,
+    /// The Workspaces whose Move runs: they can't be moved again.
+    pub(crate) moving: Vec<ensemblr_core::WorkspaceId>,
 }
 
 impl EnvironmentFacts {
@@ -104,6 +112,7 @@ impl EnvironmentFacts {
                 && app
                     .target()
                     .is_some_and(|workspace| app.is_untouched(workspace)),
+            moving: app.moves().running_keys().map(|key| key.id).collect(),
         }
     }
 }
@@ -139,11 +148,32 @@ pub(crate) fn availability(command: EnvironmentCommand, ctx: &Ctx) -> Availabili
         EnvironmentCommand::Add | EnvironmentCommand::Manage | EnvironmentCommand::Switch => {
             Availability::Live
         }
+        EnvironmentCommand::MoveTo => move_to(ctx),
         EnvironmentCommand::CopySettings => copy_from(None, DisabledReason::NotInSettings),
         EnvironmentCommand::CopySignIn => {
             copy_from(Some(Pane::Integrations), DisabledReason::NotInIntegrations)
         }
     }
+}
+
+/// Whether the Workspace the command acts on can be moved: another
+/// Environment is Ready and no Move of it runs.
+fn move_to(ctx: &Ctx) -> Availability {
+    let Some(workspace) = ctx
+        .selected
+        .filter(|_| matches!(ctx.view, View::Workspace | View::Board))
+    else {
+        return Availability::Disabled(DisabledReason::NothingSelected);
+    };
+    if ctx.environments.moving.contains(&workspace) {
+        return Availability::Disabled(DisabledReason::Busy(
+            crate::model::work_state::Busy::Moving,
+        ));
+    }
+    if ctx.environments.ready < 2 {
+        return Availability::Disabled(DisabledReason::NoOtherEnvironment);
+    }
+    Availability::Live
 }
 
 /// The action `command` dispatches.
@@ -155,6 +185,7 @@ pub(crate) fn action(command: EnvironmentCommand) -> Box<dyn Action> {
         EnvironmentCommand::Switch => Box::new(SwitchEnvironment),
         EnvironmentCommand::CopySettings => Box::new(CopySettings),
         EnvironmentCommand::CopySignIn => Box::new(CopySignIn),
+        EnvironmentCommand::MoveTo => Box::new(MoveTo),
     }
 }
 
@@ -167,5 +198,6 @@ pub(crate) const fn label(command: EnvironmentCommand) -> &'static str {
         EnvironmentCommand::Switch => "Switch Environment…",
         EnvironmentCommand::CopySettings => "Copy Settings to…",
         EnvironmentCommand::CopySignIn => "Copy Sign-in to…",
+        EnvironmentCommand::MoveTo => crate::strings::moving::MOVE_TO,
     }
 }

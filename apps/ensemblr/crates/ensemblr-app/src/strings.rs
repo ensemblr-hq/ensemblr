@@ -19,6 +19,7 @@ pub(crate) mod environments;
 pub(crate) mod failures;
 pub(crate) mod folders;
 pub(crate) mod integrations;
+pub(crate) mod moving;
 pub(crate) mod notices;
 pub(crate) mod onboarding;
 pub(crate) mod open_in;

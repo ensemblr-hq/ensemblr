@@ -201,11 +201,21 @@ impl Environments {
     }
 
     /// The Environment whose Store holds `workspace`: ids are UUID v7, so
-    /// at most one does.
+    /// one does, except after a Move, when the Environment it left holds
+    /// an archived copy: the live one is the Workspace's.
     pub(crate) fn holding(&self, workspace: ensemblr_core::WorkspaceId) -> Option<EnvironmentId> {
-        self.all()
-            .filter(|(_, conn)| conn.duplicate_of.is_none())
-            .find(|(_, conn)| conn.store.workspace(workspace).is_some())
+        let holders = || {
+            self.all()
+                .filter(|(_, conn)| conn.duplicate_of.is_none())
+                .filter(|(_, conn)| conn.store.workspace(workspace).is_some())
+        };
+        holders()
+            .find(|(_, conn)| {
+                conn.store
+                    .workspace(workspace)
+                    .is_some_and(|summary| summary.lifecycle == ensemblr_core::Lifecycle::Live)
+            })
+            .or_else(|| holders().next())
             .map(|(_, conn)| conn.id.unwrap_or(UNKNOWN))
     }
 }

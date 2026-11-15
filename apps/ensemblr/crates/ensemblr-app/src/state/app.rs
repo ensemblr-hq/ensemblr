@@ -166,6 +166,8 @@ pub(crate) struct AppState {
     sources: BTreeMap<WorkspaceId, ensemblr_client::NewWorkspace>,
     /// The work of each switch.
     switch_tasks: BTreeMap<WorkspaceId, Task<()>>,
+    /// The Moves to another Environment that run or wait (`state::moving`).
+    pub(super) moves: crate::state::moving::Moves,
     /// The Project History shows the archive of, from its header's menu;
     /// `None` for every Project's.
     history_project: Option<ProjectAt>,
@@ -382,7 +384,11 @@ impl AppState {
         self.store()
             .workspace(workspace)
             .map_or(Standing::Ready, |summary| {
-                standing(summary.state, self.pending.get(self.key(workspace)))
+                let moving = self.moves.runs(self.key(workspace)).then_some(Busy::Moving);
+                standing(
+                    summary.state,
+                    moving.or(self.pending.get(self.key(workspace))),
+                )
             })
     }
 
@@ -391,8 +397,15 @@ impl AppState {
         self.store()
             .workspaces()
             .filter_map(|summary| {
-                let busy =
-                    standing(summary.state, self.pending.get(self.key(summary.id))).busy()?;
+                let moving = self
+                    .moves
+                    .runs(self.key(summary.id))
+                    .then_some(Busy::Moving);
+                let busy = standing(
+                    summary.state,
+                    moving.or(self.pending.get(self.key(summary.id))),
+                )
+                .busy()?;
                 Some((summary.id, busy))
             })
             .collect()

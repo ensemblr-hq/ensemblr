@@ -53,9 +53,13 @@ impl AppState {
             self.receive(feed, cx);
             return;
         }
+        let connected = matches!(&feed, Feed::Connected { .. });
         let changed = self.fold_slot(slot, feed);
         if changed != Changed::Nothing || self.changed.is_none() {
             self.changed = Some(changed);
+        }
+        if connected {
+            self.finish_pending_moves(cx);
         }
         cx.notify();
     }
@@ -75,6 +79,7 @@ impl AppState {
         }
         if connected {
             self.follow_integrations(cx);
+            self.finish_pending_moves(cx);
         }
         if let Some(selected) = self.selected()
             && self.environments.own.connection == Connection::Ready

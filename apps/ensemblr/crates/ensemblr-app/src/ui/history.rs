@@ -440,7 +440,7 @@ fn row_body(
                 .min_w_0()
                 .gap(px(TICK_GAP))
                 .child(tick)
-                .child(identity(row, busy, cx)),
+                .child(identity(row, busy, app, cx)),
         )
         .child(actions(row.id, &group, ctx, app, cx))
         .child(
@@ -459,7 +459,12 @@ fn row_body(
 
 /// A row's name over its Project and branch; while it is restored or
 /// deleted, a spinner and what runs in place of where it came from.
-fn identity(row: &Row, busy: Option<Busy>, cx: &App) -> impl IntoElement + use<> {
+fn identity(
+    row: &Row,
+    busy: Option<Busy>,
+    app: &Entity<AppState>,
+    cx: &App,
+) -> impl IntoElement + use<> {
     let muted = ensemblr_ui::ink::meta(cx);
     let work = busy.map(|busy| {
         h_flex()
@@ -496,7 +501,8 @@ fn identity(row: &Row, busy: Option<Busy>, cx: &App) -> impl IntoElement + use<>
                             .truncate()
                             .font_family(cx.theme().mono_font_family.clone())
                             .child(row.branch.clone()),
-                    ),
+                    )
+                    .children(crate::ui::move_to::banner::history_line(app, row.id, cx)),
             )
         })
 }

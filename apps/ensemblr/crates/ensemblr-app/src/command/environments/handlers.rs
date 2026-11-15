@@ -5,7 +5,7 @@
 use gpui::{Div, Entity};
 
 use super::{
-    AddEnvironment, CopySettings, CopySignIn, EnvironmentCommand, ManageEnvironments,
+    AddEnvironment, CopySettings, CopySignIn, EnvironmentCommand, ManageEnvironments, MoveTo,
     ReconnectEnvironments, SwitchEnvironment,
 };
 use crate::command::handlers::on;
@@ -13,6 +13,7 @@ use crate::command::{CommandId, Ctx};
 use crate::state::app::AppState;
 
 mod copy;
+mod moving;
 mod picker;
 mod settings;
 
@@ -38,8 +39,12 @@ pub(crate) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
         let app = app.clone();
         move |_: &CopySettings, window, cx| copy::copy_settings(&app, window, cx)
     });
-    on(root, id(EnvironmentCommand::CopySignIn), ctx, {
+    let root = on(root, id(EnvironmentCommand::CopySignIn), ctx, {
         let app = app.clone();
         move |_: &CopySignIn, window, cx| copy::copy_sign_in(&app, window, cx)
+    });
+    on(root, id(EnvironmentCommand::MoveTo), ctx, {
+        let app = app.clone();
+        move |_: &MoveTo, window, cx| moving::move_to(&app, window, cx)
     })
 }

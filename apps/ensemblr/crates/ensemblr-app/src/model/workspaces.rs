@@ -133,7 +133,16 @@ impl Store {
         };
         for (at, store) in stores.into_iter().enumerate() {
             merged.projects.extend(store.projects.clone());
-            merged.workspaces.extend(store.workspaces.clone());
+            // A Move leaves an archived copy on its source with the id the
+            // live one has on its target: the live one is shown.
+            for summary in store.workspaces.values() {
+                let live_held = merged.workspaces.get(&summary.id).is_some_and(|held| {
+                    held.lifecycle == Lifecycle::Live && summary.lifecycle != Lifecycle::Live
+                });
+                if !live_held {
+                    merged.workspaces.insert(summary.id, summary.clone());
+                }
+            }
             merged.sessions.extend(store.sessions.clone());
             if at == 0 {
                 merged.harnesses.clone_from(&store.harnesses);

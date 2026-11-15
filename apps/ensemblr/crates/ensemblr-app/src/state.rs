@@ -25,6 +25,7 @@ pub(crate) mod fake_daemon;
 pub(crate) mod folders;
 pub(crate) mod layout;
 pub(crate) mod linear;
+pub(crate) mod moving;
 pub(crate) mod onboarding;
 pub(crate) mod open_in;
 pub(crate) mod palette;

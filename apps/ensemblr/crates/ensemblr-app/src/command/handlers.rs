@@ -12,6 +12,7 @@ use ensemblr_core::WorkspaceId;
 use gpui::prelude::FluentBuilder;
 use gpui::{Action, App, ClipboardItem, Div, Entity, InteractiveElement, Window};
 
+use super::environments::EnvironmentCommand;
 use super::{
     ArchiveWorkspace, CardMenu, ChangeBaseBranch, CloseWindow, CommandId, CopyBranchName,
     CreateWorkspaceFrom, Ctx, DeleteWorkspace, JumpToNeedsYou, Minimize, MoveCardDown,
@@ -338,8 +339,13 @@ pub(crate) fn run(
             crate::ui::base_picker::open(app, workspace, window, cx);
         }
         CommandId::ArchiveWorkspace => dialogs::archive(app.clone(), &summary, window, cx),
+        CommandId::RestoreWorkspace
+            if crate::ui::move_to::banner::restore_ask(app, &summary, window, cx) => {}
         CommandId::RestoreWorkspace => {
             app.update(cx, |app, cx| app.restore(workspace, handle, cx).detach());
+        }
+        CommandId::Environment(EnvironmentCommand::MoveTo) => {
+            let _view = crate::ui::move_to::open(app, workspace, window, cx);
         }
         CommandId::DeleteWorkspace => dialogs::delete(app.clone(), &summary, window, cx),
         CommandId::CopyBranchName => {

@@ -27,6 +27,7 @@ pub(crate) mod integrations;
 pub(crate) mod issue_mark;
 pub(crate) mod layout;
 pub(crate) mod linear;
+pub(crate) mod moving;
 pub(crate) mod onboarding;
 pub(crate) mod open_in;
 pub(crate) mod open_remote;

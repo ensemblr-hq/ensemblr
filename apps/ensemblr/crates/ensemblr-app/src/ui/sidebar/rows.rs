@@ -746,7 +746,8 @@ const ACTION_FADE: f32 = 16.;
 /// busy or its worktree is gone, else its branch in the secondary ink,
 /// whole in its tooltip.
 fn second_line(app: &AppState, summary: &ensemblr_client::WorkspaceSummary, cx: &App) -> gpui::Div {
-    let work = crate::ui::status_mark::work_line(app.standing(summary.id), cx)
+    let work = crate::ui::move_to::progress::row_line(app, summary.id, cx)
+        .or_else(|| crate::ui::status_mark::work_line(app.standing(summary.id), cx))
         .map(IntoElement::into_any_element);
     let line = work.unwrap_or_else(|| {
         let branch: SharedString = summary.branch.as_str().to_owned().into();

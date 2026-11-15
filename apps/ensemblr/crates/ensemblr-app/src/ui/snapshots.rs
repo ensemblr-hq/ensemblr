@@ -16,6 +16,7 @@ pub(crate) mod fixtures;
 mod integrations_linear;
 mod integrations_secrets;
 mod integrations_trackers;
+mod move_scenes;
 mod onboarding;
 mod open_in;
 mod palette;
@@ -107,6 +108,7 @@ fn scenes() -> Vec<Scene> {
         dictation::scenes(),
         states_sheet::scenes(),
         environments::scenes(),
+        move_scenes::scenes(),
     ]
     .into_iter()
     .flatten()
