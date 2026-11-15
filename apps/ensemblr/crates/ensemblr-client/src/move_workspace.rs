@@ -8,14 +8,18 @@
 //! was. After it the Move only rolls forward: the target holds everything
 //! staged on disk, and [`finish_pending`] commits it on the next connection.
 //!
-//! Part C0 fixes the signatures; the bodies are part C3's.
+//! A failure that leaves it unknown whether the source archived its copy asks
+//! the source's `Status`: `Finished` rolls forward, any other answer rolls
+//! back, and a source that can't answer leaves the target's staged copy for
+//! [`finish_pending`] (nothing is lost either way).
 
-use ensemblr_core::{EnvironmentId, MoveId, WorkspaceId};
-use ensemblr_protocol::MoveFailure;
-use ensemblr_protocol::WorkspaceSummary;
+use ensemblr_core::{EnvironmentId, MoveId, ProjectId, WorkspaceId};
 use ensemblr_protocol::settings::CloneLine;
+use ensemblr_protocol::{
+    Failure, MoveCheck, MoveFailure, MoveManifest, MovePrepared, MoveState, WorkspaceSummary,
+};
 
-use crate::across::AcrossError;
+use crate::across::{self, AcrossError};
 use crate::client::Client;
 use crate::error::ClientError;
 
@@ -55,8 +59,9 @@ pub enum MoveError {
     /// A daemon refused the Move; the source is live as it was.
     #[error("the Move was refused: {0}")]
     Refused(MoveFailure),
-    /// The source archived its copy but the target didn't confirm.
-    /// [`finish_pending`] completes it.
+    /// The source archived its copy, or may have, and the target didn't
+    /// confirm. [`finish_pending`] completes it, or discards the target's
+    /// copy when the source says it didn't.
     #[error("the Move is waiting for {machine} to finish")]
     Unfinished {
         /// The Move.
@@ -64,9 +69,6 @@ pub enum MoveError {
         /// The target's Machine.
         machine: String,
     },
-    /// Part C0's stub.
-    #[error("not built yet")]
-    NotBuilt,
 }
 
 /// What [`finish_pending`] did with one arrival.
@@ -88,10 +90,6 @@ pub enum FinishedArrival {
 /// was; [`MoveError::Unfinished`] when the source archived its copy and the
 /// target didn't confirm; [`MoveError::Client`] or [`MoveError::Across`]
 /// when an Environment fails.
-#[expect(
-    clippy::unused_async,
-    reason = "part C3 fills the body in; the signature is the contract"
-)]
 pub async fn move_workspace(
     from: &Client,
     workspace: WorkspaceId,
@@ -99,8 +97,43 @@ pub async fn move_workspace(
     to_env: EnvironmentId,
     mut progress: impl FnMut(MoveStep) + Send,
 ) -> Result<WorkspaceSummary, MoveError> {
-    let _ = (from, workspace, to, to_env, &mut progress);
-    Err(MoveError::NotBuilt)
+    progress(MoveStep::Checking);
+    let check = from.move_check(workspace).await.map_err(refused)?;
+    let origin = early(&check)?;
+    let origin_url = origin_url_of(from, workspace, &origin).await?;
+    let machine = to.status().await?.machine;
+    let project = across::ensure_project(to, &origin, &origin_url, |line| {
+        progress(MoveStep::Cloning(line));
+    })
+    .await?
+    .id;
+
+    progress(MoveStep::Packing);
+    let prepared = from
+        .move_prepare(workspace, to_env)
+        .await
+        .map_err(refused)?;
+    let mv = prepared.manifest.mv;
+    // From here the source is held: any failure before `Finish` gives it back.
+    if let Err(error) = carry(from, to, project, &prepared, &mut progress).await {
+        roll_back(from, to, mv).await;
+        return Err(error);
+    }
+
+    progress(MoveStep::Finishing);
+    if let Err(error) = finish(from, mv, &machine).await {
+        if !matches!(error, MoveError::Unfinished { .. }) {
+            roll_back(from, to, mv).await;
+        }
+        return Err(error);
+    }
+
+    // Past the commit point: nothing rolls back, whatever happens here.
+    progress(MoveStep::Committing);
+    to.move_commit(mv).await.map_err(|error| {
+        tracing::warn!(%error, %mv, "a Move finished on its source but didn't commit on its target");
+        MoveError::Unfinished { mv, machine }
+    })
 }
 
 /// Finishes or discards `to`'s pending arrivals from `from` (whose id is
@@ -110,16 +143,170 @@ pub async fn move_workspace(
 ///
 /// # Errors
 ///
-/// [`MoveError::Client`] when an Environment fails.
-#[expect(
-    clippy::unused_async,
-    reason = "part C3 fills the body in; the signature is the contract"
-)]
+/// [`MoveError::Client`] when an Environment fails, [`MoveError::Refused`]
+/// when the target refuses to commit or discard.
 pub async fn finish_pending(
     from: &Client,
     from_env: EnvironmentId,
     to: &Client,
 ) -> Result<Vec<FinishedArrival>, MoveError> {
-    let _ = (from, from_env, to);
-    Err(MoveError::NotBuilt)
+    let mut finished = Vec::new();
+    for arrival in to.move_pending().await? {
+        let mv = arrival.manifest.mv;
+        if arrival.manifest.from != from_env {
+            continue;
+        }
+        match from.move_status(mv).await? {
+            MoveState::Finished => {
+                let summary = to.move_commit(mv).await.map_err(refused)?;
+                finished.push(FinishedArrival::Committed(Box::new(summary)));
+            }
+            MoveState::Prepared => {}
+            MoveState::Abandoned
+            | MoveState::Expired
+            | MoveState::Reclaimed
+            | MoveState::Unknown => {
+                to.move_discard(mv).await.map_err(refused)?;
+                finished.push(FinishedArrival::Discarded(mv));
+            }
+        }
+    }
+    Ok(finished)
+}
+
+/// A daemon's refusal of a Move request as [`MoveError::Refused`], any other
+/// failure as [`MoveError::Client`].
+fn refused(error: ClientError) -> MoveError {
+    match error {
+        ClientError::Daemon(Failure::Move(failure)) => MoveError::Refused(failure),
+        other => MoveError::Client(other),
+    }
+}
+
+/// What the check alone says can't move; otherwise the Project's `origin`.
+fn early(check: &MoveCheck) -> Result<String, MoveError> {
+    if !check.busy.is_empty() {
+        return Err(MoveError::Refused(MoveFailure::Busy {
+            busy: check.busy.clone(),
+        }));
+    }
+    if check.estimate > check.limit {
+        return Err(MoveError::Refused(MoveFailure::TooLarge {
+            size: check.estimate,
+            limit: check.limit,
+            largest: Vec::new(),
+        }));
+    }
+    check
+        .origin
+        .clone()
+        .ok_or(MoveError::Refused(MoveFailure::NoRemote))
+}
+
+/// The address `workspace`'s Project was cloned from, which the target
+/// clones when it lacks the Project. The check carries the normalised
+/// `origin` only.
+async fn origin_url_of(
+    from: &Client,
+    workspace: WorkspaceId,
+    origin: &str,
+) -> Result<String, MoveError> {
+    let project = from
+        .list_workspaces(None, false)
+        .await?
+        .into_iter()
+        .find(|summary| summary.id == workspace)
+        .map(|summary| summary.project);
+    Ok(from
+        .list_projects()
+        .await?
+        .into_iter()
+        .filter(|info| Some(info.id) == project || project.is_none())
+        .find(|info| info.origin.as_deref() == Some(origin))
+        .and_then(|info| info.origin_url)
+        .unwrap_or_default())
+}
+
+/// Receive, the chunks, Apply: everything before `Finish`.
+async fn carry(
+    from: &Client,
+    to: &Client,
+    project: ProjectId,
+    prepared: &MovePrepared,
+    progress: &mut (impl FnMut(MoveStep) + Send),
+) -> Result<(), MoveError> {
+    let manifest = &prepared.manifest;
+    let chunk = to
+        .move_receive(manifest.clone(), project)
+        .await
+        .map_err(refused)?;
+    send(from, to, manifest, chunk, progress).await?;
+    progress(MoveStep::Unpacking);
+    to.move_apply(manifest.mv).await.map_err(refused)?;
+    Ok(())
+}
+
+/// Reads the package from the source and writes it to the target, one chunk
+/// at a time, so memory doesn't grow with the package.
+async fn send(
+    from: &Client,
+    to: &Client,
+    manifest: &MoveManifest,
+    chunk: u32,
+    progress: &mut (impl FnMut(MoveStep) + Send),
+) -> Result<(), MoveError> {
+    let (mv, total) = (manifest.mv, manifest.size);
+    let mut sent = 0_u64;
+    progress(MoveStep::Sending { sent, total });
+    while sent < total {
+        let len = u32::try_from(total - sent)
+            .unwrap_or(u32::MAX)
+            .min(chunk.max(1));
+        let part = from.move_read(mv, sent, len).await.map_err(refused)?;
+        let bytes = part
+            .decode()
+            .filter(|bytes| part.offset == sent && !bytes.is_empty())
+            .ok_or(ClientError::Unexpected)?;
+        let held = to.move_write(mv, sent, &bytes).await.map_err(refused)?;
+        sent += u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        if held != sent {
+            return Err(ClientError::Unexpected.into());
+        }
+        progress(MoveStep::Sending { sent, total });
+    }
+    Ok(())
+}
+
+/// The commit point. A refusal means the source didn't archive its copy. A
+/// lost connection could mean either, so the source's `Status` decides:
+/// `Finished` goes on, anything else is a failure to roll back, and a source
+/// that can't answer leaves the Move to [`finish_pending`].
+async fn finish(from: &Client, mv: MoveId, machine: &str) -> Result<(), MoveError> {
+    let error = match from.move_finish(mv).await {
+        Ok(()) => return Ok(()),
+        Err(error) => error,
+    };
+    if !error.is_transient() {
+        return Err(refused(error));
+    }
+    match from.move_status(mv).await {
+        Ok(MoveState::Finished) => Ok(()),
+        Ok(_) => Err(error.into()),
+        Err(_) => Err(MoveError::Unfinished {
+            mv,
+            machine: machine.to_owned(),
+        }),
+    }
+}
+
+/// Gives the source back and removes what the target made, each as far as it
+/// can be reached: a target that can't be reached is cleaned by
+/// [`finish_pending`] once the source says the Move is over.
+async fn roll_back(from: &Client, to: &Client, mv: MoveId) {
+    if let Err(error) = from.move_abandon(mv).await {
+        tracing::warn!(%error, %mv, "a Move couldn't give its source back; the hold expires");
+    }
+    if let Err(error) = to.move_discard(mv).await {
+        tracing::warn!(%error, %mv, "a Move couldn't remove what its target staged");
+    }
 }
