@@ -333,10 +333,13 @@ pub(super) fn in_touch(shared: &Shared, mv: MoveId) -> Result<(), MoveFailure> {
 /// Marks `mv` committed inside `tx`, with the events and rows it commits
 /// with.
 pub(super) fn in_committed(tx: &Transaction<'_>, mv: MoveId) -> Result<(), StoreError> {
-    tx.execute(
-        "UPDATE moves_in SET state = ?2, at = ?3 WHERE mv = ?1",
+    let changed = tx.execute(
+        "UPDATE moves_in SET state = ?2, at = ?3 WHERE mv = ?1 AND state = 'applied'",
         params![mv.to_string(), InState::Committed.text(), now()],
     )?;
+    if changed != 1 {
+        return Err(rusqlite::Error::QueryReturnedNoRows.into());
+    }
     Ok(())
 }
 

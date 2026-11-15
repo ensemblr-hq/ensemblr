@@ -30,6 +30,17 @@ pub(super) async fn handle(
     shared: &Arc<Shared>,
     request: FleetRequest,
 ) -> Result<Response, Failure> {
+    let shared = Arc::clone(shared);
+    // Revocation may abort the connection that delivered it.
+    tokio::spawn(async move { answer(&shared, request).await })
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "a Fleet request stopped");
+            Failure::Internal
+        })?
+}
+
+async fn answer(shared: &Arc<Shared>, request: FleetRequest) -> Result<Response, Failure> {
     let answer = match request {
         FleetRequest::View => FleetResponse::View(view(shared).await),
         FleetRequest::Join => FleetResponse::Joined(join(shared).await?),

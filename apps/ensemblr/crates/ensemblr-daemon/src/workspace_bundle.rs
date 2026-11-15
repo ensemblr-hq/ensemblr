@@ -164,7 +164,7 @@ pub(crate) struct Created {
 /// part's head, the WIP as unstaged changes, new files untracked. What
 /// origin has is fetched first. A failure removes whatever this made.
 ///
-/// The caller has checked that the branch isn't checked out elsewhere and
+/// The caller holds the Project lock and has checked that the branch isn't checked out elsewhere and
 /// doesn't hold commits the bundle lacks: `check_out` moves a branch.
 ///
 /// # Errors
@@ -186,8 +186,6 @@ pub(crate) async fn apply_for_move(
         .get(&project)
         .map(|entry| entry.place.path.clone())
         .ok_or_else(|| BundleError::Failed("the Project is gone".to_owned()))?;
-    let lock = shared.state.project_lock(project);
-    let _one_at_a_time = lock.lock().await;
     let git = Git {
         config: &shared.config,
         dir: &root,

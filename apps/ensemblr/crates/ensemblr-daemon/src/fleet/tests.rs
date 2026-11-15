@@ -152,3 +152,43 @@ async fn a_changed_list_is_passed_on_once_and_an_unchanged_one_is_not() {
     assert_eq!(a.daemon.shared().fleet.passed_on(), sent_a + 1);
     assert_eq!(b.daemon.shared().fleet.passed_on(), sent_b + 1);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn revocation_survives_its_own_connection_closing_while_the_keyring_is_blocked() {
+    let (a, b) = (node().await, node().await);
+    pair(&a, &b).await;
+    quiet(&a, &b).await;
+    let shared = std::sync::Arc::clone(b.daemon.shared());
+    let old = b.client.fleet_view().await.unwrap().me.unwrap();
+    let barrier = shared.integrations.keyring.change_barrier().await;
+    a.client.fleet_remove(old.key).await.unwrap();
+    until("revocation never reached the keyring barrier", || async {
+        shared.fleet.secret().is_none()
+    })
+    .await;
+    // Let the aborted connection drop its request JoinSet before unblocking cleanup.
+    tokio::task::yield_now().await;
+    drop(barrier);
+    until(
+        "revocation was cancelled before durable cleanup",
+        || async {
+            super::store::load(&shared.state)
+                .unwrap()
+                .0
+                .members
+                .is_empty()
+        },
+    )
+    .await;
+    assert!(key::held(&shared).await.is_none());
+    b.daemon.shutdown().await;
+    let restarted = Daemon::start(shared.config.clone()).await.unwrap();
+    let client = Client::connect(restarted.socket(), "revocation-restart")
+        .await
+        .unwrap();
+    let view = client.fleet_view().await.unwrap();
+    assert!(view.me.is_none() && view.list.members.is_empty() && view.listening.is_empty());
+    assert_ne!(client.fleet_join().await.unwrap().key, old.key);
+    restarted.shutdown().await;
+    a.daemon.shutdown().await;
+}

@@ -75,6 +75,7 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
             workspaces::continue_on(shared, workspace).await
         }
         Request::DeleteWorkspace { workspace } => workspaces::delete(shared, workspace).await,
+        Request::DeleteUntouchedWorkspace { workspace } => workspaces::delete_untouched(shared, workspace).await,
         Request::WriteScripts { workspace, scripts } => {
             settings::write_scripts(shared, workspace, &scripts).await
         }

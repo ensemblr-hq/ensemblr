@@ -159,6 +159,11 @@ pub enum Request {
         /// The Workspace.
         workspace: WorkspaceId,
     },
+    /// Delete only while the Workspace has no Sessions or current git changes → `Done`.
+    DeleteUntouchedWorkspace {
+        /// The Workspace.
+        workspace: WorkspaceId,
+    },
     /// Write `[scripts]` into the live Workspace's `.ensemblr/settings.toml`
     /// → `Workspace`.
     WriteScripts {

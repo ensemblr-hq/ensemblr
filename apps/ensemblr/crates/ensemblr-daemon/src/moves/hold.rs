@@ -199,6 +199,7 @@ fn target(shared: &Shared, request: &Request) -> Option<WorkspaceId> {
         | Request::ArchiveWorkspace { workspace }
         | Request::RestoreWorkspace { workspace }
         | Request::ContinueWorkspace { workspace }
+        | Request::DeleteUntouchedWorkspace { workspace }
         | Request::DeleteWorkspace { workspace } => Some(*workspace),
         _ => None,
     }

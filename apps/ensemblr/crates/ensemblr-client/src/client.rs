@@ -441,6 +441,19 @@ impl Client {
         self.done(Request::DeleteWorkspace { workspace }).await
     }
 
+    /// Deletes only an untouched Workspace; a changed one returns `WorkspaceTouched`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon refuses or cannot be reached.
+    pub async fn delete_untouched_workspace(
+        &self,
+        workspace: WorkspaceId,
+    ) -> Result<(), ClientError> {
+        self.done(Request::DeleteUntouchedWorkspace { workspace })
+            .await
+    }
+
     /// Writes `[scripts]` into the live Workspace's
     /// `.ensemblr/settings.toml`, keeping every other byte.
     ///

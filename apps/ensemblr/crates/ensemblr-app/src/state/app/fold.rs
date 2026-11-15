@@ -4,6 +4,12 @@
 use super::*;
 
 impl AppState {
+    pub(in crate::state) fn environments_changed(&mut self) {
+        self.sync_merged(None);
+        self.forget_the_gone();
+        self.changed = Some(Changed::Structure);
+    }
+
     /// Runs the pump of each Environment.
     pub(super) fn follow(&mut self, cx: &mut Context<'_, Self>) {
         let slots: Vec<Slot> = self.environments.all().map(|(slot, _)| slot).collect();
@@ -170,9 +176,25 @@ impl AppState {
     /// `event`, when it folded in place, goes in as it is; anything else
     /// (an Environment arriving, leaving, or starting over) rebuilds it.
     pub(super) fn sync_merged(&mut self, event: Option<WorkspacesEvent>) {
+        let event = event.map(|event| {
+            let id = match &event {
+                WorkspacesEvent::WorkspaceChanged(summary) => summary.id,
+                WorkspacesEvent::WorkspaceRemoved(id) => *id,
+                _ => return event,
+            };
+            self.environments
+                .stores()
+                .filter_map(|(_, store)| store.workspace(id))
+                .max_by_key(|summary| summary.lifecycle == ensemblr_core::Lifecycle::Live)
+                .cloned()
+                .map_or(
+                    WorkspacesEvent::WorkspaceRemoved(id),
+                    WorkspacesEvent::WorkspaceChanged,
+                )
+        });
         let ready: Vec<ensemblr_core::EnvironmentId> =
             self.environments.stores().map(|(env, _)| env).collect();
-        if ready.len() < 2 {
+        if ready.is_empty() || ready == [self.environments.own_key()] {
             self.merged = None;
             self.merged_from.clear();
             return;

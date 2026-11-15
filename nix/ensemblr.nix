@@ -141,7 +141,8 @@ rustPlatform.buildRustPackage {
       $out/lib/systemd/user/ensemblr-daemon.service
     substituteInPlace $out/lib/systemd/user/ensemblr-daemon.service \
       --replace-fail @daemon@ $out/bin/ensemblr-daemon
-
+  ''
+  + lib.optionalString (!headless) ''
     install -Dm644 packaging/linux/${appId}.desktop \
       $out/share/applications/${appId}.desktop
     substituteInPlace $out/share/applications/${appId}.desktop \

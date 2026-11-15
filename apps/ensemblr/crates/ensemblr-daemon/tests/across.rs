@@ -344,3 +344,103 @@ async fn copy_infisical_adds_the_account() {
     first.daemon.shutdown().await;
     second.daemon.shutdown().await;
 }
+
+/// Holds the picker's final delete while another connection starts a Session.
+struct PausedDelete {
+    socket: PathBuf,
+    reached: Arc<tokio::sync::Notify>,
+    release: Arc<tokio::sync::Notify>,
+}
+
+impl Dial for PausedDelete {
+    fn dial(&self) -> Dialing<'_> {
+        Box::pin(async move {
+            use ensemblr_protocol::frame::{read_message, write_message};
+            use ensemblr_protocol::{ClientFrame, Request};
+            let stream =
+                UnixStream::connect(&self.socket)
+                    .await
+                    .map_err(|source| DialError::Socket {
+                        socket: self.socket.clone(),
+                        source,
+                    })?;
+            let (mut remote_in, mut remote_out) = stream.into_split();
+            let (near, far) = tokio::io::duplex(64 * 1024);
+            let (mut far_in, mut far_out) = tokio::io::split(far);
+            let reached = Arc::clone(&self.reached);
+            let release = Arc::clone(&self.release);
+            tokio::spawn(async move {
+                let Some(hello) = read_message::<serde_json::Value, _>(&mut far_in)
+                    .await
+                    .unwrap()
+                else {
+                    return;
+                };
+                write_message(&mut remote_out, &hello).await.unwrap();
+                while let Ok(Some(frame)) = read_message::<ClientFrame, _>(&mut far_in).await {
+                    if matches!(frame.request, Request::DeleteUntouchedWorkspace { .. }) {
+                        reached.notify_one();
+                        release.notified().await;
+                    }
+                    if write_message(&mut remote_out, &frame).await.is_err() {
+                        break;
+                    }
+                }
+            });
+            tokio::spawn(async move {
+                let _ = tokio::io::copy(&mut remote_in, &mut far_out).await;
+            });
+            let (read, write) = tokio::io::split(near);
+            Ok((
+                Box::new(read) as ensemblr_client::Reader,
+                Box::new(write) as ensemblr_client::Writer,
+            ))
+        })
+    }
+    fn describe(&self) -> String {
+        "paused picker delete".to_owned()
+    }
+}
+
+#[tokio::test]
+async fn a_session_arriving_between_the_picker_check_and_delete_is_kept() {
+    use std::time::Duration;
+    let (first, second) = pair().await;
+    let made = first
+        .client
+        .create_workspace(new_workspace(first.project))
+        .await
+        .unwrap()
+        .summary;
+    let reached = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let from = Client::dial(
+        Arc::new(PausedDelete {
+            socket: first.daemon.socket().to_owned(),
+            reached: Arc::clone(&reached),
+            release: Arc::clone(&release),
+        }),
+        "picker-race",
+    )
+    .await
+    .unwrap();
+    let target = second.client.clone();
+    let new = new_workspace(second.project);
+    let switching =
+        tokio::spawn(async move { across::recreate_on(&from, made.id, &target, new).await });
+    tokio::time::timeout(Duration::from_secs(10), reached.notified())
+        .await
+        .unwrap();
+    first
+        .client
+        .start_session(made.id, "fake/e2e", "keep my Session")
+        .await
+        .unwrap();
+    release.notify_one();
+    let refused = switching.await.unwrap();
+    assert!(matches!(refused, Err(AcrossError::Touched)), "{refused:?}");
+    assert_eq!(live(&first.client).await, [made.id]);
+    assert_eq!(live(&second.client).await, Vec::new());
+    first.daemon.shutdown().await;
+    second.daemon.shutdown().await;
+}

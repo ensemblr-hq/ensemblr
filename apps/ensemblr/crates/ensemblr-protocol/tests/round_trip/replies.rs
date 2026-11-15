@@ -287,6 +287,7 @@ tag_fn! {
         Failure::UnknownWorkspace { .. } => "unknown_workspace",
         Failure::UnknownSubscription => "unknown_subscription",
         Failure::WorkspaceBusy { .. } => "workspace_busy",
+        Failure::WorkspaceTouched { .. } => "workspace_touched",
         Failure::NotARepository { .. } => "not_a_repository",
         Failure::NotRepositoryRoot { .. } => "not_repository_root",
         Failure::ProjectHasWorkspaces { .. } => "project_has_workspaces",
@@ -367,6 +368,9 @@ fn every_failure_reads_back_as_it_was_written() {
                 workspace: workspace(),
             },
             Failure::UnknownSubscription,
+            Failure::WorkspaceTouched {
+                workspace: workspace(),
+            },
             Failure::WorkspaceBusy {
                 workspace: workspace(),
             },

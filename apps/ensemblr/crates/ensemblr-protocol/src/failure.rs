@@ -156,6 +156,12 @@ pub enum Failure {
         /// The Workspace.
         workspace: WorkspaceId,
     },
+    /// The picker may only remove a Workspace that has no work to keep.
+    #[error("Workspace {workspace} is no longer untouched")]
+    WorkspaceTouched {
+        /// The Workspace.
+        workspace: WorkspaceId,
+    },
     /// The path isn't in a git repository.
     #[error("{} is not a git repository", path.display())]
     NotARepository {

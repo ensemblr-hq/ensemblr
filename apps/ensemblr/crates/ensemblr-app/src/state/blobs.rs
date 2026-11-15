@@ -119,12 +119,12 @@ impl Blobs {
             .get_or_init(|| async move { fetch(&reading, &dir, place).await })
             .await
             .clone();
-        if made.is_err() {
-            // A failure isn't remembered: the next ask tries again.
-            self.inflight
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .remove(&key);
+        let mut inflight = self.inflight.lock().unwrap_or_else(PoisonError::into_inner);
+        if inflight
+            .get(&key)
+            .is_some_and(|held| Arc::ptr_eq(held, &slot))
+        {
+            inflight.remove(&key);
         }
         made
     }
@@ -187,7 +187,8 @@ async fn fetch(client: &Client, dir: &Path, place: BlobPlace) -> Result<PathBuf,
         touch(&target);
         return Ok(target);
     }
-    let (_, bytes) = client.read_blob_all(place).await?;
+    let (read, bytes) = client.read_blob_all(place).await?;
+    let target = dir.join(file_name(&read));
     write_atomically(dir, &target, &bytes).map_err(|error| BlobError::Cache(error.to_string()))?;
     Ok(target)
 }
@@ -230,7 +231,7 @@ fn touch(path: &Path) {
 
 fn write_atomically(dir: &Path, target: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
-    let partial = target.with_extension(format!("part{}", std::process::id()));
+    let partial = target.with_extension(format!("part{}", uuid::Uuid::now_v7().simple()));
     std::fs::write(&partial, bytes)?;
     std::fs::rename(&partial, target).inspect_err(|_| {
         let _gone = std::fs::remove_file(&partial);
@@ -273,26 +274,6 @@ mod tests {
     }
 
     #[test]
-    fn failed_reads_are_forgotten_and_finished_ones_kept() {
-        let blobs = Blobs::new(PathBuf::new());
-        let env = "ssh://box".to_owned();
-        let place = |owner: &str| BlobPlace::Avatar {
-            owner: owner.to_owned(),
-        };
-        let bad = blobs.slot((env.clone(), place("bad")));
-        bad.set(Err(BlobError::Cache(String::new()))).unwrap();
-        let good = blobs.slot((env.clone(), place("good")));
-        good.set(Ok("/c/x".into())).unwrap();
-        blobs
-            .inflight
-            .lock()
-            .unwrap()
-            .retain(|_, slot| !matches!(slot.get(), Some(Err(_))));
-        let kept = blobs.inflight.lock().unwrap().len();
-        assert_eq!(kept, 1);
-    }
-
-    #[test]
     fn a_tree_links_a_repo_path_to_its_cached_bytes_and_stays_inside_its_root() {
         let dir = tempfile::tempdir().unwrap();
         let blobs = Blobs::new(dir.path().to_path_buf());
@@ -315,5 +296,79 @@ mod tests {
         std::fs::write(dir.path().join("fresh"), b"x").unwrap();
         Blobs::new(dir.path().to_path_buf()).sweep();
         assert!(dir.path().join("fresh").exists());
+    }
+    async fn read_json(stream: &mut tokio::net::UnixStream) -> Option<serde_json::Value> {
+        use tokio::io::AsyncReadExt as _;
+        let size = stream.read_u32().await.ok()?;
+        let mut bytes = vec![0; size as usize];
+        stream.read_exact(&mut bytes).await.unwrap();
+        Some(serde_json::from_slice(&bytes).unwrap())
+    }
+
+    async fn write_json(stream: &mut tokio::net::UnixStream, value: serde_json::Value) {
+        use tokio::io::AsyncWriteExt as _;
+        let bytes = serde_json::to_vec(&value).unwrap();
+        stream
+            .write_u32(u32::try_from(bytes.len()).unwrap())
+            .await
+            .unwrap();
+        stream.write_all(&bytes).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn reopening_a_remote_image_reads_its_changed_bytes() {
+        use serde_json::json;
+        use sha2::{Digest as _, Sha256};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("daemon.sock");
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let changed = Arc::new(AtomicBool::new(false));
+        let remote = Arc::clone(&changed);
+        let serving = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            read_json(&mut stream).await.unwrap();
+            write_json(&mut stream, json!({"outcome":"welcome", "protocol":ensemblr_client::PROTOCOL_VERSION,"daemon":"test"})).await;
+            while let Some(frame) = read_json(&mut stream).await {
+                let bytes = if remote.load(Ordering::SeqCst) {
+                    b"new"
+                } else {
+                    b"old"
+                };
+                let response = if frame["request"]["blob"] == "stat" {
+                    json!({"type":"blob_stat", "hash":format!("{:x}", Sha256::digest(bytes)),"size":3,"media_type":"image/png"})
+                } else {
+                    let chunk = ensemblr_client::BlobChunk::new(0, bytes);
+                    json!({"type":"blob_chunk", "offset":0,"bytes":chunk.bytes})
+                };
+                write_json(
+                    &mut stream,
+                    json!({"frame":"response","id":frame["id"],"outcome":{"ok":response}}),
+                )
+                .await;
+            }
+        });
+        let client = Client::dial(
+            Arc::new(ensemblr_client::SocketDial { socket }),
+            "blob-test",
+        )
+        .await
+        .unwrap();
+        let blobs = Blobs::new(dir.path().join("cache"));
+        let place = BlobPlace::WorkspaceFile {
+            workspace: ensemblr_core::WorkspaceId::from_uuid(uuid::Uuid::now_v7()),
+            file: ensemblr_client::FileRef::Workspace {
+                path: ensemblr_core::RepoPath::parse("image.png").unwrap(),
+            },
+        };
+        let first = blobs
+            .local(&client, PathBuf::new(), place.clone())
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(first).unwrap(), b"old");
+        changed.store(true, Ordering::SeqCst);
+        let second = blobs.local(&client, PathBuf::new(), place).await.unwrap();
+        assert_eq!(std::fs::read(second).unwrap(), b"new");
+        serving.abort();
     }
 }

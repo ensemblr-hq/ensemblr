@@ -270,8 +270,12 @@ impl AppState {
     }
 
     /// Where the connection stands.
-    pub(crate) const fn connection(&self) -> Connection {
-        self.environments.own.connection
+    pub(crate) fn connection(&self) -> Connection {
+        if self.environments.ready().next().is_some() {
+            Connection::Ready
+        } else {
+            self.environments.own.connection
+        }
     }
 
     /// Why the daemon can't be reached, while it can't.

@@ -87,15 +87,20 @@ pub async fn recreate_on(
     require_untouched(from, workspace).await?;
     let made = to.create_workspace(new).await?.summary;
     let swapped = async {
-        // A message sent from another client while `to` was working.
-        require_untouched(from, workspace).await?;
-        from.delete_workspace(workspace).await?;
+        from.delete_untouched_workspace(workspace)
+            .await
+            .map_err(|error| match error {
+                ClientError::Daemon(ensemblr_protocol::Failure::WorkspaceTouched { .. }) => {
+                    AcrossError::Touched
+                }
+                other => AcrossError::Client(other),
+            })?;
         Ok::<(), AcrossError>(())
     }
     .await;
     if let Err(error) = swapped {
         // Best effort: the original is what matters, and it is as it was.
-        let _ = to.delete_workspace(made.id).await;
+        let _ = to.delete_untouched_workspace(made.id).await;
         return Err(error);
     }
     Ok(made)

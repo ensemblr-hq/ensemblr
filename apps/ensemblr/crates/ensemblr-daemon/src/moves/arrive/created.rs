@@ -43,6 +43,10 @@ pub(super) struct Created {
     /// The branch, and whether the clone had it before.
     pub(super) branch: Option<BranchName>,
     pub(super) branch_existed: bool,
+    #[serde(default)]
+    pub(super) branch_before: Option<String>,
+    #[serde(default)]
+    pub(super) branch_applied: Option<String>,
     /// The refs the bundle carries that the clone didn't have.
     pub(super) refs_new: Vec<String>,
     /// The transcripts placed.
@@ -84,6 +88,11 @@ pub(super) async fn undo(shared: &Shared, created: &Created) {
         return;
     };
     let config = &shared.config;
+    let Some(project) = created.project else {
+        return;
+    };
+    let project_lock = shared.state.project_lock(project);
+    let _held = project_lock.lock().await;
     if created.worktree_may_exist {
         if path.exists()
             && let Err(failure) = crate::git::cli::worktree_remove(config, root, path).await
@@ -105,6 +114,24 @@ pub(super) async fn undo(shared: &Shared, created: &Created) {
             tracing::warn!(%failure, name, "couldn't remove a ref a Move made");
         }
     }
+    if let (Some(branch), Some(before), Some(applied)) = (
+        &created.branch,
+        &created.branch_before,
+        &created.branch_applied,
+    ) {
+        let name = format!("refs/heads/{branch}");
+        if crate::git::cli::rev_parse(config, root, &name)
+            .await
+            .ok()
+            .flatten()
+            .as_ref()
+            == Some(applied)
+            && let Err(failure) =
+                crate::git::cli::update_ref(config, root, &name, before, Some(applied)).await
+        {
+            tracing::warn!(%failure, %branch, "couldn't restore the branch before a Move");
+        }
+    }
     if let Some(branch) = created.branch.as_ref().filter(|_| !created.branch_existed) {
         let name = format!("refs/heads/{branch}");
         let there = crate::git::cli::rev_parse(config, root, &name).await;
@@ -114,6 +141,19 @@ pub(super) async fn undo(shared: &Shared, created: &Created) {
             tracing::warn!(%failure, %branch, "couldn't delete the branch a Move made");
         }
     }
+}
+
+/// Copies the original transcript into its recovery backup.
+pub(super) fn backup(placed: &Placed, input: &mut impl std::io::Read) -> std::io::Result<()> {
+    let root = placed
+        .backup
+        .parent()
+        .ok_or_else(|| std::io::Error::other("backup has no directory"))?;
+    super::place::place_at(root, &placed.backup, 0o600, |out| {
+        std::io::copy(input, out)?;
+        out.sync_all()
+    })?;
+    std::fs::File::open(root)?.sync_all()
 }
 
 /// Puts a transcript back as it was before the Move: the old file where
@@ -182,5 +222,29 @@ mod tests {
             backup: directory.path().join("never-made"),
         });
         assert_eq!(std::fs::read_to_string(&old).unwrap(), "the original");
+    }
+    #[test]
+    fn recovery_keeps_the_original_when_its_backup_copy_was_interrupted() {
+        use std::io::{self, Read as _};
+        struct Failed;
+        impl io::Read for Failed {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::other("disk full"))
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let placed = Placed {
+            dest: dir.path().join("original"),
+            had: true,
+            backup: dir.path().join("backup"),
+        };
+        std::fs::write(&placed.dest, "complete original").unwrap();
+        let mut input = io::Cursor::new(b"partial").chain(Failed);
+        assert!(backup(&placed, &mut input).is_err());
+        put_back(&placed);
+        assert_eq!(
+            std::fs::read_to_string(&placed.dest).unwrap(),
+            "complete original"
+        );
     }
 }

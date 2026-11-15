@@ -446,6 +446,7 @@ impl AppState {
             return;
         }
         self.environments.others.remove(index);
+        self.environments_changed();
         self.persist_environments();
         // The later entries moved up a place: each pump names its own.
         for at in index..self.environments.others.len() {

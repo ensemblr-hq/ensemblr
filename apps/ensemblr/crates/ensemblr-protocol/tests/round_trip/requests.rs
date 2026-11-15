@@ -22,6 +22,7 @@ tag_fn! {
         Request::RestoreWorkspace { .. } => "restore_workspace",
         Request::ContinueWorkspace { .. } => "continue_workspace",
         Request::DeleteWorkspace { .. } => "delete_workspace",
+        Request::DeleteUntouchedWorkspace { .. } => "delete_untouched_workspace",
         Request::WriteScripts { .. } => "write_scripts",
         Request::WriteInfisical { .. } => "write_infisical",
         Request::SetPersonalSetting { .. } => "set_personal_setting",
@@ -350,4 +351,15 @@ fn strip_id(value: &mut serde_json::Value) -> bool {
         }
         _ => false,
     }
+}
+
+#[test]
+fn an_untouched_delete_round_trips_separately_from_an_unconditional_delete() {
+    round_trip(
+        &Request::DeleteUntouchedWorkspace {
+            workspace: workspace(),
+        },
+        "type",
+        "delete_untouched_workspace",
+    );
 }

@@ -74,6 +74,17 @@ pub(super) fn staging_dir(shared: &Shared, mv: MoveId) -> PathBuf {
         .join(mv.to_string())
 }
 
+pub(super) fn lock_arrival(
+    shared: &Shared,
+    mv: MoveId,
+) -> Result<tokio::sync::OwnedMutexGuard<()>, MoveFailure> {
+    let row = row_of(shared, mv)?;
+    shared
+        .state
+        .workspace_lock(row.manifest.workspace)
+        .map_err(|_| failed("another operation holds this Workspace"))
+}
+
 fn package_of(staging: &Path) -> PathBuf {
     staging.join("package")
 }
@@ -104,6 +115,10 @@ pub(crate) async fn receive(
     manifest: MoveManifest,
     project: ProjectId,
 ) -> Result<u32, MoveFailure> {
+    let _held = shared
+        .state
+        .workspace_lock(manifest.workspace)
+        .map_err(|_| failed("another operation holds this Workspace"))?;
     if let Some(row) = ledger::in_get(shared, manifest.mv)? {
         return match row.state {
             InState::Receiving => Ok(BLOB_CHUNK_MAX),
@@ -201,6 +216,7 @@ pub(crate) async fn write(
     offset: u64,
     bytes: &str,
 ) -> Result<u64, MoveFailure> {
+    let _held = lock_arrival(shared, mv)?;
     let row = row_of(shared, mv)?;
     if row.state != InState::Receiving {
         return Err(failed("the package is complete"));
@@ -248,6 +264,7 @@ fn append(path: &Path, offset: u64, data: &[u8], size: u64) -> Result<u64, MoveF
 /// `Unknown`, `HashMismatch`, `OutOfOrder` for a package that isn't all
 /// here, `BranchCheckedOut`, `BranchDiverged`, `BaseMissing`, `Failed`.
 pub(crate) async fn apply(shared: &Arc<Shared>, mv: MoveId) -> Result<PathBuf, MoveFailure> {
+    let _held = lock_arrival(shared, mv)?;
     let row = row_of(shared, mv)?;
     match row.state {
         InState::Applied => {
@@ -277,6 +294,8 @@ async fn run_apply(shared: &Arc<Shared>, row: &InRow) -> Result<PathBuf, MoveFai
 
     let mut created = Created::from_json(&row.created);
     let (project, root) = project_and_root(&created)?;
+    let project_lock = shared.state.project_lock(project);
+    let _held = project_lock.lock().await;
     let record = match opened.state.bundle.clone() {
         Some(record) => record,
         None => {
@@ -293,7 +312,15 @@ async fn run_apply(shared: &Arc<Shared>, row: &InRow) -> Result<PathBuf, MoveFai
     created.branch = Some(manifest.branch.clone());
     // Before anything can fail: a discard deletes the branch only if this
     // Move made it.
-    created.branch_existed = branch::exists(shared, &root, &manifest.branch).await?;
+    created.branch_before = crate::git::cli::rev_parse(
+        &shared.config,
+        &root,
+        &format!("refs/heads/{}", manifest.branch),
+    )
+    .await
+    .map_err(|_| failed("couldn't read the branch"))?;
+    created.branch_existed = created.branch_before.is_some();
+    created.branch_applied = Some(record.head.to_string());
     ledger::in_created(shared, mv, &created.to_json())?;
 
     branch::check(
@@ -488,9 +515,11 @@ fn keep_context_out_of_git(worktree: &Path) -> Result<(), MoveFailure> {
 ///
 /// `Committed` for an arrival that is live here.
 pub(crate) async fn discard(shared: &Arc<Shared>, mv: MoveId) -> Result<(), MoveFailure> {
-    let Some(row) = ledger::in_get(shared, mv)? else {
+    if ledger::in_get(shared, mv)?.is_none() {
         return Ok(());
-    };
+    }
+    let _held = lock_arrival(shared, mv)?;
+    let row = row_of(shared, mv)?;
     discard_row(shared, &row).await
 }
 
@@ -550,7 +579,13 @@ pub(crate) fn recover(shared: &Arc<Shared>) {
 pub(super) async fn recovered(shared: &Shared) {
     let rows = ledger::in_open(shared).unwrap_or_default();
     let now = ledger::now();
-    for row in rows {
+    for scanned in rows {
+        let Ok(_held) = lock_arrival(shared, scanned.manifest.mv) else {
+            continue;
+        };
+        let Ok(row) = row_of(shared, scanned.manifest.mv) else {
+            continue;
+        };
         let stale = row.state == InState::Receiving && now.saturating_sub(row.at) > RECEIVING_STALE;
         if (row.state == InState::Applying || stale)
             && let Err(failure) = discard_row(shared, &row).await

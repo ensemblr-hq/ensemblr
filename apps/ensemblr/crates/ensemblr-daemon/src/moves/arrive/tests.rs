@@ -216,15 +216,38 @@ fn package_of(
         .add_bytes(Kind::Context, "notes.md", 0o644, b"from the source\n")
         .unwrap();
     if transcript {
-        let (session, conversation) = ids;
-        writer
-            .add_bytes(
-                Kind::Transcript,
-                &format!("{session}/{}.jsonl", conversation.uuid()),
-                0o600,
-                b"{\"type\":\"user\"}\n",
-            )
-            .unwrap();
+        let (_, conversation) = ids;
+        let top = bundle.parent().unwrap();
+        let homes = Homes {
+            home: top.join("source-home"),
+            codex: top.join("source-codex"),
+            pi: top.join("source-pi"),
+        };
+        let worktree = top.join("source");
+        let entry = ensemblr_sandbox::claude_projects_entry(&homes.home, &worktree);
+        fs::create_dir_all(&entry).unwrap();
+        fs::write(
+            entry.join(format!("{}.jsonl", conversation.uuid())),
+            b"{\"type\":\"user\"}\n",
+        )
+        .unwrap();
+        let found = crate::workspace_bundle::transcripts_of(
+            &homes,
+            &vec![(HarnessId::ClaudeCode, conversation.to_base())],
+            &worktree,
+        )
+        .unwrap();
+        for file in found {
+            writer
+                .add(
+                    Kind::Transcript,
+                    &file.name,
+                    file.mode,
+                    file.len,
+                    &mut File::open(file.path).unwrap(),
+                )
+                .unwrap();
+        }
     }
     writer
         .add_bytes(
@@ -489,6 +512,7 @@ async fn a_diverged_branch_is_refused_before_anything_is_written() {
 async fn a_branch_the_clone_holds_behind_the_bundles_head_is_taken_forward() {
     let world = world(false).await;
     git(&world.root, &["branch", "feature", "main"]);
+    let before = git(&world.root, &["rev-parse", "feature"]);
     world.send(8192).await;
 
     let worktree = apply(&world.shared, world.mv).await.unwrap();
@@ -498,6 +522,8 @@ async fn a_branch_the_clone_holds_behind_the_bundles_head_is_taken_forward() {
         git(&world.root, &["rev-parse", "feature"]),
         world.bundle_head
     );
+    discard(&world.shared, world.mv).await.unwrap();
+    assert_eq!(git(&world.root, &["rev-parse", "feature"]), before);
 }
 
 #[tokio::test]
@@ -603,4 +629,123 @@ async fn recover_discards_an_applying_arrival_and_sweeps_a_stale_receiving_one()
         InState::Discarded
     );
     assert!(!staging_dir(&world.shared, other.mv).exists());
+}
+
+#[tokio::test]
+async fn production_transcripts_with_different_harness_and_ensemblr_ids_are_restored() {
+    let world = world(true).await;
+    assert_ne!(world.session.uuid(), world.conversation.uuid());
+    world.send(8192).await;
+    let worktree = apply(&world.shared, world.mv).await.unwrap();
+    let transcript = ensemblr_sandbox::claude_projects_entry(&world.homes.home, &worktree)
+        .join(format!("{}.jsonl", world.conversation.uuid()));
+    assert_eq!(
+        fs::read_to_string(transcript).unwrap(),
+        "{\"type\":\"user\"}\n"
+    );
+}
+
+#[tokio::test]
+async fn commit_and_discard_refuse_an_arrival_behind_the_same_operation_barrier() {
+    let world = world(false).await;
+    world.send(8192).await;
+    let worktree = apply(&world.shared, world.mv).await.unwrap();
+    let barrier = world.shared.state.workspace_lock(world.workspace).unwrap();
+    let (committed, discarded) = tokio::join!(
+        commit(&world.shared, world.mv),
+        discard(&world.shared, world.mv)
+    );
+    assert!(committed.is_err(), "Commit crossed the operation barrier");
+    assert!(discarded.is_err(), "Discard crossed the operation barrier");
+    assert_eq!(world.state_of(), InState::Applied);
+    assert!(worktree.exists());
+    drop(barrier);
+    assert_eq!(
+        commit(&world.shared, world.mv).await.unwrap().id,
+        world.workspace
+    );
+    assert_eq!(
+        discard(&world.shared, world.mv).await,
+        Err(MoveFailure::Committed)
+    );
+    assert!(worktree.exists());
+}
+
+#[tokio::test]
+async fn discard_cannot_undo_an_apply_waiting_at_the_git_barrier() {
+    use std::time::Duration;
+    let world = world(false).await;
+    world.send(8192).await;
+    let lock = world.shared.state.project_lock(world.project);
+    let barrier = lock.lock().await;
+    let shared = Arc::clone(&world.shared);
+    let mv = world.mv;
+    let applying = tokio::spawn(async move { apply(&shared, mv).await });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while world.state_of() != InState::Applying {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let refused = tokio::time::timeout(Duration::from_secs(1), discard(&world.shared, mv))
+        .await
+        .expect("Discard must refuse, not wait behind Apply's git operation");
+    assert!(refused.is_err());
+    assert_eq!(world.state_of(), InState::Applying);
+    drop(barrier);
+    let worktree = applying.await.unwrap().unwrap();
+    assert!(worktree.exists());
+    discard(&world.shared, mv).await.unwrap();
+    assert!(!worktree.exists());
+}
+
+#[test]
+fn concurrent_commit_retries_and_discard_cannot_cross_a_paused_commit() {
+    use std::task::Poll;
+    use std::time::Duration;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap()
+        .block_on(async {
+            let world = world(true).await;
+            world.send(8192).await;
+            let worktree = apply(&world.shared, world.mv).await.unwrap();
+            let (entered, reached) = tokio::sync::oneshot::channel();
+            let (release, resume) = tokio::sync::oneshot::channel::<()>();
+            let blocker = tokio::task::spawn_blocking(move || {
+                entered.send(()).unwrap();
+                let _ = resume.blocking_recv();
+            });
+            reached.await.unwrap();
+            // The first Commit is suspended at its state.json read, before publishing anything.
+            let mut first = Box::pin(commit(&world.shared, world.mv));
+            let pending = std::future::poll_fn(|cx| Poll::Ready(first.as_mut().poll(cx))).await;
+            assert!(pending.is_pending());
+            let second =
+                tokio::time::timeout(Duration::from_millis(100), commit(&world.shared, world.mv))
+                    .await;
+            let discarded =
+                tokio::time::timeout(Duration::from_millis(100), discard(&world.shared, world.mv))
+                    .await;
+            release.send(()).unwrap();
+            blocker.await.unwrap();
+            assert!(
+                matches!(second, Ok(Err(_))),
+                "a retry must refuse the active Commit"
+            );
+            assert!(
+                matches!(discarded, Ok(Err(_))),
+                "Discard must refuse the active Commit"
+            );
+            assert_eq!(first.await.unwrap().id, world.workspace);
+            assert_eq!(world.state_of(), InState::Committed);
+            assert!(worktree.exists());
+            assert_eq!(
+                commit(&world.shared, world.mv).await.unwrap().id,
+                world.workspace
+            );
+        });
 }

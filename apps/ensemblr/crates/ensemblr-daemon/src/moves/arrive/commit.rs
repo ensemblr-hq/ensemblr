@@ -37,6 +37,7 @@ pub(crate) async fn commit(
     shared: &Arc<Shared>,
     mv: MoveId,
 ) -> Result<WorkspaceSummary, MoveFailure> {
+    let _held = super::lock_arrival(shared, mv)?;
     let row = row_of(shared, mv)?;
     let workspace = row.manifest.workspace;
     match row.state {
@@ -74,10 +75,11 @@ pub(crate) async fn commit(
         .state
         .store()
         .write(|write| {
+            ledger::in_committed(write.sql(), mv)?;
             store::drop_workspace(write.sql(), workspace)?;
             state::import(write, workspace, &moved, &arrived)?;
             store::put_workspace_place(write.sql(), workspace, &place)?;
-            ledger::in_committed(write.sql(), mv)
+            Ok(())
         })
         .map_err(|error| store_failed(&error))?;
     live(shared, workspace, place)?;

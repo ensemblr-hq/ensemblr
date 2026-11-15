@@ -170,7 +170,16 @@ pub(super) fn second_pass(
                     backup: backup.clone(),
                 })?;
                 if had {
-                    std::fs::copy(&dest, &backup).map_err(|error| disk(&error, &dest))?;
+                    let mut input = File::open(&dest).map_err(|error| disk(&error, &dest))?;
+                    super::created::backup(
+                        &Placed {
+                            dest: dest.clone(),
+                            had,
+                            backup,
+                        },
+                        &mut input,
+                    )
+                    .map_err(|error| disk(&error, &dest))?;
                 }
                 place_at(&root, &dest, record.mode, |out| {
                     reader.copy_body(out).map(|_| ())
@@ -188,7 +197,10 @@ pub(super) fn second_pass(
 fn transcript_place(targets: &Targets<'_>, name: &str) -> Option<(PathBuf, PathBuf)> {
     let (session, rest) = name.split_once('/')?;
     let session: SessionId = session.parse().ok()?;
-    let (harness, conversation) = targets.plans.get(&session)?;
+    let (harness, conversation) = targets
+        .plans
+        .values()
+        .find(|(_, conversation)| conversation.uuid() == session.uuid())?;
     let (dest, root) = destination(
         targets.homes,
         *harness,

@@ -45,22 +45,6 @@ fn os<'a>(args: &'a [&'a str]) -> Vec<&'a OsStr> {
     args.iter().map(OsStr::new).collect()
 }
 
-/// Whether the clone at `root` has a local branch `branch`.
-///
-/// # Errors
-///
-/// `Failed` when git can't be asked.
-pub(super) async fn exists(
-    shared: &Shared,
-    root: &Path,
-    branch: &BranchName,
-) -> Result<bool, MoveFailure> {
-    cli::rev_parse(&shared.config, root, &format!("refs/heads/{branch}"))
-        .await
-        .map(|found| found.is_some())
-        .map_err(|_| failed("couldn't read the branch"))
-}
-
 /// Checks `branch` in the clone at `root` before the bundle is applied:
 /// refused when another worktree has it checked out, and when the clone has
 /// it with commits the bundle's head doesn't hold. Adds objects only.

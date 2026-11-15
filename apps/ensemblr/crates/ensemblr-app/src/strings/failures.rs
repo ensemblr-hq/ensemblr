@@ -68,6 +68,7 @@ fn refused(failure: &Failure) -> String {
         | Failure::UnknownProject { .. }
         | Failure::UnknownWorkspace { .. }
         | Failure::WorkspaceBusy { .. }
+        | Failure::WorkspaceTouched { .. }
         | Failure::NoLiveWorkspace
         | Failure::AlreadyArchived
         | Failure::NotArchived
@@ -198,6 +199,7 @@ fn request(failure: &Failure) -> String {
         Failure::Internal => "Something went wrong in the daemon. Its log says what.".to_owned(),
         Failure::UnknownProject { .. } => "That Project is no longer there.".to_owned(),
         Failure::UnknownWorkspace { .. } => "That Workspace is no longer there.".to_owned(),
+        Failure::WorkspaceTouched { .. } => super::picker::TOUCHED.to_owned(),
         Failure::WorkspaceBusy { .. } => {
             "That Workspace is busy with something else. Try again when it's done.".to_owned()
         }

@@ -462,6 +462,48 @@ pub(crate) async fn delete(
     workspace: WorkspaceId,
 ) -> Result<Response, Failure> {
     let _held = shared.state.workspace_lock(workspace)?;
+    delete_locked(shared, workspace).await
+}
+
+/// The picker removes nothing unless both the current records and git are untouched.
+pub(crate) async fn delete_untouched(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+) -> Result<Response, Failure> {
+    let _held = shared.state.workspace_lock(workspace)?;
+    let (entry, _, _) = current(shared, workspace)?;
+    let touched = || Failure::WorkspaceTouched { workspace };
+    if entry.workspace.lifecycle != Lifecycle::Live
+        || entry.work != WorkState::Ready
+        || !entry.workspace.sessions.is_empty()
+    {
+        return Err(touched());
+    }
+    let git = workspaces::git(shared, workspace)?;
+    let totals = tokio::task::spawn_blocking(move || {
+        let repo =
+            crate::git::read::open(&git.worktree).map_err(|error| workspaces::internal(&error))?;
+        if git
+            .base
+            .as_ref()
+            .and_then(|base| crate::stats::base_tip(&repo, base, &git.remote))
+            .is_none()
+        {
+            return Err(Failure::WorkspaceTouched { workspace });
+        }
+        crate::stats::Stats::compute(&git)
+            .map(|stats| stats.totals())
+            .map_err(|error| workspaces::internal(&error))
+    })
+    .await
+    .map_err(|error| blocking_failed(&error))??;
+    if totals.files != 0 || totals.ahead != 0 {
+        return Err(touched());
+    }
+    delete_locked(shared, workspace).await
+}
+
+async fn delete_locked(shared: &Arc<Shared>, workspace: WorkspaceId) -> Result<Response, Failure> {
     let (entry, root, _) = current(shared, workspace)?;
     workspaces::set_work(shared, workspace, WorkState::Deleting);
     shared.live.worktree_changed(workspace, None);

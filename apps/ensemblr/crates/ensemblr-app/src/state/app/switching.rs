@@ -403,6 +403,30 @@ mod tests {
     }
 
     #[test]
+    fn a_local_disconnection_keeps_the_remote_environment_usable() {
+        let mut app = two();
+        app.fold(Feed::Event(WorkspacesEvent::Disconnected));
+        assert_eq!(app.store().workspaces().count(), 2);
+        assert_eq!(app.projects(&SavedLayout::default()).len(), 2);
+        assert_eq!(app.connection(), crate::model::Connection::Ready);
+    }
+
+    #[gpui::test]
+    fn removing_a_connected_environment_clears_its_rows_and_selection(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use gpui::AppContext as _;
+        let app = cx.new(|_| two());
+        app.update(cx, |app, cx| {
+            app.select(workspace_id(101), cx);
+            assert_eq!(app.selected(), Some(workspace_id(101)));
+            app.remove_environment(0, cx);
+            assert_eq!(app.store().workspaces().count(), 1);
+            assert_eq!(app.selected(), None);
+        });
+    }
+
+    #[test]
     fn a_change_in_one_environment_reaches_the_merged_store() {
         let mut app = two();
         let renamed = workspace(101, 101, "renamed there");
@@ -415,6 +439,28 @@ mod tests {
             .workspace(workspace_id(101))
             .map(|summary| summary.name.as_str().to_owned());
         assert_eq!(name.as_deref(), Some("renamed there"));
+    }
+
+    #[test]
+    fn a_moved_workspace_stays_live_after_delayed_source_events() {
+        let mut app = two();
+        let moved = workspace(1, 101, "moved");
+        app.fold_into(
+            Slot::Other(0),
+            Feed::Event(WorkspacesEvent::WorkspaceChanged(moved)),
+        );
+        let mut archived = workspace(1, 1, "mine");
+        archived.lifecycle = ensemblr_core::Lifecycle::Archived;
+        app.fold(Feed::Event(WorkspacesEvent::WorkspaceChanged(archived)));
+        assert!(app.store().live().any(|ws| ws.id == workspace_id(1)));
+        assert_eq!(
+            app.store().workspace(workspace_id(1)).unwrap().project,
+            project_id(101)
+        );
+        app.fold(Feed::Event(WorkspacesEvent::WorkspaceRemoved(
+            workspace_id(1),
+        )));
+        assert!(app.store().live().any(|ws| ws.id == workspace_id(1)));
     }
 
     #[test]

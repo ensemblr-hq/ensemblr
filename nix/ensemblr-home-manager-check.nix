@@ -99,6 +99,11 @@ let
     "headless installs the daemon and CLI package" =
       map (installed: installed.pname) headless.home.packages == [ "ensemblr-headless" ];
     "headless has no app service" = !(headless.systemd.user.services ? ensemblr-ui);
+    "headless installs no desktop files or icons" =
+      let
+        hook = (builtins.head headless.home.packages).postInstall;
+      in
+      !(lib.hasInfix "$out/share/applications" hook || lib.hasInfix "$out/share/icons" hook);
     "headless still runs the daemon" = headless.systemd.user.services ? ensemblr-daemon;
     "headless holds with the app off" = lib.all (assertion: assertion.assertion) headless.assertions;
     "headless refuses an app at login" = lib.any (

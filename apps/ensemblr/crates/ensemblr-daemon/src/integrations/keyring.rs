@@ -155,6 +155,11 @@ struct Inner {
 }
 
 impl Keyring {
+    #[cfg(test)]
+    pub(crate) async fn change_barrier(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.inner.changes.lock().await
+    }
+
     /// The store `config` asks for: memory at once, the OS keyring or the
     /// accepted file store opening in the background.
     pub(crate) fn new(config: &Config) -> Self {

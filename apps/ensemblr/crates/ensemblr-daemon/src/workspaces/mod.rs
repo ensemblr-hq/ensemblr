@@ -31,7 +31,7 @@ use ensemblr_protocol::{
 };
 use rusqlite::Transaction;
 
-pub(crate) use archive::{archive, archive_for_move, delete};
+pub(crate) use archive::{archive, archive_for_move, delete, delete_untouched};
 pub(crate) use board::set_column;
 #[cfg(target_os = "linux")]
 pub(crate) use create::adopt;
@@ -282,6 +282,13 @@ pub(crate) fn record(
     event: &WorkspaceEvent,
     local: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
 ) -> Result<(), Failure> {
+    let opening = matches!(event, WorkspaceEvent::SessionOpened { .. });
+    let _held = opening
+        .then(|| shared.state.workspace_lock(workspace))
+        .transpose()?;
+    if opening {
+        live_worktree(shared, workspace)?;
+    }
     shared
         .state
         .store()
