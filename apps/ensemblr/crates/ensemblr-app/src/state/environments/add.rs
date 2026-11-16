@@ -193,6 +193,14 @@ pub(crate) enum Progress {
     Connected(Found),
 }
 
+/// The user's own Reconnect, edit or add lets `ssh` ask about `id` again
+/// after a question was refused; the app's redials never do.
+fn forgive_refusals(id: EnvironmentId) {
+    if let Some(broker) = Broker::running() {
+        broker.forgive(id);
+    }
+}
+
 /// The `ssh` dial of one saved or new entry.
 pub(crate) fn dial_for(
     target: SshTarget,
@@ -387,6 +395,7 @@ impl AppState {
     /// Adds `saved`, connects to it and keeps the list. An entry for an
     /// Environment already listed replaces that one.
     pub(crate) fn add_environment(&mut self, saved: &SavedEnvironment, cx: &mut Context<'_, Self>) {
+        forgive_refusals(saved.id);
         let conn = self.connection_of(saved);
         let at = self
             .environments
@@ -429,6 +438,7 @@ impl AppState {
         saved: &SavedEnvironment,
         cx: &mut Context<'_, Self>,
     ) {
+        forgive_refusals(saved.id);
         let conn = self.connection_of(saved);
         let Some(entry) = self.environments.others.get_mut(index) else {
             return;
@@ -464,6 +474,9 @@ impl AppState {
         let Some(conn) = self.environments.slot_mut(slot) else {
             return;
         };
+        if let Some(id) = conn.id {
+            forgive_refusals(id);
+        }
         conn.connection = Connection::Connecting;
         conn.older = None;
         cx.notify();

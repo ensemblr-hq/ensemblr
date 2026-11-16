@@ -4,7 +4,7 @@
 //! answered from the app's keyring, else asked in a dialog; the secret never
 //! reaches the Environment.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -137,10 +137,15 @@ impl Incoming {
 
 type Tokens = Arc<Mutex<HashMap<String, Context>>>;
 
+/// The Environments whose user refused a question and hasn't asked to try
+/// again: `ssh` is told no for them without a dialog (see [`Broker::forgive`]).
+type Declined = Arc<Mutex<HashSet<EnvironmentId>>>;
+
 /// The listener and the tokens it accepts.
 pub(crate) struct Broker {
     socket: PathBuf,
     tokens: Tokens,
+    declined: Declined,
     requests: Mutex<Option<UnboundedReceiver<Incoming>>>,
 }
 
@@ -175,14 +180,16 @@ impl Broker {
         let listener = UnixListener::bind(&socket)?;
         std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
         let tokens: Tokens = Arc::default();
+        let declined: Declined = Arc::default();
         let (sender, receiver) = unbounded_channel();
-        let accepting = Arc::clone(&tokens);
+        let (accepting, refusing) = (Arc::clone(&tokens), Arc::clone(&declined));
         std::thread::Builder::new()
             .name("askpass".to_owned())
-            .spawn(move || accept(&listener, &accepting, &sender))?;
+            .spawn(move || accept(&listener, &accepting, &refusing, &sender))?;
         Ok(Self {
             socket,
             tokens,
+            declined,
             requests: Mutex::new(Some(receiver)),
         })
     }
@@ -206,6 +213,16 @@ impl Broker {
         let (_, value) = &askpass.variable;
         if let (Some((_, token)), Ok(mut tokens)) = (value.split_once('\t'), self.tokens.lock()) {
             tokens.remove(token);
+        }
+    }
+
+    /// Lets `env`'s questions reach the user again. A refused question
+    /// (Cancel, a closed dialog, "no" to a host key) silences its Environment,
+    /// or the app's redial would ask again every 2 to 30 s for good; the
+    /// user's own Reconnect, edit or add ends the silence.
+    pub(crate) fn forgive(&self, env: EnvironmentId) {
+        if let Ok(mut declined) = self.declined.lock() {
+            declined.remove(&env);
         }
     }
 
@@ -249,14 +266,19 @@ pub(crate) fn same(left: &str, right: &str) -> bool {
     diff == 0
 }
 
-fn accept(listener: &UnixListener, tokens: &Tokens, sender: &UnboundedSender<Incoming>) {
+fn accept(
+    listener: &UnixListener,
+    tokens: &Tokens,
+    declined: &Declined,
+    sender: &UnboundedSender<Incoming>,
+) {
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
-        let (tokens, sender) = (Arc::clone(tokens), sender.clone());
+        let (tokens, declined, sender) = (Arc::clone(tokens), Arc::clone(declined), sender.clone());
         let spawned = std::thread::Builder::new()
             .name("askpass-ask".to_owned())
             .spawn(move || {
-                if let Err(error) = serve(&stream, &tokens, &sender) {
+                if let Err(error) = serve(&stream, &tokens, &declined, &sender) {
                     tracing::debug!(%error, "an askpass question ended without an answer");
                 }
             });
@@ -271,6 +293,7 @@ fn accept(listener: &UnixListener, tokens: &Tokens, sender: &UnboundedSender<Inc
 fn serve(
     stream: &UnixStream,
     tokens: &Tokens,
+    declined: &Declined,
     sender: &UnboundedSender<Incoming>,
 ) -> io::Result<()> {
     stream.set_read_timeout(Some(READ_WAIT))?;
@@ -286,18 +309,40 @@ fn serve(
     let answer = match context {
         None => None,
         Some(context) => {
-            let (reply, waiting) = channel();
-            let incoming = Incoming {
-                kind: PromptKind::of(&request.prompt, request.kind.as_deref()),
-                prompt: request.prompt,
-                context,
-                reply,
-            };
-            if sender.send(incoming).is_err() {
+            let env = context.env;
+            let kind = PromptKind::of(&request.prompt, request.kind.as_deref());
+            let silenced = env.is_some_and(|env| {
+                declined
+                    .lock()
+                    .is_ok_and(|declined| declined.contains(&env))
+            });
+            if silenced {
                 None
             } else {
-                // The user may take a while; `ssh` has its own limit.
-                waiting.recv().ok().flatten()
+                let (reply, waiting) = channel();
+                let refusal = matches!(kind, PromptKind::HostKey).then_some(PromptKind::NO);
+                let incoming = Incoming {
+                    kind,
+                    prompt: request.prompt,
+                    context,
+                    reply,
+                };
+                if sender.send(incoming).is_err() {
+                    None
+                } else {
+                    // The user may take a while; `ssh` has its own limit.
+                    let said = waiting.recv();
+                    let refused = match &said {
+                        Ok(None) => true,
+                        Ok(Some(answer)) => refusal == Some(answer.as_str()),
+                        // The app went away: nobody refused anything.
+                        Err(_) => false,
+                    };
+                    if let (true, Some(env), Ok(mut declined)) = (refused, env, declined.lock()) {
+                        declined.insert(env);
+                    }
+                    said.ok().flatten()
+                }
             }
         }
     };
@@ -435,6 +480,84 @@ mod tests {
         assert_eq!(incoming.context.env, Some(env(9)));
         incoming.answer(Some("hunter2".to_owned()));
         assert_eq!(asking.join().expect("joins"), Some("hunter2".to_owned()));
+    }
+
+    fn ask_in_thread(
+        target: &str,
+        prompt: &'static str,
+    ) -> std::thread::JoinHandle<Option<String>> {
+        let target = target.to_owned();
+        std::thread::spawn(move || crate::askpass::ask(&target, prompt, None).expect("answers"))
+    }
+
+    fn next(requests: &mut UnboundedReceiver<Incoming>) -> Incoming {
+        let started = std::time::Instant::now();
+        loop {
+            if let Ok(incoming) = requests.try_recv() {
+                return incoming;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "no question came"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn a_refused_question_silences_its_environment_until_it_is_forgiven() {
+        const PROMPT: &str = "me@whopper's password: ";
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let broker = Broker::start(dir.path()).expect("starts");
+        let mut requests = broker.take_requests().expect("the receiver");
+        let context = |n| Context {
+            label: "Whopper".to_owned(),
+            env: Some(env(n)),
+        };
+        let target = broker.issue(context(9)).expect("a token").variable.1;
+        let other = broker.issue(context(8)).expect("a token").variable.1;
+
+        // The user cancels the first question.
+        let first = ask_in_thread(&target, PROMPT);
+        next(&mut requests).answer(None);
+        assert_eq!(first.join().expect("joins"), None);
+
+        // The redial's next question is refused at once, with no dialog.
+        let again = ask_in_thread(&target, PROMPT).join().expect("joins");
+        assert_eq!(again, None);
+        assert!(requests.try_recv().is_err(), "the app was asked again");
+
+        // Another Environment is asked as before.
+        let neighbour = ask_in_thread(&other, PROMPT);
+        next(&mut requests).answer(Some("pw".to_owned()));
+        assert_eq!(neighbour.join().expect("joins"), Some("pw".to_owned()));
+
+        // Reconnect by hand: asked again.
+        broker.forgive(env(9));
+        let third = ask_in_thread(&target, PROMPT);
+        next(&mut requests).answer(Some("pw".to_owned()));
+        assert_eq!(third.join().expect("joins"), Some("pw".to_owned()));
+    }
+
+    #[test]
+    fn declining_a_host_key_also_silences_its_environment() {
+        const PROMPT: &str = "Are you sure you want to continue connecting (yes/no)? ";
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let broker = Broker::start(dir.path()).expect("starts");
+        let mut requests = broker.take_requests().expect("the receiver");
+        let target = broker
+            .issue(Context {
+                label: "Whopper".to_owned(),
+                env: Some(env(9)),
+            })
+            .expect("a token")
+            .variable
+            .1;
+        let first = ask_in_thread(&target, PROMPT);
+        next(&mut requests).answer(Some(PromptKind::NO.to_owned()));
+        assert_eq!(first.join().expect("joins"), Some("no".to_owned()));
+        assert_eq!(ask_in_thread(&target, PROMPT).join().expect("joins"), None);
+        assert!(requests.try_recv().is_err());
     }
 
     #[test]

@@ -169,7 +169,9 @@ impl PromptView {
             prompt,
             env,
             input,
-            remember: false,
+            // Ticked, as the module says: an unremembered password is asked
+            // again whenever `ssh` logs in anew, after a sleep or a dropped link.
+            remember: true,
         }
     }
 
