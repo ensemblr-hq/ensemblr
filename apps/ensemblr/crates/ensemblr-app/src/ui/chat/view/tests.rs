@@ -6,6 +6,7 @@ mod close;
 mod create_from;
 mod queue;
 mod sub_agent;
+mod switch;
 
 use std::cell::RefCell;
 use std::rc::Rc;

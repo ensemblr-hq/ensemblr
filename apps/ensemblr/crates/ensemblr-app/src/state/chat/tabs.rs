@@ -124,6 +124,16 @@ impl TabsModel {
         self.workspace
     }
 
+    /// Its Workspace was made again under `workspace` (an Environment
+    /// switch): the same tabs, strip and composer go on there, rather than
+    /// new ones being built for the new id.
+    pub(crate) fn rekey(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
+        self.workspace = workspace;
+        if let Some(composer) = self.composer().cloned() {
+            composer.update(cx, |composer, cx| composer.rekey(workspace, cx));
+        }
+    }
+
     /// Its tabs in the strip's order, as last followed.
     pub(crate) fn order(&self) -> &[TabKey] {
         &self.order

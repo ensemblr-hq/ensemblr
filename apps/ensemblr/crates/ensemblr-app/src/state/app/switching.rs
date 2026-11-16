@@ -222,6 +222,12 @@ impl AppState {
         self.switch_tasks.insert(workspace, task);
     }
 
+    /// The Workspace a switch made again in place of `workspace`, once it
+    /// has: the views that showed `workspace` follow it there.
+    pub(crate) fn successor(&self, workspace: WorkspaceId) -> Option<WorkspaceId> {
+        self.successors.get(&workspace).copied()
+    }
+
     /// Stops a switch the user cancelled, or dismisses the one that failed:
     /// the first Workspace was never touched.
     pub(crate) fn cancel_switch(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
@@ -233,7 +239,7 @@ impl AppState {
 
     /// The work ended: the Workspace is on `to`, or it stays and the composer
     /// says why.
-    fn switched(
+    pub(crate) fn switched(
         &mut self,
         workspace: WorkspaceId,
         to: EnvironmentId,
@@ -259,6 +265,7 @@ impl AppState {
         if let Some(source) = self.sources.remove(&workspace) {
             self.sources.insert(new, source);
         }
+        self.successors.insert(workspace, new);
         self.switching.remove(&workspace);
         // The draft, its text and its model, stay: they move to the new
         // Workspace's tabs.

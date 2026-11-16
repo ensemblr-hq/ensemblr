@@ -263,6 +263,15 @@ impl ChatTabsView {
         if app.store().workspace(selected).is_none() {
             return;
         }
+        // A Workspace an Environment switch made again keeps the tabs it
+        // had on screen, re-keyed: building new ones would redraw the strip
+        // and the composer from nothing and lose the keyboard.
+        let remade = self
+            .current()
+            .filter(|tabs| app.successor(tabs.read(cx).workspace()) == Some(selected));
+        if let Some(tabs) = remade.cloned() {
+            tabs.update(cx, |tabs, cx| tabs.rekey(selected, cx));
+        }
         if let Some(shown) = self
             .current()
             .filter(|tabs| tabs.read(cx).workspace() == selected)
