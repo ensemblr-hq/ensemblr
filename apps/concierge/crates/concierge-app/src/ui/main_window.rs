@@ -6,6 +6,8 @@ mod account_groups;
 mod automations;
 mod chrome;
 pub(crate) mod confirm;
+#[cfg(test)]
+mod drag_tests;
 mod keys;
 mod projects;
 mod setup;
