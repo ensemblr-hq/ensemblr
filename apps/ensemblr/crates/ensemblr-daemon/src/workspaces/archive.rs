@@ -153,14 +153,29 @@ async fn archive_live(
     let delete_branch = !keep_branch && branch_goes(entry, &layers, &mut notices);
     shared.live.worktree_changed(workspace, None);
 
-    let directory = new_directory(shared, project_slug, &entry.place.slug)?;
+    // With no checkout, an earlier attempt that lost it before its row was
+    // written left the one copy of `.context/` in a folder: record that one.
+    let left = if present {
+        None
+    } else {
+        left_directory(shared, project_slug, workspace)
+    };
+    let fresh = left.is_none();
+    let directory = match left {
+        Some(directory) => directory,
+        None => new_directory(shared, project_slug, &entry.place.slug)?,
+    };
     let kept = if present {
         keep(shared, entry, root, &layers, &directory).await
     } else {
-        left_snapshot(root, workspace).map(|snapshot| (snapshot, None))
+        let files_dir = directory.join("files");
+        left_snapshot(root, workspace)
+            .map(|snapshot| (snapshot, files_dir.is_dir().then_some(files_dir)))
     };
     let (snapshot, files_dir) = kept.inspect_err(|_| {
-        let _gone = std::fs::remove_dir_all(&directory);
+        if fresh {
+            let _gone = std::fs::remove_dir_all(&directory);
+        }
     })?;
     let bytes_reclaimed = if entry.place.path.is_dir() {
         let measured = entry.place.path.clone();
@@ -171,7 +186,11 @@ async fn archive_live(
         0
     };
     if let Err(failure) = remove(shared, entry, root, delete_branch).await {
-        let _gone = std::fs::remove_dir_all(&directory);
+        // Once the worktree is gone the kept folder is the only copy of
+        // `.context/`: the next archive finds it again.
+        if fresh && workspaces::is_worktree(&entry.place.path) {
+            let _gone = std::fs::remove_dir_all(&directory);
+        }
         return Err(failure);
     }
     let row = ArchiveRow {
@@ -317,6 +336,26 @@ fn new_directory(shared: &Shared, project_slug: &str, slug: &str) -> Result<Path
     Err(Failure::Internal)
 }
 
+/// The newest folder of `project_slug` that an archive of `workspace` kept
+/// and never recorded.
+fn left_directory(shared: &Shared, project_slug: &str, workspace: WorkspaceId) -> Option<PathBuf> {
+    let parent = crate::root::places(shared)
+        .archived_contexts()
+        .join(project_slug);
+    std::fs::read_dir(parent)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter_map(|folder| {
+            let text = std::fs::read_to_string(folder.path().join(METADATA)).ok()?;
+            let metadata: serde_json::Value = serde_json::from_str(&text).ok()?;
+            let ours = metadata.get("workspace")?.as_str()? == workspace.to_string();
+            let at = metadata.get("archived_at")?.as_str()?.to_owned();
+            ours.then(|| (at, folder.path()))
+        })
+        .max()
+        .map(|(_, folder)| folder)
+}
+
 /// Keeps what removing the worktree would lose: `.context/`, the files to
 /// copy, and unless the branch goes, the snapshot. Its ref and the files'
 /// folder. Any of them failing fails the archive, and nothing is removed.
@@ -447,7 +486,7 @@ pub(super) async fn remove(
     }
     let branch = &entry.workspace.branch;
     if delete_branch
-        && base::exists(root, &format!("refs/heads/{branch}"))?
+        && base::exists(root, &format!("refs/heads/{branch}")).unwrap_or(false)
         && let Err(failure) = cli::branch_delete(config, root, branch).await
     {
         tracing::warn!(%failure, %branch, "couldn't delete the archived branch");

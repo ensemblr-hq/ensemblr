@@ -13,7 +13,7 @@ use super::extract::{ClientIp, JsonBody};
 use super::{ApiError, AppState};
 use crate::clock::millis;
 use crate::mail::CodeMail;
-use crate::rate::{RateLimits, Rule, ip_key};
+use crate::rate::{RateLimits, Rule, address_key, ip_key};
 use crate::secret::{code_hash, new_code, new_token, random_id_bytes, token_hash};
 use crate::store::{SignIn, SignInOutcome};
 
@@ -42,9 +42,10 @@ pub(crate) async fn send_code(
 ) -> Result<bool, ApiError> {
     let ip = ip_key(ip);
     let now = state.now();
+    let per_address = address_key(email.as_str(), &ip);
     let client = [
         (Rule::CodesPerIp, ip.as_str()),
-        (Rule::CodesPerAddress, email.as_str()),
+        (Rule::CodesPerAddress, per_address.as_str()),
     ];
     let limits = &state.0.limits;
     limits.admit(&client, now).map_err(ApiError::rate_limited)?;
@@ -108,7 +109,8 @@ pub(super) async fn sign_in(
     let now = state.now();
     let limits = &state.0.limits;
     let address = request.email.as_str();
-    admit_sign_in(limits, &ip_key(ip), address, now).map_err(ApiError::rate_limited)?;
+    let ip = ip_key(ip);
+    admit_sign_in(limits, &ip, address, now).map_err(ApiError::rate_limited)?;
     check_domain(&state, &request.email)?;
     if !state.0.config.accounts.sign_ups {
         let lookup = request.email.clone();
@@ -180,7 +182,7 @@ pub(super) async fn sign_in(
             "no code is waiting for this address: it expired, was used or was tried too often; ask for a new one",
         )),
         SignInOutcome::WrongCode => {
-            limits.count(Rule::WrongCodesPerAddress, address, now);
+            count_wrong_code(limits, &ip, address, now);
             Err(ApiError::new(
                 ErrorKind::WrongCode,
                 "that isn't the code the server mailed",
@@ -195,19 +197,30 @@ pub(super) async fn sign_in(
 }
 
 /// Lets a sign-in for `address` from `ip` through the rate limits, or says
-/// how many seconds it waits. Wrong codes are only checked here; the
-/// caller counts one when the code is wrong.
+/// how many seconds it waits. Only the IP's window is counted here. The
+/// address's are only checked: the caller counts a wrong code with
+/// [`count_wrong_code`], so a try that found no code waiting can't hold the
+/// address, and neither can a wrong code from another network.
 pub(crate) fn admit_sign_in(
     limits: &RateLimits,
     ip: &str,
     address: &str,
     now: i64,
 ) -> Result<(), u32> {
-    limits.check(Rule::WrongCodesPerAddress, address, now)?;
-    limits.admit(
-        &[(Rule::SignInsPerIp, ip), (Rule::SignInsPerAddress, address)],
-        now,
-    )
+    let per_address = address_key(address, ip);
+    limits.check(Rule::WrongCodesOnAddress, address, now)?;
+    limits.check(Rule::WrongCodesPerAddress, &per_address, now)?;
+    limits.check(Rule::SignInsPerAddress, &per_address, now)?;
+    limits.admit(&[(Rule::SignInsPerIp, ip)], now)
+}
+
+/// Counts a wrong code for `address` from `ip` against every window that
+/// holds one.
+pub(crate) fn count_wrong_code(limits: &RateLimits, ip: &str, address: &str, now: i64) {
+    let per_address = address_key(address, ip);
+    limits.count(Rule::WrongCodesOnAddress, address, now);
+    limits.count(Rule::WrongCodesPerAddress, &per_address, now);
+    limits.count(Rule::SignInsPerAddress, &per_address, now);
 }
 
 /// Refuses an address outside the domains the server allows.

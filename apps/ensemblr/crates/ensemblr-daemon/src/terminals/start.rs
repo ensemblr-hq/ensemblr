@@ -50,6 +50,21 @@ pub(crate) async fn start(
     workspace: WorkspaceId,
     start: StartTerminal,
 ) -> Result<TerminalInfo, Failure> {
+    start_as(shared, workspace, start, true).await
+}
+
+/// [`start`], whose shell holds the Workspace's control token only when
+/// `control` is set: a sub-agent's gets none.
+///
+/// # Errors
+///
+/// As [`start`].
+pub(crate) async fn start_as(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    start: StartTerminal,
+    control: bool,
+) -> Result<TerminalInfo, Failure> {
     // A Workspace held for a Move starts nothing (ADR 0194): not a shell,
     // not a script, not the setup runner's.
     shared.state.refuse_if_held(workspace)?;
@@ -66,7 +81,7 @@ pub(crate) async fn start(
         history: None,
         restored: false,
     };
-    let info = spawn(shared, workspace, plan, worktree, env).await?;
+    let info = spawn(shared, workspace, plan, worktree, env, control).await?;
     if nonconcurrent {
         stop_siblings(shared, workspace);
     }
@@ -189,7 +204,7 @@ pub(super) async fn restore(
         history,
         restored: true,
     };
-    spawn(shared, workspace, plan, worktree, env).await
+    spawn(shared, workspace, plan, worktree, env, true).await
 }
 
 /// Refuses a Workspace that has no live worktree, or one being changed.
@@ -258,8 +273,11 @@ async fn spawn(
     plan: Plan,
     worktree: PathBuf,
     mut env: Vec<(OsString, Option<OsString>)>,
+    control: bool,
 ) -> Result<TerminalInfo, Failure> {
-    controlled(shared, workspace, &mut env, &plan.kind);
+    if control {
+        controlled(shared, workspace, &mut env, &plan.kind);
+    }
     let permit = shared
         .terminals
         .admission

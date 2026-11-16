@@ -16,11 +16,11 @@ use ensemblr_sync::wire::{ErrorKind, published_page_path};
 use super::page::{code_page, sign_in_page};
 use super::{WebError, html, not_found, secure};
 use crate::api::extract::ClientIp;
-use crate::api::sign_in::{admit_sign_in, send_code};
+use crate::api::sign_in::{admit_sign_in, count_wrong_code, send_code};
 use crate::api::{ApiError, AppState};
 use crate::clock::millis;
 use crate::config::PublishedAudience;
-use crate::rate::{Rule, ip_key};
+use crate::rate::ip_key;
 use crate::secret::{code_hash, new_session_token, token_hash};
 use crate::store::WebSignIn;
 
@@ -139,7 +139,7 @@ async fn sign_in(
     Ok(match outcome {
         WebSignIn::SignedIn => signed_in(state, id, &token),
         WebSignIn::WrongCode => {
-            limits.count(Rule::WrongCodesPerAddress, email.as_str(), now);
+            count_wrong_code(limits, &ip, email.as_str(), now);
             let notice = "That isn't the code we sent.";
             html(StatusCode::OK, &code_page(email.as_str(), Some(notice)))
         }

@@ -25,19 +25,115 @@ fn code_from(server: &TestServer, email: &str, ip: &str) -> Answer {
     server.post_from("/v1/codes", &json!({ "email": email }), Some(ip))
 }
 
+/// Mails `email` a code asked for from `ip` and tries `tries` wrong codes
+/// at it from `ip`.
+fn wrong_tries_from(server: &TestServer, email: &str, ip: &str, tries: usize) -> Vec<String> {
+    let sent = code_from(server, email, ip);
+    assert_eq!(sent.status, 200, "{sent:?}");
+    let code = server.code_for(email);
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    (0..tries)
+        .map(|_| {
+            let answer = server.post_from(
+                "/v1/sign-in",
+                &json!({
+                    "email": email,
+                    "code": wrong,
+                    "machine": machine(1).to_string(),
+                    "machine_name": "workstation",
+                }),
+                Some(ip),
+            );
+            answer.kind().to_owned()
+        })
+        .collect()
+}
+
 #[test]
-fn too_many_sign_ins_for_one_address_are_rate_limited() {
+fn too_many_wrong_codes_for_one_address_from_one_network_are_rate_limited() {
     let server = TestServer::start();
-    for n in 0..10 {
-        let tried = sign_in_from(&server, ADA, &format!("198.51.100.{n}"));
-        assert_eq!(tried.kind(), "code_expired", "{tried:?}");
+    for _ in 0..2 {
+        let tried = wrong_tries_from(&server, ADA, "198.51.100.1", 5);
+        assert!(tried.iter().all(|kind| kind == "wrong_code"), "{tried:?}");
     }
-    let limited = sign_in_from(&server, ADA, "198.51.100.200");
+    let limited = sign_in_from(&server, ADA, "198.51.100.1");
     assert_eq!(limited.status, 429, "{limited:?}");
     assert_eq!(limited.kind(), "rate_limited");
     assert!(limited.retry_after.is_some());
-    let other = sign_in_from(&server, "bob@example.com", "198.51.100.200");
+    let other = sign_in_from(&server, "bob@example.com", "198.51.100.1");
     assert_eq!(other.kind(), "code_expired", "{other:?}");
+}
+
+#[test]
+fn tries_with_no_code_waiting_never_hold_an_address() {
+    let server = TestServer::start();
+    for n in 0..20 {
+        let tried = sign_in_from(&server, ADA, &format!("198.51.100.{n}"));
+        assert_eq!(tried.kind(), "code_expired", "{tried:?}");
+    }
+    assert_eq!(code_from(&server, ADA, "203.0.113.9").status, 200);
+    let right = server.code_for(ADA);
+    let signed_in = server.try_sign_in(ADA, &right, machine(1));
+    assert_eq!(signed_in.status, 200, "{signed_in:?}");
+}
+
+#[test]
+fn bad_sign_ins_from_one_network_dont_stop_another_signing_in() {
+    let server = TestServer::start();
+    // The attacker burns two codes' worth of tries from IP A.
+    for _ in 0..2 {
+        let tried = wrong_tries_from(&server, ADA, "198.51.100.1", 5);
+        assert!(tried.iter().all(|kind| kind == "wrong_code"), "{tried:?}");
+    }
+    assert_eq!(
+        sign_in_from(&server, ADA, "198.51.100.1").status,
+        429,
+        "IP A is held"
+    );
+    // The owner, from IP B, asks for a code and uses it.
+    assert_eq!(code_from(&server, ADA, "203.0.113.9").status, 200);
+    let right = server.code_for(ADA);
+    let signed_in = server.post_from(
+        "/v1/sign-in",
+        &json!({
+            "email": ADA,
+            "code": right,
+            "machine": machine(2).to_string(),
+            "machine_name": "laptop",
+        }),
+        Some("203.0.113.9"),
+    );
+    assert_eq!(signed_in.status, 200, "{signed_in:?}");
+}
+
+#[test]
+fn code_requests_from_one_network_dont_stop_another_getting_a_code() {
+    let server = TestServer::start();
+    for _ in 0..5 {
+        assert_eq!(code_from(&server, ADA, "198.51.100.1").status, 200);
+    }
+    let held = code_from(&server, ADA, "198.51.100.1");
+    assert_eq!(held.status, 429, "{held:?}");
+    let sent = code_from(&server, ADA, "203.0.113.9");
+    assert_eq!(sent.status, 200, "{sent:?}");
+    let right = server.code_for(ADA);
+    let signed_in = server.try_sign_in(ADA, &right, machine(1));
+    assert_eq!(signed_in.status, 200, "{signed_in:?}");
+}
+
+#[test]
+fn wrong_codes_from_many_networks_still_stop_at_the_addresses_own_ceiling() {
+    let server = TestServer::start();
+    // 100 wrong codes, each network keeping under its own 30 a day.
+    for n in 0..20 {
+        let tried = wrong_tries_from(&server, ADA, &format!("198.51.100.{n}"), 5);
+        assert!(tried.iter().all(|kind| kind == "wrong_code"), "{tried:?}");
+        server.clock.advance(Duration::from_mins(16));
+    }
+    assert_eq!(code_from(&server, ADA, "203.0.113.9").status, 200);
+    let right = server.code_for(ADA);
+    let held = server.try_sign_in(ADA, &right, machine(1));
+    assert_eq!(held.status, 429, "{held:?}");
 }
 
 #[test]

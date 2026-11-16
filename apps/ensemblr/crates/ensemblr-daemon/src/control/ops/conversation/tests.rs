@@ -33,6 +33,7 @@ use crate::shared::Shared;
 use crate::{ops, sessions, spawn, workspaces};
 
 mod delegation;
+mod wait_redaction;
 
 const PATIENCE: Duration = Duration::from_secs(30);
 

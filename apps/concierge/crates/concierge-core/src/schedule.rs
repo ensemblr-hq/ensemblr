@@ -8,10 +8,10 @@
 
 use std::error::Error;
 use std::fmt;
-use std::str::FromStr as _;
 
 use chrono::{DateTime, TimeZone, Utc};
 use croner::Cron;
+use croner::parser::{CronParser, Seconds, Year};
 
 use crate::Schedule;
 
@@ -59,7 +59,13 @@ impl Schedule {
         if expression.is_empty() {
             return Err(InvalidSchedule::Blank);
         }
-        match Cron::from_str(expression) {
+        // ADR 0021: five fields. croner's default also takes seconds and a
+        // year, which would let `* * * * * *` fire every second.
+        let parser = CronParser::builder()
+            .seconds(Seconds::Disallowed)
+            .year(Year::Disallowed)
+            .build();
+        match parser.parse(expression) {
             Ok(cron) => Ok(ParsedSchedule {
                 cron,
                 expression: expression.to_owned(),
@@ -459,6 +465,27 @@ mod tests {
             Schedule::new("every day").parse().unwrap_err(),
             InvalidSchedule::FieldCount(2)
         ));
+    }
+
+    #[test]
+    fn a_schedule_with_seconds_or_a_year_is_refused_as_not_five_fields() {
+        for (cron, fields) in [
+            ("* * * * * *", 6),
+            ("0 0 9 * * *", 6),
+            ("0 9 * * * 2027", 6),
+        ] {
+            assert_eq!(
+                Schedule::new(cron).parse().unwrap_err(),
+                InvalidSchedule::FieldCount(fields),
+                "{cron:?}"
+            );
+        }
+        assert_eq!(
+            Schedule::new("0 0 9 * * * 2027").parse().unwrap_err(),
+            InvalidSchedule::FieldCount(7)
+        );
+        assert!(Schedule::new("0 9 * * *").parse().is_ok());
+        assert!(Schedule::new("@daily").parse().is_ok());
     }
 
     #[test]

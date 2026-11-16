@@ -26,7 +26,7 @@ pub(crate) enum Recorded {
 pub(super) fn usage(connection: &Connection, account: &str) -> Result<u64, StoreError> {
     let used: i64 = connection.query_row(
         "SELECT (SELECT COALESCE(SUM(size), 0) FROM blobs WHERE account = ?1)
-              + (SELECT COALESCE(SUM(length(CAST(document AS BLOB))), 0)
+              + (SELECT COALESCE(SUM(length(document)), 0)
                  FROM published_copies WHERE account = ?1)
               + (SELECT COALESCE(SUM(bytes), 0) FROM event_heads WHERE account = ?1)",
         [account],
@@ -123,5 +123,36 @@ impl Store {
             [account.to_string(), hash.to_string()],
         )?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::Connection;
+
+    use super::usage;
+    use crate::store::schema::migrate;
+
+    #[test]
+    fn usage_counts_a_published_copys_document_bytes() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        migrate(&mut connection).unwrap();
+        connection
+            .execute(
+                "INSERT INTO accounts (id, email, created) VALUES ('a', 'ada@example.com', 0)",
+                [],
+            )
+            .unwrap();
+        // Non-UTF-8 bytes too: the column is a BLOB, so length() is bytes.
+        let document: Vec<u8> = [b"hello".as_slice(), &[0xff, 0xfe, 0x00], "é".as_bytes()].concat();
+        connection
+            .execute(
+                "INSERT INTO published_copies (id, account, task, published, document)
+                 VALUES ('c', 'a', 't', 0, ?1)",
+                [&document],
+            )
+            .unwrap();
+        assert_eq!(document.len(), 10);
+        assert_eq!(usage(&connection, "a").unwrap(), 10);
     }
 }

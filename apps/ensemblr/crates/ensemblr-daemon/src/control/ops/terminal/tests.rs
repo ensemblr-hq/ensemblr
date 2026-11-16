@@ -14,7 +14,7 @@ use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_policy::Spelling;
 use ensemblr_protocol::{Failure, TerminalFailure};
 
-use super::{heavy_refusal, lines, redact, refused, submitted};
+use super::{heavy_refusal, lines, may_type, redact, refused, submitted};
 use crate::config::Config;
 use crate::control::server;
 use crate::shared::Shared;
@@ -111,5 +111,53 @@ async fn live_tokens_are_redacted_and_released_ones_arent_known() {
     let other = WorkspaceId::from_uuid(uuid::Uuid::from_u128(3));
     assert_eq!(redact(&shared, Some(other), &text), (text.clone(), false));
     assert!(redact(&shared, None, &text).1);
+    shared.close();
+}
+
+fn session_origin(session: u128, workspace: WorkspaceId, lineage: Lineage) -> Origin {
+    Origin {
+        kind: OriginKind::Session {
+            session: SessionId::from_uuid(uuid::Uuid::from_u128(session)),
+            harness: HarnessId::Fake,
+        },
+        workspace: Some(workspace),
+        lineage,
+        has_chat_tab: true,
+        spelling: Spelling::Mcp,
+    }
+}
+
+#[tokio::test]
+async fn a_leaf_types_only_into_a_tokenless_shell_its_own_tree_started() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let workspace = WorkspaceId::from_uuid(uuid::Uuid::from_u128(1));
+    let root = session_origin(10, workspace, Lineage::ROOT);
+    let leaf = session_origin(
+        11,
+        workspace,
+        Lineage {
+            root: Some(SessionId::from_uuid(uuid::Uuid::from_u128(10))),
+            depth: 2,
+            ..Lineage::ROOT
+        },
+    );
+    let terminal = |n: u128| TerminalId::from_uuid(uuid::Uuid::from_u128(n));
+    let (users, roots, leafs) = (terminal(1), terminal(2), terminal(3));
+    // The user's shell isn't in the map: the control layer didn't start it.
+    super::started(&shared, &root, workspace, roots, false);
+    super::started(&shared, &leaf, workspace, leafs, true);
+
+    let denied = may_type(&shared, &leaf, users).unwrap_err();
+    assert_eq!(denied.code, Code::DeniedScope);
+    // A shell the root started holds the Root's token.
+    assert_eq!(
+        may_type(&shared, &leaf, roots).unwrap_err().code,
+        Code::DeniedScope
+    );
+    assert!(may_type(&shared, &leaf, leafs).is_ok());
+    for any in [users, roots, leafs] {
+        assert!(may_type(&shared, &root, any).is_ok());
+    }
     shared.close();
 }

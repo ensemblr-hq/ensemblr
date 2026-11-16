@@ -8,9 +8,9 @@
 //! carries one.
 
 use std::ffi::OsString;
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{self, Read as _, Write as _};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -20,6 +20,7 @@ use tokio::process::Child;
 use tokio::sync::oneshot;
 
 use crate::config::Config;
+use crate::context_files;
 
 /// How long a job that exited waits for the rest of its output to reach
 /// the log: a process it left running may hold the pipe open.
@@ -57,9 +58,9 @@ pub(super) struct Started {
 
 /// Starts `run`: the process leads its own group.
 pub(super) fn start(config: &Config, run: &Run<'_>) -> io::Result<Started> {
-    let directory: PathBuf = run.worktree.join(LOG_DIR);
-    fs::create_dir_all(&directory)?;
-    let log = File::create(run.worktree.join(log_path(run.job)))?;
+    // A `.context/` an agent made a link refuses the job's log.
+    let directory = context_files::dir_inside(run.worktree, Path::new(LOG_DIR), 0o777)?;
+    let log = context_files::create_nofollow(&directory.join(format!("{}.log", run.job)))?;
     let (stdout, stderr, copied) = if run.redactor.is_empty() {
         (Stdio::from(log.try_clone()?), Stdio::from(log), None)
     } else {
@@ -185,5 +186,25 @@ mod tests {
         assert!(!log.contains("sk-live-123"), "{log}");
         assert!(log.contains("key=[redacted:API_KEY]\n"), "{log}");
         assert!(log.contains("again [redacted:API_KEY]\n"), "{log}");
+    }
+
+    #[tokio::test]
+    async fn a_dot_context_that_links_outside_refuses_the_jobs_log() {
+        let worktree = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(outside.path(), worktree.path().join(".context")).unwrap();
+        let config = Config::new(Places::under(worktree.path()));
+        let run = Run {
+            job: JobId::from_uuid(uuid::Uuid::from_u128(7)),
+            command: "echo hi",
+            cwd: worktree.path(),
+            worktree: worktree.path(),
+            env: &[],
+            redactor: &Redactor::none(),
+            niceness: 10,
+        };
+
+        assert!(start(&config, &run).is_err());
+        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
     }
 }

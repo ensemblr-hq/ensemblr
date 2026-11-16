@@ -10,10 +10,11 @@ use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use ensemblr_protocol::frame::{read_message, write_message};
+use ensemblr_protocol::frame::{FrameError, read_message, write_message};
 use ensemblr_protocol::handshake::{HANDSHAKE_TIMEOUT, Hello, HelloReply};
 use ensemblr_protocol::{
-    ClientFrame, Outcome, PROTOCOL_VERSION, Request, RequestId, Response, ServerFrame, Update,
+    ClientFrame, Failure, Outcome, PROTOCOL_VERSION, Request, RequestId, Response, ServerFrame,
+    Update,
 };
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -317,10 +318,24 @@ async fn write(
     routes: Arc<Mutex<Routes>>,
 ) {
     while let Some(frame) = queued.recv().await {
-        if let Err(error) = write_message(&mut writer, &frame).await {
-            tracing::debug!(%error, "couldn't write to the daemon");
-            close(&routes);
-            return;
+        match write_message(&mut writer, &frame).await {
+            Ok(()) => {}
+            // Nothing of it went out, so only this request fails.
+            Err(error @ (FrameError::BadLength { .. } | FrameError::Unwritable(_))) => {
+                tracing::warn!(%error, id = %frame.id, "a request couldn't be framed; failing it");
+                let mut routes = lock(&routes);
+                routes.updates.remove(&frame.id);
+                if let Some(waiting) = routes.responses.remove(&frame.id) {
+                    let _gone = waiting.send(Outcome::Err(Failure::InvalidRequest {
+                        field: "request".to_owned(),
+                    }));
+                }
+            }
+            Err(error) => {
+                tracing::debug!(%error, "couldn't write to the daemon");
+                close(&routes);
+                return;
+            }
         }
     }
 }
@@ -464,6 +479,48 @@ mod tests {
             .unwrap_err();
 
         assert!(matches!(error, ClientError::Handshake(_)), "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn a_request_too_big_to_frame_fails_alone() {
+        use ensemblr_protocol::{ClientFrame, Failure, Outcome, Request, Response, ServerFrame};
+
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("daemon.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        tokio::spawn(async move {
+            let mut stream = listener.accept().await.unwrap().0;
+            let _hello: Option<Hello> = read_message(&mut stream).await.unwrap();
+            let welcome = HelloReply::Welcome {
+                protocol: ensemblr_protocol::PROTOCOL_VERSION,
+                daemon: "test".to_owned(),
+            };
+            write_message(&mut stream, &welcome).await.unwrap();
+            while let Some(frame) = read_message::<ClientFrame, _>(&mut stream).await.unwrap() {
+                let reply = ServerFrame::Response {
+                    id: frame.id,
+                    outcome: Outcome::Ok(Response::Done),
+                };
+                write_message(&mut stream, &reply).await.unwrap();
+            }
+        });
+        let connection = Connection::open(&SocketDial { socket }, "test")
+            .await
+            .unwrap();
+
+        let huge = Request::CloneProject {
+            repository: "x".repeat(ensemblr_protocol::frame::MAX_FRAME as usize + 1),
+            destination: None,
+        };
+        let refused = connection.request(huge).await.unwrap_err();
+        let later = connection.request(Request::Stop).await;
+
+        assert!(
+            matches!(refused, ClientError::Daemon(Failure::InvalidRequest { .. })),
+            "{refused:?}"
+        );
+        assert!(matches!(later, Ok(Response::Done)), "{later:?}");
+        assert!(!connection.is_closed());
     }
 
     #[tokio::test]

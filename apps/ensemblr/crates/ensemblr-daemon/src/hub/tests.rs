@@ -156,6 +156,30 @@ fn a_full_queue_keeps_the_latest_until_there_is_room() {
 }
 
 #[test]
+fn a_detail_with_more_changed_files_than_the_cap_is_cut_and_the_total_stays() {
+    let hub = Hub::new();
+    let id = workspace_id(1);
+    hub.put_workspace(detail(id, "bach"));
+    let (subscriber, mut received) = subscriber(1, 1, 4);
+    hub.subscribe_detail(id, subscriber).unwrap();
+
+    let many = super::MOST_DETAIL_FILES + 7;
+    let totals = ChangeTotals {
+        files: u32::try_from(many).unwrap(),
+        ..ChangeTotals::default()
+    };
+    hub.put_changes(id, totals, vec![file(1); many]);
+    hub.flush();
+
+    let sent = updates(&mut received);
+    let [Update::Detail { detail }] = &sent[..] else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(detail.files.len(), super::MOST_DETAIL_FILES);
+    assert_eq!(detail.summary.changes, Some(totals));
+}
+
+#[test]
 fn a_subscriber_whose_client_has_gone_is_dropped() {
     let hub = Hub::new();
     let (subscriber, received) = subscriber(1, 1, 4);

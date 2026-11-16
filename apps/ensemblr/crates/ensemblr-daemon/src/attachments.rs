@@ -39,6 +39,7 @@ use ensemblr_core::attachment::{
 use ensemblr_protocol::{AttachmentProblem, AttachmentSource, Failure};
 use sha2::{Digest as _, Sha256};
 
+use crate::context_files;
 use crate::shared::Shared;
 
 /// Stores or references `source` for `workspace`'s composer, off the
@@ -216,9 +217,11 @@ fn head(file: &mut File) -> io::Result<Vec<u8>> {
 /// worktree, and its size.
 fn put(worktree: &Path, name: &str, payload: &mut impl Read) -> Result<(PathBuf, u64), Failure> {
     let store = worktree.join(STORE_DIR);
+    // A link an agent planted at `.context/` or below refuses the store.
+    let made = context_files::dir_inside(worktree, Path::new(STORE_DIR), 0o777);
     let incoming = store.join(format!(".incoming-{}", uuid::Uuid::now_v7()));
-    let stored = fs::create_dir_all(&store)
-        .and_then(|()| write_hashed(&incoming, payload))
+    let stored = made
+        .and_then(|_| write_hashed(&incoming, payload))
         .and_then(|(sha256, bytes)| Ok((link(worktree, &incoming, &sha256, name)?, bytes)));
     remove(&incoming);
     stored.map_err(|error| internal(&error, &store))
@@ -247,8 +250,8 @@ fn write_hashed(path: &Path, payload: &mut impl Read) -> io::Result<(String, u64
 fn link(worktree: &Path, incoming: &Path, sha256: &str, name: &str) -> io::Result<PathBuf> {
     let relative = attachment::stored_path(sha256, name);
     let target = worktree.join(&relative);
-    if let Some(dir) = target.parent() {
-        fs::create_dir_all(dir)?;
+    if let Some(dir) = relative.parent() {
+        context_files::dir_inside(worktree, dir, 0o777)?;
     }
     match fs::hard_link(incoming, &target) {
         Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(error),
@@ -303,4 +306,25 @@ fn invalid(field: &str) -> Failure {
 fn internal(error: &io::Error, path: &Path) -> Failure {
     tracing::warn!(%error, path = %path.display(), "the attachment store failed");
     Failure::Internal
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use ensemblr_core::attachment::AttachmentKind;
+
+    use super::stored_text;
+
+    #[test]
+    fn a_dot_context_that_links_outside_refuses_the_store() {
+        let worktree = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        symlink(outside.path(), worktree.path().join(".context")).unwrap();
+
+        let stored = stored_text(worktree.path(), "hello", AttachmentKind::Text, "note.txt");
+
+        assert!(stored.is_err());
+        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+    }
 }

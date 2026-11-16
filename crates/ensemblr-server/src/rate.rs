@@ -22,22 +22,38 @@ const DAY: i64 = 24 * 60 * MINUTE;
 /// One limit: so many hits per window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Rule {
-    /// Codes mailed to one address: 5 per 15 minutes.
+    /// Codes mailed to one address asked for from one network (see
+    /// [`address_key`]): 5 per 15 minutes. Keyed by network too, so a
+    /// stranger can't use up the window a known address's owner needs;
+    /// mail flooding is left to `CodesPerIp` and `CodesOnServer`.
     CodesPerAddress,
     /// Codes asked for from one IP: 20 per hour.
     CodesPerIp,
     /// Codes the whole server mails: `[mail] max_codes_per_hour` per hour.
     /// Its key is ignored; there is one window for the server.
     CodesOnServer,
-    /// Sign-ins tried for one address: 10 per 15 minutes.
+    /// Wrong codes tried for one address from one network (see
+    /// [`address_key`]): 10 per 15 minutes, counted only for a try that
+    /// reached a waiting code. A try with no code waiting costs one `SignInsPerIp`
+    /// hit and nothing more, so nobody can hold another's address with them.
     SignInsPerAddress,
     /// Sign-ins tried from one IP: 30 per 15 minutes.
     SignInsPerIp,
-    /// Wrong codes tried for one address: 30 per day. Each new code resets
-    /// its own five tries, so without a longer window a patient guesser
-    /// gets about a thousand a day. [`RateLimits::check`] reads it and
-    /// [`RateLimits::count`] adds a wrong code to it.
+    /// Wrong codes tried for one address from one network (see
+    /// [`address_key`]): 30 per day. Each new code resets its own five tries,
+    /// so without a longer window a patient guesser gets about a thousand a
+    /// day. [`RateLimits::check`] reads it and [`RateLimits::count`] adds a
+    /// wrong code to it.
     WrongCodesPerAddress,
+    /// Wrong codes tried for one address from anywhere: 100 per day, the
+    /// ceiling for guessing spread over many networks, which
+    /// `WrongCodesPerAddress` can't see. A code is one of a million and each
+    /// wrong try can hit at most one, so 100 a day is at most 100/10^6 =
+    /// 0.01% a day, about 3.6% in a year of steady guessing from at least
+    /// four networks. Past it the address is held for the day for everyone:
+    /// that takes 100 wrong codes from at least four networks, which ADR 0172
+    /// accepted for one.
+    WrongCodesOnAddress,
     /// Requests to remove things for good from one Machine: 60 per 15
     /// minutes. Each takes the database's lock for as long as its scopes.
     RemovalsPerMachine,
@@ -62,7 +78,7 @@ impl Rule {
             | Self::KeyChangesPerMachine => 15 * MINUTE,
             Self::CodesPerIp | Self::CodesOnServer | Self::KeyLookupsPerIp => 60 * MINUTE,
             Self::ReadersPerIp => MINUTE,
-            Self::WrongCodesPerAddress => DAY,
+            Self::WrongCodesPerAddress | Self::WrongCodesOnAddress => DAY,
         }
     }
 }
@@ -80,6 +96,13 @@ pub(crate) fn ip_key(ip: IpAddr) -> String {
             )
         }
     }
+}
+
+/// The key the per-address rules that also look at the network count
+/// `address` under, given the `ip` [`ip_key`] made. An IP key has no `|`, so
+/// the pair can't be confused with another.
+pub(crate) fn address_key(address: &str, ip: &str) -> String {
+    format!("{address}|{ip}")
 }
 
 /// The hits each rule has seen, per key.
@@ -150,6 +173,7 @@ impl RateLimits {
             Rule::CodesOnServer => self.max_codes_per_hour,
             Rule::SignInsPerAddress | Rule::KeyChangesPerMachine => 10,
             Rule::SignInsPerIp | Rule::WrongCodesPerAddress => 30,
+            Rule::WrongCodesOnAddress => 100,
             Rule::RemovalsPerMachine | Rule::KeyLookupsPerIp => 60,
             Rule::ReadersPerIp => 300,
         }

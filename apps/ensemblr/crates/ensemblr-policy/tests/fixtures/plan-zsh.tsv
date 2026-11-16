@@ -1,0 +1,64 @@
+# What only zsh runs or writes, which the strict lexer must refuse (Codex runs the command in the user's login shell).
+# verdict, command, "category: why". Plain read-only commands stay allowed.
+deny	echo ${(e)HOME}	flags: the (e) flag evaluates the value
+deny	echo "${(e)x}"	flags: the (e) flag inside double quotes
+deny	echo ${(P)name}	flags: (P) follows the value as a name
+deny	echo ${(@k)x}	flags: any flag group is refused
+deny	echo ${${(e)x}}	flags: a flag group inside a nested expansion
+deny	echo ${x:-${(e)y}}	flags: a flag group inside a default
+deny	echo ${(%)x}	flags: (%) expands prompt escapes
+deny	echo ${~x}	subst: ${~x} makes the value a glob, qualifiers included
+deny	echo ${=x}	subst: ${=x} splits the value
+deny	echo ${^x}	subst: ${^x} spreads an array
+deny	echo $~x	subst: $~x makes the value a glob
+deny	echo $=x	subst: $=x splits the value
+deny	echo $^x	subst: $^x spreads an array
+deny	echo "$=x"	subst: $=x inside double quotes
+deny	echo ${x:-$~y}	subst: $~y inside a default
+deny	cat =(echo hi)	equals: =(...) runs a command into a temporary file
+deny	cat =ls	equals: =ls is the path of ls
+deny	echo =rm	equals: =cmd at the start of any word
+deny	ls =git	equals: =cmd as an operand
+deny	=cat file	equals: =cat as the command's name
+deny	ls *(e:'rm x':)	qualifier: (e:...:) evaluates a command
+deny	ls *(+func)	qualifier: (+func) calls a function
+deny	ls **/*(.)	qualifier: even a harmless one is a group
+deny	ls *(.)	qualifier: a plain-file qualifier is refused too
+deny	ls (#i)readme	qualifier: an inline glob flag
+deny	echo hi > a > b	multios: one output copied to two files
+deny	echo hi > /dev/null > b	multios: /dev/null doesn't clean the second file
+deny	echo hi >! file	multios: >! writes past NO_CLOBBER
+deny	echo hi >>! file	multios: >>! appends past NO_CLOBBER
+deny	echo hi >&! file	multios: >&! writes stdout and stderr
+deny	sleep 1 &!	multios: &! runs in the background
+deny	sleep 1 &|	multios: &| runs in the background
+deny	echo $[1+2]	arithmetic: $[...] is arithmetic like $((...))
+deny	echo "$[1+2]"	arithmetic: $[...] inside double quotes
+deny	echo ${x:-$[1]}	arithmetic: $[...] inside a default
+deny	cat $[a[$(id)]]	arithmetic: $[...] runs commands through subscripts
+allow	cat file	plain: a plain read
+allow	git log	plain: git log
+allow	ls *	plain: a glob
+allow	ls src/**/*.rs	plain: a recursive glob
+allow	echo ${HOME}	plain: a braced variable
+allow	echo ${x:-default}	plain: a default
+allow	echo ${#x}	plain: a length
+allow	echo ${x%.rs}	plain: a suffix strip
+allow	echo ${x//a/b}	plain: a replacement
+allow	echo "${x:-$y}"	plain: a nested variable in a default
+allow	echo a = b	plain: = on its own is a word
+allow	echo ==	plain: == is a word
+allow	echo a=b	plain: = inside a word
+allow	echo '=ls'	plain: =ls in single quotes is text
+allow	echo "=ls"	plain: =ls in double quotes is text
+allow	echo \=ls	plain: an escaped = is text
+allow	grep -e '=cmd' f	plain: =cmd inside a pattern
+allow	echo '${(e)x}'	plain: a flag group in single quotes is text
+allow	echo '$[1]'	plain: $[ in single quotes is text
+allow	echo \$[1]	plain: an escaped $ is text
+allow	echo "\$~x"	plain: an escaped $~ in double quotes is text
+allow	echo $?	plain: a status
+allow	echo hi!	plain: ! inside a word, no history in a shell with -c
+allow	echo hi > /dev/null > /dev/null	plain: /dev/null twice writes nothing
+allow	cat < a < b	plain: two reads only read
+allow	echo ~/x	plain: a tilde

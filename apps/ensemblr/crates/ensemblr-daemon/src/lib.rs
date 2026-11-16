@@ -49,6 +49,7 @@ mod compute_queue;
 mod config;
 mod connection;
 mod connectors;
+mod context_files;
 mod control;
 mod cutover;
 mod daemon;

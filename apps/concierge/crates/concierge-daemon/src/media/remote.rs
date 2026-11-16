@@ -7,8 +7,8 @@ use std::path::PathBuf;
 
 use concierge_core::TaskId;
 use concierge_protocol::{BlockReason, Media, MediaProblem};
+use ensemblr_media::Problem;
 pub(crate) use ensemblr_media::fetch::Fetcher;
-use ensemblr_media::{Problem, cache};
 use url::Url;
 
 use super::Fetches;
@@ -94,24 +94,19 @@ pub(crate) fn host_of(url: &Url) -> String {
 ///
 /// What went wrong with the fetch.
 pub(crate) async fn picture(web: &Web<'_>, url: &Url, asked: Asked) -> Result<Media, MediaProblem> {
-    let looked = (web.cache.clone(), url.as_str().to_owned());
-    let cached = tokio::task::spawn_blocking(move || cache::picture(&looked.0, &looked.1))
-        .await
-        .ok()
-        .flatten();
-    if let Some(path) = cached {
-        return Ok(Media::File { path });
-    }
-    let Some(_fetching) = web.fetches.start(web.task, url.as_str()) else {
-        return Ok(Media::Pending);
-    };
-    let (fetcher, url, directory) = (web.fetcher, url.clone(), web.cache.clone());
     let https_only = asked != Asked::Once;
-    tokio::task::spawn_blocking(move || fetcher.picture(&url, &directory, https_only))
-        .await
-        .map_err(|_| MediaProblem::Unreachable)?
-        .map(|path| Media::File { path })
-        .map_err(problem)
+    ensemblr_media::picture::web(
+        web.fetches,
+        web.task,
+        web.fetcher,
+        &web.cache,
+        url,
+        https_only,
+        |path| Media::File { path },
+        Media::Pending,
+        problem,
+    )
+    .await
 }
 
 /// `problem` as the protocol says it.

@@ -240,6 +240,10 @@ fn every_phase_6_request_reads_back_as_it_was_written() {
             Request::EditQueue {
                 session: session(),
                 queue: vec![message(), Message::text("and the docs")],
+                prompt_ids: vec![
+                    Some("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap()),
+                    None,
+                ],
             },
             Request::ResumeQueue { session: session() },
             Request::ReadTimeline {

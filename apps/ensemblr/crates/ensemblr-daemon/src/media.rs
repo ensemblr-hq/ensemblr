@@ -24,11 +24,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_core::SessionId;
+use ensemblr_media::Problem;
 use ensemblr_media::fetch::Fetcher;
 use ensemblr_media::local::{self, Places, Refused};
-use ensemblr_media::{Problem, cache};
 use ensemblr_protocol::{BlockReason, Failure, Media, MediaProblem, MediaRequest, Response};
-use tokio::sync::Semaphore;
 use url::Url;
 
 use crate::shared::Shared;
@@ -37,15 +36,6 @@ use crate::workspaces;
 /// How the daemon fetches. The `User-Agent` names no Machine and no
 /// Session.
 const FETCHER: Fetcher = Fetcher::new("Ensemblr");
-
-/// How many pictures the daemon fetches at once, across every Session.
-/// Each holds a thread of Tokio's blocking pool, which Linear, Infisical
-/// and the store's work share, for as long as the fetch takes.
-const MAX_FETCHES: usize = 8;
-
-/// The fetches' permits. A static rather than a field of `Shared`: no
-/// test or second daemon in one process needs a pool of its own.
-static FETCHING: Semaphore = Semaphore::const_new(MAX_FETCHES);
 
 /// The fetches running now, by Session and address.
 pub(crate) type Fetches = ensemblr_media::running::Fetches<SessionId>;
@@ -225,34 +215,19 @@ pub(crate) async fn picture(
     url: &Url,
     asked: Asked,
 ) -> Result<Media, MediaProblem> {
-    let looked = (reach.cache.clone(), url.as_str().to_owned());
-    let cached = tokio::task::spawn_blocking(move || cache::picture(&looked.0, &looked.1))
-        .await
-        .ok()
-        .flatten();
-    if let Some(path) = cached {
-        return Ok(Media::File { path });
-    }
-    let Some(fetching) = reach.fetches.start(reach.session, url.as_str()) else {
-        return Ok(Media::Pending);
-    };
-    let permit = FETCHING
-        .acquire()
-        .await
-        .map_err(|_| MediaProblem::Unreachable)?;
-    let (fetcher, url, directory) = (reach.fetcher, url.clone(), reach.cache.clone());
     let https_only = asked != Asked::Once;
-    // The mark and the permit go with the thread: a request that goes away
-    // mid-fetch must neither start the same fetch again nor free a slot the
-    // thread still holds.
-    tokio::task::spawn_blocking(move || {
-        let _held = (fetching, permit);
-        fetcher.picture(&url, &directory, https_only)
-    })
+    ensemblr_media::picture::web(
+        reach.fetches,
+        reach.session,
+        reach.fetcher,
+        &reach.cache,
+        url,
+        https_only,
+        |path| Media::File { path },
+        Media::Pending,
+        problem,
+    )
     .await
-    .map_err(|_| MediaProblem::Unreachable)?
-    .map(|path| Media::File { path })
-    .map_err(problem)
 }
 
 /// The placeholder of a reference that is neither a path nor a web

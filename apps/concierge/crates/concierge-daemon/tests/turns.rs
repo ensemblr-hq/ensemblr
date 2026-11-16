@@ -549,6 +549,40 @@ async fn an_interrupted_turn_whose_claude_exits_before_it_read_the_message_does_
     assert_eq!(written(&harness, "hello"), 1);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_after_a_stop_reaches_the_next_claude_when_the_stopped_one_exits() {
+    // `claude` takes the interrupt and exits without ending its turn, a
+    // moment after the message sent meanwhile.
+    let harness = Harness::start(&format!(
+        "{HANDSHAKE}{STARTS_ANSWERING}<\n{ACKNOWLEDGES}sleep 1\nexit 0\n"
+    ));
+    let client = harness.client().await;
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+    let mut subscription = client.subscribe_task(task.id).await.unwrap();
+    client
+        .send_message(task.id, "hello", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, is_text).await;
+    timeout(PATIENCE, client.interrupt(task.id))
+        .await
+        .expect("an answer to the interrupt in time")
+        .unwrap();
+    harness.play(&format!("{HANDSHAKE}{REPLY}"));
+
+    client
+        .send_message(task.id, "are you there?", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+    updates_until(&mut subscription, is_idle).await;
+
+    assert_eq!(harness.started().len(), 2, "{:?}", harness.invocations());
+    assert_eq!(written(&harness, "are you there?"), 1);
+    let history = client.history(task.id, None, 100).await.unwrap().entries;
+    assert!(answered(&history));
+}
+
 /// Kills the `claude` that plays it first, and only that one.
 const KILLED_THE_FIRST_TIME: &str = "run [ -e \"$FAKE_CLAUDE_STDIN.once\" ] || { : >\"$FAKE_CLAUDE_STDIN.once\"; kill -KILL $PPID; }\n";
 

@@ -127,9 +127,10 @@ main() {
     make_source
     version=$("$src/packaging/version.sh")
     check_secrets
+    # Before the Mac gets the secrets: it runs this commit's own release.sh.
+    check_commit
     to_mac
     on_mac --preflight
-    check_commit
     if [ "$mode" = --check ]; then
         echo "release: $sha can be released as v$version"
         return

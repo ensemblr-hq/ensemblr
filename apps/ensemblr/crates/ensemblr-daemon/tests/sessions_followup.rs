@@ -160,6 +160,7 @@ async fn a_stop_holds_the_queue() {
         .edit_queue(
             session,
             vec![Message::text("sooner"), Message::text("later")],
+            Vec::new(),
         )
         .await
         .unwrap();

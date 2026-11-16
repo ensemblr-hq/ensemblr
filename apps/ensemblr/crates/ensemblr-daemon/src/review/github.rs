@@ -413,4 +413,6 @@ mod tests {
 }
 
 #[cfg(test)]
+mod ownership_tests;
+#[cfg(test)]
 mod schedule_tests;

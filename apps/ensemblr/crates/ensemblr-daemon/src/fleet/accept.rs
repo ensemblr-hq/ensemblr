@@ -19,10 +19,15 @@ use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::sleep;
 
 use super::Fleet;
+use super::sources::SourceSlot;
 use crate::connection::{self, Peer};
 use crate::outbox::ConnectionId;
 use crate::shared::Shared;
 use crate::state::lock;
+
+/// How many live connections one member key may hold. A member opens one for
+/// each tunnel its app asked for, and a few more while it races an address.
+pub(super) const CONNECTIONS_PER_PEER: usize = 16;
 
 /// A live connection of a Fleet member: who it is, and its task, which
 /// aborting ends.
@@ -41,6 +46,10 @@ pub(super) async fn run(shared: Arc<Shared>, listener: TcpListener, secret: Arc<
         tokio::select! {
             accepted = listener.accept() => match accepted {
                 Ok((stream, from)) => {
+                    let Some(slot) = shared.fleet.sources.enter(from.ip()) else {
+                        tracing::debug!(%from, "too many Fleet handshakes from one address; closed a caller");
+                        continue;
+                    };
                     let Ok(permit) = Arc::clone(&shared.fleet.handshakes).try_acquire_owned() else {
                         tracing::debug!(%from, "too many Fleet handshakes at once; closed a caller");
                         continue;
@@ -49,7 +58,7 @@ pub(super) async fn run(shared: Arc<Shared>, listener: TcpListener, secret: Arc<
                         Arc::clone(&shared),
                         Arc::clone(&secret),
                         stream,
-                        permit,
+                        (permit, slot),
                     ));
                 }
                 Err(error) => {
@@ -68,14 +77,14 @@ pub(super) async fn run(shared: Arc<Shared>, listener: TcpListener, secret: Arc<
 }
 
 /// The Noise handshake: the stream when its caller is a member, nothing
-/// otherwise. The permit is given back when it ends.
+/// otherwise. The permit and the source's place are given back when it ends.
 async fn handshake(
     shared: Arc<Shared>,
     secret: Arc<MachineSecret>,
     stream: TcpStream,
-    permit: OwnedSemaphorePermit,
+    places: (OwnedSemaphorePermit, SourceSlot),
 ) -> Option<FleetStream<TcpStream>> {
-    let _permit = permit;
+    let _places = places;
     if let Err(error) = stream.set_nodelay(true) {
         tracing::debug!(%error, "couldn't turn Nagle's algorithm off on a Fleet connection");
     }
@@ -114,6 +123,12 @@ fn register(shared: &Arc<Shared>, stream: FleetStream<TcpStream>) {
         // Held until the task is in the table, so a connection that ends at
         // once finds itself there to be forgotten.
         let mut live = lock(&fleet.connections);
+        // A replayed first message passes `admit` every time, so a member's
+        // key alone can't be allowed to hold sockets without end.
+        if live.values().filter(|held| held.peer == peer).count() >= CONNECTIONS_PER_PEER {
+            tracing::debug!(peer = %peer.fingerprint(), "too many connections from one Fleet member; closed one");
+            return;
+        }
         let task = tokio::spawn({
             let shared = Arc::clone(shared);
             async move {
