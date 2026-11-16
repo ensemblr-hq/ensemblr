@@ -9,23 +9,23 @@
 //!
 //! On macOS the window's controls are the system's traffic lights, which
 //! AppKit draws inside this bar at [`TRAFFIC_LIGHTS`] (ADR 0063). The bar
-//! leaves them room and draws no controls of its own, and a double click
-//! does what the system setting says: zoom, minimize, or nothing.
+//! leaves them room, except in full screen, where AppKit hides them, and
+//! draws no controls of its own; a double click does what the system
+//! setting says: zoom, minimize, or nothing.
 
 // The band's geometry, shared with Ensemblr (ADR 0119).
+use ensemblr_ui::icon_size::Row as _;
 use ensemblr_ui::state::Fill;
-use ensemblr_ui::title_bar::HEIGHT;
-#[cfg(target_os = "macos")]
-use ensemblr_ui::title_bar::LEADING_RESERVE;
 #[cfg(target_os = "macos")]
 pub(crate) use ensemblr_ui::title_bar::TRAFFIC_LIGHTS;
 use ensemblr_ui::title_bar::TitleBar as SnapshotTitleBar;
+use ensemblr_ui::title_bar::{Chrome, HEIGHT};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Decorations, FontWeight, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, StatefulInteractiveElement as _, Styled, Window, div, px,
+    MouseButton, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex};
 
@@ -36,21 +36,27 @@ use crate::ui::keyboard::{Reach as _, Reachable};
 use crate::ui::parts::{SIDEBAR_GLYPH, brand_mark, no_text_selection};
 use crate::ui::task_view::task_status_mark;
 
-/// `bar` with its padding on the left: past the traffic lights on macOS,
-/// with as much space again as they keep from the window's edge.
-#[cfg(target_os = "macos")]
-fn leading_padding<E: Styled>(bar: E) -> E {
-    bar.pl(px(LEADING_RESERVE))
+/// A control's glyph, on `ensemblr_ui::icon_size`'s steps.
+#[derive(Clone, Copy)]
+enum Glyph {
+    /// A mark's.
+    Mark,
+    /// A row's, the title bar's.
+    Row,
 }
 
-/// `bar` with its padding on the left.
-#[cfg(not(target_os = "macos"))]
-fn leading_padding<E: Styled>(bar: E) -> E {
-    bar.pl_3()
-}
+/// How big a control draws: its side, and its glyph.
+type Scale = (f32, Glyph);
 
-/// A window control's side.
-const CONTROL_SIZE: f32 = 28.;
+/// The window controls'.
+const WINDOW_CONTROL: Scale = (28., Glyph::Mark);
+
+/// The sidebar's button's: Ensemblr's title band buttons', so the two
+/// apps' bands read alike.
+const BAND_BUTTON: Scale = (30., Glyph::Row);
+
+/// The brand's side in the bar: Ensemblr's mark's in its band.
+const MARK: f32 = 18.;
 
 impl MainWindow {
     /// The title bar: the sidebar's button, the brand, then the open
@@ -66,7 +72,8 @@ impl MainWindow {
         let decorated = matches!(window.window_decorations(), Decorations::Client { .. });
         // A move hands the press's release to the compositor, so a text
         // selection the press started would never end.
-        leading_padding(no_text_selection(h_flex().id("title-bar")))
+        no_text_selection(h_flex().id("title-bar"))
+            .pl(px(Chrome::of(window).leading_reserve()))
             .h(px(HEIGHT))
             .flex_none()
             .gap_2()
@@ -114,6 +121,7 @@ impl MainWindow {
             "toggle-sidebar",
             SIDEBAR_GLYPH,
             false,
+            BAND_BUTTON,
             move |_, cx| app.update(cx, AppState::toggle_sidebar),
             cx,
         )
@@ -169,7 +177,7 @@ impl MainWindow {
             .min_w_0()
             .gap_2()
             .text_body()
-            .child(brand_mark(px(14.)))
+            .child(brand_mark(px(MARK)))
             .child(
                 div()
                     .flex_none()
@@ -203,6 +211,7 @@ impl MainWindow {
                         "minimize",
                         IconName::WindowMinimize,
                         false,
+                        WINDOW_CONTROL,
                         |window, _| window.minimize_window(),
                         cx,
                     )
@@ -220,6 +229,7 @@ impl MainWindow {
                         "maximize",
                         icon,
                         false,
+                        WINDOW_CONTROL,
                         |window, _| window.zoom_window(),
                         cx,
                     )
@@ -231,6 +241,7 @@ impl MainWindow {
                     "close",
                     IconName::WindowClose,
                     true,
+                    WINDOW_CONTROL,
                     move |window, cx| {
                         if closing.update(cx, AppState::ask_to_close) {
                             window.remove_window();
@@ -254,12 +265,13 @@ fn double_click(window: &Window) {
 }
 
 /// A title bar control that runs `press`, square with the corners the app's
-/// buttons have. Close turns red under the pointer; the others only light
-/// up.
+/// buttons have, drawn at `scale`. Close turns red under the pointer; the
+/// others only light up.
 fn control(
     id: &'static str,
     icon: impl Into<Icon>,
     close: bool,
+    (side, glyph): Scale,
     press: impl Fn(&mut Window, &mut App) + 'static,
     cx: &App,
 ) -> Reachable {
@@ -272,7 +284,7 @@ fn control(
     };
     div()
         .id(id).reachable()
-        .size(px(CONTROL_SIZE))
+        .size(px(side))
         .flex()
         .items_center()
         .justify_center()
@@ -289,5 +301,8 @@ fn control(
             cx.stop_propagation();
             press(window, cx);
         })
-        .child(Icon::new(icon).xsmall())
+        .child(match glyph {
+            Glyph::Mark => Icon::new(icon).xsmall(),
+            Glyph::Row => Icon::new(icon).medium(),
+        })
 }

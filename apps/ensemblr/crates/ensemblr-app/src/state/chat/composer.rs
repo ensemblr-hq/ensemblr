@@ -219,6 +219,18 @@ impl ComposerState {
         self.workspace
     }
 
+    /// Its tab's Workspace was made again under `workspace` (an
+    /// Environment switch): the composer, its draft and its field stay.
+    /// What it knew of the first Machine (its models, the Workspace's saved
+    /// summaries, the Harness's slash commands) is asked of the new one;
+    /// each answer replaces the old as it lands, so nothing blanks.
+    pub(crate) fn rekey(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
+        self.workspace = workspace;
+        self.offered_commands = None;
+        self.load_catalogue(cx);
+        self.load_summaries(cx, |_| {});
+    }
+
     /// Its tab.
     pub(crate) const fn tab(&self) -> TabKey {
         self.tab

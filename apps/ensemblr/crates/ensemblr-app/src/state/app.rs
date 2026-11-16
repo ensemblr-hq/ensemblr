@@ -169,6 +169,9 @@ pub(crate) struct AppState {
     sources: BTreeMap<WorkspaceId, ensemblr_client::NewWorkspace>,
     /// The work of each switch.
     switch_tasks: BTreeMap<WorkspaceId, Task<()>>,
+    /// Each Workspace a switch made again, by the id it had: the views
+    /// that showed it carry on with the new one (`app/switching`).
+    successors: BTreeMap<WorkspaceId, WorkspaceId>,
     /// The Moves to another Environment that run or wait (`state::moving`).
     pub(super) moves: crate::state::moving::Moves,
     /// The Project History shows the archive of, from its header's menu;
