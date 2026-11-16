@@ -1,21 +1,31 @@
 //! The Environments pane (phase 19 §7.1): this computer and each one the app
-//! reaches over SSH, with how each stands, its version and addresses, and
-//! Reconnect, Show log, Edit and Remove. "Add Environment…" opens the dialog.
+//! reaches over SSH, one card each. A card's header has its name, how it
+//! stands, Reconnect as an icon and a ⋯ menu with Show Log, Edit… and
+//! Remove…; its version, addresses and what `ssh` said wait behind a
+//! Details disclosure, so the list stays short. A problem stays in view.
+//! "Add Environment…" opens the dialog.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ensemblr_ui::dialog::{self, Kind, Size};
+use ensemblr_ui::menu::{Menu, Row as MenuRow};
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::settings_parts::{alert, card, code, note, section_with_action, sections};
-use ensemblr_ui::tooltip::Tipped as _;
+use ensemblr_ui::pill::{self, Tone};
+use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::refresh::Refresh;
+use ensemblr_ui::settings_parts::{
+    alert, card, chips, code, disclosure, note, section_with_action, sections,
+};
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AnyView, App, AppContext as _, Context, Entity, Hsla, InteractiveElement as _,
+    Anchor, AnyElement, AnyView, App, AppContext as _, Context, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::menu::DropdownMenu as _;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
 };
@@ -30,7 +40,7 @@ use crate::strings::environments as words;
 use crate::strings::fleet as fleet_words;
 use crate::ui::environments::add;
 
-/// How many lines of an Environment's log Show log asks for.
+/// How many lines of an Environment's log Show Log asks for.
 const LOG_LINES: u16 = 40;
 
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
@@ -51,9 +61,21 @@ enum Log {
 struct EnvironmentsPane {
     app: Entity<AppState>,
     logs: BTreeMap<Slot, Log>,
+    /// The cards whose Details are open.
+    details: BTreeSet<Slot>,
     /// The Fleet section under the list (part D6).
     fleet: Entity<FleetSection>,
     _app: Subscription,
+}
+
+/// Add to My Fleet's tooltip: what it does and, on a Mac, that the system
+/// asks about incoming connections the first time.
+fn add_tip() -> String {
+    if cfg!(target_os = "macos") {
+        format!("{} {}", fleet_words::ADD_TIP, fleet_words::ADD_MAC_NOTE)
+    } else {
+        fleet_words::ADD_TIP.to_owned()
+    }
 }
 
 impl EnvironmentsPane {
@@ -68,14 +90,14 @@ impl EnvironmentsPane {
         Self {
             app,
             logs: BTreeMap::new(),
+            details: BTreeSet::new(),
             fleet,
             _app: subscription,
         }
     }
 
     /// "Add to My Fleet" for an Environment reached over `ssh` only: both
-    /// Machines join, and each learns how to reach the other. On a Mac, a
-    /// line says the system will ask about incoming connections.
+    /// Machines join, and each learns how to reach the other.
     fn add_to_fleet(&self, row: &Row, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
         let slot = row.slot;
         if !row.over_ssh_only || row.state != RowState::Ready {
@@ -96,7 +118,7 @@ impl EnvironmentsPane {
             } else {
                 fleet_words::ADD_TO_FLEET
             })
-            .tip(fleet_words::ADD_TIP)
+            .tip(Tip::new(add_tip()))
             .disabled(self.app.read(cx).fleet().busy.is_some())
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.app.update(cx, |app, cx| app.add_to_fleet(slot, cx));
@@ -151,105 +173,147 @@ impl EnvironmentsPane {
             .into_any_element()
     }
 
-    fn chip(row: &Row, cx: &App) -> AnyElement {
-        let hues = ensemblr_ui::theme::hues(cx);
-        let (text, ink): (SharedString, Hsla) = match &row.state {
-            RowState::Unreachable if row.removed => (
-                fleet_words::REMOVED_FROM_FLEET.into(),
-                cx.theme().muted_foreground,
-            ),
-            RowState::Ready => (words::STATE_READY.into(), hues.finished_text),
-            RowState::Connecting => (words::STATE_CONNECTING.into(), cx.theme().muted_foreground),
-            RowState::Unreachable => (words::STATE_UNREACHABLE.into(), hues.failed_text),
-            RowState::Incompatible => (words::STATE_UPDATE.into(), hues.attention_text),
-            RowState::Duplicate(of) => (
-                words::state_duplicate(of).into(),
-                cx.theme().muted_foreground,
-            ),
+    /// How the Environment stands, in the status pill both apps draw.
+    fn status(row: &Row, cx: &App) -> AnyElement {
+        let (text, tone): (SharedString, Tone) = match &row.state {
+            RowState::Unreachable if row.removed => {
+                (fleet_words::REMOVED_FROM_FLEET.into(), Tone::Neutral)
+            }
+            RowState::Ready => (words::STATE_READY.into(), Tone::Finished),
+            RowState::Connecting => (words::STATE_CONNECTING.into(), Tone::Neutral),
+            RowState::Unreachable => (words::STATE_UNREACHABLE.into(), Tone::Failed),
+            RowState::Incompatible => (words::STATE_UPDATE.into(), Tone::Needs),
+            RowState::Duplicate(of) => (words::state_duplicate(of).into(), Tone::Neutral),
         };
-        div()
-            .flex_none()
-            .px_2()
-            .py_1()
-            .rounded_full()
-            .text_small()
-            .bg(ink.opacity(0.12))
-            .text_color(ink)
-            .child(text)
-            .into_any_element()
+        pill::pill(tone, text, cx).into_any_element()
     }
 
-    fn facts(row: &Row, cx: &App) -> Option<AnyElement> {
-        let mut parts = Vec::new();
-        if let Some(version) = &row.version {
-            parts.push(format!("{} {version}", words::FACT_VERSION));
-        }
-        if !row.addresses.is_empty() {
-            parts.push(format!(
-                "{} {}",
-                words::FACT_ADDRESSES,
-                row.addresses.join(", ")
-            ));
-        }
-        (!parts.is_empty()).then(|| note(parts.join(" · "), cx).into_any_element())
-    }
-
+    /// The header's actions: Add to My Fleet when it is offered, Reconnect
+    /// as an icon, and the ⋯ menu.
     fn actions(&self, row: &Row, cx: &mut Context<'_, Self>) -> gpui::Div {
         let slot = row.slot;
-        let id = |name: &str| SharedString::from(format!("environment-{name}-{slot:?}"));
-        let log_open = self.logs.contains_key(&slot);
-        let reconnect = Button::new(id("reconnect"))
-            .dense()
-            .outline()
-            .label(words::RECONNECT)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.app
-                    .update(cx, |app, cx| app.reconnect_environment(slot, cx));
-            }));
-        let show_log = Button::new(id("log"))
-            .dense()
-            .ghost()
-            .label(if log_open {
-                words::HIDE_LOG
-            } else {
-                words::SHOW_LOG
-            })
-            .on_click({
-                let row = row.clone();
-                cx.listener(move |this, _, _, cx| this.toggle_log(&row, cx))
-            });
+        // The arrows turn until the Environment answers or gives up.
+        let reconnect = Refresh::new(
+            SharedString::from(format!("environment-reconnect-{slot:?}")),
+            row.state == RowState::Connecting,
+        )
+        .map(|button| button.ghost().dense().tip(words::RECONNECT))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.app
+                .update(cx, |app, cx| app.reconnect_environment(slot, cx));
+        }));
+        h_flex()
+            .flex_none()
+            .gap_1()
+            .items_center()
+            .children(self.add_to_fleet(row, cx))
+            .child(reconnect)
+            .child(self.more(row, cx))
+    }
+
+    /// The ⋯ menu: Show Log or Hide Log, and for an entry the user added,
+    /// Edit… and Remove…. A dialog opens once the menu's click is over.
+    fn more(&self, row: &Row, cx: &mut Context<'_, Self>) -> AnyElement {
+        let slot = row.slot;
         let saved = match slot {
             Slot::Own => None,
             Slot::Other(index) => Some(index),
         };
-        h_flex()
-            .gap_2()
-            .flex_wrap()
-            .child(reconnect)
-            .children(self.add_to_fleet(row, cx))
-            .child(show_log)
-            .children(saved.map(|index| {
-                Button::new(id("edit"))
-                    .dense()
-                    .ghost()
-                    .label(words::EDIT)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        let entry = this.app.read(cx).saved_environments().get(index).cloned();
-                        if let Some(entry) = entry {
-                            let _view = add::open(&this.app, Some((index, entry)), window, cx);
+        let log_open = self.logs.contains_key(&slot);
+        let (pane, app, row) = (cx.entity().downgrade(), self.app.clone(), row.clone());
+        Button::new(SharedString::from(format!("environment-more-{slot:?}")))
+            .ghost()
+            .dense()
+            .icon(IconName::Ellipsis)
+            .tip(words::MORE)
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
+                let log = {
+                    let (pane, row) = (pane.clone(), row.clone());
+                    MenuRow::new(if log_open {
+                        words::HIDE_LOG
+                    } else {
+                        words::SHOW_LOG
+                    })
+                    .on_click(move |_, _, cx| {
+                        if let Some(pane) = pane.upgrade() {
+                            pane.update(cx, |this, cx| this.toggle_log(&row, cx));
                         }
-                    }))
-            }))
-            .children(saved.map(|index| {
-                let name = row.name.clone();
-                Button::new(id("remove"))
-                    .dense()
-                    .ghost()
-                    .label(words::REMOVE)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        confirm_remove(&this.app, index, &name, window, cx);
-                    }))
-            }))
+                    })
+                };
+                let entry = saved.map(|index| {
+                    let (editing, removing) = (app.clone(), app.clone());
+                    let name = row.name.clone();
+                    [
+                        MenuRow::new(words::EDIT).on_click(move |_, window, cx| {
+                            let app = editing.clone();
+                            window.defer(cx, move |window, cx| {
+                                let entry = app.read(cx).saved_environments().get(index).cloned();
+                                if let Some(entry) = entry {
+                                    let _view = add::open(&app, Some((index, entry)), window, cx);
+                                }
+                            });
+                        }),
+                        MenuRow::new(words::REMOVE)
+                            .danger()
+                            .on_click(move |_, window, cx| {
+                                let (app, name) = (removing.clone(), name.clone());
+                                window.defer(cx, move |window, cx| {
+                                    confirm_remove(&app, index, &name, window, cx);
+                                });
+                            }),
+                    ]
+                });
+                Menu::new()
+                    .row(log)
+                    .rows(entry.into_iter().flatten())
+                    .build(menu, window, cx)
+            })
+            .into_any_element()
+    }
+
+    /// The Details disclosure: closed, it names what it holds; open, the
+    /// addresses as chips and what `ssh` said. With only a version there is
+    /// nothing to open, and the version is a line of its own.
+    fn details(&self, row: &Row, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
+        let said = row.detail.is_some();
+        let label = words::details(row.version.as_deref(), row.addresses.len(), said);
+        if label.is_empty() {
+            return None;
+        }
+        if row.addresses.is_empty() && !said {
+            return Some(note(label, cx).into_any_element());
+        }
+        let slot = row.slot;
+        let open = self.details.contains(&slot);
+        let id = format!("environment-details-{slot:?}");
+        let toggle = disclosure(SharedString::from(id.clone()), open, label, cx)
+            .probe(id)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !this.details.remove(&slot) {
+                    this.details.insert(slot);
+                }
+                cx.notify();
+            }));
+        Some(
+            v_flex()
+                .gap_2()
+                .child(h_flex().child(toggle))
+                .when(open, |column| {
+                    column
+                        .when(!row.addresses.is_empty(), |column| {
+                            column.child(chips(&row.addresses, cx))
+                        })
+                        .children(row.detail.as_ref().map(|detail| {
+                            code(detail.clone(), cx)
+                                .w_full()
+                                .p_3()
+                                .rounded_lg()
+                                .bg(cx.theme().muted)
+                                .text_color(cx.theme().muted_foreground)
+                        }))
+                })
+                .into_any_element(),
+        )
     }
 
     fn card(&self, row: &Row, cx: &mut Context<'_, Self>) -> AnyElement {
@@ -312,24 +376,11 @@ impl EnvironmentsPane {
                                 )
                                 .child(Self::route(row, cx)),
                         )
-                        .child(Self::chip(row, cx)),
+                        .child(Self::status(row, cx))
+                        .child(self.actions(row, cx)),
                 )
                 .children(problem.map(|text| alert(IconName::TriangleAlert, ink, text.clone(), cx)))
-                .children(row.detail.as_ref().map(|detail| {
-                    code(detail.clone(), cx)
-                        .p_3()
-                        .rounded_lg()
-                        .bg(cx.theme().muted)
-                        .text_color(cx.theme().muted_foreground)
-                }))
-                .children(Self::facts(row, cx))
-                .child(self.actions(row, cx))
-                .children(
-                    (cfg!(target_os = "macos")
-                        && row.over_ssh_only
-                        && row.state == RowState::Ready)
-                        .then(|| note(fleet_words::ADD_MAC_NOTE, cx)),
-                )
+                .children(self.details(row, cx))
                 .children(log),
             cx,
         )

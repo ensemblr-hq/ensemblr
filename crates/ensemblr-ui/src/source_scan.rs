@@ -50,7 +50,14 @@ fn chain_to(code: &str, at: usize) -> (Vec<&str>, usize) {
             b')' => {
                 depth = depth.saturating_sub(1);
                 if depth == 0 {
-                    let rest = code[i + 1..].trim_start();
+                    let mut rest = code[i + 1..].trim_start();
+                    // A comment between two links doesn't end the chain.
+                    while let Some(comment) = rest.strip_prefix("//") {
+                        rest = comment
+                            .split_once('\n')
+                            .map_or("", |(_, after)| after)
+                            .trim_start();
+                    }
                     let Some(next) = rest.strip_prefix('.') else {
                         break;
                     };
@@ -476,33 +483,36 @@ pub fn capitalised_buttons_under(
     )
 }
 
-/// Where in `source` (the file `name`) a button with the refresh icon is
-/// made `loading`, which swaps the icon for a spinner: `name:line`. Only
-/// the code before the file's own tests counts.
+/// Where in `source` (the file `name`) a plain `Button` shows the refresh
+/// icon: `name:line`. Every refresh button is a [`crate::refresh::Refresh`],
+/// whose own icon turns while its work runs. A plain one never turns, or,
+/// made `loading`, swaps the icon for a spinner. Only the code before the
+/// file's own tests counts.
 #[must_use]
-pub fn spinner_refreshes(name: &str, source: &str) -> Vec<String> {
+pub fn plain_refreshes(name: &str, source: &str) -> Vec<String> {
     let code = source.split("#[cfg(test)]").next().unwrap_or(source);
     code.match_indices("Button::new(")
         .filter_map(|(at, _)| {
-            let (methods, end) = chain_to(code, at);
-            (methods.contains(&"loading") && code[at..end].contains("RefreshCw"))
+            let (_, end) = chain_to(code, at);
+            code[at..end]
+                .contains("IconName::RefreshCw")
                 .then(|| format!("{name}:{}", code[..at].lines().count()))
         })
         .collect()
 }
 
-/// [`spinner_refreshes`] in every `.rs` file under `dir`, but this scan,
+/// [`plain_refreshes`] in every `.rs` file under `dir`, but this scan,
 /// which names the calls.
 ///
 /// # Errors
 ///
 /// When `dir` or a file in it can't be read.
-pub fn spinner_refreshes_under(dir: &Path) -> std::io::Result<Vec<String>> {
+pub fn plain_refreshes_under(dir: &Path) -> std::io::Result<Vec<String>> {
     scan_under(
         dir,
         &[],
         &["ensemblr-ui/src/source_scan.rs"],
-        &spinner_refreshes,
+        &plain_refreshes,
     )
 }
 

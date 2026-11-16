@@ -65,7 +65,26 @@ pub(super) fn surfaces() -> Vec<Surface> {
         surface("fleet-not-joined", not_joined),
         surface("fleet-members", members),
         surface("fleet-listen-chosen", listen_chosen),
+        Surface {
+            act: Some(open_reach),
+            ..surface("fleet-reach-open", members)
+        },
+        Surface {
+            act: Some(open_details),
+            ..surface("environment-details-open", members)
+        },
     ]
+}
+
+/// The Fleet section with its port and hostnames shown.
+fn open_reach(driver: &mut Driver<'_>) {
+    scroll_to_fleet(driver);
+    driver.click("fleet-reach");
+}
+
+/// This computer's card with its Details shown: its version and addresses.
+fn open_details(driver: &mut Driver<'_>) {
+    driver.click("environment-details-Own");
 }
 
 fn key(n: u8) -> MachineKey {

@@ -243,13 +243,14 @@ fn every_menu_is_built_from_menu_rows() {
 }
 
 #[test]
-fn no_refresh_button_swaps_its_icon_for_a_spinner() {
+fn every_refresh_button_turns_its_icon() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let found = ensemblr_ui::source_scan::spinner_refreshes_under(&manifest.join("src")).unwrap();
+    let found = ensemblr_ui::source_scan::plain_refreshes_under(&manifest.join("src")).unwrap();
     assert!(
         found.is_empty(),
-        "`.loading(..)` swaps the refresh icon for a spinner; use \
-         ensemblr_ui::refresh::Refresh, which turns the icon:\n{}",
+        "a refresh button is ensemblr_ui::refresh::Refresh, whose icon turns \
+         while its work runs; a plain Button's never turns, or `.loading(..)` \
+         swaps it for a spinner:\n{}",
         found.join("\n")
     );
 }

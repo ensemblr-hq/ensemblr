@@ -7,11 +7,12 @@
 use ensemblr_client::{ChecksView, RefreshProblem};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{AnyElement, App, Entity, IntoElement, ParentElement as _, Styled as _};
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{IconName, h_flex, v_flex};
+use gpui_component::{h_flex, v_flex};
 
 use crate::command::review::ReviewCommand;
 use crate::state::review::ReviewState;
@@ -121,15 +122,15 @@ pub(crate) fn tools(review: &Entity<ReviewState>, cx: &App) -> Option<AnyElement
     let refreshing = review.read(cx).refreshing();
     let review = review.clone();
     Some(
-        Button::new("pr-refresh")
-            .probe("pr-refresh")
-            .ghost()
-            .dense()
-            .icon(IconName::RefreshCw)
-            // The arrows turn until GitHub answers.
-            .loading(refreshing)
-            .loading_icon(IconName::RefreshCw)
-            .tip(words::REFRESH)
+        // The arrows turn until GitHub answers.
+        Refresh::new("pr-refresh", refreshing)
+            .map(|button| {
+                button
+                    .probe("pr-refresh")
+                    .ghost()
+                    .dense()
+                    .tip(words::REFRESH)
+            })
             .on_click(move |_, window, cx| {
                 commands::run(ReviewCommand::RefreshChecks, &review, window, cx);
             })

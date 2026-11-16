@@ -454,6 +454,17 @@ impl ComposerState {
     pub(crate) fn set_catalogue(&mut self, catalogue: Catalogue) {
         self.catalogue = Some(catalogue);
     }
+
+    /// The Workspace's saved summaries, for the snapshots, which have no
+    /// daemon to list them.
+    pub(crate) fn set_summaries(
+        &mut self,
+        summaries: Vec<ensemblr_client::SavedSummary>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.summaries = summaries;
+        cx.notify();
+    }
 }
 
 #[cfg(test)]

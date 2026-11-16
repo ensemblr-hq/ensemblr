@@ -1,19 +1,26 @@
 //! The Fleet section of the Environments pane (phase 19, part D6): whether
-//! this Machine is in the Fleet and where it listens, its hostnames, and the
-//! members with Remove. Its parts are `ui::fleet::parts`.
+//! this Machine is in the Fleet and how it listens, its port and hostnames
+//! behind a disclosure, and the members, each with its addresses behind a
+//! disclosure and Remove in its ⋯ menu. Its parts are `ui::fleet::parts`.
+
+mod members;
+
+use std::collections::BTreeSet;
 
 use ensemblr_client::{FleetMember, FleetView, ListenSetting};
-use ensemblr_core::fleet::{HostnameProblem, check_hostname};
+use ensemblr_core::fleet::{HostnameProblem, MachineKey, check_hostname};
 use ensemblr_ui::parts::{Dense as _, heading};
+use ensemblr_ui::pill::{self, Tone};
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::settings_parts::{alert, card, chips, code, group, note, section};
+use ensemblr_ui::settings_parts::choices::{Choice, RadioFocus, Radios, segmented};
+use ensemblr_ui::settings_parts::{alert, card, chips, code, disclosure, note, section};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, ScrollAnchor, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    ParentElement as _, Render, ScrollAnchor, ScrollHandle, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
@@ -21,15 +28,21 @@ use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, h_flex, v_flex,
 };
 
-use crate::model::fleet::{Busy, ListenChoice, MemberReach, MemberRow, Pick, chosen_of};
+use crate::model::fleet::{Busy, ListenChoice, chosen_of};
 use crate::state::app::AppState;
 use crate::strings::fleet as words;
-use crate::ui::fleet::{parts, remove};
+
+/// The listening choices, in the order the segmented control shows them.
+const LISTEN_CHOICES: [ListenChoice; 3] =
+    [ListenChoice::All, ListenChoice::Chosen, ListenChoice::Off];
 
 /// The hostname field's width.
 const FIELD_WIDTH: f32 = 260.;
 /// The port field's width.
 const PORT_WIDTH: f32 = 96.;
+/// The least room Listening's words keep beside its choices; with less,
+/// the choices go under them.
+const WORDS_ROOM: f32 = 200.;
 
 /// The Fleet section: its inputs, over what the app says.
 pub(super) struct FleetSection {
@@ -40,6 +53,12 @@ pub(super) struct FleetSection {
     port: Entity<InputState>,
     /// What is wrong with the text in the hostname or port field.
     problem: Option<String>,
+    /// The listening choices' one Tab stop.
+    listen_focus: RadioFocus,
+    /// The port and hostnames show.
+    reach_open: bool,
+    /// The members whose addresses show.
+    addresses_open: BTreeSet<MachineKey>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -99,6 +118,9 @@ impl FleetSection {
             hostname,
             port,
             problem: None,
+            listen_focus: RadioFocus::new(cx),
+            reach_open: false,
+            addresses_open: BTreeSet::new(),
             _subscriptions: subscriptions,
         }
     }
@@ -199,28 +221,47 @@ impl FleetSection {
         }
     }
 
-    fn mode_button(
-        choice: ListenChoice,
+    /// The listening choices as one segmented control, as Theme's are,
+    /// each choice's line its tooltip.
+    fn listen_control(
+        &self,
         now: ListenChoice,
         busy: bool,
+        window: &Window,
         cx: &mut Context<'_, Self>,
-    ) -> Button {
-        let (id, label) = match choice {
-            ListenChoice::All => ("fleet-listen-all", words::LISTEN_ALL),
-            ListenChoice::Chosen => ("fleet-listen-chosen", words::LISTEN_CHOSEN),
-            ListenChoice::Off => ("fleet-listen-off", words::LISTEN_OFF),
-        };
-        Button::new(id)
-            .dense()
-            .outline()
-            .label(label)
-            .selected(choice == now)
-            .when(
-                choice == now,
-                gpui_component::button::ButtonVariants::primary,
-            )
-            .disabled(busy)
-            .on_click(cx.listener(move |this, _, _, cx| this.choose(choice, cx)))
+    ) -> AnyElement {
+        let choices = LISTEN_CHOICES
+            .iter()
+            .map(|choice| {
+                let (label, detail) = match choice {
+                    ListenChoice::All => (words::LISTEN_ALL, words::LISTEN_ALL_NOTE),
+                    ListenChoice::Chosen => (words::LISTEN_CHOSEN, words::LISTEN_CHOSEN_NOTE),
+                    ListenChoice::Off => (words::LISTEN_OFF, words::LISTEN_OFF_NOTE),
+                };
+                Choice {
+                    label: label.into(),
+                    detail: detail.into(),
+                    enabled: true,
+                }
+            })
+            .collect();
+        let this = cx.entity().downgrade();
+        segmented(
+            Radios {
+                id: "fleet-listen",
+                focus: &self.listen_focus,
+                chosen: LISTEN_CHOICES.iter().position(|choice| *choice == now),
+                locked: busy,
+            },
+            choices,
+            move |index, _, cx| {
+                if let Some(choice) = LISTEN_CHOICES.get(index).copied() {
+                    let _gone = this.update(cx, |this, cx| this.choose(choice, cx));
+                }
+            },
+            window,
+            cx,
+        )
     }
 
     fn address_buttons(
@@ -241,7 +282,7 @@ impl FleetSection {
                     .outline()
                     .label(address.to_string())
                     .selected(on)
-                    .when(on, |button| button.primary().icon(IconName::Check))
+                    .when(on, |button| button.icon(IconName::Check))
                     .disabled(busy)
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_address(address, cx)))
             }))
@@ -280,11 +321,14 @@ impl FleetSection {
             .into_any_element()
     }
 
-    /// The listening choices and what they say, for a Machine in the Fleet.
+    /// How this Machine listens, laid out as a Settings row: its name and
+    /// what the chosen way says on the left, the choices on the right; then
+    /// the addresses to choose from, and what went wrong.
     fn listening(
         &mut self,
         view: &FleetView,
         busy: bool,
+        window: &Window,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let now = ListenChoice::of(&view.setting);
@@ -295,18 +339,28 @@ impl FleetSection {
         };
         let hues = ensemblr_ui::theme::hues(cx);
         let none_chosen = now == ListenChoice::Chosen && chosen_of(&view.setting).is_empty();
-        let listening: Vec<String> = view.listening.iter().map(ToString::to_string).collect();
         v_flex()
             .gap_3()
-            .child(heading(words::LISTEN_TITLE, cx))
             .child(
                 h_flex()
-                    .gap_1()
-                    .child(Self::mode_button(ListenChoice::All, now, busy, cx))
-                    .child(Self::mode_button(ListenChoice::Chosen, now, busy, cx))
-                    .child(Self::mode_button(ListenChoice::Off, now, busy, cx)),
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x_4()
+                    .gap_y_2()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w(px(WORDS_ROOM))
+                            .gap_1()
+                            .child(div().text_body().child(words::LISTEN_TITLE))
+                            .child(note(describe, cx)),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .child(self.listen_control(now, busy, window, cx)),
+                    ),
             )
-            .child(note(describe, cx))
             .when(now == ListenChoice::Chosen, |column| {
                 column.child(self.address_buttons(&view.setting, busy, cx))
             })
@@ -318,28 +372,46 @@ impl FleetSection {
                     cx,
                 ))
             })
-            .when(now != ListenChoice::Off, |column| {
-                column.child(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .child(note(words::PORT, cx))
-                        .child(div().w(px(PORT_WIDTH)).child(Input::new(&self.port))),
-                )
-            })
-            .when(!listening.is_empty(), |column| {
-                column.child(
-                    v_flex()
-                        .gap_1()
-                        .child(note(words::LISTENING_ON, cx))
-                        .child(chips(&listening, cx)),
-                )
-            })
             .children(
                 view.listen_problem
                     .as_ref()
                     .map(|text| alert(IconName::TriangleAlert, hues.failed, text.clone(), cx)),
             )
+            .into_any_element()
+    }
+
+    /// The port and the hostnames behind their disclosure: set once and
+    /// rarely looked at again. Open, the port's field with where this
+    /// Machine listens now beside it, then the hostnames.
+    fn reach(&mut self, view: &FleetView, busy: bool, cx: &mut Context<'_, Self>) -> AnyElement {
+        let open = self.reach_open;
+        let toggle = disclosure("fleet-reach", open, words::REACH_TITLE, cx)
+            .probe("fleet-reach")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.reach_open = !this.reach_open;
+                cx.notify();
+            }));
+        let listens = ListenChoice::of(&view.setting) != ListenChoice::Off;
+        let listening: Vec<String> = view.listening.iter().map(ToString::to_string).collect();
+        v_flex()
+            .gap_3()
+            .child(h_flex().child(toggle))
+            .when(open && listens, |column| {
+                column.child(
+                    h_flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_x_2()
+                        .gap_y_1()
+                        .child(note(words::PORT, cx))
+                        .child(div().w(px(PORT_WIDTH)).child(Input::new(&self.port)))
+                        .when(!listening.is_empty(), |line| {
+                            line.child(div().pl_2().child(note(words::LISTENING_ON, cx)))
+                                .child(chips(&listening, cx))
+                        }),
+                )
+            })
+            .when(open, |column| column.child(self.hostnames_block(busy, cx)))
             .into_any_element()
     }
 
@@ -374,14 +446,14 @@ impl FleetSection {
         &mut self,
         view: Option<&FleetView>,
         busy: bool,
+        window: &Window,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let me: Option<&FleetMember> = view.and_then(|view| view.me.as_ref());
-        let hues = ensemblr_ui::theme::hues(cx);
-        let (chip, ink) = if me.is_some() {
-            (words::IN_FLEET, hues.finished_text)
+        let status = if me.is_some() {
+            pill::pill(Tone::Finished, words::IN_FLEET, cx)
         } else {
-            (words::NOT_JOINED, cx.theme().muted_foreground)
+            pill::pill(Tone::Neutral, words::NOT_JOINED, cx)
         };
         let head = h_flex()
             .gap_3()
@@ -400,22 +472,12 @@ impl FleetSection {
                         .text_color(cx.theme().muted_foreground)
                     })),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .px_2()
-                    .py_1()
-                    .rounded_full()
-                    .text_small()
-                    .bg(ink.opacity(0.12))
-                    .text_color(ink)
-                    .child(chip),
-            );
+            .child(status);
         let body = match (me, view) {
             (Some(_), Some(view)) => v_flex()
                 .gap_4()
-                .child(self.listening(view, busy, cx))
-                .child(self.hostnames_block(busy, cx))
+                .child(self.listening(view, busy, window, cx))
+                .child(self.reach(view, busy, cx))
                 .into_any_element(),
             _ => note(words::NOT_JOINED_BODY, cx).into_any_element(),
         };
@@ -429,68 +491,6 @@ impl FleetSection {
             cx,
         )
         .into_any_element()
-    }
-
-    fn member_action(
-        row: &MemberRow,
-        busy: bool,
-        cx: &mut Context<'_, Self>,
-    ) -> Option<AnyElement> {
-        (row.reach != MemberReach::ThisMachine).then(|| {
-            let (key, name, added) = (row.key, row.name.clone(), row.added.clone());
-            Button::new(SharedString::from(format!(
-                "fleet-remove-{}",
-                row.fingerprint
-            )))
-            .dense()
-            .ghost()
-            .label(words::REMOVE)
-            .disabled(busy)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                remove::confirm(&this.app, key, &name, &added, window, cx);
-            }))
-            .into_any_element()
-        })
-    }
-
-    fn members(
-        rows: &[MemberRow],
-        picked: Option<Pick>,
-        busy: bool,
-        cx: &mut Context<'_, Self>,
-    ) -> AnyElement {
-        let accent = cx.theme().accent;
-        let lines: Vec<AnyElement> = rows
-            .iter()
-            .enumerate()
-            .map(|(at, row)| {
-                let key = row.key;
-                let on = picked == Some(Pick::Member(key));
-                let action = Self::member_action(row, busy, cx);
-                div()
-                    .id(("fleet-member", at))
-                    .debug_selector({
-                        let fingerprint = row.fingerprint.clone();
-                        move || format!("fleet-member-{fingerprint}")
-                    })
-                    .cursor_pointer()
-                    .when(on, |line| line.bg(accent.opacity(0.1)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.app
-                            .update(cx, |app, cx| app.pick_in_fleet(Pick::Member(key), cx));
-                    }))
-                    .child(parts::member_row(row, action, cx))
-                    .into_any_element()
-            })
-            .collect();
-        v_flex()
-            .gap_2()
-            .child(div().px_4().child(heading(words::MEMBERS_TITLE, cx)))
-            .child(group(lines, cx))
-            .when(rows.len() < 2, |column| {
-                column.child(div().px_4().child(note(words::MEMBERS_NONE, cx)))
-            })
-            .into_any_element()
     }
 }
 
@@ -519,9 +519,9 @@ impl Render for FleetSection {
         let problem = self.problem.clone().or(notice);
         let body = v_flex()
             .gap_4()
-            .child(self.this_machine(view.as_ref(), working, cx))
+            .child(self.this_machine(view.as_ref(), working, window, cx))
             .when(joined, |column| {
-                column.child(Self::members(&rows, picked, working, cx))
+                column.child(self.members(&rows, picked, working, cx))
             })
             .children(problem.map(|text| alert(IconName::TriangleAlert, hues.failed, text, cx)));
         div()

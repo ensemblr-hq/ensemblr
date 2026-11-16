@@ -2,6 +2,7 @@
 //! the buttons that start a Chat or a Cowork task.
 
 use ensemblr_ui::parts::PrimaryAction as _;
+use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -121,10 +122,10 @@ fn offline(cx: &Context<'_, MainWindow>) -> AnyElement {
                 ),
         )
         .child(
-            Button::new("welcome-reconnect")
-                .primary()
-                .icon(IconName::RefreshCw)
-                .label("Try again")
+            // This pane gives way to the connecting one as the click lands,
+            // so its arrows have nothing to wait for here.
+            Refresh::new("welcome-reconnect", false)
+                .map(|button| button.primary().label("Try again"))
                 .on_click(cx.listener(|this, _, _, cx| this.app.update(cx, AppState::connect))),
         )
         .into_any_element()

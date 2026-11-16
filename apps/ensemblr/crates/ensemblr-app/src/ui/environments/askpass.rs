@@ -118,6 +118,15 @@ fn ask(app: &Entity<AppState>, waiting: Rc<RefCell<Waiting>>, window: &mut Windo
         PromptKind::Other => words::OTHER_TITLE.to_owned(),
     };
     dialog::open(Kind::Form, Size::Small, window, cx, move |dialog, _, _| {
+        let enter = view.downgrade();
+        // Enter answers, as Continue does; closing would refuse `ssh`.
+        let dialog = dialog.on_ok(move |_, window, cx| {
+            let enter = enter.clone();
+            window.defer(cx, move |window, cx| {
+                let _gone = enter.update(cx, |view, cx| view.enter(window, cx));
+            });
+            false
+        });
         (title.clone().into(), dialog.child(view.clone()))
     });
     if kind != PromptKind::HostKey {
@@ -160,7 +169,9 @@ impl PromptView {
             prompt,
             env,
             input,
-            remember: false,
+            // Ticked, as the module says: an unremembered password is asked
+            // again whenever `ssh` logs in anew, after a sleep or a dropped link.
+            remember: true,
         }
     }
 
@@ -199,6 +210,14 @@ impl PromptView {
     fn submit(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let value = self.input.read(cx).value().to_string();
         self.finish(Some(value), window, cx);
+    }
+
+    /// What Enter does: sends the answer typed. A host key is trusted
+    /// only by a click on Connect, never by a stray Enter.
+    fn enter(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.kind != PromptKind::HostKey {
+            self.submit(window, cx);
+        }
     }
 }
 
