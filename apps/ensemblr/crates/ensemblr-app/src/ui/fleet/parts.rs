@@ -4,6 +4,7 @@
 
 use ensemblr_ui::settings_parts::{chips, code, note};
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{AnyElement, App, ParentElement as _, Styled as _, div, px};
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
@@ -34,16 +35,26 @@ pub(crate) const fn reach_words(reach: MemberReach) -> &'static str {
     }
 }
 
-/// One member: its name and how it stands, its fingerprint, where it
-/// listens, who added it, and `action` (Remove) at the right when it has one.
-pub(crate) fn member_row(row: &MemberRow, action: Option<AnyElement>, cx: &App) -> gpui::Div {
+/// A member's parts the section hands it: `action`, its ⋯ at the right
+/// when it has one, and `addresses`, the disclosure of where it listens,
+/// whose chips show under the rest while `open`.
+pub(crate) struct MemberParts {
+    pub(crate) action: Option<AnyElement>,
+    pub(crate) addresses: Option<AnyElement>,
+    pub(crate) open: bool,
+}
+
+/// One member: its name and how it stands, its ⋯; under them its
+/// fingerprint, who added it and how many addresses it has, the addresses
+/// themselves only once their disclosure is open.
+pub(crate) fn member_row(row: &MemberRow, parts: MemberParts, cx: &App) -> gpui::Div {
     let muted = cx.theme().muted_foreground;
     let who = row
         .added_by
         .as_ref()
         .map(|name| format!("{} {name}", words::ADDED_BY));
     v_flex()
-        .gap_2()
+        .gap_1()
         .px_4()
         .py_3()
         .child(
@@ -60,19 +71,24 @@ pub(crate) fn member_row(row: &MemberRow, action: Option<AnyElement>, cx: &App) 
                         .child(div().text_section().truncate().child(row.name.clone()))
                         .child(note(reach_words(row.reach), cx)),
                 )
-                .children(action),
+                .children(parts.action),
         )
         .child(
             h_flex()
                 .gap_x_4()
-                .gap_y_1()
                 .flex_wrap()
+                .items_center()
                 .pl(px(DOT + 12.))
                 .child(code(row.fingerprint.clone(), cx).text_color(muted))
-                .children(who.map(|text| note(text, cx))),
+                .children(who.map(|text| note(text, cx)))
+                .children(parts.addresses),
         )
-        .children(
-            (!row.addresses.is_empty())
-                .then(|| div().pl(px(DOT + 12.)).child(chips(&row.addresses, cx))),
-        )
+        .when(parts.open && !row.addresses.is_empty(), |column| {
+            column.child(
+                div()
+                    .pl(px(DOT + 12.))
+                    .pt_1()
+                    .child(chips(&row.addresses, cx)),
+            )
+        })
 }

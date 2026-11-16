@@ -15,13 +15,14 @@
 pub mod choices;
 pub mod nav;
 
-use crate::parts::SmallText as _;
+use crate::parts::{Dense as _, SmallText as _};
 use crate::space;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, StyledText, TextRun, div, px,
 };
+use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 
 /// How wide a fact's label column is.
@@ -479,19 +480,38 @@ pub fn with_code(text: &str, color: Hsla, cx: &App) -> StyledText {
     StyledText::new(plain).with_runs(runs)
 }
 
+/// A disclosure: a chevron and `label`, in the muted ink, that show or
+/// hide what follows it. It is pulled out by its own padding, so its
+/// chevron starts on the text edge of what stands above it.
+pub fn disclosure(
+    id: impl Into<gpui::ElementId>,
+    open: bool,
+    label: impl Into<SharedString>,
+    cx: &App,
+) -> Button {
+    crate::composer_frame::quiet(Button::new(id), cx)
+        .dense()
+        .ml(px(-space::INLINE))
+        .icon(if open {
+            IconName::ChevronDown
+        } else {
+            IconName::ChevronRight
+        })
+        .label(label)
+}
+
 /// Hosts or paths as small code-font chips that wrap, for a list read at a
-/// glance rather than row by row.
+/// glance rather than row by row: a fill and no edge, close together, so a
+/// long list stays a block rather than a wall of boxes.
 pub fn chips(items: &[String], cx: &App) -> Div {
     h_flex()
         .flex_wrap()
-        .gap_2()
+        .gap_1()
         .children(items.iter().map(|item| {
             div()
                 .px_2()
                 .py_1()
                 .rounded(cx.theme().radius * 0.5)
-                .border_1()
-                .border_color(cx.theme().border)
                 .bg(cx.theme().secondary)
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_small()

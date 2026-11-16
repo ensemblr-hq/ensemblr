@@ -59,6 +59,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("composer-drop", drop),
         scene("composer-gauge", gauge),
         scene("composer-new-chat", new_chat),
+        scene("composer-summaries", summaries),
         scene("composer-shell", shell),
     ]
 }
@@ -713,4 +714,38 @@ fn new_chat(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         .drafts
         .push(9_001);
     chat_window(app, None, chrome, window, cx, |_, _, _, _| {})
+}
+
+/// A new chat with three earlier chats' summaries to suggest, one title
+/// too long for its chip.
+fn summaries(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    #[expect(
+        clippy::cast_possible_wrap,
+        reason = "a fixed instant in 2026 fits an i64"
+    )]
+    let now = ensemblr_ui::snapshots::FROZEN_AT as i64;
+    let saved = |n: u128, title: &str, hours: i64| ensemblr_client::SavedSummary {
+        session: Some(session_id(n)),
+        title: title.to_owned(),
+        captured_at: now - hours * 3_600_000,
+        path: PathBuf::from(format!(".context/summaries/{n}.md")),
+    };
+    let summaries = vec![
+        saved(7, "Whole-repo audit and fixes for its twenty findings", 2),
+        saved(8, "Fleet and integrations audit", 5),
+        saved(9, "Lean apps build", 26),
+    ];
+    let mut app = app_with(three_tabs(), TabKey::Draft(9_001), None);
+    app.chat_mut()
+        .workspaces
+        .entry(workspace_id(fixtures::SELECTED))
+        .or_default()
+        .drafts
+        .push(9_001);
+    chat_window(app, None, chrome, window, cx, |_, composer, _, cx| {
+        if let Some(composer) = composer {
+            let state = composer.read(cx).state().clone();
+            state.update(cx, |state, cx| state.set_summaries(summaries, cx));
+        }
+    })
 }

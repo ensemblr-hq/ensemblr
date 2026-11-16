@@ -15,6 +15,7 @@ use std::path::PathBuf;
 
 use concierge_client::{StorageItem, StorageReport};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::refresh::Refresh;
 use gpui::{
     AnyElement, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
     Styled as _, Subscription, Window, div,
@@ -67,12 +68,15 @@ impl StoragePane {
             .gap_4()
             .child(div().flex_1().min_w_0().child(note(INTRO, cx)))
             .child(
-                Button::new("storage-refresh")
-                    .dense()
-                    .ghost()
-                    .icon(IconName::RefreshCw)
-                    .label(if measuring { "Measuring…" } else { "Refresh" })
-                    .disabled(measuring)
+                // The arrows turn while the daemon measures.
+                Refresh::new("storage-refresh", measuring)
+                    .map(|button| {
+                        button.dense().ghost().label(if measuring {
+                            "Measuring…"
+                        } else {
+                            "Refresh"
+                        })
+                    })
                     .on_click(
                         cx.listener(|this, _, _, cx| this.model.update(cx, StorageModel::load)),
                     ),

@@ -4,27 +4,28 @@ use super::{
     PROPER, ad_hoc_state_fills, ad_hoc_state_fills_under, capitalised_buttons,
     capitalised_buttons_under, foreign_dialogs, foreign_dialogs_under, foreign_menus,
     foreign_menus_under, foreign_tooltips, foreign_tooltips_under, framed_scrollers,
-    framed_scrollers_under, glossary_words, spinner_refreshes, spinner_refreshes_under,
+    framed_scrollers_under, glossary_words, plain_refreshes, plain_refreshes_under,
 };
 
 #[test]
-fn a_refresh_made_loading_is_found_and_a_loading_save_is_not() {
-    let source = "fn bar() {\n    Button::new(\"save\").icon(IconName::Check).loading(saving);\n    Button::new(\"refresh\")\n        .icon(IconName::RefreshCw)\n        .loading(busy)\n}\n";
-    assert_eq!(spinner_refreshes("bar.rs", source), ["bar.rs:3"]);
+fn a_plain_button_with_the_refresh_icon_is_found_and_a_refresh_is_not() {
+    let source = "fn bar() {\n    Button::new(\"save\").icon(IconName::Check).loading(saving);\n    Button::new(\"spins\")\n        .icon(IconName::RefreshCw)\n        .loading(busy);\n    Button::new(\"still\")\n        .ghost()\n        // a comment between links\n        .icon(IconName::RefreshCw);\n    Refresh::new(\"turns\", busy).map(|button| button.ghost());\n}\n";
+    assert_eq!(plain_refreshes("bar.rs", source), ["bar.rs:3", "bar.rs:6"]);
 }
 
 /// The public side's views; Concierge's run the same scan in its tests.
 #[test]
-fn no_refresh_button_swaps_its_icon_for_a_spinner() {
+fn every_refresh_button_turns_its_icon() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut found = Vec::new();
     for dir in ["crates", "apps/ensemblr/crates"] {
-        found.extend(spinner_refreshes_under(&root.join(dir)).unwrap());
+        found.extend(plain_refreshes_under(&root.join(dir)).unwrap());
     }
     assert!(
         found.is_empty(),
-        "`.loading(..)` swaps the refresh icon for a spinner; use \
-             ensemblr_ui::refresh::Refresh, which turns the icon:\n{}",
+        "a refresh button is ensemblr_ui::refresh::Refresh, whose icon turns \
+             while its work runs; a plain Button's never turns, or `.loading(..)` \
+             swaps it for a spinner:\n{}",
         found.join("\n")
     );
 }

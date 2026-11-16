@@ -24,6 +24,8 @@ pub(crate) const LISTEN_OFF_NOTE: &str =
 pub(crate) const LISTEN_NONE_CHOSEN: &str =
     "No addresses yet. Pick at least one, or nothing listens.";
 pub(crate) const LISTENING_ON: &str = "Listening on";
+/// The disclosure that holds the port and the hostnames.
+pub(crate) const REACH_TITLE: &str = "Port and hostnames";
 pub(crate) const PORT: &str = "Port";
 
 /// The port field while it is empty: the Channel picks one.
@@ -44,7 +46,8 @@ pub(crate) const MEMBER_REACHABLE: &str = "Reachable";
 pub(crate) const MEMBER_UNREACHABLE: &str = "Not reachable";
 pub(crate) const MEMBER_CHECKING: &str = "Checking";
 pub(crate) const ADDED_BY: &str = "Added by";
-pub(crate) const REMOVE: &str = "Remove";
+/// A member's ⋯ button: its tooltip.
+pub(crate) const MORE: &str = "More actions";
 
 pub(crate) const ADD_TO_FLEET: &str = "Add to My Fleet";
 pub(crate) const ADD_MAC_NOTE: &str = "The first time, macOS asks whether to allow incoming connections. Allow it, or the other Machines can't reach this one.";

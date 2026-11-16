@@ -51,6 +51,16 @@ pub(crate) fn open(
             } else {
                 words::ADD_TITLE
             };
+            let enter = view.downgrade();
+            // Enter does what the main button does; the dialog stays open,
+            // and Add closes it itself once it has kept the entry.
+            let dialog = dialog.on_ok(move |_, window, cx| {
+                let enter = enter.clone();
+                window.defer(cx, move |window, cx| {
+                    let _gone = enter.update(cx, |view, cx| view.enter(window, cx));
+                });
+                false
+            });
             (title.into(), dialog.child(view.clone()))
         },
     );
@@ -145,6 +155,17 @@ impl AddView {
             }
         }
         cx.notify();
+    }
+
+    /// What Enter does: the main button's action. Connect, or Try again,
+    /// before a connection; Add once one is found; nothing while dialing.
+    pub(crate) fn enter(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let progress = self.adding.read(cx).progress.clone();
+        match progress {
+            Progress::Connected(_) => self.save(window, cx),
+            Progress::Dialing => {}
+            Progress::Idle | Progress::Failed(_) => self.connect(cx),
+        }
     }
 
     /// Keeps the entry the connection found, and closes the dialog.
@@ -439,3 +460,6 @@ impl Render for AddView {
             .child(self.buttons(cx))
     }
 }
+
+#[cfg(test)]
+mod tests;

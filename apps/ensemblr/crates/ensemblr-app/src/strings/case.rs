@@ -101,6 +101,11 @@ fn menu_labels() -> Vec<&'static str> {
                 crate::command::review::ReviewCommand::CreateDraftPr,
             )),
             super::review::checks::OPEN_ON_GITHUB,
+            // An Environment's ⋯ menu in Settings.
+            super::environments::SHOW_LOG,
+            super::environments::HIDE_LOG,
+            super::environments::EDIT,
+            super::environments::REMOVE,
             // An app's submenu under Open in…, built per target.
             "Open In",
         ])

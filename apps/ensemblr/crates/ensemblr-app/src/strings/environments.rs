@@ -23,22 +23,41 @@ pub(crate) const ADD: &str = "Add Environment…";
 pub(crate) const ADD_TIP: &str = "Connect to another computer over SSH";
 /// A fact's label: its version.
 pub(crate) const FACT_VERSION: &str = "Version";
-/// A fact's label: its network addresses.
-pub(crate) const FACT_ADDRESSES: &str = "Addresses";
 /// What the own Environment's route says.
 pub(crate) const ROUTE_OWN: &str = "On this computer";
 /// A fact value when nothing is known yet.
 pub(crate) const UNKNOWN: &str = "Not known yet";
-/// The row's actions.
+/// The row's Reconnect button, an icon: its tooltip.
 pub(crate) const RECONNECT: &str = "Reconnect";
-/// Show the log.
-pub(crate) const SHOW_LOG: &str = "Show log";
+/// The row's ⋯ button: its tooltip.
+pub(crate) const MORE: &str = "More actions";
+/// The ⋯ menu: show the log.
+pub(crate) const SHOW_LOG: &str = "Show Log";
 /// Hide it.
-pub(crate) const HIDE_LOG: &str = "Hide log";
+pub(crate) const HIDE_LOG: &str = "Hide Log";
 /// Edit the entry.
-pub(crate) const EDIT: &str = "Edit";
+pub(crate) const EDIT: &str = "Edit…";
 /// Remove the entry.
-pub(crate) const REMOVE: &str = "Remove";
+pub(crate) const REMOVE: &str = "Remove…";
+/// The row's Details disclosure: what it holds, as it reads closed, such
+/// as "Version 0.3.0 · 4 addresses · What ssh said".
+pub(crate) fn details(version: Option<&str>, count: usize, said: bool) -> String {
+    version
+        .map(|version| format!("{FACT_VERSION} {version}"))
+        .into_iter()
+        .chain((count > 0).then(|| addresses(count)))
+        .chain(said.then(|| "What ssh said".to_owned()))
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+/// How many network addresses a Machine has: "1 address", "4 addresses".
+pub(crate) fn addresses(count: usize) -> String {
+    if count == 1 {
+        "1 address".to_owned()
+    } else {
+        format!("{count} addresses")
+    }
+}
 /// Nothing in the log yet.
 pub(crate) const LOG_EMPTY: &str = "Nothing to show. Ensemblr there hasn't said anything.";
 /// The empty list, under the own row.
@@ -225,3 +244,18 @@ pub(crate) const SECTION: &str = "Environments";
 pub(crate) const CANT_REACH: &str = "Can't be reached";
 /// Its click.
 pub(crate) const RETRY_NOW: &str = "Try again now";
+
+#[cfg(test)]
+mod tests {
+    use super::details;
+
+    #[test]
+    fn details_name_what_the_disclosure_holds() {
+        assert_eq!(
+            details(Some("0.3.0"), 4, true),
+            "Version 0.3.0 · 4 addresses · What ssh said"
+        );
+        assert_eq!(details(None, 1, false), "1 address");
+        assert_eq!(details(Some("0.3.0"), 0, false), "Version 0.3.0");
+    }
+}

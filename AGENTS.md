@@ -375,6 +375,12 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
   command or a path. A `Button`'s own `.tooltip(..)` and gpui-component's
   `Tooltip` have no width limit and run off the window; a source scan in
   each app fails on them.
+- Every button with the refresh icon in both apps is
+  `ensemblr_ui::refresh::Refresh`, whose own icon turns from the click until
+  the work it started ends; pass it the state that says so (a request on its
+  way, an Environment connecting). A plain `Button` with `RefreshCw` never
+  turns, and `.loading(..)` swaps the icon for a spinner; a source scan in
+  each app fails on both.
 - The app keeps behaviour out of its views: `model` holds plain data
   folded from the daemon's answers, `state` holds the GPUI entities that keep
   it current, `ui` renders them. View-model tests use `#[gpui::test]`.
