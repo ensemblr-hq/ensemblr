@@ -325,12 +325,30 @@ pub(crate) fn create_issue(
     })
 }
 
-/// Puts `seed` in a new draft tab of `workspace`, the one it opens on.
-fn seed_draft(app: &mut AppState, workspace: WorkspaceId, seed: &IssueSeed) {
+/// Puts `seed` in a new draft tab of `workspace`, the one it opens on, in
+/// place of the blank draft the tab strip may have opened already: the
+/// daemon tells every client of a new Workspace before it answers, and the
+/// Workspace opens on an empty tab by then.
+pub(crate) fn seed_draft(app: &mut AppState, workspace: WorkspaceId, seed: &IssueSeed) {
     let message = seed_message(&seed.prompt, &seed.attachments);
     let key = crate::state::chat::tabs::next_draft();
     let chat = app.chat_mut();
     let tabs = chat.workspaces.entry(workspace).or_default();
+    let (opening, branching) = (&tabs.opening, &tabs.branching);
+    let blank = |number: &u32| {
+        !opening.iter().any(|opening| opening.draft == *number)
+            && !branching.contains(number)
+            && chat
+                .drafts
+                .get(&TabKey::Draft(*number))
+                .is_none_or(|draft| draft.message.is_blank())
+    };
+    let replaced: Vec<u32> = tabs.drafts.iter().copied().filter(blank).collect();
+    tabs.drafts.retain(|number| !replaced.contains(number));
+    for number in replaced {
+        chat.drafts.remove(&TabKey::Draft(number));
+        chat.echoes.remove(&TabKey::Draft(number));
+    }
     tabs.drafts.push(key);
     tabs.active = Some(TabKey::Draft(key));
     chat.drafts.insert(
