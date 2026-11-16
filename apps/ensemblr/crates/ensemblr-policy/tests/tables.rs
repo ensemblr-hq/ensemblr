@@ -103,6 +103,32 @@ fn plan_bash_table() {
     assert_eq!(categories.len(), MINIMUMS.len(), "{categories:?}");
 }
 
+/// Codex runs the string under the user's login shell, zsh on macOS, so the
+/// read-only classifier must also refuse what only zsh runs or writes.
+#[test]
+fn plan_zsh_table() {
+    let rows = rows(include_str!("fixtures/plan-zsh.tsv"));
+    let mut wrong = Vec::new();
+    for row in &rows {
+        let verdict = read_only(&row.command);
+        let agrees = match row.verdict {
+            "allow" => verdict.is_ok(),
+            "deny" => verdict
+                .as_ref()
+                .is_err_and(|denial| !denial.message.is_empty()),
+            other => panic!("line {}: no verdict {other:?}", row.line),
+        };
+        if !agrees {
+            wrong.push(format!(
+                "line {}: {} {:?} ({}): got {verdict:?}",
+                row.line, row.verdict, row.command, row.why
+            ));
+        }
+    }
+    report("plan-zsh.tsv", &wrong);
+    assert!(rows.len() >= 30, "{} rows", rows.len());
+}
+
 #[test]
 fn afk_bash_table() {
     let rows = rows(include_str!("fixtures/afk-bash.tsv"));

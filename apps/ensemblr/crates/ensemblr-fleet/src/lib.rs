@@ -44,7 +44,10 @@ pub const MAGIC: &[u8; 14] = b"ensemblr-fleet";
 pub const WIRE_VERSION: u16 = 1;
 /// The Noise pattern, with its cipher suite.
 pub const PATTERN: &str = "Noise_IK_25519_ChaChaPoly_BLAKE2s";
-/// The longest a responder waits for the preamble and the first message.
+/// The longest a responder spends on the whole handshake.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// The longest a responder waits for the preamble and the first message: a
+/// member sends both at once, so a caller that doesn't is holding a slot.
+pub const FIRST_BYTES_TIMEOUT: Duration = Duration::from_secs(2);
 /// The most plaintext in one transport message: 65535 less the 16-byte tag.
 pub const PLAINTEXT_MOST: usize = 65_519;

@@ -49,6 +49,14 @@ pub(crate) fn readable(payload: &str) -> Option<(StoredEvent, Event)> {
     Some((stored, event))
 }
 
+/// Whether an event of another Account, stored under the Task `claimed`, is
+/// about no Task or another one, and so isn't taken in.
+pub(crate) fn strays(decoded: &Event, claimed: Option<Uuid>) -> bool {
+    decoded
+        .task()
+        .is_none_or(|task| Some(task.uuid()) != claimed)
+}
+
 /// Rebuilds the projections when a different [`FOLD_VERSION`] built them,
 /// or when nothing has recorded one yet.
 pub(crate) fn rebuild_if_stale(connection: &mut Connection) -> Result<(), StoreError> {
@@ -94,7 +102,7 @@ pub(crate) fn rebuild(transaction: &Transaction<'_>) -> Result<(), StoreError> {
          DELETE FROM picks;",
     )?;
     let mut statement = transaction.prepare(
-        "SELECT position, hlc, payload, machine, sequence FROM events
+        "SELECT position, hlc, payload, machine, sequence, task FROM events
          ORDER BY hlc, machine, sequence",
     )?;
     let mut rows = statement.query([])?;
@@ -105,7 +113,15 @@ pub(crate) fn rebuild(transaction: &Transaction<'_>) -> Result<(), StoreError> {
             machine: Uuid::from_bytes(row.get(3)?),
             sequence: row.get(4)?,
         };
-        if let Some((event, _)) = readable(&row.get::<_, String>(2)?) {
+        if let Some((event, decoded)) = readable(&row.get::<_, String>(2)?) {
+            // What ingest refused to take from another Account, an event
+            // stored before this version could read it still mustn't reach.
+            let claimed = row.get::<_, Option<[u8; 16]>>(5)?.map(Uuid::from_bytes);
+            if sharing::account_of(transaction, entry.machine)?.is_some()
+                && strays(&decoded, claimed)
+            {
+                continue;
+            }
             fold(transaction, entry, &event)?;
         }
     }

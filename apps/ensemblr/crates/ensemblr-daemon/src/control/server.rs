@@ -36,8 +36,9 @@ pub(crate) struct Server {
     pub(super) typed: Mutex<HashMap<TerminalId, String>>,
     /// The terminals the control layer started, by the Workspace and the
     /// tree whose budget they spend: the guardrail's count of what a tree
-    /// holds open.
-    pub(super) started: Mutex<HashMap<TerminalId, (WorkspaceId, Tree)>>,
+    /// holds open, and whether it holds no control token (a Manager's or
+    /// Leaf's shell), the only kind a sub-agent may type into.
+    pub(super) started: Mutex<HashMap<TerminalId, (WorkspaceId, Tree, bool)>>,
     /// The daemon, for the guardrails' counts that read the terminals.
     daemon: OnceLock<Weak<Shared>>,
     /// This run's id, in each Workspace's terminal tree.

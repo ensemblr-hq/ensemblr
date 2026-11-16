@@ -42,6 +42,13 @@ struct RawPr {
     reviews: Vec<serde_json::Value>,
     updated_at: Option<String>,
     merged_at: Option<String>,
+    is_cross_repository: bool,
+}
+
+/// Whether `gh pr view --json …`'s pull request comes from another
+/// repository, a fork.
+pub(in crate::review) fn is_cross_repository(json: &[u8]) -> bool {
+    serde_json::from_slice::<RawPr>(json).is_ok_and(|raw| raw.is_cross_repository)
 }
 
 /// `gh pr view --json …`'s pull request, without its checks; `None` when

@@ -30,7 +30,7 @@ use ensemblr_control::fit::{self, MAX_AGENT_PAYLOAD_CHARS};
 use ensemblr_control::{Code, Envelope, Origin, OriginKind, Reply, Tree};
 use ensemblr_core::terminal::{Input, TerminalId, TerminalKind, TerminalState};
 use ensemblr_core::{Lifecycle, WorkspaceId};
-use ensemblr_policy::Spelling;
+use ensemblr_policy::{Role, Spelling};
 use ensemblr_protocol::{
     Failure, Response, StartTerminal as Start, TerminalFailure, TerminalInfo, TerminalOp,
     TerminalRequest, TerminalResponse,
@@ -78,8 +78,8 @@ pub(crate) fn open_terminals(shared: &Shared, tree: &Tree) -> usize {
     };
     let started: Vec<(TerminalId, WorkspaceId)> = lock(&shared.control.server.started)
         .iter()
-        .filter(|(_, (_, held))| held == tree)
-        .map(|(id, (workspace, _))| (*id, *workspace))
+        .filter(|(_, (_, held, _))| held == tree)
+        .map(|(id, (workspace, _, _))| (*id, *workspace))
         .collect();
     let mut docks: HashMap<WorkspaceId, Vec<TerminalInfo>> = HashMap::new();
     let mut open = 0;
@@ -152,14 +152,17 @@ async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTermin
             Start::Setup
         }
     };
-    let info = match terminals::start(shared, workspace, start).await {
+    // A sub-agent's shell holds no control token: one typed into it from
+    // the tree would act as the Workspace's Root (ADR 0177).
+    let tokenless = origin.role() != Role::Root;
+    let info = match terminals::start_as(shared, workspace, start, !tokenless).await {
         Ok(info) => info,
         Err(Failure::Terminal(TerminalFailure::UnknownRunScript { name })) => {
             return Err(unknown_script(shared, workspace, &name));
         }
         Err(failure) => return Err(refused(&failure, origin.spelling)),
     };
-    started(shared, origin, workspace, info.id);
+    started(shared, origin, workspace, info.id, tokenless);
     Ok(json!({"terminalId": info.id}))
 }
 
@@ -193,9 +196,41 @@ async fn stop_running_setup(shared: &Arc<Shared>, workspace: WorkspaceId) -> Res
     Ok(())
 }
 
-/// Notes that `origin`'s tree started `terminal`, for the guardrail.
-fn started(shared: &Shared, origin: &Origin, workspace: WorkspaceId, terminal: TerminalId) {
-    lock(&shared.control.server.started).insert(terminal, (workspace, origin.tree()));
+/// Notes that `origin`'s tree started `terminal`, for the guardrail, and
+/// whether it holds no control token.
+fn started(
+    shared: &Shared,
+    origin: &Origin,
+    workspace: WorkspaceId,
+    terminal: TerminalId,
+    tokenless: bool,
+) {
+    lock(&shared.control.server.started).insert(terminal, (workspace, origin.tree(), tokenless));
+}
+
+/// A Manager or Leaf types only into a tokenless shell its own tree
+/// started. Any other Dock shell may hold a Root's control token in its
+/// environment, so typing there would act as a Root (ADR 0121, 0177).
+fn may_type(shared: &Shared, origin: &Origin, terminal: TerminalId) -> Result<(), Envelope> {
+    if origin.role() == Role::Root {
+        return Ok(());
+    }
+    let tree = origin.tree();
+    let own = lock(&shared.control.server.started)
+        .get(&terminal)
+        .is_some_and(|(_, held, tokenless)| *tokenless && *held == tree);
+    if own {
+        return Ok(());
+    }
+    Err(Envelope::new(
+        Code::DeniedScope,
+        format!(
+            "You can type only into a shell you or your own sub-agents started. Start one with \
+             {}, or read this one with {}.",
+            origin.spelling.tool("start_terminal"),
+            origin.spelling.tool("read_terminal_output")
+        ),
+    ))
 }
 
 /// `list_run_scripts`: the caller's Workspace's run scripts, or the named
@@ -261,6 +296,7 @@ async fn stop_terminal(shared: &Arc<Shared>, origin: &Origin, args: &StopTermina
 /// through `run_queued`.
 async fn write_terminal(shared: &Arc<Shared>, origin: &Origin, args: WriteTerminal) -> Reply {
     let (_, info) = find(shared, origin, Some(&args.terminal_id), None, None).await?;
+    may_type(shared, origin, info.id)?;
     if info.kind.is_script() {
         return Err(Envelope::new(
             Code::Conflict,

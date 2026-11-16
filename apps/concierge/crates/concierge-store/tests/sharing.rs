@@ -230,6 +230,41 @@ fn another_accounts_events_never_reach_beyond_the_task_it_shares() {
 }
 
 #[test]
+fn a_rebuild_leaves_out_another_accounts_event_about_a_task_it_was_not_stored_under() {
+    let (bo_dir, mut bo, _) = store_at(1_000);
+    bo.append(Event::Task(TaskEvent::Created(task(1)))).unwrap();
+    let (_ada_dir, mut ada, _) = store_at(1_000);
+    ada.append(Event::Task(TaskEvent::Renamed {
+        task: task_id(1),
+        title: name("Hijacked"),
+    }))
+    .unwrap();
+    let mut events = shared_from(&ada, ADA, 0);
+    let readable = events[0].event.payload.clone();
+    // This version couldn't read it when it came, so it was stored under
+    // the Task the sender gave, which is another one.
+    events[0].event.payload = r#"{"group":"quiz"}"#.to_owned();
+    events[0].event.task = Some(task_id(2));
+    bo.ingest_shared(events).unwrap();
+    // A later version reads it.
+    let connection = rusqlite::Connection::open(bo_dir.path().join("concierge.db")).unwrap();
+    connection
+        .execute("DROP TRIGGER events_are_never_updated", [])
+        .unwrap();
+    connection
+        .execute(
+            "UPDATE events SET payload = ?1 WHERE payload = '{\"group\":\"quiz\"}'",
+            [readable],
+        )
+        .unwrap();
+
+    bo.rebuild_projections().unwrap();
+
+    let reader = bo.reader().unwrap();
+    assert_eq!(reader.task(task_id(1)).unwrap().unwrap().title, None);
+}
+
+#[test]
 fn only_the_account_that_started_a_task_invites_and_removes() {
     let (_ada_dir, mut ada, _) = store_at(1_000);
     let (_bo_dir, mut bo, _) = store_at(1_000);

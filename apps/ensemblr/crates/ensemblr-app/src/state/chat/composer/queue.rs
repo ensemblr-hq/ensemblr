@@ -47,13 +47,14 @@ impl ComposerState {
         if self.sending || index >= rest.len() {
             return;
         }
-        let message = rest.remove(index);
+        let (message, _) = rest.remove(index);
         let tab = self.tab;
         let echo = self
             .queued_prompt_id(index, cx)
             .and_then(|id| self.app.read(cx).chat().echo_sent_as(tab, id));
+        let (rest, ids): (Vec<_>, Vec<_>) = rest.into_iter().unzip();
         let Some(unqueued) = self.client_run(cx, move |client| async move {
-            client.edit_queue(session, rest).await
+            client.edit_queue(session, rest, ids).await
         }) else {
             self.say(words::NOT_CONNECTED, cx);
             return;
@@ -81,7 +82,7 @@ impl ComposerState {
     pub(crate) fn edit_queued(&mut self, index: usize, cx: &mut Context<'_, Self>) {
         let mut queue = self.queue(cx);
         if index < queue.len() {
-            let message = queue.remove(index);
+            let (message, _) = queue.remove(index);
             self.unqueue(index, cx);
             self.edit_queue(queue, cx);
             cx.emit(ComposerEvent::GiveBack(message));
@@ -117,8 +118,9 @@ impl ComposerState {
             .and_then(|queued| queued.prompt_id)
     }
 
-    /// The Session's queue as it is now.
-    fn queue(&self, cx: &gpui::App) -> Vec<Message> {
+    /// The Session's queue as it is now, each message with the prompt id it
+    /// was queued under, which the daemon checks is still queued.
+    fn queue(&self, cx: &gpui::App) -> Vec<(Message, Option<PromptId>)> {
         self.timeline
             .as_ref()
             .and_then(|timeline| timeline.read(cx).detail())
@@ -126,19 +128,20 @@ impl ComposerState {
                 detail
                     .queue
                     .iter()
-                    .map(|queued| queued.message.clone())
+                    .map(|queued| (queued.message.clone(), queued.prompt_id))
                     .collect()
             })
             .unwrap_or_default()
     }
 
     /// Replaces the Session's queue with `queue`.
-    fn edit_queue(&mut self, queue: Vec<Message>, cx: &mut Context<'_, Self>) {
+    fn edit_queue(&mut self, queue: Vec<(Message, Option<PromptId>)>, cx: &mut Context<'_, Self>) {
         let TabKey::Session(session) = self.tab else {
             return;
         };
+        let (queue, ids): (Vec<_>, Vec<_>) = queue.into_iter().unzip();
         self.work(cx, move |client| async move {
-            client.edit_queue(session, queue).await
+            client.edit_queue(session, queue, ids).await
         });
     }
 }

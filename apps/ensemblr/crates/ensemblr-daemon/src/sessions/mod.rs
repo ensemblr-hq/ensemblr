@@ -163,8 +163,17 @@ impl Sessions {
             .unwrap_or_default()
     }
 
-    /// `session`'s actor ended at `position`: it isn't running any more.
+    /// `session`'s actor ended at `position`: it isn't running any more. An
+    /// actor another one has replaced in `running` leaves what is the new
+    /// one's alone.
     fn ended(&self, session: SessionId, position: Position, shared: &Shared) {
+        let own = tokio::task::try_id();
+        let replaced = lock(&self.running)
+            .get(&session)
+            .is_some_and(|running| own.is_some_and(|id| running.task.id() != id));
+        if replaced {
+            return;
+        }
         lock(&self.positions).insert(session, position);
         crate::control::process_ended(shared, session);
         if lock(&self.running).remove(&session).is_some() {
@@ -342,7 +351,11 @@ async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Resp
             })
             .await
         }
-        Request::EditQueue { session, queue } => followup::edit(shared, session, &queue),
+        Request::EditQueue {
+            session,
+            queue,
+            prompt_ids,
+        } => followup::edit(shared, session, &queue, &prompt_ids),
         Request::ResumeQueue { session } => followup::resume(shared, session).await,
         _ => Err(Failure::Unsupported),
     }

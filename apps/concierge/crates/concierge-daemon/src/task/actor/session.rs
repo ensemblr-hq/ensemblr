@@ -319,8 +319,12 @@ impl Actor {
             })
             .await;
         }
+        // What the user sent after a stop is not lost with the `claude` that
+        // exited; the next one gets it, as after `force_stop`.
+        let held = mem::take(&mut self.turn.held);
         self.turn = Turn::default();
         self.set_status(TaskStatus::Failed { message });
+        self.deliver_held(held).await;
     }
 
     /// Hands the messages a `claude` that just exited never read to the

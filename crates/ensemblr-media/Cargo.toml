@@ -14,14 +14,14 @@ test-support = []
 
 [dependencies]
 sha2.workspace = true
-tokio = { workspace = true, features = ["fs"] }
+tokio = { workspace = true, features = ["fs", "rt", "sync"] }
 tracing.workspace = true
 ureq.workspace = true
 url.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-tokio = { workspace = true, features = ["fs", "macros", "rt"] }
+tokio = { workspace = true, features = ["fs", "macros", "rt", "rt-multi-thread", "time"] }
 
 [lints]
 workspace = true

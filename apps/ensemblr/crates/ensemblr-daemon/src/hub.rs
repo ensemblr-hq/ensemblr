@@ -61,6 +61,10 @@ pub(crate) const FRAME: Duration = Duration::from_millis(8);
 /// line or the context (phase 6).
 pub(crate) const QUIET: Duration = Duration::from_millis(250);
 
+/// The most changed files one Workspace detail carries, so a huge worktree
+/// can't push a detail past the wire's frame limit.
+pub(crate) const MOST_DETAIL_FILES: usize = 500;
+
 /// Subscribers and what they follow. Cheap to clone: clones share it.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Hub {
@@ -130,7 +134,9 @@ impl Facts {
         detail.summary.activity.clone_from(&self.activity);
         detail.summary.pr = self.pr;
         detail.summary.pr_number = self.pr_number;
-        detail.files.clone_from(&self.files);
+        // The summary's `changes.files` still counts them all, so a client
+        // tells a cut list from a whole one by comparing the two.
+        detail.files = self.files.iter().take(MOST_DETAIL_FILES).cloned().collect();
         detail.watch = self.watch;
         detail.dock.clone_from(&self.dock);
         Some(detail)

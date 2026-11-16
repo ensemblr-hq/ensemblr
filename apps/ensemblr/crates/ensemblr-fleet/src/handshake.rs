@@ -13,7 +13,7 @@ use tokio::time::timeout;
 use crate::error::FleetError;
 use crate::key::MachineSecret;
 use crate::stream::FleetStream;
-use crate::{HANDSHAKE_TIMEOUT, MAGIC, PATTERN, WIRE_VERSION};
+use crate::{FIRST_BYTES_TIMEOUT, HANDSHAKE_TIMEOUT, MAGIC, PATTERN, WIRE_VERSION};
 
 /// The longest first message a responder reads. IK's is 96 bytes.
 const FIRST_MESSAGE_MOST: usize = 256;
@@ -203,7 +203,9 @@ async fn accept_inner<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
-    let first = read_first(&mut stream, version).await?;
+    let first = timeout(FIRST_BYTES_TIMEOUT, read_first(&mut stream, version))
+        .await
+        .map_err(|_| FleetError::Timeout)??;
     let (mut state, key) = open_first(ours, channel, version, &first)?;
     if !admit(&key) {
         return Err(FleetError::Closed);
@@ -417,7 +419,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn silence_after_the_preamble_times_out_at_the_handshake_timeout() {
+    async fn silence_after_the_preamble_times_out_at_the_first_bytes_timeout() {
         let b = secret();
         let (mut raw, right) = duplex(1 << 16);
         raw.write_all(&preamble(WIRE_VERSION)).await.expect("write");
@@ -428,7 +430,7 @@ mod tests {
             "{:?}",
             result.err()
         );
-        assert_eq!(started.elapsed(), HANDSHAKE_TIMEOUT);
+        assert_eq!(started.elapsed(), FIRST_BYTES_TIMEOUT);
         drop(raw);
     }
 

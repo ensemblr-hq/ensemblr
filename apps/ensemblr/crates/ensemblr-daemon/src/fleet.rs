@@ -21,6 +21,7 @@ mod gossip;
 mod key;
 mod listen;
 mod requests;
+mod sources;
 mod store;
 mod tunnel;
 
@@ -50,6 +51,10 @@ pub(crate) use store::MIGRATION;
 /// is closed at once.
 const HANDSHAKES_AT_ONCE: usize = 32;
 
+/// How long a Fleet connection gets to send its `Hello` once its handshake
+/// passed: a member sends it at once, and a replayed first message never can.
+pub(crate) const HELLO_WAIT: Duration = Duration::from_secs(1);
+
 /// The first id of a Fleet connection: the Unix socket's count up from 1, so
 /// the two never meet in the hub's tables.
 const FIRST_CONNECTION: u64 = 1 << 62;
@@ -71,6 +76,8 @@ pub(crate) struct Fleet {
     connections: Mutex<HashMap<u64, accept::Live>>,
     /// Bounds the connections in their handshake.
     handshakes: Arc<Semaphore>,
+    /// The same, counted for each source address.
+    sources: sources::Sources,
     /// The list's changes waiting to be passed on.
     gossip: gossip::Gossip,
     /// What a connection reaches beyond its stream, set once the daemon
@@ -95,6 +102,7 @@ impl Fleet {
             listeners: Mutex::default(),
             connections: Mutex::default(),
             handshakes: Arc::new(Semaphore::new(HANDSHAKES_AT_ONCE)),
+            sources: sources::Sources::default(),
             gossip: gossip::Gossip::default(),
             server: OnceLock::new(),
             tasks: Mutex::default(),

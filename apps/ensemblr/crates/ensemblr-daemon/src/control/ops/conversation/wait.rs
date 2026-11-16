@@ -27,6 +27,7 @@ use tokio::time::{Instant, sleep_until};
 use super::read::{self, status_word, usage};
 use super::scope::{self, denied, failed, not_found, tool};
 use super::{Inner, Signal};
+use crate::integrations::secrets;
 use crate::sessions;
 use crate::shared::Shared;
 use crate::state::lock;
@@ -305,22 +306,19 @@ async fn entry(shared: &Arc<Shared>, target: SessionId, report: Option<usize>) -
         "status": status_word(&state),
         "contextUsage": summary.as_ref().and_then(|summary| summary.context).map(usage),
     });
-    match report {
-        Some(budget) => {
-            let message = read::last_turn(shared, target).await;
-            let fitted = fit::head(&message, budget);
-            scope::put(&mut entry, "lastMessage", json!(fitted.text));
-            if fitted.omitted > 0 {
-                scope::put(&mut entry, "reportTruncated", json!(true));
-            }
+    if let Some(budget) = report {
+        let message = read::last_turn(shared, target).await;
+        let fitted = fit::head(&message, budget);
+        scope::put(&mut entry, "lastMessage", json!(fitted.text));
+        if fitted.omitted > 0 {
+            scope::put(&mut entry, "reportTruncated", json!(true));
         }
-        None => {
-            scope::put(
-                &mut entry,
-                "lastMessage",
-                json!(summary.map(|summary| summary.last_line).unwrap_or_default()),
-            );
-        }
+    } else {
+        // The live line may hold a secret the agent printed, as a read's
+        // text may: every Workspace's, like `read`'s.
+        let line = summary.map(|summary| summary.last_line).unwrap_or_default();
+        let (line, _) = secrets::redact_text(shared, None, &line);
+        scope::put(&mut entry, "lastMessage", json!(line));
     }
     if let Some(signal) = signal {
         scope::put(

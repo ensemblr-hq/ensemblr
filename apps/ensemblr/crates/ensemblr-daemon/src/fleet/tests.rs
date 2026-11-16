@@ -7,14 +7,19 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
 use ensemblr_client::Client;
-use ensemblr_core::fleet::{Listen, ListenSetting};
+use ensemblr_core::fleet::{Listen, ListenSetting, MachineKey};
 use ensemblr_core::paths::Places;
 use tempfile::TempDir;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::time::timeout;
 
-use super::key;
+use super::accept::CONNECTIONS_PER_PEER;
+use super::sources::HANDSHAKES_PER_SOURCE;
+use super::{HANDSHAKES_AT_ONCE, key};
 use crate::config::Config;
 use crate::daemon::Daemon;
+use crate::state::lock;
 
 struct Node {
     daemon: Daemon,
@@ -208,7 +213,7 @@ async fn a_subscriber_hears_of_a_change_gossip_made_to_its_daemons_list() {
         .await
         .unwrap();
 
-    let heard = tokio::time::timeout(Duration::from_secs(5), async {
+    let heard = timeout(Duration::from_secs(5), async {
         loop {
             if let Ok(WorkspacesEvent::FleetChanged) = subscription.next().await {
                 return;
@@ -220,4 +225,107 @@ async fn a_subscriber_hears_of_a_change_gossip_made_to_its_daemons_list() {
         heard.is_ok(),
         "B's subscriber never heard the Fleet changed"
     );
+}
+
+/// Where `node` listens.
+async fn address(node: &Node) -> SocketAddr {
+    let me = node.client.fleet_view().await.unwrap().me.unwrap();
+    SocketAddr::new(me.addresses[0], me.port)
+}
+
+/// The preamble and first message `from` sends to `to`, as a listener on
+/// the network could capture them.
+async fn first_message(from: &Node, to: &Node) -> Vec<u8> {
+    let secret = key::load(from.daemon.shared()).await.unwrap().unwrap();
+    let theirs = to.client.fleet_view().await.unwrap().me.unwrap().key;
+    let channel = to.daemon.shared().config.product.channel;
+    let (ours, mut wire) = tokio::io::duplex(1024);
+    let dialing =
+        tokio::spawn(async move { ensemblr_fleet::connect(ours, &secret, &theirs, channel).await });
+    let mut captured = vec![0_u8; 18];
+    wire.read_exact(&mut captured).await.unwrap();
+    let length = usize::from(u16::from_be_bytes([captured[16], captured[17]]));
+    let mut message = vec![0_u8; length];
+    wire.read_exact(&mut message).await.unwrap();
+    captured.extend(message);
+    dialing.abort();
+    captured
+}
+
+fn held_by(node: &Node, peer: &MachineKey) -> usize {
+    lock(&node.daemon.shared().fleet.connections)
+        .values()
+        .filter(|held| held.peer == *peer)
+        .count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replayed_first_message_holds_no_more_than_the_per_peer_cap_of_connections() {
+    let (a, b) = (node().await, node().await);
+    pair(&a, &b).await;
+    quiet(&a, &b).await;
+    let replay = first_message(&b, &a).await;
+    let from = b.client.fleet_view().await.unwrap().me.unwrap().key;
+    let address = address(&a).await;
+    let already = held_by(&a, &from);
+
+    let mut sockets = Vec::new();
+    for _ in 0..CONNECTIONS_PER_PEER + 4 {
+        let mut socket = TcpStream::connect(address).await.unwrap();
+        socket.write_all(&replay).await.unwrap();
+        // The responder's answer: it passed `admit`, so it is registered.
+        let mut length = [0_u8; 2];
+        socket.read_exact(&mut length).await.unwrap();
+        let mut second = vec![0_u8; usize::from(u16::from_be_bytes(length))];
+        socket.read_exact(&mut second).await.unwrap();
+        sockets.push(socket);
+    }
+
+    until("the replays never reached the cap", || async {
+        held_by(&a, &from) >= CONNECTIONS_PER_PEER
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(held_by(&a, &from), CONNECTIONS_PER_PEER.max(already));
+    // None of them can send a `Hello`, so they don't stay.
+    until("the replays were never let go", || async {
+        held_by(&a, &from) == already
+    })
+    .await;
+    drop(sockets);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn silent_sockets_from_one_address_leave_the_handshake_slots_to_the_others() {
+    let a = node().await;
+    a.client.fleet_join().await.unwrap();
+    let address = address(&a).await;
+    let fleet = &a.daemon.shared().fleet;
+
+    let mut sockets = Vec::new();
+    for _ in 0..HANDSHAKES_AT_ONCE {
+        sockets.push(TcpStream::connect(address).await.unwrap());
+    }
+    let (mut held, mut closed) = (0, 0);
+    for socket in &mut sockets {
+        match timeout(Duration::from_millis(250), socket.read(&mut [0_u8; 1])).await {
+            Err(_) => held += 1,
+            Ok(_) => closed += 1,
+        }
+    }
+
+    assert_eq!(held, HANDSHAKES_PER_SOURCE);
+    assert_eq!(closed, HANDSHAKES_AT_ONCE - HANDSHAKES_PER_SOURCE);
+    assert_eq!(
+        fleet.handshakes.available_permits(),
+        HANDSHAKES_AT_ONCE - HANDSHAKES_PER_SOURCE
+    );
+    assert_eq!(fleet.sources.tracked(), 1);
+
+    drop(sockets);
+    until("the table kept a closed source", || async {
+        fleet.sources.tracked() == 0
+    })
+    .await;
+    assert_eq!(fleet.handshakes.available_permits(), HANDSHAKES_AT_ONCE);
 }

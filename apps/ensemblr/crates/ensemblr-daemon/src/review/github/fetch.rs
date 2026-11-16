@@ -7,18 +7,19 @@ use std::path::Path;
 use ensemblr_core::BranchName;
 use ensemblr_core::review::CommitId;
 use ensemblr_core::review::merge::MergeMethod;
-use ensemblr_core::review::pr::{Check, GithubComment, GithubThread, PrSnapshot};
+use ensemblr_core::review::pr::{Check, GithubComment, GithubThread, PrSnapshot, PrState};
 use ensemblr_protocol::{Failure, ReviewFailure, ReviewGh};
 
 use super::parse;
 use super::store::Repo;
 use crate::config::Config;
+use crate::git::read;
 use crate::review::run::{self, Ran};
 
 /// The fields `pr view` asks for.
 const PR_FIELDS: &str = "number,url,state,isDraft,title,body,headRefName,headRefOid,baseRefName,\
                          mergeable,mergeStateStatus,reviewDecision,comments,reviews,updatedAt,\
-                         mergedAt,closedAt";
+                         mergedAt,closedAt,isCrossRepository";
 
 /// The fields `pr checks` asks for.
 const CHECK_FIELDS: &str = "name,state,bucket,link,workflow";
@@ -167,7 +168,39 @@ pub(in crate::review) async fn pr_view(
         return Ok(None);
     }
     let json = output(ran, ReviewGh::PrView)?;
-    read(parse::pull_request(&json), ReviewGh::PrView).map(Some)
+    // `gh pr view <branch>` matches the head branch's name alone, in any
+    // state: a fork's pull request, or one of an older branch of the same
+    // name, isn't this Workspace's.
+    if parse::is_cross_repository(&json) {
+        return Ok(None);
+    }
+    let snapshot = read(parse::pull_request(&json), ReviewGh::PrView)?;
+    if matches!(snapshot.state, PrState::Merged { .. } | PrState::Closed)
+        && !in_history(dir, snapshot.head).await
+    {
+        return Ok(None);
+    }
+    Ok(Some(snapshot))
+}
+
+/// Whether `head`, a finished pull request's head commit, is the worktree's
+/// `HEAD` or one of its ancestors. A commit this clone never had isn't.
+async fn in_history(dir: &Path, head: CommitId) -> bool {
+    let dir = dir.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let Ok(theirs) = gix::ObjectId::from_hex(head.to_string().as_bytes()) else {
+            return false;
+        };
+        let Ok(repo) = read::open(&dir) else {
+            return false;
+        };
+        let Ok((ours, _)) = read::head(&repo) else {
+            return false;
+        };
+        matches!(read::merge_base(&repo, theirs, ours), Ok(Some(base)) if base == theirs)
+    })
+    .await
+    .unwrap_or(false)
 }
 
 /// Pull request `number`'s checks; only the ones branch protection

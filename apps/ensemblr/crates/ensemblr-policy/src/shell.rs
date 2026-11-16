@@ -18,14 +18,15 @@
 //! - [`heavy`]: whether a command is one the compute queue holds (phase
 //!   12's §4 list, `extraPatterns`, `exemptPatterns`; exempt wins).
 //!
-//! The tests read `tests/fixtures/plan-bash.tsv`, `afk-bash.tsv` and
-//! `heavy.tsv`: `verdict<TAB>command<TAB>why`.
+//! The tests read `tests/fixtures/plan-bash.tsv`, `plan-zsh.tsv`,
+//! `afk-bash.tsv` and `heavy.tsv`: `verdict<TAB>command<TAB>why`.
 
 mod afk;
 mod heavy;
 pub mod lex;
 mod read_only;
 mod words;
+mod zsh;
 
 pub use afk::afk_denial;
 pub use heavy::{HeavyMatch, heavy};

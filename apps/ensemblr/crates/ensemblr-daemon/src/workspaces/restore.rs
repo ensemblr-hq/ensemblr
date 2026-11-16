@@ -75,12 +75,30 @@ async fn put_back(
 ) -> Result<Vec<Notice>, Failure> {
     let path = &entry.place.path;
     if path.exists() {
-        if !workspaces::sweepable(shared, path) {
+        if workspaces::sweepable(shared, path) {
+            workspaces::sweep(shared, path);
+        } else if archive.is_none() || !remove_leftover(shared, entry, root).await {
             return Err(Failure::DestinationExists { path: path.clone() });
         }
-        workspaces::sweep(shared, path);
     }
     check_out(shared, entry, root, archive).await?;
+    let finished = finish(shared, entry, root, archive).await;
+    if finished.is_err() {
+        // Only what this restore added goes; the snapshot ref and the kept
+        // `.context/` stay, so the next restore starts from the same state.
+        roll_back(shared, entry, root).await;
+    }
+    finished
+}
+
+/// Everything after the checkout: the snapshot, `.context/` and the mark.
+async fn finish(
+    shared: &Shared,
+    entry: &WorkspaceEntry,
+    root: &Path,
+    archive: Option<&ArchiveRow>,
+) -> Result<Vec<Notice>, Failure> {
+    let path = &entry.place.path;
     if let Err(error) = create::write_context_ignore(path) {
         tracing::warn!(%error, "couldn't keep .context/ out of git");
     }
@@ -99,6 +117,47 @@ async fn put_back(
         stored.mark = None;
     }
     Ok(notices)
+}
+
+/// Removes the worktree an earlier restore of this Workspace added and never
+/// finished (it failed, or the daemon stopped): registered at its own path on
+/// its own branch. Nothing is lost: the snapshot ref and the kept
+/// `.context/` are untouched and the next steps put them back. Whether it
+/// was one.
+async fn remove_leftover(shared: &Shared, entry: &WorkspaceEntry, root: &Path) -> bool {
+    let config = &shared.config;
+    let path = &entry.place.path;
+    let git_lock = shared.state.project_lock(entry.workspace.project);
+    let _held = git_lock.lock().await;
+    let Ok(worktrees) = cli::worktree_list(config, root).await else {
+        return false;
+    };
+    let here = std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
+    let ours = worktrees.iter().any(|worktree| {
+        worktree.path == here && worktree.branch.as_deref() == Some(entry.workspace.branch.as_str())
+    });
+    if !ours {
+        return false;
+    }
+    if let Err(failure) = cli::worktree_remove(config, root, path).await {
+        tracing::warn!(%failure, "couldn't remove a restore's leftover worktree");
+        return false;
+    }
+    workspaces::sweep(shared, path);
+    !path.exists()
+}
+
+/// Undoes this restore's `git worktree add` after a later step failed.
+async fn roll_back(shared: &Shared, entry: &WorkspaceEntry, root: &Path) {
+    let config = &shared.config;
+    let path = &entry.place.path;
+    let git_lock = shared.state.project_lock(entry.workspace.project);
+    let _held = git_lock.lock().await;
+    if let Err(failure) = cli::worktree_remove(config, root, path).await {
+        tracing::warn!(%failure, "couldn't remove the worktree a failed restore added");
+    }
+    workspaces::sweep(shared, path);
+    let _pruned = cli::worktree_prune(config, root).await;
 }
 
 /// `git worktree add` of the Workspace's branch at its path, under the

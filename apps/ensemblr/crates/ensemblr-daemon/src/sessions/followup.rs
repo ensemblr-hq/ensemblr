@@ -3,7 +3,7 @@
 //! `queued_messages`, one row per message in order, so it outlives a
 //! restart; the actor starts one row per turn that ends. A stop, a failed
 //! send, a crash and a restart hold (park) the whole queue until
-//! `ResumeQueue`; `EditQueue` replaces it whole. A row keeps its message's
+//! `ResumeQueue`; `EditQueue` replaces it with what is still queued. A row keeps its message's
 //! text in `text` and the whole message, attachments included, as JSON in
 //! `message` (phase 8), with the prompt id its client picked (r12) beside
 //! the message's fields; a phase 6 row has only its text.
@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use super::actor::Command;
 use crate::hub::sessions::SessionFeed;
 use crate::shared::Shared;
+use crate::store::StoreError;
 use crate::workspaces;
 
 /// `session`'s queue, in order.
@@ -178,35 +179,35 @@ pub(super) fn clear(shared: &Shared, session: SessionId) -> Result<u32, Failure>
     Ok(u32::try_from(dropped).unwrap_or(u32::MAX))
 }
 
-/// `EditQueue`: `queue` replaces the Session's, held as it was. A message
-/// that was queued already keeps its prompt id, the first one equal to it
-/// in order, so a reordered or shortened queue still pairs with the
-/// prompts its client shows.
+/// `EditQueue`: `queue` replaces the Session's, held as it was, but only
+/// with what is still queued. A message the client names by `prompt_ids`
+/// and the queue no longer has already started, so it is dropped, not
+/// queued again; one it names and the queue has is an edit, which keeps the
+/// id. A message with no id is new, or the first one equal to it in order
+/// keeps its own, so a reordered queue still pairs with the prompts its
+/// client shows. It reads and replaces in one transaction, so a turn that
+/// ends meanwhile can't take a message the edit then puts back.
 pub(super) fn edit(
     shared: &Arc<Shared>,
     session: SessionId,
     queue: &[Message],
+    prompt_ids: &[Option<PromptId>],
 ) -> Result<Response, Failure> {
     for message in queue {
         super::open::checked(message)?;
     }
-    let before = shared
-        .state
-        .store()
-        .read(|sql| Ok(read(sql, session)?))
-        .map_err(|error| workspaces::internal(&error))?;
-    let ids = kept_ids(&before, queue);
-    let rows = queue
-        .iter()
-        .zip(ids)
-        .map(|(message, prompt_id)| Ok((message.text.as_str(), json_of(message, prompt_id)?)))
-        .collect::<Result<Vec<_>, Failure>>()?;
+    if !prompt_ids.is_empty() && prompt_ids.len() != queue.len() {
+        return Err(Failure::InvalidRequest {
+            field: "prompt_ids".to_owned(),
+        });
+    }
     let feed = super::open_feed(shared, session)?;
     shared
         .state
         .store()
         .local(|sql| {
             let id = session.to_string();
+            let before = read(sql, session)?;
             let parked: i64 = sql.query_row(
                 "SELECT COALESCE(MAX(parked), 0) FROM queued_messages WHERE session = ?1",
                 [&id],
@@ -217,8 +218,14 @@ pub(super) fn edit(
                 "INSERT INTO queued_messages (session, position, text, message, parked)
                  VALUES (?1, ?2, ?3, ?4, ?5)",
             )?;
-            for (position, (text, json)) in (1_i64..).zip(&rows) {
-                insert.execute(params![id, position, text, json, parked])?;
+            let kept = reconciled(&before, queue, prompt_ids);
+            for (position, (message, prompt_id)) in (1_i64..).zip(&kept) {
+                let json = serde_json::to_string(&Stored {
+                    message: message.clone(),
+                    prompt_id: *prompt_id,
+                })
+                .map_err(|error| StoreError::Encode(error.to_string()))?;
+                insert.execute(params![id, position, message.text, json, parked])?;
             }
             Ok(())
         })
@@ -227,19 +234,37 @@ pub(super) fn edit(
     Ok(Response::Done)
 }
 
-/// Each of `queue`'s prompt ids: the first message of `before` equal to it
-/// and not taken yet keeps its own; a new one has none.
-fn kept_ids(before: &[QueuedMessage], queue: &[Message]) -> Vec<Option<PromptId>> {
+/// What `queue` becomes against `before`, what is queued now: each message
+/// with its prompt id, and none whose named id isn't in `before` any more.
+fn reconciled(
+    before: &[QueuedMessage],
+    queue: &[Message],
+    prompt_ids: &[Option<PromptId>],
+) -> Vec<(Message, Option<PromptId>)> {
     let mut left: Vec<Option<&QueuedMessage>> = before.iter().map(Some).collect();
-    queue
+    let mut take = |matches: &dyn Fn(&QueuedMessage) -> bool| {
+        left.iter_mut()
+            .find(|slot| slot.is_some_and(matches))
+            .and_then(Option::take)
+    };
+    let named = |index: usize| prompt_ids.get(index).copied().flatten();
+    // The ids the client names first, so an unnamed message equal to one
+    // can't take its row.
+    let mut kept: Vec<Option<(Message, Option<PromptId>)>> = queue
         .iter()
-        .map(|message| {
-            let slot = left
-                .iter_mut()
-                .find(|slot| slot.is_some_and(|queued| queued.message == *message))?;
-            slot.take().and_then(|queued| queued.prompt_id)
+        .enumerate()
+        .map(|(index, message)| {
+            let id = named(index)?;
+            take(&|queued| queued.prompt_id == Some(id)).map(|_| (message.clone(), Some(id)))
         })
-        .collect()
+        .collect();
+    for (index, (message, slot)) in queue.iter().zip(&mut kept).enumerate() {
+        if named(index).is_none() {
+            let id = take(&|queued| queued.message == *message).and_then(|queued| queued.prompt_id);
+            *slot = Some((message.clone(), id));
+        }
+    }
+    kept.into_iter().flatten().collect()
 }
 
 /// `ResumeQueue`: lets the queue go, and starts its first message if no
@@ -262,20 +287,23 @@ mod tests {
     use ensemblr_core::message::{Message, PromptId};
     use ensemblr_protocol::QueuedMessage;
 
-    use super::kept_ids;
+    use super::reconciled;
 
     fn queued(text: &str, n: u128) -> QueuedMessage {
         QueuedMessage {
             message: Message::text(text),
-            prompt_id: Some(PromptId::from_uuid(uuid::Uuid::from_u128(n))),
+            prompt_id: Some(id(n)),
             parked: false,
         }
+    }
+
+    fn id(n: u128) -> PromptId {
+        PromptId::from_uuid(uuid::Uuid::from_u128(n))
     }
 
     #[test]
     fn an_edited_queue_keeps_each_messages_prompt_id() {
         let before = [queued("a", 1), queued("same", 2), queued("same", 3)];
-        let id = |n| Some(PromptId::from_uuid(uuid::Uuid::from_u128(n)));
         // Reordered, one gone, one new: equal messages keep theirs in order.
         let after = [
             Message::text("same"),
@@ -283,6 +311,20 @@ mod tests {
             Message::text("a"),
             Message::text("same"),
         ];
-        assert_eq!(kept_ids(&before, &after), [id(2), None, id(1), id(3)]);
+        let kept = reconciled(&before, &after, &[]);
+        let ids: Vec<_> = kept.iter().map(|(_, id)| *id).collect();
+        assert_eq!(ids, [Some(id(2)), None, Some(id(1)), Some(id(3))]);
+    }
+
+    #[test]
+    fn a_stale_edit_does_not_bring_back_a_message_that_already_started() {
+        // Queued [A, B]; A started, so only B is left. The client's list
+        // was made before that: B edited, then A.
+        let before = [queued("B", 2)];
+        let stale = [Message::text("B'"), Message::text("A")];
+
+        let kept = reconciled(&before, &stale, &[Some(id(2)), Some(id(1))]);
+
+        assert_eq!(kept, [(Message::text("B'"), Some(id(2)))]);
     }
 }

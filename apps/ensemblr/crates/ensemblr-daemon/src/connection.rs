@@ -113,8 +113,8 @@ impl Drop for Gone {
 /// once its Noise handshake has passed. Nothing is read from them before
 /// the client's `Hello`.
 pub(crate) async fn serve<R, W>(
-    reader: R,
-    writer: W,
+    mut reader: R,
+    mut writer: W,
     server: Server,
     connection: ConnectionId,
     peer: Peer,
@@ -127,8 +127,11 @@ pub(crate) async fn serve<R, W>(
         stop,
         mut stopping,
     } = server;
-    let (mut reader, mut writer) = (reader, writer);
-    match timeout(HANDSHAKE_TIMEOUT, handshake(&mut reader, &mut writer)).await {
+    let hello_wait = match peer {
+        Peer::Local => HANDSHAKE_TIMEOUT,
+        Peer::Fleet(_) => crate::fleet::HELLO_WAIT,
+    };
+    match timeout(hello_wait, handshake(&mut reader, &mut writer)).await {
         Ok(Ok(client)) => tracing::debug!(%connection, %peer, %client, "client connected"),
         Ok(Err(reason)) => {
             tracing::info!(%connection, %peer, %reason, "turned a client away");
@@ -350,6 +353,26 @@ async fn write<W: AsyncWrite + Unpin>(
             }
             true
         }
+        // Nothing of it went out: drop this one frame, keep the connection.
+        Err(FrameError::BadLength { length }) => {
+            let kind = if update { "update" } else { "response" };
+            tracing::warn!(
+                kind,
+                bytes = length,
+                "a frame is too big to send; dropping it"
+            );
+            match frame {
+                // Its caller still waits for an answer.
+                ServerFrame::Response { id, .. } => {
+                    let failed = ServerFrame::Response {
+                        id: *id,
+                        outcome: Outcome::Err(Failure::Internal),
+                    };
+                    write_message(writer, &failed).await.is_ok()
+                }
+                ServerFrame::Update { .. } => true,
+            }
+        }
         Err(error) => {
             tracing::debug!(%error, "couldn't write to a client; closing its connection");
             false
@@ -488,5 +511,86 @@ fn outcome(answered: Result<Response, Failure>) -> Outcome {
     match answered {
         Ok(response) => Outcome::Ok(response),
         Err(failure) => Outcome::Err(failure),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_protocol::frame::MAX_FRAME;
+    use ensemblr_protocol::{FileChange, FileStatus};
+
+    use super::*;
+    use crate::hub::tests::{detail, workspace_id};
+
+    fn too_big_detail() -> ensemblr_protocol::WorkspaceDetail {
+        let mut big = detail(workspace_id(1), "bach");
+        big.files.push(FileChange {
+            path: "x".repeat(MAX_FRAME as usize + 1),
+            status: FileStatus::Modified,
+            lines: None,
+        });
+        big
+    }
+
+    fn too_big_update() -> ServerFrame {
+        ServerFrame::Update {
+            subscription: RequestId(1),
+            update: Update::Detail {
+                detail: Box::new(too_big_detail()),
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn a_frame_too_big_to_send_is_dropped_and_the_connection_goes_on() {
+        let (mut writer, mut client) = tokio::io::duplex(1 << 16);
+        let (frames, _kept) = mpsc::channel(1);
+        let outbox = Outbox::new(ConnectionId(1), frames);
+        let metrics = Metrics::default();
+        let backlog = outbox.backlog();
+        let sent = Sent {
+            metrics: &metrics,
+            backlog: &backlog,
+        };
+        let small = ServerFrame::Response {
+            id: RequestId(3),
+            outcome: Outcome::Ok(Response::Done),
+        };
+
+        assert!(write(&mut writer, &too_big_update(), &sent).await);
+        assert!(write(&mut writer, &small, &sent).await);
+        let big_answer = ServerFrame::Response {
+            id: RequestId(2),
+            outcome: Outcome::Ok(Response::WorkspaceSubscribed {
+                detail: Box::new(too_big_detail()),
+            }),
+        };
+        assert!(write(&mut writer, &big_answer, &sent).await);
+        assert!(write(&mut writer, &small, &sent).await);
+
+        let first: ServerFrame = read_message(&mut client).await.unwrap().unwrap();
+        let failed: ServerFrame = read_message(&mut client).await.unwrap().unwrap();
+        let last: ServerFrame = read_message(&mut client).await.unwrap().unwrap();
+        assert!(matches!(
+            first,
+            ServerFrame::Response {
+                id: RequestId(3),
+                ..
+            }
+        ));
+        assert!(matches!(
+            failed,
+            ServerFrame::Response {
+                id: RequestId(2),
+                outcome: Outcome::Err(Failure::Internal)
+            }
+        ));
+        assert!(matches!(
+            last,
+            ServerFrame::Response {
+                id: RequestId(3),
+                ..
+            }
+        ));
     }
 }

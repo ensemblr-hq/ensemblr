@@ -147,6 +147,14 @@ pub(crate) async fn open(
     } else {
         None
     };
+    // Held from before the feed is published until the actor runs, so a
+    // message or mode change that arrives while the Harness starts waits for
+    // it instead of starting a second one.
+    let start_lock = if opened.start {
+        Some(shared.sessions.reopening(id).await)
+    } else {
+        None
+    };
     let feed = record_opened(shared, &opened, id, choice, lineage, backend.picks_id())?;
     let Some(settings) = settings else {
         return Ok(feed);
@@ -159,7 +167,7 @@ pub(crate) async fn open(
         prompt: opened.prompt,
         prompt_id: opened.prompt_id,
     };
-    begin(shared, first, &feed).await?;
+    begin(shared, first, &feed, start_lock).await?;
     Ok(feed)
 }
 
@@ -232,7 +240,13 @@ struct First {
 }
 
 /// Starts `first`'s Harness new, its actor, and sends its first message.
-async fn begin(shared: &Arc<Shared>, first: First, feed: &Arc<SessionFeed>) -> Result<(), Failure> {
+/// `start_lock` is let go once the actor runs.
+async fn begin(
+    shared: &Arc<Shared>,
+    first: First,
+    feed: &Arc<SessionFeed>,
+    start_lock: Option<tokio::sync::OwnedMutexGuard<()>>,
+) -> Result<(), Failure> {
     let First {
         workspace,
         id,
@@ -268,6 +282,7 @@ async fn begin(shared: &Arc<Shared>, first: First, feed: &Arc<SessionFeed>) -> R
         can_branch: backend.can_branch(),
     };
     let commands = actor::spawn(shared, &spawn, session, Arc::clone(feed));
+    drop(start_lock);
     if let Some(message) = prompt {
         let how = (SendHow::Auto, prompt_id);
         deliver(shared, (workspace, id), &commands, message, how).await?;

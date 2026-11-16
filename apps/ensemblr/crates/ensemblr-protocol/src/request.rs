@@ -305,6 +305,12 @@ pub enum Request {
         session: SessionId,
         /// The messages, in the order they go.
         queue: Vec<Message>,
+        /// The prompt id each message was queued under, by place: the
+        /// daemon keeps only the messages whose id is still queued, so a
+        /// stale list can't bring back one that already started. A message
+        /// with none is new, or matched by its text.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        prompt_ids: Vec<Option<PromptId>>,
     },
     /// Let a held queue go again → `Done`.
     ResumeQueue {

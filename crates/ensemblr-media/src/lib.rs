@@ -17,6 +17,7 @@ pub mod address;
 pub mod cache;
 pub mod fetch;
 pub mod local;
+pub mod picture;
 pub mod running;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;

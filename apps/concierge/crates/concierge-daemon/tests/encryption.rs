@@ -426,6 +426,56 @@ async fn a_starters_key_the_server_swaps_after_the_invitation_shows_as_changed()
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_invitation_to_an_account_whose_key_the_server_swapped_is_refused() {
+    let three = Three::start().await;
+    let first = three
+        .ada
+        .create_task_with(ApprovalMode::Auto, None, Vec::new())
+        .await
+        .unwrap()
+        .id;
+    say(&three.ada, first, "before Bo came").await;
+    three
+        .ada
+        .invite_collaborator(first, BO.to_owned())
+        .await
+        .unwrap();
+    // The server hands out another key for Bo from now on.
+    let other = ensemblr_crypto::CollaboratorKeyPair::of(&ensemblr_crypto::AccountKey::from_bytes(
+        [0xEE; 32],
+    ))
+    .public()
+    .to_base64();
+    rusqlite::Connection::open(three.server.database())
+        .unwrap()
+        .execute(
+            "UPDATE accounts SET public_key = ?1 WHERE email = ?2",
+            [other.as_str(), BO],
+        )
+        .unwrap();
+    let second = three
+        .ada
+        .create_task_with(ApprovalMode::Auto, None, Vec::new())
+        .await
+        .unwrap()
+        .id;
+    say(&three.ada, second, "for Bo too").await;
+
+    let (kind, message) = refusal(
+        three
+            .ada
+            .invite_collaborator(second, BO.to_owned())
+            .await
+            .unwrap_err(),
+    );
+
+    assert_eq!(kind, FailureKind::InvalidRequest);
+    assert!(message.contains("changed"), "{message}");
+    let subscription = three.ada.subscribe_task(second).await.unwrap();
+    assert_eq!(subscription.state().sharing.collaborators, []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_second_machine_reads_the_account_only_with_its_recovery_key() {
     let server = Server::start(open()).await;
     let (first, second, third) = (daemon(), daemon(), daemon());

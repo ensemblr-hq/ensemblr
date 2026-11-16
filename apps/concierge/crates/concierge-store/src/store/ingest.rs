@@ -328,7 +328,7 @@ impl Batch {
         // taken in.
         if source == Source::Shared
             && let Some((_, decoded)) = &readable
-            && (decoded.task().is_none() || decoded.task() != event.task)
+            && projection::strays(decoded, event.task.map(TaskId::uuid))
         {
             return Ok(());
         }

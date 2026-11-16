@@ -19,6 +19,7 @@ use ensemblr_sync::wire::AccountInfo;
 use super::Actor;
 use crate::account::AccountKeys;
 use crate::registry::internal;
+use crate::sync::pin;
 
 impl Actor {
     /// Every epoch of the Task's key so far, sealed to `found`, the Account
@@ -41,6 +42,25 @@ impl Actor {
                     ),
                 )
             })?;
+        // The key this Machine pinned for the Account, or else this one,
+        // pinned from here on: a server that swaps it mustn't get the keys.
+        let current = public.to_base64();
+        let pinned = pin(&self.shared, found.id, Some(&current)).await;
+        if let Some(pinned) = pinned.filter(|pinned| *pinned != current) {
+            let was = PublicKey::from_base64(&pinned)
+                .map(|key| key.fingerprint())
+                .unwrap_or_default();
+            return Err(Failure::new(
+                FailureKind::InvalidRequest,
+                format!(
+                    "The key the server gives for {} changed since you first saw it, so nothing \
+                     was shared. You saw {was}; it now gives {}. Compare fingerprints with them \
+                     before you invite them.",
+                    found.email,
+                    public.fingerprint()
+                ),
+            ));
+        }
         let epoch = self.epoch().await?;
         let keys = self.task_keys()?;
         (0..=epoch)

@@ -177,7 +177,11 @@ async fn current_key(session: &ServerSession, email: &EmailAddress) -> Option<St
 
 /// The key this Machine pinned for `account`, pinning `current` if it had
 /// none.
-async fn pin(shared: &Shared, account: AccountId, current: Option<&str>) -> Option<String> {
+pub(crate) async fn pin(
+    shared: &Shared,
+    account: AccountId,
+    current: Option<&str>,
+) -> Option<String> {
     let name = super::account_key(PINNED_KEY, account);
     let pinned = shared.store.meta(&name).await.ok().flatten();
     if pinned.is_some() {

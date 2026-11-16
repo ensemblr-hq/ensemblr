@@ -105,6 +105,9 @@ pub struct FakeConfig {
     /// fails as Claude Code does for a conversation it doesn't have
     /// ([`session_not_found`]); without a journal every resume works.
     pub journal: Option<FakeJournal>,
+    /// How long a new session takes to start (`Backend::start`), to hold
+    /// the daemon in its start for a test. `None` in normal use.
+    pub start_delay: Option<Duration>,
 }
 
 impl FakeConfig {
@@ -125,6 +128,7 @@ impl FakeConfig {
             exec_bash: false,
             control_calls: false,
             journal: None,
+            start_delay: None,
         }
     }
 }
@@ -262,10 +266,17 @@ impl Backend for FakeBackend {
         start: SessionStart,
     ) -> impl Future<Output = Result<FakeSession, StartError>> + Send {
         self.note(FakeCall::Start(start));
-        ready(match start {
+        let started = match start {
             SessionStart::New(id) => self.open(settings, self.own(id), false),
             SessionStart::Resume(id) => self.reopen(settings, id),
-        })
+        };
+        let delay = self.config.start_delay;
+        async move {
+            if let Some(delay) = delay {
+                tokio::time::sleep(delay).await;
+            }
+            started
+        }
     }
 
     /// Starts `new` as a copy of `from` when the config `branches`;

@@ -6,13 +6,16 @@
 //!
 //! [`LexMode::Strict`] refuses, each with its own reason, what the
 //! read-only classifier can't vouch for: command and process substitution,
-//! arithmetic expansion, ANSI-C quoting, a value transformation, heredocs,
-//! subshells and groups, a background `&`, an assignment at a command's
-//! head, an unterminated quote and a redirection with no target.
+//! arithmetic expansion (`$((…))`, `$[…]`), ANSI-C quoting, a value
+//! transformation, zsh's parameter flags and `=name` words (see `zsh`),
+//! heredocs, subshells and groups, a background `&`, an assignment at a
+//! command's head, an unterminated quote and a redirection with no target.
 //! [`LexMode::Tolerant`] never fails: it reads what it can for the deny
 //! lists and the heavy classifier, splitting what Strict refuses into more
 //! segments, so `echo $(gh pr merge 1)` and a heredoc's body are read as
 //! commands too (a heredoc may feed a shell).
+
+use super::zsh;
 
 /// How strict the lexer is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -97,8 +100,9 @@ const COMMAND_SUBSTITUTION: Violation = Violation {
     message: "Command substitution (`$(…)` or backticks) runs another command, which can't be \
               read ahead of time.",
 };
-const ARITHMETIC: Violation = Violation {
-    message: "Arithmetic expansion (`$((…))`) can run commands through array subscripts.",
+pub(super) const ARITHMETIC: Violation = Violation {
+    message: "Arithmetic expansion (`$((…))` or `$[…]`) can run commands through array \
+              subscripts.",
 };
 const PROCESS_SUBSTITUTION: Violation = Violation {
     message: "Process substitution (`<(…)` or `>(…)`) runs another command.",
@@ -427,6 +431,11 @@ impl<'a> Lexer<'a> {
             }
             b'`' if self.backticks > 0 => return Ok(false),
             b'`' => self.backtick(word, false)?,
+            b'=' if !word.started && zsh::names_command(self.at(1)) => {
+                self.refuse(zsh::EQUALS_EXPANSION)?;
+                word.plain(byte);
+                self.pos += 1;
+            }
             b'\\' => self.escape(word),
             b'\'' => self.single(word)?,
             b'"' => self.double(word)?,
@@ -542,6 +551,10 @@ impl Lexer<'_> {
                 Ok(())
             }
             Some(b'{') => self.parameter(word, quoted),
+            // Tolerant mode reads what is inside `$[…]` as commands, as it
+            // always did; `$~x`, `$=x` and `$^x` are plain `$` there.
+            Some(b'[') if self.strict() => Err(ARITHMETIC),
+            Some(b'~' | b'=' | b'^') if self.strict() => Err(zsh::PARAMETER_FLAGS),
             _ => {
                 self.variable(word, quoted);
                 Ok(())
@@ -618,12 +631,10 @@ impl Lexer<'_> {
         word.expansion(self.slice(start..self.pos), quoted);
     }
 
-    /// A `${…}` parameter expansion, the cursor on its `$`.
-    fn parameter(&mut self, word: &mut Build, quoted: bool) -> Result<(), Violation> {
-        let start = self.pos;
-        let open = self.pos + 2;
+    /// Where the `}` closing a `${…}` whose body starts at `open` is, if
+    /// the input has it.
+    fn parameter_end(&self, open: usize) -> Option<usize> {
         let mut depth = 1_u32;
-        let mut end = None;
         let mut cursor = open;
         while let Some(&byte) = self.src.get(cursor) {
             match byte {
@@ -632,15 +643,21 @@ impl Lexer<'_> {
                 b'}' => {
                     depth -= 1;
                     if depth == 0 {
-                        end = Some(cursor);
-                        break;
+                        return Some(cursor);
                     }
                 }
                 _ => {}
             }
             cursor += 1;
         }
-        let Some(end) = end else {
+        None
+    }
+
+    /// A `${…}` parameter expansion, the cursor on its `$`.
+    fn parameter(&mut self, word: &mut Build, quoted: bool) -> Result<(), Violation> {
+        let start = self.pos;
+        let open = self.pos + 2;
+        let Some(end) = self.parameter_end(open) else {
             self.refuse(UNTERMINATED)?;
             self.nested(self.slice(open..));
             word.expansion(self.slice(start..), quoted);
@@ -654,6 +671,9 @@ impl Lexer<'_> {
         }
         if runs(b"<(") || runs(b">(") {
             self.refuse(PROCESS_SUBSTITUTION)?;
+        }
+        if let Some(violation) = zsh::parameter_violation(inner) {
+            self.refuse(violation)?;
         }
         if let [.., b'@', operator] = inner
             && operator.is_ascii_alphabetic()

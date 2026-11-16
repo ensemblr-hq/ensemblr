@@ -4,7 +4,7 @@
 
 use ensemblr_core::catalogue::Catalogue;
 use ensemblr_core::followup::{Disposition, SendHow};
-use ensemblr_core::message::Message;
+use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{SessionId, ThinkingLevel, WorkspaceId};
@@ -254,7 +254,9 @@ impl Client {
         .await
     }
 
-    /// Replaces a Session's queue.
+    /// Replaces a Session's queue. `prompt_ids` are the ids the messages
+    /// were queued under, by place: a message whose id the daemon no longer
+    /// has queued (it already started) is dropped.
     ///
     /// # Errors
     ///
@@ -263,8 +265,14 @@ impl Client {
         &self,
         session: SessionId,
         queue: Vec<Message>,
+        prompt_ids: Vec<Option<PromptId>>,
     ) -> Result<(), ClientError> {
-        self.done(Request::EditQueue { session, queue }).await
+        self.done(Request::EditQueue {
+            session,
+            queue,
+            prompt_ids,
+        })
+        .await
     }
 
     /// Lets a held queue go again.

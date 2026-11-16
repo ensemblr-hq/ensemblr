@@ -11,7 +11,8 @@ use ensemblr_media::testing::{Server, redirect, route};
 use ensemblr_protocol::{BlockReason, Media, MediaProblem};
 use url::Url;
 
-use super::{Asked, FETCHER, FETCHING, Fetches, MAX_FETCHES, Reach, allowed, picture, resolve};
+use super::{Asked, FETCHER, Fetches, Reach, allowed, picture, resolve};
+use ensemblr_media::picture::{MAX_FETCHES, available_permits};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n not really";
 
@@ -310,5 +311,5 @@ async fn a_fetch_whose_request_went_away_keeps_its_mark_and_its_permit_until_it_
     assert_eq!(picture(&reach, &url, Asked::Once).await, Ok(Media::Pending));
     // nextest runs each test in a process of its own, so no other fetch
     // holds one.
-    assert_eq!(FETCHING.available_permits(), MAX_FETCHES - 1);
+    assert_eq!(available_permits(), MAX_FETCHES - 1);
 }

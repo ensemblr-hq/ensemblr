@@ -3,21 +3,31 @@
 //! their scrollback in the worktree's `.context/terminals/<id>.log`, a
 //! name built from the id alone and written `0600`, after the redactor.
 
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ensemblr_core::terminal::{TerminalId, TerminalKind};
+use ensemblr_core::terminal::{SCROLLBACK_MB, TerminalId, TerminalKind};
 use ensemblr_core::{Lifecycle, WorkspaceId};
 use ensemblr_protocol::WorkState;
 use ensemblr_terminal::Terminal;
 use rusqlite::params;
 
 use super::start;
+use crate::context_files;
 use crate::shared::Shared;
 use crate::store::StoreError;
+
+/// The most of a saved log a restore reads: the largest scrollback the
+/// setting takes, in bytes of cells.
+fn log_max() -> u64 {
+    u64::from(*SCROLLBACK_MB.end()) * 1_000_000
+}
+
+/// Where the logs live, relative to the worktree.
+const LOG_DIR: &str = ".context/terminals";
 
 /// The rule between a restored terminal's old scrollback and its new
 /// process: dim, and no words (ADR 0115); the app labels the pane.
@@ -33,29 +43,22 @@ pub(super) fn log_path(worktree: &Path, terminal: TerminalId) -> PathBuf {
         name.bytes()
             .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
     );
-    worktree
-        .join(".context")
-        .join("terminals")
-        .join(format!("{name}.log"))
+    worktree.join(LOG_DIR).join(format!("{name}.log"))
 }
 
 /// Saves `terminal`'s scrollback in `worktree`, best effort.
 pub(super) fn save(worktree: &Path, terminal: &Terminal) {
-    let path = log_path(worktree, terminal.id());
-    if let Err(error) = write_private(&path, &terminal.history_ansi()) {
+    if let Err(error) = write_private(worktree, terminal.id(), &terminal.history_ansi()) {
         tracing::warn!(%error, terminal = %terminal.id(), "couldn't save a terminal's scrollback");
     }
 }
 
-/// Writes `bytes` to `path`, readable by the user alone, so a reader sees
-/// the old file or the new one.
-fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if let Some(directory) = path.parent() {
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(directory)?;
-    }
+/// Writes `bytes` to `terminal`'s log in `worktree`, readable by the user
+/// alone, so a reader sees the old file or the new one. A `.context/` an
+/// agent made a link refuses the save.
+fn write_private(worktree: &Path, terminal: TerminalId, bytes: &[u8]) -> io::Result<()> {
+    context_files::dir_inside(worktree, Path::new(LOG_DIR), 0o700)?;
+    let path = log_path(worktree, terminal);
     let temporary = path.with_extension("log.tmp");
     let _stale = fs::remove_file(&temporary);
     let mut file = OpenOptions::new()
@@ -188,14 +191,37 @@ pub(super) async fn restore(shared: &Arc<Shared>) {
             drop_row(shared, kept.id);
             continue;
         };
-        let history = fs::read(log_path(&worktree, kept.id)).ok().map(|mut log| {
-            log.extend_from_slice(&rule());
-            log
-        });
+        let history = read_log(worktree, kept.id).await;
         let restored = start::restore(shared, kept.workspace, kept.id, kind, history).await;
         if let Err(failure) = restored {
             tracing::warn!(%failure, terminal = %kept.id, "couldn't bring a terminal back");
             drop_row(shared, kept.id);
+        }
+    }
+}
+
+/// `terminal`'s saved scrollback with the rule after it, read off the
+/// runtime's threads. A log that is a link, not a plain file or not there
+/// reads as none; one over [`log_max`] is cut.
+async fn read_log(worktree: PathBuf, terminal: TerminalId) -> Option<Vec<u8>> {
+    let read = tokio::task::spawn_blocking(move || {
+        context_files::dir_inside(&worktree, Path::new(LOG_DIR), 0o700)?;
+        context_files::read_capped(&log_path(&worktree, terminal), log_max())
+    })
+    .await;
+    match read {
+        Ok(Ok(mut log)) => {
+            log.extend_from_slice(&rule());
+            Some(log)
+        }
+        Ok(Err(error)) if error.kind() == io::ErrorKind::NotFound => None,
+        Ok(Err(error)) => {
+            tracing::warn!(%error, %terminal, "couldn't read a terminal's saved scrollback");
+            None
+        }
+        Err(error) => {
+            tracing::warn!(%error, %terminal, "the scrollback read's task failed");
+            None
         }
     }
 }
@@ -210,4 +236,55 @@ fn live_worktree(shared: &Shared, workspace: WorkspaceId) -> Option<PathBuf> {
             entry.workspace.lifecycle == Lifecycle::Live && entry.work != WorkState::Missing
         })
         .map(|entry| entry.place.path.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use ensemblr_core::terminal::TerminalId;
+
+    use super::{LOG_DIR, log_path, read_log, write_private};
+
+    #[tokio::test]
+    async fn a_log_that_links_outside_the_worktree_is_not_read() {
+        let worktree = tempfile::tempdir().unwrap();
+        let secret = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(secret.path(), "secret").unwrap();
+        let terminal = TerminalId::from_uuid(uuid::Uuid::now_v7());
+        std::fs::create_dir_all(worktree.path().join(LOG_DIR)).unwrap();
+        symlink(secret.path(), log_path(worktree.path(), terminal)).unwrap();
+
+        assert_eq!(read_log(worktree.path().to_owned(), terminal).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_saved_log_reads_back_with_the_rule_after_it() {
+        let worktree = tempfile::tempdir().unwrap();
+        let terminal = TerminalId::from_uuid(uuid::Uuid::now_v7());
+        write_private(worktree.path(), terminal, b"scrollback").unwrap();
+
+        let log = read_log(worktree.path().to_owned(), terminal)
+            .await
+            .unwrap();
+
+        assert!(log.starts_with(b"scrollback\x1b[2m"));
+    }
+
+    #[test]
+    fn a_dot_context_that_links_outside_refuses_the_save() {
+        let worktree = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        symlink(outside.path(), worktree.path().join(".context")).unwrap();
+
+        assert!(
+            write_private(
+                worktree.path(),
+                TerminalId::from_uuid(uuid::Uuid::now_v7()),
+                b"x"
+            )
+            .is_err()
+        );
+        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+    }
 }
