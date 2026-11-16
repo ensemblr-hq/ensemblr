@@ -18,24 +18,24 @@ fn a_typed_message_is_a_paragraph_as_it_was_typed() {
     assert_eq!(verbatim("`````"), "\\`\\`\\`\\`\\`");
 }
 
+/// A prompt is the same face whatever its shape: how many lines it has, how
+/// they end, whether one is indented or fenced never turns it into a code
+/// block, so a prompt never flips between the reading face and the code face.
 #[test]
-fn a_pasted_log_is_a_code_block_and_the_words_around_it_stay_paragraphs() {
-    let log = "thread 'main' panicked at src/ui.rs:12:5:\n  index out of bounds\nnote: run with `RUST_BACKTRACE=1`";
+fn a_message_is_never_a_code_block_whatever_its_lines_look_like() {
+    for text in [
+        "fix the dock\nthe band too\nand the rail",
+        "Look at this\n  the indented line\nthen that",
+        "thread 'main' panicked at src/ui.rs:12:5:\n  index out of bounds\nnote: run with `RUST_BACKTRACE=1`",
+        "at a (x.js:1)\nat b (y.js:2)\nat c (z.js:3)",
+        "Run `ls`, then:\n```\nmake\n```",
+    ] {
+        assert!(!verbatim(text).contains("```"), "{text:?}");
+    }
+    // The words stay as typed: breaks, indents and every mark.
     assert_eq!(
-        verbatim(&format!("Why does this fail?\n\n{log}\n\nThanks.")),
-        format!("Why does this fail\\?\n\n```\n{log}\n```\n\nThanks\\.")
-    );
-    // A list and short prose stay typed.
-    assert!(!super::pasted("- one\n- two\n- three"));
-    assert!(!super::pasted("Fix the dock.\nThen run the tests.\nThanks"));
-    assert!(super::pasted("at a (x.js:1)\nat b (y.js:2)\nat c (z.js:3)"));
-}
-
-#[test]
-fn the_fence_outlasts_every_run_of_backticks_in_the_message() {
-    assert_eq!(
-        verbatim("Run `ls`, then:\n```\nmake\n```"),
-        "````\nRun `ls`, then:\n```\nmake\n```\n````"
+        verbatim("Why?\n\nlog a\n  log b\nlog c"),
+        "Why\\?\\\n\\\nlog a\\\n&#32;&#32;log b\\\nlog c"
     );
 }
 

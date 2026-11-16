@@ -83,10 +83,10 @@ const fn part_name(part: TextPart) -> &'static str {
     }
 }
 
-/// How a prompt is drawn (`markdown::verbatim`): what the user typed as
-/// paragraphs, which take the bubble's ink from the view's text colour,
-/// and what they pasted, a log or a stack trace, as a code block in the
-/// code face, its breaks and indents kept, on the bubble's own fill.
+/// How a prompt is drawn (`markdown::verbatim`): all of it as paragraphs,
+/// which take the bubble's ink from the view's text colour. A code block
+/// here (none comes from a prompt) takes the code face on the bubble's own
+/// fill.
 #[must_use]
 pub fn verbatim_style(cx: &App) -> TextViewStyle {
     let block = StyleRefinement::default()

@@ -29,15 +29,12 @@ fn a_token_show_more_hides_is_not_inline() {
 }
 
 #[test]
-fn a_token_in_a_pasted_block_stays_its_text() {
+fn a_token_on_a_line_of_a_multi_line_prompt_is_a_chip_like_any_other() {
+    // No shape of words turns a prompt into a code block, so none keeps a
+    // token's chip from showing.
     let text = "at foo\n  in bar.rs\n  in baz";
     let marked = markdown(text, text, &one(12..18));
-    assert_eq!(marked.inline, Vec::<usize>::new());
-    assert!(
-        marked.markdown.contains("  in bar.rs"),
-        "{}",
-        marked.markdown
-    );
+    assert_eq!(marked.inline, vec![0]);
     assert!(!marked.markdown.contains(OPEN));
 }
 
