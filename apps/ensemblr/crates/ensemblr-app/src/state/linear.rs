@@ -2,6 +2,7 @@
 //! OAuth, disconnect and one-request optimistic edits.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use ensemblr_client::integrations::{
     IntegrationsEvent, IntegrationsInfo, IntegrationsNotice, IssuePatch, LinearAccountInfo,
@@ -20,6 +21,9 @@ use crate::model::linear::{
 };
 use crate::strings::failures;
 use crate::strings::integrations;
+
+/// How long typing pauses before Linear is asked.
+const SEARCH_DELAY: Duration = Duration::from_millis(250);
 
 fn apply_optimistic_edit(linear: &mut LinearModel, account: LinearAccountId, patch: &IssuePatch) {
     let assignee = match patch.assignee.as_ref() {
@@ -227,19 +231,35 @@ impl AppState {
         }));
     }
 
-    /// Loads the Linear view's cached window.
+    /// Loads the Linear view's cached window, synced where it is stale.
     pub(crate) fn refresh_linear(&mut self, cx: &mut Context<'_, Self>) {
+        self.read_linear(false, cx);
+    }
+
+    /// Reloads the window from Linear, as the Refresh button asks.
+    pub(crate) fn reload_linear(&mut self, cx: &mut Context<'_, Self>) {
+        self.read_linear(true, cx);
+    }
+
+    fn read_linear(&mut self, force: bool, cx: &mut Context<'_, Self>) {
         let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
             return;
         };
         self.linear.loading = true;
+        self.linear.refreshing = true;
         self.linear.failure = None;
         self.linear.list_request = self.linear.list_request.wrapping_add(1);
         let request = self.linear.list_request;
         let filter = self.linear.filter.clone();
         let asked = io.run({
             let client = client.clone();
-            async move { client.linear_issues(filter).await }
+            async move {
+                if force {
+                    client.linear_issues_synced(filter).await
+                } else {
+                    client.linear_issues(filter).await
+                }
+            }
         });
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
@@ -252,6 +272,7 @@ impl AppState {
                     Ok(list) => app.linear.set_list(list.issues, list.narrowed),
                     Err(error) => {
                         app.linear.loading = false;
+                        app.linear.refreshing = false;
                         app.linear.failure = Some(failures::of(&error).clone());
                     }
                 }
@@ -259,7 +280,83 @@ impl AppState {
             });
         })
         .detach();
+        // The team filter lists every team of every organization.
+        let accounts: Vec<_> = self
+            .linear
+            .info
+            .iter()
+            .flat_map(|info| info.linear.iter().map(|account| account.id))
+            .collect();
+        for account in accounts {
+            self.load_linear_metadata(account, cx);
+        }
+        // What was searched for follows the filters it is narrowed by.
+        if !self.linear.search.is_empty() {
+            self.search_linear(Duration::ZERO, cx);
+        }
         cx.notify();
+    }
+
+    /// The Find shortcut: the Linear view's search box takes the keyboard.
+    pub(crate) fn find_linear_issues(&mut self, cx: &mut Context<'_, Self>) {
+        if self.view() == View::Linear {
+            self.linear.find = self.linear.find.wrapping_add(1);
+            cx.notify();
+        }
+    }
+
+    /// Takes what the search box holds: the loaded rows match it at once,
+    /// and Linear is asked once the typing pauses.
+    pub(crate) fn set_linear_search(&mut self, text: &str, cx: &mut Context<'_, Self>) {
+        self.linear.set_search(text);
+        self.search_linear(SEARCH_DELAY, cx);
+        cx.notify();
+    }
+
+    /// Asks Linear's search for the box's words after `delay`, unless
+    /// another keystroke or filter came first.
+    fn search_linear(&mut self, delay: Duration, cx: &mut Context<'_, Self>) {
+        self.linear.search_request = self.linear.search_request.wrapping_add(1);
+        let request = self.linear.search_request;
+        let query = self.linear.search.clone();
+        let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
+            return;
+        };
+        if query.is_empty() {
+            return;
+        }
+        self.linear.searching = true;
+        let (client, io) = (client.clone(), io.clone());
+        let (account, team) = (self.linear.filter.account, self.linear.filter.team.clone());
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            let current = this
+                .update(cx, |app, _| app.linear.search_request == request)
+                .unwrap_or(false);
+            if !current {
+                return;
+            }
+            let asked = io.run({
+                let query = query.clone();
+                async move { client.linear_search(&query, account, team, false).await }
+            });
+            let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
+            let _gone = this.update(cx, |app, cx| {
+                if app.linear.search_request != request {
+                    return;
+                }
+                match answer {
+                    Ok(list) => app.linear.set_found(&query, list.issues),
+                    Err(error) => {
+                        // The loaded rows still match; only Linear's reach is lost.
+                        tracing::warn!(%error, "Linear's search could not be read");
+                        app.linear.searching = false;
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Opens `identifier` in the detail pane.
@@ -301,7 +398,7 @@ impl AppState {
                         });
                         app.linear.detail = Some(detail.clone());
                         app.load_linear_assets(&detail, request, cx);
-                        app.load_linear_metadata(&detail, cx);
+                        app.load_linear_metadata_of(&detail, cx);
                     }
                     Err(error) => {
                         // The list highlights the issue the pane still shows.
@@ -372,15 +469,20 @@ impl AppState {
         }
     }
 
-    fn load_linear_metadata(&mut self, detail: &LinearIssueDetail, cx: &mut Context<'_, Self>) {
-        let (Some(client), Some(io), Some(account)) = (
-            &self.environments.own.client,
-            &self.io,
-            detail.issue.account,
-        ) else {
+    /// Reads the open issue's account's editor choices, once.
+    fn load_linear_metadata_of(&mut self, detail: &LinearIssueDetail, cx: &mut Context<'_, Self>) {
+        if let Some(account) = detail.issue.account {
+            self.load_linear_metadata(account, cx);
+        }
+    }
+
+    /// Reads `account`'s teams, users and the rest, once: the editor and
+    /// the team filter both use them.
+    fn load_linear_metadata(&mut self, account: LinearAccountId, cx: &mut Context<'_, Self>) {
+        let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
             return;
         };
-        if self.linear.metadata.contains_key(&account) {
+        if !self.linear.metadata_asked.insert(account) {
             return;
         }
         let asked = io.run({
@@ -391,11 +493,11 @@ impl AppState {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
             let _gone = this.update(cx, |app, cx| {
                 match answer {
-                    Ok(metadata) => {
-                        app.linear.metadata.insert(account, metadata);
-                    }
+                    Ok(metadata) => app.linear.set_metadata(account, metadata),
                     Err(error) => {
                         tracing::warn!(%error, "Linear's editor choices could not be read");
+                        // The next read of the list asks again.
+                        app.linear.metadata_asked.remove(&account);
                     }
                 }
                 cx.notify();
@@ -507,7 +609,7 @@ impl AppState {
                 self.linear.detail = Some(detail.clone());
                 let request = self.linear.detail_request;
                 self.load_linear_assets(&detail, request, cx);
-                self.load_linear_metadata(&detail, cx);
+                self.load_linear_metadata_of(&detail, cx);
             }
             Err(error) => {
                 self.linear.detail = Some(previous);

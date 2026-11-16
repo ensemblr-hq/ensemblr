@@ -5,7 +5,7 @@
 use gpui::{App, Div, Entity, Window};
 
 use super::{
-    AddInfisicalAccount, ConnectLinear, CreateWorkspaceFromIssue, DismissIssue,
+    AddInfisicalAccount, ConnectLinear, CreateWorkspaceFromIssue, DismissIssue, FindIssues,
     IntegrationsCommand, NewWorkspaceFromIssue, OpenIssue, OpenLinkedIssue, RefreshIssues,
     ShowLinear, ShowRepoSecrets,
 };
@@ -24,6 +24,10 @@ pub(crate) fn attach(root: Div, ctx: &Ctx, app: &Entity<AppState>) -> Div {
     let root = on(root, id(IntegrationsCommand::ShowLinear), ctx, {
         let run = run(IntegrationsCommand::ShowLinear);
         move |_: &ShowLinear, window, cx| run(window, cx)
+    });
+    let root = on(root, id(IntegrationsCommand::FindIssues), ctx, {
+        let run = run(IntegrationsCommand::FindIssues);
+        move |_: &FindIssues, window, cx| run(window, cx)
     });
     let root = on(root, id(IntegrationsCommand::ConnectLinear), ctx, {
         let run = run(IntegrationsCommand::ConnectLinear);

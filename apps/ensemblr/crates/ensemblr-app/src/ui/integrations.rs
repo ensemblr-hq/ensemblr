@@ -27,7 +27,9 @@ pub(crate) fn run(
     use IntegrationsCommand as C;
     match id {
         C::AddInfisicalAccount | C::ShowRepoSecrets => secrets::run(id, app, window, cx),
-        C::ShowLinear | C::ConnectLinear | C::OpenLinkedIssue => linear::run(id, app, window, cx),
+        C::ShowLinear | C::FindIssues | C::ConnectLinear | C::OpenLinkedIssue => {
+            linear::run(id, app, window, cx);
+        }
         C::RefreshIssues
         | C::NewWorkspaceFromIssue
         | C::OpenIssue
