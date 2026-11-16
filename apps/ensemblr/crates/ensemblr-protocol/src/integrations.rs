@@ -132,6 +132,10 @@ pub enum IntegrationsRequest {
     LinearIssues {
         /// Which.
         filter: LinearFilter,
+        /// Syncs from Linear though the cache is fresh, as the view's
+        /// Refresh does.
+        #[serde(default)]
+        force: bool,
     },
     /// Search Linear, coalesced in the daemon; its hits join the cache →
     /// `Integrations(LinearIssues)` (B).

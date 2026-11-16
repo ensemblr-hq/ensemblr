@@ -1,23 +1,21 @@
-//! Settings names the Environment it edits (phase 19 §7.1): "Settings ·
-//! Studio Mac" with a switcher over the Environments, and "Copy settings
-//! to…" beside it. A user with only this computer sees none of it.
+//! Settings names the Environment it edits (phase 19 §7.1): beside a pane's
+//! title, a picker named for that Environment's Machine, and Copy settings
+//! to… beside it. A user with only this computer sees neither.
 
 use std::rc::Rc;
 
 use ensemblr_core::EnvironmentId;
 use ensemblr_ui::menu::Menu;
-use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{MENU_WIDTH, choice, choice_extra};
 use ensemblr_ui::tooltip::Tipped as _;
-use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     Action as _, Anchor, AnyElement, App, Entity, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Styled as _, Window, div, px,
+    ParentElement as _, Styled as _, div, px,
 };
-use gpui_component::button::Button;
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::menu::DropdownMenu as _;
-use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
+use gpui_component::{Icon, IconName, h_flex};
 
 use crate::command::environments::CopySettings;
 use crate::state::app::AppState;
@@ -38,6 +36,14 @@ pub(crate) struct StartEditing(pub(crate) EnvironmentId);
 #[cfg(any(test, feature = "ui-snapshots"))]
 impl gpui::Global for StartEditing {}
 
+/// Another Environment's config, for scenes and tests: a config Settings
+/// makes for another Environment starts with it.
+#[cfg(any(test, feature = "ui-snapshots"))]
+pub(crate) struct ElsewhereFixture(pub(crate) ensemblr_client::settings::ConfigSnapshot);
+
+#[cfg(any(test, feature = "ui-snapshots"))]
+impl gpui::Global for ElsewhereFixture {}
+
 /// Picks an Environment to edit: `None` is this computer.
 pub(super) type Pick = Rc<dyn Fn(Option<EnvironmentId>, &mut App)>;
 
@@ -52,8 +58,9 @@ pub(crate) fn editing(choices: &[Choice], env: Option<EnvironmentId>) -> Option<
     .or_else(|| choices.iter().find(|choice| choice.own))
 }
 
-/// The bar over the panes, or nothing while there is one Environment.
-pub(super) fn bar(
+/// The picker and Copy settings to…, for the right of a pane's title, or
+/// nothing while there is one Environment.
+pub(super) fn switcher(
     app: &Entity<AppState>,
     env: Option<EnvironmentId>,
     pick: &Pick,
@@ -64,16 +71,18 @@ pub(super) fn bar(
         return None;
     }
     let shown = editing(&choices, env)?.clone();
-    let switcher = {
+    let picker = {
         let pick = Rc::clone(pick);
         let choices = choices.clone();
-        let current = shown.clone();
+        let current = shown.id;
+        // The composer's Environment picker's look: the same object, picked
+        // the same way.
         Button::new("settings-environment")
             .debug_selector(|| "settings-environment".to_owned())
-            .outline()
-            .dense()
-            .label(words::SWITCH)
-            .icon(IconName::ChevronsUpDown)
+            .ghost()
+            .icon(Icon::default().path("icons/server.svg"))
+            .label(shown.name.clone())
+            .dropdown_caret(true)
             .tip(words::SWITCH_TIP)
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
                 choices
@@ -89,7 +98,7 @@ pub(super) fn bar(
                             MENU_WIDTH,
                             entry.name.clone(),
                             detail,
-                            entry.id == current.id,
+                            entry.id == current,
                             !entry.ready,
                         )
                         .on_click(move |_, _, cx| pick(if own { None } else { Some(id) }, cx));
@@ -100,76 +109,23 @@ pub(super) fn bar(
     };
     let copy = Button::new("settings-copy")
         .debug_selector(|| "settings-copy".to_owned())
-        .outline()
-        .dense()
-        .label(crate::strings::copy::SETTINGS_TITLE)
+        .ghost()
+        .icon(IconName::Copy)
+        .tip(words::COPY_TIP)
         .on_click(|_, window, cx| window.dispatch_action(CopySettings.boxed_clone(), cx));
     Some(
         h_flex()
-            .debug_selector(|| "environment-settings-header".to_owned())
-            .w_full()
+            .debug_selector(|| "environment-settings-switcher".to_owned())
+            .flex_none()
             .items_center()
-            .justify_between()
-            .gap_3()
-            .px_4()
+            .gap_1()
             .child(
                 div()
-                    .text_section()
-                    .text_color(cx.theme().muted_foreground)
-                    .truncate()
-                    .child(words::header(&shown.name)),
+                    .relative()
+                    .probe("settings-environment-switcher")
+                    .child(picker),
             )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .relative()
-                            .probe("settings-environment-switcher")
-                            .child(switcher),
-                    )
-                    .child(copy),
-            )
+            .child(copy)
             .into_any_element(),
     )
-}
-
-/// What shows in place of the panes while Settings names an Environment
-/// other than this one: its own settings live in Ensemblr there, and this
-/// computer's can be copied over.
-pub(super) fn elsewhere(
-    machine: &str,
-    back: impl Fn(&mut Window, &mut App) + 'static,
-    cx: &App,
-) -> AnyElement {
-    v_flex()
-        .debug_selector(|| "environment-settings-elsewhere".to_owned())
-        .gap_3()
-        .p_4()
-        .rounded_lg()
-        .border_1()
-        .border_color(cx.theme().border)
-        .child(
-            h_flex()
-                .gap_2()
-                .items_center()
-                .child(Icon::new(IconName::Globe).text_color(cx.theme().muted_foreground))
-                .child(div().text_section().child(words::elsewhere_title(machine))),
-        )
-        .child(
-            div()
-                .text_reading()
-                .text_color(cx.theme().muted_foreground)
-                .child(words::ELSEWHERE_BODY),
-        )
-        .child(
-            div().child(
-                Button::new("settings-back-to-own")
-                    .outline()
-                    .dense()
-                    .label(words::BACK_TO_OWN)
-                    .on_click(move |_, window, cx| back(window, cx)),
-            ),
-        )
-        .into_any_element()
 }

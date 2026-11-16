@@ -217,24 +217,24 @@ pub(crate) const MISMATCH_RETRY: &str = "Check again";
 
 // Settings' header.
 
-/// "Settings · Studio Mac".
-pub(crate) fn header(machine: &str) -> String {
-    format!("Settings · {machine}")
-}
-/// The switcher's label.
-pub(crate) const SWITCH: &str = "Switch";
-/// The switcher's tooltip.
-pub(crate) const SWITCH_TIP: &str = "Edit another Environment's settings";
+/// The switcher's tooltip; its label is the Environment's name.
+pub(crate) const SWITCH_TIP: &str = "Choose the computer whose settings these are";
 /// A greyed switcher entry's tip.
 pub(crate) const SWITCH_OFFLINE: &str = "Not connected";
-/// What shows in place of the panes for another Environment.
-pub(crate) fn elsewhere_title(machine: &str) -> String {
-    format!("{machine}'s settings")
+/// The Copy button's tooltip, beside the switcher.
+pub(crate) const COPY_TIP: &str = "Copy these settings to another computer";
+/// In place of a pane while another Environment's settings are on their way.
+pub(crate) fn reading(machine: &str) -> String {
+    format!("Reading {machine}'s settings…")
 }
-/// Its body.
-pub(crate) const ELSEWHERE_BODY: &str = "A computer's own settings are edited in Ensemblr on that computer. To make it work like this one, copy this computer's settings to it.";
-/// Its action: back to the own Environment.
-pub(crate) const BACK_TO_OWN: &str = "Edit this computer's settings";
+/// In place of a pane while that Environment can't be reached.
+pub(crate) fn unreachable(machine: &str) -> String {
+    format!("{machine} can't be reached. Its settings show here once it connects.")
+}
+/// The tooltip of a control that picks a file or folder on this computer,
+/// off while Settings edits another.
+pub(crate) const PICK_ELSEWHERE: &str =
+    "Type the path on that computer: this picker only browses this one.";
 
 // The sidebar's Environments section (B7 reads these).
 

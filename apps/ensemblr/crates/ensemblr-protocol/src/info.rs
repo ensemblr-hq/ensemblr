@@ -234,6 +234,13 @@ pub struct WorkspaceSummary {
     /// otherwise, or from a daemon older than the field (ADR 0194).
     #[serde(default)]
     pub moved_to: Option<MovedTo>,
+    /// Whether another Machine of the Fleet asked this Environment for it,
+    /// as the daemon saw the request come in over the Fleet's connection;
+    /// `false` for anything asked on its own socket (the app, the CLI, an
+    /// agent), and from a daemon older than the field. A client uses it to
+    /// leave its user where they are when it didn't ask.
+    #[serde(default)]
+    pub asked_from_another_machine: bool,
 }
 
 /// How a file differs from the merge base.

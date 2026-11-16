@@ -604,9 +604,72 @@ fn worked_for_leaves_out_the_time_spent_waiting_for_the_user() {
     assert_eq!(super::turns::waited(&[(0, &open)]), 0);
 }
 
+fn tokened(text: &str) -> Message {
+    let start = u32::try_from(text.find("notes.md").unwrap_or_default()).unwrap_or_default();
+    Message {
+        text: text.to_owned(),
+        tokens: vec![ensemblr_core::message::Token {
+            range: start..start + 8,
+            attachment: ensemblr_core::attachment::Attachment {
+                kind: ensemblr_core::attachment::AttachmentKind::File,
+                name: "notes.md".to_owned(),
+                path: "notes.md".into(),
+                bytes: 0,
+                preview: None,
+            },
+        }],
+        tray: Vec::new(),
+    }
+}
+
+/// Whether a prompt's chips sit in its words or under them used to depend on
+/// its shape (a token in a line of prose drew in place, one in a pasted block
+/// fell under it): every prompt's chips sit in one row under its words.
+#[test]
+fn a_prompts_chips_always_sit_under_its_words_whatever_its_shape() {
+    for text in [
+        "see notes.md please",
+        "a\nsee notes.md\nb",
+        "a\n  notes.md\nc\nd",
+    ] {
+        let message = tokened(text);
+        let sent = Row::Pending {
+            id: 1,
+            message: message.clone(),
+            state: crate::model::chat::echo::EchoState::Sending,
+        };
+        let recorded = row(
+            entry(
+                1,
+                1,
+                EntryKind::UserPrompt {
+                    text: message.text.clone(),
+                    steered: false,
+                    tokens: message.tokens.clone(),
+                    tray: Vec::new(),
+                    linked: Vec::new(),
+                    checkpoint: None,
+                    prompt_id: None,
+                },
+            ),
+            Vec::new(),
+        );
+        for built in [
+            lines_of(&[sent], None, &idle_detail(), &[]),
+            lines_of(&[recorded], None, &idle_detail(), &[]),
+        ] {
+            let Entry::Prompt(prompt) = &built.lines[0].entry else {
+                unreachable!();
+            };
+            assert_eq!(prompt.attachments.len(), 1, "{text:?}");
+            assert!(prompt.inline.is_empty(), "{text:?}");
+        }
+    }
+}
+
 #[test]
 fn a_session_chip_on_a_sent_prompt_says_its_name_not_its_id() {
-    let chip = super::prompt_file(&ensemblr_core::attachment::Attachment {
+    let chip = super::entries::attachment(&ensemblr_core::attachment::Attachment {
         kind: ensemblr_core::attachment::AttachmentKind::Session,
         name: "Review the diff".to_owned(),
         path: "01940000-0000-7000-8000-000000000002".into(),

@@ -266,7 +266,19 @@ fn summary() -> WorkspaceSummary {
         pr: Some(PrPill::Checking),
         pr_number: Some(93),
         moved_to: None,
+        asked_from_another_machine: false,
     }
+}
+
+#[test]
+fn a_summary_from_a_daemon_older_than_the_asker_mark_reads_as_asked_here() {
+    let mut value = serde_json::to_value(summary()).unwrap();
+    value
+        .as_object_mut()
+        .unwrap()
+        .remove("asked_from_another_machine");
+    let read: WorkspaceSummary = serde_json::from_value(value).unwrap();
+    assert!(!read.asked_from_another_machine);
 }
 
 fn detail() -> WorkspaceDetail {

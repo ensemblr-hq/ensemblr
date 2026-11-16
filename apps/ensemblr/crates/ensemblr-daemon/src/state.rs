@@ -6,7 +6,7 @@
 //! sections; nothing awaits while holding it. Long operations take the
 //! Workspace's lock, and git writes to one repository the Project's.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -39,6 +39,10 @@ pub(crate) struct State {
     setups: Mutex<HashMap<WorkspaceId, Running>>,
     /// The Workspaces held for a Move, by Workspace (ADR 0194).
     holds: Mutex<HashMap<WorkspaceId, Held>>,
+    /// The Workspaces another Machine of the Fleet asked for, noted as the
+    /// request came in, so every summary of them says so. Kept for the
+    /// run: it is only read to tell a client of a new Workspace.
+    asked_afar: Mutex<HashSet<WorkspaceId>>,
     /// Tasks to stop with the daemon.
     tasks: Mutex<Vec<AbortHandle>>,
 }
@@ -193,6 +197,7 @@ impl State {
             gh_login: OnceCell::new(),
             setups: Mutex::default(),
             holds: Mutex::default(),
+            asked_afar: Mutex::default(),
             tasks: Mutex::default(),
         })
     }
@@ -241,6 +246,16 @@ impl State {
     /// The Workspaces held for a Move.
     pub(crate) fn holds(&self) -> MutexGuard<'_, HashMap<WorkspaceId, Held>> {
         lock(&self.holds)
+    }
+
+    /// Notes that another Machine of the Fleet asked for `workspace`.
+    pub(crate) fn asked_from_another_machine(&self, workspace: WorkspaceId) {
+        lock(&self.asked_afar).insert(workspace);
+    }
+
+    /// Whether another Machine of the Fleet asked for `workspace`.
+    pub(crate) fn was_asked_from_another_machine(&self, workspace: WorkspaceId) -> bool {
+        lock(&self.asked_afar).contains(&workspace)
     }
 
     /// Refuses a request that would change `workspace` or start work in it

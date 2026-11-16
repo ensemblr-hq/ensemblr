@@ -37,6 +37,8 @@ pub(crate) struct SecretsAccounts {
     pub(crate) keyring: Option<KeyringState>,
     pub(crate) accounts: Vec<InfisicalAccountInfo>,
     pub(crate) busy: bool,
+    /// The identity whose Check again is under way: its icon turns.
+    pub(crate) checking: Option<InfisicalAccountId>,
     pub(crate) failure: Option<SharedString>,
 }
 
@@ -47,6 +49,7 @@ impl SecretsAccounts {
             keyring: None,
             accounts: Vec::new(),
             busy: false,
+            checking: None,
             failure: None,
         };
         #[cfg(any(test, feature = "ui-snapshots"))]
@@ -76,6 +79,7 @@ impl SecretsAccounts {
     }
 
     pub(crate) fn check(&mut self, account: InfisicalAccountId, cx: &mut Context<'_, Self>) {
+        self.checking = Some(account);
         self.run(
             move |client| async move { client.check_infisical_account(account).await },
             cx,
@@ -153,6 +157,7 @@ impl SecretsAccounts {
         let asked = ask(&self.app, work, cx, move |answer, cx| {
             let _gone = state.update(cx, |state, cx| {
                 state.busy = false;
+                state.checking = None;
                 match answer {
                     Ok(info) => state.receive(info),
                     Err(error) => state.failure = Some(said(&error)),
@@ -162,6 +167,7 @@ impl SecretsAccounts {
         });
         if !asked {
             self.busy = false;
+            self.checking = None;
         }
         cx.notify();
     }

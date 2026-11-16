@@ -2,7 +2,7 @@
 //! selection, detail and optimistic editor. I/O stays in `state::linear`.
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use ensemblr_client::integrations::{
@@ -50,6 +50,20 @@ pub(crate) struct LinearSaved {
     pub(crate) assignee: AssigneeFilter,
     /// The state filter: one state's name, or every state.
     pub(crate) state: Option<String>,
+}
+
+/// A team this surface can filter by, and the organization it is in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct KnownTeam {
+    pub(crate) account: Option<LinearAccountId>,
+    pub(crate) key: String,
+}
+
+/// What Linear's search found for `query`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Found {
+    pub(crate) query: String,
+    pub(crate) issues: Vec<TrackerIssue>,
 }
 
 /// The issue the user asked to read: highlighted in the list at once,
@@ -105,6 +119,10 @@ impl LinkedIssue {
 
 /// The Linear view's app-owned state.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one independent request in flight or mode of the surface"
+)]
 pub(crate) struct LinearModel {
     /// Accounts and keyring state, as the integrations feed last said.
     pub(crate) info: Option<IntegrationsInfo>,
@@ -134,6 +152,24 @@ pub(crate) struct LinearModel {
     pub(crate) assets: BTreeMap<String, PathBuf>,
     /// Editor choices by account.
     pub(crate) metadata: BTreeMap<LinearAccountId, LinearMetadata>,
+    /// Accounts whose metadata was asked for, answered or not: it is asked
+    /// for once, so the team filter lists every team.
+    pub(crate) metadata_asked: BTreeSet<LinearAccountId>,
+    /// Every team seen in a list answer or an account's metadata. The rows
+    /// alone can't say: a team's pick is answered with that team's rows.
+    pub(crate) known_teams: BTreeMap<LinearTeamId, KnownTeam>,
+    /// The list is being read again, which the Refresh button turns for.
+    pub(crate) refreshing: bool,
+    /// One more each time the Find shortcut asks for the search box.
+    pub(crate) find: u64,
+    /// What the search box holds, trimmed.
+    pub(crate) search: String,
+    /// What Linear's search found for the latest query it answered.
+    pub(crate) found: Option<Found>,
+    /// Linear's search for `search` is on its way.
+    pub(crate) searching: bool,
+    /// Latest search request; older answers are ignored.
+    pub(crate) search_request: u64,
     /// A list or detail request is running.
     pub(crate) loading: bool,
     /// Latest list request; older answers are ignored.
@@ -207,10 +243,53 @@ impl LinearModel {
         narrowed: Vec<AccountFailure>,
     ) {
         issues.sort_by(order);
+        for team in issues.iter().filter_map(|issue| {
+            issue
+                .team
+                .as_ref()
+                .map(|team| (issue.account, team.id.clone(), team.key.clone()))
+        }) {
+            let (account, id, key) = team;
+            self.known_teams.insert(id, KnownTeam { account, key });
+        }
         self.issues = issues;
         self.narrowed = narrowed;
         self.loading = false;
+        self.refreshing = false;
         self.failure = None;
+    }
+
+    /// Takes an account's editor choices; its teams join the team filter.
+    pub(crate) fn set_metadata(&mut self, account: LinearAccountId, metadata: LinearMetadata) {
+        for team in &metadata.teams {
+            self.known_teams.insert(
+                team.id.clone(),
+                KnownTeam {
+                    account: Some(account),
+                    key: team.key.clone(),
+                },
+            );
+        }
+        self.metadata.insert(account, metadata);
+    }
+
+    /// Takes what the search box holds; clearing it drops Linear's hits.
+    pub(crate) fn set_search(&mut self, text: &str) {
+        text.trim().clone_into(&mut self.search);
+        if self.search.is_empty() {
+            self.found = None;
+            self.searching = false;
+        }
+    }
+
+    /// Takes Linear's hits for `query`, which show while the box still
+    /// holds it.
+    pub(crate) fn set_found(&mut self, query: &str, issues: Vec<TrackerIssue>) {
+        self.found = Some(Found {
+            query: query.to_owned(),
+            issues,
+        });
+        self.searching = false;
     }
 
     /// Resets the surface's filters without touching its selection.
@@ -290,24 +369,24 @@ impl LinearModel {
             })
     }
 
-    /// The team filter's choices: every team, then the teams present in
-    /// the current result.
+    /// The team filter's choices: every team of the chosen organization (or
+    /// of each), as the rows and the organizations' metadata have shown
+    /// them, so a pick never narrows the menu.
     pub(crate) fn team_options(&self) -> Vec<(Option<LinearTeamId>, String)> {
         let teams = self
-            .issues
+            .known_teams
             .iter()
-            .filter(|issue| {
-                self.filter
-                    .account
-                    .is_none_or(|account| issue.account == Some(account))
+            .filter(|(_, team)| self.filter.account.is_none_or(|a| team.account == Some(a)))
+            .filter(|(_, team)| {
+                // An organization signed out since keeps no teams here.
+                team.account.is_none_or(|id| {
+                    self.info
+                        .as_ref()
+                        .is_none_or(|info| info.linear.iter().any(|account| account.id == id))
+                })
             })
-            .filter_map(|issue| issue.team.as_ref())
-            .fold(BTreeMap::new(), |mut teams, team| {
-                teams
-                    .entry(team.id.clone())
-                    .or_insert_with(|| team.key.clone());
-                teams
-            });
+            .map(|(id, team)| (id.clone(), team.key.clone()))
+            .collect::<BTreeMap<_, _>>();
         std::iter::once((None, words::ALL_TEAMS.to_owned()))
             .chain(teams.into_iter().map(|(id, key)| (Some(id), key)))
             .collect()
@@ -323,10 +402,8 @@ impl LinearModel {
         let Some(selected) = self.filter.team.as_ref() else {
             return words::ALL_TEAMS;
         };
-        self.issues
-            .iter()
-            .filter_map(|issue| issue.team.as_ref())
-            .find(|team| team.id == *selected)
+        self.known_teams
+            .get(selected)
             .map_or(words::TEAM, |team| team.key.as_str())
     }
 
@@ -365,9 +442,37 @@ impl LinearModel {
         self.shown().iter().position(|issue| open.is(issue))
     }
 
-    fn filtered_rows(&self) -> Vec<&TrackerIssue> {
-        self.issues
+    /// The rows the search lets through: what the loaded list holds that
+    /// matches it, and Linear's hits for it that the list doesn't hold.
+    fn searched_rows(&self) -> Vec<&TrackerIssue> {
+        let hits = self
+            .found
+            .as_ref()
+            .filter(|found| found.query == self.search)
+            .map(|found| found.issues.as_slice())
+            .unwrap_or_default();
+        let from_linear = |issue: &TrackerIssue| hits.iter().any(|hit| hit.key == issue.key);
+        let mut rows: Vec<_> = self
+            .issues
             .iter()
+            .filter(|issue| {
+                self.search.is_empty() || from_linear(issue) || matches_search(&self.search, issue)
+            })
+            .collect();
+        let extra = hits
+            .iter()
+            .filter(|hit| !self.issues.iter().any(|issue| issue.key == hit.key))
+            .collect::<Vec<_>>();
+        if !extra.is_empty() {
+            rows.extend(extra);
+            rows.sort_by(|left, right| order(left, right));
+        }
+        rows
+    }
+
+    fn filtered_rows(&self) -> Vec<&TrackerIssue> {
+        self.searched_rows()
+            .into_iter()
             .filter(|issue| {
                 self.state
                     .as_deref()
@@ -398,6 +503,18 @@ impl LinearModel {
     pub(crate) fn narrowed_message(&self) -> Option<String> {
         (!self.narrowed.is_empty()).then(|| words::narrowed(&self.narrowed))
     }
+}
+
+/// Whether every word of `query` is in `issue`'s identifier or title,
+/// whatever the case; a leading `#` on a number is skipped.
+fn matches_search(query: &str, issue: &TrackerIssue) -> bool {
+    let text = format!("{} {}", issue.identifier, issue.title).to_lowercase();
+    query
+        .to_lowercase()
+        .split_whitespace()
+        .map(|word| word.trim_start_matches('#'))
+        .filter(|word| !word.is_empty())
+        .all(|word| text.contains(word))
 }
 
 /// The list's order: by state, then Project, newest first.
@@ -519,6 +636,144 @@ mod tests {
         assert_eq!(model.team_label(), "OPS");
         model.set_team(None);
         assert_eq!(model.team_label(), "All teams");
+    }
+
+    fn team_issue(identifier: &str, key: &str) -> TrackerIssue {
+        let mut row = issue(identifier, "2026-03-01T00:00:00Z");
+        row.team = Some(TeamRef {
+            id: LinearTeamId::new(format!("team-{}", key.to_lowercase())),
+            key: key.to_owned(),
+        });
+        row
+    }
+
+    fn team_keys(model: &LinearModel) -> Vec<String> {
+        model
+            .team_options()
+            .into_iter()
+            .map(|(_, key)| key)
+            .collect()
+    }
+
+    #[test]
+    fn picking_a_team_leaves_every_other_team_in_the_menu() {
+        let mut model = LinearModel::default();
+        model.set_list(
+            vec![team_issue("ENG-1", "ENG"), team_issue("OPS-1", "OPS")],
+            Vec::new(),
+        );
+        let ops = model.team_options()[2].0.clone();
+        model.set_team(ops);
+        // The daemon answers a team's pick with that team's rows alone.
+        model.set_list(vec![team_issue("OPS-1", "OPS")], Vec::new());
+
+        assert_eq!(team_keys(&model), ["All teams", "ENG", "OPS"]);
+        assert_eq!(model.team_label(), "OPS");
+    }
+
+    #[test]
+    fn a_team_the_rows_never_showed_is_known_from_the_organizations_metadata() {
+        use ensemblr_client::integrations::{LinearMetadata, LinearTeam};
+
+        let account = "00000000-0000-0000-0000-000000000001".parse().unwrap();
+        let mut model = LinearModel::default();
+        model.set_list(vec![team_issue("OPS-1", "OPS")], Vec::new());
+        model.set_metadata(
+            account,
+            LinearMetadata {
+                account,
+                viewer: ensemblr_core::integrations::Person {
+                    id: "me".to_owned(),
+                    name: "Ada".to_owned(),
+                },
+                teams: ["ENG", "OPS", "QA"]
+                    .map(|key| LinearTeam {
+                        id: LinearTeamId::new(format!("team-{}", key.to_lowercase())),
+                        key: key.to_owned(),
+                        name: key.to_owned(),
+                        states: Vec::new(),
+                    })
+                    .to_vec(),
+                users: Vec::new(),
+                projects: Vec::new(),
+                labels: Vec::new(),
+            },
+        );
+        assert_eq!(team_keys(&model), ["All teams", "ENG", "OPS", "QA"]);
+    }
+
+    fn shown_ids(model: &LinearModel) -> Vec<String> {
+        model
+            .shown()
+            .iter()
+            .map(|issue| issue.identifier.clone())
+            .collect()
+    }
+
+    fn titled(identifier: &str, title: &str) -> TrackerIssue {
+        let mut row = issue(identifier, "2026-03-01T00:00:00Z");
+        title.clone_into(&mut row.title);
+        row
+    }
+
+    fn searchable() -> LinearModel {
+        let mut model = LinearModel::default();
+        model.set_list(
+            vec![
+                titled("TSC-123", "Fix the login redirect"),
+                titled("TSC-45", "Sync cache for Linear"),
+                titled("ENG-1230", "Login page copy"),
+            ],
+            Vec::new(),
+        );
+        model
+    }
+
+    #[test]
+    fn search_matches_titles_ignoring_case_and_word_order() {
+        let mut model = searchable();
+        model.set_search("  LOGIN ");
+        assert_eq!(shown_ids(&model), ["TSC-123", "ENG-1230"]);
+        model.set_search("redirect login");
+        assert_eq!(shown_ids(&model), ["TSC-123"]);
+        model.set_search("");
+        assert_eq!(shown_ids(&model).len(), 3);
+    }
+
+    #[test]
+    fn search_matches_an_identifier_or_its_number() {
+        let mut model = searchable();
+        model.set_search("tsc-123");
+        assert_eq!(shown_ids(&model), ["TSC-123"]);
+        model.set_search("45");
+        assert_eq!(shown_ids(&model), ["TSC-45"]);
+        model.set_search("#123");
+        assert_eq!(shown_ids(&model), ["TSC-123", "ENG-1230"]);
+        model.set_search("nothing like this");
+        assert_eq!(shown_ids(&model), Vec::<String>::new());
+    }
+
+    #[test]
+    fn search_hits_from_linear_join_the_list_only_for_the_query_they_answer() {
+        let mut model = searchable();
+        model.set_search("billing");
+        model.set_found(
+            "billing",
+            vec![
+                titled("OPS-9", "Invoice export"),
+                titled("TSC-45", "Sync cache for Linear"),
+            ],
+        );
+        // An issue outside the loaded window shows once; a loaded one isn't doubled.
+        assert_eq!(shown_ids(&model), ["TSC-45", "OPS-9"]);
+
+        model.set_search("billing run");
+        assert!(
+            shown_ids(&model).is_empty(),
+            "an older answer is not this query's"
+        );
+        model.set_search("");
+        assert_eq!(shown_ids(&model).len(), 3, "and clearing drops the hits");
     }
 
     #[test]

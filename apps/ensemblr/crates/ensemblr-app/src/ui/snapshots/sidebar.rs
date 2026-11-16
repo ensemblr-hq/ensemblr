@@ -31,13 +31,17 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("row-menu", row_menu),
         scene("project-menu", project_menu),
         scene("create-from-pulls", |chrome, window, cx| {
-            create_from(Tab::PullRequests, 1, chrome, window, cx)
+            create_from(Tab::PullRequests, 1, false, chrome, window, cx)
         }),
         scene("create-from-branches", |chrome, window, cx| {
-            create_from(Tab::Branches, 2, chrome, window, cx)
+            create_from(Tab::Branches, 2, false, chrome, window, cx)
         }),
         scene("create-from-issues", |chrome, window, cx| {
-            create_from(Tab::Issues, 0, chrome, window, cx)
+            create_from(Tab::Issues, 0, false, chrome, window, cx)
+        }),
+        // Opening it reads the issues again: the cached ones show, Refresh turns.
+        scene("create-from-issues-refreshing", |chrome, window, cx| {
+            create_from(Tab::Issues, 0, true, chrome, window, cx)
         }),
         scene("create-from-creating", |chrome, window, cx| {
             made(None, chrome, window, cx)
@@ -94,10 +98,12 @@ fn project_menu(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
 }
 
 /// Create from… on the first Project, on `tab` with row `selected`: its
-/// first Workspace holds one branch and one pull request's head.
+/// first Workspace holds one branch and one pull request's head. With
+/// `refreshing`, the Backlog is being read again.
 fn create_from(
     tab: Tab,
     selected: usize,
+    refreshing: bool,
     chrome: Chrome,
     window: &mut Window,
     cx: &mut App,
@@ -112,6 +118,7 @@ fn create_from(
                 freshness: Vec::new(),
             },
         );
+        app.trackers.backlog.refreshing = refreshing;
     });
     let layout = cx.new(|_| Layout::in_memory());
     let main = cx.new(|cx| MainWindow::new(app.clone(), layout, chrome, window, cx));

@@ -14,6 +14,7 @@ use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::{Check, CheckId, CheckState, Fix, SettingsPane};
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -23,7 +24,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::notification::Notification;
-use gpui_component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 
 use crate::command::settings::OpenSettingsPane;
 use crate::state::prefs::Prefs;
@@ -220,12 +221,12 @@ pub(crate) fn retry(check: &Check) -> Option<AnyElement> {
         div()
             .flex_none()
             .child(
-                Button::new(SharedString::from(format!("retry-{id:?}")))
-                    .ghost()
-                    .dense()
-                    .label(words::RETRY)
-                    .loading(check.state == CheckState::Running)
-                    .on_click(move |_, _, cx| recheck(id, cx)),
+                Refresh::new(
+                    SharedString::from(format!("retry-{id:?}")),
+                    check.state == CheckState::Running,
+                )
+                .map(|button| button.ghost().dense().tip(words::RETRY))
+                .on_click(move |_, _, cx| recheck(id, cx)),
             )
             .into_any_element()
     })
@@ -237,12 +238,8 @@ pub(crate) fn check_all(checks: &[Check]) -> AnyElement {
     let running = checks
         .iter()
         .any(|check| check.state == CheckState::Running);
-    Button::new("retry-all")
-        .ghost()
-        .dense()
-        .label(words::CHECK_ALL)
-        .loading(running)
-        .disabled(running)
+    Refresh::new("retry-all", running)
+        .map(|button| button.ghost().dense().tip(words::CHECK_ALL))
         .on_click(|_, _, cx| {
             if let Some(setup) = Prefs::get(cx).map(|prefs| prefs.setup.clone()) {
                 setup.update(cx, |setup, cx| setup.recheck(None, cx));

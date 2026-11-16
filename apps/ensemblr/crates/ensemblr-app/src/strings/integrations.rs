@@ -22,6 +22,7 @@ pub(crate) const fn label(id: IntegrationsCommand) -> &'static str {
         IntegrationsCommand::OpenLinkedIssue => "Open Linked Issue",
         IntegrationsCommand::NewWorkspaceFromIssue => "New Workspace from Issue…",
         IntegrationsCommand::OpenIssue => "Open Issue",
+        IntegrationsCommand::FindIssues => "Find Issues",
         IntegrationsCommand::CreateWorkspaceFromIssue => "Create Workspace from Issue…",
         IntegrationsCommand::DismissIssue => "Dismiss Issue",
     }

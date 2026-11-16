@@ -50,14 +50,16 @@ fn notice_narrowed(shared: &Shared, failures: &[AccountFailure]) {
     }
 }
 
-/// `LinearIssues`: the scope synced where it is stale, then the cache.
+/// `LinearIssues`: the scope synced where it is stale (everywhere with
+/// `force`), then the cache.
 pub(super) async fn issues(
     shared: &Arc<Shared>,
     filter: &LinearFilter,
+    force: bool,
 ) -> Result<Response, Failure> {
     let (live, gone) = super::reach(shared, filter.account)?;
     let ids: Vec<LinearAccountId> = live.iter().map(|row| row.id).collect();
-    let outcomes = sync::each(shared, &ids, filter.scope, false).await;
+    let outcomes = sync::each(shared, &ids, filter.scope, force).await;
     let mut failures: Vec<AccountFailure> = gone
         .iter()
         .map(|row| narrowed(row, LinearProblem::ReconnectRequired))

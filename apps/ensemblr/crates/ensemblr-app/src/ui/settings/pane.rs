@@ -16,6 +16,7 @@ use super::{
 };
 use crate::model::settings::Pane;
 use crate::state::app::AppState;
+use crate::state::config::ConfigModel;
 
 /// What a pane is built from.
 #[derive(Debug, Clone)]
@@ -27,6 +28,10 @@ pub(crate) struct PaneContext {
     /// The Settings page's scroll, for a pane that brings a section into
     /// view.
     pub(crate) scroll: ScrollHandle,
+    /// The config of the Environment the pane edits: this computer's, or
+    /// the one Settings names; `None` where nothing made one (phase 7's
+    /// view tests).
+    pub(crate) config: Option<Entity<ConfigModel>>,
 }
 
 /// `pane`, built.

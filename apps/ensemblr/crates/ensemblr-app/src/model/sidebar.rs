@@ -52,17 +52,17 @@ pub(crate) enum Row {
 /// Whether `workspace` matches `filter`: its name, branch or Project's
 /// name holds the filter's text, any case. An empty filter matches all.
 pub(crate) fn matches(store: &Store, workspace: &WorkspaceSummary, filter: &str) -> bool {
+    text_matches(workspace.name.as_str(), filter)
+        || text_matches(workspace.branch.as_str(), filter)
+        || store
+            .project(workspace.project)
+            .is_some_and(|project| text_matches(project.name.as_str(), filter))
+}
+
+/// Whether `text` holds `filter`, any case; an empty filter holds in all.
+fn text_matches(text: &str, filter: &str) -> bool {
     let filter = filter.trim();
-    if filter.is_empty() {
-        return true;
-    }
-    let filter = filter.to_lowercase();
-    let project = store
-        .project(workspace.project)
-        .map(|project| project.name.as_str().to_lowercase());
-    workspace.name.as_str().to_lowercase().contains(&filter)
-        || workspace.branch.as_str().to_lowercase().contains(&filter)
-        || project.is_some_and(|project| project.contains(&filter))
+    filter.is_empty() || text.to_lowercase().contains(&filter.to_lowercase())
 }
 
 /// Where a Workspace's row is listed, and so the order it moves in: the
@@ -260,7 +260,9 @@ pub(crate) fn rows(
                     .is_some_and(|workspace| matches(store, workspace, filter))
             })
             .collect();
-        if filtering && listed.is_empty() {
+        // A Project whose own name matches stays listed, even with no Workspace.
+        let named = filtering && text_matches(project.name.as_str(), filter);
+        if filtering && listed.is_empty() && !named {
             continue;
         }
         let collapsed = !filtering && layout.is_collapsed(project);
@@ -509,6 +511,32 @@ mod tests {
     fn the_projects_header_goes_when_the_filter_leaves_no_project() {
         let rows = rows(&store(), &SavedLayout::default(), "pinned one");
         assert_eq!(rows, [Row::PinnedHeader, pinned_row(4)]);
+    }
+
+    #[test]
+    fn a_project_matching_the_filter_lists_all_its_workspaces() {
+        let rows = rows(&store(), &SavedLayout::default(), "ENSEMB");
+        assert_eq!(rows, [header(1, 2, false), ws(1), ws(2)]);
+    }
+
+    #[test]
+    fn a_project_matching_the_filter_lists_even_with_no_workspace() {
+        let mut store = store();
+        store.apply(WorkspacesEvent::ProjectChanged(project(3, "Quiet repo")));
+        let rows = rows(&store, &SavedLayout::default(), "quiet");
+        assert_eq!(rows, [header(3, 0, false)]);
+    }
+
+    #[test]
+    fn a_workspace_match_lists_only_the_matching_workspaces_of_its_project() {
+        let rows = rows(&store(), &SavedLayout::default(), "drag");
+        assert_eq!(rows, [header(1, 1, false), ws(2)]);
+    }
+
+    #[test]
+    fn a_project_with_no_match_and_no_matching_workspace_hides() {
+        let rows = rows(&store(), &SavedLayout::default(), "tray");
+        assert_eq!(rows, [header(2, 1, false), ws(3)]);
     }
 
     #[test]

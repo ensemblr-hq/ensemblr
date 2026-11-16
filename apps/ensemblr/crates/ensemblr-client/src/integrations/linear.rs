@@ -137,8 +137,29 @@ impl Client {
     /// `linear_not_connected`, `unknown_linear_account`.
     pub async fn linear_issues(&self, filter: LinearFilter) -> Result<LinearList, ClientError> {
         list(
-            self.integrations(IntegrationsRequest::LinearIssues { filter })
-                .await?,
+            self.integrations(IntegrationsRequest::LinearIssues {
+                filter,
+                force: false,
+            })
+            .await?,
+        )
+    }
+
+    /// The same list, synced from Linear first though the cache is fresh.
+    ///
+    /// # Errors
+    ///
+    /// `linear_not_connected`, `unknown_linear_account`.
+    pub async fn linear_issues_synced(
+        &self,
+        filter: LinearFilter,
+    ) -> Result<LinearList, ClientError> {
+        list(
+            self.integrations(IntegrationsRequest::LinearIssues {
+                filter,
+                force: true,
+            })
+            .await?,
         )
     }
 

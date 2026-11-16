@@ -101,7 +101,7 @@ pub(super) async fn handle(
         R::AwaitLinearSignIn { attempt } => sign_in::wait(shared, attempt).await,
         R::CancelLinearSignIn { attempt } => sign_in::cancel(shared, attempt),
         R::LinearSignOut { account } => sign_in::sign_out(shared, account).await,
-        R::LinearIssues { filter } => reads::issues(shared, &filter).await,
+        R::LinearIssues { filter, force } => reads::issues(shared, &filter, force).await,
         R::LinearSearch {
             term,
             account,

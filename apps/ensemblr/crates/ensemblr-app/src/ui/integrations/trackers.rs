@@ -37,6 +37,7 @@ pub(crate) fn run(
             }
         }
         other @ (C::ShowLinear
+        | C::FindIssues
         | C::ConnectLinear
         | C::AddInfisicalAccount
         | C::ShowRepoSecrets

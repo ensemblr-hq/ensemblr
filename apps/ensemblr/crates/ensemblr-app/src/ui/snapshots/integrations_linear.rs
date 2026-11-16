@@ -39,6 +39,8 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("linear-view", linear_view),
         scene("linear-editor", linear_editor),
         scene("linear-view-empty-issue", linear_view_empty_issue),
+        scene("linear-view-search", linear_view_search),
+        scene("linear-view-search-empty", linear_view_search_empty),
         scene("workspace-secrets-notice", workspace_secrets_notice),
         scene("integrations-linear-confirm", integrations_confirm),
         scene("workspace-linked-issue", linked_issue),
@@ -223,6 +225,27 @@ fn main_with(
 
 fn linear_view(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     main_with(fixture(false), View::Linear, chrome, window, cx).0
+}
+
+/// A search narrowing the list, with Linear's answer still on its way:
+/// Refresh's icon turns.
+fn linear_view_search(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut model = fixture(false);
+    "flake".clone_into(&mut model.search);
+    model.refreshing = true;
+    // Closed, so the list shows at every window size.
+    model.detail = None;
+    model.open = None;
+    main_with(model, View::Linear, chrome, window, cx).0
+}
+
+/// A search nothing matches: the list says so, with the way to clear it.
+fn linear_view_search_empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let mut model = fixture(false);
+    "billing export".clone_into(&mut model.search);
+    model.detail = None;
+    model.open = None;
+    main_with(model, View::Linear, chrome, window, cx).0
 }
 
 /// An issue with no description and no comments, after a Workspace's

@@ -75,6 +75,19 @@ pub(crate) fn notice(notice: &IntegrationsNotice) -> String {
 
 pub(crate) const ISSUES: &str = "Issues";
 pub(crate) const RESET_FILTERS: &str = "Reset filters";
+/// Refresh's tooltip: what it reloads.
+pub(crate) const REFRESH: &str = "Reload issues from Linear";
+/// The search box's placeholder: what it searches.
+pub(crate) const SEARCH: &str = "Search title or number";
+/// While Linear's search answers and the loaded issues hold no match.
+pub(crate) const SEARCHING: &str = "Searching Linear…";
+/// The empty search's way out.
+pub(crate) const CLEAR_SEARCH: &str = "Clear search";
+
+/// The list's words when `query` matches no issue.
+pub(crate) fn no_match(query: &str) -> String {
+    format!("No issues match “{query}”.")
+}
 pub(crate) const CONNECT: &str = "Connect Linear";
 pub(crate) const DISCONNECT: &str = "Disconnect";
 /// The question before a Linear organization is disconnected.

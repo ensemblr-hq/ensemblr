@@ -3,10 +3,9 @@
 //! request, Questions, a notice, a failure and a refused tool, a plan.
 
 use std::collections::{HashMap, HashSet};
-use std::ops::Range;
 
 use ensemblr_core::attachment::AttachmentKind;
-use ensemblr_core::message::{Message, Token};
+use ensemblr_core::message::Message;
 use ensemblr_core::permission::{ApprovalAnswer, RefuseReason};
 use ensemblr_core::timeline::{
     EntryKind, QuestionItem, SubagentOutcome, TaskStatus, TimelineEntry, TimelineSeq, TurnFailure,
@@ -204,7 +203,6 @@ fn prompt(row: &EntryRow, facts: &Facts<'_>) -> Entry {
             .iter()
             .map(|token| attachment(&token.attachment))
             .collect(),
-        inline: inline(tokens),
         can_branch: facts.detail.is_some_and(|detail| detail.can_branch),
         branch: facts
             .branch
@@ -240,7 +238,9 @@ pub(super) fn pending(id: u64, message: &Message, state: &EchoState) -> Line {
                 .iter()
                 .map(|token| attachment(&token.attachment))
                 .collect(),
-            inline: inline(&message.tokens),
+            // No chip sits in the words: in place it held only for one plain,
+            // uncut line, so a prompt's look hung on its shape. Every chip sits
+            // in one row under the words.
             state,
             expanded: true,
             ..Prompt::default()
@@ -254,14 +254,6 @@ fn stored(attachment: &ensemblr_core::attachment::Attachment) -> Stored {
         preview: attachment.preview.clone().unwrap_or_default().into(),
         path: attachment.path.clone(),
     }
-}
-
-/// Where each of `tokens` sits in its prompt's text, in bytes.
-pub(crate) fn inline(tokens: &[Token]) -> Vec<Range<usize>> {
-    tokens
-        .iter()
-        .map(|token| token.range.start as usize..token.range.end as usize)
-        .collect()
 }
 
 /// A prompt's file, or its issue or pull request, as its chip shows it.

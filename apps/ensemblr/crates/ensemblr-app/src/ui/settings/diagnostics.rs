@@ -15,7 +15,7 @@ use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use super::pane::{Blank, PaneContext};
-use super::row::form::{Form, config_of, stack};
+use super::row::form::{Form, stack};
 use super::row::setting_row;
 use crate::command::settings::{CopyDiagnosticsBundle, RunSetupWizard};
 use crate::model::settings::Pane;
@@ -33,8 +33,7 @@ pub(super) fn setup_report(cx: &App) -> Option<SetupReport> {
 
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
-    let _ = context;
-    let Some(config) = config_of(cx) else {
+    let Some(config) = context.config.clone() else {
         return Blank::view(cx);
     };
     cx.new(|cx| {

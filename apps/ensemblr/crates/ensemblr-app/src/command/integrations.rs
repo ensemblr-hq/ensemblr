@@ -17,6 +17,8 @@ actions!(
     [
         /// Shows the Linear view.
         ShowLinear,
+        /// Puts the keyboard in the Linear view's search box.
+        FindIssues,
         /// Connects a Linear account.
         ConnectLinear,
         /// Adds an Infisical Machine Identity.
@@ -39,10 +41,14 @@ actions!(
     ]
 );
 
+/// The Linear view's key context, where Find is bound.
+pub(crate) const LINEAR_CONTEXT: &str = "Linear";
+
 /// Every phase 14 command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum IntegrationsCommand {
     ShowLinear,
+    FindIssues,
     ConnectLinear,
     AddInfisicalAccount,
     ShowRepoSecrets,
@@ -57,8 +63,9 @@ pub(crate) enum IntegrationsCommand {
 impl IntegrationsCommand {
     /// Every one, in the table's order: what the tests hold the table to.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::ShowLinear,
+        Self::FindIssues,
         Self::RefreshIssues,
         Self::ConnectLinear,
         Self::AddInfisicalAccount,
@@ -101,6 +108,13 @@ pub(crate) const COMMANDS: &[Command] = &[
         id: CommandId::Integrations(IntegrationsCommand::ShowLinear),
         places: &[(MenuPlace::View, 12)],
         keys: Keys::Global("secondary-shift-l"),
+        scope: Scope::Window,
+    },
+    // ⌘F (Ctrl+F) in the Linear view: a binding, in no menu; its box handles it.
+    Command {
+        id: CommandId::Integrations(IntegrationsCommand::FindIssues),
+        places: &[],
+        keys: Keys::Context(LINEAR_CONTEXT, "secondary-f"),
         scope: Scope::Window,
     },
     command(IntegrationsCommand::RefreshIssues, &[(MenuPlace::View, 12)]),
@@ -167,6 +181,7 @@ pub(crate) fn availability(id: IntegrationsCommand, ctx: &Ctx) -> Availability {
 pub(crate) fn action(id: IntegrationsCommand) -> Box<dyn Action> {
     match id {
         IntegrationsCommand::ShowLinear => Box::new(ShowLinear),
+        IntegrationsCommand::FindIssues => Box::new(FindIssues),
         IntegrationsCommand::ConnectLinear => Box::new(ConnectLinear),
         IntegrationsCommand::AddInfisicalAccount => Box::new(AddInfisicalAccount),
         IntegrationsCommand::ShowRepoSecrets => Box::new(ShowRepoSecrets),

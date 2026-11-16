@@ -3,6 +3,7 @@
 use ensemblr_client::integrations::{InfisicalProblem, KeyringState};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::settings_parts::{alert, alert_of, group, note, row, section};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -246,7 +247,13 @@ impl AccountsPanel {
             row(
                 account.label.clone(),
                 Some(format!("{} · {}", account.site_url, account.client_id).into()),
-                identity_controls(id, account.label.clone(), state.busy, (check, remove), cx),
+                identity_controls(
+                    id,
+                    account.label.clone(),
+                    (state.busy, state.checking == Some(id)),
+                    (check, remove),
+                    cx,
+                ),
                 Some(
                     note(status, cx)
                         // An identity that can't log in reads as a failure.
@@ -308,7 +315,7 @@ impl AccountsPanel {
 fn identity_controls(
     id: ensemblr_core::integrations::InfisicalAccountId,
     label: String,
-    busy: bool,
+    (busy, checking): (bool, bool),
     (check, remove): (Entity<SecretsAccounts>, Entity<SecretsAccounts>),
     cx: &App,
 ) -> AnyElement {
@@ -317,12 +324,12 @@ fn identity_controls(
         .gap_1()
         .gap_y_1()
         .child(
-            Button::new(SharedString::from(format!("infisical-check-{id}")))
-                .ghost()
-                .dense()
-                .label(words::RECHECK)
-                .disabled(busy)
-                .on_click(move |_, _, cx| check.update(cx, |state, cx| state.check(id, cx))),
+            Refresh::new(
+                SharedString::from(format!("infisical-check-{id}")),
+                checking,
+            )
+            .map(|button| button.ghost().dense().tip(words::RECHECK).disabled(busy))
+            .on_click(move |_, _, cx| check.update(cx, |state, cx| state.check(id, cx))),
         )
         .child(
             crate::ui::destructive::quiet_ghost(

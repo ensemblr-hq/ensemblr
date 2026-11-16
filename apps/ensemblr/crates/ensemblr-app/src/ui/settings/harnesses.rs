@@ -8,7 +8,9 @@ use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::CheckId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::settings_parts::{group, section};
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, Context, Entity, FontWeight, IntoElement,
     ParentElement as _, PathPromptOptions, Render, Styled as _, Window, div, px,
@@ -20,11 +22,12 @@ use serde_json::Value;
 
 use super::diagnostics::setup_report;
 use super::pane::{Blank, PaneContext};
-use super::row::form::{Form, config_of, stack};
+use super::row::form::{Form, stack};
 use super::row::setting_row;
 use crate::model::settings::Pane;
 use crate::model::settings::panes::GroupId;
 use crate::state::app::AppState;
+use crate::strings::environments as env_words;
 use crate::strings::settings_rows::{self as rows, harnesses as words};
 use crate::strings::sidebar::harness as harness_name;
 
@@ -33,7 +36,7 @@ const TABS: [HarnessId; 3] = [HarnessId::ClaudeCode, HarnessId::Codex, HarnessId
 
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
-    let Some(config) = config_of(cx) else {
+    let Some(config) = context.config.clone() else {
         return Blank::view(cx);
     };
     let app = context.app.clone();
@@ -126,13 +129,20 @@ impl HarnessesPane {
     /// The Harness's status: its pill, version, program and the setup
     /// check's fixes.
     fn status(&self, cx: &App) -> AnyElement {
-        let info: Option<HarnessInfo> = self
-            .app
-            .read(cx)
-            .store()
-            .harnesses()
-            .iter()
-            .find(|info| info.harness == self.tab)
+        let env = self.form.config().read(cx).env();
+        let app = self.app.read(cx);
+        // Another Environment's Harnesses are its daemon's to report.
+        let store = match env {
+            Some(env) => app.store_for(env),
+            None => Some(app.store()),
+        };
+        let info: Option<HarnessInfo> = store
+            .and_then(|store| {
+                store
+                    .harnesses()
+                    .iter()
+                    .find(|info| info.harness == self.tab)
+            })
             .cloned();
         let readiness = info
             .as_ref()
@@ -151,7 +161,9 @@ impl HarnessesPane {
                 .text_color(cx.theme().muted_foreground)
                 .child(text)
         };
-        let check = setup_report(cx).and_then(|report| {
+        // The setup checks are this computer's: another's fixes run there.
+        let report = env.is_none().then(|| setup_report(cx)).flatten();
+        let check = report.and_then(|report| {
             report
                 .checks
                 .into_iter()
@@ -212,12 +224,15 @@ impl HarnessesPane {
         };
         let set = row.text().map(str::to_owned);
         let off = row.off.is_some();
+        // The file picker browses this computer, not the one edited.
+        let elsewhere = self.form.config().read(cx).is_elsewhere();
         let config = self.form.config().clone();
         let choose = Button::new("harness-choose")
             .outline()
             .dense()
             .label(words::CHOOSE)
-            .disabled(off)
+            .disabled(off || elsewhere)
+            .when(elsewhere, |button| button.tip(env_words::PICK_ELSEWHERE))
             .on_click(move |_, _, cx| choose(config.clone(), id, cx));
         let config = self.form.config().clone();
         let reset = Button::new("harness-reset")

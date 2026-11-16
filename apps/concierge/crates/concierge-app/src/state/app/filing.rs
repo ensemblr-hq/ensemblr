@@ -185,6 +185,30 @@ impl AppState {
         self.place_task(task, next_to, below, cx);
     }
 
+    /// Where dropping `task` on the row of `target` would put it, for the
+    /// line the row draws while a Task is dragged over it: `Some(true)`
+    /// just below `target`, `Some(false)` just above, `None` when the drop
+    /// changes nothing. `pinned` says `target` is among the pinned Tasks.
+    /// It reads the same lists as [`AppState::drop_on_pinned`] and
+    /// [`AppState::drop_on_task`], so the line shows what a drop does.
+    pub(crate) fn drop_lands_below(
+        &self,
+        task: TaskId,
+        target: TaskId,
+        pinned: bool,
+    ) -> Option<bool> {
+        let sidebar = sidebar(&self.tasks, &self.projects);
+        let list: Vec<TaskId> = if pinned {
+            sidebar.pinned.iter().map(|shown| shown.id).collect()
+        } else {
+            sidebar.list_of(target)
+        };
+        match drop_place(&list, task, target)? {
+            DropPlace::Above(next) => Some(next != target),
+            DropPlace::Last => Some(true),
+        }
+    }
+
     /// `task` was dropped on `project`'s row: it moves into the Project and
     /// shows under it, so a pinned Task is unpinned.
     pub(crate) fn drop_on_project(
@@ -385,6 +409,43 @@ mod tests {
             fake.requests("delete_task"),
             [json!({"type": "delete_task", "task": OTHER})]
         );
+    }
+
+    #[gpui::test]
+    fn the_drop_line_sits_where_the_drop_puts_the_task(cx: &mut TestAppContext) {
+        let runtime = runtime::start().unwrap();
+        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+        let [pinned, loose, other]: [TaskId; 3] =
+            [PINNED, LOOSE, OTHER].map(|id| id.parse().unwrap());
+        let tasks = vec![
+            TaskInfo {
+                pinned: Some(0),
+                ..task(PINNED)
+            },
+            TaskInfo {
+                place: 20,
+                ..task(LOOSE)
+            },
+            TaskInfo {
+                place: 10,
+                ..task(OTHER)
+            },
+        ];
+        app.update(cx, |app, cx| {
+            app.receive(ListFeed::Event(TaskListEvent::Resubscribed(tasks)), cx);
+        });
+        let line = |task, target, pinned: bool| {
+            app.read_with(cx, |app, _| app.drop_lands_below(task, target, pinned))
+        };
+
+        // Down its own list: below the Task it is over; up it: above.
+        assert_eq!(line(loose, other, false), Some(true));
+        assert_eq!(line(other, loose, false), Some(false));
+        // From the pinned Tasks, or over itself: above, or no line.
+        assert_eq!(line(pinned, loose, false), Some(false));
+        assert_eq!(line(loose, loose, false), None);
+        // Over the only pinned Task, another Task takes its place.
+        assert_eq!(line(loose, pinned, true), Some(false));
     }
 
     #[gpui::test]

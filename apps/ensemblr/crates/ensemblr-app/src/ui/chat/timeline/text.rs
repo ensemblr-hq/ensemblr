@@ -1,8 +1,8 @@
 //! A line's text, drawn from the timeline's own parses (`SessionTimeline::
 //! text`), so a row's Markdown is parsed once and again only when it
 //! changes, and an answer over 4 KiB parses in the background behind flat
-//! bars. A prompt's tokens are chips in its words, which open their files
-//! (`ensemblr_ui::timeline::chips`). Each keeps its right-click menu:
+//! bars. A prompt is its words as typed, its chips in a row under them.
+//! Each keeps its right-click menu:
 //! Copy, Select All, and on a prompt Branch from here and Restore files to
 //! before this turn. Also what the app draws in a line's place: phase
 //! 11's plan card and its decision.
@@ -10,22 +10,17 @@
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_ui::markdown::verbatim;
 use ensemblr_ui::timeline::actions::{DrawSlot, DrawText};
-use ensemblr_ui::timeline::chips::{self, Chip, Chips, OpenChip};
 use ensemblr_ui::timeline::{Id, TextPart, verbatim_style};
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, Styled as _, WeakEntity, Window, div, px, relative,
+    SharedString, Styled as _, WeakEntity, div, px, relative,
 };
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, v_flex};
-use std::path::Path;
 use std::rc::Rc;
-use std::sync::Arc;
 
-use super::{column, menu, row};
-use crate::model::chat::timeline::Row;
-use crate::model::chat::timeline::lines::{Source, prompt_file, token_ranges};
+use super::{menu, row};
+use crate::model::chat::timeline::lines::Source;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::ui::agent::files::RestorePoint;
 use crate::ui::chat::attachment;
@@ -76,13 +71,10 @@ fn draw(
         (Some(Source::Entry(seq)), _) => (seq, MAIN),
         _ => return div().child(text.clone()).into_any_element(),
     };
-    let chipped = (part == TextPart::Prompt)
-        .then(|| chipped(timeline, source, id, text, cx))
-        .flatten();
-    let source = match (&chipped, part) {
-        (Some((markdown, _)), _) => markdown.clone(),
-        (None, TextPart::Prompt) => verbatim(text),
-        (None, _) => text.to_string(),
+    // A prompt's chips sit in a row under its words, never in them.
+    let source = match part {
+        TextPart::Prompt => verbatim(text),
+        _ => text.to_string(),
     };
     let state = timeline.update(cx, |timeline, cx| timeline.text(seq, slot, &source, cx));
     if part == TextPart::Answer && timeline.read(cx).is_parsing(seq, slot) {
@@ -96,8 +88,7 @@ fn draw(
             .style(verbatim_style(cx))
             // A prompt with a link is a paragraph, not a code block: it takes
             // the bubble's ink (`ensemblr_ui::markdown::verbatim`).
-            .text_color(cx.theme().secondary_foreground)
-            .when_some(chipped.map(|(_, plugin)| plugin), TextView::plugin),
+            .text_color(cx.theme().secondary_foreground),
         TextPart::Answer | TextPart::Report | TextPart::Streaming => {
             view.plugin(timeline.read(cx).answers())
         }
@@ -112,50 +103,6 @@ fn draw(
         _ => (None, None),
     };
     menu::with_menu(element, state, branching, restoring).into_any_element()
-}
-
-/// The prompt `source` stands for, its words `shown` as Markdown with its
-/// tokens as chips, which open their files, and the plugin that draws
-/// them; `None` when none shows in `shown` (`ensemblr_ui::timeline::chips`).
-fn chipped(
-    timeline: &Entity<SessionTimeline>,
-    source: Option<Source>,
-    id: &Id,
-    shown: &str,
-    cx: &App,
-) -> Option<(String, Chips)> {
-    let read = timeline.read(cx);
-    let (full, tokens) = match source? {
-        Source::Entry(seq) => match &row::entry_of(read, seq)?.entry.kind {
-            EntryKind::UserPrompt { text, tokens, .. } => (text.clone(), tokens.clone()),
-            _ => return None,
-        },
-        Source::Pending(pending) => read.rows().iter().find_map(|row| match row {
-            Row::Pending { id, message, .. } if *id == pending => {
-                Some((message.text.clone(), message.tokens.clone()))
-            }
-            _ => None,
-        })?,
-        _ => return None,
-    };
-    let marked = chips::markdown(&full, shown, &token_ranges(&tokens));
-    if marked.inline.is_empty() {
-        return None;
-    }
-    let files = tokens
-        .iter()
-        .map(|token| Chip::from(&prompt_file(&token.attachment)))
-        .collect();
-    let weak = timeline.downgrade();
-    let open: OpenChip = Arc::new(move |path: &Path, window: &mut Window, cx: &mut App| {
-        if let Some(timeline) = weak.upgrade() {
-            column::open_attachment(&timeline, path, window, cx);
-        }
-    });
-    Some((
-        marked.markdown,
-        Chips::new(id.key.clone(), files, Some(open)),
-    ))
 }
 
 /// What a prompt's menu offers beyond Copy: Branch from here when the

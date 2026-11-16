@@ -10,6 +10,8 @@ use ensemblr_desktop::login::DecidedBy;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::{group, locked_value, section};
+use ensemblr_ui::tooltip::Tipped as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Action as _, AnyElement, AnyView, App, Context, Entity, IntoElement, ParentElement as _,
     Render, Styled as _, Window, div,
@@ -26,12 +28,12 @@ use crate::command::OpenAtLogin;
 use crate::model::settings::panes::GroupId;
 use crate::model::settings::{Pane, root};
 use crate::state::config::ConfigModel;
+use crate::strings::environments as env_words;
 use crate::strings::settings_rows as words;
 
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
-    let _ = context;
-    pane_view(window, cx, |config, window, cx| GeneralPane {
+    pane_view(context, window, cx, |config, window, cx| GeneralPane {
         form: Form::new(Pane::General, config, window, cx),
     })
 }
@@ -51,8 +53,12 @@ impl Render for GeneralPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let skip = [GroupId::Storage, GroupId::Startup];
         let mut sections = self.form.groups(&skip, window, cx);
+        let elsewhere = self.form.config().read(cx).is_elsewhere();
         sections.push(storage(self.form.config(), cx));
-        sections.push(startup(cx));
+        // Open at login is this app's own, not a value in the config.
+        if !elsewhere {
+            sections.push(startup(cx));
+        }
         stack(sections)
     }
 }
@@ -63,14 +69,20 @@ fn storage(config: &Entity<ConfigModel>, cx: &App) -> AnyElement {
     let Some(snapshot) = model.snapshot() else {
         return div().into_any_element();
     };
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    // This computer's home and folder picker mean nothing for another's
+    // root: its path shows whole, and Change… waits for that computer.
+    let elsewhere = model.is_elsewhere();
+    let home = (!elsewhere)
+        .then(|| std::env::var_os("HOME").map(PathBuf::from))
+        .flatten();
     let row = root::row(&snapshot.root, home.as_deref(), model.connected());
     let config = config.clone();
     let change = Button::new("root-change")
         .outline()
         .dense()
         .label(words::CHANGE)
-        .disabled(row.off.is_some())
+        .disabled(row.off.is_some() || elsewhere)
+        .when(elsewhere, |button| button.tip(env_words::PICK_ELSEWHERE))
         .on_click(move |_, window, cx| confirm_root::change(config.clone(), window, cx));
     let path = div()
         .text_small()

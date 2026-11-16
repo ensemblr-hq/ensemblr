@@ -15,8 +15,8 @@ use gpui::assets::IconName as Lucide;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled,
-    Subscription, WeakEntity, Window, div, px,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    StyleRefinement, Styled, Subscription, WeakEntity, Window, div, px,
 };
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
 use gpui_component::menu::{ContextMenuExt as _, PopupMenu};
@@ -24,7 +24,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _};
 
 use super::confirm::confirm_delete_task;
 use super::projects::same_account;
-use super::sidebar_row::{SidebarRow, hover_fill, rename_box};
+use super::sidebar_row::{SidebarRow, rename_box};
 use super::{MainWindow, placeholder, section, status_mark};
 use crate::model::file_menu::TaskPlace;
 use crate::model::placement::MovedKind;
@@ -334,7 +334,16 @@ impl MainWindow {
                 this.app.update(cx, |app, cx| app.select(Some(id), cx));
             }))
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
-            .drag_over::<DraggedTask>(|style, _, _, cx| style.bg(hover_fill(cx)))
+            .drag_over::<DraggedTask>({
+                let app = app.clone();
+                move |style, dragged, _, cx| {
+                    let pinned = place == RowPlace::Pinned;
+                    match app.read(cx).drop_lands_below(dragged.id, id, pinned) {
+                        Some(below) => drop_line(style, below, cx),
+                        None => style,
+                    }
+                }
+            })
             .on_drop(move |dragged: &DraggedTask, _, cx| {
                 app.update(cx, |app, cx| match place {
                     RowPlace::Pinned => app.drop_on_pinned(dragged.id, Some(id), cx),
@@ -355,6 +364,18 @@ impl MainWindow {
             .iter()
             .map(|project| (project.id, SharedString::from(project.name.clone())))
             .collect()
+    }
+}
+
+/// The line a dragged Task would land beside, along the top or, with
+/// `below`, the bottom of the row it is over. The row has a fixed height,
+/// so the border takes nothing from the rows around it.
+fn drop_line(style: StyleRefinement, below: bool, cx: &App) -> StyleRefinement {
+    let line = style.border_color(cx.theme().primary);
+    if below {
+        line.border_b_2()
+    } else {
+        line.border_t_2()
     }
 }
 

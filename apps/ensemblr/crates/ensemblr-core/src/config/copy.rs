@@ -21,6 +21,39 @@ const MACHINE_BOUND: &[&str] = &[
     "app.general.automaticUpdates",
 ];
 
+/// The settings only the app reads, from the Environment it runs on, by
+/// their dotted keys' starts: its look, dictation, the wizard's mark, the
+/// composer and timeline, its notifications and updates. Another
+/// Environment's value of one changes nothing in this app's window.
+const APP_ONLY: &[&str] = &[
+    "app.appearance.",
+    "app.dictation.",
+    "app.onboarding.",
+    "app.general.sendShortcut",
+    "app.general.autoConvertLongText",
+    "app.general.alwaysShowContextUsage",
+    "app.general.toolCallCollapse",
+    "app.general.desktopNotifications",
+    "app.general.notificationSound",
+    "app.general.automaticUpdates",
+];
+
+/// The settings under [`APP_ONLY`]'s starts that the daemon reads too:
+/// whether it fetches an answer's pictures from the web, and how much
+/// scrollback its terminals keep.
+const READ_BY_THE_DAEMON: &[&str] = &[
+    "app.appearance.loadImagesFromWeb",
+    "app.appearance.terminalScrollbackMb",
+];
+
+/// Whether only the app on the Machine `id` is set on reads it, so Settings
+/// greys it while it edits another Environment.
+#[must_use]
+pub fn app_only(id: SettingId) -> bool {
+    let key = id.key();
+    APP_ONLY.iter().any(|start| key.starts_with(start)) && !READ_BY_THE_DAEMON.contains(&key)
+}
+
 /// Whether "Copy settings to…" carries `id`: what the user set in
 /// `config.json`, minus what belongs to one Machine. It leaves out the
 /// machine-bound `app.*` settings and every setting whose [`Kind`] is a path
@@ -39,8 +72,40 @@ pub fn copyable(id: SettingId) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::copyable;
+    use super::{app_only, copyable};
     use crate::config::spec::SettingId;
+
+    #[test]
+    fn what_shapes_the_apps_window_is_read_by_the_app_alone() {
+        for id in [
+            SettingId::Theme,
+            SettingId::TerminalFont,
+            SettingId::DictationEnabled,
+            SettingId::SendShortcut,
+            SettingId::ToolCallCollapse,
+            SettingId::DesktopNotifications,
+            SettingId::AutomaticUpdates,
+        ] {
+            assert!(app_only(id), "{id:?}");
+        }
+    }
+
+    #[test]
+    fn what_the_daemon_reads_is_another_environments_own() {
+        for id in [
+            SettingId::DefaultModel,
+            SettingId::FollowUpBehavior,
+            SettingId::PermissionMode,
+            SettingId::QueueConcurrency,
+            SettingId::CaffeinateWhileRunning,
+            SettingId::ClaudeExecutablePath,
+            SettingId::BranchPrefixSource,
+            SettingId::LoadImagesFromWeb,
+            SettingId::TerminalScrollbackMb,
+        ] {
+            assert!(!app_only(id), "{id:?}");
+        }
+    }
 
     #[test]
     fn what_the_user_chose_for_how_agents_work_is_copied() {

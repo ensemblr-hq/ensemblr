@@ -14,6 +14,7 @@ use ensemblr_core::integrations::{IssueSource, TrackerIssue};
 use ensemblr_core::{ProjectId, WorkspaceId};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -115,13 +116,21 @@ pub(crate) fn open(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<CreateFrom> {
-    open_search(
+    let view = open_search(
         ensemblr_ui::dialog::Size::Large,
         |view: &CreateFrom| view.search.clone(),
         window,
         cx,
         |window, cx| CreateFrom::new(app.clone(), project, window, cx),
-    )
+    );
+    // Every opening reads Linear's and GitHub's issues again, so the list is
+    // never a stale one; what is cached shows meanwhile. Deferred: the
+    // caller may hold the app.
+    let app = app.clone();
+    window.defer(cx, move |window, cx| {
+        crate::state::trackers::refresh(&app, Some(window.window_handle()), cx);
+    });
+    view
 }
 
 /// Opens the view `build` makes in a search dialog of `size`, and the
@@ -198,7 +207,10 @@ impl CreateFrom {
         });
         // The issues and which Workspace has which branch follow the app.
         let followed = cx.observe(&app, |this, _, cx| {
-            if revisions(&this.app, cx) != this.made_at {
+            if revisions(&this.app, cx) == this.made_at {
+                // The Backlog's refresh starting or ending changes the bar.
+                cx.notify();
+            } else {
                 this.refilter(false, cx);
             }
         });
@@ -526,7 +538,10 @@ impl CreateFrom {
         })
         .detach();
     }
+}
 
+/// What the dialog draws: its bar, its list and its status line.
+impl CreateFrom {
     /// The tabs, then the Project's picker at the right.
     fn bar(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let tabs = Tab::ALL.map(|tab| {
@@ -545,8 +560,32 @@ impl CreateFrom {
             .gap_1()
             .children(tabs)
             .child(div().flex_1())
+            .children(self.refresh_issues(cx))
             .child(self.project_picker(cx))
             .into_any_element()
+    }
+
+    /// The Issues tab's Refresh, whose icon turns while the issues are read
+    /// again; the dialog's own opening starts that read.
+    fn refresh_issues(&self, cx: &App) -> Option<AnyElement> {
+        if self.tab != Tab::Issues {
+            return None;
+        }
+        let app = self.app.clone();
+        let refreshing = app.read(cx).trackers.backlog.refreshing;
+        Some(
+            Refresh::new("create-from-refresh", refreshing)
+                .map(|button| {
+                    button
+                        .ghost()
+                        .dense()
+                        .tip(crate::strings::integrations::trackers::REFRESH)
+                })
+                .on_click(move |_, window, cx| {
+                    crate::state::trackers::refresh(&app, Some(window.window_handle()), cx);
+                })
+                .into_any_element(),
+        )
     }
 
     /// The Project's avatar and name, which opens a menu of every Project.
@@ -644,7 +683,9 @@ impl CreateFrom {
             // list is loading, not empty.
             Tab::Issues => {
                 let app = self.app.read(cx);
-                (app.client().is_some() && !app.trackers.backlog.loaded)
+                // A refresh under way may still add rows, so it isn't "nothing".
+                let backlog = &app.trackers.backlog;
+                (app.client().is_some() && (!backlog.loaded || backlog.refreshing))
                     .then(|| words::LOADING.to_owned())
             }
         };

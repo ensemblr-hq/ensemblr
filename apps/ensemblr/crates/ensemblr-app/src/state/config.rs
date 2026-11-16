@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use ensemblr_client::settings::{ConfigSnapshot, Followed, RootChanged};
 use ensemblr_client::{Client, ClientError};
+use ensemblr_core::EnvironmentId;
 use ensemblr_core::catalogue::Catalogue;
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::spec::SettingId;
@@ -57,7 +58,9 @@ struct Change {
 pub(crate) struct ConfigModel {
     app: Entity<AppState>,
     io: Option<Io>,
-    /// The app's client, once connected.
+    /// The Environment whose config this is, when it isn't this computer's.
+    env: Option<EnvironmentId>,
+    /// The Environment's client, once connected.
     client: Option<Client>,
     snapshot: Option<Box<ConfigSnapshot>>,
     /// The subscription is up.
@@ -73,6 +76,9 @@ pub(crate) struct ConfigModel {
     catalogue: Option<Catalogue>,
     /// The catalogue was asked for.
     catalogue_asked: bool,
+    /// Another Environment's daemon refused to be followed on the client
+    /// the model holds.
+    refused: bool,
     _app: Subscription,
 }
 
@@ -90,10 +96,32 @@ impl ConfigModel {
     /// Follows the config through `app`'s client on `io`; with no `io`, it
     /// follows nothing and shows what it is given.
     pub(crate) fn new(app: Entity<AppState>, io: Option<Io>, cx: &mut Context<'_, Self>) -> Self {
+        Self::of(app, io, None, cx)
+    }
+
+    /// Follows another Environment's config, `env`, once it is connected,
+    /// for Settings to edit; it hands nothing to the app, which reads its
+    /// own Environment's.
+    pub(crate) fn elsewhere(
+        app: Entity<AppState>,
+        io: Option<Io>,
+        env: EnvironmentId,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        Self::of(app, io, Some(env), cx)
+    }
+
+    fn of(
+        app: Entity<AppState>,
+        io: Option<Io>,
+        env: Option<EnvironmentId>,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
         let observe = cx.observe(&app, |this, _, cx| this.follow_when_connected(cx));
         let mut model = Self {
             app,
             io,
+            env,
             client: None,
             snapshot: None,
             live: false,
@@ -104,6 +132,7 @@ impl ConfigModel {
             finished: 0,
             catalogue: None,
             catalogue_asked: false,
+            refused: false,
             _app: observe,
         };
         model.follow_when_connected(cx);
@@ -113,6 +142,23 @@ impl ConfigModel {
     /// The I/O runtime, when the app follows a daemon.
     pub(crate) const fn io(&self) -> Option<&Io> {
         self.io.as_ref()
+    }
+
+    /// The config is another Environment's, not this computer's.
+    pub(crate) const fn is_elsewhere(&self) -> bool {
+        self.env.is_some()
+    }
+
+    /// Another Environment's daemon refused to be followed, until its next
+    /// connection.
+    pub(crate) const fn refused(&self) -> bool {
+        self.refused
+    }
+
+    /// The other Environment whose config this is; `None` for this
+    /// computer's.
+    pub(crate) const fn env(&self) -> Option<EnvironmentId> {
+        self.env
     }
 
     /// The config as the daemon last said, once it has.
@@ -165,6 +211,9 @@ impl ConfigModel {
     /// Hands what the rest of the app reads to `AppState`: the chat tabs'
     /// preferences (phase 8).
     fn hand_on(&self, cx: &mut Context<'_, Self>) {
+        if self.env.is_some() {
+            return;
+        }
         let Some(snapshot) = self.snapshot.as_deref() else {
             return;
         };
@@ -401,22 +450,31 @@ impl ConfigModel {
 
     /// Subscribes once the app has a client.
     fn follow_when_connected(&mut self, cx: &mut Context<'_, Self>) {
-        // The app notifies at every streamed line: once following, nothing
-        // here changes.
-        if self.follow.is_some() && self.client.is_some() {
-            return;
-        }
         let app = self.app.read(cx);
-        if app.connection() != Connection::Ready {
-            return;
-        }
-        let Some(client) = app.client().cloned() else {
+        let client = match self.env {
+            Some(env) => app.client_for(env).cloned(),
+            None if app.connection() == Connection::Ready => app.client().cloned(),
+            None => None,
+        };
+        let Some(client) = client else {
             return;
         };
-        self.client = Some(client.clone());
-        if self.follow.is_some() {
+        // The app notifies at every streamed line: the client it followed
+        // already, or another Environment's that refused, is left alone; a
+        // client made again for a redial is followed afresh.
+        let same = self
+            .client
+            .as_ref()
+            .is_some_and(|known| known.same(&client));
+        if same && (self.follow.is_some() || self.refused) {
             return;
         }
+        if !same {
+            self.follow = None;
+            self.live = false;
+            self.refused = false;
+        }
+        self.client = Some(client.clone());
         let Some(io) = &self.io else {
             return;
         };
@@ -444,6 +502,11 @@ impl ConfigModel {
                 tracing::warn!(%error, "stopped following config.json");
                 self.live = false;
                 self.follow = None;
+                // This computer's is asked again at the app's next change, as
+                // before; so is another Environment's after a dropped link.
+                // A refusal from another Environment waits for a new client,
+                // so it isn't asked again at every streamed line.
+                self.refused = self.env.is_some() && !error.is_transient();
                 cx.notify();
             }
         }
@@ -479,5 +542,61 @@ async fn pump(client: Client, sender: UnboundedSender<Feed>) {
         if sender.send(feed).is_err() {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::settings::ConfigSnapshot;
+    use ensemblr_core::EnvironmentId;
+    use ensemblr_core::config::resolve::{Resolved, Source};
+    use ensemblr_core::config::spec::SettingId;
+    use gpui::{AppContext as _, TestAppContext};
+    use serde_json::json;
+
+    use super::ConfigModel;
+    use crate::model::chat::SendKey;
+    use crate::model::onboarding::testing::snapshot;
+    use crate::state::app::AppState;
+
+    /// A config whose send shortcut is ⌘↩.
+    fn mod_enter() -> ConfigSnapshot {
+        let mut snapshot = snapshot(None);
+        snapshot.values.push(Resolved {
+            id: SettingId::SendShortcut,
+            value: json!("mod+enter"),
+            source: Source::Config,
+            locked: false,
+        });
+        snapshot
+    }
+
+    #[gpui::test]
+    fn this_computers_config_sets_the_composers_preferences(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        let own = cx.new(|cx| ConfigModel::new(app.clone(), None, cx));
+
+        own.update(cx, |config, cx| config.receive(mod_enter(), cx));
+
+        app.read_with(cx, |app, _| {
+            assert_eq!(app.chat().preferences.send_with, SendKey::ModEnter);
+        });
+    }
+
+    #[gpui::test]
+    fn another_environments_config_leaves_the_composer_as_it_was(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        let env = EnvironmentId::from_uuid(uuid::Uuid::from_u128(2));
+        let other = cx.new(|cx| ConfigModel::elsewhere(app.clone(), None, env, cx));
+
+        other.update(cx, |config, cx| config.receive(mod_enter(), cx));
+
+        app.read_with(cx, |app, _| {
+            assert_eq!(app.chat().preferences.send_with, SendKey::Enter);
+        });
+        other.read_with(cx, |config, _| {
+            assert!(config.is_elsewhere());
+            assert_eq!(config.env(), Some(env));
+        });
     }
 }
