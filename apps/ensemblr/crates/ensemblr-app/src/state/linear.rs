@@ -238,6 +238,9 @@ impl AppState {
 
     /// Reloads the window from Linear, as the Refresh button asks.
     pub(crate) fn reload_linear(&mut self, cx: &mut Context<'_, Self>) {
+        // A forced read asks each organization's teams again too, so a team
+        // made since shows in the menu.
+        self.linear.metadata_asked.clear();
         self.read_linear(true, cx);
     }
 
@@ -319,6 +322,9 @@ impl AppState {
         self.linear.search_request = self.linear.search_request.wrapping_add(1);
         let request = self.linear.search_request;
         let query = self.linear.search.clone();
+        // The search this one supersedes won't answer: until this one starts,
+        // nothing is searching.
+        self.linear.searching = false;
         let (Some(client), Some(io)) = (&self.environments.own.client, &self.io) else {
             return;
         };

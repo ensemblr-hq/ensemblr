@@ -58,8 +58,11 @@ pub(crate) struct LinearView {
     fields: Option<EditorFields>,
     /// The search box, made when the view first has a window.
     search: Option<SearchField>,
-    /// Where the Find shortcut's context lives: the view, once clicked in.
+    /// Where the Find shortcut's context lives: the view takes it each time
+    /// it is shown.
     focus: FocusHandle,
+    /// The view drew since it was last shown, so it has taken the keyboard.
+    shown: bool,
     /// The model's `find` this view last answered.
     found: u64,
     /// The shown description, parsed once per text so a selection holds.
@@ -100,7 +103,12 @@ impl LinearView {
         layout: Entity<Layout>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let subscription = cx.observe(&app, |_, _, cx| cx.notify());
+        let subscription = cx.observe(&app, |this, app, cx| {
+            if app.read(cx).view() != View::Linear {
+                this.shown = false;
+            }
+            cx.notify();
+        });
         let saved = layout.read(cx).saved().linear.clone();
         let found = app.read(cx).linear().find;
         app.update(cx, |app, cx| app.restore_linear_filters(saved, cx));
@@ -110,6 +118,7 @@ impl LinearView {
             fields: None,
             search: None,
             focus: cx.focus_handle(),
+            shown: false,
             found,
             body: None,
             list_scroll: UniformListScrollHandle::new(),
@@ -222,8 +231,10 @@ impl LinearView {
                 this.on_escape(window, cx);
             }))
             .child(
+                // The Board filter's size, and the sidebar filter's clear button.
                 Input::new(search)
-                    .small()
+                    .dense()
+                    .cleanable(true)
                     .prefix(Icon::new(IconName::Search).small()),
             )
             .into_any_element()
@@ -436,6 +447,14 @@ impl Render for LinearView {
         let model = self.app.read(cx).linear().clone();
         self.reveal(&model);
         let search = self.search_input(&model, window, cx);
+        // Shown, the view takes the keyboard, so Cmd/Ctrl+F finds at once.
+        if !self.shown && self.app.read(cx).view() == View::Linear {
+            self.shown = true;
+            if !self.focus.contains_focused(window, cx) {
+                let focus = self.focus.clone();
+                cx.defer_in(window, move |_, window, cx| focus.focus(window, cx));
+            }
+        }
         self.take_find(&model, &search, window, cx);
         let width = window.viewport_size().width.as_f32();
         let shows_list = list_shown(width, model.detail.is_some());
@@ -747,6 +766,33 @@ fn description_of(detail: &LinearIssueDetail) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::{description_of, list_shown};
+
+    #[gpui::test]
+    fn shown_the_view_takes_the_keyboard_so_find_reaches_it(cx: &mut gpui::TestAppContext) {
+        use gpui::AppContext as _;
+
+        use super::LinearView;
+        use crate::model::View;
+        use crate::state::app::AppState;
+        use crate::state::layout::Layout;
+
+        cx.update(ensemblr_ui::theme::init);
+        let app = cx.new(|_| AppState::offline());
+        let layout = cx.new(|_| Layout::in_memory());
+        let (view, cx) =
+            cx.add_window_view(|_, cx| LinearView::new(app.clone(), layout.clone(), cx));
+        cx.run_until_parked();
+        let focused = |cx: &mut gpui::VisualTestContext| {
+            view.update_in(cx, |view, window, cx| {
+                view.focus.contains_focused(window, cx)
+            })
+        };
+        assert!(!focused(cx), "hidden, it leaves the keyboard alone");
+
+        app.update(cx, |app, cx| app.show(View::Linear, cx));
+        cx.run_until_parked();
+        assert!(focused(cx), "shown, Cmd/Ctrl+F's context is on the path");
+    }
 
     #[gpui::test]
     fn a_jump_scrolls_the_list_to_the_open_issue(cx: &mut gpui::TestAppContext) {
