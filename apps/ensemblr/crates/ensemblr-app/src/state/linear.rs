@@ -299,7 +299,10 @@ impl AppState {
         }
         cx.notify();
     }
+}
 
+/// The search box and the issue open beside the list.
+impl AppState {
     /// The Find shortcut: the Linear view's search box takes the keyboard.
     pub(crate) fn find_linear_issues(&mut self, cx: &mut Context<'_, Self>) {
         if self.view() == View::Linear {

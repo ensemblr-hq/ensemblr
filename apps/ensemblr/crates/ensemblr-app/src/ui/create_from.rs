@@ -538,7 +538,10 @@ impl CreateFrom {
         })
         .detach();
     }
+}
 
+/// What the dialog draws: its bar, its list and its status line.
+impl CreateFrom {
     /// The tabs, then the Project's picker at the right.
     fn bar(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let tabs = Tab::ALL.map(|tab| {
