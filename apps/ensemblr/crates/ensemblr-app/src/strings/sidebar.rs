@@ -14,9 +14,9 @@ pub(crate) const NEW_PROJECT: &str = "New Project";
 pub(crate) const OPEN_GITHUB_PROJECT: &str = "Open GitHub Project…";
 pub(crate) const QUICK_START: &str = "Quick Start…";
 /// The search button's tooltip.
-pub(crate) const SEARCH: &str = "Search Workspaces";
+pub(crate) const SEARCH: &str = "Search Projects and Workspaces";
 /// The filter field's placeholder.
-pub(crate) const FILTER_PLACEHOLDER: &str = "Filter Workspaces";
+pub(crate) const FILTER_PLACEHOLDER: &str = "Filter Projects and Workspaces";
 /// The nav's rows.
 pub(crate) const BOARD: &str = "Board";
 /// History.
@@ -44,7 +44,7 @@ pub(crate) const OPEN_PROJECT_ITEM: &str = "Open Project…";
 /// The folder picker's button.
 pub(crate) const OPEN_PROJECT_PROMPT: &str = "Open";
 /// A filter that matches nothing.
-pub(crate) const NO_MATCHES: &str = "No Workspaces match.";
+pub(crate) const NO_MATCHES: &str = "No Projects or Workspaces match.";
 /// The footer's help button.
 pub(crate) const SHORTCUTS: &str = "Keyboard shortcuts";
 
