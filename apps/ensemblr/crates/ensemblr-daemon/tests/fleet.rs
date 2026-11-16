@@ -31,7 +31,7 @@ use std::time::Duration;
 use ensemblr_client::fleet;
 use ensemblr_core::fleet::{FleetList, MachineKey};
 use ensemblr_fleet::{FleetError, MachineSecret};
-use ensemblr_protocol::{TunnelAnswer, TunnelFailure};
+use ensemblr_protocol::{NewWorkspace, SourceRequest, TunnelAnswer, TunnelFailure};
 use fleet_support::{
     CHANNEL, Node, address, app_over_fleet, held_entry, listen_on_loopback, open_tunnel,
     status_over, until,
@@ -158,6 +158,46 @@ async fn two_machines_join_and_the_app_reaches_both_over_the_fleets_connection()
         back.status().await.unwrap().environment,
         a_entry.environment
     );
+
+    b.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workspace_another_machine_asked_for_says_so_to_every_client() {
+    let a = Node::start().await;
+    let b = World::new(fake(50.0), None).await;
+    listen_on_loopback(&b.client).await;
+    let b_entry = fleet::join(&a.client, &b.client).await.unwrap();
+    let project = b.client.list_workspaces(None, false).await.unwrap()[0].project;
+    let new = || NewWorkspace {
+        id: None,
+        project,
+        source: SourceRequest::DefaultBranch,
+        base: None,
+        name: None,
+        prompt: None,
+    };
+
+    // A's app asks B's Environment over the Fleet; B's own app is a client
+    // of its socket. The Workspace B tells it of is marked as asked from
+    // another Machine, so B's app can leave its user where they are.
+    let over = app_over_fleet(&a.tunnel(), &b_entry).await.unwrap();
+    let from_afar = over.create_workspace(new()).await.unwrap().summary;
+    let from_here = b.client.create_workspace(new()).await.unwrap().summary;
+    assert!(from_afar.asked_from_another_machine, "asked over the Fleet");
+    assert!(!from_here.asked_from_another_machine, "asked on B's socket");
+
+    let heard = b.client.subscribe_workspaces().await.unwrap();
+    let marked = |id| {
+        heard
+            .workspaces()
+            .iter()
+            .find(|summary| summary.id == id)
+            .map(|summary| summary.asked_from_another_machine)
+    };
+    assert_eq!(marked(from_afar.id), Some(true));
+    assert_eq!(marked(from_here.id), Some(false));
+    assert_eq!(marked(b.workspace), Some(false), "the one it started with");
 
     b.shutdown().await;
 }

@@ -128,8 +128,8 @@ impl AppState {
         if changed != Changed::Nothing || self.changed.is_none() {
             self.changed = Some(changed);
         }
-        if let Some(arrival) = arrival {
-            self.arrived(arrival, cx);
+        if let Some((arrival, afar)) = arrival {
+            self.arrived(arrival, afar, cx);
         }
         crate::state::trackers::follow(self, cx);
         cx.notify();

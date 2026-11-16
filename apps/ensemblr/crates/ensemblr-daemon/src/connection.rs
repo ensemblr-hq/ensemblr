@@ -13,7 +13,9 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ensemblr_core::WorkspaceId;
 use ensemblr_core::fleet::MachineKey;
+use ensemblr_protocol::MoveRequest;
 use ensemblr_protocol::frame::{FrameError, read_message, write_frame, write_message};
 use ensemblr_protocol::handshake::{
     HANDSHAKE_TIMEOUT, Hello, HelloReply, NOT_A_CLIENT, PROTOCOL_MISMATCH,
@@ -182,7 +184,7 @@ pub(crate) async fn serve<R, W>(
                             outbox.clone(),
                             Arc::clone(&stop),
                             id,
-                            request,
+                            note_asker(&shared, peer, request),
                         ));
                     }
                     Ok(None) => break,
@@ -396,6 +398,31 @@ const fn is_subscription(request: &Request) -> bool {
         || matches!(request, Request::Settings(request) if settings_ops::subscribes(request))
 }
 
+/// Notes, before the request is answered, that a Machine of the Fleet asks
+/// for the Workspace it makes: every client is told of the Workspace before
+/// the asker is answered, and the summary they get says who asked. A
+/// Workspace the daemon would name itself is named here first, so the note
+/// has an id to hold. A Move's arrival is a Workspace made for the asker
+/// too. Anything asked on the socket is left alone.
+fn note_asker(shared: &Shared, peer: Peer, request: Request) -> Request {
+    if !matches!(peer, Peer::Fleet(_)) {
+        return request;
+    }
+    match request {
+        Request::CreateWorkspace(mut new) => {
+            let id = *new
+                .id
+                .get_or_insert_with(|| WorkspaceId::from_uuid(uuid::Uuid::now_v7()));
+            shared.state.asked_from_another_machine(id);
+            Request::CreateWorkspace(new)
+        }
+        Request::Move(MoveRequest::Receive { manifest, project }) => {
+            shared.state.asked_from_another_machine(manifest.workspace);
+            Request::Move(MoveRequest::Receive { manifest, project })
+        }
+        request => request,
+    }
+}
 /// Answers a request that isn't a subscription's. `Stop` is answered
 /// before the daemon hears of it, so the client gets its `Done`.
 async fn answer(
@@ -519,8 +546,107 @@ mod tests {
     use ensemblr_protocol::frame::MAX_FRAME;
     use ensemblr_protocol::{FileChange, FileStatus};
 
+    use ensemblr_core::paths::Places;
+    use ensemblr_core::session::HarnessId;
+    use ensemblr_core::{BranchName, EnvironmentId, MoveId, ProjectId, WorkspaceName};
+    use ensemblr_protocol::{BlobHash, MoveManifest, NewWorkspace, SourceRequest};
+
     use super::*;
+    use crate::config::Config;
     use crate::hub::tests::{detail, workspace_id};
+
+    fn shared() -> (Arc<Shared>, tempfile::TempDir) {
+        let top = tempfile::tempdir().unwrap();
+        let config = Config {
+            harnesses: false,
+            ..Config::new(Places::under(&top.path().join("dirs")))
+        };
+        (Shared::open(config).unwrap(), top)
+    }
+
+    fn fleet_peer() -> Peer {
+        let secret = ensemblr_fleet::MachineSecret::generate().unwrap();
+        Peer::Fleet(secret.public())
+    }
+
+    fn new_workspace(id: Option<WorkspaceId>) -> NewWorkspace {
+        NewWorkspace {
+            id,
+            project: ProjectId::from_uuid(uuid::Uuid::now_v7()),
+            source: SourceRequest::DefaultBranch,
+            base: None,
+            name: None,
+            prompt: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_fleet_peers_new_workspace_is_noted_under_the_id_it_will_have() {
+        let (shared, _top) = shared();
+        let picked = workspace_id(7);
+        // The id the asker picked is kept; one it didn't is picked here.
+        let kept = note_asker(
+            &shared,
+            fleet_peer(),
+            Request::CreateWorkspace(new_workspace(Some(picked))),
+        );
+        assert!(matches!(&kept, Request::CreateWorkspace(new) if new.id == Some(picked)));
+        assert!(shared.state.was_asked_from_another_machine(picked));
+        let Request::CreateWorkspace(named) = note_asker(
+            &shared,
+            fleet_peer(),
+            Request::CreateWorkspace(new_workspace(None)),
+        ) else {
+            panic!("the request changed kind");
+        };
+        let id = named.id.expect("an id was picked");
+        assert!(shared.state.was_asked_from_another_machine(id));
+    }
+
+    #[tokio::test]
+    async fn a_move_arriving_from_a_fleet_peer_is_noted() {
+        let (shared, _top) = shared();
+        let manifest = MoveManifest {
+            mv: MoveId::from_uuid(uuid::Uuid::now_v7()),
+            workspace: workspace_id(8),
+            from: EnvironmentId::from_uuid(uuid::Uuid::now_v7()),
+            from_machine: "source".to_owned(),
+            name: WorkspaceName::new("Moving").unwrap(),
+            branch: BranchName::new("feature").unwrap(),
+            origin: "example.com/a/b".to_owned(),
+            origin_url: "https://example.com/a/b.git".to_owned(),
+            harnesses: vec![HarnessId::Fake],
+            sessions: 1,
+            size: 10,
+            hash: BlobHash("00".repeat(32)),
+            skipped: Vec::new(),
+        };
+        let project = ProjectId::from_uuid(uuid::Uuid::now_v7());
+        let receive = Request::Move(MoveRequest::Receive {
+            manifest: Box::new(manifest),
+            project,
+        });
+        note_asker(&shared, fleet_peer(), receive);
+        assert!(shared.state.was_asked_from_another_machine(workspace_id(8)));
+    }
+
+    #[tokio::test]
+    async fn a_request_on_the_socket_is_not_noted() {
+        let (shared, _top) = shared();
+        let picked = workspace_id(9);
+        let request = Request::CreateWorkspace(new_workspace(Some(picked)));
+        let unchanged = note_asker(&shared, Peer::Local, request);
+        assert!(matches!(&unchanged, Request::CreateWorkspace(new) if new.id == Some(picked)));
+        assert!(!shared.state.was_asked_from_another_machine(picked));
+        let Request::CreateWorkspace(local) = note_asker(
+            &shared,
+            Peer::Local,
+            Request::CreateWorkspace(new_workspace(None)),
+        ) else {
+            panic!("the request changed kind");
+        };
+        assert_eq!(local.id, None, "the daemon picks it, as before");
+    }
 
     fn too_big_detail() -> ensemblr_protocol::WorkspaceDetail {
         let mut big = detail(workspace_id(1), "bach");

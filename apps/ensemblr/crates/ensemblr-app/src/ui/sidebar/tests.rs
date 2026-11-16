@@ -329,6 +329,51 @@ fn a_workspace_made_elsewhere_unfolds_its_project_and_is_selected(cx: &mut TestA
     );
 }
 
+/// What the host's daemon tells its own app when another Machine of the
+/// Fleet asked for the Workspace.
+fn asked_from_afar(n: u128) -> ensemblr_client::WorkspaceSummary {
+    let mut summary = workspace(n, 1, "From afar");
+    summary.asked_from_another_machine = true;
+    summary
+}
+#[gpui::test]
+fn a_workspace_another_machine_asked_for_unfolds_its_project_and_moves_nothing(
+    cx: &mut TestAppContext,
+) {
+    let (app, layout, _sidebar) = folded(cx);
+    app.update(cx, |app, cx| app.select(workspace_id(1), cx));
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(WorkspacesEvent::WorkspaceChanged(asked_from_afar(3))),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    assert!(!is_folded(&layout, cx), "its Project unfolded");
+    assert_eq!(
+        app.read_with(cx, |app, _| app.selected()),
+        Some(workspace_id(1)),
+        "the user stays where they are"
+    );
+}
+#[gpui::test]
+fn a_workspace_another_machine_asked_for_does_not_pull_the_board_or_history_to_it(
+    cx: &mut TestAppContext,
+) {
+    for view in [crate::model::View::Board, crate::model::View::History] {
+        let (app, _layout, _sidebar) = folded(cx);
+        app.update(cx, |app, cx| app.show(view, cx));
+        app.update(cx, |app, cx| {
+            app.receive(
+                Feed::Event(WorkspacesEvent::WorkspaceChanged(asked_from_afar(3))),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        assert_eq!(app.read_with(cx, |app, _| app.selected()), None);
+        assert_eq!(app.read_with(cx, |app, _| app.view()), view);
+    }
+}
 #[gpui::test]
 fn the_first_list_and_a_reconnect_move_nothing(cx: &mut TestAppContext) {
     let (app, layout, _sidebar) = folded(cx);

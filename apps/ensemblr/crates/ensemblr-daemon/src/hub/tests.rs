@@ -52,6 +52,7 @@ pub(crate) fn detail(id: WorkspaceId, name: &str) -> WorkspaceDetail {
             pr: None,
             pr_number: None,
             moved_to: None,
+            asked_from_another_machine: false,
         },
         path: PathBuf::from("/nowhere").join(name),
         port: 41_000,
