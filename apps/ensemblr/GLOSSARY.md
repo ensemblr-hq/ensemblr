@@ -181,6 +181,28 @@ _Avoid_: Seen, Reviewed
 What follows a Workspace's merged pull request, once: its card moves to Done, its linked issue closes, the local Base branch fast-forwards, and the Workspace is archived if the setting says so.
 _Avoid_: Cleanup, Post-merge
 
+### Setup
+
+**Setup wizard**:
+The steps a new user goes through at first launch: how to start, a Harness, GitHub and Linear. Any step can wait, and Settings shows the wizard again.
+_Avoid_: Onboarding, First-run wizard, Welcome screen, Setup (alone, which is a Workspace's Setup script)
+
+**Setup check**:
+One thing an Environment verifies on its Machine before work can start there, such as git, `gh`, a Harness or the root directory. It passes, passes with a warning, or fails. The Setup wizard and Settings → Diagnostics show the same checks.
+_Avoid_: Prerequisite, Requirement, Health check
+
+**Fix**:
+A way out of a failed Setup check, offered with it. The user takes most of them: a command to copy, a page to open, a program to pick. An Install and a Sign-in are the two the daemon runs.
+_Avoid_: Remedy, Repair, Action
+
+**Install**:
+A Fix in which the daemon runs a program's own installer after the user clicks (ADR 0196). It never needs an administrator password.
+_Avoid_: Auto-install, Provisioning, Bootstrap
+
+**Sign-in**:
+A Fix in which the daemon starts a program's own sign-in after the user clicks and waits for it to end (ADR 0196). The program keeps the credential, which Ensemblr never sees.
+_Avoid_: Login, Authentication, Auth
+
 ### Integrations
 
 **Tracker issue**:

@@ -67,6 +67,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 17 | Linux packaging and cutover | TSC-329 | In Review | final-tree Nix package, Home Manager check, cutover tests and isolated package smoke green |
 | 18 | macOS | TSC-330 | In progress | arm64/x64 packaging, normal bench and focused Mac snapshots green; final Mac gate running; future soaks and full visual QA in TSC-335 and TSC-336 |
 | 19 | Environments and the Fleet | TSC-408 | In Review | PR #185; ADRs 0189 to 0195; macOS check green; Linux check and bench on the Mac mini open |
+| 20 | Install and Sign-in from the Setup wizard | TSC-409 | Todo | planned 2026-11-16 with the user; ADR 0196; no code yet; goes with Concierge's phase 22 (TSC-410, ADR 0197) |
 
 ## Blockers
 

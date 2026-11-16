@@ -3186,3 +3186,18 @@ Decided without the user while the protocol went to 29. ADR 0194 holds the plan'
 - A memory write passes in Workspace trusted and Approval required. Plan Mode and Read only still refuse it: they promise nothing is written, and they refuse without prompting, so the user's complaint about prompts doesn't reach them.
 - Any project's `memory/` folder under `~/.claude/projects` counts, since Claude Code's rule for naming a worktree's folder isn't documented.
 - `CLAUDE_CONFIG_DIR` and Claude Code's `autoMemoryDirectory` aren't read; the folder comes from the daemon's `HOME`, as Moves find it.
+
+## Phase 20's plan: Install and Sign-in (2026-11-16)
+
+The user settled the plan's main choices in a question round (ADR 0196, ADR 0197). These smaller ones were made without them:
+
+- A `gh` installed from GitHub's archive is checked against GitHub's Developer ID signature too (team `VEKTX9H2N7`, read from the 2.104.0 binary). The user approved the check against the release's checksums file; the signature is added because that file comes from the same release as the archive.
+- One Install or Sign-in runs at a time for a program, with Stop, and a Sign-in gives up after 15 minutes, as Concierge's does (ADR 0050).
+- The app hides Install and Sign-in for an Environment on another Machine. The daemon can't: over the SSH route it sees a local peer.
+- `ensemblr setup` in the CLI prints an Install or a Sign-in as the command to run, and runs neither.
+- The wizard's GitHub step now asks for git as well as `gh` and its sign-in.
+- Git's `user.name` falls back to the GitHub login when the account has no name.
+- The plan tables give phase 20 the milestone M5 and Concierge's phase 22 M4. Linear has no milestone on either issue.
+- TSC-282, the older issue for installing and updating Claude Code in Concierge, was left as it is. TSC-410 takes over its install part with two choices changed and says so.
+- Install and Sign-in are entries of Ensemblr's glossary only. The root glossary changes just its Setup screen entry, because "sign in" there also means a Machine signing in to an Account.
+- Not checked: whether `claude install` writes to shell startup files, and the exact lines `gh` prints. Both are the phase's first checks.
