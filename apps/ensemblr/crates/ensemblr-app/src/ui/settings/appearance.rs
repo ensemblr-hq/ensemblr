@@ -20,7 +20,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_f
 use serde_json::json;
 
 use super::pane::{Blank, PaneContext};
-use super::row::form::{Form, config_of, stack};
+use super::row::form::{Form, stack};
 use super::row::setting_row_over;
 use crate::model::settings::Pane;
 use crate::model::settings::panes::GroupId;
@@ -30,8 +30,7 @@ use crate::ui::status_mark::status_mark;
 
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
-    let _ = context;
-    let Some(config) = config_of(cx) else {
+    let Some(config) = context.config.clone() else {
         return Blank::view(cx);
     };
     // Read once for the visit: listing the fonts asks the system.

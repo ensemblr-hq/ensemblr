@@ -248,6 +248,23 @@ impl SettingsPane {
                 | Self::RepoSecurity
         )
     }
+
+    /// Whether it shows one Environment's own settings, so Settings can show
+    /// another Environment's in it. The rest are this app's (its look, keys,
+    /// the Environments list, sign-ins, diagnostics, About) or a Project's,
+    /// read where the Project lives.
+    #[must_use]
+    pub const fn per_environment(self) -> bool {
+        matches!(
+            self,
+            Self::General
+                | Self::Models
+                | Self::Harnesses
+                | Self::Environment
+                | Self::Git
+                | Self::Experimental
+        )
+    }
 }
 
 /// A way to fix a check, which the user takes: the app copies, opens or

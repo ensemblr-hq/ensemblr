@@ -147,6 +147,7 @@ pub(crate) const fn off(off: Off) -> &'static str {
         Off::Locked => "Your organisation manages this setting.",
         Off::Inert => "Ensemblr doesn't use this setting yet. Its value in config.json is kept.",
         Off::NeedsAnother => "Turn on the setting above first.",
+        Off::AppOnly => "Only Ensemblr on that computer reads this, so it changes nothing here.",
     }
 }
 

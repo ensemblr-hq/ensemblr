@@ -54,8 +54,7 @@ const LIST_HEIGHT: f32 = 360.;
 
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
-    let _ = context;
-    pane_view(window, cx, |config, window, cx| {
+    pane_view(context, window, cx, |config, window, cx| {
         config.update(cx, ConfigModel::load_catalogue);
         ModelsPane::new(config, window, cx)
     })

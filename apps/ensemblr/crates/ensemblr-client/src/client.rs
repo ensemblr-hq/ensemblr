@@ -33,6 +33,15 @@ struct Inner {
     connection: tokio::sync::Mutex<Option<Arc<Connection>>>,
 }
 
+impl Client {
+    /// Whether `other` is this client or one of its clones, so it shares
+    /// this one's connection; a client made again for a redial isn't.
+    #[must_use]
+    pub fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.inner, &other.inner)
+    }
+}
+
 impl fmt::Debug for Client {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Client")

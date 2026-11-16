@@ -183,6 +183,7 @@ fn row_state(row: &KeyRow, pending: bool) -> RowState {
         off: None,
         problem: None,
         pending,
+        elsewhere: false,
     }
 }
 

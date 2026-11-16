@@ -33,6 +33,7 @@ use crate::model::settings::panes::{self, GroupId};
 use crate::model::settings::rows::{self, Facts, RowModel};
 use crate::state::config::ConfigModel;
 use crate::strings::settings_rows as words;
+use crate::ui::settings::pane::PaneContext;
 
 /// How wide a field is.
 const FIELD_WIDTH: f32 = 260.;
@@ -185,13 +186,18 @@ impl Form {
             snapshot,
             connected: config.connected(),
             pending: &pending,
+            elsewhere: config.is_elsewhere(),
         };
         Some(rows::row(id, &facts))
     }
 
     /// `id`'s row state, with the reason its last change was refused.
     pub(crate) fn state(&self, row: &RowModel, cx: &App) -> RowState {
-        RowState::of(row, self.config.read(cx).problem(row.id))
+        let config = self.config.read(cx);
+        RowState {
+            elsewhere: config.is_elsewhere(),
+            ..RowState::of(row, config.problem(row.id))
+        }
     }
 
     /// Every group of the pane, in order, but those in `skip`.
@@ -603,20 +609,21 @@ fn commit_text(config: &Entity<ConfigModel>, id: SettingId, text: &str, cx: &mut
     config.update(cx, |config, cx| config.set(id, value, cx));
 }
 
-/// The config model, where the start made one: phase 7's view tests have
-/// none.
+/// This computer's config model, where the start made one: phase 7's view
+/// tests have none.
 pub(crate) fn config_of(cx: &App) -> Option<Entity<ConfigModel>> {
     crate::state::prefs::Prefs::get(cx).map(|prefs| prefs.config.clone())
 }
 
-/// The view `make` builds with the config model; blank with no config to
-/// follow.
+/// The view `make` builds with the config of the Environment `context`
+/// edits; blank with no config to follow.
 pub(crate) fn pane_view<V: gpui::Render>(
+    context: &PaneContext,
     window: &mut Window,
     cx: &mut App,
     make: impl FnOnce(Entity<ConfigModel>, &mut Window, &mut Context<'_, V>) -> V,
 ) -> gpui::AnyView {
-    let Some(config) = config_of(cx) else {
+    let Some(config) = context.config.clone() else {
         return super::super::pane::Blank::view(cx);
     };
     cx.new(|cx| make(config, window, cx)).into()
@@ -637,8 +644,13 @@ impl std::fmt::Debug for FormPane {
 
 impl FormPane {
     /// `pane`, as a view; blank with no config to follow.
-    pub(crate) fn view(pane: Pane, window: &mut Window, cx: &mut App) -> gpui::AnyView {
-        pane_view(window, cx, |config, window, cx| Self {
+    pub(crate) fn view(
+        pane: Pane,
+        context: &PaneContext,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> gpui::AnyView {
+        pane_view(context, window, cx, |config, window, cx| Self {
             form: Form::new(pane, config, window, cx),
         })
     }

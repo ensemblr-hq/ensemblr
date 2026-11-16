@@ -5,21 +5,58 @@ use ensemblr_ui::theme::{self, Look};
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext, WindowControls};
 
-use crate::model::View;
+use ensemblr_core::EnvironmentId;
+
+use crate::model::environment::Reach;
 use crate::model::onboarding::testing::snapshot;
 use crate::model::settings::{Pane, Route};
+use crate::model::{Connection, View};
 use crate::state::app::AppState;
+use crate::state::environments::EnvironmentConn;
 use crate::state::layout::Layout;
 use crate::state::prefs::Prefs;
 use crate::ui::main_window::MainWindow;
+use crate::ui::settings::header::{ElsewhereFixture, StartEditing};
 
 /// The Main window on Settings → General, offline, its keys bound.
 fn settings(cx: &mut TestAppContext) -> (Entity<AppState>, &mut VisualTestContext) {
+    settings_over(AppState::offline(), cx)
+}
+
+/// Another Environment's id.
+fn studio_id() -> EnvironmentId {
+    EnvironmentId::from_uuid(uuid::Uuid::from_u128(2))
+}
+
+/// The app with a second Environment, `studio`, answering.
+fn with_studio() -> AppState {
+    let mut studio = EnvironmentConn::saved(
+        studio_id(),
+        "studio".to_owned(),
+        Reach::Ssh(
+            ensemblr_client::SshTarget {
+                host: "studio.local".to_owned(),
+                user: None,
+                port: None,
+                identity: None,
+            },
+            None,
+        ),
+    );
+    studio.connection = Connection::Ready;
+    AppState::offline().with_environments(None, vec![studio])
+}
+
+/// [`settings`] over `app`.
+fn settings_over(
+    app: AppState,
+    cx: &mut TestAppContext,
+) -> (Entity<AppState>, &mut VisualTestContext) {
     cx.update(|cx| {
         theme::init_with(Look::Ensemblr, cx);
         crate::command::keys::bind(cx);
     });
-    let app = cx.new(|_| AppState::offline());
+    let app = cx.new(|_| app);
     cx.update(|cx| Prefs::offline(&app, cx));
     let config = cx.read(|cx| Prefs::get(cx).map(|prefs| prefs.config.clone()));
     if let Some(config) = config {
@@ -132,4 +169,83 @@ fn escape_leaves_settings_after_closing_a_popover_first(cx: &mut TestAppContext)
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     assert_eq!(app.read_with(cx, |app, _| app.view()), View::Workspace);
+}
+
+#[gpui::test]
+fn one_environment_shows_no_picker_beside_the_title(cx: &mut TestAppContext) {
+    let (_, cx) = settings(cx);
+
+    assert!(cx.debug_bounds("environment-settings-switcher").is_none());
+}
+
+#[gpui::test]
+fn the_picker_sits_beside_the_title_of_a_pane_with_an_environments_settings(
+    cx: &mut TestAppContext,
+) {
+    let (app, cx) = settings_over(with_studio(), cx);
+    assert!(
+        cx.debug_bounds("environment-settings-switcher").is_some(),
+        "General"
+    );
+
+    for pane in [Pane::Appearance, Pane::Shortcuts, Pane::Environments] {
+        app.update(cx, |app, cx| app.show(View::Settings(Route::to(pane)), cx));
+        cx.run_until_parked();
+        assert!(
+            cx.debug_bounds("environment-settings-switcher").is_none(),
+            "{pane:?} is this app's"
+        );
+    }
+}
+
+#[gpui::test]
+fn another_environments_pane_waits_for_its_config_then_shows(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(StartEditing(studio_id())));
+    let (_, cx) = settings_over(with_studio(), cx);
+    assert!(
+        cx.debug_bounds("environment-settings-waiting").is_some(),
+        "nothing follows studio's config offline"
+    );
+}
+
+#[gpui::test]
+fn another_environments_pane_shows_its_rows_once_its_config_is_there(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(StartEditing(studio_id()));
+        cx.set_global(ElsewhereFixture(snapshot(None)));
+    });
+    let (_, cx) = settings_over(with_studio(), cx);
+
+    assert!(cx.debug_bounds("environment-settings-waiting").is_none());
+    assert!(
+        cx.debug_bounds("control-app.models.defaultModel").is_some()
+            || cx
+                .debug_bounds("control-app.general.sendShortcut")
+                .is_some(),
+        "studio's General shows its controls"
+    );
+}
+
+#[gpui::test]
+fn the_broken_file_banner_is_the_shown_environments(cx: &mut TestAppContext) {
+    let broken = ensemblr_client::settings::ConfigSnapshot {
+        file: ensemblr_client::settings::FileState::Unparseable { line: 3, column: 7 },
+        ..snapshot(None)
+    };
+    cx.update(|cx| {
+        cx.set_global(StartEditing(studio_id()));
+        cx.set_global(ElsewhereFixture(broken));
+    });
+    let (app, cx) = settings_over(with_studio(), cx);
+    assert!(
+        cx.debug_bounds("settings-unparseable").is_some(),
+        "studio's file is broken"
+    );
+
+    // Appearance is this computer's, whose file parses.
+    app.update(cx, |app, cx| {
+        app.show(View::Settings(Route::to(Pane::Appearance)), cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("settings-unparseable").is_none());
 }

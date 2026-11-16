@@ -3,6 +3,7 @@
 //! diagnostic and the row that enables it, and why its control is off.
 
 use ensemblr_client::settings::{ConfigDiagnostic, ConfigSnapshot, FileState};
+use ensemblr_core::config::copy::app_only;
 use ensemblr_core::config::resolve::Source;
 use ensemblr_core::config::spec::{INERT, SettingId};
 use serde_json::Value;
@@ -41,6 +42,9 @@ pub(crate) enum Off {
     /// Another row turns it on: the custom prefix needs its source to be
     /// custom.
     NeedsAnother,
+    /// Settings edits another Environment, and only the app on that Machine
+    /// reads this one.
+    AppOnly,
 }
 
 /// A change on its way, as the config model holds it.
@@ -60,6 +64,8 @@ pub(crate) struct Facts<'a> {
     pub(crate) connected: bool,
     /// A setting's change on its way.
     pub(crate) pending: &'a dyn Fn(SettingId) -> Option<Pending>,
+    /// The config is another Environment's, not this computer's.
+    pub(crate) elsewhere: bool,
 }
 
 /// One setting's row.
@@ -156,6 +162,8 @@ pub(crate) fn row(id: SettingId, facts: &Facts<'_>) -> RowModel {
         Some(Off::Unparseable)
     } else if !facts.connected {
         Some(Off::Disconnected)
+    } else if facts.elsewhere && app_only(id) {
+        Some(Off::AppOnly)
     } else if locked {
         Some(Off::Locked)
     } else if inert {
@@ -238,7 +246,23 @@ mod tests {
             snapshot,
             connected: true,
             pending: &none,
+            elsewhere: false,
         }
+    }
+
+    #[test]
+    fn another_environments_app_only_row_is_greyed_and_its_agent_rows_are_not() {
+        let snapshot = snapshot(Vec::new());
+        let elsewhere = Facts {
+            elsewhere: true,
+            ..facts(&snapshot)
+        };
+        assert_eq!(
+            row(SettingId::SendShortcut, &elsewhere).off,
+            Some(Off::AppOnly)
+        );
+        assert_eq!(row(SettingId::DefaultModel, &elsewhere).off, None);
+        assert_eq!(row(SettingId::SendShortcut, &facts(&snapshot)).off, None);
     }
 
     #[test]
@@ -308,6 +332,7 @@ mod tests {
             snapshot: &snapshot,
             connected: true,
             pending: &pending,
+            elsewhere: false,
         };
         let row = row(SettingId::Theme, &facts);
         assert_eq!(row.value, json!("dark"));

@@ -42,7 +42,8 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("environment-askpass-password", askpass_password),
         scene("environment-askpass-host-key", askpass_host_key),
         scene("environment-settings-header", header),
-        scene("environment-settings-elsewhere", elsewhere),
+        scene("environment-settings-remote", remote),
+        scene("environment-settings-unreachable", unreachable),
         scene("environment-mismatch", mismatched),
     ]
 }
@@ -224,9 +225,20 @@ fn header(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     on_pane(state(), Pane::General, chrome, window, cx).0
 }
 
-/// Settings editing another Environment: its panes don't show.
-fn elsewhere(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+/// Settings editing another Environment's General: its own values, with
+/// the rows only this app reads greyed.
+fn remote(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     cx.set_global(crate::ui::settings::header::StartEditing(env(2)));
+    cx.set_global(crate::ui::settings::header::ElsewhereFixture(
+        base::snapshot(&base::usual()),
+    ));
+    on_pane(state(), Pane::General, chrome, window, cx).0
+}
+
+/// Settings naming an Environment that can't be reached: one line in place
+/// of its pane.
+fn unreachable(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    cx.set_global(crate::ui::settings::header::StartEditing(env(3)));
     on_pane(state(), Pane::General, chrome, window, cx).0
 }
 

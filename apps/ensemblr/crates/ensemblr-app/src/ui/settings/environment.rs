@@ -48,8 +48,7 @@ fn action_slot(button: Button) -> gpui::Div {
 
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
-    let _ = context;
-    pane_view(window, cx, EnvironmentPane::new)
+    pane_view(context, window, cx, EnvironmentPane::new)
 }
 
 /// Environment, while it shows.

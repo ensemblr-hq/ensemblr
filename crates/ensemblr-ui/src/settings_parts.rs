@@ -73,6 +73,20 @@ pub fn page_sized(
     short: bool,
     cx: &App,
 ) -> Div {
+    page_with(title, line, None, body, short, cx)
+}
+
+/// A [`page_sized`] with `trailing` at the right of its title's line: a
+/// control that sets what the whole page is about, such as whose settings
+/// it shows.
+pub fn page_with(
+    title: impl Into<SharedString>,
+    line: Option<AnyElement>,
+    trailing: Option<AnyElement>,
+    body: impl IntoElement,
+    short: bool,
+    cx: &App,
+) -> Div {
     let (around, under_title) = if short {
         (space::PAGE, space::PAGE)
     } else {
@@ -90,7 +104,20 @@ pub fn page_sized(
                 v_flex()
                     .px(px(space::CARD))
                     .gap_1()
-                    .child(div().text_page_title().child(title.into()))
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_page_title()
+                                    .child(title.into()),
+                            )
+                            .children(trailing),
+                    )
                     .children(line.map(|line| {
                         div()
                             .text_body()

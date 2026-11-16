@@ -348,6 +348,11 @@ impl AppState {
         At::new(env, project)
     }
 
+    /// The Store of the Environment `env`, while the app knows it.
+    pub(crate) fn store_for(&self, env: ensemblr_core::EnvironmentId) -> Option<&Store> {
+        self.environments.get(env).map(|conn| &conn.store)
+    }
+
     /// The client of the Environment `env`, while it is connected.
     pub(crate) fn client_for(&self, env: ensemblr_core::EnvironmentId) -> Option<&Client> {
         self.environments.client(env)

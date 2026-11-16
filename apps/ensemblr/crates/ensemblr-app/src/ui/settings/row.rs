@@ -36,6 +36,9 @@ pub(crate) struct RowState {
     pub(crate) problem: Option<SharedString>,
     /// A change is on its way.
     pub(crate) pending: bool,
+    /// The value is another Environment's, so its `config.json` isn't this
+    /// computer's to open.
+    pub(crate) elsewhere: bool,
 }
 
 impl RowState {
@@ -49,6 +52,7 @@ impl RowState {
                 .map(|refused| SharedString::from(refused.to_owned()))
                 .or_else(|| words::diagnostic(row).map(SharedString::from)),
             pending: row.pending,
+            elsewhere: false,
         }
     }
 }
@@ -78,7 +82,7 @@ pub(crate) fn setting_row_over(
     let problem = state
         .problem
         .clone()
-        .map(|problem| problem_line(problem, cx));
+        .map(|problem| problem_line(problem, state.elsewhere, cx));
     let below = match (problem, extra) {
         (None, None) => None,
         (problem, extra) => Some(
@@ -191,8 +195,9 @@ pub(crate) fn heading(
 }
 
 /// What went wrong with a row: the failed mark and one sentence, in the
-/// failed colour, with Open config.json for a value the file got wrong.
-fn problem_line(problem: SharedString, cx: &App) -> AnyElement {
+/// failed colour, with Open config.json for a value this computer's file
+/// got wrong.
+fn problem_line(problem: SharedString, elsewhere: bool, cx: &App) -> AnyElement {
     let failed = ensemblr_ui::theme::hues(cx).failed_text;
     h_flex()
         .debug_selector(|| "row-problem".to_owned())
@@ -206,20 +211,22 @@ fn problem_line(problem: SharedString, cx: &App) -> AnyElement {
                 .text_color(failed),
         )
         .child(div().text_small().text_color(failed).child(problem))
-        .child(
-            // The same small bordered button the unparseable file's banner
-            // offers.
-            Button::new("row-open-config")
-                .outline()
-                .dense()
-                .label(words::OPEN_CONFIG)
-                .on_click(|_, window, cx| {
-                    window.dispatch_action(
-                        crate::command::settings::OpenConfigFile.boxed_clone(),
-                        cx,
-                    );
-                }),
-        )
+        .when(!elsewhere, |line| {
+            line.child(
+                // The same small bordered button the unparseable file's
+                // banner offers.
+                Button::new("row-open-config")
+                    .outline()
+                    .dense()
+                    .label(words::OPEN_CONFIG)
+                    .on_click(|_, window, cx| {
+                        window.dispatch_action(
+                            crate::command::settings::OpenConfigFile.boxed_clone(),
+                            cx,
+                        );
+                    }),
+            )
+        })
         .into_any_element()
 }
 

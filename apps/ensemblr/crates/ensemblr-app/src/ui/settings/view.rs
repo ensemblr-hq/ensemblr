@@ -9,14 +9,18 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::collections::BTreeMap;
 
 use ensemblr_client::settings::FileState;
+use ensemblr_core::setup::CheckState;
 use ensemblr_core::{EnvironmentId, ProjectId};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::refresh::Refresh;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::{chrome, settings_parts};
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action as _, AnyElement, AnyView, App, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, px,
+    Action as _, AnyElement, AnyView, App, AppContext as _, Context, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
@@ -28,10 +32,16 @@ use crate::command::settings::{OpenConfigFile, RecheckSetup, SETTINGS_CONTEXT};
 use crate::model::View;
 use crate::model::settings::{Pane, Route};
 use crate::state::app::AppState;
+use crate::state::config::ConfigModel;
 use crate::state::layout::Layout;
 use crate::state::prefs::Prefs;
+use crate::strings::environments as env_words;
 use crate::strings::settings as names;
 use crate::strings::settings_rows as words;
+
+/// A built pane's key: the pane, its Project and the other Environment
+/// whose settings it shows.
+type PaneKey = (Pane, Option<ProjectId>, Option<EnvironmentId>);
 
 /// What of the app's state Settings draws: the route, the selection that
 /// picks the Repository panes' Project, and the Projects' names.
@@ -48,18 +58,23 @@ pub(crate) struct SettingsView {
     app: Entity<AppState>,
     layout: Entity<Layout>,
     focus: FocusHandle,
-    /// The panes built in this visit, by pane and Project.
-    panes: BTreeMap<(Pane, Option<ProjectId>), AnyView>,
+    /// The panes built in this visit, by pane, Project and the Environment
+    /// whose settings they show (`None`: this computer's).
+    panes: BTreeMap<PaneKey, AnyView>,
+    /// Other Environments' configs, each made the first time Settings
+    /// names its Environment in this visit.
+    configs: BTreeMap<EnvironmentId, Entity<ConfigModel>>,
     scroll: ScrollHandle,
     /// The Environment Settings names, when it isn't this computer's: the
     /// switcher sets it, and opening Settings from a Workspace on another
     /// Environment starts on that one.
     env: Option<EnvironmentId>,
     /// The route the last pane was built for.
-    shown: Option<(Pane, Option<ProjectId>)>,
+    shown: Option<PaneKey>,
     /// What of the app's state Settings shows: the view and the Projects.
     last_seen: Seen,
-    _subscriptions: Vec<Subscription>,
+    /// Held for the visit: the app, the layout and each config Settings shows.
+    subscriptions: Vec<Subscription>,
 }
 
 impl std::fmt::Debug for SettingsView {
@@ -91,6 +106,9 @@ impl SettingsView {
                 }
             }),
             cx.observe(&layout, |_, _, cx| cx.notify()),
+            // Closed, Settings names no Environment: Copy settings to… from
+            // the palette copies this computer's.
+            cx.on_release(|_, cx| cx.set_global(header::Editing(None))),
         ];
         if let Some(prefs) = Prefs::get(cx) {
             let config = prefs.config.clone();
@@ -103,11 +121,12 @@ impl SettingsView {
             layout,
             focus,
             panes: BTreeMap::new(),
+            configs: BTreeMap::new(),
             scroll: ScrollHandle::new(),
             env: None,
             shown: None,
             last_seen: Seen::default(),
-            _subscriptions: subscriptions,
+            subscriptions,
         };
         view.env = view.workspace_environment(cx);
         #[cfg(any(test, feature = "ui-snapshots"))]
@@ -141,6 +160,50 @@ impl SettingsView {
             cx.set_global(header::Editing(env));
             cx.notify();
         }
+    }
+
+    /// The other Environment `pane` shows the settings of: the one Settings
+    /// names, for a pane that shows one Environment's settings; `None` for
+    /// this computer's.
+    fn edited(&self, pane: Pane, cx: &App) -> Option<EnvironmentId> {
+        if !pane.per_environment() {
+            return None;
+        }
+        let choices = self.app.read(cx).environment_choices();
+        header::editing(&choices, self.env)
+            .filter(|choice| !choice.own)
+            .map(|choice| choice.id)
+    }
+
+    /// `env`'s config: this computer's for `None`, else the one this visit
+    /// made for it, made now if it has none yet.
+    fn config(
+        &mut self,
+        env: Option<EnvironmentId>,
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Entity<ConfigModel>> {
+        let own = Prefs::get(cx).map(|prefs| prefs.config.clone());
+        let Some(env) = env else {
+            return own;
+        };
+        if let Some(config) = self.configs.get(&env) {
+            return Some(config.clone());
+        }
+        let io = own.and_then(|own| own.read(cx).io().cloned());
+        let app = self.app.clone();
+        let config = cx.new(|cx| ConfigModel::elsewhere(app, io, env, cx));
+        #[cfg(any(test, feature = "ui-snapshots"))]
+        if let Some(fixture) = cx
+            .try_global::<header::ElsewhereFixture>()
+            .map(|it| it.0.clone())
+        {
+            config.update(cx, |config, cx| config.receive(fixture, cx));
+        }
+        // Settings says the config is on its way until it arrives.
+        self.subscriptions
+            .push(cx.observe(&config, |_, _, cx| cx.notify()));
+        self.configs.insert(env, config.clone());
+        Some(config)
     }
 
     /// What of the app's state Settings shows now.
@@ -181,7 +244,12 @@ impl SettingsView {
     /// live for the visit, as Concierge's do.
     fn build_shown(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let (route, project) = self.route(cx);
-        let key = (route.pane, project);
+        let env = self.edited(route.pane, cx);
+        // Copy settings to… copies from what the page shows.
+        if cx.try_global::<header::Editing>() != Some(&header::Editing(env)) {
+            cx.set_global(header::Editing(env));
+        }
+        let key = (route.pane, project, env);
         if self.shown != Some(key) {
             self.shown = Some(key);
             self.scroll.set_offset(gpui::point(px(0.), px(0.)));
@@ -193,14 +261,18 @@ impl SettingsView {
             app: self.app.clone(),
             project,
             scroll: self.scroll.clone(),
+            config: self.config(env, cx),
         };
         let view = pane::build(route.pane, &context, window, cx);
         self.panes.insert(key, view);
     }
 
-    /// The error over every You pane while `config.json` doesn't parse.
-    fn block_error(cx: &App) -> Option<AnyElement> {
-        let config = Prefs::get(cx)?.config.read(cx);
+    /// The error over every You pane while the shown Environment's
+    /// `config.json` doesn't parse. Another Environment's file is opened
+    /// and checked on that computer, so its error has no buttons.
+    fn block_error(config: &Entity<ConfigModel>, cx: &App) -> Option<AnyElement> {
+        let config = config.read(cx);
+        let elsewhere = config.is_elsewhere();
         let snapshot = config.snapshot()?;
         let FileState::Unparseable { line, column } = snapshot.file else {
             return None;
@@ -209,6 +281,13 @@ impl SettingsView {
             .last_good_at_ms
             .map(|at| words::ago(ensemblr_ui::clock::now_ms(cx), at));
         let failed = ensemblr_ui::theme::hues(cx).failed;
+        // The arrows turn while any setup check runs.
+        let checking = super::diagnostics::setup_report(cx).is_some_and(|report| {
+            report
+                .checks
+                .iter()
+                .any(|check| check.state == CheckState::Running)
+        });
         Some(
             h_flex()
                 .debug_selector(|| "settings-unparseable".to_owned())
@@ -236,30 +315,63 @@ impl SettingsView {
                             column,
                             when.as_deref(),
                         )))
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .child(
-                                    Button::new("unparseable-open")
-                                        .outline()
-                                        .dense()
-                                        .label(words::OPEN_CONFIG)
-                                        .on_click(|_, window, cx| {
-                                            window
-                                                .dispatch_action(OpenConfigFile.boxed_clone(), cx);
-                                        }),
-                                )
-                                .child(
-                                    Button::new("unparseable-check")
-                                        .ghost()
-                                        .dense()
-                                        .label(words::CHECK_AGAIN)
-                                        .on_click(|_, window, cx| {
-                                            window.dispatch_action(RecheckSetup.boxed_clone(), cx);
-                                        }),
-                                ),
-                        ),
+                        .when(!elsewhere, |words| {
+                            words.child(
+                                h_flex()
+                                    .gap_2()
+                                    .child(
+                                        Button::new("unparseable-open")
+                                            .outline()
+                                            .dense()
+                                            .label(words::OPEN_CONFIG)
+                                            .on_click(|_, window, cx| {
+                                                window.dispatch_action(
+                                                    OpenConfigFile.boxed_clone(),
+                                                    cx,
+                                                );
+                                            }),
+                                    )
+                                    .child(
+                                        Refresh::new("unparseable-check", checking)
+                                            .map(|button| {
+                                                button.ghost().dense().tip(words::CHECK_AGAIN)
+                                            })
+                                            .on_click(|_, window, cx| {
+                                                window.dispatch_action(
+                                                    RecheckSetup.boxed_clone(),
+                                                    cx,
+                                                );
+                                            }),
+                                    ),
+                            )
+                        }),
                 )
+                .into_any_element(),
+        )
+    }
+
+    /// What shows in place of another Environment's pane until its config
+    /// arrives: that it is on its way, or that the Environment can't be
+    /// reached.
+    fn waiting(&self, env: EnvironmentId, cx: &App) -> Option<AnyElement> {
+        let config = self.configs.get(&env)?;
+        if config.read(cx).snapshot().is_some() {
+            return None;
+        }
+        let choices = self.app.read(cx).environment_choices();
+        let choice = choices.iter().find(|choice| choice.id == env)?;
+        let line = if choice.ready && !config.read(cx).refused() {
+            env_words::reading(&choice.name)
+        } else {
+            env_words::unreachable(&choice.name)
+        };
+        Some(
+            div()
+                .debug_selector(|| "environment-settings-waiting".to_owned())
+                .px(px(ensemblr_ui::space::CARD))
+                .text_body()
+                .text_color(cx.theme().muted_foreground)
+                .child(line)
                 .into_any_element(),
         )
     }
@@ -272,25 +384,24 @@ impl SettingsView {
         pick: &Pick,
         cx: &App,
     ) -> AnyElement {
-        let choices = self.app.read(cx).environment_choices();
-        let other = header::editing(&choices, self.env).filter(|choice| !choice.own);
-        // Another Environment's own settings aren't edited from here: its
-        // Environments pane is this computer's list, and the rest says how
-        // to copy.
-        let elsewhere = other
-            .filter(|_| route.pane != Pane::Environments)
-            .map(|choice| {
-                let pick = std::rc::Rc::clone(pick);
-                header::elsewhere(&choice.name, move |_, cx| pick(None, cx), cx)
-            });
-        let pane = if elsewhere.is_some() {
+        let env = self.edited(route.pane, cx);
+        let waiting = env.and_then(|env| self.waiting(env, cx));
+        let pane = if waiting.is_some() {
             None
         } else {
-            self.panes.get(&(route.pane, project)).cloned()
+            self.panes.get(&(route.pane, project, env)).cloned()
         };
-        let bar = header::bar(&self.app, self.env, pick, cx);
+        let switcher = route
+            .pane
+            .per_environment()
+            .then(|| header::switcher(&self.app, self.env, pick, cx))
+            .flatten();
+        let shown = match env {
+            Some(env) => self.configs.get(&env).cloned(),
+            None => Prefs::get(cx).map(|prefs| prefs.config.clone()),
+        };
         let error = (!route.pane.is_repo() && route.pane != Pane::About)
-            .then(|| Self::block_error(cx))
+            .then(|| shown.and_then(|config| Self::block_error(&config, cx)))
             .flatten();
         let line = Some(words::pane_line(route.pane)).filter(|line| !line.is_empty());
         let scrolling = div()
@@ -299,14 +410,15 @@ impl SettingsView {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             // The column every Settings page shares, Concierge's too.
-            .child(settings_parts::page(
+            .child(settings_parts::page_with(
                 names::pane_name(route.pane),
                 line.map(IntoElement::into_any_element),
+                switcher,
                 settings_parts::sections()
-                    .children(bar)
                     .children(error)
-                    .children(elsewhere)
+                    .children(waiting)
                     .children(pane),
+                false,
                 cx,
             ));
         // Probed outside the scroll, so the probe stays where the pane shows.
@@ -323,7 +435,9 @@ impl SettingsView {
 }
 
 impl Render for SettingsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        // A pick of another Environment shows a pane built for it.
+        self.build_shown(window, cx);
         let (route, project) = self.route(cx);
         let this = cx.entity().downgrade();
         let pick: Pick = std::rc::Rc::new(move |env, cx| {

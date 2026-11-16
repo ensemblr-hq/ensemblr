@@ -9,6 +9,5 @@ use crate::model::settings::Pane;
 
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
-    let _ = context;
-    FormPane::view(Pane::Experimental, window, cx)
+    FormPane::view(Pane::Experimental, context, window, cx)
 }

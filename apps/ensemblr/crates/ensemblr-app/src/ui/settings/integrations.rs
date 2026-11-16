@@ -14,7 +14,7 @@ use crate::state::dictation::DictationModel;
 /// The pane.
 pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> AnyView {
     let app = context.app.clone();
-    pane_view(window, cx, |config, window, cx| {
+    pane_view(context, window, cx, |config, window, cx| {
         let mut subscriptions = vec![cx.observe(&app, |_, _, cx| cx.notify())];
         let dictation = crate::state::dictation::dictation(cx);
         if let Some(dictation) = &dictation {
