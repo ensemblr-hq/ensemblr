@@ -39,6 +39,8 @@ fn a_script_given_to_a_runner_is_read() {
         "flock /tmp/l -c 'rm -rf /x'",
         "nix-shell --run 'rm -rf /x'",
         "watch rm -rf /x",
+        "parallel 'rm -rf {}' ::: ~/Documents ~/Desktop",
+        "parallel -j4 'rm -rf {}' ::: ~/a",
     ] {
         assert_eq!(bash(command), ActionKind::PermanentDelete, "{command}");
     }

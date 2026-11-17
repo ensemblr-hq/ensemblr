@@ -41,6 +41,22 @@ pub(super) fn script_of(name: &str, args: &[Word]) -> Option<Script> {
             let command = args.get(at + 1..).filter(|command| !command.is_empty())?;
             Some(Script::of(command, |word| &word.raw))
         }
+        "parallel" => {
+            // Its quoted template runs through a shell, with `{}` filled in.
+            let start = args
+                .iter()
+                .take_while(|word| word.text.starts_with('-'))
+                .count();
+            let end = args
+                .iter()
+                .position(|word| matches!(word.text.as_str(), ":::" | "::::"))
+                .unwrap_or(args.len());
+            let command = args.get(start..end).filter(|command| !command.is_empty())?;
+            Some(Script {
+                dynamic: true,
+                ..Script::of(command, text)
+            })
+        }
         "watch" => {
             let at = skip_options(args, 0, &["-n", "--interval"], false);
             let command = args.get(at..).filter(|command| !command.is_empty())?;

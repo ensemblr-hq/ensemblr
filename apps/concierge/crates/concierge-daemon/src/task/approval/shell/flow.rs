@@ -187,17 +187,30 @@ impl Reader {
     /// `cd` or `pushd` with `args`, ended by `op`.
     pub(super) fn cd(&mut self, args: &[Word], op: Op) {
         let sure = !self.flow.uncertain() && !matches!(op, Op::Pipe | Op::Background);
-        if !sure {
+        // A link made earlier in the line isn't there yet, so a folder
+        // below it can't be judged.
+        if !sure || self.touched {
             self.cwd = None;
             return;
         }
         let target = args
             .iter()
             .find(|word| !matches!(word.text.as_str(), "-L" | "-P" | "-e" | "-@" | "--"));
+        // `cd -P` (and `-e`, which implies it) resolves links before `..`.
+        let physical = self.physical
+            || args
+                .iter()
+                .any(|word| matches!(word.text.as_str(), "-P" | "-e"));
         let next = target
             .filter(|word| word.text != "-" && !word.text.starts_with('+'))
             .and_then(|word| self.path(word, self.cwd.as_deref()))
-            .map(|path| paths::lexical(&path));
+            .and_then(|path| {
+                if physical {
+                    std::fs::canonicalize(path).ok()
+                } else {
+                    Some(paths::lexical(&path))
+                }
+            });
         if self.flow.started {
             // It ran only if the commands before it in the chain succeeded:
             // the rest of the chain is there, what comes after may not be.
