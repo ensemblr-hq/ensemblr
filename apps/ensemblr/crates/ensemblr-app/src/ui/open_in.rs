@@ -350,9 +350,11 @@ fn target_item(target: OpenTarget, key: Option<char>) -> PopupMenuItem {
 }
 
 /// `rows` with Open in ▸ for `path` in `workspace`, as a Changes or All
-/// files row's menu has it: every target, kinds apart, each opening `path`
-/// there. The number keys live in the title band's menu only, so these
-/// rows show none.
+/// files row's menu has it: the targets the title band's menu offers for
+/// that Workspace, kinds apart, each opening `path` there. A Workspace on
+/// another Environment gets the editors that open it over SSH, which open
+/// its folder, and no Open in when none can (ADR 0190). The number keys
+/// live in the title band's menu only, so these rows show none.
 pub(crate) fn path_submenu(
     rows: Menu,
     workspace: WorkspaceId,
@@ -363,13 +365,15 @@ pub(crate) fn path_submenu(
     let Some(open_in) = Prefs::get(cx).map(|prefs| prefs.open_in.clone()) else {
         return rows;
     };
-    let (targets, primary) = {
+    let (targets, mode, primary) = {
         let state = open_in.read(cx);
-        (
-            state.targets().to_vec(),
-            state.primary_id().map(str::to_owned),
-        )
+        let (targets, mode) = state.targets_for(workspace, cx);
+        (targets, mode, state.primary_id().map(str::to_owned))
     };
+    if mode == Mode::Hidden {
+        return rows;
+    }
+    let remote = mode != Mode::Local;
     let path = path.clone();
     let icon = Some(Icon::new(IconName::ExternalLink));
     rows.submenu(words::OPEN_IN, icon, window, cx, move |mut rows| {
@@ -396,6 +400,9 @@ pub(crate) fn path_submenu(
                     }))
                 }
             };
+        }
+        if remote {
+            rows = rows.row(Row::new(crate::strings::copy::REMOTE_NOTE).disabled(true));
         }
         rows
     })
@@ -468,4 +475,47 @@ pub(crate) fn copy_path(
 
 fn display(path: &Path) -> String {
     path.to_string_lossy().into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::settings::OpenTargets;
+    use ensemblr_core::RepoPath;
+    use ensemblr_ui::menu::Menu;
+    use gpui::TestAppContext;
+
+    use super::path_submenu;
+    use crate::model::workspaces::testing::workspace_id;
+    use crate::state::open_in::remote_tests::{app_with_remote_workspace, target};
+    use crate::state::prefs::Prefs;
+
+    #[gpui::test]
+    fn a_file_row_of_a_remote_workspace_no_editor_can_open_has_no_open_in(cx: &mut TestAppContext) {
+        let app = app_with_remote_workspace(cx, None);
+        cx.update(ensemblr_ui::theme::init);
+        cx.update(|cx| Prefs::offline(&app, cx));
+        cx.update(|cx| {
+            let open_in = Prefs::get(cx).map(|prefs| prefs.open_in.clone());
+            let open_in = open_in.expect("Prefs::offline set the global");
+            open_in.update(cx, |open_in, cx| {
+                let targets = vec![target("kate.desktop", false)];
+                open_in.receive(
+                    OpenTargets {
+                        targets,
+                        primary: None,
+                    },
+                    cx,
+                );
+            });
+        });
+        let window = cx.add_empty_window();
+        let path = RepoPath::parse("src/main.rs").expect("a repo path");
+
+        window.update(|window, cx| {
+            let remote = path_submenu(Menu::new(), workspace_id(9), &path, window, cx);
+            let here = path_submenu(Menu::new(), workspace_id(1), &path, window, cx);
+            assert!(remote.is_empty(), "Kate can't open a folder over SSH");
+            assert!(!here.is_empty(), "a Workspace here keeps Open in");
+        });
+    }
 }

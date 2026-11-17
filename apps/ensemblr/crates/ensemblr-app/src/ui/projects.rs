@@ -254,21 +254,27 @@ fn location_row(
 }
 
 /// The choice of Environment a new Project goes to, at the top of its flow:
-/// `None` unless more than one Environment is Ready. `pick` gets the one
-/// chosen.
+/// Settings' Environment picker, `None` unless more than one Environment is
+/// Ready. `pick` gets the one chosen.
 pub(super) fn environment_field(
     app: &Entity<AppState>,
-    prefix: &'static str,
+    id: &'static str,
     current: ensemblr_core::EnvironmentId,
-    pick: &crate::ui::folder_browser::OnPick,
+    pick: impl Fn(ensemblr_core::EnvironmentId, &mut App) + 'static,
     cx: &App,
 ) -> Option<AnyElement> {
-    let choices = crate::state::folders::ready(app, cx);
-    (choices.len() > 1).then(|| {
-        field(
-            crate::strings::folders::ENVIRONMENT,
-            crate::ui::folder_browser::segments(prefix, &choices, current, pick),
-        )
-        .into_any_element()
+    let choices = app.read(cx).environment_choices();
+    let shown = choices.iter().find(|choice| choice.id == current)?.clone();
+    (choices.iter().filter(|choice| choice.ready).count() > 1).then(|| {
+        let picker = crate::ui::environments::picker::picker(
+            id,
+            words::ENVIRONMENT_TIP,
+            choices,
+            &shown,
+            gpui::Anchor::TopLeft,
+            move |entry, cx| pick(entry.id, cx),
+        );
+        // In a row, so the button keeps its own width under the label.
+        field(crate::strings::folders::ENVIRONMENT, h_flex().child(picker)).into_any_element()
     })
 }

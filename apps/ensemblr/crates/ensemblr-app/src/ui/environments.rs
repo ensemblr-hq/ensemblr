@@ -5,4 +5,5 @@
 pub(crate) mod add;
 pub(crate) mod askpass;
 pub(crate) mod mismatch;
+pub(crate) mod picker;
 pub(crate) mod targets;

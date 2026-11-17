@@ -629,9 +629,9 @@ impl GithubDialog {
             &self.app,
             "github-env",
             self.env,
-            &crate::ui::folder_browser::on_pick(move |env, _, cx| {
+            move |env, cx| {
                 let _gone = this.update(cx, |this, cx| this.switch_env(env, cx));
-            }),
+            },
             cx,
         )
     }

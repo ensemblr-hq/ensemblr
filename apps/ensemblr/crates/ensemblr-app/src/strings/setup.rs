@@ -361,6 +361,12 @@ pub(crate) const PARENT: &str = "Parent folder";
 /// Its owner picker.
 pub(crate) const OWNER: &str = "GitHub owner";
 
+/// The owner select while `gh` is asked for the owners.
+pub(crate) const OWNERS_LOADING: &str = "Asking GitHub for your accounts…";
+
+/// The Environment picker's tooltip in the flows that add a Project.
+pub(crate) const ENVIRONMENT_TIP: &str = "Choose the computer the Project goes on";
+
 /// The owner picker's note when there is no owner to choose.
 pub(crate) const LOCAL_ONLY: &str = "Stays on this computer: GitHub isn't signed in.";
 

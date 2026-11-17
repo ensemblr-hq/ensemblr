@@ -78,16 +78,13 @@ pub(crate) fn unavailable(why: &Unavailable) -> String {
 /// A choice that clones the Project first.
 pub(crate) const CLONES_FIRST: &str = "Clones the Project first";
 
-/// The composer's heading while it clones.
+/// The composer's line while it clones.
 pub(crate) fn cloning(machine: &str) -> String {
-    format!("Cloning the Project to {machine}")
+    format!("Cloning the Project to {machine}…")
 }
 
 /// The tip on the button that clears a failure.
 pub(crate) const DISMISS: &str = "Dismiss";
-
-/// What the log says before git's first line.
-pub(crate) const STARTING: &str = "Starting…";
 
 /// The Cancel button while it clones.
 pub(crate) const CANCEL: &str = "Cancel";

@@ -31,6 +31,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("projects-github-cloning", github_cloning),
         scene("projects-quick-start", quick_start),
         scene("projects-quick-start-owners", quick_start_owners),
+        scene("projects-quick-start-loading", quick_start_loading),
         scene("projects-github-offline", github_offline),
         scene("projects-quick-start-offline", quick_start_offline),
         scene("open-in-targets", open_in_targets),
@@ -294,22 +295,36 @@ fn updated(n: usize) -> String {
 
 /// Quick start with a name typed, the owner chosen and a Parent folder.
 fn quick_start(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    quick_start_with(false, chrome, window, cx)
+    quick_start_with(false, true, chrome, window, cx)
+}
+
+/// The same while `gh` is asked for the owners: the select's place holds a
+/// spinner, and Create waits.
+fn quick_start_loading(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    quick_start_with(false, false, chrome, window, cx)
 }
 
 /// The same with the owner menu open: the user, two organizations, one of
 /// them Owners only.
 fn quick_start_owners(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    quick_start_with(true, chrome, window, cx)
+    quick_start_with(true, true, chrome, window, cx)
 }
 
-fn quick_start_with(menu: bool, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+fn quick_start_with(
+    menu: bool,
+    owners: bool,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
     let (app, main) = window_with_targets(chrome, window, cx);
     window.defer(cx, move |window, cx| {
         let dialog = projects::show_quick_start(&app, window, cx);
         dialog.update(cx, |dialog, cx| {
             dialog.as_online(cx);
-            dialog.receive(projects::testing_owners(), cx);
+            if owners {
+                dialog.receive(projects::testing_owners(), cx);
+            }
             dialog.fill(
                 "billing-dashboard",
                 PathBuf::from("/home/you/code"),
