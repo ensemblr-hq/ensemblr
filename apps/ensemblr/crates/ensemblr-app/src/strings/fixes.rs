@@ -35,6 +35,8 @@ pub(crate) const OPEN_PAGE: &str = "Open page";
 pub(crate) const RUN_YOURSELF: &str = "Or run this in a terminal:";
 /// Over a code to type on a page.
 pub(crate) const CODE_HEAD: &str = "Enter this code on the page:";
+/// The line under a Fix's button, ahead of the command it runs (ADR 0196).
+pub(crate) const RUNS: &str = "Runs";
 /// What a sign-in's source reads, ahead of its place.
 pub(crate) const FROM: &str = "from";
 /// The empty output of a run that printed nothing yet.

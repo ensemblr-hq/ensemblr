@@ -82,6 +82,7 @@ fn source(choice: &Choice, cx: &App) -> AnyElement {
         .gap_x_1()
         .text_small()
         .text_color(cx.theme().muted_foreground)
+        .child(words::RUNS)
         .child(
             div()
                 .min_w_0()
