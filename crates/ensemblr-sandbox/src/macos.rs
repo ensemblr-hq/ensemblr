@@ -462,10 +462,10 @@ fn regex_escape(text: &str) -> String {
 }
 
 /// The rules that let the sandbox reach its proxy and its forwarded ports,
-/// and listen on `127.0.0.1`. Where the level's network is open, Go's and
-/// Swift's TLS, and Codex's, can ask the system's trust service about
-/// certificates; an allowlist keeps it out, since it fetches what a
-/// certificate points at.
+/// and listen on `127.0.0.1` but not on a forwarded port. Where the
+/// level's network is open, Go's and Swift's TLS, and Codex's, can ask the
+/// system's trust service about certificates; an allowlist keeps it out,
+/// since it fetches what a certificate points at.
 fn network(profile: &mut String, reach: &Reach, proxy_port: u16) {
     let ports = std::iter::once(proxy_port).chain(reach.ports().iter().copied());
     for port in ports {
@@ -475,6 +475,14 @@ fn network(profile: &mut String, reach: &Reach, proxy_port: u16) {
         );
     }
     profile.push_str("(allow network-bind (local ip \"localhost:*\"))\n");
+    // Every sandbox shares the machine's loopback: one that listened on a
+    // forwarded port would answer as that app to every other Task.
+    for port in reach.ports() {
+        let _ = writeln!(
+            profile,
+            "(deny network-bind (local ip \"localhost:{port}\"))"
+        );
+    }
     profile.push_str("(allow network-inbound (local ip \"localhost:*\"))\n");
     if trust_service(reach) {
         profile.push_str("(allow mach-lookup (global-name \"com.apple.trustd.agent\"))\n");

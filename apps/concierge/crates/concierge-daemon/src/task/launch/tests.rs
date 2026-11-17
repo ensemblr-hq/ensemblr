@@ -11,9 +11,11 @@ use uuid::Uuid;
 
 use super::{
     FolderMap, Places, Plan, Surroundings, fitted, is_plain_chat, layered_settings,
-    plain_chat_settings, read_only_here, runs_sandboxed, settings, with_connectors,
+    plain_chat_settings, private_directories, read_only_here, runs_sandboxed, settings,
+    with_connectors,
 };
 use crate::sync::files::Placed;
+use crate::task::sandbox::Sandboxing;
 
 fn places() -> Places<'static> {
     Places {
@@ -696,6 +698,24 @@ fn full_access_with_a_read_only_folder_refuses_to_start_without_a_sandbox() {
         runs_sandboxed(AccessLevel::FullAccess, &[], Some(&unavailable)),
         Ok(false)
     );
+}
+
+#[test]
+fn the_folder_of_the_sandbox_settings_is_private_when_it_lies_outside_dot_config() {
+    let sandboxing = Sandboxing {
+        sandbox: Err(Unavailable {
+            reason: "none".to_owned(),
+            fix: "none".to_owned(),
+        }),
+        settings: Some(PathBuf::from("/home/ada/.dotconfig/concierge/sandbox.json")),
+        socket_directory: PathBuf::from("/run/concierge"),
+    };
+
+    let private = private_directories(Path::new("/data"), &sandboxing, None);
+
+    assert!(private.contains(&PathBuf::from("/home/ada/.dotconfig/concierge")));
+    assert!(private.contains(&PathBuf::from("/data")));
+    assert!(private.contains(&PathBuf::from("/run/concierge")));
 }
 
 #[test]

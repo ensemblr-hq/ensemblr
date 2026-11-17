@@ -89,7 +89,7 @@ fn probe() {
         "greeting" => greets(target),
         "serve" => serves_itself(),
         "pipe" => pipes_through(target),
-        "listen" => TcpListener::bind("127.0.0.1:0").is_ok(),
+        "listen" => TcpListener::bind(("127.0.0.1", target.parse::<u16>().unwrap())).is_ok(),
         "pid1" => pid_one(target),
         other => panic!("no probe {other}"),
     };
@@ -516,6 +516,30 @@ async fn shared_caches_are_read_but_never_changed_below_full_access() {
     world
         .expect(&format!("read:{}", build.display()), readable)
         .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_exception_over_startup_entries_cannot_change_them() {
+    let world = world!();
+    let mut config = world.config();
+    config.servers[0].write = vec![world.home.join(".config")];
+    let places = world.places();
+    let autostart = world.home.join(".config/autostart/x.desktop");
+    let state = world.home.join(".config/notes.json");
+    for level in [AccessLevel::Sandboxed, AccessLevel::FolderAccess] {
+        let create = format!("make:{}", autostart.display());
+        world
+            .tries_configured(level, &places, &config, &[], &create)
+            .await;
+        assert!(!autostart.exists(), "{level}");
+        let write = format!("write:{}", state.display());
+        assert!(
+            world
+                .tries_configured(level, &places, &config, &[], &write)
+                .await,
+            "the rest of the exception is the server's at {level}"
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

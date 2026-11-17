@@ -231,8 +231,22 @@ impl World {
         ports: &[u16],
         action: &str,
     ) -> bool {
+        self.tries_configured(level, places, &self.config(), ports, action)
+            .await
+    }
+
+    /// Whether the probe's `action` worked at `level` for a Task in
+    /// `places`, with `config` as the user's sandbox settings.
+    pub(crate) async fn tries_configured(
+        &self,
+        level: AccessLevel,
+        places: &Places,
+        config: &Config,
+        ports: &[u16],
+        action: &str,
+    ) -> bool {
         let probe = env::current_exe().unwrap();
-        let reach = Reach::new(level, places, &self.config())
+        let reach = Reach::new(level, places, config)
             .map(|reach| reach.with_connectors(Vec::new(), ports.to_vec()));
         let mut command = match reach {
             None => Command::new(&probe),

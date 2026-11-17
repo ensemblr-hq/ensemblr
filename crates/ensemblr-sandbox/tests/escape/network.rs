@@ -1,6 +1,8 @@
 //! What the sandbox's network reaches: the proxy, the forwarded ports, the
 //! init's pipe and its own `127.0.0.1`.
 
+use std::net::TcpListener;
+
 use ensemblr_base::AccessLevel;
 use ensemblr_sandbox::{HostedProgram, HostedPrograms};
 
@@ -100,7 +102,22 @@ async fn a_server_the_sandbox_starts_answers_on_localhost() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_the_sandbox_starts_can_listen_on_localhost_at_every_level() {
     let world = world!();
-    world.expect("listen:", ALL).await;
+    world.expect("listen:0", ALL).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sandbox_cannot_listen_on_a_forwarded_port() {
+    let world = world!();
+    // Free, as when the app that owns it isn't running.
+    let free = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    for level in LEVELS {
+        let worked = world
+            .tries_forwarding_in(level, &world.places(), &[port], &format!("listen:{port}"))
+            .await;
+        assert_eq!(worked, level == AccessLevel::FullAccess, "{level}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

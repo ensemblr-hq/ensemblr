@@ -99,6 +99,18 @@ fn the_sandbox_connects_only_to_its_proxy_and_the_forwarded_ports() {
             "(allow network-outbound (remote ip \"localhost:2587\"))",
         ]
     );
+    let binds: Vec<&str> = profile
+        .lines()
+        .filter(|line| line.contains("network-bind"))
+        .collect();
+    assert_eq!(
+        binds,
+        [
+            "(allow network-bind (local ip \"localhost:*\"))",
+            "(deny network-bind (local ip \"localhost:2587\"))",
+        ],
+        "a forwarded port stays its app's, the proxy's needs no deny"
+    );
     assert!(!profile.contains("unix-socket"));
     assert!(!profile.contains("AF_UNIX"));
     assert!(!profile.contains("trustd"), "an allowlist keeps trustd out");
