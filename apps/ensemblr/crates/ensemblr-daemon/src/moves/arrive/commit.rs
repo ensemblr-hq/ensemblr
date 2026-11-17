@@ -124,15 +124,21 @@ fn live(
         .store()
         .subject_events(subject)
         .map_err(|error| store_failed(&error))?;
-    let folded = recorded.iter().fold(None, |state, event| {
-        match ensemblr_event::from_json::<WorkspaceEvent>(&event.payload) {
-            Ok(read) => events::fold_workspace(state, workspace, &read),
-            Err(error) => {
-                tracing::warn!(%error, "skipping an unreadable Workspace event");
-                state
-            }
-        }
+    let read: Vec<WorkspaceEvent> = recorded
+        .iter()
+        .filter_map(|event| {
+            ensemblr_event::from_json(&event.payload)
+                .inspect_err(|error| {
+                    tracing::warn!(%error, "skipping an unreadable Workspace event");
+                })
+                .ok()
+        })
+        .collect();
+    let folded = read.iter().fold(None, |state, event| {
+        events::fold_workspace(state, workspace, event)
     });
+    // Review events fold apart from the Workspace's record (`review::records`).
+    shared.review.records.rebuild(workspace, &read);
     let folded = folded.ok_or_else(|| failed("the arrived Workspace doesn't fold"))?;
     let settings = settings::read(&place.path);
     shared.state.records().workspaces.insert(

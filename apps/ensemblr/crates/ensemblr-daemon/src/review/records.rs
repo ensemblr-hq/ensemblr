@@ -61,6 +61,23 @@ impl Records {
         }
     }
 
+    /// Replaces `workspace`'s review with what `events` fold to, for a
+    /// Workspace whose events arrived through a Move.
+    pub(crate) fn rebuild<'a>(
+        &self,
+        workspace: WorkspaceId,
+        events: impl IntoIterator<Item = &'a WorkspaceEvent>,
+    ) {
+        let state = events
+            .into_iter()
+            .fold(ReviewState::default(), |state, event| match event {
+                WorkspaceEvent::Review(event) => state.fold(event),
+                WorkspaceEvent::Deleted => ReviewState::default(),
+                _ => state,
+            });
+        lock(&self.states).insert(workspace, state);
+    }
+
     fn fold(&self, workspace: WorkspaceId, event: &ReviewEvent) {
         let mut states = lock(&self.states);
         let state = states.remove(&workspace).unwrap_or_default();

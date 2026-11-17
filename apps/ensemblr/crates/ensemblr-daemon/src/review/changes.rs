@@ -47,9 +47,8 @@ use tokio::task::spawn_blocking;
 
 use self::engine::Caches;
 use self::lists::Listing;
-use self::requests::{
-    confirm_discard, count, preview_discard, read_file_diff, read_text, set_viewed,
-};
+pub(crate) use self::requests::confirm_discard;
+use self::requests::{count, preview_discard, read_file_diff, read_text, set_viewed};
 use self::sources::{
     files_now, known_files, listed, old_base, put, remember, resolve, source_files, unreadable,
 };

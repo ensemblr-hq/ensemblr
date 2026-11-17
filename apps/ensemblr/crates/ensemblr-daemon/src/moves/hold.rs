@@ -15,7 +15,8 @@ use std::sync::Arc;
 
 use ensemblr_core::{MoveId, WorkspaceId};
 use ensemblr_protocol::{
-    AgentRequest, Failure, MoveFailure, MoveState, Request, TerminalRequest, WorkState,
+    AgentRequest, Failure, MoveFailure, MoveState, Request, ReviewRequest, TerminalRequest,
+    WorkState,
 };
 use tokio::time::Instant;
 
@@ -182,7 +183,7 @@ pub(crate) fn refuses(shared: &Shared, request: &Request) -> Option<Failure> {
 
 /// The Workspace `request` would change or start work in: a message
 /// through its Session's, a new Session, a terminal or script, a checkpoint
-/// restore, archive, restore, continue and delete. Everything else is a read
+/// restore, archive, restore, continue, delete and a review's Discard. Everything else is a read
 /// or a change that touches no file, and passes.
 fn target(shared: &Shared, request: &Request) -> Option<WorkspaceId> {
     match request {
@@ -200,7 +201,8 @@ fn target(shared: &Shared, request: &Request) -> Option<WorkspaceId> {
         | Request::RestoreWorkspace { workspace }
         | Request::ContinueWorkspace { workspace }
         | Request::DeleteUntouchedWorkspace { workspace }
-        | Request::DeleteWorkspace { workspace } => Some(*workspace),
+        | Request::DeleteWorkspace { workspace }
+        | Request::Review(ReviewRequest::Discard { workspace, .. }) => Some(*workspace),
         _ => None,
     }
 }

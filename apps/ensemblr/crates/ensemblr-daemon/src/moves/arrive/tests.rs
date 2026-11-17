@@ -12,13 +12,16 @@ use ensemblr_core::control::Lineage;
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::paths::Places;
+use ensemblr_core::review::anchor::{Side, anchor};
+use ensemblr_core::review::comment::CommentAuthor;
+use ensemblr_core::review::{CommentId, ContentHash, ReviewEvent, TodoId};
 use ensemblr_core::session::HarnessId;
 use ensemblr_core::{
     BoardColumn, BranchName, EnvironmentId, HarnessSessionId, Lifecycle, MoveId, NameState,
     Ownership, ProjectId, SessionId, Source, WorkspaceId, WorkspaceName,
 };
 use ensemblr_event::Hlc;
-use ensemblr_protocol::{BlobChunk, MoveFailure, MoveManifest, Request, Response};
+use ensemblr_protocol::{BlobChunk, MoveFailure, MoveManifest, Request, Response, ReviewRequest};
 
 use super::{apply, commit, discard, pending, receive, recovered, staging_dir, write};
 use crate::config::{Config, Homes};
@@ -142,6 +145,10 @@ fn bundle_of(top: &Path, root: &Path, workspace: WorkspaceId) -> (PathBuf, Strin
 }
 
 /// The Workspace's events as the source's log would send them.
+fn moved_todo() -> TodoId {
+    TodoId::from_uuid(uuid::Uuid::from_u128(9))
+}
+
 fn moved_state(ids: (WorkspaceId, SessionId, HarnessSessionId), transcript: bool) -> MovedState {
     let (_, session, conversation) = ids;
     let branch = BranchName::new("feature").unwrap();
@@ -176,6 +183,24 @@ fn moved_state(ids: (WorkspaceId, SessionId, HarnessSessionId), transcript: bool
             .unwrap(),
         );
     }
+    payloads.push(
+        ensemblr_event::to_json(&WorkspaceEvent::Review(ReviewEvent::TodoAdded {
+            todo: moved_todo(),
+            text: "changelog".to_owned(),
+        }))
+        .unwrap(),
+    );
+    payloads.push(
+        ensemblr_event::to_json(&WorkspaceEvent::Review(ReviewEvent::CommentAdded {
+            comment: CommentId::from_uuid(uuid::Uuid::from_u128(7)),
+            path: "a.txt".parse().unwrap(),
+            anchor: anchor(Side::New, None, ContentHash::from_bytes([0; 20]), &[]),
+            body: "why".to_owned(),
+            author: CommentAuthor::User,
+            at: 1,
+        }))
+        .unwrap(),
+    );
     let machine = uuid::Uuid::now_v7().to_string();
     MovedState {
         events: payloads
@@ -401,6 +426,31 @@ async fn an_arrival_applies_without_going_live_and_commits_once_idempotently() {
         Err(MoveFailure::Committed)
     );
     assert!(worktree.exists());
+}
+
+#[tokio::test]
+async fn a_committed_arrival_shows_its_review_without_a_restart() {
+    let world = world(true).await;
+    world.send(4096).await;
+    apply(&world.shared, world.mv).await.unwrap();
+
+    commit(&world.shared, world.mv).await.unwrap();
+
+    let records = &world.shared.review.records;
+    assert_eq!(
+        records.read(world.workspace, |state| state.comments.len()),
+        1
+    );
+    let handled = crate::review::handle(
+        &world.shared,
+        ReviewRequest::SetTodoDone {
+            workspace: world.workspace,
+            todo: moved_todo(),
+            done: true,
+        },
+    )
+    .await;
+    assert!(handled.is_ok(), "{handled:?}");
 }
 
 #[tokio::test]
