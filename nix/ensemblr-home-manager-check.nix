@@ -57,6 +57,21 @@ let
   ownershipOverride = evaluate {
     daemon.environment.ENSEMBLR_BUILD_CHANNEL = "dev";
   };
+  ranged = evaluate {
+    portRange = {
+      from = 50000;
+      to = 50999;
+    };
+  };
+  reversed = evaluate {
+    portRange = {
+      from = 50999;
+      to = 50000;
+    };
+  };
+  rangeOverride = evaluate {
+    daemon.environment.ENSEMBLR_PORT_RANGE = "50000-50999";
+  };
 
   headless = evaluate { headless = true; };
   headlessWithApp = evaluate {
@@ -112,6 +127,13 @@ let
     "compiled ownership cannot be overridden" = lib.any (
       assertion: !assertion.assertion
     ) ownershipOverride.assertions;
+    "a port range reaches the daemon" =
+      lib.elem ''"ENSEMBLR_PORT_RANGE=50000-50999"'' (daemonOf ranged).Service.Environment
+      && lib.all (assertion: assertion.assertion) ranged.assertions;
+    "a reversed port range is refused" = lib.any (assertion: !assertion.assertion) reversed.assertions;
+    "the port range is set only through portRange" = lib.any (
+      assertion: !assertion.assertion
+    ) rangeOverride.assertions;
     "the environment is quoted and complete" =
       lib.sort lib.lessThan (daemonOf custom).Service.Environment == [
         ''"ENSEMBLR_DIRS=/tmp/ensemblr"''

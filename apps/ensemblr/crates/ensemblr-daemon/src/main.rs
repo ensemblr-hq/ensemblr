@@ -21,6 +21,10 @@
 //! Claude Code, Codex and Pi, for the tests that start this binary. Under
 //! the fake it keeps secrets in memory and reaches no Linear but the one
 //! `ENSEMBLR_NEXT_FAKE_LINEAR` names, the bench's fake (phase 14).
+//!
+//! `ENSEMBLR_NEXT_PORT_RANGE` (`ENSEMBLR_PORT_RANGE` on Release), such as
+//! `50000-50999`, moves the ports new Workspaces get from 41000-41999; it
+//! refuses to start when the value doesn't read (ADR 0196).
 
 use std::env;
 use std::ffi::OsStr;
@@ -32,6 +36,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use ensemblr_core::paths::{Places, PlacesError};
+use ensemblr_core::port::{self, InvalidRange};
 use ensemblr_core::product::Product;
 use ensemblr_daemon::{
     Config, Daemon, FakeEnvError, IntegrationsConfig, StartError, StoreChoice, fake_from_env_for,
@@ -74,6 +79,12 @@ enum MainError {
     Start(#[from] StartError),
     #[error(transparent)]
     Fake(#[from] FakeEnvError),
+    #[error("{name} doesn't read")]
+    PortRange {
+        name: &'static str,
+        #[source]
+        source: InvalidRange,
+    },
 }
 
 fn main() -> ExitCode {
@@ -116,7 +127,7 @@ fn main() -> ExitCode {
 fn refusal(error: &MainError) -> Option<StartRefusal> {
     match error {
         MainError::Runtime(_) | MainError::Signals(_) => None,
-        MainError::Fake(_) => Some(StartRefusal::Environment),
+        MainError::Fake(_) | MainError::PortRange { .. } => Some(StartRefusal::Environment),
         MainError::Start(start) => match start {
             StartError::Forbidden { .. } => Some(StartRefusal::ForbiddenPlace),
             StartError::InUse { .. } => None,
@@ -167,6 +178,20 @@ async fn serve(places: Places, detached: bool, product: Product) -> Result<(), M
     }
     let integrations = integrations(fake.is_some(), product);
     let environment = product.channel.spec().environment;
+    let ports =
+        port::ports_from(env::var_os(environment.port_range).as_deref()).map_err(|source| {
+            MainError::PortRange {
+                name: environment.port_range,
+                source,
+            }
+        })?;
+    if ports != port::PORTS {
+        tracing::info!(
+            from = ports.start(),
+            to = ports.end(),
+            "new Workspaces get ports in this range"
+        );
+    }
     let refusal_file = places.refusal_file();
     let base = Config::new(places);
     let config = Config {
@@ -177,6 +202,7 @@ async fn serve(places: Places, detached: bool, product: Product) -> Result<(), M
         // A launchd agent's PATH has neither Homebrew nor Nix: without
         // them `gh` reads as missing on a Mac that has it.
         path: ensemblr_harness::with_install_directories(&base.path),
+        ports,
         ..base
     };
     let daemon = match Daemon::start(config).await {

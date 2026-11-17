@@ -4,11 +4,13 @@
 //! first on `PATH`.
 
 use std::ffi::OsString;
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use ensemblr_core::paths::Places;
+use ensemblr_core::port;
 use ensemblr_core::product::Product;
 use ensemblr_fake_harness::FakeConfig;
 
@@ -63,6 +65,10 @@ pub struct Config {
     /// Machine, which a Move reads and writes (ADR 0194). Tests point them
     /// at temporary directories so nothing reads the user's.
     pub harness_homes: Homes,
+    /// The ports new Workspaces get: [`port::PORTS`] in [`Config::new`];
+    /// `main.rs` reads the Channel's port range variable (ADR 0196). A
+    /// Workspace keeps the port it has.
+    pub ports: RangeInclusive<u16>,
 }
 
 /// Where each Harness keeps its files on this Machine.
@@ -115,6 +121,7 @@ impl Config {
             integrations: crate::IntegrationsConfig::default(),
             tool_gate_hold: ensemblr_harness::TOOL_GATE_HOLD,
             harness_homes: Homes::here(),
+            ports: port::PORTS,
         }
     }
 }

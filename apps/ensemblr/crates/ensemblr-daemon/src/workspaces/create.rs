@@ -173,7 +173,7 @@ pub(crate) fn allocate(
         .values()
         .map(|entry| entry.place.port)
         .collect();
-    let port = port::allocate(workspace, &ports).ok_or_else(|| {
+    let port = port::allocate(workspace, &shared.config.ports, &ports).ok_or_else(|| {
         tracing::error!("every Workspace port is taken");
         Failure::Internal
     })?;
@@ -731,7 +731,7 @@ fn insert(
         .values()
         .map(|entry| entry.place.port)
         .collect();
-    let port = port::allocate(id, &ports).ok_or_else(|| {
+    let port = port::allocate(id, &shared.config.ports, &ports).ok_or_else(|| {
         tracing::error!("every Workspace port is taken");
         Failure::Internal
     })?;

@@ -46,8 +46,8 @@ For Home Manager, add the repository as an input and import its named module:
 ```
 
 `programs.ensemblr.daemon.extraPath` adds command-line tools to the daemon's
-`PATH`. `logLevel`, `daemon.environment`, `daemon.shell` and `ui.autostart`
-cover the remaining service settings. A Home Manager switch leaves a running
+`PATH`. `logLevel`, `portRange`, `daemon.environment`, `daemon.shell` and
+`ui.autostart` cover the remaining service settings. A Home Manager switch leaves a running
 daemon and app on their current binaries. The new store path takes effect when
 each process next starts.
 
@@ -57,6 +57,15 @@ lets the Fleet's port through, and a Home Manager module can't open it. Add
 `programs.ensemblr.fleet.openFirewall = true;`. That opens TCP 7362, the
 Release channel's port. Set `programs.ensemblr.fleet.port` as well when the
 Environment's Fleet settings move it.
+
+Each Workspace gets one port, `ENSEMBLR_PORT`, for its dev servers. It comes
+from 41000-41999 unless the Home Manager module sets
+`programs.ensemblr.portRange = { from = 50000; to = 50999; };`, which hands
+the daemon `ENSEMBLR_PORT_RANGE`. New Workspaces get ports from that range,
+and a Workspace keeps the port it already has. To reach those dev servers from
+other devices on NixOS, set `programs.ensemblr.portRange.openFirewall = true;`
+in the system module, with the same `from` and `to`. Without them it opens
+41000-41999.
 
 Ensemblr 0.2 has package priority 5 and this package has priority 6. If both
 are present during cutover, the old profile command still wins. Run the new
