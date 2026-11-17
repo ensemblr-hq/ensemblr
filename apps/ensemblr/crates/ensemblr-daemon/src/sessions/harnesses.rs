@@ -427,7 +427,7 @@ impl Harnesses {
     /// Probes `harness`: whether it runs, then which models it offers.
     async fn probe_one(
         &self,
-        shared: &Shared,
+        shared: &Arc<Shared>,
         harness: HarnessId,
         config: &UserConfig,
         home: &Path,
@@ -470,29 +470,33 @@ impl Harnesses {
         }
     }
 
-    /// The backend that runs `program`; `None` when Pi's extension can't be
-    /// written.
+    /// The backend that runs `program`, its process groups on the daemon's
+    /// ledger (ADR 0203); `None` when Pi's extension can't be written.
     async fn backend_for(
         &self,
-        shared: &Shared,
+        shared: &Arc<Shared>,
         program: &Program,
         home: &Path,
     ) -> Option<HarnessBackend> {
+        let ledger = crate::leftovers::ledger(shared);
         match program {
             // The context meter reads against the window Claude Code
             // compacts at (ADR 0176).
             Program::Claude(cli) => Some(HarnessBackend::ClaudeCode(
-                CliBackend::new(cli.clone()).reading_compact_window(),
+                CliBackend::new(cli.clone())
+                    .reading_compact_window()
+                    .with_ledger(ledger),
             )),
-            Program::Codex(codex) => Some(HarnessBackend::Codex(CodexBackend::new(codex.clone()))),
+            Program::Codex(codex) => Some(HarnessBackend::Codex(
+                CodexBackend::new(codex.clone()).with_ledger(ledger),
+            )),
             Program::Pi(pi) => {
                 let directory = shared.config.places.data_dir.join(PI_DIRECTORY);
                 match pi_extension(&directory).await {
-                    Ok(extension) => Some(HarnessBackend::Pi(PiBackend::new(
-                        pi.clone(),
-                        extension,
-                        pi.home_directory(home),
-                    ))),
+                    Ok(extension) => Some(HarnessBackend::Pi(
+                        PiBackend::new(pi.clone(), extension, pi.home_directory(home))
+                            .with_ledger(ledger),
+                    )),
                     Err(error) => {
                         tracing::warn!(%error, "couldn't write the Pi extension; Pi doesn't run");
                         None

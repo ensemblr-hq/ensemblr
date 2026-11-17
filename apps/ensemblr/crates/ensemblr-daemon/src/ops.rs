@@ -178,6 +178,8 @@ async fn environments(shared: &Arc<Shared>, request: Request) -> Result<Response
 /// Workspace and Session, marks a live Workspace whose worktree is gone
 /// `Missing`, and watches every other live one.
 pub(crate) fn started(shared: &Arc<Shared>) {
+    // First: from here on the daemon starts groups of its own.
+    crate::leftovers::sweep(shared);
     projects::publish_all(shared);
     workspaces::publish_all(shared);
     crate::live::started(shared);

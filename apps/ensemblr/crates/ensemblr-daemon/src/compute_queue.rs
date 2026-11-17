@@ -22,15 +22,18 @@ use std::ffi::OsString;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
 
 use ensemblr_control::Tree;
 use ensemblr_core::queue::JobId;
 use ensemblr_core::terminal::Redactor;
 use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_harness::{Registration, leftovers};
 use ensemblr_protocol::{
     AgentFailure, AgentResponse, AgentUpdate, Failure, JobState, JobView, RequestId, Response,
     Update,
 };
+use rustix::process::Signal;
 use tokio::sync::watch;
 
 use self::slots::Slotted;
@@ -41,6 +44,21 @@ use crate::{terminals, workspaces};
 
 /// How many ended jobs the queue keeps, for the panel and `wait`.
 const ENDED_KEPT: usize = 50;
+
+/// How long a cancelled job's process group gets after `SIGTERM` before
+/// it's killed.
+const CANCEL_GRACE: Duration = Duration::from_secs(5);
+
+/// How long the daemon's stop waits for its jobs past [`CANCEL_GRACE`]: the
+/// kill and the reap.
+const STOP_SLACK: Duration = Duration::from_secs(1);
+
+/// How long a cancel waits for its job to end: the grace, the kill and the
+/// reap.
+pub(crate) const CANCEL_WAIT: Duration = CANCEL_GRACE.saturating_add(STOP_SLACK);
+
+/// How often the daemon's stop looks whether its jobs are gone.
+const STOP_POLL: Duration = Duration::from_millis(25);
 
 /// The queue: its jobs, slots and subscribers.
 #[derive(Debug, Default)]
@@ -74,8 +92,9 @@ struct Job {
     /// What its log loses: the secrets in that environment and the live
     /// tokens (phase 14).
     redactor: Redactor,
-    /// The process group it leads while it runs.
-    leader: Option<u32>,
+    /// Set once it is cancelled; a running one stays `Running`, its slot
+    /// taken, until `watch_exit` has seen its process go.
+    cancelling: watch::Sender<bool>,
     /// Its state once it ended, for `wait`.
     ended: watch::Sender<Option<JobState>>,
     /// The delegation tree whose budget it spends; `None` for the user's.
@@ -93,7 +112,7 @@ impl fmt::Debug for Job {
             .field("worktree", &self.worktree)
             .field("env_entries", &self.env.len())
             .field("redactor", &self.redactor)
-            .field("leader", &self.leader)
+            .field("cancelling", &*self.cancelling.borrow())
             .field("ended", &self.ended)
             .field("tree", &self.tree)
             .field("started_at", &self.started_at)
@@ -193,7 +212,7 @@ pub(crate) async fn submit(shared: &Arc<Shared>, submit: Submit) -> Result<JobVi
         worktree,
         env,
         redactor,
-        leader: None,
+        cancelling: watch::channel(false).0,
         ended: watch::channel(None).0,
         tree: submit.tree,
         started_at: None,
@@ -407,29 +426,44 @@ pub(crate) fn workspace_closed(shared: &Arc<Shared>, workspace: WorkspaceId) {
     }
 }
 
-/// The daemon stops: every job's process group is signalled.
+/// The daemon stops: every job is cancelled, and it waits, off the async
+/// threads, until the running ones are gone or [`CANCEL_GRACE`] and the
+/// kill are over.
 pub(crate) fn stopping(shared: &Shared) {
     for job in &mut lock(&shared.agent.queue.inner).jobs {
         stop(job);
     }
+    // A current-thread runtime runs the watchers only once this returns.
+    if tokio::runtime::Handle::try_current().is_ok_and(|runtime| {
+        runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread
+    }) {
+        return;
+    }
+    let deadline = Instant::now() + CANCEL_WAIT;
+    while Instant::now() < deadline
+        && lock(&shared.agent.queue.inner)
+            .jobs
+            .iter()
+            .any(|job| matches!(job.view.state, JobState::Running { .. }))
+    {
+        std::thread::sleep(STOP_POLL);
+    }
 }
 
-/// Cancels `job` if it hasn't ended: a running one's process group is
-/// signalled. Whether it was.
+/// Cancels `job` if it hasn't ended. Whether it was. A queued one ends at
+/// once; a running one is only marked, and `watch_exit` signals its group
+/// and ends it once its process is gone, so its slot stays taken till then.
 fn stop(job: &mut Job) -> bool {
-    if !matches!(
-        job.view.state,
-        JobState::Queued { .. } | JobState::Running { .. }
-    ) {
-        return false;
+    match job.view.state {
+        JobState::Queued { .. } => {
+            job.ended_at = Some(chrono::Utc::now().timestamp_millis());
+            job.view.state = JobState::Cancelled;
+            job.ended.send_replace(Some(JobState::Cancelled));
+            true
+        }
+        JobState::Running { .. } => !job.cancelling.send_replace(true),
+        _ => false,
     }
-    if let Some(leader) = job.leader.take() {
-        crate::spawn::kill_group(leader);
-    }
-    job.ended_at = Some(chrono::Utc::now().timestamp_millis());
-    job.view.state = JobState::Cancelled;
-    job.ended.send_replace(Some(JobState::Cancelled));
-    true
 }
 
 /// Starts queued jobs while slots are free.
@@ -484,13 +518,13 @@ fn launch(shared: &Arc<Shared>, at: usize) -> bool {
     match runner::start(&shared.config, &run) {
         Ok(runner::Started { child, copied }) => {
             let now = chrono::Utc::now().timestamp_millis();
-            job.leader = child.id();
             job.started_at = Some(now);
             job.view.state = JobState::Running { started_at: now };
             let id = job.view.id;
+            let cancelling = job.cancelling.subscribe();
             inner.last = Some(workspace);
             drop(inner);
-            watch_exit(shared, id, child, copied);
+            watch_exit(shared, id, child, copied, cancelling);
         }
         Err(error) => {
             tracing::warn!(job = %job.view.id, %error, "a queued job couldn't start");
@@ -503,16 +537,20 @@ fn launch(shared: &Arc<Shared>, at: usize) -> bool {
 }
 
 /// Waits for `child`, the running `job`, to exit, and for its log to be
-/// written (`copied`, a moment at most): its slot frees.
+/// written (`copied`, a moment at most): its slot frees. It ends
+/// `Cancelled` if `cancelling` turned before it exited.
 fn watch_exit(
     shared: &Arc<Shared>,
     job: JobId,
-    mut child: tokio::process::Child,
+    child: tokio::process::Child,
     copied: Option<tokio::sync::oneshot::Receiver<()>>,
+    cancelling: watch::Receiver<bool>,
 ) {
     let shared = Arc::downgrade(shared);
     tokio::spawn(async move {
-        let code = child.wait().await.ok().and_then(|status| status.code());
+        let registration = register(&shared, child.id()).await;
+        let (code, cancelled) = run_out(child, cancelling).await;
+        drop(registration);
         if let Some(copied) = copied {
             drop(tokio::time::timeout(runner::LOG_PATIENCE, copied).await);
         }
@@ -524,9 +562,12 @@ fn watch_exit(
             if let Some(known) = inner.jobs.iter_mut().find(|known| known.view.id == job)
                 && matches!(known.view.state, JobState::Running { .. })
             {
-                known.leader = None;
                 known.ended_at = Some(chrono::Utc::now().timestamp_millis());
-                known.view.state = JobState::Exited { code };
+                known.view.state = if cancelled {
+                    JobState::Cancelled
+                } else {
+                    JobState::Exited { code }
+                };
                 known.ended.send_replace(Some(known.view.state));
             }
             prune(&mut inner);
@@ -534,6 +575,67 @@ fn watch_exit(
         pump(&shared);
         changed(&shared);
     });
+}
+
+/// Puts the group `leader` leads on the daemon's ledger, off the async
+/// threads, so a daemon that dies leaves it for the next one (ADR 0203).
+async fn register(shared: &Weak<Shared>, leader: Option<u32>) -> Option<Registration> {
+    let ledger = crate::leftovers::ledger(&shared.upgrade()?);
+    let leader = leader?;
+    match tokio::task::spawn_blocking(move || ledger.started(leader)).await {
+        Ok(registration) => Some(registration),
+        Err(error) => {
+            tracing::warn!(%error, leader, "couldn't record a job's process group");
+            None
+        }
+    }
+}
+
+/// Waits for `child` to exit → its exit code, and whether it was
+/// cancelled. Once `cancelling` turns its group gets `SIGTERM`, then
+/// `SIGKILL` if anything is left in it after [`CANCEL_GRACE`]. Only this
+/// owns the child: before the reap its pid is the group's, and after it
+/// the group is signalled only right after a look found a member.
+async fn run_out(
+    mut child: tokio::process::Child,
+    mut cancelling: watch::Receiver<bool>,
+) -> (Option<i32>, bool) {
+    let code = |status: std::io::Result<std::process::ExitStatus>| {
+        status.ok().and_then(|status| status.code())
+    };
+    let leader = child.id();
+    tokio::select! {
+        status = child.wait() => return (code(status), false),
+        asked = async { cancelling.wait_for(|cancel| *cancel).await.is_ok() } => if !asked {
+            // The queue is gone; nobody can cancel it any more.
+            return (code(child.wait().await), false);
+        },
+    }
+    if let Some(leader) = leader {
+        crate::spawn::signal_group(leader, Signal::TERM);
+    }
+    let deadline = tokio::time::Instant::now() + CANCEL_GRACE;
+    let status = if let Ok(status) = tokio::time::timeout(CANCEL_GRACE, child.wait()).await {
+        status
+    } else {
+        if let Some(leader) = leader {
+            crate::spawn::signal_group(leader, Signal::KILL);
+        }
+        child.wait().await
+    };
+    // A member that outlives the leader gets the rest of the grace. While
+    // it runs the group's id can't be reused, and the kill follows a look
+    // that found it.
+    let group = leader
+        .and_then(|leader| i32::try_from(leader).ok())
+        .and_then(rustix::process::Pid::from_raw);
+    if let (Some(leader), Some(group)) = (leader, group) {
+        let rest = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if !leftovers::empties_within(group, rest).await {
+            crate::spawn::signal_group(leader, Signal::KILL);
+        }
+    }
+    (code(status), true)
 }
 
 /// Whether `job` has ended: exited or cancelled.

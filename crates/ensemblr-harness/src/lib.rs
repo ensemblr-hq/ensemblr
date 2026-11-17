@@ -48,6 +48,7 @@ mod error;
 mod event;
 mod install;
 mod ledger;
+pub mod leftovers;
 mod locate;
 mod mcp;
 mod options;

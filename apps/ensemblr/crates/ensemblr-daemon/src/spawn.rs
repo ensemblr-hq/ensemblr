@@ -119,16 +119,22 @@ pub(crate) fn script(config: &Config, script: &str) -> Command {
 /// Ends the process group `leader` leads, which [`script`] made. A group
 /// that has gone already is no error.
 pub(crate) fn kill_group(leader: u32) {
+    signal_group(leader, rustix::process::Signal::TERM);
+}
+
+/// Sends `signal` to the process group `leader` leads. A group that has
+/// gone already is no error.
+pub(crate) fn signal_group(leader: u32, signal: rustix::process::Signal) {
     let Some(pid) = i32::try_from(leader)
         .ok()
         .and_then(rustix::process::Pid::from_raw)
     else {
         return;
     };
-    if let Err(error) = rustix::process::kill_process_group(pid, rustix::process::Signal::TERM)
+    if let Err(error) = rustix::process::kill_process_group(pid, signal)
         && error != rustix::io::Errno::SRCH
     {
-        tracing::warn!(%error, leader, "couldn't end a script's process group");
+        tracing::warn!(%error, leader, ?signal, "couldn't signal a script's process group");
     }
 }
 

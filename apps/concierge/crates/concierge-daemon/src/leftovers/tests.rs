@@ -1,8 +1,10 @@
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, Command};
-use std::thread::{self, JoinHandle};
+use std::thread::{self, JoinHandle, sleep};
+use std::time::Duration;
 
-use rustix::process::Signal;
+use ensemblr_harness::leftovers::{Standing, boot_id, no_such_process, start_time};
+use rustix::process::{Signal, getpgrp};
 
 use super::*;
 
@@ -171,12 +173,12 @@ fn a_record_whose_start_time_differs_is_removed_and_nothing_is_killed() {
     let record = Record {
         group: child.id(),
         started: "Mon Jan  1 00:00:00 1990".to_owned(),
-        boot: boot::id().unwrap(),
+        boot: boot_id().unwrap(),
     };
     let directory = root.path().join(DIRECTORY);
     fs::create_dir_all(&directory).unwrap();
     fs::write(
-        record.path(&directory),
+        record_path(&directory, &record),
         serde_json::to_vec(&record).unwrap(),
     )
     .unwrap();
@@ -230,11 +232,11 @@ fn a_record_of_the_daemons_own_group_is_never_signalled() {
     fs::create_dir_all(&directory).unwrap();
     let record = Record {
         group: own,
-        started: start_time::of(own).unwrap_or_default(),
-        boot: boot::id().unwrap(),
+        started: start_time(own).unwrap_or_default(),
+        boot: boot_id().unwrap(),
     };
     fs::write(
-        record.path(&directory),
+        record_path(&directory, &record),
         serde_json::to_vec(&record).unwrap(),
     )
     .unwrap();
@@ -255,7 +257,7 @@ fn sweeping_without_a_ledger_directory_does_nothing() {
 
 /// A process that reads as running, whatever the system says about it.
 const UNREADABLE: Probe = Probe {
-    boot: boot::id,
+    boot: boot_id,
     start_time: |_| None,
     is_gone: |_| false,
 };
@@ -267,7 +269,7 @@ fn write_record(root: &Path, child: &Child, edit: impl FnOnce(&mut Record)) {
     let directory = root.join(DIRECTORY);
     fs::create_dir_all(&directory).unwrap();
     fs::write(
-        record.path(&directory),
+        record_path(&directory, &record),
         serde_json::to_vec(&record).unwrap(),
     )
     .unwrap();
@@ -353,7 +355,7 @@ fn a_leader_is_gone_only_when_the_system_says_no_such_process() {
         boot: "this".to_owned(),
     };
     let reading = |start_time: fn(u32) -> Option<String>, is_gone: fn(u32) -> bool| Probe {
-        boot: boot::id,
+        boot: boot_id,
         start_time,
         is_gone,
     };
@@ -398,7 +400,7 @@ fn a_record_is_on_disk_whole_with_its_boot() {
         .join(DIRECTORY)
         .join(format!("{}.json", child.id()));
     let record: Record = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    assert_eq!(Some(record.boot), boot::id());
+    assert_eq!(Some(record.boot), boot_id());
     assert_eq!(records(root.path()), 1, "a partial file was left behind");
     drop(entry);
     child.kill().unwrap();

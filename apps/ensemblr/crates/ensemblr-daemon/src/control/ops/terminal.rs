@@ -64,7 +64,7 @@ pub(crate) async fn run(shared: &Arc<Shared>, origin: &Origin, args: Args) -> Re
         Args::ListTerminals(args) => list_terminals(shared, origin, &args).await,
         Args::RunQueued(args) => queue::run_queued(shared, origin, args).await,
         Args::WaitForJob(args) => queue::wait_for_job(shared, origin, args).await,
-        Args::CancelJob(args) => queue::cancel_job(shared, origin, &args),
+        Args::CancelJob(args) => queue::cancel_job(shared, origin, &args).await,
         Args::RedactText(args) => Ok(redact::redact_text(shared, origin, &args.text)),
     }
 }

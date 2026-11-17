@@ -102,10 +102,14 @@ pub(super) async fn wait_for_job(shared: &Arc<Shared>, origin: &Origin, args: Wa
     Ok(reports(shared, origin, &jobs, ended))
 }
 
-/// `cancel_job`: a queued job leaves the queue, a running one stops.
-pub(super) fn cancel_job(shared: &Arc<Shared>, origin: &Origin, args: &CancelJob) -> Reply {
+/// `cancel_job`: a queued job leaves the queue, a running one stops. It
+/// answers once the job's process is gone, so the report says `cancelled`.
+pub(super) async fn cancel_job(shared: &Arc<Shared>, origin: &Origin, args: &CancelJob) -> Reply {
     let job = own_job(shared, origin, &args.job_id)?;
     compute_queue::cancel(shared, job).map_err(|failure| refused(&failure, origin.spelling))?;
+    // Past the wait the report says what the job is: still running.
+    let _ended =
+        tokio::time::timeout(compute_queue::CANCEL_WAIT, compute_queue::wait(shared, job)).await;
     let report = compute_queue::report(shared, job).map_or(Value::Null, |report| {
         job_report(shared, &report, TAIL_CHARS)
     });
