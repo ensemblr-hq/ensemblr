@@ -302,7 +302,8 @@ const UNREADABLE_INDEX: &str =
 fn open_plain(path: &Path) -> io::Result<File> {
     let file = rustix::fs::open(
         path,
-        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        // `NONBLOCK` keeps a FIFO from holding the open until a writer comes.
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOCTTY,
         Mode::empty(),
     )
     .map(File::from)
@@ -532,6 +533,25 @@ mod tests {
 
         delete_file(&directory, &name("link.md")).unwrap();
         assert!(secret.exists(), "deleting a link leaves what it points at");
+    }
+
+    #[test]
+    fn a_fifo_in_the_place_of_the_index_is_refused_at_once() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("MEMORY.md");
+        // rustix has no `mknodat` on macOS.
+        let made = std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(made.success());
+
+        // Without `NONBLOCK` the open waits for a writer forever.
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || sender.send(open_plain(&path).is_err()));
+
+        let refused = receiver.recv_timeout(std::time::Duration::from_secs(5));
+        assert_eq!(refused, Ok(true));
     }
 
     #[test]

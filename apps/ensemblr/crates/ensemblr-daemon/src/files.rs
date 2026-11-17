@@ -8,7 +8,7 @@ pub(crate) mod index;
 
 use std::fs::{self, File};
 use std::io::{self, Read as _, Write as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rustix::fs::{Mode, OFlags};
 
@@ -73,12 +73,8 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let name = path
         .file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no file name"))?;
-    let mut temporary_name = std::ffi::OsString::from(".");
-    temporary_name.push(name);
-    temporary_name.push(format!(".{}.tmp", std::process::id()));
-    let temporary = directory.join(temporary_name);
+    let (mut file, temporary) = create_temporary(directory, name)?;
     let written = (|| {
-        let mut file = File::create(&temporary)?;
         file.write_all(bytes)?;
         if let Ok(old) = fs::metadata(path) {
             file.set_permissions(old.permissions())?;
@@ -92,6 +88,30 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     written?;
     // The rename itself reaches the disk with the directory.
     File::open(directory)?.sync_all()
+}
+
+/// A new, empty temporary file beside `name` in `directory`, under a name
+/// nobody can predict and made exclusively, so a link planted there is never
+/// followed; another name when that one is taken.
+fn create_temporary(directory: &Path, name: &std::ffi::OsStr) -> io::Result<(File, PathBuf)> {
+    let mut attempts = 0_u8;
+    loop {
+        let mut temporary_name = std::ffi::OsString::from(".");
+        temporary_name.push(name);
+        temporary_name.push(format!(".{}.tmp", uuid::Uuid::now_v7().simple()));
+        let temporary = directory.join(temporary_name);
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+        {
+            Ok(file) => return Ok((file, temporary)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists && attempts < 8 => {
+                attempts += 1;
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 /// The bytes the files under `path` take, symlinks counted as themselves
@@ -152,7 +172,7 @@ pub(crate) fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Every file and symlink under `root`, relative to it, for copying back
 /// what [`copy_tree`] kept.
-pub(crate) fn files_under(root: &Path) -> io::Result<Vec<std::path::PathBuf>> {
+pub(crate) fn files_under(root: &Path) -> io::Result<Vec<PathBuf>> {
     let mut found = Vec::new();
     let mut pending = vec![root.to_owned()];
     while let Some(next) = pending.pop() {
@@ -178,6 +198,23 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use super::{copy_tree, dir_size, files_under, read_small, read_small_text, write_atomic};
+
+    #[test]
+    fn an_atomic_write_never_follows_a_link_planted_at_the_old_temporary_name() {
+        let temp = tempfile::tempdir().unwrap();
+        let outside = temp.path().join("outside.txt");
+        fs::write(&outside, "precious").unwrap();
+        let path = temp.path().join("settings.toml");
+        let planted = temp
+            .path()
+            .join(format!(".settings.toml.{}.tmp", std::process::id()));
+        std::os::unix::fs::symlink(&outside, &planted).unwrap();
+
+        write_atomic(&path, b"new").unwrap();
+
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "precious");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+    }
 
     #[test]
     fn an_atomic_write_replaces_the_file_and_keeps_its_mode() {
