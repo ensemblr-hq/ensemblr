@@ -15,7 +15,8 @@ use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::{Choice, empty, kind_icon, not_shown, switch, tone_color, warning_line};
 use crate::model::connectors::{
-    ConnectorRow, EMPTY, OTHERS, SETTINGS, followed, listed, own, setting_hint, warning,
+    ConnectorRow, EMPTY, NO_CLAUDE_CODE, OTHERS, SETTINGS, followed, listed, own, setting_hint,
+    warning,
 };
 use crate::model::diagnostics::status::Tone;
 use crate::model::grants::HELD_BACK;
@@ -263,7 +264,9 @@ impl Render for ConnectorList {
         let mut rows: Vec<AnyElement> = listed(&report)
             .map(|info| self.row(&report, info, locked, cx))
             .collect();
-        if rows.is_empty() {
+        if model.app().read(cx).lacks_claude_code() {
+            rows.push(empty(NO_CLAUDE_CODE, cx));
+        } else if rows.is_empty() {
             rows.push(empty(EMPTY, cx));
         }
         if !self.footer_holds_others() {

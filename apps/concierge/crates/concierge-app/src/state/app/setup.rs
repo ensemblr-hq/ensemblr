@@ -1,33 +1,39 @@
-//! What [`AppState`] knows about the user's `claude`, and the Setup screen
-//! that helps install it and sign in to it (ADR 0050): checking it again,
-//! every few seconds while the screen shows, and signing in.
+//! What [`AppState`] knows about the user's Harnesses, and the Setup screen
+//! that helps set one up (ADR 0050, ADR 0196, ADR 0197): checking them
+//! again, every few seconds while the screen shows or a fix runs, and
+//! installing and signing in to them.
 
-use concierge_client::{ClaudeCheck, ClaudeStatus, SignInMethod};
+use concierge_client::{
+    ClaudeStatus, FixAction, HarnessFix, InstallProgress, InstallWay, SetupCheck, SignInMethod,
+    SignInProgress,
+};
+use concierge_core::Harness;
 use gpui::Context;
 
 use super::AppState;
-use crate::model::setup::{POLL, Setup, setup};
+use crate::model::fix::Fix;
+use crate::model::harness::ready_among;
+use crate::model::setup::{POLL, POLL_WHILE_RUNNING, Setup, setup};
 
 /// Why a new Task is refused while the Setup screen shows.
-pub(crate) const SETTING_UP: &str =
-    "Claude Code isn't set up yet. Finish on the setup screen first.";
+pub(crate) const SETTING_UP: &str = "Concierge isn't set up yet. Finish on the setup screen first.";
 
 impl AppState {
-    /// Asks the daemon again whether `claude` is installed and signed in,
-    /// unless it is already being asked.
-    pub(crate) fn check_claude(&mut self, cx: &mut Context<'_, Self>) {
+    /// Asks the daemon again whether each Harness is installed and signed
+    /// in, unless it is already being asked.
+    pub(crate) fn check_setup(&mut self, cx: &mut Context<'_, Self>) {
         if self.checking.is_none() {
-            self.recheck_claude(cx);
+            self.recheck_setup(cx);
         }
     }
 
-    /// Asks the daemon about `claude` now. A check still on its way is
+    /// Asks the daemon about the Harnesses now. A check still on its way is
     /// dropped: it went out on a connection that may be gone.
-    pub(super) fn recheck_claude(&mut self, cx: &mut Context<'_, Self>) {
+    pub(super) fn recheck_setup(&mut self, cx: &mut Context<'_, Self>) {
         let Some(client) = self.client.clone() else {
             return;
         };
-        let checked = self.io.run(async move { client.check_claude().await });
+        let checked = self.io.run(async move { client.check_setup().await });
         self.checking = Some(cx.spawn(async move |this, cx| {
             let checked = match checked.await {
                 Some(Ok(check)) => Ok(check),
@@ -38,52 +44,64 @@ impl AppState {
             // The state is gone when the app is quitting.
             let _gone = this.update(cx, |this, cx| {
                 this.checking = None;
-                this.claude_checked(checked, cx);
+                this.setup_checked(checked, cx);
             });
         }));
         cx.notify();
     }
 
-    /// Takes in what the daemon said about `claude`, or why it couldn't be
+    /// Takes in what the daemon said about the Harnesses, or why it couldn't be
     /// asked. A failed request keeps the last answer, so a dropped
     /// connection doesn't take the Setup screen away while the daemon
     /// restarts.
-    pub(crate) fn claude_checked(
+    pub(crate) fn setup_checked(
         &mut self,
-        checked: Result<ClaudeCheck, String>,
+        checked: Result<SetupCheck, String>,
         cx: &mut Context<'_, Self>,
     ) {
         match checked {
             Ok(check) => {
-                self.claude = Some(check);
+                self.new_task_harness
+                    .set_ready(ready_among(&check.claude, &check.harnesses));
+                self.claude = Some(check.claude);
+                self.harnesses = check.harnesses;
                 self.claude_failure = None;
             }
             Err(message) => {
-                tracing::warn!(%message, "couldn't ask the daemon about claude");
+                tracing::warn!(%message, "couldn't ask the daemon about the Harnesses");
                 self.claude_failure = Some(message);
             }
         }
-        self.poll_claude(cx);
+        self.poll_setup(cx);
         cx.notify();
     }
 
-    /// Starts asking about `claude` every [`POLL`] while the Setup screen
+    /// Starts asking about the Harnesses every [`POLL`] while the Setup screen
     /// shows in an open Main window, and stops once it doesn't. A tick
     /// that finds a check still on its way leaves it be.
-    fn poll_claude(&mut self, cx: &mut Context<'_, Self>) {
-        if self.setup().is_none() || self.main_windows == 0 {
-            self.polling_claude = None;
+    fn poll_setup(&mut self, cx: &mut Context<'_, Self>) {
+        if (self.setup().is_none() && !self.fix_running()) || self.main_windows == 0 {
+            self.polling_setup = None;
             return;
         }
-        if self.polling_claude.is_some() {
+        if self.polling_setup.is_some() {
             return;
         }
-        self.polling_claude = Some(cx.spawn(async move |this, cx| {
+        self.polling_setup = Some(cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(POLL).await;
+                let every = this
+                    .read_with(cx, |this, _| {
+                        if this.fix_running() {
+                            POLL_WHILE_RUNNING
+                        } else {
+                            POLL
+                        }
+                    })
+                    .unwrap_or(POLL);
+                cx.background_executor().timer(every).await;
                 let polled = this.update(cx, |this, cx| {
-                    if this.setup().is_some() {
-                        this.check_claude(cx);
+                    if this.setup().is_some() || this.fix_running() {
+                        this.check_setup(cx);
                     }
                 });
                 if polled.is_err() {
@@ -100,53 +118,140 @@ impl AppState {
         if open {
             self.main_windows += 1;
             if self.setup().is_some() {
-                self.check_claude(cx);
+                self.check_setup(cx);
             }
         } else {
             self.main_windows = self.main_windows.saturating_sub(1);
         }
-        self.poll_claude(cx);
+        self.poll_setup(cx);
     }
 
-    /// Checks `claude` again when the Main window comes back to the front,
-    /// if the last check left something to fix or couldn't be made: the
-    /// user may have installed it, signed in or updated it meanwhile.
-    pub(crate) fn check_claude_on_return(&mut self, cx: &mut Context<'_, Self>) {
+    /// Checks the Harnesses again when the Main window comes back to the
+    /// front, if the last check left something to fix or couldn't be made:
+    /// the user may have installed one, signed in or updated it meanwhile.
+    pub(crate) fn check_setup_on_return(&mut self, cx: &mut Context<'_, Self>) {
         let settled = self.claude_failure.is_none()
             && self
                 .claude
                 .as_ref()
-                .is_some_and(|check| check.status == ClaudeStatus::Ready && !check.outdated);
+                .is_some_and(|check| check.status == ClaudeStatus::Ready && !check.outdated)
+            && self.harnesses.iter().all(|check| !check.restarting);
         if !settled {
-            self.check_claude(cx);
+            self.check_setup(cx);
         }
     }
 
-    /// Starts `claude auth login` for `method`, which opens the browser,
-    /// and checks again once the daemon has started it.
-    pub(crate) fn sign_in_claude(&mut self, method: SignInMethod, cx: &mut Context<'_, Self>) {
-        if self.signing_in {
+    /// Has the daemon run `action` for `harness`, and checks again once it
+    /// has started or stopped it. `failure` starts the notice if it
+    /// refuses.
+    fn fix_harness(
+        &mut self,
+        harness: Harness,
+        action: FixAction,
+        failure: &'static str,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if !self.fixing.insert(harness) {
             return;
         }
-        self.signing_in = true;
         self.request(
-            "Couldn't start signing in",
-            move |client| async move { client.sign_in_claude(method).await },
-            |this, (), cx| this.recheck_claude(cx),
-            |this| this.signing_in = false,
+            failure,
+            move |client| async move { client.fix_harness(HarnessFix { harness, action }).await },
+            |this, (), cx| this.recheck_setup(cx),
+            move |this| {
+                this.fixing.remove(&harness);
+            },
             cx,
         );
     }
 
-    /// Stops the sign-in waiting for the browser, and checks again.
-    pub(crate) fn cancel_sign_in(&mut self, cx: &mut Context<'_, Self>) {
-        self.request(
-            "Couldn't cancel signing in",
-            |client| async move { client.cancel_sign_in().await },
-            |this, (), cx| this.recheck_claude(cx),
-            |_| {},
+    /// Runs the vendor's installer for `harness` the way `way` says.
+    pub(crate) fn install_harness(
+        &mut self,
+        harness: Harness,
+        way: InstallWay,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.fix_harness(
+            harness,
+            FixAction::Install { way },
+            "Couldn't start installing",
             cx,
         );
+    }
+
+    /// Stops the Install of `harness`, or forgets how it failed.
+    pub(crate) fn stop_install(&mut self, harness: Harness, cx: &mut Context<'_, Self>) {
+        self.fix_harness(
+            harness,
+            FixAction::StopInstall,
+            "Couldn't stop installing",
+            cx,
+        );
+    }
+
+    /// Starts the sign-in of `harness`, which opens the browser.
+    pub(crate) fn sign_in_harness(
+        &mut self,
+        harness: Harness,
+        method: SignInMethod,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.fix_harness(
+            harness,
+            FixAction::SignIn { method },
+            "Couldn't start signing in",
+            cx,
+        );
+    }
+
+    /// Stops the sign-in waiting for the browser, or forgets how it failed.
+    pub(crate) fn stop_sign_in(&mut self, harness: Harness, cx: &mut Context<'_, Self>) {
+        self.fix_harness(
+            harness,
+            FixAction::StopSignIn,
+            "Couldn't cancel signing in",
+            cx,
+        );
+    }
+
+    /// Opens or closes "Show details" for `harness`.
+    pub(crate) fn toggle_details(&mut self, harness: Harness, cx: &mut Context<'_, Self>) {
+        if !self.details_open.remove(&harness) {
+            self.details_open.insert(harness);
+        }
+        cx.notify();
+    }
+
+    /// Whether "Show details" is open for `harness`.
+    pub(crate) fn details_open(&self, harness: Harness) -> bool {
+        self.details_open.contains(&harness)
+    }
+
+    /// Whether a request to run or stop a fix for `harness` is on its way.
+    pub(crate) fn is_fixing(&self, harness: Harness) -> bool {
+        self.fixing.contains(&harness)
+    }
+
+    /// Whether an Install or a Sign-in the daemon started runs, so its
+    /// output and its end are asked for every few seconds.
+    pub(crate) fn fix_running(&self) -> bool {
+        let claude = self.claude.as_ref().is_some_and(|check| {
+            matches!(check.fixes.install, Some(InstallProgress::Running { .. }))
+                || matches!(check.sign_in, Some(SignInProgress::Waiting { .. }))
+        });
+        claude
+            || self.harnesses.iter().any(|check| {
+                matches!(check.fixes.install, Some(InstallProgress::Running { .. }))
+                    || matches!(check.sign_in, Some(SignInProgress::Waiting { .. }))
+            })
+    }
+
+    /// What `harness` offers to fix, for Settings' Diagnostics: the same
+    /// fix its Setup card offers. `None` for Pi, and for a Harness that
+    /// needs nothing.
+    pub(crate) fn fix_for(&self, harness: Harness) -> Option<Fix> {
+        crate::model::setup::fix_of(harness, self.claude.as_ref(), &self.harnesses)
     }
 
     /// Says why, and true, while the Setup screen shows: a Task started
@@ -161,24 +266,27 @@ impl AppState {
 
     /// What the daemon last said about `claude`, once it has.
     #[cfg(test)]
-    pub(crate) const fn claude(&self) -> Option<&ClaudeCheck> {
+    pub(crate) const fn claude(&self) -> Option<&concierge_client::ClaudeCheck> {
         self.claude.as_ref()
     }
 
     /// What the Setup screen shows, or `None` while the Main window shows
     /// the sidebar and the open Task.
     pub(crate) fn setup(&self) -> Option<Setup> {
-        setup(&self.connection, self.claude.as_ref())
+        setup(&self.connection, self.claude.as_ref(), &self.harnesses)
     }
 
-    /// Whether the daemon is being asked about `claude`.
-    pub(crate) const fn is_checking_claude(&self) -> bool {
+    /// Whether the daemon says Claude Code isn't on this Machine, so what
+    /// only it can do, such as its own MCP servers as Connectors, is off.
+    pub(crate) fn lacks_claude_code(&self) -> bool {
+        self.claude
+            .as_ref()
+            .is_some_and(|check| check.status == ClaudeStatus::Missing && !check.restarting)
+    }
+
+    /// Whether the daemon is being asked about the Harnesses.
+    pub(crate) const fn is_checking_setup(&self) -> bool {
         self.checking.is_some()
-    }
-
-    /// Whether a sign-in request is on its way to the daemon.
-    pub(crate) const fn is_signing_in(&self) -> bool {
-        self.signing_in
     }
 }
 

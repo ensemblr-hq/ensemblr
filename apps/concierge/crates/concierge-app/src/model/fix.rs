@@ -1,0 +1,277 @@
+//! What a Harness offers the user to fix: its Install, its Sign-in, and how
+//! one the daemon started stands (ADR 0196). The Setup screen's cards and
+//! Settings' Diagnostics both show it, so it is one model.
+
+use concierge_client::claude::sign_in_command;
+use concierge_client::{Fixes, InstallProgress, InstallWay, SignInMethod, SignInProgress};
+use concierge_core::Harness;
+
+/// Pi's documentation, which the Setup screen points to: Concierge installs
+/// and signs in to nothing for Pi.
+pub(crate) const PI_DOCS: &str = "https://docs.pi.dev/latest/quickstart";
+
+/// How many of a failed run's last lines the screen shows without "Show
+/// details".
+pub(crate) const FAILURE_LINES: usize = 5;
+
+/// How far a Harness has got, from what its check says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stage {
+    /// Not on this Machine.
+    Missing,
+    /// Installed, not signed in.
+    LoggedOut,
+    /// Signed in, or it didn't say: nothing to fix.
+    Other,
+}
+
+/// Why a run ended without doing what it was asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Failure {
+    /// What went wrong, as the daemon said it.
+    pub(crate) message: String,
+    /// The last lines the program printed, oldest first.
+    pub(crate) lines: Vec<String>,
+    /// The command to copy into a terminal and run there instead.
+    pub(crate) command: String,
+}
+
+/// What a Harness offers now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Fix {
+    /// It isn't installed. `ways` are the installers the daemon can run,
+    /// the vendor's first; none means the user follows the setup guide.
+    Install {
+        harness: Harness,
+        ways: Vec<InstallWay>,
+        /// Why the last Install didn't work.
+        failure: Option<Failure>,
+    },
+    /// The installer runs.
+    Installing {
+        harness: Harness,
+        way: InstallWay,
+        /// What it printed so far, for "Show details".
+        lines: Vec<String>,
+    },
+    /// It is installed and not signed in.
+    SignIn {
+        harness: Harness,
+        /// Whether the Anthropic Console is a second choice: Claude Code's.
+        console: bool,
+        /// Why the last sign-in didn't work.
+        failure: Option<Failure>,
+    },
+    /// The sign-in waits for the user in the browser.
+    SigningIn {
+        harness: Harness,
+        method: SignInMethod,
+        /// What it printed so far, for "Show details".
+        lines: Vec<String>,
+    },
+}
+
+impl Fix {
+    /// The Harness it is for.
+    pub(crate) const fn harness(&self) -> Harness {
+        match self {
+            Self::Install { harness, .. }
+            | Self::Installing { harness, .. }
+            | Self::SignIn { harness, .. }
+            | Self::SigningIn { harness, .. } => *harness,
+        }
+    }
+}
+
+/// What `harness` offers at `stage`, given what the daemon said of its
+/// Install and its sign-in. `None` when it needs nothing.
+pub(crate) fn fix(
+    harness: Harness,
+    stage: Stage,
+    fixes: &Fixes,
+    sign_in: Option<&SignInProgress>,
+) -> Option<Fix> {
+    match stage {
+        Stage::Missing => Some(match &fixes.install {
+            Some(InstallProgress::Running { way, lines }) => Fix::Installing {
+                harness,
+                way: *way,
+                lines: lines.clone(),
+            },
+            failed => Fix::Install {
+                harness,
+                ways: fixes.install_ways.clone(),
+                failure: failed.as_ref().and_then(install_failure),
+            },
+        }),
+        Stage::LoggedOut => Some(match sign_in {
+            Some(SignInProgress::Waiting { method, lines }) => Fix::SigningIn {
+                harness,
+                method: *method,
+                lines: lines.clone(),
+            },
+            failed => Fix::SignIn {
+                harness,
+                console: harness == Harness::ClaudeCode,
+                failure: failed.and_then(sign_in_failure),
+            },
+        }),
+        Stage::Other => None,
+    }
+}
+
+fn install_failure(progress: &InstallProgress) -> Option<Failure> {
+    match progress {
+        InstallProgress::Failed {
+            message,
+            lines,
+            command,
+            ..
+        } => Some(Failure {
+            message: message.clone(),
+            lines: lines.clone(),
+            command: command.clone(),
+        }),
+        InstallProgress::Running { .. } => None,
+    }
+}
+
+fn sign_in_failure(progress: &SignInProgress) -> Option<Failure> {
+    match progress {
+        SignInProgress::Failed {
+            method,
+            message,
+            lines,
+        } => Some(Failure {
+            message: message.clone(),
+            lines: lines.clone(),
+            command: sign_in_command(*method).to_owned(),
+        }),
+        SignInProgress::Waiting { .. } => None,
+    }
+}
+
+/// The page that lists every way to install `harness`: where Linux sends
+/// the user, and where a Mac without an installer to run does.
+pub(crate) const fn setup_guide(harness: Harness) -> &'static str {
+    match harness {
+        Harness::ClaudeCode => "https://code.claude.com/docs/en/setup",
+        Harness::Codex => "https://developers.openai.com/codex/cli",
+        Harness::Pi => PI_DOCS,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use concierge_client::{Fixes, InstallProgress, InstallWay, SignInMethod, SignInProgress};
+    use concierge_core::Harness;
+
+    use super::{Fix, Stage, fix};
+
+    #[test]
+    fn a_missing_program_offers_the_installs_the_daemon_listed() {
+        let fixes = Fixes {
+            install_ways: vec![InstallWay::Vendor, InstallWay::Homebrew],
+            install: None,
+        };
+
+        let offered = fix(Harness::Codex, Stage::Missing, &fixes, None);
+
+        assert_eq!(
+            offered,
+            Some(Fix::Install {
+                harness: Harness::Codex,
+                ways: vec![InstallWay::Vendor, InstallWay::Homebrew],
+                failure: None,
+            })
+        );
+    }
+
+    #[test]
+    fn a_running_install_carries_its_lines_and_a_failed_one_its_command() {
+        let running = Fixes {
+            install_ways: vec![InstallWay::Vendor],
+            install: Some(InstallProgress::Running {
+                way: InstallWay::Vendor,
+                lines: vec!["Downloading".to_owned()],
+            }),
+        };
+        let failed = Fixes {
+            install_ways: vec![InstallWay::Vendor],
+            install: Some(InstallProgress::Failed {
+                way: InstallWay::Vendor,
+                message: "The installer failed (exit code 22).".to_owned(),
+                lines: vec!["curl: (22) 404".to_owned()],
+                command: "curl -fsSL https://claude.ai/install.sh | bash".to_owned(),
+            }),
+        };
+
+        let first = fix(Harness::ClaudeCode, Stage::Missing, &running, None).unwrap();
+        let second = fix(Harness::ClaudeCode, Stage::Missing, &failed, None).unwrap();
+
+        assert_eq!(
+            first,
+            Fix::Installing {
+                harness: Harness::ClaudeCode,
+                way: InstallWay::Vendor,
+                lines: vec!["Downloading".to_owned()],
+            }
+        );
+        let Fix::Install {
+            failure: Some(failure),
+            ..
+        } = second
+        else {
+            panic!("a failed install offers Install again, with why");
+        };
+        assert_eq!(failure.lines, ["curl: (22) 404"]);
+        assert_eq!(
+            failure.command,
+            "curl -fsSL https://claude.ai/install.sh | bash"
+        );
+    }
+
+    #[test]
+    fn only_claude_codes_sign_in_has_the_console_choice() {
+        let none = Fixes::default();
+
+        let claude = fix(Harness::ClaudeCode, Stage::LoggedOut, &none, None);
+        let codex = fix(Harness::Codex, Stage::LoggedOut, &none, None);
+
+        assert!(matches!(claude, Some(Fix::SignIn { console: true, .. })));
+        assert!(matches!(codex, Some(Fix::SignIn { console: false, .. })));
+    }
+
+    #[test]
+    fn a_failed_sign_in_names_the_command_for_its_method() {
+        let failed = SignInProgress::Failed {
+            method: SignInMethod::Browser,
+            message: "codex login failed (exit code 1).".to_owned(),
+            lines: Vec::new(),
+        };
+
+        let offered = fix(
+            Harness::Codex,
+            Stage::LoggedOut,
+            &Fixes::default(),
+            Some(&failed),
+        );
+
+        let Some(Fix::SignIn {
+            failure: Some(failure),
+            ..
+        }) = offered
+        else {
+            panic!("a failed sign-in offers Sign in again, with why");
+        };
+        assert_eq!(failure.command, "codex login");
+    }
+
+    #[test]
+    fn a_signed_in_or_unknown_harness_offers_nothing() {
+        assert_eq!(
+            fix(Harness::Codex, Stage::Other, &Fixes::default(), None),
+            None
+        );
+    }
+}

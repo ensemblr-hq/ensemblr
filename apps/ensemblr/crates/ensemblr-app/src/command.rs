@@ -23,10 +23,12 @@
 //!   shortcut reference alone lists (phase 15).
 
 pub(crate) mod agent;
+mod availability;
 mod busy;
 pub(crate) mod chat;
 pub(crate) mod cutover;
 pub(crate) mod environments;
+pub(crate) mod fixes;
 pub(crate) mod handlers;
 pub(crate) mod integrations;
 pub(crate) mod keys;
@@ -35,6 +37,8 @@ pub(crate) mod review;
 pub(crate) mod settings;
 mod shell;
 pub(crate) mod terminals;
+
+pub(crate) use availability::{Availability, DisabledReason};
 
 use std::collections::BTreeMap;
 
@@ -241,6 +245,8 @@ pub(crate) enum CommandId {
     Cutover(cutover::CutoverCommand),
     /// Phase 19's: the app's Environments (`command::environments`).
     Environment(environments::EnvironmentCommand),
+    /// Phase 20's: ending an Install or a Sign-in.
+    Fixes(fixes::FixCommand),
 }
 
 /// Where a command shows in a menu.
@@ -719,6 +725,7 @@ const TABLES: &[&[Command]] = &[
     integrations::COMMANDS,
     cutover::COMMANDS,
     environments::COMMANDS,
+    fixes::COMMANDS,
 ];
 
 /// Every command of every table, in table order. Menus, keys, the palette
@@ -734,6 +741,10 @@ pub(crate) fn find(id: CommandId) -> Option<&'static Command> {
 
 /// What a command's availability depends on, as plain data.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "plain facts, one for each command's availability"
+)]
 pub(crate) struct Ctx {
     /// The Main window is open.
     pub(crate) window_open: bool,
@@ -764,13 +775,20 @@ pub(crate) struct Ctx {
     pub(crate) busy: BTreeMap<WorkspaceId, Busy>,
     /// What phase 19's commands depend on.
     pub(crate) environments: environments::EnvironmentFacts,
+    /// An Install or a Sign-in goes on (phase 20).
+    pub(crate) setup_runs: bool,
 }
 
 impl Ctx {
     /// The context `app` and `layout` make, with the Main window open or
     /// not.
     pub(crate) fn of(app: &AppState, layout: &SavedLayout, window_open: bool, cx: &App) -> Self {
-        Self::with_integrations(app, layout, window_open, IntegrationsCtx::of(app, cx))
+        let setup_runs = crate::state::prefs::Prefs::get(cx)
+            .is_some_and(|prefs| prefs.setup.read(cx).any_run_active());
+        Self {
+            setup_runs,
+            ..Self::with_integrations(app, layout, window_open, IntegrationsCtx::of(app, cx))
+        }
     }
 
     /// A context for pure model tests that have no GPUI entity graph.
@@ -802,6 +820,7 @@ impl Ctx {
             chat,
             busy: app.busy_workspaces(),
             environments: environments::EnvironmentFacts::of(app),
+            setup_runs: false,
         }
     }
 
@@ -813,73 +832,6 @@ impl Ctx {
             ..self.clone()
         }
     }
-}
-
-/// Whether a command can run now.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Availability {
-    /// It can: its handler is attached.
-    Live,
-    /// It can't, and why.
-    Disabled(DisabledReason),
-}
-
-impl Availability {
-    /// Whether it can run now.
-    pub(crate) const fn is_live(self) -> bool {
-        matches!(self, Self::Live)
-    }
-}
-
-/// Why a command is disabled: a code `strings::commands::reason` words.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DisabledReason {
-    /// The daemon isn't connected.
-    Disconnected,
-    /// No Workspace is selected.
-    NothingSelected,
-    /// The Main window isn't open.
-    NoWindow,
-    /// It works only on the Board.
-    NotOnBoard,
-    /// Settings, setup and the import cover the sidebar.
-    NoSidebar,
-    /// The legacy cutover belongs to the Release Channel only.
-    WrongChannel,
-    /// No Workspace waits for the user.
-    NothingWaits,
-    /// The daemon is connected already.
-    Connected,
-    /// It works in a Workspace's chat tabs, which aren't shown (phase 8).
-    NoChatTabs,
-    /// No turn runs in the open chat tab (phase 8).
-    NoTurn,
-    /// No chat tab of the shown Workspace was closed.
-    NoClosedTab,
-    /// The open chat tab is a sub-agent's, which has no composer.
-    SubAgent,
-    /// Why a terminal command can't run (phase 9, `terminals`).
-    Terminal(terminals::TerminalReason),
-    /// Why a review command can't run (phase 10).
-    Review(review::ReviewReason),
-    /// No plan waits for review in the open chat tab (phase 11).
-    NoPlan,
-    /// Turns run in the selected Workspace (phase 11).
-    TurnsRunning,
-    /// The Workspace is being archived, restored, deleted or made.
-    Busy(Busy),
-    /// Why a phase 14 command can't run.
-    Integrations(integrations::IntegrationsReason),
-    /// Every Environment is connected: nothing to reconnect.
-    AllConnected,
-    /// No other Environment is connected to copy to.
-    NoOtherEnvironment,
-    /// The Workspace has a message or a changed file: it can't move.
-    NotUntouched,
-    /// It works from Settings.
-    NotInSettings,
-    /// It works from Settings' Integrations pane.
-    NotInIntegrations,
 }
 
 /// Whether `id` can run in `ctx`: one arm per command.
@@ -900,6 +852,7 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         CommandId::Integrations(id) => integrations::availability(id, ctx),
         CommandId::Cutover(id) => cutover::availability(id, ctx),
         CommandId::Environment(id) => environments::availability(id, ctx),
+        CommandId::Fixes(id) => fixes::availability(id, ctx),
         id => shell::availability(id, ctx),
     }
 }
@@ -977,6 +930,7 @@ pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
         CommandId::Integrations(id) => integrations::action(id),
         CommandId::Cutover(id) => cutover::action(id),
         CommandId::Environment(id) => environments::action(id),
+        CommandId::Fixes(id) => fixes::action(id),
         id => UNIT_ACTIONS
             .iter()
             .find(|(listed, _)| *listed == id)

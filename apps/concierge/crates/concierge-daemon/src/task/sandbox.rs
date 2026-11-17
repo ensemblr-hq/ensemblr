@@ -198,19 +198,18 @@ async fn claim_attachments(directory: &Path) -> std::io::Result<()> {
 }
 
 /// Where the user's programs are, for the sandbox to show: every directory
-/// of the `PATH` `claude` gets, and the one `claude` itself is in.
+/// of the login shell's `PATH`, and the one each installed Harness is in.
 pub(crate) fn programs(shared: &Shared) -> Vec<PathBuf> {
-    let Some(backend) = &shared.backend else {
+    let harnesses = shared.harness_programs();
+    if harnesses.is_empty() {
         return Vec::new();
-    };
-    let cli = backend.cli();
-    let path = cli.path().cloned().or_else(|| env::var_os("PATH"));
-    let mut programs: Vec<PathBuf> = path.iter().flat_map(env::split_paths).collect();
-    if let Some(directory) = std::fs::canonicalize(cli.program())
-        .ok()
-        .and_then(|program| program.parent().map(ToOwned::to_owned))
-    {
-        programs.push(directory);
     }
+    let path = shared.login_path().cloned().or_else(|| env::var_os("PATH"));
+    let mut programs: Vec<PathBuf> = path.iter().flat_map(env::split_paths).collect();
+    programs.extend(harnesses.into_iter().filter_map(|program| {
+        std::fs::canonicalize(program)
+            .ok()
+            .and_then(|program| program.parent().map(ToOwned::to_owned))
+    }));
     programs
 }

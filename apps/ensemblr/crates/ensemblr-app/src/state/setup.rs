@@ -2,19 +2,28 @@
 //! once the app is connected, and asks for a recheck on the wizard's step
 //! entry, on Check again, and when the window comes back while the wizard
 //! or Diagnostics shows (the user ran a fix in a terminal). Never on a
-//! timer (ADR 0108).
+//! timer (ADR 0108), but one: git's check, every few seconds, while the
+//! wizard's GitHub step or Diagnostics shows and git isn't passing, since
+//! its Install is a window of macOS's own that ends without a word
+//! (phase 20 §C).
+//!
+//! It also starts and stops an Install or a Sign-in on the daemon, and
+//! keeps which runs show their output.
 //!
 //! The wizard and Diagnostics (Builder C) read [`Setup::report`] and call
 //! [`Setup::recheck`]; they know when they show, so they recheck on step
 //! entry and on the window's activation.
 
+use std::collections::BTreeSet;
+
 use ensemblr_client::settings::Followed;
 use ensemblr_core::config::patch::ConfigChange;
-use ensemblr_core::setup::{CheckId, SetupReport};
+use ensemblr_core::setup::{CheckId, FixKind, Program, SetupReport, Way};
 use gpui::{Context, Entity, Subscription, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::model::Connection;
+use crate::model::setup::{GIT_POLL, git_poll_wanted};
 use crate::runtime::Io;
 use crate::state::app::AppState;
 
@@ -25,7 +34,14 @@ pub(crate) struct Setup {
     report: Option<SetupReport>,
     /// The subscription's pump, while it follows.
     pump: Option<Task<()>>,
+    /// The wizard is on its GitHub step.
+    wizard_on_github: bool,
+    /// The runs whose output shows.
+    details: BTreeSet<Program>,
+    /// The git poll's timer, while it runs.
+    poll: Option<Task<()>>,
     _connection: Option<Subscription>,
+    _view: Subscription,
 }
 
 impl std::fmt::Debug for Setup {
@@ -44,12 +60,18 @@ impl Setup {
         let connection = io
             .is_some()
             .then(|| cx.observe(&app, |this, _, cx| this.follow(cx)));
+        // The view changing shows or hides what the git poll is for.
+        let view = cx.observe(&app, |this, _, cx| this.ensure_poll(cx));
         let mut setup = Self {
             app,
             io,
             report: None,
             pump: None,
+            wizard_on_github: false,
+            details: BTreeSet::new(),
+            poll: None,
             _connection: connection,
+            _view: view,
         };
         setup.follow(cx);
         setup
@@ -65,8 +87,132 @@ impl Setup {
     pub(crate) fn receive(&mut self, report: SetupReport, cx: &mut Context<'_, Self>) {
         if self.report.as_ref() != Some(&report) {
             self.report = Some(report);
+            self.ensure_poll(cx);
             cx.notify();
         }
+    }
+
+    /// Starts `kind` of `program` on the daemon with `way`; how it goes
+    /// comes on the subscription. The daemon refuses a second run of one
+    /// program.
+    pub(crate) fn start_fix(
+        &self,
+        program: Program,
+        kind: FixKind,
+        way: Way,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.ask(
+            "start an Install or a Sign-in",
+            cx,
+            move |client| async move { client.start_fix(program, kind, way).await },
+        );
+    }
+
+    /// Ends `program`'s run, or clears it once it failed.
+    pub(crate) fn stop_fix(&self, program: Program, cx: &mut Context<'_, Self>) {
+        self.ask(
+            "stop an Install or a Sign-in",
+            cx,
+            move |client| async move { client.stop_fix(program).await },
+        );
+    }
+
+    /// Ends every run that goes on.
+    pub(crate) fn stop_runs(&self, cx: &mut Context<'_, Self>) {
+        let active: Vec<Program> = self
+            .report
+            .iter()
+            .flat_map(|report| &report.runs)
+            .filter(|run| run.is_active())
+            .map(|run| run.program)
+            .collect();
+        for program in active {
+            self.stop_fix(program, cx);
+        }
+    }
+
+    /// Whether any run goes on.
+    pub(crate) fn any_run_active(&self) -> bool {
+        self.report
+            .iter()
+            .flat_map(|report| &report.runs)
+            .any(ensemblr_core::setup::FixRun::is_active)
+    }
+
+    /// Sends `request` on the daemon's client, logging what it refuses.
+    fn ask<F, Fut>(&self, what: &'static str, cx: &mut Context<'_, Self>, request: F)
+    where
+        F: FnOnce(ensemblr_client::Client) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<(), ensemblr_client::ClientError>> + Send + 'static,
+    {
+        let (Some(client), Some(io)) = (self.app.read(cx).client().cloned(), &self.io) else {
+            return;
+        };
+        let asked = io.run(async move { request(client).await });
+        cx.background_executor()
+            .spawn(async move {
+                if let Some(Err(error)) = asked.await {
+                    tracing::warn!(%error, "couldn't {what}");
+                }
+            })
+            .detach();
+    }
+
+    /// Whether `program`'s run shows its output.
+    pub(crate) fn details_open(&self, program: Program) -> bool {
+        self.details.contains(&program)
+    }
+
+    /// Shows or hides `program`'s output.
+    pub(crate) fn toggle_details(&mut self, program: Program, cx: &mut Context<'_, Self>) {
+        if !self.details.remove(&program) {
+            self.details.insert(program);
+        }
+        cx.notify();
+    }
+
+    /// The wizard is on its GitHub step, or left it.
+    pub(crate) fn set_wizard_on_github(&mut self, on: bool, cx: &mut Context<'_, Self>) {
+        if self.wizard_on_github != on {
+            self.wizard_on_github = on;
+            self.ensure_poll(cx);
+        }
+    }
+
+    /// Whether the git poll has a reason to run.
+    fn poll_wanted(&self, cx: &gpui::App) -> bool {
+        git_poll_wanted(
+            &self.app.read(cx).view(),
+            self.wizard_on_github,
+            self.report.as_ref(),
+        )
+    }
+
+    /// Starts the git poll when it is wanted and doesn't run: it asks for
+    /// git's check again every few seconds, and ends the moment git passes
+    /// or nothing shows it.
+    fn ensure_poll(&mut self, cx: &mut Context<'_, Self>) {
+        if self.poll.is_some() || !self.poll_wanted(cx) {
+            return;
+        }
+        self.poll = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(GIT_POLL).await;
+                let kept = this.update(cx, |this, cx| {
+                    let wanted = this.poll_wanted(cx);
+                    if wanted {
+                        this.recheck(Some(vec![CheckId::Git]), cx);
+                    } else {
+                        this.poll = None;
+                    }
+                    wanted
+                });
+                if !matches!(kept, Ok(true)) {
+                    return;
+                }
+            }
+        }));
     }
 
     /// Runs the checks again, all or `only` these; the results come on the
@@ -160,3 +306,6 @@ async fn pump(client: ensemblr_client::Client, sender: UnboundedSender<SetupRepo
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -3,7 +3,7 @@
 //! they say it of `claude` (ADR 0040, ADR 0087, ADR 0089).
 
 use concierge_core::Harness;
-use concierge_protocol::HarnessCheck;
+use concierge_protocol::{HarnessCheck, InstallWay};
 
 use crate::claude::versioned;
 
@@ -29,6 +29,35 @@ pub const fn sign_in_step(harness: Harness) -> &'static str {
     }
 }
 
+/// What an Install runs and where it comes from, as the line under its
+/// button (ADR 0196): "Runs Anthropic's installer from claude.ai".
+/// Pi has no Install, so it says nothing.
+#[must_use]
+pub const fn install_runs(harness: Harness, way: InstallWay) -> &'static str {
+    match (harness, way) {
+        (Harness::ClaudeCode, InstallWay::Vendor) => "Runs Anthropic's installer from claude.ai",
+        (Harness::Codex, InstallWay::Vendor) => "Runs OpenAI's installer from chatgpt.com",
+        (Harness::ClaudeCode, InstallWay::Homebrew) => {
+            "Runs Homebrew's cask for Claude Code (brew install --cask claude-code)"
+        }
+        (Harness::Codex, InstallWay::Homebrew) => {
+            "Runs Homebrew's cask for Codex (brew install --cask codex)"
+        }
+        (Harness::Pi, _) => "",
+    }
+}
+
+/// What a Sign-in runs, as the line under its button: "Runs codex login,
+/// which opens your browser".
+#[must_use]
+pub const fn sign_in_runs(harness: Harness) -> &'static str {
+    match harness {
+        Harness::ClaudeCode => "Runs claude auth login, which opens your browser",
+        Harness::Codex => "Runs codex login, which opens your browser",
+        Harness::Pi => "",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use concierge_core::Harness;
@@ -45,6 +74,9 @@ mod tests {
             version: Some("0.163.2".to_owned()),
             oldest_supported: "0.163.0".to_owned(),
             outdated: false,
+            sign_in: None,
+            fixes: concierge_protocol::Fixes::default(),
+            restarting: false,
         };
         assert_eq!(version_text(&check).as_deref(), Some("0.163.2"));
 

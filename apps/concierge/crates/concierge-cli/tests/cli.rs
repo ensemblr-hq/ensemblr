@@ -749,11 +749,9 @@ async fn diagnostics_prints_the_report_the_uis_copy() {
             "Storage"
         ]
     );
-    // Neither is installed here, and both are optional.
+    // Neither is installed here.
     assert!(
-        report.contains(
-            "\nCodex\nProgram: not installed (optional)\n\nPi\nProgram: not installed (optional)\n"
-        ),
+        report.contains("\nCodex\nProgram: not installed\n\nPi\nProgram: not installed\n"),
         "{report}"
     );
     assert_eq!(text(&output.stderr), "");

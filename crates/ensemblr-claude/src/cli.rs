@@ -4,13 +4,13 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::process::{Output, Stdio};
+use std::process::Output;
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::SystemTime;
 
 use ensemblr_harness::{
-    CliError, CliVersion, LocateError, Located, LoginStatus, Wrapper, find_quickly, locate_program,
-    probe,
+    ChildRun, CliError, CliVersion, LineSink, LocateError, Located, LoginStatus, Wrapper,
+    find_quickly, locate_program, probe,
 };
 use tokio::process::Command;
 
@@ -205,18 +205,50 @@ impl Cli {
     ///
     /// [`CliError::Run`] when the binary can't be started.
     pub fn sign_in(&self, method: SignInMethod) -> Result<SignIn, CliError> {
-        let mut command = self.command();
-        command
-            .args(["auth", "login", method.flag()])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        let child = command.spawn().map_err(|source| CliError::Run {
+        self.sign_in_run(method, None).map(SignIn::new)
+    }
+
+    /// As [`Cli::sign_in`], as the [`ChildRun`] an Install returns too, with
+    /// `on_line` hearing each line it prints. [`sign_in_end`] says in words
+    /// how it ended.
+    ///
+    /// [`sign_in_end`]: crate::sign_in_end
+    ///
+    /// # Errors
+    ///
+    /// [`CliError::Run`] when the binary can't be started.
+    pub fn sign_in_run(
+        &self,
+        method: SignInMethod,
+        on_line: Option<LineSink>,
+    ) -> Result<ChildRun, CliError> {
+        self.sign_in_run_for(method, SignIn::timeout(), on_line)
+    }
+
+    /// [`Cli::sign_in_run`] waiting `limit` for the user instead of the
+    /// usual 15 minutes, for a caller that sets its own.
+    ///
+    /// # Errors
+    ///
+    /// [`CliError::Run`] when the binary can't be started.
+    pub fn sign_in_run_for(
+        &self,
+        method: SignInMethod,
+        limit: std::time::Duration,
+        on_line: Option<LineSink>,
+    ) -> Result<ChildRun, CliError> {
+        let mut command = self.sign_in_command(method);
+        SignIn::start(&mut command, limit, on_line).map_err(|source| CliError::Run {
             program: self.program.clone(),
             source,
-        })?;
-        Ok(SignIn::watch(child))
+        })
+    }
+
+    /// `claude auth login` for `method`, not yet started.
+    pub(crate) fn sign_in_command(&self, method: SignInMethod) -> Command {
+        let mut command = self.command();
+        command.args(["auth", "login", method.flag()]);
+        command
     }
 
     /// Whether this `claude` can drive the user's browser (`--chrome`),

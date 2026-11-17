@@ -1,6 +1,7 @@
 //! Every Task the daemon knows, and the clients watching the Task list.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::ffi::OsString;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -38,6 +39,7 @@ use crate::notify::Notifier;
 use crate::options::{self, Offered};
 use crate::remembered;
 use crate::restart::Restart;
+use crate::setup_fixes::SetupFixes;
 use crate::spare::{Adoption, Reserve};
 use crate::storage;
 use crate::store::{StoreFailure, StoreHandle};
@@ -64,6 +66,9 @@ pub(crate) struct Shared {
     /// Looking for a `claude` the daemon started without, and the sign-in
     /// it started (ADR 0050).
     pub(crate) claude_setup: ClaudeSetup,
+    /// Installing Claude Code and Codex, and signing in to Codex, when
+    /// the user asks (ADR 0196).
+    pub(crate) setup_fixes: SetupFixes,
     pub(crate) layout: Layout,
     pub(crate) notifier: Arc<dyn Notifier>,
     /// What Tasks below Full access run in.
@@ -82,6 +87,9 @@ pub(crate) struct Shared {
     /// The command that runs the terminal client, which a Task at Full
     /// access is told about, or `None` to tell no Task (ADR 0036).
     pub(crate) terminal_client: Option<PathBuf>,
+    /// The `PATH` the user's login shell gave the Harness the daemon found,
+    /// or `None` when it has none to give.
+    pub(crate) login_path: Option<OsString>,
     /// Subscribers to the Task list.
     list: Mutex<Vec<Subscriber>>,
     /// The status of every Task that isn't idle and has been published, but
@@ -165,6 +173,7 @@ impl Shared {
             codex: None,
             pi: None,
             claude_setup: ClaudeSetup::default(),
+            setup_fixes: SetupFixes::default(),
             layout,
             notifier,
             sandboxing,
@@ -174,6 +183,7 @@ impl Shared {
             computer_use: Arc::new(Broker::unavailable()),
             process: Process::default(),
             terminal_client: None,
+            login_path: None,
             list: Mutex::default(),
             statuses: Mutex::default(),
             admissions: Admissions::default(),
@@ -455,12 +465,7 @@ impl Registry {
             harness,
             account,
         } = new;
-        let harness = remembered::harness_for_new_task(
-            &self.shared.store,
-            harness,
-            &self.shared.installed_harnesses(),
-        )
-        .await?;
+        let harness = remembered::harness_for_new_task(&self.shared, harness).await?;
         let (access, approval_mode, grants) =
             remembered::for_new_task(&self.shared.store, access, approval_mode, grants).await?;
         let access = grants::access_with(access, &grants)?;

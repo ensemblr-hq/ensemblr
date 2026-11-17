@@ -24,10 +24,12 @@ use super::diagnostics::setup_report;
 use super::pane::{Blank, PaneContext};
 use super::row::form::{Form, stack};
 use super::row::setting_row;
+use crate::model::fix_row;
 use crate::model::settings::Pane;
 use crate::model::settings::panes::GroupId;
 use crate::state::app::AppState;
 use crate::strings::environments as env_words;
+use crate::strings::fixes;
 use crate::strings::settings_rows::{self as rows, harnesses as words};
 use crate::strings::sidebar::harness as harness_name;
 
@@ -44,6 +46,9 @@ pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> 
         form: Form::new(Pane::Harnesses, config, window, cx),
         app,
         tab: first_tab(cx),
+        _report: crate::state::prefs::Prefs::get(cx)
+            .map(|prefs| prefs.onboarding.clone())
+            .map(|onboarding| cx.observe(&onboarding, |_, _, cx| cx.notify())),
     })
     .into()
 }
@@ -71,6 +76,8 @@ struct HarnessesPane {
     form: Form,
     app: Entity<AppState>,
     tab: HarnessId,
+    /// The checks' report: an Install or a Sign-in changes it as it goes.
+    _report: Option<gpui::Subscription>,
 }
 
 impl std::fmt::Debug for HarnessesPane {
@@ -163,15 +170,21 @@ impl HarnessesPane {
         };
         // The setup checks are this computer's: another's fixes run there.
         let report = env.is_none().then(|| setup_report(cx)).flatten();
-        let check = report.and_then(|report| {
+        let found = report.and_then(|report| {
             report
                 .checks
                 .into_iter()
                 .find(|check| check.id == CheckId::Harness(self.tab))
-                // The heading names the Harness and its state; the check
-                // adds only what to do about it.
-                .filter(|check| check.state != ensemblr_core::setup::CheckState::Passed)
         });
+        // Who it is signed in as, and whether it is: Sign in again.
+        let account = found
+            .as_ref()
+            .and_then(|check| fix_row::account(check))
+            .map(str::to_owned);
+        let signed_in = found.as_ref().is_some_and(|check| check.state.passes());
+        // The heading names the Harness and its state; the check adds only
+        // what to do about it.
+        let check = found.filter(|check| check.state != ensemblr_core::setup::CheckState::Passed);
         let head = h_flex()
             .gap_2()
             .px_4()
@@ -188,7 +201,10 @@ impl HarnessesPane {
                             .font_weight(FontWeight::MEDIUM)
                             .child(harness_name(self.tab)),
                     )
-                    .children(program.map(mono)),
+                    .children(program.map(mono))
+                    .children(account.map(|account| {
+                        mono(format!("{} {account}", fixes::SIGNED_IN_AS))
+                    })),
             )
             .children(version.map(mono))
             .child(pill(&readiness, cx))
@@ -201,13 +217,20 @@ impl HarnessesPane {
                 .child(crate::ui::setup::check_recovery(
                     &check,
                     words::readiness(&readiness),
+                    true,
                     cx,
                 ))
                 .into_any_element()
         });
+        // Sign in again, for a Harness that is signed in on this computer.
+        let again = (env.is_none() && signed_in)
+            .then(|| crate::ui::setup::sign_in_again(self.tab, cx))
+            .flatten()
+            .map(|controls| div().px_4().py_2().child(controls).into_any_element());
         group(
             std::iter::once(head.into_any_element())
                 .chain(fixes)
+                .chain(again)
                 .collect(),
             cx,
         )

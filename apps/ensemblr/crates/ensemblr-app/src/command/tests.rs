@@ -72,6 +72,7 @@ fn every_id() -> Vec<CommandId> {
     ids.extend(super::integrations::IntegrationsCommand::ALL.map(CommandId::Integrations));
     ids.extend(super::cutover::CutoverCommand::ALL.map(CommandId::Cutover));
     ids.extend(super::environments::EnvironmentCommand::ALL.map(CommandId::Environment));
+    ids.extend(super::fixes::FixCommand::ALL.map(CommandId::Fixes));
     ids.iter().copied().for_each(exhaustive);
     ids
 }
@@ -138,7 +139,8 @@ const fn exhaustive(id: CommandId) {
         | CommandId::Agent(_)
         | CommandId::Integrations(_)
         | CommandId::Cutover(_)
-        | CommandId::Environment(_) => {}
+        | CommandId::Environment(_)
+        | CommandId::Fixes(_) => {}
     }
 }
 
@@ -160,6 +162,7 @@ pub(crate) fn contexts() -> Vec<(&'static str, Ctx)> {
         integrations: crate::model::integrations::IntegrationsCtx::default(),
         environments: super::environments::EnvironmentFacts::default(),
         busy: BTreeMap::new(),
+        setup_runs: false,
     };
     vec![
         (
@@ -319,6 +322,8 @@ fn every_command_is_live_somewhere_or_says_why() {
                 | CommandId::Integrations(_)
                 // Disabled until B5, B7 and B8 land their handlers.
                 | CommandId::Environment(_)
+                // Live only while an Install or a Sign-in runs.
+                | CommandId::Fixes(_)
         );
         assert!(live || later, "{:?} is never live", command.id);
     }

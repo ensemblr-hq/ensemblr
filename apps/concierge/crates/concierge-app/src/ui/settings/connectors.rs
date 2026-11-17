@@ -15,7 +15,7 @@ use gpui_component::ActiveTheme as _;
 use self::row::{RowState, connector_row};
 use super::parts::sections;
 use super::parts::{group, section};
-use crate::model::connectors::{DEFAULTS_LINE, EMPTY, listed};
+use crate::model::connectors::{DEFAULTS_LINE, EMPTY, NO_CLAUDE_CODE, listed};
 use crate::state::connectors::ConnectorsModel;
 use crate::ui::connectors::{alerts, empty, not_shown};
 
@@ -84,7 +84,9 @@ impl ConnectorsPane {
                 connector_row(info, &state, cx)
             })
             .collect();
-        if rows.is_empty() {
+        if model.app().read(cx).lacks_claude_code() {
+            rows.push(empty(NO_CLAUDE_CODE, cx));
+        } else if rows.is_empty() {
             rows.push(empty(EMPTY, cx));
         }
         Some(

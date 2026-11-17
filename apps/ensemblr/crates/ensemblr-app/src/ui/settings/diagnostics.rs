@@ -41,6 +41,9 @@ pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> 
             form: Form::new(Pane::Diagnostics, config.clone(), window, cx),
             daemon: None,
             compact: Compact::Idle,
+            _report: crate::state::prefs::Prefs::get(cx)
+                .map(|prefs| prefs.onboarding.clone())
+                .map(|onboarding| cx.observe(&onboarding, |_, _, cx| cx.notify())),
         };
         let asked = config.update(cx, |config, cx| config.daemon_version(cx));
         cx.spawn(async move |this, cx| {
@@ -75,6 +78,8 @@ struct DiagnosticsPane {
     /// The daemon's version, once it said.
     daemon: Option<String>,
     compact: Compact,
+    /// The checks' report: it changes as an Install or a Sign-in goes on.
+    _report: Option<gpui::Subscription>,
 }
 
 impl std::fmt::Debug for DiagnosticsPane {
@@ -88,14 +93,16 @@ impl std::fmt::Debug for DiagnosticsPane {
 
 impl DiagnosticsPane {
     /// The checks: each with its fixes and Retry, B's rows.
-    fn checks(cx: &App) -> AnyElement {
+    /// `own`: the rows are this computer's Environment's, where an Install
+    /// and a Sign-in run by their buttons.
+    fn checks(own: bool, cx: &App) -> AnyElement {
         let report = setup_report(cx);
         let rows: Vec<AnyElement> = match &report {
             Some(report) => report
                 .checks
                 .iter()
                 .map(|check| {
-                    crate::ui::setup::check_row(check, crate::model::setup::dimmed(check), cx)
+                    crate::ui::setup::check_row(check, crate::model::setup::dimmed(check), own, cx)
                 })
                 .collect(),
             None => vec![
@@ -309,7 +316,8 @@ impl DiagnosticsPane {
 
 impl Render for DiagnosticsPane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let checks = Self::checks(cx);
+        let own = !self.form.config().read(cx).is_elsewhere();
+        let checks = Self::checks(own, cx);
         let daemon = self.daemon(cx);
         let wizard = self.wizard(cx);
         stack(vec![checks, daemon, wizard])

@@ -67,11 +67,8 @@ pub(crate) async fn host(
     }
 }
 
-/// The `PATH` the user's login shell gives `claude`, when the daemon knows
-/// it.
+/// The `PATH` the user's login shell gave the Harness the daemon found,
+/// when it knows it.
 fn login_path(shared: &Shared) -> Option<OsString> {
-    shared
-        .backend
-        .as_ref()
-        .and_then(|backend| backend.cli().path().cloned())
+    shared.login_path().cloned()
 }

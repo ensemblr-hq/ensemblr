@@ -205,7 +205,8 @@ pub(crate) fn fix(fix: &Fix) -> String {
         Fix::Copy { command } if command.contains("login") || command.contains("auth") => {
             "Copy sign-in command".to_owned()
         }
-        Fix::Copy { .. } => "Copy command".to_owned(),
+        Fix::Copy { .. } | Fix::Install { .. } => "Copy command".to_owned(),
+        Fix::SignIn { .. } => "Copy sign-in command".to_owned(),
         Fix::OpenUrl { .. } => "Open instructions".to_owned(),
         Fix::OpenPane { pane } => format!("Open {}", settings::pane_name(*pane)),
         Fix::OpenFile { .. } => "Open config.json".to_owned(),
@@ -232,6 +233,7 @@ pub(crate) fn fact(fact: &Fact) -> String {
         Fact::Program(path) | Fact::Path(path) => path.display().to_string(),
         Fact::Bytes(size) => bytes(*size),
         Fact::Count(count) => count.to_string(),
+        Fact::Account(account) => format!("Signed in as {account}"),
     }
 }
 

@@ -131,14 +131,17 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
         })?;
 
     let cli = find_claude().await;
-    let sandbox = find_sandbox(cli.as_ref()).await;
+    let others = OtherHarnesses::find().await;
+    let login_path = login_path(cli.as_ref(), &others).await;
+    let sandbox = find_sandbox(login_path.as_ref()).await;
     let settings = config_directory(&home).join("sandbox.json");
     // macOS's Trash is `~/.Trash`, which the daemon finds itself.
     let trash = cfg!(target_os = "linux").then(|| data_home(&home).join("Trash"));
-    let others = OtherHarnesses::find().await;
     let ensemblr = ensemblr_places(&home);
     let ensemblr_root = ensemblr_bridge::release::root(&home);
-    let config = others.configure(Config::new(socket, data, home, cli.clone()));
+    let config = others
+        .configure(Config::new(socket, data, home, cli.clone()))
+        .with_login_path(login_path.clone());
     let config = match ensemblr {
         Some(EnsemblrPlaces {
             file,
@@ -169,7 +172,7 @@ async fn run(log: LogSink) -> Result<ExitCode, MainError> {
         Some(port) => config.with_webhook_port(port),
         None => config,
     };
-    let config = match find_terminal_client(cli.as_ref()) {
+    let config = match find_terminal_client(login_path.as_ref()) {
         Some(command) => config.with_terminal_client(command),
         None => config,
     };
@@ -326,10 +329,49 @@ async fn find_claude() -> Option<Cli> {
     }
 }
 
+/// The `PATH` the login shell gave the Harness the daemon found: Claude
+/// Code's, else Codex's, else Pi's, or `None` when none has one (ADR 0013,
+/// ADR 0197). The program is located again for it, which asks the login
+/// shell once more, only on a Machine without Claude Code.
+async fn login_path(cli: Option<&Cli>, others: &OtherHarnesses) -> Option<OsString> {
+    found_login_path(cli, others).await.map(|path| {
+        // Where Claude Code's and Codex's Installs put them, last, behind
+        // the user's own entries (ADR 0196).
+        env::var_os("HOME").map_or_else(
+            || path.clone(),
+            |home| ensemblr_harness::with_local_bin(&path, Path::new(&home)),
+        )
+    })
+}
+
+/// [`login_path`] before `~/.local/bin` is added.
+async fn found_login_path(cli: Option<&Cli>, others: &OtherHarnesses) -> Option<OsString> {
+    if let Some(path) = cli.and_then(Cli::path) {
+        return Some(path.clone());
+    }
+    let found = [
+        others.codex.is_some().then_some("codex"),
+        others.pi.is_some().then_some("pi"),
+    ];
+    for name in found.into_iter().flatten() {
+        let Ok(located) = ensemblr_harness::locate_program(name).await else {
+            continue;
+        };
+        let path = located
+            .environment
+            .into_iter()
+            .find_map(|(variable, value)| (variable == "PATH").then_some(value));
+        if path.is_some() {
+            return path;
+        }
+    }
+    None
+}
+
 /// The sandbox for Tasks below Full access: on Linux the first `bwrap` on
 /// the login shell's `PATH`, then on the daemon's own, then in `/usr/bin`,
 /// that can start one here; on macOS the system's `sandbox-exec`.
-async fn find_sandbox(cli: Option<&Cli>) -> Result<Sandbox, Unavailable> {
+async fn find_sandbox(login_path: Option<&OsString>) -> Result<Sandbox, Unavailable> {
     let init = env::current_exe()
         .ok()
         .and_then(|daemon| Some(daemon.parent()?.join(SANDBOX_INIT)))
@@ -339,8 +381,7 @@ async fn find_sandbox(cli: Option<&Cli>) -> Result<Sandbox, Unavailable> {
             fix: "Reinstall Concierge.".to_owned(),
         })?;
     let own = env::var_os("PATH");
-    let paths: Vec<&OsStr> = cli
-        .and_then(Cli::path)
+    let paths: Vec<&OsStr> = login_path
         .into_iter()
         .chain(own.as_ref())
         .map(OsString::as_os_str)
@@ -375,7 +416,7 @@ fn find_computer_use_mcp() -> Option<PathBuf> {
 /// (ADR 0036): `concierge` when the login shell's `PATH` finds the one next
 /// to the daemon's binary, its full path when it finds another or none, as
 /// in the AppImage, and `None` when there is none next to the daemon.
-fn find_terminal_client(cli: Option<&Cli>) -> Option<PathBuf> {
+fn find_terminal_client(login_path: Option<&OsString>) -> Option<PathBuf> {
     let own = env::current_exe()
         .ok()
         .and_then(|daemon| Some(daemon.parent()?.join(TERMINAL_CLIENT)))
@@ -386,12 +427,9 @@ fn find_terminal_client(cli: Option<&Cli>) -> Option<PathBuf> {
         );
         return None;
     };
-    // `claude` runs with the login shell's `PATH`, or the daemon's own
+    // A Harness runs with the login shell's `PATH`, or the daemon's own
     // when the shell gave none (ADR 0013).
-    let path = cli
-        .and_then(Cli::path)
-        .cloned()
-        .or_else(|| env::var_os("PATH"));
+    let path = login_path.cloned().or_else(|| env::var_os("PATH"));
     Some(client_command(own, path.as_deref()))
 }
 

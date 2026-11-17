@@ -4,6 +4,7 @@
 use super::{ClientFrame, RequestId, ServerFrame, Update};
 use super::{MACHINE, TASK, project, round_trip, task};
 use crate::claude::{ClaudeCheck, ClaudeStatus, SignInMethod, SignInProgress};
+use crate::diagnostics::{HarnessCheck, HarnessStatus, SetupCheck};
 use crate::question::{
     AnsweredQuestion, Question, QuestionAnswer, QuestionOption, QuestionPrompt, QuestionReply,
     QuestionResolution,
@@ -14,7 +15,7 @@ use crate::search::{SearchHit, SnippetPart};
 use crate::task::{
     Author, ContextWindowUsage, Entry, EntryId, EntryKind, TaskInfo, TaskStatus, TurnOutcome,
 };
-use concierge_core::{AccessLevel, ApprovalMode, Grant, MachineId, OutputChange};
+use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, MachineId, OutputChange};
 use serde_json::json;
 
 /// A Task in a Project with every field set, whose `claude` failed.
@@ -33,7 +34,7 @@ pub(super) fn failed_task_info() -> TaskInfo {
         approval_mode: ApprovalMode::Ask,
         model: Some("opus".to_owned()),
         thinking_level: Some(concierge_core::ThinkingLevel::High),
-        harness: concierge_core::Harness::Codex,
+        harness: Harness::Codex,
         harness_missing: true,
         can_change_harness: true,
         status: TaskStatus::Failed {
@@ -73,7 +74,7 @@ fn a_task_from_before_harnesses_runs_on_claude_code_and_is_not_missing_its_harne
 
     let read: TaskInfo = serde_json::from_value(json).unwrap();
 
-    assert_eq!(read.harness, concierge_core::Harness::ClaudeCode);
+    assert_eq!(read.harness, Harness::ClaudeCode);
     assert!(!read.harness_missing);
 }
 
@@ -372,33 +373,49 @@ fn search_results_keep_their_shape() {
 }
 
 #[test]
-fn the_claude_check_names_its_state() {
-    let unknown = Response::Claude {
-        check: Box::new(ClaudeCheck {
-            status: ClaudeStatus::Unknown {
-                message: "it timed out".to_owned(),
+fn the_setup_check_names_each_harness_state() {
+    let unknown = Response::Setup {
+        check: Box::new(SetupCheck {
+            claude: ClaudeCheck {
+                status: ClaudeStatus::Unknown {
+                    message: "it timed out".to_owned(),
+                },
+                program: None,
+                version: None,
+                oldest_supported: "2.1.290".to_owned(),
+                outdated: false,
+                account: None,
+                sign_in: Some(SignInProgress::Waiting {
+                    method: SignInMethod::Subscription,
+                    lines: Vec::new(),
+                }),
+                fixes: crate::Fixes::default(),
+                restarting: false,
             },
-            program: None,
-            version: None,
-            oldest_supported: "2.1.290".to_owned(),
-            outdated: false,
-            account: None,
-            sign_in: Some(SignInProgress::Waiting {
-                method: SignInMethod::Subscription,
-            }),
-            restarting: false,
+            harnesses: vec![HarnessCheck {
+                harness: Harness::Codex,
+                status: HarnessStatus::Missing,
+                program: None,
+                version: None,
+                oldest_supported: "0.163.0".to_owned(),
+                outdated: false,
+                sign_in: None,
+                fixes: crate::Fixes::default(),
+                restarting: true,
+            }],
         }),
     };
 
     let json = round_trip(&unknown);
 
-    assert_eq!(json["type"], json!("claude"));
+    assert_eq!(json["type"], json!("setup"));
     assert_eq!(
-        json["check"]["status"],
+        json["check"]["claude"]["status"],
         json!({"state": "unknown", "message": "it timed out"})
     );
     assert_eq!(
-        json["check"]["sign_in"],
-        json!({"state": "waiting", "method": "subscription"})
+        json["check"]["claude"]["sign_in"],
+        json!({"state": "waiting", "method": "subscription", "lines": []})
     );
+    assert_eq!(json["check"]["harnesses"][0]["restarting"], json!(true));
 }

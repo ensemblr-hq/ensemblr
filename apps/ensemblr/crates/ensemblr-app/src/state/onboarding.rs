@@ -9,7 +9,7 @@ use ensemblr_core::setup::SetupReport;
 use gpui::{Context, Entity, Subscription};
 
 use crate::model::View;
-use crate::model::onboarding::{Start, Wizard};
+use crate::model::onboarding::{Start, Step, Wizard};
 use crate::state::app::AppState;
 use crate::state::config::ConfigModel;
 use crate::state::setup::Setup;
@@ -115,7 +115,16 @@ impl Onboarding {
         self.setup.update(cx, |setup, cx| setup.recheck(None, cx));
         self.app
             .update(cx, |app, cx| app.show(View::Onboarding, cx));
+        self.sync_git_poll(cx);
         cx.notify();
+    }
+
+    /// Tells the checks whether the GitHub step shows, which is what makes
+    /// git's check run again by itself.
+    fn sync_git_poll(&self, cx: &mut Context<'_, Self>) {
+        let on = self.wizard.step == Step::Github;
+        self.setup
+            .update(cx, |setup, cx| setup.set_wizard_on_github(on, cx));
     }
 
     /// Shows the wizard as the start does, for the tests that have no
@@ -139,18 +148,24 @@ impl Onboarding {
     /// Continue.
     pub(crate) fn proceed(&mut self, cx: &mut Context<'_, Self>) {
         self.wizard.proceed(&self.report);
+        self.sync_git_poll(cx);
         cx.notify();
     }
 
     /// Do this later.
     pub(crate) fn defer(&mut self, cx: &mut Context<'_, Self>) {
-        self.wizard.defer();
-        cx.notify();
+        self.moved(Wizard::defer, cx);
     }
 
     /// Back.
     pub(crate) fn back(&mut self, cx: &mut Context<'_, Self>) {
-        self.wizard.back();
+        self.moved(Wizard::back, cx);
+    }
+
+    /// Moves the wizard with `go`; the git poll follows the step it lands on.
+    fn moved(&mut self, go: impl FnOnce(&mut Wizard), cx: &mut Context<'_, Self>) {
+        go(&mut self.wizard);
+        self.sync_git_poll(cx);
         cx.notify();
     }
 
@@ -166,6 +181,7 @@ impl Onboarding {
         if self.app.read(cx).view() == View::Onboarding {
             self.app.update(cx, AppState::back);
         }
+        self.sync_git_poll(cx);
         cx.notify();
         start
     }

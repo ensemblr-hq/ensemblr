@@ -198,7 +198,7 @@ fn remedy_button(
         .on_click(cx.listener(move |this, _, _, cx| {
             this.app.update(cx, |app, cx| match remedy {
                 Remedy::Reconnect => app.connect(cx),
-                Remedy::CheckClaude => app.check_claude(cx),
+                Remedy::CheckClaude => app.check_setup(cx),
                 Remedy::HideHotkeyNotice => app.hide_hotkey_notice(cx),
                 Remedy::RestartWhenIdle => app.restart_daemon(false, cx),
                 Remedy::RestartNow => app.restart_daemon(true, cx),

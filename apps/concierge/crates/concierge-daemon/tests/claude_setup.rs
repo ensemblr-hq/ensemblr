@@ -13,7 +13,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use concierge_client::{
-    AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, Client, SignInMethod, SignInProgress,
+    AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, Client, HarnessStatus, SignInMethod,
+    SignInProgress,
 };
 use concierge_daemon::{ClaudeSearch, Config, Daemon};
 use ensemblr_claude::Cli;
@@ -90,7 +91,7 @@ impl Setup {
     }
 
     async fn check(&self) -> ClaudeCheck {
-        self.client.check_claude().await.unwrap()
+        self.client.check_setup().await.unwrap().claude
     }
 
     /// Checks until `done` holds of the check.
@@ -132,6 +133,30 @@ async fn a_check_names_the_version_and_the_account_signed_in() {
     );
     assert_eq!(check.sign_in, None);
     assert!(!check.restarting);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_setup_check_carries_codex_and_pi_beside_claude_code() {
+    let setup = Setup::with_claude("2.1.296", "exit 0").await;
+
+    let check = setup.client.check_setup().await.unwrap();
+
+    let found: Vec<_> = check
+        .harnesses
+        .iter()
+        .map(|harness| (harness.harness, harness.status.clone(), harness.restarting))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (
+                concierge_core::Harness::Codex,
+                HarnessStatus::Missing,
+                false
+            ),
+            (concierge_core::Harness::Pi, HarnessStatus::Missing, false),
+        ]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -182,7 +207,8 @@ async fn signing_in_runs_claude_auth_login_until_claude_code_is_signed_in() {
     assert_eq!(
         waiting.sign_in,
         Some(SignInProgress::Waiting {
-            method: SignInMethod::Subscription
+            method: SignInMethod::Subscription,
+            lines: Vec::new(),
         })
     );
     assert!(signed_in.account.is_some());
@@ -216,6 +242,7 @@ async fn a_failed_sign_in_says_why_until_it_is_cancelled() {
             message: "Sign-in didn't finish. Try again. (claude auth login, exit code 1: OAuth \
                       error: access denied)"
                 .to_owned(),
+            lines: vec!["OAuth error: access denied".to_owned()],
         })
     );
     assert_eq!(failed.status, ClaudeStatus::LoggedOut);
@@ -312,7 +339,8 @@ async fn a_second_sign_in_replaces_the_one_waiting() {
     assert_eq!(
         check.sign_in,
         Some(SignInProgress::Waiting {
-            method: SignInMethod::Console
+            method: SignInMethod::Console,
+            lines: Vec::new(),
         })
     );
     assert!(!setup.path("finished--claudeai").exists());

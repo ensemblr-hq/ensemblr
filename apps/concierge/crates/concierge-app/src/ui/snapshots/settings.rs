@@ -28,8 +28,9 @@ use std::path::{Path, PathBuf};
 
 use concierge_client::{
     AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, ClientError, Diagnostics, Failure,
-    FailureKind, GrantAvailability, GrantStatus, HarnessCheck, HarnessStatus, LogSink, ModelOption,
-    NetworkSettings, NewTaskDefaults, ServerException, StorageKind, StorageUsage, Support,
+    FailureKind, Fixes, GrantAvailability, GrantStatus, HarnessCheck, HarnessStatus, InstallWay,
+    LogSink, ModelOption, NetworkSettings, NewTaskDefaults, ServerException, SetupCheck,
+    SignInMethod, SignInProgress, StorageKind, StorageUsage, Support,
 };
 use concierge_core::{AccessLevel, ApprovalMode, Grant, Harness, ThinkingLevel};
 use gpui::{AppContext as _, Entity, px, size};
@@ -136,6 +137,8 @@ pub(super) enum Scene {
     /// Storage when the daemon couldn't measure.
     StorageFailed,
     Diagnostics,
+    /// Diagnostics with Claude Code to install and Codex to sign in to.
+    DiagnosticsFixes,
     About,
 }
 
@@ -178,7 +181,7 @@ impl Scene {
             | Self::StorageCleanup
             | Self::StorageEmpty
             | Self::StorageFailed => SettingsSection::Storage,
-            Self::Diagnostics => SettingsSection::Diagnostics,
+            Self::Diagnostics | Self::DiagnosticsFixes => SettingsSection::Diagnostics,
             Self::About => SettingsSection::About,
         }
     }
@@ -205,7 +208,7 @@ impl Scene {
         }
         match self {
             Self::Hotkeys => 1180.,
-            Self::Diagnostics => 1720.,
+            Self::Diagnostics | Self::DiagnosticsFixes => 1720.,
             Self::Defaults | Self::Confirming | Self::ModelGone => 1680.,
             Self::General | Self::GeneralNix => 400.,
             Self::Network => 1560.,
@@ -374,6 +377,42 @@ fn grants() -> Vec<GrantStatus> {
     ]
 }
 
+/// What Diagnostics says in `scene`: Claude Code isn't installed and Codex
+/// is signed out in the one that offers fixes.
+fn diagnostics_for(scene: Scene) -> Diagnostics {
+    let mut shown = diagnostics();
+    if matches!(scene, Scene::DiagnosticsFixes) {
+        shown.claude.status = ClaudeStatus::Missing;
+        shown.claude.program = None;
+        shown.claude.version = None;
+        shown.claude.account = None;
+        if let Some(codex) = shown.harnesses.first_mut() {
+            codex.status = HarnessStatus::LoggedOut;
+        }
+    }
+    shown
+}
+
+/// The Setup check behind the fixes Diagnostics offers: Claude Code can be
+/// installed, with Homebrew too, and Codex's sign-in waits for the browser.
+fn fixes_check() -> SetupCheck {
+    let diagnostics = diagnostics_for(Scene::DiagnosticsFixes);
+    let mut claude = diagnostics.claude;
+    claude.fixes = Fixes {
+        install_ways: vec![InstallWay::Vendor, InstallWay::Homebrew],
+        install: None,
+    };
+    let mut codex = diagnostics.harnesses.into_iter().next().unwrap();
+    codex.sign_in = Some(SignInProgress::Waiting {
+        method: SignInMethod::Browser,
+        lines: vec!["Starting local login server on http://localhost:1455.".to_owned()],
+    });
+    SetupCheck {
+        claude,
+        harnesses: vec![codex],
+    }
+}
+
 fn diagnostics() -> Diagnostics {
     let data = PathBuf::from("/home/me/.local/share/concierge");
     Diagnostics {
@@ -397,6 +436,7 @@ fn diagnostics() -> Diagnostics {
                 subscription: Some("max".to_owned()),
             }),
             sign_in: None,
+            fixes: Fixes::default(),
             restarting: false,
         },
         harnesses: vec![
@@ -407,6 +447,9 @@ fn diagnostics() -> Diagnostics {
                 version: Some("0.163.0".to_owned()),
                 oldest_supported: "0.163.0".to_owned(),
                 outdated: false,
+                sign_in: None,
+                fixes: Fixes::default(),
+                restarting: false,
             },
             HarnessCheck {
                 harness: Harness::Pi,
@@ -415,6 +458,9 @@ fn diagnostics() -> Diagnostics {
                 version: None,
                 oldest_supported: "1.3.0".to_owned(),
                 outdated: false,
+                sign_in: None,
+                fixes: Fixes::default(),
+                restarting: false,
             },
         ],
         path: Some(
@@ -584,6 +630,9 @@ pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
                 app.set_tray(Tray::Shown, cx);
             }
             app.select(Some(task_id(1)), cx);
+            if matches!(scene, Scene::DiagnosticsFixes) {
+                app.setup_checked(Ok(fixes_check()), cx);
+            }
             open_section(scene, app, cx);
         });
     });
@@ -643,7 +692,7 @@ pub(super) fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
             model.update(cx, |model, cx| model.loaded(shown, models(), cx));
         }
         if let Some(model) = diagnostics_model {
-            model.update(cx, |model, cx| model.loaded(diagnostics(), cx));
+            model.update(cx, |model, cx| model.loaded(diagnostics_for(scene), cx));
         }
     });
     open_dialogs(scene, &mut cx, &app, &settings, window.into());
@@ -737,6 +786,7 @@ pub(super) fn render_settings() {
             (Scene::StorageEmpty, "settings-screen-storage-empty"),
             (Scene::StorageFailed, "settings-screen-storage-failed"),
             (Scene::Diagnostics, "settings-screen-diagnostics"),
+            (Scene::DiagnosticsFixes, "settings-screen-diagnostics-fixes"),
             (Scene::About, "settings-screen-about"),
         ],
         render,

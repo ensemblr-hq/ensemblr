@@ -155,6 +155,10 @@ async fn tool_requests(
 ) -> Result<Response, Failure> {
     match request {
         SettingsRequest::RecheckSetup { only } => setup::recheck(shared, only),
+        SettingsRequest::StartFix { program, kind, way } => {
+            setup::start_fix(shared, program, kind, way)
+        }
+        SettingsRequest::StopFix { program } => setup::stop_fix(shared, program),
         SettingsRequest::DiagnosticsBundle { app } => diagnostics::bundle(shared, app).await,
         SettingsRequest::CompactStore => diagnostics::compact(shared).await,
         SettingsRequest::PaletteSearch {

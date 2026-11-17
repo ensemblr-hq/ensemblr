@@ -896,7 +896,7 @@ async fn the_probe_skipped_while_claude_code_was_signed_out_runs_once_it_is_sign
     // The start's check found it signed out, however long it took.
     eventually(|| harness.auth_checks() > 0).await;
     assert_eq!(
-        client.check_claude().await.unwrap().status,
+        client.check_setup().await.unwrap().claude.status,
         ClaudeStatus::LoggedOut
     );
     pause().await;
@@ -904,7 +904,7 @@ async fn the_probe_skipped_while_claude_code_was_signed_out_runs_once_it_is_sign
 
     harness.sign_in();
     assert_eq!(
-        client.check_claude().await.unwrap().status,
+        client.check_setup().await.unwrap().claude.status,
         ClaudeStatus::Ready
     );
 
@@ -913,7 +913,7 @@ async fn the_probe_skipped_while_claude_code_was_signed_out_runs_once_it_is_sign
     assert_eq!(probes(&harness), 1);
     assert_eq!(harness.probe_directory(), harness.home());
     // Only the first check that finds it signed in probes.
-    client.check_claude().await.unwrap();
+    client.check_setup().await.unwrap();
     pause().await;
     assert_eq!(probes(&harness), 1);
 }

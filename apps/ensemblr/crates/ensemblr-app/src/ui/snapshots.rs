@@ -12,6 +12,7 @@ mod control;
 mod cutover;
 mod dictation;
 mod environments;
+mod fix_scenes;
 pub(crate) mod fixtures;
 mod fleet_scenes;
 mod integrations_linear;
@@ -95,6 +96,7 @@ fn scenes() -> Vec<Scene> {
         settings::scenes(),
         repo_settings::scenes(),
         onboarding::scenes(),
+        fix_scenes::scenes(),
         appearance::scenes(),
         palette::scenes(),
         shortcuts::scenes(),

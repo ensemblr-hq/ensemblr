@@ -113,9 +113,14 @@ pub async fn locate_program(name: &str) -> Result<Located, LocateError> {
     };
     tracing::debug!(program = %program.display(), "found {name}");
     // No login shell PATH: give the processes everything searched instead.
+    let home = env::var_os("HOME");
     let path = login_path
         .or_else(|| env::join_paths(&searched).ok())
-        .map(|path| with_directory_of(&program, path));
+        .map(|path| with_directory_of(&program, path))
+        .map(|path| match home.as_deref() {
+            Some(home) => with_local_bin(&path, Path::new(home)),
+            None => path,
+        });
     Ok(Located {
         program,
         environment: with_path(environment, path),
@@ -151,6 +156,15 @@ pub fn with_install_directories(path: &OsStr) -> OsString {
         env::var_os("USER").as_deref(),
     );
     appended(path, &fallbacks)
+}
+
+/// `path` with `home`'s `~/.local/bin` last, unless it is on it already:
+/// where Claude Code's and `gh`'s Installs put their programs (ADR 0196), so
+/// what runs under the daemon finds them whether or not the user's shell
+/// startup files list the directory. The user's own entries stay first.
+#[must_use]
+pub fn with_local_bin(path: &OsStr, home: &Path) -> OsString {
+    appended(path, &[home.join(".local/bin")])
 }
 
 /// `path`'s entries but the empty ones, then each of `more` it lacks.
@@ -420,7 +434,7 @@ mod tests {
     use super::{
         MARKER, SHELL_TIMEOUT, appended, between_markers, fallback_directories, find_executable,
         login_environment, login_path, login_shell_environment, login_shell_path,
-        parse_environment, with_directory_of, with_path,
+        parse_environment, with_directory_of, with_local_bin, with_path,
     };
 
     const START_MARKER: &str = "__CONCIERGE_ENV_test_START__";
@@ -450,6 +464,22 @@ mod tests {
             1,
             "a directory already on the PATH isn't added again"
         );
+    }
+
+    #[test]
+    fn local_bin_goes_last_and_only_once() {
+        let home = Path::new("/home/user");
+
+        let added = with_local_bin(OsStr::new("/usr/bin:/opt/bin"), home);
+        let again = with_local_bin(&added, home);
+
+        assert_eq!(
+            added,
+            OsString::from("/usr/bin:/opt/bin:/home/user/.local/bin")
+        );
+        assert_eq!(again, added);
+        let first = with_local_bin(OsStr::new("/home/user/.local/bin:/usr/bin"), home);
+        assert_eq!(first, OsString::from("/home/user/.local/bin:/usr/bin"));
     }
 
     #[test]

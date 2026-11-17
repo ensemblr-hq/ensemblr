@@ -766,7 +766,7 @@ async fn checking_claude_reports_a_logged_in_claude_as_ready() {
     let client = harness.client().await;
 
     assert_eq!(
-        client.check_claude().await.unwrap().status,
+        client.check_setup().await.unwrap().claude.status,
         ClaudeStatus::Ready
     );
 }
@@ -788,7 +788,7 @@ async fn checking_claude_without_one_reports_it_missing() {
         .unwrap();
 
     assert_eq!(
-        client.check_claude().await.unwrap().status,
+        client.check_setup().await.unwrap().claude.status,
         ClaudeStatus::Missing
     );
     daemon.shutdown().await;

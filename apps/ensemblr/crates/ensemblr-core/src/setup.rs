@@ -1,8 +1,11 @@
 //! The setup checks (phase 15 §1.4; Ensemblr 0.2 ADR 0014 as ADR 0110
 //! changes it): what Ensemblr needs on this computer, each with the fixes
-//! the user can copy or open. The app never runs a fix itself, every check
-//! can be retried, and a warning counts as passing. Ensemblr is ready when
-//! at least one Harness is.
+//! the user can take. Most fixes are a command to copy, a page to open or a
+//! program to pick, and the user takes them. An Install and a Sign-in the
+//! daemon runs after a click (ADR 0196, [`Fix::Install`], [`Fix::SignIn`]),
+//! and [`SetupReport::runs`] says how one is going. Every check can be
+//! retried, and a warning counts as passing. Ensemblr is ready when at least
+//! one Harness is.
 //!
 //! The daemon runs the checks; [`report`] is the pure part: the roles and
 //! the verdict.
@@ -13,6 +16,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::root::{ManagedDir, RootProblem};
 use crate::session::HarnessId;
+
+mod runs;
+
+pub use runs::{FixKind, FixRun, Program, RunState, Step, Way, harness_sign_in_ways};
 
 /// One check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -267,8 +274,8 @@ impl SettingsPane {
     }
 }
 
-/// A way to fix a check, which the user takes: the app copies, opens or
-/// asks, and never runs anything.
+/// A way to fix a check. The app copies, opens or asks for most; an Install
+/// and a Sign-in the daemon runs when the user clicks (ADR 0196).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "fix", rename_all = "snake_case")]
 pub enum Fix {
@@ -299,6 +306,29 @@ pub enum Fix {
     },
     /// Pick another root.
     ChooseRoot,
+    /// The daemon runs the program's own installer (macOS). It never needs
+    /// an administrator password.
+    Install {
+        /// Which program.
+        program: Program,
+        /// The ways to do it, the vendor's own first; a Homebrew one
+        /// follows when Homebrew is found.
+        ways: Vec<Step>,
+        /// The command for the user to copy when it fails, or where they
+        /// would rather run it themselves.
+        copy: String,
+    },
+    /// The daemon starts the program's own sign-in and waits for it to end.
+    /// The program keeps the credential; Ensemblr never sees it.
+    SignIn {
+        /// Which program.
+        program: Program,
+        /// The ways to do it, the default account first; Claude Code's
+        /// Anthropic Console account follows.
+        ways: Vec<Step>,
+        /// The command for the user to copy when it fails.
+        copy: String,
+    },
 }
 
 /// Something a check found, shown under it.
@@ -315,6 +345,9 @@ pub enum Fact {
     Bytes(u64),
     /// A count.
     Count(u32),
+    /// Who a program is signed in as: an account's email or login. The app
+    /// shows it; the diagnostics bundle leaves it out (ADR 0050).
+    Account(String),
 }
 
 /// One check as it is now.
@@ -341,6 +374,11 @@ pub struct SetupReport {
     pub ready: bool,
     /// The checks, in the order the app shows them.
     pub checks: Vec<Check>,
+    /// The Installs and Sign-ins the daemon is running, and the ones that
+    /// failed and have not been cleared: at most one per [`Program`] and
+    /// [`FixKind`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<FixRun>,
 }
 
 /// `checks` with their roles given and the verdict: with a Harness ready,
@@ -358,7 +396,11 @@ pub fn report(checks: Vec<Check>) -> SetupReport {
             ..check
         })
         .collect();
-    SetupReport { ready, checks }
+    SetupReport {
+        ready,
+        checks,
+        runs: Vec::new(),
+    }
 }
 
 /// How much `check` matters, once it is known whether a Harness is ready.
@@ -377,7 +419,10 @@ const fn role(check: &Check, ready: bool) -> Role {
 
 #[cfg(test)]
 mod tests {
-    use super::{Check, CheckId, CheckProblem, CheckState, HarnessProblem, Role, report};
+    use super::{
+        Check, CheckId, CheckProblem, CheckState, Fix, HarnessProblem, Program, Role, SetupReport,
+        Step, Way, report,
+    };
     use crate::session::HarnessId;
 
     fn check(id: CheckId, state: CheckState) -> Check {
@@ -410,7 +455,7 @@ mod tests {
         ]
     }
 
-    fn roles(report: &super::SetupReport) -> Vec<Role> {
+    fn roles(report: &SetupReport) -> Vec<Role> {
         report.checks.iter().map(|check| check.role).collect()
     }
 
@@ -449,6 +494,29 @@ mod tests {
 
         assert!(untested.passes());
         assert!(report(harnesses(untested)).ready);
+    }
+
+    #[test]
+    fn an_install_and_a_sign_in_go_on_the_wire_and_an_old_report_still_reads() {
+        let install = Fix::Install {
+            program: Program::Harness(HarnessId::ClaudeCode),
+            ways: vec![Step {
+                way: Way::Vendor,
+                runs: "curl -fsSL https://claude.ai/install.sh | bash".to_owned(),
+                from: "Anthropic's install script".to_owned(),
+            }],
+            copy: "curl -fsSL https://claude.ai/install.sh | bash".to_owned(),
+        };
+
+        let json = serde_json::to_value(&install).unwrap();
+
+        assert_eq!(json["fix"], "install");
+        assert_eq!(serde_json::from_value::<Fix>(json).unwrap(), install);
+        // A report from before `runs` existed has none.
+        let old = r#"{"ready":false,"checks":[]}"#;
+        assert_eq!(serde_json::from_str::<SetupReport>(old).unwrap().runs, []);
+        let none = serde_json::to_string(&SetupReport::default()).unwrap();
+        assert!(!none.contains("runs"));
     }
 
     #[test]

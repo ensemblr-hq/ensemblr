@@ -1,5 +1,6 @@
 //! How the daemon configures what every Task's actor shares.
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,9 +11,10 @@ use ensemblr_pi::PiBackend;
 use super::Shared;
 use crate::claude_setup::ClaudeSetup;
 use crate::computer_use::Broker;
-use crate::config::ClaudeSearch;
+use crate::config::{ClaudeSearch, InstallSetting};
 use crate::connectors::CatalogProbes;
 use crate::diagnostics::Process;
+use crate::setup_fixes::SetupFixes;
 
 impl Shared {
     /// This stopping a Chat's Harness after `after` with nothing to do, if
@@ -95,11 +97,30 @@ impl Shared {
         }
     }
 
+    /// This with Installs run as `setting` says.
+    #[must_use]
+    pub(crate) fn with_install_setting(self, setting: InstallSetting) -> Self {
+        Self {
+            setup_fixes: SetupFixes::new(setting),
+            ..self
+        }
+    }
+
     /// This with `process` telling the diagnostics about the daemon's own
     /// process.
     #[must_use]
     pub(crate) fn with_process(self, process: Process) -> Self {
         Self { process, ..self }
+    }
+
+    /// This with the login shell's `PATH`, as the Harness the daemon found
+    /// got it.
+    #[must_use]
+    pub(crate) fn with_login_path(self, path: Option<OsString>) -> Self {
+        Self {
+            login_path: path,
+            ..self
+        }
     }
 
     /// This with Tasks at Full access told to run the terminal client as

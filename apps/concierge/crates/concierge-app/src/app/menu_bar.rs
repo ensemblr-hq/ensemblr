@@ -22,8 +22,8 @@ use crate::menus::{
     ShowShortcuts, Zoom,
 };
 use crate::model::about;
+use crate::model::fix::setup_guide;
 use crate::model::selection::SettingsSection;
-use crate::model::setup::SETUP_GUIDE;
 use crate::state::app::AppState;
 use crate::state::shortcuts;
 use crate::ui::main_window::MainWindow;
@@ -69,7 +69,9 @@ pub(super) fn start(cx: &mut App) {
     on_pick::<ShowDiagnostics>(cx, |cx| {
         show_settings(Some(SettingsSection::Diagnostics), cx);
     });
-    on_pick::<OpenSetupGuide>(cx, |cx| cx.open_url(SETUP_GUIDE));
+    on_pick::<OpenSetupGuide>(cx, |cx| {
+        cx.open_url(setup_guide(concierge_core::Harness::ClaudeCode));
+    });
     on_pick::<OpenSource>(cx, |cx| cx.open_url(about::SOURCE));
 }
 

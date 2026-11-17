@@ -11,6 +11,9 @@
 //! each through a [`HarnessBackend`], and keeps what each one's models are
 //! apart.
 
+use std::ffi::OsString;
+use std::path::Path;
+
 use concierge_core::{Harness, SessionId, ThinkingLevel};
 use ensemblr_claude::{CliBackend, CliSession};
 use ensemblr_codex::{CodexBackend, CodexSession, thread_not_found};
@@ -60,6 +63,25 @@ impl Shared {
     /// Task fails with the setup flow's answer (ADR 0050).
     pub(crate) fn lacks_harness(&self, harness: Harness) -> bool {
         harness != Harness::ClaudeCode && !self.has_harness(harness)
+    }
+
+    /// The `PATH` the user's login shell gave the Harness the daemon found
+    /// (ADR 0013, ADR 0197): what the daemon was started with, else Claude
+    /// Code's. `None` when it has none.
+    pub(crate) fn login_path(&self) -> Option<&OsString> {
+        self.login_path.as_ref().or_else(|| {
+            self.backend
+                .as_ref()
+                .and_then(|backend| backend.cli().path())
+        })
+    }
+
+    /// The program of each Harness installed on this Machine.
+    pub(crate) fn harness_programs(&self) -> Vec<&Path> {
+        let claude = self.backend.as_ref().map(|backend| backend.cli().program());
+        let codex = self.codex.as_ref().map(|backend| backend.codex().program());
+        let pi = self.pi.as_ref().map(|backend| backend.pi().program());
+        [claude, codex, pi].into_iter().flatten().collect()
     }
 
     /// The Harnesses installed on this Machine, Claude Code first.

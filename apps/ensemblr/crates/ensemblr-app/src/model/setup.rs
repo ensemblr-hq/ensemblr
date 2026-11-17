@@ -2,7 +2,12 @@
 //! sidebar footer, Diagnostics and the wizard show, from the daemon's
 //! report.
 
+use std::time::Duration;
+
 use ensemblr_core::setup::{Check, CheckId, CheckProblem, CheckState, Role, SetupReport};
+
+use crate::model::View;
+use crate::model::settings::Pane;
 
 /// The rollup in one phrase's terms.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,6 +104,31 @@ pub(crate) fn summary(report: Option<&SetupReport>) -> Summary {
     }
 }
 
+/// How often git's check runs again while something shows it and it fails.
+pub(crate) const GIT_POLL: Duration = Duration::from_secs(3);
+
+/// Whether git's check should run again by itself: the wizard is on its
+/// GitHub step or Settings is on Diagnostics, and git isn't passing. With
+/// no report yet, git hasn't said.
+pub(crate) fn git_poll_wanted(
+    view: &View,
+    wizard_on_github: bool,
+    report: Option<&SetupReport>,
+) -> bool {
+    let shown = match view {
+        View::Onboarding => wizard_on_github,
+        View::Settings(route) => route.pane == Pane::Diagnostics,
+        _ => false,
+    };
+    shown
+        && report.is_none_or(|report| {
+            report
+                .checks
+                .iter()
+                .any(|check| check.id == CheckId::Git && !check.state.passes())
+        })
+}
+
 #[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) mod testing {
     use ensemblr_core::HarnessId;
@@ -136,6 +166,7 @@ pub(crate) mod testing {
         git.facts = vec![Fact::Version("2.47.1".to_owned())];
         SetupReport {
             ready: true,
+            runs: Vec::new(),
             checks: vec![
                 check(
                     CheckId::Config,
@@ -268,5 +299,45 @@ mod tests {
             }
         }
         assert_eq!(broken(Some(&report)), Some(CheckId::Git));
+    }
+
+    #[test]
+    fn the_git_poll_runs_only_while_something_shows_git_failing() {
+        use crate::model::View;
+        use crate::model::settings::{Pane, Route};
+
+        let mut report = report();
+        let diagnostics = View::Settings(Route::to(Pane::Diagnostics));
+        // Git passes: nothing to wait for, wherever the user is.
+        assert!(!super::git_poll_wanted(&diagnostics, false, Some(&report)));
+        for check in &mut report.checks {
+            if check.id == CheckId::Git {
+                check.state = CheckState::Failed(CheckProblem::GitMissing);
+            }
+        }
+
+        assert!(super::git_poll_wanted(&diagnostics, false, Some(&report)));
+        assert!(super::git_poll_wanted(
+            &View::Onboarding,
+            true,
+            Some(&report)
+        ));
+        assert!(
+            !super::git_poll_wanted(&View::Onboarding, false, Some(&report)),
+            "the wizard is on another step"
+        );
+        assert!(!super::git_poll_wanted(
+            &View::Workspace,
+            true,
+            Some(&report)
+        ));
+        assert!(
+            !super::git_poll_wanted(
+                &View::Settings(Route::to(Pane::General)),
+                true,
+                Some(&report)
+            ),
+            "Settings is on another pane"
+        );
     }
 }

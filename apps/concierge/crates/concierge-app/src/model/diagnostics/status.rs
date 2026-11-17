@@ -97,14 +97,14 @@ pub(crate) fn harness_version(check: &HarnessCheck) -> String {
     harness::version_text(check).unwrap_or_else(|| "Unknown".to_owned())
 }
 
-/// A Codex or Pi this Machine doesn't have. Both are optional, so it is a
+/// A Codex or Pi this Machine doesn't have. One Harness is enough, so it is a
 /// fact, not a warning; the daemon picks one up by itself once it's there.
 pub(crate) fn not_installed(harness: Harness) -> Status {
     Status::new(
         Tone::Muted,
         "Not installed",
         Some(format!(
-            "Optional. Concierge picks up {} once it's on your PATH",
+            "Concierge picks up {} once it's on your PATH",
             harness.program()
         )),
     )
@@ -123,7 +123,10 @@ pub(crate) fn harness_signed_in(check: &HarnessCheck) -> Status {
         HarnessStatus::LoggedOut => Status::new(
             Tone::Warning,
             "No",
-            Some(harness::sign_in_step(check.harness).to_owned()),
+            Some(match check.harness {
+                Harness::Pi => harness::sign_in_step(check.harness).to_owned(),
+                _ => format!("Sign in below, or {}", harness::sign_in_step(check.harness)),
+            }),
         ),
         HarnessStatus::Missing => Status::new(
             Tone::Warning,
@@ -156,7 +159,7 @@ pub(crate) fn signed_in(check: &ClaudeCheck) -> Status {
         ClaudeStatus::LoggedOut => Status::new(
             Tone::Warning,
             "No",
-            Some("Sign in on the Setup screen, or run claude auth login in a terminal".to_owned()),
+            Some("Sign in below, or run claude auth login in a terminal".to_owned()),
         ),
         ClaudeStatus::Missing => Status::new(
             Tone::Warning,
@@ -172,7 +175,7 @@ pub(crate) fn signed_in(check: &ClaudeCheck) -> Status {
 /// Where the sign-in the daemon started stands.
 pub(crate) fn sign_in(progress: &SignInProgress) -> Status {
     match progress {
-        SignInProgress::Waiting { method } => Status::new(
+        SignInProgress::Waiting { method, .. } => Status::new(
             Tone::Muted,
             "Waiting",
             Some(format!(
@@ -317,6 +320,7 @@ mod tests {
             outdated: false,
             account: None,
             sign_in: None,
+            fixes: concierge_client::Fixes::default(),
             restarting: false,
         }
     }
@@ -422,6 +426,9 @@ mod tests {
             version: Some("0.163.0".to_owned()),
             oldest_supported: "0.163.0".to_owned(),
             outdated: false,
+            sign_in: None,
+            fixes: concierge_client::Fixes::default(),
+            restarting: false,
         }
     }
 
@@ -432,7 +439,7 @@ mod tests {
             status(
                 Tone::Muted,
                 "Not installed",
-                Some("Optional. Concierge picks up pi once it's on your PATH.")
+                Some("Concierge picks up pi once it's on your PATH.")
             )
         );
     }
@@ -445,7 +452,11 @@ mod tests {
         );
         assert_eq!(
             harness_signed_in(&other(Harness::Codex, HarnessStatus::LoggedOut)),
-            status(Tone::Warning, "No", Some("Run codex login in a terminal."))
+            status(
+                Tone::Warning,
+                "No",
+                Some("Sign in below, or run codex login in a terminal.")
+            )
         );
         assert_eq!(
             harness_signed_in(&other(Harness::Pi, HarnessStatus::Ready)),
@@ -491,7 +502,8 @@ mod tests {
     fn a_sign_in_says_where_it_stands() {
         assert_eq!(
             sign_in(&SignInProgress::Waiting {
-                method: SignInMethod::Console
+                method: SignInMethod::Console,
+                lines: Vec::new(),
             }),
             status(
                 Tone::Muted,
@@ -503,6 +515,7 @@ mod tests {
             sign_in(&SignInProgress::Failed {
                 method: SignInMethod::Subscription,
                 message: "claude auth login exited with code 1".to_owned(),
+                lines: Vec::new(),
             }),
             status(
                 Tone::Warning,

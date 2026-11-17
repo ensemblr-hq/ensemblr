@@ -21,7 +21,7 @@ use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::paths::Places;
 use ensemblr_core::root::{RootInfo, RootProblem, RootVerdict};
-use ensemblr_core::setup::{CheckId, SetupReport};
+use ensemblr_core::setup::{CheckId, FixKind, Program, SetupReport, Way};
 use ensemblr_core::{DiagnosticCode, ProjectId, RepoPath, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
@@ -74,6 +74,23 @@ pub enum SettingsRequest {
     RecheckSetup {
         /// The checks; `None` for all.
         only: Option<Vec<CheckId>>,
+    },
+    /// Start an Install or a Sign-in of `program` on this Machine, the way
+    /// the user picked → `Done`; how it goes comes on the setup
+    /// subscription as a run in the report (ADR 0196). One runs at a time
+    /// for a program: a second is refused as `invalid_request`.
+    StartFix {
+        /// What it is for.
+        program: Program,
+        /// Install or Sign-in.
+        kind: FixKind,
+        /// Which way.
+        way: Way,
+    },
+    /// Stop `program`'s run, or clear the failure one left → `Done`.
+    StopFix {
+        /// Whose run.
+        program: Program,
     },
     /// Build the diagnostics bundle, redacted, and save it → `Bundle`.
     DiagnosticsBundle {

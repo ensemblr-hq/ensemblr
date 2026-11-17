@@ -18,7 +18,8 @@ use ensemblr_protocol::{
 };
 use tokio::sync::mpsc;
 
-use super::fixes;
+use super::accounts;
+use super::fixes::{self, Offer};
 use crate::config::Config;
 use crate::outbox::{ConnectionId, Outbox, Subscriber};
 use crate::shared::Shared;
@@ -151,11 +152,20 @@ impl Group {
             }
             Self::Root => vec![(CheckId::Root, root(shared).await)],
             Self::Git => vec![(CheckId::Git, git(config).await)],
-            Self::Gh => gh(config).await,
-            Self::Harnesses => harnesses(shared, ids, probe).await,
+            Self::Gh => gh(config, offer(config).await).await,
+            Self::Harnesses => harnesses(shared, ids, probe, offer(config).await).await,
             Self::Linear => vec![(CheckId::Linear, linear(shared))],
         }
     }
+}
+
+/// What a Fix can offer on this Mac: Homebrew's way when `brew` is found.
+async fn offer(config: &Config) -> Offer {
+    let brew = cfg!(target_os = "macos")
+        && ensemblr_harness::find_brew_in(&config.installs.brew_directories)
+            .await
+            .is_some();
+    Offer { brew }
 }
 
 /// A Linear account is connected (phase 14): a warning, never a block.
@@ -250,6 +260,9 @@ async fn root(shared: &Arc<Shared>) -> Outcome {
 
 /// `git --version`.
 async fn git(config: &Config) -> Outcome {
+    if git_is_stub(config).await {
+        return Outcome::failed(CheckProblem::GitMissing, fixes::git());
+    }
     match command(config, &config.git, ["--version"]).await {
         Ok(ran) if ran.status == Some(0) => {
             let facts = version(&ran.text).map(Fact::Version).into_iter().collect();
@@ -262,8 +275,33 @@ async fn git(config: &Config) -> Outcome {
     }
 }
 
+/// Whether the `git` that would run is Apple's stub, which only asks for the
+/// Command Line Tools (and can raise its dialog on every run). Found without
+/// running it: `xcode-select -p` fails until the tools are there. macOS
+/// only; a `git` from anywhere else (Homebrew, Nix) is never the stub.
+pub(super) async fn git_is_stub(config: &Config) -> bool {
+    if !cfg!(target_os = "macos") {
+        return false;
+    }
+    let resolved = if config.git.is_absolute() {
+        Some(config.git.clone())
+    } else {
+        std::env::split_paths(&config.path)
+            .map(|directory| directory.join(&config.git))
+            .find(|candidate| candidate.is_file())
+    };
+    if resolved.as_deref() != Some(config.installs.git_stub.as_path()) {
+        return false;
+    }
+    let tools = tokio::process::Command::new(&config.installs.xcode_select)
+        .arg("-p")
+        .stdin(std::process::Stdio::null())
+        .output();
+    !matches!(tokio::time::timeout(TIMEOUT, tools).await, Ok(Ok(out)) if out.status.success())
+}
+
 /// `gh --version`, then, once it runs, `gh auth status` for github.com.
-async fn gh(config: &Config) -> Vec<(CheckId, Outcome)> {
+async fn gh(config: &Config, offer: Offer) -> Vec<(CheckId, Outcome)> {
     let installed = match command(config, &config.gh, ["--version"]).await {
         Ok(ran) if ran.status == Some(0) => {
             let facts = version(&ran.text).map(Fact::Version).into_iter().collect();
@@ -271,7 +309,7 @@ async fn gh(config: &Config) -> Vec<(CheckId, Outcome)> {
         }
         Ok(ran) => Outcome::failed(CheckProblem::Exited { status: ran.status }, Vec::new())
             .with_output(Some(ran.text)),
-        Err(NotRun::Missing) => Outcome::failed(CheckProblem::GhMissing, fixes::gh()),
+        Err(NotRun::Missing) => Outcome::failed(CheckProblem::GhMissing, fixes::gh(offer)),
         Err(NotRun::Problem(problem)) => Outcome::failed(problem, Vec::new()),
     };
     let signed_in = if installed.state.passes() {
@@ -292,17 +330,27 @@ async fn gh(config: &Config) -> Vec<(CheckId, Outcome)> {
 async fn signed_in(config: &Config) -> Outcome {
     let args = ["auth", "status", "--hostname", "github.com", "--active"];
     match command(config, &config.gh, args).await {
-        Ok(ran) if ran.status == Some(0) => Outcome::passed(Vec::new()).with_output(Some(ran.text)),
+        Ok(ran) if ran.status == Some(0) => {
+            let facts = accounts::gh_account(&ran.text).into_iter().collect();
+            Outcome::passed(facts).with_output(Some(ran.text))
+        }
         Ok(ran) => Outcome::failed(CheckProblem::GhSignedOut, fixes::gh_sign_in())
             .with_output(Some(ran.text)),
-        Err(NotRun::Missing) => Outcome::failed(CheckProblem::GhMissing, fixes::gh()),
+        Err(NotRun::Missing) => {
+            Outcome::failed(CheckProblem::GhMissing, fixes::gh(Offer::default()))
+        }
         Err(NotRun::Problem(problem)) => Outcome::failed(problem, Vec::new()),
     }
 }
 
 /// The Harnesses `ids` names, from phase 6's readiness: probed again with
 /// `probe`, else as the start's probe found them once it has.
-async fn harnesses(shared: &Arc<Shared>, ids: &[CheckId], probe: bool) -> Vec<(CheckId, Outcome)> {
+async fn harnesses(
+    shared: &Arc<Shared>,
+    ids: &[CheckId],
+    probe: bool,
+    offer: Offer,
+) -> Vec<(CheckId, Outcome)> {
     let infos = if probe {
         match Box::pin(sessions::handle(shared, Request::ProbeHarnesses)).await {
             Ok(Response::Harnesses { harnesses }) => harnesses,
@@ -311,16 +359,22 @@ async fn harnesses(shared: &Arc<Shared>, ids: &[CheckId], probe: bool) -> Vec<(C
     } else {
         probed(shared).await
     };
-    ids.iter()
-        .filter_map(|id| match id {
-            CheckId::Harness(harness) => Some((*id, *harness)),
-            _ => None,
-        })
-        .map(|(id, harness): (CheckId, HarnessId)| {
-            let info = infos.iter().find(|info| info.harness == harness);
-            (id, fixes::harness(harness, info))
-        })
-        .collect()
+    let mut found = Vec::new();
+    for (id, harness) in ids.iter().filter_map(|id| match id {
+        CheckId::Harness(harness) => Some((*id, *harness)),
+        _ => None,
+    }) {
+        let info = infos.iter().find(|info| info.harness == harness);
+        let mut outcome = fixes::harness(harness, info, offer);
+        if harness == HarnessId::ClaudeCode && outcome.state.passes() {
+            let program = info.and_then(|info| info.program.as_deref());
+            if let Some(account) = accounts::claude_account_of(program).await {
+                outcome.facts.push(account);
+            }
+        }
+        found.push((id, outcome));
+    }
+    found
 }
 
 /// The Harnesses once the start's probe has found each, or after

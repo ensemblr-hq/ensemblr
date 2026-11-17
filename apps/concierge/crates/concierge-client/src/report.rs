@@ -16,8 +16,8 @@ mod units;
 use std::path::Path;
 
 use concierge_protocol::{
-    ClaudeCheck, ClaudeStatus, Diagnostics, GrantAvailability, GrantStatus, HarnessCheck,
-    HarnessStatus, LogSink, SignInProgress, StorageKind, StorageUsage, Support,
+    ClaudeCheck, ClaudeStatus, Diagnostics, Fixes, GrantAvailability, GrantStatus, HarnessCheck,
+    HarnessStatus, InstallProgress, LogSink, SignInProgress, StorageKind, StorageUsage, Support,
 };
 
 use crate::claude::{how_signed_in, sign_in_target, version_text};
@@ -177,26 +177,62 @@ fn claude_section(diagnostics: &Diagnostics) -> Section {
             version_text(claude).unwrap_or_else(|| "unknown".to_owned()),
         )
         .row("Signed in", signed_in_text(claude));
-    match &claude.sign_in {
+    let section = match &claude.sign_in {
         Some(progress) => section.row("Sign-in", sign_in_text(progress)),
+        None => section,
+    };
+    with_install(section, &claude.fixes)
+}
+
+/// `section` with the Install the daemon started, if one runs or failed.
+fn with_install(section: Section, fixes: &Fixes) -> Section {
+    match &fixes.install {
+        Some(progress) => section.row("Install", install_text(progress)),
         None => section,
     }
 }
 
-/// Codex or Pi: one line when this Machine doesn't have it, which is fine,
-/// as both are optional; otherwise the lines Claude Code gets.
+fn install_text(progress: &InstallProgress) -> String {
+    match progress {
+        InstallProgress::Running { .. } => "running".to_owned(),
+        InstallProgress::Failed { message, .. } => format!("failed: {message}"),
+    }
+}
+
+/// Codex or Pi: one line when this Machine doesn't have it, otherwise the
+/// lines Claude Code gets.
 fn harness_section(check: &HarnessCheck) -> Section {
     let section = Section::new(check.harness.to_string());
     let Some(program) = check.program.as_deref() else {
-        return section.row("Program", "not installed (optional)");
+        let program = if check.restarting {
+            "found since the daemon started; it restarts to use it"
+        } else {
+            "not installed"
+        };
+        return with_install(section.row("Program", program), &check.fixes);
     };
-    section
-        .row("Program", path_text(program))
+    let section = section
+        .row(
+            "Program",
+            if check.restarting {
+                format!(
+                    "{} (found since the daemon started; it restarts to use it)",
+                    path_text(program)
+                )
+            } else {
+                path_text(program)
+            },
+        )
         .row(
             "Version",
             harness::version_text(check).unwrap_or_else(|| "unknown".to_owned()),
         )
-        .row("Signed in", harness_signed_in_text(check))
+        .row("Signed in", harness_signed_in_text(check));
+    let section = match &check.sign_in {
+        Some(progress) => section.row("Sign-in", sign_in_text(progress)),
+        None => section,
+    };
+    with_install(section, &check.fixes)
 }
 
 fn harness_signed_in_text(check: &HarnessCheck) -> String {
@@ -266,7 +302,7 @@ fn signed_in_text(claude: &ClaudeCheck) -> String {
 
 fn sign_in_text(progress: &SignInProgress) -> String {
     match progress {
-        SignInProgress::Waiting { method } => {
+        SignInProgress::Waiting { method, .. } => {
             format!("waiting for the browser, to {}", sign_in_target(*method))
         }
         SignInProgress::Failed { message, .. } => format!("failed: {message}"),
@@ -342,6 +378,7 @@ mod tests {
                     subscription: Some("pro".to_owned()),
                 }),
                 sign_in: None,
+                fixes: concierge_protocol::Fixes::default(),
                 restarting: false,
             },
             harnesses: vec![
@@ -352,6 +389,9 @@ mod tests {
                     version: Some("0.163.0".to_owned()),
                     oldest_supported: "0.163.0".to_owned(),
                     outdated: false,
+                    sign_in: None,
+                    fixes: concierge_protocol::Fixes::default(),
+                    restarting: false,
                 },
                 HarnessCheck {
                     harness: Harness::Pi,
@@ -360,6 +400,9 @@ mod tests {
                     version: None,
                     oldest_supported: "1.3.0".to_owned(),
                     outdated: false,
+                    sign_in: None,
+                    fixes: concierge_protocol::Fixes::default(),
+                    restarting: false,
                 },
             ],
             path: Some("/home/u/.local/bin:/usr/bin".to_owned()),
@@ -506,6 +549,7 @@ mod tests {
         diagnostics.claude.sign_in = Some(SignInProgress::Failed {
             method: SignInMethod::Console,
             message: "claude auth login exited with code 1.".to_owned(),
+            lines: Vec::new(),
         });
         let sections = daemon_sections(&diagnostics, STARTED);
         assert_eq!(
@@ -519,7 +563,7 @@ mod tests {
     }
 
     #[test]
-    fn codex_and_pi_each_get_a_section_and_a_missing_one_says_it_is_optional() {
+    fn codex_and_pi_each_get_a_section_and_a_missing_one_says_it_isnt_installed() {
         let mut diagnostics = diagnostics();
         let sections = daemon_sections(&diagnostics, STARTED);
         assert_eq!(
@@ -530,7 +574,7 @@ mod tests {
         assert_eq!(row(&sections, "Codex", "Signed in"), "yes");
         let pi = sections.iter().find(|s| s.title == "Pi").unwrap();
         assert_eq!(pi.rows.len(), 1);
-        assert_eq!(row(&sections, "Pi", "Program"), "not installed (optional)");
+        assert_eq!(row(&sections, "Pi", "Program"), "not installed");
 
         diagnostics.harnesses[0].status = HarnessStatus::LoggedOut;
         diagnostics.harnesses[0].version = Some("0.150.0".to_owned());
@@ -646,5 +690,29 @@ mod tests {
         assert!(!text.contains("AbCdEfGh1234567890"), "{text}");
         assert!(text.contains("[redacted]"));
         assert!(text.contains("/usr/bin"));
+    }
+
+    #[test]
+    fn an_install_the_daemon_runs_or_ended_says_so() {
+        let mut diagnostics = diagnostics();
+        diagnostics.claude.fixes.install = Some(concierge_protocol::InstallProgress::Running {
+            way: concierge_protocol::InstallWay::Vendor,
+            lines: Vec::new(),
+        });
+        diagnostics.harnesses[0].fixes.install =
+            Some(concierge_protocol::InstallProgress::Failed {
+                way: concierge_protocol::InstallWay::Vendor,
+                message: "The installer failed (exit code 22).".to_owned(),
+                lines: Vec::new(),
+                command: String::new(),
+            });
+
+        let sections = daemon_sections(&diagnostics, STARTED);
+
+        assert_eq!(row(&sections, "Claude Code", "Install"), "running");
+        assert_eq!(
+            row(&sections, "Codex", "Install"),
+            "failed: The installer failed (exit code 22)."
+        );
     }
 }

@@ -5,9 +5,17 @@ use std::fmt;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::Output;
+use std::time::Duration;
 
-use ensemblr_harness::{CliError, CliVersion, LocateError, Located, LoginStatus, Wrapper, ask};
+use ensemblr_harness::{
+    ChildRun, CliError, CliVersion, LineSink, LocateError, Located, LoginStatus, RunOptions,
+    Wrapper, ask,
+};
 use tokio::process::Command;
+
+/// How long a sign-in waits for the user to finish in the browser, as
+/// Claude Code's does.
+pub const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(15);
 
 /// The binary's name.
 const PROGRAM: &str = "codex";
@@ -149,6 +157,42 @@ impl Codex {
         }
     }
 
+    /// Starts `codex login`, the browser flow: Codex opens the browser on
+    /// the vendor's sign-in page, which calls it back on `localhost:1455`, and
+    /// keeps the credentials itself (ADR 0087). It prints the address too,
+    /// in case the browser didn't open; `on_line` hears each line. The run
+    /// waits [`SIGN_IN_TIMEOUT`] for the user to finish. Call it inside the
+    /// runtime.
+    ///
+    /// # Errors
+    ///
+    /// [`CliError::Run`] when the binary can't be started.
+    pub fn sign_in(&self, on_line: Option<LineSink>) -> Result<ChildRun, CliError> {
+        self.sign_in_for(SIGN_IN_TIMEOUT, on_line)
+    }
+
+    /// [`Codex::sign_in`] waiting `limit` instead of [`SIGN_IN_TIMEOUT`].
+    ///
+    /// # Errors
+    ///
+    /// [`CliError::Run`] when the binary can't be started.
+    pub fn sign_in_for(
+        &self,
+        limit: Duration,
+        on_line: Option<LineSink>,
+    ) -> Result<ChildRun, CliError> {
+        let mut command = self.command_through(None);
+        command.arg("login");
+        let mut options = RunOptions::new(limit);
+        if let Some(sink) = on_line {
+            options = options.on_line(sink);
+        }
+        ChildRun::start(&mut command, options).map_err(|source| CliError::Run {
+            program: self.program.clone(),
+            source,
+        })
+    }
+
     fn unexpected(&self, output: &Output) -> CliError {
         CliError::unexpected(&self.program, output)
     }
@@ -216,5 +260,73 @@ mod tests {
 
         let broken = tempfile::tempdir().unwrap();
         assert!(fake_codex(broken.path(), 2).login_status().await.is_err());
+    }
+
+    /// A fake `codex` that runs `script` whatever it is asked.
+    fn scripted_codex(directory: &std::path::Path, script: &str) -> Codex {
+        let path = directory.join("codex");
+        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        Codex::at(path)
+    }
+
+    #[tokio::test]
+    async fn codex_login_signs_in_and_its_lines_are_heard() {
+        let directory = tempfile::tempdir().unwrap();
+        let codex = scripted_codex(
+            directory.path(),
+            r#"echo "args: $@" >&2; echo 'Successfully logged in'"#,
+        );
+        let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = {
+            let heard = std::sync::Arc::clone(&heard);
+            std::sync::Arc::new(move |line: &str| heard.lock().unwrap().push(line.to_owned()))
+        };
+
+        let ended = codex.sign_in(Some(sink)).unwrap().end().await;
+
+        assert!(ended.succeeded(), "{ended:?}");
+        assert_eq!(heard.lock().unwrap().len(), 2);
+        assert!(ended.lines.contains(&"args: login".to_owned()));
+    }
+
+    #[tokio::test]
+    async fn a_failed_sign_in_keeps_the_last_lines() {
+        let directory = tempfile::tempdir().unwrap();
+        let codex = scripted_codex(
+            directory.path(),
+            "echo 'Error logging in: port 1455 is in use' >&2; exit 1",
+        );
+
+        let ended = codex.sign_in(None).unwrap().end().await;
+
+        assert!(!ended.succeeded());
+        assert_eq!(ended.lines, ["Error logging in: port 1455 is in use"]);
+    }
+
+    #[tokio::test]
+    async fn a_sign_in_nobody_finishes_stops_waiting_and_stop_kills_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let marker = directory.path().join("finished");
+        let codex = scripted_codex(
+            directory.path(),
+            &format!("sleep 1; touch '{}'", marker.display()),
+        );
+
+        let ended = codex
+            .sign_in_for(std::time::Duration::from_millis(200), None)
+            .unwrap()
+            .end()
+            .await;
+        assert!(matches!(ended.kind, ensemblr_harness::EndKind::TimedOut(_)));
+
+        codex.sign_in(None).unwrap().stop().await;
+        tokio::time::sleep(std::time::Duration::from_millis(1400)).await;
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn a_sign_in_waits_fifteen_minutes() {
+        assert_eq!(super::SIGN_IN_TIMEOUT, std::time::Duration::from_mins(15));
     }
 }

@@ -9,7 +9,6 @@ use concierge_core::{
 use serde::{Deserialize, Serialize};
 
 use crate::automation::AutomationSpec;
-use crate::claude::SignInMethod;
 use crate::connector::{ConnectorChangeSpec, ConnectorScope};
 use crate::defaults::NewTaskDefaults;
 use crate::message::RequestId;
@@ -744,23 +743,16 @@ pub enum Request {
         /// The most hits to return. The daemon caps it.
         limit: u32,
     },
-    /// Asks whether the user's `claude` can run Tasks: whether it is
-    /// installed, recent enough and signed in. A daemon that started
-    /// without one looks for it again. Answered with
-    /// [`Response::Claude`](crate::Response::Claude).
-    CheckClaude,
-    /// Starts `claude auth login` for `method`, which opens the browser for
-    /// the user to sign in to Claude Code. It replaces a sign-in already
-    /// waiting. [`Request::CheckClaude`] says how it goes. Answered with
-    /// [`Response::Done`](crate::Response::Done) once it has started.
-    SignInClaude {
-        /// What to sign in to.
-        method: SignInMethod,
-    },
-    /// Stops the sign-in the daemon started, and forgets how the last one
-    /// failed. Answered with [`Response::Done`](crate::Response::Done),
-    /// whether or not one was waiting.
-    CancelSignIn,
+    /// Asks whether the user's `claude`, `codex` and `pi` can run Tasks:
+    /// whether each is installed, recent enough and signed in. A daemon that
+    /// started without one looks for it again. Answered with
+    /// [`Response::Setup`](crate::Response::Setup).
+    CheckSetup,
+    /// Runs a fix for a Harness: its Install, or its Sign-in, or stops one
+    /// (ADR 0196). [`Request::CheckSetup`] says how it goes. Answered with
+    /// [`Response::Done`](crate::Response::Done) once it has started or
+    /// stopped, whether or not one was running.
+    FixHarness(crate::HarnessFix),
     /// Every Account this Machine is signed in to, each server asked for its
     /// Machines now, and the sign-in on its way (ADR 0097). A server that
     /// says this Machine was signed out signs it out of that Account here.

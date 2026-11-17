@@ -30,9 +30,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use concierge_client::{
-    ClaudeCheck, Client, ClientError, TaskInfo, TaskListEvent, TaskListSubscription,
+    ClaudeCheck, Client, ClientError, HarnessCheck, TaskInfo, TaskListEvent, TaskListSubscription,
 };
-use concierge_core::{ProjectId, Share, TaskId};
+use concierge_core::{Harness, ProjectId, Share, TaskId};
 use gpui::{AppContext as _, AsyncApp, Context, Entity, EventEmitter, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -122,10 +122,15 @@ pub(crate) struct AppState {
     connection: Connection,
     /// What the daemon last said about `claude`, once it has.
     claude: Option<ClaudeCheck>,
-    /// Why the last request about `claude` failed, until one succeeds.
+    /// What the daemon last said about Codex and Pi, once it has.
+    harnesses: Vec<HarnessCheck>,
+    /// Why the last request about the Harnesses failed, until one succeeds.
     claude_failure: Option<String>,
-    /// A sign-in request is on its way to the daemon.
-    signing_in: bool,
+    /// The Harnesses with an Install or Sign-in request on its way to the
+    /// daemon.
+    fixing: HashSet<Harness>,
+    /// The Harnesses whose "Show details" is open.
+    details_open: HashSet<Harness>,
     /// The version the daemon said it is, once it has.
     daemon_version: Option<String>,
     /// A restart of the daemon the user asked for.
@@ -223,7 +228,7 @@ pub(crate) struct AppState {
     /// Asking the daemon about `claude`.
     checking: Option<Task<()>>,
     /// Asks about `claude` every few seconds while the Setup screen shows.
-    polling_claude: Option<Task<()>>,
+    polling_setup: Option<Task<()>>,
     /// How many Main windows are open: the Setup screen shows in one, so
     /// it polls only while one is.
     main_windows: usize,
@@ -278,8 +283,10 @@ impl AppState {
             client: None,
             connection: Connection::Connecting,
             claude: None,
+            harnesses: Vec::new(),
             claude_failure: None,
-            signing_in: false,
+            fixing: HashSet::new(),
+            details_open: HashSet::new(),
             daemon_version: None,
             restart: Restart::None,
             supervisor: None,
@@ -326,7 +333,7 @@ impl AppState {
             generation: 0,
             following: None,
             checking: None,
-            polling_claude: None,
+            polling_setup: None,
             main_windows: 0,
             checking_version: None,
             checking_restart: None,
@@ -381,7 +388,7 @@ impl AppState {
                 self.generation += 1;
                 self.tasks.reset(tasks);
                 self.daemon_changed(cx);
-                self.recheck_claude(cx);
+                self.recheck_setup(cx);
                 self.check_grants(cx);
                 self.load_projects(cx);
                 self.load_harnesses(cx);
@@ -436,7 +443,7 @@ impl AppState {
                 // The daemon may have restarted with another build and
                 // another `claude`.
                 self.daemon_changed(cx);
-                self.recheck_claude(cx);
+                self.recheck_setup(cx);
                 self.check_grants(cx);
                 self.load_projects(cx);
                 self.load_harnesses(cx);
@@ -741,6 +748,7 @@ impl AppState {
             &self.connection,
             self.supervisor.as_ref().map(|_| &self.service_start),
             self.claude.as_ref(),
+            &self.harnesses,
             &self.tray,
             self.can_return(),
         );

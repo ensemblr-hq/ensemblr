@@ -69,6 +69,57 @@ pub struct Config {
     /// `main.rs` reads the Channel's port range variable (ADR 0196). A
     /// Workspace keeps the port it has.
     pub ports: RangeInclusive<u16>,
+    /// What the Install and Sign-in Fixes run, which tests point at fakes
+    /// (ADR 0196).
+    pub installs: Installs,
+}
+
+/// The programs and addresses an Install or a Sign-in uses. The default is
+/// the real ones; tests give fakes, so no test starts a real installer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Installs {
+    /// Where Homebrew's `brew` may be, in order.
+    pub brew_directories: Vec<PathBuf>,
+    /// `curl`, for the vendors' install scripts.
+    pub curl: PathBuf,
+    /// `codesign`, which reads the signature of a downloaded `gh`.
+    pub codesign: PathBuf,
+    /// `unzip`, which unpacks the `gh` archive.
+    pub unzip: PathBuf,
+    /// `xcode-select`, which starts macOS's Command Line Tools install.
+    pub xcode_select: PathBuf,
+    /// The `git` that is Apple's stub until the Command Line Tools are
+    /// installed: it asks for them instead of running.
+    pub git_stub: PathBuf,
+    /// How often git is asked for while the Command Line Tools install.
+    pub poll: Duration,
+    /// How long a Sign-in gets before it is stopped.
+    pub sign_in_limit: Duration,
+    /// GitHub's API address for `cli/cli`'s latest release.
+    pub gh_release: String,
+    /// Where Harness programs are when a test says so; `None` asks the
+    /// login shell, as everywhere else.
+    pub harness_programs: Vec<(ensemblr_core::HarnessId, PathBuf)>,
+}
+
+impl Default for Installs {
+    fn default() -> Self {
+        Self {
+            brew_directories: ensemblr_harness::BREW_DIRECTORIES
+                .iter()
+                .map(PathBuf::from)
+                .collect(),
+            curl: PathBuf::from("/usr/bin/curl"),
+            codesign: PathBuf::from("/usr/bin/codesign"),
+            unzip: PathBuf::from("/usr/bin/unzip"),
+            xcode_select: PathBuf::from("/usr/bin/xcode-select"),
+            git_stub: PathBuf::from("/usr/bin/git"),
+            poll: Duration::from_secs(3),
+            sign_in_limit: Duration::from_mins(15),
+            gh_release: "https://api.github.com/repos/cli/cli/releases/latest".to_owned(),
+            harness_programs: Vec::new(),
+        }
+    }
 }
 
 /// Where each Harness keeps its files on this Machine.
@@ -122,6 +173,7 @@ impl Config {
             tool_gate_hold: ensemblr_harness::TOOL_GATE_HOLD,
             harness_homes: Homes::here(),
             ports: port::PORTS,
+            installs: Installs::default(),
         }
     }
 }

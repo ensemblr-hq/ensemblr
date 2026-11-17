@@ -230,6 +230,7 @@ mod tests {
                     subscription: Some("max".to_owned()),
                 }),
                 sign_in: None,
+                fixes: concierge_client::Fixes::default(),
                 restarting: false,
             },
             harnesses: Vec::new(),

@@ -63,16 +63,18 @@ pub const fn sign_in_target(method: SignInMethod) -> &'static str {
     match method {
         SignInMethod::Subscription => "a Claude subscription",
         SignInMethod::Console => "the Anthropic Console",
+        SignInMethod::Browser => "your account",
     }
 }
 
 /// The command that signs in from a terminal, for when the browser doesn't
-/// open.
+/// open: Codex's for [`SignInMethod::Browser`].
 #[must_use]
 pub const fn sign_in_command(method: SignInMethod) -> &'static str {
     match method {
         SignInMethod::Subscription => "claude auth login",
         SignInMethod::Console => "claude auth login --console",
+        SignInMethod::Browser => "codex login",
     }
 }
 
@@ -158,6 +160,7 @@ mod tests {
             outdated: true,
             account: None,
             sign_in: None,
+            fixes: concierge_protocol::Fixes::default(),
             restarting: false,
         };
         assert_eq!(

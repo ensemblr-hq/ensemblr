@@ -8,7 +8,7 @@ use crate::folder::{self, Folder, FolderMode};
 use crate::name::Name;
 use crate::slug::Slug;
 use crate::task::Task;
-use crate::{Access, AccessLevel};
+use crate::{Access, AccessLevel, Harness};
 use crate::{AutomationId, MachineId, ProjectId, RunId, SessionId, TaskId};
 
 /// The Access level a new Automation starts with, in every front end. Runs
@@ -122,10 +122,11 @@ impl TaskDefinition {
         &self.read_only
     }
 
-    /// A Task set up from this definition, its Folders' modes included.
+    /// A Task on `harness` set up from this definition, its Folders' modes
+    /// included.
     #[must_use]
-    pub fn to_task(&self, id: TaskId, session: SessionId) -> Task {
-        let task = Task::new(id, session, self.access, self.approval_mode);
+    pub fn to_task(&self, id: TaskId, session: SessionId, harness: Harness) -> Task {
+        let task = Task::new(id, session, self.access, self.approval_mode).with_harness(harness);
         let task = match self.project {
             Some(project) => task.in_project(project),
             None => task,
@@ -418,15 +419,20 @@ impl Run {
     }
 }
 
-/// The ids a new Run needs. The daemon generates all three.
+/// What a new Run needs from the Machine it starts on: three ids the daemon
+/// generates, and the Harness its Task runs on. A definition holds no
+/// Harness of its own, so each Machine chooses (ADR 0197).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RunIds {
     /// The Run's id.
     pub run: RunId,
     /// The id of the Task the Run is.
     pub task: TaskId,
-    /// The Claude Code session the Task starts.
+    /// The harness session the Task starts.
     pub session: SessionId,
+    /// The Harness the Task runs on: the default from Settings when it is
+    /// ready, else the first ready one.
+    pub harness: Harness,
 }
 
 impl Automation {
@@ -553,7 +559,10 @@ impl Automation {
             });
         }
         let run = Run::new(ids.run, self.id, ids.task, cause);
-        Ok((run, self.definition.to_task(ids.task, ids.session)))
+        Ok((
+            run,
+            self.definition.to_task(ids.task, ids.session, ids.harness),
+        ))
     }
 }
 
@@ -596,7 +605,7 @@ mod tests {
     use crate::approval::ApprovalMode;
     use crate::folder::{Folder, FolderMode};
     use crate::name::Name;
-    use crate::{Access, AccessLevel, Grant};
+    use crate::{Access, AccessLevel, Grant, Harness};
     use crate::{AutomationId, MachineId, ProjectId, RunId, SessionId, TaskId};
 
     const HOME: MachineId = MachineId::from_uuid(Uuid::from_u128(100));
@@ -608,6 +617,7 @@ mod tests {
             run: RunId::from_uuid(Uuid::from_u128(1)),
             task: TaskId::from_uuid(Uuid::from_u128(2)),
             session: SessionId::from_uuid(Uuid::from_u128(3)),
+            harness: Harness::Codex,
         }
     }
 
@@ -647,10 +657,19 @@ mod tests {
         .with_folder(receipts.clone())
         .with_folder_mode(receipts.clone(), FolderMode::ReadOnly);
 
-        let task = definition.to_task(ids().task, ids().session);
+        let task = definition.to_task(ids().task, ids().session, ids().harness);
 
         assert_eq!(task.own_folder_mode(&receipts), FolderMode::ReadOnly);
         assert_eq!(definition.read_only_marks(), [receipts]);
+    }
+
+    #[test]
+    fn a_runs_task_starts_on_the_harness_the_machine_chose() {
+        let (_run, task) = automation(Trigger::LoginOrWake)
+            .run_now(HOME, ids())
+            .unwrap();
+
+        assert_eq!(task.harness(), Harness::Codex);
     }
 
     #[test]
@@ -661,7 +680,7 @@ mod tests {
             Name::new("Receipts").unwrap(),
         )
         .with_ensemblr_projects(vec![web.clone()]);
-        let task = definition().to_task(ids().task, ids().session);
+        let task = definition().to_task(ids().task, ids().session, ids().harness);
 
         assert_eq!(task.ensemblr_projects(Some(&project)).unwrap(), [&web]);
     }

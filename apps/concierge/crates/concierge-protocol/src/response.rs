@@ -7,12 +7,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::account::{AccountKeyStatus, AccountsStatus, CollaboratorKey};
 use crate::automation::{AutomationInfo, RunInfo};
-use crate::claude::ClaudeCheck;
 use crate::composer::{FileMatch, ModelOption};
 use crate::computer_use::ComputerUseState;
 use crate::connector::ConnectorsReport;
 use crate::defaults::NewTaskDefaults;
-use crate::diagnostics::Diagnostics;
+use crate::diagnostics::{Diagnostics, SetupCheck};
 use crate::ensemblr::EnsemblrProjectInfo;
 use crate::grant::GrantStatus;
 use crate::network::NetworkSettings;
@@ -69,11 +68,11 @@ pub enum Response {
         /// The matches.
         hits: Vec<SearchHit>,
     },
-    /// What the daemon found out about the user's `claude`.
-    Claude {
-        /// Whether it is installed, recent enough and signed in. Boxed: it
-        /// is among the larger answers.
-        check: Box<ClaudeCheck>,
+    /// What the daemon found out about the user's Harnesses.
+    Setup {
+        /// Whether each is installed, recent enough and signed in. Boxed:
+        /// it is among the larger answers.
+        check: Box<SetupCheck>,
     },
     /// Whether each Grant can work on this machine.
     Grants {

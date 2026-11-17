@@ -108,6 +108,7 @@ mod registry;
 mod remembered;
 mod replace;
 mod restart;
+mod setup_fixes;
 mod skills;
 mod socket;
 mod spare;
@@ -118,7 +119,8 @@ mod task;
 
 pub use automation::{Clock, PowerEvent, SystemClock};
 pub use config::{
-    ClaudeSearch, ComputerUseSetup, Config, LoginSource, PowerSource, Triggers, WarmSpareSetup,
+    ClaudeSearch, ComputerUseSetup, Config, InstallSetting, LoginSource, PowerSource, Triggers,
+    WarmSpareSetup,
 };
 pub use daemon::{Daemon, StartError};
 pub use notify::{DesktopNotifier, Need, Notice, Notifier, SilentNotifier};

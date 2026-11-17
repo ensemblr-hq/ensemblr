@@ -22,6 +22,7 @@ use std::time::Duration;
 
 use ensemblr_core::terminal::{CellPx, GridSize, Input, TerminalKind, TerminalState};
 use ensemblr_daemon::Daemon;
+use ensemblr_daemon::testing::InProcess;
 use ensemblr_protocol::frame::{read_message, write_message};
 use ensemblr_protocol::handshake::{Hello, HelloReply};
 use ensemblr_protocol::{
@@ -91,6 +92,42 @@ async fn a_path_in_config_json_even_empty_is_the_one_a_script_gets() {
 
     assert_eq!(setup_done(&daemon, summary.id).await, SetupState::Succeeded);
     assert_eq!(fs::read_to_string(&seen).unwrap(), "PATH=[]\n");
+    daemon.close();
+}
+
+#[tokio::test]
+async fn a_program_in_local_bin_is_found_and_the_other_entries_come_first() {
+    let (fixture, home) = fixture("");
+    let local = home.join(".local/bin");
+    fs::create_dir_all(&local).unwrap();
+    let tool = local.join("localtool");
+    fs::write(&tool, "#!/bin/sh\n").unwrap();
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    let seen = fixture.temp.path().join("seen.txt");
+    fixture.write_settings("");
+    let settings = format!(
+        "[scripts]\nsetup = \"{{ echo \\\"$PATH\\\"; command -v localtool; }} > '{}'\"\n",
+        seen.display()
+    );
+    fs::write(fixture.seed.join(".ensemblr/settings.toml"), settings).unwrap();
+    fixture.push_main("local bin");
+    let mut config = fixture.config();
+    config.harness_homes.home = home.clone();
+    let daemon = InProcess::open(config).unwrap();
+
+    let summary = workspace(&daemon, &fixture).await;
+
+    assert_eq!(setup_done(&daemon, summary.id).await, SetupState::Succeeded);
+    let text = fs::read_to_string(&seen).unwrap();
+    let mut lines = text.lines();
+    let path = lines.next().unwrap();
+    assert_eq!(lines.next(), Some(tool.to_str().unwrap()), "{text}");
+    let entries: Vec<_> = path.split(':').collect();
+    assert_eq!(entries.last(), Some(&local.to_str().unwrap()), "{path}");
+    assert!(
+        entries.first().is_some_and(|first| first.ends_with("/bin")),
+        "the user's own entries come first: {path}"
+    );
     daemon.close();
 }
 

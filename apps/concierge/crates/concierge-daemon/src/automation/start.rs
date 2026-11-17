@@ -17,6 +17,7 @@ use uuid::Uuid;
 use super::engine::is_newer_checkpoint;
 use super::spec::invalid;
 use crate::registry::{Beginning, Registry, internal};
+use crate::remembered;
 
 /// What came of asking for a Run.
 #[derive(Debug)]
@@ -213,6 +214,7 @@ impl Registry {
             run: RunId::from_uuid(Uuid::now_v7()),
             task: TaskId::from_uuid(Uuid::now_v7()),
             session: SessionId::from_uuid(Uuid::new_v4()),
+            harness: remembered::default_harness(&self.shared).await?,
         };
         // The Automation's Run machines name the stream of its Account
         // (ADR 0092, 0097).

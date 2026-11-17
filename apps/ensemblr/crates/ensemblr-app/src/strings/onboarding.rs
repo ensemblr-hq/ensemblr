@@ -9,7 +9,7 @@ pub(crate) const fn title(step: Step) -> &'static str {
     match step {
         Step::Welcome => "Welcome to Ensemblr",
         Step::Harness => "Choose an agent",
-        Step::Github => "Sign in to GitHub",
+        Step::Github => "Set up GitHub",
         Step::Linear => "Connect Linear",
         Step::Ready => "Ready to start",
     }
@@ -24,8 +24,8 @@ pub(crate) const fn line(step: Step) -> &'static str {
              is enough."
         }
         Step::Github => {
-            "Ensemblr uses gh to clone your repositories and open pull requests from a \
-             Workspace."
+            "Ensemblr uses git and gh to clone your repositories and open pull requests \
+             from a Workspace. Both need to be installed, and gh signed in."
         }
         Step::Linear => "Optional. Agents can read the issue they work on and move it along.",
         Step::Ready => "Here is what is set up. You can change any of it later in Settings.",
@@ -90,7 +90,7 @@ pub(crate) const fn blocked(step: Step) -> &'static str {
     match step {
         // Beside Do this later, which says the other way on.
         Step::Harness => "Get one agent ready first.",
-        Step::Github => "Sign in to GitHub first.",
+        Step::Github => "Install git and gh, and sign in to GitHub, first.",
         Step::Welcome | Step::Linear | Step::Ready => "",
     }
 }
@@ -113,7 +113,8 @@ pub(crate) const NO_PROGRAM: &str = "Not found on PATH";
 /// A fix's button.
 pub(crate) const fn fix(fix: &Fix) -> &'static str {
     match fix {
-        Fix::Copy { .. } => "Copy",
+        // The app doesn't run an Install or a Sign-in yet (phase 20 §D): it copies.
+        Fix::Copy { .. } | Fix::Install { .. } | Fix::SignIn { .. } => "Copy",
         Fix::OpenUrl { .. } => "Open guide",
         Fix::OpenPane { .. } | Fix::ChooseExecutable { .. } | Fix::ChooseRoot => "Open settings",
         Fix::OpenFile { .. } => "Open file",

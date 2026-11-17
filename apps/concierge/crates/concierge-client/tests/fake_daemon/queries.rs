@@ -4,7 +4,7 @@
 use super::{FakeDaemon, MACHINE, task_id, within};
 use concierge_client::{
     ClaudeCheck, ClaudeStatus, Client, ClientError, EntryId, FileMatch, Place, SearchHit,
-    SnippetPart,
+    SetupCheck, SnippetPart,
 };
 use concierge_core::{Harness, MachineId, ThinkingLevel};
 use concierge_protocol::{Request, Response};
@@ -139,18 +139,18 @@ async fn a_harness_model_thinking_level_and_attachments_reach_the_daemon_as_aske
 }
 
 #[tokio::test]
-async fn a_claude_check_against_the_wrong_kind_of_answer_is_unexpected() {
+async fn a_setup_check_against_the_wrong_kind_of_answer_is_unexpected() {
     let daemon = FakeDaemon::bind();
     let server = async {
         let mut peer = daemon.accept().await;
         let frame = peer.request().await;
-        assert_eq!(frame.request, Request::CheckClaude);
+        assert_eq!(frame.request, Request::CheckSetup);
         peer.respond(frame.id, Response::Done).await;
         peer
     };
     let client = async {
         let client = Client::connect(&daemon.socket, "test").await.unwrap();
-        client.check_claude().await
+        client.check_setup().await
     };
 
     let (_peer, status) = within(async { tokio::join!(server, client) }).await;
@@ -159,23 +159,27 @@ async fn a_claude_check_against_the_wrong_kind_of_answer_is_unexpected() {
 }
 
 #[tokio::test]
-async fn a_claude_check_returns_the_status_the_daemon_answers_with() {
+async fn a_setup_check_returns_the_status_the_daemon_answers_with() {
     let daemon = FakeDaemon::bind();
     let server = async {
         let mut peer = daemon.accept().await;
         let frame = peer.request().await;
         peer.respond(
             frame.id,
-            Response::Claude {
-                check: Box::new(ClaudeCheck {
-                    status: ClaudeStatus::LoggedOut,
-                    program: Some("/usr/bin/claude".into()),
-                    version: Some("2.1.296".to_owned()),
-                    oldest_supported: "2.1.290".to_owned(),
-                    outdated: false,
-                    account: None,
-                    sign_in: None,
-                    restarting: false,
+            Response::Setup {
+                check: Box::new(SetupCheck {
+                    claude: ClaudeCheck {
+                        status: ClaudeStatus::LoggedOut,
+                        program: Some("/usr/bin/claude".into()),
+                        version: Some("2.1.296".to_owned()),
+                        oldest_supported: "2.1.290".to_owned(),
+                        outdated: false,
+                        account: None,
+                        sign_in: None,
+                        fixes: concierge_client::Fixes::default(),
+                        restarting: false,
+                    },
+                    harnesses: Vec::new(),
                 }),
             },
         )
@@ -184,10 +188,10 @@ async fn a_claude_check_returns_the_status_the_daemon_answers_with() {
     };
     let client = async {
         let client = Client::connect(&daemon.socket, "test").await.unwrap();
-        client.check_claude().await
+        client.check_setup().await
     };
 
     let (_peer, check) = within(async { tokio::join!(server, client) }).await;
 
-    assert_eq!(check.unwrap().status, ClaudeStatus::LoggedOut);
+    assert_eq!(check.unwrap().claude.status, ClaudeStatus::LoggedOut);
 }

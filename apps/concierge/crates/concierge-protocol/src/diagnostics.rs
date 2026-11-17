@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use concierge_core::Harness;
 use serde::{Deserialize, Serialize};
 
-use crate::claude::ClaudeCheck;
+use crate::claude::{ClaudeCheck, SignInProgress};
+use crate::fix::Fixes;
 use crate::grant::GrantStatus;
 use crate::wire;
 
@@ -48,6 +49,16 @@ pub struct Diagnostics {
     pub storage: Vec<StorageUsage>,
 }
 
+/// What the Setup screen reads: every Harness the daemon checks, so one
+/// answer says whether any of them can run Tasks (ADR 0050, ADR 0197).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetupCheck {
+    /// The user's `claude`, with who it is signed in as.
+    pub claude: ClaudeCheck,
+    /// Codex and Pi, in that order, whether or not this Machine has them.
+    pub harnesses: Vec<HarnessCheck>,
+}
+
 /// What the daemon found out about the user's `codex` or `pi`, the way it
 /// checks `claude` for [`ClaudeCheck`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +76,18 @@ pub struct HarnessCheck {
     pub oldest_supported: String,
     /// Whether `version` is older than `oldest_supported`.
     pub outdated: bool,
+    /// The sign-in the daemon started, while it waits for the user or once
+    /// it failed, as for [`ClaudeCheck::sign_in`]. Only Codex has one to
+    /// start (ADR 0196).
+    pub sign_in: Option<SignInProgress>,
+    /// Installing it from here, and the Install the daemon started, as for
+    /// [`ClaudeCheck::fixes`].
+    #[serde(default)]
+    pub fixes: Fixes,
+    /// The daemon started without this Harness, has found it, and restarts
+    /// as soon as no Task is busy to run Tasks with it, as for
+    /// [`ClaudeCheck::restarting`].
+    pub restarting: bool,
 }
 
 /// Whether Codex or Pi can run Tasks on this Machine.
@@ -76,7 +99,7 @@ pub enum HarnessStatus {
     Ready,
     /// Installed, but not signed in.
     LoggedOut,
-    /// Not on this Machine. Both are optional.
+    /// Not on this Machine.
     Missing,
     /// It didn't say.
     Unknown {
@@ -177,6 +200,7 @@ mod tests {
                 outdated: true,
                 account: None,
                 sign_in: None,
+                fixes: crate::Fixes::default(),
                 restarting: false,
             },
             harnesses: vec![
@@ -187,6 +211,9 @@ mod tests {
                     version: Some("0.163.0".to_owned()),
                     oldest_supported: "0.163.0".to_owned(),
                     outdated: false,
+                    sign_in: None,
+                    fixes: crate::Fixes::default(),
+                    restarting: false,
                 },
                 HarnessCheck {
                     harness: Harness::Pi,
@@ -195,6 +222,9 @@ mod tests {
                     version: None,
                     oldest_supported: "1.3.0".to_owned(),
                     outdated: false,
+                    sign_in: None,
+                    fixes: crate::Fixes::default(),
+                    restarting: false,
                 },
             ],
             path: Some("/home/u/.local/bin:/usr/bin".to_owned()),
@@ -238,6 +268,9 @@ mod tests {
                 "version": "0.163.0",
                 "oldest_supported": "0.163.0",
                 "outdated": false,
+                "sign_in": null,
+                "fixes": {"install_ways": [], "install": null},
+                "restarting": false,
             })
         );
         assert_eq!(

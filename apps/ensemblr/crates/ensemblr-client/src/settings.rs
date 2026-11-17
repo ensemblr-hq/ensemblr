@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::paths::Places;
 use ensemblr_core::root::{RootInfo, RootVerdict};
-use ensemblr_core::setup::{CheckId, SetupReport};
+use ensemblr_core::setup::{CheckId, FixKind, Program, SetupReport, Way};
 use ensemblr_core::{ProjectId, RepoPath, WorkspaceId};
 pub use ensemblr_protocol::settings::*;
 use ensemblr_protocol::{Notice, ProjectInfo, Request, Response, Update};
@@ -135,6 +135,37 @@ impl Client {
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn recheck_setup(&self, only: Option<Vec<CheckId>>) -> Result<(), ClientError> {
         self.done(Request::Settings(SettingsRequest::RecheckSetup { only }))
+            .await
+    }
+
+    /// Starts an Install or a Sign-in of `program` on the daemon's Machine;
+    /// how it goes comes on a [`SetupSubscription`].
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses, as it
+    /// does for a second run of one program.
+    pub async fn start_fix(
+        &self,
+        program: Program,
+        kind: FixKind,
+        way: Way,
+    ) -> Result<(), ClientError> {
+        self.done(Request::Settings(SettingsRequest::StartFix {
+            program,
+            kind,
+            way,
+        }))
+        .await
+    }
+
+    /// Stops `program`'s run, or clears the failure one left.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn stop_fix(&self, program: Program) -> Result<(), ClientError> {
+        self.done(Request::Settings(SettingsRequest::StopFix { program }))
             .await
     }
 

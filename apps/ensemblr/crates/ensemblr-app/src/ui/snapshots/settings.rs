@@ -245,7 +245,7 @@ fn big_catalogue() -> Catalogue {
 
 /// The Main window on Settings at `pane`, its config `snapshot`, after
 /// `then` set anything else.
-fn on_settings(
+pub(super) fn on_settings(
     pane: Pane,
     snapshot: ConfigSnapshot,
     then: impl FnOnce(&Entity<ConfigModel>, &mut App),
