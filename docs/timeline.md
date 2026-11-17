@@ -70,9 +70,12 @@ for the work, then the answer.
 - **Once it ends:** everything up to its last tool call folds into one
   line (Concierge's): "Worked for 9s · 4 tool calls", with a failure count
   in the triangle's colour when any failed. One click opens the ledger in
-  place, and another folds it again. Three things stay in view:
+  place, and another folds it again. Four things stay in view:
   - The answer, what the agent said last, even when a tool call came after
     it.
+  - Any longer message the agent wrote on the way: more than one line, or
+    past 280 characters. An answer it made calls after, a report or a plan
+    keeps its place; only the short notes between calls fold (ADR 0201).
   - Sub-agent cards and answered Questions, which record work and
     decisions. They sit under the work line, before the answer.
   - What still needs the user, which never folds.
@@ -207,7 +210,8 @@ Drawing Concierge's history through it settled these points:
   their line is there either way, so the row keeps its height.
 - An approval card with no input has no Details.
 - Both apps fold a settled turn by one rule, `timeline::fold`, which
-  works on `Part`s: `Said`, `Call { failed }`, `Kept` (a sub-agent card,
+  works on `Part`s: `Said { long }` (built by `Part::said`, which decides
+  whether the words run long), `Call { failed }`, `Kept` (a sub-agent card,
   answered Questions, what waits for the user, a failure) and `Other`. It
   returns what folds, what stays in view and in which order, the answer,
   the call counts, and the last call when it failed with nothing said

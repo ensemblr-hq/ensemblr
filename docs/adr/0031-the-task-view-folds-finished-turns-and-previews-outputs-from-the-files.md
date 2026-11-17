@@ -33,3 +33,5 @@ The Linux Task view showed a turn as it happened: every tool call as a row, Clau
 ADR 0058 drops the count of failed calls from the work row: it shows a failure, in red, only when the turn ended in an error or Claude's last call failed with nothing said after.
 
 Update (ADR 0063): The fold, the working row's words and the previews live in `concierge-app` (was `concierge-linux`), which the macOS app also runs. Nothing has to be redone in Swift.
+
+Update (ADR 0201): Only Claude's short notes between the calls fold. A message that takes more than one line or runs past 280 characters stays in view where it came.

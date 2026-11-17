@@ -325,7 +325,7 @@ fn sub_agent_cards_and_answered_questions_stay_in_view() {
 #[test]
 fn the_fold_keeps_what_the_work_kept_then_the_answer_and_what_came_after() {
     let parts = [
-        Part::Said,
+        Part::said("Reading the March sheet."),
         Part::Kept,
         Part::Call { failed: false },
         Part::Other,
@@ -341,8 +341,41 @@ fn the_fold_keeps_what_the_work_kept_then_the_answer_and_what_came_after() {
 }
 
 #[test]
+fn a_long_message_stays_in_view_though_calls_and_more_words_came_after_it() {
+    let parts = [
+        Part::said("Checking what I can reach."),
+        Part::Call { failed: false },
+        Part::said("Here is what I can do without you:\n\n- Vercel\n- Neon"),
+        Part::Call { failed: false },
+        // A message the user sent while the turn ran.
+        Part::Kept,
+        Part::said("Logged the time."),
+    ];
+    let folded = fold(&parts);
+    assert_eq!(folded.work, [0, 1, 3]);
+    assert_eq!(folded.shown, [2, 4, 5]);
+    assert_eq!(folded.answer, Some(5));
+    assert_eq!(folded.calls, 2);
+}
+
+#[test]
+fn a_one_line_note_is_short_and_a_second_line_or_a_longer_one_is_long() {
+    let line = "a".repeat(280);
+    assert_eq!(Part::said(&line), Part::Said { long: false });
+    assert_eq!(
+        Part::said(&format!("  {line}\n")),
+        Part::Said { long: false }
+    );
+    assert_eq!(Part::said(&format!("{line}a")), Part::Said { long: true });
+    assert_eq!(
+        Part::said("Done.\nNext: run it."),
+        Part::Said { long: true }
+    );
+}
+
+#[test]
 fn a_turn_without_calls_folds_nothing_and_answers_with_its_last_words() {
-    let folded = fold(&[Part::Said, Part::Other, Part::Said]);
+    let folded = fold(&[Part::said("Summing."), Part::Other, Part::said("Done.")]);
     assert_eq!(folded.work, [] as [usize; 0]);
     assert_eq!(folded.shown, [0, 1, 2]);
     assert_eq!(folded.answer, Some(2));
