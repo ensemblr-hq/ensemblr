@@ -12,10 +12,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use concierge_protocol::frame::{read_message, write_message};
+use concierge_protocol::frame::{FrameError, read_message, write_message};
 use concierge_protocol::handshake::{HANDSHAKE_TIMEOUT, Hello, HelloReply};
 use concierge_protocol::{
-    ClientFrame, Outcome, PROTOCOL_VERSION, Request, RequestId, Response, ServerFrame, Update,
+    ClientFrame, Failure, FailureKind, Outcome, PROTOCOL_VERSION, Request, RequestId, Response,
+    ServerFrame, Update,
 };
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
@@ -318,10 +319,25 @@ async fn write(
     routes: Arc<Mutex<Routes>>,
 ) {
     while let Some(frame) = queued.recv().await {
-        if let Err(error) = write_message(&mut writer, &frame).await {
-            tracing::debug!(%error, "couldn't write to the daemon");
-            close(&routes);
-            return;
+        match write_message(&mut writer, &frame).await {
+            Ok(()) => {}
+            // Nothing of it went out, so only this request fails.
+            Err(error @ (FrameError::BadLength { .. } | FrameError::Unwritable(_))) => {
+                tracing::warn!(%error, id = %frame.id, "a request couldn't be framed; failing it");
+                let mut routes = lock(&routes);
+                routes.updates.remove(&frame.id);
+                if let Some(waiting) = routes.responses.remove(&frame.id) {
+                    let _gone = waiting.send(Outcome::Err(Failure::new(
+                        FailureKind::InvalidRequest,
+                        "the request is too large to send",
+                    )));
+                }
+            }
+            Err(error) => {
+                tracing::debug!(%error, "couldn't write to the daemon");
+                close(&routes);
+                return;
+            }
         }
     }
 }
@@ -455,6 +471,49 @@ mod tests {
         let error = Connection::open(&socket, "test").await.unwrap_err();
 
         assert!(matches!(error, ClientError::Handshake(_)), "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn a_request_too_big_to_frame_fails_alone() {
+        use concierge_protocol::frame::MAX_FRAME;
+        use concierge_protocol::{ClientFrame, FailureKind, Outcome, Response, ServerFrame};
+
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("daemon.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        tokio::spawn(async move {
+            let mut stream = listener.accept().await.unwrap().0;
+            let _hello: Option<Hello> = read_message(&mut stream).await.unwrap();
+            let welcome = HelloReply::Welcome {
+                protocol: concierge_protocol::PROTOCOL_VERSION,
+                daemon: "test".to_owned(),
+            };
+            write_message(&mut stream, &welcome).await.unwrap();
+            while let Some(frame) = read_message::<ClientFrame, _>(&mut stream).await.unwrap() {
+                let reply = ServerFrame::Response {
+                    id: frame.id,
+                    outcome: Outcome::Ok(Response::Done),
+                };
+                write_message(&mut stream, &reply).await.unwrap();
+            }
+        });
+        let connection = Connection::open(&socket, "test").await.unwrap();
+
+        let huge = Request::SendAccountCode {
+            server: "x".repeat(MAX_FRAME as usize + 1),
+            email: String::new(),
+        };
+        let refused = connection.request(huge).await.unwrap_err();
+        let later = connection
+            .request(Request::ListTasks { archived: false })
+            .await;
+
+        assert!(
+            matches!(&refused, ClientError::Daemon(failure) if failure.kind == FailureKind::InvalidRequest),
+            "{refused:?}"
+        );
+        assert!(matches!(later, Ok(Response::Done)), "{later:?}");
+        assert!(!connection.is_closed());
     }
 
     #[tokio::test]
