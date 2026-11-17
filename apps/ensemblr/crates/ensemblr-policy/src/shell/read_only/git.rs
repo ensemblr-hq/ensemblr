@@ -107,7 +107,8 @@ fn subcommand(sub: &str, rest: &[Word]) -> Result<(), Denial> {
             None | Some("show" | "get-url") => Ok(()),
             Some(other) => deny(format!("`git remote {other}` changes remotes.")),
         },
-        "stash" => match first_operand(rest) {
+        // git reads the word right after `stash` as the subcommand; any flag there is `push`'s.
+        "stash" => match rest.first().map(|word| word.text.as_str()) {
             Some("list" | "show") => Ok(()),
             None => deny("A bare `git stash` stashes the changes away.".to_owned()),
             Some(other) => deny(format!(

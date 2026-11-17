@@ -16,16 +16,38 @@ const GH_READS: &[(&str, &[&str])] = &[
     ("auth", &["status"]),
 ];
 
+/// The first operand of `args` and the words after it. Only the repo flag
+/// may come before it: gh reads any other flag there as taking the next word.
+fn first_operand(args: &[Word]) -> Result<Option<(&Word, &[Word])>, Denial> {
+    let mut rest = args;
+    while let Some((word, after)) = rest.split_first() {
+        let text = word.text.as_str();
+        if matches!(text, "-R" | "--repo") {
+            rest = after.get(1..).unwrap_or_default();
+        } else if text.starts_with("--repo=") {
+            rest = after;
+        } else if text.starts_with('-') {
+            // A bare `gh --version` has no operand after its flag.
+            return if after.iter().any(|word| !word.text.starts_with('-')) {
+                Err(Denial::new(format!(
+                    "`gh {text}` before the subcommand: only `-R` and `--repo` may come there."
+                )))
+            } else {
+                Ok(None)
+            };
+        } else {
+            return Ok(Some((word, after)));
+        }
+    }
+    Ok(None)
+}
+
 /// `gh pr view|list|diff|checks|status`, `gh issue view|list|status`, `gh
 /// run view|list`, `gh repo view`, `gh release view|list`, `gh auth
 /// status` (without its token) and `gh api` with GET.
 pub(super) fn gh(args: &[Word]) -> Result<(), Denial> {
     opaque("gh", args)?;
-    let at = args.iter().position(|word| !word.text.starts_with('-'));
-    let Some((group, rest)) = at
-        .and_then(|at| args.get(at..))
-        .and_then(<[Word]>::split_first)
-    else {
+    let Some((group, rest)) = first_operand(args)? else {
         return Ok(());
     };
     let group = group.text.as_str();
@@ -35,10 +57,7 @@ pub(super) fn gh(args: &[Word]) -> Result<(), Denial> {
     if group == "version" {
         return Ok(());
     }
-    let sub = rest
-        .iter()
-        .find(|word| !word.text.starts_with('-'))
-        .map_or("", |word| word.text.as_str());
+    let sub = first_operand(rest)?.map_or("", |(sub, _)| sub.text.as_str());
     let reads = GH_READS
         .iter()
         .any(|(name, subs)| *name == group && subs.contains(&sub));

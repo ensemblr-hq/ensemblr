@@ -1,5 +1,6 @@
 # AFK's history deny list (the plan's §1.2): verdict, command, why. A guard against the model's habits, not a boundary.
 deny	gh pr merge 12 --squash	merges a pull request
+deny	gh pr --body view merge 123 --squash	a flag value before the subcommand hides merge
 deny	gh pr merge --auto	turns on auto-merge
 deny	gh pr -R o/r merge 1	a repo flag before the subcommand
 deny	gh pr review 1 --approve	answers a pull request
