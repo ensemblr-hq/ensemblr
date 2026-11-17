@@ -355,7 +355,7 @@ fn failure_view(id: &str, headline: &'static str, failure: &Failure, cx: &App) -
                             div()
                                 .text_small()
                                 .text_color(cx.theme().muted_foreground)
-                                .child("Or run this in a terminal:"),
+                                .child("Or run it in a terminal:"),
                         )
                         .child(command_chip(
                             format!("{id}-command"),

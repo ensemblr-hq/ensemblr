@@ -202,8 +202,12 @@ impl HarnessesPane {
                             .child(harness_name(self.tab)),
                     )
                     .children(program.map(mono))
+                    // Prose, not a value to copy: the UI font (commands.rs).
                     .children(account.map(|account| {
-                        mono(format!("{} {account}", fixes::SIGNED_IN_AS))
+                        div()
+                            .text_small()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!("{} {account}", fixes::SIGNED_IN_AS))
                     })),
             )
             .children(version.map(mono))
