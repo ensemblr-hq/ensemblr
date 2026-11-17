@@ -21,6 +21,10 @@ ignore = [
   { id = "RUSTSEC-2026-0370", reason = "zvariant, through zbus 5" },
   { id = "RUSTSEC-2026-0371", reason = "zbus_names, through zbus 5" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive, through zbus 5" },
+  # Unmaintained, not vulnerable, with no successor release (chronotope/chrono#1768).
+  # Our crates use it for dates, and gix and other dependencies pull it in too,
+  # so moving ours to another crate wouldn't drop it. Drop this once they move.
+  { id = "RUSTSEC-2026-0543", reason = "chrono, ours and through gix and others" },
 ]
 
 [licenses]
