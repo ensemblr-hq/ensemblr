@@ -22,6 +22,7 @@ use tokio::time;
 use crate::backend::Exit;
 use crate::error::SessionError;
 use crate::ledger::{GroupLedger, Registration};
+use crate::leftovers::{self, empties_within};
 
 /// How much of the end of stderr a process keeps for error reports.
 const STDERR_TAIL: usize = 16 * 1024;
@@ -59,6 +60,9 @@ pub struct HarnessProcess {
     /// The group the process leads, until it is told to end after the
     /// process is reaped.
     group: Option<Pid>,
+    /// Ends what the reaped process left running in its group, if anything
+    /// was: a stop waits for it.
+    leftovers: Option<JoinHandle<()>>,
 }
 
 impl Debug for HarnessProcess {
@@ -107,6 +111,7 @@ impl HarnessProcess {
             stderr: tail,
             registration,
             group,
+            leftovers: None,
         };
         Some((process, stdout, weak))
     }
@@ -183,20 +188,26 @@ impl HarnessProcess {
                 .is_some_and(|group| kill_process_group(group, signal).is_ok())
     }
 
-    /// The child is reaped: its ledger entry goes, and whatever it left
-    /// running in its group (a dev server, a watcher, an MCP server) is
-    /// told to end. POSIX doesn't reuse a pid while a process group with
-    /// that id exists, so the id still names the Harness's own group while
-    /// anything is left in it; an empty group answers `ESRCH`.
+    /// The child is reaped: whatever it left running in its group (a dev
+    /// server, a watcher, an MCP server) is told to end, and killed if it
+    /// hasn't within a grace; its ledger entry goes once the group is
+    /// empty. POSIX doesn't reuse a pid while a process group with that id
+    /// exists, so the id still names the Harness's own group while anything
+    /// is left in it; an empty group answers `ESRCH`.
     fn reaped(&mut self) {
-        self.registration = None;
+        let registration = self.registration.take();
         let Some(group) = self.group.take() else {
             return;
         };
-        if let Err(error) = kill_process_group(group, Signal::TERM)
-            && error != rustix::io::Errno::SRCH
-        {
-            tracing::debug!(%error, program = self.name, "couldn't end what the process left running");
+        signal_leftovers(group, Signal::TERM, self.name);
+        // An empty group costs a stop nothing.
+        if !leftovers::exists(group) {
+            return;
+        }
+        let ending = end_leftovers(group, registration, self.name);
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => self.leftovers = Some(runtime.spawn(ending)),
+            Err(_) => signal_leftovers(group, Signal::KILL, self.name),
         }
     }
 
@@ -210,6 +221,11 @@ impl HarnessProcess {
             self.child.wait().await
         };
         self.reaped();
+        if let Some(ending) = self.leftovers.take()
+            && let Err(error) = ending.await
+        {
+            tracing::debug!(%error, program = self.name, "ending what the process left running failed");
+        }
         status.map_err(SessionError::Wait)
     }
 
@@ -239,6 +255,31 @@ impl Drop for HarnessProcess {
         self.stdin_writer.abort();
         self.stderr_reader.abort();
     }
+}
+
+/// Sends `signal` to `group`, what a reaped process left running. One
+/// already empty is no error.
+fn signal_leftovers(group: Pid, signal: Signal, name: &'static str) {
+    if let Err(error) = kill_process_group(group, signal)
+        && error != rustix::io::Errno::SRCH
+    {
+        tracing::debug!(%error, program = name, ?signal, "couldn't end what the process left running");
+    }
+}
+
+/// Waits a grace for `group`, which was told to end, to empty, kills what
+/// is still in it then, and only once it is empty, or the kill's grace is
+/// over too, lets `registration` take it off the ledger.
+async fn end_leftovers(group: Pid, registration: Option<Registration>, name: &'static str) {
+    if !empties_within(group, TERMINATE_GRACE).await {
+        tracing::debug!(
+            program = name,
+            "what the process left running ignored SIGTERM; killing it"
+        );
+        signal_leftovers(group, Signal::KILL, name);
+        empties_within(group, TERMINATE_GRACE).await;
+    }
+    drop(registration);
 }
 
 /// Tells `ledger` of the group `group` leads, off the async threads: a
@@ -476,5 +517,38 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert!(ended, "the background sleep still runs");
+    }
+
+    #[tokio::test]
+    async fn a_stop_kills_what_the_process_left_running_that_ignores_sigterm() {
+        // An ignored signal stays ignored across `exec`, so `sleep` ignores
+        // it too.
+        let child = Command::new("/bin/sh")
+            .arg("-c")
+            .arg("(trap '' TERM; exec sleep 60) >/dev/null 2>&1 & echo $!")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let (mut process, stdout, _) = HarnessProcess::attach(child, "sh", None).await.unwrap();
+        let mut first = String::new();
+        BufReader::new(stdout).read_line(&mut first).await.unwrap();
+        let left = Pid::from_raw(first.trim().parse().unwrap()).unwrap();
+
+        process.stop().await.unwrap();
+
+        // Killed by the end of the stop; init reaps it a moment later.
+        let mut ended = false;
+        for _ in 0..20 {
+            if test_kill_process(left).is_err() {
+                ended = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(ended, "the sleep that ignores SIGTERM still runs");
     }
 }

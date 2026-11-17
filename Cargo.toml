@@ -48,6 +48,7 @@ ensemblr-runtime = { path = "crates/ensemblr-runtime" }
 ensemblr-sandbox = { path = "crates/ensemblr-sandbox" }
 ensemblr-secrets = { path = "crates/ensemblr-secrets" }
 ensemblr-server = { path = "crates/ensemblr-server" }
+ensemblr-socket = { path = "crates/ensemblr-socket" }
 ensemblr-sync = { path = "crates/ensemblr-sync" }
 ensemblr-terminal = { path = "apps/ensemblr/crates/ensemblr-terminal" }
 ensemblr-ui = { path = "crates/ensemblr-ui" }

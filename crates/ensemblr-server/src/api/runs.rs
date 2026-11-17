@@ -10,6 +10,7 @@ use uuid::Builder;
 use super::extract::{Authenticated, JsonBody};
 use super::{ApiError, AppState};
 use crate::secret::random_id_bytes;
+use crate::store::{MAX_WAITING_RUN_REQUESTS, RunAsked};
 
 /// `POST /v1/runs`: keeps a request for the Run machine it names.
 pub(super) async fn request_run(
@@ -23,15 +24,28 @@ pub(super) async fn request_run(
     let bytes = random_id_bytes().map_err(|error| ApiError::internal(&error))?;
     let id = RunRequestId::from_uuid(Builder::from_random_bytes(bytes).into_uuid());
     let now = state.now();
-    let info = state
+    let info = match state
         .store(move |store| store.add_run_request(id, account, automation, (home, asker), now))
         .await?
-        .ok_or_else(|| {
-            ApiError::new(
+    {
+        RunAsked::Kept(info) => info,
+        RunAsked::NotSignedIn => {
+            return Err(ApiError::new(
                 ErrorKind::NotFound,
                 "no Machine with that id is signed in to this Account",
-            )
-        })?;
+            ));
+        }
+        RunAsked::Full => {
+            tracing::info!(%account, "an Account's waiting Run requests reached their limit");
+            return Err(ApiError::new(
+                ErrorKind::AccountFull,
+                format!(
+                    "this Account has {MAX_WAITING_RUN_REQUESTS} Run requests waiting: \
+                     start the Run machines they wait for, or sign out the ones that won't come back"
+                ),
+            ));
+        }
+    };
     tracing::debug!(%id, %automation, %home, by = %asker, "a Run was requested");
     state
         .0

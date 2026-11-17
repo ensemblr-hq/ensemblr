@@ -152,6 +152,9 @@ fn a_delete_of_nothing_but_the_scratch_is_a_shell_command() {
         "rm -f *.log",
         "cd .work && rm -rf *",
         "rm -rf ./.work/../build",
+        "mkdir -p .work/out && rm -rf .work/out/old",
+        "npm run build && rm -rf .work/tmp",
+        "touch .work/a && cd .work && rm -rf *",
     ] {
         assert_eq!(task.sort(command), ActionKind::ShellCommand, "{command}");
     }
@@ -176,6 +179,12 @@ fn a_delete_that_reaches_outside_the_scratch_is_a_permanent_delete() {
         "cd missing; rm -rf *".to_owned(),
         "git -C /elsewhere clean -fdx".to_owned(),
         "rsync -a --delete src/ host:dst/".to_owned(),
+        // A link made earlier in the line isn't there yet when it is sorted.
+        "ln -s ~/Documents .work/d && rm -rf .work/d/*".to_owned(),
+        "rm -rf .work/d && ln -s ~/Documents .work/d && rm -rf .work/d/*".to_owned(),
+        "ln -s ~/Documents .work/d && cd .work/d && rm -rf *".to_owned(),
+        "parallel 'rm -rf {}' ::: ~/Documents".to_owned(),
+        "cp -R ~/somewhere/link .work/d && rm -rf .work/d/*".to_owned(),
     ] {
         assert_eq!(
             task.sort(&command),
@@ -194,6 +203,18 @@ fn a_symlink_out_of_the_scratch_is_followed() {
 
     assert_eq!(task.sort("rm -rf link/"), ActionKind::PermanentDelete);
     assert_eq!(task.sort("rm -rf link/../x"), ActionKind::PermanentDelete);
+    // `cd -P` (or `set -P`) resolves the link before `..`.
+    for command in [
+        "cd -P link/.. && rm -rf *",
+        "set -P; cd link/.. && rm -rf *",
+        "set -o physical; cd link/.. && rm -rf *",
+    ] {
+        assert_eq!(task.sort(command), ActionKind::PermanentDelete, "{command}");
+    }
+    assert_eq!(
+        task.sort("cd link/.. && rm -rf *"),
+        ActionKind::ShellCommand
+    );
     // Without the slash, `rm` deletes the symlink, not what it leads to.
     assert_eq!(task.sort("rm link"), ActionKind::ShellCommand);
 }

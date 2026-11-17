@@ -23,7 +23,7 @@
 
 use std::fmt::Write as _;
 use std::fs::{self, File};
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -31,6 +31,8 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{Failure, SavedSummary};
 
+use crate::context_files::dir_inside;
+use crate::files::write_atomic;
 use crate::shared::Shared;
 
 /// The most of a file [`read`] looks at: its header is all it needs.
@@ -98,23 +100,10 @@ fn one_line(text: &str) -> String {
 pub(crate) fn save(worktree: &Path, capture: &Capture<'_>) -> io::Result<PathBuf> {
     let relative = relative_path(capture.session);
     let path = worktree.join(&relative);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let temporary = path.with_extension("md.tmp");
-    let written = write_then_rename(&temporary, &path, render(capture).as_bytes());
-    if written.is_err() {
-        let _gone = fs::remove_file(&temporary);
-    }
-    written.map(|()| relative)
-}
-
-/// Writes `bytes` to `temporary`, then renames it to `path`.
-fn write_then_rename(temporary: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = File::create(temporary)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    fs::rename(temporary, path)
+    // `.context/` is the agent's to write: never enter it through a link.
+    dir_inside(worktree, &directory(), 0o755)?;
+    write_atomic(&path, render(capture).as_bytes())?;
+    Ok(relative)
 }
 
 /// What a summary file's header says.
@@ -274,6 +263,25 @@ mod tests {
                 path,
             }]
         );
+    }
+
+    #[test]
+    fn a_summaries_folder_that_is_a_link_leaves_the_folder_it_points_at_unchanged() {
+        let temp = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::create_dir_all(temp.path().join(".context")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), temp.path().join(directory())).unwrap();
+        let capture = Capture {
+            session: session(1),
+            tab: None,
+            title: "First",
+            text: "one",
+            at: at("2026-11-11T17:00:00Z"),
+        };
+
+        assert!(save(temp.path(), &capture).is_err());
+
+        assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
     }
 
     #[test]

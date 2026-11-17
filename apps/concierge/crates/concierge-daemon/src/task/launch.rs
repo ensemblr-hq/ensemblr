@@ -617,19 +617,39 @@ fn reachable(
         read_only,
         mandatory_read_only: Vec::new(),
         // Ensemblr's control file holds the token that mints Task tokens.
-        private: [
-            shared.layout.data().to_owned(),
-            shared.sandboxing.socket_directory.clone(),
-        ]
-        .into_iter()
-        .chain(shared.ensemblr.private_directory())
-        .collect(),
+        private: private_directories(
+            shared.layout.data(),
+            &shared.sandboxing,
+            shared.ensemblr.private_directory(),
+        ),
         programs: sandbox::programs(shared),
         working_directory: settings.working_directory.clone(),
         session: Some(task.session().to_string()),
         scratch,
         earlier: Vec::new(),
     }
+}
+
+/// The directories no sandbox shows: the data and socket directories,
+/// Ensemblr's, and the one holding the sandbox settings, which a custom
+/// `XDG_CONFIG_HOME` puts outside the `~/.config/concierge` the sandbox
+/// already guards, so a Task couldn't rewrite what the next one is built from.
+fn private_directories(
+    data: &Path,
+    sandboxing: &sandbox::Sandboxing,
+    ensemblr: Option<PathBuf>,
+) -> Vec<PathBuf> {
+    [data.to_owned(), sandboxing.socket_directory.clone()]
+        .into_iter()
+        .chain(ensemblr)
+        .chain(
+            sandboxing
+                .settings
+                .as_deref()
+                .and_then(Path::parent)
+                .map(Path::to_owned),
+        )
+        .collect()
 }
 
 /// The directories of every Project but `task`'s own. A Task that moved

@@ -17,6 +17,17 @@ use super::{Store, StoreError, parse_email, parse_id};
 /// order [`wire_event`] reads them.
 const ENVELOPE: &str = "machine, sequence, hlc, task, scope, key, starts_task, invites, removes, sealed, tombstoned, payload";
 
+/// What an event's row costs the Account's limit beyond its key, payload,
+/// sealed keys and blobs: its ids, numbers and index entries (ADR 0202).
+pub(super) const EVENT_ROW_BYTES: u64 = 512;
+
+/// What each blob an event names costs: its row of `event_blobs` and
+/// their index entries (ADR 0202).
+pub(super) const EVENT_BLOB_BYTES: u64 = 128;
+
+/// The blobs the event at `?1` names.
+const BLOBS_OF: &str = "SELECT hash FROM event_blobs WHERE position = ?1 ORDER BY hash";
+
 /// How many bytes of payload `event` holds once decoded, which is what the
 /// server's limits count. A payload that isn't base64 counts as its text.
 pub(crate) fn payload_bytes(event: &WireEvent) -> usize {
@@ -333,8 +344,7 @@ pub(super) fn blobs_of(
     connection: &rusqlite::Connection,
     position: i64,
 ) -> Result<Vec<BlobHash>, StoreError> {
-    let mut statement = connection
-        .prepare_cached("SELECT hash FROM event_blobs WHERE position = ?1 ORDER BY hash")?;
+    let mut statement = connection.prepare_cached(BLOBS_OF)?;
     let hashes = statement
         .query_map([position], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
@@ -406,10 +416,10 @@ fn is_removed_event(
     )?)
 }
 
-/// Stores `event`, the next of the Machine's, and answers how many bytes
-/// its payload takes. What was removed from the server for good gets a
-/// tombstone in the payload's place, so nothing of it comes back and the
-/// Machine's numbers stay unbroken.
+/// Stores `event`, the next of the Machine's, and answers what its row is
+/// charged against the Account's limit (ADR 0202). What was removed from
+/// the server for good gets a tombstone in the payload's place, so nothing
+/// of it comes back and the Machine's numbers stay unbroken.
 fn insert_event(
     transaction: &Transaction<'_>,
     (account, machine, app): (&str, &str, App),
@@ -458,12 +468,15 @@ fn insert_event(
             now
         ],
     )?;
+    let row = EVENT_ROW_BYTES.saturating_add(byte_count(&event.key));
     if tombstoned {
         // The bytes of a file the tombstone replaces must not outlive it.
         touched.candidates.extend(blob_hashes(&event.blobs));
-        return Ok(0);
+        return Ok(row);
     }
-    for hash in blob_hashes(&event.blobs) {
+    let blobs = blob_hashes(&event.blobs);
+    let named = EVENT_BLOB_BYTES.saturating_mul(u64::try_from(blobs.len()).unwrap_or(u64::MAX));
+    for hash in blobs {
         transaction.execute(
             "INSERT INTO event_blobs (account, position, hash) VALUES (?1, ?2, ?3)",
             params![account, position, hash],
@@ -482,7 +495,14 @@ fn insert_event(
             touched.tasks.insert(task);
         }
     }
-    Ok(u64::try_from(event.payload.len()).unwrap_or(u64::MAX))
+    Ok(row
+        .saturating_add(byte_count(&event.payload))
+        .saturating_add(sealed.as_deref().map_or(0, byte_count))
+        .saturating_add(named))
+}
+
+fn byte_count(text: &str) -> u64 {
+    u64::try_from(text.len()).unwrap_or(u64::MAX)
 }
 
 fn append(
@@ -738,9 +758,6 @@ struct SharedPull {
     more: bool,
 }
 
-/// A shared event with the position the server took it in.
-type SharedRow = (i64, SharedEvent);
-
 /// The events of other Accounts in the Tasks of `app` that `account`
 /// shares, past `machine`'s cursor in each, in the order the server took
 /// them.
@@ -760,28 +777,27 @@ fn read_shared(
             more: false,
         });
     }
-    // Fetch each Task's prefix in server-position order. The union is sorted
-    // before fitting, so no Task can silently leap over an unsent event.
-    let mut rows = Vec::new();
-    let mut first_unfetched: Option<i64> = None;
+    // The first `max_events + 1` positions of all the Tasks lie among each
+    // Task's first `max_events + 1`. Only positions are read for each; the
+    // events are read whole in server-position order until the answer is
+    // full, so no Task can leap over an unsent event.
+    let mut positions = Vec::new();
     for (task, removed) in visible {
-        let prefix = read_task_prefix(
+        positions.extend(task_positions(
             connection,
             (&task, removed),
             (account, machine),
-            (max_events, max_bytes),
-        )?;
-        rows.extend(prefix.rows);
-        if let Some(position) = prefix.unfetched {
-            first_unfetched = Some(first_unfetched.map_or(position, |first| first.min(position)));
-        }
+            max_events,
+        )?);
     }
-    rows.sort_by_key(|(position, _)| *position);
-    if let Some(first) = first_unfetched {
-        rows.retain(|(position, _)| *position < first);
-    }
-    let (events, last) = take_page(&rows, max_events, max_bytes, allow_oversize);
-    let more = first_unfetched.is_some() || events.len() < rows.len();
+    positions.sort_unstable();
+    positions.truncate(max_events.saturating_add(1));
+    let (events, last, more) = take_page(
+        connection,
+        &positions,
+        (max_events, max_bytes),
+        allow_oversize,
+    )?;
     let through = if more {
         last
     } else {
@@ -814,22 +830,14 @@ fn visible_tasks(
         .collect::<Result<Vec<_>, _>>()?)
 }
 
-/// The first of one Task's shared events past the asker's cursor.
-struct TaskPrefix {
-    rows: Vec<SharedRow>,
-    /// The first event left out, if the prefix was cut short.
-    unfetched: Option<i64>,
-}
-
-/// Each event of a shared Task that reaches the other Accounts in it:
-/// one from the Account that started it, or from a Collaborator up to
-/// their removal. Only the Account that started the Task starts it,
-/// invites and removes: a Collaborator's event that starts the Task or
-/// names an Account to invite or remove would start it over on the others'
-/// Machines. The envelope says which those are.
-const SHARED_EVENTS: &str = "
-    SELECT e.position, e.account, a.email, e.machine, e.sequence, e.hlc, e.task, e.scope, e.key,
-           e.starts_task, e.invites, e.removes, e.sealed, e.tombstoned, e.payload
+/// The position of each event of a shared Task that reaches the other
+/// Accounts in it: one from the Account that started it, or from a
+/// Collaborator up to their removal. Only the Account that started the
+/// Task starts it, invites and removes: a Collaborator's event that starts
+/// the Task or names an Account to invite or remove would start it over on
+/// the others' Machines. The envelope says which those are.
+const SHARED_POSITIONS: &str = "
+    SELECT e.position
     FROM events e JOIN accounts a ON a.id = e.account
     WHERE e.task = ?1 AND e.account <> ?2 AND e.position > ?3
       AND (?4 IS NULL OR e.position <= ?4)
@@ -839,14 +847,15 @@ const SHARED_EVENTS: &str = "
                AND e.starts_task = 0 AND e.invites IS NULL AND e.removes IS NULL))
     ORDER BY e.position LIMIT ?5";
 
-/// `task`'s events for `asker.1`, a Machine of `asker.0`, past its cursor
-/// and up to `removed`: at most `limit.0` events and about `limit.1` bytes.
-fn read_task_prefix(
+/// The positions of `task`'s events for `asker.1`, a Machine of
+/// `asker.0`, past its cursor and up to `removed`: the first
+/// `max_events + 1` of them.
+fn task_positions(
     connection: &rusqlite::Connection,
     (task, removed): (&str, Option<i64>),
     (account, machine): (&str, &str),
-    (max_events, max_bytes): (usize, usize),
-) -> Result<TaskPrefix, StoreError> {
+    max_events: usize,
+) -> Result<Vec<i64>, StoreError> {
     let cursor: i64 = connection
         .query_row(
             "SELECT position FROM share_cursors WHERE machine = ?1 AND task = ?2",
@@ -855,66 +864,67 @@ fn read_task_prefix(
         )
         .optional()?
         .unwrap_or(0);
-    let mut statement = connection.prepare_cached(SHARED_EVENTS)?;
+    let mut statement = connection.prepare_cached(SHARED_POSITIONS)?;
     let limit = i64::try_from(max_events.saturating_add(1)).unwrap_or(i64::MAX);
-    let mut found = statement.query(params![task, account, cursor, removed, limit])?;
-    let (mut rows, mut bytes) = (Vec::new(), 0);
-    while let Some(row) = found.next()? {
-        if rows.len() >= max_events || (bytes >= max_bytes && bytes > 0) {
-            return Ok(TaskPrefix {
-                rows,
-                unfetched: Some(row.get(0)?),
-            });
-        }
-        let shared = shared_row(connection, row)?;
-        bytes += payload_bytes(&shared.1.event);
-        rows.push(shared);
-    }
-    Ok(TaskPrefix {
-        rows,
-        unfetched: None,
+    let positions = statement
+        .query_map(params![task, account, cursor, removed, limit], |row| {
+            row.get(0)
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(positions)
+}
+
+/// The shared event at `position`, with the Account that sent it.
+fn shared_event_at(
+    connection: &rusqlite::Connection,
+    position: i64,
+) -> Result<SharedEvent, StoreError> {
+    let mut statement = connection.prepare_cached(&format!(
+        "SELECT e.account, a.email, {ENVELOPE} FROM events e JOIN accounts a ON a.id = e.account
+         WHERE e.position = ?1"
+    ))?;
+    let mut rows = statement.query([position])?;
+    let row = rows
+        .next()?
+        .ok_or_else(|| StoreError::Corrupt(format!("no event at position {position}")))?;
+    let sender: String = row.get(0)?;
+    let email: String = row.get(1)?;
+    let mut event = wire_event(row, 2)?;
+    event.blobs = blobs_of(connection, position)?;
+    Ok(SharedEvent {
+        account: parse_id(&sender)?,
+        email: parse_email(&email)?,
+        event,
     })
 }
 
-fn shared_row(
-    connection: &rusqlite::Connection,
-    row: &rusqlite::Row<'_>,
-) -> Result<SharedRow, StoreError> {
-    let sender: String = row.get(1)?;
-    let email: String = row.get(2)?;
-    let position: i64 = row.get(0)?;
-    let mut event = wire_event(row, 3)?;
-    event.blobs = blobs_of(connection, position)?;
-    Ok((
-        position,
-        SharedEvent {
-            account: parse_id(&sender)?,
-            email: parse_email(&email)?,
-            event,
-        },
-    ))
-}
-
-/// The first of `rows` an answer takes: at most `max_events` and about
-/// `max_bytes` of payload, and one larger than that alone if
-/// `allow_oversize`. With the position of the last one taken.
+/// The events at the first of `positions`, which are in order, that an
+/// answer takes: at most `limit.0` and about `limit.1` bytes of payload,
+/// and one larger than that alone if `allow_oversize`. Each is read only
+/// once it is the next to take. With the position of the last one taken,
+/// and whether any of `positions` was left out.
 fn take_page(
-    rows: &[SharedRow],
-    max_events: usize,
-    max_bytes: usize,
+    connection: &rusqlite::Connection,
+    positions: &[i64],
+    (max_events, max_bytes): (usize, usize),
     allow_oversize: bool,
-) -> (Vec<SharedEvent>, Option<u64>) {
+) -> Result<(Vec<SharedEvent>, Option<u64>, bool), StoreError> {
     let (mut events, mut bytes, mut last) = (Vec::new(), 0, None);
-    for (position, event) in rows {
+    for &position in positions {
+        if events.len() >= max_events {
+            return Ok((events, last, true));
+        }
+        let event = shared_event_at(connection, position)?;
         let size = payload_bytes(&event.event);
-        if events.len() >= max_events
-            || (bytes + size > max_bytes && !(allow_oversize && bytes == 0))
-        {
-            break;
+        if bytes + size > max_bytes && !(allow_oversize && bytes == 0) {
+            return Ok((events, last, true));
         }
         bytes += size;
-        events.push(event.clone());
-        last = Some(u64::try_from(*position).unwrap_or(0));
+        events.push(event);
+        last = Some(u64::try_from(position).unwrap_or(0));
     }
-    (events, last)
+    Ok((events, last, false))
 }
+
+#[cfg(test)]
+mod tests;

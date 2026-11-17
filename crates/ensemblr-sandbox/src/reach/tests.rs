@@ -531,6 +531,37 @@ fn a_folder_that_is_the_home_directory_keeps_startup_files_read_only() {
 }
 
 #[test]
+fn a_write_exception_that_holds_startup_entries_keeps_them_read_only() {
+    let home = Fixture::new(&[".config/autostart/x.desktop", ".config/fish/config.fish"]);
+    let server = |write: &str| ServerException {
+        name: "notes".to_owned(),
+        read: Vec::new(),
+        write: vec![home.home.join(write)],
+        hosts: Vec::new(),
+        ports: Vec::new(),
+    };
+    let config = Config {
+        allow: Vec::new(),
+        servers: vec![server(".config"), server(".config/fish")],
+    };
+    let places = home.places(None, vec![home.folder.clone()]);
+    let reach = Reach::new(AccessLevel::FolderAccess, &places, &config).unwrap();
+
+    assert_eq!(home.shown(&reach, ".config"), Show::Write);
+    assert_eq!(home.shown(&reach, ".config/autostart"), Show::Read);
+    assert_eq!(home.shown(&reach, ".config/systemd"), Show::Omit);
+    assert_eq!(
+        home.shown(&reach, ".config/systemd/user/x.service"),
+        Show::Omit
+    );
+    assert_eq!(
+        home.shown(&reach, ".config/fish"),
+        Show::Write,
+        "granted itself"
+    );
+}
+
+#[test]
 fn a_git_file_is_protected_and_a_git_directory_stays_writable() {
     let home = Fixture::new(&["folder/.git", "project/.git/HEAD"]);
     let reach = home.reach(AccessLevel::FolderAccess, None);

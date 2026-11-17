@@ -196,7 +196,7 @@ impl Reader {
     /// What deleting `word` touches, read from `base`. `itself` says
     /// whether the path itself goes, or only what is below it.
     pub(super) fn target(&self, word: &Word, base: Option<&Path>, itself: bool) -> Option<Target> {
-        if word.dynamic || word.braces {
+        if word.dynamic || word.braces || self.touched {
             return None;
         }
         let Some(&glob) = word.globs.first() else {

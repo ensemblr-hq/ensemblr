@@ -37,6 +37,7 @@ use ensemblr_core::attachment::{
     self, Attachment, AttachmentKind, COPY_MAX, HEAD_BYTES, STORE_DIR, STORE_MAX,
 };
 use ensemblr_protocol::{AttachmentProblem, AttachmentSource, Failure};
+use rustix::fs::{Mode, OFlags};
 use sha2::{Digest as _, Sha256};
 
 use crate::context_files;
@@ -123,13 +124,25 @@ fn external(worktree: &Path, path: &Path, owned: bool) -> Result<Attachment, Fai
     if !path.is_absolute() {
         return Err(invalid("path"));
     }
-    let metadata = fs::metadata(path).map_err(|_| unreadable(path))?;
+    // Non-blocking, so a FIFO with no writer doesn't hang the open; what it
+    // opened is judged by the descriptor, which can't be swapped.
+    let mut file = rustix::fs::open(
+        path,
+        OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map(File::from)
+    .map_err(|_| unreadable(path))?;
+    let metadata = file.metadata().map_err(|_| unreadable(path))?;
     if metadata.is_dir() {
         return Err(Failure::Attachment {
             problem: AttachmentProblem::FolderOutsideWorkspace {
                 path: path.to_owned(),
             },
         });
+    }
+    if !metadata.is_file() {
+        return Err(unreadable(path));
     }
     let bytes = metadata.len();
     if !owned && bytes > COPY_MAX {
@@ -138,7 +151,6 @@ fn external(worktree: &Path, path: &Path, owned: bool) -> Result<Attachment, Fai
     if bytes > STORE_MAX {
         return Err(too_large(bytes));
     }
-    let mut file = File::open(path).map_err(|_| unreadable(path))?;
     let head = head(&mut file).map_err(|_| unreadable(path))?;
     let declared = path.file_name().map(|name| name.to_string_lossy());
     let name = attachment::file_name(declared.as_deref(), &head);
@@ -224,7 +236,10 @@ fn put(worktree: &Path, name: &str, payload: &mut impl Read) -> Result<(PathBuf,
         .and_then(|_| write_hashed(&incoming, payload))
         .and_then(|(sha256, bytes)| Ok((link(worktree, &incoming, &sha256, name)?, bytes)));
     remove(&incoming);
-    stored.map_err(|error| internal(&error, &store))
+    stored.map_err(|error| match error.kind() {
+        io::ErrorKind::FileTooLarge => too_large(STORE_MAX.saturating_add(1)),
+        _ => internal(&error, &store),
+    })
 }
 
 /// Copies `payload` into a new file at `path`: its hex SHA-256 and size.
@@ -241,6 +256,10 @@ fn write_hashed(path: &Path, payload: &mut impl Read) -> io::Result<(String, u64
         hasher.update(chunk);
         file.write_all(chunk)?;
         bytes += u64::try_from(read).unwrap_or(u64::MAX);
+        // A source that grew past its stat, or never ends, stops here.
+        if bytes > STORE_MAX {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
     }
     Ok((format!("{:x}", hasher.finalize()), bytes))
 }
@@ -314,7 +333,7 @@ mod tests {
 
     use ensemblr_core::attachment::AttachmentKind;
 
-    use super::stored_text;
+    use super::{external, put, stored_text};
 
     #[test]
     fn a_dot_context_that_links_outside_refuses_the_store() {
@@ -326,5 +345,31 @@ mod tests {
 
         assert!(stored.is_err());
         assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_source_longer_than_the_cap_is_refused_and_leaves_nothing_behind() {
+        let worktree = tempfile::tempdir().unwrap();
+
+        let stored = put(worktree.path(), "zero.bin", &mut std::io::repeat(0));
+
+        assert!(stored.is_err());
+        let store = worktree.path().join(ensemblr_core::attachment::STORE_DIR);
+        assert_eq!(std::fs::read_dir(store).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn an_external_fifo_is_refused_without_waiting_for_a_writer() {
+        let worktree = tempfile::tempdir().unwrap();
+        let fifo = worktree.path().join("pipe");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(made.success());
+
+        let attached = external(worktree.path(), &fifo, false);
+
+        assert!(attached.is_err());
     }
 }

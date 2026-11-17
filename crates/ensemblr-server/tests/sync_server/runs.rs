@@ -115,6 +115,34 @@ fn acknowledging_a_request_forgets_it_and_only_its_home_machine_may() {
 }
 
 #[test]
+fn a_request_past_the_accounts_cap_is_refused_until_one_is_acknowledged() {
+    // The server's `MAX_WAITING_RUN_REQUESTS`.
+    const CAP: usize = 1000;
+    let server = TestServer::start();
+    let home = server.machine_token(ADA, machine(1));
+    let asker = server.machine_token(ADA, machine(2));
+    let client = server.client();
+    for n in 0..CAP {
+        let home = 1 + u128::from(n % 2 == 0);
+        server
+            .run(client.request_run(&asker, &ask(home, 7)))
+            .unwrap();
+    }
+
+    let refused = server
+        .run(client.request_run(&asker, &ask(1, 8)))
+        .unwrap_err();
+    assert_eq!(refused.kind(), Some(ErrorKind::AccountFull), "{refused}");
+
+    let waiting = server.run(client.run_requests(&home)).unwrap().requests;
+    assert_eq!(waiting.len(), CAP / 2);
+    server
+        .run(client.ack_run_request(&home, waiting[0].id))
+        .unwrap();
+    server.run(client.request_run(&asker, &ask(1, 8))).unwrap();
+}
+
+#[test]
 fn a_home_machine_outside_the_account_is_not_found() {
     let server = TestServer::start();
     let ada = server.machine_token(ADA, machine(1));

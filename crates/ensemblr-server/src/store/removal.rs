@@ -11,6 +11,7 @@ use rusqlite::{
 };
 use uuid::Uuid;
 
+use super::events::EVENT_BLOB_BYTES;
 use super::published::{Freed, drop_unnamed_blobs};
 use super::{Store, StoreError, parse_id};
 
@@ -195,8 +196,9 @@ fn remove_scope(
 }
 
 /// Turns the events `condition` selects, which takes `values` as `?1`...,
-/// into tombstones: no payload, no blobs, no invitation and no keys. Their
-/// payloads no longer count against their Accounts' limits.
+/// into tombstones: no payload, no blobs, no invitation and no keys. What
+/// they were charged for those comes off their Accounts' limits; each keeps
+/// the charge of its row and key (ADR 0202).
 fn tombstone_events(
     transaction: &Transaction<'_>,
     condition: &str,
@@ -204,8 +206,14 @@ fn tombstone_events(
 ) -> Result<(), StoreError> {
     transaction.execute(
         &format!(
-            "UPDATE event_heads SET bytes = max(0, event_heads.bytes - freed.payloads)
-             FROM (SELECT account, machine, SUM(length(payload)) AS payloads FROM events
+            "UPDATE event_heads SET bytes = max(0, event_heads.bytes - freed.charged)
+             FROM (SELECT account, machine,
+                          SUM(length(CAST(payload AS BLOB))
+                              + coalesce(length(CAST(sealed AS BLOB)), 0)
+                              + {EVENT_BLOB_BYTES} * (SELECT count(*) FROM event_blobs b
+                                                      WHERE b.position = events.position))
+                              AS charged
+                   FROM events
                    WHERE ({condition}) AND tombstoned = 0 GROUP BY account, machine) AS freed
              WHERE event_heads.account = freed.account AND event_heads.machine = freed.machine"
         ),

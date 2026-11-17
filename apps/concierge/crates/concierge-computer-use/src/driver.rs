@@ -223,6 +223,8 @@ async fn type_text(
         })?;
         key(session, held, keysym, true).await?;
         key(session, held, keysym, false).await?;
+        // Gives a cancelled call the chance to take effect between characters.
+        tokio::task::yield_now().await;
     }
     Ok(())
 }
@@ -433,6 +435,21 @@ mod tests {
                 FakeCall::Close
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_long_text_leaves_the_rest_unsent() {
+        let backend = FakeBackend::new();
+        let mut driver = driver(&backend).await;
+        let text = "a".repeat(1000);
+
+        // A backend that is always ready: only the loop's own yield lets
+        // the cancellation in.
+        let cancelled =
+            tokio::time::timeout(Duration::ZERO, driver.run(&ToolCall::TypeText { text })).await;
+
+        assert!(cancelled.is_err());
+        assert!(backend.calls().len() < 1000, "{}", backend.calls().len());
     }
 
     #[tokio::test]

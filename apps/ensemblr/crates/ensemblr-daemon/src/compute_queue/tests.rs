@@ -66,7 +66,7 @@ fn job(worktree: &Path, workspace: u128, session: Option<SessionId>, command: &s
         worktree: worktree.to_owned(),
         env: Vec::new(),
         redactor: ensemblr_core::terminal::Redactor::none(),
-        leader: None,
+        cancelling: watch::channel(false).0,
         ended: watch::channel(None).0,
         tree: session.map(Tree::Session),
         started_at: None,
@@ -161,18 +161,106 @@ async fn a_sessions_end_cancels_its_jobs_and_stops_the_one_running() {
 
     session_ended(&shared, session);
 
-    assert_eq!(state(&shared, running), JobState::Cancelled);
     assert_eq!(state(&shared, waiting), JobState::Cancelled);
-    assert!(
-        matches!(state(&shared, other), JobState::Running { .. }),
-        "the slot went on"
+    assert_eq!(
+        timeout(PATIENCE, wait(&shared, running)).await.unwrap(),
+        Ok(JobState::Cancelled)
     );
+    timeout(PATIENCE, async {
+        while !matches!(state(&shared, other), JobState::Running { .. }) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the slot went on");
     cancel(&shared, other).unwrap();
     assert_eq!(
         timeout(PATIENCE, wait(&shared, other)).await.unwrap(),
         Ok(JobState::Cancelled)
     );
     assert!(cancel(&shared, JobId::from_uuid(uuid::Uuid::from_u128(1))).is_err());
+    shared.close();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancelled_job_keeps_its_slot_until_its_process_is_gone() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let stubborn = queue(&shared, top.path(), 1, None, "trap '' TERM; sleep 30");
+    let next = queue(&shared, top.path(), 2, None, "true");
+    pump(&shared);
+    // The trap is set once the shell has run a moment.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let asked = tokio::time::Instant::now();
+    cancel(&shared, stubborn).unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(
+        matches!(state(&shared, stubborn), JobState::Running { .. }),
+        "the slot is free while the process runs"
+    );
+    assert!(matches!(state(&shared, next), JobState::Queued { .. }));
+
+    let ended = timeout(PATIENCE, wait(&shared, stubborn)).await.unwrap();
+    assert_eq!(ended, Ok(JobState::Cancelled));
+    assert!(
+        asked.elapsed() < super::CANCEL_GRACE + Duration::from_secs(2),
+        "{:?}",
+        asked.elapsed()
+    );
+    let next_ended = timeout(PATIENCE, wait(&shared, next)).await.unwrap();
+    assert_eq!(next_ended, Ok(JobState::Exited { code: Some(0) }));
+    shared.close();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancelled_jobs_group_is_killed_when_a_member_outlives_its_leader() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let script = "(trap '' TERM; exec sleep 60) & echo $! > member; wait";
+    let stubborn = queue(&shared, top.path(), 1, None, script);
+    let next = queue(&shared, top.path(), 2, None, "true");
+    pump(&shared);
+    let member = timeout(PATIENCE, async {
+        loop {
+            let written = std::fs::read_to_string(top.path().join("member")).unwrap_or_default();
+            if let Ok(pid) = written.trim().parse::<i32>() {
+                return rustix::process::Pid::from_raw(pid).unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    // The trap is set once the subshell has run a moment.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let asked = tokio::time::Instant::now();
+    cancel(&shared, stubborn).unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(
+        matches!(state(&shared, stubborn), JobState::Running { .. }),
+        "the slot is free while a member of the group runs"
+    );
+    assert!(matches!(state(&shared, next), JobState::Queued { .. }));
+
+    let ended = timeout(PATIENCE, wait(&shared, stubborn)).await.unwrap();
+    assert_eq!(ended, Ok(JobState::Cancelled));
+    assert!(
+        asked.elapsed() < super::CANCEL_GRACE + Duration::from_secs(2),
+        "{:?}",
+        asked.elapsed()
+    );
+    // Killed by now; init reaps it a moment later.
+    let gone = timeout(Duration::from_secs(2), async {
+        while rustix::process::test_kill_process(member).is_ok() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert!(gone.is_ok(), "the member that ignores SIGTERM still runs");
+    let next_ended = timeout(PATIENCE, wait(&shared, next)).await.unwrap();
+    assert_eq!(next_ended, Ok(JobState::Exited { code: Some(0) }));
     shared.close();
 }
 

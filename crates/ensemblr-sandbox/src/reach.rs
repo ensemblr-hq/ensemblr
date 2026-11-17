@@ -184,7 +184,7 @@ impl Reach {
         if places.harness == Harness::ClaudeCode {
             builder.claude_state(places);
         }
-        builder.startup(level, places);
+        builder.startup(level, places, config);
         builder.relative(SECRETS, Show::Omit);
         builder.relative(PLATFORM_SECRETS, Show::Omit);
         // After the secrets, which hold `~/.codex` and `~/.pi` out of every
@@ -569,11 +569,16 @@ impl Builder {
     /// Covers each entry of [`STARTUP`], and of this platform's own list,
     /// read-only wherever the home directory around it is writable: at Home
     /// access, or in a workspace directory that is the home directory or
-    /// holds it. One that is itself a workspace directory stays writable;
-    /// the user granted it.
-    fn startup(&mut self, level: AccessLevel, places: &Places) {
+    /// holds it, or a `write` path of an MCP server's exception. One that is
+    /// itself such a directory stays writable; the user granted it.
+    fn startup(&mut self, level: AccessLevel, places: &Places, config: &Config) {
         let home = fs::canonicalize(&self.home).unwrap_or_else(|_| self.home.clone());
+        let written = config
+            .servers
+            .iter()
+            .flat_map(|server| server.write.iter().cloned());
         let roots: Vec<PathBuf> = workspace_roots(level, places)
+            .chain(written)
             .filter_map(|root| fs::canonicalize(root).ok())
             .collect();
         for relative in STARTUP.iter().chain(PLATFORM_STARTUP) {

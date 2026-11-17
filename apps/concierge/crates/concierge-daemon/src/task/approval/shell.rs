@@ -36,6 +36,10 @@ const RIMRAF: &str = "rimraf";
 /// Deleters that follow a symlink to what it leads to.
 const FOLLOWING_DELETERS: [&str; 3] = ["shred", "srm", "wipe"];
 
+/// Programs that can put a link, or an entry that holds one, at a path, so
+/// a path below it isn't what it is when the line is sorted.
+const LINK_MAKERS: [&str; 7] = ["ln", "cp", "mv", "rsync", "tar", "unzip", "install"];
+
 /// Shells, which run a script given with `-c` or read on their input.
 const SHELLS: [&str; 6] = ["sh", "bash", "zsh", "dash", "ksh", "fish"];
 
@@ -129,6 +133,12 @@ struct Reader {
     /// Set after a `cd` whose directory the commands after the current
     /// `&&` chain may not be in: the chain's end makes it unknown.
     unsure: bool,
+    /// Set by `set -P` or `set -o physical`: every `cd` resolves links.
+    physical: bool,
+    /// Set once a [`LINK_MAKERS`] program has run earlier in the script: a
+    /// link it made isn't there yet when the line is sorted, so later paths
+    /// can't be judged.
+    touched: bool,
     flow: Flow,
     depth: usize,
     found: Vec<Delete>,
@@ -143,6 +153,8 @@ impl Reader {
         Self {
             cwd: self.cwd.clone(),
             home: self.home.clone(),
+            physical: self.physical,
+            touched: self.touched,
             depth: self.depth + 1,
             ..Self::default()
         }
@@ -295,24 +307,39 @@ impl Reader {
         if program_word.dynamic {
             // A program not known until the shell runs it, as with `$SUDO`.
             self.push(bare_deleters(args), call);
+            self.touched = true;
             return;
         }
-        let found = match program(&program_word.text) {
+        let name = program(&program_word.text);
+        let found = self.read_program(name, args, call);
+        self.touched |= LINK_MAKERS.contains(&name);
+        if let Some(found) = found {
+            self.push(found, call);
+        }
+    }
+
+    /// What the program `name` deletes, or `None` when it was read in full.
+    fn read_program(&mut self, name: &str, args: &[Word], call: &Call<'_>) -> Option<Found> {
+        let found = match name {
+            "set" => {
+                self.physical |= sets_physical(args);
+                return None;
+            }
             "cd" | "pushd" => {
                 self.cd(args, call.op);
-                return;
+                return None;
             }
             "popd" => {
                 self.cwd = None;
-                return;
+                return None;
             }
             "eval" => {
                 self.eval(&joined(args, |word| &word.text));
-                return;
+                return None;
             }
             name if SHELLS.contains(&name) => {
                 self.shell(args, call);
-                return;
+                return None;
             }
             "find" => self.find(args, call),
             "git" => self.git(args, call),
@@ -321,16 +348,16 @@ impl Reader {
                 let follows = FOLLOWING_DELETERS.contains(&name);
                 vec![(name.to_owned(), self.removes(args, call.here, follows))]
             }
-            name if prefixes::EXEMPT.contains(&name) => return,
+            name if prefixes::EXEMPT.contains(&name) => return None,
             name => match scripts::script_of(name, args) {
                 Some(script) => {
                     self.nested_judged(&script.text, script.dynamic || call.from_input);
-                    return;
+                    return None;
                 }
                 None => bare_deleters(args),
             },
         };
-        self.push(found, call);
+        Some(found)
     }
 
     fn push(&mut self, found: Found, call: &Call<'_>) {
@@ -422,6 +449,16 @@ fn bare_deleters(args: &[Word]) -> Found {
         }
     }
     found
+}
+
+/// Whether `set` with `args` makes `cd` resolve links: `-P` among its flags,
+/// or `-o physical`.
+fn sets_physical(args: &[Word]) -> bool {
+    args.iter().enumerate().any(|(at, word)| {
+        let text = word.text.as_str();
+        (text.starts_with('-') && !text.starts_with("--") && text.contains('P'))
+            || (text == "physical" && at > 0 && args.get(at - 1).is_some_and(|w| w.text == "-o"))
+    })
 }
 
 /// Whether a word sets where git finds its repository or work tree.

@@ -70,13 +70,24 @@ fn run(words: &[&str], depth: u8) -> Option<&'static str> {
     }
 }
 
+/// Before the subcommand gh may read a flag's next word as its value
+/// (`--body view merge`), so the line is judged both ways.
 fn gh(args: &[&str]) -> Option<&'static str> {
+    gh_reading(args, false).or_else(|| gh_reading(args, true))
+}
+
+fn gh_reading(args: &[&str], flag_takes_value: bool) -> Option<&'static str> {
     let mut positionals = Vec::new();
     let mut words = args.iter();
     while let Some(&word) = words.next() {
         if matches!(word, "-R" | "--repo") {
             words.next();
-        } else if !word.starts_with('-') {
+        } else if word.starts_with('-') {
+            let before_sub = positionals.len() < 2 && positionals.first() != Some(&"api");
+            if flag_takes_value && before_sub && !word.contains('=') {
+                words.next();
+            }
+        } else {
             positionals.push(word);
         }
     }

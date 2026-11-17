@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 ensemblr-core.workspace = true
 ensemblr-protocol.workspace = true
+ensemblr-socket.workspace = true
 # `getuid`, for the private folder of `ssh`'s control sockets.
 rustix.workspace = true
 serde.workspace = true

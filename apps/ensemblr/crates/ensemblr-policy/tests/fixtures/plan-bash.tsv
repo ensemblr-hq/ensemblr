@@ -385,6 +385,9 @@ deny	git remote add origin x	git-denied: remote add
 deny	git remote set-url origin x	git-denied: remote set-url
 deny	git remote rm origin	git-denied: remote rm
 deny	git stash	git-denied: a bare stash stashes
+deny	git stash -m list	git-denied: stash push -m list stashes
+deny	git stash -q -m list	git-denied: stash -q -m list stashes
+deny	git stash -m show	git-denied: stash push -m show stashes
 deny	git stash pop	git-denied: stash pop
 deny	git stash drop	git-denied: stash drop
 deny	git worktree add ../x	git-denied: worktree add
@@ -439,6 +442,11 @@ allow	gh api --method=get repos/o/r	gh: GET in any case
 allow	gh api --paginate repos/o/r/pulls/1/comments	gh: api --paginate
 allow	gh --version	gh: the version
 deny	gh pr create --fill	gh: pr create
+deny	gh pr --body view merge 123 --squash	gh: a flag before the subcommand hides merge
+deny	gh pr -b view merge 1	gh: -b before the subcommand
+deny	gh pr -t view merge 1	gh: -t before the subcommand
+deny	gh issue -b list close 5	gh: -b before the subcommand
+deny	gh -b pr view merge 1	gh: a flag before the group
 deny	gh pr merge 1	gh: pr merge
 deny	gh pr comment 1 -b x	gh: pr comment
 deny	gh issue create	gh: issue create

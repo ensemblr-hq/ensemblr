@@ -320,27 +320,6 @@ impl Client {
         })
     }
 
-    /// Clones `repository` into `destination` instead of the root's
-    /// `repos/`, and opens it as a Project.
-    ///
-    /// # Errors
-    ///
-    /// A [`ClientError`] when the daemon can't be reached or refuses.
-    pub async fn clone_project_into(
-        &self,
-        repository: String,
-        destination: PathBuf,
-    ) -> Result<ProjectInfo, ClientError> {
-        let request = Request::CloneProject {
-            repository,
-            destination: Some(destination),
-        };
-        match self.request(request).await? {
-            Response::Project { project } => Ok(project),
-            _ => Err(ClientError::Unexpected),
-        }
-    }
-
     /// Clones `repository` into `destination`, or the root's `repos/`
     /// when `None`, handing each line of its log to `log` as `gh` and git
     /// print it, and opens it as a Project.
@@ -538,8 +517,6 @@ pub type ConfigSubscription = Following<Box<ConfigSnapshot>>;
 pub type ConfigEvent = Followed<Box<ConfigSnapshot>>;
 /// Follows the setup checks.
 pub type SetupSubscription = Following<SetupReport>;
-/// What a [`SetupSubscription`] reports.
-pub type SetupEvent = Followed<SetupReport>;
 
 impl<T> fmt::Debug for Following<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -5,8 +5,8 @@ use std::time::Duration;
 use ensemblr_core::message::Message;
 use ensemblr_core::{EnvironmentId, MoveId};
 use ensemblr_protocol::{
-    AgentRequest, Failure, MoveFailure, NewSession, Request, StartTerminal, TerminalRequest,
-    WorkState,
+    AgentRequest, DiscardScope, DiscardToken, Failure, MoveFailure, NewSession, Request,
+    ReviewRequest, StartTerminal, TerminalRequest, WorkState,
 };
 
 use super::fixture::Fixture;
@@ -69,6 +69,11 @@ async fn a_change_to_a_held_workspace_is_refused_and_a_read_is_not() {
         Request::RestoreWorkspace { workspace },
         Request::ContinueWorkspace { workspace },
         Request::DeleteWorkspace { workspace },
+        Request::Review(ReviewRequest::Discard {
+            workspace,
+            scope: DiscardScope::AllUncommitted,
+            token: DiscardToken(String::new()),
+        }),
     ];
     let reads = [
         Request::ListProjects,
@@ -144,6 +149,23 @@ async fn the_choke_points_refuse_what_the_control_layer_starts_itself() {
     assert_eq!(job.unwrap_err(), moving(&fixture));
     assert_eq!(terminal.unwrap_err(), moving(&fixture));
     assert_eq!(message.unwrap_err(), moving(&fixture));
+}
+
+#[tokio::test]
+async fn a_discard_that_began_before_the_hold_is_refused_at_its_confirmation() {
+    let fixture = Fixture::new();
+    let (shared, workspace) = (&fixture.shared, fixture.workspace);
+    hold(shared, workspace, held(1)).unwrap();
+
+    let discard = crate::review::changes::confirm_discard(
+        shared,
+        workspace,
+        DiscardScope::AllUncommitted,
+        DiscardToken(String::new()),
+    )
+    .await;
+
+    assert_eq!(discard.unwrap_err(), moving(&fixture));
 }
 
 #[tokio::test]

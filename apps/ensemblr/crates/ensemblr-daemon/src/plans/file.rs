@@ -4,19 +4,23 @@
 //! rewrites the same file through `files::write_atomic`, so a failed write
 //! leaves the last plan whole (Q18).
 
-use std::fs;
 use std::io;
 use std::path::Path;
 
-use ensemblr_core::plan::{PLAN_DIR, PlanRecord, plan_file_name};
+use ensemblr_core::plan::{PLAN_DIR, PLAN_MAX, PlanRecord, plan_file_name};
 use ensemblr_core::{SessionId, WorkspaceId};
 
-use crate::files::write_atomic;
+use crate::context_files::dir_inside;
+use crate::files::{read_small, read_small_text, write_atomic};
 
 /// The line that opens and closes the frontmatter.
 const FENCE: &str = "---";
 /// The frontmatter key the first submission's time is under.
 const CREATED: &str = "createdAt: ";
+
+/// The most a plan's file may hold: `PLAN_MAX` characters at four bytes
+/// each, and room for the frontmatter.
+const FILE_MAX: u64 = (PLAN_MAX as u64) * 4 + 8192;
 
 /// A plan to save.
 pub(super) struct Saved<'a> {
@@ -35,8 +39,8 @@ pub(super) struct Saved<'a> {
 /// Writes `saved` under `worktree`. Its path, relative to the worktree, and
 /// its revision.
 pub(super) fn write(worktree: &Path, saved: &Saved<'_>) -> io::Result<(String, u32)> {
-    let directory = worktree.join(PLAN_DIR);
-    fs::create_dir_all(&directory)?;
+    // `.context/` is the agent's to write: never enter it through a link.
+    let directory = dir_inside(worktree, Path::new(PLAN_DIR), 0o755)?;
     let now = chrono::Local::now();
     let (path, revision) = if let Some(previous) = saved.previous {
         (previous.path.clone(), previous.revision.saturating_add(1))
@@ -47,8 +51,7 @@ pub(super) fn write(worktree: &Path, saved: &Saved<'_>) -> io::Result<(String, u
     };
     let file = worktree.join(&path);
     let updated = now.to_rfc3339();
-    let created = fs::read_to_string(&file)
-        .ok()
+    let created = read_small_text(&file, FILE_MAX)
         .and_then(|text| created_at(&text))
         .unwrap_or_else(|| updated.clone());
     let text = format!(
@@ -66,7 +69,10 @@ pub(super) fn write(worktree: &Path, saved: &Saved<'_>) -> io::Result<(String, u
 
 /// The Markdown of the plan in `file`, without its frontmatter.
 pub(super) fn read(file: &Path) -> io::Result<String> {
-    let text = fs::read_to_string(file)?;
+    let bytes = read_small(file, FILE_MAX)?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not a regular file"))?;
+    let text = String::from_utf8(bytes)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
     Ok(body(&text).to_owned())
 }
 
@@ -139,5 +145,52 @@ mod tests {
         };
         assert_eq!(created(&first), created(&second));
         assert_eq!(read(&file).unwrap(), "# Plan\n\n2. Group.");
+    }
+
+    #[test]
+    fn a_fifo_in_place_of_a_saved_plan_is_refused_at_once() {
+        let worktree = tempfile::tempdir().unwrap();
+        let fifo = worktree.path().join("plan.md");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(made.success());
+
+        let error = read(&fifo).unwrap_err();
+
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn a_saved_plan_replaced_by_a_huge_file_is_refused() {
+        let worktree = tempfile::tempdir().unwrap();
+        let file = worktree.path().join("plan.md");
+        fs::write(
+            &file,
+            vec![b'a'; usize::try_from(super::FILE_MAX).unwrap() + 1],
+        )
+        .unwrap();
+
+        assert!(read(&file).is_err());
+    }
+
+    #[test]
+    fn a_plans_folder_that_is_a_link_leaves_the_folder_it_points_at_unchanged() {
+        let worktree = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::create_dir_all(worktree.path().join(".context")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), worktree.path().join(".context/plans")).unwrap();
+        let saved = Saved {
+            title: "Sort",
+            session: SessionId::from_uuid(uuid::Uuid::from_u128(1)),
+            workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(2)),
+            previous: None,
+            markdown: "# Plan",
+        };
+
+        assert!(write(worktree.path(), &saved).is_err());
+
+        assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
     }
 }

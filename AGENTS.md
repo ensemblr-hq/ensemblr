@@ -226,10 +226,12 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-fake-harness/   a Harness that plays scripts, for the bench and tests: no tokens spent (ADR 0108)
   ensemblr-desktop/        what keeps an app in reach with no window open: the tray, open at login, the single instance (ADR 0105)
   ensemblr-runtime/        the UIs' handle on the tokio runtime their client runs on, which GPUI awaits
+  ensemblr-socket/         what both daemon sockets share: the frame both protocols re-export, and a client's connection over it (ADR 0012, 0204)
   ensemblr-bridge/         the Ensemblr Bridge's wire: Ensemblr's control file and the operations only its Bridge token calls (ADR 0112, 0124)
   ensemblr-secrets/        where an app keeps its users' secrets: the OS keyring, a weaker file store, memory for tests (ADR 0125)
   ensemblr-crypto/         end-to-end encryption of events, blobs and Published copies (ADR 0098)
   ensemblr-media/          the pictures answers show, as a daemon reaches them: local reach, public-only fetch, the cache (ADR 0132)
+  ensemblr-chart/          the chart a fenced `chart` block draws: a small Vega-Lite subset parsed, laid out and written down, no GPUI, no I/O (ADR 0132)
   ensemblr-sync/           daemon <-> Sync server wire types, and a daemon's client (ADR 0065, 0070)
   ensemblr-server/         Concierge's Sync server (Ensemblr left it, ADR 0189): Accounts, Machines, the log, blobs, turn leases, its CLI `concierge-server` (ADR 0065, 0070, 0073-0078)
 apps/ensemblr/
@@ -245,6 +247,8 @@ apps/ensemblr/
     ensemblr-linear/       Linear's client: OAuth with PKCE, GraphQL and uploads (ADR 0103)
     ensemblr-infisical/    Infisical's client: Universal Auth, projects and secrets over its REST API (ADR 0103)
     ensemblr-policy/       the one gate on agent tool calls, the shell classifiers and the per-turn preamble, pure (ADR 0121)
+    ensemblr-control/      the control layer: the MCP tools and `/invoke` ops as one table, and who may call which (ADR 0111, 0122)
+    ensemblr-fleet/        the Fleet's connection: preamble, Noise handshake, the adapter carrying the protocol through it, the merge of a Fleet's list (ADR 0192)
     ensemblr-cli/          `ensemblr`, the terminal client
     ensemblr-app/          the GPUI app for Linux and macOS, a thin client of the daemon (ADR 0105, 0116, 0119)
     ensemblr-bench/        `just bench`: ADR 0108's scenario against the daemon, measured against its budgets

@@ -1351,6 +1351,7 @@ version = "0.3.0"
 dependencies = [
  "concierge-core",
  "concierge-protocol",
+ "ensemblr-socket",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -1461,10 +1462,10 @@ name = "concierge-protocol"
 version = "0.3.0"
 dependencies = [
  "concierge-core",
+ "ensemblr-socket",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
- "tokio",
 ]
 
 [[package]]
@@ -2482,6 +2483,7 @@ dependencies = [
  "ensemblr-core",
  "ensemblr-desktop",
  "ensemblr-protocol",
+ "ensemblr-socket",
  "objc2-foundation 0.3.2",
  "rustix",
  "serde",
@@ -2645,7 +2647,6 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
- "tracing",
  "ureq",
  "whisper-rs",
 ]
@@ -2789,6 +2790,7 @@ version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "ensemblr-core",
+ "ensemblr-socket",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2867,6 +2869,17 @@ dependencies = [
  "tracing-subscriber",
  "ureq",
  "uuid",
+]
+
+[[package]]
+name = "ensemblr-socket"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

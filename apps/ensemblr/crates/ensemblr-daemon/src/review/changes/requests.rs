@@ -129,12 +129,14 @@ pub(super) async fn preview_discard(
 }
 
 /// `Discard`, if what it would do is still what was previewed.
-pub(super) async fn confirm_discard(
+pub(crate) async fn confirm_discard(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     scope: DiscardScope,
     token: DiscardToken,
 ) -> Result<(u32, u32), Failure> {
+    // A Discard that began before a Move's hold must not cross it.
+    shared.state.refuse_if_held(workspace)?;
     let all = scope == DiscardScope::AllUncommitted;
     let plan = blocking(shared, workspace, move |_, git, _| {
         Ok(super::discard::plan(git, &scope)?)
@@ -143,6 +145,7 @@ pub(super) async fn confirm_discard(
     if plan.token != token {
         return Err(Failure::Review(ReviewFailure::DiscardStale));
     }
+    shared.state.refuse_if_held(workspace)?;
     let git = workspaces::git(shared, workspace)?;
     super::discard::run(&shared.config, &git, &plan, all).await?;
     Ok((plan.tracked_files, count(&plan.untracked)))
