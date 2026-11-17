@@ -32,6 +32,7 @@ mod defaults;
 mod diagnostics;
 mod ensemblr;
 mod failure;
+mod fix;
 pub mod frame;
 mod grant;
 pub mod handshake;
@@ -71,11 +72,13 @@ pub use connector::{
 };
 pub use defaults::{HarnessModels, NewTaskDefaults, StarModel};
 pub use diagnostics::{
-    Diagnostics, HarnessCheck, HarnessStatus, LogSink, StorageKind, StorageUsage, Support,
+    Diagnostics, HarnessCheck, HarnessStatus, LogSink, SetupCheck, StorageKind, StorageUsage,
+    Support,
 };
 pub use ensemblr::{
     EnsemblrBridge, EnsemblrLinkOwner, EnsemblrLinks, EnsemblrProjectInfo, EnsemblrState,
 };
+pub use fix::{FixAction, Fixes, HarnessFix, InstallProgress, InstallWay};
 pub use grant::{GrantAvailability, GrantStatus};
 pub use handshake::PROTOCOL_VERSION;
 pub use media::{BlockReason, Media, MediaProblem, MediaRequest, MediaSettings};

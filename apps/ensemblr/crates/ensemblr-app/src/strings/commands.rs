@@ -73,6 +73,7 @@ pub(crate) fn label(id: CommandId) -> &'static str {
         CommandId::Integrations(id) => super::integrations::label(id),
         CommandId::Cutover(id) => crate::command::cutover::label(id),
         CommandId::Environment(id) => crate::command::environments::label(id),
+        CommandId::Fixes(id) => crate::command::fixes::label(id),
         id => LABELS
             .iter()
             .find(|(listed, _)| *listed == id)
@@ -182,6 +183,7 @@ const fn plain_reason(plain: DisabledReason) -> &'static str {
         DisabledReason::NoSidebar => "This view has no sidebar.",
         DisabledReason::WrongChannel => "Only a Release build can move Ensemblr 0.2.",
         DisabledReason::AllConnected => "Every Environment is connected.",
+        DisabledReason::NoSetupRun => "No Install or Sign-in is running.",
         DisabledReason::NoOtherEnvironment => "No other Environment is connected.",
         DisabledReason::NotUntouched => "Only a Workspace with no message and no changes can move.",
         other => tab_reason(other),

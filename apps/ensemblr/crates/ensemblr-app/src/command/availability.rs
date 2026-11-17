@@ -1,0 +1,74 @@
+//! Whether a command can run now, and why not: what the command table's
+//! availability answers with.
+
+use super::{integrations, review, terminals};
+use crate::model::work_state::Busy;
+
+/// Whether a command can run now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Availability {
+    /// It can: its handler is attached.
+    Live,
+    /// It can't, and why.
+    Disabled(DisabledReason),
+}
+
+impl Availability {
+    /// Whether it can run now.
+    pub(crate) const fn is_live(self) -> bool {
+        matches!(self, Self::Live)
+    }
+}
+
+/// Why a command is disabled: a code `strings::commands::reason` words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DisabledReason {
+    /// The daemon isn't connected.
+    Disconnected,
+    /// No Workspace is selected.
+    NothingSelected,
+    /// The Main window isn't open.
+    NoWindow,
+    /// It works only on the Board.
+    NotOnBoard,
+    /// Settings, setup and the import cover the sidebar.
+    NoSidebar,
+    /// The legacy cutover belongs to the Release Channel only.
+    WrongChannel,
+    /// No Workspace waits for the user.
+    NothingWaits,
+    /// The daemon is connected already.
+    Connected,
+    /// It works in a Workspace's chat tabs, which aren't shown (phase 8).
+    NoChatTabs,
+    /// No turn runs in the open chat tab (phase 8).
+    NoTurn,
+    /// No chat tab of the shown Workspace was closed.
+    NoClosedTab,
+    /// The open chat tab is a sub-agent's, which has no composer.
+    SubAgent,
+    /// Why a terminal command can't run (phase 9, `terminals`).
+    Terminal(terminals::TerminalReason),
+    /// Why a review command can't run (phase 10).
+    Review(review::ReviewReason),
+    /// No plan waits for review in the open chat tab (phase 11).
+    NoPlan,
+    /// Turns run in the selected Workspace (phase 11).
+    TurnsRunning,
+    /// The Workspace is being archived, restored, deleted or made.
+    Busy(Busy),
+    /// Why a phase 14 command can't run.
+    Integrations(integrations::IntegrationsReason),
+    /// Every Environment is connected: nothing to reconnect.
+    AllConnected,
+    /// No Install or Sign-in goes on.
+    NoSetupRun,
+    /// No other Environment is connected to copy to.
+    NoOtherEnvironment,
+    /// The Workspace has a message or a changed file: it can't move.
+    NotUntouched,
+    /// It works from Settings.
+    NotInSettings,
+    /// It works from Settings' Integrations pane.
+    NotInIntegrations,
+}

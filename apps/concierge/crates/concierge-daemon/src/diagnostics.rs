@@ -16,6 +16,7 @@ use concierge_protocol::{
     ClaudeAccount, ClaudeCheck, Diagnostics, HarnessCheck, HarnessStatus, LogSink, StorageKind,
     StorageUsage, Support,
 };
+use ensemblr_claude::AuthStatus;
 use ensemblr_harness::{CliVersion, LoginStatus};
 use tokio::task::spawn_blocking;
 
@@ -72,10 +73,8 @@ impl Default for Process {
 /// It never fails: what can't be found out is reported as such.
 pub(crate) async fn gather(registry: &Registry) -> Diagnostics {
     let shared = &registry.shared;
-    let (claude, codex, pi, grants, storage) = tokio::join!(
-        registry.check_claude(),
-        check_codex(shared),
-        check_pi(shared),
+    let (setup, grants, storage) = tokio::join!(
+        registry.check_setup(),
         registry.check_grants(),
         storage(&shared.layout, MEASURE_LIMIT),
     );
@@ -85,8 +84,8 @@ pub(crate) async fn gather(registry: &Registry) -> Diagnostics {
         started: shared.process.started,
         socket: shared.process.socket.clone(),
         log: shared.process.log.clone(),
-        claude: for_report(claude),
-        harnesses: vec![codex, pi],
+        claude: for_report(setup.claude),
+        harnesses: setup.harnesses,
         path: shared
             .backend
             .as_ref()
@@ -118,10 +117,11 @@ fn for_report(check: ClaudeCheck) -> ClaudeCheck {
 
 /// The user's `codex`: its version, and whether `codex login status` says
 /// it is signed in. Codex checks its own credentials (ADR 0087).
-async fn check_codex(shared: &Shared) -> HarnessCheck {
+pub(crate) async fn check_codex(shared: &Shared) -> HarnessCheck {
     let oldest = ensemblr_codex::OLDEST_SUPPORTED;
     let Some(backend) = &shared.codex else {
-        return missing(Harness::Codex, oldest);
+        let check = missing(shared, Harness::Codex, oldest);
+        return with_fixes(shared, check).await;
     };
     let codex = backend.codex();
     let (version, login) = tokio::join!(codex.version(), codex.login_status());
@@ -135,15 +135,35 @@ async fn check_codex(shared: &Shared) -> HarnessCheck {
     let version = version
         .inspect_err(|error| tracing::debug!(%error, "couldn't read the version of codex"))
         .ok();
-    found(Harness::Codex, codex.program(), version, oldest, status)
+    let check = found(Harness::Codex, codex.program(), version, oldest, status);
+    with_fixes(shared, check).await
+}
+
+/// `check` with what the daemon can install and sign in to for it, and how
+/// the ones it started stand (ADR 0199).
+async fn with_fixes(shared: &Shared, check: HarnessCheck) -> HarnessCheck {
+    let fixes = shared.setup_fixes.fixes(shared, check.harness).await;
+    let sign_in = if check.harness == Harness::Codex {
+        shared
+            .setup_fixes
+            .codex_sign_in_progress(check.status == HarnessStatus::Ready)
+            .await
+    } else {
+        None
+    };
+    HarnessCheck {
+        fixes,
+        sign_in,
+        ..check
+    }
 }
 
 /// The user's `pi`: its version, and whether it offers a model Concierge
 /// can use, which is what signed in means for Pi (ADR 0089).
-async fn check_pi(shared: &Shared) -> HarnessCheck {
+pub(crate) async fn check_pi(shared: &Shared) -> HarnessCheck {
     let oldest = ensemblr_pi::OLDEST_SUPPORTED;
     let Some(backend) = &shared.pi else {
-        return missing(Harness::Pi, oldest);
+        return missing(shared, Harness::Pi, oldest);
     };
     let pi = backend.pi();
     let version = pi
@@ -161,8 +181,43 @@ async fn check_pi(shared: &Shared) -> HarnessCheck {
     found(Harness::Pi, pi.program(), version, oldest, status)
 }
 
-/// `harness`, which this Machine doesn't have.
-fn missing(harness: Harness, oldest: CliVersion) -> HarnessCheck {
+/// The Harnesses that can run a Task now: installed and signed in, in
+/// [`Harness::ALL`] order. It asks each program, so a caller that only
+/// needs to know where a Task starts calls it just then.
+pub(crate) async fn ready_harnesses(shared: &Shared) -> Vec<Harness> {
+    let claude = async {
+        match &shared.backend {
+            Some(backend) => matches!(
+                backend.cli().auth_status().await,
+                Ok(AuthStatus::LoggedIn(_))
+            ),
+            None => false,
+        }
+    };
+    let codex = async {
+        match &shared.codex {
+            Some(backend) => matches!(
+                backend.codex().login_status().await,
+                Ok(LoginStatus::LoggedIn)
+            ),
+            None => false,
+        }
+    };
+    let (claude, codex) = tokio::join!(claude, codex);
+    let pi = shared.pi.is_some() && !shared.pi_offered.models().is_empty();
+    [
+        (Harness::ClaudeCode, claude),
+        (Harness::Codex, codex),
+        (Harness::Pi, pi),
+    ]
+    .into_iter()
+    .filter_map(|(harness, ready)| ready.then_some(harness))
+    .collect()
+}
+
+/// `harness`, which this Machine doesn't have, or which the daemon found
+/// after it started and restarts to use.
+fn missing(shared: &Shared, harness: Harness, oldest: CliVersion) -> HarnessCheck {
     HarnessCheck {
         harness,
         status: HarnessStatus::Missing,
@@ -170,6 +225,9 @@ fn missing(harness: Harness, oldest: CliVersion) -> HarnessCheck {
         version: None,
         oldest_supported: oldest.to_string(),
         outdated: false,
+        sign_in: None,
+        fixes: concierge_protocol::Fixes::default(),
+        restarting: shared.claude_setup.found_harness(harness),
     }
 }
 
@@ -188,6 +246,9 @@ fn found(
         version: version.map(|version| version.to_string()),
         oldest_supported: oldest.to_string(),
         outdated: version.is_some_and(|version| version < oldest),
+        sign_in: None,
+        fixes: concierge_protocol::Fixes::default(),
+        restarting: false,
     }
 }
 

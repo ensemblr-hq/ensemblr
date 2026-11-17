@@ -39,8 +39,9 @@ The phases build on the ADRs in `docs/adr/`, from 0102 on, and use the terms in 
 | 17 | [Linux packaging and cutover](phase-17-linux-packaging-and-cutover.md) ([ADR 0127](../../adr/0127-a-build-knows-its-channel-and-update-owner-and-release-cutover-applies-only-a-reviewed-plan.md)) | [TSC-329](https://linear.app/theswisscheese/issue/TSC-329) | M7 Release | 4 to 16 |
 | 18 | [macOS](phase-18-macos.md) | [TSC-330](https://linear.app/theswisscheese/issue/TSC-330) | M7 Release | 17 |
 | 19 | [Environments and the Fleet](phase-19-environments-and-the-fleet.md) ([ADR 0189](../../adr/0189-a-workspace-lives-on-one-environment-and-ensemblr-leaves-the-sync-server.md)) | [TSC-408](https://linear.app/theswisscheese/issue/TSC-408) | M8 Environments | 16, 18 |
+| 20 | [Install and Sign-in from the Setup wizard](phase-20-install-and-sign-in.md) ([ADR 0199](../../adr/0199-the-daemon-runs-a-vendors-installer-and-sign-in-when-the-user-asks.md)) | [TSC-409](https://linear.app/theswisscheese/issue/TSC-409) | M5 Integrations and settings | 15, 18, 19 |
 
-Phases 7, 9, 10 and 15 need only the daemon and the shell, so they can run alongside the agent phases. Phase 17 waits for everything else. Phase 19 removes phase 16's sync through the Sync server and puts Environments in its place (ADR 0189).
+Phases 7, 9, 10 and 15 need only the daemon and the shell, so they can run alongside the agent phases. Phase 17 waits for everything else. Phase 19 removes phase 16's sync through the Sync server and puts Environments in its place (ADR 0189). Phase 20 lets the daemon run an Install and a Sign-in, which phase 15's Setup checks only pointed at (ADR 0199), and goes with Concierge's [phase 22](../phase-22-install-sign-in-and-one-harness.md).
 
 ```mermaid
 flowchart LR
@@ -78,6 +79,8 @@ flowchart LR
   P17 --> P18[18 macOS]
   P16 --> P19[19 Environments]
   P18 --> P19
+  P15 --> P20[20 Install and Sign-in]
+  P19 --> P20
 ```
 
 ## Working files

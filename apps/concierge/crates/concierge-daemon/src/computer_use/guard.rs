@@ -9,7 +9,8 @@
 
 use concierge_core::TaskId;
 use concierge_protocol::{
-    AccountKeyRequest, Failure, FailureKind, MediaRequest, MediaSettings, Request,
+    AccountKeyRequest, Failure, FailureKind, FixAction, HarnessFix, MediaRequest, MediaSettings,
+    Request,
 };
 
 use super::Broker;
@@ -46,10 +47,10 @@ const NO_NEW_CONNECTORS: &str = "Computer use is running, so the Connectors Task
 /// in the Storage section or a Task's delete confirmation (ADR 0051).
 const NO_TRASH: &str = "Computer use is running, so no files can be moved to the trash until \
     it stops. Stop Computer use first.";
-/// Why a sign-in to Claude Code is refused while a session runs: Claude's
-/// pointer could sign every Task in to another account.
-const NO_SIGN_IN: &str = "Computer use is running, so Claude Code can't be signed in to \
-    another account until it stops. Stop Computer use first.";
+/// Why an Install or a sign-in is refused while a session runs: Claude's
+/// pointer could run an installer, or sign every Task in to another account.
+const NO_FIX: &str = "Computer use is running, so Concierge can't install a program or sign in \
+    to one until it stops. Stop Computer use first.";
 /// Why signing in to an Account is refused while a session runs: Claude's
 /// pointer could sign this Machine in to someone else's Sync server, which
 /// would get its Tasks once Machines sync (ADR 0065).
@@ -128,7 +129,10 @@ fn work_refusal(request: &Request, running: TaskId) -> Option<&'static str> {
         | Request::WriteMemoryFile { .. } => NO_NEW_KNOWLEDGE,
         Request::TrashFiles { .. } => NO_TRASH,
         Request::DeleteTask { trash, .. } if !trash.is_empty() => NO_TRASH,
-        Request::SignInClaude { .. } => NO_SIGN_IN,
+        Request::FixHarness(HarnessFix {
+            action: FixAction::Install { .. } | FixAction::SignIn { .. },
+            ..
+        }) => NO_FIX,
         Request::SendAccountCode { .. }
         | Request::SignInAccount { .. }
         | Request::AccountKey(AccountKeyRequest::SignInAccountWithKey { .. }) => NO_ACCOUNT_SIGN_IN,
@@ -197,7 +201,10 @@ fn passes(request: &Request) -> bool {
             | Request::RotateWebhookSecret { .. }
             | Request::RestartWhenIdle { .. }
             | Request::CancelRestart
-            | Request::CancelSignIn
+            | Request::FixHarness(HarnessFix {
+                action: FixAction::StopInstall | FixAction::StopSignIn,
+                ..
+            })
             | Request::CancelAccountSignIn
             | Request::RemoveCollaborator { .. }
     ) || files_and_reads(request)
@@ -245,7 +252,7 @@ fn files_and_reads(request: &Request) -> bool {
             | Request::SubscribeTask { .. }
             | Request::SubscribeTaskList
             | Request::Search { .. }
-            | Request::CheckClaude
+            | Request::CheckSetup
             | Request::Accounts
             | Request::CheckGrants
             | Request::NewTaskDefaults

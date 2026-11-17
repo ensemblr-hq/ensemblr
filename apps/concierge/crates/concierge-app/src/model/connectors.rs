@@ -32,6 +32,11 @@ pub(crate) const DEFAULTS_LINE: &str = "What every Task gets, unless its Project
 pub(crate) const EMPTY: &str = "Your Connectors show here once a Task has started and its agent \
      has listed them.";
 
+/// What shows on a Machine without Claude Code: its own MCP servers and its
+/// claude.ai connectors come with it (ADR 0200).
+pub(crate) const NO_CLAUDE_CODE: &str = "Claude Code's own Connectors and its claude.ai \
+     ones are off here: Claude Code isn't installed on this computer. Install it to use them.";
+
 /// What a Program on this computer that isn't Off says.
 pub(crate) const PROGRAM_WARNING: &str = "Runs on this computer with your permissions. Tasks at \
      any Access level can use it to reach your files.";
@@ -173,6 +178,7 @@ pub(crate) fn status(info: &ConnectorInfo) -> Status {
         tone,
         word: word.to_owned(),
         reason,
+        command: None,
     }
 }
 

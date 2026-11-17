@@ -27,6 +27,9 @@ pub(crate) enum Tone {
     Muted,
 }
 
+/// The lead-in to the command that signs a Harness in by hand.
+const SIGN_IN_OR_RUN: &str = "Sign in below, or run this in a terminal:";
+
 /// One status.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Status {
@@ -35,6 +38,9 @@ pub(crate) struct Status {
     pub(crate) word: String,
     /// Why, or what provides it, as a sentence.
     pub(crate) reason: Option<String>,
+    /// A command to run in a terminal, drawn in a command box under the
+    /// reason, which then ends in a colon.
+    pub(crate) command: Option<String>,
 }
 
 impl Status {
@@ -43,7 +49,19 @@ impl Status {
             tone,
             word: word.to_owned(),
             reason: reason.map(|reason| sentence(&reason)),
+            command: None,
         }
+    }
+
+    /// `self` with `command` for the user to run, after `reason`.
+    fn with_command(mut self, command: &str) -> Self {
+        self.command = Some(command.to_owned());
+        self
+    }
+
+    /// [`Self::with_command`], when there is one.
+    fn with_command_of(self, command: Option<&str>) -> Self {
+        command.map_or(self.clone(), |command| self.with_command(command))
     }
 }
 
@@ -97,14 +115,14 @@ pub(crate) fn harness_version(check: &HarnessCheck) -> String {
     harness::version_text(check).unwrap_or_else(|| "Unknown".to_owned())
 }
 
-/// A Codex or Pi this Machine doesn't have. Both are optional, so it is a
+/// A Codex or Pi this Machine doesn't have. One Harness is enough, so it is a
 /// fact, not a warning; the daemon picks one up by itself once it's there.
 pub(crate) fn not_installed(harness: Harness) -> Status {
     Status::new(
         Tone::Muted,
         "Not installed",
         Some(format!(
-            "Optional. Concierge picks up {} once it's on your PATH",
+            "Concierge picks up {} once it's on your PATH",
             harness.program()
         )),
     )
@@ -123,8 +141,12 @@ pub(crate) fn harness_signed_in(check: &HarnessCheck) -> Status {
         HarnessStatus::LoggedOut => Status::new(
             Tone::Warning,
             "No",
-            Some(harness::sign_in_step(check.harness).to_owned()),
-        ),
+            Some(match harness::sign_in_terminal(check.harness) {
+                Some(_) => SIGN_IN_OR_RUN.to_owned(),
+                None => harness::sign_in_step(check.harness).to_owned(),
+            }),
+        )
+        .with_command_of(harness::sign_in_terminal(check.harness)),
         HarnessStatus::Missing => Status::new(
             Tone::Warning,
             "Unknown",
@@ -153,11 +175,10 @@ pub(crate) fn signed_in(check: &ClaudeCheck) -> Status {
                 .as_ref()
                 .map(|account| format!("With {}", how_signed_in(account))),
         ),
-        ClaudeStatus::LoggedOut => Status::new(
-            Tone::Warning,
-            "No",
-            Some("Sign in on the Setup screen, or run claude auth login in a terminal".to_owned()),
-        ),
+        ClaudeStatus::LoggedOut => {
+            Status::new(Tone::Warning, "No", Some(SIGN_IN_OR_RUN.to_owned()))
+                .with_command("claude auth login")
+        }
         ClaudeStatus::Missing => Status::new(
             Tone::Warning,
             "Unknown",
@@ -172,7 +193,7 @@ pub(crate) fn signed_in(check: &ClaudeCheck) -> Status {
 /// Where the sign-in the daemon started stands.
 pub(crate) fn sign_in(progress: &SignInProgress) -> Status {
     match progress {
-        SignInProgress::Waiting { method } => Status::new(
+        SignInProgress::Waiting { method, .. } => Status::new(
             Tone::Muted,
             "Waiting",
             Some(format!(
@@ -270,7 +291,7 @@ pub(crate) fn display(name: &str) -> Status {
 /// `text` with a capital first letter and a full stop.
 pub(crate) fn sentence(text: &str) -> String {
     let text = capitalised(text.trim());
-    if text.is_empty() || text.ends_with(['.', '!', '?', ')']) {
+    if text.is_empty() || text.ends_with(['.', '!', '?', ')', ':']) {
         text
     } else {
         format!("{text}.")
@@ -317,6 +338,7 @@ mod tests {
             outdated: false,
             account: None,
             sign_in: None,
+            fixes: concierge_client::Fixes::default(),
             restarting: false,
         }
     }
@@ -326,6 +348,7 @@ mod tests {
             tone,
             word: word.to_owned(),
             reason: reason.map(str::to_owned),
+            command: None,
         }
     }
 
@@ -422,6 +445,9 @@ mod tests {
             version: Some("0.163.0".to_owned()),
             oldest_supported: "0.163.0".to_owned(),
             outdated: false,
+            sign_in: None,
+            fixes: concierge_client::Fixes::default(),
+            restarting: false,
         }
     }
 
@@ -432,7 +458,7 @@ mod tests {
             status(
                 Tone::Muted,
                 "Not installed",
-                Some("Optional. Concierge picks up pi once it's on your PATH.")
+                Some("Concierge picks up pi once it's on your PATH.")
             )
         );
     }
@@ -445,7 +471,12 @@ mod tests {
         );
         assert_eq!(
             harness_signed_in(&other(Harness::Codex, HarnessStatus::LoggedOut)),
-            status(Tone::Warning, "No", Some("Run codex login in a terminal."))
+            status(
+                Tone::Warning,
+                "No",
+                Some("Sign in below, or run this in a terminal:")
+            )
+            .with_command("codex login")
         );
         assert_eq!(
             harness_signed_in(&other(Harness::Pi, HarnessStatus::Ready)),
@@ -491,7 +522,8 @@ mod tests {
     fn a_sign_in_says_where_it_stands() {
         assert_eq!(
             sign_in(&SignInProgress::Waiting {
-                method: SignInMethod::Console
+                method: SignInMethod::Console,
+                lines: Vec::new(),
             }),
             status(
                 Tone::Muted,
@@ -503,6 +535,7 @@ mod tests {
             sign_in(&SignInProgress::Failed {
                 method: SignInMethod::Subscription,
                 message: "claude auth login exited with code 1".to_owned(),
+                lines: Vec::new(),
             }),
             status(
                 Tone::Warning,

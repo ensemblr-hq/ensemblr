@@ -119,15 +119,20 @@ fn passes(report: &SetupReport, id: CheckId) -> bool {
     check(report, id).is_some_and(|check| check.state.passes())
 }
 
-/// Whether `step`'s gate passes: any Harness for Harness, both `gh` checks
-/// for GitHub, an outright pass for Linear (a warning there doesn't count).
+/// Whether `step`'s gate passes: any Harness for Harness, git and both
+/// `gh` checks for GitHub, an outright pass for Linear (a warning there
+/// doesn't count).
 pub(crate) fn gate(step: Step, report: &SetupReport) -> bool {
     match step {
         Step::Welcome | Step::Ready => true,
         Step::Harness => harness_checks(report)
             .iter()
             .any(|(_, check)| check.state.passes()),
-        Step::Github => passes(report, CheckId::GhInstalled) && passes(report, CheckId::GhSignedIn),
+        Step::Github => {
+            passes(report, CheckId::Git)
+                && passes(report, CheckId::GhInstalled)
+                && passes(report, CheckId::GhSignedIn)
+        }
         Step::Linear => {
             check(report, CheckId::Linear).is_some_and(|check| check.state == CheckState::Passed)
         }
@@ -315,6 +320,7 @@ pub(crate) mod testing {
     pub(crate) fn none_ready() -> SetupReport {
         SetupReport {
             ready: false,
+            runs: Vec::new(),
             checks: vec![
                 failing(
                     HarnessId::ClaudeCode,
@@ -333,6 +339,7 @@ pub(crate) mod testing {
                     HarnessProblem::NotInstalled,
                     "npm install -g @mariozechner/pi-coding-agent",
                 ),
+                check(CheckId::Git, CheckState::Passed),
                 check(CheckId::GhInstalled, CheckState::Passed),
                 Check {
                     fixes: vec![Fix::Copy {

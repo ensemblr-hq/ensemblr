@@ -548,6 +548,72 @@ fn a_new_task_starts_on_the_default_harness(cx: &mut TestAppContext) {
     assert_eq!(harnesses, [&json!("codex")]);
 }
 
+/// A daemon with both Harnesses installed, Claude Code signed out and Codex
+/// ready, whose saved default is `saved`; it starts every Task asked for.
+fn daemon_with_claude_signed_out(saved: Option<&'static str>) -> FakeDaemon {
+    let program = |name: &str| format!("/home/ada/.local/bin/{name}");
+    FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("new_task_defaults") => json!({"ok": {
+            "type": "new_task_defaults",
+            "defaults": {
+                "access": "full_access",
+                "approval_mode": "ask",
+                "grants": [],
+                "follow_last_choice": true,
+                "harness": saved,
+            },
+            "models": [],
+            "installed_harnesses": ["claude-code", "codex"],
+        }}),
+        Some("check_setup") => json!({"ok": {"type": "setup", "check": {
+            "claude": {
+                "status": {"state": "logged_out"},
+                "program": program("claude"),
+                "version": "2.1.296",
+                "oldest_supported": "2.1.290",
+                "outdated": false,
+                "account": null,
+                "sign_in": null,
+                "restarting": false,
+            },
+            "harnesses": [{
+                "harness": "codex",
+                "status": {"state": "ready"},
+                "program": program("codex"),
+                "version": "0.163.0",
+                "oldest_supported": "0.163.0",
+                "outdated": false,
+                "sign_in": null,
+                "restarting": false,
+            }],
+        }}}),
+        Some("create_task") => json!({"ok": {"type": "task", "task": task(1, 0)}}),
+        _ => refused("unsupported", "not in this test"),
+    })
+}
+
+#[gpui::test]
+fn a_new_task_skips_a_signed_out_harness_for_a_ready_one(cx: &mut TestAppContext) {
+    for saved in [None, Some("claude-code")] {
+        let fake = daemon_with_claude_signed_out(saved);
+        let (app, _runtime) = connected(&fake, cx);
+        app.update(cx, AppState::check_setup);
+        wait_until(cx, |cx| {
+            app.read_with(cx, |app, _| {
+                app.claude().is_some() && !app.new_task_harness().offered().is_empty()
+            })
+        });
+
+        app.update(cx, AppState::new_chat);
+        wait_until(cx, |cx| app.read_with(cx, |app, _| !app.is_creating()));
+
+        let started = fake.requests("create_task");
+        let harnesses: Vec<&serde_json::Value> =
+            started.iter().map(|sent| &sent["harness"]).collect();
+        assert_eq!(harnesses, [&json!("codex")], "saved default {saved:?}");
+    }
+}
+
 #[gpui::test]
 fn a_detached_chat_starts_on_the_harness_it_is_asked_for_else_the_default(cx: &mut TestAppContext) {
     let fake = daemon_with_both_harnesses();

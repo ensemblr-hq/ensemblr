@@ -1,10 +1,10 @@
-//! Whether the user's `claude` is set up for Concierge, and signing in to it
-//! (ADR 0050): what [`Request::CheckClaude`](concierge_protocol::Request)
-//! answers, which the Linux UI's setup screen and Settings' Diagnostics
-//! show.
+//! Whether the user's Harnesses are set up for Concierge, and signing in to
+//! Claude Code (ADR 0050, ADR 0200): what
+//! [`Request::CheckSetup`](concierge_protocol::Request) answers, which the
+//! Setup screen and Settings' Diagnostics show.
 //!
 //! A daemon that started without `claude` looks for it again on each
-//! check, as [`ClaudeSearch`] says. Once it finds one it restarts as soon as
+//! check, as [`ClaudeSearch`] says, and for Codex and Pi the same way. Once it finds one it restarts as soon as
 //! no Task is busy (ADR 0025), so the login shell's environment, the sandbox
 //! and the warm spare are set up with it the one way they are at any start.
 //!
@@ -12,15 +12,16 @@
 //! Code keeps what the sign-in gives it, and the daemon only waits for it to
 //! end (ADR 0001).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use concierge_core::Harness;
 use concierge_protocol::{
-    AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, Failure, FailureKind, SignInMethod,
-    SignInProgress,
+    AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, Failure, FailureKind, SetupCheck,
+    SignInMethod, SignInProgress,
 };
 use ensemblr_claude::{
     Account, AuthMethod as CliAuthMethod, AuthStatus, Cli, OLDEST_SUPPORTED, SignIn, SignInEnd,
@@ -30,8 +31,10 @@ use ensemblr_codex::Codex;
 use ensemblr_pi::Pi;
 use tokio::sync::Mutex;
 
+use crate::admission::Admitted;
 use crate::config::ClaudeSearch;
 use crate::connectors;
+use crate::diagnostics;
 use crate::registry::{Registry, Shared, explain};
 
 /// How often a daemon without `claude` asks the login shell where it is.
@@ -62,6 +65,9 @@ pub(crate) struct ClaudeSetup {
     /// (`codex`, `pi`) the daemon started without. Held while asking, so
     /// one search runs at a time.
     harness_asked: Mutex<HashMap<Harness, Instant>>,
+    /// The Harnesses found since the daemon started without them, which
+    /// it restarts to use.
+    harness_found: std::sync::Mutex<HashSet<Harness>>,
 }
 
 /// The `claude` found since the daemon started without one, and when the
@@ -77,15 +83,18 @@ struct Found {
 enum SignInState {
     #[default]
     None,
-    /// `claude auth login` runs. Replacing or dropping it stops it.
+    /// `claude auth login` runs. Replacing or dropping it stops it. It holds
+    /// an admission, so a restart waits for it.
     Waiting {
         method: SignInMethod,
         sign_in: SignIn,
+        _admitted: Admitted,
     },
     /// The last one ended without signing in.
     Failed {
         method: SignInMethod,
         message: String,
+        lines: Vec<String>,
     },
 }
 
@@ -125,6 +134,9 @@ impl ClaudeSetup {
         if self.search != ClaudeSearch::LoginShell || harness == Harness::ClaudeCode {
             return false;
         }
+        if self.found_harness(harness) {
+            return true;
+        }
         let Ok(mut asked) = self.harness_asked.try_lock() else {
             return false;
         };
@@ -149,6 +161,9 @@ impl ClaudeSetup {
                     %harness,
                     "found the harness; the daemon restarts to use it once no Task is busy"
                 );
+                if let Ok(mut found) = self.harness_found.lock() {
+                    found.insert(harness);
+                }
                 true
             }
             Err(error) => {
@@ -158,15 +173,73 @@ impl ClaudeSetup {
         }
     }
 
+    /// Looks for `harness` at once after an Install, in the places the daemon
+    /// searches and then in `places`, where the Install puts programs: the
+    /// login shell may not list them. Whether it found one, which the daemon
+    /// then restarts to use (ADR 0199).
+    pub(crate) async fn took_in_install(&self, harness: Harness, places: &[PathBuf]) -> bool {
+        let direct = |places: &[PathBuf]| -> Vec<PathBuf> {
+            places
+                .iter()
+                .map(|place| place.join(program_name(harness)))
+                .collect()
+        };
+        match harness {
+            Harness::ClaudeCode => {
+                let mut found = self.found.lock().await;
+                found.asked_login_shell = None;
+                if found.cli.is_none() {
+                    found.cli = search(&self.search, &mut found.asked_login_shell).await;
+                }
+                if found.cli.is_none() {
+                    for program in direct(places) {
+                        if is_executable(&program).await {
+                            found.cli = Some(Cli::at(program));
+                            break;
+                        }
+                    }
+                }
+                found.cli.is_some()
+            }
+            Harness::Codex | Harness::Pi => {
+                self.harness_asked.lock().await.remove(&harness);
+                if self.find_harness(harness).await {
+                    return true;
+                }
+                for program in direct(places) {
+                    if is_executable(&program).await {
+                        tracing::info!(program = %program.display(), %harness, "found the installed program");
+                        if let Ok(mut found) = self.harness_found.lock() {
+                            found.insert(harness);
+                        }
+                        return true;
+                    }
+                }
+                false
+            }
+        }
+    }
+
+    /// Whether `harness` was found since the daemon started without it, so
+    /// the daemon restarts to use it.
+    pub(crate) fn found_harness(&self, harness: Harness) -> bool {
+        self.harness_found
+            .lock()
+            .is_ok_and(|found| found.contains(&harness))
+    }
+
     /// Where the sign-in stands, taking in how it ended if it has. Once
     /// Claude Code is `logged_in`, by this sign-in or from a terminal, one
     /// still waiting is stopped, since finishing it later would sign in over
     /// that, and one that failed is forgotten.
-    async fn sign_in_progress(&self, logged_in: bool) -> Option<SignInProgress> {
+    pub(crate) async fn sign_in_progress(&self, logged_in: bool) -> Option<SignInProgress> {
         let mut state = self.sign_in.lock().await;
         *state = match std::mem::take(&mut *state) {
-            SignInState::Waiting { method, sign_in } if sign_in.is_finished() => {
-                ended(method, sign_in.end().await)
+            SignInState::Waiting {
+                method, sign_in, ..
+            } if sign_in.is_finished() => {
+                let lines = sign_in.lines();
+                ended(method, lines, sign_in.end().await)
             }
             SignInState::Waiting { sign_in, .. } if logged_in => {
                 sign_in.stop().await;
@@ -180,12 +253,20 @@ impl ClaudeSetup {
         }
         match &*state {
             SignInState::None => None,
-            SignInState::Waiting { method, .. } => {
-                Some(SignInProgress::Waiting { method: *method })
-            }
-            SignInState::Failed { method, message } => Some(SignInProgress::Failed {
+            SignInState::Waiting {
+                method, sign_in, ..
+            } => Some(SignInProgress::Waiting {
+                method: *method,
+                lines: sign_in.lines(),
+            }),
+            SignInState::Failed {
+                method,
+                message,
+                lines,
+            } => Some(SignInProgress::Failed {
                 method: *method,
                 message: message.clone(),
+                lines: lines.clone(),
             }),
         }
     }
@@ -226,6 +307,21 @@ impl Shared {
 }
 
 impl Registry {
+    /// Whether each Harness, `claude`, `codex` and `pi`, is installed,
+    /// recent enough and signed in. It never fails: one that won't say is
+    /// `Unknown`.
+    pub(crate) async fn check_setup(&self) -> SetupCheck {
+        let (claude, codex, pi) = tokio::join!(
+            self.check_claude(),
+            diagnostics::check_codex(&self.shared),
+            diagnostics::check_pi(&self.shared),
+        );
+        SetupCheck {
+            claude,
+            harnesses: vec![codex, pi],
+        }
+    }
+
     /// Whether the user's `claude` is installed, recent enough and signed
     /// in, and how a sign-in the daemon started goes. It never fails: a
     /// `claude` that won't say is [`ClaudeStatus::Unknown`].
@@ -253,6 +349,11 @@ impl Registry {
                 outdated: false,
                 account: None,
                 sign_in: setup.sign_in_progress(false).await,
+                fixes: self
+                    .shared
+                    .setup_fixes
+                    .fixes(&self.shared, Harness::ClaudeCode)
+                    .await,
                 restarting,
             };
         };
@@ -284,6 +385,11 @@ impl Registry {
             oldest_supported: OLDEST_SUPPORTED.to_string(),
             outdated,
             account,
+            fixes: self
+                .shared
+                .setup_fixes
+                .fixes(&self.shared, Harness::ClaudeCode)
+                .await,
             restarting,
         }
     }
@@ -300,6 +406,7 @@ impl Registry {
             };
             return Err(Failure::new(FailureKind::Unsupported, message));
         };
+        let admitted = self.shared.admit()?;
         let mut state = self.shared.claude_setup.sign_in.lock().await;
         // The one waiting stops before the next starts: both would want the
         // browser.
@@ -313,13 +420,19 @@ impl Registry {
             )
         })?;
         tracing::info!(?method, "started claude auth login");
-        *state = SignInState::Waiting { method, sign_in };
+        *state = SignInState::Waiting {
+            method,
+            sign_in,
+            _admitted: admitted,
+        };
+        drop(state);
+        crate::setup_fixes::watch_sign_in(&self.shared, Harness::ClaudeCode);
         Ok(())
     }
 
-    /// Stops the sign-in the daemon started, and forgets how the last one
-    /// failed.
-    pub(crate) async fn cancel_sign_in(&self) {
+    /// Stops the sign-in the daemon started for Claude Code, and forgets how
+    /// the last one failed.
+    pub(crate) async fn cancel_claude_sign_in(&self) {
         let stopped = std::mem::take(&mut *self.shared.claude_setup.sign_in.lock().await);
         if let SignInState::Waiting { sign_in, .. } = stopped {
             sign_in.stop().await;
@@ -329,7 +442,7 @@ impl Registry {
 }
 
 /// What is left of a sign-in for `method` that ended as `end`.
-fn ended(method: SignInMethod, end: SignInEnd) -> SignInState {
+fn ended(method: SignInMethod, lines: Vec<String>, end: SignInEnd) -> SignInState {
     match end {
         SignInEnd::SignedIn => {
             tracing::info!("signed in to Claude Code");
@@ -337,7 +450,11 @@ fn ended(method: SignInMethod, end: SignInEnd) -> SignInState {
         }
         SignInEnd::Failed(message) => {
             tracing::warn!(%message, "signing in to Claude Code failed");
-            SignInState::Failed { method, message }
+            SignInState::Failed {
+                method,
+                message,
+                lines,
+            }
         }
     }
 }
@@ -359,16 +476,29 @@ async fn search(search: &ClaudeSearch, asked: &mut Option<Instant>) -> Option<Cl
                 .inspect_err(|error| tracing::debug!(%error, "still no claude"))
                 .ok()
         }
-        ClaudeSearch::At(program) => tokio::fs::metadata(program)
-            .await
-            .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
-            .then(|| Cli::at(program)),
+        ClaudeSearch::At(program) => is_executable(program).await.then(|| Cli::at(program)),
     }
+}
+
+/// The name of `harness`'s program.
+const fn program_name(harness: Harness) -> &'static str {
+    match harness {
+        Harness::ClaudeCode => "claude",
+        Harness::Codex => "codex",
+        Harness::Pi => "pi",
+    }
+}
+
+/// Whether `program` is a file someone can run.
+async fn is_executable(program: &Path) -> bool {
+    tokio::fs::metadata(program)
+        .await
+        .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
 }
 
 const fn cli_method(method: SignInMethod) -> CliSignInMethod {
     match method {
-        SignInMethod::Subscription => CliSignInMethod::Subscription,
+        SignInMethod::Subscription | SignInMethod::Browser => CliSignInMethod::Subscription,
         SignInMethod::Console => CliSignInMethod::Console,
     }
 }

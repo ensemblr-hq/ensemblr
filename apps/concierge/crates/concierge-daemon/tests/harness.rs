@@ -18,8 +18,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use concierge_client::{
-    Author, Client, ClientError, EntryKind, FailureKind, PermissionAnswer, TaskInfo, TurnOutcome,
-    Update,
+    Author, AutomationSpec, Client, ClientError, EntryKind, FailureKind, PermissionAnswer,
+    TaskInfo, TriggerSpec, TurnOutcome, Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, Harness as TaskHarness, TaskId};
 use ensemblr_pi::EXTENSION;
@@ -38,6 +38,74 @@ async fn a_task_runs_on_claude_code_unless_it_names_a_harness() {
 
     assert_eq!(task.harness, TaskHarness::ClaudeCode);
     assert!(!task.harness_missing);
+}
+
+/// A Machine whose `claude` is signed out and whose `codex` is ready.
+fn codex_only_ready() -> Harness {
+    Harness::with(&Fake {
+        scenario: HANDSHAKE,
+        codex: true,
+        logged_out: true,
+        ..Fake::default()
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_that_names_no_harness_starts_on_the_first_ready_one() {
+    let harness = codex_only_ready();
+    let client = harness.client().await;
+
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+
+    assert_eq!(task.harness, TaskHarness::Codex);
+    assert!(!task.harness_missing);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_signed_in_claude_stays_the_choice_when_no_default_is_set() {
+    let harness = with_codex();
+    let client = harness.client().await;
+
+    let task = client.create_task(ApprovalMode::Ask).await.unwrap();
+
+    assert_eq!(task.harness, TaskHarness::ClaudeCode);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_automations_run_starts_on_the_same_choice() {
+    let harness = codex_only_ready();
+    let client = harness.client().await;
+    let automation = client
+        .create_automation(AutomationSpec {
+            name: "Receipts".to_owned(),
+            prompt: "Sort the new receipts".to_owned(),
+            project: None,
+            folders: Vec::new(),
+            read_only: Vec::new(),
+            access: AccessLevel::FullAccess,
+            grants: Vec::new(),
+            approval_mode: ApprovalMode::Auto,
+            trigger: TriggerSpec::TerminalCommand,
+            machines: None,
+        })
+        .await
+        .unwrap();
+
+    let run = client
+        .run_automation_now(automation.id)
+        .await
+        .unwrap()
+        .started()
+        .unwrap();
+
+    let started = client
+        .list_tasks(false)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|task| task.id == run.task)
+        .unwrap();
+    assert_eq!(started.harness, TaskHarness::Codex);
 }
 
 #[tokio::test(flavor = "multi_thread")]

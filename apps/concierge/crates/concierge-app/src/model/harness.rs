@@ -3,6 +3,7 @@
 //! installed, the line for a Task whose Harness this Machine lacks, and the
 //! names of the Harness's default model.
 
+use concierge_client::{ClaudeCheck, ClaudeStatus, HarnessCheck, HarnessStatus};
 use concierge_core::Harness;
 
 /// What the model picker shows beyond the Task's own `claude`: each
@@ -22,6 +23,9 @@ pub(crate) struct ModelLists {
 pub(crate) struct NewTaskHarness {
     installed: Vec<Harness>,
     default: Option<Harness>,
+    /// The Harnesses the Setup check last found installed and signed in;
+    /// empty until the first check answers.
+    ready: Vec<Harness>,
 }
 
 impl NewTaskHarness {
@@ -30,6 +34,11 @@ impl NewTaskHarness {
     pub(crate) fn set(&mut self, installed: Vec<Harness>, default: Option<Harness>) {
         self.installed = installed;
         self.default = default;
+    }
+
+    /// Takes in which Harnesses the Setup check found ready.
+    pub(crate) fn set_ready(&mut self, ready: Vec<Harness>) {
+        self.ready = ready;
     }
 
     /// The Harnesses the picker offers: none unless there is a choice, that
@@ -42,17 +51,38 @@ impl NewTaskHarness {
         }
     }
 
-    /// The Harness a new Task starts on: the default, else Claude Code,
-    /// else the first installed. `None` until the daemon has said which are
-    /// installed.
+    /// The Harness a new Task starts on, by the daemon's rule (ADR 0200):
+    /// the default when it is ready, else the first ready one; where none
+    /// is ready, the default or the first installed. `None` until the
+    /// daemon has said which are installed.
     pub(crate) fn chosen(&self) -> Option<Harness> {
-        chosen_among(self.default, &self.installed)
+        let ready =
+            |harness: &Harness| self.installed.contains(harness) && self.ready.contains(harness);
+        self.default
+            .filter(ready)
+            .or_else(|| Harness::ALL.into_iter().find(ready))
+            .or_else(|| chosen_among(self.default, &self.installed))
     }
+}
+
+/// The Harnesses the Setup check found installed and signed in, Claude Code
+/// first: the app's copy of the daemon's `ready_harnesses`.
+pub(crate) fn ready_among(claude: &ClaudeCheck, others: &[HarnessCheck]) -> Vec<Harness> {
+    let claude = (claude.status == ClaudeStatus::Ready).then_some(Harness::ClaudeCode);
+    claude
+        .into_iter()
+        .chain(
+            others
+                .iter()
+                .filter(|check| check.status == HarnessStatus::Ready)
+                .map(|check| check.harness),
+        )
+        .collect()
 }
 
 /// The Harness a new Task starts on, given the `default` and the
 /// `installed` ones: the default, else Claude Code, else the first
-/// installed. Settings shows the same one as the default.
+/// installed. Settings shows this one as the default, whatever is ready.
 pub(crate) fn chosen_among(default: Option<Harness>, installed: &[Harness]) -> Option<Harness> {
     default
         .into_iter()
@@ -168,6 +198,28 @@ mod tests {
         assert_eq!(harness.chosen(), Some(Harness::Codex));
         harness.set(Harness::ALL.to_vec(), Some(Harness::Pi));
         assert_eq!(harness.chosen(), Some(Harness::Pi));
+    }
+
+    #[test]
+    fn a_new_task_starts_on_a_ready_harness_when_the_default_is_signed_out() {
+        let mut harness = both();
+        harness.set_ready(vec![Harness::Codex]);
+        assert_eq!(harness.chosen(), Some(Harness::Codex));
+        harness.set(Harness::ALL.to_vec(), Some(Harness::ClaudeCode));
+        assert_eq!(harness.chosen(), Some(Harness::Codex));
+        harness.set(Harness::ALL.to_vec(), Some(Harness::Pi));
+        harness.set_ready(vec![Harness::ClaudeCode, Harness::Codex]);
+        assert_eq!(harness.chosen(), Some(Harness::ClaudeCode));
+        harness.set(Harness::ALL.to_vec(), Some(Harness::Codex));
+        assert_eq!(harness.chosen(), Some(Harness::Codex));
+    }
+
+    #[test]
+    fn a_new_task_keeps_the_default_when_no_harness_is_ready() {
+        let mut harness = both();
+        harness.set(Harness::ALL.to_vec(), Some(Harness::Codex));
+        harness.set_ready(Vec::new());
+        assert_eq!(harness.chosen(), Some(Harness::Codex));
     }
 
     #[test]

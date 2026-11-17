@@ -21,6 +21,9 @@ pub(crate) mod dictation;
 pub(crate) mod dock;
 pub(crate) mod environment;
 pub(crate) mod environment_picker;
+#[cfg(test)]
+mod fix_flow_tests;
+pub(crate) mod fix_row;
 pub(crate) mod fleet;
 pub(crate) mod folder_browser;
 pub(crate) mod health;

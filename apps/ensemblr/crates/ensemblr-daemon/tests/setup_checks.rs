@@ -19,7 +19,7 @@ use ensemblr_client::settings::{Followed, SetupSubscription};
 use ensemblr_core::HarnessId;
 use ensemblr_core::paths::Places;
 use ensemblr_core::setup::{
-    CheckId, CheckProblem, CheckState, Fix, HarnessProblem, Role, SetupReport,
+    CheckId, CheckProblem, CheckState, Fix, HarnessProblem, Program, Role, SetupReport,
 };
 use ensemblr_daemon::{Config, Daemon};
 
@@ -194,7 +194,7 @@ async fn only_codex_installed_reads_ready() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn gh_signed_out_offers_the_copy_fix_and_runs_nothing() {
+async fn gh_signed_out_offers_the_sign_in_and_runs_nothing_until_asked() {
     let directory = tempfile::tempdir().unwrap();
     let bin = directory.path().join("bin");
     let gh = fake_gh(&bin);
@@ -214,11 +214,14 @@ async fn gh_signed_out_offers_the_copy_fix_and_runs_nothing() {
         signed_in.state,
         CheckState::Failed(CheckProblem::GhSignedOut)
     );
-    assert_eq!(
-        signed_in.fixes,
-        [Fix::Copy {
-            command: "gh auth login --hostname github.com".to_owned()
-        }]
+    assert!(
+        matches!(
+            signed_in.fixes.as_slice(),
+            [Fix::SignIn { program: Program::Gh, copy, .. }]
+                if copy == "gh auth login --hostname github.com"
+        ),
+        "{:?}",
+        signed_in.fixes
     );
     // Nothing for the Harnesses: this daemon looks for none.
     assert!(!report.ready);

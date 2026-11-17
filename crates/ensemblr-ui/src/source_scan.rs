@@ -8,8 +8,12 @@
 //! own `.tooltip(..)` or gpui-component's `Tooltip`, which has no width
 //! limit and runs off the window. The last finds a refresh button that
 //! swaps its icon for a spinner, where [`crate::refresh`] turns the icon.
+//! [`hand_rolled_commands`] finds a command drawn outside [`crate::commands`].
 
 use std::path::Path;
+
+mod commands;
+pub use commands::{hand_rolled_commands, hand_rolled_commands_under};
 
 /// The calls that make an element gpui-component's scroller.
 const SCROLLERS: [&str; 3] = [
@@ -264,7 +268,7 @@ pub fn foreign_dialogs_under(dir: &Path) -> std::io::Result<Vec<String>> {
 
 /// Words a button keeps capitalised mid-label in both apps: names of
 /// products, platforms and keys. Each app adds its glossary's terms.
-pub const PROPER: [&str; 26] = [
+pub const PROPER: [&str; 27] = [
     "AFK",
     "Anthropic",
     "Claude",
@@ -280,6 +284,7 @@ pub const PROPER: [&str; 26] = [
     "Finder",
     "Git",
     "GitHub",
+    "Homebrew",
     "Infisical",
     "Linear",
     "Linux",

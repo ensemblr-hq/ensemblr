@@ -1,11 +1,12 @@
 //! Harness: one card each for Claude Code, Codex and Pi, with its mark,
 //! its status, its version and program, and the fix its check offers. Once
-//! one is ready the others are optional, and dimmed. The app never runs a
-//! fix itself: it copies the command or opens the page.
+//! one is ready the others are optional, and dimmed. Install and Sign in
+//! run by their buttons (`ui::fix_controls`); any other fix shows a
+//! command box or opens a page.
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::setup::{Check, CheckId, CheckProblem, CheckState, Fact, Fix, HarnessProblem};
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, command_chip};
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
@@ -16,10 +17,12 @@ use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::parts::{Tone, card, mark, mono, pill};
+use crate::model::fix_row::{self, Plan};
 use crate::model::onboarding::{harness_checks, optional};
 use crate::state::onboarding::Onboarding;
 use crate::strings::onboarding as words;
 use crate::strings::sidebar::harness as harness_name;
+use crate::ui::fix_controls;
 
 /// The space between a mark and its name; fixes line up with the name.
 const NAME_GAP: f32 = 12.;
@@ -67,9 +70,7 @@ fn harness_card(harness: HarnessId, check: &Check, dimmed: bool, cx: &App) -> An
         (words::state(&check.state), tone)
     };
     let facts = facts(check, cx);
-    let fix = (!dimmed && !check.state.passes())
-        .then(|| check.fixes.first().map(|fix| fix_row(harness, fix, cx)))
-        .flatten();
+    let fix = fix_area(harness, check, dimmed, cx);
     card(
         ElementId::from(SharedString::from(format!("harness-{harness:?}"))),
         false,
@@ -103,6 +104,23 @@ fn harness_card(harness: HarnessId, check: &Check, dimmed: bool, cx: &App) -> An
     .into_any_element()
 }
 
+/// What the card offers or shows of an Install or a Sign-in: its buttons or
+/// its run, else the first fix to copy or open. A run shows on a dimmed
+/// card too, as the user started it.
+fn fix_area(harness: HarnessId, check: &Check, dimmed: bool, cx: &App) -> Option<AnyElement> {
+    let plan = fix_row::plan(check, &crate::ui::setup::runs(cx), true);
+    let key = format!("harness-{harness:?}");
+    let indent = gpui::px(super::parts::MARK + NAME_GAP);
+    if let Some(controls) = fix_controls::controls(&plan, &key, cx)
+        && (matches!(plan, Plan::Run { .. }) || (!dimmed && !check.state.passes()))
+    {
+        return Some(div().pl(indent).child(controls).into_any_element());
+    }
+    (!dimmed && !check.state.passes())
+        .then(|| check.fixes.first().map(|fix| fix_row(harness, fix, cx)))
+        .flatten()
+}
+
 /// The version and the program, in the mono face, or that there is none.
 fn facts(check: &Check, cx: &App) -> AnyElement {
     let version = check.facts.iter().find_map(|fact| match fact {
@@ -113,6 +131,7 @@ fn facts(check: &Check, cx: &App) -> AnyElement {
         Fact::Program(path) => Some(path.display().to_string()),
         _ => None,
     });
+    let account = fix_row::account(check).map(str::to_owned);
     let muted = cx.theme().muted_foreground;
     let missing = matches!(
         check.state,
@@ -132,6 +151,13 @@ fn facts(check: &Check, cx: &App) -> AnyElement {
             .min_w_0()
             .text_color(muted)
             .children(version.map(|version| mono(version, cx).flex_none()))
+            .children(account.map(|account| {
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_small()
+                    .child(format!("{} {account}", crate::strings::fixes::SIGNED_IN_AS))
+            }))
             // A long path truncates; its tooltip holds the whole of it.
             .children(program.map(|program| {
                 mono(program.clone(), cx)
@@ -142,37 +168,32 @@ fn facts(check: &Check, cx: &App) -> AnyElement {
     }
 }
 
-/// The fix: a command to run with Copy, or a button that opens a page or a
-/// Settings pane.
+/// The fix: a command to run in a command box, or a button that opens a
+/// page or a Settings pane.
 fn fix_row(harness: HarnessId, fix: &Fix, cx: &App) -> AnyElement {
-    let id = ElementId::from(SharedString::from(format!("fix-{harness:?}")));
+    let indent = gpui::px(super::parts::MARK + NAME_GAP);
+    if let Fix::Copy { command } = fix {
+        return div()
+            .pl(indent)
+            .child(command_chip(
+                ElementId::from(SharedString::from(format!("fix-{harness:?}"))),
+                command.clone(),
+                cx,
+            ))
+            .into_any_element();
+    }
     let applied = fix.clone();
     // The one place every fix is done, as the setup rollup does it.
-    let button = Button::new(id)
-        .outline()
-        .dense()
-        .label(words::fix(fix))
-        .on_click(move |_, window, cx| {
-            crate::ui::setup::apply(&applied, CheckId::Harness(harness), window, cx);
-        });
-    match fix {
-        Fix::Copy { command } => h_flex()
-            .gap_2()
-            .pl(gpui::px(super::parts::MARK + NAME_GAP))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .bg(cx.theme().muted)
-                    .child(mono(command.clone(), cx)),
-            )
-            .child(button)
-            .into_any_element(),
-        _ => row_with(button),
-    }
+    let button = Button::new(ElementId::from(SharedString::from(format!(
+        "fix-{harness:?}"
+    ))))
+    .outline()
+    .dense()
+    .label(words::fix(fix))
+    .on_click(move |_, window, cx| {
+        crate::ui::setup::apply(&applied, CheckId::Harness(harness), window, cx);
+    });
+    row_with(button)
 }
 
 /// `button` alone, lined up under the name.

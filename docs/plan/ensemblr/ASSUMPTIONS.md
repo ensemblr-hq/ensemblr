@@ -3186,3 +3186,53 @@ Decided without the user while the protocol went to 29. ADR 0194 holds the plan'
 - A memory write passes in Workspace trusted and Approval required. Plan Mode and Read only still refuse it: they promise nothing is written, and they refuse without prompting, so the user's complaint about prompts doesn't reach them.
 - Any project's `memory/` folder under `~/.claude/projects` counts, since Claude Code's rule for naming a worktree's folder isn't documented.
 - `CLAUDE_CONFIG_DIR` and Claude Code's `autoMemoryDirectory` aren't read; the folder comes from the daemon's `HOME`, as Moves find it.
+
+## Phase 20's plan: Install and Sign-in (2026-11-16)
+
+The user settled the plan's main choices in a question round (ADR 0199, ADR 0200). These smaller ones were made without them:
+
+- A `gh` installed from GitHub's archive is checked against GitHub's Developer ID signature too (team `VEKTX9H2N7`, read from the 2.104.0 binary). The user approved the check against the release's checksums file; the signature is added because that file comes from the same release as the archive.
+- One Install or Sign-in runs at a time for a program, with Stop, and a Sign-in gives up after 15 minutes, as Concierge's does (ADR 0050).
+- The app hides Install and Sign-in for an Environment on another Machine. The daemon can't: over the SSH route it sees a local peer.
+- `ensemblr setup` in the CLI prints an Install or a Sign-in as the command to run, and runs neither.
+- The wizard's GitHub step now asks for git as well as `gh` and its sign-in.
+- Git's `user.name` falls back to the GitHub login when the account has no name.
+- The plan tables give phase 20 the milestone M5 and Concierge's phase 22 M4. Linear has no milestone on either issue.
+- TSC-282, the older issue for installing and updating Claude Code in Concierge, was left as it is. TSC-410 takes over its install part with two choices changed and says so.
+- Install and Sign-in are entries of Ensemblr's glossary only. The root glossary changes just its Setup screen entry, because "sign in" there also means a Machine signing in to an Account.
+- Not checked: whether `claude install` writes to shell startup files, and the exact lines `gh` prints. Both are the phase's first checks.
+
+## Phase 20 and Concierge's phase 22, built (2026-11-16)
+
+Built with the user away (AFK). Decided without them:
+
+- First checks, by reading only. Whether `claude install` writes to shell startup files stays open: `install.sh` runs it for "launcher and shell integration", its `--help` says nothing more, and the binary is closed. Nothing depends on the answer, since the daemon adds `~/.local/bin` to `PATH` itself. The pass on a real Mac compares `~/.zshrc`, `~/.zprofile` and `~/.bash_profile` before and after. Without a TTY, `gh auth login --web` prints `! First copy your one-time code: XXXX-XXXX` and `Open this URL to continue in your web browser: <url>` on stderr, then `✓ Authentication complete.` and `✓ Logged in as <login>` (cli/cli trunk, `internal/authflow/flow.go`). The fake `gh` prints exactly these lines.
+- What an Install or a Sign-in is doing is a `FixRun` in `SetupReport.runs`. The glossary lists Action under Avoid, so the name isn't Action. A Fix's `ways` is a list with the vendor's way first, so Homebrew on an Install and the Console on Claude Code's Sign-in have one shape.
+- An Install gives up after 15 minutes, like a Sign-in. The plan set a limit only for Sign-ins.
+- The script installs run as `/bin/bash -c 'set -o pipefail; curl … | /bin/bash'` (`/bin/sh` for Codex's script). A failed download then fails the Install, where without `pipefail` the shell would run an empty script and succeed.
+- An Install runs in its own process group, so Stop ends `curl`, the shell and whatever the script started. A Sign-in doesn't, so Stop can't close the browser it opened.
+- `codex login` gets a closed standard input, since its browser flow asks nothing. Claude Code's sign-in keeps the open, empty one it had (ADR 0050).
+- The shared runner strips colour codes and carriage returns from what a program prints, cuts a line at 2000 characters, and keeps the last 200 lines of an Install for "Show details". A failure still tells the last 20.
+- Concierge: `Task::new` still starts a Task on Claude Code until `.with_harness`. An Automation Run and a Task that names no Harness set the Harness explicitly: the default from Settings when it is ready, else the first ready one. Changing `Task::new` itself would move the same choice through about fifty callers.
+- Concierge: "ready" in the daemon means installed and signed in (`claude auth status`, `codex login status`, Pi lists a model). It is probed only for a Task that names no Harness. When nothing is ready the old fallback stays: the default when installed, else the first installed, else Claude Code.
+- Concierge: Pi installed with no model counts as a check that couldn't say, so it gives a notice and doesn't bring up the Setup screen.
+- Concierge: on a Machine without Claude Code, its own MCP servers as Connectors show as one line with the reason in the Connectors lists. No Claude Code server is listed there, so there is no row to disable. The Browser control Grant already said "Claude Code isn't installed."
+- Concierge: on a Machine without Claude Code, the daemon reads the login shell's `PATH` by locating `codex`, then `pi`, once at start.
+- Concierge: one request, `FixHarness`, carries Install, Stop install, Sign in and Stop sign-in for a Harness, and replaces `SignInClaude` and `CancelSignIn`. `request.rs` is at its 1000-line limit, and the daemon and the client ship together.
+- Concierge: the daemon's check says which ways an Install can take (the vendor's first, Homebrew when it finds `brew`). An empty list means no Install here, on Linux and for Pi, so the app never tests the platform itself.
+- Concierge: an Install has succeeded when the program is found afterwards. One that exits 0 and leaves nothing shows the Harness as missing again, with no failure text. After an Install the daemon looks in its usual places, then `~/.local/bin` and Homebrew's `bin`, and restarts when idle, as for any program found late.
+- Concierge: Claude Code's and Codex's Installs can run at the same time; a second Install of the same program is refused. Install shows only while the program is missing.
+- Concierge: a Sign-in keeps the lines it printed for "Show details", like an Install. Codex's shows its localhost address there.
+- Concierge: the Setup screen has one primary button, Claude Code's, and Codex's are outlined. Settings → Diagnostics uses outlined buttons only, and reads the fix from the Setup check, which the app asks again every 2 seconds while an Install or a Sign-in runs (every 5 seconds otherwise, while the Setup screen shows).
+- Concierge: no CLI command installs or signs in. The plan names only the screens.
+- Ensemblr: a `gh` Install offers Homebrew first when `brew` is found, since the plan says "brew install gh when Homebrew is found". For Claude Code and Codex the vendor's script stays first and Homebrew second. Without Homebrew the command to copy is `open https://cli.github.com/`.
+- Ensemblr: `gh`'s Sign-in opens no browser by itself (without a TTY it only prints the code), so the row shows the code with Copy code and an Open page button. Claude Code and Codex open their own browser.
+- Ensemblr: Codex has no account to show in Settings → Harnesses, because `codex login status` names none. Claude Code shows its email and `gh` its login, each as a `Fact::Account` that the diagnostics bundle never prints.
+- Ensemblr: a failed run stays on its row until the user dismisses it or starts it again. A failed `gh auth setup-git` after a good Sign-in fails the run with the command to copy, though `gh` itself is signed in.
+- Ensemblr: on a Mac, `/usr/bin/git` is Apple's stub until the Command Line Tools are installed. The git check asks `xcode-select -p` instead of running the stub, so its poll never raises Apple's dialog. A git from Homebrew or Nix earlier on `PATH` is checked as before.
+- Ensemblr: git's name and email are set only when the global config includes no other file. When it does (`include` or `includeIf`) and neither key can be read, the run fails with a note to set them by hand, since a conditional include may hold the user's identity for some folders.
+- Ensemblr: the `gh` archive's signature is checked with `codesign --verify --strict -R=<requirement>`, Apple's Developer ID Application requirement with team `VEKTX9H2N7`. Checked by hand on this Mac against a Developer ID app: its own team passes, GitHub's fails.
+- Ensemblr: Stop on an archive download waits up to 5 seconds for the download thread, which checks between 64 KiB chunks. A stalled connection holds the thread until its 300-second timeout, but nothing is placed.
+- Both apps: an Install's environment drops every inherited `ENSEMBLR_*` variable, as `spawn::command` does. Concierge's Installs get the same.
+- Concierge: a running Install or Sign-in holds the daemon's admission, so an automatic restart or a "restart when idle" waits until it ends; a watcher drops it when the program exits, even with no window open. A restart the user asks for at once doesn't wait.
+- Concierge: the app's new Task follows the same rule as the daemon (the default when ready, else the first ready one), from the Setup check it already polls. The default-Harness row in Settings still shows the saved setting.

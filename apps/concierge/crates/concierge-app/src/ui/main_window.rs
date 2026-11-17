@@ -218,7 +218,7 @@ impl MainWindow {
                         app.load_accounts(cx);
                         app.load_automations(cx);
                         app.check_grants(cx);
-                        app.check_claude_on_return(cx);
+                        app.check_setup_on_return(cx);
                     });
                     // The Instructions may have changed in the editor.
                     if let Some(project) = &this.project {
@@ -752,7 +752,7 @@ impl Render for MainWindow {
         // The Setup screen takes the whole width until Claude Code is set up.
         let body = match setup {
             Some(setup) => {
-                panel(true, self.setup_screen(setup, cx).into_any_element(), cx).into_any_element()
+                panel(true, self.setup_screen(&setup, cx).into_any_element(), cx).into_any_element()
             }
             // Settings draws its own nav in the sidebar's place, beside its
             // own panel.

@@ -3,12 +3,14 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use concierge_client::{ClaudeCheck, ClaudeStatus, SignInMethod};
+use concierge_client::{ClaudeCheck, ClaudeStatus, InstallWay, SetupCheck, SignInMethod};
+use concierge_core::Harness;
 use gpui::{Entity, TestAppContext};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
-use crate::model::setup::{Action, POLL};
+use crate::model::fix::Fix;
+use crate::model::setup::POLL;
 use crate::model::status::Connection;
 use crate::state::app::{AppState, ListFeed};
 use crate::state::fake_daemon::{FakeDaemon, done, refused, wait_until};
@@ -33,19 +35,59 @@ fn claude(state: &str) -> Value {
     })
 }
 
-/// A fake daemon that answers `check_claude` with whatever `answer` holds
-/// at the time, starts sign-ins, and refuses the rest.
+/// What the fake says Codex and Pi are: a `HarnessCheck` each as the wire
+/// carries it. `codex` is a status word, `missing` for not installed.
+fn harnesses(codex: &str) -> Value {
+    let found = |state: &str| state != "missing";
+    json!([
+        {
+            "harness": "codex",
+            "status": {"state": codex},
+            "program": found(codex).then_some("/home/ada/.local/bin/codex"),
+            "version": found(codex).then_some("0.163.0"),
+            "oldest_supported": "0.163.0",
+            "outdated": false,
+            "sign_in": null,
+            "restarting": false,
+        },
+        {
+            "harness": "pi",
+            "status": {"state": "missing"},
+            "program": null,
+            "version": null,
+            "oldest_supported": "1.3.0",
+            "outdated": false,
+            "sign_in": null,
+            "restarting": false,
+        },
+    ])
+}
+
+/// A `SetupCheck` as the wire carries it: `claude`, and Codex as `codex`
+/// says, with no Pi.
+fn setup_check(claude: &Value, codex: &str) -> Value {
+    json!({"claude": claude, "harnesses": harnesses(codex)})
+}
+
+/// A fake daemon that answers `check_setup` with whatever `answer` holds
+/// at the time, starts sign-ins, and refuses the rest. An answer that is
+/// only a `ClaudeCheck` has Codex and Pi missing.
 fn daemon(answer: &Arc<Mutex<Value>>) -> FakeDaemon {
     let answer = Arc::clone(answer);
     FakeDaemon::start(move |request| match request["type"].as_str() {
-        Some("check_claude") => {
+        Some("check_setup") => {
             let check = answer
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone();
-            json!({"ok": {"type": "claude", "check": check}})
+            let check = if check.get("claude").is_some() {
+                check
+            } else {
+                setup_check(&check, "missing")
+            };
+            json!({"ok": {"type": "setup", "check": check}})
         }
-        Some("sign_in_claude" | "cancel_sign_in") => done(),
+        Some("fix_harness") => done(),
         _ => refused("unsupported", "not in this test"),
     })
 }
@@ -61,13 +103,29 @@ fn connected(fake: &FakeDaemon, cx: &mut TestAppContext) -> (Entity<AppState>, R
 fn answered(app: &Entity<AppState>, cx: &mut TestAppContext) {
     wait_until(cx, |cx| {
         app.read_with(cx, |app, _| {
-            app.claude().is_some() && !app.is_checking_claude()
+            app.claude().is_some() && !app.is_checking_setup()
         })
     });
 }
 
+/// What the Setup screen offers first.
+#[derive(Debug, PartialEq, Eq)]
+enum Action {
+    Install,
+    SignIn,
+    Restarting(Harness),
+}
+
 fn shown(app: &Entity<AppState>, cx: &TestAppContext) -> Option<Action> {
-    app.read_with(cx, |app, _| app.setup().map(|setup| setup.action))
+    app.read_with(cx, |app, _| {
+        app.setup()
+            .map(|setup| match (setup.restarting, &setup.cards[0].fix) {
+                (Some(harness), _) => Action::Restarting(harness),
+                (None, Some(Fix::Install { .. })) => Action::Install,
+                (None, Some(Fix::SignIn { .. })) => Action::SignIn,
+                (None, other) => panic!("not offered by Claude Code's card: {other:?}"),
+            })
+    })
 }
 
 fn set(answer: &Arc<Mutex<Value>>, value: Value) {
@@ -97,7 +155,7 @@ fn a_signed_out_claude_offers_to_sign_in(cx: &mut TestAppContext) {
 
     answered(&app, cx);
 
-    assert_eq!(shown(&app, cx), Some(Action::SignIn { failed: None }));
+    assert_eq!(shown(&app, cx), Some(Action::SignIn));
 }
 
 #[gpui::test]
@@ -123,7 +181,7 @@ fn the_screen_checks_again_on_a_timer_and_moves_on_once_claude_is_signed_in(
     let fake = daemon(&answer);
     let (app, _runtime) = connected(&fake, cx);
     answered(&app, cx);
-    assert_eq!(fake.requests("check_claude").len(), 1);
+    assert_eq!(fake.requests("check_setup").len(), 1);
 
     // The user signs in from a terminal.
     set(&answer, claude("ready"));
@@ -135,12 +193,12 @@ fn the_screen_checks_again_on_a_timer_and_moves_on_once_claude_is_signed_in(
         })
     });
 
-    assert_eq!(fake.requests("check_claude").len(), 2);
+    assert_eq!(fake.requests("check_setup").len(), 2);
     assert_eq!(shown(&app, cx), None);
     // Once it is gone, the screen stops asking.
     cx.executor().advance_clock(POLL * 3);
     cx.run_until_parked();
-    assert_eq!(fake.requests("check_claude").len(), 2);
+    assert_eq!(fake.requests("check_setup").len(), 2);
 }
 
 #[gpui::test]
@@ -154,11 +212,11 @@ fn closing_the_main_window_stops_the_screen_asking(cx: &mut TestAppContext) {
     cx.executor().advance_clock(POLL * 3);
     cx.run_until_parked();
 
-    assert_eq!(fake.requests("check_claude").len(), 1);
+    assert_eq!(fake.requests("check_setup").len(), 1);
     // Opening it again asks at once, and goes on asking.
     app.update(cx, |app, cx| app.note_main_window(true, cx));
     answered(&app, cx);
-    assert_eq!(fake.requests("check_claude").len(), 2);
+    assert_eq!(fake.requests("check_setup").len(), 2);
 }
 
 #[gpui::test]
@@ -170,19 +228,25 @@ fn coming_back_to_the_window_checks_again_only_while_something_is_left_to_fix(
     let (app, _runtime) = connected(&fake, cx);
     answered(&app, cx);
 
-    app.update(cx, AppState::check_claude_on_return);
+    app.update(cx, AppState::check_setup_on_return);
     cx.run_until_parked();
-    assert_eq!(fake.requests("check_claude").len(), 1);
+    assert_eq!(fake.requests("check_setup").len(), 1);
 
     app.update(cx, |app, cx| {
         let mut missing = app.claude().cloned().unwrap();
         missing.status = ClaudeStatus::Missing;
-        app.claude_checked(Ok(missing), cx);
-        app.check_claude_on_return(cx);
+        app.setup_checked(
+            Ok(SetupCheck {
+                claude: missing,
+                harnesses: Vec::new(),
+            }),
+            cx,
+        );
+        app.check_setup_on_return(cx);
     });
     answered(&app, cx);
 
-    assert_eq!(fake.requests("check_claude").len(), 2);
+    assert_eq!(fake.requests("check_setup").len(), 2);
     assert_eq!(shown(&app, cx), None);
 }
 
@@ -193,15 +257,21 @@ fn signing_in_asks_the_daemon_for_the_chosen_account_and_checks_again(cx: &mut T
     let (app, _runtime) = connected(&fake, cx);
     answered(&app, cx);
 
-    app.update(cx, |app, cx| app.sign_in_claude(SignInMethod::Console, cx));
-    wait_until(cx, |_| fake.requests("check_claude").len() == 2);
+    app.update(cx, |app, cx| {
+        app.sign_in_harness(Harness::ClaudeCode, SignInMethod::Console, cx);
+    });
+    wait_until(cx, |_| fake.requests("check_setup").len() == 2);
 
     assert_eq!(
-        fake.requests("sign_in_claude"),
-        [json!({"type": "sign_in_claude", "method": "console"})]
+        fake.requests("fix_harness"),
+        [json!({
+            "type": "fix_harness",
+            "harness": "claude-code",
+            "action": {"action": "sign_in", "method": "console"},
+        })]
     );
     app.read_with(cx, |app, _| {
-        assert!(!app.is_signing_in());
+        assert!(!app.is_fixing(Harness::ClaudeCode));
         assert_eq!(app.error(), None);
     });
 }
@@ -214,7 +284,7 @@ fn a_failed_check_keeps_the_screen_and_says_why(cx: &mut TestAppContext) {
     answered(&app, cx);
 
     app.update(cx, |app, cx| {
-        app.claude_checked(Err("the request timed out".to_owned()), cx);
+        app.setup_checked(Err("the request timed out".to_owned()), cx);
     });
 
     assert_eq!(shown(&app, cx), Some(Action::Install));
@@ -237,14 +307,23 @@ fn a_check_that_answers_after_a_restart_keeps_the_screen_until_then(cx: &mut Tes
     };
 
     app.update(cx, |app, cx| {
-        app.claude_checked(Ok(restarting), cx);
+        app.setup_checked(
+            Ok(SetupCheck {
+                claude: restarting,
+                harnesses: Vec::new(),
+            }),
+            cx,
+        );
         app.receive(
             ListFeed::Event(concierge_client::TaskListEvent::Disconnected),
             cx,
         );
     });
 
-    assert_eq!(shown(&app, cx), Some(Action::Restarting));
+    assert_eq!(
+        shown(&app, cx),
+        Some(Action::Restarting(Harness::ClaudeCode))
+    );
 }
 
 #[gpui::test]
@@ -266,4 +345,99 @@ fn a_new_chat_behind_the_setup_screen_is_refused_without_asking_the_daemon(
         );
     });
     assert_eq!(fake.requests("create_task"), Vec::<Value>::new());
+}
+
+#[gpui::test]
+fn a_ready_codex_leaves_the_main_window_open_without_claude(cx: &mut TestAppContext) {
+    let answer = Arc::new(Mutex::new(setup_check(&claude("missing"), "ready")));
+    let fake = daemon(&answer);
+    let (app, _runtime) = connected(&fake, cx);
+
+    answered(&app, cx);
+
+    assert_eq!(shown(&app, cx), None);
+    app.read_with(cx, |app, _| assert_eq!(app.notices(), []));
+}
+
+#[gpui::test]
+fn a_new_chat_starts_while_only_codex_is_ready(cx: &mut TestAppContext) {
+    let answer = Arc::new(Mutex::new(setup_check(&claude("missing"), "ready")));
+    let fake = daemon(&answer);
+    let (app, _runtime) = connected(&fake, cx);
+    answered(&app, cx);
+
+    let refused = app.update(cx, AppState::refuse_while_setting_up);
+
+    assert!(!refused);
+}
+
+#[gpui::test]
+fn a_signed_out_codex_without_claude_keeps_the_setup_screen(cx: &mut TestAppContext) {
+    let answer = Arc::new(Mutex::new(setup_check(&claude("missing"), "logged_out")));
+    let fake = daemon(&answer);
+    let (app, _runtime) = connected(&fake, cx);
+
+    answered(&app, cx);
+
+    assert_eq!(shown(&app, cx), Some(Action::Install));
+    app.read_with(cx, |app, _| {
+        let setup = app.setup().unwrap();
+        assert_eq!(setup.cards[1].status, "Not signed in");
+    });
+}
+
+#[gpui::test]
+fn installing_asks_the_daemon_for_the_chosen_way_and_checks_again(cx: &mut TestAppContext) {
+    let answer = Arc::new(Mutex::new(claude("missing")));
+    let fake = daemon(&answer);
+    let (app, _runtime) = connected(&fake, cx);
+    answered(&app, cx);
+
+    app.update(cx, |app, cx| {
+        app.install_harness(Harness::Codex, InstallWay::Homebrew, cx);
+    });
+    wait_until(cx, |_| fake.requests("check_setup").len() == 2);
+
+    assert_eq!(
+        fake.requests("fix_harness"),
+        [json!({
+            "type": "fix_harness",
+            "harness": "codex",
+            "action": {"action": "install", "way": "homebrew"},
+        })]
+    );
+    app.read_with(cx, |app, _| {
+        assert!(!app.is_fixing(Harness::Codex));
+        assert_eq!(app.error(), None);
+    });
+}
+
+#[gpui::test]
+fn show_details_opens_and_closes_for_one_harness(cx: &mut TestAppContext) {
+    let answer = Arc::new(Mutex::new(claude("missing")));
+    let fake = daemon(&answer);
+    let (app, _runtime) = connected(&fake, cx);
+
+    app.update(cx, |app, cx| app.toggle_details(Harness::Codex, cx));
+    app.read_with(cx, |app, _| {
+        assert!(app.details_open(Harness::Codex));
+        assert!(!app.details_open(Harness::ClaudeCode));
+    });
+    app.update(cx, |app, cx| app.toggle_details(Harness::Codex, cx));
+    app.read_with(cx, |app, _| assert!(!app.details_open(Harness::Codex)));
+}
+
+#[gpui::test]
+fn a_running_install_keeps_the_app_asking_while_the_screen_is_up(cx: &mut TestAppContext) {
+    let mut running = claude("missing");
+    running["fixes"] = json!({
+        "install_ways": ["vendor"],
+        "install": {"state": "running", "way": "vendor", "lines": ["Downloading"]},
+    });
+    let answer = Arc::new(Mutex::new(running));
+    let fake = daemon(&answer);
+    let (app, _runtime) = connected(&fake, cx);
+    answered(&app, cx);
+
+    app.read_with(cx, |app, _| assert!(app.fix_running()));
 }

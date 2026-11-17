@@ -37,7 +37,7 @@ pub(super) fn scenes() -> Vec<Scene> {
 
 /// The Main window with the wizard over it, its checks `report`, after
 /// `then`.
-fn wizard(
+pub(super) fn wizard(
     report: SetupReport,
     then: impl FnOnce(&mut Onboarding, &mut Context<'_, Onboarding>),
     chrome: Chrome,

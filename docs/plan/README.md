@@ -45,6 +45,7 @@ numbered ADR before the code that depends on it.
 | 19 | [Machines sync through the Sync server](phase-19-sync-through-the-server.md) | [THE-284](https://linear.app/theswisscheese/issue/THE-284) | M6 Machines sync | 18 |
 | 20 | [Published copies](phase-20-published-copies.md) | [THE-285](https://linear.app/theswisscheese/issue/THE-285) | M7 Sharing | 19 |
 | 21 | [Collaborators](phase-21-collaborators.md) | [THE-286](https://linear.app/theswisscheese/issue/THE-286) | M7 Sharing | 19 |
+| 22 | [Install, Sign-in and one Harness is enough](phase-22-install-sign-in-and-one-harness.md) (ADR 0199, 0200) | [TSC-410](https://linear.app/theswisscheese/issue/TSC-410) | M4 macOS app | 15, and Ensemblr's [phase 20](ensemblr/phase-20-install-and-sign-in.md) |
 
 Linear issue numbers follow creation order, not phase order. Phase 7 needs
 only phase 4, so the Linux UI can start while phases 5 and 6 are in progress.
@@ -79,6 +80,7 @@ flowchart LR
   P18 --> P19[19 Sync]
   P19 --> P20[20 Published copies]
   P19 --> P21[21 Collaborators]
+  P15 --> P22[22 Install and Sign-in]
 ```
 
 ## Decisions still to record

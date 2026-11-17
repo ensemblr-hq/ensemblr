@@ -129,6 +129,7 @@ pub(crate) fn state_status(state: &EnsemblrState) -> Status {
             .map(String::as_str)
             .filter(|reason| !reason.trim().is_empty())
             .map(sentence),
+        command: None,
     }
 }
 
@@ -144,6 +145,7 @@ pub(crate) fn info_status(info: &ConnectorInfo) -> Status {
         tone,
         word: word.to_owned(),
         reason: None,
+        command: None,
     }
 }
 

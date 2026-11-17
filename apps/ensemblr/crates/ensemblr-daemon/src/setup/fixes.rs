@@ -6,7 +6,10 @@
 //! live recipes keep them honest.
 
 use ensemblr_core::HarnessId;
-use ensemblr_core::setup::{CheckProblem, CheckState, Fact, Fix, HarnessProblem};
+use ensemblr_core::setup::{
+    CheckProblem, CheckState, Fact, Fix, HarnessProblem, Program, Step, Way,
+};
+use ensemblr_harness::{InstallPlan, InstallWay};
 use ensemblr_protocol::{HarnessInfo, Readiness};
 
 use super::checks::Outcome;
@@ -46,13 +49,40 @@ const PI: Vendor = Vendor {
 /// Pi's documentation, which covers its providers.
 const PI_PROVIDERS: &str = "https://pi.dev/docs/latest";
 
+/// What the checks know of this Mac when they offer a Fix.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Offer {
+    /// Homebrew is installed: its way is offered too.
+    pub(super) brew: bool,
+}
+
+/// One way of doing a Fix, as the line under the button says it.
+fn step(way: Way, runs: impl Into<String>, from: &str) -> Step {
+    Step {
+        way,
+        runs: runs.into(),
+        from: from.to_owned(),
+    }
+}
+
+/// `gh auth login`'s flags when the daemon runs it: the browser flow, over
+/// HTTPS.
+pub(super) const GH_SIGN_IN: &str =
+    "gh auth login --hostname github.com --git-protocol https --web";
+
 /// `git`'s fixes: Linux's download page; on macOS the Command Line Tools
-/// to install and the Mac page.
+/// to install, which the daemon starts, and the Mac page.
 pub(super) fn git() -> Vec<Fix> {
     if cfg!(target_os = "macos") {
         vec![
-            Fix::Copy {
-                command: "xcode-select --install".to_owned(),
+            Fix::Install {
+                program: Program::Git,
+                ways: vec![step(
+                    Way::Vendor,
+                    "xcode-select --install",
+                    "Apple's Command Line Tools",
+                )],
+                copy: "xcode-select --install".to_owned(),
             },
             Fix::OpenUrl {
                 url: "https://git-scm.com/download/mac".to_owned(),
@@ -65,17 +95,42 @@ pub(super) fn git() -> Vec<Fix> {
     }
 }
 
-/// `gh`'s install page.
-pub(super) fn gh() -> Vec<Fix> {
-    vec![Fix::OpenUrl {
+/// `gh`'s fixes: on macOS an Install, through Homebrew first when it is
+/// found and else from GitHub's release, and the page.
+pub(super) fn gh(offer: Offer) -> Vec<Fix> {
+    let page = Fix::OpenUrl {
         url: "https://cli.github.com/".to_owned(),
-    }]
+    };
+    if !cfg!(target_os = "macos") {
+        return vec![page];
+    }
+    let release = step(
+        Way::Vendor,
+        "download the latest gh from github.com/cli/cli, check it and unpack it to ~/.local/bin/gh",
+        "GitHub's release",
+    );
+    let (ways, copy) = if offer.brew {
+        let brew = step(Way::Homebrew, "brew install gh", "Homebrew");
+        (vec![brew, release], "brew install gh")
+    } else {
+        (vec![release], "open https://cli.github.com/")
+    };
+    vec![
+        Fix::Install {
+            program: Program::Gh,
+            ways,
+            copy: copy.to_owned(),
+        },
+        page,
+    ]
 }
 
-/// Signing `gh` in to github.com.
+/// Signing `gh` in to github.com: a browser flow the daemon runs.
 pub(super) fn gh_sign_in() -> Vec<Fix> {
-    vec![Fix::Copy {
-        command: "gh auth login --hostname github.com".to_owned(),
+    vec![Fix::SignIn {
+        program: Program::Gh,
+        ways: vec![step(Way::Vendor, GH_SIGN_IN, "GitHub, in your browser")],
+        copy: "gh auth login --hostname github.com".to_owned(),
     }]
 }
 
@@ -90,7 +145,7 @@ const fn vendor(harness: HarnessId) -> Option<&'static Vendor> {
 
 /// `harness`'s check from what phase 6 found of it: pending while it
 /// hasn't been looked for, or isn't looked for at all.
-pub(super) fn harness(harness: HarnessId, info: Option<&HarnessInfo>) -> Outcome {
+pub(super) fn harness(harness: HarnessId, info: Option<&HarnessInfo>, offer: Offer) -> Outcome {
     let Some(info) = info else {
         return Outcome::pending();
     };
@@ -100,19 +155,7 @@ pub(super) fn harness(harness: HarnessId, info: Option<&HarnessInfo>) -> Outcome
         ..Outcome::failed(CheckProblem::Harness { problem }, fixes)
     };
     let vendor = vendor(harness);
-    let install = || {
-        vendor.map_or_else(Vec::new, |vendor| {
-            vec![
-                Fix::Copy {
-                    command: vendor.install.to_owned(),
-                },
-                Fix::OpenUrl {
-                    url: vendor.page.to_owned(),
-                },
-                Fix::ChooseExecutable { harness },
-            ]
-        })
-    };
+    let install = || install_fixes(harness, vendor, offer);
     match &info.readiness {
         Readiness::Ready { version, untested } => {
             let facts = std::iter::once(Fact::Version(version.clone()))
@@ -139,7 +182,7 @@ pub(super) fn harness(harness: HarnessId, info: Option<&HarnessInfo>) -> Outcome
             vec![Fix::ChooseExecutable { harness }],
         ),
         Readiness::VersionUnreadable => failed(HarnessProblem::VersionUnreadable, install()),
-        Readiness::NotSignedIn => failed(HarnessProblem::NotSignedIn, sign_in(vendor)),
+        Readiness::NotSignedIn => failed(HarnessProblem::NotSignedIn, sign_in(harness, vendor)),
         Readiness::NoModels => failed(
             HarnessProblem::NoModels,
             vec![Fix::OpenUrl {
@@ -150,17 +193,76 @@ pub(super) fn harness(harness: HarnessId, info: Option<&HarnessInfo>) -> Outcome
     }
 }
 
-/// The fix for a Harness that isn't signed in: its command to copy, or
-/// Pi's provider documentation.
-fn sign_in(vendor: Option<&Vendor>) -> Vec<Fix> {
-    match vendor.and_then(|vendor| vendor.sign_in) {
-        Some(command) => vec![Fix::Copy {
-            command: command.to_owned(),
-        }],
-        None => vec![Fix::OpenUrl {
-            url: PI_PROVIDERS.to_owned(),
-        }],
+/// A Harness's install fixes: on macOS the Install the daemon runs, for
+/// Claude Code and Codex; the command to copy and the page; and picking
+/// the program by hand.
+fn install_fixes(harness: HarnessId, vendor: Option<&Vendor>, offer: Offer) -> Vec<Fix> {
+    let Some(vendor) = vendor else {
+        return Vec::new();
+    };
+    let mut fixes = Vec::new();
+    if let Some((plan, from)) = install_plan(harness).filter(|_| cfg!(target_os = "macos")) {
+        let mut ways = vec![step(
+            Way::Vendor,
+            plan.command_line(InstallWay::Script),
+            from,
+        )];
+        if offer.brew {
+            ways.push(step(
+                Way::Homebrew,
+                plan.command_line(InstallWay::Homebrew),
+                "Homebrew",
+            ));
+        }
+        fixes.push(Fix::Install {
+            program: Program::Harness(harness),
+            ways,
+            copy: vendor.install.to_owned(),
+        });
+    } else {
+        fixes.push(Fix::Copy {
+            command: vendor.install.to_owned(),
+        });
     }
+    fixes.push(Fix::OpenUrl {
+        url: vendor.page.to_owned(),
+    });
+    fixes.push(Fix::ChooseExecutable { harness });
+    fixes
+}
+
+/// The Install a Harness has on macOS, and who it comes from.
+fn install_plan(harness: HarnessId) -> Option<(&'static InstallPlan, &'static str)> {
+    match harness {
+        HarnessId::ClaudeCode => Some((&CLAUDE_PLAN, "Anthropic's installer")),
+        HarnessId::Codex => Some((&CODEX_PLAN, "OpenAI's installer")),
+        HarnessId::Pi | HarnessId::Fake => None,
+    }
+}
+
+const CLAUDE_PLAN: InstallPlan = ensemblr_claude::INSTALL_PLAN;
+const CODEX_PLAN: InstallPlan = ensemblr_codex::INSTALL_PLAN;
+
+/// The fix for a Harness that isn't signed in: the Sign-in the daemon runs
+/// for Claude Code and Codex, or Pi's provider documentation.
+fn sign_in(harness: HarnessId, vendor: Option<&Vendor>) -> Vec<Fix> {
+    let Some(command) = vendor.and_then(|vendor| vendor.sign_in) else {
+        return vec![Fix::OpenUrl {
+            url: PI_PROVIDERS.to_owned(),
+        }];
+    };
+    let program = Program::Harness(harness);
+    let ways = ensemblr_core::setup::harness_sign_in_ways(harness);
+    if ways.is_empty() {
+        return vec![Fix::Copy {
+            command: command.to_owned(),
+        }];
+    }
+    vec![Fix::SignIn {
+        program,
+        ways,
+        copy: command.to_owned(),
+    }]
 }
 
 #[cfg(test)]
@@ -168,14 +270,14 @@ mod tests {
     use std::path::PathBuf;
 
     use ensemblr_core::HarnessId;
-    use ensemblr_core::setup::{CheckProblem, CheckState, Fact, Fix, HarnessProblem};
+    use ensemblr_core::setup::{CheckProblem, CheckState, Fact, Fix, HarnessProblem, Program, Way};
     use ensemblr_protocol::{HarnessInfo, Readiness};
 
-    use super::harness;
+    use super::{Offer, harness};
 
-    fn info(readiness: Readiness) -> HarnessInfo {
+    fn info(harness: HarnessId, readiness: Readiness) -> HarnessInfo {
         HarnessInfo {
-            harness: HarnessId::Codex,
+            harness,
             readiness,
             program: Some(PathBuf::from("/bin/codex")),
             can_branch: false,
@@ -184,7 +286,11 @@ mod tests {
 
     #[test]
     fn a_harness_that_isnt_installed_offers_its_install() {
-        let outcome = harness(HarnessId::Codex, Some(&info(Readiness::NotInstalled)));
+        let outcome = harness(
+            HarnessId::Codex,
+            Some(&info(HarnessId::Codex, Readiness::NotInstalled)),
+            Offer { brew: true },
+        );
 
         assert_eq!(
             outcome.state,
@@ -192,7 +298,26 @@ mod tests {
                 problem: HarnessProblem::NotInstalled
             })
         );
-        assert!(matches!(&outcome.fixes[0], Fix::Copy { command } if command.contains("codex")));
+        if cfg!(target_os = "macos") {
+            let Fix::Install {
+                program,
+                ways,
+                copy,
+            } = &outcome.fixes[0]
+            else {
+                panic!("{:?}", outcome.fixes);
+            };
+            assert_eq!(*program, Program::Harness(HarnessId::Codex));
+            assert_eq!(copy, "curl -fsSL https://chatgpt.com/codex/install.sh | sh");
+            assert_eq!(
+                ways.iter().map(|step| step.way).collect::<Vec<_>>(),
+                [Way::Vendor, Way::Homebrew]
+            );
+        } else {
+            assert!(
+                matches!(&outcome.fixes[0], Fix::Copy { command } if command.contains("codex"))
+            );
+        }
         assert!(matches!(outcome.fixes[1], Fix::OpenUrl { .. }));
         assert_eq!(
             outcome.fixes[2],
@@ -203,21 +328,71 @@ mod tests {
     }
 
     #[test]
-    fn signed_out_copies_the_sign_in_and_an_untested_version_warns() {
-        let signed_out = harness(HarnessId::Codex, Some(&info(Readiness::NotSignedIn)));
-        let untested = harness(
-            HarnessId::Codex,
-            Some(&info(Readiness::Ready {
-                version: "0.99.0".to_owned(),
-                untested: true,
-            })),
+    fn without_homebrew_the_install_has_the_vendors_way_only() {
+        let outcome = harness(
+            HarnessId::ClaudeCode,
+            Some(&info(HarnessId::ClaudeCode, Readiness::NotInstalled)),
+            Offer::default(),
         );
 
+        if let Fix::Install { ways, .. } = &outcome.fixes[0] {
+            assert_eq!(ways.len(), 1);
+            assert_eq!(ways[0].way, Way::Vendor);
+        }
+    }
+
+    #[test]
+    fn pi_keeps_its_links() {
+        let outcome = harness(
+            HarnessId::Pi,
+            Some(&info(HarnessId::Pi, Readiness::NotInstalled)),
+            Offer { brew: true },
+        );
+
+        assert!(matches!(&outcome.fixes[0], Fix::Copy { .. }));
+    }
+
+    #[test]
+    fn signed_out_offers_the_sign_in_and_an_untested_version_warns() {
+        let signed_out = harness(
+            HarnessId::Codex,
+            Some(&info(HarnessId::Codex, Readiness::NotSignedIn)),
+            Offer::default(),
+        );
+        let claude = harness(
+            HarnessId::ClaudeCode,
+            Some(&info(HarnessId::ClaudeCode, Readiness::NotSignedIn)),
+            Offer::default(),
+        );
+        let untested = harness(
+            HarnessId::Codex,
+            Some(&info(
+                HarnessId::Codex,
+                Readiness::Ready {
+                    version: "0.99.0".to_owned(),
+                    untested: true,
+                },
+            )),
+            Offer::default(),
+        );
+
+        let Fix::SignIn {
+            program,
+            ways,
+            copy,
+        } = &signed_out.fixes[0]
+        else {
+            panic!("{:?}", signed_out.fixes);
+        };
+        assert_eq!(*program, Program::Harness(HarnessId::Codex));
+        assert_eq!(copy, "codex login");
+        assert_eq!(ways.len(), 1);
+        let Fix::SignIn { ways, .. } = &claude.fixes[0] else {
+            panic!("{:?}", claude.fixes);
+        };
         assert_eq!(
-            signed_out.fixes,
-            [Fix::Copy {
-                command: "codex login".to_owned()
-            }]
+            ways.iter().map(|step| step.way).collect::<Vec<_>>(),
+            [Way::Vendor, Way::Console]
         );
         assert!(untested.state.passes());
         assert_eq!(
@@ -227,6 +402,21 @@ mod tests {
                 Fact::Program(PathBuf::from("/bin/codex"))
             ]
         );
-        assert_eq!(harness(HarnessId::Pi, None).state, CheckState::Pending);
+        assert_eq!(
+            harness(HarnessId::Pi, None, Offer::default()).state,
+            CheckState::Pending
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn gh_without_homebrew_offers_a_command_to_copy_not_a_web_address() {
+        let fixes = super::gh(Offer { brew: false });
+
+        let Fix::Install { copy, .. } = &fixes[0] else {
+            panic!("{fixes:?}");
+        };
+        assert!(!copy.starts_with("http"), "{copy}");
+        assert_eq!(copy, "open https://cli.github.com/");
     }
 }

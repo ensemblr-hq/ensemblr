@@ -10,15 +10,20 @@
 //! checks for phase 14's services: until those land they stay `Pending`,
 //! with no fix. `gh auth status` runs only once `gh --version` passed.
 
+mod accounts;
 mod checks;
+mod fix_jobs;
+mod fix_runs;
 mod fixes;
+mod gh_archive;
+mod git_identity;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ensemblr_core::HarnessId;
-use ensemblr_core::setup::{self as rules, Check, CheckId, CheckState, Role, SetupReport};
+use ensemblr_core::setup::{self as rules, Check, CheckId, CheckState, Program, Role, SetupReport};
 use ensemblr_protocol::settings::{SettingsResponse, SettingsUpdate};
 use ensemblr_protocol::{Failure, RequestId, Response, Update};
 use tokio::runtime::Handle;
@@ -51,6 +56,10 @@ struct Inner {
     followers: Vec<Follower>,
     /// A flush is on its way.
     planned: bool,
+    /// The Installs and Sign-ins, one slot for each program.
+    fixes: BTreeMap<Program, fix_runs::Slot>,
+    /// The start the last slot was made for.
+    token: u64,
 }
 
 #[derive(Debug)]
@@ -80,6 +89,8 @@ impl Service {
                 output: BTreeMap::new(),
                 followers: Vec::new(),
                 planned: false,
+                fixes: BTreeMap::new(),
+                token: 0,
             }),
         }
     }
@@ -131,7 +142,7 @@ pub(crate) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber) -> Result<
         subscriber,
         dirty: false,
     });
-    let report = rules::report(inner.checks.clone());
+    let report = report_of(&inner);
     Ok(Response::Settings(SettingsResponse::SetupSubscribed {
         report,
     }))
@@ -187,11 +198,44 @@ pub(crate) fn recheck(
     Ok(Response::Done)
 }
 
+/// The report as it is now: the checks with their roles and the verdict,
+/// and the Installs and Sign-ins under way.
+fn report_of(inner: &Inner) -> SetupReport {
+    SetupReport {
+        runs: fix_runs::runs(inner),
+        ..rules::report(inner.checks.clone())
+    }
+}
+
+/// Starts an Install or a Sign-in → `Done`, then its run in the report.
+///
+/// # Errors
+///
+/// `invalid_request` for one the daemon doesn't run or a second for a
+/// program.
+pub(crate) fn start_fix(
+    shared: &Arc<Shared>,
+    program: Program,
+    kind: rules::FixKind,
+    way: rules::Way,
+) -> Result<Response, Failure> {
+    fix_runs::start(shared, program, kind, way)
+}
+
+/// Stops a program's run, or clears its failure → `Done`.
+///
+/// # Errors
+///
+/// None.
+pub(crate) fn stop_fix(shared: &Arc<Shared>, program: Program) -> Result<Response, Failure> {
+    fix_runs::stop(shared, program)
+}
+
 /// Every check as it is now, with the roles, and what each one's command
 /// printed: the diagnostics bundle's.
 pub(crate) fn snapshot(shared: &Shared) -> (SetupReport, BTreeMap<CheckId, String>) {
     let inner = shared.settings.setup.lock();
-    (rules::report(inner.checks.clone()), inner.output.clone())
+    (report_of(&inner), inner.output.clone())
 }
 
 /// One task for each group of checks `only` names, or for every group;
@@ -305,7 +349,7 @@ fn plan(shared: Weak<Shared>, inner: &mut Inner) {
 fn flush(shared: &Arc<Shared>) {
     let mut inner = shared.settings.setup.lock();
     inner.planned = false;
-    let report = rules::report(inner.checks.clone());
+    let report = report_of(&inner);
     inner.followers.retain_mut(|follower| {
         if !follower.dirty {
             return true;

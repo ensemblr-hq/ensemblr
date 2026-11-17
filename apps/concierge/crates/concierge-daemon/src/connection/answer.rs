@@ -27,7 +27,7 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
         | Request::TaskDirectories { .. }
         | Request::FindFiles { .. }
         | Request::Search { .. }) => return answer_contents(&registry, contents).await,
-        claude @ (Request::CheckClaude | Request::SignInClaude { .. } | Request::CancelSignIn) => {
+        claude @ (Request::CheckSetup | Request::FixHarness(_)) => {
             return answer_claude(&registry, claude).await;
         }
         Request::Media(request) => return crate::media::answer(&registry, request).await,
@@ -221,17 +221,13 @@ async fn answer_connectors(registry: &Registry, request: Request) -> Result<Resp
 /// in to it (ADR 0050).
 async fn answer_claude(registry: &Registry, request: Request) -> Result<Response, Failure> {
     Ok(match request {
-        Request::SignInClaude { method } => {
-            registry.sign_in_claude(method).await?;
+        Request::FixHarness(fix) => {
+            registry.fix_harness(fix).await?;
             Response::Done
         }
-        Request::CancelSignIn => {
-            registry.cancel_sign_in().await;
-            Response::Done
-        }
-        // `CheckClaude`, the one request about `claude` left.
-        _ => Response::Claude {
-            check: Box::new(registry.check_claude().await),
+        // `CheckSetup`, the one request about the Harnesses left.
+        _ => Response::Setup {
+            check: Box::new(registry.check_setup().await),
         },
     })
 }

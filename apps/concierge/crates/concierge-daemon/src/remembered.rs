@@ -123,35 +123,51 @@ pub(crate) async fn for_new_task(
     Ok((access, approval_mode, grants))
 }
 
-/// The Harness a new Task runs on: `requested` where given, the stored
-/// default where not, and Claude Code where nothing is stored either.
-/// `installed` are the Harnesses this Machine has. A stored default it
-/// lacks gives way to Claude Code, so a new Task is never born read-only;
-/// one the request names is refused.
+/// The Harness a new Task runs on: `requested` where given, else
+/// [`default_harness`]. One the request names that this Machine lacks is
+/// refused.
 ///
 /// # Errors
 ///
 /// [`concierge_protocol::FailureKind::InvalidRequest`] for a requested
 /// Harness that isn't installed.
 pub(crate) async fn harness_for_new_task(
-    store: &StoreHandle,
+    shared: &Shared,
     requested: Option<Harness>,
-    installed: &[Harness],
 ) -> Result<Harness, Failure> {
-    if let Some(harness) = requested {
-        return if installed.contains(&harness) {
-            Ok(harness)
-        } else {
-            Err(Failure::new(
-                FailureKind::InvalidRequest,
-                format!("{harness} isn't installed on this computer."),
-            ))
-        };
+    match requested {
+        Some(harness) if shared.installed_harnesses().contains(&harness) => Ok(harness),
+        Some(harness) => Err(Failure::new(
+            FailureKind::InvalidRequest,
+            format!("{harness} isn't installed on this computer."),
+        )),
+        None => default_harness(shared).await,
     }
-    Ok(stored_harness(store)
-        .await?
-        .filter(|harness| installed.contains(harness))
-        .unwrap_or_default())
+}
+
+/// The Harness a Task that names none starts on, for a new Task from the
+/// CLI or the Ensemblr Bridge and for an Automation's Run (ADR 0200): the
+/// default from Settings when it is ready, else the first ready one.
+/// Where none is ready, the default or the first installed one, so a new
+/// Task is never born read-only on a Machine that has any Harness.
+pub(crate) async fn default_harness(shared: &Shared) -> Result<Harness, Failure> {
+    let stored = stored_harness(&shared.store).await?;
+    let installed = shared.installed_harnesses();
+    let ready = crate::diagnostics::ready_harnesses(shared).await;
+    Ok(pick_harness(stored, &installed, &ready))
+}
+
+/// `stored` when it is ready, else the first of `ready`, else `stored` when
+/// it is installed, else the first of `installed`, else Claude Code, in
+/// [`Harness::ALL`] order.
+fn pick_harness(stored: Option<Harness>, installed: &[Harness], ready: &[Harness]) -> Harness {
+    let first = |among: &[Harness]| Harness::ALL.into_iter().find(|h| among.contains(h));
+    stored
+        .filter(|harness| ready.contains(harness))
+        .or_else(|| first(ready))
+        .or_else(|| stored.filter(|harness| installed.contains(harness)))
+        .or_else(|| first(installed))
+        .unwrap_or_default()
 }
 
 /// The Access level and Approval mode a new Task starts with: `access` and
@@ -449,6 +465,36 @@ mod tests {
         );
         assert_eq!(parse_harness(""), Some(Chosen(None)));
         assert_eq!(parse_harness("vibe"), None);
+    }
+
+    #[test]
+    fn a_ready_default_wins_over_any_other_harness() {
+        use concierge_core::Harness::{ClaudeCode, Pi};
+        assert_eq!(
+            super::pick_harness(Some(Pi), &[ClaudeCode, Pi], &[ClaudeCode, Pi]),
+            Pi
+        );
+    }
+
+    #[test]
+    fn a_default_that_isnt_ready_gives_way_to_the_first_ready_harness() {
+        use concierge_core::Harness::{ClaudeCode, Codex, Pi};
+        assert_eq!(
+            super::pick_harness(Some(ClaudeCode), &[ClaudeCode, Codex], &[Codex]),
+            Codex
+        );
+        assert_eq!(super::pick_harness(None, &[Codex, Pi], &[Pi, Codex]), Codex);
+    }
+
+    #[test]
+    fn with_nothing_ready_the_default_or_the_first_installed_is_chosen() {
+        use concierge_core::Harness::{ClaudeCode, Codex, Pi};
+        assert_eq!(super::pick_harness(Some(Pi), &[Codex, Pi], &[]), Pi);
+        assert_eq!(
+            super::pick_harness(Some(ClaudeCode), &[Codex, Pi], &[]),
+            Codex
+        );
+        assert_eq!(super::pick_harness(None, &[], &[]), ClaudeCode);
     }
 
     #[test]

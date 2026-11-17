@@ -1,5 +1,6 @@
 //! What a daemon starts with.
 
+use std::ffi::OsString;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -44,6 +45,8 @@ pub struct Config {
     /// How the daemon looks for `claude` again when it started without
     /// one. Finding it restarts the daemon (ADR 0050).
     pub claude_search: ClaudeSearch,
+    /// Where an Install runs (ADR 0199).
+    pub installs: InstallSetting,
     /// What raises a notification for a permission request nobody is
     /// watching.
     pub notifier: Arc<dyn Notifier>,
@@ -96,6 +99,10 @@ pub struct Config {
     /// when the login shell's `PATH` finds this daemon's own, its full
     /// path otherwise. `None` tells no Task about it (ADR 0036).
     pub terminal_client: Option<PathBuf>,
+    /// The `PATH` the user's login shell gave the Harness the daemon found:
+    /// the sandbox shows its directories, Hosted programs run with it
+    /// (ADR 0013, ADR 0200). `None` takes it from `cli`, as before.
+    pub login_path: Option<OsString>,
     /// The user's home trash, `$XDG_DATA_HOME/Trash`, which Storage moves
     /// files to (ADR 0051). `None` means `.local/share/Trash` in `home` on
     /// Linux and Finder's `.Trash` in `home` on macOS.
@@ -134,6 +141,18 @@ pub enum ClaudeSearch {
     LoginShell,
     /// At this path alone, once an executable is there.
     At(PathBuf),
+}
+
+/// Where the daemon runs an Install (ADR 0199).
+#[derive(Debug, Clone, Default)]
+pub enum InstallSetting {
+    /// The user's own home, `PATH` and Homebrew, on macOS. Elsewhere the
+    /// daemon installs nothing. [`Config::new`] starts here.
+    #[default]
+    System,
+    /// Here, with the program `curl` and the `brew` this names: for a test,
+    /// which runs fake programs in a temp home on any platform.
+    Fixed(ensemblr_harness::InstallContext),
 }
 
 /// How long a warm spare lives before it is replaced, so an idle `claude`
@@ -318,6 +337,7 @@ impl Config {
             codex: None,
             pi: None,
             claude_search: ClaudeSearch::default(),
+            installs: InstallSetting::default(),
             notifier: Arc::new(SilentNotifier),
             sandbox: Err(Unavailable {
                 reason: "the daemon was started without one".to_owned(),
@@ -335,6 +355,7 @@ impl Config {
             chat_idle: None,
             log: LogSink::Stderr,
             terminal_client: None,
+            login_path: None,
             trash: None,
             ensemblr: None,
             ensemblr_data_dir: None,
@@ -429,12 +450,32 @@ impl Config {
         }
     }
 
+    /// This configuration running Installs in `context`, with its home,
+    /// `PATH`, `curl` and `brew`, wherever the daemon runs.
+    #[must_use]
+    pub fn with_install_context(self, context: ensemblr_harness::InstallContext) -> Self {
+        Self {
+            installs: InstallSetting::Fixed(context),
+            ..self
+        }
+    }
+
     /// This configuration telling Tasks at Full access to drive Concierge
     /// with `command`, the terminal client.
     #[must_use]
     pub fn with_terminal_client(self, command: impl Into<PathBuf>) -> Self {
         Self {
             terminal_client: Some(command.into()),
+            ..self
+        }
+    }
+
+    /// This configuration with the login shell's `PATH` as the Harness the
+    /// daemon found got it.
+    #[must_use]
+    pub fn with_login_path(self, path: Option<OsString>) -> Self {
+        Self {
+            login_path: path,
             ..self
         }
     }

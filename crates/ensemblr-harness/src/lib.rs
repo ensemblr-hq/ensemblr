@@ -29,17 +29,24 @@
 //!   shell would, [`probe`] asks it about itself ([`CliVersion`],
 //!   [`LoginStatus`]), and [`CliError`] and [`LocateError`] say why that
 //!   failed.
+//! - [`ChildRun`] runs a program the user asked for and waits for it (an
+//!   Install, a Sign-in): a limit, its last lines, its lines as they
+//!   arrive, stopped on drop. [`start_install`] is the two Installs macOS
+//!   offers without a password, [`find_brew`] finds Homebrew.
 //! - What a translator hands on and keeps in step: [`Output`], the events
 //!   and protocol lines it makes ([`deliver`] hands them on), [`Turns`],
 //!   which holds the messages sent while a turn runs, and [`RequestIds`].
 //!   The [`build`] module makes the events they all make the same way.
 
 mod backend;
+mod brew;
 pub mod build;
+mod child_run;
 mod context_window;
 mod discovery;
 mod error;
 mod event;
+mod install;
 mod ledger;
 mod locate;
 mod mcp;
@@ -53,6 +60,8 @@ mod translate;
 mod version;
 
 pub use backend::{Backend, BranchPoint, Exit, PendingMcpStatus, PendingTitle, Session};
+pub use brew::{BREW_DIRECTORIES, find_brew, find_brew_in};
+pub use child_run::{ChildEnd, ChildRun, DEFAULT_KEPT_LINES, EndKind, LineSink, RunOptions};
 pub use context_window::{Compaction, context_window};
 pub use discovery::{
     DiscoveryBudget, DiscoveryError, DiscoveryItem, DiscoveryLimits, DiscoveryOverflow,
@@ -66,10 +75,14 @@ pub use event::{
     TOOL_GATE_HOLD, TOOL_GATE_TIMEOUT, TurnResult, UserContent, UserMessage, image_note,
     result_image, starts_subagent,
 };
+pub use install::{
+    INSTALL_TIMEOUT, InstallContext, InstallError, InstallPlan, InstallWay, install_command,
+    start_install, without_inherited_ensemblr,
+};
 pub use ledger::{GroupLedger, Registration};
 pub use locate::{
     Located, find_quickly, locate_program, login_path, user_login_environment,
-    with_install_directories,
+    with_install_directories, with_local_bin,
 };
 pub use mcp::{
     McpServerConfig, McpServerState, McpServerStatus, McpTool, mcp_servers, mcp_tool_prefix,

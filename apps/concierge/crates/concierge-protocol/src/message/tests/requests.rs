@@ -184,7 +184,7 @@ fn every_request_survives_the_wire() {
             query: "invoice".to_owned(),
             limit: 20,
         },
-        Request::CheckClaude,
+        Request::CheckSetup,
         Request::Unsubscribe {
             subscription: RequestId(1),
         },
@@ -466,14 +466,21 @@ fn accounts_from_an_older_daemon_read_without_their_optional_parts() {
 fn signing_in_names_what_to_sign_in_to() {
     let frame = ClientFrame {
         id: RequestId(3),
-        request: Request::SignInClaude {
-            method: SignInMethod::Console,
-        },
+        request: Request::FixHarness(crate::HarnessFix {
+            harness: concierge_core::Harness::ClaudeCode,
+            action: crate::FixAction::SignIn {
+                method: SignInMethod::Console,
+            },
+        }),
     };
 
     assert_eq!(
         serde_json::to_value(&frame).unwrap()["request"],
-        json!({"type": "sign_in_claude", "method": "console"})
+        json!({
+            "type": "fix_harness",
+            "harness": "claude-code",
+            "action": {"action": "sign_in", "method": "console"},
+        })
     );
 }
 

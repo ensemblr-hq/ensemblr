@@ -14,7 +14,7 @@
 //!    15's env files will go below Infisical). Every secret value goes into
 //!    the redaction set its output is scrubbed with;
 //! 3. `PATH`: a layer's, even an empty one, else the worktree's login-shell
-//!    `PATH`, else the daemon's;
+//!    `PATH`, else the daemon's, with `~/.local/bin` last on either;
 //! 4. `TERM`, `COLORTERM`, and a UTF-8 `LANG` when no locale is set;
 //! 5. the five reserved variables, which no layer can set.
 
@@ -54,9 +54,15 @@ pub(crate) async fn environment(
     let layers = settings::workspace_layers(shared, workspace).ok()?;
     let secrets = secrets::for_process(shared, workspace).await;
     let variables = layered(secrets, variables(&layers));
-    let login = unless_set(&variables, || login_path::get(shared, &worktree)).await;
+    // `~/.local/bin` last, so what the Installs put there is found whether or
+    // not the login shell's startup files list it (ADR 0199).
+    let home = &shared.config.harness_homes.home;
+    let login = unless_set(&variables, || login_path::get(shared, &worktree))
+        .await
+        .map(|path| ensemblr_harness::with_local_bin(&path, home));
+    let fallback = ensemblr_harness::with_local_bin(&shared.config.path, home);
     let agent = shared.config.ssh_agent.get().map_or(&[][..], Vec::as_slice);
-    let env = build(&variables, login, &shared.config.path, agent, reserved);
+    let env = build(&variables, login, &fallback, agent, reserved);
     Some((worktree, env))
 }
 

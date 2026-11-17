@@ -1,44 +1,49 @@
-//! The Setup screen, in place of the sidebar and the open Task while Claude
-//! Code isn't installed or isn't signed in: the brand, what Concierge
-//! needs, a row for each check, and the one action that fixes the first
-//! that fails. It moves on by itself once both pass (ADR 0050).
+//! The Setup screen, in place of the sidebar and the open Task while no
+//! Harness is installed and signed in: the brand, what Concierge needs, a
+//! card each for Claude Code and Codex side by side with the fix it offers,
+//! and a line that points to Pi's documentation. It moves on by itself once
+//! a Harness is ready (ADR 0050, ADR 0199, ADR 0200).
 
-use concierge_client::SignInMethod;
-use concierge_client::claude::sign_in_command;
-use ensemblr_ui::parts::SmallText as _;
+use ensemblr_ui::parts::{Dense as _, SmallText as _};
 use ensemblr_ui::status_mark::{self as marks, Shape, Tone};
 use ensemblr_ui::tooltip::Tipped as _;
-use gpui::InteractiveElement as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, FontWeight, IntoElement, ParentElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::clipboard::Clipboard;
-use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
-};
+use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::MainWindow;
-use crate::model::setup::{Action, Mark, Row, SETUP_GUIDE, Setup};
+use crate::model::fix::{Fix, PI_DOCS};
+use crate::model::setup::{Card, Mark, Setup};
 use crate::state::app::AppState;
+use crate::ui::fix::{Look, fix_view};
+use crate::ui::harness_mark::harness_mark;
 use crate::ui::parts::{brand_mark, muted};
 
-/// How wide the screen's column is.
-const COLUMN_WIDTH: f32 = 460.;
+/// How wide the screen's column is: two cards and the gap between them.
+const COLUMN_WIDTH: f32 = 720.;
+
+/// The narrowest a card gets before the two stack.
+const CARD_MIN_WIDTH: f32 = 300.;
 
 /// The size of the brand mark over the title.
 const MARK_SIZE: f32 = 44.;
 
-/// The size of a row's mark.
-const ROW_MARK_SIZE: f32 = 18.;
+/// The size of a status mark.
+const STATUS_MARK_SIZE: f32 = 16.;
 
-/// What the Setup screen says first when the last sign-in failed.
-const SIGN_IN_FAILED: &str = "Sign-in didn't finish. Try again.";
+/// The size of a Harness's mark in its card's title.
+const HARNESS_MARK_SIZE: f32 = 20.;
 
 impl MainWindow {
-    pub(super) fn setup_screen(&self, setup: Setup, cx: &Context<'_, Self>) -> impl IntoElement {
-        let [installed, signed_in] = setup.rows;
+    pub(super) fn setup_screen(&self, setup: &Setup, cx: &Context<'_, Self>) -> impl IntoElement {
+        let needs_guide = setup
+            .cards
+            .iter()
+            .any(|card| matches!(&card.fix, Some(Fix::Install { ways, .. }) if ways.is_empty()));
+        let checking = self.app.read(cx).is_checking_setup();
         v_flex()
             .size_full()
             .justify_center()
@@ -46,7 +51,8 @@ impl MainWindow {
             .p_8()
             .child(
                 v_flex()
-                    .w(px(COLUMN_WIDTH))
+                    .w_full()
+                    .max_w(px(COLUMN_WIDTH))
                     .gap_6()
                     .child(
                         v_flex()
@@ -57,251 +63,142 @@ impl MainWindow {
                                 v_flex()
                                     .items_center()
                                     .gap_1()
-                                    .child(div().text_title().child("Set up Claude Code"))
+                                    .child(div().text_title().child("Set up Concierge"))
                                     .child(div().text_center().child(muted(
-                                        "Concierge needs Claude Code installed on this computer \
-                                         and signed in. Codex and Pi are optional: Concierge \
-                                         uses them once it finds them.",
+                                        "Concierge needs one of Claude Code, Codex or Pi \
+                                         installed on this computer and signed in. Set up \
+                                         Claude Code or Codex below.",
                                         cx,
                                     ))),
                             ),
                     )
                     .child(
-                        v_flex()
-                            .rounded_lg()
-                            .border_1()
-                            .border_color(cx.theme().border)
-                            .child(status_row(&installed, cx))
-                            .child(
-                                div()
-                                    .border_t_1()
-                                    .border_color(cx.theme().border)
-                                    .child(status_row(&signed_in, cx)),
-                            ),
+                        h_flex()
+                            .flex_wrap()
+                            .items_stretch()
+                            .gap_4()
+                            .children(setup.cards.iter().map(|card| self.card(card, cx))),
                     )
-                    .child(self.action(setup.action, cx)),
+                    .when_some(setup.restarting, |column, harness| {
+                        column.child(
+                            h_flex()
+                                .justify_center()
+                                .gap_2()
+                                .child(marks::spinner(
+                                    STATUS_MARK_SIZE,
+                                    cx.theme().muted_foreground,
+                                ))
+                                .child(div().text_center().child(muted(
+                                    format!(
+                                        "Found {harness}. Concierge is restarting its \
+                                         background service to use it…"
+                                    ),
+                                    cx,
+                                ))),
+                        )
+                    })
+                    .child(Self::pi_line(needs_guide, checking, cx)),
             )
     }
 
-    /// What fixes the first row that fails.
-    fn action(&self, action: Action, cx: &Context<'_, Self>) -> AnyElement {
-        match action {
-            Action::Install => self.install(cx),
-            Action::Restarting => v_flex()
-                .items_center()
-                .gap_3()
-                .child(ensemblr_ui::status_mark::spinner(
-                    16.,
-                    cx.theme().muted_foreground,
-                ))
-                .child(div().text_center().child(muted(
-                    "Found Claude Code. Concierge is restarting its background service to use it…",
+    /// One Harness: its mark and name, where it stands, and its fix.
+    fn card(&self, card: &Card, cx: &Context<'_, Self>) -> AnyElement {
+        let app = self.app.read(cx);
+        let harness = card.harness;
+        let look = Look {
+            primary: harness == concierge_core::Harness::ClaudeCode,
+            small: false,
+        };
+        v_flex()
+            .flex_1()
+            .min_w(px(CARD_MIN_WIDTH))
+            .gap_4()
+            .p_4()
+            .rounded_xl()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().popover)
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(harness_mark(harness).size(px(HARNESS_MARK_SIZE)))
+                    .child(div().text_section().child(harness.to_string())),
+            )
+            .child(status(card, cx))
+            .when_some(card.fix.as_ref(), |column, fix| {
+                column.child(fix_view(
+                    fix,
+                    app.details_open(harness),
+                    app.is_fixing(harness),
+                    look,
+                    &self.app,
                     cx,
-                )))
-                .into_any_element(),
-            Action::SignIn { failed } => self.sign_in(failed, cx),
-            Action::Waiting { method } => Self::waiting(method, cx),
-        }
-    }
-
-    /// Linux runs no installer: there are too many ways to install it.
-    fn install(&self, cx: &Context<'_, Self>) -> AnyElement {
-        let checking = self.app.read(cx).is_checking_claude();
-        v_flex()
-            .items_center()
-            .gap_4()
-            .child(div().text_body().text_center().child(muted(
-                "There are several ways to install it. Follow the guide, and Concierge carries \
-                 on by itself once Claude Code is installed.",
-                cx,
-            )))
-            .child(
-                h_flex()
-                    .justify_center()
-                    .gap_2()
-                    .child(
-                        Button::new("setup-guide")
-                            .primary()
-                            .icon(IconName::ExternalLink)
-                            .label("Open the setup guide")
-                            .tip(SETUP_GUIDE)
-                            .on_click(|_, _, cx| cx.open_url(SETUP_GUIDE)),
-                    )
-                    .child(
-                        Button::new("setup-check-again")
-                            .outline()
-                            .label("Check again")
-                            .loading(checking)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.app.update(cx, AppState::check_claude);
-                            })),
-                    ),
-            )
+                ))
+            })
             .into_any_element()
     }
 
-    /// Sign in with a subscription, or with the Console, under why the last
-    /// sign-in failed.
-    fn sign_in(&self, failed: Option<String>, cx: &Context<'_, Self>) -> AnyElement {
-        let signing_in = self.app.read(cx).is_signing_in();
-        v_flex()
+    /// Pi's line, and where the user checks again after following a guide.
+    fn pi_line(needs_guide: bool, checking: bool, cx: &Context<'_, Self>) -> AnyElement {
+        h_flex()
+            .flex_wrap()
+            .justify_center()
             .items_center()
-            .gap_4()
-            .children(failed.map(|failed| {
-                h_flex()
-                    .items_start()
-                    .gap_2()
+            .gap_x_3()
+            .gap_y_1()
+            .child(
+                div()
                     .text_body()
-                    .text_color(cx.theme().danger)
-                    .child(Icon::new(IconName::CircleAlert).small().mt_0p5())
-                    // What to do first; what the sign-in said, raw, under it.
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1()
-                            .child(SIGN_IN_FAILED)
-                            .child(
-                                div()
-                                    .text_small()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(failed),
-                            ),
-                    )
-            }))
-            .child(
-                h_flex()
-                    .justify_center()
-                    .gap_2()
-                    .child(
-                        Button::new("setup-sign-in")
-                            .primary()
-                            .label("Sign in")
-                            .loading(signing_in)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.app.update(cx, |app, cx| {
-                                    app.sign_in_claude(SignInMethod::Subscription, cx);
-                                });
-                            })),
-                    )
-                    .child(
-                        Button::new("setup-sign-in-console")
-                            .outline()
-                            .label("Sign in with an Anthropic Console account")
-                            .disabled(signing_in)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.app.update(cx, |app, cx| {
-                                    app.sign_in_claude(SignInMethod::Console, cx);
-                                });
-                            })),
-                    ),
-            )
-            .into_any_element()
-    }
-
-    /// The browser is open: Cancel, and the command for a terminal in case
-    /// it didn't open.
-    fn waiting(method: SignInMethod, cx: &Context<'_, Self>) -> AnyElement {
-        let command = sign_in_command(method);
-        let muted_color = cx.theme().muted_foreground;
-        v_flex()
-            .items_center()
-            .gap_4()
-            .child(div().text_center().child(muted(
-                "Finish signing in in your browser. Concierge carries on once Claude Code is \
-                 signed in.",
-                cx,
-            )))
-            .child(
-                Button::new("setup-cancel-sign-in")
-                    .outline()
-                    .label("Cancel")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.app.update(cx, AppState::cancel_sign_in);
-                    })),
+                    .child(muted("Pi works too. Set it up from its documentation.", cx)),
             )
             .child(
-                v_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_small()
-                            .text_color(muted_color)
-                            .child("Browser didn't open? Run this in a terminal instead:"),
-                    )
-                    .child(command_chip(command, cx)),
+                Button::new("setup-pi-docs")
+                    .ghost()
+                    .dense()
+                    .icon(IconName::ExternalLink)
+                    .label("Pi's documentation")
+                    .tip(PI_DOCS)
+                    .on_click(|_, _, cx| cx.open_url(PI_DOCS)),
             )
+            .when(needs_guide, |row| {
+                row.child(
+                    Button::new("setup-check-again")
+                        .ghost()
+                        .dense()
+                        .label("Check again")
+                        .loading(checking)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.app.update(cx, AppState::check_setup);
+                        })),
+                )
+            })
             .into_any_element()
     }
 }
 
-/// A command set apart in the code font on a quiet chip, with a button
-/// that copies it. Inside a sentence the code font's wide spaces and its
-/// baseline read as a mistake.
-fn command_chip(command: &'static str, cx: &App) -> impl IntoElement {
-    h_flex()
-        .items_center()
-        .gap_2()
-        .pl_2()
-        .pr_1()
-        .py_1()
-        .rounded(cx.theme().radius)
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().secondary)
-        .child(
-            div()
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_small()
-                .text_color(cx.theme().secondary_foreground)
-                .child(command),
-        )
-        .child(
-            div()
-                .id("setup-copy-command-tip")
-                .child(Clipboard::new("setup-copy-command").value(command))
-                .tip("Copy the command"),
-        )
-}
-
-/// One check: its mark, what it checks and what it found.
-fn status_row(row: &Row, cx: &App) -> impl IntoElement {
-    let waiting = row.mark == Mark::Waiting;
-    let detail_color = match row.mark {
+/// A card's status: its mark, where it stands, and what else is known.
+fn status(card: &Card, cx: &App) -> AnyElement {
+    let color = match card.mark {
         Mark::Attention => cx.theme().warning,
         Mark::Done | Mark::Problem | Mark::Waiting => cx.theme().muted_foreground,
     };
-    h_flex()
-        .items_start()
-        .gap_3()
-        .px_4()
-        .py_3()
-        .child(div().pt_0p5().child(mark(row.mark, cx)))
+    v_flex()
+        .gap_1()
         .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_1()
-                .child(
-                    div()
-                        .text_body()
-                        .font_weight(FontWeight::MEDIUM)
-                        .when(waiting, |label| {
-                            label.text_color(cx.theme().muted_foreground)
-                        })
-                        .child(row.label),
-                )
-                .child(
-                    div()
-                        .text_body()
-                        .text_color(detail_color)
-                        .child(row.detail.clone()),
-                ),
+            h_flex().gap_2().child(mark(card.mark, cx)).child(
+                div()
+                    .text_body()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(card.status.clone()),
+            ),
         )
+        .when_some(card.detail.clone(), |column, detail| {
+            column.child(div().text_body().text_color(color).child(detail))
+        })
+        .into_any_element()
 }
 
-/// A row's mark, from the shared set (ADR 0138): a check, a crossed
+/// A status's mark, from the shared set (ADR 0138): a check, a crossed
 /// circle, or a dashed circle while it waits.
 fn mark(mark: Mark, cx: &App) -> AnyElement {
     let (shape, tone) = match mark {
@@ -310,5 +207,5 @@ fn mark(mark: Mark, cx: &App) -> AnyElement {
         Mark::Problem => (Shape::Failed, Tone::Failed),
         Mark::Waiting => (Shape::Pending, Tone::Idle),
     };
-    marks::glyph(shape, ROW_MARK_SIZE, marks::tone_color(tone, cx))
+    marks::glyph(shape, STATUS_MARK_SIZE, marks::tone_color(tone, cx))
 }

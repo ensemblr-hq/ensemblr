@@ -14,7 +14,10 @@ pub(crate) use ensemblr_ui::settings_parts::{
     note_with_code, one_line_row, row, rules, section, sections, with_code,
 };
 use ensemblr_ui::type_ramp::TypeRamp as _;
-use gpui::{AnyElement, App, Div, Entity, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui::{
+    AnyElement, App, Div, Entity, IntoElement, ParentElement as _, SharedString, Styled as _, div,
+    px,
+};
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 
@@ -85,6 +88,15 @@ pub(super) fn status(status: &Status, cx: &App) -> AnyElement {
                 .clone()
                 .map(|reason| note(reason, cx).pl(px(DOT_SIZE + DOT_GAP))),
         )
+        .children(status.command.clone().map(|command| {
+            div()
+                .pl(px(DOT_SIZE + DOT_GAP))
+                .child(ensemblr_ui::parts::command_chip(
+                    SharedString::from(format!("status-command-{command}")),
+                    command,
+                    cx,
+                ))
+        }))
         .into_any_element()
 }
 

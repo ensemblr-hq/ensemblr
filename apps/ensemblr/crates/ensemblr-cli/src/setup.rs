@@ -133,6 +133,8 @@ fn fix_line(fix: &Fix) -> String {
             )
         }
         Fix::ChooseRoot => "choose another root in Settings, General".to_owned(),
+        // The CLI runs neither: it prints the command to take (ADR 0199).
+        Fix::Install { copy, .. } | Fix::SignIn { copy, .. } => format!("run: {copy}"),
     }
 }
 
@@ -219,7 +221,8 @@ pub(crate) async fn open_in(
 mod tests {
     use ensemblr_core::HarnessId;
     use ensemblr_core::setup::{
-        Check, CheckId, CheckProblem, CheckState, Fix, HarnessProblem, Role, SetupReport,
+        Check, CheckId, CheckProblem, CheckState, Fix, HarnessProblem, Program, Role, SetupReport,
+        Step, Way,
     };
 
     use super::render;
@@ -236,6 +239,7 @@ mod tests {
         };
         let report = SetupReport {
             ready: true,
+            runs: Vec::new(),
             checks: vec![
                 check(CheckId::Git, CheckState::Passed, Vec::new()),
                 check(
@@ -263,5 +267,51 @@ mod tests {
              run: gh auth login --hostname github.com\n\
              failed   pi: not_installed"
         );
+    }
+
+    #[test]
+    fn an_install_and_a_sign_in_print_as_the_command_to_run_and_run_nothing() {
+        let step = |way, runs: &str| Step {
+            way,
+            runs: runs.to_owned(),
+            from: "somewhere".to_owned(),
+        };
+        let report = SetupReport {
+            ready: false,
+            runs: Vec::new(),
+            checks: vec![
+                Check {
+                    id: CheckId::GhInstalled,
+                    state: CheckState::Failed(CheckProblem::GhMissing),
+                    role: Role::Needed,
+                    fixes: vec![Fix::Install {
+                        program: Program::Gh,
+                        ways: vec![step(Way::Homebrew, "brew install gh")],
+                        copy: "brew install gh".to_owned(),
+                    }],
+                    facts: Vec::new(),
+                    checked_at_ms: None,
+                },
+                Check {
+                    id: CheckId::Harness(HarnessId::ClaudeCode),
+                    state: CheckState::Failed(CheckProblem::Harness {
+                        problem: HarnessProblem::NotSignedIn,
+                    }),
+                    role: Role::Needed,
+                    fixes: vec![Fix::SignIn {
+                        program: Program::Harness(HarnessId::ClaudeCode),
+                        ways: vec![step(Way::Vendor, "claude auth login --claudeai")],
+                        copy: "claude auth login".to_owned(),
+                    }],
+                    facts: Vec::new(),
+                    checked_at_ms: None,
+                },
+            ],
+        };
+
+        let text = render(&report);
+
+        assert!(text.contains("run: brew install gh"), "{text}");
+        assert!(text.contains("run: claude auth login"), "{text}");
     }
 }

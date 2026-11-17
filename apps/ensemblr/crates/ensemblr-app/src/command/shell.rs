@@ -118,7 +118,8 @@ pub(super) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         | CommandId::Agent(_)
         | CommandId::Integrations(_)
         | CommandId::Cutover(_)
-        | CommandId::Environment(_) => super::availability(id, ctx),
+        | CommandId::Environment(_)
+        | CommandId::Fixes(_) => super::availability(id, ctx),
     }
 }
 

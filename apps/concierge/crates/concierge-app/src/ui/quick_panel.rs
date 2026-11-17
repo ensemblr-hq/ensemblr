@@ -515,7 +515,7 @@ fn problem_line(problem: String, cx: &App) -> impl IntoElement {
         .child(problem)
 }
 
-/// The line under the box while Claude Code isn't set up: what is wrong,
+/// The line under the box while no Harness is set up: what is wrong,
 /// and the button that opens the Setup screen in Concierge.
 fn setup_line(cx: &Context<'_, QuickPanel>) -> impl IntoElement {
     h_flex()
@@ -528,7 +528,7 @@ fn setup_line(cx: &Context<'_, QuickPanel>) -> impl IntoElement {
             div()
                 .flex_1()
                 .min_w_0()
-                .child("Claude Code isn't set up yet."),
+                .child("Concierge isn't set up yet."),
         )
         .child(
             Button::new("quick-open-setup")

@@ -131,6 +131,7 @@ fn report() -> SetupReport {
                 checked_at_ms: None,
             },
         ],
+        runs: Vec::new(),
     }
 }
 
@@ -189,6 +190,8 @@ const fn request_tag(request: &SettingsRequest) -> &'static str {
         SettingsRequest::SetRoot { .. } => "set_root",
         SettingsRequest::SubscribeSetup => "subscribe_setup",
         SettingsRequest::RecheckSetup { .. } => "recheck_setup",
+        SettingsRequest::StartFix { .. } => "start_fix",
+        SettingsRequest::StopFix { .. } => "stop_fix",
         SettingsRequest::DiagnosticsBundle { .. } => "diagnostics_bundle",
         SettingsRequest::CompactStore => "compact_store",
         SettingsRequest::PaletteSearch { .. } => "palette_search",
@@ -315,6 +318,14 @@ fn every_settings_request_reads_back_through_the_shared_enum() {
                 increase_contrast: true,
                 palette: "tritanopia".to_owned(),
             },
+        },
+        SettingsRequest::StartFix {
+            program: ensemblr_core::setup::Program::Gh,
+            kind: ensemblr_core::setup::FixKind::SignIn,
+            way: ensemblr_core::setup::Way::Vendor,
+        },
+        SettingsRequest::StopFix {
+            program: ensemblr_core::setup::Program::Git,
         },
         SettingsRequest::CompactStore,
         SettingsRequest::PaletteSearch {

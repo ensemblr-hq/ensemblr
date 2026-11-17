@@ -1,0 +1,201 @@
+//! The checks' state against a fake daemon (phase 20 §D): an Install or a
+//! Sign-in starts and stops by request, the report's runs reach the views,
+//! and git's check runs again by itself only while something shows it.
+
+use std::time::Duration;
+
+use ensemblr_core::HarnessId;
+use ensemblr_core::paths::Places;
+use ensemblr_core::setup::{
+    CheckId, CheckProblem, CheckState, FixKind, FixRun, Program, RunState, SetupReport, Way,
+};
+use gpui::{AppContext as _, Entity, TestAppContext};
+use serde_json::json;
+
+use crate::model::onboarding::testing::none_ready;
+use crate::model::settings::{Pane, Route};
+use crate::model::setup::GIT_POLL;
+use crate::model::{Connection, View};
+use crate::runtime::{self, Io};
+use crate::state::app::AppState;
+use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
+use crate::state::prefs::Prefs;
+use crate::state::setup::Setup;
+
+fn places(socket: &std::path::Path) -> Places {
+    let dir = std::env::temp_dir().join("ensemblr-app-test-setup-runs");
+    Places {
+        root: dir.join("root"),
+        config_dir: dir.join("config"),
+        data_dir: dir.join("data"),
+        socket: socket.to_path_buf(),
+    }
+}
+
+/// The app and its checks, connected to a fake daemon that answers every
+/// request but the subscriptions with "done".
+fn connected(
+    cx: &mut TestAppContext,
+) -> (
+    tokio::runtime::Runtime,
+    FakeDaemon,
+    Entity<AppState>,
+    Entity<Setup>,
+) {
+    FakeDaemon::allow(cx);
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("subscribe_workspaces") => subscribed(&json!([]), &json!([])),
+        _ => done(),
+    });
+    let runtime = runtime::start().expect("the runtime starts");
+    let io = Io::new(runtime.handle().clone());
+    let app = cx.new(|cx| AppState::connect(&io, places(fake.socket()), cx));
+    cx.update(|cx| Prefs::start(&app, &io, cx));
+    let setup = cx.read(|cx| Prefs::get(cx).expect("the start made it").setup.clone());
+    // A request sent before the connection is up is lost.
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| app.connection() == Connection::Ready)
+    });
+    (runtime, fake, app, setup)
+}
+
+fn git_missing() -> SetupReport {
+    let mut report = none_ready();
+    for check in &mut report.checks {
+        if check.id == CheckId::Git {
+            check.state = CheckState::Failed(CheckProblem::GitMissing);
+        }
+    }
+    report
+}
+
+#[gpui::test]
+fn starting_and_stopping_a_run_reaches_the_daemon(cx: &mut TestAppContext) {
+    let (_runtime, fake, _app, setup) = connected(cx);
+
+    wait_until(cx, |_| fake.requests("subscribe_workspaces").len() == 1);
+    setup.update(cx, |setup, cx| {
+        setup.start_fix(Program::Gh, FixKind::Install, Way::Homebrew, cx);
+        setup.stop_fix(Program::Harness(HarnessId::ClaudeCode), cx);
+    });
+    wait_until(cx, |_| {
+        fake.requests("start_fix").len() == 1 && fake.requests("stop_fix").len() == 1
+    });
+
+    let start = &fake.requests("start_fix")[0];
+    assert_eq!(start["program"], json!({"program": "gh"}));
+    assert_eq!(start["kind"], "install");
+    assert_eq!(start["way"], "homebrew");
+    assert_eq!(
+        fake.requests("stop_fix")[0]["program"],
+        json!({"program": "harness", "harness": "claude-code"})
+    );
+}
+
+#[gpui::test]
+fn stop_runs_ends_only_the_runs_that_go_on(cx: &mut TestAppContext) {
+    let (_runtime, fake, _app, setup) = connected(cx);
+    wait_until(cx, |_| fake.requests("subscribe_workspaces").len() == 1);
+    let run = |program, state| FixRun {
+        program,
+        kind: FixKind::SignIn,
+        way: Way::Vendor,
+        state,
+        details: Vec::new(),
+    };
+    let mut report = none_ready();
+    report.runs = vec![
+        run(Program::Gh, RunState::WaitingForBrowser),
+        run(
+            Program::Harness(HarnessId::Codex),
+            RunState::Failed {
+                message: "Sign-in didn't finish.".to_owned(),
+                lines: Vec::new(),
+            },
+        ),
+    ];
+
+    setup.update(cx, |setup, cx| {
+        setup.receive(report, cx);
+        assert!(setup.any_run_active());
+        setup.stop_runs(cx);
+    });
+    wait_until(cx, |_| !fake.requests("stop_fix").is_empty());
+
+    let stopped = fake.requests("stop_fix");
+    assert_eq!(stopped.len(), 1, "a failed run isn't stopped, just cleared");
+    assert_eq!(stopped[0]["program"], json!({"program": "gh"}));
+}
+
+#[gpui::test]
+fn the_details_of_a_run_open_and_close(cx: &mut TestAppContext) {
+    let (_runtime, _fake, _app, setup) = connected(cx);
+
+    setup.update(cx, |setup, cx| {
+        assert!(!setup.details_open(Program::Gh));
+        setup.toggle_details(Program::Gh, cx);
+        assert!(setup.details_open(Program::Gh));
+        assert!(!setup.details_open(Program::Git));
+        setup.toggle_details(Program::Gh, cx);
+        assert!(!setup.details_open(Program::Gh));
+    });
+}
+
+/// How many times git's check was asked for again.
+fn git_asks(fake: &FakeDaemon) -> usize {
+    fake.requests("recheck_setup")
+        .iter()
+        .filter(|request| request["only"] == json!([{"check": "git"}]))
+        .count()
+}
+
+#[gpui::test]
+fn git_is_checked_again_only_while_the_github_step_shows_and_git_fails(cx: &mut TestAppContext) {
+    let (_runtime, fake, app, setup) = connected(cx);
+    wait_until(cx, |_| fake.requests("subscribe_workspaces").len() == 1);
+    setup.update(cx, |setup, cx| setup.receive(git_missing(), cx));
+
+    // Nothing shows git: no timer, however long it waits.
+    cx.executor().advance_clock(GIT_POLL * 3);
+    cx.run_until_parked();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(git_asks(&fake), 0, "no view shows it");
+
+    // The wizard reaches its GitHub step.
+    app.update(cx, |app, cx| app.show(View::Onboarding, cx));
+    setup.update(cx, |setup, cx| setup.set_wizard_on_github(true, cx));
+    // The timer starts once the poll's task has run.
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(GIT_POLL + Duration::from_millis(1));
+    wait_until(cx, |_| git_asks(&fake) == 1);
+
+    // Git appears: the next report ends the poll.
+    setup.update(cx, |setup, cx| setup.receive(none_ready(), cx));
+    cx.executor().advance_clock(GIT_POLL * 3);
+    cx.run_until_parked();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(git_asks(&fake), 1, "git passes");
+}
+
+#[gpui::test]
+fn the_poll_ends_when_the_view_goes_away(cx: &mut TestAppContext) {
+    let (_runtime, fake, app, setup) = connected(cx);
+    wait_until(cx, |_| fake.requests("subscribe_workspaces").len() == 1);
+    setup.update(cx, |setup, cx| setup.receive(git_missing(), cx));
+    app.update(cx, |app, cx| {
+        app.show(View::Settings(Route::to(Pane::Diagnostics)), cx);
+    });
+    // The timer starts once the poll's task has run.
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(GIT_POLL + Duration::from_millis(1));
+    wait_until(cx, |_| git_asks(&fake) == 1);
+
+    app.update(cx, |app, cx| app.show(View::Board, cx));
+    cx.executor().advance_clock(GIT_POLL * 3);
+    cx.run_until_parked();
+    std::thread::sleep(Duration::from_millis(200));
+
+    assert_eq!(git_asks(&fake), 1, "Diagnostics is gone");
+}

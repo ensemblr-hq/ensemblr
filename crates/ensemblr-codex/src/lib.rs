@@ -10,7 +10,8 @@
 //! drives both alike.
 //!
 //! - [`Codex`] finds the user's `codex` the way their login shell would,
-//!   reads its version and whether they're signed in.
+//!   reads its version and whether they're signed in, and starts `codex
+//!   login` for them ([`Codex::sign_in`]). [`install`] installs it on macOS.
 //! - [`CodexBackend`] starts a [`CodexSession`] through the same
 //!   [`Wrapper`](ensemblr_harness::Wrapper), such as the OS sandbox, and
 //!   reports its process groups to the same
@@ -36,13 +37,15 @@ mod apps;
 mod codex;
 mod config;
 mod gate;
+mod install;
 mod options;
 mod rollouts;
 mod session;
 mod translate;
 mod wire;
 
-pub use codex::{Codex, OLDEST_SUPPORTED, TESTED_VERSIONS};
+pub use codex::{Codex, OLDEST_SUPPORTED, SIGN_IN_TIMEOUT, TESTED_VERSIONS};
+pub use install::{INSTALL_PLAN, install};
 pub use rollouts::{
     Rollout, find_rollout, restored_rollout, rollout_path, rollouts_by_cwd, rollouts_for_cwd,
     sessions_directory,

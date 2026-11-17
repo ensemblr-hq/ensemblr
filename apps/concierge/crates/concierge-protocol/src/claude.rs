@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::fix::Fixes;
+
 /// What the daemon found out about the user's `claude`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -44,6 +46,10 @@ pub struct ClaudeCheck {
     /// The sign-in the daemon started, while it waits for the user or once
     /// it failed. A sign-in that worked shows as `account` instead.
     pub sign_in: Option<SignInProgress>,
+    /// Installing it from here, and the Install the daemon started
+    /// (ADR 0199).
+    #[serde(default)]
+    pub fixes: Fixes,
     /// The daemon started without a `claude`, has found this one, and
     /// restarts as soon as no Task is busy to run Tasks with it. Clients
     /// reconnect by themselves.
@@ -97,6 +103,8 @@ pub enum SignInMethod {
     Subscription,
     /// The Anthropic Console, billed for API use.
     Console,
+    /// The program's own browser sign-in, the only one Codex has.
+    Browser,
 }
 
 /// Where a sign-in the daemon started stands.
@@ -108,6 +116,9 @@ pub enum SignInProgress {
     Waiting {
         /// What it signs in to.
         method: SignInMethod,
+        /// The last lines it printed, oldest first, for "Show details".
+        #[serde(default)]
+        lines: Vec<String>,
     },
     /// It ended without signing in.
     Failed {
@@ -115,6 +126,9 @@ pub enum SignInProgress {
         method: SignInMethod,
         /// Why, in words a person can act on.
         message: String,
+        /// The last lines it printed, oldest first.
+        #[serde(default)]
+        lines: Vec<String>,
     },
 }
 
@@ -125,6 +139,7 @@ mod tests {
     use super::{
         AuthMethod, ClaudeAccount, ClaudeCheck, ClaudeStatus, SignInMethod, SignInProgress,
     };
+    use crate::fix::Fixes;
 
     #[test]
     fn a_check_reads_as_the_clients_expect() {
@@ -145,7 +160,9 @@ mod tests {
             sign_in: Some(SignInProgress::Failed {
                 method: SignInMethod::Console,
                 message: "claude auth login exited with code 1.".to_owned(),
+                lines: vec!["Error: no browser".to_owned()],
             }),
+            fixes: Fixes::default(),
             restarting: false,
         };
 
@@ -169,7 +186,9 @@ mod tests {
                     "state": "failed",
                     "method": "console",
                     "message": "claude auth login exited with code 1.",
+                    "lines": ["Error: no browser"],
                 },
+                "fixes": {"install_ways": [], "install": null},
                 "restarting": false,
             })
         );

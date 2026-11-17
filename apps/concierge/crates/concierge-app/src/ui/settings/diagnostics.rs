@@ -5,7 +5,7 @@
 use concierge_client::report::{human_bytes, human_duration};
 use concierge_client::{Diagnostics, HarnessCheck, LogSink, StorageKind};
 use concierge_core::Harness;
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, command_chip};
 use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use gpui::InteractiveElement as _;
@@ -19,9 +19,7 @@ use gpui_component::clipboard::Clipboard;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use super::parts::sections;
-use super::parts::{
-    alert, code, fact, group, harness_section, note, note_with_code, section, status,
-};
+use super::parts::{alert, code, fact, group, harness_section, note, section, status};
 use crate::model::diagnostics::status::{self as found, Status, Tone};
 use crate::model::diagnostics::{
     APP_LOG, APP_LOG_COMMAND, HOTKEY_ROW, data_directory, journal_command, path_entries,
@@ -32,6 +30,7 @@ use crate::model::skew::Restart;
 use crate::model::status::Connection;
 use crate::state::app::AppState;
 use crate::state::diagnostics::DiagnosticsModel;
+use crate::ui::fix::{Look, fix_view};
 use crate::ui::parts::now_ms;
 
 /// The pane.
@@ -42,7 +41,13 @@ pub(crate) struct DiagnosticsPane {
 
 impl DiagnosticsPane {
     pub(crate) fn new(model: Entity<DiagnosticsModel>, cx: &mut Context<'_, Self>) -> Self {
-        let subscriptions = vec![cx.observe(&model, |_, _, cx| cx.notify())];
+        // The fixes it offers follow the Setup check, which the app keeps
+        // current while one runs.
+        let app = model.read(cx).app().clone();
+        let subscriptions = vec![
+            cx.observe(&model, |_, _, cx| cx.notify()),
+            cx.observe(&app, |_, _, cx| cx.notify()),
+        ];
         Self {
             model,
             _subscriptions: subscriptions,
@@ -170,20 +175,57 @@ impl DiagnosticsPane {
                     }),
             )
             .child(match restart_text(&restart, busy) {
-                Some(text) => note(text, cx),
-                None if running => note_with_code(
-                    "Waits for working Tasks to finish, as `concierge daemon restart` does.",
-                    cx,
-                ),
-                None => note(RESTARTS_THROUGH, cx),
+                Some(text) => note(text, cx).into_any_element(),
+                None if running => v_flex()
+                    .gap_1()
+                    .child(note(
+                        "Waits for working Tasks to finish, as this does in a terminal:",
+                        cx,
+                    ))
+                    .child(command_chip(
+                        "restart-command",
+                        "concierge daemon restart",
+                        cx,
+                    ))
+                    .into_any_element(),
+                None => note(RESTARTS_THROUGH, cx).into_any_element(),
             })
             .into_any_element()
+    }
+
+    /// What `harness` offers to fix, as its Setup card offers it: Install,
+    /// Sign in, and how the ones the daemon started stand (ADR 0199).
+    fn fix(&self, harness: Harness, cx: &App) -> Option<AnyElement> {
+        let app = self.app(cx);
+        let fix = app.fix_for(harness)?;
+        let entity = self.model.read(cx).app();
+        let look = Look {
+            primary: false,
+            small: true,
+        };
+        Some(
+            div()
+                .px_4()
+                .child(fix_view(
+                    &fix,
+                    app.details_open(harness),
+                    app.is_fixing(harness),
+                    look,
+                    entity,
+                    cx,
+                ))
+                .into_any_element(),
+        )
     }
 
     /// The `claude` the daemon runs: where it is, its version, whether it
     /// is signed in and how, and a sign-in the daemon started. The same
     /// check the Setup screen shows.
-    fn claude_section(diagnostics: &Diagnostics, cx: &App) -> impl IntoElement {
+    fn claude_section(
+        diagnostics: &Diagnostics,
+        fix: Option<AnyElement>,
+        cx: &App,
+    ) -> impl IntoElement {
         let claude = &diagnostics.claude;
         let program = match &claude.program {
             Some(program) => code(program.display().to_string(), cx).into_any_element(),
@@ -192,6 +234,7 @@ impl DiagnosticsPane {
                     tone: Tone::Warning,
                     word: "Not found".to_owned(),
                     reason: Some("Install Claude Code, or put claude on your PATH.".to_owned()),
+                    command: None,
                 },
                 cx,
             ),
@@ -211,12 +254,21 @@ impl DiagnosticsPane {
                 .as_ref()
                 .map(|progress| fact("Sign-in", status(&found::sign_in(progress), cx), cx)),
         );
-        harness_section(Harness::ClaudeCode, None, group(rows, cx), cx)
+        harness_section(
+            Harness::ClaudeCode,
+            None,
+            v_flex().gap_3().child(group(rows, cx)).children(fix),
+            cx,
+        )
     }
 
     /// The `codex` or `pi` the daemon runs, with the rows Claude Code gets.
-    /// A Machine without it shows one row: both are optional.
-    fn optional_harness_section(check: &HarnessCheck, cx: &App) -> impl IntoElement {
+    /// A Machine without it shows one row: one Harness is enough.
+    fn optional_harness_section(
+        check: &HarnessCheck,
+        fix: Option<AnyElement>,
+        cx: &App,
+    ) -> impl IntoElement {
         let rows = match &check.program {
             None => vec![fact(
                 "Program",
@@ -239,7 +291,12 @@ impl DiagnosticsPane {
                 ]
             }
         };
-        harness_section(check.harness, None, group(rows, cx), cx)
+        harness_section(
+            check.harness,
+            None,
+            v_flex().gap_3().child(group(rows, cx)).children(fix),
+            cx,
+        )
     }
 
     /// What this machine supports: the sandbox and each Grant, once the
@@ -365,9 +422,7 @@ impl DiagnosticsPane {
                 .into_any_element()
         };
         let daemon: AnyElement = match log.map(|log| (log, journal_command(log))) {
-            Some((_, Some(command))) => {
-                copyable(command, "copy-journal-command", "Copy the command")
-            }
+            Some((_, Some(command))) => command_chip("journal-command", command, cx),
             Some((LogSink::File { path }, None)) => copyable(
                 path.display().to_string(),
                 "copy-daemon-log-path",
@@ -386,10 +441,11 @@ impl DiagnosticsPane {
                     fact("Daemon", daemon, cx),
                     fact(
                         "This app",
-                        v_flex()
-                            .gap_1()
-                            .child(APP_LOG)
-                            .child(code(APP_LOG_COMMAND, cx)),
+                        v_flex().gap_1().child(APP_LOG).child(command_chip(
+                            "app-log-command",
+                            APP_LOG_COMMAND,
+                            cx,
+                        )),
                         cx,
                     ),
                 ],
@@ -450,14 +506,15 @@ impl Render for DiagnosticsPane {
             .child(self.top(cx))
             .child(self.concierge_section(diagnostics.as_ref(), cx))
             .when_some(diagnostics.as_ref(), |pane, diagnostics| {
-                pane.child(Self::claude_section(diagnostics, cx))
-                    .children(
-                        diagnostics
-                            .harnesses
-                            .iter()
-                            .map(|check| Self::optional_harness_section(check, cx)),
-                    )
-                    .child(Self::environment_section(diagnostics, cx))
+                pane.child(Self::claude_section(
+                    diagnostics,
+                    self.fix(Harness::ClaudeCode, cx),
+                    cx,
+                ))
+                .children(diagnostics.harnesses.iter().map(|check| {
+                    Self::optional_harness_section(check, self.fix(check.harness, cx), cx)
+                }))
+                .child(Self::environment_section(diagnostics, cx))
             })
             .child(self.machine_section(diagnostics.as_ref(), cx))
             .when_some(diagnostics.as_ref(), |pane, diagnostics| {

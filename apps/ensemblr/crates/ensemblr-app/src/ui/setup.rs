@@ -1,7 +1,10 @@
 //! A setup check as the app shows it (phase 15 §1.4, Builder B): its
 //! status, its facts, its fixes to copy, open or choose, and Retry. The
 //! wizard and Diagnostics (C) and the sidebar footer's popover (B) show
-//! checks through [`check_row`]; the app never runs a fix itself.
+//! checks through [`check_row`]. A Fix is copied, opened or chosen here; an
+//! Install or a Sign-in runs only on this computer's Environment, by
+//! `ui::fix_controls`' buttons (phase 20 §D), and stays a command to copy
+//! on any other.
 //!
 //! A warning is a neutral pill with words, never amber (the design
 //! language, §2.3); a Harness that is optional because another one is
@@ -11,9 +14,9 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::activity::Mark;
 use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::spec::SettingId;
-use ensemblr_core::setup::{Check, CheckId, CheckState, Fix, SettingsPane};
+use ensemblr_core::setup::{Check, CheckId, CheckState, Fix, FixRun, SettingsPane};
 use ensemblr_core::timeline::TurnFailure;
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, command_chip};
 use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -27,8 +30,10 @@ use gpui_component::notification::Notification;
 use gpui_component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 
 use crate::command::settings::OpenSettingsPane;
+use crate::model::fix_row;
 use crate::state::prefs::Prefs;
 use crate::strings::setup as words;
+use crate::ui::fix_controls;
 use crate::ui::status_mark::status_mark;
 
 /// The opacity of a dimmed check.
@@ -68,43 +73,47 @@ fn line(check: &Check) -> String {
     }
 }
 
-/// A fix's command in the code face on the sunken step, and the step after
-/// it.
-fn command_block(command: &str, cx: &App) -> AnyElement {
+/// A fix's command in a command box, and the step after it.
+fn command_block(command: &str, key: &str, cx: &App) -> AnyElement {
     v_flex()
         .gap_1()
-        .child(
-            div()
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .bg(cx.theme().muted)
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_small()
-                .child(command.to_owned()),
-        )
         .child(
             div()
                 .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(words::RUN_THEN_CHECK),
         )
+        .child(command_chip(
+            SharedString::from(format!("{key}-fix-command")),
+            command.to_owned(),
+            cx,
+        ))
         .into_any_element()
+}
+
+/// The Installs and Sign-ins the daemon runs, as the report the wizard
+/// follows says.
+pub(crate) fn runs(cx: &App) -> Vec<FixRun> {
+    Prefs::get(cx)
+        .map(|prefs| prefs.onboarding.read(cx).report().runs.clone())
+        .unwrap_or_default()
 }
 
 /// One check's row; `dimmed` for a Harness that is optional because another
 /// is ready. Only its mark and name dim: its buttons still work, and look it.
-pub(crate) fn check_row(check: &Check, dimmed: bool, cx: &App) -> AnyElement {
-    row(check, dimmed, true, cx)
+/// `own`: the row is for this computer's Environment, where an Install and
+/// a Sign-in run by their buttons.
+pub(crate) fn check_row(check: &Check, dimmed: bool, own: bool, cx: &App) -> AnyElement {
+    row(check, dimmed, true, own, cx)
 }
 
 /// [`check_row`] without its own Check again: for a page whose footer
 /// checks every row at once, as the wizard's does.
-pub(crate) fn check_row_in_step(check: &Check, cx: &App) -> AnyElement {
-    row(check, false, false, cx)
+pub(crate) fn check_row_in_step(check: &Check, own: bool, cx: &App) -> AnyElement {
+    row(check, false, false, own, cx)
 }
 
-fn row(check: &Check, dimmed: bool, own_retry: bool, cx: &App) -> AnyElement {
+fn row(check: &Check, dimmed: bool, own_retry: bool, own: bool, cx: &App) -> AnyElement {
     // Optional because another Harness is ready: what it is, neutral.
     let (tone, state) = if dimmed {
         (PillTone::Neutral, words::stand_in_state(&check.state))
@@ -169,14 +178,16 @@ fn row(check: &Check, dimmed: bool, own_retry: bool, cx: &App) -> AnyElement {
                             head.children(retry(check))
                         }),
                 )
-                .child(what_next(check, None, cx)),
+                .child(what_next(check, None, own, cx)),
         )
         .into_any_element()
 }
 
 /// A check's line under its name, the command a fix offers and the fixes'
 /// buttons: what to do about it.
-fn what_next(check: &Check, heading: Option<&str>, cx: &App) -> gpui::Div {
+fn what_next(check: &Check, heading: Option<&str>, own: bool, cx: &App) -> gpui::Div {
+    let plan = fix_row::plan(check, &runs(cx), own);
+    let replaced = fix_controls::replaces_buttons(&plan);
     let failing = matches!(check.state, CheckState::Failed(_) | CheckState::Warning(_));
     let (id, key) = (check.id, format!("{:?}", check.id));
     let line = line(check);
@@ -194,24 +205,38 @@ fn what_next(check: &Check, heading: Option<&str>, cx: &App) -> gpui::Div {
                     .child(line),
             )
         })
+        // Install and Sign-in, started by a button and followed here.
+        .children(fix_controls::controls(&plan, &key, cx))
         // A command to run shows itself, with what to do after.
-        .when(failing, |column| {
+        .when(failing && !replaced, |column| {
             column.children(check.fixes.iter().find_map(|fix| match fix {
-                Fix::Copy { command } => Some(command_block(command, cx)),
+                Fix::Copy { command }
+                | Fix::Install { copy: command, .. }
+                | Fix::SignIn { copy: command, .. } => Some(command_block(command, &key, cx)),
                 _ => None,
             }))
         })
         .when(failing && !check.fixes.is_empty(), |column| {
-            column.child(
-                h_flex().flex_wrap().gap_2().pt_0p5().children(
-                    check
-                        .fixes
-                        .iter()
-                        .enumerate()
-                        .map(|(n, fix)| fix_button(&key, n, fix, id)),
-                ),
-            )
+            let buttons: Vec<Button> = check
+                .fixes
+                .iter()
+                .enumerate()
+                .filter(|(_, fix)| !is_copy(fix))
+                .map(|(n, fix)| fix_button(&key, n, fix, id))
+                .collect();
+            column.when(!buttons.is_empty(), |column| {
+                column.child(h_flex().flex_wrap().gap_2().pt_0p5().children(buttons))
+            })
         })
+}
+
+/// A Fix that is a command to run by hand: the command box shows it, with
+/// its own Copy, so it has no button.
+const fn is_copy(fix: &Fix) -> bool {
+    matches!(
+        fix,
+        Fix::Copy { .. } | Fix::Install { .. } | Fix::SignIn { .. }
+    )
 }
 
 /// A check's Check again, once it has run.
@@ -250,8 +275,20 @@ pub(crate) fn check_all(checks: &[Check]) -> AnyElement {
 
 /// What to do about `check` without its name, state and Check again: for
 /// a card whose heading already says them, its pill reading `heading`.
-pub(crate) fn check_recovery(check: &Check, heading: &str, cx: &App) -> AnyElement {
-    what_next(check, Some(heading), cx).into_any_element()
+pub(crate) fn check_recovery(check: &Check, heading: &str, own: bool, cx: &App) -> AnyElement {
+    what_next(check, Some(heading), own, cx).into_any_element()
+}
+
+/// What a Harness's Sign-in again shows under its tab's head.
+pub(crate) fn sign_in_again(harness: HarnessId, cx: &App) -> Option<AnyElement> {
+    let plan = fix_row::sign_in_again(harness, &runs(cx))?;
+    fix_controls::controls(&plan, &format!("again-{harness:?}"), cx)
+}
+
+/// Copies `text` and says so.
+pub(crate) fn copy_text(text: &str, window: &mut Window, cx: &mut App) {
+    cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+    window.push_notification(Notification::info(words::COPIED), cx);
 }
 
 /// A fix's button: it copies, opens or asks, and runs nothing.
@@ -266,7 +303,6 @@ fn fix_button(key: &str, n: usize, fix: &Fix, check: CheckId) -> Button {
         button.ghost()
     };
     let button = match &fix {
-        Fix::Copy { command } => button.tip(Tip::code(command.clone())),
         Fix::OpenUrl { url } => button.tip(Tip::code(url.clone())),
         _ => button,
     };
@@ -276,10 +312,11 @@ fn fix_button(key: &str, n: usize, fix: &Fix, check: CheckId) -> Button {
 /// Does what `fix` offers: the clipboard, a page, a pane, a file, a picker.
 pub(crate) fn apply(fix: &Fix, check: CheckId, window: &mut Window, cx: &mut App) {
     match fix {
-        Fix::Copy { command } => {
-            cx.write_to_clipboard(ClipboardItem::new_string(command.clone()));
-            window.push_notification(Notification::info(words::COPIED), cx);
-        }
+        // An Install or a Sign-in reaches here only where it can't run: on
+        // another Environment, where the user takes it.
+        Fix::Copy { command }
+        | Fix::Install { copy: command, .. }
+        | Fix::SignIn { copy: command, .. } => copy_text(command, window, cx),
         Fix::OpenUrl { url } => cx.open_url(url),
         Fix::OpenPane { pane } => {
             window.dispatch_action(Box::new(OpenSettingsPane { pane: *pane }), cx);
