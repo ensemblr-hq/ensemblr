@@ -8,7 +8,7 @@ use rusqlite::{Connection, Row, Transaction, params, params_from_iter};
 use uuid::Uuid;
 
 use crate::error::{LogError, corrupt};
-use crate::rows::{is_new, sequence, sequence_to_sql};
+use crate::rows::{sequence, sequence_to_sql};
 
 /// How an app's `events` table keeps an event's subject. The log's own
 /// columns, `position`, `machine`, `sequence`, `hlc`, `payload` and `seal`,
@@ -160,7 +160,7 @@ impl Table {
         })
     }
 
-    /// Inserts another Machine's `event`, which [`is_new`] said the log
+    /// Inserts another Machine's `event`, which [`crate::rows::is_new`] said the log
     /// lacks, with its payload as it is, and moves `last` past its clock
     /// reading, so what this Machine writes next sorts after it.
     ///
@@ -177,27 +177,6 @@ impl Table {
         let entry = self.insert_own(transaction, event, None)?;
         *last = last.observe(event.at, now_millis);
         Ok(entry)
-    }
-
-    /// [`is_new`] then [`Table::insert_new`], for a caller with nothing to
-    /// decide in between.
-    ///
-    /// # Errors
-    ///
-    /// As [`is_new`] and [`Table::insert_new`].
-    pub fn insert_foreign<P: AsRef<str>>(
-        &self,
-        transaction: &Transaction<'_>,
-        last: &mut Hlc,
-        now_millis: u64,
-        event: &Recorded<P>,
-        continuity: Continuity,
-    ) -> Result<Inserted, LogError> {
-        if !is_new(transaction, event, continuity)? {
-            return Ok(Inserted::Held);
-        }
-        self.insert_new(transaction, last, now_millis, event)
-            .map(Inserted::New)
     }
 
     /// `stream`'s events with a sequence number above `after`, in sequence

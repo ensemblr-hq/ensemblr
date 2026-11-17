@@ -14,7 +14,6 @@ thiserror.workspace = true
 # The model download and whisper.cpp (ADR 0027, 0142), on Linux and macOS.
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 sha2.workspace = true
-tracing.workspace = true
 ureq.workspace = true
 whisper-rs.workspace = true
 

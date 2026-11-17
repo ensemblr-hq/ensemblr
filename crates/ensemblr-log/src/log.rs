@@ -188,11 +188,11 @@ impl Write<'_> {
         Ok((event, entry))
     }
 
-    /// Takes in another Machine's `event` ([`Table::insert_foreign`]).
+    /// Takes in another Machine's `event`, unless the log already holds it.
     ///
     /// # Errors
     ///
-    /// As [`Table::insert_foreign`].
+    /// As [`is_new`] and [`Table::insert_new`].
     pub fn insert(
         &mut self,
         event: &Recorded<String>,

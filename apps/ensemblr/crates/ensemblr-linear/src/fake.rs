@@ -316,11 +316,6 @@ impl FakeLinear {
         lock(&self.world).clock += by;
     }
 
-    /// How many seconds the access tokens minted from now on live.
-    pub fn set_access_ttl(&self, seconds: u64) {
-        lock(&self.world).access_ttl = seconds;
-    }
-
     /// How many refresh tokens were used (replays not counted).
     #[must_use]
     pub fn refreshes(&self) -> u32 {
