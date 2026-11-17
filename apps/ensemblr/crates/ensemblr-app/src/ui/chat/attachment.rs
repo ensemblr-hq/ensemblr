@@ -138,7 +138,7 @@ fn show_terminal(workspace: WorkspaceId, id: &str, window: AnyWindowHandle, cx: 
         layout.update(cx, |layout, cx| {
             layout.update(
                 |saved| {
-                    saved.open.dock = true;
+                    saved.set_dock_open(workspace, true);
                     saved
                         .dock_tabs
                         .insert(workspace, DockTab::Terminal { terminal });

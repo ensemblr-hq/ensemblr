@@ -460,7 +460,7 @@ impl MainWindow {
                 // share of the panel, never so much that the timeline runs
                 // under its least (the design language, §3.1).
                 let saved = self.layout.read(cx).saved();
-                let height = if saved.open.dock {
+                let height = if shown.is_some_and(|workspace| saved.dock_open(workspace)) {
                     layout::dock_height(&regions, saved.dock_height).max(dock::BAR)
                 } else {
                     dock::BAR
@@ -472,7 +472,7 @@ impl MainWindow {
                         .flex_none()
                         .h(px(height))
                         .child(region(self.dock.clone()))
-                        .child(panels::dock_edge(self.layout.clone(), cx)),
+                        .child(panels::dock_edge(self.layout.clone(), shown, cx)),
                 )
             })
             .when_some(busy, |panel, busy| panel.child(work_state::cover(busy, cx)))

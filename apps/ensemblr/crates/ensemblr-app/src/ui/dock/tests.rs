@@ -35,7 +35,7 @@ fn the_bars_new_terminal_opens_a_second_shell_without_a_panic(cx: &mut TestAppCo
     let app = cx.new(|_| crowded());
     let layout = cx.new(|_| Layout::in_memory());
     layout.update(cx, |layout, cx| {
-        layout.update(|saved| saved.open.dock = true, cx);
+        layout.update(|saved| saved.set_dock_open(workspace_id(1), true), cx);
     });
     let (dock, window) =
         cx.add_window_view(|window, cx| DockView::new(app.clone(), layout.clone(), window, cx));
@@ -71,7 +71,7 @@ fn the_password_field_never_takes_the_keyboard_by_itself(cx: &mut TestAppContext
     layout.update(cx, |layout, cx| {
         layout.update(
             |saved| {
-                saved.open.dock = true;
+                saved.set_dock_open(workspace_id(1), true);
                 saved.dock_tabs.insert(workspace_id(1), DockTab::Setup);
             },
             cx,
@@ -120,7 +120,7 @@ fn the_run_scripts_chevron_closes_its_open_menu(cx: &mut TestAppContext) {
     let app = cx.new(|_| crowded());
     let layout = cx.new(|_| Layout::in_memory());
     layout.update(cx, |layout, cx| {
-        layout.update(|saved| saved.open.dock = true, cx);
+        layout.update(|saved| saved.set_dock_open(workspace_id(1), true), cx);
     });
     let (dock, window) =
         cx.add_window_view(|window, cx| DockView::new(app.clone(), layout.clone(), window, cx));
@@ -170,7 +170,7 @@ fn dock_on(
     layout.update(cx, |layout, cx| {
         layout.update(
             |saved| {
-                saved.open.dock = true;
+                saved.set_dock_open(workspace_id(1), true);
                 saved.dock_tabs.insert(workspace_id(1), tab);
             },
             cx,
@@ -306,7 +306,7 @@ fn a_press_beside_the_run_chevron_inside_the_floor_opens_its_menu(cx: &mut TestA
     let app = cx.new(|_| crowded());
     let layout = cx.new(|_| Layout::in_memory());
     layout.update(cx, |layout, cx| {
-        layout.update(|saved| saved.open.dock = true, cx);
+        layout.update(|saved| saved.set_dock_open(workspace_id(1), true), cx);
     });
     let (dock, window) =
         cx.add_window_view(|window, cx| DockView::new(app.clone(), layout.clone(), window, cx));

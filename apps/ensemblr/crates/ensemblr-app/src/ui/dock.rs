@@ -68,6 +68,9 @@ pub(crate) struct DockView {
     /// The dock and tab it last drew: `AppState` notifies for every
     /// summary, and only a change of these redraws it.
     seen: Option<(DockFacts, Shown)>,
+    /// The Workspace selected when it last drew: each keeps its dock open
+    /// or closed, so a switch redraws it before the new one's dock arrives.
+    seen_workspace: Option<WorkspaceId>,
     /// The terminal font family the text system was readied for.
     warmed: Option<String>,
     _subscriptions: Vec<Subscription>,
@@ -99,6 +102,7 @@ impl DockView {
             run_menu: None,
             run_menu_was_open: false,
             seen: None,
+            seen_workspace: None,
             warmed: None,
             _subscriptions: subscriptions,
         };
@@ -157,9 +161,11 @@ impl DockView {
             .as_ref()
             .map(|view| view.read(cx).model().clone());
         let shown = self.shown(cx);
-        if current == model && shown == self.seen {
+        let selected = self.app.read(cx).selected();
+        if current == model && shown == self.seen && selected == self.seen_workspace {
             return;
         }
+        self.seen_workspace = selected;
         if let Some((facts, _)) = &shown
             && self.warmed.as_ref() != Some(&facts.dock.font.family)
         {
@@ -204,7 +210,11 @@ impl DockView {
 
 impl Render for DockView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let open = self.layout.read(cx).saved().open.dock;
+        let open = self
+            .app
+            .read(cx)
+            .selected()
+            .is_some_and(|workspace| self.layout.read(cx).saved().dock_open(workspace));
         let shown = self.shown(cx);
         let root = v_flex()
             .size_full()

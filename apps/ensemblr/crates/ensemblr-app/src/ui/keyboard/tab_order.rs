@@ -69,7 +69,7 @@ pub(super) fn every_region(
             |saved| {
                 saved.open.sidebar = true;
                 saved.open.right_panel = true;
-                saved.open.dock = true;
+                saved.set_dock_open(workspace, true);
                 saved
                     .dock_tabs
                     .insert(workspace, DockTab::Terminal { terminal: shell });

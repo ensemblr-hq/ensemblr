@@ -228,7 +228,9 @@ impl TerminalCtx {
         let docked = app.connection() == Connection::Ready
             && app.view() == View::Workspace
             && app.target().is_some();
-        let open = layout.open.dock;
+        let open = app
+            .target()
+            .is_some_and(|workspace| layout.dock_open(workspace));
         let base = Self {
             open,
             ..Self::default()

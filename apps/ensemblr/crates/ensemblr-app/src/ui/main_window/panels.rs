@@ -3,6 +3,7 @@
 //! drags to set the one's width and the other's height. The right panel is
 //! phase 10's `ui::review::RightPanel`; the dock is `ui::dock`'s.
 
+use ensemblr_core::WorkspaceId;
 use gpui::{
     App, AppContext as _, Context, Div, DragMoveEvent, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window,
@@ -62,8 +63,12 @@ const HANDLE: (f32, f32) = (32., 4.);
 /// dock's height, which the layout keeps for the next start, and opens a
 /// collapsed dock; dragged to the bottom, it collapses the dock, keeping
 /// the height for when it opens. A double click gives it its share again.
-/// Its parent is positioned.
-pub(super) fn dock_edge(layout: Entity<Layout>, cx: &App) -> impl IntoElement {
+/// The dock is `workspace`'s; its parent is positioned.
+pub(super) fn dock_edge(
+    layout: Entity<Layout>,
+    workspace: Option<WorkspaceId>,
+    cx: &App,
+) -> impl IntoElement {
     let theme = cx.theme();
     let (handle, hover) = (theme.border, theme.muted_foreground);
     let reset = layout.clone();
@@ -106,7 +111,9 @@ pub(super) fn dock_edge(layout: Entity<Layout>, cx: &App) -> impl IntoElement {
                         if let Some(height) = height {
                             saved.dock_height = Some(height);
                         }
-                        saved.open.dock = height.is_some();
+                        if let Some(workspace) = workspace {
+                            saved.set_dock_open(workspace, height.is_some());
+                        }
                     },
                     cx,
                 );

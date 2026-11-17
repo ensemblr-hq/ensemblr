@@ -185,11 +185,11 @@ impl DockState {
             self.starting = with_shell;
         }
         let shells = self.app.read(cx).dock().map(dock::shells);
-        if dock::last_shell_closed(self.shells, shells) {
+        if let Some((workspace, _)) = shells
+            && dock::last_shell_closed(self.shells, shells)
+        {
             self.layout.update(cx, |layout, cx| {
-                if layout.saved().open.dock {
-                    layout.update(|saved| saved.open.dock = false, cx);
-                }
+                layout.update(|saved| saved.set_dock_open(workspace, false), cx);
             });
         }
         self.shells = shells;
@@ -226,13 +226,10 @@ impl DockState {
     fn wanted(&self, cx: &App) -> (Option<Wanted>, Option<WorkspaceId>) {
         let app = self.app.read(cx);
         let saved = self.layout.read(cx).saved();
-        let visible = saved.open.dock
-            && app.connection() == Connection::Ready
-            && app.view() == View::Workspace;
-        let Some(facts) = app
-            .dock()
-            .filter(|facts| visible && Some(facts.workspace) == app.selected())
-        else {
+        let visible = app.connection() == Connection::Ready && app.view() == View::Workspace;
+        let Some(facts) = app.dock().filter(|facts| {
+            visible && Some(facts.workspace) == app.selected() && saved.dock_open(facts.workspace)
+        }) else {
             return (None, None);
         };
         let shown = dock::shown(facts, saved.dock_tabs.get(&facts.workspace).copied());
@@ -383,7 +380,9 @@ pub(crate) fn start(
                 layout.update(
                     |saved| {
                         saved.dock_tabs.insert(workspace, tab);
-                        saved.open.dock |= after == After::Show;
+                        if after == After::Show {
+                            saved.set_dock_open(workspace, true);
+                        }
                     },
                     cx,
                 );

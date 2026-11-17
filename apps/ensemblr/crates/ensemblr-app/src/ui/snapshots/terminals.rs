@@ -98,7 +98,7 @@ fn docked_sized(
     layout.update(cx, |layout, cx| {
         layout.update(
             |saved| {
-                saved.open.dock = tab.is_some();
+                saved.set_dock_open(workspace_id(WORKSPACE), tab.is_some());
                 saved.dock_height = height;
                 if let Some(tab) = tab {
                     saved.dock_tabs.insert(workspace_id(WORKSPACE), tab);

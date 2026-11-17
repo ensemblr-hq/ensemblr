@@ -65,6 +65,9 @@ pub(crate) struct SavedLayout {
     pub(crate) window: Option<SavedWindow>,
     /// The dock's open tab in each Workspace (phase 9, Builder C).
     pub(crate) dock_tabs: BTreeMap<WorkspaceId, DockTab>,
+    /// The Workspaces whose dock is open: each keeps its own, so opening
+    /// one doesn't open every other.
+    pub(crate) docks_open: BTreeSet<WorkspaceId>,
     /// The command palette's last picks, newest first (phase 15, Builder
     /// B).
     pub(crate) palette_recent: Vec<Pick>,
@@ -78,7 +81,6 @@ impl Default for SavedLayout {
             open: Open {
                 sidebar: true,
                 right_panel: false,
-                dock: false,
             },
             sidebar_width: SIDEBAR_WIDTH,
             right_panel_width: None,
@@ -91,21 +93,37 @@ impl Default for SavedLayout {
             told_about_tray: false,
             window: None,
             dock_tabs: BTreeMap::new(),
+            docks_open: BTreeSet::new(),
             palette_recent: Vec::new(),
             linear: LinearSaved::default(),
         }
     }
 }
 
-/// Which regions are open.
+impl SavedLayout {
+    /// Whether `workspace`'s dock is open.
+    pub(crate) fn dock_open(&self, workspace: WorkspaceId) -> bool {
+        self.docks_open.contains(&workspace)
+    }
+
+    /// Opens or closes `workspace`'s dock.
+    pub(crate) fn set_dock_open(&mut self, workspace: WorkspaceId, open: bool) {
+        if open {
+            self.docks_open.insert(workspace);
+        } else {
+            self.docks_open.remove(&workspace);
+        }
+    }
+}
+
+/// Which side regions are open; each Workspace keeps its dock's own
+/// ([`SavedLayout::docks_open`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Open {
     /// The sidebar shows.
     pub(crate) sidebar: bool,
     /// The right panel shows.
     pub(crate) right_panel: bool,
-    /// The dock is open.
-    pub(crate) dock: bool,
 }
 
 /// The Main window's size, and its place where the platform reports one
@@ -131,8 +149,8 @@ pub(crate) enum Region {
     Sidebar,
     /// The right panel (⌥⌘B).
     RightPanel,
-    /// The dock (Control and the backquote).
-    Dock,
+    /// A Workspace's dock (Control and the backquote).
+    Dock(WorkspaceId),
 }
 
 impl SavedWindow {
@@ -263,18 +281,19 @@ impl Layout {
     ) {
         let narrow = !layout::both_fit(window_width.as_f32(), self.saved.sidebar_width);
         self.update(
-            |saved| {
-                let open = &mut saved.open;
-                match region {
-                    Region::Sidebar => {
-                        open.sidebar = !open.sidebar;
-                        open.right_panel &= !(open.sidebar && narrow);
-                    }
-                    Region::RightPanel => {
-                        open.right_panel = !open.right_panel;
-                        open.sidebar &= !(open.right_panel && narrow);
-                    }
-                    Region::Dock => open.dock = !open.dock,
+            |saved| match region {
+                Region::Sidebar => {
+                    let open = &mut saved.open;
+                    open.sidebar = !open.sidebar;
+                    open.right_panel &= !(open.sidebar && narrow);
+                }
+                Region::RightPanel => {
+                    let open = &mut saved.open;
+                    open.right_panel = !open.right_panel;
+                    open.sidebar &= !(open.right_panel && narrow);
+                }
+                Region::Dock(workspace) => {
+                    saved.set_dock_open(workspace, !saved.dock_open(workspace));
                 }
             },
             cx,
@@ -304,6 +323,7 @@ mod tests {
 
     use super::{Layout, Region, SAVE_PAUSE, SavedLayout, SavedWindow};
     use crate::model::linear::AssigneeFilter;
+    use crate::model::workspaces::testing::workspace_id;
 
     /// A layout kept in a fresh temporary directory (ADR 0106).
     fn kept(cx: &mut TestAppContext) -> (Entity<Layout>, tempfile::TempDir) {
@@ -445,8 +465,36 @@ mod tests {
         toggle(&layout, Region::RightPanel, 1141., cx);
         assert!(open(cx).sidebar && open(cx).right_panel);
         // The dock takes no turns.
-        toggle(&layout, Region::Dock, 960., cx);
-        assert!(open(cx).dock && open(cx).sidebar && open(cx).right_panel);
+        toggle(&layout, Region::Dock(workspace_id(1)), 960., cx);
+        assert!(open(cx).sidebar && open(cx).right_panel);
+    }
+
+    #[gpui::test]
+    fn each_workspace_keeps_its_own_dock_open_or_closed(cx: &mut TestAppContext) {
+        let layout = cx.new(|_| Layout::in_memory());
+        let (one, two) = (workspace_id(1), workspace_id(2));
+        let open = |workspace, cx: &mut TestAppContext| {
+            layout.read_with(cx, |layout, _| layout.saved().dock_open(workspace))
+        };
+        toggle(&layout, Region::Dock(one), 1440., cx);
+        assert!(open(one, cx) && !open(two, cx));
+        toggle(&layout, Region::Dock(two), 1440., cx);
+        toggle(&layout, Region::Dock(one), 1440., cx);
+        assert!(!open(one, cx) && open(two, cx));
+    }
+
+    #[test]
+    fn a_layout_file_from_when_one_dock_served_every_workspace_still_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("layout.json");
+        std::fs::write(
+            &file,
+            r#"{ "open": { "sidebar": false, "right_panel": true, "dock": true } }"#,
+        )
+        .unwrap();
+        let saved = Layout::load(file).saved().clone();
+        assert!(!saved.open.sidebar && saved.open.right_panel);
+        assert!(saved.docks_open.is_empty());
     }
 
     #[test]
