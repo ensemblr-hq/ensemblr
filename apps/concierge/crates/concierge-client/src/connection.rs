@@ -1,92 +1,95 @@
-//! One connection to the daemon: requests matched to their responses, and
-//! updates routed to their subscriptions.
-//!
-//! Callers never write to the socket themselves. They queue whole frames
-//! for a writer task, so a call cancelled halfway can't leave half a frame
-//! on the connection everyone shares.
+//! One connection to the daemon, on `ensemblr-socket`'s [`Connection`]:
+//! this client's dial, its handshake, its request timeout and its errors
+//! (ADR 0204).
 
-use std::collections::HashMap;
-use std::fmt;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use concierge_protocol::frame::{FrameError, read_message, write_message};
+use concierge_protocol::frame::{read_message, write_message};
 use concierge_protocol::handshake::{HANDSHAKE_TIMEOUT, Hello, HelloReply};
 use concierge_protocol::{
     ClientFrame, Failure, FailureKind, Outcome, PROTOCOL_VERSION, Request, RequestId, Response,
     ServerFrame, Update,
 };
+use ensemblr_socket::{CallError, Incoming, Protocol};
 use tokio::net::UnixStream;
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
-use tokio::sync::mpsc::error::TrySendError;
-use tokio::sync::{mpsc, oneshot};
-use tokio::task::JoinHandle;
+use tokio::sync::mpsc;
 use tokio::time::timeout;
 
 use crate::error::ClientError;
-
-/// How many updates a subscription holds before its reader falls too far
-/// behind. Past that the subscription is dropped and opened again, as the
-/// daemon does with a client that doesn't keep up.
-pub(crate) const UPDATE_BUFFER: usize = 1024;
 
 /// How long a request waits for its answer before the daemon counts as
 /// stuck. Twice the longest wait a local request has: starting `claude`,
 /// whose handshake gets 60 seconds.
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// Where each frame from the daemon goes.
-#[derive(Default)]
-struct Routes {
-    /// The connection has dropped; nothing more will arrive.
-    closed: bool,
-    responses: HashMap<RequestId, oneshot::Sender<Outcome>>,
-    updates: HashMap<RequestId, mpsc::Sender<Update>>,
-}
+/// Concierge's protocol, as `ensemblr-socket` carries it.
+enum Wire {}
 
-/// Queues frames for the writer task.
-#[derive(Clone)]
-struct Outgoing {
-    frames: mpsc::UnboundedSender<ClientFrame>,
-    next_id: Arc<AtomicU64>,
-}
+impl Protocol for Wire {
+    type Request = Request;
+    type Response = Response;
+    type Failure = Failure;
+    type Update = Update;
+    type ClientFrame = ClientFrame;
+    type ServerFrame = ServerFrame;
 
-impl Outgoing {
-    fn next_id(&self) -> RequestId {
-        RequestId(self.next_id.fetch_add(1, Ordering::Relaxed))
+    fn frame(id: u64, request: Request) -> ClientFrame {
+        ClientFrame {
+            id: RequestId(id),
+            request,
+        }
     }
 
-    /// Queues `request` under `id`. Fails when the writer has stopped.
-    fn send(&self, id: RequestId, request: Request) -> Result<(), ClientError> {
-        self.frames
-            .send(ClientFrame { id, request })
-            .map_err(|_| ClientError::Disconnected)
+    fn unsubscribe(subscription: u64) -> Request {
+        Request::Unsubscribe {
+            subscription: RequestId(subscription),
+        }
     }
 
-    /// Asks the daemon to end `subscription`. Its answer is ignored, and a
-    /// closed connection ends the subscription anyway.
-    fn unsubscribe(&self, subscription: RequestId) {
-        let _closed = self.send(self.next_id(), Request::Unsubscribe { subscription });
+    fn incoming(frame: ServerFrame) -> Incoming<Self> {
+        match frame {
+            ServerFrame::Response { id, outcome } => Incoming::Response {
+                id: id.0,
+                outcome: match outcome {
+                    Outcome::Ok(response) => Ok(response),
+                    Outcome::Err(failure) => Err(failure),
+                },
+            },
+            ServerFrame::Update {
+                subscription,
+                update,
+            } => Incoming::Update {
+                subscription: subscription.0,
+                update,
+            },
+        }
+    }
+
+    fn unsendable() -> Failure {
+        Failure::new(
+            FailureKind::InvalidRequest,
+            "the request couldn't be sent: it is too large, or it couldn't be written as a message",
+        )
+    }
+}
+
+impl From<CallError<Failure>> for ClientError {
+    fn from(error: CallError<Failure>) -> Self {
+        match error {
+            CallError::Disconnected => Self::Disconnected,
+            CallError::Daemon(failure) => Self::Daemon(failure),
+        }
     }
 }
 
 /// A connection that finished its handshake.
+#[derive(Debug)]
 pub(crate) struct Connection {
     /// The daemon's own version, from its welcome.
     daemon: String,
-    outgoing: Outgoing,
-    routes: Arc<Mutex<Routes>>,
-    reader: JoinHandle<()>,
-}
-
-impl fmt::Debug for Connection {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Connection")
-            .field("closed", &self.is_closed())
-            .finish_non_exhaustive()
-    }
+    socket: ensemblr_socket::Connection<Wire>,
 }
 
 impl Connection {
@@ -109,20 +112,9 @@ impl Connection {
         .map_err(|_| {
             ClientError::Handshake("it didn't answer the handshake in time".to_owned())
         })??;
-        let routes = Arc::new(Mutex::new(Routes::default()));
-        let (frames, queued) = mpsc::unbounded_channel();
-        let outgoing = Outgoing {
-            frames,
-            next_id: Arc::new(AtomicU64::new(1)),
-        };
-        // The writer stops once every sender is gone: when the connection
-        // and its reader are.
-        tokio::spawn(write(writer, queued, Arc::clone(&routes)));
         Ok(Self {
             daemon,
-            reader: tokio::spawn(route(reader, Arc::clone(&routes), outgoing.clone())),
-            outgoing,
-            routes,
+            socket: ensemblr_socket::Connection::start(reader, writer),
         })
     }
 
@@ -133,26 +125,23 @@ impl Connection {
 
     /// Whether the connection has dropped.
     pub(crate) fn is_closed(&self) -> bool {
-        lock(&self.routes).closed
+        self.socket.is_closed()
     }
 
     /// Sends `request` and waits for its response, at most
     /// [`REQUEST_TIMEOUT`] unless it may rightly take longer.
     pub(crate) async fn request(&self, request: Request) -> Result<Response, ClientError> {
-        let limited = !is_unlimited(&request);
-        let (id, answer) = self.expect_response()?;
-        self.send(id, request)?;
-        if !limited {
-            return receive(answer).await;
+        if is_unlimited(&request) {
+            return Ok(self.socket.request(request).await?);
         }
-        if let Ok(answered) = timeout(REQUEST_TIMEOUT, receive(answer)).await {
-            return answered;
+        // Giving up drops the request, so a late answer finds nobody
+        // waiting, and is dropped.
+        match timeout(REQUEST_TIMEOUT, self.socket.request(request)).await {
+            Ok(answered) => Ok(answered?),
+            Err(_) => Err(ClientError::TimedOut {
+                after: REQUEST_TIMEOUT,
+            }),
         }
-        // A late answer then finds nobody waiting, and is dropped.
-        lock(&self.routes).responses.remove(&id);
-        Err(ClientError::TimedOut {
-            after: REQUEST_TIMEOUT,
-        })
     }
 
     /// Sends a request that opens a subscription, and waits for its
@@ -163,94 +152,15 @@ impl Connection {
         &self,
         request: Request,
     ) -> Result<(RequestId, Response, mpsc::Receiver<Update>), ClientError> {
-        let (id, answer) = self.expect_response()?;
-        let (updates, received) = mpsc::channel(UPDATE_BUFFER);
-        lock(&self.routes).updates.insert(id, updates);
-        let mut opening = Opening {
-            connection: self,
-            id,
-            sent: false,
-            kept: false,
-        };
-        self.send(id, request)?;
-        opening.sent = true;
-        match receive(answer).await {
-            Ok(response) => {
-                opening.kept = true;
-                Ok((id, response, received))
-            }
-            Err(error) => {
-                // A refused subscription never started.
-                opening.sent = !matches!(error, ClientError::Daemon(_));
-                Err(error)
-            }
-        }
+        let (id, response, updates) = self.socket.subscribe(request).await?;
+        Ok((RequestId(id), response, updates))
     }
 
     /// Stops routing a subscription's updates and asks the daemon to stop
     /// sending them, without waiting for it. Does nothing if the reader
     /// already dropped it.
     pub(crate) fn end(&self, subscription: RequestId) {
-        let routed = {
-            let mut routes = lock(&self.routes);
-            routes.updates.remove(&subscription).is_some() && !routes.closed
-        };
-        if routed {
-            self.outgoing.unsubscribe(subscription);
-        }
-    }
-
-    /// Stops routing a subscription's updates.
-    fn forget(&self, subscription: RequestId) {
-        lock(&self.routes).updates.remove(&subscription);
-    }
-
-    fn expect_response(&self) -> Result<(RequestId, oneshot::Receiver<Outcome>), ClientError> {
-        let id = self.outgoing.next_id();
-        let (sender, answer) = oneshot::channel();
-        let mut routes = lock(&self.routes);
-        if routes.closed {
-            return Err(ClientError::Disconnected);
-        }
-        routes.responses.insert(id, sender);
-        Ok((id, answer))
-    }
-
-    fn send(&self, id: RequestId, request: Request) -> Result<(), ClientError> {
-        let sent = self.outgoing.send(id, request);
-        if sent.is_err() {
-            lock(&self.routes).responses.remove(&id);
-        }
-        sent
-    }
-}
-
-impl Drop for Connection {
-    fn drop(&mut self) {
-        self.reader.abort();
-    }
-}
-
-/// A subscription request on its way. Dropped before the daemon accepted
-/// it, it stops routing the updates, and ends the subscription if the
-/// request left.
-struct Opening<'a> {
-    connection: &'a Connection,
-    id: RequestId,
-    sent: bool,
-    kept: bool,
-}
-
-impl Drop for Opening<'_> {
-    fn drop(&mut self) {
-        if self.kept {
-            return;
-        }
-        if self.sent {
-            self.connection.end(self.id);
-        } else {
-            self.connection.forget(self.id);
-        }
+        self.socket.end(subscription.0);
     }
 }
 
@@ -281,15 +191,6 @@ const fn is_unlimited(request: &Request) -> bool {
     )
 }
 
-async fn receive(answer: oneshot::Receiver<Outcome>) -> Result<Response, ClientError> {
-    match answer.await {
-        Ok(Outcome::Ok(response)) => Ok(response),
-        Ok(Outcome::Err(failure)) => Err(ClientError::Daemon(failure)),
-        // The reader dropped the sender: the connection is gone.
-        Err(_) => Err(ClientError::Disconnected),
-    }
-}
-
 async fn handshake(
     reader: &mut OwnedReadHalf,
     writer: &mut OwnedWriteHalf,
@@ -311,97 +212,6 @@ async fn handshake(
     }
 }
 
-/// Writes queued frames, one whole frame at a time, until every sender is
-/// gone or the socket fails.
-async fn write(
-    mut writer: OwnedWriteHalf,
-    mut queued: mpsc::UnboundedReceiver<ClientFrame>,
-    routes: Arc<Mutex<Routes>>,
-) {
-    while let Some(frame) = queued.recv().await {
-        match write_message(&mut writer, &frame).await {
-            Ok(()) => {}
-            // Nothing of it went out, so only this request fails.
-            Err(error @ (FrameError::BadLength { .. } | FrameError::Unwritable(_))) => {
-                tracing::warn!(%error, id = %frame.id, "a request couldn't be framed; failing it");
-                let mut routes = lock(&routes);
-                routes.updates.remove(&frame.id);
-                if let Some(waiting) = routes.responses.remove(&frame.id) {
-                    let _gone = waiting.send(Outcome::Err(Failure::new(
-                        FailureKind::InvalidRequest,
-                        "the request is too large to send",
-                    )));
-                }
-            }
-            Err(error) => {
-                tracing::debug!(%error, "couldn't write to the daemon");
-                close(&routes);
-                return;
-            }
-        }
-    }
-}
-
-/// Reads frames until the connection drops, and hands each to whoever
-/// waits for it.
-async fn route(mut reader: OwnedReadHalf, routes: Arc<Mutex<Routes>>, outgoing: Outgoing) {
-    loop {
-        match read_message::<ServerFrame, _>(&mut reader).await {
-            Ok(Some(ServerFrame::Response { id, outcome })) => {
-                let waiting = lock(&routes).responses.remove(&id);
-                if let Some(waiting) = waiting {
-                    // The caller may have given up on it.
-                    let _gone = waiting.send(outcome);
-                }
-            }
-            Ok(Some(ServerFrame::Update {
-                subscription,
-                update,
-            })) => deliver(&routes, &outgoing, subscription, update),
-            Ok(None) => break,
-            Err(error) => {
-                tracing::debug!(%error, "the connection to the daemon failed");
-                break;
-            }
-        }
-    }
-    close(&routes);
-}
-
-/// Hands `update` to its subscription. A subscription whose reader has
-/// fallen [`UPDATE_BUFFER`] updates behind is dropped: its reader sees it
-/// end once it catches up, and opens it again.
-fn deliver(routes: &Mutex<Routes>, outgoing: &Outgoing, subscription: RequestId, update: Update) {
-    let mut routes = lock(routes);
-    let Some(updates) = routes.updates.get(&subscription) else {
-        return;
-    };
-    match updates.try_send(update) {
-        Ok(()) => {}
-        Err(TrySendError::Full(_)) => {
-            tracing::debug!(%subscription, "a subscription fell behind; dropping it");
-            routes.updates.remove(&subscription);
-            outgoing.unsubscribe(subscription);
-        }
-        Err(TrySendError::Closed(_)) => {
-            routes.updates.remove(&subscription);
-        }
-    }
-}
-
-/// Marks the connection closed. Dropping the senders wakes everyone still
-/// waiting.
-fn close(routes: &Mutex<Routes>) {
-    let mut routes = lock(routes);
-    routes.closed = true;
-    routes.responses.clear();
-    routes.updates.clear();
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -414,7 +224,7 @@ mod tests {
     use tokio::net::UnixListener;
     use tokio::time::timeout;
 
-    use super::{Connection, REQUEST_TIMEOUT, lock};
+    use super::{Connection, REQUEST_TIMEOUT};
     use crate::error::ClientError;
 
     /// Something listening on a socket that reads a hello and answers it
@@ -474,49 +284,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_request_too_big_to_frame_fails_alone() {
-        use concierge_protocol::frame::MAX_FRAME;
-        use concierge_protocol::{ClientFrame, FailureKind, Outcome, Response, ServerFrame};
-
-        let directory = tempfile::tempdir().unwrap();
-        let socket = directory.path().join("daemon.sock");
-        let listener = UnixListener::bind(&socket).unwrap();
-        tokio::spawn(async move {
-            let mut stream = listener.accept().await.unwrap().0;
-            let _hello: Option<Hello> = read_message(&mut stream).await.unwrap();
-            let welcome = HelloReply::Welcome {
-                protocol: concierge_protocol::PROTOCOL_VERSION,
-                daemon: "test".to_owned(),
-            };
-            write_message(&mut stream, &welcome).await.unwrap();
-            while let Some(frame) = read_message::<ClientFrame, _>(&mut stream).await.unwrap() {
-                let reply = ServerFrame::Response {
-                    id: frame.id,
-                    outcome: Outcome::Ok(Response::Done),
-                };
-                write_message(&mut stream, &reply).await.unwrap();
-            }
-        });
-        let connection = Connection::open(&socket, "test").await.unwrap();
-
-        let huge = Request::SendAccountCode {
-            server: "x".repeat(MAX_FRAME as usize + 1),
-            email: String::new(),
-        };
-        let refused = connection.request(huge).await.unwrap_err();
-        let later = connection
-            .request(Request::ListTasks { archived: false })
-            .await;
-
-        assert!(
-            matches!(&refused, ClientError::Daemon(failure) if failure.kind == FailureKind::InvalidRequest),
-            "{refused:?}"
-        );
-        assert!(matches!(later, Ok(Response::Done)), "{later:?}");
-        assert!(!connection.is_closed());
-    }
-
-    #[tokio::test]
     async fn a_request_the_daemon_never_answers_times_out() {
         let (_directory, socket) = fake_daemon(Some(HelloReply::Welcome {
             protocol: concierge_protocol::PROTOCOL_VERSION,
@@ -538,7 +305,6 @@ mod tests {
             "{error:?}"
         );
         assert!(!error.is_transient());
-        assert!(lock(&connection.routes).responses.is_empty());
     }
 
     #[tokio::test]

@@ -10,13 +10,12 @@ license = "Apache-2.0"
 
 [dependencies]
 concierge-core.workspace = true
+ensemblr-socket.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["io-util"] }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt"] }
+serde_json.workspace = true
 
 [lints]
 workspace = true

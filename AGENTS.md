@@ -226,6 +226,7 @@ crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-fake-harness/   a Harness that plays scripts, for the bench and tests: no tokens spent (ADR 0108)
   ensemblr-desktop/        what keeps an app in reach with no window open: the tray, open at login, the single instance (ADR 0105)
   ensemblr-runtime/        the UIs' handle on the tokio runtime their client runs on, which GPUI awaits
+  ensemblr-socket/         what both daemon sockets share: the frame both protocols re-export, and a client's connection over it (ADR 0012, 0204)
   ensemblr-bridge/         the Ensemblr Bridge's wire: Ensemblr's control file and the operations only its Bridge token calls (ADR 0112, 0124)
   ensemblr-secrets/        where an app keeps its users' secrets: the OS keyring, a weaker file store, memory for tests (ADR 0125)
   ensemblr-crypto/         end-to-end encryption of events, blobs and Published copies (ADR 0098)
