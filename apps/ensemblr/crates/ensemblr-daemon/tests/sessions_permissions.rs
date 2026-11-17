@@ -86,6 +86,7 @@ async fn permission_modes_decide_each_request() {
             "ask-edit-outside",
             [Asked(OutsideWorkspace), Asked(ApprovalRequired), Refused],
         ),
+        ("ask-remember", [Allowed, Allowed, Refused]),
         ("ask-bash", [Allowed, Asked(ApprovalRequired), Refused]),
         ("ask-mcp", [Allowed, Asked(ApprovalRequired), Refused]),
     ];

@@ -27,12 +27,12 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use ensemblr_core::SessionId;
 use ensemblr_core::permission::{
     ApprovalAnswer, AskReason, Decision, PermissionMode, Place, RefuseReason, ToolClass,
     allowance_key, classify, decide,
 };
 use ensemblr_core::timeline::{EntryKind, QuestionChoice, QuestionItem};
+use ensemblr_core::{HarnessId, SessionId};
 use ensemblr_harness::{
     BackgroundStarted, PermissionDecision, PermissionRequest, PermissionRequestId, QuestionRequest,
     Reply, ReplyError, Session, SessionError,
@@ -91,6 +91,10 @@ pub(super) struct Gate {
     pub(super) worktree: PathBuf,
     /// Its `.context/`.
     context: PathBuf,
+    /// Claude Code's `projects` folder, as the disk has it, on a Claude
+    /// Code Session: its `<project>/memory/` files are written without
+    /// asking (ADR 0198).
+    claude_projects: Option<PathBuf>,
     /// Its tab was closed while a turn ran (phase 12's `close_tab`): it
     /// shows closed, and stops once the turn ends.
     pub(super) closing: bool,
@@ -171,7 +175,12 @@ fn take_expired(pending: &mut Vec<Pending>, now: Instant) -> Vec<Pending> {
 impl Gate {
     /// `session`'s allowances from the store, and nothing pending; the
     /// gate's snapshot of it taken.
-    pub(super) fn load(shared: &Arc<Shared>, session: SessionId, worktree: &Path) -> Self {
+    pub(super) fn load(
+        shared: &Arc<Shared>,
+        session: SessionId,
+        harness: HarnessId,
+        worktree: &Path,
+    ) -> Self {
         if let Some(facts) = super::modes::read_facts(shared, session) {
             shared.agent.modes.put(session, facts);
         } else {
@@ -193,6 +202,12 @@ impl Gate {
                 BTreeSet::new()
             });
         let worktree = std::fs::canonicalize(worktree).unwrap_or_else(|_| worktree.to_owned());
+        // Resolved as a write's path is, so the two compare.
+        let claude_projects =
+            matches!(harness, HarnessId::ClaudeCode | HarnessId::Fake).then(|| {
+                let projects = shared.config.harness_homes.home.join(".claude/projects");
+                resolve(&projects, &worktree)
+            });
         Self {
             shared: Arc::clone(shared),
             id: session,
@@ -200,6 +215,7 @@ impl Gate {
             pending: Vec::new(),
             subagents: HashMap::new(),
             context: worktree.join(".context"),
+            claude_projects,
             worktree,
             closing: false,
             approved_first: BTreeSet::new(),
@@ -253,6 +269,7 @@ impl Gate {
         Place {
             worktree: &self.worktree,
             context: &self.context,
+            claude_projects: self.claude_projects.as_deref(),
         }
     }
 

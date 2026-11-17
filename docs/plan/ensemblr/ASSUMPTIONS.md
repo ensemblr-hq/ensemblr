@@ -3176,3 +3176,13 @@ Decided without the user while the protocol went to 29. ADR 0194 holds the plan'
 - A layout file from before still reads, but its `open.dock` is dropped: nothing says which Workspace it meant, so every dock starts closed once after the update.
 - An older build reading a layout file this one wrote finds no `open.dock` and falls back to the default layout. Releases only move forward; a Dev channel build from an older branch resets the Dev layout once.
 - Like `dock_tabs`, the set isn't pruned when a Workspace is archived, so an archived Workspace's id stays in the file.
+
+## AFK resolves conflicts, and Claude Code saves memories without asking (2026-11-17)
+
+- The user asked for both, while AFK was on, so the details below were decided without them. ADR 0197 and ADR 0198 hold the decisions.
+- Under AFK, `git rebase`, `git pull` and `git merge` all pass, not only the rebase the user named: merging the base in resolves a conflict too and rewrites nothing, so refusing it while allowing a rebase made no sense.
+- The only forced push that passes is `--force-with-lease`. It isn't required to come with `--force-if-includes`, because the app's Resolve conflicts and Update PR prompts push with the lease alone.
+- `git commit --amend` stays refused under AFK. The user didn't ask for it, and the delivery loop fixes a failed check with a new commit.
+- A memory write passes in Workspace trusted and Approval required. Plan Mode and Read only still refuse it: they promise nothing is written, and they refuse without prompting, so the user's complaint about prompts doesn't reach them.
+- Any project's `memory/` folder under `~/.claude/projects` counts, since Claude Code's rule for naming a worktree's folder isn't documented.
+- `CLAUDE_CONFIG_DIR` and Claude Code's `autoMemoryDirectory` aren't read; the folder comes from the daemon's `HOME`, as Moves find it.

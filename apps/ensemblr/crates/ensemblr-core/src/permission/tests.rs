@@ -11,11 +11,13 @@ use crate::config::{RepoLayer, RepoRule, RuleMatch, UserConfig};
 
 const WORKTREE: &str = "/work/ws";
 const CONTEXT: &str = "/work/ws/.context";
+const CLAUDE_PROJECTS: &str = "/home/me/.claude/projects";
 
 fn place() -> Place<'static> {
     Place {
         worktree: Path::new(WORKTREE),
         context: Path::new(CONTEXT),
+        claude_projects: Some(Path::new(CLAUDE_PROJECTS)),
     }
 }
 
@@ -126,6 +128,30 @@ fn the_decision_table_holds_for_every_mode() {
             ToolClass::Write { paths: Vec::new() },
             [Ask(OutsideWorkspace), Ask(ApprovalRequired), refused],
         ),
+        (
+            write("/home/me/.claude/projects/-work-repo/memory/MEMORY.md"),
+            [Allow, Allow, refused],
+        ),
+        (
+            write("/home/me/.claude/projects/-work-repo/memory/notes/a.md"),
+            [Allow, Allow, refused],
+        ),
+        (
+            write("/home/me/.claude/projects/-work-repo/session.jsonl"),
+            [Ask(OutsideWorkspace), Ask(ApprovalRequired), refused],
+        ),
+        (
+            write("/home/me/.claude/projects/-work-repo/memory"),
+            [Ask(OutsideWorkspace), Ask(ApprovalRequired), refused],
+        ),
+        (
+            write("/home/me/.claude/projects/-work-repo/memory/../../settings.json"),
+            [Ask(OutsideWorkspace), Ask(ApprovalRequired), refused],
+        ),
+        (
+            write("/home/me/.claude/settings.json"),
+            [Ask(OutsideWorkspace), Ask(ApprovalRequired), refused],
+        ),
         (bash("git"), [Allow, Ask(ApprovalRequired), refused]),
         (mcp, [Allow, Ask(ApprovalRequired), refused]),
         (ToolClass::Subagent, [Allow, Ask(ApprovalRequired), refused]),
@@ -137,6 +163,43 @@ fn the_decision_table_holds_for_every_mode() {
             [Trusted, Approval, ReadOnly].map(|mode| decide(mode, &class, &place(), &none));
         assert_eq!(decided, expected, "{class:?}");
     }
+}
+
+#[test]
+fn a_memory_write_asks_off_claude_code() {
+    let place = Place {
+        claude_projects: None,
+        ..place()
+    };
+    let class = write("/home/me/.claude/projects/-work-repo/memory/MEMORY.md");
+
+    let decided = decide(
+        PermissionMode::WorkspaceTrusted,
+        &class,
+        &place,
+        &BTreeSet::new(),
+    );
+
+    assert_eq!(decided, Decision::Ask(AskReason::OutsideWorkspace));
+}
+
+#[test]
+fn a_memory_write_beside_one_outside_asks() {
+    let class = ToolClass::Write {
+        paths: vec![
+            PathBuf::from("/home/me/.claude/projects/-work-repo/memory/MEMORY.md"),
+            PathBuf::from("/tmp/b"),
+        ],
+    };
+
+    let decided = decide(
+        PermissionMode::WorkspaceTrusted,
+        &class,
+        &place(),
+        &BTreeSet::new(),
+    );
+
+    assert_eq!(decided, Decision::Ask(AskReason::OutsideWorkspace));
 }
 
 #[test]

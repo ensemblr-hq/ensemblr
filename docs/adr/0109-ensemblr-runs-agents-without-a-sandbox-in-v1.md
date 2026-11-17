@@ -1,5 +1,7 @@
 # Ensemblr runs agents without a sandbox in v1
 
+> Amended by ADR 0198: a Claude Code Session writes its memory folder, `~/.claude/projects/<project>/memory/`, without asking in Workspace trusted and Approval required.
+
 Concierge runs a Task below Full access inside bubblewrap and seccomp on Linux and Seatbelt on macOS (ADR 0004, 0016, 0055). Folder access and Home access reach no Unix socket, hide a list of secrets, keep a list of protected paths read-only, and send the network through the daemon's proxy (ADR 0017). Ensemblr 0.2 runs agents unsandboxed and enforces its permission modes in the app (Ensemblr 0.2 ADR 0016). `ensemblr-sandbox` is shared (ADR 0102), so the question is whether an Ensemblr Workspace should run inside it.
 
 ## Decision
