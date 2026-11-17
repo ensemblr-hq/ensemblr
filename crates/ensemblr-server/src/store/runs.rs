@@ -8,6 +8,20 @@ use uuid::Uuid;
 use super::turns::machine_name;
 use super::{Store, StoreError, parse_id};
 
+/// How many Run requests an Account may have waiting at once (ADR 0202).
+pub(crate) const MAX_WAITING_RUN_REQUESTS: u64 = 1000;
+
+/// What asking for a Run came to.
+#[derive(Debug)]
+pub(crate) enum RunAsked {
+    /// The request waits for its Run machine.
+    Kept(RunRequestInfo),
+    /// The Run machine isn't signed in to the Account.
+    NotSignedIn,
+    /// The Account has [`MAX_WAITING_RUN_REQUESTS`] waiting already.
+    Full,
+}
+
 impl Store {
     /// The ids of the Machines running `app` signed in to `account`, other
     /// than `except`.
@@ -34,9 +48,10 @@ impl Store {
     }
 
     /// Keeps a request from `requested_by` for `home` to run `automation`,
-    /// if `home` is signed in to `account`: the check and the insert are one
-    /// transaction, so a Machine signed out in between leaves no request
-    /// behind. `None` says it isn't.
+    /// if `home` is signed in to `account` and the Account has room: the
+    /// checks and the insert are one transaction, so a Machine signed out in
+    /// between leaves no request behind, and two requests at once can't both
+    /// take the last place.
     pub(crate) fn add_run_request(
         &self,
         id: RunRequestId,
@@ -44,7 +59,7 @@ impl Store {
         automation: Uuid,
         (home, requested_by): (MachineId, MachineId),
         now: i64,
-    ) -> Result<Option<RunRequestInfo>, StoreError> {
+    ) -> Result<RunAsked, StoreError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let at_home: bool = transaction.query_row(
@@ -53,7 +68,18 @@ impl Store {
             |row| row.get(0),
         )?;
         if !at_home {
-            return Ok(None);
+            return Ok(RunAsked::NotSignedIn);
+        }
+        // A request's home is one of its Account's Machines, and goes with
+        // it, so this counts the Account's through their index.
+        let waiting: i64 = transaction.query_row(
+            "SELECT count(*) FROM run_requests
+             WHERE home IN (SELECT id FROM machines WHERE account = ?1)",
+            [account.to_string()],
+            |row| row.get(0),
+        )?;
+        if u64::try_from(waiting).unwrap_or(0) >= MAX_WAITING_RUN_REQUESTS {
+            return Ok(RunAsked::Full);
         }
         let name = machine_name(&transaction, requested_by)?;
         transaction.execute(
@@ -71,7 +97,7 @@ impl Store {
             ],
         )?;
         transaction.commit()?;
-        Ok(Some(RunRequestInfo {
+        Ok(RunAsked::Kept(RunRequestInfo {
             id,
             automation,
             requested_by: MachineRef {

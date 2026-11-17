@@ -452,6 +452,25 @@ fn events_count_against_the_accounts_limit_and_a_batch_over_it_is_refused_whole(
 }
 
 #[test]
+fn events_with_empty_payloads_still_fill_the_account_until_it_is_full() {
+    let server =
+        TestServer::start_with(|config| config.limits.account = ByteSize::bytes(64 * 1024));
+    let ada = server.machine_token(ADA, machine(1));
+    let client = server.client();
+
+    // Each event's row costs something, so a full Account refuses them
+    // long before a thousand batches of a hundred.
+    let refused = (0..1000_u64)
+        .find_map(|batch| {
+            let empty = heavy_batch(&server, machine(1), (batch * 100 + 1, 100), 0);
+            server.run(client.push_events(&ada, &empty)).err()
+        })
+        .unwrap();
+
+    assert_eq!(refused.kind(), Some(ErrorKind::AccountFull), "{refused}");
+}
+
+#[test]
 fn a_push_socket_that_reads_nothing_is_closed_however_much_is_pushed() {
     let server = TestServer::start();
     let token = server.sign_in(ADA, machine(1));

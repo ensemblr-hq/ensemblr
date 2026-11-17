@@ -1,5 +1,7 @@
 # The Sync server bounds push sockets, counts events against an Account's limit, and limits wrong codes per day
 
+Amended by ADR 0202: an event is charged for its row, key, sealed keys and blobs as well as its payload, and a tombstone keeps the charge of its row and key. The text below is kept as the record of the earlier decision.
+
 An audit of the Sync server found three ways one signed-in Account, or one
 stranger, could use up what every Account shares. Sign-ups stay open by
 default, so anyone who can receive an email can get an Account, and these

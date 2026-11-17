@@ -318,6 +318,19 @@ const MIGRATIONS: &[&str] = &[
         WHERE events.account = event_heads.account AND events.machine = event_heads.machine
     );
     ",
+    // ADR 0202: an event is charged for its row, key, sealed keys and
+    // blobs too. 512 and 128 are `EVENT_ROW_BYTES` and `EVENT_BLOB_BYTES`
+    // as this migration shipped.
+    "
+    UPDATE event_heads SET bytes = (
+        SELECT COALESCE(SUM(512 + length(CAST(key AS BLOB)) + length(CAST(payload AS BLOB))
+                            + coalesce(length(CAST(sealed AS BLOB)), 0)
+                            + 128 * (SELECT count(*) FROM event_blobs b
+                                     WHERE b.position = events.position)), 0)
+        FROM events
+        WHERE events.account = event_heads.account AND events.machine = event_heads.machine
+    );
+    ",
 ];
 
 /// The schema version this build writes.
@@ -359,8 +372,42 @@ pub(super) fn check_current(connection: &Connection) -> Result<(), StoreError> {
 mod tests {
     use rusqlite::Connection;
 
-    use super::{check_current, latest_version, migrate};
+    use super::{MIGRATIONS, check_current, latest_version, migrate};
     use crate::store::StoreError;
+    use crate::store::events::{EVENT_BLOB_BYTES, EVENT_ROW_BYTES};
+
+    #[test]
+    fn an_older_database_opens_with_each_streams_events_charged_as_they_are_now() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        let older = MIGRATIONS.len() - 1;
+        for migration in &MIGRATIONS[..older] {
+            connection.execute_batch(migration).unwrap();
+        }
+        connection
+            .pragma_update(None, "user_version", i64::try_from(older).unwrap())
+            .unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO accounts (id, email, created) VALUES ('a', 'ada@example.com', 0);
+                 INSERT INTO event_heads (account, machine, sequence, bytes) VALUES ('a', 'm', 2, 4);
+                 INSERT INTO events (position, account, machine, sequence, hlc, key, sealed,
+                                     tombstoned, payload, received)
+                     VALUES (1, 'a', 'm', 1, 0, 'kéy', '[1]', 0, 'AAAA', 0),
+                            (2, 'a', 'm', 2, 0, 'k', NULL, 1, '', 0);
+                 INSERT INTO event_blobs (account, position, hash) VALUES ('a', 1, 'x'), ('a', 1, 'y');",
+            )
+            .unwrap();
+
+        migrate(&mut connection).unwrap();
+
+        let bytes: i64 = connection
+            .query_row("SELECT bytes FROM event_heads", [], |row| row.get(0))
+            .unwrap();
+        // The key "kéy" is four bytes; the tombstone keeps its row and key.
+        let first = EVENT_ROW_BYTES + 4 + 3 + 4 + 2 * EVENT_BLOB_BYTES;
+        let tombstone = EVENT_ROW_BYTES + 1;
+        assert_eq!(u64::try_from(bytes).unwrap(), first + tombstone);
+    }
 
     #[test]
     fn only_the_current_schema_passes_the_check() {

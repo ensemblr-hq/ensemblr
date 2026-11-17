@@ -21,6 +21,7 @@ pub(crate) use events::{Stored, is_payload};
 pub use published::CopySummary;
 pub(crate) use published::{NewCopy, Publishing, WebSignIn};
 pub(crate) use removal::{Removal, ScopesRemoval};
+pub(crate) use runs::{MAX_WAITING_RUN_REQUESTS, RunAsked};
 pub(crate) use turns::{Claimed, Ended, Lease, Renewed};
 
 use std::fs;
