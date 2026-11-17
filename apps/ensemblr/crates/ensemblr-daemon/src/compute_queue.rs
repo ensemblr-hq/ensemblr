@@ -199,8 +199,18 @@ pub(crate) async fn submit(shared: &Arc<Shared>, submit: Submit) -> Result<JobVi
         started_at: None,
         ended_at: None,
     };
+    enqueue(shared, job)
+}
+
+/// Adds `job` to the queue → the job as it stands, started at once if a
+/// slot is free.
+fn enqueue(shared: &Arc<Shared>, job: Job) -> Result<JobView, Failure> {
+    let id = job.view.id;
     lock(&shared.agent.queue.inner).jobs.push(job);
     pump(shared);
+    // `pump` tells the panel only when a job started; one that waits for a
+    // slot is news too.
+    changed(shared);
     views(&lock(&shared.agent.queue.inner))
         .into_iter()
         .find(|view| view.id == id)

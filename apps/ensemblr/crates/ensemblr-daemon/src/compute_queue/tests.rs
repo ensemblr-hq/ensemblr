@@ -16,8 +16,8 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::timeout;
 
 use super::{
-    Job, Queue, cancel, hold_slot, pump, report, runner, session_ended, start_now, subscribe,
-    unfinished, unfinished_of, wait,
+    Job, Queue, cancel, enqueue, hold_slot, pump, report, runner, session_ended, start_now,
+    subscribe, unfinished, unfinished_of, wait,
 };
 use crate::config::Config;
 use crate::outbox::{ConnectionId, Outbox, Subscriber};
@@ -42,8 +42,16 @@ fn queue(
     session: Option<SessionId>,
     command: &str,
 ) -> JobId {
+    let job = job(worktree, workspace, session, command);
+    let id = job.view.id;
+    lock(&shared.agent.queue.inner).jobs.push(job);
+    id
+}
+
+/// A job of `command` for `session` in `workspace`, run in `worktree`.
+fn job(worktree: &Path, workspace: u128, session: Option<SessionId>, command: &str) -> Job {
     let id = JobId::from_uuid(uuid::Uuid::now_v7());
-    let job = Job {
+    Job {
         view: JobView {
             id,
             workspace: WorkspaceId::from_uuid(uuid::Uuid::from_u128(workspace)),
@@ -63,9 +71,7 @@ fn queue(
         tree: session.map(Tree::Session),
         started_at: None,
         ended_at: None,
-    };
-    lock(&shared.agent.queue.inner).jobs.push(job);
-    id
+    }
 }
 
 fn state(shared: &Shared, job: JobId) -> JobState {
@@ -193,6 +199,31 @@ async fn the_panel_hears_every_job_after_a_change() {
     assert_eq!(jobs[0].id, job);
     assert!(matches!(jobs[0].state, JobState::Running { .. }));
     cancel(&shared, job).unwrap();
+    shared.close();
+}
+
+#[tokio::test]
+async fn the_panel_hears_a_job_that_waits_for_a_slot() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let _held = hold_slot(&shared);
+    let (frames, mut sent) = mpsc::channel(8);
+    let subscriber = Subscriber::new(RequestId(4), Outbox::new(ConnectionId(1), frames));
+    let _opened = subscribe(&shared, subscriber);
+
+    let queued = enqueue(&shared, job(top.path(), 1, None, "true")).unwrap();
+    let frame = timeout(PATIENCE, sent.recv()).await.unwrap().unwrap();
+
+    let ServerFrame::Update {
+        update: Update::Agent(AgentUpdate::QueueChanged { jobs }),
+        ..
+    } = frame
+    else {
+        panic!("{frame:?}");
+    };
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].id, queued.id);
+    assert_eq!(jobs[0].state, JobState::Queued { position: 1 });
     shared.close();
 }
 
