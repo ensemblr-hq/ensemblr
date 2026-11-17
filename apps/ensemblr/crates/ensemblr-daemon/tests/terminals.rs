@@ -296,6 +296,39 @@ async fn auto_run_after_setup_starts_the_default_run_script() {
 }
 
 #[tokio::test]
+async fn the_app_setting_starts_the_default_run_script_when_the_repo_sets_nothing() {
+    let (fixture, _) = fixture("");
+    run_scripts(
+        &fixture,
+        "",
+        "[scripts.run.dev]\ncommand = \"echo serving on http://localhost:4322; sleep 60\"\n",
+    );
+    let config = fixture.places.config_file();
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(
+        config,
+        r#"{"app":{"experimental":{"autoRunAfterSetup":true}}}"#,
+    )
+    .unwrap();
+    let daemon = fixture.open();
+
+    let summary = workspace(&daemon, &fixture).await;
+
+    assert_eq!(setup_done(&daemon, summary.id).await, SetupState::Succeeded);
+    eventually("the run script starts", || async {
+        list(&daemon, summary.id).await.iter().any(|info| {
+            info.kind
+                == TerminalKind::Run {
+                    script: "dev".into(),
+                }
+                && info.port == Some(4322)
+        })
+    })
+    .await;
+    daemon.close();
+}
+
+#[tokio::test]
 async fn a_shell_comes_back_after_a_restart_with_its_scrollback() {
     let (fixture, _) = fixture("");
     let daemon = fixture.open();

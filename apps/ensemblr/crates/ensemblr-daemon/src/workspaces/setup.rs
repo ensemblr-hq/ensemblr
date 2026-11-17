@@ -12,13 +12,14 @@ use std::sync::Arc;
 
 use ensemblr_core::fingerprint::{LOCKFILES, fingerprint};
 use ensemblr_core::{Lifecycle, WorkspaceId, layers};
-use ensemblr_protocol::{Failure, SetupState, StartTerminal, TerminalFailure, WorkState};
+use ensemblr_protocol::settings::{RepoKey, SettingsResponse};
+use ensemblr_protocol::{Failure, Response, SetupState, StartTerminal, TerminalFailure, WorkState};
 
 use crate::files;
 use crate::shared::Shared;
 use crate::state::Running;
 use crate::store::{self, SetupMark};
-use crate::{settings, spawn, terminals, workspaces};
+use crate::{repo_settings, settings, spawn, terminals, workspaces};
 
 /// Starts `workspace`'s setup in the background, unless it is running.
 pub(super) fn start(shared: &Arc<Shared>, workspace: WorkspaceId) {
@@ -140,7 +141,12 @@ async fn run(shared: &Arc<Shared>, workspace: WorkspaceId) {
     let Some((worktree, _)) = workspaces::environment(shared, workspace) else {
         return;
     };
-    let auto_run = layers.committed.scripts.auto_run_after_setup == Some(true);
+    let auto_run = auto_run(
+        shared,
+        workspace,
+        layers.committed.scripts.auto_run_after_setup,
+    )
+    .await;
     let before = fingerprint_at(&worktree, &command).await;
     if mark.is_some_and(|mark| mark.command == command && mark.fingerprint == before) {
         set(shared, workspace, SetupState::Skipped);
@@ -190,6 +196,31 @@ async fn execute(shared: &Arc<Shared>, workspace: WorkspaceId) -> Option<i32> {
         }
     };
     terminals::exit_code(shared, terminal).await
+}
+
+/// Whether setup is followed by the default run script: what the Repo pane
+/// shows for the key, so the repo's own value wins over the app setting.
+/// `committed` stands in when the pane's read fails.
+async fn auto_run(shared: &Arc<Shared>, workspace: WorkspaceId, committed: Option<bool>) -> bool {
+    let project = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .map(|entry| entry.workspace.project);
+    let Some(project) = project else {
+        return committed == Some(true);
+    };
+    let Ok(Response::Settings(SettingsResponse::RepoSettings { view })) =
+        repo_settings::read(shared, project, Some(workspace)).await
+    else {
+        return committed == Some(true);
+    };
+    view.keys
+        .iter()
+        .find(|view| view.key == RepoKey::AutoRunAfterSetup)
+        .and_then(|view| view.effective.as_ref())
+        .is_some_and(|effective| effective.value == serde_json::Value::Bool(true))
 }
 
 /// `auto_run_after_setup`: the default run script, unless one runs.

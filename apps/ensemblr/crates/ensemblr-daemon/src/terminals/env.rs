@@ -28,7 +28,7 @@ use ensemblr_core::env::{DEFAULT_BRANCH, is_inherited_ensemblr};
 
 use super::login_path;
 use crate::integrations::secrets::{self, Layers};
-use crate::settings::{self, LayerData};
+use crate::settings;
 use crate::shared::Shared;
 use crate::{spawn, workspaces};
 
@@ -53,7 +53,7 @@ pub(crate) async fn environment(
     let (worktree, reserved) = workspaces::environment(shared, workspace)?;
     let layers = settings::workspace_layers(shared, workspace).ok()?;
     let secrets = secrets::for_process(shared, workspace).await;
-    let variables = layered(secrets, variables(&layers));
+    let variables = layered(secrets, crate::sessions::launch::plain_variables(&layers));
     // `~/.local/bin` last, so what the Installs put there is found whether or
     // not the login shell's startup files list it (ADR 0199).
     let home = &shared.config.harness_homes.home;
@@ -77,30 +77,6 @@ pub(super) async fn unless_set<F: Future<Output = Option<OsString>>>(
     } else {
         ask().await
     }
-}
-
-/// The layers' variables, later layers winning.
-fn variables(layers: &LayerData) -> BTreeMap<String, String> {
-    let config = &layers.config;
-    let user = config
-        .repository_rules
-        .iter()
-        .rev()
-        .filter(|rule| rule.applies_to(&layers.project_path))
-        .find_map(|rule| rule.settings.environment_variables.as_ref())
-        .or(config.repository_defaults.environment_variables.as_ref());
-    let mut variables = config.environment.clone();
-    for layer in [user, layers.personal.environment_variables.as_ref()]
-        .into_iter()
-        .flatten()
-    {
-        variables.extend(
-            layer
-                .iter()
-                .map(|(name, value)| (name.clone(), value.clone())),
-        );
-    }
-    variables
 }
 
 /// `plain` between the secret layers: Infisical's below, the Secret rows

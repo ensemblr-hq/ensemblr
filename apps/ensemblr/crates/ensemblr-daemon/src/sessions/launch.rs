@@ -15,7 +15,7 @@ use ensemblr_core::env::{WorkspaceVars, is_inherited_ensemblr, workspace_env};
 use ensemblr_harness::{PermissionMode, SettingSource, SpawnSettings};
 use ensemblr_protocol::{Failure, WorkState};
 
-use crate::settings;
+use crate::settings::{self, LayerData};
 use crate::shared::Shared;
 
 /// Claude Code's ask rules: every tool that writes or runs something asks,
@@ -64,25 +64,7 @@ pub(crate) fn settings(
     let (worktree, own) = workspace_vars(shared, workspace)?;
     let caller = launch.control;
     let layers = settings::workspace_layers(shared, workspace)?;
-    let mut variables = layers.config.environment.clone();
-    let user = layers
-        .config
-        .repository_defaults
-        .environment_variables
-        .iter();
-    let rules = layers
-        .config
-        .repository_rules
-        .iter()
-        .filter(|rule| rule.applies_to(&layers.project_path))
-        .filter_map(|rule| rule.settings.environment_variables.as_ref());
-    for layer in user
-        .chain(rules)
-        .chain(&layers.personal.environment_variables)
-        .chain(&layers.committed.environment_variables)
-    {
-        variables.extend(layer.clone());
-    }
+    let variables = plain_variables(&layers);
     let mut environment = environment(std::env::vars_os().map(|(name, _)| name), variables, own);
     let (name, value) = NO_HARNESS_CHECKPOINTS;
     environment.push((OsString::from(name), Some(OsString::from(value))));
@@ -102,6 +84,33 @@ pub(crate) fn settings(
     Ok(crate::control::launch::decorate(
         shared, workspace, caller, settings,
     ))
+}
+
+/// The plain variables of the layers, lowest first as the settings pane
+/// shows them: the defaults in `config.json`, `repositoryDefaults`, the last
+/// matching rule, the personal layer, the committed one. Terminals, scripts
+/// and Sessions all start from it.
+pub(crate) fn plain_variables(layers: &LayerData) -> BTreeMap<String, String> {
+    let config = &layers.config;
+    let rule = config
+        .repository_rules
+        .iter()
+        .rev()
+        .filter(|rule| rule.applies_to(&layers.project_path))
+        .find_map(|rule| rule.settings.environment_variables.as_ref());
+    let mut variables = config.environment.clone();
+    for layer in [
+        config.repository_defaults.environment_variables.as_ref(),
+        rule,
+        layers.personal.environment_variables.as_ref(),
+        layers.committed.environment_variables.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        variables.extend(layer.clone());
+    }
+    variables
 }
 
 /// Which of Claude Code's setting sources a Session loads (ADR 0104): all
@@ -180,7 +189,10 @@ mod tests {
     use std::collections::BTreeMap;
     use std::ffi::OsString;
 
-    use super::{ASK_RULES, environment};
+    use std::path::PathBuf;
+
+    use super::{ASK_RULES, environment, plain_variables};
+    use crate::settings::LayerData;
 
     #[test]
     fn the_ask_rules_are_claude_code_settings_json() {
@@ -216,6 +228,58 @@ mod tests {
                 (os("RUST_LOG"), Some(os("debug"))),
                 (os("ENSEMBLR_PORT"), Some(os("4000"))),
             ]
+        );
+    }
+
+    #[test]
+    fn plain_variables_merge_the_layers_in_the_order_the_settings_pane_shows() {
+        let vars = |pairs: &[(&str, &str)]| {
+            Some(
+                pairs
+                    .iter()
+                    .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                    .collect::<BTreeMap<_, _>>(),
+            )
+        };
+        let mut layers = LayerData {
+            committed: ensemblr_core::settings::RepoSettings::default(),
+            personal: ensemblr_core::layers::PersonalSettings::default(),
+            config: ensemblr_core::config::UserConfig::default(),
+            project_path: PathBuf::from("/repos/api"),
+        };
+        layers.config.environment = BTreeMap::from([("APP".to_owned(), "app".to_owned())]);
+        layers.config.repository_defaults.environment_variables = vars(&[
+            ("ONLY_DEFAULT", "d"),
+            ("RULED", "default"),
+            ("APP", "default"),
+        ]);
+        layers
+            .config
+            .repository_rules
+            .push(ensemblr_core::config::RepoRule {
+                matches: ensemblr_core::config::RuleMatch::All,
+                settings: ensemblr_core::config::RepoLayer {
+                    environment_variables: vars(&[("ONLY_RULE", "r"), ("RULED", "rule")]),
+                    ..Default::default()
+                },
+            });
+        layers.committed.environment_variables =
+            vars(&[("COMMITTED", "c"), ("RULED", "committed")]);
+
+        let variables = plain_variables(&layers);
+
+        assert_eq!(
+            variables,
+            BTreeMap::from(
+                [
+                    ("APP", "default"),
+                    ("ONLY_DEFAULT", "d"),
+                    ("ONLY_RULE", "r"),
+                    ("COMMITTED", "c"),
+                    ("RULED", "committed"),
+                ]
+                .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            )
         );
     }
 }
