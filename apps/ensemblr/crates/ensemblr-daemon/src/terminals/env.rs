@@ -55,7 +55,7 @@ pub(crate) async fn environment(
     let secrets = secrets::for_process(shared, workspace).await;
     let variables = layered(secrets, variables(&layers));
     // `~/.local/bin` last, so what the Installs put there is found whether or
-    // not the login shell's startup files list it (ADR 0196).
+    // not the login shell's startup files list it (ADR 0199).
     let home = &shared.config.harness_homes.home;
     let login = unless_set(&variables, || login_path::get(shared, &worktree))
         .await

@@ -1,5 +1,5 @@
 //! Installing Claude Code on macOS, for the user, without an administrator
-//! password (ADR 0196): Anthropic's own script, or the `claude-code` cask.
+//! password (ADR 0199): Anthropic's own script, or the `claude-code` cask.
 //!
 //! The script puts `claude` in `~/.local/bin` and may set up shell
 //! integration with `claude install`; the daemon adds `~/.local/bin` to the

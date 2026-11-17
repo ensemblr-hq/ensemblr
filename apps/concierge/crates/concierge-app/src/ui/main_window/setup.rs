@@ -2,7 +2,7 @@
 //! Harness is installed and signed in: the brand, what Concierge needs, a
 //! card each for Claude Code and Codex side by side with the fix it offers,
 //! and a line that points to Pi's documentation. It moves on by itself once
-//! a Harness is ready (ADR 0050, ADR 0196, ADR 0197).
+//! a Harness is ready (ADR 0050, ADR 0199, ADR 0200).
 
 use ensemblr_ui::parts::{Dense as _, SmallText as _};
 use ensemblr_ui::status_mark::{self as marks, Shape, Tone};

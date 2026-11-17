@@ -421,7 +421,7 @@ impl Run {
 
 /// What a new Run needs from the Machine it starts on: three ids the daemon
 /// generates, and the Harness its Task runs on. A definition holds no
-/// Harness of its own, so each Machine chooses (ADR 0197).
+/// Harness of its own, so each Machine chooses (ADR 0200).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RunIds {
     /// The Run's id.

@@ -123,7 +123,7 @@ impl Client {
     }
 
     /// Has the daemon run `fix` for a Harness: its Install or its Sign-in,
-    /// or stop one (ADR 0196). [`Client::check_setup`] says how it goes.
+    /// or stop one (ADR 0199). [`Client::check_setup`] says how it goes.
     ///
     /// # Errors
     ///

@@ -133,7 +133,7 @@ fn fix_line(fix: &Fix) -> String {
             )
         }
         Fix::ChooseRoot => "choose another root in Settings, General".to_owned(),
-        // The CLI runs neither: it prints the command to take (ADR 0196).
+        // The CLI runs neither: it prints the command to take (ADR 0199).
         Fix::Install { copy, .. } | Fix::SignIn { copy, .. } => format!("run: {copy}"),
     }
 }

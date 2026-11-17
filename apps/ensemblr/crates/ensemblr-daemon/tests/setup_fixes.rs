@@ -1,4 +1,4 @@
-//! The Installs and Sign-ins the daemon runs (phase 20, ADR 0196), through
+//! The Installs and Sign-ins the daemon runs (phase 20, ADR 0199), through
 //! the socket, with fakes only: a `gh`, `claude` and `codex` that print what
 //! the real ones print, a `curl`, `brew`, `xcode-select` and `unzip` that
 //! make the program appear. No test runs a real installer or signs in to a
@@ -122,7 +122,7 @@ impl World {
         };
         config.harness_homes.home = self.dir.path().join("home");
         tune(&mut config);
-        // A `sudo` first on `PATH` that records any call (ADR 0196: no path
+        // A `sudo` first on `PATH` that records any call (ADR 0199: no path
         // calls it); `no_sudo` asserts the record stays empty.
         let sudo_dir = self.dir.path().join("sudo-bin");
         program(
@@ -629,7 +629,7 @@ async fn pi_and_a_way_a_program_hasnt_are_refused() {
     assert!(console_for_gh.is_err());
 }
 
-// The Installs run only on macOS: Linux keeps its links (ADR 0196).
+// The Installs run only on macOS: Linux keeps its links (ADR 0199).
 #[cfg(target_os = "macos")]
 mod installs {
     use super::*;

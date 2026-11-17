@@ -67,7 +67,7 @@ pub(crate) struct Shared {
     /// it started (ADR 0050).
     pub(crate) claude_setup: ClaudeSetup,
     /// Installing Claude Code and Codex, and signing in to Codex, when
-    /// the user asks (ADR 0196).
+    /// the user asks (ADR 0199).
     pub(crate) setup_fixes: SetupFixes,
     pub(crate) layout: Layout,
     pub(crate) notifier: Arc<dyn Notifier>,

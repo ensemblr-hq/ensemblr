@@ -33,7 +33,7 @@ pub(crate) const EMPTY: &str = "Your Connectors show here once a Task has starte
      has listed them.";
 
 /// What shows on a Machine without Claude Code: its own MCP servers and its
-/// claude.ai connectors come with it (ADR 0197).
+/// claude.ai connectors come with it (ADR 0200).
 pub(crate) const NO_CLAUDE_CODE: &str = "Claude Code's own Connectors and its claude.ai \
      ones are off here: Claude Code isn't installed on this computer. Install it to use them.";
 

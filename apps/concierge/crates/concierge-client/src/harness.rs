@@ -40,7 +40,7 @@ pub const fn sign_in_step(harness: Harness) -> &'static str {
 }
 
 /// What an Install runs and where it comes from, as the line under its
-/// buttons (ADR 0196): "Runs Anthropic's installer from claude.ai". For
+/// buttons (ADR 0199): "Runs Anthropic's installer from claude.ai". For
 /// Homebrew, the tooltip of its button instead. Prose only: no command, flag
 /// or path.
 /// Pi has no Install, so it says nothing.

@@ -1,4 +1,4 @@
-//! An Install or a Sign-in the daemon runs (ADR 0196): what the row for it
+//! An Install or a Sign-in the daemon runs (ADR 0199): what the row for it
 //! shows, and what the setup report says of one in flight.
 //!
 //! Pure data. The daemon starts the program and fills [`FixRun`] in as it

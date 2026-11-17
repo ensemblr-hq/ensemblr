@@ -1,4 +1,4 @@
-//! What the daemon does for git once `gh` is signed in (ADR 0196):
+//! What the daemon does for git once `gh` is signed in (ADR 0199):
 //! `gh auth setup-git`, so pushes over HTTPS use `gh`'s token, and, when the
 //! user has no global git identity at all, the one GitHub knows them by.
 //! A name or an email the user already set is never touched.

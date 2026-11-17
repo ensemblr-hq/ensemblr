@@ -159,7 +159,7 @@ pub fn with_install_directories(path: &OsStr) -> OsString {
 }
 
 /// `path` with `home`'s `~/.local/bin` last, unless it is on it already:
-/// where Claude Code's and `gh`'s Installs put their programs (ADR 0196), so
+/// where Claude Code's and `gh`'s Installs put their programs (ADR 0199), so
 /// what runs under the daemon finds them whether or not the user's shell
 /// startup files list the directory. The user's own entries stay first.
 #[must_use]

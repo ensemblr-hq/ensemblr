@@ -1,5 +1,5 @@
 //! Installing Codex on macOS, for the user, without an administrator
-//! password (ADR 0196): the vendor's own script, or the `codex` cask.
+//! password (ADR 0199): the vendor's own script, or the `codex` cask.
 //!
 //! The script puts `codex` in `~/.local/bin` and adds a block to the user's
 //! shell profile; with `CODEX_NON_INTERACTIVE=1` it asks nothing. The daemon

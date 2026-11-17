@@ -77,7 +77,7 @@ pub enum SettingsRequest {
     },
     /// Start an Install or a Sign-in of `program` on this Machine, the way
     /// the user picked → `Done`; how it goes comes on the setup
-    /// subscription as a run in the report (ADR 0196). One runs at a time
+    /// subscription as a run in the report (ADR 0199). One runs at a time
     /// for a program: a second is refused as `invalid_request`.
     StartFix {
         /// What it is for.

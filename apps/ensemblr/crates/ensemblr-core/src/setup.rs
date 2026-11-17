@@ -2,7 +2,7 @@
 //! changes it): what Ensemblr needs on this computer, each with the fixes
 //! the user can take. Most fixes are a command to copy, a page to open or a
 //! program to pick, and the user takes them. An Install and a Sign-in the
-//! daemon runs after a click (ADR 0196, [`Fix::Install`], [`Fix::SignIn`]),
+//! daemon runs after a click (ADR 0199, [`Fix::Install`], [`Fix::SignIn`]),
 //! and [`SetupReport::runs`] says how one is going. Every check can be
 //! retried, and a warning counts as passing. Ensemblr is ready when at least
 //! one Harness is.
@@ -275,7 +275,7 @@ impl SettingsPane {
 }
 
 /// A way to fix a check. The app copies, opens or asks for most; an Install
-/// and a Sign-in the daemon runs when the user clicks (ADR 0196).
+/// and a Sign-in the daemon runs when the user clicks (ADR 0199).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "fix", rename_all = "snake_case")]
 pub enum Fix {

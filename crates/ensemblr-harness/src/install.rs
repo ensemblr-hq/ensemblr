@@ -1,5 +1,5 @@
 //! Installing a Harness's program on macOS, the two ways a vendor offers
-//! without an administrator password (ADR 0196): its own script, piped to a
+//! without an administrator password (ADR 0199): its own script, piped to a
 //! shell, or its Homebrew cask.
 //!
 //! Usage: a driver crate describes its program as an [`InstallPlan`] and

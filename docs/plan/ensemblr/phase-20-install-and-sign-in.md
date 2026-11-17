@@ -4,7 +4,7 @@
 - Milestone: M5 Integrations and settings
 - Depends on: [phase 15](phase-15-settings-and-onboarding.md), whose Setup checks and Setup wizard it extends, [phase 18](phase-18-macos.md) and [phase 19](phase-19-environments-and-the-fleet.md)
 - Goes with: Concierge's [phase 22](../phase-22-install-sign-in-and-one-harness.md), in the same piece of work. It uses part B's shared code.
-- ADRs: 0196, with 0001, 0050, 0105, 0110, 0116
+- ADRs: 0199, with 0001, 0050, 0105, 0110, 0116
 - Crates:
   - Shared: `ensemblr-harness`, `ensemblr-claude`, `ensemblr-codex`
   - Ensemblr: `ensemblr-core`, `ensemblr-protocol`, `ensemblr-client`, `ensemblr-daemon`, `ensemblr-app`, `ensemblr-cli`
@@ -20,7 +20,7 @@ The parts run in this order, and each ends with `just check` green for both apps
 - **First checks, before code depends on them.**
   - Whether `claude install`, which Anthropic's script runs at its end, writes to shell startup files.
   - The exact lines the current `gh` prints for `gh auth login --web` without a terminal, to pin in the fake `gh`.
-- **A. The rule and the model** (ADR 0196).
+- **A. The rule and the model** (ADR 0199).
   - `ensemblr-core`'s `setup` module: `Fix` gains Install and Sign-in, and its doc comment drops "the app never runs a fix itself". The other Fixes stay as they are.
   - The setup report carries what an Install or a Sign-in is doing: running, waiting for the browser, the code to show, or failed with the last lines printed.
 - **B. The shared runner, and the Harnesses' Installs and Sign-ins** (shared crates).

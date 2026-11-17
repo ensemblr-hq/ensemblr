@@ -47,7 +47,7 @@ pub struct ClaudeCheck {
     /// it failed. A sign-in that worked shows as `account` instead.
     pub sign_in: Option<SignInProgress>,
     /// Installing it from here, and the Install the daemon started
-    /// (ADR 0196).
+    /// (ADR 0199).
     #[serde(default)]
     pub fixes: Fixes,
     /// The daemon started without a `claude`, has found this one, and

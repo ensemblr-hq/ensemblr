@@ -1,5 +1,5 @@
 //! Installing a Harness's program and signing in to it, which the daemon runs
-//! when the user asks (ADR 0196): what a client asks for, and how an Install
+//! when the user asks (ADR 0199): what a client asks for, and how an Install
 //! stands in the check it reads next.
 
 use concierge_core::Harness;
@@ -56,7 +56,7 @@ pub enum InstallProgress {
     },
 }
 
-/// One fix a client asks the daemon to run for a Harness (ADR 0196). Answered
+/// One fix a client asks the daemon to run for a Harness (ADR 0199). Answered
 /// with [`Response::Done`](crate::Response::Done) once it has started or
 /// stopped; [`Request::CheckSetup`](crate::Request::CheckSetup) says how it
 /// goes.

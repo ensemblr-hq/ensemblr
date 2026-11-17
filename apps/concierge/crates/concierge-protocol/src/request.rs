@@ -749,7 +749,7 @@ pub enum Request {
     /// [`Response::Setup`](crate::Response::Setup).
     CheckSetup,
     /// Runs a fix for a Harness: its Install, or its Sign-in, or stops one
-    /// (ADR 0196). [`Request::CheckSetup`] says how it goes. Answered with
+    /// (ADR 0199). [`Request::CheckSetup`] says how it goes. Answered with
     /// [`Response::Done`](crate::Response::Done) once it has started or
     /// stopped, whether or not one was running.
     FixHarness(crate::HarnessFix),

@@ -1,5 +1,5 @@
 //! What a Harness offers to fix, drawn once for the Setup screen's cards and
-//! for Settings' Diagnostics (ADR 0196): an Install, with Homebrew as a
+//! for Settings' Diagnostics (ADR 0199): an Install, with Homebrew as a
 //! second choice when it is found; a Sign-in; the line under each button
 //! that names what runs and where it comes from; "Show details" with what
 //! the program printed; and, when a run failed, its last lines and the

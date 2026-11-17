@@ -277,7 +277,7 @@ The full window with the Task sidebar. A Task popped out of the Quick panel move
 _Avoid_: Full window, App window, Task window
 
 **Setup screen**:
-What the Main window shows in place of the sidebar and the open Task while no Harness is ready. It checks Claude Code and Codex, helps fix what's missing, points to Pi's documentation, and moves on by itself once one Harness is ready (ADR 0197).
+What the Main window shows in place of the sidebar and the open Task while no Harness is ready. It checks Claude Code and Codex, helps fix what's missing, points to Pi's documentation, and moves on by itself once one Harness is ready (ADR 0200).
 _Avoid_: Welcome screen, Onboarding, First-run wizard
 
 **Share picker**:

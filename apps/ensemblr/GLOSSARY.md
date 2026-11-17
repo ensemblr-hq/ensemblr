@@ -196,11 +196,11 @@ A way out of a failed Setup check, offered with it. The user takes most of them:
 _Avoid_: Remedy, Repair, Action
 
 **Install**:
-A Fix in which the daemon runs a program's own installer after the user clicks (ADR 0196). It never needs an administrator password.
+A Fix in which the daemon runs a program's own installer after the user clicks (ADR 0199). It never needs an administrator password.
 _Avoid_: Auto-install, Provisioning, Bootstrap
 
 **Sign-in**:
-A Fix in which the daemon starts a program's own sign-in after the user clicks and waits for it to end (ADR 0196). The program keeps the credential, which Ensemblr never sees.
+A Fix in which the daemon starts a program's own sign-in after the user clicks and waits for it to end (ADR 0199). The program keeps the credential, which Ensemblr never sees.
 _Avoid_: Login, Authentication, Auth
 
 ### Integrations

@@ -10,7 +10,7 @@
   its choices changed: the vendor's script comes first and Homebrew second,
   and the output sits behind "Show details". Updating an outdated `claude`
   stays in TSC-282.
-- ADRs: 0196, 0197, with 0001, 0025, 0050, 0063, 0087, 0089
+- ADRs: 0199, 0200, with 0001, 0025, 0050, 0063, 0087, 0089
 - Crates: `ensemblr-harness`, `ensemblr-claude`, `ensemblr-codex`,
   `concierge-core`, `concierge-protocol`, `concierge-client`,
   `concierge-daemon`, `concierge-app`, `concierge-cli`
@@ -28,7 +28,7 @@ signs in to either.
     run. The sandbox's list of the user's programs comes from Claude Code's
     location today (`task/sandbox.rs`).
   - Whether Computer use reaches a Codex Task (`connectors/plan.rs`).
-- **A. One Harness is enough** (ADR 0197).
+- **A. One Harness is enough** (ADR 0200).
   - **One answer for setup.** The check the Setup screen reads covers Claude
     Code, Codex and Pi. Codex's part carries what Claude Code's has: the
     sign-in the daemon started and the restart (`concierge-protocol`'s
@@ -51,7 +51,7 @@ signs in to either.
   - **What only Claude Code can do** shows disabled with the reason on a
     Machine without it: the Browser control Grant and Claude Code's own MCP
     servers as Connectors. The warm spare stays off.
-- **B. Install and Sign-in** (ADR 0196).
+- **B. Install and Sign-in** (ADR 0199).
   - **Setup screen.** Claude Code and Codex side by side, each with Install
     on macOS and Sign in on both platforms, and a line that points to Pi's
     documentation. Claude Code's Sign in keeps its Anthropic Console choice.

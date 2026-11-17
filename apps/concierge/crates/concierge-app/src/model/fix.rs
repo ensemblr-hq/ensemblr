@@ -1,5 +1,5 @@
 //! What a Harness offers the user to fix: its Install, its Sign-in, and how
-//! one the daemon started stands (ADR 0196). The Setup screen's cards and
+//! one the daemon started stands (ADR 0199). The Setup screen's cards and
 //! Settings' Diagnostics both show it, so it is one model.
 
 use concierge_client::claude::sign_in_command;

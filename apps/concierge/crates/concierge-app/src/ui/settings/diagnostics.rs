@@ -194,7 +194,7 @@ impl DiagnosticsPane {
     }
 
     /// What `harness` offers to fix, as its Setup card offers it: Install,
-    /// Sign in, and how the ones the daemon started stand (ADR 0196).
+    /// Sign in, and how the ones the daemon started stand (ADR 0199).
     fn fix(&self, harness: Harness, cx: &App) -> Option<AnyElement> {
         let app = self.app(cx);
         let fix = app.fix_for(harness)?;

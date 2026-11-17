@@ -146,7 +146,7 @@ pub(crate) async fn harness_for_new_task(
 }
 
 /// The Harness a Task that names none starts on, for a new Task from the
-/// CLI or the Ensemblr Bridge and for an Automation's Run (ADR 0197): the
+/// CLI or the Ensemblr Bridge and for an Automation's Run (ADR 0200): the
 /// default from Settings when it is ready, else the first ready one.
 /// Where none is ready, the default or the first installed one, so a new
 /// Task is never born read-only on a Machine that has any Harness.

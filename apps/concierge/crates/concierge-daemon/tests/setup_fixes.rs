@@ -1,5 +1,5 @@
 //! Installing Claude Code and Codex, and signing in to Codex, when the user
-//! asks (ADR 0196), against fake programs in a temp home: a `curl` that
+//! asks (ADR 0199), against fake programs in a temp home: a `curl` that
 //! prints the script a test wants run, a `brew`, a `sudo` that records being
 //! called, and a stand-in `codex`. Nothing here runs a real installer or
 //! signs in to a real account.

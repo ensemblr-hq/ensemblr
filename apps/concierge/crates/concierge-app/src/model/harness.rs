@@ -51,7 +51,7 @@ impl NewTaskHarness {
         }
     }
 
-    /// The Harness a new Task starts on, by the daemon's rule (ADR 0197):
+    /// The Harness a new Task starts on, by the daemon's rule (ADR 0200):
     /// the default when it is ready, else the first ready one; where none
     /// is ready, the default or the first installed. `None` until the
     /// daemon has said which are installed.

@@ -45,7 +45,7 @@ pub struct Config {
     /// How the daemon looks for `claude` again when it started without
     /// one. Finding it restarts the daemon (ADR 0050).
     pub claude_search: ClaudeSearch,
-    /// Where an Install runs (ADR 0196).
+    /// Where an Install runs (ADR 0199).
     pub installs: InstallSetting,
     /// What raises a notification for a permission request nobody is
     /// watching.
@@ -101,7 +101,7 @@ pub struct Config {
     pub terminal_client: Option<PathBuf>,
     /// The `PATH` the user's login shell gave the Harness the daemon found:
     /// the sandbox shows its directories, Hosted programs run with it
-    /// (ADR 0013, ADR 0197). `None` takes it from `cli`, as before.
+    /// (ADR 0013, ADR 0200). `None` takes it from `cli`, as before.
     pub login_path: Option<OsString>,
     /// The user's home trash, `$XDG_DATA_HOME/Trash`, which Storage moves
     /// files to (ADR 0051). `None` means `.local/share/Trash` in `home` on
@@ -143,7 +143,7 @@ pub enum ClaudeSearch {
     At(PathBuf),
 }
 
-/// Where the daemon runs an Install (ADR 0196).
+/// Where the daemon runs an Install (ADR 0199).
 #[derive(Debug, Clone, Default)]
 pub enum InstallSetting {
     /// The user's own home, `PATH` and Homebrew, on macOS. Elsewhere the

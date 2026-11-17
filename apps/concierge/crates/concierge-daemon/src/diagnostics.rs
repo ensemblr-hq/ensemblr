@@ -140,7 +140,7 @@ pub(crate) async fn check_codex(shared: &Shared) -> HarnessCheck {
 }
 
 /// `check` with what the daemon can install and sign in to for it, and how
-/// the ones it started stand (ADR 0196).
+/// the ones it started stand (ADR 0199).
 async fn with_fixes(shared: &Shared, check: HarnessCheck) -> HarnessCheck {
     let fixes = shared.setup_fixes.fixes(shared, check.harness).await;
     let sign_in = if check.harness == Harness::Codex {

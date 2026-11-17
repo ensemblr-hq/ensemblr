@@ -79,7 +79,7 @@ fn of(program: Program) -> String {
     }
 }
 
-/// What a way does and where it comes from, in words (ADR 0196): the one
+/// What a way does and where it comes from, in words (ADR 0199): the one
 /// line under a row's buttons, for its main way, and the tooltip of a second
 /// way's button. The exact command shows only where the user is to run it.
 pub(crate) fn says(program: Program, kind: FixKind, way: Way) -> String {

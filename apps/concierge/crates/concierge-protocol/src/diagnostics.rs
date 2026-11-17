@@ -50,7 +50,7 @@ pub struct Diagnostics {
 }
 
 /// What the Setup screen reads: every Harness the daemon checks, so one
-/// answer says whether any of them can run Tasks (ADR 0050, ADR 0197).
+/// answer says whether any of them can run Tasks (ADR 0050, ADR 0200).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SetupCheck {
     /// The user's `claude`, with who it is signed in as.
@@ -78,7 +78,7 @@ pub struct HarnessCheck {
     pub outdated: bool,
     /// The sign-in the daemon started, while it waits for the user or once
     /// it failed, as for [`ClaudeCheck::sign_in`]. Only Codex has one to
-    /// start (ADR 0196).
+    /// start (ADR 0199).
     pub sign_in: Option<SignInProgress>,
     /// Installing it from here, and the Install the daemon started, as for
     /// [`ClaudeCheck::fixes`].

@@ -3189,7 +3189,7 @@ Decided without the user while the protocol went to 29. ADR 0194 holds the plan'
 
 ## Phase 20's plan: Install and Sign-in (2026-11-16)
 
-The user settled the plan's main choices in a question round (ADR 0196, ADR 0197). These smaller ones were made without them:
+The user settled the plan's main choices in a question round (ADR 0199, ADR 0200). These smaller ones were made without them:
 
 - A `gh` installed from GitHub's archive is checked against GitHub's Developer ID signature too (team `VEKTX9H2N7`, read from the 2.104.0 binary). The user approved the check against the release's checksums file; the signature is added because that file comes from the same release as the archive.
 - One Install or Sign-in runs at a time for a program, with Stop, and a Sign-in gives up after 15 minutes, as Concierge's does (ADR 0050).

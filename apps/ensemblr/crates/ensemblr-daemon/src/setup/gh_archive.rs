@@ -1,4 +1,4 @@
-//! `gh` from GitHub's own release, for a Mac without Homebrew (ADR 0196):
+//! `gh` from GitHub's own release, for a Mac without Homebrew (ADR 0199):
 //! the latest `gh_<version>_macOS_<arch>.zip`, checked against the
 //! release's checksums file and against GitHub's Developer ID signature,
 //! then put at `~/.local/bin/gh`. Nothing here asks for a password.

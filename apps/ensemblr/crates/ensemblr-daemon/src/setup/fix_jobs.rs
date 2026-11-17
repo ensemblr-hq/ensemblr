@@ -1,4 +1,4 @@
-//! What each Install and each Sign-in runs (ADR 0196): which program, with
+//! What each Install and each Sign-in runs (ADR 0199): which program, with
 //! what, and how it ends. [`Job::run`] returns when the program has ended,
 //! or the user stopped it; `fix_runs` keeps the report in step.
 //!

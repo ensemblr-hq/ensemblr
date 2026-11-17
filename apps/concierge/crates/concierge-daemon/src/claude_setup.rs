@@ -1,5 +1,5 @@
 //! Whether the user's Harnesses are set up for Concierge, and signing in to
-//! Claude Code (ADR 0050, ADR 0197): what
+//! Claude Code (ADR 0050, ADR 0200): what
 //! [`Request::CheckSetup`](concierge_protocol::Request) answers, which the
 //! Setup screen and Settings' Diagnostics show.
 //!
@@ -176,7 +176,7 @@ impl ClaudeSetup {
     /// Looks for `harness` at once after an Install, in the places the daemon
     /// searches and then in `places`, where the Install puts programs: the
     /// login shell may not list them. Whether it found one, which the daemon
-    /// then restarts to use (ADR 0196).
+    /// then restarts to use (ADR 0199).
     pub(crate) async fn took_in_install(&self, harness: Harness, places: &[PathBuf]) -> bool {
         let direct = |places: &[PathBuf]| -> Vec<PathBuf> {
             places

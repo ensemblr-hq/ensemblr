@@ -1,5 +1,5 @@
 //! The fixes the daemon runs when the user asks from the Setup screen or
-//! Settings' Diagnostics (ADR 0196): installing Claude Code or Codex on
+//! Settings' Diagnostics (ADR 0199): installing Claude Code or Codex on
 //! macOS, and signing in to Codex. Claude Code's sign-in is
 //! `claude_setup`'s.
 //!

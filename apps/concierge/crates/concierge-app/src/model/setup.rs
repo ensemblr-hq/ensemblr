@@ -1,6 +1,6 @@
 //! The Setup screen: whether the Main window shows it in place of the
 //! sidebar and the open Task, and its two cards, Claude Code and Codex, each
-//! with the fix it offers (ADR 0050, ADR 0196, ADR 0197). Pi is a line that
+//! with the fix it offers (ADR 0050, ADR 0199, ADR 0200). Pi is a line that
 //! points to its documentation.
 
 use std::time::Duration;
@@ -60,7 +60,7 @@ pub(crate) struct Setup {
 /// What the Setup screen shows, or `None` when the Main window shows the
 /// sidebar and the open Task as usual. It shows while no Harness can run a
 /// Task: Claude Code, Codex and Pi are each missing or signed out, or the
-/// daemon restarts to use one it found (ADR 0197). Not before the first
+/// daemon restarts to use one it found (ADR 0200). Not before the first
 /// check answers, so a launch with everything set up never shows it, and
 /// not while the daemon is unreachable, whose notice says what to do. A
 /// dropped connection keeps it, since the daemon drops it when it restarts.

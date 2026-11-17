@@ -1,5 +1,5 @@
 //! What [`AppState`] knows about the user's Harnesses, and the Setup screen
-//! that helps set one up (ADR 0050, ADR 0196, ADR 0197): checking them
+//! that helps set one up (ADR 0050, ADR 0199, ADR 0200): checking them
 //! again, every few seconds while the screen shows or a fix runs, and
 //! installing and signing in to them.
 

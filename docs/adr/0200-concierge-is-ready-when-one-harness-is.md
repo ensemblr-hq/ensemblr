@@ -1,10 +1,10 @@
 # Concierge is ready when one Harness is
 
-Concierge needed Claude Code. Its Setup screen kept the Main window closed until `claude` was installed and signed in (ADR 0001, ADR 0050), and Codex and Pi were optional Harnesses that showed only in Settings → Diagnostics. Since ADR 0087 and ADR 0089 a Task runs on any of the three, and Ensemblr already asks for only one (ADR 0110). With ADR 0196 the Setup screen can install Codex and sign in to it, so someone with a ChatGPT plan and no Claude plan has no reason to be kept out.
+Concierge needed Claude Code. Its Setup screen kept the Main window closed until `claude` was installed and signed in (ADR 0001, ADR 0050), and Codex and Pi were optional Harnesses that showed only in Settings → Diagnostics. Since ADR 0087 and ADR 0089 a Task runs on any of the three, and Ensemblr already asks for only one (ADR 0110). With ADR 0199 the Setup screen can install Codex and sign in to it, so someone with a ChatGPT plan and no Claude plan has no reason to be kept out.
 
 ## Decision
 
-**The Setup screen shows while no Harness is ready.** One ready Harness opens the Main window, whether it is Claude Code, Codex or Pi. The screen offers Claude Code and Codex side by side, each with its Install and its Sign-in (ADR 0196), and a line that points to Pi's documentation. A Harness whose check couldn't run still gives only a notice, as in ADR 0050: the screen shows when every Harness is known to be missing or signed out. A second Harness that is installed and signed out doesn't bring the screen back. Settings → Diagnostics shows it.
+**The Setup screen shows while no Harness is ready.** One ready Harness opens the Main window, whether it is Claude Code, Codex or Pi. The screen offers Claude Code and Codex side by side, each with its Install and its Sign-in (ADR 0199), and a line that points to Pi's documentation. A Harness whose check couldn't run still gives only a notice, as in ADR 0050: the screen shows when every Harness is known to be missing or signed out. A second Harness that is installed and signed out doesn't bring the screen back. Settings → Diagnostics shows it.
 
 **A Task starts on the default Harness from Settings when it is ready, and on the first ready one otherwise.** The app already chooses this way. The daemon now does too, for a Task from the CLI or the Ensemblr Bridge that names no Harness. An Automation Run starts the same way, and an Automation's definition gains no Harness of its own.
 

@@ -1,4 +1,4 @@
-//! The Installs and Sign-ins in flight (ADR 0196): one slot for each
+//! The Installs and Sign-ins in flight (ADR 0199): one slot for each
 //! program, filled when the user starts one, updated as the program prints,
 //! and emptied when it ends well or the user stops it. A failure stays in
 //! its slot, with the last lines, until the user clears it or tries again.

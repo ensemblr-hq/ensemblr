@@ -331,12 +331,12 @@ async fn find_claude() -> Option<Cli> {
 
 /// The `PATH` the login shell gave the Harness the daemon found: Claude
 /// Code's, else Codex's, else Pi's, or `None` when none has one (ADR 0013,
-/// ADR 0197). The program is located again for it, which asks the login
+/// ADR 0200). The program is located again for it, which asks the login
 /// shell once more, only on a Machine without Claude Code.
 async fn login_path(cli: Option<&Cli>, others: &OtherHarnesses) -> Option<OsString> {
     found_login_path(cli, others).await.map(|path| {
         // Where Claude Code's and Codex's Installs put them, last, behind
-        // the user's own entries (ADR 0196).
+        // the user's own entries (ADR 0199).
         env::var_os("HOME").map_or_else(
             || path.clone(),
             |home| ensemblr_harness::with_local_bin(&path, Path::new(&home)),

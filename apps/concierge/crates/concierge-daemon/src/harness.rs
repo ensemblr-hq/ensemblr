@@ -66,7 +66,7 @@ impl Shared {
     }
 
     /// The `PATH` the user's login shell gave the Harness the daemon found
-    /// (ADR 0013, ADR 0197): what the daemon was started with, else Claude
+    /// (ADR 0013, ADR 0200): what the daemon was started with, else Claude
     /// Code's. `None` when it has none.
     pub(crate) fn login_path(&self) -> Option<&OsString> {
         self.login_path.as_ref().or_else(|| {
