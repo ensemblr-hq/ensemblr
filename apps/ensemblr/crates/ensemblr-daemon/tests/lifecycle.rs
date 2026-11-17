@@ -615,6 +615,35 @@ async fn a_cloned_project_goes_under_repos() {
 }
 
 #[tokio::test]
+async fn a_new_workspace_gets_its_port_from_the_configured_range() {
+    let fixture = Fixture::new();
+    let daemon = ensemblr_daemon::testing::InProcess::open(ensemblr_daemon::Config {
+        ports: 50000..=50001,
+        ..fixture.config()
+    })
+    .unwrap();
+    let project = add_project(&daemon, &fixture.root).await;
+
+    let (summary, _) = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::DefaultBranch),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(setup_done(&daemon, summary.id).await, SetupState::Succeeded);
+    let env = fs::read_to_string(&fixture.env_dump).unwrap();
+    let port: u16 = env
+        .lines()
+        .find_map(|line| line.strip_prefix("ENSEMBLR_PORT="))
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((50000..=50001).contains(&port), "{port}");
+    daemon.close();
+}
+
+#[tokio::test]
 async fn the_setup_script_gets_the_workspace_variables_and_no_inherited_ones() {
     let fixture = Fixture::new();
     let daemon = fixture.open();

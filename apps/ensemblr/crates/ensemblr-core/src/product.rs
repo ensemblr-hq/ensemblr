@@ -73,6 +73,8 @@ pub struct ProductEnvironment {
     pub log_file: &'static str,
     /// Disable discovery of installed Harnesses when set to `0`.
     pub harnesses: &'static str,
+    /// Move the ports new Workspaces get, as `FROM-TO` (ADR 0196).
+    pub port_range: &'static str,
     /// Enable the fake Harness.
     pub fake_harness: &'static str,
     /// Locate fake Harness scripts.
@@ -98,7 +100,7 @@ pub struct ProductEnvironment {
 impl ProductEnvironment {
     /// Every variable a client may pass to the daemon, exactly.
     #[must_use]
-    pub const fn variables(self) -> [&'static str; 18] {
+    pub const fn variables(self) -> [&'static str; 19] {
         [
             self.dirs,
             self.root,
@@ -108,6 +110,7 @@ impl ProductEnvironment {
             self.log,
             self.log_file,
             self.harnesses,
+            self.port_range,
             self.fake_harness,
             self.fake_scripts,
             self.fake_rate,
@@ -274,6 +277,7 @@ const fn release_environment() -> ProductEnvironment {
         log: "ENSEMBLR_LOG",
         log_file: "ENSEMBLR_LOG_FILE",
         harnesses: "ENSEMBLR_HARNESSES",
+        port_range: "ENSEMBLR_PORT_RANGE",
         fake_harness: "ENSEMBLR_FAKE_HARNESS",
         fake_scripts: "ENSEMBLR_FAKE_SCRIPTS",
         fake_rate: "ENSEMBLR_FAKE_RATE",
@@ -297,6 +301,7 @@ const fn dev_environment() -> ProductEnvironment {
         log: "ENSEMBLR_NEXT_LOG",
         log_file: "ENSEMBLR_NEXT_LOG_FILE",
         harnesses: "ENSEMBLR_NEXT_HARNESSES",
+        port_range: "ENSEMBLR_NEXT_PORT_RANGE",
         fake_harness: "ENSEMBLR_NEXT_FAKE_HARNESS",
         fake_scripts: "ENSEMBLR_NEXT_FAKE_SCRIPTS",
         fake_rate: "ENSEMBLR_NEXT_FAKE_RATE",
@@ -332,6 +337,17 @@ mod tests {
         let dev = Channel::Dev.spec();
         assert_eq!(dev.app_id, "dev.soldunov.ensemblr-next");
         assert_eq!(dev.environment.root, "ENSEMBLR_NEXT_ROOT");
+    }
+
+    #[test]
+    fn each_channel_reads_its_own_port_range_and_a_client_passes_it_on() {
+        let release = Channel::Release.spec().environment;
+        let dev = Channel::Dev.spec().environment;
+
+        assert_eq!(release.port_range, "ENSEMBLR_PORT_RANGE");
+        assert_eq!(dev.port_range, "ENSEMBLR_NEXT_PORT_RANGE");
+        assert!(release.variables().contains(&"ENSEMBLR_PORT_RANGE"));
+        assert!(dev.variables().contains(&"ENSEMBLR_NEXT_PORT_RANGE"));
     }
 
     #[test]

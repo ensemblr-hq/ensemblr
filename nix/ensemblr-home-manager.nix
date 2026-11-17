@@ -31,6 +31,9 @@ let
   environment =
     cfg.daemon.environment
     // lib.optionalAttrs (cfg.daemon.shell != null) { SHELL = cfg.daemon.shell; }
+    // lib.optionalAttrs (cfg.portRange != null) {
+      ENSEMBLR_PORT_RANGE = "${toString cfg.portRange.from}-${toString cfg.portRange.to}";
+    }
     // {
       ENSEMBLR_LOG = cfg.logLevel;
     };
@@ -38,6 +41,7 @@ let
     "ENSEMBLR_BUILD_CHANNEL"
     "ENSEMBLR_BUILD_PACKAGE_MANAGER"
     "ENSEMBLR_LOG"
+    "ENSEMBLR_PORT_RANGE"
   ];
   environmentIsUnowned = lib.all (name: !(cfg.daemon.environment ? ${name})) ownedEnvironment;
   quote = value: ''"${lib.replaceStrings [ "\\" "\"" ] [ "\\\\" "\\\"" ] value}"'';
@@ -81,6 +85,32 @@ in
       default = "info";
       example = "info,ensemblr_daemon=debug";
       description = "The tracing filter the daemon writes to the journal.";
+    };
+
+    portRange = mkOption {
+      type = types.nullOr (
+        types.submodule {
+          options = {
+            from = mkOption {
+              type = types.port;
+              description = "The range's first port, above 0.";
+            };
+            to = mkOption {
+              type = types.port;
+              description = "The range's last port, included.";
+            };
+          };
+        }
+      );
+      default = null;
+      example = literalExpression "{ from = 50000; to = 50999; }";
+      description = ''
+        The ports new Workspaces get as `ENSEMBLR_PORT`, which dev servers
+        listen on (ADR 0196). `null` leaves the daemon's own range,
+        41000-41999. A Workspace keeps the port it has. On NixOS,
+        `nixosModules.ensemblr`'s `programs.ensemblr.portRange` opens the
+        same range in the firewall.
+      '';
     };
 
     daemon = {
@@ -127,7 +157,12 @@ in
       }
       {
         assertion = environmentIsUnowned;
-        message = "programs.ensemblr owns its build identity and ENSEMBLR_LOG; use logLevel for logging.";
+        message = "programs.ensemblr owns its build identity, ENSEMBLR_LOG and ENSEMBLR_PORT_RANGE; use logLevel and portRange.";
+      }
+      {
+        assertion =
+          cfg.portRange == null || (cfg.portRange.from > 0 && cfg.portRange.from <= cfg.portRange.to);
+        message = "programs.ensemblr.portRange needs 0 < from <= to.";
       }
     ];
     home.packages = [ cfg.package ];

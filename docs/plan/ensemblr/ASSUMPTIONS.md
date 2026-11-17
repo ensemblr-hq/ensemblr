@@ -19,6 +19,14 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-17 · The Workspaces' port range from `ENSEMBLR_PORT_RANGE`
+
+- **Phase:** none; asked for directly, on phase 9's `ENSEMBLR_PORT`.
+- **Decision:** the user asked for `ENSEMBLR_PORT_RANGE` and a Nix option for it. Chosen without them: Dev reads `ENSEMBLR_NEXT_PORT_RANGE`; the value is `FROM-TO`; an unreadable one refuses the daemon's start; existing Workspaces keep their ports; the NixOS module's `programs.ensemblr.portRange.openFirewall` opens the range for TCP only. ADR 0196 has the reasons.
+- **Why:** every other runtime variable is the Channel's own, and the Home Manager module runs Release, so the user's name is the one their daemon reads. A wrong value that fell back to 41000-41999 would hand dev servers ports the firewall blocks, with no sign why.
+- **How to undo:** `ensemblr-core`'s `port.rs` and `product.rs`, `ensemblr-daemon`'s `main.rs`, `config.rs` and `workspaces/create.rs`, and `nix/ensemblr-home-manager.nix`, `nix/ensemblr-nixos.nix` and their checks (about thirty minutes).
+- **ADR:** 0196.
+
 ### 2026-11-15 · Phase 19 in use across three Machines: remote routing, the Fleet's refresh, ssh on a Mac and the NixOS port
 
 - **Phase:** 19, TSC-408.
