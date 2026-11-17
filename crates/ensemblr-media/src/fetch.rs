@@ -16,7 +16,7 @@ use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 use url::Url;
 
 use crate::Problem;
-use crate::address::{is_local, is_local_ip, resolves_public};
+use crate::address::{is_local, is_local_ip};
 use crate::cache;
 
 /// The most bytes a picture may hold: 10 MB.
@@ -143,21 +143,21 @@ impl Fetcher {
     }
 
     fn agent(self, https_only: bool) -> ureq::Agent {
-        let mut config = ureq::Agent::config_builder()
+        let config = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .https_only(https_only)
             // Redirects are followed by `read`, one hop at a time, so every
             // address the fetch reaches is checked before it is asked.
             .max_redirects(0)
+            // A proxy would resolve names itself, past the resolver below.
+            .proxy(None)
             .user_agent(self.user_agent);
         if self.local {
-            config = config.proxy(None);
             return ureq::Agent::new_with_config(config.build());
         }
         // Every connection goes through a resolver that drops this
-        // computer's and its network's addresses. Through a proxy the
-        // proxy resolves, so each hop's host is also resolved and checked
-        // first.
+        // computer's and its network's addresses, so the address checked is
+        // the one connected to.
         ureq::Agent::with_parts(
             config.build(),
             DefaultConnector::new(),
@@ -175,7 +175,7 @@ impl Fetcher {
         let mut at = url.clone();
         let mut hops = 0;
         loop {
-            if !self.local && (is_local(&at) || !resolves_public(&at)) {
+            if !self.local && is_local(&at) {
                 return Err(Problem::LocalAddress);
             }
             let left = deadline.saturating_duration_since(Instant::now());
@@ -255,8 +255,7 @@ impl Fetcher {
 }
 
 /// The system resolver, keeping only public addresses. A name that
-/// resolves to nothing else isn't found. The proxy the environment names is
-/// the user's own and resolves as it is: what it reaches is up to it.
+/// resolves to nothing else isn't found.
 #[derive(Debug, Default)]
 struct PublicOnly(DefaultResolver);
 
@@ -268,12 +267,6 @@ impl Resolver for PublicOnly {
         timeout: NextTimeout,
     ) -> Result<ResolvedSocketAddrs, ureq::Error> {
         let found = self.0.resolve(uri, config, timeout)?;
-        if config
-            .proxy()
-            .is_some_and(|proxy| uri.host() == Some(proxy.host()))
-        {
-            return Ok(found);
-        }
         let mut kept = self.empty();
         for address in found.iter().filter(|address| !is_local_ip(address.ip())) {
             kept.push(*address);
@@ -329,6 +322,18 @@ mod tests {
         let found = resolve("https://93.184.215.14/a.png").expect("a public address");
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].port(), 443);
+    }
+
+    #[test]
+    fn a_fetch_ignores_the_proxy_the_environment_names() {
+        for local in [false, true] {
+            let fetcher = if local {
+                Fetcher::new("test").reaching_local()
+            } else {
+                Fetcher::new("test")
+            };
+            assert!(fetcher.agent(true).config().proxy().is_none());
+        }
     }
 
     #[test]

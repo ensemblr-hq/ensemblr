@@ -1,7 +1,7 @@
 //! Which addresses are this computer's or its local network's, which an
 //! answer must never make a daemon reach.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs as _};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use url::{Host, Url};
 
@@ -16,7 +16,7 @@ pub fn is_local_ip(address: IpAddr) -> bool {
 
 /// Whether `url` names this computer or its local network by name or
 /// address, as written. What a name resolves to is checked when a fetch
-/// connects (`fetch`'s resolver) and before each hop ([`resolves_public`]).
+/// connects (`fetch`'s resolver).
 #[must_use]
 pub fn is_local(url: &Url) -> bool {
     match url.host() {
@@ -29,24 +29,6 @@ pub fn is_local(url: &Url) -> bool {
         Some(Host::Ipv6(address)) => is_local_v6(address),
         None => true,
     }
-}
-
-/// Whether every address `url`'s host resolves to is public; a host that
-/// doesn't resolve isn't. Checked before each hop, so a fetch through a
-/// proxy, which resolves for itself, reaches no local address either.
-#[must_use]
-pub fn resolves_public(url: &Url) -> bool {
-    let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
-        return false;
-    };
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    (host, port).to_socket_addrs().is_ok_and(|mut found| {
-        let mut any = false;
-        found.all(|address| {
-            any = true;
-            !is_local_ip(address.ip())
-        }) && any
-    })
 }
 
 fn is_local_v4(address: Ipv4Addr) -> bool {
@@ -93,18 +75,10 @@ fn is_local_v6(address: Ipv6Addr) -> bool {
 mod tests {
     use url::Url;
 
-    use super::{is_local, is_local_ip, resolves_public};
+    use super::{is_local, is_local_ip};
 
     fn url(text: &str) -> Url {
         Url::parse(text).expect("a URL")
-    }
-
-    #[test]
-    fn each_hop_is_checked_before_it_is_asked_even_through_a_proxy() {
-        assert!(!resolves_public(&url("https://localhost/a.png")));
-        assert!(!resolves_public(&url("http://192.168.1.1/a.png")));
-        assert!(!resolves_public(&url("http://[::1]/a.png")));
-        assert!(resolves_public(&url("https://93.184.215.14/a.png")));
     }
 
     #[test]
