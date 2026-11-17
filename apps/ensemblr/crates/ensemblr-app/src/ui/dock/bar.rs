@@ -87,9 +87,13 @@ pub(super) fn bar(
             .selector("dock-toggle")
             .tip(with_chord(toggle_label, CommandId::ToggleDock))
             .on_click(cx.listener(|this, _, window, cx| {
+                let Some(workspace) = this.app.read(cx).selected() else {
+                    return;
+                };
                 let width = window.viewport_size().width;
-                this.layout
-                    .update(cx, |layout, cx| layout.toggle(Region::Dock, width, cx));
+                this.layout.update(cx, |layout, cx| {
+                    layout.toggle(Region::Dock(workspace), width, cx);
+                });
             })),
         )
         .children(tabs.into_iter().enumerate().map(|(at, tab)| {
@@ -254,7 +258,7 @@ impl DockView {
         }
         select(&self.layout, workspace, shown, cx);
         self.layout.update(cx, |layout, cx| {
-            layout.update(|saved| saved.open.dock = true, cx);
+            layout.update(|saved| saved.set_dock_open(workspace, true), cx);
         });
     }
 }

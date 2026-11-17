@@ -23,7 +23,7 @@ pub(super) fn show(workspace: WorkspaceId, open: bool, tab: DockTabName, cx: &mu
         layout.update(cx, |layout, cx| {
             layout.update(
                 |saved| {
-                    saved.open.dock = open;
+                    saved.set_dock_open(workspace, open);
                     saved.dock_tabs.insert(workspace, tab);
                 },
                 cx,

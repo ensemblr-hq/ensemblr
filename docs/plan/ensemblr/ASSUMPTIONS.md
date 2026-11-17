@@ -2534,6 +2534,7 @@ Newest first.
 - **Why:** guide 07 remembers the open tab per Workspace, and phase 7 already keeps the dock's state with the other regions.
 - **How to undo:** move `open.dock` into the per-Workspace dock state.
 - **ADR:** none.
+- **Reversed 2026-11-17:** the user asked for each Workspace to keep its dock open or closed; see "Each Workspace keeps its own dock open or closed" at the end.
 
 ### 2026-10-24 · Phase 9 (TSC-321)
 - **Decision:** A terminal grid has at most 1000 columns and 500 rows, and a frame carries at most 2 MiB of rows; the rest follow in the next frames.
@@ -3166,3 +3167,12 @@ Decided without the user while the protocol went to 29. ADR 0194 holds the plan'
 - A Changes or All files row's Open in ▸ offers what the title band's Open in offers for that Workspace (`OpenIn::targets_for`). On another Environment that is the editors with an SSH mode, with the SSH note, and nothing when none has one. They open the Workspace's folder there, not the file, because the VS Code family's `--folder-uri` takes folders only. The submenu used to list this computer's apps, and its index then picked from the shorter remote list, which could start a different editor than the one clicked.
 - Moving an untouched Workspace to an Environment without the Project shows one line in the composer, a spinner and "Cloning the Project to <Machine>…" with Cancel, in place of git's last lines. The app no longer keeps those lines (`Switching.log` is gone). A failure says why above the toolbar, as before.
 - The confirmations agents wait on (a peer, a frontier model, a control write under Approval required) now reach an app that watches the Workspace from another computer. `state::control::Confirmations` followed only this computer's daemon, so a remote Workspace showed Needs you with no card to answer. It now also follows every other Ready Environment's control feed, joins their confirmations and answers each through the daemon that holds it. An Environment that stops being Ready takes its feed and its cards with it, and its next connection starts a new feed. Focus requests on those feeds bring their Workspace forward as this computer's do.
+
+## Each Workspace keeps its own dock open or closed (2026-11-17)
+
+- The user asked for it: a dock opened in one Workspace opened in every other. `SavedLayout::docks_open` holds the Workspaces whose dock is open, beside `dock_tabs`, and `Open` keeps only the sidebar and the right panel. This reverses the Phase 9 decision of 2026-10-24 that kept one dock state for the window.
+- The dock's height stays one value for the window.
+- Whatever opens the dock opens the dock of the Workspace it acts on. Toggle Dock and the bar's chevron act on the selected Workspace; a terminal started with Show, an agent's focus request and a terminal chip open their own Workspace's dock; dragging the edge opens or collapses the selected Workspace's dock. Losing the last Shell closes only that Workspace's dock.
+- A layout file from before still reads, but its `open.dock` is dropped: nothing says which Workspace it meant, so every dock starts closed once after the update.
+- An older build reading a layout file this one wrote finds no `open.dock` and falls back to the default layout. Releases only move forward; a Dev channel build from an older branch resets the Dev layout once.
+- Like `dock_tabs`, the set isn't pruned when a Workspace is archived, so an archived Workspace's id stays in the file.

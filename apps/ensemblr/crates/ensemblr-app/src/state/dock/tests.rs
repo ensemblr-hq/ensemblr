@@ -35,7 +35,7 @@ fn shown(state: &Entity<DockState>, cx: &mut TestAppContext) -> Option<Entity<Te
 
 fn toggle(layout: &Entity<Layout>, cx: &mut TestAppContext) {
     layout.update(cx, |layout, cx| {
-        layout.toggle(Region::Dock, gpui::px(1440.), cx);
+        layout.toggle(Region::Dock(workspace_id(1)), gpui::px(1440.), cx);
     });
     cx.run_until_parked();
 }
@@ -87,6 +87,11 @@ fn another_workspace_selected_shows_none_of_this_ones_terminals(cx: &mut TestApp
     app.update(cx, |app, cx| app.select(workspace_id(2), cx));
     cx.run_until_parked();
     assert!(shown(&state, cx).is_none());
+    // Its dock stayed closed; the first one's stayed open.
+    let open = |workspace, cx: &mut TestAppContext| {
+        layout.read_with(cx, |layout, _| layout.saved().dock_open(workspace))
+    };
+    assert!(!open(workspace_id(2), cx) && open(workspace_id(1), cx));
 }
 
 #[gpui::test]

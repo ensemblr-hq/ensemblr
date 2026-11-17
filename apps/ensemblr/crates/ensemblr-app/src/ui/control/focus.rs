@@ -62,7 +62,7 @@ pub(super) fn bring(
         FocusTarget::DockTab { terminal } => layout.update(cx, |layout, cx| {
             layout.update(
                 |saved| {
-                    saved.open.dock = true;
+                    saved.set_dock_open(workspace, true);
                     saved.dock_tabs.insert(
                         workspace,
                         DockTab::Terminal {

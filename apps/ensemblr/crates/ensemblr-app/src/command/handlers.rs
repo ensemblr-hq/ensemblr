@@ -158,11 +158,17 @@ fn regions(root: Div, ctx: &Ctx, layout: &Entity<Layout>, app: &Entity<AppState>
             layout.update(cx, |layout, cx| layout.toggle(region, width, cx));
         }
     };
-    let (sidebar, right, dock) = (
-        toggle(Region::Sidebar),
-        toggle(Region::RightPanel),
-        toggle(Region::Dock),
-    );
+    let (sidebar, right) = (toggle(Region::Sidebar), toggle(Region::RightPanel));
+    // The dock is the selected Workspace's own, so it's read at the press.
+    let (l, a) = (layout.clone(), app.clone());
+    let dock = move |window: &mut Window, cx: &mut App| {
+        if let Some(workspace) = a.read(cx).selected() {
+            let width = window.viewport_size().width;
+            l.update(cx, |layout, cx| {
+                layout.toggle(Region::Dock(workspace), width, cx);
+            });
+        }
+    };
     let root = on(
         root,
         CommandId::ToggleSidebar,
