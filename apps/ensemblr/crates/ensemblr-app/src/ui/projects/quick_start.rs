@@ -24,8 +24,10 @@ use gpui::{
 use gpui_component::input::{Enter, Input, InputEvent, InputState};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::notification::Notification;
+use gpui_component::spinner::Spinner;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
+    v_flex,
 };
 
 use super::owners::{OwnerChoice, choice};
@@ -250,7 +252,9 @@ impl QuickStartDialog {
     /// Workspace and closes.
     pub(super) fn create(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let name = self.name.read(cx).value().trim().to_owned();
-        if name.is_empty() || self.creating {
+        // Not before the owners are in: the Project would stay local
+        // without the user having seen where it could go.
+        if name.is_empty() || self.creating || self.loading() {
             return;
         }
         let env = self.env;
@@ -304,26 +308,13 @@ impl QuickStartDialog {
     /// chevron, with the menu under it while open.
     fn owner_select(&self, selected: String, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let avatar = owner_avatar(&self.app, &selected, px(OWNER_AVATAR), cx);
-        let theme = cx.theme();
-        let (border, ring, radius, muted) = (
-            theme.input,
-            theme.ring,
-            theme.radius,
-            theme.muted_foreground,
-        );
-        let trigger = h_flex()
+        let (ring, muted) = (cx.theme().ring, cx.theme().muted_foreground);
+        let trigger = select_frame(cx)
             .id("owner")
             .track_focus(&self.owner_focus)
             .tab_index(0)
             .tab_stop(!self.creating)
             .focus(|style| style.border_color(ring))
-            .w_full()
-            .h(px(CONTROL))
-            .px_3()
-            .gap_2()
-            .border_1()
-            .border_color(border)
-            .rounded(radius)
             .cursor_pointer()
             .when(self.creating, |trigger| trigger.opacity(0.5))
             .child(avatar)
@@ -369,6 +360,29 @@ impl QuickStartDialog {
     }
 }
 
+/// The owner select's frame: an input's height, border and corners.
+fn select_frame(cx: &App) -> gpui::Div {
+    let theme = cx.theme();
+    h_flex()
+        .w_full()
+        .h(px(CONTROL))
+        .px_3()
+        .gap_2()
+        .border_1()
+        .border_color(theme.input)
+        .rounded(theme.radius)
+}
+
+/// The owner select while `gh` is asked: the select's frame with a spinner
+/// in it, so the dialog keeps its height when the owners come.
+fn owners_loading(cx: &App) -> impl IntoElement {
+    let muted = cx.theme().muted_foreground;
+    select_frame(cx)
+        .text_color(muted)
+        .child(Spinner::new().small().color(muted))
+        .child(div().text_body().child(words::OWNERS_LOADING))
+}
+
 impl QuickStartDialog {
     /// The choice of Environment to make the Project on, when there is one.
     fn environment_field(&self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
@@ -377,9 +391,9 @@ impl QuickStartDialog {
             &self.app,
             "quick-start-env",
             self.env,
-            &crate::ui::folder_browser::on_pick(move |env, _, cx| {
+            move |env, cx| {
                 let _gone = this.update(cx, |this, cx| this.switch_env(env, cx));
-            }),
+            },
             cx,
         )
     }
@@ -397,6 +411,11 @@ impl QuickStartDialog {
         cx.notify();
     }
 
+    /// Whether `gh` is still being asked for the owners: Create waits.
+    fn loading(&self) -> bool {
+        matches!(self.owners, Loaded::Loading)
+    }
+
     /// Whether the daemon is there to make the Project: Create waits for it.
     fn online(&self, cx: &App) -> bool {
         self.scene_online || crate::state::folders::link(&self.app, self.env, cx).is_some()
@@ -406,6 +425,8 @@ impl QuickStartDialog {
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn as_online(&mut self, cx: &mut Context<'_, Self>) {
         self.scene_online = true;
+        // Its `gh` hasn't answered yet: a scene feeds the owners itself.
+        self.owners = Loaded::Loading;
         cx.notify();
     }
 }
@@ -426,10 +447,11 @@ impl Render for QuickStartDialog {
         });
         let owner = match self.choice() {
             _ if !online => None,
+            _ if self.loading() => Some(field(words::OWNER, owners_loading(cx)).into_any_element()),
             OwnerChoice::Picker { selected, .. } => {
                 Some(field(words::OWNER, self.owner_select(selected, cx)).into_any_element())
             }
-            OwnerChoice::Hidden { owner: None } if !matches!(self.owners, Loaded::Loading) => Some(
+            OwnerChoice::Hidden { owner: None } => Some(
                 div()
                     .text_body()
                     .text_color(muted)
@@ -489,7 +511,7 @@ impl QuickStartDialog {
     pub(super) fn foot(view: &Entity<Self>, cx: &App) -> AnyElement {
         let this = view.read(cx);
         let named = !this.name.read(cx).value().trim().is_empty();
-        let online = this.online(cx);
+        let ready = this.online(cx) && !this.loading();
         let view = view.clone();
         footer(
             confirm(
@@ -497,7 +519,7 @@ impl QuickStartDialog {
                 words::CREATE,
                 this.creating.then_some(words::CREATING),
             )
-            .disabled((!named || !online) && !this.creating)
+            .disabled((!named || !ready) && !this.creating)
             .on_click(move |_, window, cx| {
                 view.update(cx, |this, cx| this.create(window, cx));
             }),

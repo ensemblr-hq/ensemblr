@@ -2,7 +2,6 @@
 //! composer's Environment picker and the clone it shows in place (phase 19,
 //! part B §10.5).
 
-use ensemblr_client::settings::CloneLine;
 use ensemblr_client::{Older, WorkspacesEvent};
 use ensemblr_core::{BoardColumn, EnvironmentId};
 use ensemblr_ui::snapshots::SIZES;
@@ -177,24 +176,10 @@ fn picker(
 
 /// The Project being cloned to the second Environment.
 fn cloning() -> Switching {
-    let line = |text: &str, open: bool| CloneLine {
-        text: text.to_owned(),
-        open,
-        problem: false,
-    };
     Switching {
         to: Some(env(2)),
         to_name: "Studio server".to_owned(),
         cloning: true,
-        log: vec![
-            line("Cloning into '/home/you/ensemblr/repos/ensemblr'...", false),
-            line("remote: Enumerating objects: 48213, done.", false),
-            line("remote: Counting objects: 100% (48213/48213), done.", false),
-            line(
-                "Receiving objects:  62% (29892/48213), 41.20 MiB | 9.8 MiB/s",
-                true,
-            ),
-        ],
         error: None,
     }
 }

@@ -2,10 +2,9 @@
 //! 0189): the composer's Environment picker. The Workspace is made again on
 //! the Environment picked, from the same request it was made from, and the
 //! empty one is removed; if the Project isn't there yet it is cloned first,
-//! its log shown in the composer.
+//! the composer saying so with a spinner.
 
 use ensemblr_client::across::{self, AcrossError};
-use ensemblr_client::settings::CloneLine;
 use ensemblr_client::{
     ClientError, NewWorkspace, SourceRequest, WorkspaceSummary, WorkspacesEvent,
 };
@@ -17,14 +16,6 @@ use crate::model::environment::At;
 use crate::model::environment_picker::{self, PickerFacts, Switching, environment_name, untouched};
 use crate::model::project;
 use crate::strings::{failures, picker as words};
-
-/// What the work running on the I/O runtime tells the app.
-enum Step {
-    /// A line of the clone's progress.
-    Line(CloneLine),
-    /// The end: the new Workspace, or why not.
-    Done(Box<Result<WorkspaceSummary, AcrossError>>),
-}
 
 /// What the I/O runtime does to move a Workspace.
 struct Remake {
@@ -40,27 +31,20 @@ struct Remake {
 
 impl Remake {
     /// Clones the Project if it isn't there, then makes the Workspace on the
-    /// target and removes the first, telling `sender` how it went.
-    async fn run(mut self, sender: tokio::sync::mpsc::UnboundedSender<Step>) {
+    /// target and removes the first: the new Workspace, or why not. The
+    /// clone's lines go nowhere; the composer shows a spinner.
+    async fn run(mut self) -> Result<WorkspaceSummary, AcrossError> {
         let project = match (self.present, self.origin.take()) {
-            (Some(id), _) => Ok(id),
+            (Some(id), _) => id,
             (None, Some((origin, url))) => {
-                across::ensure_project(&self.to, &origin, &url, |line| {
-                    let _gone = sender.send(Step::Line(line));
-                })
-                .await
-                .map(|info| info.id)
+                across::ensure_project(&self.to, &origin, &url, |_| {})
+                    .await?
+                    .id
             }
-            (None, None) => Err(AcrossError::NoRemote),
+            (None, None) => return Err(AcrossError::NoRemote),
         };
-        let made = match project {
-            Ok(project) => {
-                self.new.project = project;
-                across::recreate_on(&self.from, self.workspace, &self.to, self.new).await
-            }
-            Err(error) => Err(error),
-        };
-        let _gone = sender.send(Step::Done(Box::new(made)));
+        self.new.project = project;
+        across::recreate_on(&self.from, self.workspace, &self.to, self.new).await
     }
 }
 
@@ -196,28 +180,12 @@ impl AppState {
             origin,
             new,
         };
-        let mut feed = io.forward(move |sender| remake.run(sender));
+        let made = io.run(remake.run());
         let task = cx.spawn(async move |this, cx| {
-            while let Some(step) = feed.recv().await {
-                let finished = this
-                    .update(cx, |app, cx| match step {
-                        Step::Line(line) => {
-                            if let Some(switching) = app.switching.get_mut(&workspace) {
-                                switching.push(line);
-                                cx.notify();
-                            }
-                            false
-                        }
-                        Step::Done(made) => {
-                            app.switched(workspace, to, *made, window, cx);
-                            true
-                        }
-                    })
-                    .unwrap_or(true);
-                if finished {
-                    return;
-                }
-            }
+            let made = made
+                .await
+                .unwrap_or(Err(AcrossError::Client(ClientError::Disconnected)));
+            let _gone = this.update(cx, |app, cx| app.switched(workspace, to, made, window, cx));
         });
         self.switch_tasks.insert(workspace, task);
     }

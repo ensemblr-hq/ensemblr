@@ -188,7 +188,7 @@ fn clone_it(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<Github
     view.borrow_mut().take().expect("the dialog opened")
 }
 
-/// Opens Quick start named and creates the Project.
+/// Opens Quick start named, with its owners in, and creates the Project.
 fn create_it(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<QuickStartDialog> {
     let view: Rc<RefCell<Option<Entity<QuickStartDialog>>>> = Rc::default();
     let kept = Rc::clone(&view);
@@ -196,6 +196,7 @@ fn create_it(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Entity<Quick
         let dialog = show_quick_start(app, window, cx);
         dialog.update(cx, |dialog, cx| {
             dialog.fill("hello-world", PathBuf::from("/tmp"), false, window, cx);
+            dialog.receive(super::testing_owners(), cx);
             dialog.create(window, cx);
         });
         *kept.borrow_mut() = Some(dialog);
@@ -277,6 +278,39 @@ fn a_project_created_after_the_user_closed_its_dialog_still_opens_the_workspace(
         dialog_open(cx),
         "the finished create left the dialog opened since alone"
     );
+}
+
+#[gpui::test]
+fn create_waits_until_the_owners_are_in(cx: &mut TestAppContext) {
+    let (started, seen) = channel();
+    let (release, wait) = channel();
+    let fake = daemon(started, wait);
+    let (app, cx, _runtime) = connected(&fake, cx);
+
+    let dialog = cx.update(|window, cx| {
+        let dialog = show_quick_start(&app, window, cx);
+        dialog.update(cx, |dialog, cx| {
+            dialog.fill("hello-world", PathBuf::from("/tmp"), false, window, cx);
+            dialog.create(window, cx);
+        });
+        dialog
+    });
+    assert!(
+        seen.recv_timeout(Duration::from_millis(200)).is_err(),
+        "nothing is made before the owners are in"
+    );
+    cx.update(|window, cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.receive(super::testing_owners(), cx);
+            dialog.create(window, cx);
+        });
+    });
+
+    held(&seen);
+    release.send(()).expect("the daemon waits");
+    // The fake logs a request once it has answered it.
+    wait_until_window(cx, |_| !fake.requests("create_project").is_empty());
+    assert_eq!(fake.requests("create_project")[0]["owner"], "ensemblr-hq");
 }
 
 /// How a user closes a dialog without clicking its buttons.

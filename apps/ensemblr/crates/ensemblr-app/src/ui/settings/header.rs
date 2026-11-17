@@ -5,17 +5,14 @@
 use std::rc::Rc;
 
 use ensemblr_core::EnvironmentId;
-use ensemblr_ui::menu::Menu;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::settings_parts::choices::{MENU_WIDTH, choice, choice_extra};
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::{
     Action as _, Anchor, AnyElement, App, Entity, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Styled as _, div, px,
+    ParentElement as _, Styled as _, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::DropdownMenu as _;
-use gpui_component::{Icon, IconName, h_flex};
+use gpui_component::{IconName, h_flex};
 
 use crate::command::environments::CopySettings;
 use crate::state::app::AppState;
@@ -73,39 +70,16 @@ pub(super) fn switcher(
     let shown = editing(&choices, env)?.clone();
     let picker = {
         let pick = Rc::clone(pick);
-        let choices = choices.clone();
-        let current = shown.id;
-        // The composer's Environment picker's look: the same object, picked
-        // the same way.
-        Button::new("settings-environment")
-            .debug_selector(|| "settings-environment".to_owned())
-            .ghost()
-            .icon(Icon::default().path("icons/server.svg"))
-            .label(shown.name.clone())
-            .dropdown_caret(true)
-            .tip(words::SWITCH_TIP)
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
-                choices
-                    .iter()
-                    .fold(Menu::new(), |rows, entry| {
-                        let (pick, id, own) = (Rc::clone(&pick), entry.id, entry.own);
-                        let detail = if entry.ready {
-                            ""
-                        } else {
-                            words::SWITCH_OFFLINE
-                        };
-                        let item = choice(
-                            MENU_WIDTH,
-                            entry.name.clone(),
-                            detail,
-                            entry.id == current,
-                            !entry.ready,
-                        )
-                        .on_click(move |_, _, cx| pick(if own { None } else { Some(id) }, cx));
-                        rows.tall_item(item, choice_extra(MENU_WIDTH, 0., detail))
-                    })
-                    .build(menu.min_w(px(MENU_WIDTH)), window, cx)
-            })
+        crate::ui::environments::picker::picker(
+            "settings-environment",
+            words::SWITCH_TIP,
+            choices.clone(),
+            &shown,
+            Anchor::TopRight,
+            move |entry: &Choice, cx: &mut App| {
+                pick(if entry.own { None } else { Some(entry.id) }, cx);
+            },
+        )
     };
     let copy = Button::new("settings-copy")
         .debug_selector(|| "settings-copy".to_owned())

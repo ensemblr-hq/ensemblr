@@ -96,11 +96,6 @@ impl OpenIn {
         std::mem::take(&mut self.open_at_press)
     }
 
-    /// The targets, editors first.
-    pub(crate) fn targets(&self) -> &[OpenTarget] {
-        &self.targets
-    }
-
     /// The targets Open in offers for `workspace`, and how it opens it: the
     /// whole list for a Workspace here; for one on another Environment only
     /// the editors that can use its SSH details, or none (`Mode::Hidden`)
@@ -252,7 +247,7 @@ fn launch_env() -> LaunchEnv {
 }
 
 #[cfg(test)]
-mod remote_tests {
+pub(crate) mod remote_tests {
     use ensemblr_client::settings::OpenTarget;
     use ensemblr_client::{SshTarget, WorkspacesEvent};
     use ensemblr_core::EnvironmentId;
@@ -265,7 +260,7 @@ mod remote_tests {
     use crate::model::workspaces::testing::{project, workspace, workspace_id};
     use crate::state::environments::EnvironmentConn;
 
-    fn target(id: &str, ssh: bool) -> OpenTarget {
+    pub(crate) fn target(id: &str, ssh: bool) -> OpenTarget {
         OpenTarget {
             id: id.to_owned(),
             name: id.to_owned(),
@@ -275,7 +270,10 @@ mod remote_tests {
         }
     }
 
-    fn app_with_remote_workspace(cx: &mut TestAppContext, port: Option<u16>) -> Entity<AppState> {
+    pub(crate) fn app_with_remote_workspace(
+        cx: &mut TestAppContext,
+        port: Option<u16>,
+    ) -> Entity<AppState> {
         cx.new(|_| {
             let ssh = SshTarget {
                 host: "studio".to_owned(),

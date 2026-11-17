@@ -3,7 +3,6 @@
 //! Workspace is still untouched, what each Environment is in the picker and
 //! the sidebar, and what a switch in progress shows.
 
-use ensemblr_client::settings::CloneLine;
 use ensemblr_client::{ClientError, DialError, Older, WorkState, WorkspaceSummary};
 use ensemblr_core::{EnvironmentId, Lifecycle};
 
@@ -237,27 +236,11 @@ pub(crate) struct Switching {
     pub(crate) to_name: String,
     /// The Project is being cloned there.
     pub(crate) cloning: bool,
-    /// What the clone said, the last lines of it.
-    pub(crate) log: Vec<CloneLine>,
     /// Why it stopped, when it did; the first Workspace is as it was.
     pub(crate) error: Option<String>,
 }
 
-/// The most clone lines the composer keeps and shows.
-pub(crate) const LOG_MAX: usize = 6;
-
 impl Switching {
-    /// `line` added to the log, in place of an open one before it.
-    pub(crate) fn push(&mut self, line: CloneLine) {
-        if self.log.last().is_some_and(|last| last.open) {
-            self.log.pop();
-        }
-        self.log.push(line);
-        if self.log.len() > LOG_MAX {
-            self.log.drain(..self.log.len() - LOG_MAX);
-        }
-    }
-
     /// Whether the composer shows the clone in place of its field.
     pub(crate) const fn running(&self) -> bool {
         self.cloning && self.error.is_none()
