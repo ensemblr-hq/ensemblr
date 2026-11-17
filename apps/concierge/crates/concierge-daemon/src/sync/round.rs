@@ -28,9 +28,10 @@ const PUSH_EVENTS: usize = 1000;
 const PUSH_BYTES: usize = 8 * 1024 * 1024;
 
 /// What the clock being ahead of the server's says.
-const CLOCK_AHEAD: &str = "This Machine's clock is more than a minute ahead of the Sync \
-    server's, so the server refuses the events it wrote. Fix the clock and they go up; events \
-    from the other Machines still arrive.";
+const CLOCK_AHEAD: &str = "This Machine's clock has been more than a minute ahead of the Sync \
+    server's, so the server refuses the changes written then. They keep that time, so setting \
+    the clock right doesn't send them. They, and what was written since, go up once the real \
+    time has passed it. Changes from the other Machines still arrive.";
 
 /// What the server holding other events under this Machine's numbers says.
 const EVENT_CONFLICT: &str = "The Sync server holds other events under the numbers of this \
@@ -539,12 +540,18 @@ mod tests {
     }
 
     #[test]
-    fn a_clock_ahead_says_to_fix_the_clock() {
+    fn a_clock_ahead_says_changes_keep_their_time_until_the_real_time_passes_it() {
         let Failed::Problem(problem) = failed(&refused(ErrorKind::ClockAhead), &server()) else {
             panic!("a refusal isn't a sign-out");
         };
 
-        assert!(problem.contains("Fix the clock"), "{problem}");
+        // Fixing the clock doesn't change the time the refused changes carry.
+        assert!(!problem.contains("Fix the clock"), "{problem}");
+        assert!(problem.contains("keep that time"), "{problem}");
+        assert!(
+            problem.contains("once the real time has passed it"),
+            "{problem}"
+        );
     }
 
     #[test]

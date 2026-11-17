@@ -1320,9 +1320,12 @@ async fn the_sync_status_counts_unsent_events_and_says_when_the_clock_is_ahead()
     .await;
     let problem = stuck.problem.unwrap();
     assert!(problem.contains("clock"), "{problem}");
-    assert!(problem.contains("Fix the clock"), "{problem}");
+    assert!(
+        problem.contains("once the real time has passed it"),
+        "{problem}"
+    );
 
-    // The clock is right again: the events go up.
+    // The server's time has passed what the events carry: they go up.
     clock.set_offset(0);
     let level = until("the events going up", || async {
         let account = signed_in(&pair.ac).await;
