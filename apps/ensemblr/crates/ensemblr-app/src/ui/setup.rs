@@ -16,7 +16,7 @@ use ensemblr_core::config::patch::ConfigChange;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::setup::{Check, CheckId, CheckState, Fix, FixRun, SettingsPane};
 use ensemblr_core::timeline::TurnFailure;
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, command_chip};
 use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -73,27 +73,21 @@ fn line(check: &Check) -> String {
     }
 }
 
-/// A fix's command in the code face on the sunken step, and the step after
-/// it.
-fn command_block(command: &str, cx: &App) -> AnyElement {
+/// A fix's command in a command box, and the step after it.
+fn command_block(command: &str, key: &str, cx: &App) -> AnyElement {
     v_flex()
         .gap_1()
-        .child(
-            div()
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .bg(cx.theme().muted)
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_small()
-                .child(command.to_owned()),
-        )
         .child(
             div()
                 .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(words::RUN_THEN_CHECK),
         )
+        .child(command_chip(
+            SharedString::from(format!("{key}-fix-command")),
+            command.to_owned(),
+            cx,
+        ))
         .into_any_element()
 }
 
@@ -218,7 +212,7 @@ fn what_next(check: &Check, heading: Option<&str>, own: bool, cx: &App) -> gpui:
             column.children(check.fixes.iter().find_map(|fix| match fix {
                 Fix::Copy { command }
                 | Fix::Install { copy: command, .. }
-                | Fix::SignIn { copy: command, .. } => Some(command_block(command, cx)),
+                | Fix::SignIn { copy: command, .. } => Some(command_block(command, &key, cx)),
                 _ => None,
             }))
         })
@@ -227,7 +221,7 @@ fn what_next(check: &Check, heading: Option<&str>, own: bool, cx: &App) -> gpui:
                 .fixes
                 .iter()
                 .enumerate()
-                .filter(|(_, fix)| !(replaced && is_run(fix)))
+                .filter(|(_, fix)| !is_copy(fix))
                 .map(|(n, fix)| fix_button(&key, n, fix, id))
                 .collect();
             column.when(!buttons.is_empty(), |column| {
@@ -236,9 +230,13 @@ fn what_next(check: &Check, heading: Option<&str>, own: bool, cx: &App) -> gpui:
         })
 }
 
-/// An Install or a Sign-in: the Fixes a run's buttons stand in for.
-const fn is_run(fix: &Fix) -> bool {
-    matches!(fix, Fix::Install { .. } | Fix::SignIn { .. })
+/// A Fix that is a command to run by hand: the command box shows it, with
+/// its own Copy, so it has no button.
+const fn is_copy(fix: &Fix) -> bool {
+    matches!(
+        fix,
+        Fix::Copy { .. } | Fix::Install { .. } | Fix::SignIn { .. }
+    )
 }
 
 /// A check's Check again, once it has run.
@@ -305,9 +303,6 @@ fn fix_button(key: &str, n: usize, fix: &Fix, check: CheckId) -> Button {
         button.ghost()
     };
     let button = match &fix {
-        Fix::Copy { command }
-        | Fix::Install { copy: command, .. }
-        | Fix::SignIn { copy: command, .. } => button.tip(Tip::code(command.clone())),
         Fix::OpenUrl { url } => button.tip(Tip::code(url.clone())),
         _ => button,
     };

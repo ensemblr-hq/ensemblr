@@ -1,8 +1,9 @@
 //! The buttons and the progress of an Install or a Sign-in under a check
-//! (phase 20 §D): the way to start one with the line that names what runs
+//! (phase 20 §D): the way to start one with the line that says what it does
 //! and where it comes from, a run in progress with Stop and its output, the
 //! code `gh` waits on, and a failure with its last lines, the command to
-//! run by hand and a way to try again or clear it.
+//! run by hand and a way to try again or clear it. Commands, codes and
+//! output are `ensemblr_ui::commands`' boxes, never prose.
 //!
 //! What to show is [`crate::model::fix_row::plan`]'s choice; this draws it.
 //! The buttons dispatch [`StartFix`] and [`StopFix`], which the Main window
@@ -10,13 +11,12 @@
 
 use ensemblr_core::activity::Mark;
 use ensemblr_core::setup::{FixKind, FixRun, Program, RunState};
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, code_chip, command_chip, output_box};
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    AnyElement, App, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
@@ -26,9 +26,6 @@ use crate::model::fix_row::{Choice, Plan};
 use crate::state::prefs::Prefs;
 use crate::strings::fixes as words;
 use crate::ui::status_mark::status_mark;
-
-/// The tallest the output grows before it scrolls.
-const OUTPUT_HEIGHT: f32 = 180.;
 
 /// `plan` drawn under the row `key` names; nothing for the Fixes the user
 /// takes, which the row draws itself.
@@ -49,47 +46,39 @@ pub(crate) const fn replaces_buttons(plan: &Plan) -> bool {
     !matches!(plan, Plan::Taken)
 }
 
-/// The buttons that start one, and what the main way runs.
+/// Every way to start one in one row of buttons, and the one line under
+/// the row that says what the main way does and where it comes from. A
+/// second way's button says only how it differs; its tooltip says the rest.
 fn offer(program: Program, kind: FixKind, choices: &[Choice], key: &str, cx: &App) -> AnyElement {
     let buttons = choices.iter().enumerate().map(|(n, choice)| {
         let way = choice.way;
         let button = Button::new(SharedString::from(format!("{key}-start-{n}")))
+            .outline()
             .dense()
             .label(choice.label.clone())
             .on_click(move |_, window, cx| {
                 window.dispatch_action(Box::new(StartFix { program, kind, way }), cx);
             });
         if n == 0 {
-            button.outline()
+            button.into_any_element()
         } else {
-            // A second choice says what it runs on hover.
-            button
-                .ghost()
-                .tip(Tip::code(format!("{} ({})", choice.runs, choice.from)))
+            button.tip(Tip::new(choice.says.clone())).into_any_element()
         }
     });
     v_flex()
         .gap_1()
-        .child(h_flex().flex_wrap().gap_2().pt_0p5().children(buttons))
-        .children(choices.first().map(|main| source(main, cx)))
+        .pt_0p5()
+        .child(h_flex().flex_wrap().gap_2().children(buttons))
+        .children(choices.first().map(|main| says(&main.says, cx)))
         .into_any_element()
 }
 
-/// The line under the button: what runs, and where it comes from.
-fn source(choice: &Choice, cx: &App) -> AnyElement {
-    h_flex()
-        .flex_wrap()
-        .gap_x_1()
+/// The line under a button: what it does, in words.
+fn says(text: &str, cx: &App) -> AnyElement {
+    div()
         .text_small()
         .text_color(cx.theme().muted_foreground)
-        .child(words::RUNS)
-        .child(
-            div()
-                .min_w_0()
-                .font_family(cx.theme().mono_font_family.clone())
-                .child(choice.runs.clone()),
-        )
-        .child(format!("{} {}", words::FROM, choice.from))
+        .child(text.to_owned())
         .into_any_element()
 }
 
@@ -110,56 +99,52 @@ fn run_view(run: &FixRun, copy: Option<&str>, key: &str, cx: &App) -> AnyElement
         .into_any_element()
 }
 
-/// "Installing…" with Stop, and the output's toggle.
+/// "Installing…" over a row of Stop and the output's toggle.
 fn progress(run: &FixRun, key: &str, cx: &App) -> AnyElement {
-    h_flex()
-        .flex_wrap()
-        .items_center()
+    v_flex()
         .gap_2()
-        .child(status_mark(Mark::Working, cx))
         .child(
-            div()
-                .text_small()
-                .text_color(cx.theme().muted_foreground)
-                .child(words::working(run.program, run.kind, &run.state)),
+            h_flex()
+                .gap_2()
+                .child(status_mark(Mark::Working, cx))
+                .child(
+                    div()
+                        .text_small()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(words::working(run.program, run.kind, &run.state)),
+                ),
         )
-        .child(stop(run.program, key))
-        .child(details_toggle(run, key, cx))
+        .child(
+            h_flex()
+                .flex_wrap()
+                .gap_2()
+                .child(stop(run.program, key))
+                .child(details_toggle(run, key, cx)),
+        )
         .into_any_element()
 }
 
-/// `gh`'s code, to type on its page: Copy, Open and Stop.
+/// `gh`'s code in a code box, to type on its page, over Open page, Stop and
+/// the output's toggle.
 fn waiting_on_code(run: &FixRun, code: &str, url: &str, key: &str, cx: &App) -> AnyElement {
-    let (copied, opened) = (code.to_owned(), url.to_owned());
+    let opened = url.to_owned();
     v_flex()
-        .gap_1()
+        .gap_2()
         .child(
             div()
                 .text_small()
                 .text_color(cx.theme().muted_foreground)
                 .child(words::CODE_HEAD),
         )
-        .child(
-            div()
-                .id(SharedString::from(format!("{key}-code")))
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_heading()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(code.to_owned()),
-        )
+        .child(code_chip(
+            SharedString::from(format!("{key}-code")),
+            code.to_owned(),
+            cx,
+        ))
         .child(
             h_flex()
                 .flex_wrap()
                 .gap_2()
-                .child(
-                    Button::new(SharedString::from(format!("{key}-copy-code")))
-                        .outline()
-                        .dense()
-                        .label(words::COPY_CODE)
-                        .on_click(move |_, window, cx| {
-                            crate::ui::setup::copy_text(&copied, window, cx);
-                        }),
-                )
                 .child(
                     Button::new(SharedString::from(format!("{key}-open-page")))
                         .outline()
@@ -206,7 +191,11 @@ fn failure(
                         .text_color(cx.theme().muted_foreground)
                         .child(words::RUN_YOURSELF),
                 )
-                .child(command_line(command, key, cx))
+                .child(command_chip(
+                    SharedString::from(format!("{key}-command")),
+                    command.to_owned(),
+                    cx,
+                ))
         }))
         .child(
             h_flex()
@@ -235,37 +224,10 @@ fn failure(
         .into_any_element()
 }
 
-/// A command in the code face with its Copy.
-fn command_line(command: &str, key: &str, cx: &App) -> AnyElement {
-    let copied = command.to_owned();
-    h_flex()
-        .gap_2()
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .bg(cx.theme().muted)
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_small()
-                .child(command.to_owned()),
-        )
-        .child(
-            Button::new(SharedString::from(format!("{key}-copy-command")))
-                .ghost()
-                .dense()
-                .label(words::COPY_COMMAND)
-                .on_click(move |_, window, cx| crate::ui::setup::copy_text(&copied, window, cx)),
-        )
-        .into_any_element()
-}
-
 /// Stop, for a run that goes on.
 fn stop(program: Program, key: &str) -> Button {
     Button::new(SharedString::from(format!("{key}-stop")))
-        .ghost()
+        .outline()
         .dense()
         .label(words::STOP)
         .on_click(move |_, window, cx| {
@@ -293,25 +255,12 @@ fn details_toggle(run: &FixRun, key: &str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// Lines a program printed, in the code face on the sunken step; it
-/// scrolls when it grows tall.
+/// Lines a program printed: `ensemblr_ui`'s output box.
 fn output(lines: &[String], key: &str, cx: &App) -> AnyElement {
-    let body = v_flex()
-        .id(SharedString::from(format!("{key}-output")))
-        .max_h(px(OUTPUT_HEIGHT))
-        .overflow_y_scroll()
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .bg(cx.theme().muted)
-        .font_family(cx.theme().mono_font_family.clone())
-        .text_small();
-    if lines.is_empty() {
-        return body
-            .text_color(cx.theme().muted_foreground)
-            .child(words::NO_OUTPUT)
-            .into_any_element();
-    }
-    body.children(lines.iter().map(|line| div().child(line.clone())))
-        .into_any_element()
+    output_box(
+        SharedString::from(format!("{key}-output")),
+        lines.iter().cloned(),
+        words::NO_OUTPUT,
+        cx,
+    )
 }

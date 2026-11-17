@@ -27,6 +27,7 @@ pub mod assets;
 mod background_blur;
 pub mod chrome;
 pub mod clock;
+pub mod commands;
 pub mod composer_frame;
 pub mod connectors;
 pub mod context_ring;

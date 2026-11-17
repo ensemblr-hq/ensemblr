@@ -219,10 +219,6 @@ pub(crate) const INCOMPATIBLE_NEXT: &str = "Stop it by running this in a termina
 /// this version's handshake.
 pub(crate) const STOP_OLD_DAEMON: &str = "pkill -x ensemblr-daemon";
 
-/// The button that copies that command, and what it says once it has.
-pub(crate) const COPY_COMMAND: &str = "Copy command";
-pub(crate) const COMMAND_COPIED: &str = "Copied. Run it in a terminal, then retry.";
-
 /// An archived Workspace's changes when it changed nothing.
 pub(crate) const NO_CHANGES: &str = "No changes";
 

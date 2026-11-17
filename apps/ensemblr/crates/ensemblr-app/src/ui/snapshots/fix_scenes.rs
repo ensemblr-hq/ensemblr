@@ -3,7 +3,9 @@
 //! `gh`'s code, and Settings' Diagnostics and Harnesses with the same rows.
 
 use ensemblr_core::HarnessId;
-use ensemblr_core::setup::{Check, CheckState, Fact, FixKind, Program, RunState, SetupReport};
+use ensemblr_core::setup::{
+    Check, CheckState, Fact, FixKind, FixRun, Program, RunState, SetupReport,
+};
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
@@ -12,8 +14,8 @@ use super::onboarding::wizard;
 use super::settings::on_settings;
 use super::{Chromes, Scene};
 use crate::model::fix_row::testing::{
-    claude_install, claude_sign_in, codex_install, codex_sign_in, failure, gh_signed_out, github,
-    harness, missing, not_installed, run, signed_out, with,
+    claude_install, claude_sign_in, codex_install, codex_sign_in, failure, gh_missing,
+    gh_signed_out, github, harness, missing, not_installed, run, signed_out, with,
 };
 use crate::model::onboarding::Start;
 use crate::model::onboarding::testing::{none_ready, ready};
@@ -189,14 +191,24 @@ fn github_step(report: SetupReport, chrome: Chrome, window: &mut Window, cx: &mu
 
 /// git and `gh` missing, GitHub signed out: three rows, three buttons.
 fn github_three_rows(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let rows = github(missing(), missing(), gh_signed_out(), true);
-    github_step(with(none_ready(), rows, Vec::new()), chrome, window, cx)
+    nothing_on_github(true, Vec::new(), chrome, window, cx)
 }
 
 /// The Command Line Tools installer's window is open: git waits for it.
 fn github_git_installing(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let rows = github(missing(), missing(), gh_signed_out(), false);
     let runs = vec![run(Program::Git, FixKind::Install, RunState::Running)];
+    nothing_on_github(false, runs, chrome, window, cx)
+}
+
+/// The GitHub step with git and `gh` missing and GitHub signed out.
+fn nothing_on_github(
+    brew: bool,
+    runs: Vec<FixRun>,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let rows = github(missing(), gh_missing(), gh_signed_out(), brew);
     github_step(with(none_ready(), rows, runs), chrome, window, cx)
 }
 
@@ -244,7 +256,7 @@ fn settings_with(
 /// Diagnostics: git installing, `gh` to install, the same rows as the
 /// wizard's.
 fn diagnostics_fixes(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let rows = github(missing(), missing(), gh_signed_out(), true);
+    let rows = github(missing(), gh_missing(), gh_signed_out(), true);
     let runs = vec![run(Program::Git, FixKind::Install, RunState::Running)];
     let checks = rows
         .into_iter()

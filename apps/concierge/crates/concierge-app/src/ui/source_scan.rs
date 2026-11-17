@@ -395,3 +395,19 @@ fn the_task_list_and_settings_nav_draw_the_shared_nav_row() {
     let settings = include_str!("settings/view.rs");
     assert!(settings.contains("nav::item("));
 }
+
+/// A command shows in `ensemblr_ui::commands`' boxes, never behind a text
+/// Copy button or in a mono face a Fix view sets itself.
+#[test]
+fn every_command_is_in_a_shared_box() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let found =
+        ensemblr_ui::source_scan::hand_rolled_commands_under(&manifest.join("src")).unwrap();
+    assert!(
+        found.is_empty(),
+        "a command is ensemblr_ui::parts::command_chip with its Copy icon inside, a code is \
+         code_chip, a program's output output_box; no \"Copy command\" button, no mono face \
+         of its own in a Fix view:\n{}",
+        found.join("\n")
+    );
+}

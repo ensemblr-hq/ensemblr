@@ -178,6 +178,7 @@ pub(crate) fn status(info: &ConnectorInfo) -> Status {
         tone,
         word: word.to_owned(),
         reason,
+        command: None,
     }
 }
 

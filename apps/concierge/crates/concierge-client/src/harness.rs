@@ -18,6 +18,16 @@ pub fn version_text(check: &HarnessCheck) -> Option<String> {
     ))
 }
 
+/// The command that signs `harness` in, to run in a terminal; Pi has none.
+#[must_use]
+pub const fn sign_in_terminal(harness: Harness) -> Option<&'static str> {
+    match harness {
+        Harness::ClaudeCode => Some("claude auth login"),
+        Harness::Codex => Some("codex login"),
+        Harness::Pi => None,
+    }
+}
+
 /// What a person does to sign `harness` in, as a step that follows "run"
 /// or stands alone: Pi has no one sign-in, so it gets a provider instead.
 #[must_use]
@@ -30,7 +40,9 @@ pub const fn sign_in_step(harness: Harness) -> &'static str {
 }
 
 /// What an Install runs and where it comes from, as the line under its
-/// button (ADR 0196): "Runs Anthropic's installer from claude.ai".
+/// buttons (ADR 0196): "Runs Anthropic's installer from claude.ai". For
+/// Homebrew, the tooltip of its button instead. Prose only: no command, flag
+/// or path.
 /// Pi has no Install, so it says nothing.
 #[must_use]
 pub const fn install_runs(harness: Harness, way: InstallWay) -> &'static str {
@@ -38,22 +50,21 @@ pub const fn install_runs(harness: Harness, way: InstallWay) -> &'static str {
         (Harness::ClaudeCode, InstallWay::Vendor) => "Runs Anthropic's installer from claude.ai",
         (Harness::Codex, InstallWay::Vendor) => "Runs OpenAI's installer from chatgpt.com",
         (Harness::ClaudeCode, InstallWay::Homebrew) => {
-            "Runs Homebrew's cask for Claude Code (brew install --cask claude-code)"
+            "Installs the claude-code cask with Homebrew"
         }
-        (Harness::Codex, InstallWay::Homebrew) => {
-            "Runs Homebrew's cask for Codex (brew install --cask codex)"
-        }
+        (Harness::Codex, InstallWay::Homebrew) => "Installs the codex cask with Homebrew",
         (Harness::Pi, _) => "",
     }
 }
 
-/// What a Sign-in runs, as the line under its button: "Runs codex login,
-/// which opens your browser".
+/// What a Sign-in does, as the line under its buttons: "Opens Codex's
+/// sign-in in your browser". The command itself shows only where the user is
+/// to run it, in a command box.
 #[must_use]
 pub const fn sign_in_runs(harness: Harness) -> &'static str {
     match harness {
-        Harness::ClaudeCode => "Runs claude auth login, which opens your browser",
-        Harness::Codex => "Runs codex login, which opens your browser",
+        Harness::ClaudeCode => "Opens Claude Code's sign-in in your browser",
+        Harness::Codex => "Opens Codex's sign-in in your browser",
         Harness::Pi => "",
     }
 }

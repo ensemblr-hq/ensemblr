@@ -27,6 +27,9 @@ pub(crate) enum Tone {
     Muted,
 }
 
+/// The lead-in to the command that signs a Harness in by hand.
+const SIGN_IN_OR_RUN: &str = "Sign in below, or run this in a terminal:";
+
 /// One status.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Status {
@@ -35,6 +38,9 @@ pub(crate) struct Status {
     pub(crate) word: String,
     /// Why, or what provides it, as a sentence.
     pub(crate) reason: Option<String>,
+    /// A command to run in a terminal, drawn in a command box under the
+    /// reason, which then ends in a colon.
+    pub(crate) command: Option<String>,
 }
 
 impl Status {
@@ -43,7 +49,19 @@ impl Status {
             tone,
             word: word.to_owned(),
             reason: reason.map(|reason| sentence(&reason)),
+            command: None,
         }
+    }
+
+    /// `self` with `command` for the user to run, after `reason`.
+    fn with_command(mut self, command: &str) -> Self {
+        self.command = Some(command.to_owned());
+        self
+    }
+
+    /// [`Self::with_command`], when there is one.
+    fn with_command_of(self, command: Option<&str>) -> Self {
+        command.map_or(self.clone(), |command| self.with_command(command))
     }
 }
 
@@ -123,11 +141,12 @@ pub(crate) fn harness_signed_in(check: &HarnessCheck) -> Status {
         HarnessStatus::LoggedOut => Status::new(
             Tone::Warning,
             "No",
-            Some(match check.harness {
-                Harness::Pi => harness::sign_in_step(check.harness).to_owned(),
-                _ => format!("Sign in below, or {}", harness::sign_in_step(check.harness)),
+            Some(match harness::sign_in_terminal(check.harness) {
+                Some(_) => SIGN_IN_OR_RUN.to_owned(),
+                None => harness::sign_in_step(check.harness).to_owned(),
             }),
-        ),
+        )
+        .with_command_of(harness::sign_in_terminal(check.harness)),
         HarnessStatus::Missing => Status::new(
             Tone::Warning,
             "Unknown",
@@ -156,11 +175,10 @@ pub(crate) fn signed_in(check: &ClaudeCheck) -> Status {
                 .as_ref()
                 .map(|account| format!("With {}", how_signed_in(account))),
         ),
-        ClaudeStatus::LoggedOut => Status::new(
-            Tone::Warning,
-            "No",
-            Some("Sign in below, or run claude auth login in a terminal".to_owned()),
-        ),
+        ClaudeStatus::LoggedOut => {
+            Status::new(Tone::Warning, "No", Some(SIGN_IN_OR_RUN.to_owned()))
+                .with_command("claude auth login")
+        }
         ClaudeStatus::Missing => Status::new(
             Tone::Warning,
             "Unknown",
@@ -273,7 +291,7 @@ pub(crate) fn display(name: &str) -> Status {
 /// `text` with a capital first letter and a full stop.
 pub(crate) fn sentence(text: &str) -> String {
     let text = capitalised(text.trim());
-    if text.is_empty() || text.ends_with(['.', '!', '?', ')']) {
+    if text.is_empty() || text.ends_with(['.', '!', '?', ')', ':']) {
         text
     } else {
         format!("{text}.")
@@ -330,6 +348,7 @@ mod tests {
             tone,
             word: word.to_owned(),
             reason: reason.map(str::to_owned),
+            command: None,
         }
     }
 
@@ -455,8 +474,9 @@ mod tests {
             status(
                 Tone::Warning,
                 "No",
-                Some("Sign in below, or run codex login in a terminal.")
+                Some("Sign in below, or run this in a terminal:")
             )
+            .with_command("codex login")
         );
         assert_eq!(
             harness_signed_in(&other(Harness::Pi, HarnessStatus::Ready)),

@@ -9,14 +9,11 @@ use concierge_client::claude::sign_in_command;
 use concierge_client::harness::{install_runs, sign_in_runs};
 use concierge_client::{InstallWay, SignInMethod};
 use concierge_core::Harness;
-use ensemblr_ui::parts::{Dense as _, SmallText as _, command_chip, muted, sunken};
+use ensemblr_ui::parts::{Dense as _, SmallText as _, command_chip, muted, output_box};
 use ensemblr_ui::status_mark::spinner;
 use ensemblr_ui::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
-use gpui::{
-    AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, div, px,
-};
+use gpui::{AnyElement, App, Entity, IntoElement, ParentElement as _, Styled as _, div};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex,
@@ -27,9 +24,6 @@ use crate::state::app::AppState;
 
 /// How many of a run's lines "Show details" shows.
 const DETAIL_LINES: usize = 12;
-
-/// The tallest the output gets before it scrolls.
-const OUTPUT_HEIGHT: f32 = 180.;
 
 /// How a fix's buttons look where it is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,7 +76,7 @@ pub(crate) fn fix_view(
         } => fixer.sign_in(*console, failure.as_ref(), cx),
         Fix::SigningIn { method, lines, .. } => fixer.running(
             "Finish signing in in your browser.",
-            sign_in_runs(fixer.harness),
+            "",
             lines,
             open,
             Stop::SignIn,
@@ -129,8 +123,9 @@ impl Fixer {
         }
     }
 
-    /// Install, then Homebrew's cask as a second choice, each with the line
-    /// that says what it runs; the setup guide where nothing runs.
+    /// Install, and Homebrew's cask as a second choice, in one row with one
+    /// line under it that says what the main way runs; the setup guide where
+    /// nothing runs.
     fn install(&self, ways: &[InstallWay], failure: Option<&Failure>, cx: &App) -> AnyElement {
         let harness = self.harness;
         let app = self.app.clone();
@@ -146,20 +141,38 @@ impl Fixer {
         if ways.is_empty() {
             return column.child(self.guide(cx)).into_any_element();
         }
+        let mut buttons = h_flex().flex_wrap().gap_2();
         for (index, way) in ways.iter().copied().enumerate() {
             let app = app.clone();
-            let label = match way {
-                InstallWay::Vendor => "Install",
-                InstallWay::Homebrew => "Install with Homebrew",
-            };
             let button = self
-                .button(&format!("install-{index}"), label, index == 0)
+                .button(
+                    &format!("install-{index}"),
+                    if index == 0 {
+                        "Install"
+                    } else {
+                        "Use Homebrew"
+                    },
+                    index == 0,
+                )
                 .on_click(move |_, _, cx| {
                     app.update(cx, |app, cx| app.install_harness(harness, way, cx));
                 });
-            column = column.child(option(button, install_runs(harness, way), cx));
+            // A second way's button says how it differs; its tooltip the rest.
+            buttons = buttons.child(if index == 0 {
+                button.into_any_element()
+            } else {
+                button.tip(install_runs(harness, way)).into_any_element()
+            });
         }
-        column.into_any_element()
+        column
+            .child(option(
+                buttons,
+                ways.first()
+                    .map(|&way| install_runs(harness, way))
+                    .unwrap_or_default(),
+                cx,
+            ))
+            .into_any_element()
     }
 
     /// "Follow the guide": Linux, and a Mac the daemon can't install on.
@@ -206,17 +219,14 @@ impl Fixer {
         if console {
             let app = self.app.clone();
             buttons = buttons.child(
-                self.button(
-                    "sign-in-console",
-                    "Sign in with the Anthropic Console",
-                    false,
-                )
-                .max_w_full()
-                .on_click(move |_, _, cx| {
-                    app.update(cx, |app, cx| {
-                        app.sign_in_harness(harness, SignInMethod::Console, cx);
-                    });
-                }),
+                self.button("sign-in-console", "Use a Console account", false)
+                    .max_w_full()
+                    .tip("Uses an Anthropic Console account, not a subscription")
+                    .on_click(move |_, _, cx| {
+                        app.update(cx, |app, cx| {
+                            app.sign_in_harness(harness, SignInMethod::Console, cx);
+                        });
+                    }),
             );
         }
         v_flex()
@@ -280,7 +290,9 @@ impl Fixer {
                     .child(spinner(16., cx.theme().muted_foreground))
                     .child(div().text_body().child(waiting.to_owned())),
             )
-            .child(div().text_small().child(muted(runs, cx)))
+            .when(!runs.is_empty(), |column| {
+                column.child(div().text_small().child(muted(runs, cx)))
+            })
             .child(h_flex().gap_2().child(stop_button).child(details))
             .when(open, |column| {
                 column.child(output(&self.id("output"), lines, DETAIL_LINES, cx))
@@ -310,6 +322,8 @@ fn option(button: impl IntoElement, runs: &'static str, cx: &App) -> impl IntoEl
 /// lines, and the command to run in a terminal instead.
 fn failure_view(id: &str, headline: &'static str, failure: &Failure, cx: &App) -> AnyElement {
     h_flex()
+        .w_full()
+        .min_w_0()
         .items_start()
         .gap_2()
         .text_body()
@@ -353,28 +367,12 @@ fn failure_view(id: &str, headline: &'static str, failure: &Failure, cx: &App) -
         .into_any_element()
 }
 
-/// The last `most` of `lines`, in the code font on the sunken fill, which
-/// scrolls when it is taller than it should be.
+/// The last `most` of `lines`, in `ensemblr_ui`'s output box.
 fn output(id: &str, lines: &[String], most: usize, cx: &App) -> AnyElement {
-    let shown: Vec<&String> = lines
-        .iter()
-        .skip(lines.len().saturating_sub(most))
-        .collect();
-    v_flex()
-        .id(gpui::SharedString::from(id.to_owned()))
-        .w_full()
-        .max_h(px(OUTPUT_HEIGHT))
-        .overflow_y_scroll()
-        .gap_1()
-        .p_2()
-        .rounded_md()
-        .bg(sunken(cx))
-        .font_family(cx.theme().mono_font_family.clone())
-        .text_small()
-        .text_color(cx.theme().muted_foreground)
-        .when(shown.is_empty(), |column| {
-            column.child("Nothing printed yet.")
-        })
-        .children(shown.into_iter().map(|line| div().child(line.clone())))
-        .into_any_element()
+    output_box(
+        gpui::SharedString::from(id.to_owned()),
+        lines.iter().skip(lines.len().saturating_sub(most)).cloned(),
+        "Nothing printed yet.",
+        cx,
+    )
 }

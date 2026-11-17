@@ -1,12 +1,12 @@
 //! Harness: one card each for Claude Code, Codex and Pi, with its mark,
 //! its status, its version and program, and the fix its check offers. Once
 //! one is ready the others are optional, and dimmed. Install and Sign in
-//! run by their buttons (`ui::fix_controls`); any other fix copies a
-//! command or opens a page.
+//! run by their buttons (`ui::fix_controls`); any other fix shows a
+//! command box or opens a page.
 
 use ensemblr_core::HarnessId;
 use ensemblr_core::setup::{Check, CheckId, CheckProblem, CheckState, Fact, Fix, HarnessProblem};
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, command_chip};
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
@@ -168,37 +168,32 @@ fn facts(check: &Check, cx: &App) -> AnyElement {
     }
 }
 
-/// The fix: a command to run with Copy, or a button that opens a page or a
-/// Settings pane.
+/// The fix: a command to run in a command box, or a button that opens a
+/// page or a Settings pane.
 fn fix_row(harness: HarnessId, fix: &Fix, cx: &App) -> AnyElement {
-    let id = ElementId::from(SharedString::from(format!("fix-{harness:?}")));
+    let indent = gpui::px(super::parts::MARK + NAME_GAP);
+    if let Fix::Copy { command } = fix {
+        return div()
+            .pl(indent)
+            .child(command_chip(
+                ElementId::from(SharedString::from(format!("fix-{harness:?}"))),
+                command.clone(),
+                cx,
+            ))
+            .into_any_element();
+    }
     let applied = fix.clone();
     // The one place every fix is done, as the setup rollup does it.
-    let button = Button::new(id)
-        .outline()
-        .dense()
-        .label(words::fix(fix))
-        .on_click(move |_, window, cx| {
-            crate::ui::setup::apply(&applied, CheckId::Harness(harness), window, cx);
-        });
-    match fix {
-        Fix::Copy { command } => h_flex()
-            .gap_2()
-            .pl(gpui::px(super::parts::MARK + NAME_GAP))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .bg(cx.theme().muted)
-                    .child(mono(command.clone(), cx)),
-            )
-            .child(button)
-            .into_any_element(),
-        _ => row_with(button),
-    }
+    let button = Button::new(ElementId::from(SharedString::from(format!(
+        "fix-{harness:?}"
+    ))))
+    .outline()
+    .dense()
+    .label(words::fix(fix))
+    .on_click(move |_, window, cx| {
+        crate::ui::setup::apply(&applied, CheckId::Harness(harness), window, cx);
+    });
+    row_with(button)
 }
 
 /// `button` alone, lined up under the name.

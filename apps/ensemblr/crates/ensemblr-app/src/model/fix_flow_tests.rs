@@ -6,7 +6,7 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::setup::{Check, CheckState, FixKind, FixRun, Program, RunState, SetupReport};
 
 use crate::model::fix_row::testing::{
-    claude_install, claude_sign_in, failure, gh_signed_out, github, harness, missing,
+    claude_install, claude_sign_in, failure, gh_missing, gh_signed_out, github, harness, missing,
     not_installed, run, signed_out,
 };
 use crate::model::fix_row::{Plan, plan};
@@ -38,7 +38,7 @@ fn a_harness_card_goes_from_install_to_sign_in_to_ready() {
     let missing_claude = claude(not_installed(), vec![claude_install()]);
     assert_eq!(
         offer_labels(&missing_claude, &[]),
-        ["Install", "Install with Homebrew"]
+        ["Install", "Use Homebrew"]
     );
     assert!(!onboarding::gate(
         Step::Harness,
@@ -60,7 +60,7 @@ fn a_harness_card_goes_from_install_to_sign_in_to_ready() {
     let signed_out = claude(signed_out(), vec![claude_sign_in()]);
     assert_eq!(
         offer_labels(&signed_out, &[]),
-        ["Sign in", "Sign in with an Anthropic Console account"],
+        ["Sign in", "Use a Console account"],
         "Claude Code offers its Console account as a second choice"
     );
 
@@ -107,7 +107,7 @@ fn a_failed_install_shows_its_last_lines_and_the_command_to_copy() {
 #[test]
 fn the_github_rows_go_from_install_to_sign_in_to_ready_and_the_gate_needs_all_three() {
     let gate = |checks: Vec<Check>| onboarding::gate(Step::Github, &report(checks, Vec::new()));
-    let start = github(missing(), missing(), gh_signed_out(), true);
+    let start = github(missing(), gh_missing(), gh_signed_out(), true);
     assert!(!gate(start.clone()));
     for row in &start {
         assert!(
@@ -119,7 +119,7 @@ fn the_github_rows_go_from_install_to_sign_in_to_ready_and_the_gate_needs_all_th
 
     // git installs (the macOS installer's window), then gh, then the sign-in.
     let passed = || CheckState::Passed;
-    assert!(!gate(github(passed(), missing(), gh_signed_out(), true)));
+    assert!(!gate(github(passed(), gh_missing(), gh_signed_out(), true)));
     let gh_done = github(passed(), passed(), gh_signed_out(), true);
     assert!(!gate(gh_done.clone()), "signed out still blocks");
     // Only the sign-in row offers anything now.
@@ -175,7 +175,7 @@ fn ghs_code_shows_on_the_signed_in_row_while_it_waits_and_is_gone_once_it_is_sig
 
 #[test]
 fn another_environments_rows_show_only_the_fixes_the_user_takes() {
-    let rows = github(missing(), missing(), gh_signed_out(), true);
+    let rows = github(missing(), gh_missing(), gh_signed_out(), true);
     let installing = run(Program::Git, FixKind::Install, RunState::Running);
     for row in &rows {
         assert_eq!(

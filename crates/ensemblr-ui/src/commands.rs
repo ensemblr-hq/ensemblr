@@ -1,0 +1,145 @@
+//! How both apps print a terminal command, from loudest to quietest:
+//!
+//! 1. **Prose**: what and why, in the UI font. It never holds a command, a
+//!    flag or a path in mono; it may name a program ("gh", "Claude Code").
+//! 2. **Command box** ([`command_chip`]): a command the user can run
+//!    themselves. Mono on the sunken fill, on a line of its own, with the
+//!    Copy icon inside at its end. A lead-in ending in a colon sits above
+//!    it ("Or run it in a terminal:"). It wraps, so no command is cut off
+//!    before it is copied. Never a text "Copy" button beside it.
+//! 3. **Code box** ([`code_chip`]): a short value the user types somewhere
+//!    else, such as `gh`'s one-time code. The same box, larger, its Copy
+//!    icon inside.
+//! 4. **Output** ([`output_box`]): what a program printed. Mono, small,
+//!    muted, scrolling past a fixed height, no Copy icon: a log, not
+//!    something to run.
+//!
+//! A row that runs something has one line of prose under all its buttons,
+//! saying where it happens without repeating the verb ("Opens Claude
+//! Code's sign-in in your browser"). The main button says the action; a
+//! second choice says only how it differs ("Use a Console account"), its
+//! tooltip the rest, in words. The exact command shows only where the user
+//! is to run it. `source_scan::hand_rolled_commands` fails a text "Copy
+//! command" button and a hand-set mono face in the Fix views.
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    App, ElementId, FontWeight, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+};
+use gpui_component::clipboard::Clipboard;
+use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+
+use crate::parts::{DENSE_CONTROL, sunken};
+use crate::tooltip::{Tip, Tipped as _};
+use crate::type_ramp::TypeRamp as _;
+/// The tallest an [`output_box`] grows before it scrolls.
+pub const OUTPUT_HEIGHT: f32 = 180.;
+/// A command to run in a terminal: a command box, on a line of its own.
+pub fn command_chip(
+    id: impl Into<ElementId>,
+    command: impl Into<SharedString>,
+    cx: &App,
+) -> gpui::AnyElement {
+    chip(id.into(), command.into(), Chip::Command, cx)
+}
+
+/// A short value to type elsewhere, such as `gh`'s `ABCD-1234`: a code
+/// box, the command box's larger twin.
+pub fn code_chip(
+    id: impl Into<ElementId>,
+    code: impl Into<SharedString>,
+    cx: &App,
+) -> gpui::AnyElement {
+    chip(id.into(), code.into(), Chip::Code, cx)
+}
+
+/// Which box: a command, or a code.
+#[derive(Clone, Copy)]
+enum Chip {
+    Command,
+    Code,
+}
+
+/// `value` in its box, its text sized for `kind`.
+fn chip(id: ElementId, value: SharedString, kind: Chip, cx: &App) -> gpui::AnyElement {
+    let text = mono(&value, cx);
+    let (text, tip) = match kind {
+        Chip::Command => (text.py_1().text_small(), "Copy command"),
+        Chip::Code => (
+            text.text_heading().font_weight(FontWeight::SEMIBOLD),
+            "Copy code",
+        ),
+    };
+    boxed(id, value, text, tip, cx)
+}
+
+/// `value` in the code face, as both boxes show it.
+fn mono(value: &SharedString, cx: &App) -> gpui::Div {
+    div()
+        .min_w_0()
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_color(cx.theme().foreground)
+        .child(value.clone())
+}
+
+/// `text` and its Copy icon in one box on the sunken fill.
+fn boxed(
+    id: ElementId,
+    value: SharedString,
+    text: gpui::Div,
+    tip: &'static str,
+    cx: &App,
+) -> gpui::AnyElement {
+    let copy = Clipboard::new(id.clone())
+        .value(value)
+        .accessibility_label(tip);
+    let chip = h_flex()
+        .flex_none()
+        .max_w_full()
+        .items_center()
+        .gap_1()
+        .pl_2()
+        .pr_1()
+        .rounded_md()
+        .bg(sunken(cx))
+        .child(text)
+        .child(
+            div()
+                .id(ElementId::from((id, "copy")))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .h(px(DENSE_CONTROL))
+                .min_w(px(DENSE_CONTROL))
+                .child(copy)
+                .tip(Tip::new(tip)),
+        );
+    h_flex().child(chip).into_any_element()
+}
+/// What a program printed: `lines` in mono, small and muted on the sunken
+/// fill, scrolling past [`OUTPUT_HEIGHT`]. `empty` says what shows when
+/// there are none.
+pub fn output_box(
+    id: impl Into<ElementId>,
+    lines: impl IntoIterator<Item = String>,
+    empty: &'static str,
+    cx: &App,
+) -> gpui::AnyElement {
+    let lines: Vec<String> = lines.into_iter().collect();
+    v_flex()
+        .id(id.into())
+        .w_full()
+        .max_h(px(OUTPUT_HEIGHT))
+        .overflow_y_scroll()
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .bg(sunken(cx))
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_small()
+        .text_color(cx.theme().muted_foreground)
+        .when(lines.is_empty(), |column| column.child(empty))
+        .children(lines.into_iter().map(|line| div().child(line)))
+        .into_any_element()
+}

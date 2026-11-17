@@ -5,7 +5,7 @@
 use concierge_client::report::{human_bytes, human_duration};
 use concierge_client::{Diagnostics, HarnessCheck, LogSink, StorageKind};
 use concierge_core::Harness;
-use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::parts::{Dense as _, command_chip};
 use ensemblr_ui::refresh::Refresh;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use gpui::InteractiveElement as _;
@@ -19,9 +19,7 @@ use gpui_component::clipboard::Clipboard;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use super::parts::sections;
-use super::parts::{
-    alert, code, fact, group, harness_section, note, note_with_code, section, status,
-};
+use super::parts::{alert, code, fact, group, harness_section, note, section, status};
 use crate::model::diagnostics::status::{self as found, Status, Tone};
 use crate::model::diagnostics::{
     APP_LOG, APP_LOG_COMMAND, HOTKEY_ROW, data_directory, journal_command, path_entries,
@@ -177,12 +175,20 @@ impl DiagnosticsPane {
                     }),
             )
             .child(match restart_text(&restart, busy) {
-                Some(text) => note(text, cx),
-                None if running => note_with_code(
-                    "Waits for working Tasks to finish, as `concierge daemon restart` does.",
-                    cx,
-                ),
-                None => note(RESTARTS_THROUGH, cx),
+                Some(text) => note(text, cx).into_any_element(),
+                None if running => v_flex()
+                    .gap_1()
+                    .child(note(
+                        "Waits for working Tasks to finish, as this does in a terminal:",
+                        cx,
+                    ))
+                    .child(command_chip(
+                        "restart-command",
+                        "concierge daemon restart",
+                        cx,
+                    ))
+                    .into_any_element(),
+                None => note(RESTARTS_THROUGH, cx).into_any_element(),
             })
             .into_any_element()
     }
@@ -228,6 +234,7 @@ impl DiagnosticsPane {
                     tone: Tone::Warning,
                     word: "Not found".to_owned(),
                     reason: Some("Install Claude Code, or put claude on your PATH.".to_owned()),
+                    command: None,
                 },
                 cx,
             ),
@@ -415,9 +422,7 @@ impl DiagnosticsPane {
                 .into_any_element()
         };
         let daemon: AnyElement = match log.map(|log| (log, journal_command(log))) {
-            Some((_, Some(command))) => {
-                copyable(command, "copy-journal-command", "Copy the command")
-            }
+            Some((_, Some(command))) => command_chip("journal-command", command, cx),
             Some((LogSink::File { path }, None)) => copyable(
                 path.display().to_string(),
                 "copy-daemon-log-path",
@@ -436,10 +441,11 @@ impl DiagnosticsPane {
                     fact("Daemon", daemon, cx),
                     fact(
                         "This app",
-                        v_flex()
-                            .gap_1()
-                            .child(APP_LOG)
-                            .child(code(APP_LOG_COMMAND, cx)),
+                        v_flex().gap_1().child(APP_LOG).child(command_chip(
+                            "app-log-command",
+                            APP_LOG_COMMAND,
+                            cx,
+                        )),
                         cx,
                     ),
                 ],

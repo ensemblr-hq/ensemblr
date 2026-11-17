@@ -96,36 +96,7 @@ pub fn attention_card(cx: &App) -> gpui::Div {
         .shadow_sm()
 }
 
-/// A command to run in a terminal, as inline code on the sunken fill with
-/// its Copy at the end: the timeline's failures, the review panel and the
-/// Board say `gh auth login` with it. It sits in a row of its own, so a
-/// column's stretch never widens it.
-pub fn command_chip(
-    id: impl Into<gpui::ElementId>,
-    command: impl Into<SharedString>,
-    cx: &App,
-) -> gpui::AnyElement {
-    let command = command.into();
-    let chip = gpui_component::h_flex()
-        .flex_none()
-        .max_w_full()
-        .gap_1()
-        .pl_2()
-        .pr_1()
-        .rounded_md()
-        .bg(cx.theme().muted)
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_small()
-                .text_color(cx.theme().foreground)
-                .child(command.clone()),
-        )
-        .child(gpui_component::clipboard::Clipboard::new(id).value(command));
-    gpui_component::h_flex().child(chip).into_any_element()
-}
+pub use crate::commands::{code_chip, command_chip, output_box};
 
 /// A keycap's height.
 pub const KEYCAP_HEIGHT: f32 = 20.;

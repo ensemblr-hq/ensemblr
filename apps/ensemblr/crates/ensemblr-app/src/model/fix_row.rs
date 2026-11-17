@@ -22,10 +22,9 @@ pub(crate) struct Choice {
     pub(crate) way: Way,
     /// The button's label.
     pub(crate) label: String,
-    /// What runs.
-    pub(crate) runs: String,
-    /// Where it comes from.
-    pub(crate) from: String,
+    /// What it does and where it comes from: the row's line when this is
+    /// the main way, the second way's tooltip.
+    pub(crate) says: String,
 }
 
 /// What a row shows for its Install or Sign-in.
@@ -81,7 +80,7 @@ fn offered(check: &Check) -> Option<(Program, FixKind, &[Step], &str)> {
 }
 
 /// The buttons for `ways`.
-fn choices(kind: FixKind, ways: &[Step], again: bool) -> Vec<Choice> {
+fn choices(program: Program, kind: FixKind, ways: &[Step], again: bool) -> Vec<Choice> {
     ways.iter()
         .enumerate()
         .map(|(n, step)| Choice {
@@ -89,10 +88,9 @@ fn choices(kind: FixKind, ways: &[Step], again: bool) -> Vec<Choice> {
             label: if n == 0 {
                 words::first_choice(kind, again).to_owned()
             } else {
-                words::second_choice(kind, step.way, &step.from, again)
+                words::second_choice(kind, step.way, &step.from)
             },
-            runs: step.runs.clone(),
-            from: step.from.clone(),
+            says: words::says(program, kind, step.way),
         })
         .collect()
 }
@@ -114,7 +112,7 @@ pub(crate) fn plan(check: &Check, runs: &[FixRun], own: bool) -> Plan {
         Some((program, kind, ways, _)) if !ways.is_empty() => Plan::Offer {
             program,
             kind,
-            choices: choices(kind, ways, false),
+            choices: choices(program, kind, ways, false),
         },
         _ => Plan::Taken,
     }
@@ -133,7 +131,7 @@ pub(crate) fn sign_in_again(harness: HarnessId, runs: &[FixRun]) -> Option<Plan>
         None => Plan::Offer {
             program,
             kind: FixKind::SignIn,
-            choices: choices(FixKind::SignIn, &ways, true),
+            choices: choices(program, FixKind::SignIn, &ways, true),
         },
     })
 }
@@ -215,7 +213,7 @@ mod tests {
 
         assert_eq!(choices[0].label, "Install");
         assert_eq!(choices[0].way, Way::Homebrew);
-        assert_eq!(choices[1].label, "Install from GitHub's release");
+        assert_eq!(choices[1].label, "Use GitHub's release");
     }
 
     #[test]
@@ -237,7 +235,7 @@ mod tests {
             panic!("an Install offers buttons");
         };
 
-        assert_eq!(choices[1].label, "Install with Homebrew");
+        assert_eq!(choices[1].label, "Use Homebrew");
     }
 
     #[test]
@@ -275,20 +273,20 @@ mod tests {
 
         assert_eq!(choices[0].label, "Sign in again");
         assert_eq!(choices[1].way, Way::Console);
-        assert_eq!(
-            choices[1].label,
-            "Sign in again with an Anthropic Console account"
-        );
+        assert_eq!(choices[1].label, "Use a Console account");
         assert!(sign_in_again(HarnessId::Pi, &[]).is_none(), "Pi has none");
     }
 
     #[test]
-    fn claude_codes_sign_in_again_names_the_command_the_daemon_runs() {
+    fn claude_codes_sign_in_again_says_what_it_does_without_the_command() {
         let Some(Plan::Offer { choices, .. }) = sign_in_again(HarnessId::ClaudeCode, &[]) else {
             panic!("Claude Code signs in again");
         };
 
-        assert_eq!(choices[0].runs, "claude auth login --claudeai");
+        assert_eq!(
+            choices[0].says,
+            "Opens Claude Code's sign-in in your browser"
+        );
     }
 
     #[test]

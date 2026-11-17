@@ -381,6 +381,14 @@ Ensemblr's own rules are in its ADRs, from 0102 on, and its plan's
   way, an Environment connecting). A plain `Button` with `RefreshCw` never
   turns, and `.loading(..)` swaps the icon for a spinner; a source scan in
   each app fails on both.
+- Every terminal command in both apps is in `ensemblr_ui::commands`' command
+  box (`parts::command_chip`, its Copy icon inside), a one-time code in its
+  code box (`code_chip`), what a program printed in `output_box`; prose never
+  holds a command, a flag or a path in mono, and a row's Install or Sign-in
+  buttons share one line of prose saying where it happens; a second choice's
+  button says only how it differs ("Use Homebrew"). A text "Copy command" button, or a
+  mono face set by hand in a Fix view, fails the `hand_rolled_commands` scan
+  in each app. The module doc states the four levels.
 - The app keeps behaviour out of its views: `model` holds plain data
   folded from the daemon's answers, `state` holds the GPUI entities that keep
   it current, `ui` renders them. View-model tests use `#[gpui::test]`.

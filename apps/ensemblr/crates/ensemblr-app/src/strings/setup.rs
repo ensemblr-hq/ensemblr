@@ -201,12 +201,11 @@ fn managed(dirs: &[ManagedDir]) -> String {
 /// A fix's button.
 pub(crate) fn fix(fix: &Fix) -> String {
     match fix {
-        // A sign-in says so; any other command is just a command.
-        Fix::Copy { command } if command.contains("login") || command.contains("auth") => {
-            "Copy sign-in command".to_owned()
+        // A command to run shows in a command box with its own Copy; no
+        // row draws a button for one.
+        Fix::Copy { .. } | Fix::Install { .. } | Fix::SignIn { .. } => {
+            "Run in a terminal".to_owned()
         }
-        Fix::Copy { .. } | Fix::Install { .. } => "Copy command".to_owned(),
-        Fix::SignIn { .. } => "Copy sign-in command".to_owned(),
         Fix::OpenUrl { .. } => "Open instructions".to_owned(),
         Fix::OpenPane { pane } => format!("Open {}", settings::pane_name(*pane)),
         Fix::OpenFile { .. } => "Open config.json".to_owned(),
@@ -224,7 +223,7 @@ pub(crate) const RETRY: &str = "Check again";
 pub(crate) const CHECK_ALL: &str = "Check all again";
 
 /// Under a command a fix offers.
-pub(crate) const RUN_THEN_CHECK: &str = "Run it in a terminal, then choose Check again.";
+pub(crate) const RUN_THEN_CHECK: &str = "Run this in a terminal, then choose Check again:";
 
 /// A fact, as the line under a check shows it.
 pub(crate) fn fact(fact: &Fact) -> String {

@@ -157,6 +157,10 @@ pub(crate) const fn missing() -> CheckState {
     CheckState::Failed(CheckProblem::GitMissing)
 }
 
+/// `gh` missing: its own problem, not git's.
+pub(crate) const fn gh_missing() -> CheckState {
+    CheckState::Failed(CheckProblem::GhMissing)
+}
 /// `gh` signed out.
 pub(crate) const fn gh_signed_out() -> CheckState {
     CheckState::Failed(CheckProblem::GhSignedOut)

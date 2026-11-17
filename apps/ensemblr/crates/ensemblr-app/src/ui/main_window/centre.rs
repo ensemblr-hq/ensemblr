@@ -51,6 +51,7 @@ impl MainWindow {
                     copy: (Some(&path) != log.as_ref()).then_some(shell::COPY_PATH),
                     text: path.display().to_string().into(),
                     copied: shell::PATH_COPIED,
+                    command: false,
                 });
                 let details = Details {
                     open: self.log_details,
@@ -82,8 +83,9 @@ impl MainWindow {
                 (shell::INCOMPATIBLE.into(), shell::INCOMPATIBLE_NEXT.into()),
                 Some(Shown {
                     text: shell::STOP_OLD_DAEMON.into(),
-                    copy: Some(shell::COPY_COMMAND),
-                    copied: shell::COMMAND_COPIED,
+                    copy: None,
+                    copied: "",
+                    command: true,
                 }),
                 (&[], None),
                 Vec::new(),
@@ -267,19 +269,11 @@ fn failure(
             )
     });
     let live = command::availability(CommandId::Retry, ctx).is_live();
-    let shown = recovery.as_ref().map(|recovery| {
-        div()
-            .debug_selector(|| "failure-command".to_owned())
-            .mt_1()
-            .px_2()
-            .py_1()
-            .rounded_md()
-            .border_1()
-            .border_color(cx.theme().border)
-            .child(ensemblr_ui::settings_parts::code(recovery.text.clone(), cx))
-    });
+    let shown = recovery.as_ref().map(|recovery| recovery_box(recovery, cx));
     let copy = recovery.and_then(|recovery| {
-        let Shown { text, copy, copied } = recovery;
+        let Shown {
+            text, copy, copied, ..
+        } = recovery;
         let copy = copy?;
         Some(
             Button::new("copy-recovery-command")
@@ -346,15 +340,38 @@ fn failure(
     )
 }
 
+/// The command or path a failure shows: a command in a command box, a path
+/// in a code box.
+fn recovery_box(recovery: &Shown, cx: &App) -> gpui::Div {
+    let command = recovery.command.then(|| {
+        ensemblr_ui::parts::command_chip("failure-command-box", recovery.text.clone(), cx)
+    });
+    div()
+        .debug_selector(|| "failure-command".to_owned())
+        .mt_1()
+        .when(command.is_none(), |path| {
+            path.px_2()
+                .py_1()
+                .rounded_md()
+                .border_1()
+                .border_color(cx.theme().border)
+                .child(ensemblr_ui::settings_parts::code(recovery.text.clone(), cx))
+        })
+        .children(command)
+}
+
 /// The widest a failure's block runs: room for a log line's start.
 const FAILURE_MAX: f32 = 560.;
 
-/// A command or path a failure shows in a code box, with the button that
-/// copies it, when it needs one of its own.
+/// A command a failure shows in a command box, with its Copy inside, or a
+/// path in a code box, with the button that copies it when it needs one of
+/// its own.
 struct Shown {
     text: SharedString,
     copy: Option<&'static str>,
     copied: &'static str,
+    /// A command to run, not a path.
+    command: bool,
 }
 
 /// Whether the no-daemon screen shows the log's lines, and the window
