@@ -40,9 +40,10 @@ pub const AFK_OUTSIDE: &str = "The user is away (AFK is on), and this writes out
      of `/tmp`: git ignores it and nothing needs confirming. If the change belongs outside the \
      workspace, leave it for the user and say so in your report.";
 
-/// AFK's history deny list.
-pub const AFK_HISTORY: &str = "AFK never merges, rewrites published history, or answers review \
-     threads; leave it for the user and say so in your report.";
+/// AFK's history deny list (ADR 0197).
+pub const AFK_HISTORY: &str = "AFK never merges a pull request, answers review threads, or \
+     rewrites history beyond rebasing its own branch and pushing it with `git push \
+     --force-with-lease`; leave it for the user and say so in your report.";
 
 /// `ExitPlanMode` outside Plan Mode.
 pub const NOT_PLANNING: &str = "Plan Mode isn't on, so there is no plan to submit. Carry on.";

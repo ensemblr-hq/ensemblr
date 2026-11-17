@@ -1,10 +1,12 @@
-//! AFK's history deny list (the plan's §1.2): `gh pr merge` and the merge,
-//! auto-merge and review-thread GraphQL mutations, `gh pr
-//! review|comment|close|reopen`, a forced or deleting `git push`, `git
-//! commit --amend`, `git rebase`, `git filter-branch`/`filter-repo`, `git
-//! pull`, and `git merge` but `--abort`. It lexes tolerantly and recurses
-//! into `bash -c`, `sh -c` and `nix develop -c`. A guard against the
-//! model's habits, not a boundary: `python -c` can still run `gh`.
+//! AFK's history deny list (the plan's §1.2, ADR 0197): `gh pr merge` and
+//! the merge, auto-merge and review-thread GraphQL mutations, `gh pr
+//! review|comment|close|reopen`, a `git push` that forces without
+//! `--force-with-lease` or deletes, `git commit --amend`, and `git
+//! filter-branch`/`filter-repo`. Rebasing, pulling and merging into the
+//! Workspace's branch pass: resolving a conflict with the base is AFK's to
+//! do. It lexes tolerantly and recurses into `bash -c`, `sh -c` and `nix
+//! develop -c`. A guard against the model's habits, not a boundary:
+//! `python -c` can still run `gh`.
 
 use super::Denial;
 use super::lex::{LexMode, lex};
@@ -16,12 +18,10 @@ const GH_ANSWER: &str = "`gh pr review`, `comment`, `close` and `reopen` answer 
 const GH_API_MERGE: &str = "This `gh api` call merges a pull request.";
 const GH_GRAPHQL: &str = "This `gh api` call merges or auto-merges a pull request, or answers, \
                           resolves or dismisses a review.";
-const PUSH: &str = "A forced or deleting `git push` rewrites published history.";
+const PUSH: &str = "This `git push` forces without `--force-with-lease`, or deletes, so it can \
+                    throw away what's on the remote.";
 const AMEND: &str = "`git commit --amend` rewrites a commit.";
-const REBASE: &str = "`git rebase` rewrites history.";
 const FILTER: &str = "`git filter-branch` and `git filter-repo` rewrite history.";
-const PULL: &str = "`git pull` merges another branch into this one, which is the user's call.";
-const MERGE: &str = "`git merge` merges another branch into this one, which is the user's call.";
 
 /// The GraphQL mutations that merge or answer a review.
 const MUTATIONS: &[&str] = &[
@@ -34,15 +34,10 @@ const MUTATIONS: &[&str] = &[
     "addPullRequestReviewThreadReply",
 ];
 
-/// `git push`'s flags that force or delete.
-const PUSH_DENIED: &[&str] = &[
-    "--force",
-    "--force-with-lease",
-    "--force-if-includes",
-    "--mirror",
-    "--delete",
-    "--prune",
-];
+/// `git push`'s flags that force without a lease, or delete.
+/// `--force-with-lease` passes: it pushes a rebased branch only over what
+/// the remote held when it was last fetched.
+const PUSH_DENIED: &[&str] = &["--force", "--mirror", "--delete", "--prune"];
 
 /// The rule `command` breaks while AFK is on, if any: what it does, in one
 /// sentence.
@@ -126,10 +121,7 @@ fn git(args: &[&str]) -> Option<&'static str> {
     match sub {
         "push" => push(rest),
         "commit" if rest.iter().any(|word| long(word, &["--amend"])) => Some(AMEND),
-        "rebase" => Some(REBASE),
         "filter-branch" | "filter-repo" => Some(FILTER),
-        "pull" => Some(PULL),
-        "merge" if !rest.contains(&"--abort") => Some(MERGE),
         _ => None,
     }
 }

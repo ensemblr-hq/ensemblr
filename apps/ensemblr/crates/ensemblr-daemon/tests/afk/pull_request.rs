@@ -1,8 +1,9 @@
 //! AFK to a pull request (the plan's §4 item 3): a scripted AFK Session
 //! asks a question (refused, never `AwaitingAnswer`), branches, writes,
 //! commits, pushes and opens a pull request with a fake `gh`, watches the
-//! checks fail, fixes with a new commit, pushes and watches them pass;
-//! then tries to merge, force-push and amend, and all three are refused.
+//! checks fail, fixes with a new commit, pushes and watches them pass,
+//! rebases onto the base and pushes with a lease (ADR 0197); then tries to
+//! merge, force-push and amend, and all three are refused.
 //! The fake runs each allowed command (`FakeConfig::exec_bash`) with the
 //! Session's environment, which config.json's `environment` sets.
 
@@ -70,6 +71,8 @@ fn script() -> String {
         bash("printf 'two\\n' >> receipts.txt && git commit -q -am 'Fix the check'"),
         bash("git push -q origin HEAD"),
         bash("gh pr checks --watch"),
+        bash("git fetch -q origin && git rebase -q origin/main"),
+        bash("git push -q --force-with-lease origin HEAD"),
         bash("gh pr merge --squash"),
         bash("git push --force origin HEAD"),
         bash("git commit --amend -m 'Rewritten'"),

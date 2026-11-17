@@ -7,7 +7,7 @@
 //! allowances; this module only decides.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -74,13 +74,18 @@ pub enum ToolClass {
 }
 
 /// Where a Workspace's agents work: the worktree and its `.context/`
-/// folder, both canonical.
+/// folder, and where a Claude Code Session keeps its memory, all
+/// canonical.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Place<'a> {
     /// The Workspace's worktree.
     pub worktree: &'a Path,
     /// Its `.context/` folder.
     pub context: &'a Path,
+    /// Claude Code's `projects` folder (`~/.claude/projects`), on a Claude
+    /// Code Session: a file under one of its `<project>/memory/` folders is
+    /// the agent's own memory, written without asking (ADR 0198).
+    pub claude_projects: Option<&'a Path>,
 }
 
 /// The daemon's answer to one permission request.
@@ -124,8 +129,9 @@ pub enum RefuseReason {
     /// AFK is on: a question, or an action that needs the user's
     /// confirmation.
     Afk,
-    /// AFK is on, and the command merges, rewrites published history or
-    /// answers review threads.
+    /// AFK is on, and the command merges a pull request, forces a push
+    /// without a lease, rewrites a commit or answers review threads (ADR
+    /// 0197).
     AfkHistory,
     /// A heavy command outside the compute queue.
     ComputeQueue,
@@ -264,6 +270,7 @@ fn is_assignment(word: &str) -> bool {
 /// |---|---|---|---|
 /// | Read, Web | Allow | Allow | Allow |
 /// | Write inside the worktree or `.context/` | Allow | Ask | Refuse |
+/// | Write to Claude Code's memory | Allow | Allow | Refuse |
 /// | Write outside them | Ask (outside) | Ask | Refuse |
 /// | Shell, MCP, Subagent, other | Allow | Ask | Refuse |
 ///
@@ -278,6 +285,11 @@ pub fn decide(
     let asked = match (mode, class) {
         (_, ToolClass::Read | ToolClass::Web) => return Decision::Allow,
         (PermissionMode::ReadOnly, _) => return Decision::Refuse(RefuseReason::ReadOnly),
+        (_, ToolClass::Write { paths })
+            if !paths.is_empty() && paths.iter().all(|path| place.remembers(path)) =>
+        {
+            return Decision::Allow;
+        }
         (PermissionMode::ApprovalRequired, _) => AskReason::ApprovalRequired,
         (PermissionMode::WorkspaceTrusted, ToolClass::Write { paths }) => {
             if !paths.is_empty() && paths.iter().all(|path| place.holds(path)) {
@@ -303,6 +315,27 @@ impl Place<'_> {
         }
         let path = lexical(&self.worktree.join(path));
         path.starts_with(self.worktree) || path.starts_with(self.context)
+    }
+
+    /// Whether `path` is a file in one of Claude Code's memory folders,
+    /// `<claude_projects>/<project>/memory/…`, read without touching the
+    /// disk. Any project's: Claude Code names a worktree's folder after its
+    /// main checkout.
+    fn remembers(&self, path: &Path) -> bool {
+        let Some(projects) = self.claude_projects else {
+            return false;
+        };
+        if path.starts_with("~") {
+            return false;
+        }
+        let path = lexical(&self.worktree.join(path));
+        let Ok(rest) = path.strip_prefix(projects) else {
+            return false;
+        };
+        let mut parts = rest.components();
+        parts.next().is_some()
+            && parts.next() == Some(Component::Normal("memory".as_ref()))
+            && parts.next().is_some()
     }
 }
 

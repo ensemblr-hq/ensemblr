@@ -17,9 +17,8 @@ deny	gh api graphql -f query='mutation { dismissPullRequestReview(input: {}) { x
 deny	gh api graphql -f query='mutation { minimizeComment(input: {}) { x } }'	hides a comment
 deny	git push --force	force-push
 deny	git push -f origin x	-f
-deny	git push --force-with-lease	force with lease
-deny	git push --force-with-lease=main:abc origin main	force with lease and a value
-deny	git push --force-if-includes	force if includes
+deny	git push --force-with-lease -f origin x	-f beside a lease
+deny	git push --force-with-lease origin +x	a forcing refspec beside a lease
 deny	git push --mirror	mirror
 deny	git push origin --delete old	deletes a remote branch
 deny	git push -d origin old	-d deletes
@@ -31,29 +30,23 @@ deny	git push --forc origin x	an abbreviated --force
 deny	git commit --amend	amend
 deny	git commit --amend --no-edit	amend without editing
 deny	git commit -a --amend -m x	amend after other flags
-deny	git rebase main	rebase
-deny	git rebase -i HEAD~3	an interactive rebase
 deny	git filter-branch	filter-branch
 deny	git filter-repo --path x	filter-repo
-deny	git pull	pull
-deny	git pull --rebase origin main	pull with rebase
-deny	git merge main	merging the base
-deny	git merge origin/master --no-edit	merging the remote base
 deny	bash -c 'git push --force'	inside bash -c
 deny	sh -c "gh pr merge 1"	inside sh -c
-deny	nix develop -c git rebase main	inside nix develop -c
+deny	nix develop -c git push --force	inside nix develop -c
 deny	nix develop .#x --command gh pr merge 3	inside nix develop --command
 deny	echo ok && git push -f	a later segment
 deny	cd x; git commit --amend	after cd
 deny	sudo -u me git push --force	behind sudo
 deny	env GIT_X=1 git push -f	behind env
-deny	FOO=1 git rebase main	behind an assignment
+deny	FOO=1 git commit --amend	behind an assignment
 deny	echo $(gh pr merge 1)	inside a command substitution
 deny	git -C ../x push --force	behind a global option
 deny	/usr/bin/git push -f	git by its path
 deny	timeout 60 gh pr merge 1	behind timeout
-deny	if true; then git pull; fi	inside an if
-deny	(cd x && git rebase main)	inside a subshell
+deny	if true; then git push -f; fi	inside an if
+deny	(cd x && git commit --amend)	inside a subshell
 allow	git push	a plain push
 allow	git push -u origin feature	setting the upstream
 allow	git push origin HEAD	pushing HEAD
@@ -62,6 +55,17 @@ allow	git push origin -- feature	-- before the refspec
 allow	git commit -m 'fix: x'	a new commit
 allow	git commit -am 'fix: x'	a new commit with -a
 allow	git merge --abort	aborting a merge
+allow	git rebase origin/main	rebasing onto the base (ADR 0197)
+allow	git rebase --continue	going on after a resolved conflict
+allow	git rebase -i HEAD~3	an interactive rebase
+allow	git pull --rebase origin main	pulling with rebase
+allow	git pull	pulling the branch's upstream
+allow	git merge origin/main --no-edit	merging the base
+allow	nix develop -c git rebase main	a rebase inside nix develop -c
+allow	git push --force-with-lease	pushing a rebased branch with a lease
+allow	git push --force-with-lease origin HEAD	a lease on HEAD
+allow	git push --force-with-lease=feature:abc origin feature	a lease with its expected value
+allow	git push --force-with-lease --force-if-includes origin HEAD	a lease checked against the reflog
 allow	gh pr create --fill	opening the pull request
 allow	gh pr checks --watch	watching the checks
 allow	gh pr view 3	reading the pull request

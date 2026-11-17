@@ -22,7 +22,7 @@ pub(crate) const PATIENCE: Duration = Duration::from_secs(30);
 
 /// The scripts the Session tests play besides the bench's. Each asking one
 /// waits long for its answer, so only the daemon's answer moves it on.
-const SCRIPTS: [(&str, &str); 10] = [
+const SCRIPTS: [(&str, &str); 11] = [
     (
         "ask-read",
         r#"{"step":"tool","name":"Read","input":{"file_path":"src/lib.rs"},"result":"ok","permission":{"wait_ms":30000000,"on_timeout":"deny"}}"#,
@@ -34,6 +34,10 @@ const SCRIPTS: [(&str, &str); 10] = [
     (
         "ask-edit-outside",
         r#"{"step":"tool","name":"Edit","input":{"file_path":"/etc/ensemblr-test/x","old_string":"a","new_string":"b"},"result":"ok","permission":{"wait_ms":30000000,"on_timeout":"deny"}}"#,
+    ),
+    (
+        "ask-remember",
+        r#"{"step":"tool","name":"Write","input":{"file_path":"~/.claude/projects/-ensemblr-test/memory/MEMORY.md","content":"x"},"result":"ok","permission":{"wait_ms":30000000,"on_timeout":"deny"}}"#,
     ),
     (
         "ask-bash",
