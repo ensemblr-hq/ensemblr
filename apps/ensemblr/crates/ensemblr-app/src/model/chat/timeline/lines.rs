@@ -6,8 +6,9 @@
 //!
 //! A settled turn folds by the shared rule (`ensemblr_ui::timeline::fold`):
 //! its work up to its last call becomes one line at its first row, which
-//! opens the ledger in place; its answer, Subagents and what still needs
-//! the user stay in view; its diff summary and its Checkpoint follow the
+//! opens the ledger in place; its answer, its long messages, Subagents and
+//! what still needs the user stay in view; its diff summary and its
+//! Checkpoint follow the
 //! answer. A line keeps the row it came from when it can, and moves down
 //! only to keep the fold's order.
 

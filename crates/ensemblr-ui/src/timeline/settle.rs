@@ -4,6 +4,9 @@
 //!
 //! - The answer is what the agent said last, and it stays in view even
 //!   when a tool call came after it.
+//! - A long message stays in view where it came: an answer the agent made
+//!   calls after, a report or a plan. Only its short notes between calls
+//!   fold (ADR 0201).
 //! - Sub-agent cards and answered Questions stay in view: they record work
 //!   and decisions.
 //! - What still needs the user never folds. A failed call stays visible:
@@ -22,8 +25,12 @@ use super::model::{Approval, CallState, Entry, Id, Line, Turn, TurnState, WorkLi
 /// prompt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
-    /// The agent's words: the turn's answer when they are its last.
-    Said,
+    /// The agent's words: the turn's answer when they are its last. Build
+    /// it with [`Part::said`].
+    Said {
+        /// Whether they run past a short note: a long message never folds.
+        long: bool,
+    },
     /// A tool call, and whether it failed. A refused call didn't.
     Call {
         /// Whether it failed.
@@ -59,7 +66,7 @@ pub struct Folded {
 /// How a settled turn made of `parts` folds.
 #[must_use]
 pub fn fold(parts: &[Part]) -> Folded {
-    let said = |at: &usize| parts.get(*at) == Some(&Part::Said);
+    let said = |at: &usize| matches!(parts.get(*at), Some(Part::Said { .. }));
     let answer = (0..parts.len()).rev().find(said);
     let Some(last_call) = parts
         .iter()
@@ -72,8 +79,12 @@ pub fn fold(parts: &[Part]) -> Folded {
         };
     };
     let answered = answer.is_some_and(|at| at > last_call);
-    // What the agent said last stays out of the fold, even before a call.
-    let kept = |at: &usize| Some(*at) == answer || matches!(parts.get(*at), Some(Part::Kept));
+    // What the agent said last stays out of the fold, even before a call,
+    // and so does a long message.
+    let kept = |at: &usize| {
+        Some(*at) == answer
+            || matches!(parts.get(*at), Some(Part::Kept | Part::Said { long: true }))
+    };
     let (shown_early, work): (Vec<usize>, Vec<usize>) = (0..=last_call).partition(kept);
     let (moved, kept_early): (Vec<usize>, Vec<usize>) =
         shown_early.into_iter().partition(|at| Some(*at) == answer);
@@ -147,19 +158,34 @@ pub fn settle(turn: &Turn, open: bool) -> Vec<Line> {
         .collect()
 }
 
+/// The most a short note runs to, in characters. The agent's notes between
+/// calls are one line well under it; its messages to the user pass it or
+/// take more than one line (ADR 0201).
+const NOTE_CHARS: usize = 280;
+
 impl Part {
     /// What the rule needs to know of `entry`: an app that lays its own
     /// rows out folds them by this, so both apps fold one way.
     #[must_use]
-    pub const fn of(entry: &Entry) -> Self {
+    pub fn of(entry: &Entry) -> Self {
         part(entry)
+    }
+
+    /// The agent's words `text`: long when they take more than one line or
+    /// run past a short note's length.
+    #[must_use]
+    pub fn said(text: &str) -> Self {
+        let text = text.trim();
+        Self::Said {
+            long: text.contains('\n') || text.chars().count() > NOTE_CHARS,
+        }
     }
 }
 
 /// What the rule needs to know of `entry`.
-const fn part(entry: &Entry) -> Part {
+fn part(entry: &Entry) -> Part {
     match entry {
-        Entry::Answer(_) => Part::Said,
+        Entry::Answer(answer) => Part::said(&answer.markdown),
         Entry::Tool(call) => match call.state {
             CallState::AwaitingApproval => Part::Kept,
             CallState::Failed { .. } => Part::Call { failed: true },

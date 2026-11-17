@@ -2,10 +2,10 @@
 //!
 //! A turn is a message from the user and everything after it, up to the
 //! next one. Once a turn is over, the work Claude did on the way, its tool
-//! calls and what it said between them, folds behind one row that sums it
-//! up, by the rule both apps' timelines share
+//! calls and its short notes between them, folds behind one row that sums
+//! it up, by the rule both apps' timelines share
 //! ([`ensemblr_ui::timeline::fold`]), and what Claude said last stays in
-//! view. Each turn's
+//! view, as does anything longer it said on the way. Each turn's
 //! Outputs come together at its end, each file once; its Work files don't
 //! show, and a file that is gone shows but can't be opened. The user's message on
 //! its way to the daemon comes after every turn, where its copy will be,
@@ -446,8 +446,8 @@ fn is_users(item: &Item) -> bool {
 /// The rows of the turn at `turn`, but for its Outputs. A finished turn that
 /// called tools folds by the shared timeline's rule
 /// ([`ensemblr_ui::timeline::fold`]): its work up to its last tool call goes
-/// behind a work row, but for what Claude said last, its answered Questions
-/// and its Subagents' cards, which stay in view.
+/// behind a work row, but for what Claude said last, its long messages, its
+/// answered Questions and its Subagents' cards, which stay in view.
 fn turn_rows(timeline: &Timeline, turn: Range<usize>, finished: bool, fold: &Fold<'_>) -> Vec<Row> {
     let items = timeline.items();
     let opener = items.get(turn.start).is_some_and(is_users);
@@ -533,15 +533,16 @@ fn turn_rows(timeline: &Timeline, turn: Range<usize>, finished: bool, fold: &Fol
         .collect()
 }
 
-/// What the shared fold needs to know of `item`: Claude's words, a call
-/// and whether it failed, or a Subagent's card or answered Questions, which
-/// stay in view.
+/// What the shared fold needs to know of `item`: Claude's words and whether
+/// they run long, a call and whether it failed, or a Subagent's card or
+/// answered Questions, which stay in view.
 fn part(item: &Item) -> Part {
     match item {
         Item::Message {
             author: Author::Claude,
+            text,
             ..
-        } => Part::Said,
+        } => Part::said(text),
         Item::Tool(_) if is_subagent_call(item) => Part::Kept,
         Item::Tool(tool) => Part::Call {
             failed: tool.result.as_ref().is_some_and(ToolResult::is_failure),
