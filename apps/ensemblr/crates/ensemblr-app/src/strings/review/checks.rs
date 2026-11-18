@@ -165,7 +165,6 @@ pub(crate) fn menu_row(extra: crate::model::review::checks::Extra) -> &'static s
         Extra::Run(ReviewCommand::CreateDraftPr) => "Create Draft PR…",
         Extra::Run(ReviewCommand::CreatePrManually) => "Create PR on GitHub",
         Extra::Run(command) => crate::strings::commands::label(CommandId::Review(command)),
-        Extra::Archive => crate::strings::commands::label(CommandId::ArchiveWorkspace),
     }
 }
 /// The comments, to the chat.
