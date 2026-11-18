@@ -264,6 +264,7 @@ mod tests {
             pr_number: None,
             moved_to: None,
             asked_from_another_machine: false,
+            running: Vec::new(),
         }
     }
 

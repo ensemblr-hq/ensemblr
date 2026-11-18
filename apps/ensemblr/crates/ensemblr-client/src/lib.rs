@@ -110,7 +110,9 @@ pub use ensemblr_protocol::{
     CutoverScanProblem,
 };
 pub use ensemblr_protocol::{DictationProblem, DictationStatus, SpeechModel};
-pub use ensemblr_protocol::{Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp};
+pub use ensemblr_protocol::{
+    Dock, Running, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp,
+};
 pub use ensemblr_protocol::{
     FleetFailure, FleetList, FleetMember, FleetView, HostnameProblem, Listen, ListenSetting,
     MachineKey, Removal,

@@ -14,7 +14,7 @@ use ensemblr_core::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::terminals::Dock;
+use crate::terminals::{Dock, Running};
 
 /// The daemon, as `Status` reports it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -241,6 +241,11 @@ pub struct WorkspaceSummary {
     /// leave its user where they are when it didn't ask.
     #[serde(default)]
     pub asked_from_another_machine: bool,
+    /// What runs in its dock now, in the dock's order, so its row says a
+    /// dev server is up without its detail; empty from a daemon older than
+    /// the field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub running: Vec<Running>,
 }
 
 /// How a file differs from the merge base.

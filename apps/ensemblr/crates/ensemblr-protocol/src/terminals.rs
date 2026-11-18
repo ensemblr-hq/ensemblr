@@ -275,6 +275,28 @@ pub struct TerminalInfo {
     pub command: Option<String>,
 }
 
+/// A program that runs in a Workspace's dock, as its summary carries it
+/// for the sidebar's row: a Run script, or what a Shell runs in its
+/// foreground. The setup script isn't one: the row says it already.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Running {
+    /// A Run script.
+    RunScript {
+        /// Its name, the `[scripts.run.<name>]` key.
+        script: String,
+        /// The port it listens on, once one is seen.
+        port: Option<u16>,
+    },
+    /// A Shell's foreground program.
+    Shell {
+        /// The Shell's place among the Workspace's Shells, from 1.
+        ordinal: u16,
+        /// The program (`bun`, `vim`).
+        command: String,
+    },
+}
+
 /// A Workspace's dock, in its detail.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Dock {

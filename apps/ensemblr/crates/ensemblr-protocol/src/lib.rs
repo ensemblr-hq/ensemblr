@@ -128,7 +128,7 @@ pub use session::{
     TimelinePrompt,
 };
 pub use terminals::{
-    Dock, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp, TerminalRequest,
+    Dock, Running, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp, TerminalRequest,
     TerminalResponse,
 };
 pub use upload::{UploadFailure, UploadRequest, UploadStarted};

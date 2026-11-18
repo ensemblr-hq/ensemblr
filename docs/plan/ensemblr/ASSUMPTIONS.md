@@ -19,6 +19,14 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-18 · A Workspace's row says what runs in its dock
+
+- **Phase:** none; asked for directly, on phase 9's dock and phase 7's sidebar.
+- **Decision:** the user asked for a sign on a Workspace's row while a run script or a busy terminal runs in its dock. The rest was decided without them, while AFK. The daemon folds each dock into the summary's new `running` list: each Run script that runs, with its port, and each Shell running a foreground program. The setup script and a Shell idle at its prompt don't count. The row shows one 12 px glyph on its second line, before the Environment's chip: the Run tab's play triangle while a Run script runs, else the Terminal tab's prompt. It is drawn in the meta ink and doesn't move. Its tooltip names each program ("dev runs on :3000", "bun runs in Terminal 2"), and so does the name's, because under the pointer the pin and menu cover the line's end, glyph included. Clicking the glyph does nothing of its own, and the Board's cards don't show it. The protocol is at 38.
+- **Why:** only the selected Workspace's detail reaches the app, so the fact has to travel on the summary that every list already gets. The hub already keeps every dock for the password prompt's Needs you. The summary changes only when the list does; a Shell setting a new title leaves it alone. A Shell at its prompt runs in every Workspace whose dock was ever opened, so counting it would mark nearly every row. A green glyph would read as a status, since green already means added lines and a pull request ready to merge, and a spinner means an agent is working, while a dev server runs for hours (design language §2.3).
+- **How to undo:** `Running` and `WorkspaceSummary::running` in `ensemblr-protocol`, `running` and `put_dock` in `ensemblr-daemon`'s `hub/terminals.rs`, and `ensemblr-app`'s `ui/sidebar/running.rs` with its one line in `rows.rs`. About twenty minutes.
+- **ADR:** none.
+
 ### 2026-11-17 · The Workspaces' port range from `ENSEMBLR_PORT_RANGE`
 
 - **Phase:** none; asked for directly, on phase 9's `ENSEMBLR_PORT`.
