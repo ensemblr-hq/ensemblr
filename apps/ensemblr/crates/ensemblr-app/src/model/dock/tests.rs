@@ -296,3 +296,39 @@ fn the_dock_offers_set_up_scripts_once_under_the_empty_message() {
     assert!(pane_offers_set_up(&no_setup, Shown::Setup));
     assert!(bar_shows_run_button(&no_setup, Shown::Setup, true));
 }
+
+#[test]
+fn open_port_opens_the_machine_the_workspace_is_on() {
+    use super::listening_address;
+    use crate::model::open_remote::Remote;
+
+    let ssh = |host: &str| {
+        Remote::Ssh(ensemblr_client::SshTarget {
+            host: host.to_owned(),
+            user: Some("me".to_owned()),
+            port: Some(2222),
+            identity: None,
+        })
+    };
+    assert_eq!(
+        listening_address(&Remote::Own, 3000),
+        "http://localhost:3000"
+    );
+    assert_eq!(
+        listening_address(&ssh("10.0.0.7"), 3000),
+        "http://10.0.0.7:3000"
+    );
+    assert_eq!(
+        listening_address(&ssh("studio.lan"), 5173),
+        "http://studio.lan:5173"
+    );
+    assert_eq!(
+        listening_address(&ssh("fd00::7"), 3000),
+        "http://[fd00::7]:3000"
+    );
+    // A Machine the app has no host for: as before.
+    assert_eq!(
+        listening_address(&Remote::NoSsh, 3000),
+        "http://localhost:3000"
+    );
+}

@@ -3270,3 +3270,10 @@ The user asked for an audit of Appearance because the Code theme didn't seem to 
 - With an open or draft PR, uncommitted files offer Commit and push, which asks the agent as before, and commits that are only unpushed offer Push, which the daemon runs with no agent. Update PR moved to the ⋮ menu.
 - With no PR the band still offers Create PR, uncommitted files or not.
 - A closed PR keeps Archive… as its only button even when new work was made after it closed, though the band's words then say Uncommitted or Unpushed. Create PR is one click away in the ⋮ menu, and Archive… asks before it does anything.
+
+## Open :PORT on another Environment (2026-11-18)
+
+- The user asked that Open :PORT, for a Workspace on a remote Machine, open that Machine's address instead of `localhost`. It now opens the host Open in gives an editor for that Environment: the `ssh` login's host, or for a Fleet member with no login, its first hand-added hostname, else its first IPv4 address. An IPv6 host goes in brackets.
+- When the app has no host for that Machine, the button still opens `localhost`, as before, so a user who forwards the port by hand keeps a working button.
+- An `ssh` host that exists only as an alias in `~/.ssh/config` goes to the browser as typed and won't resolve there. Running `ssh -G` to find its real hostname can come later if anyone hits this.
+- A dev server bound to its own loopback, as Vite is by default, can't be reached at the Machine's address. Forwarding the port over the Environment's connection is left for later.
