@@ -250,3 +250,38 @@ fn the_wheel_comes_back_to_the_same_end_as_jump_to_latest(cx: &mut TestAppContex
     assert!(pinned(&shown, &cx));
     assert!(following(&cx));
 }
+
+#[gpui::test]
+fn a_code_look_change_measures_the_rows_again_once(cx: &mut TestAppContext) {
+    use ensemblr_ui::theme::{self, Density};
+    let shown = timeline(cx);
+    feed(&shown, view(entries(1..=50), Vec::new(), false), cx);
+    cx.update(gpui_component::init);
+    cx.update(|cx| theme::init_with(theme::Look::Ensemblr, cx));
+    let made = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let slot = made.clone();
+    let window = cx.add_window(move |window, cx| {
+        let view = cx.new(|cx| TimelineView::new(shown, cx).drawing_rows_with(fixed));
+        *slot.borrow_mut() = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    let cx = &mut VisualTestContext::from_window(window.into(), cx);
+    let view = made.borrow().clone().expect("the view");
+    cx.simulate_resize(size(px(WIDTH), px(HEIGHT)));
+    draw(cx);
+    let seen = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| view.built_from.map(|from| from.4))
+    };
+    assert_eq!(seen(cx), Some(theme::code_look().revision));
+
+    cx.update(|_, cx| theme::set_density(Density::Compact, cx));
+    view.update(cx, |_, cx| cx.notify());
+    draw(cx);
+    let revision = theme::code_look().revision;
+    assert_ne!(revision, 0, "the density change bumped the revision");
+    assert_eq!(
+        seen(cx),
+        Some(revision),
+        "the rows were laid out for the new look"
+    );
+}

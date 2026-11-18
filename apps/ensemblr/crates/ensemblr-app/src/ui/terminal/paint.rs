@@ -8,7 +8,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ensemblr_core::terminal::{
-    CellPx, CursorShape, GridSize, Palette, Style, TermColor, Underline,
+    CellPx, CursorShape, DEFAULT_FONT, GridSize, Palette, Style, TermColor, TerminalFont, Underline,
 };
 use gpui::{
     App, Bounds, ContentMask, Font, FontStyle, FontWeight, Hitbox, HitboxBehavior, Hsla, Pixels,
@@ -75,11 +75,18 @@ pub(super) struct Face {
 }
 
 impl Face {
-    /// `family` at `size` points.
-    pub(super) fn new(family: &str, size: u8) -> Self {
+    /// `font`'s family at its size in points; one that isn't installed, or
+    /// is blank, is the bundled default, never GPUI's proportional
+    /// fallback. Lists the installed fonts, so call it once per change.
+    pub(super) fn new(font: &TerminalFont, text: &gpui::TextSystem) -> Self {
+        let family = font.family.trim();
+        // The bundled default needs no lookup: listing the fonts asks the system.
+        let installed = family == DEFAULT_FONT
+            || (!family.is_empty() && text.all_font_names().iter().any(|n| n == family));
+        let family = if installed { family } else { DEFAULT_FONT };
         Self {
             font: gpui::font(SharedString::from(family.to_owned())),
-            size: px(f32::from(size)),
+            size: px(f32::from(font.size)),
         }
     }
 

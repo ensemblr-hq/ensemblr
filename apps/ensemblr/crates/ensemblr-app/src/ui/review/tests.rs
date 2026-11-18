@@ -490,3 +490,70 @@ fn the_all_files_search_button_opens_go_to_file(cx: &mut TestAppContext) {
 
     assert!(window.update(gpui_component::WindowExt::has_active_dialog));
 }
+
+fn apply_code(code: ensemblr_ui::theme::CodeTheme, cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        ensemblr_ui::theme::apply(
+            ensemblr_ui::theme::Look::Ensemblr,
+            ensemblr_ui::theme::Palette::default(),
+            ensemblr_ui::theme::Contrast::default(),
+            code,
+            cx,
+        );
+    });
+}
+
+/// The first keyword's colour on a one-line Rust file.
+fn keyword_colour(doc: &Entity<CodeDoc>, cx: &mut TestAppContext) -> gpui::Hsla {
+    doc.read_with(cx, |doc, _| {
+        let runs = doc.colours(Side::New).expect("coloured").line(0);
+        runs.iter()
+            .find(|(range, _)| range.start == 0)
+            .and_then(|(_, style)| style.color)
+            .expect("`fn` has a colour")
+    })
+}
+
+#[gpui::test]
+fn an_open_file_recolours_when_the_code_theme_changes(cx: &mut TestAppContext) {
+    use ensemblr_ui::theme::CodeTheme;
+    let (_, review) = offline(cx);
+    apply_code(CodeTheme::Catppuccin, cx);
+    let doc = cx.new(|cx| {
+        CodeDoc::offline(
+            review,
+            file_preview("a.rs"),
+            file_content(Some("fn main() {}")),
+            cx,
+        )
+    });
+    let before = keyword_colour(&doc, cx);
+
+    apply_code(CodeTheme::Github, cx);
+    let after = keyword_colour(&doc, cx);
+
+    assert_ne!(before, after);
+    let surface = cx.update(|cx| crate::state::review::highlight::surface(cx));
+    assert_eq!(
+        ensemblr_ui::highlight::readable(after, surface),
+        after,
+        "already at 4.5:1 on the cut's surface"
+    );
+}
+
+#[gpui::test]
+fn the_cache_key_and_surface_follow_the_code_theme(cx: &mut TestAppContext) {
+    use crate::state::review::highlight::{Key, surface};
+    use ensemblr_ui::theme::{CodeTheme, code_surface};
+    let hash = ensemblr_core::review::ContentHash::from_bytes([7; 20]);
+    let _ = offline(cx);
+    apply_code(CodeTheme::Catppuccin, cx);
+    let (one, surface_one) = cx.update(|cx| (Key::of(hash, "rust", cx), surface(cx)));
+    apply_code(CodeTheme::Solarized, cx);
+    let (two, surface_two, cut) =
+        cx.update(|cx| (Key::of(hash, "rust", cx), surface(cx), code_surface(cx)));
+
+    assert_ne!(one, two);
+    assert_ne!(surface_one, surface_two);
+    assert_eq!(Some(surface_two), cut.map(|(background, _)| background));
+}

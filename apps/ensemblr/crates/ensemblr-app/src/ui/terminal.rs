@@ -57,6 +57,8 @@ pub(crate) struct TerminalView {
     layout: Entity<Layout>,
     focus: FocusHandle,
     face: Face,
+    /// The font last asked for, before a missing family fell back.
+    font: TerminalFont,
     /// An input method's text, not yet committed.
     marked: Option<String>,
     /// The link under the pointer while the link key is held.
@@ -100,7 +102,8 @@ impl TerminalView {
             app,
             layout,
             focus,
-            face: Face::new(&font.family, font.size),
+            face: Face::new(font, cx.text_system()),
+            font: font.clone(),
             marked: None,
             link: None,
             pressed: mouse::Pressed::None,
@@ -108,6 +111,17 @@ impl TerminalView {
             geometry: Rc::default(),
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Draws in `font` from the next frame on, keeping the entity, its
+    /// focus, input method and selection.
+    pub(crate) fn set_font(&mut self, font: &TerminalFont, cx: &mut Context<'_, Self>) {
+        if &self.font == font {
+            return;
+        }
+        self.font = font.clone();
+        self.face = Face::new(font, cx.text_system());
+        cx.notify();
     }
 
     /// The model it shows.
@@ -211,7 +225,7 @@ pub(crate) fn copy(model: &Entity<TerminalModel>, cx: &mut App) {
 /// opens every font face installed, about 9 ms on the bench's machine
 /// (`docs/gpui.md` §Fonts).
 pub(crate) fn prewarm(font: &TerminalFont, cx: &App) {
-    let regular = Face::new(&font.family, font.size).font;
+    let regular = Face::new(font, cx.text_system()).font;
     let bold = Font {
         weight: FontWeight::SEMIBOLD,
         ..regular.clone()

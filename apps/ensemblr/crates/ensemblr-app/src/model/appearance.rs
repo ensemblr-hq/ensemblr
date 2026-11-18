@@ -3,7 +3,7 @@
 //! resolved from its setting and, for `system`, the desktop's own.
 
 use ensemblr_desktop::a11y::Desktop;
-use ensemblr_ui::theme::{CodeTheme, Contrast, Palette};
+use ensemblr_ui::theme::{CodeTheme, Contrast, Density, Palette};
 
 /// The theme the user picked.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -30,10 +30,16 @@ pub(crate) struct Settings<'a> {
     pub(crate) motion: &'a str,
     /// `app.appearance.codeTheme`.
     pub(crate) code: &'a str,
+    /// `app.appearance.monoFont`, as typed.
+    pub(crate) mono_font: &'a str,
+    /// `app.appearance.codeLigatures`.
+    pub(crate) ligatures: bool,
+    /// `app.appearance.markdownStyle`.
+    pub(crate) markdown: &'a str,
 }
 
 /// How the app looks, resolved.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Look {
     /// Light, dark or the window's.
     pub(crate) mode: Mode,
@@ -45,6 +51,17 @@ pub(crate) struct Look {
     pub(crate) reduce_motion: bool,
     /// The code theme's family.
     pub(crate) code: CodeTheme,
+    /// The mono font as typed; read it through [`mono_family`].
+    pub(crate) mono_font: String,
+    /// Code ligatures on.
+    pub(crate) ligatures: bool,
+    /// How Markdown is spaced.
+    pub(crate) density: Density,
+}
+
+/// The family a raw mono font setting names: trimmed, blank is none.
+pub(crate) fn mono_family(raw: &str) -> Option<&str> {
+    Some(raw.trim()).filter(|family| !family.is_empty())
 }
 
 /// `on`, `off`, or for `system` the desktop's answer, else off.
@@ -76,15 +93,22 @@ pub(crate) fn resolve(settings: Settings<'_>, desktop: Desktop) -> Look {
         },
         reduce_motion: on_off(settings.motion, desktop.reduce_motion),
         code: CodeTheme::from_id(settings.code).unwrap_or_default(),
+        mono_font: settings.mono_font.to_owned(),
+        ligatures: settings.ligatures,
+        density: match settings.markdown {
+            "compact" => Density::Compact,
+            "prose" => Density::Prose,
+            _ => Density::Default,
+        },
     }
 }
 
 #[cfg(test)]
 mod tests {
     use ensemblr_desktop::a11y::Desktop;
-    use ensemblr_ui::theme::{CodeTheme, Contrast, Palette};
+    use ensemblr_ui::theme::{CodeTheme, Contrast, Density, Palette};
 
-    use super::{Mode, Settings, resolve};
+    use super::{Mode, Settings, mono_family, resolve};
 
     const DEFAULTS: Settings<'static> = Settings {
         theme: "system",
@@ -92,6 +116,9 @@ mod tests {
         contrast: "system",
         motion: "system",
         code: "catppuccin-mocha",
+        mono_font: "",
+        ligatures: true,
+        markdown: "default",
     };
 
     #[test]
@@ -146,5 +173,35 @@ mod tests {
         );
         assert_eq!(look.code, CodeTheme::Catppuccin);
         assert_eq!(look.mode, Mode::Dark);
+    }
+
+    #[test]
+    fn the_mono_font_is_trimmed_and_blank_means_the_default() {
+        assert_eq!(mono_family("  Fira Code "), Some("Fira Code"));
+        assert_eq!(mono_family("   "), None);
+        assert_eq!(mono_family(""), None);
+    }
+
+    #[test]
+    fn markdown_density_and_ligatures_resolve_from_their_settings() {
+        let of = |markdown| {
+            resolve(
+                Settings {
+                    markdown,
+                    ..DEFAULTS
+                },
+                Desktop::default(),
+            )
+            .density
+        };
+        assert_eq!(of("compact"), Density::Compact);
+        assert_eq!(of("prose"), Density::Prose);
+        assert_eq!(of("default"), Density::Default);
+        assert_eq!(of("anything"), Density::Default);
+        let off = Settings {
+            ligatures: false,
+            ..DEFAULTS
+        };
+        assert!(!resolve(off, Desktop::default()).ligatures);
     }
 }

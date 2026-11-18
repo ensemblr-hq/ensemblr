@@ -34,22 +34,35 @@ pub use self::rich::{
 use self::table::Surface;
 pub use self::target::{LinkTarget, link_target, opens_link};
 pub use self::verbatim::{fenced, verbatim};
-use crate::type_ramp::{BODY, READING, Step};
+use crate::theme::{Density, code_features, code_look};
+use crate::type_ramp::{BODY, READING, SECTION, Step};
 
 /// The gap between two paragraphs, in rem: gpui-base 0.7's default, which
 /// 0.9 cut to 0.75.
 pub const PARAGRAPH_GAP: f32 = 1.;
 
+/// The gap between two paragraphs at [`Density::Compact`], in rem: the
+/// timeline's tiles' own.
+const COMPACT_GAP: f32 = 0.5;
+
+/// The gap between two paragraphs at [`Density::Prose`], in rem.
+const PROSE_GAP: f32 = 1.5;
+
 /// A code block's box as gpui-base 0.7 drew it: `p_3` on every side, no
 /// border, and the line height of the text around it, `line`'s. gpui-base
 /// 0.9 pads it 16 by 14 px, borders it and sets its lines 1.6 times the
 /// code's size; a refinement can't inherit, so the caller names its step.
+/// Code that sets no ligatures ([`code_features`]) says so here too.
 #[must_use]
 pub fn code_box(line: Step) -> StyleRefinement {
-    StyleRefinement::default()
+    let block = StyleRefinement::default()
         .p_3()
         .border_0()
-        .line_height(gpui::px(line.line))
+        .line_height(gpui::px(line.line));
+    match code_features() {
+        Some(features) => block.font_features(features),
+        None => block,
+    }
 }
 
 /// An inline code span's box as gpui-base 0.7 drew it: 2 px each side,
@@ -57,7 +70,11 @@ pub fn code_box(line: Step) -> StyleRefinement {
 /// bottom stay gpui-base's own.
 #[must_use]
 pub fn inline_code() -> StyleRefinement {
-    StyleRefinement::default().px(gpui::px(2.))
+    let span = StyleRefinement::default().px(gpui::px(2.));
+    match code_features() {
+        Some(features) => span.font_features(features),
+        None => span,
+    }
 }
 
 /// `code_box(line)` with `style` over it.
@@ -70,7 +87,9 @@ pub fn code_box_with(line: Step, style: &StyleRefinement) -> StyleRefinement {
 
 /// What every Markdown style starts from in place of
 /// `TextViewStyle::default()`: [`PARAGRAPH_GAP`] between blocks and
-/// [`code_box`] for `line`, so text looks as it did on gpui-base 0.7.
+/// [`code_box`] for `line`, so text looks as it did on gpui-base 0.7. It
+/// takes only the ligatures of Appearance, never the density or the code
+/// surface.
 #[must_use]
 pub fn text_style(line: Step) -> TextViewStyle {
     TextViewStyle::default()
@@ -80,19 +99,56 @@ pub fn text_style(line: Step) -> TextViewStyle {
 
 /// The style every `TextView` of Claude's text starts from, in text set at
 /// `line`: headings on the type ramp, h1 and h2 at its title, the rest at
-/// its heading, and code blocks with room for their header.
+/// its heading, and code blocks with room for their header, on the code
+/// theme's surface where Appearance set one. The density ([`Density`]) of
+/// the timeline's Markdown changes the gap between blocks, the size of the
+/// text and of h1 and h2, and the code box's padding.
 fn style(line: Step) -> TextViewStyle {
+    let look = code_look();
+    let density = look.density;
+    let compact = density == Density::Compact;
+    let line = if compact { BODY } else { line };
+    let gap = match density {
+        Density::Default => PARAGRAPH_GAP,
+        Density::Compact => COMPACT_GAP,
+        Density::Prose => PROSE_GAP,
+    };
+    let mut block = code_box(line);
+    if compact {
+        // The header's top reserve stays: `block_style` sets it after.
+        block = block.p_2();
+    }
+    block.refine(&verbatim::block_style());
+    block.refine(&surface_style());
     text_style(line)
-        .heading_font_size(|level, _| gpui::px(heading_size(false, level)))
-        .code_block(code_box_with(line, &verbatim::block_style()))
+        .paragraph_gap(gpui::rems(gap))
+        .heading_font_size(move |level, _| {
+            gpui::px(match level {
+                1 | 2 if compact => SECTION.size,
+                level => heading_size(false, level),
+            })
+        })
+        .code_block(block)
+}
+
+/// The code theme's background and base ink for a code box, nothing of
+/// either while Appearance set none.
+fn surface_style() -> StyleRefinement {
+    match code_look().surface {
+        Some((background, ink)) => StyleRefinement::default().bg(background).text_color(ink),
+        None => StyleRefinement::default(),
+    }
 }
 
 /// [`style`] for text under a title of its own: every heading at the
-/// ramp's heading step, so the page's title stays a clear step above.
+/// ramp's heading step, so the page's title stays a clear step above. Its
+/// code boxes take the code theme's surface, never the density.
 fn titled_style() -> TextViewStyle {
+    let mut block = code_box_with(READING, &verbatim::block_style());
+    block.refine(&surface_style());
     text_style(READING)
         .heading_font_size(|_, _| gpui::px(heading_size(true, 1)))
-        .code_block(code_box_with(READING, &verbatim::block_style()))
+        .code_block(block)
 }
 
 /// The gap between two blocks of a long document in a pane: a heading
@@ -128,6 +184,13 @@ const fn heading_size(titled: bool, level: u8) -> f32 {
 /// `view` in [`style`] for text set at `line`, its code blocks' headers by
 /// `verbatim::header`.
 fn styled(view: TextView, line: Step) -> TextView {
+    // Compact sets the text itself in the body step, as its code boxes are.
+    let view = if code_look().density == Density::Compact {
+        view.text_size(gpui::px(BODY.size))
+            .line_height(gpui::px(BODY.line))
+    } else {
+        view
+    };
     view.style(style(line))
         .inline_code_style(inline_code())
         .code_block_actions(verbatim::header)

@@ -107,6 +107,10 @@ pub fn segmented(
                 .gap(px(INSET))
                 .rounded(theme.radius)
                 .bg(track)
+                // The track has no edge of its own at normal contrast.
+                .when(crate::theme::contrast(cx) == crate::theme::Contrast::Increased, |t| {
+                    t.border_1().border_color(crate::theme::control_edge(cx))
+                })
                 .children(segments),
         )
         .into_any_element()

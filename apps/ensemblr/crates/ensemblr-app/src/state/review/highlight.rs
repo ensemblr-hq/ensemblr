@@ -11,7 +11,9 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use ensemblr_core::review::ContentHash;
-use gpui::{App, Global, HighlightStyle, SharedString};
+use ensemblr_ui::highlight::readable;
+use ensemblr_ui::theme::{code_surface, code_theme};
+use gpui::{App, Global, HighlightStyle, Hsla};
 use gpui_component::ActiveTheme as _;
 use gpui_component::Rope;
 use gpui_component::highlighter::{HighlightTheme, SyntaxHighlighter};
@@ -57,7 +59,27 @@ impl Highlighted {
 pub(crate) struct Key {
     hash: ContentHash,
     language: &'static str,
-    theme: SharedString,
+    look: Look,
+}
+
+/// What colours depend on besides the text: the mode and the code theme.
+/// The highlight theme's own name is the app theme's, whatever the code
+/// theme, so it can't key the cache.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct Look {
+    dark: bool,
+    /// The code theme's index; `CodeTheme` has no `Hash`.
+    code: Option<u8>,
+}
+
+impl Look {
+    /// The look `cx` has now.
+    pub(crate) fn now(cx: &App) -> Self {
+        Self {
+            dark: cx.theme().is_dark(),
+            code: code_theme(cx).map(|code| code as u8),
+        }
+    }
 }
 
 impl Key {
@@ -66,8 +88,13 @@ impl Key {
         Self {
             hash,
             language,
-            theme: cx.theme().highlight_theme.name.clone().into(),
+            look: Look::now(cx),
         }
+    }
+
+    /// The look it was coloured for.
+    pub(crate) fn look(&self) -> Look {
+        self.look
     }
 
     /// Whether there is anything to highlight.
@@ -113,10 +140,11 @@ pub(crate) async fn highlight_in_turn(
     lines: Lines,
     language: &'static str,
     theme: Arc<HighlightTheme>,
+    surface: Hsla,
 ) -> Highlighted {
     // The semaphore is never closed, so a turn always comes.
     let _turn = PARSES.acquire().await.ok();
-    highlight(&lines, language, &theme)
+    highlight(&lines, language, &theme, surface)
 }
 
 /// The theme to highlight in, for a background thread.
@@ -124,9 +152,19 @@ pub(crate) fn theme(cx: &App) -> Arc<HighlightTheme> {
     cx.theme().highlight_theme.clone()
 }
 
-/// `lines` as `language` in `theme`: slow, so off the UI thread but in
-/// snapshots.
-pub(crate) fn highlight(lines: &Lines, language: &str, theme: &HighlightTheme) -> Highlighted {
+/// The surface the review draws code on: the code theme's, else the app's.
+pub(crate) fn surface(cx: &App) -> Hsla {
+    code_surface(cx).map_or(cx.theme().background, |(background, _)| background)
+}
+
+/// `lines` as `language` in `theme`, each colour lifted to read on
+/// `surface`: slow, so off the UI thread but in snapshots.
+pub(crate) fn highlight(
+    lines: &Lines,
+    language: &str,
+    theme: &HighlightTheme,
+    surface: Hsla,
+) -> Highlighted {
     let text = lines.text();
     let mut highlighter = SyntaxHighlighter::new(language);
     highlighter.update(None, &Rope::from_str(text), None);
@@ -142,7 +180,11 @@ pub(crate) fn highlight(lines: &Lines, language: &str, theme: &HighlightTheme) -
             }
             let (start, end) = (range.start.max(span.start), range.end.min(span.end));
             if start < end && style.color.is_some() {
-                runs.push((start - span.start..end - span.start, *style));
+                let lifted = HighlightStyle {
+                    color: style.color.map(|color| readable(color, surface)),
+                    ..*style
+                };
+                runs.push((start - span.start..end - span.start, lifted));
             }
             if range.end > span.end {
                 break;
@@ -166,7 +208,12 @@ mod tests {
     #[test]
     fn colours_cost_what_their_runs_hold() {
         let lines = Lines::new(Arc::from("fn main() {\n    let x = 1;\n}\n"));
-        let highlighted = highlight(&lines, "rust", &HighlightTheme::default_light());
+        let highlighted = highlight(
+            &lines,
+            "rust",
+            &HighlightTheme::default_light(),
+            gpui::white(),
+        );
         let runs: usize = (0..3).map(|line| highlighted.line(line).len()).sum();
 
         assert!(runs > 0);
@@ -179,7 +226,12 @@ mod tests {
     #[test]
     fn colours_are_sliced_into_each_lines_own_runs() {
         let lines = Lines::new(Arc::from("fn main() {\n    let x = 1;\n}\n"));
-        let highlighted = highlight(&lines, "rust", &HighlightTheme::default_light());
+        let highlighted = highlight(
+            &lines,
+            "rust",
+            &HighlightTheme::default_light(),
+            gpui::white(),
+        );
         // `fn` and `let` are keywords on their own lines.
         let first = highlighted.line(0);
         assert!(first.iter().any(|(range, _)| range.start == 0), "{first:?}");

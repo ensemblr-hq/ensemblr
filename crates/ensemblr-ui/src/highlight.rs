@@ -11,9 +11,10 @@
 //! in the process: answers' code blocks and Ensemblr's diffs and previews.
 //!
 //! Every colour comes from the theme's code highlight, lifted where it
-//! must be to 4.5:1 on the code block's surface, the theme's `muted`
-//! ([`readable`]): a code theme drawn for its own editor background may be
-//! too faint on the answer's.
+//! must be to 4.5:1 on the code block's surface ([`readable`]): in Ensemblr
+//! the code theme's own editor background, then the theme's `muted`, which
+//! tool details stay on; in Concierge `muted` alone. A code theme drawn for
+//! its own editor background may be too faint on the answer's.
 //!
 //! A code block keeps the highlights it got while the installed highlighter
 //! is the same `Arc` (gpui-base's `CodeBlock::highlighted_styles`), so a
@@ -26,6 +27,8 @@
 //! [`theme::init_with`]: crate::theme::init_with
 
 mod readable;
+
+pub use readable::readable;
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
@@ -56,8 +59,10 @@ struct Job {
     lang: SharedString,
     code: SharedString,
     theme: Arc<HighlightTheme>,
-    /// The code block's surface, which every colour must read on.
-    surface: Hsla,
+    /// What every colour must read on: the code surface (the theme's `muted`
+    /// where Appearance set none), then the theme's `muted`, which tool
+    /// details stay on.
+    surfaces: [Hsla; 2],
 }
 
 /// What the highlighter, the worker and the app share.
@@ -211,14 +216,18 @@ impl HighlightCache {
         else {
             return;
         };
-        let (theme, surface) = cx.try_global::<Theme>().map_or_else(
+        let (theme, muted) = cx.try_global::<Theme>().map_or_else(
             || (HighlightTheme::default_light(), gpui::white()),
             |theme| (Arc::clone(&theme.highlight_theme), theme.muted),
         );
+        // Written here, on every theme edit, for the Markdown styles to read.
+        let surface = crate::theme::code_surface(cx);
+        crate::theme::set_code_surface(surface);
+        let surfaces = [surface.map_or(muted, |(background, _)| background), muted];
         let generation = shared.theme.load(Ordering::Relaxed);
         TextViewDefaults::global(cx)
             .with_code_block_highlighter(move |block: &CodeBlock| {
-                highlights(&shared, (&theme, surface), generation, block)
+                highlights(&shared, (&theme, surfaces), generation, block)
             })
             .install(cx);
         cx.update_global::<Self, _>(|_, _| {});
@@ -253,7 +262,7 @@ fn register_grammars() {}
 /// the cache has them; otherwise nothing, and the block is queued.
 fn highlights(
     shared: &Shared,
-    (theme, surface): (&Arc<HighlightTheme>, Hsla),
+    (theme, surfaces): (&Arc<HighlightTheme>, [Hsla; 2]),
     generation: u64,
     block: &CodeBlock,
 ) -> Vec<(Range<usize>, HighlightStyle)> {
@@ -272,7 +281,7 @@ fn highlights(
         lang,
         code,
         theme: Arc::clone(theme),
-        surface,
+        surfaces,
     });
     Vec::new()
 }
@@ -298,7 +307,7 @@ async fn work(shared: Arc<Shared>, mut queue: UnboundedReceiver<Job>, filled: Un
             let styles: Styles = highlighter
                 .styles(&(0..job.code.len()), job.theme.as_ref())
                 .into_iter()
-                .map(|(range, style)| (range, readable::on(style, job.surface)))
+                .map(|(range, style)| (range, lifted(style, job.surfaces)))
                 .collect();
             shared.fill(job.key, styles);
             shared.highlighted.fetch_add(1, Ordering::Relaxed);
@@ -307,6 +316,11 @@ async fn work(shared: Arc<Shared>, mut queue: UnboundedReceiver<Job>, filled: Un
             }
         }
     }
+}
+
+/// `style` lifted to read on each of `surfaces` in turn.
+fn lifted(style: HighlightStyle, [first, second]: [Hsla; 2]) -> HighlightStyle {
+    readable::on(readable::on(style, first), second)
 }
 
 /// The queued jobs worth running, in order. A streaming block asks again

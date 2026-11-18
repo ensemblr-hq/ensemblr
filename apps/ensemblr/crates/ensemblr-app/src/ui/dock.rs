@@ -162,6 +162,7 @@ impl DockView {
             .map(|view| view.read(cx).model().clone());
         let shown = self.shown(cx);
         let selected = self.app.read(cx).selected();
+        let font = shown.as_ref().map(|(facts, _)| facts.dock.font.clone());
         if current == model && shown == self.seen && selected == self.seen_workspace {
             return;
         }
@@ -173,19 +174,17 @@ impl DockView {
             terminal::prewarm(&facts.dock.font, cx);
         }
         if current != model {
-            let font = shown
-                .as_ref()
-                .map(|(facts, _)| facts.dock.font.clone())
-                .unwrap_or_default();
+            let font = font.clone().unwrap_or_default();
             let (app, layout) = (self.app.clone(), self.layout.clone());
-            // shortcut: a font changed in config.json applies when the
-            // terminal shows next; follow it live if that's ever missed.
             self.terminal = model
                 .map(|model| cx.new(|cx| TerminalView::new(model, app, layout, &font, window, cx)));
             let focus = self.state.update(cx, |state, _| state.take_focus_request());
             if let (true, Some(view)) = (focus, self.terminal.clone()) {
                 TerminalView::give_focus(&view, window, cx);
             }
+        }
+        if let (Some(view), Some(font)) = (&self.terminal, &font) {
+            view.update(cx, |view, cx| view.set_font(font, cx));
         }
         let waiting = shown.as_ref().and_then(|(facts, shown)| {
             let info = dock::terminal_of(facts, *shown)?;

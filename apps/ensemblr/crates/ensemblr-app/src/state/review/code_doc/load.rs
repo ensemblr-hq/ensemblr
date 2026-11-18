@@ -21,7 +21,7 @@ use crate::model::review::markdown_doc;
 use crate::model::review::text::Lines;
 use crate::state::blobs::Blobs;
 use crate::state::review::Preview;
-use crate::state::review::highlight::{self, HighlightCache, Key};
+use crate::state::review::highlight::{self, HighlightCache, Key, Look};
 use crate::state::review::text_cache::TextCache;
 use crate::strings::failures;
 
@@ -183,6 +183,17 @@ impl CodeDoc {
         cx.notify();
     }
 
+    /// Colours the sides again when the mode or the code theme changed: a
+    /// Theme edit that changed neither re-colours nothing.
+    pub(super) fn restyle(&mut self, cx: &mut Context<'_, Self>) {
+        let look = Look::now(cx);
+        if look != self.look {
+            self.look = look;
+            self.colour(cx);
+            cx.notify();
+        }
+    }
+
     /// Colours each side that has a grammar and isn't over the display
     /// cap: from the cache, or on the background executor.
     fn colour(&mut self, cx: &mut Context<'_, Self>) {
@@ -199,19 +210,24 @@ impl CodeDoc {
                 *slot_mut(&mut self.colours, side) = Some(kept);
                 continue;
             }
-            let theme = highlight::theme(cx);
+            let (theme, surface) = (highlight::theme(cx), highlight::surface(cx));
             if self.sync {
-                let coloured = Arc::new(highlight::highlight(&lines, language, &theme));
+                let coloured = Arc::new(highlight::highlight(&lines, language, &theme, surface));
                 HighlightCache::put(key, Arc::clone(&coloured), cx);
                 *slot_mut(&mut self.colours, side) = Some(coloured);
                 continue;
             }
-            let work = cx.background_spawn(highlight::highlight_in_turn(lines, language, theme));
+            let work = cx.background_spawn(highlight::highlight_in_turn(
+                lines, language, theme, surface,
+            ));
             self.tasks.push(cx.spawn(async move |this, cx| {
                 let coloured = Arc::new(work.await);
                 let _gone = this.update(cx, |doc, cx| {
+                    let current = key.look() == doc.look;
                     HighlightCache::put(key, Arc::clone(&coloured), cx);
-                    *slot_mut(&mut doc.colours, side) = Some(coloured);
+                    if current {
+                        *slot_mut(&mut doc.colours, side) = Some(coloured);
+                    }
                     cx.notify();
                 });
             }));

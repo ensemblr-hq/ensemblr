@@ -162,7 +162,10 @@ pub fn microphone(voice: &Voice, owner: Owner, toggle: Action, cx: &App) -> AnyE
         .rounded_full()
         .p(px(2.))
         .when_some(level, |ring, level| {
-            ring.bg(cx.theme().danger.opacity(0.12 + 0.5 * level))
+            ring.bg(cx
+                .theme()
+                .danger
+                .opacity(ring_opacity(level, cx.reduce_motion())))
         })
         .child(button)
         .into_any_element()
@@ -372,9 +375,29 @@ fn downloading(
         .into_any_element()
 }
 
+/// The microphone ring's opacity: it follows the input `level`, or holds
+/// one visible value under Reduce motion.
+fn ring_opacity(level: f32, reduce_motion: bool) -> f32 {
+    if reduce_motion {
+        0.37
+    } else {
+        0.12 + 0.5 * level
+    }
+}
+
+/// The recording dot's size: it grows with the input `level`, or stays at
+/// [`DOT`] under Reduce motion.
+fn dot_size(level: f32, reduce_motion: bool) -> f32 {
+    if reduce_motion {
+        DOT
+    } else {
+        DOT + DOT_GROWTH * level
+    }
+}
+
 /// A recording: a dot that grows with the input `level`, and the time.
 fn listening(line: Div, level: f32, elapsed: Duration, cx: &App) -> AnyElement {
-    let dot = DOT + DOT_GROWTH * level;
+    let dot = dot_size(level, cx.reduce_motion());
     line.child(
         div()
             .flex_none()
@@ -469,7 +492,10 @@ fn action(id: &'static str, label: &'static str, primary: bool, run: &Action) ->
 mod tests {
     use std::time::Duration;
 
-    use super::{elapsed_label, progress_fraction, progress_label, size_label, spaced_insert};
+    use super::{
+        DOT, dot_size, elapsed_label, progress_fraction, progress_label, ring_opacity, size_label,
+        spaced_insert,
+    };
 
     const MIB: u64 = 1024 * 1024;
 
@@ -498,5 +524,14 @@ mod tests {
         assert_eq!(spaced_insert("Say there", 3, "hello"), " hello");
         assert_eq!(spaced_insert("Saythere", 3, "hello"), " hello ");
         assert_eq!(spaced_insert("Grüße", "Grü".len(), "x"), " x ");
+    }
+
+    #[test]
+    fn reduce_motion_stops_the_ring_and_dot_following_the_input_level() {
+        assert!((ring_opacity(0., true) - ring_opacity(1., true)).abs() < f32::EPSILON);
+        assert!((dot_size(0., true) - dot_size(1., true)).abs() < f32::EPSILON);
+        assert!((dot_size(1., true) - DOT).abs() < f32::EPSILON);
+        assert!(ring_opacity(1., false) > ring_opacity(0., false));
+        assert!(dot_size(1., false) > dot_size(0., false));
     }
 }

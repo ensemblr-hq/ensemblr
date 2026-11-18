@@ -862,3 +862,139 @@ fn ensemblr_keeps_concierges_keys() {
     };
     assert_eq!(keys(Look::Concierge), keys(Look::Ensemblr));
 }
+
+/// Concierge and an Ensemblr nothing applied to draw code on the text
+/// style's surface; after `apply`, on the code theme's cut for the mode.
+#[gpui::test]
+fn the_code_surface_is_the_cuts_once_ensemblr_applied_a_code_theme(cx: &mut TestAppContext) {
+    use super::code_surface;
+    for look in LOOKS {
+        cx.update(|cx| super::init_with(look, cx));
+        assert_eq!(
+            cx.update(|cx| code_surface(cx)),
+            None,
+            "{look:?} before apply"
+        );
+    }
+    cx.update(|cx| {
+        apply(
+            Look::Concierge,
+            Palette::Default,
+            Contrast::Normal,
+            CodeTheme::Github,
+            cx,
+        );
+    });
+    assert_eq!(
+        cx.update(|cx| code_surface(cx)),
+        None,
+        "Concierge after apply"
+    );
+
+    cx.update(|cx| super::init_with(Look::Ensemblr, cx));
+    cx.update(|cx| {
+        apply(
+            Look::Ensemblr,
+            Palette::Default,
+            Contrast::Normal,
+            CodeTheme::Github,
+            cx,
+        );
+    });
+    for (mode, dark) in [(ThemeMode::Light, false), (ThemeMode::Dark, true)] {
+        cx.update(|cx| Theme::change(mode, None, cx));
+        let surface = cx.update(|cx| code_surface(cx));
+        let cut = |key| CodeTheme::Github.color(dark, key);
+        assert_eq!(
+            surface,
+            cut("editor.background").zip(cut("editor.foreground")),
+            "{mode:?}"
+        );
+    }
+    cx.update(|cx| super::init_with(Look::Ensemblr, cx));
+    assert_eq!(cx.update(|cx| code_surface(cx)), None);
+}
+
+/// The family a code font names reaches both themes and survives `apply`;
+/// `None` puts the bundled mono back.
+#[gpui::test]
+fn a_code_font_survives_apply_and_none_puts_back_the_bundled_mono(cx: &mut TestAppContext) {
+    cx.update(|cx| super::init_with(Look::Ensemblr, cx));
+    let bundled = cx.update(|cx| cx.theme().mono_font_family.clone());
+    let installed = super::SANS;
+    let code = |cx: &mut gpui::App| {
+        apply(
+            Look::Ensemblr,
+            Palette::Tritan,
+            Contrast::Increased,
+            CodeTheme::Github,
+            cx,
+        );
+    };
+    cx.update(|cx| super::set_code_font(Some(installed.into()), true, cx));
+    let family = |cx: &mut gpui::App| {
+        let theme = Theme::global(cx);
+        (
+            theme.light_theme.mono_font_family.clone(),
+            theme.dark_theme.mono_font_family.clone(),
+        )
+    };
+    assert_eq!(
+        cx.update(|cx| cx.theme().mono_font_family.to_string()),
+        installed
+    );
+    cx.update(code);
+    assert_eq!(
+        cx.update(|cx| cx.theme().mono_font_family.to_string()),
+        installed
+    );
+    assert_eq!(
+        cx.update(family),
+        (Some(installed.into()), Some(installed.into()))
+    );
+    cx.update(|cx| super::set_code_font(None, true, cx));
+    assert_eq!(cx.update(|cx| cx.theme().mono_font_family.clone()), bundled);
+    cx.update(|cx| super::init_with(Look::Ensemblr, cx));
+}
+
+/// The revision a list measures its rows again by moves only on a real
+/// change of density or code font, never on ligatures alone.
+#[gpui::test]
+fn the_revision_moves_only_when_the_density_or_the_code_font_changed(cx: &mut TestAppContext) {
+    use super::{Density, code_look, set_code_font, set_density};
+    cx.update(|cx| super::init_with(Look::Ensemblr, cx));
+    let revision = || code_look().revision;
+    let start = revision();
+    cx.update(|cx| set_density(Density::Default, cx));
+    assert_eq!(revision(), start, "the same density");
+    cx.update(|cx| set_density(Density::Compact, cx));
+    assert_eq!(revision(), start + 1);
+    cx.update(|cx| set_density(Density::Compact, cx));
+    assert_eq!(revision(), start + 1, "the same density again");
+
+    cx.update(|cx| set_code_font(None, true, cx));
+    assert_eq!(revision(), start + 1, "the bundled font, already set");
+    cx.update(|cx| set_code_font(None, false, cx));
+    assert_eq!(revision(), start + 1, "ligatures change no row's height");
+    assert!(!code_look().ligatures);
+    cx.update(|cx| set_code_font(Some("Menlo".into()), false, cx));
+    assert_eq!(revision(), start + 2);
+    cx.update(|cx| set_code_font(Some("Menlo".into()), false, cx));
+    assert_eq!(revision(), start + 2, "the same font again");
+    cx.update(|cx| super::init_with(Look::Ensemblr, cx));
+}
+
+/// A new app in the same process starts from the default look.
+#[gpui::test]
+fn init_with_resets_the_code_look(cx: &mut TestAppContext) {
+    use super::{CodeLook, Density, code_look, set_code_font, set_density};
+    cx.update(|cx| super::init_with(Look::Ensemblr, cx));
+    cx.update(|cx| {
+        set_density(Density::Prose, cx);
+        set_code_font(Some("Menlo".into()), false, cx);
+        super::set_code_surface(Some((gpui::black(), gpui::white())));
+    });
+    assert_ne!(code_look(), CodeLook::DEFAULT);
+    cx.update(|cx| super::init_with(Look::Ensemblr, cx));
+    assert_eq!(code_look(), CodeLook::DEFAULT);
+}

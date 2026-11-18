@@ -5,13 +5,13 @@
 
 use gpui::base::Root;
 use gpui::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
-    TestAppContext, VisualTestContext, Window, div,
+    AppContext as _, Context, Entity, HighlightStyle, IntoElement, ParentElement as _, Render,
+    Styled as _, TestAppContext, VisualTestContext, Window, div,
 };
 use gpui_component::text::{TextView, TextViewState};
 
 use super::HighlightCache;
-use super::readable::{FLOOR, ratio, readable};
+use super::readable::{FLOOR, ratio};
 
 /// JSON whose Catppuccin Latte colours are too faint for the light code
 /// block as they come.
@@ -109,17 +109,36 @@ fn every_code_colour_reads_on_the_code_block_in_light_and_dark(cx: &mut TestAppC
                 }
                 for mode in [ThemeMode::Light, ThemeMode::Dark] {
                     cx.update(|cx| Theme::change(mode, None, cx));
-                    let (style, surface) = cx
-                        .update(|cx| (cx.theme().highlight_theme.style.clone(), cx.theme().muted));
+                    let (style, muted, code_surface) = cx.update(|cx| {
+                        (
+                            cx.theme().highlight_theme.style.clone(),
+                            cx.theme().muted,
+                            crate::theme::code_surface(cx),
+                        )
+                    });
+                    // Ensemblr's code draws on its theme's cut, then on `muted`.
+                    let surface = code_surface.map_or(muted, |(background, _)| background);
+                    assert_eq!(code_surface.is_some(), code.is_some(), "{look:?} {code:?}");
                     let colours = syntax_colours(&style);
                     assert!(colours.len() > 10, "{look:?} {code:?} {mode:?}");
                     for (scope, colour) in colours {
-                        let ratio = ratio(readable(colour, surface), surface);
-                        assert!(
-                            ratio >= FLOOR,
-                            "{look:?} {code:?} {contrast:?} {mode:?}: {scope} at {ratio:.2}"
-                        );
-                        cases += 1;
+                        let lifted = super::lifted(
+                            HighlightStyle {
+                                color: Some(colour),
+                                ..HighlightStyle::default()
+                            },
+                            [surface, muted],
+                        )
+                        .color
+                        .unwrap_or(colour);
+                        for on in [surface, muted] {
+                            let ratio = ratio(lifted, on);
+                            assert!(
+                                ratio >= FLOOR,
+                                "{look:?} {code:?} {contrast:?} {mode:?}: {scope} at {ratio:.2}"
+                            );
+                            cases += 1;
+                        }
                     }
                 }
             }
@@ -205,6 +224,100 @@ fn a_switch_to_dark_keeps_highlighting_off_the_ui_thread(cx: &mut TestAppContext
     assert_eq!((counts.misses, counts.highlighted), (1, 1), "{counts:?}");
 }
 
+/// The code theme reaches a block already on screen, keyed as the timeline
+/// keys its text: after a switch from Catppuccin to GitHub the block asks
+/// again, the worker highlights it again, and the colours it gets are
+/// GitHub's dark cut's, lifted on the code block.
+#[gpui::test]
+fn a_code_theme_switch_recolours_the_code_on_screen(cx: &mut TestAppContext) {
+    use crate::theme::{CodeTheme, Contrast, Look, Palette, apply, init_with};
+    use gpui_component::{ActiveTheme as _, Theme, ThemeMode};
+
+    struct Keyed;
+    impl Render for Keyed {
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            div().size_full().child(TextView::markdown("answer", JSON))
+        }
+    }
+    fn settle(cx: &mut VisualTestContext) {
+        for _ in 0..3 {
+            cx.run_until_parked();
+            draw(cx);
+        }
+    }
+    /// The colours of the highlights asked for last.
+    fn newest(cx: &gpui::App) -> Vec<gpui::Hsla> {
+        let shared = &cx.global::<HighlightCache>().shared;
+        let kept = super::lock(&shared.styles);
+        kept.values()
+            .max_by_key(|(_, used)| *used)
+            .map(|(styles, _)| styles.iter().filter_map(|(_, style)| style.color).collect())
+            .unwrap_or_default()
+    }
+    let near = |a: gpui::Hsla, b: gpui::Hsla| {
+        (a.h - b.h).abs() < 0.01 && (a.s - b.s).abs() < 0.01 && (a.l - b.l).abs() < 0.01
+    };
+    let code = |theme| {
+        move |cx: &mut gpui::App| {
+            apply(
+                Look::Ensemblr,
+                Palette::Default,
+                Contrast::Normal,
+                theme,
+                cx,
+            );
+        }
+    };
+
+    cx.update(|cx| init_with(Look::Ensemblr, cx));
+    cx.update(|cx| Theme::change(ThemeMode::Dark, None, cx));
+    cx.update(code(CodeTheme::Catppuccin));
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|_| Keyed);
+        Root::new(view, window, cx)
+    });
+    settle(cx);
+    let before = cx.update(|_, cx| newest(cx));
+    assert!(!before.is_empty(), "the block is highlighted in Catppuccin");
+
+    cx.update(|_, cx| code(CodeTheme::Github)(cx));
+    settle(cx);
+    cx.update(|_, cx| {
+        let muted = cx.theme().muted;
+        let surface = crate::theme::code_surface(cx).map_or(muted, |(background, _)| background);
+        assert_eq!(
+            crate::theme::code_look().surface,
+            crate::theme::code_surface(cx),
+            "the cache wrote the surface the Markdown styles read"
+        );
+        let github: Vec<gpui::Hsla> = syntax_colours(&cx.theme().highlight_theme.style)
+            .into_iter()
+            .map(|(_, colour)| {
+                let style = HighlightStyle {
+                    color: Some(colour),
+                    ..HighlightStyle::default()
+                };
+                super::lifted(style, [surface, muted])
+                    .color
+                    .unwrap_or(colour)
+            })
+            .collect();
+        let counts = HighlightCache::counts(cx);
+        assert_eq!(
+            counts.highlighted, 2,
+            "highlighted again after the switch: {counts:?}"
+        );
+        let after = newest(cx);
+        assert_ne!(before, after, "the colours changed");
+        for colour in after {
+            assert!(
+                github.iter().any(|ours| near(*ours, colour)),
+                "{colour:?} is GitHub's"
+            );
+        }
+    });
+}
+
 /// A streaming block asks again at every delta: the worker highlights only
 /// the newest version of it that is queued, and an older one that a block
 /// asks for again is queued again.
@@ -221,7 +334,7 @@ fn a_streaming_block_is_highlighted_once_for_its_newest_text(cx: &mut TestAppCon
                 lang: "rust".into(),
                 code: code.into(),
                 theme: HighlightTheme::default_light(),
-                surface: gpui::white(),
+                surfaces: [gpui::white(); 2],
             });
         }
     });
