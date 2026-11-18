@@ -274,9 +274,14 @@ fn a_code_look_change_measures_the_rows_again_once(cx: &mut TestAppContext) {
     };
     assert_eq!(seen(cx), Some(theme::code_look().revision));
 
+    // Nothing else asks the view to draw: the look change alone must.
+    let drawn = DRAWN.with(Cell::get);
     cx.update(|_, cx| theme::set_density(Density::Compact, cx));
-    view.update(cx, |_, cx| cx.notify());
     draw(cx);
+    assert!(
+        DRAWN.with(Cell::get) > drawn,
+        "the rows were measured and drawn again"
+    );
     let revision = theme::code_look().revision;
     assert_ne!(revision, 0, "the density change bumped the revision");
     assert_eq!(

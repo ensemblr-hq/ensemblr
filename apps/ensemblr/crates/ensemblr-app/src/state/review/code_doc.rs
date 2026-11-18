@@ -347,10 +347,13 @@ impl CodeDoc {
             && matches!(self.content, Content::Diff { .. })
     }
 
-    /// Whether `width` and `columns` differ from what the surface holds: the
-    /// view asks before it writes, as it measures on every frame.
-    pub(crate) fn geometry_differs(&self, width: f32, columns: (u32, u32)) -> bool {
-        (self.width - width).abs() >= 0.5 || self.columns != columns
+    /// Whether `width`, `advance` and `columns` differ from what the surface
+    /// holds: the view asks before it writes, as it measures on every frame.
+    /// A new mono font moves the advance a little with the columns the same.
+    pub(crate) fn geometry_differs(&self, width: f32, advance: f32, columns: (u32, u32)) -> bool {
+        (self.width - width).abs() >= 0.5
+            || (self.advance - advance).abs() >= 0.01
+            || self.columns != columns
     }
 
     /// The surface is `width` wide, holding `columns` a unified line and
@@ -362,7 +365,7 @@ impl CodeDoc {
         columns: (u32, u32),
         cx: &mut Context<'_, Self>,
     ) {
-        if !self.geometry_differs(width, columns) {
+        if !self.geometry_differs(width, advance, columns) {
             return;
         }
         self.width = width;

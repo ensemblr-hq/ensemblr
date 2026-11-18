@@ -247,6 +247,9 @@ pub fn apply(look: Look, palette: Palette, contrast: Contrast, code: CodeTheme, 
         cx,
     );
     swap_in(configs, cx);
+    // Now, not only from the highlight cache's Theme observer, which runs
+    // after this update: a frame drawn in between would miss the surface.
+    set_code_surface(code_surface(cx));
 }
 
 /// The status and diff hues of the palette [`apply`] last set, in the

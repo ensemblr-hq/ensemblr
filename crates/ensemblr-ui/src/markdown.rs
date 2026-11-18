@@ -103,7 +103,8 @@ pub fn text_style(line: Step) -> TextViewStyle {
 /// theme's surface where Appearance set one. The density ([`Density`]) of
 /// the timeline's Markdown changes the gap between blocks, the size of the
 /// text and of h1 and h2, and the code box's padding.
-fn style(line: Step) -> TextViewStyle {
+#[must_use]
+pub fn answer_style(line: Step) -> TextViewStyle {
     let look = code_look();
     let density = look.density;
     let compact = density == Density::Compact;
@@ -132,10 +133,15 @@ fn style(line: Step) -> TextViewStyle {
 }
 
 /// The code theme's background and base ink for a code box, nothing of
-/// either while Appearance set none.
+/// either while Appearance set none. The box takes back gpui-base's 1 px
+/// edge in the theme's border colour: a light cut such as GitHub Light's
+/// white would vanish on the light panel without it.
 fn surface_style() -> StyleRefinement {
     match code_look().surface {
-        Some((background, ink)) => StyleRefinement::default().bg(background).text_color(ink),
+        Some((background, ink)) => StyleRefinement::default()
+            .bg(background)
+            .text_color(ink)
+            .border_1(),
         None => StyleRefinement::default(),
     }
 }
@@ -191,7 +197,7 @@ fn styled(view: TextView, line: Step) -> TextView {
     } else {
         view
     };
-    view.style(style(line))
+    view.style(answer_style(line))
         .inline_code_style(inline_code())
         .code_block_actions(verbatim::header)
 }

@@ -6,7 +6,6 @@
 
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::rows::GAP_STEP;
-use ensemblr_ui::highlight::readable;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -50,13 +49,17 @@ pub(super) struct Paint<'a> {
     /// What the code draws on, and the ink for text no syntax colours.
     pub(super) ground: Hsla,
     pub(super) ink: Option<Hsla>,
+    /// The ligature setting, read once per list.
+    pub(super) features: Option<gpui::FontFeatures>,
+    /// A line number's colour, lifted to read on `ground`, once per list.
+    pub(super) number_ink: Hsla,
 }
 
 impl Paint<'_> {
     /// A row's face: the mono family, ligatures per the setting, the ink.
     fn face(&self, row: Div) -> Div {
         row.font_family(self.mono.clone())
-            .when_some(ensemblr_ui::theme::code_features(), Div::font_features)
+            .when_some(self.features.clone(), Div::font_features)
             .when_some(self.ink, Div::text_color)
     }
 }
@@ -71,7 +74,7 @@ fn line_tint(kind: Kind, colors: &DiffColors) -> Option<Hsla> {
 }
 
 /// A gutter's number: 1-based, on a piece's first row only.
-fn number(line: Option<u32>, first: bool, ground: Hsla, cx: &App) -> Div {
+fn number(line: Option<u32>, first: bool, ink: Hsla) -> Div {
     div()
         .w(px(NUMBER))
         .flex_none()
@@ -79,7 +82,7 @@ fn number(line: Option<u32>, first: bool, ground: Hsla, cx: &App) -> Div {
         .text_right()
         .text_small()
         .font_features(tnum())
-        .text_color(readable(cx.theme().muted_foreground, ground))
+        .text_color(ink)
         .children(line.filter(|_| first).map(|line| (line + 1).to_string()))
 }
 
@@ -233,9 +236,9 @@ pub(super) fn unified(
         .h_full()
         .flex_none()
         .when(diff, |gutter| {
-            gutter.child(number(old, piece.first, paint.ground, cx))
+            gutter.child(number(old, piece.first, paint.number_ink))
         })
-        .child(number(new, piece.first, paint.ground, cx))
+        .child(number(new, piece.first, paint.number_ink))
         .when(diff, |gutter| {
             gutter.child(sign(piece.kind, piece.first, &paint.colors))
         });
@@ -269,7 +272,7 @@ pub(super) fn split(
         let gutter = h_flex()
             .h_full()
             .flex_none()
-            .child(number(Some(piece.line), piece.first, paint.ground, cx))
+            .child(number(Some(piece.line), piece.first, paint.number_ink))
             .child(sign(piece.kind, piece.first, &paint.colors));
         h_flex()
             .flex_1()

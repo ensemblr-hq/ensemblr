@@ -204,11 +204,11 @@ fn plain_app(cx: &mut TestAppContext) {
 fn the_default_look_styles_are_todays(cx: &mut TestAppContext) {
     use crate::type_ramp::{BODY, READING};
     plain_app(cx);
-    let answer = super::style(READING);
+    let answer = super::answer_style(READING);
     assert_eq!(answer.paragraph_gap, gpui::rems(1.));
     assert_eq!(&answer.code_block, &today_box(24., StyleRefinement::p_3));
     assert_eq!(
-        &super::style(BODY).code_block,
+        &super::answer_style(BODY).code_block,
         &today_box(20., StyleRefinement::p_3)
     );
     assert_eq!(heading_sizes(&answer), [20., 20., 15., 15., 15., 15.]);
@@ -232,8 +232,9 @@ fn the_code_surface_reaches_the_boxes_of_answers_and_titled_text(cx: &mut TestAp
     crate::theme::set_code_surface(Some((background, ink)));
     let on_surface = today_box(24., StyleRefinement::p_3)
         .bg(background)
-        .text_color(ink);
-    assert_eq!(&super::style(READING).code_block, &on_surface);
+        .text_color(ink)
+        .border_1();
+    assert_eq!(&super::answer_style(READING).code_block, &on_surface);
     assert_eq!(&super::titled_style().code_block, &on_surface);
     // The panes and the plain text keep the text style's.
     for plain in [super::text_style(READING), super::pane_style(READING)] {
@@ -247,9 +248,27 @@ fn the_code_surface_reaches_the_boxes_of_answers_and_titled_text(cx: &mut TestAp
     }
     crate::theme::set_code_surface(None);
     assert_eq!(
-        &super::style(READING).code_block,
+        &super::answer_style(READING).code_block,
         &today_box(24., StyleRefinement::p_3)
     );
+}
+
+/// The Plan card keeps the Answer's code box and overrides only its headings.
+#[gpui::test]
+fn a_plan_cards_style_carries_the_code_surface(cx: &mut TestAppContext) {
+    use crate::type_ramp::READING;
+    plain_app(cx);
+    let (background, ink) = (gpui::hsla(0.6, 0.4, 0.2, 1.), gpui::hsla(0.1, 0.5, 0.9, 1.));
+    crate::theme::set_code_surface(Some((background, ink)));
+    let card = super::answer_style(READING).heading_font_size(|_, _| px(READING.size));
+    assert_eq!(
+        &card.code_block,
+        &today_box(24., StyleRefinement::p_3)
+            .bg(background)
+            .text_color(ink)
+            .border_1()
+    );
+    crate::theme::set_code_surface(None);
 }
 
 #[gpui::test]
@@ -288,7 +307,7 @@ fn turning_ligatures_off_reaches_code_boxes_and_inline_code(cx: &mut TestAppCont
         box_of(24.).font_features(off.clone())
     );
     assert_eq!(
-        features(&super::style(READING)),
+        features(&super::answer_style(READING)),
         today_box(24., StyleRefinement::p_3).font_features(off)
     );
     cx.update(|cx| crate::theme::set_code_font(None, true, cx));
@@ -311,7 +330,7 @@ fn density_reaches_the_timeline_styles_only(cx: &mut TestAppContext) {
     let before = plain_text();
 
     cx.update(|cx| crate::theme::set_density(Density::Compact, cx));
-    let compact = super::style(READING);
+    let compact = super::answer_style(READING);
     assert_eq!(compact.paragraph_gap, gpui::rems(0.5));
     assert_eq!(&compact.code_block, &today_box(20., StyleRefinement::p_2));
     assert_eq!(
@@ -332,7 +351,7 @@ fn density_reaches_the_timeline_styles_only(cx: &mut TestAppContext) {
     );
 
     cx.update(|cx| crate::theme::set_density(Density::Prose, cx));
-    let prose = super::style(READING);
+    let prose = super::answer_style(READING);
     assert_eq!(prose.paragraph_gap, gpui::rems(1.5));
     assert_eq!(&prose.code_block, &today_box(24., StyleRefinement::p_3));
     assert_eq!(
@@ -349,5 +368,5 @@ fn density_reaches_the_timeline_styles_only(cx: &mut TestAppContext) {
     assert_eq!(plain_text(), before);
 
     cx.update(|cx| crate::theme::set_density(Density::Default, cx));
-    assert_eq!(super::style(READING).paragraph_gap, gpui::rems(1.));
+    assert_eq!(super::answer_style(READING).paragraph_gap, gpui::rems(1.));
 }

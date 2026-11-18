@@ -209,11 +209,27 @@ fn paint_code_look(before: Option<&Look>, look: &Look, cx: &mut App) {
     }
 }
 
+/// The system's font families; a test lists its own.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct ListedFonts(pub(crate) Vec<String>);
+#[cfg(test)]
+impl gpui::Global for ListedFonts {}
+
+fn font_names(cx: &App) -> Vec<String> {
+    #[cfg(test)]
+    if let Some(listed) = cx.try_global::<ListedFonts>() {
+        return listed.0.clone();
+    }
+    cx.text_system().all_font_names()
+}
+
 /// `family` when the system has it; an absent one warns and is none, so the
-/// bundled mono stays.
+/// bundled mono stays. The bundled family itself is none with no lookup: it
+/// is already there, and listing every font is slow at launch.
 fn installed(family: Option<&str>, cx: &App) -> Option<SharedString> {
-    let family = family?;
-    let found = named_in(family, &cx.text_system().all_font_names());
+    let family = family.filter(|family| *family != ensemblr_core::terminal::DEFAULT_FONT)?;
+    let found = named_in(family, &font_names(cx));
     if found.is_none() {
         tracing::warn!(
             family,
@@ -345,6 +361,25 @@ mod tests {
         assert_eq!(cx.read(|cx| cx.theme().mono_font_family.clone()), bundled);
         set(&config, SettingId::MonoFont, json!("  "), cx);
         assert_eq!(cx.read(|cx| cx.theme().mono_font_family.clone()), bundled);
+    }
+
+    /// An installed family set through the config reaches the theme's mono
+    /// font, and the bundled name needs no listing at all.
+    #[gpui::test]
+    fn an_installed_mono_font_reaches_the_theme(cx: &mut TestAppContext) {
+        let config = prefs(cx);
+        cx.update(|cx| cx.set_global(super::ListedFonts(vec!["Fira Code".to_owned()])));
+        set(&config, SettingId::MonoFont, json!("Fira Code"), cx);
+        assert_eq!(
+            cx.read(|cx| cx.theme().mono_font_family.to_string()),
+            "Fira Code"
+        );
+        cx.update(|cx| {
+            assert_eq!(
+                super::installed(Some(ensemblr_core::terminal::DEFAULT_FONT), cx),
+                None
+            );
+        });
     }
 
     #[gpui::test]

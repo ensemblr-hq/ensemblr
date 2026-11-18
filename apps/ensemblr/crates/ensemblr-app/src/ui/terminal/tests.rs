@@ -172,7 +172,10 @@ fn a_missing_family_is_set_in_the_bundled_default(cx: &mut TestAppContext) {
         family: "No Such Family 9".into(),
         ..TerminalFont::default()
     };
-    window.update(|_, cx| view.update(cx, |view, cx| view.set_font(&missing, cx)));
+    window.update(|_, cx| {
+        let resolved = super::resolve_font(&missing, cx.text_system());
+        view.update(cx, |view, cx| view.set_font(&resolved, cx));
+    });
     let family = window.update(|_, cx| view.read(cx).face.font.family.to_string());
     assert_eq!(family, ensemblr_core::terminal::DEFAULT_FONT);
 }

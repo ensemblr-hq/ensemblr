@@ -110,11 +110,21 @@ fn copy(id: &Id, name: &'static str, text: Option<SharedString>) -> Option<Clipb
 /// A call's input as it opens, or `None` when it has none.
 fn input(id: &Id, input: &CallInput, cx: &App) -> Option<AnyElement> {
     match input {
-        CallInput::Command(text) => Some(input_block(id, text, "bash", cx)),
-        CallInput::Json(text) => Some(input_block(id, text, "json", cx)),
+        CallInput::Command(text) => Some(input_block(id, text, language("bash", cx), cx)),
+        CallInput::Json(text) => Some(input_block(id, text, language("json", cx), cx)),
         CallInput::Url(text) => Some(input_block(id, text, "", cx)),
         CallInput::Diff(lines) => Some(diff(lines, cx).into_any_element()),
         CallInput::None => None,
+    }
+}
+
+/// `lang` where Ensemblr applied a code theme, `""` elsewhere: Concierge's
+/// tool details stay plain.
+fn language(lang: &'static str, cx: &App) -> &'static str {
+    if crate::theme::code_surface(cx).is_some() {
+        lang
+    } else {
+        ""
     }
 }
 
@@ -184,4 +194,49 @@ fn tests(run: &TestRun, cx: &App) -> Div {
                 .text_color(failed)
                 .child(name.clone())
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+
+    use super::language;
+    use crate::theme::{CodeTheme, Contrast, Look, Palette, apply, init_with};
+
+    #[gpui::test]
+    fn a_tool_detail_is_fenced_only_once_a_code_theme_is_applied(cx: &mut TestAppContext) {
+        for look in [Look::Concierge, Look::Ensemblr] {
+            cx.update(|cx| init_with(look, cx));
+            assert_eq!(
+                cx.update(|cx| language("bash", cx)),
+                "",
+                "{look:?} before apply"
+            );
+        }
+        cx.update(|cx| {
+            apply(
+                Look::Concierge,
+                Palette::Default,
+                Contrast::Normal,
+                CodeTheme::Github,
+                cx,
+            );
+        });
+        assert_eq!(
+            cx.update(|cx| language("json", cx)),
+            "",
+            "Concierge after apply"
+        );
+        cx.update(|cx| init_with(Look::Ensemblr, cx));
+        cx.update(|cx| {
+            apply(
+                Look::Ensemblr,
+                Palette::Default,
+                Contrast::Normal,
+                CodeTheme::Github,
+                cx,
+            );
+        });
+        assert_eq!(cx.update(|cx| language("json", cx)), "json");
+    }
 }

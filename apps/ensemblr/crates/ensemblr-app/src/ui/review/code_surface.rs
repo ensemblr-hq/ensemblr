@@ -270,6 +270,8 @@ impl CodeSurface {
         let code = ensemblr_ui::theme::code_surface(cx);
         let surface_bg = code.map_or(cx.theme().background, |(background, _)| background);
         let ink = code.map(|(_, foreground)| foreground);
+        let features = ensemblr_ui::theme::code_features();
+        let number_ink = ensemblr_ui::highlight::readable(cx.theme().muted_foreground, surface_bg);
         let focused = self.doc.read(cx).focus().is_focused(window);
         list(self.doc.read(cx).list().clone(), move |index, _, cx| {
             let cx: &App = cx;
@@ -284,6 +286,8 @@ impl CodeSurface {
                 mono: mono.clone(),
                 ground: surface_bg,
                 ink,
+                features: features.clone(),
+                number_ink,
             };
             let under = Self::under(state, paint.prefs.split);
             let cursor = focused && state.cursor() == index;
@@ -366,7 +370,9 @@ impl CodeSurface {
                 // Updated only when it changed: gpui-fast draws every view
                 // that read the doc again after it is updated.
                 if let Some(doc) = doc.upgrade()
-                    && doc.read(cx).geometry_differs(width, (unified, split))
+                    && doc
+                        .read(cx)
+                        .geometry_differs(width, advance, (unified, split))
                 {
                     doc.update(cx, |doc, cx| {
                         doc.set_geometry(width, advance, (unified, split), cx);
