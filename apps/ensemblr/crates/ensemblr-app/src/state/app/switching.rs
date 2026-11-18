@@ -440,6 +440,49 @@ mod tests {
     }
 
     #[test]
+    fn a_session_closed_after_a_move_stays_closed_whatever_the_source_copy_says() {
+        use ensemblr_client::{SessionState, SessionSummary};
+        use ensemblr_core::{HarnessId, SessionId};
+        let session = |state| {
+            let id = SessionId::from_uuid(uuid::Uuid::from_u128(7));
+            SessionSummary::new(id, workspace_id(1), HarnessId::ClaudeCode, None, state)
+        };
+        let states = |app: &AppState| -> Vec<SessionState> {
+            app.store().sessions.values().map(|s| s.state).collect()
+        };
+        let source = Slot::Other(0);
+        // The Move's source keeps an archived copy, its Session as it was.
+        let mut left = workspace(1, 101, "moved");
+        left.lifecycle = ensemblr_core::Lifecycle::Archived;
+        let mut app = two();
+        app.fold_into(
+            source,
+            Feed::Event(WorkspacesEvent::WorkspaceChanged(left.clone())),
+        );
+        app.fold(Feed::Event(WorkspacesEvent::SessionsChanged(vec![
+            session(SessionState::Closed),
+        ])));
+        app.fold_into(
+            source,
+            Feed::Event(WorkspacesEvent::SessionsChanged(vec![session(
+                SessionState::Idle,
+            )])),
+        );
+        assert_eq!(states(&app), [SessionState::Closed], "folded in place");
+        app.fold_into(source, Feed::Event(WorkspacesEvent::Disconnected));
+        app.fold_into(
+            source,
+            Feed::Event(WorkspacesEvent::Resubscribed {
+                projects: vec![project(101, "r")],
+                workspaces: vec![left],
+                sessions: vec![session(SessionState::Idle)],
+                harnesses: Vec::new(),
+            }),
+        );
+        assert_eq!(states(&app), [SessionState::Closed], "merged again");
+    }
+
+    #[test]
     fn a_workspace_made_without_a_recorded_request_is_remade_from_the_default_branch() {
         let summary = workspace(1, 1, "x");
         let new = rebuilt(&summary);
