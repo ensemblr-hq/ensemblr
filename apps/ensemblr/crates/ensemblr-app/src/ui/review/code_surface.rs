@@ -244,12 +244,16 @@ impl CodeSurface {
     }
 
     /// The rows' list, [`GUTTER`] clear of the pane's right edge, and its
-    /// scrollbar on that edge.
+    /// scrollbar on that edge, on the code theme's surface: only a text
+    /// file or a diff draws on it, never a picture or a Markdown preview.
     fn rows(&self, window: &Window, cx: &mut Context<'_, Self>) -> AnyElement {
         let state = self.doc.read(cx).list().clone();
+        let ground = ensemblr_ui::theme::code_surface(cx)
+            .map_or(cx.theme().background, |(background, _)| background);
         div()
             .relative()
             .size_full()
+            .bg(ground)
             .child(
                 div()
                     .absolute()
@@ -516,8 +520,6 @@ impl Render for CodeSurface {
         let (review, active) = (self.review.clone(), self.doc.clone());
         let (scrolled, scroll_review) = (self.doc.clone(), self.review.clone());
         let left = self.left.clone();
-        let body_bg = ensemblr_ui::theme::code_surface(cx)
-            .map_or(cx.theme().background, |(background, _)| background);
         v_flex()
             .size_full()
             .bg(cx.theme().background)
@@ -546,7 +548,6 @@ impl Render for CodeSurface {
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .bg(body_bg)
                     .child(self.body(window, cx))
                     .child(self.measure(cx)),
             )
