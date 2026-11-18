@@ -115,8 +115,11 @@ pub(super) fn bar(
         })
         .child(div().flex_1())
         .when_some(
-            shown.and_then(|(facts, _)| dock::listening(facts)),
-            |row, port| row.child(open_port(port)),
+            shown.and_then(|(facts, _)| Some((facts.workspace, dock::listening(facts)?))),
+            |row, (workspace, port)| {
+                let remote = view.app.read(cx).remote_of(workspace);
+                row.child(open_port(port, dock::listening_address(&remote, port)))
+            },
         )
         .when_some(
             shown.filter(|(facts, shown)| dock::bar_shows_run_button(facts, *shown, open)),
@@ -125,10 +128,9 @@ pub(super) fn bar(
         .text_color(theme.muted_foreground)
 }
 
-/// Opens the address the run script listens on, outlined as the run button
-/// beside it; its click on the zone that reaches the 28 px floor.
-fn open_port(port: u16) -> impl IntoElement {
-    let address = format!("http://localhost:{port}");
+/// Opens `address`, where the run script listens on `port`, outlined as the
+/// run button beside it; its click on the zone that reaches the 28 px floor.
+fn open_port(port: u16, address: String) -> impl IntoElement {
     nested::hit_zone("dock-open-port-zone", TAB)
         .on_click({
             let address = address.clone();

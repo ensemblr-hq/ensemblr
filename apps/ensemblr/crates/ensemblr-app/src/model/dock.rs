@@ -5,6 +5,8 @@
 //! state offers: Set up scripts, Run setup script, Run, Open :PORT and
 //! Stop (Ensemblr 0.2's UX conventions).
 
+use std::net::Ipv6Addr;
+
 use ensemblr_client::{Dock, TerminalInfo};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::{Mark, NeedsYou};
@@ -12,6 +14,8 @@ use ensemblr_core::settings::{RunIcon, RunScript, Scripts};
 use ensemblr_core::terminal::{TerminalId, TerminalKind, TerminalState, offered_locally};
 use ensemblr_core::timeline::TurnFailure;
 use serde::{Deserialize, Serialize};
+
+use crate::model::open_remote::Remote;
 
 /// The dock tab a Workspace had open, kept in the layout file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -398,6 +402,20 @@ pub(crate) fn listening(facts: &DockFacts) -> Option<u16> {
         RunActions::Running { port, .. } => port,
         RunActions::SetUp | RunActions::Run { .. } => None,
     }
+}
+
+/// The address Open :PORT opens: `port` on the Machine the Workspace is
+/// on, by the host Open in gives an editor for it (ADR 0190), and by
+/// `localhost` here or when the app knows no host for that Machine.
+// shortcut: an `ssh` host that is only an alias in `~/.ssh/config` won't
+// resolve in a browser; resolve it with `ssh -G` if users hit that.
+pub(crate) fn listening_address(remote: &Remote, port: u16) -> String {
+    let host = match remote {
+        Remote::Ssh(ssh) if ssh.host.parse::<Ipv6Addr>().is_ok() => format!("[{}]", ssh.host),
+        Remote::Ssh(ssh) => ssh.host.clone(),
+        Remote::Own | Remote::NoSsh => "localhost".to_owned(),
+    };
+    format!("http://{host}:{port}")
 }
 
 /// Whether `shown` is an empty Setup or Run pane, which says so and offers
