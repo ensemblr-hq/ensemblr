@@ -154,8 +154,6 @@ impl DockView {
         Some((facts, shown))
     }
 
-    /// Follows the terminal on screen with a view of it, and the prompt
-    /// it waits at with a field.
     /// `font` with the family the system has. The fonts are listed, and the
     /// text system readied, only when the family changes.
     fn resolved(&mut self, font: &TerminalFont, cx: &App) -> TerminalFont {
@@ -176,6 +174,8 @@ impl DockView {
         }
     }
 
+    /// Follows the terminal on screen with a view of it, and the prompt
+    /// it waits at with a field.
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let model = self.state.read(cx).shown().cloned();
         let current = self

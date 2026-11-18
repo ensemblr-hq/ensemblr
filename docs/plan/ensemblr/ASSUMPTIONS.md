@@ -3269,3 +3269,4 @@ The user asked for an audit of Appearance because the Code theme didn't seem to 
 - The user asked for Continue and Archive… on a closed PR, like a merged one. Continue forks from Base and the daemon refuses it unless the PR merged (ADR 0156), so it would drop a closed PR's commits. The user chose Archive… alone. Create PR, Create Draft PR… and Create PR on GitHub sit in the band's ⋮ menu.
 - With an open or draft PR, uncommitted files offer Commit and push, which asks the agent as before, and commits that are only unpushed offer Push, which the daemon runs with no agent. Update PR moved to the ⋮ menu.
 - With no PR the band still offers Create PR, uncommitted files or not.
+- A closed PR keeps Archive… as its only button even when new work was made after it closed, though the band's words then say Uncommitted or Unpushed. Create PR is one click away in the ⋮ menu, and Archive… asks before it does anything.
