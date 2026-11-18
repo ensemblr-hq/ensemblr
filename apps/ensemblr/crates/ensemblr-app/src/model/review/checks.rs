@@ -31,15 +31,22 @@ pub(crate) enum Section {
 pub(crate) enum Next {
     /// The repository isn't on GitHub: nothing.
     NotGithub,
-    /// No pull request yet, or the last was closed unmerged.
+    /// No pull request yet.
     Create,
+    /// The last was closed unmerged: archive the Workspace. Continue isn't
+    /// offered, which forks from the base and would leave the closed pull
+    /// request's commits behind (ADR 0156); a fresh pull request sits in
+    /// the menu.
+    Closed,
     /// It was merged: the work is done, so archive the Workspace (Ensemblr
     /// 0.2 offers it rather than doing it while archive-on-merge is off),
     /// or continue it on a new branch from the updated base (ADR 0156).
     Archive,
-    /// Uncommitted files or unpushed commits the pull request doesn't
-    /// have yet: update it first (ADR 0159).
-    Update,
+    /// Uncommitted files the pull request doesn't have yet: the agent
+    /// commits and pushes them (ADR 0159).
+    CommitPush,
+    /// Commits made but not pushed: the daemon pushes them, no agent.
+    Push,
     /// A draft: take it out of draft first.
     MarkReady,
     /// Its checks still run: wait, or merge anyway from the dialog.
@@ -158,8 +165,9 @@ pub(crate) fn next(checks: &ChecksView) -> Next {
         (None, _) => Next::Create,
         (_, Some(PrPill::Merged)) => Next::Archive,
         (Some(pr), _) if matches!(pr.state, PrState::Merged { .. }) => Next::Archive,
-        _ if closed(checks) => Next::Create,
-        _ if unshipped(checks) => Next::Update,
+        _ if closed(checks) => Next::Closed,
+        _ if checks.git.uncommitted > 0 => Next::CommitPush,
+        _ if checks.git.unpushed > 0 => Next::Push,
         (_, Some(PrPill::Draft)) => Next::MarkReady,
         _ if conflicting(checks) => Next::Resolve,
         (_, Some(PrPill::Failing)) => Next::Fix,
@@ -336,23 +344,20 @@ pub(crate) enum Extra {
     Create,
     /// One of the review commands.
     Run(ReviewCommand),
-    /// Archive the Workspace, as the sidebar's Archive… does.
-    Archive,
 }
 
 impl Extra {
-    /// The review command it runs, if it runs one.
-    pub(crate) const fn command(self) -> Option<ReviewCommand> {
+    /// The review command it runs.
+    pub(crate) const fn command(self) -> ReviewCommand {
         match self {
-            Self::Update | Self::Create => Some(ReviewCommand::CreateOrUpdatePr),
-            Self::Run(command) => Some(command),
-            Self::Archive => None,
+            Self::Update | Self::Create => ReviewCommand::CreateOrUpdatePr,
+            Self::Run(command) => command,
         }
     }
 
     /// Whether it waits while the Workspace's agents are `working`.
     pub(crate) fn waits(self, working: bool) -> bool {
-        working && self.command().is_some_and(waits_for_agents)
+        working && waits_for_agents(self.command())
     }
 }
 
@@ -368,24 +373,22 @@ pub(crate) fn extras(checks: &ChecksView) -> Vec<Extra> {
         .is_some_and(|pr| matches!(pr.state, PrState::Draft | PrState::Open));
     let mut rows = Vec::new();
     if open {
-        if next != Next::Update {
-            rows.push(Extra::Update);
-        }
+        rows.push(Extra::Update);
         rows.push(Extra::Run(ReviewCommand::ReviewChanges));
         if !matches!(next, Next::Merge | Next::Wait) {
             rows.push(Extra::Run(ReviewCommand::MergePr));
         }
     }
     match next {
-        Next::Create => {
-            rows.extend([
-                Extra::Run(ReviewCommand::CreateDraftPr),
-                Extra::Run(ReviewCommand::CreatePrManually),
-            ]);
-            if closed(checks) {
-                rows.push(Extra::Archive);
-            }
-        }
+        Next::Create => rows.extend([
+            Extra::Run(ReviewCommand::CreateDraftPr),
+            Extra::Run(ReviewCommand::CreatePrManually),
+        ]),
+        Next::Closed => rows.extend([
+            Extra::Create,
+            Extra::Run(ReviewCommand::CreateDraftPr),
+            Extra::Run(ReviewCommand::CreatePrManually),
+        ]),
         Next::Archive if new_work(checks) => rows.extend([
             Extra::Create,
             Extra::Run(ReviewCommand::CreateDraftPr),
@@ -393,7 +396,8 @@ pub(crate) fn extras(checks: &ChecksView) -> Vec<Extra> {
         ]),
         Next::Archive
         | Next::NotGithub
-        | Next::Update
+        | Next::CommitPush
+        | Next::Push
         | Next::MarkReady
         | Next::Wait
         | Next::Fix
@@ -660,7 +664,7 @@ mod tests {
         assert_eq!(at(PrState::Open, PrPill::Failing), Next::Fix);
         assert_eq!(at(PrState::Open, PrPill::Checking), Next::Wait);
         assert_eq!(at(PrState::Merged { at: 1 }, PrPill::Merged), Next::Archive);
-        assert_eq!(at(PrState::Closed, PrPill::Closed), Next::Create);
+        assert_eq!(at(PrState::Closed, PrPill::Closed), Next::Closed);
         assert_eq!(next(&ChecksView::default()), Next::NotGithub);
         let none = ChecksView {
             github: true,
@@ -674,17 +678,27 @@ mod tests {
     }
 
     #[test]
-    fn work_the_pull_request_lacks_comes_first_and_asks_to_update_it() {
+    fn work_the_pull_request_lacks_comes_first_and_asks_to_commit_or_push_it() {
         let mut uncommitted = view(PrState::Open, PrPill::Ready, Vec::new());
         uncommitted.git.uncommitted = 2;
         let mut unpushed = view(PrState::Open, PrPill::Conflicting, Vec::new());
         unpushed.git.unpushed = 1;
         let mut draft = view(PrState::Draft, PrPill::Draft, Vec::new());
         draft.git.unpushed = 1;
-        for checks in [&uncommitted, &unpushed, &draft] {
-            assert_eq!(next(checks), Next::Update, "{:?}", checks.git);
+        let mut both = view(PrState::Open, PrPill::Ready, Vec::new());
+        both.git.uncommitted = 1;
+        both.git.unpushed = 3;
+        let expected = [
+            (&uncommitted, Next::CommitPush),
+            (&unpushed, Next::Push),
+            (&draft, Next::Push),
+            (&both, Next::CommitPush),
+        ];
+        for (checks, action) in expected {
+            assert_eq!(next(checks), action, "{:?}", checks.git);
             assert_eq!(band_tone(checks), BandTone::Pending, "{:?}", checks.git);
-            assert!(!extras(checks).contains(&Extra::Update), "{:?}", checks.git);
+            // Update PR, which also commits and pushes, moves to the menu.
+            assert!(extras(checks).contains(&Extra::Update), "{:?}", checks.git);
         }
         assert!(extras(&uncommitted).contains(&Extra::Run(ReviewCommand::MergePr)));
         // Without a pull request, Create PR stays the action.
@@ -798,10 +812,25 @@ mod tests {
         assert_eq!(next(&merged), Next::Archive);
         assert!(!new_work(&merged));
         assert_eq!(extras(&merged), Vec::<Extra>::new());
-        // Closed unmerged: Create PR stays the action, Archive… joins the menu.
+    }
+
+    #[test]
+    fn a_closed_pr_archives_and_keeps_a_fresh_pr_in_the_menu() {
         let closed = view(PrState::Closed, PrPill::Closed, Vec::new());
-        assert_eq!(next(&closed), Next::Create);
-        assert_eq!(extras(&closed).last(), Some(&Extra::Archive));
+        assert_eq!(next(&closed), Next::Closed);
+        assert_eq!(
+            extras(&closed),
+            [
+                Extra::Create,
+                Extra::Run(ReviewCommand::CreateDraftPr),
+                Extra::Run(ReviewCommand::CreatePrManually),
+            ]
+        );
+        // Not Continue: the daemon refuses it unless merged (ADR 0156).
+        assert_eq!(
+            primary(Next::Closed, false, None),
+            Some(Primary::Act(Next::Closed))
+        );
     }
 
     #[test]
@@ -848,7 +877,6 @@ mod tests {
             assert!(extra.waits(true), "{extra:?}");
             assert!(!extra.waits(false), "{extra:?}");
         }
-        assert!(!Extra::Archive.waits(true));
         assert!(!Extra::Run(ReviewCommand::ReviewChanges).waits(true));
     }
 

@@ -267,6 +267,11 @@ impl CodeSurface {
     fn row_list(&self, window: &Window, cx: &mut Context<'_, Self>) -> AnyElement {
         let (surface, doc, review) = (cx.entity(), self.doc.clone(), self.review.clone());
         let mono = cx.theme().mono_font_family.clone();
+        let code = ensemblr_ui::theme::code_surface(cx);
+        let surface_bg = code.map_or(cx.theme().background, |(background, _)| background);
+        let ink = code.map(|(_, foreground)| foreground);
+        let features = ensemblr_ui::theme::code_features();
+        let number_ink = ensemblr_ui::highlight::readable(cx.theme().muted_foreground, surface_bg);
         let focused = self.doc.read(cx).focus().is_focused(window);
         list(self.doc.read(cx).list().clone(), move |index, _, cx| {
             let cx: &App = cx;
@@ -279,6 +284,10 @@ impl CodeSurface {
                 prefs: review.read(cx).prefs(),
                 colors: super::palette::colors(cx),
                 mono: mono.clone(),
+                ground: surface_bg,
+                ink,
+                features: features.clone(),
+                number_ink,
             };
             let under = Self::under(state, paint.prefs.split);
             let cursor = focused && state.cursor() == index;
@@ -361,7 +370,9 @@ impl CodeSurface {
                 // Updated only when it changed: gpui-fast draws every view
                 // that read the doc again after it is updated.
                 if let Some(doc) = doc.upgrade()
-                    && doc.read(cx).geometry_differs(width, (unified, split))
+                    && doc
+                        .read(cx)
+                        .geometry_differs(width, advance, (unified, split))
                 {
                     doc.update(cx, |doc, cx| {
                         doc.set_geometry(width, advance, (unified, split), cx);
@@ -505,6 +516,8 @@ impl Render for CodeSurface {
         let (review, active) = (self.review.clone(), self.doc.clone());
         let (scrolled, scroll_review) = (self.doc.clone(), self.review.clone());
         let left = self.left.clone();
+        let body_bg = ensemblr_ui::theme::code_surface(cx)
+            .map_or(cx.theme().background, |(background, _)| background);
         v_flex()
             .size_full()
             .bg(cx.theme().background)
@@ -533,6 +546,7 @@ impl Render for CodeSurface {
                     .relative()
                     .flex_1()
                     .min_h_0()
+                    .bg(body_bg)
                     .child(self.body(window, cx))
                     .child(self.measure(cx)),
             )

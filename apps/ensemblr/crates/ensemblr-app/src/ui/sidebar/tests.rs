@@ -205,6 +205,25 @@ fn a_click_beside_the_row_actions_selects_the_row(cx: &mut TestAppContext) {
     assert_eq!(now, Some(id));
 }
 
+/// A row whose dock runs something (the crowded fixture's fourth runs
+/// `bun` in a Shell) shows a glyph on the line under its name, inside the
+/// row; a row whose dock runs nothing shows none.
+#[gpui::test]
+fn a_row_shows_what_runs_in_its_dock_under_its_name(cx: &mut TestAppContext) {
+    let _window = crowded_window(cx, 1440., 900.);
+    let busy = workspace_id(4);
+    let row = ensemblr_ui::probe::bounds(&format!("workspace-{busy}")).expect("its row draws");
+    let glyph = ensemblr_ui::probe::bounds(&format!("running-{busy}")).expect("its glyph draws");
+    assert!(inside(glyph, row), "{glyph:?} in {row:?}");
+    assert!(
+        glyph.top() >= row.center().y - gpui::px(1.),
+        "under the name"
+    );
+    let idle = workspace_id(1);
+    assert!(ensemblr_ui::probe::bounds(&format!("workspace-{idle}")).is_some());
+    assert!(ensemblr_ui::probe::bounds(&format!("running-{idle}")).is_none());
+}
+
 /// Whether `inner` lies wholly inside `outer`, to a hair.
 fn inside(inner: gpui::Bounds<gpui::Pixels>, outer: gpui::Bounds<gpui::Pixels>) -> bool {
     let hair = gpui::px(0.01);

@@ -1,6 +1,7 @@
 //! A Board card, as tall as its content: the mark and the name on up to
 //! two lines, its status on one (the agent's last line, else its mark's
-//! name), then the Project and the branch, and the change stats.
+//! name), then the Project and the branch, and the change stats. On a
+//! narrow card the lines under the name start under the mark.
 //! A card that needs the user wears the attention edge and tint; nothing
 //! else changes a card's frame. The selection lays the light hover fill on
 //! and a neutral inset edge, so the attention colour keeps meaning "needs
@@ -43,6 +44,16 @@ const LINE_GAP: f32 = ensemblr_ui::space::TIGHT;
 
 /// Where the name starts, past the mark.
 const NAME_INDENT: f32 = 12. + 8.;
+
+/// The narrowest card whose lines under the name start where the name
+/// does. A narrower one runs them from its own edge, under the mark, where
+/// the room is worth more than the alignment.
+const INDENT_FROM: f32 = 260.;
+
+/// Where the lines under the name start on a card `width` wide.
+fn indent(width: f32) -> f32 {
+    if width < INDENT_FROM { 0. } else { NAME_INDENT }
+}
 
 /// The selected card's edge, inside it so its neighbours can't clip it.
 /// Neutral: blue stays for a card that needs the user.
@@ -112,11 +123,13 @@ fn mark(face: &Face, id: &str, cx: &App) -> AnyElement {
     }
 }
 
-/// A card's surface: the name on up to two lines, the agent's last line on
-/// one, and the Project's line right under it, so a card holds no blank
-/// band. The name starts at the same inset on every card.
-fn surface(face: Face, cx: &App) -> gpui::Div {
+/// A card's surface, `width` wide: the name on up to two lines, the agent's
+/// last line on one, and the Project's line right under it, so a card holds
+/// no blank band. The name starts at the same inset on every card; the
+/// lines under it start there too unless the card is narrow.
+fn surface(face: Face, width: f32, cx: &App) -> gpui::Div {
     let needs = matches!(face.mark.0, WorkspaceMark::Agent(Mark::NeedsYou { .. }));
+    let under_name = px(indent(width));
     v_flex()
         .min_h(px(CARD_MIN_HEIGHT))
         .gap(px(LINE_GAP))
@@ -158,11 +171,11 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
                 }),
         )
         // One line of status: the name leads, and the card stays compact.
-        .child(face.second.pl(px(NAME_INDENT)))
+        .child(face.second.pl(under_name))
         // The Machine it runs on, on a line of its own so the Project's
         // name keeps its room.
         .children(face.environment.as_ref().map(|name| {
-            h_flex().pl(px(NAME_INDENT)).child(
+            h_flex().pl(under_name).child(
                 crate::ui::sidebar::environments::chip(
                     SharedString::from(format!("card-environment-{}", face.id)).into(),
                     name,
@@ -176,7 +189,7 @@ fn surface(face: Face, cx: &App) -> gpui::Div {
             h_flex()
                 .justify_between()
                 .gap_x_2()
-                .pl(px(NAME_INDENT))
+                .pl(under_name)
                 .text_small()
                 .text_color(ensemblr_ui::ink::meta(cx))
                 .child(
@@ -220,12 +233,13 @@ pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView
         .workspace(id)
         .map(|summary| summary.column)
         .unwrap_or_default();
+    let width = super::column::card_width(view, from);
     let dragged = DraggedCard {
         workspace: id,
         from,
         name: face.name.clone(),
         app: view.app.clone(),
-        width: super::column::card_width(view, from),
+        width,
     };
     let rest = card_fill(
         matches!(face.mark.0, WorkspaceMark::Agent(Mark::NeedsYou { .. })),
@@ -237,7 +251,7 @@ pub(super) fn card(view: &BoardView, id: WorkspaceId, cx: &Context<'_, BoardView
     let drag_focus = view.focus.clone();
     div()
         .child(
-            surface(face, cx)
+            surface(face, width, cx)
                 .id(ElementId::from(SharedString::from(format!("card-{id}"))))
                 .cursor_pointer()
                 .when(!selected, |card| {
@@ -461,7 +475,7 @@ fn ghost(app: &Entity<AppState>, id: WorkspaceId, width: f32, cx: &App) -> AnyEl
     let Some(face) = face(app, id, cx) else {
         return div().into_any_element();
     };
-    let card = surface(face, cx)
+    let card = surface(face, width, cx)
         .w(px(width))
         .opacity(GHOST_OPACITY)
         .shadow_lg()
@@ -473,8 +487,21 @@ fn ghost(app: &Entity<AppState>, id: WorkspaceId, width: f32, cx: &App) -> AnyEl
 mod tests {
     use ensemblr_ui::type_ramp::{BODY, SMALL};
 
-    use super::{LINE_GAP, PAD_Y};
-    use crate::model::board::CARD_MIN_HEIGHT;
+    use super::{INDENT_FROM, INSET, LINE_GAP, NAME_INDENT, PAD_Y, indent};
+    use crate::model::board::{CARD_MIN_HEIGHT, EXPANDED_MIN};
+
+    #[test]
+    fn a_narrow_card_runs_the_lines_under_its_name_from_its_edge() {
+        let narrowest = EXPANDED_MIN - 2. * INSET;
+        assert!(indent(narrowest).abs() < f32::EPSILON);
+        assert!(indent(INDENT_FROM - 1.).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_wide_card_starts_the_lines_under_its_name_where_the_name_does() {
+        assert!((indent(INDENT_FROM) - NAME_INDENT).abs() < f32::EPSILON);
+        assert!((indent(480.) - NAME_INDENT).abs() < f32::EPSILON);
+    }
 
     #[test]
     fn the_shortest_card_fits_its_minimum_with_nothing_to_spare() {

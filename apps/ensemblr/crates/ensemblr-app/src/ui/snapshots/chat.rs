@@ -4,6 +4,7 @@
 //! its detail and live tail, as `SessionTimeline::with_rows` takes them).
 
 pub(super) mod code;
+mod code_themes;
 pub(super) mod composer;
 pub(crate) mod fixtures;
 mod picker;
@@ -18,6 +19,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     [
         timeline::scenes(),
         rich::scenes(),
+        code_themes::scenes(),
         composer::scenes(),
         picker::scenes(),
         tabs::scenes(),

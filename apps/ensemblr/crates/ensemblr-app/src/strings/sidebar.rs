@@ -196,3 +196,26 @@ pub(crate) fn line_state(phrase: Phrase) -> String {
         }
     }
 }
+
+/// What runs in a Workspace's dock, one line each, for the glyph on its
+/// row: "dev runs on :3000", "bun runs in Terminal 2".
+pub(crate) fn running(running: &[ensemblr_client::Running]) -> String {
+    running
+        .iter()
+        .map(|program| match program {
+            ensemblr_client::Running::RunScript {
+                script,
+                port: Some(port),
+            } => format!("{script} runs on :{port}"),
+            ensemblr_client::Running::RunScript { script, port: None } => {
+                format!("{script} runs")
+            }
+            ensemblr_client::Running::Shell { ordinal, command } => {
+                let shell =
+                    crate::strings::terminals::tab(&crate::model::dock::Label::Shell(*ordinal));
+                format!("{command} runs in {shell}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}

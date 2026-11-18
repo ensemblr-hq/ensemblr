@@ -24,6 +24,7 @@ mod tests;
 use ensemblr_client::StartTerminal;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::settings::RunIcon;
+use ensemblr_core::terminal::TerminalFont;
 use gpui::{
     App, AppContext as _, Context, Div, Entity, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window,
@@ -71,8 +72,9 @@ pub(crate) struct DockView {
     /// The Workspace selected when it last drew: each keeps its dock open
     /// or closed, so a switch redraws it before the new one's dock arrives.
     seen_workspace: Option<WorkspaceId>,
-    /// The terminal font family the text system was readied for.
-    warmed: Option<String>,
+    /// The terminal font family the text system was readied for, and the
+    /// family it resolved to, so the fonts are listed once per change.
+    warmed: Option<(String, String)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -152,6 +154,26 @@ impl DockView {
         Some((facts, shown))
     }
 
+    /// `font` with the family the system has. The fonts are listed, and the
+    /// text system readied, only when the family changes.
+    fn resolved(&mut self, font: &TerminalFont, cx: &App) -> TerminalFont {
+        let cached = self
+            .warmed
+            .as_ref()
+            .filter(|(asked, _)| asked == &font.family)
+            .map(|(_, family)| family.clone());
+        let family = cached.unwrap_or_else(|| {
+            let resolved = terminal::resolve_font(font, cx.text_system());
+            terminal::prewarm(&resolved, cx);
+            self.warmed = Some((font.family.clone(), resolved.family.clone()));
+            resolved.family
+        });
+        TerminalFont {
+            family,
+            ..font.clone()
+        }
+    }
+
     /// Follows the terminal on screen with a view of it, and the prompt
     /// it waits at with a field.
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -162,30 +184,25 @@ impl DockView {
             .map(|view| view.read(cx).model().clone());
         let shown = self.shown(cx);
         let selected = self.app.read(cx).selected();
+        let font = shown
+            .as_ref()
+            .map(|(facts, _)| self.resolved(&facts.dock.font, cx));
         if current == model && shown == self.seen && selected == self.seen_workspace {
             return;
         }
         self.seen_workspace = selected;
-        if let Some((facts, _)) = &shown
-            && self.warmed.as_ref() != Some(&facts.dock.font.family)
-        {
-            self.warmed = Some(facts.dock.font.family.clone());
-            terminal::prewarm(&facts.dock.font, cx);
-        }
         if current != model {
-            let font = shown
-                .as_ref()
-                .map(|(facts, _)| facts.dock.font.clone())
-                .unwrap_or_default();
+            let font = font.clone().unwrap_or_default();
             let (app, layout) = (self.app.clone(), self.layout.clone());
-            // shortcut: a font changed in config.json applies when the
-            // terminal shows next; follow it live if that's ever missed.
             self.terminal = model
                 .map(|model| cx.new(|cx| TerminalView::new(model, app, layout, &font, window, cx)));
             let focus = self.state.update(cx, |state, _| state.take_focus_request());
             if let (true, Some(view)) = (focus, self.terminal.clone()) {
                 TerminalView::give_focus(&view, window, cx);
             }
+        }
+        if let (Some(view), Some(font)) = (&self.terminal, &font) {
+            view.update(cx, |view, cx| view.set_font(font, cx));
         }
         let waiting = shown.as_ref().and_then(|(facts, shown)| {
             let info = dock::terminal_of(facts, *shown)?;

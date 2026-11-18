@@ -44,6 +44,7 @@ use crate::state::layout::Layout;
 use crate::state::terminal::{Fit, TerminalModel};
 use crate::strings::terminals as words;
 use crate::ui::chat::view::ChatTabsView;
+pub(crate) use paint::resolve_font;
 use paint::{Face, Geometry, Look};
 use palette::{ColourSet, hsla};
 
@@ -57,6 +58,8 @@ pub(crate) struct TerminalView {
     layout: Entity<Layout>,
     focus: FocusHandle,
     face: Face,
+    /// The font last asked for, already resolved by [`resolve_font`].
+    font: TerminalFont,
     /// An input method's text, not yet committed.
     marked: Option<String>,
     /// The link under the pointer while the link key is held.
@@ -71,7 +74,7 @@ pub(crate) struct TerminalView {
 }
 
 impl TerminalView {
-    /// A view of `model`, in `font`. One that takes typing intercepts the
+    /// A view of `model`, in `font` (resolved by [`resolve_font`]). One that takes typing intercepts the
     /// keys while it has the keyboard and reports its focus.
     pub(crate) fn new(
         model: Entity<TerminalModel>,
@@ -100,7 +103,8 @@ impl TerminalView {
             app,
             layout,
             focus,
-            face: Face::new(&font.family, font.size),
+            face: Face::new(font),
+            font: font.clone(),
             marked: None,
             link: None,
             pressed: mouse::Pressed::None,
@@ -108,6 +112,17 @@ impl TerminalView {
             geometry: Rc::default(),
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Draws in `font` (resolved by [`resolve_font`]) from the next frame on, keeping the entity, its
+    /// focus, input method and selection.
+    pub(crate) fn set_font(&mut self, font: &TerminalFont, cx: &mut Context<'_, Self>) {
+        if &self.font == font {
+            return;
+        }
+        self.font = font.clone();
+        self.face = Face::new(font);
+        cx.notify();
     }
 
     /// The model it shows.
@@ -211,7 +226,7 @@ pub(crate) fn copy(model: &Entity<TerminalModel>, cx: &mut App) {
 /// opens every font face installed, about 9 ms on the bench's machine
 /// (`docs/gpui.md` §Fonts).
 pub(crate) fn prewarm(font: &TerminalFont, cx: &App) {
-    let regular = Face::new(&font.family, font.size).font;
+    let regular = Face::new(font).font;
     let bold = Font {
         weight: FontWeight::SEMIBOLD,
         ..regular.clone()

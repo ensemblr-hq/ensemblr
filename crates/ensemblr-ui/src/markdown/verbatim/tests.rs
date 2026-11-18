@@ -10,6 +10,25 @@ use super::verbatim;
 use crate::markdown::Answer;
 
 #[test]
+fn a_fenced_block_opens_with_its_language() {
+    assert_eq!(super::fenced("{}", "json"), "```json\n{}\n```");
+    assert_eq!(super::fenced("ls", "bash"), "```bash\nls\n```");
+}
+
+#[test]
+fn a_fenced_block_without_a_language_opens_bare() {
+    assert_eq!(super::fenced("plain", ""), "```\nplain\n```");
+}
+
+#[test]
+fn a_fence_stays_longer_than_the_backticks_inside_with_a_language() {
+    assert_eq!(
+        super::fenced("a ```` b", "bash"),
+        "`````bash\na ```` b\n`````"
+    );
+}
+
+#[test]
 fn a_typed_message_is_a_paragraph_as_it_was_typed() {
     assert_eq!(
         verbatim("Sort *these*\n  # by date"),

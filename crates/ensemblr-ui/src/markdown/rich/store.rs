@@ -35,6 +35,9 @@ enum Slot {
 struct Store {
     slots: HashMap<Key, Slot>,
     shown_in: HashMap<Key, Vec<EntityId>>,
+    /// Counts [`forget_answers`], so a reply to a question asked before
+    /// one is dropped instead of landing over the answer that came after.
+    generation: u64,
 }
 
 impl Global for Store {}
@@ -44,7 +47,9 @@ impl Global for Store {}
 /// lets pictures load from the web.
 pub fn forget_answers(cx: &mut App) {
     if cx.has_global::<Store>() {
-        cx.global_mut::<Store>().slots.clear();
+        let store = cx.global_mut::<Store>();
+        store.slots.clear();
+        store.generation += 1;
     }
     cx.refresh_windows();
 }
@@ -112,19 +117,22 @@ pub(crate) fn load_once(
 
 /// Waits for `asked`, and keeps what it answers under `key`.
 fn ask(key: Key, asked: Resolving, cx: &mut App) {
-    cx.default_global::<Store>()
-        .slots
-        .insert(key.clone(), Slot::Asking);
+    let store = cx.default_global::<Store>();
+    store.slots.insert(key.clone(), Slot::Asking);
+    let generation = store.generation;
     cx.spawn(async move |cx| {
         let media = asked.await;
-        cx.update(|cx| settle(key, media, cx));
+        cx.update(|cx| settle(key, generation, media, cx));
     })
     .detach();
 }
 
 /// Keeps `media` under `key` and redraws where it shows. A pending answer
 /// is forgotten after [`RETRY`], so the next frame asks again.
-fn settle(key: Key, media: Media, cx: &mut App) {
+fn settle(key: Key, generation: u64, media: Media, cx: &mut App) {
+    if cx.default_global::<Store>().generation != generation {
+        return;
+    }
     let pending = media == Media::Pending;
     let slot = if pending {
         Slot::Waiting
@@ -136,7 +144,14 @@ fn settle(key: Key, media: Media, cx: &mut App) {
         cx.spawn(async move |cx| {
             cx.background_executor().timer(RETRY).await;
             cx.update(|cx| {
-                cx.default_global::<Store>().slots.remove(&key);
+                // Only the waiting slot this retry belongs to: a newer one
+                // was asked since, and stays.
+                let store = cx.default_global::<Store>();
+                if store.generation == generation
+                    && matches!(store.slots.get(&key), Some(Slot::Waiting))
+                {
+                    store.slots.remove(&key);
+                }
                 redraw(&key, cx);
             });
         })

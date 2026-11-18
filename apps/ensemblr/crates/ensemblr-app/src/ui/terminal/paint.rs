@@ -8,7 +8,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ensemblr_core::terminal::{
-    CellPx, CursorShape, GridSize, Palette, Style, TermColor, Underline,
+    CellPx, CursorShape, DEFAULT_FONT, GridSize, Palette, Style, TermColor, TerminalFont, Underline,
 };
 use gpui::{
     App, Bounds, ContentMask, Font, FontStyle, FontWeight, Hitbox, HitboxBehavior, Hsla, Pixels,
@@ -74,12 +74,33 @@ pub(super) struct Face {
     pub(super) size: Pixels,
 }
 
+/// `font` with a family the system has: one that isn't installed, or is
+/// blank, is the bundled default, never GPUI's proportional fallback. Lists
+/// the installed fonts, so call it once per font change, never per view.
+pub(crate) fn resolve_font(font: &TerminalFont, text: &gpui::TextSystem) -> TerminalFont {
+    let family = font.family.trim();
+    // The bundled default needs no lookup: listing the fonts asks the system.
+    let installed = family == DEFAULT_FONT
+        || (!family.is_empty() && text.all_font_names().iter().any(|n| n == family));
+    TerminalFont {
+        family: if installed { family } else { DEFAULT_FONT }.to_owned(),
+        ..font.clone()
+    }
+}
+
 impl Face {
-    /// `family` at `size` points.
-    pub(super) fn new(family: &str, size: u8) -> Self {
+    /// `font`'s family at its size in points, as [`resolve_font`] left it: a blank
+    /// one is the bundled default. Looks nothing up.
+    pub(super) fn new(font: &TerminalFont) -> Self {
+        let family = font.family.trim();
+        let family = if family.is_empty() {
+            DEFAULT_FONT
+        } else {
+            family
+        };
         Self {
             font: gpui::font(SharedString::from(family.to_owned())),
-            size: px(f32::from(size)),
+            size: px(f32::from(font.size)),
         }
     }
 

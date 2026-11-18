@@ -26,6 +26,7 @@
 #[cfg(test)]
 mod charts;
 mod code;
+mod code_look;
 mod contrast;
 mod palette;
 mod states;
@@ -39,6 +40,7 @@ use gpui_component::{ActiveTheme as _, Theme, ThemeConfig, ThemeRegistry, ThemeS
 use serde_json::Value;
 
 pub use code::CodeTheme;
+pub use code_look::{CodeLook, Density, code_features, code_look};
 pub use contrast::Contrast;
 pub use palette::{Hues, Palette};
 
@@ -169,7 +171,13 @@ pub fn init_with(look: Look, cx: &mut App) {
         tracing::warn!(%error, "couldn't load the bundled fonts; using the system's");
     }
     let applied = cx.try_global::<Applied>().copied().unwrap_or_default();
-    cx.set_global(Applied { look, ..applied });
+    cx.set_global(Applied {
+        look,
+        code: None,
+        fonts: fonts.is_ok(),
+        ..applied
+    });
+    code_look::reset();
     // Painted as `apply` paints them, so the state fills are set here too.
     match themed(look, Palette::Default, Contrast::Normal) {
         Ok(set) => install(set, look.mono(), fonts.is_ok(), cx),
@@ -198,6 +206,10 @@ struct Applied {
     look: Look,
     palette: Palette,
     contrast: Contrast,
+    /// The code theme; `None` until [`apply`] set one.
+    code: Option<CodeTheme>,
+    /// [`init_with`] loaded the bundled fonts.
+    fonts: bool,
 }
 
 impl Global for Applied {}
@@ -217,10 +229,15 @@ pub fn apply(look: Look, palette: Palette, contrast: Contrast, code: CodeTheme, 
     };
     let light = &Theme::global(cx).light_theme;
     let (font, mono) = (light.font_family.clone(), light.mono_font_family.clone());
+    let fonts = cx
+        .try_global::<Applied>()
+        .is_some_and(|applied| applied.fonts);
     cx.set_global(Applied {
         look,
         palette,
         contrast,
+        code: Some(code),
+        fonts,
     });
     let configs = configs(
         set,
@@ -230,6 +247,9 @@ pub fn apply(look: Look, palette: Palette, contrast: Contrast, code: CodeTheme, 
         cx,
     );
     swap_in(configs, cx);
+    // Now, not only from the highlight cache's Theme observer, which runs
+    // after this update: a frame drawn in between would miss the surface.
+    set_code_surface(code_surface(cx));
 }
 
 /// The status and diff hues of the palette [`apply`] last set, in the
@@ -336,6 +356,79 @@ pub fn contrast(cx: &App) -> Contrast {
 pub fn palette(cx: &App) -> Palette {
     cx.try_global::<Applied>()
         .map_or_else(Palette::default, |applied| applied.palette)
+}
+
+/// The code theme [`apply`] last set; `None` before, and in Concierge.
+#[must_use]
+pub fn code_theme(cx: &App) -> Option<CodeTheme> {
+    cx.try_global::<Applied>().and_then(|applied| applied.code)
+}
+
+/// The background and base ink highlighted code draws on in Ensemblr: the
+/// code theme's own cut for the mode (`editor.background`,
+/// `editor.foreground`). `None` in Concierge and before [`apply`], where
+/// code keeps the text style's `muted`.
+#[must_use]
+pub fn code_surface(cx: &App) -> Option<(Hsla, Hsla)> {
+    if look(cx) != Look::Ensemblr || code_theme(cx).is_none() {
+        return None;
+    }
+    let theme = cx.theme();
+    let style = &theme.highlight_theme.style;
+    Some((
+        style.editor_background.unwrap_or(theme.muted),
+        style.editor_foreground.unwrap_or(theme.foreground),
+    ))
+}
+
+/// Sets code, diffs and paths in `family` (`None`: the look's bundled mono)
+/// and code with its ligatures on or off, keeping the palette, contrast
+/// and code theme, then redraws every window. Only Ensemblr's Appearance
+/// calls it; the caller checks that `family` is installed.
+pub fn set_code_font(family: Option<SharedString>, ligatures: bool, cx: &mut App) {
+    let applied = cx.try_global::<Applied>().copied().unwrap_or_default();
+    let family = family.or_else(|| applied.fonts.then(|| applied.look.mono().into()));
+    let theme = Theme::global(cx);
+    let same_family =
+        theme.light_theme.mono_font_family == family && theme.dark_theme.mono_font_family == family;
+    let (mut light, mut dark) = ((*theme.light_theme).clone(), (*theme.dark_theme).clone());
+    let changed = code_look::update(|look| {
+        look.ligatures = ligatures;
+        if !same_family {
+            look.revision += 1;
+        }
+    }) || !same_family;
+    if !changed {
+        return;
+    }
+    if same_family {
+        cx.refresh_windows();
+        return;
+    }
+    light.mono_font_family.clone_from(&family);
+    dark.mono_font_family = family;
+    swap_in(vec![light, dark], cx);
+}
+
+/// Sets the timeline Markdown's density and redraws every window. Only
+/// Ensemblr's Appearance calls it.
+pub fn set_density(density: Density, cx: &mut App) {
+    let changed = code_look::update(|look| {
+        if look.density != density {
+            look.density = density;
+            look.revision += 1;
+        }
+    });
+    if changed {
+        cx.refresh_windows();
+    }
+}
+
+/// Writes the surface highlighted code draws on into the code look, for the
+/// Markdown styles to read; only the highlight cache calls it, on every
+/// theme edit. No window needs a refresh: the edit that led here has one.
+pub(crate) fn set_code_surface(surface: Option<(Hsla, Hsla)>) {
+    code_look::update(|look| look.surface = surface);
 }
 
 /// `look`'s themes with `palette` and `contrast` painted in.

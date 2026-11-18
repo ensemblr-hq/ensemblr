@@ -315,6 +315,12 @@ impl Palette {
             };
             colors.insert(key.to_owned(), Value::String(value));
         }
+        // Warning is attention (D0). The default palette keeps the theme
+        // file's warning, so only the colour-blind palettes repaint it.
+        if self != Self::Default {
+            let value = format!("#{:06x}", self.hex(dark).attention_text);
+            colors.insert("warning.background".to_owned(), Value::String(value));
+        }
     }
 }
 
@@ -545,7 +551,7 @@ mod tests {
                 let mut painted = colors.clone();
                 palette.paint(&mut painted, dark);
                 palette.paint_accent(&mut painted, dark);
-                for key in ["danger", "success", "info"] {
+                for key in ["danger", "success", "info", "warning"] {
                     let fill = hex_of(&painted, &format!("{key}.background"));
                     let label = hex_of(&painted, &format!("{key}.foreground"));
                     let ratio = contrast(fill, label);
@@ -564,6 +570,29 @@ mod tests {
             Palette::Default.paint(&mut painted, dark);
             Palette::Default.paint_accent(&mut painted, dark);
             assert_eq!(painted, colors, "{dark}");
+        }
+    }
+
+    /// Under the colour-blind palettes warning is the attention hue; the
+    /// default palette keeps the theme file's.
+    #[test]
+    fn warning_follows_attention_in_the_colour_blind_palettes() {
+        for dark in [false, true] {
+            let colors = ensemblr_colors(dark);
+            for palette in Palette::ALL {
+                let mut painted = colors.clone();
+                palette.paint_accent(&mut painted, dark);
+                let warning = hex_of(&painted, "warning.background");
+                if palette == Palette::Default {
+                    assert_eq!(warning, hex_of(&colors, "warning.background"));
+                } else {
+                    assert_eq!(
+                        warning,
+                        palette.hex(dark).attention_text,
+                        "{palette:?} {dark}"
+                    );
+                }
+            }
         }
     }
 }

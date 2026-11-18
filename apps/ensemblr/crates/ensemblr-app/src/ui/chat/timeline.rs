@@ -79,9 +79,10 @@ pub(crate) struct TimelineView {
     ignored: Ignored,
     /// The rows' lines, and what they were laid out from: the timeline's
     /// revision, the second when a line reads the clock, and the
-    /// pictures' and the ignored files' revisions.
+    /// pictures' and the ignored files' revisions, and the code look's: a
+    /// font or density change moves every line's height.
     built: Rc<Built>,
-    built_from: Option<(u64, Option<i64>, u64, u64)>,
+    built_from: Option<(u64, Option<i64>, u64, u64, u64)>,
     /// The answer copied a moment ago, which shows its check.
     copied: Option<TimelineSeq>,
     uncopy: Option<Task<()>>,
@@ -160,6 +161,7 @@ impl TimelineView {
             self.built.timed.then_some(now / 1_000),
             self.pictures.revision,
             self.ignored.revision,
+            ensemblr_ui::theme::code_look().revision,
         );
         if self.built_from == Some(from) {
             return;
@@ -185,13 +187,20 @@ impl TimelineView {
             lines: self.pictures.show(built.lines, cx),
             ..built
         };
+        let relook = self.built_from.is_some_and(|before| before.4 != from.4);
         for (index, range) in built.rows.iter().enumerate() {
             let old = self.built.lines.get(self.built.of_row(index));
-            if old != built.lines.get(range.clone()) {
+            if relook || old != built.lines.get(range.clone()) {
                 list.remeasure_items(index..index + 1);
             }
         }
-        self.built_from = Some((from.0, built.timed.then_some(now / 1_000), from.2, from.3));
+        self.built_from = Some((
+            from.0,
+            built.timed.then_some(now / 1_000),
+            from.2,
+            from.3,
+            from.4,
+        ));
         self.built = Rc::new(built);
         self.rail
             .update(cx, |rail, cx| rail.set_prompts(prompts, cx));

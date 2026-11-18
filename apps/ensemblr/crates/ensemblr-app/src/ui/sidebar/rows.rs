@@ -668,7 +668,8 @@ fn workspace_row(
 
 /// A row's first line: its mark, a spinner while it is `busy`, its name
 /// cut to one line, the unread dot and `stats` at the line's end. The
-/// name's tooltip gives it whole, with what the agent last said.
+/// name's tooltip gives it whole, with what the agent last said and what
+/// runs in its dock.
 fn title_line(
     summary: &ensemblr_client::WorkspaceSummary,
     (mark, said, busy): (
@@ -710,7 +711,10 @@ fn title_line(
                 .truncate()
                 .text_body()
                 .font_weight(weight)
-                .tip(format!("{name}\n{}", status_text(summary)))
+                .tip(super::running::with_running(
+                    format!("{name}\n{}", status_text(summary)),
+                    &summary.running,
+                ))
                 .child(name),
         )
         .when(unread, |line| {
@@ -744,7 +748,8 @@ const ACTION_FADE: f32 = 16.;
 
 /// A row's second line under its name: what is happening to it while it is
 /// busy or its worktree is gone, else its branch in the secondary ink,
-/// whole in its tooltip.
+/// whole in its tooltip; then what runs in its dock (`super::running`) and
+/// its Environment.
 fn second_line(app: &AppState, summary: &ensemblr_client::WorkspaceSummary, cx: &App) -> gpui::Div {
     let work = crate::ui::move_to::progress::row_line(app, summary.id, cx)
         .or_else(|| crate::ui::status_mark::work_line(app.standing(summary.id), cx))
@@ -770,6 +775,7 @@ fn second_line(app: &AppState, summary: &ensemblr_client::WorkspaceSummary, cx: 
         .pl(px(SLOT + 7.5))
         .gap_2()
         .child(div().flex_1().min_w_0().child(line))
+        .children(super::running::glyph(summary.id, &summary.running, cx))
         .children(mark.map(|name| {
             super::environments::chip(
                 ElementId::from(SharedString::from(format!("environment-{}", summary.id))),

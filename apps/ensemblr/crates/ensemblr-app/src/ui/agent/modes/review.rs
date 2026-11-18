@@ -294,7 +294,7 @@ pub(crate) fn plan_card(
                     .plugin(ensemblr_ui::markdown::Answer)
                     // The card's title outranks the plan's own headings.
                     .style(
-                        ensemblr_ui::markdown::text_style(ensemblr_ui::type_ramp::READING)
+                        ensemblr_ui::markdown::answer_style(ensemblr_ui::type_ramp::READING)
                             .heading_font_size(|_, _| px(ensemblr_ui::type_ramp::READING.size)),
                     ),
             )

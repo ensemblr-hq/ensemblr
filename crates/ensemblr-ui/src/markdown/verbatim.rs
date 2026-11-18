@@ -2,7 +2,8 @@
 //! apps fence as one ([`verbatim`]) and draw plain with a style of their
 //! own, and the code in Claude's text, which [`super::Answer`] and
 //! [`super::History`] give a header ([`header`]): its language, muted, and
-//! "Copy code" at its right while the pointer is over the block.
+//! "Copy code" at its right while the pointer is over the block. Both sit on
+//! the block's own surface: the header has no fill of its own.
 //!
 //! The code stays gpui-base's own block, so it selects with the text around
 //! it and keeps its syntax colours; the header is what gpui-base draws in a
@@ -21,8 +22,10 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, IconName};
 
+use crate::highlight::readable;
 use crate::parts::{DENSE_CONTROL, Dense as _};
 use crate::space::TIGHT;
+use crate::theme::code_look;
 use crate::type_ramp::TypeRamp as _;
 
 /// The fewest backticks a Markdown code fence takes.
@@ -60,17 +63,18 @@ pub fn verbatim(text: &str) -> String {
     linked(text, &super::links::find(text))
 }
 
-/// `text` as one code block, links and all, its fence longer than any run
-/// of backticks in it: what a tool's input or output shows, selectable.
+/// `text` as one code block in `lang` (`""` for none), links and all, its
+/// fence longer than any run of backticks in it: what a tool's input or
+/// output shows, selectable. A language gets the block highlighted.
 #[must_use]
-pub fn fenced(text: &str) -> String {
+pub fn fenced(text: &str, lang: &str) -> String {
     let longest = text
         .split(|c| c != '`')
         .map(str::len)
         .max()
         .unwrap_or_default();
     let fence = "`".repeat(FENCE.max(longest + 1));
-    format!("{fence}\n{text}\n{fence}")
+    format!("{fence}{lang}\n{text}\n{fence}")
 }
 
 /// `text` as one Markdown paragraph that reads as typed, its `found`
@@ -193,6 +197,12 @@ pub(super) fn header(
         (state.width, state.copied, shown, state.focus.clone())
     };
     let theme = cx.theme();
+    // On the code theme's surface the muted ink is lifted to read there.
+    let muted = code_look()
+        .surface
+        .map_or(theme.muted_foreground, |(surface, _)| {
+            readable(theme.muted_foreground, surface)
+        });
     let language = block
         .lang()
         .filter(|lang| !lang.is_empty())
@@ -202,7 +212,7 @@ pub(super) fn header(
                 .pl(px(CODE_INSET - CORNER + TIGHT))
                 .font_family(theme.font_family.clone())
                 .text_small()
-                .text_color(theme.muted_foreground)
+                .text_color(muted)
                 .child(lang)
         });
     // Out from gpui-base's corner to the block's own edges, less `TIGHT`.

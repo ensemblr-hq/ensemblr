@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 
 use ensemblr_client::{
-    ChangeTotals, ClientError, HarnessInfo, Readiness, SessionState, SessionSummary,
+    ChangeTotals, ClientError, HarnessInfo, Readiness, Running, SessionState, SessionSummary,
     WorkspaceSummary, WorkspacesEvent,
 };
 use ensemblr_core::activity::{Activity, Mark, NeedsYou};
@@ -190,6 +190,25 @@ const fn column(n: u128) -> BoardColumn {
     }
 }
 
+/// What runs in Workspace `n`'s dock: a dev server on the first pinned one
+/// and in the first Project, a Shell's program beside another.
+fn running(n: u128) -> Vec<Running> {
+    let dev = || Running::RunScript {
+        script: "dev".to_owned(),
+        port: Some(3000),
+    };
+    let bun = || Running::Shell {
+        ordinal: 1,
+        command: "bun".to_owned(),
+    };
+    match n {
+        2 => vec![dev()],
+        4 => vec![bun()],
+        12 => vec![dev(), bun()],
+        _ => Vec::new(),
+    }
+}
+
 /// The fifty live Workspaces, five a Project, then the six archived ones.
 fn workspaces() -> Vec<WorkspaceSummary> {
     (1..=50u128)
@@ -209,6 +228,7 @@ fn workspaces() -> Vec<WorkspaceSummary> {
             summary.pinned = matches!(n, 2 | 12);
             summary.pr = pr(n);
             summary.pr_number = pr(n).map(|_| 60 + u64::try_from(n).unwrap_or(0));
+            summary.running = running(n);
             summary.changes = (n % 6 != 0).then(|| ChangeTotals {
                 files: u32::try_from(n % 9 + 1).unwrap(),
                 added: u64::try_from(n * 37 % 500).unwrap(),

@@ -59,7 +59,7 @@ pub(super) fn detail(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> Any
         None => call
             .output_head
             .as_ref()
-            .map(|head| text_block(id, "output-text", head, cx).into_any_element()),
+            .map(|head| text_block(id, "output-text", (head, ""), cx).into_any_element()),
     };
     frame::sunken(cx)
         .children(reason.map(|reason| {
@@ -110,17 +110,34 @@ fn copy(id: &Id, name: &'static str, text: Option<SharedString>) -> Option<Clipb
 /// A call's input as it opens, or `None` when it has none.
 fn input(id: &Id, input: &CallInput, cx: &App) -> Option<AnyElement> {
     match input {
-        CallInput::Command(text) | CallInput::Url(text) | CallInput::Json(text) => {
-            Some(text_block(id, "input-text", text, cx).into_any_element())
-        }
+        CallInput::Command(text) => Some(input_block(id, text, language("bash", cx), cx)),
+        CallInput::Json(text) => Some(input_block(id, text, language("json", cx), cx)),
+        CallInput::Url(text) => Some(input_block(id, text, "", cx)),
         CallInput::Diff(lines) => Some(diff(lines, cx).into_any_element()),
         CallInput::None => None,
     }
 }
 
-/// `text` in mono, at most [`SHOWN_LINES`] lines of it, selectable as
-/// the history's text is (ledger R.3), keyed by `name` on the line `id`.
-fn text_block(id: &Id, name: &'static str, text: &SharedString, cx: &App) -> Div {
+/// `lang` where Ensemblr applied a code theme, `""` elsewhere: Concierge's
+/// tool details stay plain.
+fn language(lang: &'static str, cx: &App) -> &'static str {
+    if crate::theme::code_surface(cx).is_some() {
+        lang
+    } else {
+        ""
+    }
+}
+
+/// A call's input `text` in `lang` (`""` for none): the code theme colours
+/// a command and JSON, a URL is plain.
+fn input_block(id: &Id, text: &SharedString, lang: &str, cx: &App) -> AnyElement {
+    text_block(id, "input-text", (text, lang), cx).into_any_element()
+}
+
+/// `text` in `lang` (`""` plain) in mono, at most [`SHOWN_LINES`] lines of
+/// it, selectable as the history's text is (ledger R.3), keyed by `name` on
+/// the line `id`.
+fn text_block(id: &Id, name: &'static str, (text, lang): (&SharedString, &str), cx: &App) -> Div {
     let shown = text
         .lines()
         .take(SHOWN_LINES)
@@ -133,7 +150,7 @@ fn text_block(id: &Id, name: &'static str, text: &SharedString, cx: &App) -> Div
         .text_small()
         .text_color(cx.theme().foreground);
     div().min_w_0().child(
-        TextView::markdown(frame::element_id(name, id), markdown::fenced(&shown))
+        TextView::markdown(frame::element_id(name, id), markdown::fenced(&shown, lang))
             .selectable(true)
             .style(
                 markdown::text_style(crate::type_ramp::SMALL)
@@ -177,4 +194,49 @@ fn tests(run: &TestRun, cx: &App) -> Div {
                 .text_color(failed)
                 .child(name.clone())
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+
+    use super::language;
+    use crate::theme::{CodeTheme, Contrast, Look, Palette, apply, init_with};
+
+    #[gpui::test]
+    fn a_tool_detail_is_fenced_only_once_a_code_theme_is_applied(cx: &mut TestAppContext) {
+        for look in [Look::Concierge, Look::Ensemblr] {
+            cx.update(|cx| init_with(look, cx));
+            assert_eq!(
+                cx.update(|cx| language("bash", cx)),
+                "",
+                "{look:?} before apply"
+            );
+        }
+        cx.update(|cx| {
+            apply(
+                Look::Concierge,
+                Palette::Default,
+                Contrast::Normal,
+                CodeTheme::Github,
+                cx,
+            );
+        });
+        assert_eq!(
+            cx.update(|cx| language("json", cx)),
+            "",
+            "Concierge after apply"
+        );
+        cx.update(|cx| init_with(Look::Ensemblr, cx));
+        cx.update(|cx| {
+            apply(
+                Look::Ensemblr,
+                Palette::Default,
+                Contrast::Normal,
+                CodeTheme::Github,
+                cx,
+            );
+        });
+        assert_eq!(cx.update(|cx| language("json", cx)), "json");
+    }
 }

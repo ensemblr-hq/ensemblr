@@ -30,7 +30,12 @@ pub(super) fn edge_color(dark: bool) -> gpui::Hsla {
 }
 
 /// The keys that draw a control's edge or its resting track.
-const EDGES: [&str; 3] = ["border", "input.border", "switch.background"];
+const EDGES: [&str; 4] = [
+    "border",
+    "input.border",
+    "switch.background",
+    "sidebar.border",
+];
 
 impl Contrast {
     /// Gives one theme's `colors` this contrast.
@@ -72,7 +77,12 @@ mod tests {
     fn edges_reach_three_to_one_on_every_surface() {
         for dark in [false, true] {
             let colors = raised(dark);
-            for edge in ["border", "input.border", "switch.background"] {
+            for edge in [
+                "border",
+                "input.border",
+                "switch.background",
+                "sidebar.border",
+            ] {
                 for surface in SURFACES {
                     let ratio = contrast(hex_of(&colors, edge), hex_of(&colors, surface));
                     assert!(ratio >= 3., "{dark}: {edge} on {surface} is {ratio:.2}");

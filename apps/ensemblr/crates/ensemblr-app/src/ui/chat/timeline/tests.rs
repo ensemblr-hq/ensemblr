@@ -44,6 +44,14 @@ fn fixed(_: &Row, _: &Entity<SessionTimeline>, _: &mut Window, _: &mut App) -> A
     div().w_full().h(px(ROW)).into_any_element()
 }
 
+/// A row of [`ROW`], half that under compact Markdown, as a row of
+/// Markdown would shrink.
+fn by_density(_: &Row, _: &Entity<SessionTimeline>, _: &mut Window, _: &mut App) -> AnyElement {
+    let compact = ensemblr_ui::theme::code_look().density == ensemblr_ui::theme::Density::Compact;
+    let height = if compact { ROW / 2. } else { ROW };
+    div().w_full().h(px(height)).into_any_element()
+}
+
 fn draw(cx: &mut VisualTestContext) {
     cx.update(|window, cx| {
         let _drawn = window.draw(cx);
@@ -249,4 +257,49 @@ fn the_wheel_comes_back_to_the_same_end_as_jump_to_latest(cx: &mut TestAppContex
     draw(&mut cx);
     assert!(pinned(&shown, &cx));
     assert!(following(&cx));
+}
+
+#[gpui::test]
+fn a_code_look_change_measures_the_rows_again_once(cx: &mut TestAppContext) {
+    use ensemblr_ui::theme::{self, Density};
+    let shown = timeline(cx);
+    feed(&shown, view(entries(1..=50), Vec::new(), false), cx);
+    cx.update(gpui_component::init);
+    cx.update(|cx| theme::init_with(theme::Look::Ensemblr, cx));
+    let made = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let slot = made.clone();
+    let list = shown.read_with(cx, |timeline, _| timeline.list().clone());
+    let window = cx.add_window(move |window, cx| {
+        let view = cx.new(|cx| TimelineView::new(shown, cx).drawing_rows_with(by_density));
+        *slot.borrow_mut() = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    let cx = &mut VisualTestContext::from_window(window.into(), cx);
+    let view = made.borrow().clone().expect("the view");
+    cx.simulate_resize(size(px(WIDTH), px(HEIGHT)));
+    draw(cx);
+    let seen = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| view.built_from.map(|from| from.4))
+    };
+    assert_eq!(seen(cx), Some(theme::code_look().revision));
+    let tall = list.max_offset_for_scrollbar().y;
+
+    // Nothing else asks the view to draw: the look change alone must, and
+    // the rows take their new height. (This harness lays out the rows it
+    // shows either way, so it can't tell the remeasure of rows off screen
+    // apart.)
+    cx.update(|_, cx| theme::set_density(Density::Compact, cx));
+    draw(cx);
+    let revision = theme::code_look().revision;
+    assert_ne!(revision, 0, "the density change bumped the revision");
+    assert_eq!(
+        seen(cx),
+        Some(revision),
+        "the rows were laid out for the new look"
+    );
+    let short = list.max_offset_for_scrollbar().y;
+    assert!(
+        short < tall,
+        "the rows took their compact height: {tall:?} then {short:?}"
+    );
 }

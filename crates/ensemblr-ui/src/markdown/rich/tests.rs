@@ -126,6 +126,54 @@ fn forgetting_the_answers_asks_a_blocked_picture_again(cx: &mut TestAppContext) 
     );
 }
 
+/// A resolver whose first answer comes ten seconds late, as a fetch that
+/// started before the web setting flipped does; later ones are at once.
+struct Slow {
+    asked: Mutex<usize>,
+}
+
+impl Resolver for Slow {
+    fn scope(&self) -> SharedString {
+        "slow".into()
+    }
+
+    fn resolve(&self, _: &str, _: bool, cx: &mut App) -> Resolving {
+        let first = std::mem::replace(&mut *self.asked.lock().unwrap(), 1) == 0;
+        if first {
+            let wait = cx
+                .background_executor()
+                .timer(std::time::Duration::from_secs(10));
+            Box::pin(async move {
+                wait.await;
+                Media::file("/cache/old.png")
+            })
+        } else {
+            Box::pin(std::future::ready(blocked("x.test", true)))
+        }
+    }
+
+    fn load_once(&self, _: &str, _: &mut App) -> Resolving {
+        Box::pin(std::future::ready(Media::Pending))
+    }
+}
+
+#[gpui::test]
+fn an_answer_asked_before_forgetting_doesnt_land_over_the_one_after(cx: &mut TestAppContext) {
+    let resolver: Arc<dyn Resolver> = Arc::new(Slow {
+        asked: Mutex::new(0),
+    });
+    let url = "https://x.test/a.png";
+    let _old = look(&resolver, url, false, cx);
+    cx.update(super::forget_answers);
+    let _new = look(&resolver, url, false, cx);
+    cx.run_until_parked();
+    assert_eq!(look(&resolver, url, false, cx), blocked("x.test", true));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(11));
+    cx.run_until_parked();
+    assert_eq!(look(&resolver, url, false, cx), blocked("x.test", true));
+}
+
 #[gpui::test]
 fn a_pending_picture_is_asked_again_until_its_file_comes(cx: &mut TestAppContext) {
     let fake = Fake::new(vec![(

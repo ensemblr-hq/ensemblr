@@ -324,18 +324,20 @@ fn actions(to: &Target<'_>, slot: Option<Primary>, cx: &App) -> Vec<AnyElement> 
                 archive_button(to, cx).into_any_element(),
             ];
         }
+        Next::Closed => return vec![archive_button(to, cx).into_any_element()],
         Next::Create => (
             "pr-create",
             words::CREATE_PR,
             ReviewCommand::CreateOrUpdatePr,
             Some(PR_ICON),
         ),
-        Next::Update => (
-            "pr-update",
-            words::SHORT_UPDATE_PR,
-            ReviewCommand::CreateOrUpdatePr,
-            Some(PR_ICON),
+        Next::CommitPush => (
+            "pr-commit-push",
+            words::COMMIT_PUSH,
+            ReviewCommand::CommitAndPush,
+            None,
         ),
+        Next::Push => ("pr-push", words::PUSH, ReviewCommand::PushBranch, None),
         Next::MarkReady => (
             "pr-ready",
             words::MARK_READY,
@@ -463,27 +465,14 @@ fn more(
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
                 let state = review.read(cx);
                 let busy = state.busy();
-                // Archive… runs as the sidebar's menu runs it, once the
-                // menu's click is over.
-                let run = crate::ui::sidebar::menu::runner(state.app().clone());
-                let workspace = state.shown().workspace;
                 let rows = extras.iter().map(|&extra| {
-                    let row = Row::new(words::menu_row(extra));
-                    if let Some(command) = extra.command() {
-                        let review = review.clone();
-                        row.disabled(busy || extra.waits(working))
-                            .on_click(move |_, window, cx| {
-                                commands::run(command, &review, window, cx);
-                            })
-                    } else {
-                        let run = std::rc::Rc::clone(&run);
-                        row.disabled(workspace.is_none())
-                            .on_click(move |_, window, cx| {
-                                if let Some(workspace) = workspace {
-                                    run(CommandId::ArchiveWorkspace, workspace, window, cx);
-                                }
-                            })
-                    }
+                    let review = review.clone();
+                    let command = extra.command();
+                    Row::new(words::menu_row(extra))
+                        .disabled(busy || extra.waits(working))
+                        .on_click(move |_, window, cx| {
+                            commands::run(command, &review, window, cx);
+                        })
                 });
                 Menu::new().rows(rows).build(menu, window, cx)
             }),

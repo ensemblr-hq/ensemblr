@@ -19,6 +19,14 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-18 · A Workspace's row says what runs in its dock
+
+- **Phase:** none; asked for directly, on phase 9's dock and phase 7's sidebar.
+- **Decision:** the user asked for a sign on a Workspace's row while a run script or a busy terminal runs in its dock. The rest was decided without them, while AFK. The daemon folds each dock into the summary's new `running` list: each Run script that runs, with its port, and each Shell running a foreground program. The setup script and a Shell idle at its prompt don't count. The row shows one 12 px glyph on its second line, before the Environment's chip: the Run tab's play triangle while a Run script runs, else the Terminal tab's prompt. It is drawn in the meta ink and doesn't move. Its tooltip names each program ("dev runs on :3000", "bun runs in Terminal 2"), and so does the name's, because under the pointer the pin and menu cover the line's end, glyph included. Clicking the glyph does nothing of its own, and the Board's cards don't show it. The protocol is at 38.
+- **Why:** only the selected Workspace's detail reaches the app, so the fact has to travel on the summary that every list already gets. The hub already keeps every dock for the password prompt's Needs you. The summary changes only when the list does; a Shell setting a new title leaves it alone. A Shell at its prompt runs in every Workspace whose dock was ever opened, so counting it would mark nearly every row. A green glyph would read as a status, since green already means added lines and a pull request ready to merge, and a spinner means an agent is working, while a dev server runs for hours (design language §2.3).
+- **How to undo:** `Running` and `WorkspaceSummary::running` in `ensemblr-protocol`, `running` and `put_dock` in `ensemblr-daemon`'s `hub/terminals.rs`, and `ensemblr-app`'s `ui/sidebar/running.rs` with its one line in `rows.rs`. About twenty minutes.
+- **ADR:** none.
+
 ### 2026-11-17 · The Workspaces' port range from `ENSEMBLR_PORT_RANGE`
 
 - **Phase:** none; asked for directly, on phase 9's `ENSEMBLR_PORT`.
@@ -3236,3 +3244,29 @@ Built with the user away (AFK). Decided without them:
 - Both apps: an Install's environment drops every inherited `ENSEMBLR_*` variable, as `spawn::command` does. Concierge's Installs get the same.
 - Concierge: a running Install or Sign-in holds the daemon's admission, so an automatic restart or a "restart when idle" waits until it ends; a watcher drops it when the program exits, even with no window open. A restart the user asks for at once doesn't wait.
 - Concierge: the app's new Task follows the same rule as the daemon (the default when ready, else the first ready one), from the Setup check it already polls. The default-Harness row in Settings still shows the saved setting.
+
+## Appearance settings reach every surface (2026-11-18)
+
+The user asked for an audit of Appearance because the Code theme didn't seem to reach the timeline, and was away (AFK). Six read-only audits ran, then five Builders. Decided without the user:
+
+- The Code theme's token colours did switch in answers. The block's background and base ink never did: they were the app's `muted` and text colour, so a code theme barely showed. In Ensemblr, highlighted code (the timeline's agent Markdown, Plan cards, Linear descriptions, review diffs and file views) now draws on the cut's own `editor.background` with `editor.foreground` as its base ink. Colours are still lifted to 4.5:1, on that surface and then on `muted`, so the same highlights read in tool details, which stay on `muted`. This takes back part of the 2026-11-06 decision (lift on `muted` only) and its "review code surface unchanged". Prompts, printed output, tool details and the terminal keep their surfaces, and Concierge is unchanged. The themed block keeps a 1 px edge in the app's border colour, because GitHub Light's white block vanished on the light panel without it.
+- The review's highlight cache was keyed on the app theme's name ("Ensemblr Dark"), so a new code theme never reached a diff it had already coloured. It is keyed on the mode and the code theme now, an open doc colours itself again when that key changes, and its colours are lifted to 4.5:1 like answers'. Gap rows, comment threads and the header stay on the app's surfaces. The review's Markdown preview keeps `muted` code blocks.
+- Tool details highlight JSON input as `json` and commands as `bash`. URLs and output stay plain, since their language is unknown.
+- The surface, ligatures and density that Markdown styles read live in one process-wide value, `ensemblr_ui::theme::code_look`, because `TextViewPlugin::setup` gets no `App`. Ensemblr's Appearance and the highlight cache write it, `init_with` resets it, and Concierge never writes it.
+- The mono font reaches everything set in mono (code, diffs, file views, paths, commands, chips), since all of them read the theme's mono family and nothing used to write it. Blank means the bundled default. A family that isn't installed (exact, case-sensitive name) keeps the bundled default and logs a warning; GPUI's fallback would have picked a proportional sans. The installed fonts are listed only when the setting changes.
+- Code ligatures off sets `calt=0` and `liga=0` on code blocks, inline code and the review's rows, per 0.2's "file editors and diffs". Paths, commands and chips keep the font's own.
+- Markdown style reaches the timeline's agent Markdown only (answers, streaming, reports, thinking, Plan cards), never Linear descriptions, panes or tool details. `default` is today's look exactly. `compact` sets BODY text, a 0.5 rem block gap, h1 and h2 at SECTION and the code box at `p_2` with its header's room kept. `prose` sets a 1.5 rem block gap and changes nothing else. 0.2's docs only name the three styles, so the numbers are new. A change measures the timeline's rows again once.
+- Under the colour-blind palettes, gpui-component's `warning` takes the palette's attention text hue, so it no longer sits next to "failed" for the people the palette is for. The Default palette keeps the theme file's warning and its look. The tray's attention glyph stays yellow, and the Ensemblr e keeps following the palette.
+- Increase contrast raises the content panel's edge (`sidebar.border`) to 3:1 like the other edges, and gives the segmented control's track an edge.
+- Reduce motion holds the dictation ring's brightness and the recording dot's size at one value instead of following the input level. Every other animation already went through GPUI's, which honours the setting. The dictation parts are shared, so Concierge gets the same when the desktop asks for reduced motion, and its snapshots, which force reduced motion on, show the still ring.
+- A Concierge tool call stays plain: the `json` and `bash` languages are picked only where Ensemblr's code surface is set, which needs Ensemblr's look and an applied code theme.
+- Clearing a custom mono font when the bundled fonts failed to load keeps the custom one until a restart, because gpui-component leaves the family alone when the config's is empty. It happens only when the app couldn't load its own fonts.
+- With Load images from the web, a picture asked before the switch changed can no longer land over the one asked after it, and a retry removes only its own waiting slot.
+- A terminal on screen follows a new font family or size without being rebuilt, and a blank or uninstalled family draws in the bundled default, for metrics and shaping alike. Settings still warns about the raw value.
+
+## The PR band: Closed, Uncommitted and Unpushed (2026-11-18)
+
+- The user asked for Continue and Archive… on a closed PR, like a merged one. Continue forks from Base and the daemon refuses it unless the PR merged (ADR 0156), so it would drop a closed PR's commits. The user chose Archive… alone. Create PR, Create Draft PR… and Create PR on GitHub sit in the band's ⋮ menu.
+- With an open or draft PR, uncommitted files offer Commit and push, which asks the agent as before, and commits that are only unpushed offer Push, which the daemon runs with no agent. Update PR moved to the ⋮ menu.
+- With no PR the band still offers Create PR, uncommitted files or not.
+- A closed PR keeps Archive… as its only button even when new work was made after it closed, though the band's words then say Uncommitted or Unpushed. Create PR is one click away in the ⋮ menu, and Archive… asks before it does anything.

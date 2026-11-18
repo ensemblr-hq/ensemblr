@@ -22,7 +22,8 @@ pub(super) fn on(style: HighlightStyle, surface: Hsla) -> HighlightStyle {
 
 /// `color`, or the nearest lightness of it that reads at [`FLOOR`] on
 /// `surface`. Alpha is kept and treated as opaque.
-pub(crate) fn readable(color: Hsla, surface: Hsla) -> Hsla {
+#[must_use]
+pub fn readable(color: Hsla, surface: Hsla) -> Hsla {
     if ratio(color, surface) >= FLOOR {
         return color;
     }

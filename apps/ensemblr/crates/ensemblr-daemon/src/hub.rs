@@ -125,6 +125,7 @@ impl Facts {
         summary.activity.clone_from(&self.activity);
         summary.pr = self.pr;
         summary.pr_number = self.pr_number;
+        summary.running = terminals::running(&self.dock);
         Some(summary)
     }
 
@@ -134,6 +135,7 @@ impl Facts {
         detail.summary.activity.clone_from(&self.activity);
         detail.summary.pr = self.pr;
         detail.summary.pr_number = self.pr_number;
+        detail.summary.running = terminals::running(&self.dock);
         // The summary's `changes.files` still counts them all, so a client
         // tells a cut list from a whole one by comparing the two.
         detail.files = self.files.iter().take(MOST_DETAIL_FILES).cloned().collect();

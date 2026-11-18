@@ -267,6 +267,7 @@ fn summary() -> WorkspaceSummary {
         pr_number: Some(93),
         moved_to: None,
         asked_from_another_machine: false,
+        running: Vec::new(),
     }
 }
 

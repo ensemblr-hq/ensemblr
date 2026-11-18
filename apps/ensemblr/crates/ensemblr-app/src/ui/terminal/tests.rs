@@ -1,6 +1,7 @@
 use ensemblr_client::TerminalOp;
 use ensemblr_core::terminal::{Input, Key, Mods, TerminalFont};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui_component::{ActiveTheme as _, Theme, ThemeMode};
 
 use super::TerminalView;
 use crate::model::dock::testing::terminal_id;
@@ -125,4 +126,56 @@ fn a_right_click_opens_the_terminals_menu(cx: &mut TestAppContext) {
             .any(|context| format!("{context:?}").contains("PopupMenu"))
     });
     assert!(open, "the menu opened and took the keyboard");
+}
+
+#[gpui::test]
+fn a_palette_change_reaches_the_terminal_that_stays_on_screen(cx: &mut TestAppContext) {
+    let (_view, model, window) = shown(true, cx);
+    let before = window.update(|_, cx| model.read(cx).fitted().map(|fit| fit.palette));
+    window.update(|_, cx| {
+        let next = if cx.theme().is_dark() {
+            ThemeMode::Light
+        } else {
+            ThemeMode::Dark
+        };
+        Theme::change(next, None, cx);
+    });
+    window.run_until_parked();
+    window.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    let after = window.update(|_, cx| model.read(cx).fitted().map(|fit| fit.palette));
+    assert!(before.is_some() && after.is_some());
+    assert_ne!(before, after, "the same view fitted the new palette");
+}
+
+#[gpui::test]
+fn a_font_set_on_a_shown_terminal_changes_its_cell(cx: &mut TestAppContext) {
+    let (view, model, window) = shown(true, cx);
+    let before = window.update(|_, cx| model.read(cx).fitted().map(|fit| fit.cell));
+    let bigger = TerminalFont {
+        size: TerminalFont::default().size + 6,
+        ..TerminalFont::default()
+    };
+    window.update(|_, cx| view.update(cx, |view, cx| view.set_font(&bigger, cx)));
+    window.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    let after = window.update(|_, cx| model.read(cx).fitted().map(|fit| fit.cell));
+    assert_ne!(before, after, "the cell follows the new size");
+}
+
+#[gpui::test]
+fn a_missing_family_is_set_in_the_bundled_default(cx: &mut TestAppContext) {
+    let (view, _, window) = shown(true, cx);
+    let missing = TerminalFont {
+        family: "No Such Family 9".into(),
+        ..TerminalFont::default()
+    };
+    window.update(|_, cx| {
+        let resolved = super::resolve_font(&missing, cx.text_system());
+        view.update(cx, |view, cx| view.set_font(&resolved, cx));
+    });
+    let family = window.update(|_, cx| view.read(cx).face.font.family.to_string());
+    assert_eq!(family, ensemblr_core::terminal::DEFAULT_FONT);
 }

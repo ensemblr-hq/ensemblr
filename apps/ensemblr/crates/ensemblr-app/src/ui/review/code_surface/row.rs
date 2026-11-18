@@ -46,6 +46,22 @@ pub(super) struct Paint<'a> {
     pub(super) prefs: Prefs,
     pub(super) colors: DiffColors,
     pub(super) mono: SharedString,
+    /// What the code draws on, and the ink for text no syntax colours.
+    pub(super) ground: Hsla,
+    pub(super) ink: Option<Hsla>,
+    /// The ligature setting, read once per list.
+    pub(super) features: Option<gpui::FontFeatures>,
+    /// A line number's colour, lifted to read on `ground`, once per list.
+    pub(super) number_ink: Hsla,
+}
+
+impl Paint<'_> {
+    /// A row's face: the mono family, ligatures per the setting, the ink.
+    fn face(&self, row: Div) -> Div {
+        row.font_family(self.mono.clone())
+            .when_some(self.features.clone(), Div::font_features)
+            .when_some(self.ink, Div::text_color)
+    }
 }
 
 /// The tint under a line of `kind`.
@@ -58,7 +74,7 @@ fn line_tint(kind: Kind, colors: &DiffColors) -> Option<Hsla> {
 }
 
 /// A gutter's number: 1-based, on a piece's first row only.
-fn number(line: Option<u32>, first: bool, cx: &App) -> Div {
+fn number(line: Option<u32>, first: bool, ink: Hsla) -> Div {
     div()
         .w(px(NUMBER))
         .flex_none()
@@ -66,7 +82,7 @@ fn number(line: Option<u32>, first: bool, cx: &App) -> Div {
         .text_right()
         .text_small()
         .font_features(tnum())
-        .text_color(cx.theme().muted_foreground)
+        .text_color(ink)
         .children(line.filter(|_| first).map(|line| (line + 1).to_string()))
 }
 
@@ -166,7 +182,7 @@ fn text_column(paint: &Paint<'_>, side: Side, piece: &Piece, cx: &App) -> Div {
     let offset = paint.doc.offset(side, split);
     let drawn = f32::from(u16::try_from(columns).unwrap_or(u16::MAX)) * paint.doc.advance();
     let clipped = piece.cut.is_none() && drawn - offset > area;
-    let ground = cx.theme().background;
+    let ground = paint.ground;
     let fill = line_tint(piece.kind, &paint.colors).map_or(ground, |tint| ground.blend(tint));
     div()
         .relative()
@@ -219,8 +235,10 @@ pub(super) fn unified(
     let numbers = h_flex()
         .h_full()
         .flex_none()
-        .when(diff, |gutter| gutter.child(number(old, piece.first, cx)))
-        .child(number(new, piece.first, cx))
+        .when(diff, |gutter| {
+            gutter.child(number(old, piece.first, paint.number_ink))
+        })
+        .child(number(new, piece.first, paint.number_ink))
         .when(diff, |gutter| {
             gutter.child(sign(piece.kind, piece.first, &paint.colors))
         });
@@ -254,7 +272,7 @@ pub(super) fn split(
         let gutter = h_flex()
             .h_full()
             .flex_none()
-            .child(number(Some(piece.line), piece.first, cx))
+            .child(number(Some(piece.line), piece.first, paint.number_ink))
             .child(sign(piece.kind, piece.first, &paint.colors));
         h_flex()
             .flex_1()
@@ -264,10 +282,8 @@ pub(super) fn split(
             .child(comment_target(gutter, surface, side, Some(piece.line), cx))
             .child(text_column(paint, side, piece, cx))
     };
-    h_flex()
-        .h(px(LINE))
-        .w_full()
-        .font_family(paint.mono.clone())
+    paint
+        .face(h_flex().h(px(LINE)).w_full())
         .text_body()
         .child(half(Side::Old, left, cx))
         .child(div().w(px(1.)).h_full().flex_none().bg(cx.theme().border))
@@ -277,10 +293,8 @@ pub(super) fn split(
 
 /// A line row's frame: its height, face and tint.
 fn line_frame(paint: &Paint<'_>, kind: Kind) -> Div {
-    h_flex()
-        .h(px(LINE))
-        .w_full()
-        .font_family(paint.mono.clone())
+    paint
+        .face(h_flex().h(px(LINE)).w_full())
         .text_body()
         .when_some(line_tint(kind, &paint.colors), Div::bg)
 }

@@ -26,9 +26,10 @@ use gpui::{
     Context, Entity, FocusHandle, ListAlignment, ListOffset, ListState, SharedString, Subscription,
     Task, px,
 };
+use gpui_component::Theme;
 use gpui_component::input::TextareaState;
 
-use super::highlight::Highlighted;
+use super::highlight::{Highlighted, Look};
 use super::{Prefs, Preview, ReviewState};
 use crate::model::review::diff_rows::{self, DiffRow, Layout, Note, Notes, Texts};
 use crate::model::review::text::Lines;
@@ -119,6 +120,8 @@ pub(crate) struct CodeDoc {
     content: Content,
     /// The old side's colours, then the new's.
     colours: [Option<Arc<Highlighted>>; 2],
+    /// The look those colours were made for.
+    look: Look,
     expanded: Expanded,
     rows: Vec<DiffRow>,
     laid: Option<Laid>,
@@ -163,12 +166,16 @@ impl CodeDoc {
         preview: Preview,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let subscriptions = vec![cx.observe(&review, |doc, _, cx| doc.relayout(cx))];
+        let subscriptions = vec![
+            cx.observe(&review, |doc, _, cx| doc.relayout(cx)),
+            cx.observe_global::<Theme>(Self::restyle),
+        ];
         let mut doc = Self {
             review,
             preview,
             content: Content::Loading,
             colours: [None, None],
+            look: Look::now(cx),
             expanded: Expanded::default(),
             rows: Vec::new(),
             laid: None,
@@ -340,10 +347,13 @@ impl CodeDoc {
             && matches!(self.content, Content::Diff { .. })
     }
 
-    /// Whether `width` and `columns` differ from what the surface holds: the
-    /// view asks before it writes, as it measures on every frame.
-    pub(crate) fn geometry_differs(&self, width: f32, columns: (u32, u32)) -> bool {
-        (self.width - width).abs() >= 0.5 || self.columns != columns
+    /// Whether `width`, `advance` and `columns` differ from what the surface
+    /// holds: the view asks before it writes, as it measures on every frame.
+    /// A new mono font moves the advance a little with the columns the same.
+    pub(crate) fn geometry_differs(&self, width: f32, advance: f32, columns: (u32, u32)) -> bool {
+        (self.width - width).abs() >= 0.5
+            || (self.advance - advance).abs() >= 0.01
+            || self.columns != columns
     }
 
     /// The surface is `width` wide, holding `columns` a unified line and
@@ -355,7 +365,7 @@ impl CodeDoc {
         columns: (u32, u32),
         cx: &mut Context<'_, Self>,
     ) {
-        if !self.geometry_differs(width, columns) {
+        if !self.geometry_differs(width, advance, columns) {
             return;
         }
         self.width = width;
