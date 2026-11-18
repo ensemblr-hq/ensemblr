@@ -345,3 +345,53 @@ fn a_pull_request_pill_reaches_summaries_and_answers() {
     assert_eq!(hub.summaries()[0].pr, Some(PrPill::Checking));
     assert_eq!(hub.summaries()[0].pr_number, Some(93));
 }
+
+#[test]
+fn a_dev_server_starting_reaches_summaries_but_its_title_changing_doesnt() {
+    use ensemblr_core::terminal::{TerminalId, TerminalKind, TerminalState};
+    use ensemblr_protocol::{Dock, Running, TerminalInfo};
+
+    let dock = |title: &str| Dock {
+        terminals: vec![TerminalInfo {
+            id: TerminalId::from_uuid(uuid::Uuid::from_u128(7)),
+            kind: TerminalKind::Run {
+                script: "dev".to_owned(),
+            },
+            state: TerminalState::Running,
+            title: Some(title.to_owned()),
+            prompt: None,
+            port: Some(3000),
+            restored: false,
+            command: None,
+        }],
+        ..Dock::default()
+    };
+    let hub = Hub::new();
+    let id = workspace_id(1);
+    hub.put_workspace(detail(id, "bach"));
+    hub.flush();
+    let (summaries, mut received) = subscriber(1, 1, 16);
+    hub.subscribe_summaries(summaries);
+
+    hub.put_dock(id, dock("next dev"));
+    hub.flush();
+    hub.put_dock(id, dock("next dev: ready"));
+    hub.flush();
+
+    let running: Vec<_> = updates(&mut received)
+        .into_iter()
+        .filter_map(|update| match update {
+            Update::WorkspaceChanged { summary } => Some(summary.running),
+            _ => None,
+        })
+        .collect();
+    let dev = vec![Running::RunScript {
+        script: "dev".to_owned(),
+        port: Some(3000),
+    }];
+    assert_eq!(running, std::slice::from_ref(&dev));
+    assert_eq!(hub.running(id), dev);
+    // The lifecycle's view of the Workspace doesn't reset it.
+    hub.put_workspace(detail(id, "bach"));
+    assert_eq!(hub.summaries()[0].running, dev);
+}

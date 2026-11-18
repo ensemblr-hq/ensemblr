@@ -452,7 +452,10 @@ text 600, ⌘J; hidden at 0). Then the Projects, virtualized:
 - Workspace row, 44, Concierge's row shape (`rounded_md`, 7% selected, 4.2% hover), laid out as
   Ensemblr 0.2's: line 1 the mark, the name on one line (13/500, 600 selected; unread is the accent
   dot after it), change stats right (12, the diff's green and red, `tnum`); line 2 the branch (12
-  secondary) indented to the name. The agent's last line is in the
+  secondary) indented to the name, then the Environment's chip. While a Run script or a Shell's
+  program runs in the dock, a 12 glyph in the meta ink sits before the chip: the Run tab's play
+  triangle, else the Terminal tab's prompt. What runs is in its tooltip and in the name's, which
+  stays in reach when the pin and menu cover the glyph. The agent's last line is in the
   name's tooltip. Under the pointer the pin and menu cover the ends of both lines on the row's fill.
 - Footer, 40, no rule (Concierge's): the health mark and one phrase naming the worst problem
   ("Ready", "Daemon not running", "Claude Code not signed in"), then Settings and Help. A click on

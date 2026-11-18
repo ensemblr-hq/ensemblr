@@ -17,6 +17,7 @@ pub(crate) mod menu;
 pub(crate) mod nav;
 mod project_menu;
 pub(crate) mod rows;
+mod running;
 
 use std::cell::Cell;
 use std::rc::Rc;
