@@ -12,7 +12,9 @@ use ensemblr_core::{SessionId, WorkspaceId};
 use super::ChatTabs;
 use crate::model::workspaces::Store;
 
-/// The most closed tabs the list shows.
+/// The most closed tabs the list shows. Chats claim the room first:
+/// sub-agents, which an Orchestrator closes by the dozen, take only what
+/// the closed chats leave, so they never push out a chat the user opened.
 pub(crate) const CLOSED_MAX: usize = 20;
 
 /// One closed tab.
@@ -27,8 +29,9 @@ pub(crate) struct ClosedTab {
     pub(crate) closed_at: Option<i64>,
 }
 
-/// `workspace`'s closed tabs, newest first, at most [`CLOSED_MAX`]: those
-/// closing now, then the closed by when they closed.
+/// `workspace`'s closed tabs, newest first: those closing now, then the
+/// closed by when they closed, at most [`CLOSED_MAX`], chats before
+/// sub-agents.
 pub(crate) fn closed(store: &Store, tabs: &ChatTabs, workspace: WorkspaceId) -> Vec<ClosedTab> {
     let closing = tabs
         .workspaces
@@ -55,9 +58,31 @@ pub(crate) fn closed(store: &Store, tabs: &ChatTabs, workspace: WorkspaceId) -> 
     found.sort_unstable_by(|(a, at, tab), (b, bt, other)| {
         (b, bt, other.session).cmp(&(a, at, tab.session))
     });
+    let sub_agent = |tab: &ClosedTab| {
+        store
+            .sessions
+            .get(&tab.session)
+            .is_some_and(|summary| summary.parent.is_some())
+    };
+    let chats = found.iter().filter(|(_, _, tab)| !sub_agent(tab)).count();
+    // The newest keeps its place whatever it is: Reopen Closed Tab takes it.
+    let newest_sub_agent = found.first().is_some_and(|(_, _, tab)| sub_agent(tab));
+    let sub_agents = CLOSED_MAX
+        .saturating_sub(chats)
+        .max(usize::from(newest_sub_agent));
+    let mut room = (CLOSED_MAX - sub_agents, sub_agents);
     found
         .into_iter()
-        .take(CLOSED_MAX)
+        .filter(|(_, _, tab)| {
+            let left = if sub_agent(tab) {
+                &mut room.1
+            } else {
+                &mut room.0
+            };
+            let kept = *left > 0;
+            *left = left.saturating_sub(1);
+            kept
+        })
         .map(|(_, _, tab)| tab)
         .collect()
 }
@@ -122,5 +147,45 @@ mod tests {
         let shown = ids(&store, &ChatTabs::default());
         assert_eq!(shown.len(), CLOSED_MAX);
         assert_eq!(shown.first(), Some(&id(30)));
+    }
+
+    #[test]
+    fn closed_sub_agents_never_push_a_closed_chat_out() {
+        let chat = session(1, SessionState::Closed, Some(1));
+        let sub_agents = (2..=40).map(|n| SessionSummary {
+            parent: Some(id(1)),
+            depth: 1,
+            ..session(n, SessionState::Closed, Some(i64::try_from(n).unwrap()))
+        });
+        let mut store = Store::default();
+        store.apply(WorkspacesEvent::SessionsChanged(
+            std::iter::once(chat).chain(sub_agents).collect(),
+        ));
+        let shown = ids(&store, &ChatTabs::default());
+        assert_eq!(shown.len(), CLOSED_MAX);
+        assert_eq!(
+            shown.first(),
+            Some(&id(40)),
+            "the newest sub-agent fills room"
+        );
+        assert_eq!(shown.last(), Some(&id(1)), "the chat stays");
+    }
+
+    #[test]
+    fn the_newest_closed_tab_stays_first_even_a_sub_agent_among_many_chats() {
+        let chats =
+            (1..=25).map(|n| session(n, SessionState::Closed, Some(i64::try_from(n).unwrap())));
+        let sub_agent = SessionSummary {
+            parent: Some(id(1)),
+            depth: 1,
+            ..session(26, SessionState::Closed, Some(26))
+        };
+        let mut store = Store::default();
+        store.apply(WorkspacesEvent::SessionsChanged(
+            chats.chain(std::iter::once(sub_agent)).collect(),
+        ));
+        let shown = ids(&store, &ChatTabs::default());
+        assert_eq!(shown.len(), CLOSED_MAX);
+        assert_eq!(shown.first(), Some(&id(26)), "what Reopen Closed Tab takes");
     }
 }
