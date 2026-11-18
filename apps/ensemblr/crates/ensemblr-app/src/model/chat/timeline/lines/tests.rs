@@ -668,11 +668,10 @@ fn tokened(text: &str) -> Message {
     }
 }
 
-/// Whether a prompt's chips sit in its words or under them used to depend on
-/// its shape (a token in a line of prose drew in place, one in a pasted block
-/// fell under it): every prompt's chips sit in one row under its words.
+/// A prompt's chips sit in its words, where the composer drew them, whatever
+/// its shape: one line or several, indented or not.
 #[test]
-fn a_prompts_chips_always_sit_under_its_words_whatever_its_shape() {
+fn a_prompts_chips_sit_in_its_words_whatever_its_shape() {
     for text in [
         "see notes.md please",
         "a\nsee notes.md\nb",
@@ -707,8 +706,9 @@ fn a_prompts_chips_always_sit_under_its_words_whatever_its_shape() {
             let Entry::Prompt(prompt) = &built.lines[0].entry else {
                 unreachable!();
             };
+            let at = text.find("notes.md").unwrap_or_default();
             assert_eq!(prompt.attachments.len(), 1, "{text:?}");
-            assert!(prompt.inline.is_empty(), "{text:?}");
+            assert_eq!(prompt.inline, vec![at..at + 8], "{text:?}");
         }
     }
 }
