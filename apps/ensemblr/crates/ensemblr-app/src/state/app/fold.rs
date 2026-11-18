@@ -207,25 +207,11 @@ impl AppState {
     }
 
     /// Keeps `merged` equal to the Ready Environments' Stores together:
-    /// `event`, when it folded in place, goes in as it is; anything else
-    /// (an Environment arriving, leaving, or starting over) rebuilds it.
+    /// `event`, when it folded in place, goes in as the merged Store shows
+    /// it; anything else (an Environment arriving, leaving, or starting
+    /// over) rebuilds it.
     pub(super) fn sync_merged(&mut self, event: Option<WorkspacesEvent>) {
-        let event = event.map(|event| {
-            let id = match &event {
-                WorkspacesEvent::WorkspaceChanged(summary) => summary.id,
-                WorkspacesEvent::WorkspaceRemoved(id) => *id,
-                _ => return event,
-            };
-            self.environments
-                .stores()
-                .filter_map(|(_, store)| store.workspace(id))
-                .max_by_key(|summary| summary.lifecycle == ensemblr_core::Lifecycle::Live)
-                .cloned()
-                .map_or(
-                    WorkspacesEvent::WorkspaceRemoved(id),
-                    WorkspacesEvent::WorkspaceChanged,
-                )
-        });
+        let event = event.map(|event| self.as_shown(event));
         let ready: Vec<ensemblr_core::EnvironmentId> =
             self.environments.stores().map(|(env, _)| env).collect();
         if ready.is_empty() || ready == [self.environments.own_key()] {
@@ -249,6 +235,37 @@ impl AppState {
             revision + 1,
         ));
         self.merged_from = ready;
+    }
+
+    /// `event`, which one Ready Environment's Store folded, as the merged
+    /// Store shows it: a Workspace's summary and its Sessions' from the
+    /// Store `holder` picks, so a Move's source, which keeps a copy of
+    /// them, overwrites none of the target's.
+    fn as_shown(&self, event: WorkspacesEvent) -> WorkspacesEvent {
+        let stores = || self.environments.stores().map(|(_, store)| store);
+        let held = |workspace| {
+            crate::model::workspaces::holder(stores(), workspace).and_then(|at| stores().nth(at))
+        };
+        match event {
+            WorkspacesEvent::WorkspaceChanged(WorkspaceSummary { id, .. })
+            | WorkspacesEvent::WorkspaceRemoved(id) => held(id)
+                .and_then(|store| store.workspace(id))
+                .cloned()
+                .map_or(
+                    WorkspacesEvent::WorkspaceRemoved(id),
+                    WorkspacesEvent::WorkspaceChanged,
+                ),
+            WorkspacesEvent::SessionsChanged(sessions) => WorkspacesEvent::SessionsChanged(
+                sessions
+                    .into_iter()
+                    .filter_map(|session| match held(session.workspace) {
+                        Some(store) => store.sessions.get(&session.id).cloned(),
+                        None => Some(session),
+                    })
+                    .collect(),
+            ),
+            other => other,
+        }
     }
 
     /// Follows `workspace`'s detail again if it is on screen and its

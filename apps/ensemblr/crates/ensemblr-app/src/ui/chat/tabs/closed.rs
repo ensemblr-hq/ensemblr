@@ -11,8 +11,8 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use ensemblr_ui::{icon_size, tab_strip};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Anchor, App, Context, DismissEvent, Entity, Focusable as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, Window, div, px,
+    Anchor, App, Context, DismissEvent, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::popover::Popover;
@@ -32,8 +32,16 @@ use crate::ui::sidebar::nav::tip_with_keys;
 /// box.
 pub(super) const ROOM: f32 = tab_strip::CONTROL_GAP + tab_strip::CONTROL;
 
-/// The widest a closed tab's name gets before it is cut short.
-const NAME_MAX: f32 = 220.;
+/// The list's width, fixed so every row's time and icon share one right
+/// edge and a long name is cut short inside it.
+const MENU_WIDTH: f32 = 360.;
+
+/// What the menu and its item keep either side of a row, so the row's own
+/// width, which its name shrinks inside, is the list's less this.
+const ROW_INSET: f32 = 32.;
+
+/// The hover group a row's restore icon shows under.
+const ROW_GROUP: &str = "chat-tabs-closed-row";
 
 /// The history icon: a clock with a counter-clockwise arrow.
 fn history_icon() -> Icon {
@@ -138,31 +146,33 @@ fn closed_menu(
                     .on_click(move |_, _, cx| tabs.update(cx, |tabs, cx| tabs.reopen(session, cx))),
             )
         })
-        .build(menu.min_w(px(240.)).max_w(px(360.)), window, cx)
+        .build(menu.min_w(px(MENU_WIDTH)).max_w(px(MENU_WIDTH)), window, cx)
 }
 
-/// A closed tab's row: its kind's icon, its name, when it closed, and the
-/// restore icon.
+/// A closed tab's row: its kind's icon, its name taking the free room and
+/// cut short, when it closed in a right-aligned column, and the restore icon
+/// in a slot of its own that shows only under the pointer.
 fn row(kind: Kind, label: SharedString, when: Option<SharedString>, cx: &App) -> gpui::Div {
     let muted = cx.theme().muted_foreground;
     h_flex()
-        .w_full()
+        .group(ROW_GROUP)
+        .w(px(MENU_WIDTH - ROW_INSET))
+        .py_1()
         .gap_2()
         .child(
             kind_icon(kind)
                 .size(px(icon_size::INLINE))
                 .text_color(muted),
         )
+        .child(div().flex_1().w_0().truncate().child(label))
+        .children(when.map(|when| div().flex_none().text_small().text_color(muted).child(when)))
         .child(
             div()
-                .flex_1()
-                .min_w_0()
-                .max_w(px(NAME_MAX))
-                .truncate()
-                .child(label),
+                .flex_none()
+                .invisible()
+                .group_hover(ROW_GROUP, gpui::Styled::visible)
+                .child(restore_icon().size(px(icon_size::META)).text_color(muted)),
         )
-        .children(when.map(|when| div().flex_none().text_small().text_color(muted).child(when)))
-        .child(restore_icon().size(px(icon_size::META)).text_color(muted))
 }
 
 #[cfg(any(test, feature = "ui-snapshots"))]

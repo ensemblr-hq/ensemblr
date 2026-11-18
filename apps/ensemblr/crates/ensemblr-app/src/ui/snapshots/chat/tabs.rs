@@ -112,8 +112,8 @@ fn rename(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     )
 }
 
-/// Four open tabs, and three closed ones: two days, three hours and four
-/// minutes ago, one with a name too long for the list.
+/// Four open tabs, and seven closed ones, from four minutes to two days
+/// ago, some with names too long for the list.
 fn with_closed() -> AppState {
     let now = i64::try_from(FROZEN_AT).unwrap_or(i64::MAX);
     let closed = |n, name, ago: i64| SessionSummary {
@@ -131,6 +131,10 @@ fn with_closed() -> AppState {
                 3 * 3_600_000,
             ),
             closed(23, "Bench the switch time", 4 * 60_000),
+            closed(24, "Build plan: full product", 16 * 60_000),
+            closed(25, "Resend: key, domain, DNS, Infisical", 23 * 60_000),
+            closed(26, "Final DESIGN.md update", 56 * 60_000),
+            closed(27, "Council code review r2: Codex", 95 * 60_000),
         ])
         .collect();
     app_with(sessions, TabKey::Session(open_session()), None)

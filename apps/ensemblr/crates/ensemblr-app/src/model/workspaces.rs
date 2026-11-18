@@ -94,6 +94,28 @@ const fn in_turn(state: &SessionState) -> bool {
     )
 }
 
+/// Which of `stores` the merged Store shows `workspace` and its Sessions
+/// from: the first whose copy is live, else the first that lists it, as
+/// `Environments::holding` sends its requests. Ids are UUID v7, so one
+/// Store lists it, except after a Move: its source keeps an archived copy,
+/// and the Sessions in it as they were, under the same ids.
+pub(crate) fn holder<'a>(
+    stores: impl IntoIterator<Item = &'a Store>,
+    workspace: WorkspaceId,
+) -> Option<usize> {
+    let mut first = None;
+    for (at, store) in stores.into_iter().enumerate() {
+        match store.workspace(workspace) {
+            Some(summary) if summary.lifecycle == Lifecycle::Live => return Some(at),
+            Some(_) => {
+                first.get_or_insert(at);
+            }
+            None => {}
+        }
+    }
+    first
+}
+
 /// Everything at once, as a subscription starts from.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Everything {
@@ -123,27 +145,35 @@ pub(crate) enum Changed {
 }
 
 impl Store {
-    /// The summaries of `stores` together, at `revision`: each Workspace,
-    /// Project and Session of each, and the Harnesses of the first (the
-    /// own Environment's). Ids are UUID v7, so none clash.
+    /// The summaries of `stores` together, at `revision`: each Project of
+    /// each, each Workspace and Session from the Store that [`holder`]
+    /// picks for its Workspace, and the Harnesses of the first (the own
+    /// Environment's).
     pub(crate) fn merged<'a>(stores: impl IntoIterator<Item = &'a Self>, revision: u64) -> Self {
+        let stores: Vec<&Self> = stores.into_iter().collect();
+        let shown_by = |at: usize, workspace| {
+            holder(stores.iter().copied(), workspace).is_none_or(|held| held == at)
+        };
         let mut merged = Self {
             revision,
             ..Self::default()
         };
-        for (at, store) in stores.into_iter().enumerate() {
+        for (at, store) in stores.iter().enumerate() {
             merged.projects.extend(store.projects.clone());
-            // A Move leaves an archived copy on its source with the id the
-            // live one has on its target: the live one is shown.
-            for summary in store.workspaces.values() {
-                let live_held = merged.workspaces.get(&summary.id).is_some_and(|held| {
-                    held.lifecycle == Lifecycle::Live && summary.lifecycle != Lifecycle::Live
-                });
-                if !live_held {
-                    merged.workspaces.insert(summary.id, summary.clone());
-                }
-            }
-            merged.sessions.extend(store.sessions.clone());
+            merged.workspaces.extend(
+                store
+                    .workspaces
+                    .iter()
+                    .filter(|(id, _)| shown_by(at, **id))
+                    .map(|(id, summary)| (*id, summary.clone())),
+            );
+            merged.sessions.extend(
+                store
+                    .sessions
+                    .iter()
+                    .filter(|(_, summary)| shown_by(at, summary.workspace))
+                    .map(|(id, summary)| (*id, summary.clone())),
+            );
             if at == 0 {
                 merged.harnesses.clone_from(&store.harnesses);
             }
