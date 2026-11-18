@@ -419,8 +419,9 @@ Five columns (Backlog, In progress, In review, Done, Canceled) on the content pa
 with `radius.lg`, 12 apart, 16 padding, full height (drop targets). Headers 36 (13/600 name, 12
 count). Cards 80 on an 88 pitch in a `uniform_list` per column: line 1 the mark and the name (13/500,
 the whole width, so names don't truncate while stats have room); line 2 the last line; line 3 the
-project on the left and `+412 −38 · 1m` on the right. A **Needs you card has a 1 px border in the
-needs colour**; nothing else changes a card's frame. Toolbar: filter field, project facet, freshness
+project on the left and `+412 −38 · 1m` on the right. Lines 2 and 3 start where the name does, past
+the mark; on a card under 260 wide they start under the mark. A **Needs you card has a 1 px border
+in the needs colour**; nothing else changes a card's frame. Toolbar: filter field, project facet, freshness
 stamp, Refresh, and the one primary (New workspace).
 
 Expanded columns share the width with a minimum of 212. When they don't all fit, Canceled collapses
