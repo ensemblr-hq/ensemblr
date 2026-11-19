@@ -26,7 +26,6 @@ fn audience(kind: AudienceKind) -> Audience {
         has_chat_tab: !matches!(kind, AudienceKind::Terminal | AudienceKind::Concierge),
         delegation: Delegation::Ensemblr,
         review: false,
-        retired: false,
         concierge_tree: false,
     }
 }
@@ -218,11 +217,6 @@ fn a_playbook_follows_the_role_and_the_spelling() {
     }
     let terminal = instructions(&audience(AudienceKind::Terminal), Spelling::Bare);
     assert!(terminal.contains("explicit `model`"));
-    let retired = Audience {
-        retired: true,
-        ..audience(AudienceKind::Concierge)
-    };
-    assert_eq!(instructions(&retired, Spelling::Bare), "");
 }
 
 /// The schema of `.ensemblr/settings.toml`, as phase 4 copied it.

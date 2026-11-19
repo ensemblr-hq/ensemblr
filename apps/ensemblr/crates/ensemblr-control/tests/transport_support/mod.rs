@@ -78,7 +78,6 @@ impl Dispatch for Shared {
             has_chat_tab: origin.has_chat_tab,
             delegation: Delegation::Ensemblr,
             review: false,
-            retired: false,
             concierge_tree: false,
         }
     }

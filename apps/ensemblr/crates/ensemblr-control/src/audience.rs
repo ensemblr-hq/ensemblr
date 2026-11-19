@@ -32,10 +32,6 @@ pub enum AudienceKind {
 
 /// The static half of who is calling: what cuts the tool list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each is one independent axis of the caller, as the withheld sets read them"
-)]
 pub struct Audience {
     /// Role and depth, or the kind of origin.
     pub kind: AudienceKind,
@@ -47,9 +43,6 @@ pub struct Audience {
     pub delegation: Delegation,
     /// It is a review (`SpawnKind::Review`), which may not open a review.
     pub review: bool,
-    /// A retired origin (phase 13's Concierge after a handover): only the
-    /// brief and the gate.
-    pub retired: bool,
     /// It is a Session of a tree a Concierge Task started, so even a
     /// sub-agent may write to that Task with `message_concierge`. Only
     /// the daemon knows it; [`crate::policy::audience`] leaves it `false`.

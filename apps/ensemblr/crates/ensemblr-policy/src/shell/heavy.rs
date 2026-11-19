@@ -105,6 +105,8 @@ pub fn heavy(command: &str, settings: &QueueSettings) -> Option<HeavyMatch> {
 }
 
 fn within(command: &str, settings: &QueueSettings, depth: u8) -> Option<HeavyMatch> {
+    // Nesting too deep to read isn't held for the queue: the queue routes
+    // load, it guards nothing.
     let segments = lex(command, LexMode::Tolerant).unwrap_or_default();
     segments
         .iter()

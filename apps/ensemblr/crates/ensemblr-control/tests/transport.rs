@@ -249,3 +249,28 @@ async fn a_released_token_is_refused_at_once() {
     );
     assert_eq!(send(served.port(), raw.as_bytes()).await.status, 401);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_token_released_during_the_body_upload_is_refused() {
+    let served = serve(Config::default());
+    let session = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap();
+    let raw = post(
+        &served,
+        "/invoke",
+        &json!({"op": "getWorkspaceStatus"}),
+        &[],
+    );
+    let (started, last) = raw.as_bytes().split_at(raw.len() - 1);
+    let mut stream = TcpStream::connect(("127.0.0.1", served.port()))
+        .await
+        .unwrap();
+    stream.write_all(started).await.unwrap();
+    // Let the server pass the token check and wait on the rest of the body.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    assert!(served.registry.release_session(session));
+    stream.write_all(last).await.unwrap();
+
+    assert_eq!(read_answer(&mut stream).await.status, 401);
+    assert_eq!(served.running.dispatched(), 0);
+}

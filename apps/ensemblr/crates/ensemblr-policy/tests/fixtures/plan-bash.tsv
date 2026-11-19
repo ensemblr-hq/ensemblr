@@ -526,3 +526,12 @@ deny	find . $ARGS	opaque: expanded arguments of find
 deny	git log $X	opaque: an expanded git argument
 deny	sed -n "$R" file	opaque: an expanded sed script
 deny	sort [-]o x	opaque: a bracket glob can match -o
+deny	echo ${x:=a[$\(touch x\)]} >/dev/null	substitution: an assignment in a parameter stores a value that arithmetic runs
+deny	echo ${HOME:x:1}	substitution: an offset evaluates a variable as arithmetic
+deny	echo "${HOME[x]}"	substitution: a subscript evaluates a variable as arithmetic
+deny	git config a.b c --get	git-denied: a --get past the first operand is a value pattern, and the call sets a.b
+deny	git reflog --output=/tmp/f	git-denied: reflog --output writes a file
+deny	git stash show --output=src/main.rs	git-denied: stash show --output writes a file
+deny	git stash list --ext-diff	git-denied: stash list --ext-diff runs a program
+deny	git --git-dir=vendor/x status	git-denied: --git-dir opens a repository whose configuration may run programs
+deny	git --work-tree x status	git-denied: --work-tree

@@ -1,8 +1,8 @@
 //! The one decision (phase 12's §3.6, ADR 0111; Builder B): `decide` folds
 //! the table's row, the [`Audience`] and, at dispatch, the [`Moment`] into
 //! one [`Verdict`], and `listed` cuts `tools/list` from the same answer, so
-//! the list and the refusal can't disagree. The order is the plan's: a
-//! retired origin, the Bridge token's six ops (ADR 0124 and ADR 0126), the retired
+//! the list and the refusal can't disagree. The order is the plan's: the
+//! Bridge token's six ops (ADR 0124 and ADR 0126), the retired
 //! op, the Concierge-only and withheld sets, role and depth, the chat tab,
 //! delegation, the flags, a review's review, the Concierge's peer refusal;
 //! then Plan Mode
@@ -131,7 +131,6 @@ pub fn audience(origin: &Origin) -> Audience {
             origin.lineage.delegation
         },
         review: session && origin.lineage.spawn == Some(SpawnKind::Review),
-        retired: false,
         concierge_tree: false,
     }
 }
@@ -229,26 +228,22 @@ fn reports_up(audience: Audience, op: Op, set: Withheld) -> bool {
 
 /// The static refusal of `op` for `audience`, if it is withheld from it.
 fn withheld(audience: Audience, op: Op, spelling: Spelling) -> Option<Envelope> {
-    let refusal = if audience.retired && !matches!(op, Op::GetSessionBrief | Op::CheckPlanModeTool)
-    {
-        "This caller was retired, so only the session brief and the plan gate still answer it. \
-         Stop here; the conversation that took over carries on."
-            .to_owned()
-    } else if audience.kind == AudienceKind::Bridge && !op.def().withheld.has(Withheld::BRIDGE) {
-        format!(
-            "{} isn't open to the Ensemblr Bridge's token, which takes only the Bridge's six \
+    let refusal =
+        if audience.kind == AudienceKind::Bridge && !op.def().withheld.has(Withheld::BRIDGE) {
+            format!(
+                "{} isn't open to the Ensemblr Bridge's token, which takes only the Bridge's six \
              ops. Mint a Concierge Task token and call it with that.",
-            named(op, spelling)
-        )
-    } else if let Some((_, _, refusal)) = WITHHELD.iter().find(|(set, holds, _)| {
-        op.def().withheld.has(*set) && holds(&audience) && !reports_up(audience, op, *set)
-    }) {
-        refusal.replace("{tool}", &named(op, spelling))
-    } else if op == Op::StartReview && audience.review {
-        "A review may not open a review. Finish this one and report what you found.".to_owned()
-    } else {
-        return None;
-    };
+                named(op, spelling)
+            )
+        } else if let Some((_, _, refusal)) = WITHHELD.iter().find(|(set, holds, _)| {
+            op.def().withheld.has(*set) && holds(&audience) && !reports_up(audience, op, *set)
+        }) {
+            refusal.replace("{tool}", &named(op, spelling))
+        } else if op == Op::StartReview && audience.review {
+            "A review may not open a review. Finish this one and report what you found.".to_owned()
+        } else {
+            return None;
+        };
     Some(Envelope::new(Code::DeniedScope, refusal))
 }
 
@@ -267,7 +262,6 @@ mod tests {
         has_chat_tab: true,
         delegation: Delegation::Ensemblr,
         review: false,
-        retired: false,
         concierge_tree: false,
     };
 

@@ -202,34 +202,61 @@ fn key(
     directory: &File,
 ) -> Result<Zeroizing<Vec<u8>>, StoreError> {
     match secure_file(path)? {
-        Some(mut file) => {
-            let mut key = Zeroizing::new(Vec::with_capacity(KEY_LEN));
-            file.read_to_end(&mut key).map_err(io)?;
-            if key.len() == KEY_LEN {
-                Ok(key)
-            } else {
-                Err(StoreError::Corrupt)
-            }
-        }
+        Some(file) => read_key(file),
         // A keyring without its key can't be read again: never replace it.
         None if keyring_exists => Err(StoreError::Corrupt),
-        None => {
-            let mut key = Zeroizing::new(vec![0_u8; KEY_LEN]);
-            getrandom::fill(&mut key).map_err(|_| StoreError::Io(ErrorKind::Other))?;
-            let descriptor = rustix::fs::open(
-                path,
-                OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-                Mode::RUSR | Mode::WUSR,
-            )
-            .map_err(|error| io(error.into()))?;
-            let mut file = File::from(descriptor);
-            file.set_permissions(fs::Permissions::from_mode(0o600))
-                .map_err(io)?;
-            file.write_all(&key).map_err(io)?;
-            file.sync_all().map_err(io)?;
+        None => create_key(path, directory),
+    }
+}
+
+fn read_key(mut file: File) -> Result<Zeroizing<Vec<u8>>, StoreError> {
+    let mut key = Zeroizing::new(Vec::with_capacity(KEY_LEN));
+    file.read_to_end(&mut key).map_err(io)?;
+    if key.len() == KEY_LEN {
+        Ok(key)
+    } else {
+        Err(StoreError::Corrupt)
+    }
+}
+
+/// The staging file's name beside `path`; the process id keeps two runs from
+/// writing one inode.
+fn staging_path(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(format!(".{}.new", std::process::id()));
+    PathBuf::from(name)
+}
+
+/// Writes a new key to a staging file, then links it to `path`, so `path`
+/// never holds a short key. The link fails when `path` exists: that run won,
+/// and its key is the one to read.
+fn create_key(path: &Path, directory: &File) -> Result<Zeroizing<Vec<u8>>, StoreError> {
+    let mut key = Zeroizing::new(vec![0_u8; KEY_LEN]);
+    getrandom::fill(&mut key).map_err(|_| StoreError::Io(ErrorKind::Other))?;
+    let staging = staging_path(path);
+    let descriptor = rustix::fs::open(
+        &staging,
+        OFlags::WRONLY | OFlags::CREATE | OFlags::TRUNC | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::RUSR | Mode::WUSR,
+    )
+    .map_err(|error| io(error.into()))?;
+    let mut file = File::from(descriptor);
+    file.set_permissions(fs::Permissions::from_mode(0o600))
+        .map_err(io)?;
+    file.write_all(&key).map_err(io)?;
+    file.sync_all().map_err(io)?;
+    let linked = fs::hard_link(&staging, path);
+    fs::remove_file(&staging).map_err(io)?;
+    match linked {
+        Ok(()) => {
             directory.sync_all().map_err(io)?;
             Ok(key)
         }
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => match secure_file(path)? {
+            Some(file) => read_key(file),
+            None => Err(StoreError::Corrupt),
+        },
+        Err(error) => Err(io(error)),
     }
 }
 
@@ -244,5 +271,24 @@ fn failed(error: &Error) -> StoreError {
         Error::Io(error) => StoreError::Io(error.kind()),
         Error::Locked => StoreError::Locked,
         _ => StoreError::Corrupt,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_staging_file_left_by_an_interrupted_run_does_not_stop_the_key() {
+        let temp = tempfile::tempdir().unwrap();
+        let directory = directory(temp.path()).unwrap();
+        let path = temp.path().join(KEY_FILE);
+        fs::write(staging_path(&path), b"short").unwrap();
+
+        let made = key(&path, false, &directory).unwrap();
+
+        assert_eq!(made.len(), KEY_LEN);
+        assert_eq!(fs::read(&path).unwrap(), *made);
+        assert!(!staging_path(&path).exists());
     }
 }

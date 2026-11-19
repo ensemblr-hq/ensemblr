@@ -73,10 +73,6 @@ fn audiences() -> Vec<(&'static str, Audience)> {
         spelling: Spelling::Bare,
         ..session(root)
     };
-    let retired = Audience {
-        retired: true,
-        ..audience(&concierge)
-    };
     vec![
         ("root", audience(&session(root))),
         ("root-native", audience(&session(native))),
@@ -87,7 +83,6 @@ fn audiences() -> Vec<(&'static str, Audience)> {
         ("unproven-leaf", audience(&session(unproven))),
         ("terminal", audience(&terminal)),
         ("concierge", audience(&concierge)),
-        ("retired-concierge", retired),
         ("bridge", audience(&bridge)),
     ]
 }
@@ -221,13 +216,6 @@ fn the_sets_hold_their_counts() {
         let op = Op::from_name(op).unwrap_or_else(|| panic!("{op}"));
         assert!(op.def().withheld.has(Withheld::CONCIERGE), "{op:?}");
     }
-    let retired = by("retired-concierge");
-    let answered: Vec<_> = Op::ALL
-        .into_iter()
-        .filter(|op| decide(&retired, None, *op, &OpFacts::default()) == Verdict::Allow)
-        .map(Op::name)
-        .collect();
-    assert_eq!(answered, ["getSessionBrief", "checkPlanModeTool"]);
     for (who, audience) in &all {
         assert!(
             matches!(

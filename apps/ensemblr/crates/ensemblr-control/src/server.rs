@@ -177,27 +177,44 @@ async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
         return status(StatusCode::FORBIDDEN);
     }
     let presented = guard::bearer(&parts.headers);
-    let Some((token, origin)) = presented.and_then(|presented| {
-        let origin = app.registry.resolve(presented)?;
-        Some((crate::origin::Token::parse(presented)?, origin))
-    }) else {
-        let refused = Envelope::new(Code::DeniedPermission, UNKNOWN_TOKEN);
-        return json(StatusCode::UNAUTHORIZED, &refused.to_json());
+    let Some(token) = presented
+        .filter(|_| refreshed(&app, presented).is_some())
+        .and_then(crate::origin::Token::parse)
+    else {
+        return unauthorized();
     };
     match (parts.uri.path(), &parts.method) {
         ("/health", &Method::GET) => json(StatusCode::OK, &json!({"ok": true})),
         ("/invoke", &Method::POST) => match read(body, app.config.body_limit).await {
-            Ok(bytes) => invoke::answer(&app, origin, &bytes).await,
+            Ok(bytes) => match refreshed(&app, presented) {
+                Some(origin) => invoke::answer(&app, origin, &bytes).await,
+                None => unauthorized(),
+            },
             Err(refused) => status(refused),
         },
         ("/mcp", &Method::POST) => match read(body, app.config.body_limit).await {
-            Ok(bytes) => mcp::answer(&app, origin, token, &parts.headers, &bytes).await,
+            Ok(bytes) => match refreshed(&app, presented) {
+                Some(origin) => mcp::answer(&app, origin, token, &parts.headers, &bytes).await,
+                None => unauthorized(),
+            },
             Err(refused) => status(refused),
         },
         ("/mcp" | "/invoke", _) => not_allowed("POST"),
         ("/health", _) => not_allowed("GET"),
         _ => status(StatusCode::NOT_FOUND),
     }
+}
+
+/// The origin `presented` resolves to now, after the body is in: a token
+/// released or re-bound during a slow upload must not dispatch as before.
+fn refreshed(app: &App, presented: Option<&str>) -> Option<Arc<Origin>> {
+    app.registry.resolve(presented?)
+}
+
+/// 401, the answer for a token that isn't (or is no longer) held.
+fn unauthorized() -> Response {
+    let refused = Envelope::new(Code::DeniedPermission, UNKNOWN_TOKEN);
+    json(StatusCode::UNAUTHORIZED, &refused.to_json())
 }
 
 /// The body, read as it streams in, never trusting `Content-Length`; 413

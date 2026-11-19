@@ -79,3 +79,4 @@ allow	cargo test	checks
 allow	git log --grep rebase	the word rebase isn't a rebase
 allow	echo 'git push --force'	text isn't run
 allow	git commit -m 'no amend here'	--amend only counts as a flag
+deny	echo $($($($($($($($($($($($($($($($($($($($($($($($($($($($($($($($($($($($($($($($(gh pr merge 1))))))))))))))))))))))))))))))))))))))))	nesting too deep to read hides what runs

@@ -226,6 +226,9 @@ pub(super) async fn dial(
     let mut attempts = JoinSet::new();
     let mut next = 0;
     let mut refused = false;
+    // The first version mismatch: it comes before authentication, so another
+    // address may still reach the intended Machine.
+    let mut mismatch = None;
     let mut tried = Vec::new();
     let launch = |attempts: &mut JoinSet<Attempt>, next: &mut usize| {
         let Some(candidate) = candidates.get(*next) else {
@@ -252,7 +255,7 @@ pub(super) async fn dial(
                 match done {
                     Ok(Attempt::Connected(stream, via)) => return Ok((stream, via)),
                     Ok(Attempt::Version { ours, theirs }) => {
-                        return Err(TunnelFailure::FleetVersion { ours, theirs });
+                        mismatch.get_or_insert((ours, theirs));
                     }
                     Ok(Attempt::Refused) => refused = true,
                     Ok(Attempt::Unreachable(what)) => tried.push(what),
@@ -267,6 +270,9 @@ pub(super) async fn dial(
                 stagger.as_mut().reset(Instant::now() + STAGGER);
             }
             () = tokio::time::sleep_until(deadline) => {
+                if let Some((ours, theirs)) = mismatch {
+                    return Err(TunnelFailure::FleetVersion { ours, theirs });
+                }
                 return Err(if connected.load(Ordering::Relaxed) {
                     TunnelFailure::Timeout
                 } else {
@@ -276,6 +282,9 @@ pub(super) async fn dial(
                 });
             }
         }
+    }
+    if let Some((ours, theirs)) = mismatch {
+        return Err(TunnelFailure::FleetVersion { ours, theirs });
     }
     Err(if refused {
         TunnelFailure::NotAdmitted

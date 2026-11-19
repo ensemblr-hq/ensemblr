@@ -7,22 +7,30 @@
 //! [`LexMode::Strict`] refuses, each with its own reason, what the
 //! read-only classifier can't vouch for: command and process substitution,
 //! arithmetic expansion (`$((…))`, `$[…]`), ANSI-C quoting, a value
-//! transformation, zsh's parameter flags and `=name` words (see `zsh`),
-//! heredocs, subshells and groups, a background `&`, an assignment at a
-//! command's head, an unterminated quote and a redirection with no target.
-//! [`LexMode::Tolerant`] never fails: it reads what it can for the deny
-//! lists and the heavy classifier, splitting what Strict refuses into more
-//! segments, so `echo $(gh pr merge 1)` and a heredoc's body are read as
-//! commands too (a heredoc may feed a shell).
+//! transformation, zsh's parameter flags and `=name` words (see `zsh`), a
+//! `${…}` that evaluates arithmetic (see `parameter`), heredocs, subshells
+//! and groups, a background `&`, an assignment at a command's head, an
+//! unterminated quote and a redirection with no target.
+//! [`LexMode::Tolerant`] fails only past `MAX_NESTING`: it reads what it
+//! can for the deny lists and the heavy classifier, splitting what Strict
+//! refuses into more segments, so `echo $(gh pr merge 1)` and a heredoc's
+//! body are read as commands too (a heredoc may feed a shell).
+
+mod parameter;
 
 use super::zsh;
+
+/// How deep substitutions, subshells and nested `${…}` may go, in either
+/// mode: the lexer recurses on each, and a stack overflow aborts the daemon.
+const MAX_NESTING: u32 = 32;
 
 /// How strict the lexer is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LexMode {
     /// The read-only classifier's: refuses what it can't vouch for.
     Strict,
-    /// The deny lists' and the heavy classifier's: never fails.
+    /// The deny lists' and the heavy classifier's: fails only past
+    /// `MAX_NESTING`.
     Tolerant,
 }
 
@@ -133,13 +141,17 @@ const UNTERMINATED: Violation = Violation {
 const NO_TARGET: Violation = Violation {
     message: "A redirection has no target.",
 };
+const TOO_DEEP: Violation = Violation {
+    message: "The command nests substitutions or groups too deeply to read.",
+};
 
 /// `command`'s segments, in order (a nested command's after the one it is
 /// in, in Tolerant mode).
 ///
 /// # Errors
 ///
-/// A [`Violation`], in [`LexMode::Strict`] only.
+/// A [`Violation`]: in [`LexMode::Strict`], or nesting past
+/// `MAX_NESTING` in either mode.
 pub fn lex(command: &str, mode: LexMode) -> Result<Vec<Segment>, Violation> {
     let mut lexer = Lexer::new(command.as_bytes(), mode);
     lexer.list(Close::End)?;
@@ -165,6 +177,8 @@ struct Lexer<'a> {
     heredocs: Vec<(String, bool)>,
     /// How many backtick substitutions the lexer is inside.
     backticks: u32,
+    /// How many lists the lexer is inside, a nested lexer's included.
+    depth: u32,
 }
 
 impl<'a> Lexer<'a> {
@@ -176,6 +190,7 @@ impl<'a> Lexer<'a> {
             out: Vec::new(),
             heredocs: Vec::new(),
             backticks: 0,
+            depth: 0,
         }
     }
 
@@ -210,8 +225,19 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// Reads commands up to `close`, pushing each segment as it ends.
+    /// Reads commands up to `close`, pushing each segment as it ends;
+    /// refuses past `MAX_NESTING` lists deep.
     fn list(&mut self, close: Close) -> Result<(), Violation> {
+        if self.depth >= MAX_NESTING {
+            return Err(TOO_DEEP);
+        }
+        self.depth += 1;
+        let listed = self.commands(close);
+        self.depth -= 1;
+        listed
+    }
+
+    fn commands(&mut self, close: Close) -> Result<(), Violation> {
         let mut segment = Segment::default();
         while let Some(byte) = self.peek() {
             if self.step(byte, close, &mut segment)? {
@@ -257,7 +283,7 @@ impl<'a> Lexer<'a> {
         }
         self.push(segment)?;
         if byte == b'\n' {
-            self.bodies();
+            self.bodies()?;
         }
         Ok(())
     }
@@ -315,7 +341,7 @@ impl<'a> Lexer<'a> {
     /// Reads the bodies of the heredocs the line just ended opened, each
     /// line lexed as commands of its own (Tolerant only: Strict refuses
     /// heredocs).
-    fn bodies(&mut self) {
+    fn bodies(&mut self) -> Result<(), Violation> {
         for (delimiter, tabs) in std::mem::take(&mut self.heredocs) {
             while self.pos < self.src.len() {
                 let rest = self.rest();
@@ -330,17 +356,20 @@ impl<'a> Lexer<'a> {
                 if content == delimiter.as_bytes() {
                     break;
                 }
-                self.nested(line);
+                self.nested(line)?;
             }
         }
+        Ok(())
     }
 
-    /// Lexes `src` on its own, tolerantly, adding its segments.
-    fn nested(&mut self, src: &[u8]) {
+    /// Lexes `src` on its own, tolerantly, adding its segments; it fails
+    /// only past `MAX_NESTING`, counting the lists it is inside.
+    fn nested(&mut self, src: &[u8]) -> Result<(), Violation> {
         let mut lexer = Lexer::new(src, LexMode::Tolerant);
-        // Tolerant never fails.
-        let _ = lexer.list(Close::End);
+        lexer.depth = self.depth;
+        lexer.list(Close::End)?;
         self.out.append(&mut lexer.out);
+        Ok(())
     }
 
     /// Reads one redirection at the cursor, and its target.
@@ -659,7 +688,7 @@ impl Lexer<'_> {
         let open = self.pos + 2;
         let Some(end) = self.parameter_end(open) else {
             self.refuse(UNTERMINATED)?;
-            self.nested(self.slice(open..));
+            self.nested(self.slice(open..))?;
             word.expansion(self.slice(start..), quoted);
             self.pos = self.src.len();
             return Ok(());
@@ -680,8 +709,11 @@ impl Lexer<'_> {
         {
             self.refuse(TRANSFORMATION)?;
         }
+        if parameter::evaluates(inner) {
+            self.refuse(parameter::EVALUATES)?;
+        }
         if runs(b"$(") || inner.contains(&b'`') {
-            self.nested(inner);
+            self.nested(inner)?;
         }
         word.expansion(self.slice(start..=end), quoted);
         self.pos = end + 1;
@@ -926,11 +958,28 @@ mod tests {
             "echo 'open",
             "echo >",
             "echo \"${x:-$(id)}\"",
+            "echo ${x:=a[$\\(id\\)]}",
+            "echo ${HOME:x:1}",
+            "echo \"${HOME[x]}\"",
         ] {
             assert!(
                 lex(command, LexMode::Strict).is_err(),
                 "{command} lexed strictly"
             );
+        }
+    }
+
+    #[test]
+    fn nesting_past_the_limit_is_refused_in_either_mode() {
+        let deep = |depth: usize| format!("{}ls{}", "$(".repeat(depth), ")".repeat(depth));
+        assert!(lex(&deep(20), LexMode::Tolerant).is_ok());
+        for command in [deep(100_000), format!("{}ls", "(".repeat(100_000))] {
+            assert_eq!(
+                lex(&command, LexMode::Tolerant),
+                Err(super::TOO_DEEP),
+                "Tolerant read it"
+            );
+            assert!(lex(&command, LexMode::Strict).is_err());
         }
     }
 }
