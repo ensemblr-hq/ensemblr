@@ -87,6 +87,10 @@ impl Store {
         )?;
         let outcome = if machines > 1 {
             transaction.execute("DELETE FROM machines WHERE id = ?1", [machine.to_string()])?;
+            transaction.execute(
+                "DELETE FROM share_cursors WHERE machine = ?1",
+                [machine.to_string()],
+            )?;
             SignedOut::Machine
         } else {
             SignedOut::LastMachine(delete(&transaction, &owner, now)?)

@@ -2,13 +2,17 @@
 //! encrypted page and files, which the reader decrypts in the browser
 //! (ADR 0098). The server sends them as bytes it can't read.
 
+use std::convert::Infallible;
 use std::io::ErrorKind;
+use std::time::Duration;
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use futures_util::stream;
 use tokio::fs::File;
+use tokio::sync::OwnedSemaphorePermit;
 
 use super::{Access, WebError, access, secure, throttle};
 use crate::api::extract::ClientIp;
@@ -30,14 +34,43 @@ pub(super) async fn document(
     if let Some(refused) = refusal(access(&state, &headers, &id).await?) {
         return Ok(refused);
     }
+    let documents = state.0.documents.clone();
+    let Ok(Ok(permit)) = tokio::time::timeout(DOCUMENT_WAIT, documents.acquire_owned()).await
+    else {
+        let mut busy = status(StatusCode::SERVICE_UNAVAILABLE);
+        busy.headers_mut().insert(
+            header::RETRY_AFTER,
+            HeaderValue::from(DOCUMENT_WAIT.as_secs()),
+        );
+        return Ok(busy);
+    };
     let found = state.store(move |store| store.copy_document(&id)).await?;
     Ok(match found {
         Some(document) => {
             let length = u64::try_from(document.len()).unwrap_or(u64::MAX);
-            ciphertext(Body::from(document), length)
+            ciphertext(held_until_sent(document, permit), length)
         }
         None => status(StatusCode::NOT_FOUND),
     })
+}
+
+/// How long a reader waits for a place among the documents being sent.
+const DOCUMENT_WAIT: Duration = Duration::from_secs(10);
+
+/// What a document is sent in, copied out a piece at a time.
+const DOCUMENT_CHUNK: usize = 64 * 1024;
+
+/// `document` as a body that keeps it, and `permit`, until the last piece
+/// is taken or the reader goes, so a slow reader's copy counts as held.
+fn held_until_sent(document: Vec<u8>, permit: OwnedSemaphorePermit) -> Body {
+    Body::from_stream(stream::unfold(
+        (document, 0, permit),
+        |(document, sent, permit)| async move {
+            let end = document.len().min(sent + DOCUMENT_CHUNK);
+            let piece = Bytes::copy_from_slice(document.get(sent..end)?);
+            (sent < end).then_some((Ok::<_, Infallible>(piece), (document, end, permit)))
+        },
+    ))
 }
 
 /// `GET /p/{id}/files/{n}`: one of the copy's files, encrypted.
@@ -113,4 +146,28 @@ fn ciphertext(body: Body, length: u64) -> Response {
         HeaderValue::from_static(BYTES_POLICY),
     );
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use axum::body::to_bytes;
+    use tokio::sync::Semaphore;
+
+    use super::{DOCUMENT_CHUNK, held_until_sent};
+
+    #[tokio::test]
+    async fn a_document_keeps_its_place_until_the_reader_has_all_of_it() {
+        let places = Arc::new(Semaphore::new(1));
+        let document: Vec<u8> = (0..=255).cycle().take(3 * DOCUMENT_CHUNK + 7).collect();
+        let permit = places.clone().try_acquire_owned().unwrap();
+
+        let body = held_until_sent(document.clone(), permit);
+        assert_eq!(places.available_permits(), 0);
+        let sent = to_bytes(body, usize::MAX).await.unwrap();
+
+        assert_eq!(sent, document);
+        assert_eq!(places.available_permits(), 1);
+    }
 }

@@ -344,6 +344,13 @@ const MIGRATIONS: &[&str] = &[
     "
     DELETE FROM removed_tasks WHERE account NOT IN (SELECT id FROM accounts);
     ",
+    // Signing a Machine out drops its shared Task cursors now; these are
+    // the ones Machines signed out before left behind. Pulls and Account
+    // deletion look up an Account's shared Tasks by their owner.
+    "
+    DELETE FROM share_cursors WHERE machine NOT IN (SELECT id FROM machines);
+    CREATE INDEX shared_tasks_by_owner ON shared_tasks (owner);
+    ",
 ];
 
 /// The schema version this build writes.
@@ -429,7 +436,10 @@ mod tests {
     #[test]
     fn an_older_database_loses_the_task_removal_guards_of_deleted_accounts_only() {
         let mut connection = Connection::open_in_memory().unwrap();
-        let older = MIGRATIONS.len() - 1;
+        let older = MIGRATIONS
+            .iter()
+            .position(|migration| migration.contains("DELETE FROM removed_tasks"))
+            .unwrap();
         for migration in &MIGRATIONS[..older] {
             connection.execute_batch(migration).unwrap();
         }
@@ -454,6 +464,38 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert_eq!(left, ["a"]);
+    }
+
+    #[test]
+    fn an_older_database_loses_the_shared_task_cursors_of_signed_out_machines_only() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        let older = MIGRATIONS.len() - 1;
+        for migration in &MIGRATIONS[..older] {
+            connection.execute_batch(migration).unwrap();
+        }
+        connection
+            .pragma_update(None, "user_version", i64::try_from(older).unwrap())
+            .unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO accounts (id, email, created) VALUES ('a', 'ada@example.com', 0);
+                 INSERT INTO machines (id, account, name, token_hash, signed_in, last_seen)
+                     VALUES ('m', 'a', 'Laptop', x'01', 0, 0);
+                 INSERT INTO share_cursors (machine, task, position)
+                     VALUES ('m', 't', 3), ('gone', 't', 3);",
+            )
+            .unwrap();
+
+        migrate(&mut connection).unwrap();
+
+        let left: Vec<String> = connection
+            .prepare("SELECT machine FROM share_cursors")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(left, ["m"]);
     }
 
     #[test]

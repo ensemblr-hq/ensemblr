@@ -34,6 +34,10 @@ const SESSION_COOKIE: &str = "concierge_session";
 /// The most a form on these pages posts.
 const MAX_FORM: usize = 16 * 1024;
 
+/// The Published documents the whole server sends at once. Each is held in
+/// memory, up to `MAX_PUBLISHED_DOCUMENT`, until its reader has it all.
+pub(crate) const MAX_DOCUMENTS_ON_SERVER: usize = 16;
+
 /// The pages' routes. The reader's shell is built here, once.
 pub(crate) fn router(state: AppState) -> Router {
     reader::prepare();

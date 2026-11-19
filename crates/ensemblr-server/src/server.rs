@@ -124,6 +124,9 @@ pub async fn start_with_clock(
         uploads: Uploads::default(),
         batches: Uploads::default(),
         bodies: tokio::sync::Semaphore::new(crate::uploads::MAX_BODIES_ON_SERVER),
+        documents: Arc::new(tokio::sync::Semaphore::new(
+            crate::web::MAX_DOCUMENTS_ON_SERVER,
+        )),
         config,
         store: Arc::new(store),
         mailer,

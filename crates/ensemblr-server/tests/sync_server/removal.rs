@@ -306,6 +306,21 @@ fn a_removed_tasks_blob_that_another_task_names_stays() {
 }
 
 #[test]
+fn a_removed_tasks_blob_named_only_by_an_event_scoped_to_it_goes() {
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let blob = upload(&server, &ada, b"scope only");
+    let gone = task(42);
+    let mut scoped = scratch_stored(&server, (1, 2), gone, blob);
+    scoped.task = None;
+    push(&server, &ada, vec![created(&server, 1, 1, gone), scoped]);
+
+    remove(&server, &ada, gone).unwrap();
+
+    assert!(!on_disk(&server, &blob));
+}
+
+#[test]
 fn a_task_only_another_accounts_copy_names_cannot_be_removed_by_a_stranger() {
     let server = TestServer::start();
     let ada = server.machine_token(ADA, machine(1));

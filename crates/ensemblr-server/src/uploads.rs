@@ -23,6 +23,12 @@ pub(crate) const MAX_BODIES_ON_SERVER: usize = 8;
 /// sooner, by `upload_stall`.
 pub(crate) const BODY_DEADLINE: std::time::Duration = std::time::Duration::from_secs(300);
 
+/// How long a blob upload may take in all, its wait for a place among the
+/// Account's uploads included. It matches the client's `BLOB_TIMEOUT`
+/// (`ensemblr-sync`), so no client still waiting is cut off, and a body
+/// that trickles in holds neither a place nor a shutdown past it.
+pub(crate) const BLOB_DEADLINE: std::time::Duration = std::time::Duration::from_secs(600);
+
 /// A counting semaphore for each Account. Event batches being read have
 /// their own, with the same cap.
 #[derive(Debug, Default)]

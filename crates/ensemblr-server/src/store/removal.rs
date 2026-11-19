@@ -216,7 +216,7 @@ fn remove_scope(
     now: i64,
 ) -> Result<(Freed, bool), StoreError> {
     let (account, scope) = (account.to_string(), scope.to_string());
-    let hashes = named_hashes(transaction, &account, "scope", &scope)?;
+    let hashes = named_hashes(transaction, &account, "e.scope = ?2", &scope)?;
     let tombstoned = tombstone_events(
         transaction,
         "account = ?1 AND scope = ?2",
@@ -411,7 +411,7 @@ pub(super) fn remove(
     for account in &accounts {
         hashes.insert(
             account.clone(),
-            named_hashes(transaction, account, "task", &text)?,
+            named_hashes(transaction, account, "e.task = ?2 OR e.scope = ?2", &text)?,
         );
     }
     // A Task's scope is its id, so the events that name it as their scope
@@ -501,17 +501,18 @@ fn concerned(
     Ok(accounts)
 }
 
-/// The blobs `account`'s events name whose `column` (`task` or `scope`) is
-/// `value`: its Scratch's files and the parts of its transcript.
+/// The blobs `account`'s events name that `matching` (over `e`, with
+/// `value` as `?2`) picks, the same events the removal tombstones: a
+/// Scratch's files and the parts of a transcript.
 fn named_hashes(
     transaction: &Transaction<'_>,
     account: &str,
-    column: &str,
+    matching: &str,
     value: &str,
 ) -> Result<BTreeSet<String>, StoreError> {
     let mut statement = transaction.prepare(&format!(
         "SELECT DISTINCT b.hash FROM event_blobs b JOIN events e ON e.position = b.position
-         WHERE e.account = ?1 AND e.{column} = ?2"
+         WHERE e.account = ?1 AND ({matching})"
     ))?;
     Ok(statement
         .query_map([account, value], |row| row.get::<_, String>(0))?

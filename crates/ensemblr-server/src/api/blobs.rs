@@ -16,7 +16,7 @@ use futures_util::StreamExt as _;
 use serde::Deserialize;
 use tokio::fs::File;
 use tokio::io::AsyncWriteExt as _;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout_at};
 use uuid::Uuid;
 
 use super::extract::{Authenticated, JsonBody};
@@ -24,6 +24,7 @@ use super::{ApiError, AppState};
 use crate::blobs::Partial;
 use crate::secret::random_id_bytes;
 use crate::store::Recorded;
+use crate::uploads::BLOB_DEADLINE;
 
 /// The most hashes one question about what is missing may hold.
 pub(super) const MAX_MISSING: usize = 10_000;
@@ -98,12 +99,11 @@ pub(super) async fn put_blob(
         }
         account_limit.saturating_sub(used)
     };
+    let deadline = Instant::now() + BLOB_DEADLINE;
     // Few uploads at once, so a flood can't fill the disk between checks.
-    let _upload = state
-        .0
-        .uploads
-        .start(account)
+    let _upload = timeout_at(deadline, state.0.uploads.start(account))
         .await
+        .map_err(|_| cut_off())?
         .map_err(|error| ApiError::internal(&error))?;
     let Some(directory) = path.parent() else {
         return Err(ApiError::new(
@@ -116,15 +116,20 @@ pub(super) async fn put_blob(
         .map_err(|error| disk(&error))?;
     let mut partial = Partial::at(directory.join(partial_name(&hash)?));
     let stall = state.0.config.upload_stall;
-    let size = receive(body, &partial, hash, (file_limit.min(room), stall))
-        .await
-        .map_err(|error| {
-            if room < file_limit && error.body().kind == ErrorKind::TooLarge {
-                account_full(account_limit)
-            } else {
-                error
-            }
-        })?;
+    let size = receive(
+        body,
+        &partial,
+        hash,
+        (file_limit.min(room), stall, deadline),
+    )
+    .await
+    .map_err(|error| {
+        if room < file_limit && error.body().kind == ErrorKind::TooLarge {
+            account_full(account_limit)
+        } else {
+            error
+        }
+    })?;
     let now = state.now();
     let recorded = state
         .store(move |store| store.record_blob(account, &hash, size, account_limit, now))
@@ -168,13 +173,21 @@ fn partial_name(hash: &BlobHash) -> Result<String, ApiError> {
     Ok(format!(".{hash}.{random}.part"))
 }
 
+/// The answer to an upload still not whole at its deadline.
+fn cut_off() -> ApiError {
+    ApiError::invalid(format!(
+        "the upload took longer than the {} seconds this server gives one",
+        BLOB_DEADLINE.as_secs()
+    ))
+}
+
 /// Writes the body to `partial` while hashing it, and answers how long it
 /// was once it hashes to `hash`.
 async fn receive(
     body: Body,
     partial: &Partial,
     hash: BlobHash,
-    (limit, stall): (u64, Duration),
+    (limit, stall, deadline): (u64, Duration, Instant),
 ) -> Result<u64, ApiError> {
     let mut file = File::create(partial.path())
         .await
@@ -182,13 +195,21 @@ async fn receive(
     let mut hasher = BlobHasher::new();
     let mut size: u64 = 0;
     let mut stream = body.into_data_stream();
-    // Each chunk must come within `stall` of the one before.
-    while let Some(chunk) = timeout(stall, stream.next()).await.map_err(|_| {
-        ApiError::invalid(format!(
-            "the upload stalled: nothing arrived for {} seconds",
-            stall.as_secs().max(1)
-        ))
-    })? {
+    // Each chunk must come within `stall` of the one before, and the last
+    // by `deadline`.
+    while let Some(chunk) = timeout_at(deadline.min(Instant::now() + stall), stream.next())
+        .await
+        .map_err(|_| {
+            if Instant::now() >= deadline {
+                cut_off()
+            } else {
+                ApiError::invalid(format!(
+                    "the upload stalled: nothing arrived for {} seconds",
+                    stall.as_secs().max(1)
+                ))
+            }
+        })?
+    {
         let chunk = chunk.map_err(|error| {
             ApiError::invalid(format!("the upload broke off before it was whole: {error}"))
         })?;
@@ -294,4 +315,42 @@ pub(super) async fn missing_blobs(
         }
     }
     Ok(Json(BlobList { hashes: missing }))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use axum::body::{Body, Bytes};
+    use futures_util::{StreamExt as _, stream};
+    use tokio::time::Instant;
+
+    use super::{partial_name, receive};
+    use crate::blobs::Partial;
+
+    #[tokio::test]
+    async fn an_upload_that_keeps_trickling_in_is_cut_off_at_its_deadline() {
+        // A chunk every 20 ms, well inside the stall window, without end.
+        let endless = stream::repeat_with(|| Ok::<_, std::io::Error>(Bytes::from_static(b"x")))
+            .then(|chunk| async {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                chunk
+            });
+        let hash = "0".repeat(64).parse().unwrap();
+        let partial = Partial::at(std::env::temp_dir().join(partial_name(&hash).unwrap()));
+        let deadline = Instant::now() + Duration::from_millis(200);
+        let read = tokio::time::timeout(
+            Duration::from_secs(10),
+            receive(
+                Body::from_stream(endless),
+                &partial,
+                hash,
+                (u64::MAX, Duration::from_secs(5), deadline),
+            ),
+        )
+        .await
+        .expect("the deadline should end the upload");
+        let error = read.unwrap_err();
+        assert!(error.body().message.contains("took longer"), "{error:?}");
+    }
 }

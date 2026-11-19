@@ -72,6 +72,9 @@ pub(crate) struct Shared {
     /// The large bodies (event batches, Published copies) being read across
     /// all Accounts, at most [`MAX_BODIES_ON_SERVER`](crate::uploads::MAX_BODIES_ON_SERVER).
     pub(crate) bodies: tokio::sync::Semaphore,
+    /// The Published documents being sent to readers, at most
+    /// [`MAX_DOCUMENTS_ON_SERVER`](crate::web::MAX_DOCUMENTS_ON_SERVER).
+    pub(crate) documents: Arc<tokio::sync::Semaphore>,
     pub(crate) code_key: CodeKey,
 }
 

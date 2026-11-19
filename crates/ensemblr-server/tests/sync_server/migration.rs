@@ -23,7 +23,7 @@ use crate::support::{TestServer, assert_none, machine};
 
 /// The schema a 0.1 server wrote, and the one this server writes.
 const SCHEMA_0_1: i64 = 7;
-const SCHEMA_NOW: i64 = 14;
+const SCHEMA_NOW: i64 = 15;
 
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/server-0.1.0")
