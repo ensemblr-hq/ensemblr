@@ -1,21 +1,52 @@
-//! A file's language, by its name: the gpui-component grammar the code
-//! surface highlights it with (phase 10 Q11's list; `ensemblr-ui`'s
-//! `code-grammars`, which also registers Nix). A name the table doesn't
-//! know is plain text.
+//! A file's language, by its name: the grammar the code surface highlights
+//! it with, by a name `ensemblr-ui`'s `code-grammars` registers (gpui-
+//! component's bundled grammars and the ones `highlight::grammars` adds). A
+//! name the table doesn't know is plain text. Angular's templates are
+//! `.html`, so they colour as HTML.
 
 /// Whole file names first: they say more than an extension.
-const NAMES: [(&str, &str); 6] = [
+const NAMES: &[(&str, &str)] = &[
     ("Cargo.lock", "toml"),
+    ("Pipfile", "toml"),
     (".bashrc", "bash"),
+    (".bash_profile", "bash"),
+    (".bash_aliases", "bash"),
     (".zshrc", "bash"),
+    (".zprofile", "bash"),
+    (".zshenv", "bash"),
     (".profile", "bash"),
+    (".envrc", "bash"),
     ("PKGBUILD", "bash"),
     ("flake.lock", "json"),
+    ("Dockerfile", "dockerfile"),
+    ("Containerfile", "dockerfile"),
+    ("Makefile", "make"),
+    ("makefile", "make"),
+    ("GNUmakefile", "make"),
+    ("CMakeLists.txt", "cmake"),
+    ("Gemfile", "ruby"),
+    ("Rakefile", "ruby"),
+    ("Podfile", "ruby"),
+    ("Brewfile", "ruby"),
+    ("Vagrantfile", "ruby"),
+    ("Fastfile", "ruby"),
+    ("Jenkinsfile", "groovy"),
+    ("BUILD", "starlark"),
+    ("BUILD.bazel", "starlark"),
+    ("WORKSPACE", "starlark"),
+    ("WORKSPACE.bazel", "starlark"),
+    ("MODULE.bazel", "starlark"),
+    ("Tiltfile", "starlark"),
+    (".gitconfig", "ini"),
+    (".gitmodules", "ini"),
+    (".editorconfig", "ini"),
+    (".npmrc", "ini"),
+    ("Doxyfile", "ini"),
 ];
 
 /// Extensions, lower case.
-const EXTENSIONS: [(&str, &str); 27] = [
-    ("rs", "rust"),
+const EXTENSIONS: &[(&str, &str)] = &[
+    // The web.
     ("js", "javascript"),
     ("mjs", "javascript"),
     ("cjs", "javascript"),
@@ -24,24 +55,135 @@ const EXTENSIONS: [(&str, &str); 27] = [
     ("mts", "typescript"),
     ("cts", "typescript"),
     ("tsx", "tsx"),
+    ("astro", "astro"),
+    ("vue", "vue"),
+    ("svelte", "svelte"),
+    ("html", "html"),
+    ("htm", "html"),
+    ("xhtml", "html"),
+    ("css", "css"),
+    ("scss", "css"),
+    ("less", "css"),
+    ("ejs", "ejs"),
+    ("erb", "erb"),
+    ("graphql", "graphql"),
+    ("gql", "graphql"),
+    // Data and configuration.
     ("json", "json"),
     ("jsonc", "json"),
+    ("jsonl", "json"),
+    ("webmanifest", "json"),
     ("toml", "toml"),
     ("yaml", "yaml"),
     ("yml", "yaml"),
+    ("xml", "xml"),
+    ("svg", "xml"),
+    ("plist", "xml"),
+    ("xsd", "xml"),
+    ("xsl", "xml"),
+    ("xslt", "xml"),
+    ("xaml", "xml"),
+    ("csproj", "xml"),
+    ("fsproj", "xml"),
+    ("vbproj", "xml"),
+    ("props", "xml"),
+    ("targets", "xml"),
+    ("storyboard", "xml"),
+    ("xib", "xml"),
+    ("ini", "ini"),
+    ("cfg", "ini"),
+    ("properties", "ini"),
+    ("desktop", "ini"),
+    ("tf", "hcl"),
+    ("tfvars", "hcl"),
+    ("hcl", "hcl"),
+    ("nix", "nix"),
+    ("proto", "proto"),
+    ("prisma", "prisma"),
+    ("sql", "sql"),
+    ("dockerfile", "dockerfile"),
+    ("bzl", "starlark"),
+    ("star", "starlark"),
+    ("cmake", "cmake"),
+    ("mk", "make"),
+    ("mak", "make"),
+    ("diff", "diff"),
+    ("patch", "diff"),
+    // Documents.
     ("md", "markdown"),
     ("markdown", "markdown"),
     ("mdx", "markdown"),
-    ("py", "python"),
-    ("pyi", "python"),
-    ("go", "go"),
+    // Shells and scripts.
     ("sh", "bash"),
     ("bash", "bash"),
     ("zsh", "bash"),
-    ("css", "css"),
-    ("html", "html"),
-    ("htm", "html"),
-    ("nix", "nix"),
+    ("ksh", "bash"),
+    ("ps1", "powershell"),
+    ("psm1", "powershell"),
+    ("psd1", "powershell"),
+    ("py", "python"),
+    ("pyi", "python"),
+    ("pyw", "python"),
+    ("rb", "ruby"),
+    ("rake", "ruby"),
+    ("gemspec", "ruby"),
+    ("ru", "ruby"),
+    ("php", "php"),
+    ("pl", "perl"),
+    ("pm", "perl"),
+    ("lua", "lua"),
+    ("luau", "luau"),
+    ("r", "r"),
+    ("m", "objc"),
+    ("mm", "objc"),
+    ("gd", "gdscript"),
+    ("groovy", "groovy"),
+    ("gradle", "groovy"),
+    // Compiled languages.
+    ("rs", "rust"),
+    ("go", "go"),
+    ("c", "c"),
+    ("h", "c"),
+    ("cpp", "cpp"),
+    ("cc", "cpp"),
+    ("cxx", "cpp"),
+    ("c++", "cpp"),
+    ("hpp", "cpp"),
+    ("hh", "cpp"),
+    ("hxx", "cpp"),
+    ("cu", "cpp"),
+    ("cuh", "cpp"),
+    ("cs", "csharp"),
+    ("java", "java"),
+    ("kt", "kotlin"),
+    ("kts", "kotlin"),
+    ("scala", "scala"),
+    ("sc", "scala"),
+    ("swift", "swift"),
+    ("dart", "dart"),
+    ("zig", "zig"),
+    ("sol", "solidity"),
+    ("pas", "pascal"),
+    ("dpr", "pascal"),
+    ("adb", "ada"),
+    ("ads", "ada"),
+    ("glsl", "glsl"),
+    ("vert", "glsl"),
+    ("frag", "glsl"),
+    ("geom", "glsl"),
+    ("comp", "glsl"),
+    // Functional languages.
+    ("hs", "haskell"),
+    ("ex", "elixir"),
+    ("exs", "elixir"),
+    ("erl", "erlang"),
+    ("hrl", "erlang"),
+    ("gleam", "gleam"),
+    ("elm", "elm"),
+    ("lisp", "commonlisp"),
+    ("scm", "scheme"),
+    ("ss", "scheme"),
+    ("rkt", "scheme"),
 ];
 
 /// Plain text: no grammar.
@@ -64,7 +206,17 @@ pub(crate) fn of(path: &str) -> &'static str {
     EXTENSIONS
         .iter()
         .find(|(listed, _)| *listed == extension)
-        .map_or(TEXT, |(_, language)| language)
+        .map(|(_, language)| *language)
+        .or_else(|| variant_of(stem))
+        .unwrap_or(TEXT)
+}
+
+/// `Dockerfile.dev` and the like: a known name, then a variant's.
+fn variant_of(stem: &str) -> Option<&'static str> {
+    let first = stem.split('.').next()?;
+    ["Dockerfile", "Containerfile"]
+        .contains(&first)
+        .then_some("dockerfile")
 }
 
 /// Whether the file at `path` is Markdown: it opens as a preview.
@@ -87,12 +239,19 @@ pub(crate) fn is_image(path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{TEXT, is_image, is_markdown, of};
+    use gpui_component::highlighter::LanguageRegistry;
+
+    use super::{EXTENSIONS, NAMES, TEXT, is_image, is_markdown, of};
 
     #[test]
     fn a_file_is_known_by_its_name_then_its_extension() {
         assert_eq!(of("src/main.rs"), "rust");
         assert_eq!(of("web/App.TSX"), "tsx");
+        assert_eq!(of("web/App.jsx"), "javascript");
+        assert_eq!(of("web/App.vue"), "vue");
+        assert_eq!(of("web/pages/index.astro"), "astro");
+        assert_eq!(of("src/app/app.component.html"), "html");
+        assert_eq!(of("cmd/main.go"), "go");
         assert_eq!(of("Cargo.lock"), "toml");
         assert_eq!(of("deep/dir/flake.lock"), "json");
         assert_eq!(of("notes/README.md"), "markdown");
@@ -100,13 +259,42 @@ mod tests {
         assert_eq!(of("styles/site.css"), "css");
         assert_eq!(of("nix/devshell.nix"), "nix");
         assert_eq!(of("flake.nix"), "nix");
+        assert_eq!(of("Makefile"), "make");
+        assert_eq!(of("infra/main.tf"), "hcl");
+        assert_eq!(of("services/api/BUILD.bazel"), "starlark");
+    }
+
+    #[test]
+    fn a_dockerfile_variant_is_a_dockerfile() {
+        assert_eq!(of("Dockerfile"), "dockerfile");
+        assert_eq!(of("docker/Dockerfile.dev"), "dockerfile");
+        assert_eq!(of("api.dockerfile"), "dockerfile");
+        assert_eq!(of("Dockerfile.yml"), "yaml");
     }
 
     #[test]
     fn what_the_table_doesnt_know_is_plain_text() {
-        assert_eq!(of("Makefile"), TEXT);
+        assert_eq!(of("LICENSE"), TEXT);
         assert_eq!(of(".env"), TEXT);
         assert_eq!(of("archive.tar.zst"), TEXT);
+    }
+
+    #[test]
+    fn every_language_the_table_names_has_a_grammar() {
+        ensemblr_ui::highlight::register_grammars();
+        let registry = LanguageRegistry::singleton();
+        let missing: Vec<&str> = NAMES
+            .iter()
+            .chain(EXTENSIONS.iter())
+            .map(|(_, language)| *language)
+            .filter(|language| {
+                *language != TEXT
+                    && !registry
+                        .language(language)
+                        .is_some_and(|config| config.has_grammar())
+            })
+            .collect();
+        assert!(missing.is_empty(), "no grammar for {missing:?}");
     }
 
     #[test]

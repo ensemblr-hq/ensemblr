@@ -1,0 +1,30 @@
+; Vue: JavaScript in `<script>` and in `{{ }}` and directive values,
+; TypeScript for `lang="ts"`, CSS in `<style>`.
+((script_element (start_tag (tag_name) .) (raw_text) @injection.content)
+  (#set! injection.language "javascript"))
+((script_element (start_tag (tag_name) . (attribute (attribute_name) .) .) (raw_text) @injection.content)
+  (#set! injection.language "javascript"))
+((script_element
+   (start_tag (attribute (attribute_name) @_name (quoted_attribute_value (attribute_value) @_lang)))
+   (raw_text) @injection.content)
+  (#eq? @_name "lang")
+  (#any-of? @_lang "js" "jsx")
+  (#set! injection.language "javascript"))
+((script_element
+   (start_tag (attribute (attribute_name) @_name (quoted_attribute_value (attribute_value) @_lang)))
+   (raw_text) @injection.content)
+  (#eq? @_name "lang")
+  (#eq? @_lang "ts")
+  (#set! injection.language "typescript"))
+((script_element
+   (start_tag (attribute (attribute_name) @_name (quoted_attribute_value (attribute_value) @_lang)))
+   (raw_text) @injection.content)
+  (#eq? @_name "lang")
+  (#eq? @_lang "tsx")
+  (#set! injection.language "tsx"))
+((style_element (raw_text) @injection.content)
+  (#set! injection.language "css"))
+((interpolation (raw_text) @injection.content)
+  (#set! injection.language "javascript"))
+((directive_attribute (quoted_attribute_value (attribute_value) @injection.content))
+  (#set! injection.language "javascript"))

@@ -525,6 +525,48 @@ listens with `cx.on_focus_in`/`on_focus_out` on a handle the button's
 wrapper tracks, and shows it while the keyboard is on it
 (`window.last_input_was_keyboard()`).
 
+## Syntax highlighting
+
+Seen on gpui-component 0.9.1. `crates/ensemblr-ui/src/highlight/grammars.rs`
+works around each of these, and its test highlights a sample of every
+language and checks the colour of a keyword, a string and a comment.
+
+- `LanguageRegistry::language` looks a name up exactly, then in
+  gpui-component's own short alias list (`js`, `ts`, `rs`, `py`, `sh`),
+  case-sensitively. ```` ```jsx ````, ```` ```golang ```` and ```` ```tf ````
+  stay plain until another name is registered for the same `GrammarConfig`.
+- A capture on a node nested in another's overrides it, so a query made of
+  two puts its base first: C's before C++'s. On the very same node the
+  first match wins (`highlighter.rs`, `match_styles`), and tree-sitter
+  returns a pattern rooted at an ancestor before one rooted at the node
+  itself, then in query order. So JSX's `(jsx_opening_element (identifier)
+  @tag)` beats JavaScript's `(identifier) @variable`, but a pattern that
+  corrects a bundled query's capture of the same node goes in front of it.
+  Upstream queries that tag comments `@spell` or keywords `@conditional`
+  leave them uncoloured that way.
+- tree-sitter skips a predicate it doesn't know, and gpui-component runs
+  none of its own, so a pattern guarded by Neovim's `#lua-match?` matches
+  every node of its shape: CMake coloured every argument as a constant, and
+  Zig's bundled query every `//` comment as a doc comment. `grammars`
+  rewrites each into `#match?` with the Lua classes spelled out, and its
+  test fails on any other predicate a registered query uses that isn't run.
+- Some bundled grammars colour little or nothing. TSX gets only
+  tree-sitter-typescript's additions to JavaScript's query, and C++ only its
+  additions to C's. JavaScript's own query has no JSX tags. Swift, C#,
+  GraphQL, Protobuf and CMake have an empty query, and ERB injects
+  JavaScript instead of Ruby. `GrammarConfig`'s fields are public, so a
+  config can be read from the registry, mended and registered again.
+- A grammar crate made by a recent tree-sitter CLI exports
+  `HIGHLIGHTS_QUERY` only if `queries/highlights.scm` sat at its root when
+  it was packaged (`#[cfg(with_highlights_query)]`). Many keep theirs in a
+  subfolder or ship none, and then the constant is missing. Ours live in
+  `highlight/grammars/*.scm`.
+- tree-sitter's crate links its C runtime (`links = "tree-sitter"`), so the
+  workspace holds one tree-sitter. A grammar crate built on
+  `tree-sitter-language` works with any of them; one that depends on an
+  older `tree-sitter` itself can't be added (Angular's and Clojure's, on
+  0.25).
+
 ## Markdown pictures and charts
 
 gpui-base draws a Markdown image with `img(url)`, which loads a web

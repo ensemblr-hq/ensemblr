@@ -7,8 +7,12 @@
 //! installs it, and it installs itself again after every theme change.
 //! Which languages colour is the `code-grammars` feature's; without it only
 //! Markdown and JSON do. With it, [`HighlightCache::install`] also registers
-//! the grammars gpui-component doesn't bundle (Nix), for every highlighter
-//! in the process: answers' code blocks and Ensemblr's diffs and previews.
+//! the grammars gpui-component doesn't bundle (Nix, Vue, Haskell and the
+//! rest), mends the queries it leaves short (TSX, C++, Swift) and registers
+//! the other names a language goes by (`jsx`, `golang`), for every
+//! highlighter in the process: answers' code blocks and Ensemblr's diffs and
+//! previews. A code block's language is looked up in lower case, so
+//! ```` ```Dockerfile ```` colours too.
 //!
 //! Every colour comes from the theme's code highlight, lifted where it
 //! must be to 4.5:1 on the code block's surface ([`readable`]): in Ensemblr
@@ -26,6 +30,8 @@
 //!
 //! [`theme::init_with`]: crate::theme::init_with
 
+#[cfg(feature = "code-grammars")]
+mod grammars;
 mod readable;
 
 pub use readable::readable;
@@ -234,29 +240,18 @@ impl HighlightCache {
     }
 }
 
-/// Registers the grammars gpui-component doesn't bundle with its language
-/// registry, by the names code blocks and the code surface ask for: Nix,
-/// with its `''…''` shell scripts coloured as bash.
+/// Registers the grammars gpui-component doesn't bundle, the queries it
+/// leaves short and the other names languages go by with its language
+/// registry (`grammars`), once per process. [`HighlightCache::install`]
+/// calls it; a test that highlights without the cache calls it itself.
 #[cfg(feature = "code-grammars")]
-fn register_grammars() {
-    use gpui_component::highlighter::{GrammarConfig, LanguageRegistry};
-
-    LanguageRegistry::singleton().register(
-        "nix",
-        &GrammarConfig::new(
-            "nix",
-            tree_sitter_nix::LANGUAGE.into(),
-            vec!["bash".into()],
-            tree_sitter_nix::HIGHLIGHTS_QUERY,
-            tree_sitter_nix::INJECTIONS_QUERY,
-            "",
-        ),
-    );
+pub fn register_grammars() {
+    grammars::register();
 }
 
 /// Without `code-grammars` there is nothing to register.
 #[cfg(not(feature = "code-grammars"))]
-fn register_grammars() {}
+pub fn register_grammars() {}
 
 /// What the installed highlighter answers for `block`: its highlights when
 /// the cache has them; otherwise nothing, and the block is queued.
@@ -269,6 +264,8 @@ fn highlights(
     let Some(lang) = block.lang() else {
         return Vec::new();
     };
+    // Every registered name is lower case.
+    let lang: SharedString = lang.to_ascii_lowercase().into();
     let code = block.code();
     let key = key(&lang, &code, generation);
     if let Some(styles) = shared.hit(key) {

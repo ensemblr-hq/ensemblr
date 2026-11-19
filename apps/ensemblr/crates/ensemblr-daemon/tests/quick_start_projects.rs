@@ -214,6 +214,13 @@ async fn quick_start_makes_a_project_and_publishes_it() {
         .output()
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&commits.stdout).trim(), "1");
+    let branch = Command::new("git")
+        .args(["-C"])
+        .arg(parent.join("fresh-app"))
+        .args(["branch", "--show-current"])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&branch.stdout).trim(), "master");
     let log = fs::read_to_string(bin.join("log")).unwrap();
     assert!(
         log.contains("repo create Acme/fresh-app --private --source . --push"),
