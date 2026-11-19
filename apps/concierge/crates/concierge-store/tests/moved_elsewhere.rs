@@ -471,9 +471,18 @@ fn a_new_stream_takes_over_what_each_unsent_event_was_sealed_and_marked_with() {
             epoch: None,
         }))
         .unwrap();
-    // The Task and its message were written before keys were noted, as by
-    // a build before migration 17: no seal, though the Task is at epoch 1.
+    // The Task's creation, its Account pick and its message were written
+    // before keys were noted, as by a build before migration 17: no seal,
+    // though the Task is at epoch 1. The trigger comes back before the
+    // takeover, which must not update a row either.
     let raw = rusqlite::Connection::open(directory.path().join("concierge.db")).unwrap();
+    let trigger: String = raw
+        .query_row(
+            "SELECT sql FROM sqlite_schema WHERE name = 'events_are_never_updated'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
     raw.execute_batch("DROP TRIGGER events_are_never_updated")
         .unwrap();
     let legacy = raw
@@ -483,7 +492,8 @@ fn a_new_stream_takes_over_what_each_unsent_event_was_sealed_and_marked_with() {
             [old.uuid().into_bytes()],
         )
         .unwrap();
-    assert_eq!(legacy, 2);
+    assert_eq!(legacy, 3);
+    raw.execute_batch(&trigger).unwrap();
     let beside = |store: &Store, stream| {
         store
             .reader()
