@@ -10,7 +10,15 @@ use super::{EditRefused, Infisical, RunIcon, RunMode, RunScript, SCHEMA_LINE, Sc
 /// [`super::edit_scripts`].
 pub(super) fn scripts(original: Option<&str>, scripts: &Scripts) -> Result<String, EditRefused> {
     let mut document = open(original)?;
-    write_scripts(document.as_table_mut(), scripts);
+    // Only run scripts the reader modelled may be dropped: a table it
+    // couldn't model (extension keys, no command) is the user's to keep.
+    let modelled: Vec<String> = original
+        .map(|text| super::parse::parse(text).settings.scripts.run)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|script| script.name)
+        .collect();
+    write_scripts(document.as_table_mut(), scripts, &modelled);
     Ok(render(original, &document))
 }
 
@@ -55,14 +63,24 @@ fn render(original: Option<&str>, document: &DocumentMut) -> String {
     }
 }
 
-fn write_scripts(root: &mut Table, scripts: &Scripts) {
+fn write_scripts(root: &mut Table, scripts: &Scripts, modelled: &[String]) {
     let existed = root.contains_key("scripts");
     let Some(table) = block(root, "scripts") else {
         return;
     };
-    put(table, "setup", command(scripts.setup.as_deref()), false);
-    put(table, "archive", command(scripts.archive.as_deref()), false);
-    write_run(table, &scripts.run);
+    put(
+        table,
+        "setup",
+        scripts.setup.as_deref().map(Value::from),
+        false,
+    );
+    put(
+        table,
+        "archive",
+        scripts.archive.as_deref().map(Value::from),
+        false,
+    );
+    write_run(table, &scripts.run, modelled);
     let run_mode = scripts
         .run_mode
         .map(|mode| Value::from(run_mode_name(mode)));
@@ -75,8 +93,9 @@ fn write_scripts(root: &mut Table, scripts: &Scripts) {
 }
 
 /// `scripts.run`: kept as the legacy string while it still says the same
-/// thing, otherwise one table per script.
-fn write_run(scripts: &mut dyn TableLike, run: &[RunScript]) {
+/// thing, otherwise one table per script. Only tables named in `modelled`
+/// (what the reader saw before) are removed when `run` no longer has them.
+fn write_run(scripts: &mut dyn TableLike, run: &[RunScript], modelled: &[String]) {
     let legacy = scripts.get("run").is_some_and(Item::is_str);
     if let [only] = run
         && legacy
@@ -93,7 +112,17 @@ fn write_run(scripts: &mut dyn TableLike, run: &[RunScript]) {
         return;
     }
     if run.is_empty() {
-        scripts.remove("run");
+        let emptied = match scripts.get_mut("run") {
+            Some(item) if item.is_str() => !modelled.is_empty(),
+            Some(item) => item.as_table_like_mut().is_some_and(|tables| {
+                drop_gone(tables, run, modelled);
+                tables.is_empty()
+            }),
+            None => false,
+        };
+        if emptied {
+            scripts.remove("run");
+        }
         return;
     }
     if !scripts.get("run").is_some_and(Item::is_table_like) {
@@ -104,19 +133,21 @@ fn write_run(scripts: &mut dyn TableLike, run: &[RunScript]) {
     let Some(tables) = scripts.get_mut("run").and_then(Item::as_table_like_mut) else {
         return;
     };
-    let gone: Vec<String> = tables
-        .iter()
-        .map(|(name, _)| name.to_owned())
-        .filter(|name| !run.iter().any(|script| script.name == *name))
-        .collect();
-    for name in &gone {
-        tables.remove(name);
-    }
+    drop_gone(tables, run, modelled);
     // A new table has no position of its own, so it is written after the
     // table before it here: the last existing script.
     for script in run {
         if let Some(table) = block(tables, &script.name) {
             write_run_script(table, script);
+        }
+    }
+}
+
+/// Removes the modelled tables `run` no longer lists.
+fn drop_gone(tables: &mut dyn TableLike, run: &[RunScript], modelled: &[String]) {
+    for name in modelled {
+        if !run.iter().any(|script| script.name == *name) {
+            tables.remove(name);
         }
     }
 }
@@ -218,13 +249,6 @@ fn same(old: &Value, new: &Value) -> bool {
         }
         _ => false,
     }
-}
-
-/// A setup or archive command; a blank one is no command.
-fn command(command: Option<&str>) -> Option<Value> {
-    command
-        .filter(|command| !command.trim().is_empty())
-        .map(Value::from)
 }
 
 fn run_mode_name(mode: RunMode) -> &'static str {

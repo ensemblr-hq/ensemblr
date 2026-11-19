@@ -18,6 +18,8 @@ serde.workspace = true
 serde_json.workspace = true
 # The setup script's fingerprint.
 sha2.workspace = true
+# The terminal redactor searches every secret in one pass.
+aho-corasick.workspace = true
 thiserror.workspace = true
 # settings.toml: read it, and rewrite `[scripts]` or `[infisical]` keeping
 # every other byte.

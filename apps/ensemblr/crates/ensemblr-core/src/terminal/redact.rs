@@ -7,11 +7,17 @@
 
 use std::fmt;
 
+use aho_corasick::{AhoCorasick, Input, MatchKind};
+
 /// A streaming search and replace over a terminal's output.
 #[derive(Clone, Default)]
 pub struct Redactor {
     /// Each value, by the name `[redacted:NAME]` shows.
     values: Vec<(String, Vec<u8>)>,
+    /// One automaton over `values`, in order, so a chunk is searched once
+    /// however many there are. `None` when there are no values, or when the
+    /// builder refused them: `earliest` then searches each by itself.
+    automaton: Option<AhoCorasick>,
     /// A value the password field sent, masked until the next newline.
     echo: Option<Vec<u8>>,
     /// Bytes held back because a value may start in them.
@@ -29,11 +35,18 @@ impl Redactor {
     /// `[redacted:NAME]`. Empty values are ignored.
     #[must_use]
     pub fn with(values: Vec<(String, Vec<u8>)>) -> Self {
+        let values: Vec<(String, Vec<u8>)> = values
+            .into_iter()
+            .filter(|(_, value)| !value.is_empty())
+            .collect();
+        // Leftmost start, then longest: the order `earliest` always chose by.
+        let automaton = AhoCorasick::builder()
+            .match_kind(MatchKind::LeftmostLongest)
+            .build(values.iter().map(|(_, value)| value))
+            .ok();
         Self {
-            values: values
-                .into_iter()
-                .filter(|(_, value)| !value.is_empty())
-                .collect(),
+            values,
+            automaton,
             ..Self::default()
         }
     }
@@ -128,23 +141,43 @@ impl Redactor {
         at: usize,
         newline: Option<usize>,
     ) -> Option<(usize, usize, Mask)> {
-        let values = self
-            .values
-            .iter()
-            .enumerate()
-            .map(|(index, (_, value))| (value.as_slice(), Mask::Value(index)));
+        let found = match &self.automaton {
+            Some(automaton) => automaton
+                .find(Input::new(text).span(at..text.len()))
+                .map(|found| {
+                    (
+                        found.start(),
+                        found.len(),
+                        Mask::Value(found.pattern().as_usize()),
+                    )
+                }),
+            None => self.earliest_value_slow(text, at),
+        };
         let echo = self
             .echo
             .as_deref()
             .map(|value| (value, Mask::Echo))
             .filter(|_| newline.is_none_or(|newline| newline >= at));
-        values
+        let echo = echo.and_then(|(value, mask)| {
+            let start = at + find(text.get(at..)?, value)?;
+            let ends_in_time = newline.is_none_or(|newline| start + value.len() <= newline);
+            ends_in_time.then_some((start, value.len(), mask))
+        });
+        found
+            .into_iter()
             .chain(echo)
-            .filter_map(|(value, mask)| {
+            .min_by_key(|(start, length, _)| (*start, std::cmp::Reverse(*length)))
+    }
+
+    /// The same search without the automaton, one value at a time: what runs
+    /// if the builder refused the values, so none is ever left unredacted.
+    fn earliest_value_slow(&self, text: &[u8], at: usize) -> Option<(usize, usize, Mask)> {
+        self.values
+            .iter()
+            .enumerate()
+            .filter_map(|(index, (_, value))| {
                 let start = at + find(text.get(at..)?, value)?;
-                let ends_in_time = mask != Mask::Echo
-                    || newline.is_none_or(|newline| start + value.len() <= newline);
-                ends_in_time.then_some((start, value.len(), mask))
+                Some((start, value.len(), Mask::Value(index)))
             })
             .min_by_key(|(start, length, _)| (*start, std::cmp::Reverse(*length)))
     }
@@ -231,5 +264,24 @@ mod tests {
             redactor.flush(&mut out);
             assert_eq!(out, case.expected);
         }
+    }
+
+    #[test]
+    fn many_values_redact_a_repeated_one_and_ignore_one_that_never_occurs() {
+        let mut values: Vec<(String, Vec<u8>)> = (0..50)
+            .map(|index| {
+                (
+                    format!("NEVER{index}"),
+                    format!("never-{index}-x").into_bytes(),
+                )
+            })
+            .collect();
+        values.push(("HIT".to_owned(), b"s3cret".to_vec()));
+        let mut redactor = Redactor::with(values);
+        let input = b"s3cret;".repeat(200);
+        let mut out = Vec::new();
+        redactor.apply(&input, &mut out);
+        redactor.flush(&mut out);
+        assert_eq!(out, b"[redacted:HIT];".repeat(200));
     }
 }

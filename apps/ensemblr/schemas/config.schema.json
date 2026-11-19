@@ -246,7 +246,7 @@
 						"claudeReadOnlyTools": {
 							"type": "array",
 							"default": [],
-							"description": "Extra Claude Code tools you trust as read-only. Only MCP tools count, named `mcp__<server>__<tool>`; Claude Code's own tools are Ensemblr's to classify, and any other name here is ignored. Plan Mode and the Concierge refuse every tool Ensemblr cannot vouch for; a name listed here is let through on your word. Agents can read this list but cannot change it.",
+							"description": "Extra Claude Code tools you trust as read-only. Only MCP tools count, named `mcp__<server>__<tool>`, and `Skill`, which lets skills load in Plan Mode; Claude Code's other tools are Ensemblr's to classify, and any other name here is ignored. Plan Mode and the Concierge refuse every tool Ensemblr cannot vouch for; a name listed here is let through on your word. Agents can read this list but cannot change it.",
 							"items": {
 								"type": "string"
 							}

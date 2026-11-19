@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 use super::{Reader, RepoLayer};
-use crate::diagnostics::{DiagnosticCode, child};
+use crate::diagnostics::{DiagnosticCode, child, is_variable_name};
 use crate::permission::PermissionMode;
 
 /// The `repositorySettings` keys this module reads.
@@ -93,16 +93,6 @@ impl Reader {
         }
         Some(PathBuf::from(text))
     }
-}
-
-/// Whether `name` is a variable name a shell takes:
-/// `[A-Za-z_][A-Za-z0-9_]*`.
-pub(super) fn is_variable_name(name: &str) -> bool {
-    let mut characters = name.chars();
-    characters
-        .next()
-        .is_some_and(|first| first == '_' || first.is_ascii_alphabetic())
-        && characters.all(|character| character == '_' || character.is_ascii_alphanumeric())
 }
 
 #[cfg(test)]

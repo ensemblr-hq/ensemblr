@@ -361,6 +361,8 @@ ureq = { version = "3.4.2", default-features = false, features = ["rustls"] }
 # Checks the speech model's SHA-256. 0.10: 0.11 dropped `io::Write`. Also the
 # hash behind `ensemblr-crypto`'s key derivation, nonces and fingerprints.
 sha2 = "0.10.9"
+# One pass over a terminal chunk for every secret at once (the redactor).
+aho-corasick = "1"
 # The Fleet's handshake (ADR 0192): Noise IK, pure Rust. `default-resolver` is
 # what `snow::Builder::new` resolves its primitives through; without default
 # features it has to be named.

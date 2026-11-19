@@ -471,3 +471,42 @@ fn infisical_keeps_the_keys_it_doesnt_model() {
         )
     );
 }
+
+#[test]
+fn a_blank_committed_setup_survives_an_unrelated_save() {
+    let original = "[scripts]\nsetup = \"\"\n\n[scripts.run.dev]\ncommand = \"bun dev\"\n";
+    let mut scripts = settings::parse(original).settings.scripts;
+    assert_eq!(scripts.setup.as_deref(), Some(""));
+    scripts.run[0].icon = RunIcon::Activity;
+
+    let written = edit_scripts(Some(original), &scripts).unwrap();
+
+    assert!(written.contains("setup = \"\""), "{written}");
+    assert!(written.contains("icon = \"activity\""), "{written}");
+}
+
+const WITH_UNMODELLED_RUN: &str = "[scripts]\nsetup = \"a\"\n\n[scripts.run.dev]\ncommand = \"bun dev\"\n\n[scripts.run.preview]\nx_team_note = \"keep\"\n";
+const PREVIEW: &str = "[scripts.run.preview]\nx_team_note = \"keep\"\n";
+
+#[test]
+fn a_run_table_the_reader_could_not_model_survives_an_unrelated_save() {
+    let mut scripts = settings::parse(WITH_UNMODELLED_RUN).settings.scripts;
+    assert_eq!(scripts.run.len(), 1);
+    scripts.setup = Some("b".to_owned());
+
+    let written = edit_scripts(Some(WITH_UNMODELLED_RUN), &scripts).unwrap();
+
+    assert!(written.contains(PREVIEW), "{written}");
+    assert!(written.contains("setup = \"b\""), "{written}");
+}
+
+#[test]
+fn emptying_the_run_list_keeps_a_run_table_the_reader_could_not_model() {
+    let mut scripts = settings::parse(WITH_UNMODELLED_RUN).settings.scripts;
+    scripts.run.clear();
+
+    let written = edit_scripts(Some(WITH_UNMODELLED_RUN), &scripts).unwrap();
+
+    assert!(!written.contains("scripts.run.dev"), "{written}");
+    assert!(written.contains(PREVIEW), "{written}");
+}

@@ -285,12 +285,14 @@ pub fn parse(text: &str) -> Result<Loaded, Unparseable> {
     })?;
     let mut reader = Reader::default();
     let read = reader.root(&raw);
+    let resolved = resolve::resolve_raw(&raw);
+    let effective = resolve::effective(&raw, &resolved);
     let config = UserConfig {
-        terminal: TerminalConfig::from_raw(&raw),
-        policy: policy::PolicyConfig::from_raw(&raw),
-        control: control::ControlConfig::from_raw(&raw),
-        linear: linear::LinearConfig::from_raw(&raw),
-        ..typed::with_app(read, &resolve::resolve_raw(&raw))
+        terminal: TerminalConfig::from_raw(&effective),
+        policy: policy::PolicyConfig::from_raw(&effective),
+        control: control::ControlConfig::from_raw(&effective),
+        linear: linear::LinearConfig::from_raw(&effective),
+        ..typed::with_app(read, &resolved)
     };
     Ok(Loaded {
         config,

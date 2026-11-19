@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::Loaded;
-use super::patch::validate;
+use super::patch::{set, validate};
 use super::spec::{SPECS, SettingId, Spec};
 
 /// Where a setting's value comes from, highest first.
@@ -50,10 +50,7 @@ pub fn resolve(loaded: &Loaded) -> Vec<Resolved> {
 /// included.
 #[must_use]
 pub fn resolve_raw(raw: &Value) -> Vec<Resolved> {
-    let readable = raw.as_object().is_some_and(|root| {
-        root.get("schemaVersion")
-            .is_none_or(|version| *version == 1)
-    });
+    let readable = readable(raw);
     SPECS
         .iter()
         .map(|spec| {
@@ -64,6 +61,31 @@ pub fn resolve_raw(raw: &Value) -> Vec<Resolved> {
             }
         })
         .collect()
+}
+
+/// Whether this version reads `raw`: an object whose `schemaVersion`, if
+/// it has one, is 1.
+fn readable(raw: &Value) -> bool {
+    raw.as_object().is_some_and(|root| {
+        root.get("schemaVersion")
+            .is_none_or(|version| *version == 1)
+    })
+}
+
+/// `raw` as the daemon acts on it, for the readers that take the file's
+/// JSON: nothing from a file this version can't read, and each setting
+/// `managed.locked` locks at its `resolved` value, so they agree with what
+/// Settings shows (ADR 0107).
+pub(super) fn effective(raw: &Value, resolved: &[Resolved]) -> Value {
+    let mut effective = if readable(raw) {
+        raw.clone()
+    } else {
+        Value::Object(serde_json::Map::new())
+    };
+    for setting in resolved.iter().filter(|setting| setting.locked) {
+        set(&mut effective, setting.id, setting.value.clone());
+    }
+    effective
 }
 
 fn one(raw: &Value, spec: &Spec) -> Resolved {

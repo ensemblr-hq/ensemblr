@@ -338,7 +338,12 @@ impl Actor {
         if let Some(refusal) = self.linked_write(&request.tool_name, &class) {
             return self.refuse(request, refusal, parent_call).await;
         }
-        let key = allowance_key(&request.tool_name, &class);
+        let key = allowance_key(
+            &request.tool_name,
+            &request.input,
+            &class,
+            &self.gate.place(),
+        );
         let allowed: BTreeSet<String> = self
             .gate
             .allowances

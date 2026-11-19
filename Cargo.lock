@@ -2531,6 +2531,7 @@ dependencies = [
 name = "ensemblr-core"
 version = "0.3.0"
 dependencies = [
+ "aho-corasick",
  "ensemblr-base",
  "ensemblr-event",
  "serde",
