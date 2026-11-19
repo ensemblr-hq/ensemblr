@@ -19,24 +19,48 @@ nerd-font = []
 # The tree-sitter grammars both apps highlight code with: the answers'
 # code blocks (`highlight`), and Ensemblr's code surface (phase 10 Q11).
 # Without them only Markdown and JSON colour. `tree-sitter` itself brings
-# JSON. SQL's grammar pins `cc` 1.2,
-# below the 1.6 the workspace locks, so it's left out. gpui-component has no
-# Nix grammar, so `highlight` registers `tree-sitter-nix`'s itself.
+# JSON. Every grammar gpui-component bundles, and the ones it doesn't, which
+# `highlight::grammars` registers itself along with the queries it mends
+# and the names code blocks use.
 code-grammars = [
-  "dep:tree-sitter-nix",
-  "gpui-component/tree-sitter-bash",
-  "gpui-component/tree-sitter-css",
-  "gpui-component/tree-sitter-go",
-  "gpui-component/tree-sitter-html",
-  "gpui-component/tree-sitter-javascript",
-  "gpui-component/tree-sitter-markdown",
+  "gpui-component/tree-sitter-languages",
   "gpui-component/tree-sitter-markdown-inline",
-  "gpui-component/tree-sitter-python",
-  "gpui-component/tree-sitter-rust",
-  "gpui-component/tree-sitter-toml",
-  "gpui-component/tree-sitter-tsx",
-  "gpui-component/tree-sitter-typescript",
-  "gpui-component/tree-sitter-yaml",
+  "dep:tree-sitter",
+  "dep:tree-sitter-ada",
+  "dep:tree-sitter-c",
+  "dep:tree-sitter-c-sharp",
+  "dep:tree-sitter-cmake",
+  "dep:tree-sitter-commonlisp",
+  "dep:tree-sitter-containerfile",
+  "dep:tree-sitter-cpp",
+  "dep:tree-sitter-dart",
+  "dep:tree-sitter-elm",
+  "dep:tree-sitter-erlang",
+  "dep:tree-sitter-gdscript",
+  "dep:tree-sitter-gleam",
+  "dep:tree-sitter-glsl",
+  "dep:tree-sitter-groovy",
+  "dep:tree-sitter-haskell",
+  "dep:tree-sitter-hcl",
+  "dep:tree-sitter-ini",
+  "dep:tree-sitter-javascript",
+  "dep:tree-sitter-luau",
+  "dep:tree-sitter-matlab",
+  "dep:tree-sitter-nix",
+  "dep:tree-sitter-objc",
+  "dep:tree-sitter-pascal",
+  "dep:tree-sitter-perl",
+  "dep:tree-sitter-powershell",
+  "dep:tree-sitter-prisma-io",
+  "dep:tree-sitter-prolog",
+  "dep:tree-sitter-r",
+  "dep:tree-sitter-regex",
+  "dep:tree-sitter-scheme",
+  "dep:tree-sitter-solidity",
+  "dep:tree-sitter-starlark",
+  "dep:tree-sitter-swift",
+  "dep:tree-sitter-vue-next",
+  "dep:tree-sitter-xml",
 ]
 
 [dependencies]
@@ -54,7 +78,42 @@ sha2 = { workspace = true, optional = true }
 # The channels between the code highlighter and its worker.
 tokio = { workspace = true, features = ["sync"] }
 tracing.workspace = true
+tree-sitter = { workspace = true, optional = true }
+tree-sitter-ada = { workspace = true, optional = true }
+tree-sitter-c = { workspace = true, optional = true }
+tree-sitter-c-sharp = { workspace = true, optional = true }
+tree-sitter-cmake = { workspace = true, optional = true }
+tree-sitter-commonlisp = { workspace = true, optional = true }
+tree-sitter-containerfile = { workspace = true, optional = true }
+tree-sitter-cpp = { workspace = true, optional = true }
+tree-sitter-dart = { workspace = true, optional = true }
+tree-sitter-elm = { workspace = true, optional = true }
+tree-sitter-erlang = { workspace = true, optional = true }
+tree-sitter-gdscript = { workspace = true, optional = true }
+tree-sitter-gleam = { workspace = true, optional = true }
+tree-sitter-glsl = { workspace = true, optional = true }
+tree-sitter-groovy = { workspace = true, optional = true }
+tree-sitter-haskell = { workspace = true, optional = true }
+tree-sitter-hcl = { workspace = true, optional = true }
+tree-sitter-ini = { workspace = true, optional = true }
+tree-sitter-javascript = { workspace = true, optional = true }
+tree-sitter-luau = { workspace = true, optional = true }
+tree-sitter-matlab = { workspace = true, optional = true }
 tree-sitter-nix = { workspace = true, optional = true }
+tree-sitter-objc = { workspace = true, optional = true }
+tree-sitter-pascal = { workspace = true, optional = true }
+tree-sitter-perl = { workspace = true, optional = true }
+tree-sitter-powershell = { workspace = true, optional = true }
+tree-sitter-prisma-io = { workspace = true, optional = true }
+tree-sitter-prolog = { workspace = true, optional = true }
+tree-sitter-r = { workspace = true, optional = true }
+tree-sitter-regex = { workspace = true, optional = true }
+tree-sitter-scheme = { workspace = true, optional = true }
+tree-sitter-solidity = { workspace = true, optional = true }
+tree-sitter-starlark = { workspace = true, optional = true }
+tree-sitter-swift = { workspace = true, optional = true }
+tree-sitter-vue-next = { workspace = true, optional = true }
+tree-sitter-xml = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 wayland-backend.workspace = true
