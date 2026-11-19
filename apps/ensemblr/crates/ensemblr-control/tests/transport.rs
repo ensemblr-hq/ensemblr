@@ -1,7 +1,7 @@
 //! The control server's transport (phase 12's §8 test 4): the token on
 //! every route, the Host and Origin guards, the body cap, the methods, the
-//! connection cap, a hang-up dropping the call, and the deadline detaching
-//! one that outlasts it. A real server on a stub dispatcher.
+//! connection cap, a hang-up or the server's stop dropping the call, and
+//! the deadline detaching one that outlasts it. A real server on a stub dispatcher.
 #[allow(
     dead_code,
     reason = "each test binary uses a different part of the support module"
@@ -284,4 +284,38 @@ async fn a_token_released_during_the_body_upload_is_refused() {
 
     assert_eq!(read_answer(&mut stream).await.status, 401);
     assert_eq!(served.running.dispatched(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stopping_the_server_drops_the_calls_still_running() {
+    let served = serve(Config::default());
+    let asked = json!({"op": "askUserQuestion", "args": {"questions": [
+        {"question": "Which?", "options": [{"label": "a"}, {"label": "b"}]},
+    ]}});
+    let mut invoked = TcpStream::connect(("127.0.0.1", served.port()))
+        .await
+        .unwrap();
+    let raw = post(&served, "/invoke", &asked, &[]);
+    invoked.write_all(raw.as_bytes()).await.unwrap();
+    let waits = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                       "params": {"name": "ensemblr_wait_for_agents", "arguments": {}}});
+    let mut streamed = TcpStream::connect(("127.0.0.1", served.port()))
+        .await
+        .unwrap();
+    let sse = ("Accept", "application/json, text/event-stream");
+    let raw = post(&served, "/mcp", &waits, &[sse]);
+    streamed.write_all(raw.as_bytes()).await.unwrap();
+    served.until(Happened::Started, Op::AskUserQuestion).await;
+    served.until(Happened::Started, Op::WaitForAgents).await;
+
+    drop(served.running);
+
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    for op in [Op::AskUserQuestion, Op::WaitForAgents] {
+        while !served.stub.seen.lock().unwrap().dropped.contains(&op) {
+            assert!(tokio::time::Instant::now() < deadline, "{op:?} ran on");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+    assert_eq!(read_answer(&mut invoked).await.status, 503);
 }
