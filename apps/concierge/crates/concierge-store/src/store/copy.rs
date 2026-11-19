@@ -25,6 +25,9 @@ pub(super) struct Original {
     pub(super) at: Hlc,
     pub(super) task: Option<[u8; 16]>,
     pub(super) payload: String,
+    /// The key this Machine sealed it under, NULL for another Machine's
+    /// event or one written before keys were noted.
+    pub(super) seal: Option<String>,
 }
 
 impl Original {
@@ -40,7 +43,8 @@ pub(super) fn originals(
     positions: &BTreeSet<i64>,
 ) -> Result<Vec<Original>, StoreError> {
     let mut select = transaction.prepare_cached(
-        "SELECT position, machine, hlc, task, payload, sequence FROM events WHERE position = ?1",
+        "SELECT position, machine, hlc, task, payload, sequence, seal FROM events
+         WHERE position = ?1",
     )?;
     let mut found = Vec::with_capacity(positions.len());
     for position in positions {
@@ -52,20 +56,22 @@ pub(super) fn originals(
                 row.get::<_, Option<[u8; 16]>>(3)?,
                 row.get::<_, String>(4)?,
                 row.get::<_, i64>(5)?,
+                row.get::<_, Option<String>>(6)?,
             ))
         })?;
         found.push(row);
     }
-    found.sort_by_key(|(_, machine, at, _, _, sequence)| (*at, *machine, *sequence));
+    found.sort_by_key(|(_, machine, at, _, _, sequence, _)| (*at, *machine, *sequence));
     found
         .into_iter()
-        .map(|(position, machine, at, task, payload, _)| {
+        .map(|(position, machine, at, task, payload, _, seal)| {
             Ok(Original {
                 position,
                 machine: MachineId::from_uuid(Uuid::from_bytes(machine)),
                 at: hlc(at)?,
                 task,
                 payload,
+                seal,
             })
         })
         .collect()
@@ -80,6 +86,11 @@ pub(super) enum Copy {
     /// What this Machine wrote kept where the thing lives, before a removal
     /// takes the originals.
     Kept,
+    /// What a new stream takes over from a left-over one, each under the key
+    /// it was first sealed with: a removal is sealed under the epoch it ends,
+    /// which the removed Collaborator still holds, and `seal` never changes
+    /// once written (ADR 0098).
+    TakenOver,
 }
 
 /// Writes a copy of each of `originals`, in their order, at the end of the
@@ -100,11 +111,12 @@ pub(super) fn copy_into(
         let sequence = streams.take(to)?;
         let number = i64::try_from(sequence).map_err(|_| StoreError::SequenceExhausted)?;
         let readable = readable(&original.payload);
-        let seal = match &readable {
-            Some((stored, _)) => {
+        let seal = match (&original.seal, &readable) {
+            (Some(sealed), _) if copy == Copy::TakenOver => sealed.clone(),
+            (_, Some((stored, _))) => {
                 seal::of(transaction, stored, original.task.map(Uuid::from_bytes))?
             }
-            None => seal::ACCOUNT.to_owned(),
+            (_, None) => seal::ACCOUNT.to_owned(),
         };
         let position = insert_event(
             transaction,

@@ -80,7 +80,13 @@ impl Store {
         // i-th of `unsent` becomes sequence i + 1 of `new`.
         streams.next.insert(new, 1);
         let old_sequences = sequences_of(&transaction, &unsent)?;
-        let touched = copy::copy_into(&transaction, &mut streams, &unsent, new, copy::Copy::Kept)?;
+        let touched = copy::copy_into(
+            &transaction,
+            &mut streams,
+            &unsent,
+            new,
+            copy::Copy::TakenOver,
+        )?;
         carry_beside(&transaction, old, new, &old_sequences)?;
         copy::tombstone_all(&transaction, &unsent)?;
         copy::rebuild_all(&transaction, &touched)?;
@@ -118,10 +124,8 @@ fn sequences_of(
 }
 
 /// Copies what `old` kept beside each unsent event, by sequence, to the copy
-/// in `new`: the key it was written under, its sealed keys and whether a
-/// move wrote it. The key stays the original's: a removal is sealed under
-/// the epoch it ends, which the removed Collaborator still holds, while
-/// `copy_into` would seal it under the next one (ADR 0098).
+/// in `new`: its sealed keys and whether a move wrote it. The key it was
+/// written under `copy_into` carries already (`Copy::TakenOver`).
 fn carry_beside(
     transaction: &rusqlite::Transaction<'_>,
     old: MachineId,
@@ -129,10 +133,6 @@ fn carry_beside(
     old_sequences: &[u64],
 ) -> Result<(), StoreError> {
     let moved_in = moved_in::runs(transaction, old)?;
-    let mut copy_seal = transaction.prepare_cached(
-        "UPDATE events SET seal = (SELECT seal FROM events WHERE machine = ?3 AND sequence = ?4)
-         WHERE machine = ?1 AND sequence = ?2",
-    )?;
     let mut copy_sealed = transaction.prepare_cached(
         "INSERT OR REPLACE INTO sealed_keys (machine, sequence, account, epoch, key)
          SELECT ?1, ?2, account, epoch, key FROM sealed_keys WHERE machine = ?3 AND sequence = ?4",
@@ -144,7 +144,6 @@ fn carry_beside(
         let new_number = i64::try_from(new_sequence).unwrap_or(i64::MAX);
         let old_number = i64::try_from(*old_sequence).unwrap_or(i64::MAX);
         let numbers = params![new_key, new_number, old_key, old_number];
-        copy_seal.execute(numbers)?;
         copy_sealed.execute(numbers)?;
         if moved_in::holds(&moved_in, *old_sequence) {
             run = match run {
