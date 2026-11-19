@@ -1,107 +1,151 @@
-//! The `${…}` forms bash evaluates as arithmetic: an assignment, a
-//! subscript, an offset and an indirection. There a value like `a[$(cmd)]`
-//! runs `cmd`, so `${x:=a[$\(cmd\)]}` followed by `${HOME:x:1}` runs it with
-//! no `$(` in sight, and so does `${!_}` after a command whose last word is
-//! `a[$(cmd)]` (Strict refuses all four). The transformations (`${x@P}`)
-//! live here too: they run what the value holds, nested or not.
+//! The `${…}` bodies Strict vouches for, and nothing else: bash and zsh
+//! give `${…}` a grammar too rich to refuse form by form (an assignment, a
+//! subscript, an offset or an indirection evaluates arithmetic, which runs
+//! `a[$(cmd)]`; a transformation or a zsh flag runs what the value holds),
+//! so Strict allows only a name, a length, or a default, alternative,
+//! strip or replacement whose word is literal text, `$name` or `${name}`.
 
 use super::Violation;
 
-pub(super) const EVALUATES: Violation = Violation {
-    message: "A `${…}` that assigns (`${x:=…}`), reads a subscript (`${x[…]}`) or an offset \
-              (`${x:1}`), or names a variable indirectly (`${!x}`), evaluates a value as \
-              arithmetic, which can run commands.",
+pub(super) const UNREADABLE: Violation = Violation {
+    message: "Only a plain `${name}`, a length (`${#name}`), or a default, alternative, strip or \
+              replacement whose text is literal (`${name:-text}`, `${name%.rs}`, \
+              `${name//a/b}`) can be read ahead of time; a `${…}` that assigns, subscripts, \
+              slices, transforms or nests more can run commands.",
 };
 
-/// Whether the body `inner` of a `${…}`, or a `${…}` nested in it,
-/// assigns, reads a subscript or an offset, or names a variable indirectly.
-pub(super) fn evaluates(inner: &[u8]) -> bool {
-    let nested = inner
-        .windows(2)
-        .enumerate()
-        .filter(|(_, pair)| *pair == b"${")
-        .map(|(at, _)| inner.get(at + 2..).unwrap_or_default());
-    std::iter::once(inner).chain(nested).any(evaluating_head)
-}
-
-/// Whether the body `inner` of a `${…}`, or a `${…}` nested in it, ends in
-/// a transformation (`@` and a letter, as `${x@P}`), which can run what the
-/// value holds: `${y:-${_@P}}` prompt-expands `$_`.
-pub(super) fn transforms(inner: &[u8]) -> bool {
-    inner.windows(2).enumerate().any(|(at, pair)| {
-        matches!(pair, [b'@', operator] if operator.is_ascii_alphabetic())
-            && matches!(inner.get(at + 2), None | Some(b'}'))
-    })
-}
-
-/// Whether `body`, past the `${`, is an indirection (`!` and a name: bash
-/// resolves the value as a name, subscript included), or starts with a name
-/// that an assignment (`=`, `:=`), a subscript (`[`) or an offset (`:` but
-/// `:-`, `:+`, `:?`) follows. `${!}` alone is the last job's pid.
-fn evaluating_head(body: &[u8]) -> bool {
-    if body.len() > 1 && body.starts_with(b"!") {
-        return true;
+/// Whether Strict can vouch for `body`, a `${…}` between its braces:
+/// `name`, `#name`, a special parameter (`${1}`, `${@}`, `${!}`), or a name
+/// or positional, one of `:-`, `-`, `:+`, `+`, `%`, `#`, `/`, and a
+/// [`plain_word`].
+pub(super) fn readable(body: &[u8]) -> bool {
+    match body {
+        [special] if special.is_ascii_digit() || b"@*#?$!-".contains(special) => return true,
+        [b'#', name @ ..] if name_len(name) == name.len() && !name.is_empty() => return true,
+        _ => {}
     }
-    let body = body.strip_prefix(b"#").unwrap_or(body);
-    let name = match body.first() {
-        Some(&byte) if byte == b'_' || byte.is_ascii_alphabetic() => body
+    let head = match name_len(body) {
+        0 => body.iter().take_while(|byte| byte.is_ascii_digit()).count(),
+        len => len,
+    };
+    match body.get(head..) {
+        Some([]) => head > 0,
+        Some([b':', b'-' | b'+', word @ ..] | [b'-' | b'+' | b'%' | b'#' | b'/', word @ ..]) => {
+            head > 0 && plain_word(word)
+        }
+        _ => false,
+    }
+}
+
+/// Literal text with `$name` and `${name}` in it: no quote, escape,
+/// backtick, newline, subscript, paren, redirection or other brace, so
+/// nothing in it evaluates, substitutes or nests.
+fn plain_word(word: &[u8]) -> bool {
+    let mut rest = word;
+    while let Some((&byte, after)) = rest.split_first() {
+        rest = match byte {
+            b'$' => match after {
+                [b'{', inner @ ..] => {
+                    let len = name_len(inner);
+                    match inner.get(len..) {
+                        Some([b'}', tail @ ..]) if len > 0 => tail,
+                        _ => return false,
+                    }
+                }
+                _ => match name_len(after) {
+                    0 => return false,
+                    len => after.get(len..).unwrap_or_default(),
+                },
+            },
+            b'\'' | b'"' | b'\\' | b'`' | b'\n' | b'[' | b']' | b'(' | b')' | b'{' | b'}'
+            | b'<' | b'>' => return false,
+            _ => after,
+        };
+    }
+    true
+}
+
+/// How long the shell name `bytes` starts with is: a letter or `_`, then
+/// letters, digits and `_`.
+fn name_len(bytes: &[u8]) -> usize {
+    match bytes.first() {
+        Some(&byte) if byte == b'_' || byte.is_ascii_alphabetic() => bytes
             .iter()
             .take_while(|&&byte| byte == b'_' || byte.is_ascii_alphanumeric())
             .count(),
-        Some(byte) if byte.is_ascii_digit() => {
-            body.iter().take_while(|byte| byte.is_ascii_digit()).count()
-        }
-        Some(byte) if b"@*#?$!-".contains(byte) => 1,
         _ => 0,
-    };
-    match body.get(name..).unwrap_or_default() {
-        [b'[' | b'=', ..] | [b':'] => true,
-        [b':', next, ..] => !matches!(next, b'-' | b'+' | b'?'),
-        _ => false,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{evaluates, transforms};
+    use super::readable;
 
     #[test]
-    fn a_transformation_outer_or_nested_transforms() {
-        for body in ["x@P", "y:-${_@P}", "y:+\"${_@Q}\"", "y/a/${_@E}"] {
-            assert!(transforms(body.as_bytes()), "{body}");
-        }
-        for body in ["x", "x:-user@host", "@", "x:-a@", "y:-${x}@"] {
-            assert!(!transforms(body.as_bytes()), "{body}");
+    fn names_lengths_and_literal_defaults_strips_and_replacements_read() {
+        for body in [
+            "HOME",
+            "_",
+            "1",
+            "10",
+            "@",
+            "!",
+            "#",
+            "#x",
+            "x:-default",
+            "x-a",
+            "x:+a b",
+            "x+a",
+            "1:-a",
+            "x%.rs",
+            "x%%.*",
+            "x##*/",
+            "x//a/b",
+            "x/#a/b",
+            "x:-$y",
+            "XDG:-${HOME}/.config",
+            "x:-~/a:b",
+        ] {
+            assert!(readable(body.as_bytes()), "{body}");
         }
     }
 
     #[test]
-    fn an_assignment_a_subscript_or_an_offset_evaluates() {
+    fn everything_else_is_refused() {
         for body in [
+            "",
+            "x@P",
+            "y:-${_@P}",
+            "y:-${x:-a}",
             "x:=a",
             "x=a",
             "HOME:x:1",
             "HOME:1",
             "x[i]",
             "#x[0]",
-            "!x[@]",
             "!x",
             "!_",
-            "y:-${!_}",
-            "y:-${x:=a}",
-            "y:-${HOME:x}",
+            "x:?a",
+            "x:-$(id)",
+            "x:-`id`",
+            "x:-$[1]",
+            "x:-$((1))",
+            "x:-<(id)",
+            "x:-a[$y]",
+            "x:-'a'",
+            "x:-\"a\"",
+            "HOME\\\n:1:3",
+            "_@\\\nP",
+            "x:-a\nb",
+            "(e)x",
+            "~x",
+            "=x",
+            "^x",
+            "x:-$~y",
+            "x:h",
+            "x:|y",
         ] {
-            assert!(evaluates(body.as_bytes()), "{body}");
-        }
-    }
-
-    #[test]
-    fn defaults_lengths_and_patterns_dont() {
-        for body in [
-            "HOME", "x:-a", "x:+a", "x:?a", "x-a", "#x", "#", "x%.rs", "x//a/b", "x:-$y", "!", "1",
-            "@",
-        ] {
-            assert!(!evaluates(body.as_bytes()), "{body}");
+            assert!(!readable(body.as_bytes()), "{body:?}");
         }
     }
 }

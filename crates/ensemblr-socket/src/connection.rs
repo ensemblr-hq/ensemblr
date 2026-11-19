@@ -151,6 +151,9 @@ pub struct Connection<P: Protocol> {
     outgoing: Outgoing<P>,
     routes: Arc<Mutex<Routes<P>>>,
     reader: JoinHandle<()>,
+    /// Aborted with the reader: a write a peer never reads would otherwise
+    /// keep the stream and every queued frame.
+    writer: JoinHandle<()>,
     /// Turns true once the reader has seen the connection end.
     gone: watch::Receiver<bool>,
 }
@@ -177,11 +180,10 @@ impl<P: Protocol> Connection<P> {
             frames,
             next_id: Arc::new(AtomicU64::new(1)),
         };
-        // The writer stops once every sender is gone: when the connection
-        // and its reader are.
-        tokio::spawn(write::<P, W>(writer, queued, Arc::clone(&routes)));
+        let writer = tokio::spawn(write::<P, W>(writer, queued, Arc::clone(&routes)));
         let (ended, gone) = watch::channel(false);
         Self {
+            writer,
             reader: tokio::spawn(route(reader, Arc::clone(&routes), outgoing.clone(), ended)),
             outgoing,
             routes,
@@ -344,6 +346,7 @@ impl<P: Protocol> Connection<P> {
 impl<P: Protocol> Drop for Connection<P> {
     fn drop(&mut self) {
         self.reader.abort();
+        self.writer.abort();
     }
 }
 
@@ -578,6 +581,59 @@ mod tests {
 
         assert!(given_up.is_err(), "{given_up:?}");
         assert!(lock(&connection.routes).responses.is_empty());
+    }
+
+    /// A writer whose every write stays pending, and that says when it is
+    /// dropped.
+    struct Stalled(Option<tokio::sync::oneshot::Sender<()>>);
+
+    impl tokio::io::AsyncWrite for Stalled {
+        fn poll_write(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            _: &[u8],
+        ) -> std::task::Poll<std::io::Result<usize>> {
+            std::task::Poll::Pending
+        }
+
+        fn poll_flush(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Pending
+        }
+
+        fn poll_shutdown(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Pending
+        }
+    }
+
+    impl Drop for Stalled {
+        fn drop(&mut self) {
+            if let Some(dropped) = self.0.take() {
+                let _gone = dropped.send(());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn dropping_the_connection_lets_go_of_a_stalled_write() {
+        let (dropped, writer_gone) = tokio::sync::oneshot::channel();
+        let (client, _daemon) = duplex(64);
+        let (reader, _) = split(client);
+        let connection = Connection::<Echo>::start(reader, Stalled(Some(dropped)));
+        let stuck = connection.request("stuck".to_owned());
+        assert!(timeout(Duration::from_millis(50), stuck).await.is_err());
+
+        drop(connection);
+
+        assert!(
+            timeout(Duration::from_secs(5), writer_gone).await.is_ok(),
+            "the writer kept its stream"
+        );
     }
 
     #[tokio::test]

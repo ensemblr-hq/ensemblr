@@ -6,11 +6,12 @@
 //!
 //! [`LexMode::Strict`] refuses, each with its own reason, what the
 //! read-only classifier can't vouch for: command and process substitution,
-//! arithmetic expansion (`$((…))`, `$[…]`), ANSI-C quoting, a value
-//! transformation, zsh's parameter flags and `=name` words (see `zsh`), a
-//! `${…}` that evaluates arithmetic (see `parameter`), heredocs, subshells
-//! and groups, a background `&`, an assignment at a command's head, an
-//! unterminated quote and a redirection with no target.
+//! arithmetic expansion (`$((…))`, `$[…]`), ANSI-C quoting, zsh's `$~x`
+//! switches and `=name` words (see `zsh`), any `${…}` but the plain forms
+//! `parameter` allows, a line continuation (bash joins it before it reads
+//! any token, so it can hide one), heredocs, subshells and groups, a
+//! background `&`, an assignment at a command's head, an unterminated quote
+//! and a redirection with no target.
 //! [`LexMode::Tolerant`] fails only past `MAX_NESTING`: it reads what it
 //! can for the deny lists and the heavy classifier, splitting what Strict
 //! refuses into more segments, so `echo $(gh pr merge 1)` and a heredoc's
@@ -108,7 +109,7 @@ const COMMAND_SUBSTITUTION: Violation = Violation {
     message: "Command substitution (`$(…)` or backticks) runs another command, which can't be \
               read ahead of time.",
 };
-pub(super) const ARITHMETIC: Violation = Violation {
+const ARITHMETIC: Violation = Violation {
     message: "Arithmetic expansion (`$((…))` or `$[…]`) can run commands through array \
               subscripts.",
 };
@@ -118,8 +119,8 @@ const PROCESS_SUBSTITUTION: Violation = Violation {
 const ANSI_C: Violation = Violation {
     message: "ANSI-C quoting (`$'…'`) can spell any character, a flag included.",
 };
-const TRANSFORMATION: Violation = Violation {
-    message: "A value transformation (`${name@…}`) can run what the value holds.",
+const LINE_CONTINUATION: Violation = Violation {
+    message: "A backslash at the end of a line is refused; write the command on one line.",
 };
 const HEREDOC: Violation = Violation {
     message: "A heredoc (`<<`) feeds a command text that can't be read ahead of time; use a \
@@ -153,6 +154,9 @@ const TOO_DEEP: Violation = Violation {
 /// A [`Violation`]: in [`LexMode::Strict`], or nesting past
 /// `MAX_NESTING` in either mode.
 pub fn lex(command: &str, mode: LexMode) -> Result<Vec<Segment>, Violation> {
+    if mode == LexMode::Strict && command.contains("\\\n") {
+        return Err(LINE_CONTINUATION);
+    }
     let mut lexer = Lexer::new(command.as_bytes(), mode);
     lexer.list(Close::End)?;
     Ok(lexer.out)
@@ -694,23 +698,10 @@ impl Lexer<'_> {
             return Ok(());
         };
         let inner = self.slice(open..end);
-        let runs = |needle: &[u8]| inner.windows(needle.len()).any(|window| window == needle);
-        if runs(b"$(") || inner.contains(&b'`') {
-            self.refuse(COMMAND_SUBSTITUTION)?;
+        if !parameter::readable(inner) {
+            self.refuse(parameter::UNREADABLE)?;
         }
-        if runs(b"<(") || runs(b">(") {
-            self.refuse(PROCESS_SUBSTITUTION)?;
-        }
-        if let Some(violation) = zsh::parameter_violation(inner) {
-            self.refuse(violation)?;
-        }
-        if parameter::transforms(inner) {
-            self.refuse(TRANSFORMATION)?;
-        }
-        if parameter::evaluates(inner) {
-            self.refuse(parameter::EVALUATES)?;
-        }
-        if runs(b"$(") || inner.contains(&b'`') {
+        if inner.windows(2).any(|pair| pair == b"$(") || inner.contains(&b'`') {
             self.nested(inner)?;
         }
         word.expansion(self.slice(start..=end), quoted);
@@ -871,7 +862,7 @@ mod tests {
             words(r#"grep -n "a b" 'c;d' e\ f"#),
             [["grep", "-n", "a b", "c;d", "e f"]]
         );
-        assert_eq!(words("cat a\\\nb"), [["cat", "ab"]]);
+        assert_eq!(tolerant("cat a\\\nb")[0].words[1].text, "ab");
         assert_eq!(
             words("ls # rm -rf /\npwd"),
             [vec!["ls".to_owned()], vec!["pwd".to_owned()]]
@@ -959,6 +950,9 @@ mod tests {
             "echo ${x:=a[$\\(id\\)]}",
             "echo ${HOME:x:1}",
             "echo \"${HOME[x]}\"",
+            "cat a\\\nb",
+            "echo $\\\n{_@P}",
+            "echo \"${HOME\\\n:1:3}\"",
         ] {
             assert!(
                 lex(command, LexMode::Strict).is_err(),
