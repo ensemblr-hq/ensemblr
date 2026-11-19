@@ -14,9 +14,13 @@ const WAIT: Duration = Duration::from_secs(10);
 /// Runs the hook as Codex does: its command line through a login shell's
 /// `-c`, the hook's input on stdin.
 async fn run_hook(relay: &Relay, input: &serde_json::Value) -> Child {
+    run_command(&relay.command(), input).await
+}
+
+async fn run_command(command: &str, input: &serde_json::Value) -> Child {
     let mut child = Command::new("/bin/sh")
         .arg("-c")
-        .arg(relay.command())
+        .arg(command)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -84,6 +88,37 @@ async fn a_denied_hook_call_prints_codexs_deny_with_the_message() {
             "permissionDecisionReason": "Read only: it's a 'write'.\nNo.",
         }})
     );
+}
+
+#[tokio::test]
+async fn an_allow_without_the_calls_token_blocks_it() {
+    let mut relay = Relay::open().unwrap();
+    let hook = run_hook(&relay, &bash_call("git push --force")).await;
+    let request = next_request(&mut relay).await;
+    // Another process of the same user writes to the call's FIFO first.
+    let fifo = relay.open[&request.id].directory.join("a");
+    tokio::task::spawn_blocking(move || std::fs::write(fifo, "allow\n"))
+        .await
+        .unwrap()
+        .unwrap();
+    let output = timeout(WAIT, hook.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+}
+
+#[tokio::test]
+async fn a_hook_call_nobody_answers_is_blocked_at_its_deadline() {
+    let mut relay = Relay::open().unwrap();
+    let command = relay.command_with(Duration::from_secs(1));
+    let hook = run_command(&command, &bash_call("touch x")).await;
+    let _unanswered = next_request(&mut relay).await;
+    let output = timeout(WAIT, hook.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
 }
 
 #[tokio::test]

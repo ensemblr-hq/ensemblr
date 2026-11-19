@@ -465,11 +465,13 @@ impl Run {
         let Some(start) = message.get("timestamp").and_then(Value::as_u64) else {
             return;
         };
-        let end = start
-            + message
+        // Saturating: Pi's numbers are read, not trusted.
+        let end = start.saturating_add(
+            message
                 .get("durationMs")
                 .and_then(Value::as_u64)
-                .unwrap_or(0);
+                .unwrap_or(0),
+        );
         self.first = Some(self.first.map_or(start, |first| first.min(start)));
         self.last = Some(self.last.map_or(end, |last| last.max(end)));
     }

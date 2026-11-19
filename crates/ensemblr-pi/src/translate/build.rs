@@ -45,14 +45,17 @@ pub(super) fn assistant(
 pub(super) fn usage(usage: &Value) -> Option<Value> {
     let count = |field: &str| usage.get(field).and_then(Value::as_u64).unwrap_or(0);
     let (input, read, write) = (count("input"), count("cacheRead"), count("cacheWrite"));
-    (input + read + write > 0).then(|| {
-        json!({
-            "input_tokens": input,
-            "cache_read_input_tokens": read,
-            "cache_creation_input_tokens": write,
-            "output_tokens": count("output"),
+    [input, read, write]
+        .iter()
+        .any(|&count| count > 0)
+        .then(|| {
+            json!({
+                "input_tokens": input,
+                "cache_read_input_tokens": read,
+                "cache_creation_input_tokens": write,
+                "output_tokens": count("output"),
+            })
         })
-    })
 }
 
 /// A tool call: an assistant message with one `tool_use` block.

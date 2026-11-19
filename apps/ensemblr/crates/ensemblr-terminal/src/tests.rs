@@ -420,3 +420,48 @@ fn a_scripts_password_prompt_is_answered_once_and_its_echo_masked() {
     assert!(!emu.text(false, 5).contains("hunter2"));
     assert_eq!(emu.feed(b"done\r\n").prompt, None);
 }
+
+#[test]
+fn an_extreme_scroll_while_scrolled_back_clamps_instead_of_overflowing() {
+    use alacritty_terminal::grid::Dimensions;
+
+    let mut emu = emulator(20, 5);
+    emu.feed("line\r\n".repeat(50).as_bytes());
+    emu.scroll(ScrollOp::Lines(1));
+    emu.scroll(ScrollOp::Lines(i32::MAX));
+    let top = emu.term.grid().display_offset();
+    assert_eq!(top, emu.term.grid().history_size());
+    emu.scroll(ScrollOp::Lines(i32::MIN));
+    assert_eq!(emu.term.grid().display_offset(), 0);
+    emu.scroll(ScrollOp::Lines(1));
+    emu.scroll(ScrollOp::Pages(i32::MAX));
+    assert_eq!(emu.term.grid().display_offset(), top);
+}
+
+#[test]
+fn input_over_the_writers_byte_budget_is_refused_as_busy() {
+    let mut emu = emulator(20, 5);
+    let (writer, _undrained) = mpsc::sync_channel(4);
+    emu.writer = Some(writer);
+    let queued = AtomicUsize::new(0);
+    let paste = || vec![b'x'; ensemblr_core::terminal::MAX_PASTE];
+
+    assert_eq!(crate::send(&emu, &queued, paste()), Ok(()));
+    assert_eq!(crate::send(&emu, &queued, paste()), Ok(()));
+    assert_eq!(
+        crate::send(&emu, &queued, vec![b'x']),
+        Err(crate::InputError::Busy)
+    );
+    assert_eq!(queued.load(Ordering::Relaxed), 2 * paste().len());
+}
+
+#[test]
+fn zero_width_characters_after_one_base_are_capped_in_the_cell() {
+    use alacritty_terminal::index::{Column, Line, Point};
+
+    let mut emu = emulator(20, 5);
+    emu.feed(format!("e{}", "\u{301}".repeat(10_000)).as_bytes());
+    let cell = &emu.term.grid()[Point::new(Line(0), Column(0))];
+    let marks = cell.zerowidth().map_or(0, <[char]>::len);
+    assert!(marks > 0 && marks <= 32, "{marks}");
+}

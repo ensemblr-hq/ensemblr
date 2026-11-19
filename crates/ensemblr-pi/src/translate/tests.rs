@@ -921,3 +921,12 @@ fn a_refused_question_answers_with_its_message() {
                 "value": json!({"refused": "The user is away; decide it yourself."}).to_string()})]
     );
 }
+
+#[test]
+fn numbers_at_their_limit_from_pi_neither_panic_nor_count_as_nothing() {
+    let mut run = super::Run::default();
+    run.time(&json!({"timestamp": u64::MAX, "durationMs": 1}));
+    assert_eq!(run.duration(), 0);
+    let usage = super::build::usage(&json!({"input": u64::MAX, "cacheRead": 1, "cacheWrite": 1}));
+    assert_eq!(usage.unwrap()["input_tokens"], json!(u64::MAX));
+}

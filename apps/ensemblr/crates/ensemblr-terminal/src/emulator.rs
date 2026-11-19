@@ -25,6 +25,7 @@ use ensemblr_core::terminal::{
 
 use crate::frames::Slot;
 use crate::lock;
+use crate::zero_width::ZeroWidthCap;
 
 /// The most text a copy returns; a bigger selection copies nothing.
 const MAX_COPY: usize = 8 * 1024 * 1024;
@@ -127,6 +128,10 @@ pub(crate) struct Emulator {
     answered: Option<String>,
     /// Where input and answers go; gone once the process has ended.
     pub(crate) writer: Option<SyncSender<Vec<u8>>>,
+    /// Caps the zero-width characters one cell collects.
+    zero_width: ZeroWidthCap,
+    /// Scratch for what the cap copies.
+    capped: Vec<u8>,
     pub(crate) slots: Vec<Slot>,
     pub(crate) next_slot: u64,
     /// The synchronized update's end the timer was last told of.
@@ -167,6 +172,8 @@ impl Emulator {
             prompt: None,
             answered: None,
             writer: None,
+            zero_width: ZeroWidthCap::new(),
+            capped: Vec::new(),
             slots: Vec::new(),
             next_slot: 0,
             armed: None,
@@ -179,7 +186,7 @@ impl Emulator {
     /// Feeds saved scrollback before the program's first output: parsed,
     /// with nothing answered and nothing detected.
     pub(crate) fn preload(&mut self, history: &[u8]) {
-        self.parser.advance(&mut self.term, history);
+        self.advance(history);
         self.parser.stop_sync(&mut self.term);
         lock(&self.events.0).clear();
     }
@@ -208,11 +215,19 @@ impl Emulator {
             changed.port = Some(found);
             self.port = None;
         }
-        self.parser.advance(&mut self.term, input);
+        self.advance(input);
         // A synchronized update shows nothing until it ends.
         let parsed = self.parser.sync_timeout().sync_timeout().is_none();
         self.after_parse(parsed, &mut changed);
         changed
+    }
+
+    /// Every byte the parser sees passes the zero-width cap first.
+    fn advance(&mut self, input: &[u8]) {
+        let mut capped = mem::take(&mut self.capped);
+        self.parser
+            .advance(&mut self.term, self.zero_width.apply(input, &mut capped));
+        self.capped = capped;
     }
 
     /// The output has ended: what the redactor held back goes in.
@@ -221,7 +236,7 @@ impl Emulator {
         if !self.redactor.is_empty() {
             let mut held = Vec::new();
             self.redactor.flush(&mut held);
-            self.parser.advance(&mut self.term, &held);
+            self.advance(&held);
         }
         self.parser.stop_sync(&mut self.term);
         self.after_parse(true, &mut changed);
@@ -462,9 +477,13 @@ impl Emulator {
     /// Scrolls the screen through the history.
     pub(crate) fn scroll(&mut self, op: ScrollOp) {
         let rows = i32::from(self.size.rows);
+        // alacritty adds the delta to the offset before clamping: an
+        // extreme one overflows.
+        let history = i32::try_from(self.term.grid().history_size()).unwrap_or(i32::MAX);
+        let delta = |lines: i32| Scroll::Delta(lines.clamp(-history, history));
         let scroll = match op {
-            ScrollOp::Lines(lines) => Scroll::Delta(lines),
-            ScrollOp::Pages(pages) => Scroll::Delta(pages.saturating_mul(rows)),
+            ScrollOp::Lines(lines) => delta(lines),
+            ScrollOp::Pages(pages) => delta(pages.saturating_mul(rows)),
             ScrollOp::Top => Scroll::Top,
             ScrollOp::Bottom => Scroll::Bottom,
         };

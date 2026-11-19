@@ -31,12 +31,13 @@ mod frames;
 mod pty;
 mod serialize;
 mod sync;
+mod zero_width;
 
 use std::ffi::OsString;
 use std::fmt;
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, TrySendError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
@@ -206,6 +207,8 @@ pub enum InputError {
 
 /// How many writes may wait for a terminal's writer.
 const WRITER_QUEUE: usize = 64;
+/// How many input bytes may wait for the writer: one largest paste and keys.
+const WRITER_BYTES: usize = 2 * MAX_PASTE;
 /// The most bytes the writer hands the PTY at once.
 const WRITE_CHUNK: usize = 32 * 1024;
 /// How much the reader takes from the PTY at once.
@@ -244,6 +247,8 @@ pub(crate) struct Inner {
     /// The program's process group: its own pid, after `setsid`.
     group: Option<i32>,
     exit: watch::Sender<TerminalState>,
+    /// Input bytes sent to the writer and not yet written.
+    queued_bytes: Arc<AtomicUsize>,
 }
 
 impl Terminal {
@@ -289,6 +294,7 @@ impl Terminal {
             master: Mutex::new(opened.master),
             group,
             exit: watch::channel(TerminalState::Running).0,
+            queued_bytes: Arc::default(),
         });
         let started = inner.start_threads(opened.reader, opened.writer, opened.child, queued);
         if let Err(error) = started {
@@ -345,7 +351,7 @@ impl Terminal {
         let mut bytes = Vec::new();
         emu.encode(input, &mut bytes);
         // Under the lock, so two inputs reach the PTY in the order they came.
-        send(&emu, bytes)
+        send(&emu, &self.inner.queued_bytes, bytes)
     }
 
     /// Resizes the grid, which reflows, and the PTY, whose foreground
@@ -375,7 +381,7 @@ impl Terminal {
         let mut bytes = Vec::new();
         emu.wheel(lines, (line, col), mods, &mut bytes);
         if !self.inner.read_only {
-            let _unsent = send(&emu, bytes);
+            let _unsent = send(&emu, &self.inner.queued_bytes, bytes);
         }
     }
 
@@ -517,15 +523,30 @@ impl fmt::Debug for Terminal {
 }
 
 /// Queues `bytes` for the PTY.
-fn send(emu: &Emulator, bytes: Vec<u8>) -> Result<(), InputError> {
+fn send(emu: &Emulator, queued: &AtomicUsize, bytes: Vec<u8>) -> Result<(), InputError> {
     if bytes.is_empty() {
         return Ok(());
     }
     let writer = emu.writer.as_ref().ok_or(InputError::Exited)?;
-    writer.try_send(bytes).map_err(|error| match error {
-        TrySendError::Full(_) => InputError::Busy,
-        TrySendError::Disconnected(_) => InputError::Exited,
+    let len = bytes.len();
+    // Callers hold the emulator's lock, so the check and the add don't race.
+    if queued.load(Ordering::Acquire).saturating_add(len) > WRITER_BYTES {
+        return Err(InputError::Busy);
+    }
+    queued.fetch_add(len, Ordering::AcqRel);
+    writer.try_send(bytes).map_err(|error| {
+        subtract(queued, len);
+        match error {
+            TrySendError::Full(_) => InputError::Busy,
+            TrySendError::Disconnected(_) => InputError::Exited,
+        }
     })
+}
+
+fn subtract(queued: &AtomicUsize, len: usize) {
+    let _ = queued.try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+        Some(n.saturating_sub(len))
+    });
 }
 
 impl Inner {
@@ -537,9 +558,10 @@ impl Inner {
         queued: Receiver<Vec<u8>>,
     ) -> std::io::Result<()> {
         let (drained, read_done) = mpsc::channel::<()>();
+        let counted = Arc::clone(&self.queued_bytes);
         thread::Builder::new()
             .name(thread_name("w", self.id))
-            .spawn(move || write_loop(writer, &queued))?;
+            .spawn(move || write_loop(writer, &queued, &counted))?;
         let inner = Arc::clone(self);
         thread::Builder::new()
             .name(thread_name("r", self.id))
@@ -755,13 +777,20 @@ impl Drop for Reading<'_> {
     }
 }
 
-fn write_loop(mut writer: Box<dyn Write + Send>, queued: &Receiver<Vec<u8>>) {
+/// The emulator's own small replies (`reply`, `answer`) use this channel
+/// uncounted, so the subtraction saturates rather than underflows.
+fn write_loop(
+    mut writer: Box<dyn Write + Send>,
+    queued: &Receiver<Vec<u8>>,
+    counted: &AtomicUsize,
+) {
     for bytes in queued {
         for chunk in bytes.chunks(WRITE_CHUNK) {
             if writer.write_all(chunk).is_err() {
                 return;
             }
         }
+        subtract(counted, bytes.len());
         if writer.flush().is_err() {
             return;
         }

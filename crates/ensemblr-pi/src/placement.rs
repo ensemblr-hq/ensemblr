@@ -6,8 +6,8 @@
 //! blocking file passes.
 
 use std::collections::BTreeMap;
-use std::fs::{self, File};
-use std::io::{self, BufRead as _, BufReader, Read as _};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -166,12 +166,7 @@ pub fn session_file_name(first_part: Option<&Path>, session: SessionId) -> Strin
 /// The `timestamp` of the Pi session header at the start of `path`, when it
 /// holds nothing that could leave a file name.
 fn header_time(path: &Path) -> Option<String> {
-    let mut line = String::new();
-    let file = File::open(path).ok()?;
-    BufReader::new(file.take(HEADER_LIMIT))
-        .read_line(&mut line)
-        .ok()?;
-    let header: serde_json::Value = serde_json::from_str(&line).ok()?;
+    let header = first_record(path)?;
     let time = header.get("timestamp")?.as_str()?;
     let safe = !time.is_empty()
         && time.len() <= 64

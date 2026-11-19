@@ -8,12 +8,23 @@
 //! `sh` script and the session a private directory to talk to it through:
 //!
 //! 1. The script makes `c.XXXXXX/` in the directory, with a FIFO `a` in
-//!    it, writes the hook's input to `c.XXXXXX/r` and that directory's
-//!    path, one line, to the directory's FIFO `q`, which the session reads.
+//!    it, writes the hook's input to `c.XXXXXX/r`, draws a random token,
+//!    and writes that directory's path and the token, one line, to the
+//!    directory's FIFO `q`, which the session reads.
 //! 2. The session hands the call on as [`Event::ToolGate`] and writes its
-//!    answer to `a`: `allow`, or the hook's deny as one line of JSON.
-//! 3. The script prints a deny and exits 0, exits 0 on `allow`, and exits
-//!    2, which blocks the call, on anything else.
+//!    answer to `a`: `allow <token>`, or the token and the hook's deny as
+//!    one line of JSON.
+//! 3. The script prints a deny and exits 0, exits 0 on `allow <token>`,
+//!    and exits 2, which blocks the call, on anything else, and when no
+//!    answer comes by [`SCRIPT_DEADLINE`].
+//!
+//! Codex runs unsandboxed (ADR 0109), so the commands it runs can reach
+//! the directory: the token keeps a blind `allow` written to every `a`
+//! from passing a call, and the deadline keeps a call whose line someone
+//! else read off `q` from waiting out Codex's timeout, which lets it run.
+//! A process of the agent's that reads `q` and answers `a` itself, or
+//! kills the script, still gets past it: only an OS sandbox around Codex
+//! would close that.
 //!
 //! Codex runs a hook only once it is trusted, by a hash of its definition
 //! (`hooks.state`); the thread's own config carries that hash, and the
@@ -64,10 +75,19 @@ const ANSWER_WAIT: Duration = Duration::from_secs(30);
 /// first `PreToolUse` group of the session's own config layer.
 pub(crate) const HOOK_KEY: &str = "/<session-flags>/config.toml:pre_tool_use:0:0";
 
-/// The script, `$1` being the session's directory. No `'`, `\\` or `\'`
-/// in it, so it passes through any login shell, fish's too, in single
-/// quotes. `printf`, as `dash`'s `echo` would expand the JSON's escapes.
-const SCRIPT: &str = r#"d="$1"; c=$(mktemp -d "$d/c.XXXXXX") || exit 2; mkfifo "$c/a" && cat > "$c/r" && printf "%s\n" "$c" > "$d/q" || exit 2; a=$(cat "$c/a"); case "$a" in allow) exit 0 ;; "{"*) printf "%s\n" "$a"; exit 0 ;; esac; echo "Ensemblr could not judge this call." >&2; exit 2"#;
+/// How long the script waits for its answer before it blocks the call:
+/// past the caller's [`TOOL_GATE_HOLD`](ensemblr_harness::TOOL_GATE_HOLD),
+/// short of Codex's own timeout.
+const SCRIPT_DEADLINE: Duration = TOOL_GATE_TIMEOUT.saturating_sub(Duration::from_mins(30));
+/// The token's length: 16 random bytes in hex.
+const TOKEN_LEN: usize = 32;
+
+/// The script, `$1` being the session's directory and `$2` its deadline in
+/// seconds. No `'`, `\\` or `\'` in it, so it passes through any login
+/// shell, fish's too, in single quotes. `printf`, as `dash`'s `echo` would
+/// expand the JSON's escapes. The timer writes junk to `a` at the deadline,
+/// which ends the `cat` there; its trap stops its `sleep` once answered.
+const SCRIPT: &str = r#"d="$1"; c=$(mktemp -d "$d/c.XXXXXX") || exit 2; t=$(od -An -N16 -tx1 /dev/urandom | tr -dc 0-9a-f); [ ${#t} -eq 32 ] || exit 2; mkfifo "$c/a" && cat > "$c/r" && printf "%s %s\n" "$c" "$t" > "$d/q" || exit 2; (sleep "$2" & s=$!; trap "kill $s; exit" TERM; wait $s; printf x > "$c/a") > /dev/null 2>&1 & k=$!; a=$(cat "$c/a"); kill $k 2> /dev/null; case "$a" in "allow $t") exit 0 ;; "$t{"*) printf "%s\n" "${a#"$t"}"; exit 0 ;; esac; echo "Ensemblr could not judge this call." >&2; exit 2"#;
 
 /// One session's end of the hook.
 #[derive(Debug)]
@@ -76,7 +96,7 @@ pub(crate) struct Relay {
     calls: mpsc::UnboundedReceiver<Call>,
     reader: JoinHandle<()>,
     /// Each call handed on and not answered yet, by its request's id.
-    open: HashMap<PermissionRequestId, PathBuf>,
+    open: HashMap<PermissionRequestId, Call>,
     next_id: u64,
 }
 
@@ -84,6 +104,8 @@ pub(crate) struct Relay {
 #[derive(Debug)]
 struct Call {
     directory: PathBuf,
+    /// The script's token, which its answer has to carry.
+    token: String,
     input: Value,
 }
 
@@ -137,9 +159,14 @@ impl Relay {
 
     /// The hook's command line, for Codex's `$SHELL -lc`.
     fn command(&self) -> String {
+        self.command_with(SCRIPT_DEADLINE)
+    }
+
+    fn command_with(&self, deadline: Duration) -> String {
         format!(
-            "/bin/sh -c '{SCRIPT}' ensemblr-gate '{}'",
-            self.directory.path().display()
+            "/bin/sh -c '{SCRIPT}' ensemblr-gate '{}' {}",
+            self.directory.path().display(),
+            deadline.as_secs()
         )
     }
 
@@ -151,8 +178,9 @@ impl Relay {
         };
         self.next_id += 1;
         let id = PermissionRequestId::new(format!("gate-{}", self.next_id));
-        self.open.insert(id.clone(), call.directory);
-        Event::ToolGate(request(id, &call.input))
+        let event = Event::ToolGate(request(id.clone(), &call.input));
+        self.open.insert(id, call);
+        event
     }
 
     /// Answers `id` when it is one of the hook's calls; `false` when it
@@ -162,10 +190,10 @@ impl Relay {
         id: &PermissionRequestId,
         decision: &PermissionDecision,
     ) -> bool {
-        let Some(directory) = self.open.remove(id) else {
+        let Some(call) = self.open.remove(id) else {
             return false;
         };
-        tokio::spawn(reply(directory, answer_line(decision)));
+        tokio::spawn(reply(call.directory, answer_line(decision, &call.token)));
         true
     }
 }
@@ -193,19 +221,21 @@ fn request(id: PermissionRequestId, input: &Value) -> PermissionRequest {
     }
 }
 
-/// What the script reads for `decision`. The hook can't change a
-/// command, so an allow's new input is dropped.
-fn answer_line(decision: &PermissionDecision) -> String {
+/// What the script with `token` reads for `decision`. The hook can't
+/// change a command, so an allow's new input is dropped.
+fn answer_line(decision: &PermissionDecision, token: &str) -> String {
     match decision {
-        PermissionDecision::Allow { .. } => ALLOW.to_owned(),
-        PermissionDecision::Deny { message, .. } => json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": message,
-            }
-        })
-        .to_string(),
+        PermissionDecision::Allow { .. } => format!("{ALLOW} {token}"),
+        PermissionDecision::Deny { message, .. } => {
+            let deny = json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": message,
+                }
+            });
+            format!("{token}{deny}")
+        }
     }
 }
 
@@ -256,7 +286,7 @@ async fn read_queue(
                 break;
             }
         };
-        let Some(call) = call_directory(&directory, &line) else {
+        let Some((call, token)) = call_line(&directory, &line) else {
             tracing::warn!("skipping a gate call from outside its directory");
             continue;
         };
@@ -264,6 +294,7 @@ async fn read_queue(
             Ok(input) => {
                 let call = Call {
                     directory: call,
+                    token,
                     input,
                 };
                 if calls.send(call).is_err() {
@@ -273,7 +304,7 @@ async fn read_queue(
             Err(error) => {
                 tracing::warn!(%error, "refusing a gate call that can't be read");
                 let refusal = PermissionDecision::deny("Ensemblr couldn't read this call.");
-                tokio::spawn(reply(call, answer_line(&refusal)));
+                tokio::spawn(reply(call, answer_line(&refusal, &token)));
             }
         }
     }
@@ -284,14 +315,17 @@ async fn read_queue(
     }
 }
 
-/// The call directory a queue line names, when it is one of `directory`'s.
-fn call_directory(directory: &Path, line: &str) -> Option<PathBuf> {
-    let path = PathBuf::from(line.trim_end());
+/// The call directory a queue line names, when it is one of `directory`'s,
+/// and the call's token.
+fn call_line(directory: &Path, line: &str) -> Option<(PathBuf, String)> {
+    let (path, token) = line.trim_end().rsplit_once(' ')?;
+    let token_ok = token.len() == TOKEN_LEN && token.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let path = PathBuf::from(path);
     let named = path
         .file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| name.starts_with(CALL_PREFIX) && name.len() > CALL_PREFIX.len());
-    (named && path.parent() == Some(directory)).then_some(path)
+    (token_ok && named && path.parent() == Some(directory)).then(|| (path, token.to_owned()))
 }
 
 async fn read_request(call: &Path) -> io::Result<Value> {

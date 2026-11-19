@@ -19,6 +19,7 @@ alacritty_terminal.workspace = true
 portable-pty.workspace = true
 rustix = { workspace = true, features = ["process"] }
 tracing.workspace = true
+unicode-width.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

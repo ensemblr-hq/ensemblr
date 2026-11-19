@@ -266,16 +266,31 @@ async fn spawn(
         .kill_on_drop(true);
     // The caller's word stands over everything above (phase 6, D1).
     apply_environment(&mut command, &settings.environment);
+    let home = launch_home(&command);
     let child = command.spawn().map_err(spawn_error)?;
     let (process, stdout, stdin) = HarnessProcess::attach(child, "pi", backend.ledger.clone())
         .await
         .ok_or_else(|| spawn_error(io::Error::other("pi's pipes weren't set up")))?;
     let paths = Paths {
         working_directory: settings.working_directory.clone(),
-        home: std::env::var_os("HOME").map(PathBuf::from),
+        home,
     };
     let translator = Translator::new(id.to_string(), paths);
     Ok(PiSession::attach(process, stdout, stdin, id, translator))
+}
+
+/// The `HOME` Pi gets, which its `~` paths start from: the one `command`
+/// sets or removes, else the daemon's own.
+fn launch_home(command: &tokio::process::Command) -> Option<PathBuf> {
+    command
+        .as_std()
+        .get_envs()
+        .filter(|(name, _)| *name == "HOME")
+        .last()
+        .map_or_else(
+            || std::env::var_os("HOME").map(PathBuf::from),
+            |(_, value)| value.map(PathBuf::from),
+        )
 }
 
 /// What a new process offers.
@@ -694,8 +709,17 @@ mod tests {
     use ensemblr_harness::{Backend, Session, SessionStart, SpawnSettings, StartError};
     use serde_json::json;
 
-    use super::{PiBackend, session_not_found};
+    use super::{PiBackend, launch_home, session_not_found};
     use crate::pi::Pi;
+
+    #[test]
+    fn pis_home_is_the_one_its_launch_sets_or_removes() {
+        let mut command = tokio::process::Command::new("pi");
+        command.env("HOME", "/daemon").env("HOME", "/workspace");
+        assert_eq!(launch_home(&command), Some("/workspace".into()));
+        command.env_remove("HOME");
+        assert_eq!(launch_home(&command), None);
+    }
 
     fn id() -> SessionId {
         "28a5b85d-1e6e-45f4-a642-61ac2d4563c8".parse().unwrap()
