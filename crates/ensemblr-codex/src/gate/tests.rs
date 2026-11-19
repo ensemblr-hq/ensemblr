@@ -122,6 +122,24 @@ async fn a_hook_call_nobody_answers_is_blocked_at_its_deadline() {
 }
 
 #[tokio::test]
+async fn a_hook_call_whose_answer_fifo_is_removed_is_still_blocked_at_its_deadline() {
+    let mut relay = Relay::open().unwrap();
+    let command = relay.command_with(Duration::from_secs(1));
+    let hook = run_command(&command, &bash_call("touch x")).await;
+    let _unanswered = next_request(&mut relay).await;
+    let call = relay.open.values().next().unwrap().directory.clone();
+    // Once the script waits to open it.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    std::fs::remove_file(call.join(super::ANSWER)).unwrap();
+
+    let output = timeout(WAIT, hook.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+}
+
+#[tokio::test]
 async fn a_hook_call_with_no_session_to_judge_it_is_blocked() {
     let relay = Relay::open().unwrap();
     let command = relay.command();

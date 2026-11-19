@@ -1,13 +1,19 @@
 //! A byte filter in front of the parser that caps how many zero-width
-//! characters pile onto one cell: alacritty appends every one to the
-//! previous cell with no limit, so output of millions of combining marks
-//! would grow the daemon's memory past the scrollback cap and make one frame
-//! row arbitrarily large (ADR 0114).
+//! characters pile onto one cell: alacritty appends every one to the cell
+//! left of the cursor, wherever that is, with no limit, so output of
+//! millions of combining marks would grow the daemon's memory past the
+//! scrollback cap and make one frame row arbitrarily large (ADR 0114). Only
+//! marks that follow a printed character, with no escape or control between,
+//! are kept: printing resets the cell it writes, so those land on a fresh
+//! one. It also caps the strings (OSC, DCS, SOS, PM, APC) the parser buffers
+//! whole, a hyperlink's URL among them.
 
 use unicode_width::UnicodeWidthChar;
 
 /// How many zero-width characters one base character keeps.
 const MAX_ZERO_WIDTH: usize = 32;
+/// How many bytes of one string pass; the rest goes, its terminator kept.
+const MAX_STRING: usize = 2048;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -26,10 +32,13 @@ pub(crate) struct ZeroWidthCap {
     /// The head of a UTF-8 sequence cut by the end of the last input.
     pending: [u8; 3],
     pending_len: usize,
-    /// Zero-width characters seen in the ground state since the last
-    /// printable one. Escapes and controls neither count nor reset: alacritty
-    /// keeps appending to the same cell across them.
+    /// Zero-width characters seen since the last printable one.
     run: usize,
+    /// A printable character came last, in the ground state: the marks
+    /// after it land on the cell it wrote. Any escape or control clears it.
+    attached: bool,
+    /// The bytes of the string now open.
+    string_len: usize,
 }
 
 impl ZeroWidthCap {
@@ -39,6 +48,8 @@ impl ZeroWidthCap {
             pending: [0; 3],
             pending_len: 0,
             run: 0,
+            attached: false,
+            string_len: 0,
         }
     }
 
@@ -72,18 +83,33 @@ impl ZeroWidthCap {
         let mut i = 0;
         while i < src.len() {
             let byte = src[i];
-            // Marks count in every state, so a sequence the parser reads
-            // differently can't hide them; only ground resets the run.
+            if self.state == State::Str && !matches!(byte, 0x07 | 0x18 | 0x1a | 0x1b) {
+                // A multi-byte character counts once: four times the cap at most.
+                self.string_len = self.string_len.saturating_add(1);
+                if self.string_len > MAX_STRING {
+                    skip(src, out, &mut kept, &mut copying, i, 1);
+                    i += 1;
+                    continue;
+                }
+            }
             if self.state != State::Ground && byte < 0x80 {
+                self.attached = false;
                 self.escape_step(byte);
                 i += 1;
                 continue;
             }
             if byte < 0x80 {
                 match byte {
-                    0x1b => self.state = State::Esc,
-                    0x20..=0x7e => self.run = 0,
-                    _ => {}
+                    0x1b => {
+                        self.state = State::Esc;
+                        self.attached = false;
+                    }
+                    0x20..=0x7e => {
+                        self.run = 0;
+                        self.attached = true;
+                    }
+                    0x7f => {}
+                    _ => self.attached = false,
                 }
                 i += 1;
                 continue;
@@ -93,6 +119,7 @@ impl ZeroWidthCap {
                 0xe0..=0xef => 3,
                 0xf0..=0xf4 => 4,
                 _ => {
+                    self.attached = false;
                     i += 1;
                     continue;
                 }
@@ -110,6 +137,7 @@ impl ZeroWidthCap {
                     self.pending_len = tail.len();
                     break;
                 }
+                self.attached = false;
                 i += 1;
                 continue;
             };
@@ -117,20 +145,14 @@ impl ZeroWidthCap {
                 .ok()
                 .and_then(|text| text.chars().next())
             else {
+                self.attached = false;
                 i += 1;
                 continue;
             };
-            if self.keeps(c) {
-                i += len;
-                continue;
+            if !self.keeps(c) {
+                skip(src, out, &mut kept, &mut copying, i, len);
             }
-            if !copying {
-                out.clear();
-                copying = true;
-            }
-            out.extend_from_slice(&src[kept..i]);
             i += len;
-            kept = i;
         }
         if copying {
             out.extend_from_slice(&src[kept..]);
@@ -141,16 +163,18 @@ impl ZeroWidthCap {
     /// Counts `c`; whether it stays.
     fn keeps(&mut self, c: char) -> bool {
         if c.is_control() {
+            self.attached = false;
             return true;
         }
         match c.width() {
             Some(0) => {
                 self.run = self.run.saturating_add(1);
-                self.run <= MAX_ZERO_WIDTH
+                self.attached && self.run <= MAX_ZERO_WIDTH
             }
             Some(_) => {
                 if self.state == State::Ground {
                     self.run = 0;
+                    self.attached = true;
                 }
                 true
             }
@@ -159,7 +183,7 @@ impl ZeroWidthCap {
     }
 
     fn escape_step(&mut self, byte: u8) {
-        self.state = match (self.state, byte) {
+        let next = match (self.state, byte) {
             // CAN and SUB end any sequence, ST a string.
             (_, 0x18 | 0x1a) | (State::StrEsc, b'\\') => State::Ground,
             // Controls run inside an escape, and intermediates (`ESC ( B`)
@@ -175,7 +199,29 @@ impl ZeroWidthCap {
             }
             (state, _) => state,
         };
+        if self.state == State::Esc && next == State::Str {
+            self.string_len = 0;
+        }
+        self.state = next;
     }
+}
+
+/// Leaves `src[at..at + len]` out of `out`: what was kept before it is
+/// copied, and the copy goes on after it.
+fn skip(
+    src: &[u8],
+    out: &mut Vec<u8>,
+    kept: &mut usize,
+    copying: &mut bool,
+    at: usize,
+    len: usize,
+) {
+    if !*copying {
+        out.clear();
+        *copying = true;
+    }
+    out.extend_from_slice(&src[*kept..at]);
+    *kept = at + len;
 }
 
 #[cfg(test)]
@@ -197,23 +243,41 @@ mod tests {
     }
 
     #[test]
-    fn escapes_between_marks_do_not_reset_the_run() {
+    fn marks_after_an_escape_are_dropped() {
         let input = format!("e{}", format!("{MARK}\x1b[m").repeat(100));
         let out = String::from_utf8(filter(&mut ZeroWidthCap::new(), input.as_bytes())).unwrap();
-        assert_eq!(out.matches(MARK).count(), MAX_ZERO_WIDTH);
+        assert_eq!(out.matches(MARK).count(), 1);
         assert_eq!(out.matches("\x1b[m").count(), 100);
     }
 
     #[test]
-    fn a_charset_escape_or_a_cancelled_sequence_does_not_reset_the_run() {
+    fn marks_after_a_charset_escape_or_a_cancelled_sequence_are_dropped() {
         let designate = format!("e{}", format!("{MARK}\x1b(B").repeat(100));
         let out =
             String::from_utf8(filter(&mut ZeroWidthCap::new(), designate.as_bytes())).unwrap();
-        assert_eq!(out.matches(MARK).count(), MAX_ZERO_WIDTH);
+        assert_eq!(out.matches(MARK).count(), 1);
         let cancelled = format!("e\x1b[\x18{}", MARK.repeat(100));
         let out =
             String::from_utf8(filter(&mut ZeroWidthCap::new(), cancelled.as_bytes())).unwrap();
-        assert_eq!(out.matches(MARK).count(), MAX_ZERO_WIDTH);
+        assert_eq!(out.matches(MARK).count(), 0);
+    }
+
+    #[test]
+    fn marks_after_a_cursor_move_are_dropped() {
+        let pass = format!("\x1b[1;10He\x1b[2;2H{}", MARK.repeat(MAX_ZERO_WIDTH));
+        let input = pass.repeat(10);
+        let out = String::from_utf8(filter(&mut ZeroWidthCap::new(), input.as_bytes())).unwrap();
+        assert_eq!(out.matches(MARK).count(), 0);
+    }
+
+    #[test]
+    fn a_string_over_the_cap_is_cut_and_its_terminator_kept() {
+        let input = format!("\x1b]0;{}\x07after", "x".repeat(10_000));
+        let out = String::from_utf8(filter(&mut ZeroWidthCap::new(), input.as_bytes())).unwrap();
+        assert_eq!(
+            out,
+            format!("\x1b]0;{}\x07after", "x".repeat(MAX_STRING - 2))
+        );
     }
 
     #[test]

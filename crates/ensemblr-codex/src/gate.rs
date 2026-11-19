@@ -85,9 +85,10 @@ const TOKEN_LEN: usize = 32;
 /// The script, `$1` being the session's directory and `$2` its deadline in
 /// seconds. No `'`, `\\` or `\'` in it, so it passes through any login
 /// shell, fish's too, in single quotes. `printf`, as `dash`'s `echo` would
-/// expand the JSON's escapes. The timer writes junk to `a` at the deadline,
-/// which ends the `cat` there; its trap stops its `sleep` once answered.
-const SCRIPT: &str = r#"d="$1"; c=$(mktemp -d "$d/c.XXXXXX") || exit 2; t=$(od -An -N16 -tx1 /dev/urandom | tr -dc 0-9a-f); [ ${#t} -eq 32 ] || exit 2; mkfifo "$c/a" && cat > "$c/r" && printf "%s %s\n" "$c" "$t" > "$d/q" || exit 2; (sleep "$2" & s=$!; trap "kill $s; exit" TERM; wait $s; printf x > "$c/a") > /dev/null 2>&1 & k=$!; a=$(cat "$c/a"); kill $k 2> /dev/null; case "$a" in "allow $t") exit 0 ;; "$t{"*) printf "%s\n" "${a#"$t"}"; exit 0 ;; esac; echo "Ensemblr could not judge this call." >&2; exit 2"#;
+/// expand the JSON's escapes. The timer kills the `cat` reading `a` by its
+/// pid at the deadline, so it ends even with `a` gone while it waits to
+/// open it; its trap stops its `sleep` once answered.
+const SCRIPT: &str = r#"d="$1"; c=$(mktemp -d "$d/c.XXXXXX") || exit 2; t=$(od -An -N16 -tx1 /dev/urandom | tr -dc 0-9a-f); [ ${#t} -eq 32 ] || exit 2; mkfifo "$c/a" && cat > "$c/r" && printf "%s %s\n" "$c" "$t" > "$d/q" || exit 2; a=$(cat "$c/a" & p=$!; (sleep "$2" & s=$!; trap "kill $s; exit" TERM; wait $s; kill $p) > /dev/null 2>&1 & k=$!; wait $p; kill $k 2> /dev/null); case "$a" in "allow $t") exit 0 ;; "$t{"*) printf "%s\n" "${a#"$t"}"; exit 0 ;; esac; echo "Ensemblr could not judge this call." >&2; exit 2"#;
 
 /// One session's end of the hook.
 #[derive(Debug)]
@@ -172,13 +173,14 @@ impl Relay {
 
     /// The next call, as the event the caller answers. Cancel safe.
     pub(crate) async fn next_event(&mut self) -> Event {
-        let Some(call) = self.calls.recv().await else {
+        let Some(mut call) = self.calls.recv().await else {
             // The reader ended; calls then fail in the script, never here.
             return std::future::pending().await;
         };
         self.next_id += 1;
         let id = PermissionRequestId::new(format!("gate-{}", self.next_id));
-        let event = Event::ToolGate(request(id.clone(), &call.input));
+        // The answer needs only the directory and the token.
+        let event = Event::ToolGate(request(id.clone(), call.input.take()));
         self.open.insert(id, call);
         event
     }
@@ -205,12 +207,13 @@ impl Drop for Relay {
 }
 
 /// The permission request for a call's hook input.
-fn request(id: PermissionRequestId, input: &Value) -> PermissionRequest {
+fn request(id: PermissionRequestId, mut input: Value) -> PermissionRequest {
+    let tool_input = input.get_mut("tool_input").map_or(Value::Null, Value::take);
     let text = |key: &str| input.get(key).and_then(Value::as_str).map(str::to_owned);
     PermissionRequest {
         id,
         tool_name: text("tool_name").unwrap_or_else(|| MATCHER.to_owned()),
-        input: input.get("tool_input").cloned().unwrap_or(Value::Null),
+        input: tool_input,
         tool_use_id: text("tool_use_id"),
         display_name: None,
         description: None,

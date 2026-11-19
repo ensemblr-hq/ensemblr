@@ -10,7 +10,7 @@ use std::time::SystemTime;
 
 use ensemblr_harness::{
     ChildRun, CliError, CliVersion, LineSink, LocateError, Located, LoginStatus, Wrapper,
-    find_quickly, locate_program, probe,
+    apply_environment, find_quickly, locate_program, probe,
 };
 use tokio::process::Command;
 
@@ -179,7 +179,27 @@ impl Cli {
     ///
     /// The same as [`Cli::auth_status`].
     pub async fn login_status(&self) -> Result<LoginStatus, CliError> {
-        self.auth_status().await.map(|status| status.login())
+        self.login_status_with(&[]).await
+    }
+
+    /// [`Cli::login_status`] with `environment` applied last, as a
+    /// Session's launch applies it, so a Workspace's own
+    /// `CLAUDE_CONFIG_DIR` or key is the login asked about.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Cli::auth_status`].
+    pub async fn login_status_with(
+        &self,
+        environment: &[(OsString, Option<OsString>)],
+    ) -> Result<LoginStatus, CliError> {
+        let mut command = self.command();
+        command.args(["auth", "status", "--json"]);
+        apply_environment(&mut command, environment);
+        let output = probe(command, &self.program).await?;
+        parse_auth_status(&output.stdout)
+            .map(|status| status.login())
+            .ok_or_else(|| self.unexpected(&output))
     }
 
     /// Whether the user is logged in, and as whom, from

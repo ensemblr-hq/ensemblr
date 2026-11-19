@@ -196,7 +196,7 @@ async fn start_session(
     let mut session = CliSession::attach(process, stdout, stdin, session_id);
 
     let (login, handshake) = tokio::join!(
-        cli.login_status(),
+        cli.login_status_with(&settings.environment),
         session.control(
             Request::Initialize {
                 gate: settings.gate_tool_calls

@@ -443,16 +443,70 @@ fn input_over_the_writers_byte_budget_is_refused_as_busy() {
     let mut emu = emulator(20, 5);
     let (writer, _undrained) = mpsc::sync_channel(4);
     emu.writer = Some(writer);
-    let queued = AtomicUsize::new(0);
     let paste = || vec![b'x'; ensemblr_core::terminal::MAX_PASTE];
 
-    assert_eq!(crate::send(&emu, &queued, paste()), Ok(()));
-    assert_eq!(crate::send(&emu, &queued, paste()), Ok(()));
+    assert_eq!(crate::send(&emu, paste(), crate::WRITER_BYTES), Ok(()));
+    assert_eq!(crate::send(&emu, paste(), crate::WRITER_BYTES), Ok(()));
     assert_eq!(
-        crate::send(&emu, &queued, vec![b'x']),
+        crate::send(&emu, vec![b'x'], crate::WRITER_BYTES),
         Err(crate::InputError::Busy)
     );
-    assert_eq!(queued.load(Ordering::Relaxed), 2 * paste().len());
+    assert_eq!(emu.queued.load(Ordering::Relaxed), 2 * paste().len());
+}
+
+#[test]
+fn the_terminals_own_answers_count_in_the_writers_bytes() {
+    let mut emu = Emulator::new(GridSize::DEFAULT, 1_000_000, Redactor::none(), true, false);
+    let (writer, _undrained) = mpsc::sync_channel(4);
+    emu.writer = Some(writer);
+
+    emu.parse(b"\x1b[6n");
+    let reply = emu.queued.load(Ordering::Relaxed);
+    assert_eq!(reply, b"\x1b[1;1R".len());
+    emu.feed(b"Password: ");
+    assert!(emu.answer(&Secret::new("pw".to_owned())));
+
+    assert_eq!(emu.queued.load(Ordering::Relaxed), reply + b"pw\r".len());
+}
+
+#[test]
+fn a_retry_prompt_printed_with_the_rejection_is_shown_again() {
+    let mut emu = Emulator::new(GridSize::DEFAULT, 1_000_000, Redactor::none(), true, false);
+    let (writer, _written) = mpsc::sync_channel(4);
+    emu.writer = Some(writer);
+    emu.feed(b"Passphrase: ");
+    assert!(emu.answer(&Secret::new("wrong".to_owned())));
+
+    let changed = emu.feed(b"\r\nBad passphrase.\r\nPassphrase: ");
+
+    assert_eq!(changed.prompt, Some(Some("Passphrase:".to_owned())));
+}
+
+#[test]
+fn a_change_of_cell_pixels_alone_counts_as_a_resize() {
+    let mut emu = emulator(20, 5);
+    let size = GridSize { cols: 20, rows: 5 };
+    let cell = CellPx {
+        width: 8,
+        height: 16,
+    };
+
+    assert!(emu.resize(size, cell));
+    assert!(!emu.resize(size, cell));
+}
+
+#[test]
+fn marks_sent_after_moving_the_cursor_back_never_pile_on_one_cell() {
+    use alacritty_terminal::index::{Column, Line, Point};
+
+    let mut emu = emulator(20, 5);
+    let pass = format!("\x1b[1;10He\x1b[2;2H{}", "\u{301}".repeat(32));
+    emu.feed(pass.repeat(100).as_bytes());
+    for column in 0..20 {
+        let cell = &emu.term.grid()[Point::new(Line(1), Column(column))];
+        let marks = cell.zerowidth().map_or(0, <[char]>::len);
+        assert!(marks <= 32, "{column}: {marks}");
+    }
 }
 
 #[test]

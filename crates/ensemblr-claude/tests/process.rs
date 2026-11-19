@@ -299,6 +299,22 @@ async fn a_user_who_is_not_logged_in_gets_not_logged_in() {
 }
 
 #[tokio::test]
+async fn a_login_only_the_sessions_environment_has_lets_it_start() {
+    let fake = Fake::with_environment(HANDSHAKE, &[("FAKE_CLAUDE_LOGGED_IN", "0")]);
+    let mut settings = fake.settings();
+    settings
+        .environment
+        .push(("FAKE_CLAUDE_LOGGED_IN".into(), Some("1".into())));
+
+    let started = fake
+        .backend()
+        .start(&settings, SessionStart::new_session())
+        .await;
+
+    assert!(started.is_ok(), "{started:?}");
+}
+
+#[tokio::test]
 async fn a_message_comes_back_as_typed_events_in_order() {
     let fake = Fake::new(&format!(
         r#"{HANDSHAKE}<

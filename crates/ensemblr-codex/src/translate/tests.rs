@@ -475,6 +475,25 @@ fn a_question_is_asked_and_its_answer_goes_back_under_codexs_id() {
 }
 
 #[test]
+fn two_questions_of_the_same_text_are_turned_down_unasked() {
+    let fixture = include_str!("../../tests/fixtures/question.jsonl").replace(
+        r#""questions": ["#,
+        r#""questions": [{"id": "build", "header": "Build", "question": "Which colour do you prefer?", "options": []}, "#,
+    );
+    let mut asked = false;
+    let run = run(&fixture, "Ask me which colour I prefer.", |event| {
+        asked |= matches!(event, Event::Question(_));
+        None
+    });
+
+    assert!(!asked);
+    assert_eq!(
+        run.replies()[0],
+        &json!({"id": 0, "result": {"answers": {}}})
+    );
+}
+
+#[test]
 fn a_subagent_is_an_agent_call_its_thread_answers_under() {
     let run = run(
         include_str!("../../tests/fixtures/subagent.jsonl"),

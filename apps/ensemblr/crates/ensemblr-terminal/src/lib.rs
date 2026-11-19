@@ -247,8 +247,6 @@ pub(crate) struct Inner {
     /// The program's process group: its own pid, after `setsid`.
     group: Option<i32>,
     exit: watch::Sender<TerminalState>,
-    /// Input bytes sent to the writer and not yet written.
-    queued_bytes: Arc<AtomicUsize>,
 }
 
 impl Terminal {
@@ -294,7 +292,6 @@ impl Terminal {
             master: Mutex::new(opened.master),
             group,
             exit: watch::channel(TerminalState::Running).0,
-            queued_bytes: Arc::default(),
         });
         let started = inner.start_threads(opened.reader, opened.writer, opened.child, queued);
         if let Err(error) = started {
@@ -351,21 +348,25 @@ impl Terminal {
         let mut bytes = Vec::new();
         emu.encode(input, &mut bytes);
         // Under the lock, so two inputs reach the PTY in the order they came.
-        send(&emu, &self.inner.queued_bytes, bytes)
+        send(&emu, bytes, WRITER_BYTES)
     }
 
     /// Resizes the grid, which reflows, and the PTY, whose foreground
-    /// process gets `SIGWINCH`. The size is clamped; an unchanged one does
-    /// nothing.
+    /// process gets `SIGWINCH`. The size is clamped; an unchanged one, cell
+    /// pixels included, does nothing.
     pub fn resize(&self, size: GridSize, cell: CellPx) {
         let size = size.clamp();
-        if !lock(&self.inner.emu).resize(size, cell) {
+        // Held through the PTY's resize, so two clients' resizes reach the
+        // grid and the PTY in the same order.
+        let mut emu = lock(&self.inner.emu);
+        if !emu.resize(size, cell) {
             return;
         }
         let pty = pty::pty_size(size, cell.width, cell.height);
         if let Err(error) = lock(&self.inner.master).resize(pty) {
             tracing::debug!(%error, "couldn't resize a terminal's PTY");
         }
+        drop(emu);
     }
 
     /// Scrolls the screen through the history.
@@ -381,7 +382,7 @@ impl Terminal {
         let mut bytes = Vec::new();
         emu.wheel(lines, (line, col), mods, &mut bytes);
         if !self.inner.read_only {
-            let _unsent = send(&emu, &self.inner.queued_bytes, bytes);
+            let _unsent = send(&emu, bytes, WRITER_BYTES);
         }
     }
 
@@ -522,15 +523,19 @@ impl fmt::Debug for Terminal {
     }
 }
 
-/// Queues `bytes` for the PTY.
-fn send(emu: &Emulator, queued: &AtomicUsize, bytes: Vec<u8>) -> Result<(), InputError> {
+/// Queues `bytes` for the PTY, counted until the writer has written them,
+/// unless that would put more than `budget` bytes in its queue. Input has
+/// [`WRITER_BYTES`]; the emulator's own small answers have no limit, but
+/// count, so the writer's subtraction frees only what was added.
+pub(crate) fn send(emu: &Emulator, bytes: Vec<u8>, budget: usize) -> Result<(), InputError> {
     if bytes.is_empty() {
         return Ok(());
     }
     let writer = emu.writer.as_ref().ok_or(InputError::Exited)?;
+    let queued = &*emu.queued;
     let len = bytes.len();
     // Callers hold the emulator's lock, so the check and the add don't race.
-    if queued.load(Ordering::Acquire).saturating_add(len) > WRITER_BYTES {
+    if queued.load(Ordering::Acquire).saturating_add(len) > budget {
         return Err(InputError::Busy);
     }
     queued.fetch_add(len, Ordering::AcqRel);
@@ -558,7 +563,7 @@ impl Inner {
         queued: Receiver<Vec<u8>>,
     ) -> std::io::Result<()> {
         let (drained, read_done) = mpsc::channel::<()>();
-        let counted = Arc::clone(&self.queued_bytes);
+        let counted = Arc::clone(&lock(&self.emu).queued);
         thread::Builder::new()
             .name(thread_name("w", self.id))
             .spawn(move || write_loop(writer, &queued, &counted))?;
@@ -777,8 +782,8 @@ impl Drop for Reading<'_> {
     }
 }
 
-/// The emulator's own small replies (`reply`, `answer`) use this channel
-/// uncounted, so the subtraction saturates rather than underflows.
+/// Every write on the channel was counted by [`send`]; the subtraction
+/// saturates all the same.
 fn write_loop(
     mut writer: Box<dyn Write + Send>,
     queued: &Receiver<Vec<u8>>,

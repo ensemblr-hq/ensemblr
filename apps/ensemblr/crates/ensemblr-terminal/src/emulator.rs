@@ -4,6 +4,7 @@
 //! it and take what it answers, so the tests feed it bytes.
 
 use std::mem;
+use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -128,6 +129,8 @@ pub(crate) struct Emulator {
     answered: Option<String>,
     /// Where input and answers go; gone once the process has ended.
     pub(crate) writer: Option<SyncSender<Vec<u8>>>,
+    /// Bytes sent to the writer and not yet written: input and answers.
+    pub(crate) queued: Arc<AtomicUsize>,
     /// Caps the zero-width characters one cell collects.
     zero_width: ZeroWidthCap,
     /// Scratch for what the cap copies.
@@ -172,6 +175,7 @@ impl Emulator {
             prompt: None,
             answered: None,
             writer: None,
+            queued: Arc::default(),
             zero_width: ZeroWidthCap::new(),
             capped: Vec::new(),
             slots: Vec::new(),
@@ -214,6 +218,12 @@ impl Emulator {
         {
             changed.port = Some(found);
             self.port = None;
+        }
+        // A newline moved past the answered prompt's line: the same prompt
+        // on the cursor line now is a new one, as a retry printed in the
+        // same read is.
+        if self.answered.is_some() && input.contains(&b'\n') {
+            self.answered = None;
         }
         self.advance(input);
         // A synchronized update shows nothing until it ends.
@@ -301,9 +311,7 @@ impl Emulator {
     }
 
     fn reply(&self, bytes: Vec<u8>) {
-        if let Some(writer) = &self.writer
-            && writer.try_send(bytes).is_err()
-        {
+        if self.writer.is_some() && crate::send(self, bytes, usize::MAX).is_err() {
             tracing::debug!("a terminal's answer to its program was dropped");
         }
     }
@@ -358,13 +366,13 @@ impl Emulator {
     /// Answers the prompt shown with `value` and a return, masking its
     /// echo, and clears it. Whether it was sent.
     pub(crate) fn answer(&mut self, value: &Secret) -> bool {
-        let Some(writer) = self.writer.as_ref().filter(|_| self.prompt.is_some()) else {
+        if self.prompt.is_none() {
             return false;
-        };
+        }
         let mut bytes = Vec::with_capacity(value.expose().len() + 1);
         bytes.extend_from_slice(value.expose().as_bytes());
         bytes.push(b'\r');
-        if writer.try_send(bytes).is_err() {
+        if crate::send(self, bytes, usize::MAX).is_err() {
             return false;
         }
         self.prompt = None;
@@ -557,9 +565,10 @@ impl Emulator {
     /// Takes `size`, which reflows, and `cell`. Whether the grid's size
     /// changed.
     pub(crate) fn resize(&mut self, size: GridSize, cell: CellPx) -> bool {
+        let cell_changed = cell != self.cell;
         self.cell = cell;
         if size == self.size {
-            return false;
+            return cell_changed;
         }
         let columns_changed = size.cols != self.size.cols;
         self.size = size;
