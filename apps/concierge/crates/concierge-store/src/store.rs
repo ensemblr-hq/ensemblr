@@ -513,7 +513,7 @@ fn write_event(
         at,
         task.map(key),
         &payload,
-        &seal::of(transaction, &stored, task)?,
+        Some(&seal::of(transaction, &stored, task)?),
     )?;
     if let Some(sealed) = sealed {
         keys::keep_sealed(transaction, stream, number, sealed)?;
@@ -542,7 +542,7 @@ pub(crate) fn insert_event(
     at: Hlc,
     task: Option<[u8; 16]>,
     payload: &str,
-    seal: &str,
+    seal: Option<&str>,
 ) -> Result<i64, StoreError> {
     let event = ensemblr_event::Recorded {
         id: EventId {
@@ -553,7 +553,7 @@ pub(crate) fn insert_event(
         subject: task.map(|task| subject::task(TaskId::from_uuid(Uuid::from_bytes(task)))),
         payload,
     };
-    Ok(TABLE.insert_own(transaction, &event, Some(seal))?.position)
+    Ok(TABLE.insert_own(transaction, &event, seal)?.position)
 }
 
 #[cfg(test)]

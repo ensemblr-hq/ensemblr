@@ -373,8 +373,66 @@ fn a_new_stream_takes_over_what_a_left_over_one_never_sent() {
 }
 
 #[test]
-fn a_new_stream_takes_over_what_each_unsent_event_was_sealed_and_marked_with() {
+fn a_takeover_resets_the_mark_of_what_the_server_held_with_it_or_not_at_all() {
     let (_directory, mut store, _) = store();
+    let old = store.add_stream(account(1)).unwrap();
+    for n in 1..=2 {
+        store
+            .append_in(
+                in_account(1),
+                [Event::Project(ProjectEvent::Created(project(n, "Taxes")))],
+                &[],
+            )
+            .unwrap();
+    }
+    store.append_with_meta([], &[("held", "100")]).unwrap();
+    let reset = [("held".to_owned(), String::new())];
+    let new = MachineId::from_uuid(Uuid::from_u128(0x77));
+
+    // A note the store refuses undoes the takeover, and the mark stays.
+    let refused = [reset[0].clone(), ("machine".to_owned(), "x".to_owned())];
+    assert!(
+        store
+            .take_over_stream_noting(old, new, account(1), 0, &refused)
+            .is_err()
+    );
+    assert_eq!(store.stream_for(in_account(1)), Some(old));
+    assert_eq!(store.meta("held").unwrap().as_deref(), Some("100"));
+    store
+        .take_over_stream_noting(old, new, account(1), 0, &reset)
+        .unwrap();
+
+    let reader = store.reader().unwrap();
+    let (held, unsent) = reader
+        .snapshot(|reader| Ok((reader.meta("held")?, reader.unsent(account(1), 0)?)))
+        .unwrap();
+    assert_eq!((held, unsent), (None, 2));
+}
+
+#[test]
+fn a_snapshot_sees_no_commit_made_while_it_reads() {
+    let (_directory, mut store, _) = store();
+    store.append_with_meta([], &[("held", "1")]).unwrap();
+    let reader = store.reader().unwrap();
+
+    let (first, second) = reader
+        .snapshot(|reader| {
+            let first = reader.meta("held")?;
+            store.append_with_meta([], &[("held", "2")]).unwrap();
+            Ok((first, reader.meta("held")?))
+        })
+        .unwrap();
+
+    assert_eq!(
+        (first.as_deref(), second.as_deref()),
+        (Some("1"), Some("1"))
+    );
+    assert_eq!(reader.meta("held").unwrap().as_deref(), Some("2"));
+}
+
+#[test]
+fn a_new_stream_takes_over_what_each_unsent_event_was_sealed_and_marked_with() {
+    let (directory, mut store, _) = store();
     let old = store.add_stream(account(1)).unwrap();
     // The first message moves the Task from This Machine only into the
     // Account's stream, marking the copies as moved in.
@@ -413,6 +471,19 @@ fn a_new_stream_takes_over_what_each_unsent_event_was_sealed_and_marked_with() {
             epoch: None,
         }))
         .unwrap();
+    // The Task and its message were written before keys were noted, as by
+    // a build before migration 17: no seal, though the Task is at epoch 1.
+    let raw = rusqlite::Connection::open(directory.path().join("concierge.db")).unwrap();
+    raw.execute_batch("DROP TRIGGER events_are_never_updated")
+        .unwrap();
+    let legacy = raw
+        .execute(
+            "UPDATE events SET seal = NULL
+             WHERE machine = ?1 AND payload NOT LIKE '%collaborator%'",
+            [old.uuid().into_bytes()],
+        )
+        .unwrap();
+    assert_eq!(legacy, 2);
     let beside = |store: &Store, stream| {
         store
             .reader()
@@ -432,6 +503,10 @@ fn a_new_stream_takes_over_what_each_unsent_event_was_sealed_and_marked_with() {
     let (removal, ..) = before.last().unwrap();
     assert!(removal.contains("collaborator_removed"), "{before:?}");
     assert_eq!(before.last().unwrap().1.as_deref(), Some("task:0"));
+    assert!(
+        before.iter().any(|(_, seal, ..)| seal.is_none()),
+        "{before:?}"
+    );
     let new = MachineId::from_uuid(Uuid::from_u128(0x77));
 
     store.take_over_stream(old, new, account(1), 0).unwrap();

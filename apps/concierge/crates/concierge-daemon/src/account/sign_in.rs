@@ -276,9 +276,13 @@ impl Inner {
             .flatten()
             .and_then(|held| held.parse::<u64>().ok())
             .unwrap_or(0);
+        // What the server held of the old stream says nothing of the new
+        // one, so the mark goes in the same transaction: a mark left behind
+        // would let a removal count the new stream's events as sent.
+        let reset = [(held_key, String::new())];
         let taken = self
             .store
-            .with(move |store| store.take_over_stream(old, stream, id, held))
+            .with(move |store| store.take_over_stream_noting(old, stream, id, held, &reset))
             .await
             .map_err(|error| {
                 tracing::error!(%error, account = %id, "couldn't take the Account's old stream over");
@@ -289,13 +293,8 @@ impl Inner {
             })?;
         tracing::info!(account = %id, %old, carried = taken.carried, "a new stream took over one the server still lists");
         super::lock(&self.taken_over).extend(taken.tasks);
-        // What the server held of the old stream says nothing of the new
-        // one; and a daemon that stops before `accounts.json` is written
-        // finds the new stream noted, and lists it as signed out here.
-        let reset = vec![(held_key, String::new())];
-        if let Err(error) = self.store.append_with_meta(Vec::new(), reset).await {
-            tracing::warn!(%error, account = %id, "couldn't reset how much of the stream the server holds");
-        }
+        // A daemon that stops before `accounts.json` is written finds the
+        // new stream noted, and lists it as signed out here.
         self.note_stream(account.client().address(), account.email(), stream)
             .await;
         self.sign_in

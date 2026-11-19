@@ -70,6 +70,23 @@ impl Reader {
             .optional()?)
     }
 
+    /// Runs `read` on one state of the log: no commit of the store lands
+    /// between its reads, as one between [`Reader::meta`] and
+    /// [`Reader::unsent`] could pair a mark with a stream it isn't about.
+    ///
+    /// # Errors
+    ///
+    /// What `read` returns, and [`StoreError::Database`] when SQLite fails.
+    pub fn snapshot<T>(
+        &self,
+        read: impl FnOnce(&Self) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        let transaction = self.connection.unchecked_transaction()?;
+        let value = read(self)?;
+        transaction.commit()?;
+        Ok(value)
+    }
+
     /// Every Connector in the catalog, in name order.
     ///
     /// # Errors

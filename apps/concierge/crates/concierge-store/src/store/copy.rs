@@ -111,12 +111,16 @@ pub(super) fn copy_into(
         let sequence = streams.take(to)?;
         let number = i64::try_from(sequence).map_err(|_| StoreError::SequenceExhausted)?;
         let readable = readable(&original.payload);
-        let seal = match (&original.seal, &readable) {
-            (Some(sealed), _) if copy == Copy::TakenOver => sealed.clone(),
-            (_, Some((stored, _))) => {
-                seal::of(transaction, stored, original.task.map(Uuid::from_bytes))?
-            }
-            (_, None) => seal::ACCOUNT.to_owned(),
+        // A takeover keeps even a NULL seal, from before keys were noted: the
+        // daemon seals that one as it always did, never under a later epoch.
+        let seal = match &readable {
+            _ if copy == Copy::TakenOver => original.seal.clone(),
+            Some((stored, _)) => Some(seal::of(
+                transaction,
+                stored,
+                original.task.map(Uuid::from_bytes),
+            )?),
+            None => Some(seal::ACCOUNT.to_owned()),
         };
         let position = insert_event(
             transaction,
@@ -125,7 +129,7 @@ pub(super) fn copy_into(
             original.at,
             original.task,
             &original.payload,
-            &seal,
+            seal.as_deref(),
         )?;
         written = Some((written.map_or(sequence, |(first, _)| first), sequence));
         if let Some(scope) = readable.and_then(|(event, _)| scope::of(&event)) {

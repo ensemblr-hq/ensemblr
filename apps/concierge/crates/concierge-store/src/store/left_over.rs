@@ -46,6 +46,26 @@ impl Store {
         account: AccountId,
         held: u64,
     ) -> Result<TakenOver, StoreError> {
+        self.take_over_stream_noting(old, new, account, held, &[])
+    }
+
+    /// [`Store::take_over_stream`], and sets the meta pairs `note` in the
+    /// same transaction, such as the daemon's reset of how much of the
+    /// stream its server holds: either both happen or neither. An empty
+    /// value removes the key, as in [`Store::append_with_meta`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::take_over_stream`], and [`StoreError::Unwritable`] for a
+    /// key the store keeps for itself.
+    pub fn take_over_stream_noting(
+        &mut self,
+        old: MachineId,
+        new: MachineId,
+        account: AccountId,
+        held: u64,
+        note: &[(String, String)],
+    ) -> Result<TakenOver, StoreError> {
         if self.streams.of(AccountChoice::Account(account)) != Some(old) {
             return Err(StoreError::Unwritable {
                 reason: format!("{old} isn't the live stream of the Account {account}"),
@@ -90,6 +110,9 @@ impl Store {
         carry_beside(&transaction, old, new, &old_sequences)?;
         copy::tombstone_all(&transaction, &unsent)?;
         copy::rebuild_all(&transaction, &touched)?;
+        for (key, value) in note {
+            super::moves::set_meta(&transaction, key, value)?;
+        }
         transaction.commit()?;
         self.streams = streams::load(&self.connection)?;
         Ok(TakenOver {

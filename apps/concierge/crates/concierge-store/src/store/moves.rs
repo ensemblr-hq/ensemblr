@@ -329,7 +329,11 @@ pub(super) fn follow_moves(
 }
 
 /// Sets the meta `key` to `value`, or removes it for an empty value.
-fn set_meta(transaction: &Transaction<'_>, key: &str, value: &str) -> Result<(), StoreError> {
+pub(super) fn set_meta(
+    transaction: &Transaction<'_>,
+    key: &str,
+    value: &str,
+) -> Result<(), StoreError> {
     if super::RESERVED_META.contains(&key) {
         return Err(unwritable(format!(
             "the meta key {key:?} belongs to the store"
