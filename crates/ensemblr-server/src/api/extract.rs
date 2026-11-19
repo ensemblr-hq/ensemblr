@@ -75,10 +75,7 @@ pub(crate) async fn read_json_body<T: DeserializeOwned>(
     let (parts, body) = request.into_parts();
     let body = with_progress_floor(body, state.0.config.upload_stall);
     let request = Request::from_parts(parts, body);
-    let JsonBody(value) =
-        tokio::time::timeout(BODY_DEADLINE, JsonBody::<T>::from_request(request, state))
-            .await
-            .map_err(|_| ApiError::invalid("the body didn't arrive within 300 seconds"))??;
+    let value = json_within(request, BODY_DEADLINE).await?;
     Ok((
         value,
         BodyPermits {
@@ -132,26 +129,49 @@ fn with_progress_floor(body: Body, window: Duration) -> Body {
     ))
 }
 
-/// A JSON body, refused as [`ErrorKind::InvalidRequest`] with serde's
-/// message when it isn't the JSON the path takes, and as
-/// [`ErrorKind::TooLarge`] when it is over the route's limit.
+/// How long an ordinary JSON body may take to arrive: four times the 15
+/// seconds a client waits, so a body that stops coming holds no connection,
+/// nor a shutdown, for long.
+const JSON_DEADLINE: Duration = Duration::from_secs(60);
+
+/// A JSON body that arrives within [`JSON_DEADLINE`], refused as
+/// [`ErrorKind::InvalidRequest`] with serde's message when it isn't the JSON
+/// the path takes, and as [`ErrorKind::TooLarge`] when it is over the
+/// route's limit.
 #[derive(Debug)]
 pub(crate) struct JsonBody<T>(pub(crate) T);
 
 impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for JsonBody<T> {
     type Rejection = ApiError;
 
-    async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
-        match Json::<T>::from_request(request, state).await {
-            Ok(Json(value)) => Ok(Self(value)),
-            Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
-                Err(ApiError::new(
-                    ErrorKind::TooLarge,
-                    "the request is bigger than this server reads in one go",
-                ))
-            }
-            Err(rejection) => Err(ApiError::invalid(rejection.body_text())),
+    async fn from_request(request: Request, _state: &S) -> Result<Self, Self::Rejection> {
+        json_within(request, JSON_DEADLINE).await.map(Self)
+    }
+}
+
+/// The JSON body of `request`, refused as [`JsonBody`] says, and when it
+/// hasn't arrived within `deadline`.
+async fn json_within<T: DeserializeOwned>(
+    request: Request,
+    deadline: Duration,
+) -> Result<T, ApiError> {
+    let parsed = tokio::time::timeout(deadline, Json::<T>::from_request(request, &()))
+        .await
+        .map_err(|_| {
+            ApiError::invalid(format!(
+                "the body didn't arrive within {} seconds",
+                deadline.as_secs()
+            ))
+        })?;
+    match parsed {
+        Ok(Json(value)) => Ok(value),
+        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            Err(ApiError::new(
+                ErrorKind::TooLarge,
+                "the request is bigger than this server reads in one go",
+            ))
         }
+        Err(rejection) => Err(ApiError::invalid(rejection.body_text())),
     }
 }
 
@@ -268,7 +288,7 @@ mod tests {
 
     use axum::http::{HeaderMap, HeaderValue};
 
-    use super::{MIN_BODY_PROGRESS, client_ip, with_progress_floor};
+    use super::{MIN_BODY_PROGRESS, client_ip, json_within, with_progress_floor};
     use crate::config::Config;
 
     fn ip(text: &str) -> IpAddr {
@@ -396,5 +416,31 @@ mod tests {
             to_bytes(body, usize::MAX).await.unwrap().len(),
             4 * MIN_BODY_PROGRESS
         );
+    }
+
+    #[tokio::test]
+    async fn a_body_that_keeps_coming_and_never_ends_is_refused_at_the_deadline() {
+        // Over the floor in every window, so only the deadline ends it.
+        let chunk = Bytes::from(vec![b' '; MIN_BODY_PROGRESS]);
+        let endless = stream::once(async { Ok::<_, std::io::Error>(Bytes::from_static(b"[")) })
+            .chain(
+                stream::repeat_with(move || Ok(chunk.clone())).then(|chunk| async {
+                    // About 640 KiB in the 200 ms, under axum's 2 MB default.
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                    chunk
+                }),
+            );
+        let request = axum::http::Request::builder()
+            .header(axum::http::header::CONTENT_TYPE, "application/json")
+            .body(with_progress_floor(Body::from_stream(endless), WINDOW))
+            .unwrap();
+        let read = tokio::time::timeout(
+            Duration::from_secs(10),
+            json_within::<serde_json::Value>(request, Duration::from_millis(200)),
+        )
+        .await
+        .expect("the deadline should end the read");
+        let error = read.unwrap_err();
+        assert!(error.body().message.contains("didn't arrive"), "{error:?}");
     }
 }

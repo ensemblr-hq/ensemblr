@@ -383,6 +383,22 @@ fn task_removals_from_two_machines_of_one_account_share_one_limit() {
 }
 
 #[test]
+fn removing_a_task_the_account_removed_already_costs_nothing_against_the_limit() {
+    let server = TestServer::start();
+    let token = server.machine_token(ADA, machine(1));
+    let remove = |n: u128| server.run(server.client().remove_task(&token, Uuid::from_u128(n)));
+    for n in 1..=600u128 {
+        remove(n).unwrap();
+    }
+    // A move asking again from its first Task gets through the ones it did.
+    for n in 1..=600u128 {
+        remove(n).unwrap();
+    }
+    let refused = remove(601).unwrap_err();
+    assert_eq!(refused.kind(), Some(ErrorKind::RateLimited), "{refused}");
+}
+
+#[test]
 fn turn_claims_from_two_machines_of_one_account_share_one_limit() {
     let server = TestServer::start();
     let (first, second) = (

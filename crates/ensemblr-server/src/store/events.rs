@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::published::{Freed, drop_unnamed_blobs};
 use super::{Store, StoreError, parse_email, parse_id};
+use crate::secret::Hash;
 
 /// The columns of `events` an event is read from, after `position`, in the
 /// order [`wire_event`] reads them.
@@ -126,18 +127,21 @@ impl Store {
     /// Stores `events`, which are all `machine`'s, if they follow on from
     /// what the server holds of that Machine and keep the Account within
     /// `limit` bytes. All or nothing. `app` is the Machine's: its stream and
-    /// the Tasks it shares are that app's.
+    /// the Tasks it shares are that app's. A batch whose token, `token_hash`,
+    /// no Machine holds any more is refused, even if its Machine signed in
+    /// again since.
     pub(crate) fn store_events(
         &self,
         (account, machine, app): (AccountId, MachineId, App),
+        token_hash: &Hash,
         events: &[WireEvent],
         (now, limit): (i64, u64),
     ) -> Result<Stored, StoreError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let signed_in: bool = transaction.query_row(
-            "SELECT EXISTS (SELECT 1 FROM machines WHERE id = ?1)",
-            [machine.to_string()],
+            "SELECT EXISTS (SELECT 1 FROM machines WHERE token_hash = ?1)",
+            [token_hash.as_slice()],
             |row| row.get(0),
         )?;
         if !signed_in {

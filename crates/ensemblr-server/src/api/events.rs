@@ -42,8 +42,11 @@ pub(super) async fn store_events(
     let count = events.len();
     let now = state.now();
     let limit = state.0.config.limits.account.as_u64();
+    let token_hash = signed_in.token_hash;
     let stored = state
-        .store(move |store| store.store_events((account, machine, app), &events, (now, limit)))
+        .store(move |store| {
+            store.store_events((account, machine, app), &token_hash, &events, (now, limit))
+        })
         .await?;
     match stored {
         Stored::Held {

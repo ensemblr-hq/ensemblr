@@ -87,12 +87,17 @@ pub(super) async fn put_blob(
         .store(move |store| store.blob_size(account, &hash))
         .await?
         .is_some();
-    if let Some(size) = announced.filter(|_| !repairing) {
+    // What the Account has room for: a body that doesn't announce its
+    // length is read only that far, as one that does is checked against it.
+    let room = if repairing {
+        file_limit
+    } else {
         let used = state.store(move |store| store.blob_usage(account)).await?;
-        if used.saturating_add(size) > account_limit {
+        if announced.is_some_and(|size| used.saturating_add(size) > account_limit) {
             return Err(account_full(account_limit));
         }
-    }
+        account_limit.saturating_sub(used)
+    };
     // Few uploads at once, so a flood can't fill the disk between checks.
     let _upload = state
         .0
@@ -111,7 +116,15 @@ pub(super) async fn put_blob(
         .map_err(|error| disk(&error))?;
     let mut partial = Partial::at(directory.join(partial_name(&hash)?));
     let stall = state.0.config.upload_stall;
-    let size = receive(body, &partial, hash, (file_limit, stall)).await?;
+    let size = receive(body, &partial, hash, (file_limit.min(room), stall))
+        .await
+        .map_err(|error| {
+            if room < file_limit && error.body().kind == ErrorKind::TooLarge {
+                account_full(account_limit)
+            } else {
+                error
+            }
+        })?;
     let now = state.now();
     let recorded = state
         .store(move |store| store.record_blob(account, &hash, size, account_limit, now))

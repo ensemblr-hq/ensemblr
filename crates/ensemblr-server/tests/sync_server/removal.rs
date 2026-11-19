@@ -669,3 +669,36 @@ fn at_the_limit_removing_a_task_nothing_is_held_of_is_refused_and_a_held_one_goe
 
     remove(&server, &ada, held).unwrap();
 }
+
+#[test]
+fn at_the_limit_a_batch_pays_for_what_it_frees_nothing_of_and_a_repeat_goes_through() {
+    let server = TestServer::start_with(|config| config.limits.account = ByteSize::bytes(4096));
+    let ada = server.machine_token(ADA, machine(1));
+    let held = [task(40), task(41), task(42)];
+    push(
+        &server,
+        &ada,
+        vec![
+            created(&server, 1, 1, held[0]),
+            created(&server, 1, 2, held[1]),
+            created(&server, 1, 3, held[2]),
+        ],
+    );
+    let refused = (100..140)
+        .map(|n| remove(&server, &ada, task(n)))
+        .find(Result::is_err);
+    assert_eq!(refused, Some(Err(ErrorKind::AccountFull)));
+
+    // One scope that frees held data carries no others that free nothing.
+    assert_eq!(
+        remove_scopes(&server, &ada, vec![held[0], task(200), task(201)]),
+        Err(ErrorKind::AccountFull)
+    );
+    // Each held one goes through at the limit, and so does asking again,
+    // past it, as a retry after a lost answer does.
+    for id in held {
+        remove_scopes(&server, &ada, vec![id]).unwrap();
+    }
+    remove_scopes(&server, &ada, vec![held[0]]).unwrap();
+    remove(&server, &ada, held[1]).unwrap();
+}

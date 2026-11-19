@@ -9,6 +9,7 @@ use rusqlite::{Connection, StatementStatus, params};
 use uuid::Uuid;
 
 use super::{BLOBS_OF, EVENT_BLOB_BYTES, EVENT_ROW_BYTES, Row, Stored, fit, read_shared};
+use crate::secret::Hash;
 use crate::store::Store;
 use crate::store::schema::migrate;
 
@@ -34,20 +35,33 @@ fn add_account(connection: &Connection, account: Uuid, email: &str) {
         .unwrap();
 }
 
+/// The hash of the token `machine` signed in with in these tests.
+fn token_of(machine: Uuid) -> Hash {
+    let mut hash = [0; 32];
+    hash[..16].copy_from_slice(machine.as_bytes());
+    hash
+}
+
 fn add_machine(connection: &Connection, machine: Uuid, account: Uuid) {
     connection
         .execute(
             "INSERT INTO machines (id, account, name, token_hash, signed_in, last_seen)
-             VALUES (?1, ?2, 'a machine', randomblob(16), 0, 0)",
-            params![machine.to_string(), account.to_string()],
+             VALUES (?1, ?2, 'a machine', ?3, 0, 0)",
+            params![
+                machine.to_string(),
+                account.to_string(),
+                token_of(machine).as_slice()
+            ],
         )
         .unwrap();
 }
 
 #[test]
-fn a_batch_of_a_machine_signed_out_since_it_was_accepted_is_not_stored() {
+fn a_batch_whose_token_was_signed_out_is_not_stored_though_its_machine_signed_in_again() {
     let connection = database();
     add_account(&connection, id(1), "ada@example.com");
+    // Signed in again: the Machine's row holds another token now.
+    add_machine(&connection, id(2), id(1));
     let store = Store {
         connection: Mutex::new(connection),
     };
@@ -70,7 +84,12 @@ fn a_batch_of_a_machine_signed_out_since_it_was_accepted_is_not_stored() {
     };
 
     let stored = store
-        .store_events((ada, machine, App::Concierge), &[event], (0, u64::MAX))
+        .store_events(
+            (ada, machine, App::Concierge),
+            &token_of(id(9)),
+            &[event],
+            (0, u64::MAX),
+        )
         .unwrap();
 
     assert!(matches!(stored, Stored::SignedOut), "{stored:?}");
@@ -155,6 +174,7 @@ fn removing_a_scope_gives_back_all_its_events_were_charged_but_their_rows() {
     let stored = store
         .store_events(
             (ada, machine, App::Concierge),
+            &token_of(id(2)),
             &[one, event(2)],
             (0, u64::MAX),
         )

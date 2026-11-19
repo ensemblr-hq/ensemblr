@@ -21,6 +21,15 @@ pub(crate) enum Recorded {
     },
 }
 
+/// The least a blob is charged: one 4 KiB block, what its file takes on
+/// disk however few its bytes, so tiny blobs can't fill the disk.
+const BLOB_FILE_BYTES: u64 = 4096;
+
+/// What a blob of `size` bytes is charged against its Account's limit.
+fn blob_charge(size: u64) -> u64 {
+    size.max(BLOB_FILE_BYTES)
+}
+
 /// What `account` holds against its limit: [`held`] plus a row's bytes for
 /// each removal it recorded.
 pub(super) fn usage(connection: &Connection, account: &str) -> Result<u64, StoreError> {
@@ -33,14 +42,15 @@ pub(super) fn usage(connection: &Connection, account: &str) -> Result<u64, Store
         .saturating_add(EVENT_ROW_BYTES.saturating_mul(u64::try_from(removals).unwrap_or(0))))
 }
 
-/// The bytes `account` holds that a removal can free: the sizes of its
-/// blobs, the lengths of the documents of its Published copies plus a row's
+/// The bytes `account` holds that a removal can free: what its blobs are
+/// charged ([`blob_charge`]), the lengths of the documents of its Published copies plus a row's
 /// bytes for each copy and a blob's for each of its files, and the bytes its
 /// events' payloads take.
-pub(super) fn held(connection: &Connection, account: &str) -> Result<u64, StoreError> {
+fn held(connection: &Connection, account: &str) -> Result<u64, StoreError> {
     let used: i64 = connection.query_row(
         &format!(
-            "SELECT (SELECT COALESCE(SUM(size), 0) FROM blobs WHERE account = ?1)
+            "SELECT (SELECT COALESCE(SUM(max(size, {BLOB_FILE_BYTES})), 0)
+                     FROM blobs WHERE account = ?1)
               + (SELECT COALESCE(SUM(length(document)), 0)
                  FROM published_copies WHERE account = ?1)
               + {EVENT_ROW_BYTES} * (SELECT count(*) FROM published_copies WHERE account = ?1)
@@ -119,7 +129,7 @@ impl Store {
             return Ok(Recorded::Held);
         }
         let used = usage(&transaction, &account)?;
-        if used.saturating_add(size) > limit {
+        if used.saturating_add(blob_charge(size)) > limit {
             return Ok(Recorded::Full { used });
         }
         transaction.execute(
@@ -173,6 +183,20 @@ mod tests {
             .unwrap();
         assert_eq!(document.len(), 10);
         assert_eq!(usage(&connection, "a").unwrap(), 10 + 512);
+    }
+
+    #[test]
+    fn a_tiny_blob_is_charged_a_block_and_a_big_one_its_bytes() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        migrate(&mut connection).unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO accounts (id, email, created) VALUES ('a', 'ada@example.com', 0);
+                 INSERT INTO blobs (account, hash, size, created) VALUES ('a', 'tiny', 3, 0);
+                 INSERT INTO blobs (account, hash, size, created) VALUES ('a', 'big', 10000, 0);",
+            )
+            .unwrap();
+        assert_eq!(usage(&connection, "a").unwrap(), 4096 + 10_000);
     }
 
     #[test]

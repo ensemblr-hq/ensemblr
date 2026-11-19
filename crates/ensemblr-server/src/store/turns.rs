@@ -277,13 +277,16 @@ impl Store {
     /// Marks ended the leases that ran out by `now` and the ones whose
     /// Machine is no longer signed in, for the server to tell the Account's
     /// other Machines once. They stay until the next claim replaces them;
-    /// those of Tasks the server holds no events of go after
-    /// [`ENDED_KEPT`].
+    /// those of Tasks their Account holds no events of go after
+    /// [`ENDED_KEPT`]. A lease is kept under the Account whose events the
+    /// Task's are, its starter's for a shared Task, so another Account's
+    /// events of the same id keep nothing.
     pub(crate) fn expire_turns(&self, now: i64) -> Result<Vec<Ended>, StoreError> {
         let connection = self.lock();
         connection.execute(
             "DELETE FROM turns WHERE ended = 1 AND expires <= ?1
-               AND NOT EXISTS (SELECT 1 FROM events WHERE events.task = turns.task)",
+               AND NOT EXISTS (SELECT 1 FROM events
+                               WHERE events.account = turns.account AND events.task = turns.task)",
             [now.saturating_sub(ENDED_KEPT)],
         )?;
         let mut statement = connection.prepare(

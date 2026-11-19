@@ -22,6 +22,14 @@ pub(super) async fn remove_task(
         .map_err(|_| ApiError::invalid("that isn't a Task id"))?;
     let account = signed_in.owner.account.id;
     let now = state.now();
+    // A move asks again from its first Task after a refusal, so a Task this
+    // Account removed already costs nothing: asking again changes nothing.
+    if state
+        .store(move |store| store.removed_task(account, task))
+        .await?
+    {
+        return Ok(StatusCode::NO_CONTENT);
+    }
     // Even a Task the server holds nothing of leaves rows behind.
     let key = account.to_string();
     state

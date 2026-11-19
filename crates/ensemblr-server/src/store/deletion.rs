@@ -163,10 +163,13 @@ fn delete(transaction: &Transaction<'_>, id: &str, now: i64) -> Result<Deleted, 
     let mut notify = std::collections::BTreeSet::new();
     let mut freed = Vec::new();
     for task in started {
-        if let Removal::Removed {
-            freed: more,
-            accounts,
-        } = remove(transaction, account, parse_id(&task)?, now)?
+        if let (
+            Removal::Removed {
+                freed: more,
+                accounts,
+            },
+            _,
+        ) = remove(transaction, account, parse_id(&task)?, now)?
         {
             freed.extend(more);
             notify.extend(accounts.into_iter().filter(|other| *other != account));

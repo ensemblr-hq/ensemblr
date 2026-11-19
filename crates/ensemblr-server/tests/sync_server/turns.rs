@@ -319,6 +319,22 @@ fn the_cut_off_lease_of_a_task_the_server_holds_is_kept_past_a_day() {
 }
 
 #[test]
+fn another_accounts_events_of_the_task_keep_no_ended_lease_past_a_day() {
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let ada_too = server.machine_token(ADA, machine(2));
+    let bob = server.machine_token(BOB, machine(3));
+    push(&server, &bob, vec![created(&server, 3, 1, task(1))]);
+    claim(&server, &ada, 1);
+    run_out(&server);
+    server.sweep_turns();
+    server.clock.advance(Duration::from_hours(25));
+    server.sweep_turns();
+
+    granted(&claim(&server, &ada_too, 1));
+}
+
+#[test]
 fn a_claim_before_any_sweep_names_the_machine_and_tells_the_others_once() {
     let server = TestServer::start();
     let ada = server.machine_token(ADA, machine(1));

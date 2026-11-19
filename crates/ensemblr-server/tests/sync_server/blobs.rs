@@ -49,9 +49,12 @@ fn files_under(directory: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// What a blob of at most 4 KiB is charged: one block.
+const BLOCK: u64 = 4096;
+
 fn small_limits(config: &mut Config) {
     config.limits.file = ByteSize::bytes(1024);
-    config.limits.account = ByteSize::bytes(3 * 1024);
+    config.limits.account = ByteSize::bytes(3 * BLOCK);
 }
 
 #[test]
@@ -153,7 +156,7 @@ fn a_file_exactly_at_the_limit_is_kept() {
 fn an_account_over_its_total_is_full_and_every_other_account_keeps_its_own() {
     let server = TestServer::start_with(|config| {
         small_limits(config);
-        config.limits.account = ByteSize::bytes(2048);
+        config.limits.account = ByteSize::bytes(2 * BLOCK);
     });
     let ada = server.machine_token(ADA, machine(1));
     let bob = server.machine_token(BOB, machine(2));
@@ -332,6 +335,33 @@ fn raw_upload(server: &TestServer, head: &str, body: &[u8]) -> String {
     let mut reply = String::new();
     stream.read_to_string(&mut reply).unwrap();
     reply
+}
+
+#[test]
+fn an_upload_that_announces_no_length_is_read_only_as_far_as_the_account_has_room() {
+    let server = TestServer::start_with(|config| {
+        small_limits(config);
+        config.upload_stall = Duration::from_secs(60);
+    });
+    let ada = server.machine_token(ADA, machine(1));
+    for n in 1_u8..=3 {
+        let (path, hash) = file(&server, &format!("blob{n}"), &[n; 1024]);
+        server
+            .run(server.client().put_blob(&ada, &hash, &path))
+            .unwrap();
+    }
+    let token = server.sign_in(ADA, machine(2));
+    let hash = BlobHash::of(b"more");
+    let head = format!(
+        "PUT /v1/blobs/{hash} HTTP/1.1\r\nHost: sync\r\nConnection: close\r\n\
+         Authorization: Bearer {token}\r\nTransfer-Encoding: chunked\r\n\r\n"
+    );
+
+    // One chunk and then nothing: the Account has no room for even that.
+    let reply = raw_upload(&server, &head, b"4\r\nmore\r\n");
+
+    assert!(reply.contains("account_full"), "{reply}");
+    assert_eq!(files_under(&server.blobs_dir()).len(), 3);
 }
 
 #[test]
