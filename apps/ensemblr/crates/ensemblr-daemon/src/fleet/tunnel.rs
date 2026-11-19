@@ -322,13 +322,22 @@ async fn attempt(
         }
         match ensemblr_fleet::connect(tcp, &secret, &key, channel).await {
             Ok(stream) => return Attempt::Connected(stream, candidate_via(&candidate, address)),
-            Err(FleetError::Version { ours, theirs }) => return Attempt::Version { ours, theirs },
+            // A mismatch comes before authentication: the name's next
+            // address may still reach the intended Machine. The first one
+            // is kept, and outranks a refusal.
+            Err(FleetError::Version { ours, theirs }) => {
+                if !matches!(result, Attempt::Version { .. }) {
+                    result = Attempt::Version { ours, theirs };
+                }
+            }
             Err(FleetError::Io(error)) => {
                 tracing::debug!(%address, %error, "a Fleet handshake broke off");
             }
             Err(error) => {
                 tracing::debug!(%address, %error, "a Fleet member closed at the handshake");
-                result = Attempt::Refused;
+                if !matches!(result, Attempt::Version { .. }) {
+                    result = Attempt::Refused;
+                }
             }
         }
     }

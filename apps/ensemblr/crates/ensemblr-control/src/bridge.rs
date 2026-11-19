@@ -75,8 +75,9 @@ struct Inner {
     pending: VecDeque<ConciergeMessage>,
     /// The last batch handed over but not yet acknowledged, oldest first.
     in_flight: VecDeque<ConciergeMessage>,
-    /// Each sender still waiting for its message's acknowledgement.
-    waiting: HashMap<String, oneshot::Sender<Outcome>>,
+    /// Each message's acknowledgement deadline and its sender, who may
+    /// have stopped waiting.
+    waiting: HashMap<String, (Instant, oneshot::Sender<Outcome>)>,
     /// The polls opened so far; the open one's number, if one is.
     polls: u64,
     open: Option<u64>,
@@ -109,7 +110,7 @@ impl Mailbox {
     /// `task` names when its tree is one a Task started, and waits for what
     /// became of it: delivered, failed with Concierge's reason, or failed
     /// once [`ACK_TIMEOUT_MS`] passes. Dropping the future leaves a posted
-    /// message in place: a poll still takes it.
+    /// message in place until that timeout: a poll still takes it.
     ///
     /// # Errors
     ///
@@ -149,6 +150,7 @@ impl Mailbox {
             woken.as_mut().enable();
             {
                 let mut inner = self.lock();
+                inner.expire(Instant::now());
                 if inner.open != Some(poll) {
                     return Taken::default();
                 }
@@ -184,7 +186,8 @@ impl Mailbox {
     /// How many messages are pending or handed over but unacknowledged.
     #[must_use]
     pub fn pending(&self) -> usize {
-        let inner = self.lock();
+        let mut inner = self.lock();
+        inner.expire(Instant::now());
         inner.pending.len() + inner.in_flight.len()
     }
 
@@ -197,31 +200,19 @@ impl Mailbox {
         sender: Sender,
     ) -> Result<(String, oneshot::Receiver<Outcome>), Refused> {
         let mut inner = self.lock();
-        if !inner.listening(Instant::now()) {
+        let now = Instant::now();
+        if !inner.listening(now) {
             return Err(Refused::NotListening);
         }
+        inner.expire(now);
         if inner.pending.len() + inner.in_flight.len() >= PENDING_MAX {
             return Err(Refused::Full);
         }
-        // A sender that hung up waits for nothing: once its message is
-        // taken, its place goes.
-        let Inner {
-            pending,
-            in_flight,
-            waiting,
-            ..
-        } = &mut *inner;
-        waiting.retain(|id, answer| {
-            !answer.is_closed()
-                || pending
-                    .iter()
-                    .chain(in_flight.iter())
-                    .any(|message| &message.id == id)
-        });
         inner.last += 1;
         let id = format!("{:08x}-{}", self.run, inner.last);
         let (answer, answered) = oneshot::channel();
-        inner.waiting.insert(id.clone(), answer);
+        let deadline = now + Duration::from_millis(ACK_TIMEOUT_MS);
+        inner.waiting.insert(id.clone(), (deadline, answer));
         inner.pending.push_back(ConciergeMessage {
             id: id.clone(),
             task,
@@ -255,7 +246,7 @@ impl Mailbox {
                 continue;
             };
             inner.in_flight.remove(at);
-            let Some(answer) = inner.waiting.remove(&ack.id) else {
+            let Some((_, answer)) = inner.waiting.remove(&ack.id) else {
                 continue;
             };
             let outcome = if ack.delivered {
@@ -291,6 +282,21 @@ impl Mailbox {
 }
 
 impl Inner {
+    /// Drops every message whose acknowledgement timeout passed, taken or
+    /// not, though its sender stopped waiting (ADR 0126): it is never
+    /// handed over late, and frees its place.
+    fn expire(&mut self, now: Instant) {
+        let Self {
+            pending,
+            in_flight,
+            waiting,
+            ..
+        } = self;
+        waiting.retain(|_, (deadline, _)| *deadline > now);
+        pending.retain(|message| waiting.contains_key(&message.id));
+        in_flight.retain(|message| waiting.contains_key(&message.id));
+    }
+
     fn listening(&self, now: Instant) -> bool {
         let grace = Duration::from_millis(GRACE_MS);
         self.open.is_some()

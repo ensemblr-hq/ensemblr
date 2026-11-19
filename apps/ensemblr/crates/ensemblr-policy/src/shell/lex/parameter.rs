@@ -1,17 +1,19 @@
 //! The `${…}` forms bash evaluates as arithmetic: an assignment, a
-//! subscript and an offset. There a value like `a[$(cmd)]` runs `cmd`, so
-//! `${x:=a[$\(cmd\)]}` followed by `${HOME:x:1}` runs it with no `$(` in
-//! sight (Strict refuses all three).
+//! subscript, an offset and an indirection. There a value like `a[$(cmd)]`
+//! runs `cmd`, so `${x:=a[$\(cmd\)]}` followed by `${HOME:x:1}` runs it with
+//! no `$(` in sight, and so does `${!_}` after a command whose last word is
+//! `a[$(cmd)]` (Strict refuses all four).
 
 use super::Violation;
 
 pub(super) const EVALUATES: Violation = Violation {
-    message: "A `${…}` that assigns (`${x:=…}`), or reads a subscript (`${x[…]}`) or an offset \
-              (`${x:1}`), evaluates a value as arithmetic, which can run commands.",
+    message: "A `${…}` that assigns (`${x:=…}`), reads a subscript (`${x[…]}`) or an offset \
+              (`${x:1}`), or names a variable indirectly (`${!x}`), evaluates a value as \
+              arithmetic, which can run commands.",
 };
 
 /// Whether the body `inner` of a `${…}`, or a `${…}` nested in it,
-/// assigns or reads a subscript or an offset.
+/// assigns, reads a subscript or an offset, or names a variable indirectly.
 pub(super) fn evaluates(inner: &[u8]) -> bool {
     let nested = inner
         .windows(2)
@@ -21,14 +23,15 @@ pub(super) fn evaluates(inner: &[u8]) -> bool {
     std::iter::once(inner).chain(nested).any(evaluating_head)
 }
 
-/// Whether `body`, past the `${`, starts with a name that an assignment
-/// (`=`, `:=`), a subscript (`[`) or an offset (`:` but `:-`, `:+`, `:?`)
-/// follows.
+/// Whether `body`, past the `${`, is an indirection (`!` and a name: bash
+/// resolves the value as a name, subscript included), or starts with a name
+/// that an assignment (`=`, `:=`), a subscript (`[`) or an offset (`:` but
+/// `:-`, `:+`, `:?`) follows. `${!}` alone is the last job's pid.
 fn evaluating_head(body: &[u8]) -> bool {
-    let body = body
-        .strip_prefix(b"#")
-        .or_else(|| body.strip_prefix(b"!"))
-        .unwrap_or(body);
+    if body.len() > 1 && body.starts_with(b"!") {
+        return true;
+    }
+    let body = body.strip_prefix(b"#").unwrap_or(body);
     let name = match body.first() {
         Some(&byte) if byte == b'_' || byte.is_ascii_alphabetic() => body
             .iter()
@@ -61,6 +64,9 @@ mod tests {
             "x[i]",
             "#x[0]",
             "!x[@]",
+            "!x",
+            "!_",
+            "y:-${!_}",
             "y:-${x:=a}",
             "y:-${HOME:x}",
         ] {
@@ -71,8 +77,8 @@ mod tests {
     #[test]
     fn defaults_lengths_and_patterns_dont() {
         for body in [
-            "HOME", "x:-a", "x:+a", "x:?a", "x-a", "#x", "#", "x%.rs", "x//a/b", "x:-$y", "!x",
-            "1", "@",
+            "HOME", "x:-a", "x:+a", "x:?a", "x-a", "#x", "#", "x%.rs", "x//a/b", "x:-$y", "!", "1",
+            "@",
         ] {
             assert!(!evaluates(body.as_bytes()), "{body}");
         }

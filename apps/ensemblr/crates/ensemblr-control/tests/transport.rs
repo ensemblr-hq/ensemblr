@@ -13,7 +13,7 @@ use std::time::Duration;
 use ensemblr_control::Op;
 use ensemblr_control::server::Config;
 use serde_json::json;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use transport_support::{Happened, PATIENCE, head, post, read_answer, send, serve, with_body};
 
@@ -258,18 +258,29 @@ async fn a_token_released_during_the_body_upload_is_refused() {
         &served,
         "/invoke",
         &json!({"op": "getWorkspaceStatus"}),
-        &[],
+        &[("Expect", "100-continue")],
     );
-    let (started, last) = raw.as_bytes().split_at(raw.len() - 1);
+    let head_end = raw.find("\r\n\r\n").unwrap() + 4;
+    let (started, body) = raw.as_bytes().split_at(head_end);
     let mut stream = TcpStream::connect(("127.0.0.1", served.port()))
         .await
         .unwrap();
     stream.write_all(started).await.unwrap();
-    // Let the server pass the token check and wait on the rest of the body.
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // The server sends 100 Continue once it passed the token check and
+    // started reading the body.
+    let mut continued = Vec::new();
+    while !continued.ends_with(b"\r\n\r\n") {
+        let mut byte = [0];
+        tokio::time::timeout(PATIENCE, stream.read_exact(&mut byte))
+            .await
+            .unwrap()
+            .unwrap();
+        continued.push(byte[0]);
+    }
+    assert!(continued.starts_with(b"HTTP/1.1 100"));
 
     assert!(served.registry.release_session(session));
-    stream.write_all(last).await.unwrap();
+    stream.write_all(body).await.unwrap();
 
     assert_eq!(read_answer(&mut stream).await.status, 401);
     assert_eq!(served.running.dispatched(), 0);

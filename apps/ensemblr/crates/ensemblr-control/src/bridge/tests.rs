@@ -142,6 +142,28 @@ async fn no_ack_in_time_fails_the_message_and_drops_it() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_message_whose_sender_hung_up_still_expires_on_its_timeout() {
+    let mailbox = Arc::new(Mailbox::default());
+    let open = polling(&mailbox, 60_000, Vec::new());
+    settle().await;
+    let sent = sending(&mailbox, "my sender leaves");
+    let taken = open.await.unwrap();
+    assert_eq!(taken.messages.len(), 1);
+    let queued = sending(&mailbox, "not taken yet");
+    settle().await;
+    sent.abort();
+    queued.abort();
+    settle().await;
+    assert_eq!(mailbox.pending(), 2);
+
+    tokio::time::advance(Duration::from_millis(ACK_TIMEOUT_MS)).await;
+
+    assert_eq!(mailbox.pending(), 0, "gone from in flight and pending");
+    let taken = mailbox.take(&poll(1_000, Vec::new())).await;
+    assert_eq!(taken, Taken::default(), "never handed over late");
+}
+
+#[tokio::test(start_paused = true)]
 async fn sixteen_wait_at_most() {
     let mailbox = Arc::new(Mailbox::default());
     let open = polling(&mailbox, 60_000, Vec::new());
