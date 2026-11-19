@@ -23,27 +23,32 @@ pub(super) async fn remove_task(
     let account = signed_in.owner.account.id;
     let now = state.now();
     // Even a Task the server holds nothing of leaves rows behind.
-    let machine = signed_in.owner.machine.to_string();
+    let key = account.to_string();
     state
         .0
         .limits
-        .admit(&[(Rule::TaskRemovalsPerMachine, machine.as_str())], now)
+        .admit(&[(Rule::TaskRemovalsPerAccount, key.as_str())], now)
         .map_err(ApiError::rate_limited)?;
     let files = state.0.blobs.clone();
+    let limit = state.0.config.limits.account.as_u64();
     let removal = state
         .store(move |store| {
-            let removal = store.remove_task(account, task, now)?;
+            let removal = store.remove_task(account, task, limit, now)?;
             if let Removal::Removed { freed, .. } = &removal {
                 store.remove_freed_files(&files, freed);
             }
             Ok(removal)
         })
         .await?;
-    let Removal::Removed { accounts, .. } = removal else {
-        return Err(ApiError::new(
-            ErrorKind::NotAllowed,
-            "Only the Account that started this Task can remove it from the server.",
-        ));
+    let accounts = match removal {
+        Removal::Removed { accounts, .. } => accounts,
+        Removal::Full => return Err(full(limit)),
+        Removal::NotAllowed => {
+            return Err(ApiError::new(
+                ErrorKind::NotAllowed,
+                "Only the Account that started this Task can remove it from the server.",
+            ));
+        }
     };
     tracing::info!(%account, %task, "a Task was removed from the server");
     // The Machines pull at once and hear of it in the answer.
@@ -67,31 +72,44 @@ pub(super) async fn remove_scopes(
     let now = state.now();
     // Each request holds the database for as long as its scopes take, so a
     // Machine gets a few an hour: a move is rare, and the daemon asks again.
-    let machine = signed_in.owner.machine.to_string();
+    let key = account.to_string();
     state
         .0
         .limits
-        .admit(&[(Rule::RemovalsPerMachine, machine.as_str())], now)
+        .admit(&[(Rule::RemovalsPerAccount, key.as_str())], now)
         .map_err(ApiError::rate_limited)?;
     let files = state.0.blobs.clone();
+    let limit = state.0.config.limits.account.as_u64();
     let removal = state
         .store(move |store| {
-            let removal = store.remove_scopes(account, &removals.scopes, now)?;
+            let removal = store.remove_scopes(account, &removals.scopes, limit, now)?;
             if let ScopesRemoval::Removed { freed, .. } = &removal {
                 store.remove_freed_files(&files, freed);
             }
             Ok(removal)
         })
         .await?;
-    let ScopesRemoval::Removed { accounts, .. } = removal else {
-        return Err(ApiError::new(
-            ErrorKind::NotAllowed,
-            "Only the Account that started a Task can remove it from the server.",
-        ));
+    let accounts = match removal {
+        ScopesRemoval::Removed { accounts, .. } => accounts,
+        ScopesRemoval::Full => return Err(full(limit)),
+        ScopesRemoval::NotAllowed => {
+            return Err(ApiError::new(
+                ErrorKind::NotAllowed,
+                "Only the Account that started a Task can remove it from the server.",
+            ));
+        }
     };
     tracing::info!(%account, "things were removed from the server");
     push_events_to(&state, accounts).await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The refusal of a removal that would take an Account over its limit.
+fn full(limit: u64) -> ApiError {
+    ApiError::new(
+        ErrorKind::AccountFull,
+        format!("recording this removal would take this Account over its limit of {limit} bytes"),
+    )
 }
 
 /// Tells the Machines of `accounts` to pull, where they hear of a removal.

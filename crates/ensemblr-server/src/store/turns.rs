@@ -8,10 +8,10 @@ use uuid::Uuid;
 use super::sharing::owner_for;
 use super::{Store, StoreError, parse_app, parse_email, parse_id};
 
-/// How long an ended lease is kept, in milliseconds. It stays so the next
-/// claim can say whom it cut off; a day is long past any Machine coming
-/// back to claim, and keeps rows for Task ids nobody claims again from
-/// piling up.
+/// How long an ended lease of a Task the server holds no events of is
+/// kept, in milliseconds, so rows for Task ids nobody claims again don't
+/// pile up. One of a Task it holds stays until the next claim replaces it,
+/// however late, so that claim can say whom it cut off (ADR 0077).
 const ENDED_KEPT: i64 = 24 * 60 * 60 * 1000;
 
 /// A lease on a Task's turn.
@@ -276,12 +276,14 @@ impl Store {
 
     /// Marks ended the leases that ran out by `now` and the ones whose
     /// Machine is no longer signed in, for the server to tell the Account's
-    /// other Machines once. They stay until the next claim replaces them,
-    /// or for [`ENDED_KEPT`]; then this deletes them.
+    /// other Machines once. They stay until the next claim replaces them;
+    /// those of Tasks the server holds no events of go after
+    /// [`ENDED_KEPT`].
     pub(crate) fn expire_turns(&self, now: i64) -> Result<Vec<Ended>, StoreError> {
         let connection = self.lock();
         connection.execute(
-            "DELETE FROM turns WHERE ended = 1 AND expires <= ?1",
+            "DELETE FROM turns WHERE ended = 1 AND expires <= ?1
+               AND NOT EXISTS (SELECT 1 FROM events WHERE events.task = turns.task)",
             [now.saturating_sub(ENDED_KEPT)],
         )?;
         let mut statement = connection.prepare(

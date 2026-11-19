@@ -16,6 +16,7 @@ use uuid::Uuid;
 use super::extract::{Authenticated, JsonBody};
 use super::{ApiError, AppState};
 use crate::clock::millis;
+use crate::rate::Rule;
 use crate::store::{Claimed, Ended, Renewed};
 
 fn task_id(text: &str) -> Result<Uuid, ApiError> {
@@ -50,6 +51,15 @@ pub(super) async fn claim(
     let machine = signed_in.owner.machine;
     let app = signed_in.owner.app;
     let now = state.now();
+    // A claim for a Task the server holds nothing of still leaves a row.
+    state
+        .0
+        .limits
+        .admit(
+            &[(Rule::TurnClaimsPerAccount, account.to_string().as_str())],
+            now,
+        )
+        .map_err(ApiError::rate_limited)?;
     let expires = now.saturating_add(millis(TURN_LEASE));
     let claimed = state
         .store(move |store| store.claim_turn((account, task), (machine, app), now, expires))

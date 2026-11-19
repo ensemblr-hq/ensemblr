@@ -82,7 +82,12 @@ pub(super) async fn put_blob(
     if held_on_disk(&state, account, hash).await? {
         return Ok(StatusCode::NO_CONTENT);
     }
-    if let Some(size) = announced {
+    // A row without its file is a repair, which `record_blob` takes as held.
+    let repairing = state
+        .store(move |store| store.blob_size(account, &hash))
+        .await?
+        .is_some();
+    if let Some(size) = announced.filter(|_| !repairing) {
         let used = state.store(move |store| store.blob_usage(account)).await?;
         if used.saturating_add(size) > account_limit {
             return Err(account_full(account_limit));

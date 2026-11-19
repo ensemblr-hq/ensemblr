@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use axum::Json;
-use axum::extract::{FromRequest as _, Path, Query, Request, State};
+use axum::extract::{Path, Query, Request, State};
 use axum::http::StatusCode;
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
@@ -16,11 +16,10 @@ use ensemblr_sync::wire::{
 };
 use serde::Deserialize;
 
-use super::extract::{Authenticated, JsonBody};
+use super::extract::{Authenticated, read_json_body};
 use super::{ApiError, AppState};
 use crate::config::PublishedAudience;
 use crate::store::{NewCopy, Publishing};
-use crate::uploads::BODY_DEADLINE;
 
 /// The fewest bytes an encrypted page holds: a nonce and a tag.
 const MIN_DOCUMENT: usize = 12 + 16;
@@ -38,24 +37,7 @@ pub(super) async fn publish(
         ));
     }
     let account = signed_in.owner.account.id;
-    let _batch = state
-        .0
-        .batches
-        .start(account)
-        .await
-        .map_err(|error| ApiError::internal(&error))?;
-    let _body = state
-        .0
-        .bodies
-        .acquire()
-        .await
-        .map_err(|error| ApiError::internal(&error))?;
-    let JsonBody(upload) = tokio::time::timeout(
-        BODY_DEADLINE,
-        JsonBody::<PublishedUpload>::from_request(request, &state),
-    )
-    .await
-    .map_err(|_| ApiError::invalid("the body didn't arrive within 300 seconds"))??;
+    let (upload, _permits) = read_json_body::<PublishedUpload>(&state, account, request).await?;
     check_id(&upload.id)?;
     let document = STANDARD
         .decode(&upload.document)

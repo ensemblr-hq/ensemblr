@@ -34,10 +34,91 @@ fn add_account(connection: &Connection, account: Uuid, email: &str) {
         .unwrap();
 }
 
+fn add_machine(connection: &Connection, machine: Uuid, account: Uuid) {
+    connection
+        .execute(
+            "INSERT INTO machines (id, account, name, token_hash, signed_in, last_seen)
+             VALUES (?1, ?2, 'a machine', randomblob(16), 0, 0)",
+            params![machine.to_string(), account.to_string()],
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_batch_of_a_machine_signed_out_since_it_was_accepted_is_not_stored() {
+    let connection = database();
+    add_account(&connection, id(1), "ada@example.com");
+    let store = Store {
+        connection: Mutex::new(connection),
+    };
+    let (ada, machine) = (AccountId::from_uuid(id(1)), MachineId::from_uuid(id(2)));
+    let event = WireEvent {
+        machine,
+        sequence: 1,
+        hlc: 1,
+        task: None,
+        scope: Some(id(3)),
+        key: "a key".to_owned(),
+        starts_task: false,
+        invites: None,
+        removes: None,
+        sealed: Vec::new(),
+        blobs: Vec::new(),
+        tombstone: false,
+        moved_in: false,
+        payload: STANDARD.encode(b"a payload"),
+    };
+
+    let stored = store
+        .store_events((ada, machine, App::Concierge), &[event], (0, u64::MAX))
+        .unwrap();
+
+    assert!(matches!(stored, Stored::SignedOut), "{stored:?}");
+    assert_eq!(store.blob_usage(ada).unwrap(), 0);
+}
+
+#[test]
+fn deleting_an_account_drops_its_own_removal_guards_and_keeps_another_accounts() {
+    let connection = database();
+    add_account(&connection, id(1), "ada@example.com");
+    add_account(&connection, id(4), "bob@example.com");
+    add_machine(&connection, id(2), id(1));
+    for (account, remover) in [(id(1), true), (id(4), false)] {
+        connection
+            .execute(
+                "INSERT INTO removed_tasks (task, account, removed, remover) VALUES (?1, ?2, 0, ?3)",
+                params![id(9).to_string(), account.to_string(), remover],
+            )
+            .unwrap();
+    }
+    let store = Store {
+        connection: Mutex::new(connection),
+    };
+
+    store
+        .remove_account(
+            &ensemblr_base::EmailAddress::parse("ada@example.com").unwrap(),
+            0,
+        )
+        .unwrap()
+        .unwrap();
+
+    let guards: Vec<String> = store
+        .lock()
+        .prepare("SELECT account FROM removed_tasks")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(guards, [id(4).to_string()]);
+}
+
 #[test]
 fn removing_a_scope_gives_back_all_its_events_were_charged_but_their_rows() {
     let connection = database();
     add_account(&connection, id(1), "ada@example.com");
+    add_machine(&connection, id(2), id(1));
     let store = Store {
         connection: Mutex::new(connection),
     };
@@ -83,7 +164,7 @@ fn removing_a_scope_gives_back_all_its_events_were_charged_but_their_rows() {
         "{stored:?}"
     );
     let charged = store.blob_usage(ada).unwrap() - before;
-    store.remove_scopes(ada, &[scope], 0).unwrap();
+    store.remove_scopes(ada, &[scope], u64::MAX, 0).unwrap();
     let kept = store.blob_usage(ada).unwrap() - before;
 
     let row = EVENT_ROW_BYTES + key;

@@ -21,11 +21,23 @@ pub(crate) enum Recorded {
     },
 }
 
-/// What `account` holds against its limit: the sizes of its blobs, the
-/// lengths of the documents of its Published copies plus a row's bytes for
-/// each copy and a blob's for each of its files, the bytes its events'
-/// payloads take, and a row's bytes for each removal it recorded.
+/// What `account` holds against its limit: [`held`] plus a row's bytes for
+/// each removal it recorded.
 pub(super) fn usage(connection: &Connection, account: &str) -> Result<u64, StoreError> {
+    let removals: i64 = connection.query_row(
+        "SELECT count(*) FROM removals WHERE account = ?1",
+        [account],
+        |row| row.get(0),
+    )?;
+    Ok(held(connection, account)?
+        .saturating_add(EVENT_ROW_BYTES.saturating_mul(u64::try_from(removals).unwrap_or(0))))
+}
+
+/// The bytes `account` holds that a removal can free: the sizes of its
+/// blobs, the lengths of the documents of its Published copies plus a row's
+/// bytes for each copy and a blob's for each of its files, and the bytes its
+/// events' payloads take.
+pub(super) fn held(connection: &Connection, account: &str) -> Result<u64, StoreError> {
     let used: i64 = connection.query_row(
         &format!(
             "SELECT (SELECT COALESCE(SUM(size), 0) FROM blobs WHERE account = ?1)
@@ -34,8 +46,7 @@ pub(super) fn usage(connection: &Connection, account: &str) -> Result<u64, Store
               + {EVENT_ROW_BYTES} * (SELECT count(*) FROM published_copies WHERE account = ?1)
               + {EVENT_BLOB_BYTES} * (SELECT count(*) FROM published_files f
                  JOIN published_copies c ON c.id = f.copy WHERE c.account = ?1)
-              + (SELECT COALESCE(SUM(bytes), 0) FROM event_heads WHERE account = ?1)
-              + {EVENT_ROW_BYTES} * (SELECT count(*) FROM removals WHERE account = ?1)"
+              + (SELECT COALESCE(SUM(bytes), 0) FROM event_heads WHERE account = ?1)"
         ),
         [account],
         |row| row.get(0),

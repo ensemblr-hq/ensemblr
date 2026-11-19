@@ -335,6 +335,10 @@ const MIGRATIONS: &[&str] = &[
     "
     CREATE INDEX turns_by_expiry ON turns (ended, expires);
     ",
+    // Recording a removal looks for the Account's open one of that scope.
+    "
+    CREATE INDEX removals_open_by_scope ON removals (account, scope) WHERE through IS NULL;
+    ",
 ];
 
 /// The schema version this build writes.

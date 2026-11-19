@@ -13,6 +13,7 @@ use ensemblr_sync::wire::{MachineRef, MachineToken, TURN_LEASE, TurnClaim};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::copy_support::{created, push};
 use crate::support::{Cli as _, PushSocket, TestServer, assert_none, machine};
 
 const ADA: &str = "ada@example.com";
@@ -300,6 +301,21 @@ fn an_ended_lease_is_deleted_after_a_day_and_kept_before() {
 
     taken_over_from_ada(&claim(&server, &bob, 1));
     granted(&claim(&server, &bob, 2));
+}
+
+#[test]
+fn the_cut_off_lease_of_a_task_the_server_holds_is_kept_past_a_day() {
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let bob = server.machine_token(ADA, machine(2));
+    push(&server, &ada, vec![created(&server, 1, 1, task(1))]);
+    claim(&server, &ada, 1);
+    run_out(&server);
+    server.sweep_turns();
+    server.clock.advance(Duration::from_hours(48));
+    server.sweep_turns();
+
+    taken_over_from_ada(&claim(&server, &bob, 1));
 }
 
 #[test]

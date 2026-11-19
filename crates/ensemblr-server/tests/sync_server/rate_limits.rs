@@ -4,7 +4,9 @@ use std::io::{Read as _, Write as _};
 use std::net::TcpStream;
 use std::time::Duration;
 
+use ensemblr_sync::wire::ErrorKind;
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use crate::support::{Answer, TestServer, machine};
 
@@ -297,7 +299,7 @@ fn status_of(
 fn the_sixty_first_key_lookup_from_one_ip_is_rate_limited_and_another_ip_still_gets_through() {
     let server = TestServer::start();
     let token = server.sign_in(ADA, machine(1));
-    let path = format!("/v1/accounts/{}/key", uuid::Uuid::from_u128(9));
+    let path = format!("/v1/accounts/{}/key", Uuid::from_u128(9));
     for n in 0..60 {
         let status = status_of(&server, ("GET", &path), &token, "198.51.100.1", "");
         assert_eq!(status, 404, "lookup {n}");
@@ -359,4 +361,42 @@ fn the_eleventh_key_change_from_one_machine_is_rate_limited() {
     }
     assert_eq!(change(&token), 429);
     assert_eq!(change(&other), 204, "another Machine has its own window");
+}
+
+#[test]
+fn task_removals_from_two_machines_of_one_account_share_one_limit() {
+    let server = TestServer::start();
+    let (first, second) = (
+        server.machine_token(ADA, machine(1)),
+        server.machine_token(ADA, machine(2)),
+    );
+    for n in 0..600u128 {
+        let token = if n % 2 == 0 { &first } else { &second };
+        server
+            .run(server.client().remove_task(token, Uuid::from_u128(n + 1)))
+            .unwrap();
+    }
+    let refused = server
+        .run(server.client().remove_task(&second, Uuid::from_u128(601)))
+        .unwrap_err();
+    assert_eq!(refused.kind(), Some(ErrorKind::RateLimited), "{refused}");
+}
+
+#[test]
+fn turn_claims_from_two_machines_of_one_account_share_one_limit() {
+    let server = TestServer::start();
+    let (first, second) = (
+        server.machine_token(ADA, machine(1)),
+        server.machine_token(ADA, machine(2)),
+    );
+    for n in 0..600u128 {
+        let token = if n % 2 == 0 { &first } else { &second };
+        server
+            .run(server.client().claim_turn(token, Uuid::from_u128(n + 1)))
+            .unwrap();
+    }
+    let refused = server
+        .run(server.client().claim_turn(&second, Uuid::from_u128(601)))
+        .unwrap_err();
+    assert_eq!(refused.kind(), Some(ErrorKind::RateLimited), "{refused}");
 }

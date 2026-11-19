@@ -355,6 +355,53 @@ fn an_upload_that_stalls_is_given_up_on_and_leaves_no_file() {
 }
 
 #[test]
+fn nine_stalled_large_event_bodies_in_a_row_leave_the_server_able_to_take_a_push() {
+    let server = TestServer::start_with(|config| {
+        config.upload_stall = Duration::from_millis(300);
+    });
+    let token = server.sign_in(ADA, machine(1));
+    let head = format!(
+        "POST /v1/events HTTP/1.1\r\nHost: sync\r\nConnection: close\r\n\
+         Authorization: Bearer {token}\r\nContent-Type: application/json\r\n\
+         Content-Length: 2097152\r\n\r\n"
+    );
+
+    for _ in 0..9 {
+        let reply = raw_upload(&server, &head, b"{\"events\":");
+        assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
+        assert!(reply.contains("stalled"), "{reply}");
+    }
+
+    // A leaked permit would hang this push.
+    let machine_token = server.machine_token(ADA, machine(1));
+    let batch = ensemblr_sync::wire::EventBatch { events: Vec::new() };
+    server
+        .run(server.client().push_events(&machine_token, &batch))
+        .unwrap();
+}
+
+#[test]
+fn a_blob_whose_file_is_gone_can_be_uploaded_again_with_its_account_at_the_limit() {
+    let server = TestServer::start_with(small_limits);
+    let ada = server.machine_token(ADA, machine(1));
+    let client = server.client();
+    let blobs: Vec<_> = (1_u8..=3)
+        .map(|n| file(&server, &format!("blob{n}"), &[n; 1024]))
+        .collect();
+    for (path, hash) in &blobs {
+        server.run(client.put_blob(&ada, hash, path)).unwrap();
+    }
+    for kept in files_under(&server.blobs_dir()) {
+        fs::remove_file(kept).unwrap();
+    }
+
+    let (path, hash) = &blobs[0];
+    server.run(client.put_blob(&ada, hash, path)).unwrap();
+
+    assert_eq!(files_under(&server.blobs_dir()).len(), 1);
+}
+
+#[test]
 fn files_left_by_an_upload_the_server_died_in_are_removed_when_it_starts() {
     let mut server = TestServer::start();
     let ada = server.machine_token(ADA, machine(1));

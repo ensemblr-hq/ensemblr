@@ -93,6 +93,9 @@ pub(crate) enum Stored {
         /// How many bytes the Account holds.
         used: u64,
     },
+    /// The Machine signed out after its batch was accepted. Nothing of it
+    /// is held.
+    SignedOut,
     /// The batch skips events the server doesn't hold.
     Gap {
         /// The sequence number the server needs next.
@@ -132,6 +135,14 @@ impl Store {
     ) -> Result<Stored, StoreError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let signed_in: bool = transaction.query_row(
+            "SELECT EXISTS (SELECT 1 FROM machines WHERE id = ?1)",
+            [machine.to_string()],
+            |row| row.get(0),
+        )?;
+        if !signed_in {
+            return Ok(Stored::SignedOut);
+        }
         let stored = append(&transaction, (account, machine, app), events, (now, limit))?;
         // Anything but a held batch rolls back as the transaction drops.
         if matches!(stored, Stored::Held { .. }) {

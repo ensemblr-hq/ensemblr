@@ -11,6 +11,7 @@ use rusqlite::{
 };
 use uuid::Uuid;
 
+use super::blobs::{held, usage};
 use super::events::EVENT_BLOB_BYTES;
 use super::published::{Freed, drop_unnamed_blobs};
 use super::{Store, StoreError, parse_id};
@@ -29,6 +30,9 @@ pub(crate) enum Removal {
     },
     /// Another Account started the Task.
     NotAllowed,
+    /// Nothing the Account held was freed and its removal rows take it over
+    /// its limit. Nothing is removed.
+    Full,
 }
 
 /// What removing a batch of scopes came to.
@@ -44,6 +48,9 @@ pub(crate) enum ScopesRemoval {
     /// One of the scopes is a Task another Account started. Nothing is
     /// removed.
     NotAllowed,
+    /// Nothing the Account held was freed and its removal rows take it over
+    /// its limit. Nothing is removed.
+    Full,
 }
 
 impl Store {
@@ -52,6 +59,7 @@ impl Store {
         &self,
         account: AccountId,
         task: Uuid,
+        limit: u64,
         now: i64,
     ) -> Result<Removal, StoreError> {
         let mut connection = self.lock();
@@ -59,7 +67,11 @@ impl Store {
         if !may_remove(&transaction, account, task)? {
             return Ok(Removal::NotAllowed);
         }
+        let before = held(&transaction, &account.to_string())?;
         let removed = remove(&transaction, account, task, now)?;
+        if over_for_nothing(&transaction, account, before, limit)? {
+            return Ok(Removal::Full);
+        }
         transaction.commit()?;
         Ok(removed)
     }
@@ -72,10 +84,12 @@ impl Store {
         &self,
         account: AccountId,
         scopes: &[Uuid],
+        limit: u64,
         now: i64,
     ) -> Result<ScopesRemoval, StoreError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let before = held(&transaction, &account.to_string())?;
         let mut freed = Vec::new();
         let mut accounts = BTreeSet::new();
         for scope in scopes {
@@ -96,6 +110,9 @@ impl Store {
                 freed.extend(remove_scope(&transaction, account, *scope, now)?);
                 accounts.insert(account);
             }
+        }
+        if over_for_nothing(&transaction, account, before, limit)? {
+            return Ok(ScopesRemoval::Full);
         }
         transaction.commit()?;
         Ok(ScopesRemoval::Removed {
@@ -153,6 +170,19 @@ impl Store {
             .collect::<Result<Vec<_>, StoreError>>()?;
         Ok((removals, last))
     }
+}
+
+/// Whether a removal freed nothing `account` held, so `before` bytes are
+/// still held, while its removal rows leave it over `limit`. Such a removal
+/// is refused; one that frees held data goes through at the limit (ADR 0202).
+fn over_for_nothing(
+    transaction: &Transaction<'_>,
+    account: AccountId,
+    before: u64,
+    limit: u64,
+) -> Result<bool, StoreError> {
+    let account = account.to_string();
+    Ok(held(transaction, &account)? >= before && usage(transaction, &account)? > limit)
 }
 
 /// Whether `task` is a Task the server knows `account` has or shares, or

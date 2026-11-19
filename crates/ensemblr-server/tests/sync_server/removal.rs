@@ -5,6 +5,7 @@
     reason = "a request that isn't what the test expects should fail it"
 )]
 
+use ensemblr_server::ByteSize;
 use ensemblr_sync::wire::{ErrorKind, Held, MachineToken, PullRequest, Pulled};
 use serde_json::json;
 use uuid::Uuid;
@@ -651,4 +652,20 @@ fn a_collaborator_invited_again_gets_what_was_written_while_they_were_removed() 
             "event {missed} written while Bob was removed reaches him: {seen:?}"
         );
     }
+}
+
+#[test]
+fn at_the_limit_removing_a_task_nothing_is_held_of_is_refused_and_a_held_one_goes_through() {
+    let server = TestServer::start_with(|config| config.limits.account = ByteSize::bytes(4096));
+    let ada = server.machine_token(ADA, machine(1));
+    let held = task(40);
+    push(&server, &ada, vec![created(&server, 1, 1, held)]);
+
+    // Each removal of a Task nothing is held of costs a row; one is refused.
+    let refused = (100..140)
+        .map(|n| remove(&server, &ada, task(n)))
+        .find(Result::is_err);
+    assert_eq!(refused, Some(Err(ErrorKind::AccountFull)));
+
+    remove(&server, &ada, held).unwrap();
 }

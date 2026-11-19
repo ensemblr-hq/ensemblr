@@ -11,14 +11,16 @@ use tokio::sync::{AcquireError, OwnedSemaphorePermit, Semaphore};
 /// The most uploads one Account has going at once. Further ones wait.
 pub(crate) const MAX_UPLOADS_PER_ACCOUNT: usize = 4;
 
-/// The large JSON bodies, event batches and Published copies, the whole
-/// server reads at once, whoever sends them. Each holds its body and what
-/// it decodes to in memory.
+/// The large JSON bodies (over 1 MiB, or of no announced length), event
+/// batches and Published copies, the whole server reads at once, whoever
+/// sends them. Each holds its body and what it decodes to in memory.
 pub(crate) const MAX_BODIES_ON_SERVER: usize = 8;
 
-/// How long a large body may take to arrive. It matches the client's
-/// `EVENTS_TIMEOUT` (`ensemblr-sync`), so no client still waiting is cut
-/// off; a body still arriving after it gives its permits back.
+/// How long a JSON body may take to arrive in all, even while it keeps
+/// making progress. It matches the client's `EVENTS_TIMEOUT`
+/// (`ensemblr-sync`), so no client still waiting is cut off; a body still
+/// arriving after it gives its permits back. A body that stalls is cut off
+/// sooner, by `upload_stall`.
 pub(crate) const BODY_DEADLINE: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// A counting semaphore for each Account. Event batches being read have

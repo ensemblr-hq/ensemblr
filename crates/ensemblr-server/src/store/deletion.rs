@@ -172,8 +172,10 @@ fn delete(transaction: &Transaction<'_>, id: &str, now: i64) -> Result<Deleted, 
             notify.extend(accounts.into_iter().filter(|other| *other != account));
         }
     }
-    // The tombstone guard in `removed_tasks` stays on purpose: a Machine
-    // that hasn't pulled yet may still push events of the Task.
+    // The Account's own guard rows go: every read of `removed_tasks` is by
+    // (task, account) and its Machines can't push any more. Other Accounts'
+    // guard rows stay, for their Machines may still push.
+    transaction.execute("DELETE FROM removed_tasks WHERE account = ?1", [id])?;
     transaction.execute(
         "DELETE FROM share_cursors
          WHERE machine IN (SELECT id FROM machines WHERE account = ?1)",
