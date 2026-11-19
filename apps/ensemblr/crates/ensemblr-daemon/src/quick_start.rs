@@ -362,7 +362,7 @@ fn make_folder(parent: &Path, destination: &Path) -> Result<(), Failure> {
 /// `git init` in the new folder `destination`, then one empty commit.
 async fn initialize(config: &Config, destination: &Path) -> Result<(), Failure> {
     let steps: [&[&str]; 2] = [
-        &["init", "--quiet", "--initial-branch=main"],
+        &["init", "--quiet", "--initial-branch=master"],
         &["commit", "--quiet", "--allow-empty", "-m", FIRST_COMMIT],
     ];
     for args in steps {
