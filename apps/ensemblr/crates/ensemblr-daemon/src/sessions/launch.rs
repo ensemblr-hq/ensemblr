@@ -3,7 +3,8 @@
 //! answers every request that matters (ADR 0109, as Concierge ADR 0084),
 //! fixed ask rules so a mode change needs no restart, the model and level,
 //! and the environment: config.json's, the repository's, the Workspace's
-//! own variables, and every inherited `ENSEMBLR_*` removed (ADR 0106).
+//! own variables, and every inherited `ENSEMBLR_*` removed (ADR 0106),
+//! with git told to open a bare repository only when one is named.
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
@@ -50,6 +51,29 @@ pub(crate) struct Launch {
 /// none.
 const NO_HARNESS_CHECKPOINTS: (&str, &str) = ("CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING", "1");
 
+const GIT_CONFIG_COUNT: &str = "GIT_CONFIG_COUNT";
+
+/// `safe.bareRepository=explicit`, as the config entry after the `count`
+/// already set: git then opens a bare repository only through `--git-dir`
+/// or `GIT_DIR`, never one it finds from the cwd, so a bare repository
+/// committed into a checkout can't hand a Read only git read its config
+/// (ADR 0121). An environment entry is command-line scope, which git
+/// honours for this protected setting; an unreadable count starts at 0.
+fn explicit_bare_repositories(count: Option<&str>) -> [(OsString, Option<OsString>); 3] {
+    let index = count
+        .and_then(|count| count.trim().parse::<u16>().ok())
+        .map_or(0, u32::from);
+    let entry = |name: String, value: String| (OsString::from(name), Some(OsString::from(value)));
+    [
+        entry(GIT_CONFIG_COUNT.to_owned(), (index + 1).to_string()),
+        entry(
+            format!("GIT_CONFIG_KEY_{index}"),
+            "safe.bareRepository".to_owned(),
+        ),
+        entry(format!("GIT_CONFIG_VALUE_{index}"), "explicit".to_owned()),
+    ]
+}
+
 /// The settings `workspace`'s Session starts its Harness with.
 ///
 /// # Errors
@@ -65,9 +89,14 @@ pub(crate) fn settings(
     let caller = launch.control;
     let layers = settings::workspace_layers(shared, workspace)?;
     let variables = plain_variables(&layers);
+    let git_configs = variables
+        .get(GIT_CONFIG_COUNT)
+        .cloned()
+        .or_else(|| std::env::var(GIT_CONFIG_COUNT).ok());
     let mut environment = environment(std::env::vars_os().map(|(name, _)| name), variables, own);
     let (name, value) = NO_HARNESS_CHECKPOINTS;
     environment.push((OsString::from(name), Some(OsString::from(value))));
+    environment.extend(explicit_bare_repositories(git_configs.as_deref()));
     let settings = SpawnSettings {
         permission_mode: Some(PermissionMode::Default),
         settings: Some(ASK_RULES.to_owned()),
@@ -191,7 +220,7 @@ mod tests {
 
     use std::path::PathBuf;
 
-    use super::{ASK_RULES, environment, plain_variables};
+    use super::{ASK_RULES, environment, explicit_bare_repositories, plain_variables};
     use crate::settings::LayerData;
 
     #[test]
@@ -201,6 +230,28 @@ mod tests {
         let asked = rules["permissions"]["ask"].as_array().unwrap();
         assert!(asked.iter().any(|tool| tool == "Bash"));
         assert!(asked.iter().any(|tool| tool == "Write"));
+    }
+
+    #[test]
+    fn bare_repositories_open_only_when_named_after_the_configs_already_set() {
+        let os = |text: &str| OsString::from(text);
+        for (count, index, total) in [(None, 0, "1"), (Some("2"), 2, "3"), (Some("bogus"), 0, "1")]
+        {
+            assert_eq!(
+                explicit_bare_repositories(count),
+                [
+                    (os("GIT_CONFIG_COUNT"), Some(os(total))),
+                    (
+                        os(&format!("GIT_CONFIG_KEY_{index}")),
+                        Some(os("safe.bareRepository"))
+                    ),
+                    (
+                        os(&format!("GIT_CONFIG_VALUE_{index}")),
+                        Some(os("explicit"))
+                    ),
+                ]
+            );
+        }
     }
 
     #[test]

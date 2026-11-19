@@ -704,9 +704,7 @@ impl Lexer<'_> {
         if let Some(violation) = zsh::parameter_violation(inner) {
             self.refuse(violation)?;
         }
-        if let [.., b'@', operator] = inner
-            && operator.is_ascii_alphabetic()
-        {
+        if parameter::transforms(inner) {
             self.refuse(TRANSFORMATION)?;
         }
         if parameter::evaluates(inner) {

@@ -2,7 +2,8 @@
 //! subscript, an offset and an indirection. There a value like `a[$(cmd)]`
 //! runs `cmd`, so `${x:=a[$\(cmd\)]}` followed by `${HOME:x:1}` runs it with
 //! no `$(` in sight, and so does `${!_}` after a command whose last word is
-//! `a[$(cmd)]` (Strict refuses all four).
+//! `a[$(cmd)]` (Strict refuses all four). The transformations (`${x@P}`)
+//! live here too: they run what the value holds, nested or not.
 
 use super::Violation;
 
@@ -21,6 +22,16 @@ pub(super) fn evaluates(inner: &[u8]) -> bool {
         .filter(|(_, pair)| *pair == b"${")
         .map(|(at, _)| inner.get(at + 2..).unwrap_or_default());
     std::iter::once(inner).chain(nested).any(evaluating_head)
+}
+
+/// Whether the body `inner` of a `${…}`, or a `${…}` nested in it, ends in
+/// a transformation (`@` and a letter, as `${x@P}`), which can run what the
+/// value holds: `${y:-${_@P}}` prompt-expands `$_`.
+pub(super) fn transforms(inner: &[u8]) -> bool {
+    inner.windows(2).enumerate().any(|(at, pair)| {
+        matches!(pair, [b'@', operator] if operator.is_ascii_alphabetic())
+            && matches!(inner.get(at + 2), None | Some(b'}'))
+    })
 }
 
 /// Whether `body`, past the `${`, is an indirection (`!` and a name: bash
@@ -52,7 +63,17 @@ fn evaluating_head(body: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::evaluates;
+    use super::{evaluates, transforms};
+
+    #[test]
+    fn a_transformation_outer_or_nested_transforms() {
+        for body in ["x@P", "y:-${_@P}", "y:+\"${_@Q}\"", "y/a/${_@E}"] {
+            assert!(transforms(body.as_bytes()), "{body}");
+        }
+        for body in ["x", "x:-user@host", "@", "x:-a@", "y:-${x}@"] {
+            assert!(!transforms(body.as_bytes()), "{body}");
+        }
+    }
 
     #[test]
     fn an_assignment_a_subscript_or_an_offset_evaluates() {

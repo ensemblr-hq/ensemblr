@@ -530,6 +530,7 @@ deny	echo ${x:=a[$\(touch x\)]} >/dev/null	substitution: an assignment in a para
 deny	echo ${HOME:x:1}	substitution: an offset evaluates a variable as arithmetic
 deny	echo "${HOME[x]}"	substitution: a subscript evaluates a variable as arithmetic
 deny	echo 'a[$\(touch x\)]'; echo "${!_}"	substitution: an indirection resolves the last word as a name, subscript included
+deny	echo '$(touch x)'; echo "${y:-${_@P}}"	substitution: a transformation nested in a default prompt-expands the last word
 deny	git config a.b c --get	git-denied: a --get past the first operand is a value pattern, and the call sets a.b
 deny	git reflog --output=/tmp/f	git-denied: reflog --output writes a file
 deny	git stash show --output=src/main.rs	git-denied: stash show --output writes a file

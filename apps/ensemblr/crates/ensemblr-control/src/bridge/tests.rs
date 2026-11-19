@@ -158,9 +158,28 @@ async fn a_message_whose_sender_hung_up_still_expires_on_its_timeout() {
 
     tokio::time::advance(Duration::from_millis(ACK_TIMEOUT_MS)).await;
 
-    assert_eq!(mailbox.pending(), 0, "gone from in flight and pending");
     let taken = mailbox.take(&poll(1_000, Vec::new())).await;
     assert_eq!(taken, Taken::default(), "never handed over late");
+    assert_eq!(mailbox.pending(), 0, "gone from in flight and pending");
+}
+
+#[tokio::test(start_paused = true)]
+async fn expired_messages_free_a_full_mailbox_for_the_next_post() {
+    let mailbox = Arc::new(Mailbox::default());
+    let _open = mailbox.open();
+    let senders: Vec<_> = (0..PENDING_MAX)
+        .map(|n| sending(&mailbox, &format!("m{n}")))
+        .collect();
+    settle().await;
+    for sent in senders {
+        sent.abort();
+    }
+    settle().await;
+
+    tokio::time::advance(Duration::from_millis(ACK_TIMEOUT_MS)).await;
+
+    let posted = mailbox.post(None, "progress".to_owned(), "after".to_owned(), sender());
+    assert!(posted.is_ok(), "the expired messages left their places");
 }
 
 #[tokio::test(start_paused = true)]
