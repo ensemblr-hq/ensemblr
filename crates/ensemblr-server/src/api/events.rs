@@ -18,14 +18,16 @@ use super::extract::{Authenticated, JsonBody};
 use super::{ApiError, AppState};
 use crate::clock::millis;
 use crate::store::{Stored, is_payload};
+use crate::uploads::BODY_DEADLINE;
 
 /// About how many bytes of payload one pull answers with. The answer holds
 /// at least one event, however large.
 const PULL_BYTES: usize = 8 * 1024 * 1024;
 
 /// `POST /v1/events`: stores a batch of the asking Machine's own events.
-/// The body is read only once the Account has room among its batches, so
-/// many at once can't hold many batches in memory.
+/// The body is read only once the Account has room among its batches and
+/// the server among its large bodies, and within `BODY_DEADLINE`, so many
+/// at once can't hold many batches in memory.
 pub(super) async fn store_events(
     State(state): State<AppState>,
     signed_in: Authenticated,
@@ -40,7 +42,18 @@ pub(super) async fn store_events(
         .start(account)
         .await
         .map_err(|error| ApiError::internal(&error))?;
-    let JsonBody(batch) = JsonBody::<EventBatch>::from_request(request, &state).await?;
+    let _body = state
+        .0
+        .bodies
+        .acquire()
+        .await
+        .map_err(|error| ApiError::internal(&error))?;
+    let JsonBody(batch) = tokio::time::timeout(
+        BODY_DEADLINE,
+        JsonBody::<EventBatch>::from_request(request, &state),
+    )
+    .await
+    .map_err(|_| ApiError::invalid("the body didn't arrive within 300 seconds"))??;
     check_events(&batch.events, &signed_in, state.now())?;
     let events = batch.events;
     let count = events.len();

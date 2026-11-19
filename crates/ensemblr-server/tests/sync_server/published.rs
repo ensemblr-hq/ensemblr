@@ -247,7 +247,7 @@ fn a_taken_or_malformed_id_a_bad_page_or_a_missing_blob_is_refused() {
 
 #[test]
 fn a_document_counts_against_the_accounts_limit() {
-    let server = TestServer::start_with(|config| config.limits.account = ByteSize::bytes(400));
+    let server = TestServer::start_with(|config| config.limits.account = ByteSize::bytes(1200));
     let ada = server.machine_token(ADA, machine(1));
     let long = "word ".repeat(200);
     let refused = server

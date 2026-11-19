@@ -57,6 +57,11 @@ pub(crate) enum Rule {
     /// Requests to remove things for good from one Machine: 60 per 15
     /// minutes. Each takes the database's lock for as long as its scopes.
     RemovalsPerMachine,
+    /// Requests to remove one Task from one Machine: 600 per 15 minutes. A
+    /// move removes its Tasks one request each, so this gets more room than
+    /// `RemovalsPerMachine`; every request still leaves rows behind, which
+    /// is why it has a limit at all.
+    TaskRemovalsPerMachine,
     /// Replacements of the Account's wrapped key from one Machine: 10 per
     /// 15 minutes.
     KeyChangesPerMachine,
@@ -75,6 +80,7 @@ impl Rule {
             | Self::SignInsPerAddress
             | Self::SignInsPerIp
             | Self::RemovalsPerMachine
+            | Self::TaskRemovalsPerMachine
             | Self::KeyChangesPerMachine => 15 * MINUTE,
             Self::CodesPerIp | Self::CodesOnServer | Self::KeyLookupsPerIp => 60 * MINUTE,
             Self::ReadersPerIp => MINUTE,
@@ -176,6 +182,7 @@ impl RateLimits {
             Rule::WrongCodesOnAddress => 100,
             Rule::RemovalsPerMachine | Rule::KeyLookupsPerIp => 60,
             Rule::ReadersPerIp => 300,
+            Rule::TaskRemovalsPerMachine => 600,
         }
     }
 

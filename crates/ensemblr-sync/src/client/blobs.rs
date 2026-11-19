@@ -13,7 +13,9 @@ use super::{
     BLOB_TIMED_OUT, BLOB_TIMEOUT, Method, SyncClient, SyncError, bearer, encode, read_answer,
     succeeded, unreachable_in,
 };
-use crate::wire::{BlobList, MISSING_BLOBS_PATH, MachineToken, blob_path, task_blob_path};
+use crate::wire::{
+    BlobList, MAX_BLOB_BYTES, MISSING_BLOBS_PATH, MachineToken, blob_path, task_blob_path,
+};
 
 /// How many bytes one read of a download takes.
 const CHUNK: usize = 64 * 1024;
@@ -246,9 +248,25 @@ fn download(
             read_answer(&mut answer).map_err(|error| unreachable_in(&error, BLOB_TIMED_OUT))?;
         return succeeded(answer).map(drop);
     }
+    // At most the length the server announced, and never past the largest
+    // blob there is: bytes beyond it can't hash to `hash`, so they are never
+    // written.
+    let announced = answer
+        .headers()
+        .get("content-length")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok());
+    let limit = announced.unwrap_or(MAX_BLOB_BYTES);
+    if limit > MAX_BLOB_BYTES {
+        return Err(SyncError::Unreachable {
+            reason: format!(
+                "the server is sending {limit} bytes, more than the {MAX_BLOB_BYTES} any blob holds"
+            ),
+        });
+    }
     let (mut partial, mut file) = Partial::create(destination, hash)?;
     let mut hasher = BlobHasher::new();
-    let mut reader = answer.body_mut().as_reader();
+    let mut reader = answer.body_mut().as_reader().take(limit);
     let mut chunk = vec![0; CHUNK];
     loop {
         let read = reader

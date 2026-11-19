@@ -4,11 +4,11 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use ensemblr_base::{AccountId, MachineId};
 use ensemblr_event::BlobHash;
-use ensemblr_sync::wire::{App, SealedKeyFor, WireEvent};
+use ensemblr_sync::wire::{App, MAX_EVENT_BLOBS, SealedKeyFor, WireEvent};
 use rusqlite::{Connection, StatementStatus, params};
 use uuid::Uuid;
 
-use super::{BLOBS_OF, EVENT_BLOB_BYTES, EVENT_ROW_BYTES, Stored, read_shared};
+use super::{BLOBS_OF, EVENT_BLOB_BYTES, EVENT_ROW_BYTES, Row, Stored, fit, read_shared};
 use crate::store::Store;
 use crate::store::schema::migrate;
 
@@ -162,4 +162,35 @@ fn a_shared_pull_of_many_tasks_reads_about_one_answer_of_events() {
     assert_eq!(pulled.through, Some(2));
     let read = events_read(&connection) - before;
     assert!(read <= 3, "{read} events read for an answer of two");
+}
+
+#[test]
+fn a_pull_counts_the_blobs_an_event_names_against_its_byte_budget() {
+    let machine = MachineId::from_uuid(id(2));
+    let blobs: Vec<BlobHash> = (0..MAX_EVENT_BLOBS)
+        .map(|n| BlobHash::of(n.to_string().as_bytes()))
+        .collect();
+    let rows: Vec<Row> = (0..1000)
+        .map(|n| Row {
+            position: n,
+            event: WireEvent {
+                machine,
+                sequence: u64::try_from(n).unwrap(),
+                hlc: 1,
+                task: None,
+                scope: None,
+                key: String::new(),
+                starts_task: false,
+                invites: None,
+                removes: None,
+                sealed: Vec::new(),
+                blobs: blobs.clone(),
+                tombstone: false,
+                moved_in: false,
+                payload: String::new(),
+            },
+        })
+        .collect();
+    let taken = fit(&rows, 1000, 8 * 1024 * 1024);
+    assert!((1..=16).contains(&taken), "took {taken}");
 }

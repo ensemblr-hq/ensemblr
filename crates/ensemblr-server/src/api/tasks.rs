@@ -22,6 +22,13 @@ pub(super) async fn remove_task(
         .map_err(|_| ApiError::invalid("that isn't a Task id"))?;
     let account = signed_in.owner.account.id;
     let now = state.now();
+    // Even a Task the server holds nothing of leaves rows behind.
+    let machine = signed_in.owner.machine.to_string();
+    state
+        .0
+        .limits
+        .admit(&[(Rule::TaskRemovalsPerMachine, machine.as_str())], now)
+        .map_err(ApiError::rate_limited)?;
     let files = state.0.blobs.clone();
     let removal = state
         .store(move |store| {

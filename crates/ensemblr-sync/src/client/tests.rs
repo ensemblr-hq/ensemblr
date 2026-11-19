@@ -258,6 +258,42 @@ async fn a_blob_whose_bytes_dont_hash_to_its_name_is_unreachable_and_leaves_no_f
 }
 
 #[tokio::test]
+async fn a_download_announcing_more_than_any_blob_holds_writes_nothing() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let announced = crate::wire::MAX_BLOB_BYTES + 1;
+    let _server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut buffer = [0; 4096];
+        let _ = stream.read(&mut buffer).await.unwrap();
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\
+             Content-Length: {announced}\r\nConnection: close\r\n\r\nendless"
+        );
+        let _ = stream.write_all(head.as_bytes()).await;
+    });
+    let address = ServerAddress::parse(&format!("http://127.0.0.1:{port}")).unwrap();
+    let client = SyncClient::new(address);
+    let directory = tempfile::tempdir().unwrap();
+    let destination = directory.path().join("notes.txt");
+
+    let error = client
+        .get_blob(
+            &MachineToken::new("t0ken".to_owned()),
+            &BlobHash::of(b"x"),
+            &destination,
+        )
+        .await
+        .unwrap_err();
+
+    let SyncError::Unreachable { reason } = &error else {
+        panic!("{error:?}");
+    };
+    assert!(reason.contains("more than"), "{reason}");
+    assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
+}
+
+#[tokio::test]
 async fn a_downloaded_file_is_readable_by_the_user_alone_and_no_temporary_file_stays() {
     use std::os::unix::fs::PermissionsExt;
 

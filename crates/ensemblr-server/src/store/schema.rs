@@ -85,7 +85,7 @@ const MIGRATIONS: &[&str] = &[
     -- `machine` is no foreign key either: a lease whose Machine was signed
     -- out is ended by the sweep, which tells the others. A lease that ended
     -- without its Machine releasing it stays, `ended`, until the next claim
-    -- or the Machine's release replaces it: that is how the next Machine to
+    -- or the Machine's release replaces it, or a day passes: that is how the next Machine to
     -- claim the turn learns whom it cut off. `lease` numbers each grant.
     CREATE TABLE turns (
         account TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
@@ -330,6 +330,10 @@ const MIGRATIONS: &[&str] = &[
         FROM events
         WHERE events.account = event_heads.account AND events.machine = event_heads.machine
     );
+    ",
+    // The turn sweep looks only for leases not yet ended, every few seconds.
+    "
+    CREATE INDEX turns_by_expiry ON turns (ended, expires);
     ",
 ];
 

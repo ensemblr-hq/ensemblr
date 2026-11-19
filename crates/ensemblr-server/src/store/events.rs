@@ -41,6 +41,24 @@ pub(crate) fn payload_bytes(event: &WireEvent) -> usize {
     (text.len() / 4 * 3).saturating_sub(padding)
 }
 
+/// What `event` adds to a pull's answer: its payload, its key, its sealed
+/// keys and each blob it names (an over-estimate of one hash in JSON), so a
+/// page of events with big envelopes still fits the client's limit.
+pub(crate) fn pulled_bytes(event: &WireEvent) -> usize {
+    let sealed = event
+        .sealed
+        .iter()
+        .fold(0usize, |sum, sealed| sum.saturating_add(sealed.key.len()));
+    let blobs = event
+        .blobs
+        .len()
+        .saturating_mul(usize::try_from(EVENT_BLOB_BYTES).unwrap_or(usize::MAX));
+    payload_bytes(event)
+        .saturating_add(event.key.len())
+        .saturating_add(sealed)
+        .saturating_add(blobs)
+}
+
 /// Whether `payload` is base64 the server can count: standard, padded and
 /// canonical, so the text is the same however a Machine sends it again.
 pub(crate) fn is_payload(payload: &str) -> bool {
@@ -125,7 +143,7 @@ impl Store {
     /// The events of the Account's other Machines of `app`, the asker's,
     /// past what `holds` says the asking Machine has, in the order the
     /// server took them: at most `max_events`, and about `max_bytes` of
-    /// payload, though never fewer than one event.
+    /// payload and envelope, though never fewer than one event.
     pub(crate) fn pull_events(
         &self,
         (account, asker, app): (AccountId, MachineId, App),
@@ -168,7 +186,7 @@ impl Store {
         let own_bytes: usize = rows
             .iter()
             .take(taken)
-            .map(|row| payload_bytes(&row.event))
+            .map(|row| pulled_bytes(&row.event))
             .sum();
         rows.truncate(taken);
         let shared = read_shared(
@@ -201,7 +219,7 @@ struct Run {
 
 /// The first of `machine`'s events past `held`, as many as could fit in
 /// an answer on their own: at most `limit.0` events and about `limit.1`
-/// bytes of payload.
+/// bytes of payload and envelope.
 fn read_run(
     connection: &rusqlite::Connection,
     account: &str,
@@ -231,7 +249,7 @@ fn read_run(
         let position: i64 = row.get(0)?;
         let mut event = wire_event(row, 1)?;
         event.blobs = blobs_of(connection, position)?;
-        bytes += payload_bytes(&event);
+        bytes += pulled_bytes(&event);
         rows.push(Row { position, event });
     }
     Ok(Run {
@@ -241,11 +259,11 @@ fn read_run(
 }
 
 /// How many of `rows`, in order, an answer takes: at most `max_events`
-/// and about `max_bytes` of payload, but at least one.
+/// and about `max_bytes` of payload and envelope, but at least one.
 fn fit(rows: &[Row], max_events: usize, max_bytes: usize) -> usize {
     let (mut taken, mut bytes) = (0, 0);
     for row in rows {
-        let size = payload_bytes(&row.event);
+        let size = pulled_bytes(&row.event);
         if taken >= max_events || (taken > 0 && bytes + size > max_bytes) {
             break;
         }
@@ -385,6 +403,8 @@ fn is_same_as_held(
             .iter()
             .map(|hash| parse_id(hash))
             .collect::<Result<_, _>>()?,
+        // The stored row has no `moved_in` column: it always reads false.
+        moved_in: false,
         ..event.clone()
     };
     Ok(stored == sent)
@@ -899,7 +919,7 @@ fn shared_event_at(
 }
 
 /// The events at the first of `positions`, which are in order, that an
-/// answer takes: at most `limit.0` and about `limit.1` bytes of payload,
+/// answer takes: at most `limit.0` and about `limit.1` bytes of payload and envelope,
 /// and one larger than that alone if `allow_oversize`. Each is read only
 /// once it is the next to take. With the position of the last one taken,
 /// and whether any of `positions` was left out.
@@ -915,7 +935,7 @@ fn take_page(
             return Ok((events, last, true));
         }
         let event = shared_event_at(connection, position)?;
-        let size = payload_bytes(&event.event);
+        let size = pulled_bytes(&event.event);
         if bytes + size > max_bytes && !(allow_oversize && bytes == 0) {
             return Ok((events, last, true));
         }

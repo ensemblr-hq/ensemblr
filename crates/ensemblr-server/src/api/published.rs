@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::{FromRequest as _, Path, Query, Request, State};
 use axum::http::StatusCode;
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
@@ -20,6 +20,7 @@ use super::extract::{Authenticated, JsonBody};
 use super::{ApiError, AppState};
 use crate::config::PublishedAudience;
 use crate::store::{NewCopy, Publishing};
+use crate::uploads::BODY_DEADLINE;
 
 /// The fewest bytes an encrypted page holds: a nonce and a tag.
 const MIN_DOCUMENT: usize = 12 + 16;
@@ -28,7 +29,7 @@ const MIN_DOCUMENT: usize = 12 + 16;
 pub(super) async fn publish(
     State(state): State<AppState>,
     signed_in: Authenticated,
-    JsonBody(upload): JsonBody<PublishedUpload>,
+    request: Request,
 ) -> Result<Json<PublishedCopyInfo>, ApiError> {
     if state.0.config.published.open_to == PublishedAudience::Nobody {
         return Err(ApiError::new(
@@ -36,6 +37,25 @@ pub(super) async fn publish(
             "Publishing is turned off on this server.",
         ));
     }
+    let account = signed_in.owner.account.id;
+    let _batch = state
+        .0
+        .batches
+        .start(account)
+        .await
+        .map_err(|error| ApiError::internal(&error))?;
+    let _body = state
+        .0
+        .bodies
+        .acquire()
+        .await
+        .map_err(|error| ApiError::internal(&error))?;
+    let JsonBody(upload) = tokio::time::timeout(
+        BODY_DEADLINE,
+        JsonBody::<PublishedUpload>::from_request(request, &state),
+    )
+    .await
+    .map_err(|_| ApiError::invalid("the body didn't arrive within 300 seconds"))??;
     check_id(&upload.id)?;
     let document = STANDARD
         .decode(&upload.document)
@@ -46,7 +66,6 @@ pub(super) async fn publish(
         )));
     }
     let blobs = named_blobs(&upload)?;
-    let account = signed_in.owner.account.id;
     let now = state.now();
     let limit = state.0.config.limits.account.as_u64();
     let (id, task) = (upload.id, upload.task);

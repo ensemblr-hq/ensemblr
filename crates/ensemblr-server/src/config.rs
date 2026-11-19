@@ -232,7 +232,9 @@ pub enum PublishedAudience {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LimitsConfig {
-    /// The largest file it keeps. A bigger one stays on its Machine.
+    /// The largest file it keeps, at most 4 GiB
+    /// (`ensemblr_sync::wire::MAX_BLOB_BYTES`). A bigger one stays on its
+    /// Machine.
     pub file: ByteSize,
     /// The most it keeps for one Account.
     pub account: ByteSize,
@@ -343,6 +345,13 @@ impl Config {
         if self.limits.file.as_u64() == 0 || self.limits.account.as_u64() == 0 {
             return invalid("limits.file and limits.account must be more than nothing".to_owned());
         }
+        // A client stops a download there, so a bigger file could never come down.
+        if self.limits.file.as_u64() > ensemblr_sync::wire::MAX_BLOB_BYTES {
+            return invalid(format!(
+                "limits.file can be at most {} bytes (4 GiB)",
+                ensemblr_sync::wire::MAX_BLOB_BYTES
+            ));
+        }
         if self.mail.max_codes_per_hour == 0 {
             return invalid(
                 "mail.max_codes_per_hour is 0, so nobody could sign in; make it 1 or more"
@@ -439,6 +448,14 @@ mod tests {
             error.to_string().contains("\"lots\" isn't a size"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn a_file_limit_over_what_a_client_downloads_is_refused() {
+        let error =
+            Config::parse("[mail]\ntransport = \"log\"\n[limits]\nfile = \"5 GiB\"\n").unwrap_err();
+        assert!(error.to_string().contains("limits.file"), "{error}");
+        Config::parse("[mail]\ntransport = \"log\"\n[limits]\nfile = \"4 GiB\"\n").unwrap();
     }
 
     #[test]

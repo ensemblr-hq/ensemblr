@@ -282,6 +282,27 @@ fn a_lease_the_sweep_ended_is_kept_so_the_next_claim_names_who_was_cut_off() {
 }
 
 #[test]
+fn an_ended_lease_is_deleted_after_a_day_and_kept_before() {
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let bob = server.machine_token(ADA, machine(2));
+    claim(&server, &ada, 2);
+    run_out(&server);
+    server.sweep_turns();
+    server.clock.advance(Duration::from_hours(25));
+    server.sweep_turns();
+
+    claim(&server, &ada, 1);
+    run_out(&server);
+    server.sweep_turns();
+    server.clock.advance(Duration::from_hours(1));
+    server.sweep_turns();
+
+    taken_over_from_ada(&claim(&server, &bob, 1));
+    granted(&claim(&server, &bob, 2));
+}
+
+#[test]
 fn a_claim_before_any_sweep_names_the_machine_and_tells_the_others_once() {
     let server = TestServer::start();
     let ada = server.machine_token(ADA, machine(1));

@@ -6,6 +6,7 @@ use ensemblr_base::AccountId;
 use ensemblr_event::BlobHash;
 use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior, params};
 
+use super::events::{EVENT_BLOB_BYTES, EVENT_ROW_BYTES};
 use super::{Store, StoreError};
 
 /// What recording a blob came to.
@@ -21,14 +22,21 @@ pub(crate) enum Recorded {
 }
 
 /// What `account` holds against its limit: the sizes of its blobs, the
-/// lengths of the documents of its Published copies and the bytes its
-/// events' payloads take.
+/// lengths of the documents of its Published copies plus a row's bytes for
+/// each copy and a blob's for each of its files, the bytes its events'
+/// payloads take, and a row's bytes for each removal it recorded.
 pub(super) fn usage(connection: &Connection, account: &str) -> Result<u64, StoreError> {
     let used: i64 = connection.query_row(
-        "SELECT (SELECT COALESCE(SUM(size), 0) FROM blobs WHERE account = ?1)
+        &format!(
+            "SELECT (SELECT COALESCE(SUM(size), 0) FROM blobs WHERE account = ?1)
               + (SELECT COALESCE(SUM(length(document)), 0)
                  FROM published_copies WHERE account = ?1)
-              + (SELECT COALESCE(SUM(bytes), 0) FROM event_heads WHERE account = ?1)",
+              + {EVENT_ROW_BYTES} * (SELECT count(*) FROM published_copies WHERE account = ?1)
+              + {EVENT_BLOB_BYTES} * (SELECT count(*) FROM published_files f
+                 JOIN published_copies c ON c.id = f.copy WHERE c.account = ?1)
+              + (SELECT COALESCE(SUM(bytes), 0) FROM event_heads WHERE account = ?1)
+              + {EVENT_ROW_BYTES} * (SELECT count(*) FROM removals WHERE account = ?1)"
+        ),
         [account],
         |row| row.get(0),
     )?;
@@ -36,8 +44,8 @@ pub(super) fn usage(connection: &Connection, account: &str) -> Result<u64, Store
 }
 
 impl Store {
-    /// How many bytes `account` holds: its blobs, the documents of its
-    /// Published copies and its events.
+    /// How many bytes `account` holds: its blobs, its Published copies,
+    /// its events and its removals.
     pub(crate) fn blob_usage(&self, account: AccountId) -> Result<u64, StoreError> {
         usage(&self.lock(), &account.to_string())
     }
@@ -153,6 +161,42 @@ mod tests {
             )
             .unwrap();
         assert_eq!(document.len(), 10);
-        assert_eq!(usage(&connection, "a").unwrap(), 10);
+        assert_eq!(usage(&connection, "a").unwrap(), 10 + 512);
+    }
+
+    #[test]
+    fn usage_charges_a_copys_files_and_each_removal_a_row() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        migrate(&mut connection).unwrap();
+        connection
+            .execute(
+                "INSERT INTO accounts (id, email, created) VALUES ('a', 'ada@example.com', 0)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO published_copies (id, account, task, published, document)
+                 VALUES ('c', 'a', 't', 0, x'0102030405')",
+                [],
+            )
+            .unwrap();
+        for number in 0..2 {
+            connection
+                .execute(
+                    "INSERT INTO published_files (copy, number, hash) VALUES ('c', ?1, 'h')",
+                    [number],
+                )
+                .unwrap();
+        }
+        assert_eq!(usage(&connection, "a").unwrap(), 5 + 512 + 2 * 128);
+        let before = usage(&connection, "a").unwrap();
+        connection
+            .execute(
+                "INSERT INTO removals (account, scope) VALUES ('a', 't2')",
+                [],
+            )
+            .unwrap();
+        assert_eq!(usage(&connection, "a").unwrap(), before + 512);
     }
 }

@@ -68,7 +68,9 @@ mod sharing;
 mod turns;
 
 pub use aad::ENVELOPE_LABEL;
-pub use blobs::{BLOBS_PATH, BlobList, MISSING_BLOBS_PATH, blob_path, task_blob_path};
+pub use blobs::{
+    BLOBS_PATH, BlobList, MAX_BLOB_BYTES, MISSING_BLOBS_PATH, blob_path, task_blob_path,
+};
 pub use events::{
     EVENTS_PATH, EventBatch, EventsStored, Held, MAX_BATCH_BLOBS, MAX_CLOCK_AHEAD, MAX_EVENT_BLOBS,
     MAX_EVENTS_BODY, MAX_KEY_BYTES, MAX_PULL_EVENTS, MAX_SEALED_KEY_BYTES, MAX_SEALED_KEYS,
