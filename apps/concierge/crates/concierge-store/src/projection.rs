@@ -560,7 +560,7 @@ fn apply_activity(
         StoredActivity::Unknown => return Ok(()),
     };
     if let Some(text) = searchable {
-        index(transaction, position, &text)?;
+        index(transaction, position, *task, &text)?;
     }
     touch(transaction, *task, at)
 }
@@ -868,14 +868,22 @@ fn set_archived(
     Ok(())
 }
 
-fn index(transaction: &Transaction<'_>, position: i64, text: &str) -> Result<(), StoreError> {
+/// Puts `text` in the search index unless `task` was deleted: a message
+/// another Machine wrote offline folds after the delete and mustn't be found.
+fn index(
+    transaction: &Transaction<'_>,
+    position: i64,
+    task: Uuid,
+    text: &str,
+) -> Result<(), StoreError> {
     // The snippet marks matches with these two characters, so text that
     // already holds them, such as a binary file a tool printed, would split
     // wrongly. The log keeps the original.
     let text = text.replace([MATCH_START, MATCH_END], " ");
     transaction.execute(
-        "INSERT INTO search (rowid, text) VALUES (?1, ?2)",
-        params![position, text],
+        "INSERT INTO search (rowid, text) SELECT ?1, ?2
+         WHERE NOT EXISTS (SELECT 1 FROM deleted_tasks WHERE id = ?3)",
+        params![position, text, key(task)],
     )?;
     Ok(())
 }

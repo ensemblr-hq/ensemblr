@@ -14,11 +14,11 @@
 mod common;
 
 use common::{project, project_id, store, store_at, task_id};
-use concierge_core::{AccountChoice, AccountId, MachineId, Skill, SkillName};
+use concierge_core::{AccountChoice, AccountId, EmailAddress, MachineId, Skill, SkillName};
 use concierge_event::{
     Author, Event, ProjectEvent, Replicated, SkillEvent, TaskActivity, TaskEvent, is_tombstone,
 };
-use concierge_store::{Store, StoreError, Thing};
+use concierge_store::{SealedKey, Store, StoreError, Thing};
 use uuid::Uuid;
 
 const HERE: AccountChoice = AccountChoice::ThisMachineOnly;
@@ -370,6 +370,51 @@ fn a_new_stream_takes_over_what_a_left_over_one_never_sent() {
             .is_err()
     );
     assert!(store.take_over_stream(new, old, account(1), 0).is_err());
+}
+
+#[test]
+fn a_new_stream_takes_over_the_sealed_key_of_an_unsent_invitation() {
+    let (_directory, mut store, _) = store();
+    let old = store.add_stream(account(1)).unwrap();
+    store
+        .append_in(
+            in_account(1),
+            [Event::Task(TaskEvent::Created(common::task(1)))],
+            &[],
+        )
+        .unwrap();
+    let sealed = [SealedKey {
+        account: account(2),
+        epoch: 0,
+        key: "c2VhbGVk".to_owned(),
+    }];
+    store
+        .append_sealed(
+            Event::Task(TaskEvent::CollaboratorInvited {
+                task: task_id(1),
+                account: account(2),
+                email: EmailAddress::parse("bo@example.com").unwrap(),
+                public_key: Some("cGs=".to_owned()),
+            }),
+            &sealed,
+        )
+        .unwrap();
+    let new = MachineId::from_uuid(Uuid::from_u128(0x77));
+
+    store.take_over_stream(old, new, account(1), 0).unwrap();
+
+    let sent = store
+        .reader()
+        .unwrap()
+        .outgoing_after(new, 0, usize::MAX, usize::MAX)
+        .unwrap();
+    let carrying: Vec<_> = sent
+        .iter()
+        .filter(|event| !event.sealed.is_empty())
+        .collect();
+    assert_eq!(carrying.len(), 1, "{sent:?}");
+    assert_eq!(carrying[0].sealed, sealed);
+    assert!(carrying[0].event.payload.contains("collaborator_invited"));
 }
 
 #[test]

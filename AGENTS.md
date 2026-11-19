@@ -215,7 +215,7 @@ Cargo.toml                 virtual workspace for both apps: shared package field
 crates/                    shared ensemblr-* crates, Apache-2.0:
   ensemblr-base/           the domain types both apps share: ids, Harness, Model, Thinking level, Access level, Grants, host patterns (ADR 0102)
   ensemblr-event/          a replicated log's mechanics: event ids, the HLC, Subjects, blob hashes, the envelope, the codec framework (ADR 0011, 0073, 0074, 0117)
-  ensemblr-log/            the log in SQLite: migrations, own and other Machines' events, Subject reads, late-event rebuilds, subscriptions (ADR 0073, 0117)
+  ensemblr-log/            the log in SQLite: migrations, own and other Machines' events, Subject reads, late-event rebuilds (ADR 0073, 0117)
   ensemblr-harness/        what every Harness shares: the event model, the backend and session traits, the process plumbing (ADR 0087)
   ensemblr-claude/         drives the user's `claude` CLI over stream-json (ADR 0001)
   ensemblr-codex/          drives the user's `codex app-server`, as a Claude Code-shaped session (ADR 0087)

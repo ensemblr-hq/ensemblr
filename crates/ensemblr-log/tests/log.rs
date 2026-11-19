@@ -504,13 +504,10 @@ fn a_kind_the_tagged_table_doesnt_know_reads_as_damage() {
 }
 
 #[test]
-fn a_failed_write_changes_nothing_and_subscribers_hear_only_of_commits() {
+fn a_failed_write_changes_nothing() {
     for layout in LAYOUTS {
         let (_directory, mut log) = open(layout);
-        let heard = log.subscribe();
-        let gone = log.subscribe();
-        drop(gone);
-        let before = append(&mut log, None, "1");
+        append(&mut log, None, "1");
 
         let failed: Result<(), LogError> = log.write(|write| {
             write.append(None, "2", None)?;
@@ -525,9 +522,6 @@ fn a_failed_write_changes_nothing_and_subscribers_hear_only_of_commits() {
 
         assert!(failed.is_err());
         assert_eq!(after.id.sequence, 2, "{layout:?}");
-        assert_eq!(heard.try_recv().unwrap().to_vec(), [before], "{layout:?}");
-        assert_eq!(heard.try_recv().unwrap().to_vec(), [after], "{layout:?}");
-        assert!(heard.try_recv().is_err());
         let notes: i64 = log
             .connection()
             .query_row(

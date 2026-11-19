@@ -10,6 +10,7 @@ use rusqlite::params;
 use super::Store;
 use super::copy::{self, Original};
 use crate::error::StoreError;
+use crate::moved_in;
 use crate::projection::key;
 use crate::scope::Scope;
 use crate::streams::{self, Known};
@@ -75,8 +76,12 @@ impl Store {
             .into_iter()
             .filter(Original::is_live)
             .collect();
+        // The new stream starts at 1 and `copy_into` numbers in order: the
+        // i-th of `unsent` becomes sequence i + 1 of `new`.
         streams.next.insert(new, 1);
+        let old_sequences = sequences_of(&transaction, &unsent)?;
         let touched = copy::copy_into(&transaction, &mut streams, &unsent, new, copy::Copy::Kept)?;
+        carry_beside(&transaction, old, new, &old_sequences)?;
         copy::tombstone_all(&transaction, &unsent)?;
         copy::rebuild_all(&transaction, &touched)?;
         transaction.commit()?;
@@ -92,4 +97,63 @@ impl Store {
                 .collect(),
         })
     }
+}
+
+/// The sequence each of `unsent` has in its stream, in order.
+fn sequences_of(
+    transaction: &rusqlite::Transaction<'_>,
+    unsent: &[Original],
+) -> Result<Vec<u64>, StoreError> {
+    let mut select =
+        transaction.prepare_cached("SELECT sequence FROM events WHERE position = ?1")?;
+    unsent
+        .iter()
+        .map(|original| {
+            let sequence: i64 = select.query_row(params![original.position], |row| row.get(0))?;
+            u64::try_from(sequence).map_err(|_| StoreError::Corrupt {
+                reason: format!("negative sequence number {sequence}"),
+            })
+        })
+        .collect()
+}
+
+/// Copies what `old` kept beside each unsent event, by sequence, to the copy
+/// in `new`: its sealed keys and whether a move wrote it. `events.seal` stays
+/// as `copy_into` computed it (same Account; the Task's epoch is the same
+/// unless a removal folded since).
+fn carry_beside(
+    transaction: &rusqlite::Transaction<'_>,
+    old: MachineId,
+    new: MachineId,
+    old_sequences: &[u64],
+) -> Result<(), StoreError> {
+    let moved_in = moved_in::runs(transaction, old)?;
+    let mut copy_sealed = transaction.prepare_cached(
+        "INSERT OR REPLACE INTO sealed_keys (machine, sequence, account, epoch, key)
+         SELECT ?1, ?2, account, epoch, key FROM sealed_keys WHERE machine = ?3 AND sequence = ?4",
+    )?;
+    let mut run: Option<(u64, u64)> = None;
+    for (index, old_sequence) in old_sequences.iter().enumerate() {
+        let new_sequence = u64::try_from(index).unwrap_or(u64::MAX).saturating_add(1);
+        copy_sealed.execute(params![
+            key(new.uuid()),
+            i64::try_from(new_sequence).unwrap_or(i64::MAX),
+            key(old.uuid()),
+            i64::try_from(*old_sequence).unwrap_or(i64::MAX)
+        ])?;
+        if moved_in::holds(&moved_in, *old_sequence) {
+            run = match run {
+                Some((first, last)) if last + 1 == new_sequence => Some((first, new_sequence)),
+                Some((first, last)) => {
+                    moved_in::note(transaction, new, first, last)?;
+                    Some((new_sequence, new_sequence))
+                }
+                None => Some((new_sequence, new_sequence)),
+            };
+        }
+    }
+    if let Some((first, last)) = run {
+        moved_in::note(transaction, new, first, last)?;
+    }
+    Ok(())
 }

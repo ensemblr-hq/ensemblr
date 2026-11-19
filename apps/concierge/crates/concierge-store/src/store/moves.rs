@@ -315,7 +315,13 @@ pub(super) fn follow_moves(
         if late.is_empty() {
             continue;
         }
-        copy::copy_into(transaction, streams, &late, stream, Copy::MovedIn)?;
+        let mut carried = Vec::with_capacity(late.len());
+        for original in &late {
+            if !is_another_machines_place(transaction, original)? {
+                carried.push(original.clone());
+            }
+        }
+        copy::copy_into(transaction, streams, &carried, stream, Copy::MovedIn)?;
         copy::tombstone_all(transaction, &late)?;
         copy::rebuild_all(transaction, &only)?;
     }

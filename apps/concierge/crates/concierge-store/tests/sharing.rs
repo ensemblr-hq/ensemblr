@@ -262,6 +262,51 @@ fn a_rebuild_leaves_out_another_accounts_event_about_a_task_it_was_not_stored_un
 
     let reader = bo.reader().unwrap();
     assert_eq!(reader.task(task_id(1)).unwrap().unwrap().title, None);
+    // Nor does the history of the Task it was stored under show it.
+    assert_eq!(
+        reader.history(task_id(2), None, 100).unwrap().entries.len(),
+        0
+    );
+}
+
+#[test]
+fn a_past_stamped_start_from_a_collaborator_cannot_take_over_ones_own_task() {
+    let (_bo_dir, mut bo, _) = store_at(1_000);
+    // Bo's own Task 1, stamped at 1 000 ms.
+    bo.append(Event::Task(TaskEvent::Created(task(1)))).unwrap();
+    let (_ada_dir, ada, _) = store_at(1_000);
+    // Ada's Machine sends a start of Task 1 and an invitation of Carol, both
+    // stamped before Bo's own start, so they arrive late and rebuild the Task.
+    let at = |millis: i64| Hlc::from_packed(millis << 16).unwrap();
+    let replicated = |sequence: u64, millis: i64, event: &Event| {
+        SharedEvent::new(
+            Replicated {
+                id: EventId {
+                    machine: ada.machine(),
+                    sequence,
+                },
+                at: at(millis),
+                task: Some(task_id(1)),
+                payload: encode_event(event).unwrap(),
+            },
+            account(ADA),
+            email(ADA),
+        )
+    };
+    let events = vec![
+        replicated(1, 500, &Event::Task(TaskEvent::Created(task(1)))),
+        replicated(2, 600, &invited(task_id(1), 0xc0)),
+    ];
+
+    bo.ingest_shared(events).unwrap();
+
+    let sharing = bo.reader().unwrap().sharing(task_id(1)).unwrap();
+    assert_eq!(sharing.owner, None);
+    assert_eq!(sharing.collaborators, []);
+    assert_eq!(
+        bo.reader().unwrap().task(task_id(1)).unwrap().unwrap().task,
+        task(1)
+    );
 }
 
 #[test]

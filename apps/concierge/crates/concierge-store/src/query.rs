@@ -534,7 +534,8 @@ fn history_page(
     let limit = limit.clamp(1, MAX_PAGE);
     // One row past the page says whether an older page exists.
     let fetch = i64::try_from(limit + 1).unwrap_or(i64::MAX);
-    let task = key(task.uuid());
+    let page_task = task.uuid();
+    let task = key(page_task);
     let mut statement;
     let mut rows = if let Some(before) = before {
         statement = connection.prepare_cached(
@@ -581,10 +582,17 @@ fn history_page(
         let stored = from_json(&row.get::<_, String>(3)?).unwrap_or(StoredEvent::Unknown);
         // What another Account sets for itself in a shared Task is its
         // own, and isn't this Account's history (ADR 0086).
-        if others.contains(&id.machine) && !crate::sharing::belongs_to_the_task(&stored) {
+        let decoded = stored.to_event();
+        // Nor is an event it stored under this Task that is about another,
+        // which replay and ingest leave out too.
+        if others.contains(&id.machine)
+            && (!crate::sharing::belongs_to_the_task(&stored)
+                || matches!(&decoded, Ok(Some(event))
+                    if crate::projection::strays(event, Some(page_task))))
+        {
             continue;
         }
-        if let Ok(Some(event)) = stored.to_event() {
+        if let Ok(Some(event)) = decoded {
             entries.push(Recorded { id, at, event });
         }
     }
