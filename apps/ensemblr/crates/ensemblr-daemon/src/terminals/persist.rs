@@ -48,7 +48,9 @@ pub(super) fn log_path(worktree: &Path, terminal: TerminalId) -> PathBuf {
 
 /// Saves `terminal`'s scrollback in `worktree`, best effort.
 pub(super) fn save(worktree: &Path, terminal: &Terminal) {
-    if let Err(error) = write_private(worktree, terminal.id(), &terminal.history_ansi()) {
+    // No more than a restore reads, so it reads the newest output.
+    let max = usize::try_from(log_max()).unwrap_or(usize::MAX);
+    if let Err(error) = write_private(worktree, terminal.id(), &terminal.history_ansi(max)) {
         tracing::warn!(%error, terminal = %terminal.id(), "couldn't save a terminal's scrollback");
     }
 }

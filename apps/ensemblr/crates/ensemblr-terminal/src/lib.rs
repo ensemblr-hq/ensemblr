@@ -208,7 +208,7 @@ pub enum InputError {
 /// How many writes may wait for a terminal's writer.
 const WRITER_QUEUE: usize = 64;
 /// How many input bytes may wait for the writer: one largest paste and keys.
-const WRITER_BYTES: usize = 2 * MAX_PASTE;
+pub(crate) const WRITER_BYTES: usize = 2 * MAX_PASTE;
 /// The most bytes the writer hands the PTY at once.
 const WRITE_CHUNK: usize = 32 * 1024;
 /// How much the reader takes from the PTY at once.
@@ -492,10 +492,11 @@ impl Terminal {
     /// The whole grid, history and screen, oldest line first, as ANSI text:
     /// SGR on each change of style, `\r\n` at a row's end, none after a
     /// wrapped row, so it reflows when fed to a grid of another width.
-    /// What it holds was redacted on the way in.
+    /// Over `max_bytes`, the oldest lines go, so what a restore reads is the
+    /// newest. What it holds was redacted on the way in.
     #[must_use]
-    pub fn history_ansi(&self) -> Vec<u8> {
-        lock(&self.inner.emu).history_ansi()
+    pub fn history_ansi(&self, max_bytes: usize) -> Vec<u8> {
+        lock(&self.inner.emu).history_ansi(max_bytes)
     }
 
     /// The last `max_lines` lines of history and screen as text, with SGR

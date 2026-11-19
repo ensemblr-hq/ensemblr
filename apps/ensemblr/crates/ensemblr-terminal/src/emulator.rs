@@ -20,8 +20,9 @@ use alacritty_terminal::term::{Config, Osc52, TermMode, viewport_to_point};
 use alacritty_terminal::vte::ansi::{Processor, Rgb, StdSyncHandler};
 use ensemblr_core::terminal::listening::Scanner;
 use ensemblr_core::terminal::{
-    CellPx, GridSize, Input, Key, Modes, Mods, MouseButton, MouseFormat, MouseInput, MouseKind,
-    MouseReport, Palette, Redactor, ScrollOp, Secret, SelectKind, SelectOp, Side, encode, prompt,
+    CellPx, GridSize, Input, Key, MAX_PASTE, Modes, Mods, MouseButton, MouseFormat, MouseInput,
+    MouseKind, MouseReport, Palette, Redactor, ScrollOp, Secret, SelectKind, SelectOp, Side,
+    encode, prompt,
 };
 
 use crate::frames::Slot;
@@ -219,25 +220,26 @@ impl Emulator {
             changed.port = Some(found);
             self.port = None;
         }
-        // A newline moved past the answered prompt's line: the same prompt
-        // on the cursor line now is a new one, as a retry printed in the
-        // same read is.
-        if self.answered.is_some() && input.contains(&b'\n') {
+        // A line feed the parser ran moved past the answered prompt's line:
+        // the same prompt on the cursor line now is a new one, as a retry
+        // printed in the same read is. One inside a title moves nothing.
+        if self.advance(input) {
             self.answered = None;
         }
-        self.advance(input);
         // A synchronized update shows nothing until it ends.
         let parsed = self.parser.sync_timeout().sync_timeout().is_none();
         self.after_parse(parsed, &mut changed);
         changed
     }
 
-    /// Every byte the parser sees passes the zero-width cap first.
-    fn advance(&mut self, input: &[u8]) {
+    /// Every byte the parser sees passes the zero-width cap first. Whether
+    /// the parser ran a line feed.
+    fn advance(&mut self, input: &[u8]) -> bool {
         let mut capped = mem::take(&mut self.capped);
         self.parser
             .advance(&mut self.term, self.zero_width.apply(input, &mut capped));
         self.capped = capped;
+        self.zero_width.take_line_feed()
     }
 
     /// The output has ended: what the redactor held back goes in.
@@ -366,13 +368,14 @@ impl Emulator {
     /// Answers the prompt shown with `value` and a return, masking its
     /// echo, and clears it. Whether it was sent.
     pub(crate) fn answer(&mut self, value: &Secret) -> bool {
-        if self.prompt.is_none() {
+        // A client's text, held to the size and the writer budget of input.
+        if self.prompt.is_none() || value.expose().len() > MAX_PASTE {
             return false;
         }
         let mut bytes = Vec::with_capacity(value.expose().len() + 1);
         bytes.extend_from_slice(value.expose().as_bytes());
         bytes.push(b'\r');
-        if crate::send(self, bytes, usize::MAX).is_err() {
+        if crate::send(self, bytes, crate::WRITER_BYTES).is_err() {
             return false;
         }
         self.prompt = None;

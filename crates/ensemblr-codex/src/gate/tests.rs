@@ -1,3 +1,4 @@
+use std::os::unix::fs::OpenOptionsExt;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -127,15 +128,36 @@ async fn a_hook_call_whose_answer_fifo_is_removed_is_still_blocked_at_its_deadli
     let command = relay.command_with(Duration::from_secs(1));
     let hook = run_command(&command, &bash_call("touch x")).await;
     let _unanswered = next_request(&mut relay).await;
-    let call = relay.open.values().next().unwrap().directory.clone();
-    // Once the script waits to open it.
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    std::fs::remove_file(call.join(super::ANSWER)).unwrap();
+    let fifo = relay
+        .open
+        .values()
+        .next()
+        .unwrap()
+        .directory
+        .join(super::ANSWER);
+    // A writer's nonblocking open succeeds only once the script's `cat`
+    // has the FIFO open, and held, it leaves that `cat` blocked in its read.
+    let writer = timeout(WAIT, async {
+        loop {
+            let opened = std::fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(nix::fcntl::OFlag::O_NONBLOCK.bits())
+                .open(&fifo);
+            match opened {
+                Ok(writer) => break writer,
+                Err(_) => tokio::time::sleep(Duration::from_millis(10)).await,
+            }
+        }
+    })
+    .await
+    .unwrap();
+    std::fs::remove_file(&fifo).unwrap();
 
     let output = timeout(WAIT, hook.wait_with_output())
         .await
         .unwrap()
         .unwrap();
+    drop(writer);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
 }
 

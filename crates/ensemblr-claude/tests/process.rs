@@ -315,6 +315,23 @@ async fn a_login_only_the_sessions_environment_has_lets_it_start() {
 }
 
 #[tokio::test]
+async fn a_login_found_relative_to_the_sessions_directory_lets_it_start() {
+    let fake = Fake::with_environment(HANDSHAKE, &[("FAKE_CLAUDE_LOGGED_IN", "0")]);
+    let mut settings = fake.settings();
+    fs::write(settings.working_directory.join("signed-in"), "").unwrap();
+    settings
+        .environment
+        .push(("FAKE_CLAUDE_LOGIN_FILE".into(), Some("signed-in".into())));
+
+    let started = fake
+        .backend()
+        .start(&settings, SessionStart::new_session())
+        .await;
+
+    assert!(started.is_ok(), "{started:?}");
+}
+
+#[tokio::test]
 async fn a_message_comes_back_as_typed_events_in_order() {
     let fake = Fake::new(&format!(
         r#"{HANDSHAKE}<

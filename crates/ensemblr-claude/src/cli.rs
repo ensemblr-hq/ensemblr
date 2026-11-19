@@ -179,12 +179,13 @@ impl Cli {
     ///
     /// The same as [`Cli::auth_status`].
     pub async fn login_status(&self) -> Result<LoginStatus, CliError> {
-        self.login_status_with(&[]).await
+        self.auth_status().await.map(|status| status.login())
     }
 
-    /// [`Cli::login_status`] with `environment` applied last, as a
-    /// Session's launch applies it, so a Workspace's own
-    /// `CLAUDE_CONFIG_DIR` or key is the login asked about.
+    /// [`Cli::login_status`] asked as a Session's launch runs: in
+    /// `directory`, with `environment` applied last, so a Workspace's own
+    /// `CLAUDE_CONFIG_DIR` (a relative one included) or key is the login
+    /// asked about.
     ///
     /// # Errors
     ///
@@ -192,14 +193,11 @@ impl Cli {
     pub async fn login_status_with(
         &self,
         environment: &[(OsString, Option<OsString>)],
+        directory: &Path,
     ) -> Result<LoginStatus, CliError> {
-        let mut command = self.command();
-        command.args(["auth", "status", "--json"]);
-        apply_environment(&mut command, environment);
-        let output = probe(command, &self.program).await?;
-        parse_auth_status(&output.stdout)
+        self.auth_status_in(environment, Some(directory))
+            .await
             .map(|status| status.login())
-            .ok_or_else(|| self.unexpected(&output))
     }
 
     /// Whether the user is logged in, and as whom, from
@@ -213,7 +211,23 @@ impl Cli {
     /// A [`CliError`] when the binary can't be run, takes too long, or
     /// prints something this crate can't read.
     pub async fn auth_status(&self) -> Result<AuthStatus, CliError> {
-        let output = self.probe(&["auth", "status", "--json"]).await?;
+        self.auth_status_in(&[], None).await
+    }
+
+    /// The one `claude auth status --json` both checks run, with
+    /// `environment` applied last and in `directory` when there is one.
+    async fn auth_status_in(
+        &self,
+        environment: &[(OsString, Option<OsString>)],
+        directory: Option<&Path>,
+    ) -> Result<AuthStatus, CliError> {
+        let mut command = self.command();
+        command.args(["auth", "status", "--json"]);
+        apply_environment(&mut command, environment);
+        if let Some(directory) = directory {
+            command.current_dir(directory);
+        }
+        let output = probe(command, &self.program).await?;
         parse_auth_status(&output.stdout).ok_or_else(|| self.unexpected(&output))
     }
 

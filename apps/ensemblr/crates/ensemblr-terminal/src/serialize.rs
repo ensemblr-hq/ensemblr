@@ -22,16 +22,17 @@ const STYLED: Flags = Flags::BOLD
     .union(Flags::STRIKEOUT);
 
 impl Emulator {
-    /// The primary screen and its history as ANSI text, oldest line first.
-    /// A program on the alternate screen is taken off it first: the
-    /// terminal is saved only as it stops.
-    pub(crate) fn history_ansi(&mut self) -> Vec<u8> {
+    /// The primary screen and its history as ANSI text, oldest line first,
+    /// cut to the newest whole lines that fit in `max_bytes`. A program on
+    /// the alternate screen is taken off it first: the terminal is saved
+    /// only as it stops.
+    pub(crate) fn history_ansi(&mut self, max_bytes: usize) -> Vec<u8> {
         if self.modes().alt_screen {
             self.term.swap_alt();
         }
         let grid = self.term.grid();
         let (top, bottom) = (grid.topmost_line().0, grid.bottommost_line().0);
-        self.lines(top, bottom, true).into_bytes()
+        newest_lines(self.lines(top, bottom, true).into_bytes(), max_bytes)
     }
 
     /// The last `max_lines` lines with something in them, as plain text
@@ -83,6 +84,22 @@ impl Emulator {
         out.reset();
         out.out
     }
+}
+
+/// The end of `text` that fits in `max_bytes`, from the start of a line:
+/// each line of [`Emulator::lines`] ends in CR LF with its style reset, and
+/// no cell holds either, so what is kept starts clean.
+fn newest_lines(mut text: Vec<u8>, max_bytes: usize) -> Vec<u8> {
+    let Some(over) = text.len().checked_sub(max_bytes).filter(|&over| over > 0) else {
+        return text;
+    };
+    let from = over.saturating_sub(2);
+    let start = text[from..]
+        .windows(2)
+        .position(|pair| pair == b"\r\n")
+        .map_or(text.len(), |at| from + at + 2);
+    text.drain(..start);
+    text
 }
 
 /// The column after `row`'s last cell with something in it.

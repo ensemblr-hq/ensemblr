@@ -263,7 +263,7 @@ fn saved_scrollback_comes_back_the_same_and_reflows() {
     for line in 0..6 {
         emu.parse(format!("more {line}\r\n").as_bytes());
     }
-    let saved = emu.history_ansi();
+    let saved = emu.history_ansi(usize::MAX);
     let before = emu.text(false, 100);
 
     let mut same = emulator(20, 4);
@@ -483,6 +483,32 @@ fn a_retry_prompt_printed_with_the_rejection_is_shown_again() {
 }
 
 #[test]
+fn a_newline_inside_a_title_leaves_the_answered_prompt_answered() {
+    let mut emu = Emulator::new(GridSize::DEFAULT, 1_000_000, Redactor::none(), true, false);
+    let (writer, _written) = mpsc::sync_channel(4);
+    emu.writer = Some(writer);
+    emu.feed(b"Passphrase: ");
+    assert!(emu.answer(&Secret::new("pw".to_owned())));
+
+    let changed = emu.feed(b"\x1b]0;checking\nkey\x07");
+
+    assert_eq!(changed.prompt, None);
+}
+
+#[test]
+fn an_answer_over_the_paste_limit_is_refused_unsent() {
+    let mut emu = Emulator::new(GridSize::DEFAULT, 1_000_000, Redactor::none(), true, false);
+    let (writer, _written) = mpsc::sync_channel(4);
+    emu.writer = Some(writer);
+    emu.feed(b"Password: ");
+
+    let huge = "x".repeat(ensemblr_core::terminal::MAX_PASTE + 1);
+
+    assert!(!emu.answer(&Secret::new(huge)));
+    assert_eq!(emu.queued.load(Ordering::Relaxed), 0);
+}
+
+#[test]
 fn a_change_of_cell_pixels_alone_counts_as_a_resize() {
     let mut emu = emulator(20, 5);
     let size = GridSize { cols: 20, rows: 5 };
@@ -518,4 +544,24 @@ fn zero_width_characters_after_one_base_are_capped_in_the_cell() {
     let cell = &emu.term.grid()[Point::new(Line(0), Column(0))];
     let marks = cell.zerowidth().map_or(0, <[char]>::len);
     assert!(marks > 0 && marks <= 32, "{marks}");
+}
+
+#[test]
+fn saved_scrollback_over_its_limit_keeps_the_newest_whole_lines() {
+    let mut emu = emulator(20, 4);
+    for line in 0..10 {
+        emu.parse(format!("\x1b[31mline {line}\x1b[0m\r\n").as_bytes());
+    }
+    let whole = emu.history_ansi(usize::MAX);
+
+    let cut = emu.history_ansi(whole.len() / 2);
+
+    assert!(cut.len() <= whole.len() / 2);
+    assert!(whole.ends_with(&cut));
+    let mut restored = emulator(20, 4);
+    restored.preload(&cut);
+    let text = restored.text(false, 100);
+    assert!(text.starts_with("line "), "{text}");
+    assert!(text.trim_end().ends_with("line 9"), "{text}");
+    assert!(!text.contains("line 0"), "{text}");
 }
