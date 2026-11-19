@@ -1,8 +1,8 @@
 //! The code surface (plan §3.2; DL §2.4): one component that shows a
 //! diff, a conflict or a file, read-only. Its rows are a GPUI `list` with
 //! a uniform height hint, so only the rows on screen are built and the
-//! scrollbar, on the pane's right edge with the rows kept clear of it, is
-//! right from the first frame; threads, the composer and
+//! scrollbar, on the pane's right edge with the rows' text kept clear of
+//! it, is right from the first frame; threads, the composer and
 //! wrapped pieces replace the hint once measured. The gutter stays put
 //! while the text scrolls sideways, each split column on its own; split pairs
 //! old and new from 900 px; wrap cuts by columns; File mode is the whole
@@ -243,9 +243,11 @@ impl CodeSurface {
         }
     }
 
-    /// The rows' list, [`GUTTER`] clear of the pane's right edge, and its
-    /// scrollbar on that edge, on the code theme's surface: only a text
-    /// file or a diff draws on it, never a picture or a Markdown preview.
+    /// The rows' list, across the whole pane, and its scrollbar on the
+    /// right edge, on the code theme's surface: only a text file or a diff
+    /// draws on it, never a picture or a Markdown preview. Each row keeps
+    /// its text [`GUTTER`] clear of that edge while its tint runs under
+    /// the bar, so no bare strip shows beside the rows.
     fn rows(&self, window: &Window, cx: &mut Context<'_, Self>) -> AnyElement {
         let state = self.doc.read(cx).list().clone();
         let ground = ensemblr_ui::theme::code_surface(cx)
@@ -254,15 +256,7 @@ impl CodeSurface {
             .relative()
             .size_full()
             .bg(ground)
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left_0()
-                    .right(px(GUTTER))
-                    .child(self.row_list(window, cx)),
-            )
+            .child(div().absolute().inset_0().child(self.row_list(window, cx)))
             .child(scrollbars::pane_edge(&state))
             .into_any_element()
     }
@@ -478,8 +472,24 @@ pub(super) struct Under {
 impl Under {
     /// `card`, about a line on `side`, in its frame. In split view the
     /// other half takes the tint of a side with no line, so the band
-    /// across from a card never reads as missing lines.
+    /// across from a card never reads as missing lines. The card keeps
+    /// clear of the scrollbar's [`GUTTER`]; a filler on the right runs on
+    /// under it, as the split rows' tints do.
     pub(super) fn frame(self, side: Side, card: impl IntoElement, cx: &App) -> gpui::Div {
+        let edge = if self.split && side == Side::Old {
+            row::empty_side(cx)
+        } else {
+            div()
+        };
+        h_flex()
+            .w_full()
+            .items_stretch()
+            .child(self.halves(side, card, cx).flex_1().min_w_0())
+            .child(edge.w(px(GUTTER)).flex_none())
+    }
+
+    /// The frame left of the scrollbar's strip.
+    fn halves(self, side: Side, card: impl IntoElement, cx: &App) -> gpui::Div {
         if !self.split {
             return div().pr_3().py_1().pl(px(self.unified)).child(card);
         }
@@ -493,13 +503,11 @@ impl Under {
         let rule = div().w(px(1.)).flex_none().bg(cx.theme().border);
         match side {
             Side::Old => h_flex()
-                .w_full()
                 .items_stretch()
                 .child(half)
                 .child(rule)
                 .child(filler),
             Side::New => h_flex()
-                .w_full()
                 .items_stretch()
                 .child(filler)
                 .child(rule)

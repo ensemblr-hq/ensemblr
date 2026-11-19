@@ -3296,3 +3296,10 @@ The user asked for an audit of Appearance because the Code theme didn't seem to 
 - A `.m` file opens as Objective-C, not MATLAB. Both use the extension, and nothing in a name tells them apart.
 - Quick start now makes a new Project's repository on `master`, on the user's word, where it used `main`.
 - **How to undo:** the `code-grammars` feature's list in `crates/ensemblr-ui/Cargo.toml`, `crates/ensemblr-ui/src/highlight/grammars*`, and the tables in `apps/ensemblr/crates/ensemblr-app/src/model/review/language.rs`. Quick start's branch is one argument in `apps/ensemblr/crates/ensemblr-daemon/src/quick_start.rs`.
+
+## The diff's rows run to the pane's edge (2026-11-19)
+
+- Reported by the user: a bare strip showed on the right of the diff viewer. The rows' list stood 16 px (`scrollbars::GUTTER`) clear of the pane's right edge so the scrollbar never covered text, and the line tints, the "Show hidden lines" band and the split filler all stopped there.
+- The list now spans the pane. Each row keeps its text clear of the bar with padding inside its own tint: a unified line on its frame, a split row on its right half, and a thread or the composer with a 16 px strip that takes the filler's tint when the filler is on the right. The surface still measures itself 16 px short of the edge, so columns, wrap, the split threshold and sideways scrolling don't change.
+- Text could have run under the bar, as it does in most editors. It stays clear because the 2026-11-12 entry keeps text off the bar's strip wherever text reaches the right edge.
+- **How to undo:** `rows`, `Under::frame` and `Under::halves` in `apps/ensemblr/crates/ensemblr-app/src/ui/review/code_surface.rs`, and `split` and `line_frame` in `code_surface/row.rs`.
