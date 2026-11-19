@@ -7,6 +7,7 @@
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::rows::GAP_STEP;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::scrollbars::GUTTER;
 use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
@@ -282,20 +283,25 @@ pub(super) fn split(
             .child(comment_target(gutter, surface, side, Some(piece.line), cx))
             .child(text_column(paint, side, piece, cx))
     };
+    // The right half's padding keeps its text clear of the scrollbar under
+    // its tint. A flex basis never drops below its padding, so both halves
+    // still get the same room for text.
     paint
         .face(h_flex().h(px(LINE)).w_full())
         .text_body()
         .child(half(Side::Old, left, cx))
         .child(div().w(px(1.)).h_full().flex_none().bg(cx.theme().border))
-        .child(half(Side::New, right, cx))
+        .child(half(Side::New, right, cx).pr(px(GUTTER)))
         .into_any_element()
 }
 
-/// A line row's frame: its height, face and tint.
+/// A line row's frame: its height, face and tint, the tint running under
+/// the scrollbar and the text kept clear of it.
 fn line_frame(paint: &Paint<'_>, kind: Kind) -> Div {
     paint
         .face(h_flex().h(px(LINE)).w_full())
         .text_body()
+        .pr(px(GUTTER))
         .when_some(line_tint(kind, &paint.colors), Div::bg)
 }
 
