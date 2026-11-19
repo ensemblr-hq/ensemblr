@@ -118,9 +118,10 @@ fn sequences_of(
 }
 
 /// Copies what `old` kept beside each unsent event, by sequence, to the copy
-/// in `new`: its sealed keys and whether a move wrote it. `events.seal` stays
-/// as `copy_into` computed it (same Account; the Task's epoch is the same
-/// unless a removal folded since).
+/// in `new`: the key it was written under, its sealed keys and whether a
+/// move wrote it. The key stays the original's: a removal is sealed under
+/// the epoch it ends, which the removed Collaborator still holds, while
+/// `copy_into` would seal it under the next one (ADR 0098).
 fn carry_beside(
     transaction: &rusqlite::Transaction<'_>,
     old: MachineId,
@@ -128,6 +129,10 @@ fn carry_beside(
     old_sequences: &[u64],
 ) -> Result<(), StoreError> {
     let moved_in = moved_in::runs(transaction, old)?;
+    let mut copy_seal = transaction.prepare_cached(
+        "UPDATE events SET seal = (SELECT seal FROM events WHERE machine = ?3 AND sequence = ?4)
+         WHERE machine = ?1 AND sequence = ?2",
+    )?;
     let mut copy_sealed = transaction.prepare_cached(
         "INSERT OR REPLACE INTO sealed_keys (machine, sequence, account, epoch, key)
          SELECT ?1, ?2, account, epoch, key FROM sealed_keys WHERE machine = ?3 AND sequence = ?4",
@@ -135,12 +140,12 @@ fn carry_beside(
     let mut run: Option<(u64, u64)> = None;
     for (index, old_sequence) in old_sequences.iter().enumerate() {
         let new_sequence = u64::try_from(index).unwrap_or(u64::MAX).saturating_add(1);
-        copy_sealed.execute(params![
-            key(new.uuid()),
-            i64::try_from(new_sequence).unwrap_or(i64::MAX),
-            key(old.uuid()),
-            i64::try_from(*old_sequence).unwrap_or(i64::MAX)
-        ])?;
+        let (new_key, old_key) = (key(new.uuid()), key(old.uuid()));
+        let new_number = i64::try_from(new_sequence).unwrap_or(i64::MAX);
+        let old_number = i64::try_from(*old_sequence).unwrap_or(i64::MAX);
+        let numbers = params![new_key, new_number, old_key, old_number];
+        copy_seal.execute(numbers)?;
+        copy_sealed.execute(numbers)?;
         if moved_in::holds(&moved_in, *old_sequence) {
             run = match run {
                 Some((first, last)) if last + 1 == new_sequence => Some((first, new_sequence)),
