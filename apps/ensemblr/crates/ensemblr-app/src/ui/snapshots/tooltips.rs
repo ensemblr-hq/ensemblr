@@ -49,9 +49,8 @@ pub(super) fn surfaces() -> Vec<Surface> {
             d.hover("toggle-right-panel");
             d.wait(REST);
         }),
-        // The sidebar's Settings button, which no probe names.
         scene("tooltip-button", |d| {
-            d.hover_at(242., 780.);
+            d.hover("sidebar-settings");
             d.wait(REST);
         }),
     ]

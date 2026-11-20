@@ -1,7 +1,7 @@
 //! The model picker's scenes (climb 3): each state of the shared picker
 //! as the composer opens it, and the composer's model control on each
-//! Harness with a long name. Rendered at the minimum, 1440×900 and
-//! 2560×1440, in the Mac's chrome.
+//! Harness with a long name. Rendered at every size in both chromes (ADR
+//! 0116): the picker sizes its list from the window's height.
 
 use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::{HarnessId, ThinkingLevel};
@@ -17,9 +17,6 @@ use crate::model::chat::draft::Draft;
 use crate::model::workspaces::testing::workspace_id;
 use crate::ui::chat::composer::ComposerView;
 
-/// The minimum, 1440×900 and 2560×1440.
-const PICKER_SIZES: [(&str, f32, f32); 3] = [SIZES[0], SIZES[2], SIZES[4]];
-
 /// The draft tab the open-picker scenes use: nothing sent, nothing held.
 const DRAFT: u32 = 9_101;
 
@@ -27,8 +24,8 @@ const DRAFT: u32 = 9_101;
 pub(super) fn scenes() -> Vec<Scene> {
     let scene = |name, build| Scene {
         name,
-        sizes: &PICKER_SIZES,
-        chromes: Chromes::Mac,
+        sizes: &SIZES,
+        chromes: Chromes::Both,
         build,
     };
     vec![
