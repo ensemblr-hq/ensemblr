@@ -4,6 +4,7 @@
 //! moving it on the Board and stopping what runs stay live.
 
 use super::agent::AgentCommand;
+use super::environments::EnvironmentCommand;
 use super::review::ReviewCommand;
 use super::terminals::TerminalCommand;
 use super::{Availability, CommandId, Ctx, DisabledReason};
@@ -26,6 +27,7 @@ const fn waits_while_busy(id: CommandId) -> bool {
             | CommandId::ArchiveWorkspace
             | CommandId::RestoreWorkspace
             | CommandId::DeleteWorkspace
+            | CommandId::Environment(EnvironmentCommand::MoveTo)
             | CommandId::Terminal(
                 TerminalCommand::NewTerminal
                     | TerminalCommand::RunOrStopDefaultScript
@@ -58,6 +60,7 @@ const fn waits_while_busy(id: CommandId) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::environments::EnvironmentCommand;
     use super::super::review::ReviewCommand;
     use super::super::terminals::TerminalCommand;
     use super::super::{Availability, CommandId, Ctx, DisabledReason, availability};
@@ -87,6 +90,7 @@ mod tests {
             CommandId::RenameWorkspace,
             CommandId::Terminal(TerminalCommand::NewTerminal),
             CommandId::Review(ReviewCommand::MergePr),
+            CommandId::Environment(EnvironmentCommand::MoveTo),
         ] {
             assert_eq!(
                 availability(id, &archiving),

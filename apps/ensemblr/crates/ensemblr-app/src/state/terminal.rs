@@ -9,7 +9,9 @@
 //! together, with one redraw (ADR 0108).
 
 use ensemblr_client::{Client, ClientError, Failure, TerminalEvent, TerminalFailure, TerminalOp};
-use ensemblr_core::terminal::{CellPx, Frame, GridSize, Input, Palette, Secret, TerminalId};
+use ensemblr_core::terminal::{
+    CellPx, Frame, GridSize, Input, MouseInput, MouseKind, Palette, Secret, SelectOp, TerminalId,
+};
 use gpui::{AnyWindowHandle, Context, Task};
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -283,6 +285,16 @@ impl TerminalModel {
         self.fit = None;
     }
 
+    /// The daemon ended or refused the subscription: it stops, but keeps
+    /// its fit, so the next paint doesn't subscribe again at once; a new
+    /// size or palette, or showing it again, does.
+    fn ended_following(&mut self) {
+        if let Some(link) = &mut self.link {
+            link.pump = None;
+            link.fit = None;
+        }
+    }
+
     /// Sends `op`, after every op before it.
     pub(crate) fn act(&self, op: TerminalOp) {
         #[cfg(any(test, feature = "ui-snapshots"))]
@@ -351,7 +363,7 @@ impl TerminalModel {
                 }
                 Feed::Ended(error) => {
                     tracing::debug!(%error, terminal = %self.terminal, "the terminal's frames ended");
-                    self.stop();
+                    self.ended_following();
                 }
                 Feed::Refused(error) => self.say(&error, cx),
             }
@@ -438,7 +450,13 @@ async fn run_ops(
     mut ops: mpsc::UnboundedReceiver<Op>,
     sender: mpsc::UnboundedSender<Feed>,
 ) {
-    while let Some(op) = ops.recv().await {
+    let mut held = None;
+    while let Some(op) = match held.take() {
+        Some(op) => Some(op),
+        None => ops.recv().await,
+    } {
+        let (op, after) = coalesce(op, &mut ops);
+        held = after;
         match op {
             Op::Act(op) => {
                 if let Err(error) = client.terminal_op(terminal, op).await {
@@ -465,6 +483,41 @@ async fn run_ops(
             }
         }
     }
+}
+
+/// Which run of motion `op` is a step of, if any.
+fn motion(op: &Op) -> Option<u8> {
+    match op {
+        Op::Act(TerminalOp::Input {
+            input:
+                Input::Mouse(MouseInput {
+                    kind: MouseKind::Move,
+                    ..
+                }),
+        }) => Some(0),
+        Op::Act(TerminalOp::Select {
+            select: SelectOp::Update { .. },
+        }) => Some(1),
+        _ => None,
+    }
+}
+
+/// `op`, or the latest step of the motion queued right behind it, and the
+/// op that ended that run, which goes next: only where the pointer is now
+/// matters, and one round trip a step would fall seconds behind on a
+/// remote Environment's link.
+fn coalesce(op: Op, ops: &mut mpsc::UnboundedReceiver<Op>) -> (Op, Option<Op>) {
+    let Some(run) = motion(&op) else {
+        return (op, None);
+    };
+    let mut latest = op;
+    while let Ok(after) = ops.try_recv() {
+        if motion(&after) != Some(run) {
+            return (latest, Some(after));
+        }
+        latest = after;
+    }
+    (latest, None)
 }
 
 #[cfg(test)]
@@ -541,6 +594,74 @@ mod tests {
         let response = json!({"frame": "response", "id": request["id"], "outcome": outcome});
         write_frame(&mut stream, &response).ok()?;
         Some((stream, request["request"]["size"].clone()))
+    }
+
+    #[test]
+    fn queued_motion_sends_only_its_latest_step_and_keeps_what_follows() {
+        use ensemblr_client::TerminalOp;
+        use ensemblr_core::terminal::{Input, Key, Mods, MouseInput, MouseKind};
+
+        use super::{Op, coalesce};
+
+        let moved = |col| {
+            Op::Act(TerminalOp::Input {
+                input: Input::Mouse(MouseInput {
+                    kind: MouseKind::Move,
+                    button: None,
+                    line: 1,
+                    col,
+                    mods: Mods::default(),
+                }),
+            })
+        };
+        let col = |op: &Op| match op {
+            Op::Act(TerminalOp::Input {
+                input: Input::Mouse(mouse),
+            }) => Some(mouse.col),
+            _ => None,
+        };
+        let (sender, mut ops) = mpsc::unbounded_channel();
+        for op in [moved(2), moved(3)] {
+            assert!(sender.send(op).is_ok());
+        }
+        let key = Op::Act(TerminalOp::Input {
+            input: Input::Key {
+                key: Key::Enter,
+                mods: Mods::default(),
+            },
+        });
+        assert!(sender.send(key).is_ok());
+        assert!(sender.send(moved(9)).is_ok());
+
+        let (sent, after) = coalesce(moved(1), &mut ops);
+        assert_eq!(col(&sent), Some(3), "the latest queued step goes");
+        let after = after.expect("the key ends the run");
+        assert!(col(&after).is_none(), "the key goes next, in order");
+        let (last, none) = coalesce(ops.try_recv().expect("one more"), &mut ops);
+        assert_eq!(col(&last), Some(9));
+        assert!(none.is_none());
+    }
+
+    #[gpui::test]
+    fn a_refused_subscription_keeps_its_fit_so_the_next_paint_does_not_retry(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use gpui::AppContext as _;
+
+        use super::{Feed, TerminalModel};
+        use crate::model::dock::testing::terminal_id;
+        use crate::model::terminal::fixtures;
+
+        let model =
+            cx.new(|_| TerminalModel::offline(terminal_id(3), true, fixtures::fresh_shell()));
+        model.update(cx, |model, cx| {
+            model.fit(fit(80));
+            model.receive(
+                vec![Feed::Ended(ensemblr_client::ClientError::Disconnected)],
+                cx,
+            );
+            assert_eq!(model.fitted(), Some(fit(80)));
+        });
     }
 
     #[tokio::test]

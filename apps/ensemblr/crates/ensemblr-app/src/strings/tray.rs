@@ -76,7 +76,7 @@ pub(crate) fn stop_all_title(sessions: u32) -> String {
 }
 
 /// What the question says under its title.
-pub(crate) const STOP_ALL_BODY: &str = "Every agent stops mid-turn, and so does the daemon.";
+pub(crate) const STOP_ALL_BODY: &str = "Every agent on this Machine stops mid-turn, and so does its daemon. Agents on other Machines keep running.";
 
 /// The button that stops them.
 pub(crate) const STOP_ALL_OK: &str = "Stop and quit";

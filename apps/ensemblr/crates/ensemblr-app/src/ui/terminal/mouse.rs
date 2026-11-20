@@ -249,6 +249,23 @@ impl TerminalView {
         }
     }
 
+    /// The middle button came up: a program told it went down is told it
+    /// came up, so its click completes.
+    pub(super) fn middle_up(
+        &mut self,
+        event: &MouseUpEvent,
+        _: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if MAC || !self.reporting(event.modifiers, cx) {
+            return;
+        }
+        if let Some((line, col, _)) = self.cell(event.position) {
+            let button = Some(TerminalButton::Middle);
+            self.report(MouseKind::Release, button, (line, col), event.modifiers, cx);
+        }
+    }
+
     pub(super) fn scrolled(
         &mut self,
         event: &ScrollEvent,

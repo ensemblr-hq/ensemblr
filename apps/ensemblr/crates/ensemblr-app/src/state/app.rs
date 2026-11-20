@@ -303,6 +303,11 @@ impl AppState {
         self.merged.as_ref().unwrap_or(&self.environments.own.store)
     }
 
+    /// This Machine's own summaries: what its daemon runs and can stop.
+    pub(crate) const fn own_store(&self) -> &Store {
+        &self.environments.own.store
+    }
+
     /// The Stores the Projects are merged from, each with its Environment:
     /// the Ready ones when several are, else the own.
     pub(crate) fn project_stores(&self) -> Vec<(ensemblr_core::EnvironmentId, &Store)> {

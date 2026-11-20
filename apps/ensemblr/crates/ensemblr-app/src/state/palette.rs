@@ -129,10 +129,12 @@ impl Palette {
         self.relayout(cx);
     }
 
-    /// Asks the daemon for query `seq`.
-    fn send(&self, seq: u32, query: String, cx: &mut Context<'_, Self>) {
+    /// Asks the daemon for query `seq`; with no client to ask, `seq` is
+    /// answered at once, so it never holds the queries behind it.
+    fn send(&mut self, seq: u32, query: String, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
         let (Some(client), Some(io)) = (app.client().cloned(), &self.io) else {
+            self.answered(seq, None, cx);
             return;
         };
         let workspace = app.selected();
@@ -174,5 +176,26 @@ impl Palette {
             self.lines = Rc::from(lines);
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::Palette;
+    use crate::command::Ctx;
+    use crate::state::app::AppState;
+    use crate::state::layout::SavedLayout;
+
+    #[gpui::test]
+    fn a_query_with_no_daemon_to_ask_holds_no_later_query(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        let palette = cx.new(|cx| Palette::new(app, None, cx));
+        palette.update(cx, |palette, cx| {
+            let ctx = Ctx::for_model_test(&AppState::offline(), &SavedLayout::default(), true);
+            palette.set_query("foo".to_owned(), &ctx, cx);
+            assert!(palette.requests.ask("food").is_some());
+        });
     }
 }

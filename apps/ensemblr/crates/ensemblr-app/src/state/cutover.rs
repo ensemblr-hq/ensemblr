@@ -6,7 +6,7 @@ use ensemblr_core::product::Product;
 use gpui::Context;
 use gpui::{App, Entity};
 
-use crate::model::cutover::{AppliedCutover, CutoverModel, CutoverProblem};
+use crate::model::cutover::{AppliedCutover, CutoverModel, CutoverProblem, CutoverStage};
 use crate::model::{Connection, View};
 use crate::state::app::AppState;
 use crate::strings::failures;
@@ -25,12 +25,16 @@ impl AppState {
     }
 }
 
-/// Opens the overlay and starts a fresh dry run.
+/// Opens the overlay and starts a fresh dry run, unless an apply runs:
+/// then it shows that apply, whose answer a new scan would discard.
 pub(crate) fn open(app: &Entity<AppState>, cx: &mut App) {
     let request = app.update(cx, |state, cx| {
         state.show(View::Cutover, cx);
-        state.cutover.begin_scan()
+        (state.cutover.stage() != CutoverStage::Applying).then(|| state.cutover.begin_scan())
     });
+    let Some(request) = request else {
+        return;
+    };
     let asked = crate::state::ask::ask(
         app,
         |client| async move { client.cutover_dry_run().await },

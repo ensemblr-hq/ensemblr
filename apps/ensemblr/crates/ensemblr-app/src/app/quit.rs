@@ -75,8 +75,10 @@ fn quit_now(cx: &mut App) {
 /// Stop all agents and quit: asks first, in the Main window, naming how
 /// many Sessions it stops.
 pub(super) fn ask_to_stop_all(cx: &mut App) {
-    let connected = cx.global::<Ensemblr>().app.read(cx).client().is_some();
-    let running = running_sessions(cx);
+    let app = cx.global::<Ensemblr>().app.read(cx);
+    let connected = app.client().is_some();
+    // Only this Machine's daemon stops: another Machine's agents keep on.
+    let running = app.own_store().running_sessions();
     let Some(main) = show_main(cx) else {
         return;
     };
