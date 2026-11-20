@@ -3,8 +3,6 @@
 //! never written. `defaultSecretPath` and `gitBranchToEnvironmentMapping`
 //! are left alone (Ensemblr 0.2's integrations guide).
 
-use std::path::Path;
-
 use serde::Deserialize;
 
 /// The file's name, at the worktree's top.
@@ -29,12 +27,12 @@ struct File {
     domain: Option<String>,
 }
 
-/// The `.infisical.json` at the top of `worktree`, if there is one that
-/// names a project. A file that doesn't parse is none.
+/// What `text`, a `.infisical.json`'s contents, names, if it names a
+/// project. Text that doesn't parse is none. The caller reads the file,
+/// bounded, since a repository controls it.
 #[must_use]
-pub fn read_cli_config(worktree: &Path) -> Option<Detected> {
-    let text = std::fs::read_to_string(worktree.join(CLI_CONFIG)).ok()?;
-    let file: File = serde_json::from_str(&text).ok()?;
+pub fn parse_cli_config(text: &str) -> Option<Detected> {
+    let file: File = serde_json::from_str(text).ok()?;
     let project_id = file.workspace_id.filter(|id| !id.trim().is_empty())?;
     let present = |value: Option<String>| value.filter(|value| !value.trim().is_empty());
     Some(Detected {
@@ -46,21 +44,16 @@ pub fn read_cli_config(worktree: &Path) -> Option<Detected> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CLI_CONFIG, Detected, read_cli_config};
+    use super::{Detected, parse_cli_config};
 
     #[test]
     fn only_three_fields_of_the_cli_config_are_read() {
-        let temp = tempfile::tempdir().unwrap();
-        std::fs::write(
-            temp.path().join(CLI_CONFIG),
-            r#"{"workspaceId": "proj-1", "defaultEnvironment": "dev",
-                "domain": "https://eu.infisical.com/api", "defaultSecretPath": "/apps/web",
-                "gitBranchToEnvironmentMapping": {"main": "prod"}}"#,
-        )
-        .unwrap();
-
         assert_eq!(
-            read_cli_config(temp.path()),
+            parse_cli_config(
+                r#"{"workspaceId": "proj-1", "defaultEnvironment": "dev",
+                    "domain": "https://eu.infisical.com/api", "defaultSecretPath": "/apps/web",
+                    "gitBranchToEnvironmentMapping": {"main": "prod"}}"#
+            ),
             Some(Detected {
                 project_id: "proj-1".to_owned(),
                 environment: Some("dev".to_owned()),
@@ -70,16 +63,8 @@ mod tests {
     }
 
     #[test]
-    fn a_cli_config_without_a_project_or_unreadable_is_none() {
-        let temp = tempfile::tempdir().unwrap();
-        assert_eq!(read_cli_config(temp.path()), None);
-        std::fs::write(
-            temp.path().join(CLI_CONFIG),
-            r#"{"defaultEnvironment": "dev"}"#,
-        )
-        .unwrap();
-        assert_eq!(read_cli_config(temp.path()), None);
-        std::fs::write(temp.path().join(CLI_CONFIG), "not json").unwrap();
-        assert_eq!(read_cli_config(temp.path()), None);
+    fn a_cli_config_without_a_project_or_unparsable_is_none() {
+        assert_eq!(parse_cli_config(r#"{"defaultEnvironment": "dev"}"#), None);
+        assert_eq!(parse_cli_config("not json"), None);
     }
 }

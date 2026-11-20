@@ -3,6 +3,7 @@
 //! (Ensemblr 0.2's ADR 0051 §4). Only the status and the fields named here
 //! are read; a body never reaches an [`Error`].
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
@@ -98,7 +99,8 @@ pub struct Scope {
 /// A scope's secrets.
 #[derive(Debug, Default)]
 pub struct Secrets {
-    /// Each name and its value, a folder's own over what it imports.
+    /// Each name and its value, a folder's own over what it imports, in
+    /// name order.
     pub values: Vec<(String, Secret)>,
     /// The names whose values Infisical hides from this identity: skipped.
     pub hidden: Vec<String>,
@@ -318,20 +320,29 @@ struct RawSecret {
 }
 
 impl SecretsAnswer {
-    /// The values, a folder's own over the ones it imports.
+    /// The values, a folder's own over the ones it imports, by name: one
+    /// winner per name, then hidden or not, so a hidden own secret also
+    /// keeps out an import of the same name.
     fn into_secrets(self) -> Secrets {
-        let mut secrets = Secrets::default();
+        // `None` for a value hidden from this identity.
+        let mut winners: BTreeMap<String, Option<Secret>> = BTreeMap::new();
         let imported = self.imports.into_iter().flat_map(|import| import.secrets);
         for raw in imported.chain(self.secrets) {
-            if raw.secret_value_hidden {
-                secrets.hidden.push(raw.secret_key);
-                continue;
-            }
-            let Some(value) = raw.secret_value else {
+            let value = if raw.secret_value_hidden {
+                None
+            } else if let Some(value) = raw.secret_value {
+                Some(Secret::from(value))
+            } else {
                 continue;
             };
-            secrets.values.retain(|(name, _)| *name != raw.secret_key);
-            secrets.values.push((raw.secret_key, Secret::from(value)));
+            winners.insert(raw.secret_key, value);
+        }
+        let mut secrets = Secrets::default();
+        for (name, value) in winners {
+            match value {
+                Some(value) => secrets.values.push((name, value)),
+                None => secrets.hidden.push(name),
+            }
         }
         secrets
     }
@@ -395,7 +406,31 @@ mod tests {
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_str().unwrap()))
             .collect();
-        assert_eq!(values, [("SHARED", "shared"), ("API_KEY", "own")]);
+        assert_eq!(values, [("API_KEY", "own"), ("SHARED", "shared")]);
         assert_eq!(secrets.hidden, ["HIDDEN"]);
+    }
+
+    #[test]
+    fn a_hidden_own_secret_keeps_out_an_import_and_a_visible_one_unhides_it() {
+        let answer: SecretsAnswer = serde_json::from_str(
+            r#"{"secrets": [
+                    {"secretKey": "DB_URL", "secretValue": "", "secretValueHidden": true},
+                    {"secretKey": "API_URL", "secretValue": "own"}
+                ],
+                "imports": [{"secretPath": "/shared", "secrets": [
+                    {"secretKey": "DB_URL", "secretValue": "staging"},
+                    {"secretKey": "API_URL", "secretValue": "", "secretValueHidden": true}
+                ]}]}"#,
+        )
+        .unwrap();
+
+        let secrets = answer.into_secrets();
+        let values: Vec<(&str, &str)> = secrets
+            .values
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str().unwrap()))
+            .collect();
+        assert_eq!(values, [("API_URL", "own")]);
+        assert_eq!(secrets.hidden, ["DB_URL"]);
     }
 }

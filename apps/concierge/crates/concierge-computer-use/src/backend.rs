@@ -4,7 +4,6 @@ use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 
-use crate::keys;
 use crate::tool::Button;
 
 /// A future a trait object can return.
@@ -87,24 +86,6 @@ pub trait BackendSession: Send + fmt::Debug {
 
     /// Presses or releases the key for an X keysym.
     fn key(&mut self, keysym: u32, pressed: bool) -> BoxFuture<'_, Result<(), BackendError>>;
-
-    /// Types `text`. The default presses and releases each character's
-    /// keysym; a backend that can send text whole overrides it.
-    fn type_text<'a>(&'a mut self, text: &'a str) -> BoxFuture<'a, Result<(), BackendError>> {
-        Box::pin(async move {
-            for character in text.chars() {
-                let keysym = keys::for_char(character).ok_or_else(|| {
-                    BackendError::Untypable(format!(
-                        "There's no key for the character U+{:04X}.",
-                        u32::from(character)
-                    ))
-                })?;
-                self.key(keysym, true).await?;
-                self.key(keysym, false).await?;
-            }
-            Ok(())
-        })
-    }
 
     /// Ends the session: on Linux it closes the portal session.
     fn close(self: Box<Self>) -> BoxFuture<'static, ()>;

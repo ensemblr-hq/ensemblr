@@ -111,11 +111,13 @@ pub trait Resolver: Send + Sync + 'static {
         match opened {
             // Only a file called as a picture or a video goes to the
             // system's app: never a script, whatever an answer names it.
-            Opened::Picture(path) | Opened::Video(path) if openable(path) => {
-                cx.open_with_system(path);
+            Opened::Picture(path) | Opened::Video(path) => {
+                if let Some(file) = openable_file(path) {
+                    cx.open_with_system(&file);
+                }
             }
             Opened::Page(url) if is_web(url) => cx.open_url(url),
-            Opened::Picture(_) | Opened::Video(_) | Opened::Page(_) => {}
+            Opened::Page(_) => {}
         }
     }
 }
@@ -205,6 +207,16 @@ const OPENABLE: [&str; 16] = [
     "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "tif", "tiff", "avif", "heic", "mp4", "mov",
     "m4v", "webm", "mkv",
 ];
+
+/// The file `path` leads to now, when it may go to the system's app: a
+/// regular file whose own name, links followed, is a picture's or a
+/// video's. Checked at the press, not when the answer resolved, since an
+/// agent may have swapped the file for a link to a script since.
+#[must_use]
+pub(crate) fn openable_file(path: &Path) -> Option<PathBuf> {
+    let file = std::fs::canonicalize(path).ok()?;
+    (file.is_file() && openable(&file)).then_some(file)
+}
 
 /// Whether `path` may go to the system's app.
 #[must_use]

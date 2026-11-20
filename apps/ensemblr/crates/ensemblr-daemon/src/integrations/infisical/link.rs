@@ -17,7 +17,7 @@ use std::path::Path;
 use ensemblr_core::integrations::InfisicalAccountId;
 use ensemblr_core::settings::Infisical as Link;
 use ensemblr_core::{ProjectId, WorkspaceId};
-use ensemblr_infisical::{US_CLOUD, normalize, read_cli_config};
+use ensemblr_infisical::{CLI_CONFIG, Detected, US_CLOUD, normalize, parse_cli_config};
 use ensemblr_protocol::{
     AccountMatch, Failure, InfisicalLinkStatus, IntegrationsFailure, IntegrationsResponse,
     LinkOrigin, Response,
@@ -25,8 +25,16 @@ use ensemblr_protocol::{
 use rusqlite::{OptionalExtension as _, params};
 
 use super::account;
-use crate::settings;
 use crate::shared::Shared;
+use crate::{files, settings};
+
+/// The `.infisical.json` at the top of `checkout`, read bounded as the
+/// settings file is: the repository controls it, and may make it a link to
+/// a device.
+fn read_cli_config(checkout: &Path) -> Option<Detected> {
+    files::read_small_text(&checkout.join(CLI_CONFIG), files::SMALL_FILE_MAX)
+        .and_then(|text| parse_cli_config(&text))
+}
 
 /// A Workspace's link, its Project and where it comes from.
 #[derive(Debug, Clone)]
@@ -323,4 +331,30 @@ pub(super) fn dismiss(shared: &Shared, project: ProjectId) -> Result<Response, F
             Failure::Internal
         })?;
     Ok(Response::Done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CLI_CONFIG, read_cli_config};
+
+    #[test]
+    fn a_cli_config_is_read_from_the_checkout() {
+        let checkout = tempfile::tempdir().unwrap();
+        std::fs::write(
+            checkout.path().join(CLI_CONFIG),
+            r#"{"workspaceId": "proj-1"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            read_cli_config(checkout.path()).map(|detected| detected.project_id),
+            Some("proj-1".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_cli_config_linked_to_a_device_is_none_without_hanging() {
+        let checkout = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink("/dev/zero", checkout.path().join(CLI_CONFIG)).unwrap();
+        assert_eq!(read_cli_config(checkout.path()), None);
+    }
 }

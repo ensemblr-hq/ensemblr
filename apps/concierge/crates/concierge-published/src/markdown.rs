@@ -80,16 +80,24 @@ fn show_image(tag: &str, pictures: &Pictures<'_>, out: &mut String) {
     if lower.starts_with("https://") || lower.starts_with("http://") {
         let text = if alt.is_empty() { source } else { alt };
         let _ = write!(out, "<a href=\"{source}\">{text}</a>");
-    } else if let Some(number) = pictures.number(&percent_decode_str(source).decode_utf8_lossy()) {
+    } else if let Some(number) = pictures.number(&local_path(source)) {
         let _ = write!(out, "<img data-file={number} alt=\"{alt}\">");
     } else {
         out.push_str(alt);
     }
 }
 
+/// The path a local `src` names: markdown-rs percent-encodes it, but
+/// leaves `&` as is and so writes it as `&amp;`.
+fn local_path(source: &str) -> String {
+    percent_decode_str(&source.replace("&amp;", "&"))
+        .decode_utf8_lossy()
+        .into_owned()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::render;
+    use super::{local_path, render};
     use crate::rich::Pictures;
 
     fn render_alone(source: &str) -> String {
@@ -116,5 +124,13 @@ mod tests {
         assert!(html.contains("<a href=\"https://example.com/a.png\">a &lt;cat&gt;</a>"));
         assert!(html.contains("gone"));
         assert!(!html.contains("<img"));
+    }
+
+    #[test]
+    fn a_local_picture_path_with_an_ampersand_or_a_space_is_decoded() {
+        // What the compiler writes for a picture called `sales&ops.png`.
+        assert!(markdown::to_html("![x](sales&ops.png)").contains("src=\"sales&amp;ops.png\""));
+        assert_eq!(local_path("sales&amp;ops.png"), "sales&ops.png");
+        assert_eq!(local_path("Q%201.png"), "Q 1.png");
     }
 }

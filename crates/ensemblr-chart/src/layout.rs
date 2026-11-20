@@ -2,7 +2,9 @@
 //! renderer's: x grows rightwards and y downwards, in whatever unit the
 //! area is given in.
 
-use crate::spec::{ChartSpec, Mark};
+use std::collections::HashMap;
+
+use crate::spec::{ChartSpec, Datum, Mark, XKey};
 use crate::ticks::{Axis, count};
 
 /// The share of a band its bars leave empty, half on each side.
@@ -146,14 +148,30 @@ pub fn plot(spec: &ChartSpec, area: Rect) -> Plot {
         .collect();
     let across = Across::of(spec, area);
     let names = spec.series_names();
-    let series = names
+    // Each series' points, in one pass: the chart is placed on every paint.
+    let index_of: HashMap<&Option<String>, usize> = names
         .iter()
         .enumerate()
-        .map(|(index, name)| SeriesPlot {
+        .map(|(index, name)| (name, index))
+        .collect();
+    let mut grouped: Vec<Vec<&Datum>> = vec![Vec::new(); names.len()];
+    for point in &spec.points {
+        if let Some(points) = index_of
+            .get(&point.series)
+            .and_then(|&index| grouped.get_mut(index))
+        {
+            points.push(point);
+        }
+    }
+    let series = names
+        .iter()
+        .zip(&grouped)
+        .enumerate()
+        .map(|(index, (name, points))| SeriesPlot {
             name: name.clone(),
             index,
             marker: Marker::of(index),
-            shape: shape(spec, &names, index, &across, &y_at, baseline),
+            shape: shape(spec, names.len(), index, points, &across, &y_at, baseline),
         })
         .collect();
     Plot {
@@ -166,10 +184,12 @@ pub fn plot(spec: &ChartSpec, area: Rect) -> Plot {
 }
 
 /// How `x` maps across the area.
-enum Across {
+enum Across<'a> {
     /// One band per distinct value.
     Bands {
         values: Vec<crate::XValue>,
+        /// Each point's value's band, by its key.
+        index: HashMap<XKey<'a>, usize>,
         left: f64,
         width: f64,
     },
@@ -177,18 +197,35 @@ enum Across {
     Line { axis: Axis, area: Rect },
 }
 
-impl Across {
-    fn of(spec: &ChartSpec, area: Rect) -> Self {
+impl<'a> Across<'a> {
+    fn of(spec: &'a ChartSpec, area: Rect) -> Self {
         if let Some(axis) = spec.x_axis() {
             return Self::Line { axis, area };
         }
         let values = spec.bands();
+        let index = {
+            let band_of: HashMap<XKey<'_>, usize> = values
+                .iter()
+                .enumerate()
+                .map(|(band, value)| (value.key(), band))
+                .collect();
+            spec.points
+                .iter()
+                .filter_map(|point| Some((point.x.key(), *band_of.get(&point.x.key())?)))
+                .collect()
+        };
         let width = area.width / count(values.len().max(1));
         Self::Bands {
             values,
+            index,
             left: area.x,
             width,
         }
+    }
+
+    /// The middle of band `band`.
+    fn band_middle(left: f64, width: f64, band: usize) -> f64 {
+        left + (count(band) + 0.5) * width
     }
 
     /// Where `value` sits across: its band's middle, or its place on the
@@ -196,13 +233,8 @@ impl Across {
     fn at(&self, value: &crate::XValue) -> f64 {
         match self {
             Self::Bands {
-                values,
-                left,
-                width,
-            } => {
-                let band = values.iter().position(|band| band == value).unwrap_or(0);
-                left + (count(band) + 0.5) * width
-            }
+                index, left, width, ..
+            } => Self::band_middle(*left, *width, index.get(&value.key()).copied().unwrap_or(0)),
             Self::Line { axis, area } => {
                 area.x + axis.fraction(value.position().unwrap_or(axis.min)) * area.width
             }
@@ -211,10 +243,16 @@ impl Across {
 
     fn ticks(&self) -> Vec<Tick> {
         match self {
-            Self::Bands { values, .. } => values
+            Self::Bands {
+                values,
+                left,
+                width,
+                ..
+            } => values
                 .iter()
-                .map(|value| Tick {
-                    at: self.at(value),
+                .enumerate()
+                .map(|(band, value)| Tick {
+                    at: Self::band_middle(*left, *width, band),
                     label: value.text(),
                 })
                 .collect(),
@@ -241,19 +279,17 @@ impl Across {
 
 fn shape(
     spec: &ChartSpec,
-    names: &[Option<String>],
+    series_count: usize,
     index: usize,
-    across: &Across,
+    points: &[&Datum],
+    across: &Across<'_>,
     y_at: &impl Fn(f64) -> f64,
     baseline: f64,
 ) -> Shape {
-    let points = spec
-        .points
-        .iter()
-        .filter(|point| ChartSpec::series_of(names, point) == index);
+    let points = points.iter();
     if spec.mark == Mark::Bar {
         let group = across.band_width() * (1.0 - BAND_PADDING);
-        let bar = group / count(names.len().max(1));
+        let bar = group / count(series_count.max(1));
         let offset = -group / 2.0 + count(index) * bar;
         return Shape::Bars(
             points
@@ -417,6 +453,26 @@ mod tests {
         assert!(
             points.iter().all(|p| p.x.is_finite() && p.y.is_finite()),
             "{points:?}"
+        );
+    }
+
+    #[test]
+    fn a_subnormal_span_places_finite_points_without_panicking() {
+        let spec = parse(
+            r#"{"mark":"bar","data":{"values":[{"m":"a","s":0},{"m":"b","s":2e-323}]},
+            "encoding":{"x":{"field":"m","type":"nominal"},"y":{"field":"s","type":"quantitative"}}}"#,
+        )
+        .unwrap();
+        let placed = plot(&spec, AREA);
+        assert!(placed.baseline.is_finite(), "{placed:?}");
+        assert!(placed.y_ticks.len() >= 2, "{placed:?}");
+        let Shape::Bars(bars) = &placed.series[0].shape else {
+            panic!("{placed:?}");
+        };
+        assert!(
+            bars.iter()
+                .all(|bar| bar.y.is_finite() && bar.height.is_finite()),
+            "{bars:?}"
         );
     }
 }

@@ -128,7 +128,15 @@ pub fn nice_ticks(min: f64, max: f64, target: usize) -> Vec<f64> {
         }
         index += 1.0;
     }
-    ticks
+    // A span too small or too large for the step's arithmetic (a subnormal
+    // one underflows the step to zero) gets its two ends: an axis whose
+    // ends are NaN or equal would draw nothing sensible, or panic a clamp.
+    match (ticks.first(), ticks.last()) {
+        (Some(first), Some(last)) if first < last && ticks.iter().all(|tick| tick.is_finite()) => {
+            ticks
+        }
+        _ => vec![min, max],
+    }
 }
 
 /// `min` and `max` in order, finite, and apart.

@@ -492,3 +492,28 @@ fn only_a_picture_or_a_video_goes_to_the_systems_app() {
     assert!(!super::media::openable(Path::new("/task/drawing.svg")));
     assert!(!super::media::openable(Path::new("/task/no-extension")));
 }
+
+#[test]
+fn a_video_swapped_for_a_link_to_a_script_never_opens() {
+    let task = tempfile::tempdir().unwrap();
+    let (clip, script) = (
+        task.path().join("clip.mp4"),
+        task.path().join("run.command"),
+    );
+    std::fs::write(&clip, b"video").unwrap();
+    std::fs::write(&script, b"#!/bin/sh").unwrap();
+    assert_eq!(
+        super::media::openable_file(&clip),
+        Some(std::fs::canonicalize(&clip).unwrap())
+    );
+
+    std::fs::remove_file(&clip).unwrap();
+    std::os::unix::fs::symlink(&script, &clip).unwrap();
+    assert_eq!(super::media::openable_file(&clip), None);
+    // Nor a directory called as a video is.
+    std::fs::create_dir(task.path().join("folder.mp4")).unwrap();
+    assert_eq!(
+        super::media::openable_file(&task.path().join("folder.mp4")),
+        None
+    );
+}
