@@ -6,7 +6,7 @@
 
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read as _, Seek as _, SeekFrom};
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Component, Path, PathBuf};
 
 use rustix::fs::OFlags;
@@ -33,21 +33,25 @@ pub(crate) fn dir_inside(worktree: &Path, relative: &Path, mode: u32) -> io::Res
     Ok(dir)
 }
 
-/// `path` for writing, created or emptied, never through a link; a pipe or
-/// a device planted there is refused (`InvalidInput`) rather than written.
+/// `path` for writing, created or emptied, never through a link; a pipe, a
+/// device or a hard link planted there is refused (`InvalidInput`) rather
+/// than written.
 pub(crate) fn create_nofollow(path: &Path) -> io::Result<File> {
     // `O_NONBLOCK` keeps the open of a planted pipe from waiting for a
-    // reader; a regular file ignores it.
+    // reader; a regular file ignores it. Emptied only once checked, so a
+    // hard link to a file elsewhere keeps what that file holds.
     let file = OpenOptions::new()
         .write(true)
         .create(true)
-        .truncate(true)
+        .truncate(false)
         .mode(0o666)
         .custom_flags(nofollow() | OFlags::NONBLOCK.bits().cast_signed())
         .open(path)?;
-    if !file.metadata()?.is_file() {
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.nlink() != 1 {
         return Err(refused(path));
     }
+    file.set_len(0)?;
     Ok(file)
 }
 
@@ -135,6 +139,29 @@ mod tests {
         assert!(read_capped(&link, 100).is_err());
         assert!(create_nofollow(&link).is_err());
         assert_eq!(fs::read_to_string(secret.path()).unwrap(), "secret");
+    }
+
+    #[test]
+    fn a_hard_link_to_a_file_elsewhere_is_not_emptied() {
+        let worktree = tempfile::tempdir().unwrap();
+        let elsewhere = worktree.path().join("elsewhere");
+        fs::write(&elsewhere, "kept").unwrap();
+        let log = worktree.path().join("job.log");
+        fs::hard_link(&elsewhere, &log).unwrap();
+
+        assert!(create_nofollow(&log).is_err());
+        assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "kept");
+    }
+
+    #[test]
+    fn a_file_written_again_is_emptied_first() {
+        let worktree = tempfile::tempdir().unwrap();
+        let log = worktree.path().join("job.log");
+        fs::write(&log, "old and long").unwrap();
+
+        std::io::Write::write_all(&mut create_nofollow(&log).unwrap(), b"new").unwrap();
+
+        assert_eq!(fs::read_to_string(&log).unwrap(), "new");
     }
 
     #[test]

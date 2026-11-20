@@ -18,7 +18,7 @@
 //!   one it can't classify (fail closed), naming the team's other states;
 //!   nothing in a refused call is applied.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -246,8 +246,9 @@ impl Default for Port {
 struct Cache {
     /// The callers that listed issues.
     listed: HashSet<String>,
-    /// Each team's account.
-    teams: HashMap<String, String>,
+    /// The accounts each team was seen in: the user's identities may share
+    /// one (ADR 0111 refuses to guess between them).
+    teams: HashMap<String, BTreeSet<String>>,
     /// Each state seen, by id.
     states: HashMap<String, WorkflowState>,
 }
@@ -266,7 +267,11 @@ impl Port {
     fn seen_teams(&self, account: &str, teams: impl IntoIterator<Item = String>) {
         let mut cache = lock(&self.cache);
         for team in teams {
-            cache.teams.insert(team, account.to_owned());
+            cache
+                .teams
+                .entry(team)
+                .or_default()
+                .insert(account.to_owned());
         }
     }
 
@@ -636,7 +641,7 @@ pub(super) async fn create_issue(
     }
     let refused = |message: String| answer("refused", format!("{message} Nothing was filed."));
     let metadata = origin.spelling.tool("linear_get_metadata");
-    let (listed, team_account, state) = {
+    let (listed, team_accounts, state) = {
         let cache = lock(&port.cache);
         (
             cache.listed.contains(&caller(origin)),
@@ -652,24 +657,32 @@ pub(super) async fn create_issue(
             origin.spelling.tool("linear_list_issues")
         ));
     }
-    let Some(account) = team_account else {
+    let Some(accounts) = team_accounts else {
         return refused(format!(
             "Ensemblr doesn't know the team `{}`. Read the teams with `{metadata}` and use one \
              of their ids.",
             args.team_id
         ));
     };
-    if args
-        .account_id
-        .as_ref()
-        .is_some_and(|named| *named != account)
-    {
-        return refused(format!(
-            "The team `{}` is in the account `{account}`, not the one named. Leave `accountId` \
-             out, or name that one.",
-            args.team_id
-        ));
-    }
+    let account = match (&args.account_id, accounts.len()) {
+        (Some(named), _) if accounts.contains(named) => named.clone(),
+        (Some(_), _) => {
+            let known = accounts.into_iter().collect::<Vec<_>>().join("`, `");
+            return refused(format!(
+                "The team `{}` is in the account `{known}`, not the one named. Leave \
+                 `accountId` out, or name that one.",
+                args.team_id
+            ));
+        }
+        (None, 1) => accounts.into_iter().next().unwrap_or_default(),
+        (None, _) => {
+            return refused(format!(
+                "The team `{}` is in more than one connected account. Name the `accountId` \
+                 to use.",
+                args.team_id
+            ));
+        }
+    };
     match state {
         Some(Some(state))
             if state.team_id == args.team_id

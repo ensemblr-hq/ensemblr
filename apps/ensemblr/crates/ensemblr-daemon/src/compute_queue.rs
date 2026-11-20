@@ -229,10 +229,13 @@ fn enqueue(shared: &Arc<Shared>, job: Job) -> Result<JobView, Failure> {
     // job becomes visible, so admission counts it once (ADR 0111). A Move
     // that began while the job's environment resolved holds the Workspace
     // now: checked under the queue's lock, which its busy check reads
-    // under (ADR 0194).
+    // under (ADR 0194). So is an Archive or a Delete that began meanwhile:
+    // it marks the Workspace first, then cancels its jobs under this lock,
+    // so a job is either refused here or there (ADR 0154).
     crate::control::spend::queued(shared, || {
         let mut inner = lock(&shared.agent.queue.inner);
         shared.state.refuse_if_held(job.view.workspace)?;
+        workspaces::live_worktree(shared, job.view.workspace)?;
         // Jobs cancelled before they started end no process, so no exit
         // prunes them: each new job does.
         prune(&mut inner);
@@ -429,18 +432,32 @@ pub(crate) fn session_ended(shared: &Arc<Shared>, session: SessionId) {
     }
 }
 
-/// `workspace` is being archived or deleted: its jobs are cancelled, so no
+/// `workspace` is being archived or deleted: its jobs are cancelled, and it
+/// returns once the running ones are gone or [`CANCEL_WAIT`] is over, so no
 /// build writes into a worktree that is going.
-pub(crate) fn workspace_closed(shared: &Arc<Shared>, workspace: WorkspaceId) {
+pub(crate) async fn workspace_closed(shared: &Arc<Shared>, workspace: WorkspaceId) {
     let mut cancelled = false;
+    let mut running = Vec::new();
     for job in &mut lock(&shared.agent.queue.inner).jobs {
         if job.view.workspace == workspace {
             cancelled |= stop(job);
+            if matches!(job.view.state, JobState::Running { .. }) {
+                running.push(job.ended.subscribe());
+            }
         }
     }
     if cancelled {
         pump(shared);
         changed(shared);
+    }
+    let gone = async {
+        for mut ended in running {
+            // A job the queue forgot has ended too.
+            let _ended = ended.wait_for(Option::is_some).await.is_ok();
+        }
+    };
+    if tokio::time::timeout(CANCEL_WAIT, gone).await.is_err() {
+        tracing::warn!(%workspace, "a cancelled job of a closing Workspace is still running");
     }
 }
 

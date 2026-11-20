@@ -17,9 +17,10 @@ use tokio::time::timeout;
 
 use super::{
     Job, Queue, cancel, enqueue, hold_slot, pump, report, runner, session_ended, start_now,
-    subscribe, unfinished, unfinished_of, wait,
+    subscribe, unfinished, unfinished_of, wait, workspace_closed,
 };
 use crate::config::Config;
+use crate::control::ops::workspace::tests::fixture::Fixture;
 use crate::outbox::{ConnectionId, Outbox, Subscriber};
 use crate::shared::Shared;
 use crate::state::lock;
@@ -72,6 +73,13 @@ fn job(worktree: &Path, workspace: u128, session: Option<SessionId>, command: &s
         started_at: None,
         ended_at: None,
     }
+}
+
+/// A job of `command` in `fixture`'s live Workspace, as `submit` makes it.
+fn live_job(fixture: &Fixture, command: &str) -> Job {
+    let mut job = job(&fixture.worktree, 0, None, command);
+    job.view.workspace = fixture.workspace;
+    job
 }
 
 fn state(shared: &Shared, job: JobId) -> JobState {
@@ -146,18 +154,58 @@ async fn a_job_whose_workspace_a_move_held_meanwhile_is_refused_and_not_queued()
 }
 
 #[tokio::test]
-async fn jobs_cancelled_before_they_start_are_forgotten_past_the_kept_ones() {
-    let top = tempfile::tempdir().unwrap();
-    let shared = open(top.path());
-    // The user's own script holds the one slot: nothing starts, nothing exits.
-    let _script = hold_slot(&shared);
-    for n in 0..super::ENDED_KEPT + 5 {
-        let job = enqueue(&shared, job(top.path(), 1, None, "true")).unwrap();
-        assert!(matches!(job.state, JobState::Queued { .. }), "job {n}");
-        cancel(&shared, job.id).unwrap();
+async fn a_job_whose_workspace_began_archiving_meanwhile_is_refused_and_not_queued() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let job = live_job(&fixture, "true");
+    // Archive began while the job's environment resolved.
+    if let Some(entry) = shared
+        .state
+        .records()
+        .workspaces
+        .get_mut(&fixture.workspace)
+    {
+        entry.work = ensemblr_protocol::WorkState::Archiving;
     }
 
-    enqueue(&shared, job(top.path(), 1, None, "true")).unwrap();
+    let queued = enqueue(shared, job);
+
+    assert!(
+        matches!(queued, Err(ensemblr_protocol::Failure::NoLiveWorkspace)),
+        "{queued:?}"
+    );
+    assert!(lock(&shared.agent.queue.inner).jobs.is_empty());
+    shared.close();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_closing_workspace_waits_until_its_running_job_is_gone() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let stubborn = queue(&shared, top.path(), 1, None, "trap '' TERM; sleep 30");
+    pump(&shared);
+    // The trap is set once the shell has run a moment.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    workspace_closed(&shared, WorkspaceId::from_uuid(uuid::Uuid::from_u128(1))).await;
+
+    assert_eq!(state(&shared, stubborn), JobState::Cancelled);
+    shared.close();
+}
+
+#[tokio::test]
+async fn jobs_cancelled_before_they_start_are_forgotten_past_the_kept_ones() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    // The user's own script holds the one slot: nothing starts, nothing exits.
+    let _script = hold_slot(shared);
+    for n in 0..super::ENDED_KEPT + 5 {
+        let job = enqueue(shared, live_job(&fixture, "true")).unwrap();
+        assert!(matches!(job.state, JobState::Queued { .. }), "job {n}");
+        cancel(shared, job.id).unwrap();
+    }
+
+    enqueue(shared, live_job(&fixture, "true")).unwrap();
 
     assert_eq!(
         lock(&shared.agent.queue.inner).jobs.len(),
@@ -341,14 +389,14 @@ async fn the_panel_hears_every_job_after_a_change() {
 
 #[tokio::test]
 async fn the_panel_hears_a_job_that_waits_for_a_slot() {
-    let top = tempfile::tempdir().unwrap();
-    let shared = open(top.path());
-    let _held = hold_slot(&shared);
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let _held = hold_slot(shared);
     let (frames, mut sent) = mpsc::channel(8);
     let subscriber = Subscriber::new(RequestId(4), Outbox::new(ConnectionId(1), frames));
-    let _opened = subscribe(&shared, subscriber);
+    let _opened = subscribe(shared, subscriber);
 
-    let queued = enqueue(&shared, job(top.path(), 1, None, "true")).unwrap();
+    let queued = enqueue(shared, live_job(&fixture, "true")).unwrap();
     let frame = timeout(PATIENCE, sent.recv()).await.unwrap().unwrap();
 
     let ServerFrame::Update {

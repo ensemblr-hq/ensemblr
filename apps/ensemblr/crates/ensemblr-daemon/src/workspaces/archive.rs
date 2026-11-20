@@ -138,7 +138,7 @@ async fn quiesce(shared: &Arc<Shared>, workspace: WorkspaceId) {
     setup::stop(shared, workspace);
     crate::sessions::stop_workspace(shared, workspace).await;
     shared.sessions.harnesses.forget(workspace);
-    crate::compute_queue::workspace_closed(shared, workspace);
+    crate::compute_queue::workspace_closed(shared, workspace).await;
     terminals::close_workspace(shared, workspace).await;
     crate::control::launch::workspace_closed(shared, workspace);
 }

@@ -165,6 +165,32 @@ async fn an_issue_is_never_closed_and_an_unknown_state_fails_closed() {
 }
 
 #[tokio::test]
+async fn a_new_issue_for_a_team_two_accounts_see_is_refused_until_one_is_named() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let double = connect(
+        shared,
+        vec![
+            Double::account("personal", "eng", &["ENG-1"]),
+            Double::account("work", "eng", &["ENG-2"]),
+        ],
+    );
+    let origin = fixture.root(SessionModes::OFF);
+    let _listed = run(shared, &origin, Op::LinearListIssues, json!({})).await;
+    let _metadata = run(shared, &origin, Op::LinearGetMetadata, json!({})).await;
+
+    let unnamed = json!({"teamId": "eng", "title": "x"});
+    let ambiguous = run(shared, &origin, Op::LinearCreateIssue, unnamed).await;
+    assert_eq!(status(&ambiguous), "refused", "{ambiguous:?}");
+    assert_eq!(double.writes.lock().unwrap().len(), 0, "nothing was filed");
+
+    let named = json!({"teamId": "eng", "title": "x", "accountId": "personal"});
+    let filed = run(shared, &origin, Op::LinearCreateIssue, named).await;
+    assert_eq!(status(&filed), "ok", "{filed:?}");
+    assert_eq!(double.writes.lock().unwrap()[0].1, "personal");
+}
+
+#[tokio::test]
 async fn an_issue_in_two_accounts_is_refused_until_one_is_named() {
     let fixture = Fixture::new().await;
     let shared = &fixture.shared;

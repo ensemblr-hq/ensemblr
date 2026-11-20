@@ -256,7 +256,9 @@ async fn a_mode_change_reaches_the_workspace_and_its_sessions_detail() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_switch_to_read_only_mid_turn_refuses_the_turns_next_write() {
-    let world = World::new(fake(50.0), None).await;
+    // At rate 1 the script's 2 s pause is 2 s of real time: room for the
+    // switch below to land before the Edit is judged, on a busy machine too.
+    let world = World::new(fake(1.0), None).await;
     let session = world.open("edit-later", "go").await.id;
     let mut follow = world.follow(session).await;
     follow

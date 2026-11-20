@@ -228,7 +228,7 @@ pub(crate) fn read(shared: &Arc<Shared>, session: SessionId) -> Result<Response,
         .plan
         .ok_or(Failure::Agent(AgentFailure::NoPendingPlan { session }))?;
     let worktree = workspaces::live_worktree(shared, workspace)?;
-    let markdown = file::read(&worktree.join(&plan.path)).map_err(|error| {
+    let markdown = file::read(&worktree, &plan.path).map_err(|error| {
         tracing::warn!(%session, %error, path = %plan.path, "couldn't read a plan's file");
         Failure::Internal
     })?;
