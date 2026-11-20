@@ -328,7 +328,13 @@ pub(super) fn composer(
         .child(
             div()
                 .text_body()
-                .child(Textarea::new(&composer.input).appearance(false)),
+                // Held while it is on its way: a correction typed meanwhile
+                // would close with the composer, unsent.
+                .child(
+                    Textarea::new(&composer.input)
+                        .appearance(false)
+                        .disabled(composer.sending),
+                ),
         )
         .child(
             h_flex()

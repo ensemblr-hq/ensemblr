@@ -8,6 +8,9 @@ use std::path::{Component, Path, PathBuf};
 
 use ensemblr_core::RepoPath;
 
+/// The most entries a metadata band holds.
+const MOST_ENTRIES: usize = 64;
+
 /// A document split at its frontmatter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Split<'a> {
@@ -50,7 +53,8 @@ pub(crate) fn split(text: &str) -> Split<'_> {
             && !key.starts_with([' ', '\t', '-', '#'])
             && !key.contains(' ')
             && !value.trim().is_empty();
-        if !flat || entries.iter().any(|(seen, _)| *seen == key) {
+        // Every frame splits again: a block longer than a band stays text.
+        if !flat || entries.len() == MOST_ENTRIES || entries.iter().any(|(seen, _)| *seen == key) {
             return whole;
         }
         entries.push((key, value.trim()));
@@ -196,7 +200,10 @@ fn pieces(body: &str) -> Vec<(&str, bool)> {
         let fence = fence_of(line.trim_start());
         if let Some((mark, length)) = open {
             pieces.push((line, true));
-            if fence.is_some_and(|(close, run)| close == mark && run >= length) {
+            // A closing fence holds nothing after its mark but spaces.
+            if fence.is_some_and(|(close, run)| {
+                close == mark && run >= length && line.trim_start()[run..].trim().is_empty()
+            }) {
                 open = None;
             }
         } else if fence.is_some() {
@@ -237,6 +244,8 @@ fn spans<'a>(line: &'a str, pieces: &mut Vec<(&'a str, bool)>) {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use ensemblr_core::RepoPath;
 
     use super::{Target, images_of, local_image, resolve, rewrite_images, split};
@@ -294,6 +303,29 @@ mod tests {
             images_of("~~~\n```\n![c](c.png)\n~~~\n", &doc),
             Vec::<RepoPath>::new()
         );
+    }
+
+    #[test]
+    fn a_fence_with_words_after_it_doesnt_close_the_block() {
+        let doc = RepoPath::parse("README.md").unwrap();
+        let body = "```\n``` example\n![a](a.png)\n```  \n![b](b.png)\n";
+        let found: Vec<String> = images_of(body, &doc)
+            .iter()
+            .map(|path| path.as_str().to_owned())
+            .collect();
+        assert_eq!(found, ["b.png"]);
+    }
+
+    #[test]
+    fn a_block_longer_than_a_band_stays_verbatim() {
+        let entries = (0..=super::MOST_ENTRIES).fold(String::new(), |mut out, key| {
+            let _ = writeln!(out, "key{key}: value");
+            out
+        });
+        let text = format!("---\n{entries}---\nbody");
+        let doc = split(&text);
+        assert_eq!(doc.frontmatter.len(), 0);
+        assert_eq!(doc.body, text);
     }
 
     #[test]

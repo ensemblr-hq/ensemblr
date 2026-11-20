@@ -18,9 +18,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_client::{ConflictKind, FileDiff, FileRef, TextAnswer, TextMeta};
-use ensemblr_core::review::ContentHash;
 use ensemblr_core::review::anchor::{Placement, Side};
 use ensemblr_core::review::rows::Expanded;
+use ensemblr_core::review::{ContentHash, DiffSource};
 use ensemblr_core::{RepoPath, WorkspaceId};
 use gpui::{
     Context, Entity, FocusHandle, ListAlignment, ListOffset, ListState, SharedString, Subscription,
@@ -151,6 +151,8 @@ pub(crate) struct CodeDoc {
     retried: bool,
     /// The Changes list's texts the diff was last read again for.
     reread: Option<load::Hashes>,
+    /// The review revision a read again failed at: the next one tries again.
+    reread_failed: Option<u64>,
     /// A conflict's worktree file with its markers, once read.
     markers: Option<Lines>,
     /// File mode shows those markers in place of the diff.
@@ -203,6 +205,7 @@ impl CodeDoc {
             sync: false,
             retried: false,
             reread: None,
+            reread_failed: None,
             markers: None,
             showing_markers: false,
             picture: None,
@@ -229,6 +232,13 @@ impl CodeDoc {
         doc.reading = None;
         doc.receive(content, cx);
         doc
+    }
+
+    /// Colours what it receives next on the background executor, as a
+    /// connected document does.
+    #[cfg(test)]
+    pub(crate) const fn colour_in_background(&mut self) {
+        self.sync = false;
     }
 
     /// Draws the picture at `path`: snapshots' and view tests' way to a
@@ -269,6 +279,14 @@ impl CodeDoc {
                 ..
             } => path.display().to_string(),
             _ => self.path().map(ToString::to_string).unwrap_or_default(),
+        }
+    }
+
+    /// The source of the diff it shows; `None` for a file or a conflict.
+    pub(crate) const fn diff_source(&self) -> Option<DiffSource> {
+        match &self.preview {
+            Preview::Diff { source, .. } => Some(*source),
+            Preview::File { .. } | Preview::Conflict { .. } => None,
         }
     }
 
@@ -476,7 +494,14 @@ impl CodeDoc {
                     && markers.is_some()
                     && let Some(lines) = &self.markers
                 {
-                    return diff_rows::file(lines, layout, &Notes::default());
+                    // The marker text numbers its lines its own way: only
+                    // what sits on the whole file shows over it.
+                    let on_file = Notes {
+                        file: notes.file.clone(),
+                        composer: notes.composer.filter(|(_, line)| line.is_none()),
+                        ..Notes::default()
+                    };
+                    return diff_rows::file(lines, layout, &on_file);
                 }
                 diff_rows::diff(
                     &diff.hunks,

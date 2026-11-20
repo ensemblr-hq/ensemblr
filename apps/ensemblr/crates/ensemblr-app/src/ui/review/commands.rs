@@ -6,9 +6,9 @@
 
 use ensemblr_client::{DiscardScope, DocumentSelection, FileRef};
 use ensemblr_core::RepoPath;
-use ensemblr_core::review::ChangeStatus;
 use ensemblr_core::review::pr::{CheckState, PrState};
 use ensemblr_core::review::prompts::PromptAction;
+use ensemblr_core::review::{ChangeStatus, DiffSource};
 use gpui::{Action, App, Div, Entity, Window};
 
 use super::{dialogs, file_search};
@@ -53,11 +53,7 @@ pub(crate) fn run(
         ReviewCommand::ShowUncommitted => {
             if let Some(workspace) = review.read(cx).shown().workspace {
                 review.update(cx, |review, cx| {
-                    review.update_view(
-                        workspace,
-                        |view| view.source = ensemblr_core::review::DiffSource::Uncommitted,
-                        cx,
-                    );
+                    review.update_view(workspace, |view| view.source = DiffSource::Uncommitted, cx);
                 });
             }
             show(review, PanelTab::Changes, window, cx);
@@ -69,8 +65,8 @@ pub(crate) fn run(
         | ReviewCommand::DiscardFile
         | ReviewCommand::CopyPath
         | ReviewCommand::ToggleViewed => {
-            if let Some(path) = current_file(review, cx) {
-                on_file(command, review, path, window, cx);
+            if let Some((path, source)) = current_file(review, cx) {
+                on_file_from(command, review, path, source, window, cx);
             }
         }
         ReviewCommand::AddCommentToChat
@@ -293,21 +289,36 @@ fn surface(
 
 /// The file the file commands act on: the document in front's, else the
 /// Changes row the keyboard is on.
-fn current_file(review: &Entity<ReviewState>, cx: &App) -> Option<RepoPath> {
+fn current_file(review: &Entity<ReviewState>, cx: &App) -> Option<(RepoPath, Option<DiffSource>)> {
     let state = review.read(cx);
     let shown = state.shown().workspace?;
+    // A diff in front keeps its own source: the panel's may name another.
     state
         .active()
-        .filter(|doc| doc.read(cx).workspace() == shown)
-        .and_then(|doc| doc.read(cx).path().cloned())
-        .or_else(|| state.view().cursor.clone())
+        .map(|doc| doc.read(cx))
+        .filter(|doc| doc.workspace() == shown)
+        .and_then(|doc| Some((doc.path()?.clone(), doc.diff_source())))
+        .or_else(|| state.view().cursor.clone().map(|path| (path, None)))
 }
 
-/// Runs a file command on `path`.
+/// Runs a file command on `path`, from the panel's source.
 pub(crate) fn on_file(
     command: ReviewCommand,
     review: &Entity<ReviewState>,
     path: RepoPath,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    on_file_from(command, review, path, None, window, cx);
+}
+
+/// Runs a file command on `path`, its diff from `source` or else the
+/// panel's.
+fn on_file_from(
+    command: ReviewCommand,
+    review: &Entity<ReviewState>,
+    path: RepoPath,
+    source: Option<DiffSource>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -316,7 +327,7 @@ pub(crate) fn on_file(
     let Some(workspace) = state.shown().workspace else {
         return;
     };
-    let source = state.view().source;
+    let source = source.unwrap_or(state.view().source);
     let changed = state
         .shown()
         .changes

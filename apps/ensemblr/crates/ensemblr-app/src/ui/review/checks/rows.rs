@@ -146,36 +146,35 @@ pub(super) fn provider_mark(cx: &App) -> impl IntoElement {
         )
 }
 
-/// A fold's count row: its chevron and how many it holds; a click opens or
-/// closes it.
+/// A fold's count row: its chevron and how many it holds; a click, or
+/// Space on it from the keyboard, opens or closes it.
 fn fold_row(tab: &Entity<ChecksTab>, fold: Fold, cx: &App) -> AnyElement {
     let open = tab.read(cx).is_open(fold);
     let toggle = tab.clone();
+    let id = match fold {
+        Fold::Passed(_) => "fold-passed",
+        Fold::Resolved(_) => "fold-resolved",
+    };
     h_flex()
-        .id(match fold {
-            Fold::Passed(_) => "fold-passed",
-            Fold::Resolved(_) => "fold-resolved",
-        })
         .mx_1()
-        .px_2()
         .h(px(parts::ROW))
-        .gap_2()
-        .rounded_md()
-        .cursor_pointer()
-        .text_small()
-        .text_color(cx.theme().muted_foreground)
-        .hover(|style| style.bg(parts::hover_fill(cx)))
         .child(
-            Icon::new(if open {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            })
-            .size_3()
-            .flex_none(),
+            Button::new(id)
+                .ghost()
+                .dense()
+                .text_small()
+                .text_color(cx.theme().muted_foreground)
+                .icon(
+                    Icon::new(if open {
+                        IconName::ChevronDown
+                    } else {
+                        IconName::ChevronRight
+                    })
+                    .size_3(),
+                )
+                .label(words::fold(fold))
+                .on_click(move |_, _, cx| toggle.update(cx, |tab, cx| tab.toggle_fold(fold, cx))),
         )
-        .child(words::fold(fold))
-        .on_click(move |_, _, cx| toggle.update(cx, |tab, cx| tab.toggle_fold(fold, cx)))
         .into_any_element()
 }
 

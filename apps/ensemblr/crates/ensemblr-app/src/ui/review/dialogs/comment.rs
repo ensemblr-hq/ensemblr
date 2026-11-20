@@ -197,6 +197,8 @@ fn send_reply(
     if body.is_empty() || sending.replace(true) {
         return;
     }
+    // The field is held from the next frame on, not the next unrelated one.
+    window.refresh();
     let handle = window.window_handle();
     let sent = review.update(cx, |review, cx| review.reply(comment, body, cx));
     let (field, sending) = (input.downgrade(), sending.clone());

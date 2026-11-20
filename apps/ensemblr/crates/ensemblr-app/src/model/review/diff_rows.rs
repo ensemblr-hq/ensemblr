@@ -492,13 +492,21 @@ pub(crate) fn splice(old: &[DiffRow], new: &[DiffRow]) -> Option<(Range<usize>, 
 }
 
 /// The most columns a line of `lines` takes, near enough to bound the
-/// sideways scroll: a tab counts as a whole stop.
+/// sideways scroll: a tab counts as a whole stop, a wide character as two.
 pub(crate) fn widest(lines: &Lines) -> u32 {
     (0..lines.len())
         .map(|line| {
-            let text = lines.line(line);
-            let tabs = text.bytes().filter(|byte| *byte == b'\t').count();
-            text.chars().count() + tabs * (super::text::TAB as usize - 1)
+            lines
+                .line(line)
+                .chars()
+                .map(|character| {
+                    u64::from(if character == '\t' {
+                        super::text::TAB
+                    } else {
+                        super::text::width(character)
+                    })
+                })
+                .sum::<u64>()
         })
         .max()
         .map_or(0, |widest| u32::try_from(widest).unwrap_or(u32::MAX))
@@ -693,6 +701,12 @@ mod tests {
         let lines = Lines::new(Arc::from("a\n\tbb\n"));
         let rows = file(&lines, Layout::default(), &Notes::default());
         assert_eq!(rows.len(), 2);
+        assert_eq!(widest(&lines), 6);
+    }
+
+    #[test]
+    fn a_wide_character_takes_two_columns_of_the_scroll() {
+        let lines = Lines::new(Arc::from("ab\n日本語\n"));
         assert_eq!(widest(&lines), 6);
     }
 }

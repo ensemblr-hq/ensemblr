@@ -10,7 +10,7 @@ use ensemblr_client::{HunkWords, NewComment};
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::rows::{FILE_MODE, GAP_STEP};
 use ensemblr_ui::grow::GrowCap;
-use gpui::{App, AppContext as _, Context, Entity, Task, Window};
+use gpui::{App, AppContext as _, Context, Entity, EntityId, Task, Window};
 use gpui_component::input::TextareaState;
 
 use super::{COMPOSER_LINE, CodeDoc, Composer, Content, slot_mut};
@@ -143,6 +143,9 @@ impl CodeDoc {
             return;
         }
         composer.sending = true;
+        // The answer goes to this composer alone: one opened since keeps
+        // its draft.
+        let field = composer.input.entity_id();
         let comment = NewComment {
             path,
             line: composer.line,
@@ -153,15 +156,18 @@ impl CodeDoc {
             .review
             .update(cx, |review, cx| review.add_comment(comment, cx));
         let handle = window.window_handle();
+        cx.notify();
         self.tasks.push(cx.spawn(async move |this, cx| {
             let sent = sent.await;
             let _gone = this.update(cx, |doc, cx| match sent {
                 Ok(_) => {
-                    doc.composer = None;
-                    doc.relayout(cx);
+                    if doc.sending_from(field).is_some() {
+                        doc.composer = None;
+                        doc.relayout(cx);
+                    }
                 }
                 Err(error) => {
-                    if let Some(composer) = doc.composer.as_mut() {
+                    if let Some(composer) = doc.sending_from(field) {
                         composer.sending = false;
                     }
                     toast(handle, crate::state::toast::refusal(&error), cx);
@@ -169,6 +175,13 @@ impl CodeDoc {
                 }
             });
         }));
+    }
+
+    /// The open composer, when its field is `field`.
+    fn sending_from(&mut self, field: EntityId) -> Option<&mut Composer> {
+        self.composer
+            .as_mut()
+            .filter(|composer| composer.input.entity_id() == field)
     }
 
     /// The text of row `row`'s line.

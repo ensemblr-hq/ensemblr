@@ -48,7 +48,10 @@ impl CodeDoc {
             let read = read.await;
             let _gone = this.update(cx, |doc, cx| match read {
                 Ok(content) => doc.take(content, cx),
-                Err(error) if again => tracing::warn!(%error, "couldn't read a diff again"),
+                Err(error) if again => {
+                    tracing::warn!(%error, "couldn't read a diff again");
+                    doc.reread_failed = Some(doc.review.read(cx).shown().revision);
+                }
                 Err(error) => doc.receive(Content::Failed(failures::of(&error).into()), cx),
             });
         }));
@@ -64,6 +67,12 @@ impl CodeDoc {
             return;
         };
         let shown = self.review.read(cx).shown();
+        // A read again that failed (a dropped connection) tries once more
+        // when the daemon next says anything, the same texts listed or not.
+        if retries(self.reread_failed, shown.revision) {
+            self.reread = None;
+            self.reread_failed = None;
+        }
         let listed = shown
             .changes
             .as_ref()
@@ -513,6 +522,12 @@ fn moved(listed: Hashes, shown: Hashes, reread: Option<Hashes>) -> bool {
     listed != shown && reread != Some(listed)
 }
 
+/// Whether a read again that failed at revision `failed` may go again at
+/// `revision`: not before the daemon delivered something since.
+fn retries(failed: Option<u64>, revision: u64) -> bool {
+    failed.is_some_and(|failed| failed != revision)
+}
+
 /// The texts `files` list for `path`; none for a path that left the list,
 /// its change undone, so a diff still showing one is read again.
 fn listed(files: &[ChangedFile], path: &RepoPath) -> Hashes {
@@ -553,7 +568,14 @@ mod tests {
     use ensemblr_core::RepoPath;
     use ensemblr_core::review::ContentHash;
 
-    use super::{moved, pictured};
+    use super::{moved, pictured, retries};
+
+    #[test]
+    fn a_failed_read_again_goes_again_only_after_the_daemon_next_spoke() {
+        assert!(!retries(None, 7));
+        assert!(!retries(Some(7), 7), "a relayout alone doesn't ask again");
+        assert!(retries(Some(7), 8));
+    }
 
     fn side(binary: bool, exists: bool) -> TextMeta {
         TextMeta {

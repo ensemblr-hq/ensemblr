@@ -231,7 +231,7 @@ impl Drawn {
 
 /// How many columns `character` takes: two for a wide one, none for a
 /// combining one.
-fn width(character: char) -> u32 {
+pub(crate) fn width(character: char) -> u32 {
     u32::try_from(character.width().unwrap_or(0)).unwrap_or(0)
 }
 

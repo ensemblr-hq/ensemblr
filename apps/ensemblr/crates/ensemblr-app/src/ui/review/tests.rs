@@ -392,6 +392,52 @@ fn the_composer_posts_its_comment_as_add_comments(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_posted_comment_closes_only_its_own_composer(cx: &mut TestAppContext) {
+    let (fake, _runtime, review) = connected(cx, refresh_answers(done()));
+    let doc = cx.new(|cx| CodeDoc::offline(review.clone(), diff_preview(), diff_content(), cx));
+    let (_, window) = cx.add_window_view(|_, _| gpui::Empty);
+    let write = |doc: &CodeDoc, text: &str, window: &mut gpui::Window, cx: &mut gpui::App| {
+        if let Some(composer) = doc.composer() {
+            composer
+                .input
+                .update(cx, |input, cx| input.set_value(text, window, cx));
+        }
+    };
+    window.update(|window, cx| {
+        doc.update(cx, |doc, cx| {
+            doc.start_comment(Some((Side::New, 30)), window, cx);
+            write(doc, "Return early here.", window, cx);
+            doc.submit_comment(window, cx);
+            // Cancelled while it is on its way, and another one started.
+            doc.cancel_comment(window, cx);
+            doc.start_comment(Some((Side::New, 31)), window, cx);
+            write(doc, "A second thought.", window, cx);
+        });
+    });
+    // Refresh answers after the post on the same connection.
+    review.update(cx, |review, cx| review.refresh(None, cx));
+    wait_until(cx, |cx| {
+        review.read_with(cx, |review, _| !review.refreshing())
+    });
+    assert_eq!(
+        fake.requests("review")
+            .iter()
+            .filter(|request| request["review"] == "add_comments")
+            .count(),
+        1
+    );
+    doc.read_with(cx, |doc, cx| {
+        let composer = doc.composer().expect("the second draft stays open");
+        assert_eq!(composer.line, Some(31));
+        assert!(!composer.sending);
+        assert_eq!(
+            composer.input.read(cx).value().to_string(),
+            "A second thought."
+        );
+    });
+}
+
+#[gpui::test]
 fn the_changes_tab_lays_out_what_the_feed_brings(cx: &mut TestAppContext) {
     let (_, review) = offline(cx);
     let tab = cx.new(|cx| super::changes::ChangesTab::new(review.clone(), cx));
@@ -512,6 +558,32 @@ fn keyword_colour(doc: &Entity<CodeDoc>, cx: &mut TestAppContext) -> gpui::Hsla 
             .and_then(|(_, style)| style.color)
             .expect("`fn` has a colour")
     })
+}
+
+#[gpui::test]
+fn a_late_colouring_never_styles_the_text_that_replaced_it(cx: &mut TestAppContext) {
+    let (_, review) = offline(cx);
+    let doc = cx.new(|cx| {
+        CodeDoc::offline(
+            review,
+            file_preview("a.rs"),
+            file_content(Some("fn main() {}")),
+            cx,
+        )
+    });
+    doc.update(cx, |doc, cx| {
+        doc.colour_in_background();
+        // An agent rewrites the file while its colouring runs: the new
+        // text, binary here, has no colours of its own to take the slot.
+        let mut edited = file_content(Some("let x = 1;"));
+        if let Content::File { answer, .. } = &mut edited {
+            answer.hash = ensemblr_core::review::ContentHash::from_bytes([0x43; 20]);
+        }
+        doc.receive(edited, cx);
+        doc.receive(file_content(None), cx);
+    });
+    cx.run_until_parked();
+    doc.read_with(cx, |doc, _| assert!(doc.colours(Side::New).is_none()));
 }
 
 #[gpui::test]
