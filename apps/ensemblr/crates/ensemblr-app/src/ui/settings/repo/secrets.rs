@@ -75,12 +75,13 @@ impl SecretsPane {
         {
             return;
         }
-        let path = self
-            .state
-            .read(cx)
+        // Nothing loaded yet: "/" would be saved over the real path.
+        let Some(status) = self.state.read(cx).link.as_ref() else {
+            return;
+        };
+        let path = status
             .link
             .as_ref()
-            .and_then(|status| status.link.as_ref())
             .and_then(|link| link.path.as_deref())
             .unwrap_or("/")
             .to_owned();

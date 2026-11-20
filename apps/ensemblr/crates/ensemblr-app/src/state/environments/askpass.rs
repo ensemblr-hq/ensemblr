@@ -11,7 +11,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ensemblr_client::Askpass;
 use ensemblr_core::EnvironmentId;
@@ -70,6 +70,11 @@ fn passphrase_file(prompt: &str) -> Option<String> {
     let rest = rest.trim_end_matches(':').trim();
     let file = rest.trim_matches('\'').trim_matches('"');
     (!file.is_empty()).then(|| file.to_owned())
+}
+
+/// The prefix of every keyring key of an Environment's ssh secrets.
+pub(crate) fn keys_of(env: EnvironmentId) -> Key {
+    Key::new(format!("ssh:{env}:"))
 }
 
 /// The keyring key of an Environment's password (§8.2).
@@ -363,6 +368,11 @@ pub(crate) fn park(kind: PromptKind, value: String) {
     }
 }
 
+/// Drops what [`park`] held: an Add that ended without saving keeps nothing.
+pub(crate) fn discard_parked() {
+    drop(take_parked());
+}
+
 /// What [`park`] held, emptied.
 pub(crate) fn take_parked() -> Vec<(PromptKind, String)> {
     PARKED
@@ -395,6 +405,37 @@ pub(crate) async fn remember(store: &Store, key: &Key, label: &str, value: &str)
     let secret = Secret::from(value.to_owned());
     if let Err(error) = store.set(key, label, &secret).await {
         tracing::warn!(%error, "couldn't keep an ssh secret in the keychain");
+    }
+}
+
+/// Deletes `key` from the keyring: the answer in it was refused.
+pub(crate) async fn forget(store: &Store, key: &Key) {
+    if let Err(error) = store.delete(key).await {
+        tracing::warn!(%error, "couldn't forget a refused ssh secret");
+    }
+}
+
+/// How soon `ssh` asking again for an answer just sent from the keyring
+/// means it refused it: it asks at once after a wrong one, and the app's
+/// redials come within 30 s.
+const REFUSED_WITHIN: Duration = Duration::from_secs(60);
+
+/// When each remembered answer was last sent.
+#[derive(Default)]
+pub(crate) struct Recalls(HashMap<Key, Instant>);
+
+impl Recalls {
+    /// Whether `key`'s remembered answer may be sent at `now`. `false` when
+    /// it was sent within `REFUSED_WITHIN`: it was refused, and the next one
+    /// sent is the user's.
+    pub(crate) fn may_send(&mut self, key: &Key, now: Instant) -> bool {
+        match self.0.remove(key) {
+            Some(sent) if now.saturating_duration_since(sent) < REFUSED_WITHIN => false,
+            _ => {
+                self.0.insert(key.clone(), now);
+                true
+            }
+        }
     }
 }
 
@@ -445,6 +486,25 @@ mod tests {
         assert_ne!(one, other);
         assert!(!one.as_str().contains("id_a"));
         assert!(key_for(&PromptKind::HostKey, env(5)).is_none());
+        assert!(
+            password_key(env(5))
+                .as_str()
+                .starts_with(keys_of(env(5)).as_str())
+        );
+        assert!(one.as_str().starts_with(keys_of(env(5)).as_str()));
+    }
+
+    #[test]
+    fn a_remembered_answer_sent_twice_in_a_row_was_refused() {
+        let key = password_key(env(5));
+        let start = Instant::now();
+        let mut recalls = Recalls::default();
+        assert!(recalls.may_send(&key, start));
+        assert!(!recalls.may_send(&key, start + Duration::from_secs(5)));
+        // After the refusal, the next one is the user's.
+        assert!(recalls.may_send(&key, start + Duration::from_secs(6)));
+        // One long after is fine.
+        assert!(recalls.may_send(&key, start + Duration::from_secs(600)));
     }
 
     #[test]
@@ -491,7 +551,7 @@ mod tests {
     }
 
     fn next(requests: &mut UnboundedReceiver<Incoming>) -> Incoming {
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         loop {
             if let Ok(incoming) = requests.try_recv() {
                 return incoming;

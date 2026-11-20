@@ -191,19 +191,21 @@ impl Environments {
         conn.name = Some(status.machine.clone());
         conn.id = Some(id);
         conn.status = Some(status);
-        if slot == Slot::Own {
-            for conn in &mut self.others {
-                if conn.id == Some(id) && conn.duplicate_of.is_none() {
-                    conn.duplicate_of = Some(id);
-                    conn.client = None;
-                    conn.store = Store::default();
-                }
+        if seen_before.is_some() {
+            if let Some(conn) = self.slot_mut(slot) {
+                conn.client = None;
+                conn.store = Store::default();
             }
-        } else if seen_before.is_some()
-            && let Some(conn) = self.slot_mut(slot)
-        {
-            conn.client = None;
-            conn.store = Store::default();
+            return;
+        }
+        // This slot keeps `id`: every later saved entry holding it is the same
+        // Environment seen twice, whatever order the answers came in.
+        for (at, conn) in self.others.iter_mut().enumerate() {
+            if Slot::Other(at) > slot && conn.id == Some(id) && conn.duplicate_of.is_none() {
+                conn.duplicate_of = Some(id);
+                conn.client = None;
+                conn.store = Store::default();
+            }
         }
     }
 
@@ -302,6 +304,15 @@ mod tests {
         let mut all = two();
         all.identify(Slot::Other(0), status(env(9), "box"));
         all.identify(Slot::Other(1), status(env(9), "box again"));
+        assert!(all.others[0].duplicate_of.is_none());
+        assert_eq!(all.others[1].duplicate_of, Some(env(9)));
+    }
+
+    #[test]
+    fn the_earlier_saved_entry_answering_second_still_keeps_the_environment() {
+        let mut all = two();
+        all.identify(Slot::Other(1), status(env(9), "box again"));
+        all.identify(Slot::Other(0), status(env(9), "box"));
         assert!(all.others[0].duplicate_of.is_none());
         assert_eq!(all.others[1].duplicate_of, Some(env(9)));
     }

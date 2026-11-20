@@ -74,6 +74,39 @@ fn a_download_running_in_settings_is_joined_not_asked_about(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn nobody_adopts_a_transcription_whose_composer_closed(cx: &mut TestAppContext) {
+    let dictation = dictation(SpeechModel::Ready, cx);
+    let (_, two) = composers(cx);
+    dictation.update(cx, |d, cx| {
+        d.stage(Phase::Transcribing, None, status(SpeechModel::Ready), cx);
+        d.toggle(two, cx);
+    });
+    dictation.read_with(cx, |d, _| {
+        assert!(!d.is_owned_by(two));
+        assert!(matches!(d.phase(), Phase::Transcribing));
+    });
+}
+
+#[gpui::test]
+fn a_download_request_that_fails_says_so(cx: &mut TestAppContext) {
+    let dictation = dictation(SpeechModel::Missing, cx);
+    let (one, _) = composers(cx);
+    dictation.update(cx, |d, cx| {
+        d.toggle(one, cx);
+        d.download(cx);
+    });
+    dictation.read_with(cx, |d, _| {
+        assert!(matches!(
+            d.phase(),
+            Phase::Failed {
+                step: Step::Download,
+                ..
+            }
+        ));
+    });
+}
+
+#[gpui::test]
 fn a_failed_download_offers_to_try_it_again(cx: &mut TestAppContext) {
     let dictation = dictation(SpeechModel::Downloading { downloaded: 40 }, cx);
     let (one, _) = composers(cx);

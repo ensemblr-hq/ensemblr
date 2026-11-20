@@ -15,7 +15,7 @@ use ensemblr_runtime::Io;
 use gpui::{Context, Entity, Task};
 
 use super::Slot;
-use super::askpass::{Broker, Context as AskContext};
+use super::askpass::{self, Broker, Context as AskContext};
 use crate::model::Connection;
 use crate::model::environment::{Reach, SavedEnvironment};
 use crate::model::fleet::{DialOrder, dial_order};
@@ -240,6 +240,8 @@ impl Adding {
         draft: Draft,
         cx: &mut Context<'_, Self>,
     ) {
+        // Answers parked by an earlier attempt are not this one's.
+        askpass::discard_parked();
         let Some(ssh) = app.read(cx).ssh_places() else {
             self.progress = Progress::Failed(Failure {
                 headline: words::FAILED.to_owned(),
@@ -271,7 +273,10 @@ impl Adding {
             let _gone = this.update(cx, |this, cx| {
                 this.progress = match result {
                     Ok(found) => Progress::Connected(found),
-                    Err(error) => Progress::Failed(Failure::of(&label, &error)),
+                    Err(error) => {
+                        askpass::discard_parked();
+                        Progress::Failed(Failure::of(&label, &error))
+                    }
                 };
                 this.revoke();
                 cx.notify();
@@ -298,6 +303,7 @@ impl Adding {
 impl Drop for Adding {
     fn drop(&mut self) {
         self.revoke();
+        askpass::discard_parked();
     }
 }
 
@@ -455,7 +461,16 @@ impl AppState {
         if index >= self.environments.others.len() {
             return;
         }
-        self.environments.others.remove(index);
+        let removed = self.environments.others.remove(index);
+        if let Some(id) = removed.id
+            && !self
+                .environments
+                .others
+                .iter()
+                .any(|other| other.id == Some(id))
+        {
+            self.forget_secrets(id, cx);
+        }
         self.environments_changed();
         self.persist_environments();
         // The later entries moved up a place: each pump names its own.
@@ -463,6 +478,24 @@ impl AppState {
             self.follow_slot(Slot::Other(at), cx);
         }
         cx.notify();
+    }
+
+    /// Deletes every ssh secret the keyring holds for `env`.
+    fn forget_secrets(&self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
+        let Some(ssh) = self.ssh_places() else {
+            return;
+        };
+        let running = ssh.io.run(async move {
+            if let Some(store) = askpass::keyring().await
+                && let Err(error) = store.delete_prefix(&askpass::keys_of(env)).await
+            {
+                tracing::warn!(%error, "couldn't delete a removed Environment's ssh secrets");
+            }
+        });
+        cx.spawn(async move |_, _| {
+            let _done = running.await;
+        })
+        .detach();
     }
 
     /// Dials `slot` again now.
@@ -643,6 +676,16 @@ fn control_dir(socket: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn leaving_an_add_discards_the_answers_it_parked(cx: &mut gpui::TestAppContext) {
+        use gpui::AppContext as _;
+        askpass::park(askpass::PromptKind::Password, "hunter2".to_owned());
+        let adding = cx.new(|_| Adding::new());
+        drop(adding);
+        cx.update(|_| ());
+        assert_eq!(askpass::take_parked(), Vec::new());
+    }
 
     fn form(host: &str) -> AddForm {
         AddForm {

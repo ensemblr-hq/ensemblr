@@ -281,7 +281,7 @@ impl LinearView {
         let current = self
             .fields
             .as_ref()
-            .is_some_and(|fields| fields.identifier == detail.issue.identifier);
+            .is_some_and(|fields| fields.key == detail.issue.key);
         if !current {
             self.fields = None;
         }
@@ -314,7 +314,7 @@ impl LinearView {
                 }),
             ];
             EditorFields {
-                identifier: detail.issue.identifier.clone(),
+                key: detail.issue.key.clone(),
                 title,
                 description,
                 _enter: enter,

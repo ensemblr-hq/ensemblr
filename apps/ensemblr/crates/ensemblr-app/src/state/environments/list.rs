@@ -69,12 +69,6 @@ pub(crate) fn name_of(conn: &EnvironmentConn) -> String {
     }
 }
 
-/// Whether `conn` follows its daemon and may be asked things: Connected, and
-/// not another entry's Environment.
-pub(crate) fn is_ready(conn: &EnvironmentConn) -> bool {
-    conn.connection == Connection::Ready && conn.duplicate_of.is_none()
-}
-
 fn row(slot: Slot, conn: &EnvironmentConn, all: &Environments) -> Row {
     let name = name_of(conn);
     let state = match (&conn.duplicate_of, conn.connection) {
@@ -158,7 +152,7 @@ pub(crate) fn choices(all: &Environments) -> Vec<Choice> {
         .map(|(slot, conn)| Choice {
             id: conn.id.unwrap_or(UNKNOWN),
             name: name_of(conn),
-            ready: is_ready(conn),
+            ready: conn.is_ready(),
             own: slot == Slot::Own,
         })
         .collect()

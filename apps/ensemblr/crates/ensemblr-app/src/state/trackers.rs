@@ -53,6 +53,8 @@ pub(crate) fn follow(app: &mut AppState, cx: &mut Context<'_, AppState>) {
                 return;
             }
         }
+        // The feed ended: free the slot so the next `receive` follows again.
+        let _gone = this.update(cx, |app, _| app.trackers.follow = None);
     }));
 }
 

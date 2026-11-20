@@ -58,8 +58,9 @@ pub(crate) struct SignInView {
     route: Route,
     what: Vec<What>,
     chosen: usize,
-    /// Whether the chosen target keeps secrets in a file.
-    file_store: bool,
+    /// Whether the chosen target keeps secrets in a file; `None` while the
+    /// check is pending, when nothing may be copied yet.
+    file_store: Option<bool>,
 }
 
 impl SignInView {
@@ -68,7 +69,7 @@ impl SignInView {
             route,
             what: vec![What::Gh, What::Linear],
             chosen: 0,
-            file_store: false,
+            file_store: None,
         };
         view.ask_sign_ins(cx);
         view.ask_store(cx);
@@ -107,10 +108,11 @@ impl SignInView {
             .io
             .run(async move { copy::keeps_in_file(&client).await });
         cx.spawn(async move |this, cx| {
-            let file = matches!(running.await, Some(Ok(true)));
+            // A check that failed warns, as a weak store does.
+            let file = !matches!(running.await, Some(Ok(false)));
             let _gone = this.update(cx, |this, cx| {
                 if this.route.selected == Some(target) {
-                    this.file_store = file;
+                    this.file_store = Some(file);
                     cx.notify();
                 }
             });
@@ -129,7 +131,7 @@ impl SignInView {
     ) {
         self.what = what;
         self.chosen = chosen;
-        self.file_store = file_store;
+        self.file_store = Some(file_store);
         cx.notify();
     }
 
@@ -160,7 +162,7 @@ impl SignInView {
         let (Some(target), Some(what), false) = (
             self.target().cloned(),
             self.what.get(self.chosen).cloned(),
-            self.route.busy,
+            self.route.busy || self.file_store.is_none(),
         ) else {
             return;
         };
@@ -264,14 +266,13 @@ impl Render for SignInView {
         let pick: targets::OnPick = Rc::new(move |id, cx| {
             let _gone = this.update(cx, |this, cx| {
                 this.route.selected = Some(id);
-                this.file_store = false;
+                this.file_store = None;
                 this.ask_store(cx);
                 cx.notify();
             });
         });
         let chosen_note = self.what.get(self.chosen).map(Self::note_of);
-        let warning = self
-            .file_store
+        let warning = (self.file_store == Some(true))
             .then(|| self.target().map(|target| words::file_store(&target.name)))
             .flatten();
         let what_rows = self.what_rows(cx);
@@ -350,7 +351,11 @@ impl Render for SignInView {
                             } else {
                                 words::SIGN_IN_OK
                             })
-                            .disabled(self.route.busy || self.route.selected.is_none())
+                            .disabled(
+                                self.route.busy
+                                    || self.route.selected.is_none()
+                                    || self.file_store.is_none(),
+                            )
                             .on_click(cx.listener(|this, _, window, cx| this.copy(window, cx))),
                     )
                     .children(dialog::footer_mark()),

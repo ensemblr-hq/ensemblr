@@ -119,7 +119,7 @@ impl AppState {
             || self
                 .switching
                 .get(&workspace)
-                .is_some_and(Switching::running)
+                .is_some_and(|switching| switching.error.is_none())
         {
             return;
         }

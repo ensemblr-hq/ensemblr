@@ -63,15 +63,12 @@ pub(crate) fn untouched(
 /// Machine's name, and for the own one "This Mac" or "This computer".
 pub(crate) fn environment_name(envs: &Environments, env: EnvironmentId) -> String {
     if env == envs.own_key() {
-        return if cfg!(target_os = "macos") {
-            "This Mac".to_owned()
-        } else {
-            "This computer".to_owned()
-        };
+        return crate::strings::environments::THIS_MACHINE.to_owned();
     }
-    envs.get(env)
-        .and_then(|conn| conn.name.clone())
-        .unwrap_or_else(|| "Another Machine".to_owned())
+    envs.get(env).map_or_else(
+        || crate::strings::environments::UNKNOWN.to_owned(),
+        crate::state::environments::list::name_of,
+    )
 }
 
 /// Where one Environment stands, as the picker and the footer's popover

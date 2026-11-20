@@ -16,6 +16,7 @@ use ensemblr_ui::settings_parts::choices::{Choice, RadioFocus, Radios, segmented
 use ensemblr_ui::settings_parts::{alert, card, chips, code, disclosure, note, section};
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::Focusable as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -51,6 +52,8 @@ pub(super) struct FleetSection {
     anchor: ScrollAnchor,
     hostname: Entity<InputState>,
     port: Entity<InputState>,
+    /// The port the field was last filled with.
+    port_shown: Option<u16>,
     /// What is wrong with the text in the hostname or port field.
     problem: Option<String>,
     /// The listening choices' one Tab stop.
@@ -80,14 +83,13 @@ impl FleetSection {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let port_now = app
+        let port_shown = app
             .read(cx)
             .fleet()
             .view
             .as_ref()
-            .and_then(|view| view.setting.port)
-            .map(|port| port.to_string())
-            .unwrap_or_default();
+            .and_then(|view| view.setting.port);
+        let port_now = port_shown.map(|port| port.to_string()).unwrap_or_default();
         let hostname =
             cx.new(|cx| InputState::new(window, cx).placeholder(words::HOSTNAME_PLACEHOLDER));
         let port = cx.new(|cx| {
@@ -96,7 +98,10 @@ impl FleetSection {
                 .default_value(port_now)
         });
         let subscriptions = vec![
-            cx.observe(&app, |_, _, cx| cx.notify()),
+            cx.observe_in(&app, window, |this, _, window, cx| {
+                this.sync_port(window, cx);
+                cx.notify();
+            }),
             cx.subscribe_in(
                 &hostname,
                 window,
@@ -117,6 +122,7 @@ impl FleetSection {
             anchor: ScrollAnchor::for_handle(scroll),
             hostname,
             port,
+            port_shown,
             problem: None,
             listen_focus: RadioFocus::new(cx),
             reach_open: false,
@@ -163,7 +169,23 @@ impl FleetSection {
         self.listen(ListenChoice::Chosen.setting(chosen, now.port), cx);
     }
 
+    /// Shows the configured port in the field once the Fleet view has
+    /// loaded or the setting changed, unless the user is typing in it.
+    fn sync_port(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let setting = self.setting(cx).port;
+        if setting == self.port_shown || self.port.read(cx).focus_handle(cx).is_focused(window) {
+            return;
+        }
+        let text = setting.map(|port| port.to_string()).unwrap_or_default();
+        self.port
+            .update(cx, |field, cx| field.set_value(&text, window, cx));
+        self.port_shown = setting;
+    }
+
     fn save_port(&mut self, cx: &mut Context<'_, Self>) {
+        if self.app.read(cx).fleet().view.is_none() {
+            return;
+        }
         let text = self.port.read(cx).value().to_string();
         let port = match text.trim() {
             "" => None,
