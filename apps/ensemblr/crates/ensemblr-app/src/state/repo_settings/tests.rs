@@ -67,6 +67,12 @@ fn connected(
         Some("read_repo_settings") => {
             json!({"ok": {"type": "repo_settings", "view": on_disk}})
         }
+        // A write answers with the Workspace as it is now, as the daemon's does.
+        Some("write_scripts") => json!({"ok": {
+            "type": "workspace",
+            "summary": to_json(workspace(1, 1, "scripts")),
+            "notices": [],
+        }}),
         _ => done(),
     });
     let dir = std::env::temp_dir().join("ensemblr-app-test-repo-settings");
