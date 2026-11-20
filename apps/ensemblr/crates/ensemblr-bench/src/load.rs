@@ -54,7 +54,7 @@ const fn takes_message(state: SessionState) -> bool {
 
 /// Whether a Session in `state` crashed: failed other than by a rate limit,
 /// which the bench rides out, or an interrupt.
-const fn crashed(state: SessionState) -> bool {
+pub(crate) const fn crashed(state: SessionState) -> bool {
     matches!(
         state,
         SessionState::Failed { failure }
@@ -127,6 +127,9 @@ struct Shared {
     driving: AtomicBool,
     /// `continue`s sent but not answered.
     in_flight: AtomicUsize,
+    /// `continue`s the daemon refused: each leaves its Session idle for
+    /// good, since only a change to idle sends another.
+    stalled: AtomicU64,
     /// Updates read while measuring, every feed.
     updates: AtomicU64,
     /// Times a feed lost the daemon.
@@ -161,6 +164,7 @@ impl Shared {
         tokio::spawn(async move {
             if client.send_message(session, "continue").await.is_err() {
                 shared.refused.fetch_add(1, Ordering::Relaxed);
+                shared.stalled.fetch_add(1, Ordering::Relaxed);
             }
             shared.in_flight.fetch_sub(1, Ordering::SeqCst);
         });
@@ -404,18 +408,20 @@ impl Load {
         ))
     }
 
-    /// Fails when a Session crashed: it stopped streaming, and a lighter
-    /// load could pass the budgets.
+    /// Fails when a Session crashed, or the daemon refused one its
+    /// `continue`: it stopped streaming, and a lighter load could pass the
+    /// budgets.
     pub(crate) fn ensure_no_crashes(&self) -> Result<(), BenchError> {
         let crashes = lock(&self.shared.states)
             .values()
             .filter(|state| crashed(**state))
             .count();
-        if crashes == 0 {
+        let stalled = self.shared.stalled.load(Ordering::Relaxed);
+        if crashes == 0 && stalled == 0 {
             return Ok(());
         }
         Err(BenchError::Run(format!(
-            "{crashes} Sessions crashed during the load window"
+            "{crashes} Sessions crashed and {stalled} `continue`s were refused during the load"
         )))
     }
 

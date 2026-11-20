@@ -31,7 +31,7 @@ mod setup;
 mod terminal;
 mod workspace;
 
-use std::io::{self, ErrorKind, Write as _};
+use std::io::{self, ErrorKind, IsTerminal as _, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -307,6 +307,12 @@ pub(crate) fn out(text: &str) -> Result<(), CliError> {
         Err(error) if error.kind() != ErrorKind::BrokenPipe => Err(CliError::Output(error)),
         _ => Ok(()),
     }
+}
+
+/// Prints a document an agent or a repository wrote, as
+/// [`render::for_stdout`] has it.
+pub(crate) fn out_document(text: &str) -> Result<(), CliError> {
+    out(&render::for_stdout(text, io::stdout().is_terminal()))
 }
 
 /// `--json`: the daemon's own values, pretty-printed.

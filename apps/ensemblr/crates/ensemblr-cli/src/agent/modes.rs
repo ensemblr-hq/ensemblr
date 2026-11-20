@@ -8,7 +8,7 @@ use ensemblr_core::queue::JobId;
 
 use super::{ModeWord, PlanCommand, QueueCommand};
 use crate::refs::SessionRef;
-use crate::{CliError, json, out};
+use crate::{CliError, json, out, out_document};
 
 /// `ensemblr mode <session> plan|afk|off`.
 pub(super) async fn mode(
@@ -38,7 +38,7 @@ pub(super) async fn plan(client: &Client, command: PlanCommand) -> Result<(), Cl
                 plan.revision,
                 crate::render::visible(plan.path.as_str())
             );
-            out(&format!("{}\n", markdown.trim_end()))
+            out_document(&format!("{}\n", markdown.trim_end()))
         }
         PlanCommand::Approve { session } => {
             let id = session.resolve(client).await?;

@@ -165,7 +165,7 @@ pub(crate) fn setup_failed(what: &str, error: &dyn std::fmt::Display) -> BenchEr
 
 /// The variables that point git at another repository, which a hook can
 /// export; the daemon's `ELSEWHERE` list.
-pub(crate) const GIT_ELSEWHERE: [&str; 8] = [
+pub const GIT_ELSEWHERE: [&str; 8] = [
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_INDEX_FILE",

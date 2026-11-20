@@ -17,7 +17,7 @@ use ensemblr_core::review::{ChangedFile, CommentId, CommitId, DiffSource};
 
 use crate::refs::WorkspaceRef;
 use crate::render::visible;
-use crate::{CliError, json, out};
+use crate::{CliError, json, out, out_document};
 
 /// Phase 10's commands, flattened into the top level.
 #[derive(Debug, Subcommand)]
@@ -231,6 +231,12 @@ async fn diff(
     if !as_patch {
         return out(&json::pretty(&diff)?);
     }
+    if diff.old.binary || diff.new.binary {
+        return Err(CliError::Usage(format!(
+            "{}: a binary file has no text patch; `git diff --binary` writes one",
+            visible(diff.path.as_str())
+        )));
+    }
     if diff.old.truncated || diff.new.truncated {
         return Err(CliError::Usage(format!(
             "{}: the file is too big for a full patch",
@@ -251,7 +257,7 @@ async fn diff(
         ),
         usize::MAX,
     );
-    out(&rendered.text)
+    out_document(&rendered.text)
 }
 
 async fn comment(client: &Client, command: CommentCommand) -> Result<(), CliError> {

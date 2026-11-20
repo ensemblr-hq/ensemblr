@@ -2,6 +2,7 @@
 //! with fields two spaces apart, and every string from the daemon made
 //! [`visible`].
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::error::Error;
 use std::fmt::Write as _;
@@ -10,6 +11,17 @@ use ensemblr_client::{Notice, ProjectInfo, SetupState, WorkState, WorkspaceSumma
 use ensemblr_core::{Lifecycle, ProjectId};
 
 pub(crate) use ensemblr_base::visible;
+
+/// Text an agent or a repository wrote, as stdout gets it: on a terminal
+/// [`visible`], so it can't repaint the screen; piped, untouched, so a
+/// patch or a plan round-trips.
+pub(crate) fn for_stdout(text: &str, terminal: bool) -> Cow<'_, str> {
+    if terminal {
+        Cow::Owned(visible(text))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
 
 /// An error and its sources, one after the other, made [`visible`].
 pub(crate) fn error_chain(error: &dyn Error) -> String {
@@ -163,7 +175,8 @@ mod tests {
     use ensemblr_core::Lifecycle;
 
     use super::{
-        error_chain, notices, project_table, readable_size, workspace_line, workspace_table,
+        error_chain, for_stdout, notices, project_table, readable_size, workspace_line,
+        workspace_table,
     };
     use crate::tests::{project, workspace};
 
@@ -255,5 +268,13 @@ mod tests {
             text.lines().all(|line| line.starts_with("note: ")),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_document_is_escaped_on_a_terminal_and_untouched_when_piped() {
+        let patch = "+evil\u{1b}[2J\r\n";
+
+        assert_eq!(for_stdout(patch, true), "+evil\\u{1b}[2J\\u{d}\n");
+        assert_eq!(for_stdout(patch, false), patch);
     }
 }

@@ -151,22 +151,31 @@ fn join_or_none(items: impl Iterator<Item = String>) -> String {
     }
 }
 
-/// The member `text` names: a name, or the start of a fingerprint or key.
+/// The member `text` names: its whole fingerprint or key, a name, or the
+/// start of a fingerprint or key. A whole fingerprint comes first: a peer
+/// names itself, so its name can be another member's fingerprint.
 fn find(list: &FleetList, text: &str) -> Result<MachineKey, CliError> {
     let wanted = text.trim();
-    let prefix: String = wanted
-        .chars()
-        .filter(|c| !c.is_whitespace())
-        .collect::<String>()
-        .to_ascii_lowercase();
-    let named: Vec<&FleetMember> = list
-        .members
-        .values()
+    let compact = |text: &str| -> String {
+        text.chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+            .to_ascii_lowercase()
+    };
+    let prefix = compact(wanted);
+    let members = || list.members.values();
+    let whole: Vec<&FleetMember> = members()
+        .filter(|member| {
+            member.key.to_hex() == prefix || compact(&member.key.fingerprint()) == prefix
+        })
+        .collect();
+    let named: Vec<&FleetMember> = members()
         .filter(|member| member.name.eq_ignore_ascii_case(wanted))
         .collect();
-    let matches = if named.is_empty() && !prefix.is_empty() {
-        list.members
-            .values()
+    let matches = if !whole.is_empty() {
+        whole
+    } else if named.is_empty() && !prefix.is_empty() {
+        members()
             .filter(|member| member.key.to_hex().starts_with(&prefix))
             .collect()
     } else {
@@ -357,6 +366,19 @@ mod tests {
         assert_eq!(find(&list, "Mini").unwrap(), MachineKey([0xab; 32]));
         assert_eq!(find(&list, "abab").unwrap(), MachineKey([0xab; 32]));
         assert_eq!(find(&list, "abab abab").unwrap(), MachineKey([0xab; 32]));
+    }
+
+    #[test]
+    fn a_whole_fingerprint_wins_over_a_peer_named_after_it() {
+        let mut list = list();
+        let impostor = member(0xcc, "abab abab abab abab");
+        list.members.insert(impostor.key, impostor);
+
+        assert_eq!(
+            find(&list, "abab abab abab abab").unwrap(),
+            MachineKey([0xab; 32])
+        );
+        assert_eq!(find(&list, "abab").unwrap(), MachineKey([0xab; 32]));
     }
 
     #[test]

@@ -12,12 +12,13 @@
 
 use std::ffi::OsStr;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
 use clap::Parser;
-use ensemblr_bench::Budget;
+use ensemblr_bench::{Budget, GIT_ELSEWHERE};
 
 /// Times a checkpoint of a dirty clone of a checkout.
 #[derive(Debug, Parser)]
@@ -107,11 +108,14 @@ fn dirty(clone: &Path) -> Result<(), String> {
         fs::write(path, text).map_err(|error| error.to_string())?;
     }
     for n in 0..UNTRACKED {
-        fs::write(
-            clone.join(format!("bench-untracked-{n}.txt")),
-            format!("new {n}\n"),
-        )
-        .map_err(|error| error.to_string())?;
+        let path = clone.join(format!("bench-untracked-{n}.txt"));
+        // A new file only: a tracked symlink of that name isn't followed.
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .and_then(|mut file| file.write_all(format!("new {n}\n").as_bytes()))
+            .map_err(|error| format!("{}: {error}", path.display()))?;
     }
     Ok(())
 }
@@ -165,19 +169,6 @@ fn capture(clone: &Path, git_dir: &Path, n: usize) -> Result<(), String> {
     )?;
     Ok(())
 }
-
-/// Variables that point git at another repository, as `setup::GIT_ELSEWHERE`
-/// (a library-private module this binary can't import).
-const GIT_ELSEWHERE: [&str; 8] = [
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_COMMON_DIR",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_PREFIX",
-    "GIT_NAMESPACE",
-];
 
 /// `git` in `dir`, with Ensemblr's identity and none of the inherited
 /// `ENSEMBLR_*` variables.

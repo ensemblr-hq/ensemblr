@@ -36,7 +36,12 @@ pub fn file_patch(
     budget: usize,
 ) -> FilePatch {
     let mut text = header(path, status, !hunks.is_empty());
-    let (old, new): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+    let open = (unterminated(old), unterminated(new));
+    // Split on `\n` alone: a `\r` before it is the file's, and git's.
+    let (old, new): (Vec<&str>, Vec<&str>) = (
+        old.split_terminator('\n').collect(),
+        new.split_terminator('\n').collect(),
+    );
     let len = |lines: &[&str]| u32::try_from(lines.len()).unwrap_or(u32::MAX);
     let rows = rows::unified(hunks, len(&old), len(&new), CONTEXT, &Expanded::default());
     let mut used = text.chars().count();
@@ -44,7 +49,7 @@ pub fn file_patch(
         .split(|row| matches!(row, Row::Gap { .. }))
         .filter(|group| !group.is_empty())
     {
-        let hunk = hunk_text(group, &old, &new);
+        let hunk = hunk_text(group, (&old, &new), open);
         used += hunk.chars().count();
         if used > budget {
             return FilePatch { text, cut: true };
@@ -83,9 +88,21 @@ fn header(path: &RepoPath, status: &ChangeStatus, hunks: bool) -> String {
     text
 }
 
+/// Whether `text`'s last line has no newline, which git marks.
+fn unterminated(text: &str) -> bool {
+    !text.is_empty() && !text.ends_with('\n')
+}
+
+/// What git writes after a side's last line when it has no newline.
+const NO_NEWLINE: &str = "\\ No newline at end of file\n";
+
 /// One `@@` hunk from a run of rows between gaps. A side with no line in
-/// it starts at 0, as git writes an empty side.
-fn hunk_text(rows: &[Row], old: &[&str], new: &[&str]) -> String {
+/// it starts at 0, as git writes an empty side. A side's last line without
+/// a newline (`open`) is marked as git marks it.
+fn hunk_text(rows: &[Row], (old, new): (&[&str], &[&str]), open: (bool, bool)) -> String {
+    let last = |lines: &[&str], at: u32, open: bool| {
+        open && usize::try_from(at).is_ok_and(|at| at + 1 == lines.len())
+    };
     let line = |lines: &[&str], at: u32| -> String {
         usize::try_from(at)
             .ok()
@@ -94,23 +111,26 @@ fn hunk_text(rows: &[Row], old: &[&str], new: &[&str]) -> String {
     };
     let (mut body, mut olds, mut news) = (String::new(), Vec::new(), Vec::new());
     for row in rows {
-        let (sign, text) = match *row {
+        let (sign, text, marked) = match *row {
             Row::Context { old: at, new: to } => {
                 olds.push(at);
                 news.push(to);
-                (' ', line(old, at))
+                (' ', line(old, at), last(old, at, open.0))
             }
             Row::Removed { old: at } => {
                 olds.push(at);
-                ('-', line(old, at))
+                ('-', line(old, at), last(old, at, open.0))
             }
             Row::Added { new: at } => {
                 news.push(at);
-                ('+', line(new, at))
+                ('+', line(new, at), last(new, at, open.1))
             }
             Row::Gap { .. } => continue,
         };
         let _ = writeln!(body, "{sign}{text}");
+        if marked {
+            body.push_str(NO_NEWLINE);
+        }
     }
     let start = |lines: &[u32]| lines.first().map_or(0, |first| first + 1);
     format!(
@@ -190,6 +210,28 @@ mod tests {
         assert_eq!(
             renamed.text,
             "diff --git a/a.txt b/b.txt\nrename from a.txt\nrename to b.txt\n"
+        );
+    }
+
+    #[test]
+    fn a_last_line_without_a_newline_is_marked_and_a_carriage_return_kept() {
+        let patch = file_patch(
+            &path("a.json"),
+            &ChangeStatus::Modified,
+            &[HunkSpan {
+                old: 1..2,
+                new: 1..2,
+            }],
+            ("a\r\nb", "a\r\nc\n"),
+            usize::MAX,
+        );
+
+        assert!(
+            patch
+                .text
+                .ends_with("@@ -1,2 +1,2 @@\n a\r\n-b\n\\ No newline at end of file\n+c\n"),
+            "{}",
+            patch.text
         );
     }
 

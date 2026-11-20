@@ -10,13 +10,14 @@
 //! the scenario's. A regular run opens the agents inside it. A soak opens
 //! them before warm-up, then starts their second turn inside it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use ensemblr_client::{Client, SessionState, WorkspacesEvent, WorkspacesSubscription};
 use ensemblr_core::followup::Disposition;
 use ensemblr_core::{SessionId, WorkspaceId};
 
+use crate::load::crashed;
 use crate::stats::float;
 use crate::{BenchError, Budget, Measure, Scenario};
 
@@ -121,7 +122,7 @@ impl Agents {
         feed: &mut WorkspacesSubscription,
         deadline: Instant,
     ) -> Result<(), BenchError> {
-        let mut states: HashMap<SessionId, SessionState> = HashMap::new();
+        let mut turns = Turns::default();
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
@@ -138,19 +139,17 @@ impl Agents {
                     | WorkspacesEvent::Resubscribed { sessions, .. },
                 )) => {
                     for summary in sessions.iter().filter(|s| self.0.contains(&s.id)) {
-                        states.insert(summary.id, summary.state);
+                        turns.saw(summary.id, summary.state)?;
                     }
                 }
                 Err(_) | Ok(Ok(_)) => {}
             }
-            for agent in &self.0 {
-                if matches!(states.get(agent), Some(SessionState::Idle)) {
-                    let disposition = client.send_message(*agent, "go").await.map_err(|error| {
-                        BenchError::Run(format!("resuming control agent {agent:?}: {error}"))
-                    })?;
-                    require_start(*agent, disposition)?;
-                    states.insert(*agent, SessionState::Running);
-                }
+            for agent in turns.idle(&self.0) {
+                let disposition = client.send_message(agent, "go").await.map_err(|error| {
+                    BenchError::Run(format!("resuming control agent {agent:?}: {error}"))
+                })?;
+                require_start(agent, disposition)?;
+                turns.started(agent);
             }
         }
     }
@@ -160,6 +159,48 @@ impl Agents {
         for agent in self.0 {
             let _stopped = client.interrupt_session(agent).await;
         }
+    }
+}
+
+/// What `keep_going` knows of each control agent's turns.
+#[derive(Debug, Default)]
+struct Turns {
+    states: HashMap<SessionId, SessionState>,
+    /// Sent "go", and not yet seen out of Idle: a summary the daemon sent
+    /// before it started that turn still says Idle.
+    started: HashSet<SessionId>,
+}
+
+impl Turns {
+    /// A summary said `agent` is in `state`. One that crashed fails the
+    /// run: it calls no more, and a lighter load could pass the budget.
+    fn saw(&mut self, agent: SessionId, state: SessionState) -> Result<(), BenchError> {
+        if crashed(state) {
+            return Err(BenchError::Run(format!(
+                "control agent {agent} crashed: {state:?}"
+            )));
+        }
+        if state != SessionState::Idle {
+            self.started.remove(&agent);
+        }
+        self.states.insert(agent, state);
+        Ok(())
+    }
+
+    /// Those of `agents` whose turn ended, and need "go".
+    fn idle(&self, agents: &[SessionId]) -> Vec<SessionId> {
+        agents
+            .iter()
+            .filter(|agent| {
+                self.states.get(agent) == Some(&SessionState::Idle) && !self.started.contains(agent)
+            })
+            .copied()
+            .collect()
+    }
+
+    /// "go" started a turn in `agent`.
+    fn started(&mut self, agent: SessionId) {
+        self.started.insert(agent);
     }
 }
 
@@ -184,7 +225,36 @@ mod tests {
     use ensemblr_core::SessionId;
     use ensemblr_core::followup::Disposition;
 
-    use super::require_start;
+    use ensemblr_client::SessionState;
+    use ensemblr_core::timeline::TurnFailure;
+
+    use super::{Turns, require_start};
+
+    #[test]
+    fn a_stale_idle_summary_after_go_sends_no_second_go() {
+        let agent: SessionId = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70".parse().unwrap();
+        let mut turns = Turns::default();
+
+        turns.saw(agent, SessionState::Idle).unwrap();
+        assert_eq!(turns.idle(&[agent]), [agent]);
+        turns.started(agent);
+        turns.saw(agent, SessionState::Idle).unwrap();
+        assert_eq!(turns.idle(&[agent]), Vec::<SessionId>::new());
+
+        turns.saw(agent, SessionState::Running).unwrap();
+        turns.saw(agent, SessionState::Idle).unwrap();
+        assert_eq!(turns.idle(&[agent]), [agent]);
+    }
+
+    #[test]
+    fn a_crashed_control_agent_fails_the_run() {
+        let agent: SessionId = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d70".parse().unwrap();
+        let failed = SessionState::Failed {
+            failure: TurnFailure::Billing,
+        };
+
+        assert!(Turns::default().saw(agent, failed).is_err());
+    }
 
     #[test]
     fn a_prepared_agent_must_start_a_new_turn() {

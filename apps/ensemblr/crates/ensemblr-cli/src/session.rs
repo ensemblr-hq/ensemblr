@@ -303,19 +303,27 @@ async fn attached(
 /// Prints what the Session says until its turn ends, or it waits for an
 /// answer.
 async fn print_turn(subscription: &mut SessionSubscription) -> Result<(), CliError> {
-    let mut started = false;
+    let mut turn = Turn {
+        printed: subscription.view().entries.last().map(|entry| entry.seq),
+        ..Turn::default()
+    };
     loop {
         match subscription.next().await? {
             SessionEvent::Changes(changes) => {
                 for change in changes {
-                    if let Some(state) = print_change(change, &mut started)? {
-                        return turn_result(state);
+                    if let Some(state) = turn.change(change)? {
+                        return turn.result(state);
                     }
                 }
             }
+            // A feed that fell behind lost its changes; the view holds the
+            // entries they carried.
             SessionEvent::Resync(view) | SessionEvent::Resubscribed(view) => {
-                if stops_waiting(view.summary.state, started) {
-                    return turn_result(view.summary.state);
+                for entry in view.entries {
+                    turn.entry(&entry)?;
+                }
+                if stops_waiting(view.summary.state, turn.started) {
+                    return turn.result(view.summary.state);
                 }
             }
             SessionEvent::Disconnected => {}
@@ -323,35 +331,58 @@ async fn print_turn(subscription: &mut SessionSubscription) -> Result<(), CliErr
     }
 }
 
-/// How `--wait` ended: a failed Session is a failed command, exit 1.
-fn turn_result(state: SessionState) -> Result<(), CliError> {
-    if matches!(state, SessionState::Failed { .. }) {
-        Err(CliError::Failed("the Session's turn failed".to_owned()))
-    } else {
-        Ok(())
-    }
+/// What `--wait` has seen of the turn.
+#[derive(Debug, Default)]
+struct Turn {
+    /// It began: an entry other than the prompt, or a state not idle.
+    started: bool,
+    /// It ended in a failure entry: an interrupted turn idles all the same.
+    failed: bool,
+    /// The last entry printed, or the last one before the wait.
+    printed: Option<TimelineSeq>,
 }
 
-/// Prints `change` if it is an entry. `Some(state)` is the state `--wait`
-/// ended in; `None` means it goes on.
-fn print_change(
-    change: SessionChange,
-    started: &mut bool,
-) -> Result<Option<SessionState>, CliError> {
-    match change {
-        SessionChange::Entry { entry, .. } => {
-            *started |= !matches!(entry.kind, EntryKind::UserPrompt { .. });
-            match &entry.kind {
-                EntryKind::Text { text, .. } => out(&format!("{}\n", visible(text)))?,
-                _ => out(&entry_line(&entry))?,
+impl Turn {
+    /// Prints `change` if it is an entry. `Some(state)` is the state
+    /// `--wait` ended in; `None` means it goes on.
+    fn change(&mut self, change: SessionChange) -> Result<Option<SessionState>, CliError> {
+        match change {
+            SessionChange::Entry { entry, .. } => {
+                self.entry(&entry)?;
+                Ok(None)
             }
-            Ok(None)
+            SessionChange::Summary { summary } => {
+                self.started |= !waits_for_nothing(summary.state);
+                Ok(stops_waiting(summary.state, self.started).then_some(summary.state))
+            }
+            _ => Ok(None),
         }
-        SessionChange::Summary { summary } => {
-            *started |= !waits_for_nothing(summary.state);
-            Ok(stops_waiting(summary.state, *started).then_some(summary.state))
+    }
+
+    /// Prints `entry`, unless it was printed or came before the wait.
+    fn entry(&mut self, entry: &TimelineEntry) -> Result<(), CliError> {
+        if self.printed.is_some_and(|printed| entry.seq <= printed) {
+            return Ok(());
         }
-        _ => Ok(None),
+        self.printed = Some(entry.seq);
+        self.started |= !matches!(entry.kind, EntryKind::UserPrompt { .. });
+        self.failed |= matches!(entry.kind, EntryKind::Failure { .. });
+        match &entry.kind {
+            EntryKind::Text { text, .. } => out(&format!("{}\n", visible(text))),
+            _ => out(&entry_line(entry)),
+        }
+    }
+
+    /// How `--wait` ended: a failed or stopped turn is a failed command,
+    /// exit 1.
+    fn result(&self, state: SessionState) -> Result<(), CliError> {
+        if self.failed || matches!(state, SessionState::Failed { .. }) {
+            Err(CliError::Failed(
+                "the Session's turn failed or was stopped".to_owned(),
+            ))
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -509,7 +540,7 @@ mod tests {
     use ensemblr_client::SessionState;
     use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 
-    use super::{entry_line, stops_waiting, thinking, turn_result};
+    use super::{Turn, entry_line, stops_waiting, thinking};
 
     #[test]
     fn a_thinking_level_reads_from_its_word() {
@@ -530,8 +561,51 @@ mod tests {
         let failed = SessionState::Failed {
             failure: ensemblr_core::timeline::TurnFailure::Billing,
         };
-        assert!(turn_result(failed).is_err());
-        assert!(turn_result(SessionState::Idle).is_ok());
+        assert!(Turn::default().result(failed).is_err());
+        assert!(Turn::default().result(SessionState::Idle).is_ok());
+    }
+
+    #[test]
+    fn a_turn_stopped_elsewhere_idles_but_fails_the_wait() {
+        let mut turn = Turn::default();
+        let stopped = TimelineEntry {
+            seq: TimelineSeq(7),
+            turn: 2,
+            at: 0,
+            parent_call: None,
+            kind: EntryKind::Failure {
+                failure: ensemblr_core::timeline::TurnFailure::Interrupted,
+            },
+        };
+
+        turn.entry(&stopped).unwrap();
+
+        assert!(turn.started);
+        assert!(turn.result(SessionState::Idle).is_err());
+    }
+
+    #[test]
+    fn a_resync_prints_only_the_entries_after_those_printed() {
+        let mut turn = Turn {
+            printed: Some(TimelineSeq(7)),
+            ..Turn::default()
+        };
+        let entry = |seq| TimelineEntry {
+            seq: TimelineSeq(seq),
+            turn: 2,
+            at: 0,
+            parent_call: None,
+            kind: EntryKind::Text {
+                text: "Done.".to_owned(),
+                incomplete: false,
+            },
+        };
+
+        turn.entry(&entry(7)).unwrap();
+        assert!(!turn.started);
+        turn.entry(&entry(8)).unwrap();
+        assert!(turn.started);
+        assert_eq!(turn.printed, Some(TimelineSeq(8)));
     }
 
     #[test]

@@ -22,7 +22,7 @@ rustix = { workspace = true, features = ["termios"] }
 serde_json.workspace = true
 thiserror.workspace = true
 # `process` starts the Linux app for `concierge share`.
-tokio = { workspace = true, features = ["io-std", "io-util", "macros", "process", "rt", "signal", "time"] }
+tokio = { workspace = true, features = ["io-std", "io-util", "macros", "process", "rt", "signal", "sync", "time"] }
 
 [dev-dependencies]
 ensemblr-claude.workspace = true
