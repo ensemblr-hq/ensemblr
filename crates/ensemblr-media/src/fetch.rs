@@ -17,7 +17,7 @@ use url::Url;
 
 use crate::Problem;
 use crate::address::{is_local, is_local_ip};
-use crate::cache;
+use crate::{cache, decoded};
 
 /// The most bytes a picture may hold: 10 MB.
 pub const MAX_PICTURE: u64 = 10 * 1024 * 1024;
@@ -114,11 +114,13 @@ impl Fetcher {
     }
 
     /// The picture at `url`, blocking: fetched, checked to be an image of
-    /// at most [`MAX_PICTURE`], and kept in `directory`.
+    /// at most [`MAX_PICTURE`] and at most [`decoded::MAX_DECODED`] once
+    /// decoded, and kept in `directory`.
     ///
     /// # Errors
     ///
-    /// What went wrong with the fetch, or [`Problem::NotAnImage`]; a cache
+    /// What went wrong with the fetch, [`Problem::NotAnImage`], or
+    /// [`Problem::TooLarge`] for one too large decoded; a cache
     /// that can't be written is [`Problem::Unreachable`], logged.
     pub fn picture(
         self,
@@ -134,6 +136,9 @@ impl Fetcher {
             .starts_with("image/")
         {
             return Err(Problem::NotAnImage);
+        }
+        if !decoded::fits(std::io::Cursor::new(&got.bytes[..])) {
+            return Err(Problem::TooLarge);
         }
         let extension = cache::extension(&got.content_type);
         cache::store(directory, &cache::key(url.as_str()), extension, &got.bytes).map_err(|error| {

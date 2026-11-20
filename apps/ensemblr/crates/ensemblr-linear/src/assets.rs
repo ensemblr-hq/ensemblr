@@ -40,27 +40,30 @@ pub fn on_uploads_host(url: &str, uploads_host: &str) -> bool {
 /// signature.
 #[must_use]
 pub fn strip_signatures_in(text: &str, uploads_host: &str) -> String {
+    // A scheme is case-insensitive (`HTTPS://` is a web address too), and
+    // ASCII lowercasing keeps every byte offset of `text`.
+    let lower = text.to_ascii_lowercase();
     let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some((before, after_http)) = rest.split_once("http") {
-        out.push_str(before);
-        let end = after_http
-            .find(|c: char| c.is_whitespace() || matches!(c, ')' | '"' | '\'' | '>' | ']' | '<'))
-            .unwrap_or(after_http.len());
-        let Some((url_tail, remaining)) = after_http.split_at_checked(end) else {
-            out.push_str("http");
-            out.push_str(after_http);
-            return out;
+    let mut at = 0;
+    while let Some(found) = lower.get(at..).and_then(|rest| rest.find("http")) {
+        let start = at + found;
+        let (Some(before), Some(from)) = (text.get(at..start), text.get(start..)) else {
+            break;
         };
-        let url = format!("http{url_tail}");
-        if on_uploads_host(&strip_signature(&url), uploads_host) {
-            out.push_str(&strip_signature(&url));
+        out.push_str(before);
+        let end = from
+            .find(|c: char| c.is_whitespace() || matches!(c, ')' | '"' | '\'' | '>' | ']' | '<'))
+            .unwrap_or(from.len());
+        let (url, _) = from.split_at(end);
+        let stripped = strip_signature(url);
+        out.push_str(if on_uploads_host(&stripped, uploads_host) {
+            &stripped
         } else {
-            out.push_str(&url);
-        }
-        rest = remaining;
+            url
+        });
+        at = start + end;
     }
-    out.push_str(rest);
+    out.push_str(text.get(at..).unwrap_or_default());
     out
 }
 
@@ -145,5 +148,14 @@ mod tests {
         );
         assert!(stripped.contains("![shot](https://uploads.linear.app/o/a.png)"));
         assert!(stripped.contains("https://example.com/x?y=1."));
+    }
+
+    #[test]
+    fn an_upload_with_an_uppercase_scheme_loses_its_signature_too() {
+        let text = "é [a](HTTPS://uploads.linear.app/o/a.png?signature=s1) Https:/x";
+        assert_eq!(
+            strip_signatures_in(text, "uploads.linear.app"),
+            "é [a](HTTPS://uploads.linear.app/o/a.png) Https:/x"
+        );
     }
 }

@@ -30,11 +30,16 @@ impl fmt::Debug for Client {
     }
 }
 
+/// The longest a token is taken to live, a day: an instance's answer
+/// past it (up to `u64::MAX` seconds) would overflow the clock a caller
+/// adds it to, and a refused token is logged in again anyway.
+const MAX_LIFETIME: Duration = Duration::from_hours(24);
+
 /// A Machine Identity's access token: kept in memory only, never shown.
 #[derive(Clone)]
 pub struct AccessToken {
     token: Secret,
-    /// How long Infisical said it lives.
+    /// How long Infisical said it lives, at most a day.
     pub expires_in: Duration,
 }
 
@@ -162,7 +167,7 @@ impl Client {
         let login: Login = serde_json::from_slice(&body).map_err(|_| Error::Unexpected)?;
         Ok(AccessToken {
             token: Secret::from(login.access_token),
-            expires_in: Duration::from_secs(login.expires_in),
+            expires_in: lifetime(login.expires_in),
         })
     }
 
@@ -382,9 +387,23 @@ fn read(
     }
 }
 
+/// `seconds` from a login's `expiresIn`, at most [`MAX_LIFETIME`].
+fn lifetime(seconds: u64) -> Duration {
+    Duration::from_secs(seconds).min(MAX_LIFETIME)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::SecretsAnswer;
+    use std::time::{Duration, Instant};
+
+    use super::{SecretsAnswer, lifetime};
+
+    #[test]
+    fn a_huge_lifetime_is_cut_to_a_day_so_the_clock_can_take_it() {
+        assert_eq!(lifetime(7200), Duration::from_secs(7200));
+        assert_eq!(lifetime(u64::MAX), Duration::from_hours(24));
+        assert!(Instant::now().checked_add(lifetime(u64::MAX)).is_some());
+    }
 
     #[test]
     fn a_folders_own_secrets_win_over_imports_and_hidden_ones_are_skipped() {
