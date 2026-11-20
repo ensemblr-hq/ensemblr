@@ -195,7 +195,8 @@ pub(super) fn runs(automation: u8) -> Vec<RunInfo> {
                 Some(RunOutcome::Failed),
             ),
             // Its Task deleted since, so not in the live list: the row stays,
-            // muted, and opens nothing.
+            // muted, and opens nothing. "Run now": Run 5 still waits for
+            // approval, and a schedule firing then starts nothing (ADR 0021).
             RunInfo {
                 task_deleted: true,
                 ..run(
@@ -203,7 +204,7 @@ pub(super) fn runs(automation: u8) -> Vec<RunInfo> {
                     1,
                     7,
                     14 * 24 * HOUR,
-                    RunCause::Schedule,
+                    RunCause::RunNow,
                     Some(RunOutcome::Interrupted),
                 )
             },
