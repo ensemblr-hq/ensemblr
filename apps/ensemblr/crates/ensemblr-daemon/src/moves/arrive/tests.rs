@@ -58,7 +58,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 /// A target daemon with one Project, and everything a Move brings.
 struct World {
-    _directory: tempfile::TempDir,
+    directory: tempfile::TempDir,
     shared: Arc<Shared>,
     project: ProjectId,
     root: PathBuf,
@@ -296,7 +296,7 @@ async fn world(transcript: bool) -> World {
     let state = moved_state((workspace, session, conversation), transcript);
     let package = package_of(&bundle, &state, (session, conversation), transcript);
     World {
-        _directory: directory,
+        directory,
         shared,
         project,
         root,
@@ -595,6 +595,45 @@ async fn a_package_whose_manifest_names_another_branch_than_its_bundle_is_refuse
         git(&world.root, &["rev-parse", "feature"]),
         tip,
         "the branch didn't move"
+    );
+}
+
+#[tokio::test]
+async fn a_package_whose_bundle_record_names_another_branch_is_refused() {
+    let mut world = world(false).await;
+    let top = fs::canonicalize(world.directory.path()).unwrap();
+    let head: ensemblr_core::bundle::GitOid = world.bundle_head.parse().unwrap();
+    // The manifest and the folded Workspace say `feature`; only the record differs.
+    let mut state = moved_state((world.workspace, world.session, world.conversation), false);
+    state.bundle = Some(ensemblr_core::bundle::BundleRecord {
+        part: 0,
+        head: head.clone(),
+        branch: BranchName::new("other").unwrap(),
+        base: None,
+        wip: head,
+        prerequisites: Vec::new(),
+        refs: Vec::new(),
+        chunks: Vec::new(),
+        size: 0,
+    });
+    world.package = package_of(
+        &top.join("out.bundle"),
+        &state,
+        (world.session, world.conversation),
+        false,
+    );
+    git(&world.root, &["branch", "other", "main"]);
+    let before = git(&world.root, &["rev-parse", "other"]);
+    world.send(8192).await;
+
+    assert!(matches!(
+        apply(&world.shared, world.mv).await,
+        Err(MoveFailure::Failed { .. })
+    ));
+    assert_eq!(
+        git(&world.root, &["rev-parse", "other"]),
+        before,
+        "the record's branch didn't move"
     );
 }
 

@@ -1,7 +1,7 @@
 //! Discard (plan §2.9): what it would revert, confirmed by a token over the
 //! files and their contents, so a write between the preview and the
-//! confirmation refuses it; then `git restore` for tracked files and
-//! `git clean` for untracked ones, never `-x`.
+//! confirmation refuses it; then `git clean` for untracked files, never
+//! `-x`, and `git restore` for tracked ones.
 
 use std::fmt::Write as _;
 
@@ -75,6 +75,21 @@ pub(super) async fn run(
     all: bool,
 ) -> Result<(), Failure> {
     let dir = &git.worktree;
+    // Clean first: restoring a `.gitignore` first could unignore a file
+    // the preview never showed, and the clean would then take it.
+    if all || !plan.untracked.is_empty() {
+        let mut args = vec!["--literal-pathspecs", "clean", "-f"];
+        if all {
+            args.extend(["-d", "--", "."]);
+        } else {
+            args.push("--");
+            args.extend(plan.untracked.iter().map(RepoPath::as_str));
+        }
+        check(
+            &run::git(config, dir, args, ReviewGit::Clean).await?,
+            ReviewGit::Clean,
+        )?;
+    }
     if !plan.tracked.is_empty() {
         let args = [
             "--literal-pathspecs",
@@ -95,19 +110,6 @@ pub(super) async fn run(
             )
             .await?,
             ReviewGit::Restore,
-        )?;
-    }
-    if all || !plan.untracked.is_empty() {
-        let mut args = vec!["--literal-pathspecs", "clean", "-f"];
-        if all {
-            args.extend(["-d", "--", "."]);
-        } else {
-            args.push("--");
-            args.extend(plan.untracked.iter().map(RepoPath::as_str));
-        }
-        check(
-            &run::git(config, dir, args, ReviewGit::Clean).await?,
-            ReviewGit::Clean,
         )?;
     }
     Ok(())

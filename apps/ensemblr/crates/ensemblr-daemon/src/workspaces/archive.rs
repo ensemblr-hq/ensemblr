@@ -254,28 +254,32 @@ async fn run_script(
 }
 
 /// `child`'s exit status once it ends; `None` when a signal ended it, it
-/// was lost, or it ran past `patience`, when its whole process group is
-/// killed (`SIGKILL`: a writer that ignores `SIGTERM` mustn't outlive it)
-/// and the leader reaped before the archive goes on.
+/// was lost, or it ran past `patience`. Either way its whole process group
+/// is then killed (`SIGKILL`: a writer that ignores `SIGTERM` mustn't
+/// outlive it), so nothing it left running writes into what the archive
+/// captures (ADR 0154), and the leader reaped before the archive goes on.
 pub(super) async fn wait_or_stop(
     mut child: tokio::process::Child,
     patience: std::time::Duration,
 ) -> Option<i32> {
     let leader = child.id();
-    match tokio::time::timeout(patience, child.wait()).await {
+    let ended = tokio::time::timeout(patience, child.wait()).await;
+    if ended.is_err() {
+        tracing::warn!(
+            ?SCRIPT_PATIENCE,
+            "the archive script ran out of time; stopping it"
+        );
+    }
+    if let Some(leader) = leader {
+        spawn::signal_group(leader, rustix::process::Signal::KILL);
+    }
+    match ended {
         Ok(Ok(status)) => status.code(),
         Ok(Err(error)) => {
             tracing::warn!(%error, "lost the archive script");
             None
         }
         Err(_) => {
-            tracing::warn!(
-                ?SCRIPT_PATIENCE,
-                "the archive script ran out of time; stopping it"
-            );
-            if let Some(leader) = leader {
-                spawn::signal_group(leader, rustix::process::Signal::KILL);
-            }
             let _reaped = child.wait().await;
             None
         }

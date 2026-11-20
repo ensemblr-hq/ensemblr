@@ -82,50 +82,90 @@ pub(super) fn copy_all(from: &Path, to: &Path, relative: &[PathBuf]) -> bool {
 }
 
 /// Copies the files an archive kept back into `to`, as [`copy_all`] does,
-/// except that one whose path the restored branch now holds with other
-/// bytes goes to `.context/kept-at-archive/<path>` rather than being
-/// dropped: the archive's copy is the only one, and the next archive keeps
-/// `.context/`. Whether every file landed somewhere.
+/// except that one the restored branch's tree keeps from its own path (it
+/// holds that path with other bytes, or a file or a link where a folder of
+/// the path was) is set aside under `.context/` rather than dropped: the
+/// archive's copy is the only one, and the next archive keeps `.context/`.
+/// Whether every file landed somewhere.
 // shortcut: a set-aside file is only logged, no Notice; add one if users miss it.
 pub(super) fn copy_back_all(from: &Path, to: &Path, relative: &[PathBuf]) -> bool {
     let mut all = true;
     for path in relative {
-        let source = from.join(path);
-        let target = match to.join(path).symlink_metadata() {
-            Err(_) => path.clone(),
-            Ok(_) if same_bytes(&source, &to.join(path)) => continue,
-            Ok(_) => Path::new(".context").join(SET_ASIDE).join(path),
-        };
-        match files::copy_file(&source, to, &target) {
+        match land(&from.join(path), to, path) {
             Err(error) => {
                 tracing::warn!(%error, path = %path.display(), "couldn't copy a kept file back");
                 all = false;
             }
-            Ok(()) if target != *path => {
-                tracing::warn!(path = %path.display(), aside = %target.display(), "the branch holds this path now; the kept file was set aside");
+            Ok(place) if place != *path => {
+                tracing::warn!(path = %path.display(), aside = %place.display(), "the branch holds this path now; the kept file was set aside");
             }
-            Ok(()) => {}
+            Ok(_) => {}
         }
     }
     all
 }
 
-/// Whether the regular files `one` and `two` hold the same bytes; a link,
-/// a pipe or anything unreadable isn't.
+/// How many set-aside folders a kept file may try before Restore gives up.
+const SET_ASIDE_TRIES: usize = 16;
+
+/// Copies the kept file `source` to the first place under `to` that is
+/// free or holds its bytes already: `path`, then
+/// `.context/kept-at-archive/<path>`, `.context/kept-at-archive-2/<path>`
+/// and on, so an earlier restore's set-aside is never written over. Where
+/// it landed.
+fn land(source: &Path, to: &Path, path: &Path) -> std::io::Result<PathBuf> {
+    let set_aside = (1..=SET_ASIDE_TRIES).map(|n| {
+        let folder = match n {
+            1 => SET_ASIDE.to_owned(),
+            n => format!("{SET_ASIDE}-{n}"),
+        };
+        Path::new(".context").join(folder).join(path)
+    });
+    let mut last = std::io::Error::other("every place to set the kept file aside is taken");
+    for place in std::iter::once(path.to_owned()).chain(set_aside) {
+        let there = to.join(&place);
+        match there.symlink_metadata() {
+            Ok(_) if same_bytes(source, &there) => return Ok(place),
+            // Taken, or a folder of it is a file (`NotADirectory`).
+            Ok(_) => continue,
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => continue,
+            Err(_) => {}
+        }
+        // A link where a folder of `place` was is refused here.
+        match files::copy_file(source, to, &place) {
+            Ok(()) => return Ok(place),
+            Err(error) => last = error,
+        }
+    }
+    Err(last)
+}
+
+/// Whether the regular files `one` and `two` hold the same bytes, read a
+/// piece at a time; a link, a pipe or anything unreadable isn't.
 fn same_bytes(one: &Path, two: &Path) -> bool {
-    let len = |path: &Path| {
-        Some(
-            path.symlink_metadata()
-                .ok()
-                .filter(std::fs::Metadata::is_file)?
-                .len(),
-        )
+    use std::io::Read as _;
+    const PIECE: usize = 64 * 1024;
+    let open = |path: &Path| {
+        let file = crate::context_files::open_plain(path).ok()?;
+        let len = file.metadata().ok()?.len();
+        Some((file, len))
     };
-    let (Some(len), Some(other)) = (len(one), len(two)) else {
+    let (Some((mut first, len)), Some((mut second, other))) = (open(one), open(two)) else {
         return false;
     };
-    let read = |path: &Path| crate::context_files::read_capped(path, len).ok();
-    len == other && matches!((read(one), read(two)), (Some(a), Some(b)) if a == b)
+    if len != other {
+        return false;
+    }
+    let (mut ours, mut theirs) = (vec![0; PIECE], vec![0; PIECE]);
+    loop {
+        match first.read(&mut ours) {
+            Ok(0) => return true,
+            Ok(read)
+                if second.read_exact(&mut theirs[..read]).is_ok()
+                    && ours[..read] == theirs[..read] => {}
+            _ => return false,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -160,5 +200,54 @@ mod tests {
         assert_eq!(read(".context/kept-at-archive/local.env"), "SECRET=1");
         assert_eq!(read("new.env"), "B=2");
         assert!(!Path::new(&worktree.join(".context/kept-at-archive/same.env")).exists());
+    }
+
+    #[test]
+    fn a_kept_file_never_overwrites_an_earlier_set_aside_or_fails_under_a_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let (kept, worktree) = (temp.path().join("kept"), temp.path().join("worktree"));
+        let outside = temp.path().join("outside");
+        for dir in [
+            &kept.join("config"),
+            &kept.join("linked"),
+            &worktree,
+            &outside,
+        ] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        // An earlier restore set `local.env` aside; the branch holds it again.
+        fs::write(kept.join("local.env"), "SECOND=2").unwrap();
+        fs::write(worktree.join("local.env"), "placeholder").unwrap();
+        fs::create_dir_all(worktree.join(".context/kept-at-archive")).unwrap();
+        fs::write(
+            worktree.join(".context/kept-at-archive/local.env"),
+            "FIRST=1",
+        )
+        .unwrap();
+        // The branch made `config` a file and `linked` a link to a folder.
+        fs::write(kept.join("config/local.env"), "C=1").unwrap();
+        fs::write(worktree.join("config"), "now a file").unwrap();
+        fs::write(kept.join("linked/x.env"), "L=1").unwrap();
+        std::os::unix::fs::symlink(&outside, worktree.join("linked")).unwrap();
+        // Same length, a different last byte past the first piece.
+        let big = vec![b'a'; 64 * 1024 + 1];
+        let mut other = big.clone();
+        other[64 * 1024] = b'b';
+        fs::write(kept.join("big.bin"), &big).unwrap();
+        fs::write(worktree.join("big.bin"), &other).unwrap();
+        let names = ["local.env", "config/local.env", "linked/x.env", "big.bin"].map(PathBuf::from);
+
+        assert!(copy_back_all(&kept, &worktree, &names));
+
+        let read = |path: &str| fs::read(worktree.join(path)).unwrap();
+        assert_eq!(read(".context/kept-at-archive/local.env"), b"FIRST=1");
+        assert_eq!(read(".context/kept-at-archive-2/local.env"), b"SECOND=2");
+        assert_eq!(read(".context/kept-at-archive/config/local.env"), b"C=1");
+        assert_eq!(read(".context/kept-at-archive/linked/x.env"), b"L=1");
+        assert!(
+            !outside.join("x.env").exists(),
+            "nothing went through the link"
+        );
+        assert_eq!(read(".context/kept-at-archive/big.bin"), big);
     }
 }

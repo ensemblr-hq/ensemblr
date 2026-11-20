@@ -549,29 +549,13 @@ pub(crate) async fn ignored_matching(
         return Ok(Vec::new());
     }
     let mut command = git(config, dir, &[]);
-    command
-        .args(["check-ignore", "-z", "--stdin"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = command.spawn().map_err(|error| {
-        tracing::warn!(%error, "couldn't start git check-ignore");
+    command.args(["check-ignore", "-z", "--stdin"]);
+    let output = fed(command, listed).await.map_err(|error| {
+        tracing::warn!(%error, "couldn't run git check-ignore");
         Failure::GitFailed {
             command: GitCommand::CheckIgnore,
             status: None,
         }
-    })?;
-    let mut stdin = child.stdin.take();
-    let feed = async move {
-        if let Some(stdin) = stdin.as_mut() {
-            let _closed = stdin.write_all(&listed).await;
-        }
-        drop(stdin);
-    };
-    let ((), output) = tokio::join!(feed, child.wait_with_output());
-    let output = output.map_err(|_| Failure::GitFailed {
-        command: GitCommand::CheckIgnore,
-        status: None,
     })?;
     // 1 means none of them is ignored.
     if !matches!(output.status.code(), Some(0 | 1)) {
@@ -586,6 +570,29 @@ pub(crate) async fn ignored_matching(
         .filter(|path| !path.is_empty())
         .map(|path| PathBuf::from(String::from_utf8_lossy(path).into_owned()))
         .collect())
+}
+
+/// Runs `command` with `input` on its standard input and collects its
+/// output. A program that stops reading early is left to its exit status
+/// to explain, so the write's own error isn't looked at.
+pub(crate) async fn fed(
+    mut command: Command,
+    input: Vec<u8>,
+) -> std::io::Result<std::process::Output> {
+    command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn()?;
+    let mut stdin = child.stdin.take();
+    let feed = async move {
+        if let Some(stdin) = stdin.as_mut() {
+            let _closed = stdin.write_all(&input).await;
+        }
+        drop(stdin);
+    };
+    let ((), output) = tokio::join!(feed, child.wait_with_output());
+    output
 }
 
 /// Commits everything in `worktree`, tracked changes and untracked files

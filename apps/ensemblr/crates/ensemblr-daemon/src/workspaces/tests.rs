@@ -362,3 +362,18 @@ async fn an_archive_script_past_its_patience_is_stopped_with_what_it_started() {
     tokio::time::sleep(Duration::from_millis(2500)).await;
     assert!(!marker.exists(), "the script's group kept running");
 }
+
+#[tokio::test]
+async fn an_archive_script_that_exits_takes_what_it_left_running_with_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let config = config(temp.path());
+    let marker = temp.path().join("still-running");
+    let script = format!("(sleep 1; touch '{}') & exit 0", marker.display());
+    let child = spawn::script(&config, &script).spawn().unwrap();
+
+    let status = super::archive::wait_or_stop(child, Duration::from_secs(10)).await;
+
+    assert_eq!(status, Some(0));
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(!marker.exists(), "a worker the script left kept running");
+}

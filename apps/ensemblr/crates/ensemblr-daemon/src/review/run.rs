@@ -6,11 +6,9 @@
 
 use std::ffi::OsStr;
 use std::path::Path;
-use std::process::Stdio;
 use std::time::Duration;
 
 use ensemblr_protocol::{Failure, ReviewFailure, ReviewGh, ReviewGit};
-use tokio::io::AsyncWriteExt as _;
 use tokio::process::Command;
 
 use crate::config::Config;
@@ -87,28 +85,14 @@ where
     S: AsRef<OsStr>,
 {
     let mut started = cli::git(config, dir, &[]);
-    started
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let failed = |error: std::io::Error| {
+    started.args(args);
+    let output = cli::fed(started, input).await.map_err(|error| {
         tracing::warn!(%error, ?command, "couldn't run git");
         Failure::Review(ReviewFailure::Git {
             command,
             status: None,
         })
-    };
-    let mut child = started.spawn().map_err(failed)?;
-    let mut stdin = child.stdin.take();
-    let feed = async move {
-        if let Some(stdin) = stdin.as_mut() {
-            let _closed = stdin.write_all(&input).await;
-        }
-        drop(stdin);
-    };
-    let ((), output) = tokio::join!(feed, child.wait_with_output());
-    let output = output.map_err(failed)?;
+    })?;
     Ok(Ran {
         status: output.status.code(),
         stdout: output.stdout,

@@ -467,6 +467,37 @@ async fn discard_all_keeps_a_staged_change_its_preview_never_showed() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn discard_all_keeps_a_file_only_the_discarded_ignore_rule_hid() {
+    let world = world().await;
+    let tree = &world.worktree;
+    let rules = fs::read_to_string(tree.join(".gitignore")).unwrap_or_default();
+    fs::write(tree.join(".gitignore"), &rules).unwrap();
+    git(tree, &["add", ".gitignore"]);
+    git(tree, &["commit", "-qm", "rules", "--allow-empty"]);
+    fs::write(tree.join(".gitignore"), format!("{rules}\nscratch.txt\n")).unwrap();
+    fs::write(tree.join("scratch.txt"), "never previewed\n").unwrap();
+
+    let preview = world
+        .client
+        .preview_discard(world.workspace, DiscardScope::AllUncommitted)
+        .await
+        .unwrap();
+    assert_eq!((preview.tracked, preview.untracked), (1, 0));
+    world
+        .client
+        .discard(world.workspace, DiscardScope::AllUncommitted, preview.token)
+        .await
+        .unwrap();
+
+    assert_eq!(fs::read_to_string(tree.join(".gitignore")).unwrap(), rules);
+    assert!(
+        tree.join("scratch.txt").exists(),
+        "a file the preview never showed stays"
+    );
+    world.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn merge_tree_names_the_files_that_would_conflict_with_the_base() {
     let world = world().await;
     let tree = &world.worktree;
