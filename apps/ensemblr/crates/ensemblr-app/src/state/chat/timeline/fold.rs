@@ -12,7 +12,7 @@ use gpui_component::text::TextViewState;
 use super::{Asked, LiveView, SessionTimeline, Shown};
 use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::live::{Block, LiveTail};
-use crate::model::chat::timeline::window::{CAP, RowOp, Window};
+use crate::model::chat::timeline::window::{CAP, Edge, RowOp, Window};
 use crate::state::chat::render_cache;
 
 impl SessionTimeline {
@@ -48,7 +48,7 @@ impl SessionTimeline {
             .iter()
             .map(|block| live_view(block, cx))
             .collect();
-        self.evict();
+        self.evict(None);
     }
 
     /// What changed, in order.
@@ -95,14 +95,17 @@ impl SessionTimeline {
         self.stalled = false;
         self.settle_prompts(&page.entries);
         let seen = self.window.seen();
-        match self.asked.take() {
+        let arrived = match self.asked.take() {
             Some(Asked::Older) => {
                 let ops = self.window.prepend(page);
                 self.apply(ops);
+                Some(Edge::Top)
             }
             Some(Asked::Newer) => {
+                super::scroll::unpin(&self.list);
                 let ops = self.window.append(page);
                 self.apply(ops);
+                Some(Edge::Bottom)
             }
             Some(Asked::Latest) | None => {
                 let (mut window, _) = Window::of_page(page);
@@ -110,15 +113,17 @@ impl SessionTimeline {
                 self.start_over(window);
                 self.following = true;
                 self.below = 0;
+                None
             }
             Some(Asked::At(prompt)) => {
                 let (mut window, _) = Window::of_page(page);
                 window.catch_up(seen);
                 self.start_over(window);
                 self.landing = Some(prompt);
+                None
             }
-        }
-        self.evict();
+        };
+        self.evict(arrived);
         #[cfg(feature = "bench")]
         {
             self.paging.held_max = self.paging.held_max.max(self.window.rows().len());
@@ -238,6 +243,10 @@ impl SessionTimeline {
                             .splice(range.start + lead..range.end + lead, count);
                     }
                     self.shown.entries = self.shown.entries + count - range.len();
+                    // The rows in view move with the rows above them: an
+                    // older page puts them past `NEAR`, so the next one
+                    // waits for the wheel, even while the window is past
+                    // its cap.
                     if let Some(visible) = &mut self.visible
                         && range.start <= visible.start
                     {
@@ -274,7 +283,7 @@ impl SessionTimeline {
         let ops = self.window.live(entries);
         self.apply(ops);
         self.count_below(before);
-        self.evict();
+        self.evict(None);
     }
 
     /// Rows added below a view that doesn't follow count for Jump to
@@ -288,10 +297,13 @@ impl SessionTimeline {
         }
     }
 
-    /// Past the cap, drops the side away from the view.
-    fn evict(&mut self) {
+    /// Past the cap, drops the side away from the edge a page `arrived`
+    /// at, or else from the view. A view at the bottom, which a flick can
+    /// reach while an older page is on its way, is the side to keep.
+    fn evict(&mut self, arrived: Option<Edge>) {
+        let arrived = arrived.filter(|_| self.visible.is_some());
         let visible = self.visible();
-        let ops = self.window.evict(&visible, CAP);
+        let ops = self.window.evict(&visible, CAP, arrived);
         self.apply(ops);
     }
 
