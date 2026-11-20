@@ -267,7 +267,8 @@ pub(super) fn cleanup_outcome(now: u64) -> TrashOutcome {
             let items: Vec<StorageItem> = task
                 .items
                 .iter()
-                .filter(|item| !trashed.contains(&item.path))
+                // A trashed Scratch takes its work folder, inside it, along.
+                .filter(|item| !trashed.iter().any(|path| item.path.starts_with(path)))
                 .cloned()
                 .collect();
             TaskStorage {

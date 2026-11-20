@@ -149,11 +149,9 @@ pub(crate) fn render_all() {
     let wanted = |name: &str| only.is_empty() || only.split(',').any(|pick| pick == name);
     let root = directory();
     let once = runner::once();
-    // Each shard compares its own first pass.
-    let first = root.join(match runner::shard() {
-        Some(shard) => format!("first-pass-{}", shard.index),
-        None => "first-pass".to_owned(),
-    });
+    // Each process, a shard or another run in this checkout, compares its
+    // own first pass, which no other one removes.
+    let first = root.join(format!("first-pass-{}", std::process::id()));
     if !once {
         let _ = fs::remove_dir_all(&first);
         fs::create_dir_all(&first).unwrap();
@@ -741,11 +739,36 @@ pub(super) fn settle<V: 'static>(view: &Entity<V>, cx: &mut HeadlessAppContext) 
 
 /// A directory for files a scene's views must find on disk, at the same
 /// path in every run: a temporary directory's random name would show in the
-/// views and change between the two renders.
+/// views and change between the two renders. Its root is this user's own.
 pub(super) fn fixture_dir(name: &str) -> PathBuf {
-    let directory = Path::new("/tmp/concierge-ui-snapshots").join(name);
+    let root = Path::new("/tmp/concierge-ui-snapshots");
+    private_root(root).unwrap();
+    let directory = root.join(name);
     fs::create_dir_all(&directory).unwrap();
     directory
+}
+
+/// Makes `root` a directory only this user can write, or refuses one that
+/// isn't: a link, another user's, or writable by others, any of whom could
+/// plant a link anywhere under it for a fixture write to follow.
+fn private_root(root: &Path) -> io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
+    match fs::DirBuilder::new().mode(0o700).create(root) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
+        _ => {}
+    }
+    let metadata = fs::symlink_metadata(root)?;
+    let own = metadata.is_dir()
+        && metadata.uid() == rustix::process::getuid().as_raw()
+        && metadata.mode() & 0o022 == 0;
+    if own {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!(
+            "{} isn't a directory only you can write; remove it and run again",
+            root.display()
+        )))
+    }
 }
 
 /// Writes `bytes` to `path` in [`fixture_dir`] whole or not at all: into a
@@ -815,7 +838,24 @@ fn headless_app() -> (
 mod tests {
     use std::fs;
 
-    use super::write_fixture;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use super::{private_root, write_fixture};
+
+    #[test]
+    fn a_fixture_root_that_is_a_link_or_writable_by_others_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        private_root(&root).unwrap();
+        private_root(&root).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(private_root(&root).is_err());
+        let link = dir.path().join("link");
+        let theirs = dir.path().join("theirs");
+        fs::create_dir(&theirs).unwrap();
+        std::os::unix::fs::symlink(&theirs, &link).unwrap();
+        assert!(private_root(&link).is_err());
+    }
 
     #[test]
     fn a_fixture_write_replaces_a_planted_link_instead_of_writing_through_it() {

@@ -387,6 +387,7 @@ fn scene_task(scene: Scene) -> TaskInfo {
         // message and outside a Project, which decides it there.
         Scene::NewTaskAccount => {
             info.project = None;
+            info.status = TaskStatus::Idle;
             info.can_change_harness = true;
             info.can_change_account = true;
             info.account = super::accounts::work();
