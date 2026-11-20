@@ -89,7 +89,22 @@ pub struct BranchInfo {
     pub updated: i64,
 }
 
-/// One of a Project's open pull requests, from `gh pr list`.
+/// Where a listed pull request stands, as GitHub says it. A draft is
+/// open, with [`PullRequestInfo::draft`] set.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PullRequestState {
+    /// Open.
+    #[default]
+    Open,
+    /// Merged.
+    Merged,
+    /// Closed without merging.
+    Closed,
+}
+
+/// One of a Project's pull requests, from `gh pr list`: the open ones, or
+/// every state when asked (`Request::ListPullRequests`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullRequestInfo {
     /// Its number.
@@ -106,6 +121,9 @@ pub struct PullRequestInfo {
     pub url: String,
     /// Whether it is a draft.
     pub draft: bool,
+    /// Open, merged or closed.
+    #[serde(default)]
+    pub state: PullRequestState,
     /// Its head is in a fork, which a Workspace can't adopt
     /// (`Failure::PullRequestFromFork`).
     pub cross_repository: bool,
@@ -113,7 +131,7 @@ pub struct PullRequestInfo {
     pub updated_at: String,
 }
 
-/// One of a Project's open GitHub issues, from `gh issue list`.
+/// One of a Project's GitHub issues, open or closed, from `gh issue list`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IssueInfo {
     /// Its number.
@@ -122,6 +140,9 @@ pub struct IssueInfo {
     pub title: String,
     /// Its page.
     pub url: String,
+    /// Whether it is closed.
+    #[serde(default)]
+    pub closed: bool,
     /// When it last changed, as GitHub gives it (RFC 3339).
     pub updated_at: String,
 }

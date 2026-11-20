@@ -41,12 +41,12 @@ use ensemblr_protocol::{
     DaemonMetrics, DaemonStatus, Failure, FileChange, FileMatch, FileStatus, ForkedBecause,
     GhCommand, GitCommand, HarnessInfo, IndexState, IssueInfo, KeptBecause, LineCounts, LiveBlock,
     LiveKind, McpServerInfo, NewSession, NewWorkspace, Notice, Outcome, PendingApproval,
-    PendingQuestion, ProjectInfo, PullRequestInfo, QuestionAnswer, QuestionReply, QueuedMessage,
-    Readiness, RefreshSkip, ReplyProblem, Request, RequestId, Response, ResumeProblem,
-    ReviewFailure, ReviewRequest, ReviewResponse, ReviewUpdate, SavedSummary, ServerFrame,
-    SessionChange, SessionDetail, SessionState, SessionSummary, SessionView, SetupState,
-    SlashCommandInfo, SourceRequest, TimelinePage, TimelinePrompt, Update, WatchState, WorkState,
-    WorkspaceDetail, WorkspaceSummary,
+    PendingQuestion, ProjectInfo, PullRequestInfo, PullRequestState, QuestionAnswer, QuestionReply,
+    QueuedMessage, Readiness, RefreshSkip, ReplyProblem, Request, RequestId, Response,
+    ResumeProblem, ReviewFailure, ReviewRequest, ReviewResponse, ReviewUpdate, SavedSummary,
+    ServerFrame, SessionChange, SessionDetail, SessionState, SessionSummary, SessionView,
+    SetupState, SlashCommandInfo, SourceRequest, TimelinePage, TimelinePrompt, Update, WatchState,
+    WorkState, WorkspaceDetail, WorkspaceSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;

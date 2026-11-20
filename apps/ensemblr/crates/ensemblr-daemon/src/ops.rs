@@ -152,7 +152,11 @@ pub(crate) async fn answer(shared: &Arc<Shared>, request: Request) -> Result<Res
         Request::Dictation(request) => crate::dictation::handle(shared, request).await,
         Request::Settings(request) => settings_ops::handle(shared, request).await,
         Request::ListBranches { project } => workspaces::branches(shared, project).await,
-        Request::ListPullRequests { project } => workspaces::pull_requests(shared, project).await,
+        Request::ListPullRequests {
+            project,
+            every_state,
+            search,
+        } => workspaces::pull_requests(shared, project, every_state, &search).await,
         Request::ListIssues { project, search } => {
             workspaces::issues(shared, project, &search).await
         }

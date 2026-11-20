@@ -12,7 +12,7 @@ use std::path::Path;
 use std::process::Stdio;
 
 use ensemblr_protocol::settings::CloneLine;
-use ensemblr_protocol::{Failure, GhCommand, IssueInfo, PullRequestInfo};
+use ensemblr_protocol::{Failure, GhCommand, IssueInfo, PullRequestInfo, PullRequestState};
 use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt as _};
 
@@ -44,19 +44,19 @@ pub(crate) struct PullRequest {
 
 /// What `gh pr list` asks for.
 const PR_LIST_FIELDS: &str =
-    "number,title,author,headRefName,baseRefName,url,isDraft,isCrossRepository,updatedAt";
+    "number,title,author,headRefName,baseRefName,url,isDraft,state,isCrossRepository,updatedAt";
 
-/// How many open pull requests `gh pr list` gives at most.
+/// How many pull requests `gh pr list` gives at most.
 const PR_LIST_LIMIT: &str = "200";
 
 /// What `gh issue list` asks for, as [`IssueInfo`] reads it.
-const ISSUE_LIST_FIELDS: &str = "number,title,url,updatedAt";
+const ISSUE_LIST_FIELDS: &str = "number,title,url,state,updatedAt";
 
-/// How many open issues `gh issue list` gives at most.
+/// How many issues `gh issue list` gives at most.
 const ISSUE_LIST_LIMIT: &str = "100";
 
-/// The most of the typed search words `gh issue list` gets.
-const ISSUE_SEARCH_CHARS: usize = 200;
+/// The most of the typed search words `gh issue list` and `gh pr list` get.
+const SEARCH_CHARS: usize = 200;
 
 /// A pull request, as `gh pr list --json` gives it.
 #[derive(Debug, Deserialize)]
@@ -71,6 +71,9 @@ struct Listed {
     base_ref_name: String,
     url: String,
     is_draft: bool,
+    /// `OPEN`, `MERGED` or `CLOSED`.
+    #[serde(default)]
+    state: String,
     is_cross_repository: bool,
     updated_at: String,
 }
@@ -91,6 +94,11 @@ impl From<Listed> for PullRequestInfo {
             base: listed.base_ref_name,
             url: listed.url,
             draft: listed.is_draft,
+            state: match listed.state.as_str() {
+                "MERGED" => PullRequestState::Merged,
+                "CLOSED" => PullRequestState::Closed,
+                _ => PullRequestState::Open,
+            },
             cross_repository: listed.is_cross_repository,
             updated_at: listed.updated_at,
         }
@@ -104,6 +112,9 @@ struct ListedIssue {
     number: u64,
     title: String,
     url: String,
+    /// `OPEN` or `CLOSED`.
+    #[serde(default)]
+    state: String,
     updated_at: String,
 }
 
@@ -113,6 +124,7 @@ impl From<ListedIssue> for IssueInfo {
             number: listed.number,
             title: listed.title,
             url: listed.url,
+            closed: listed.state == "CLOSED",
             updated_at: listed.updated_at,
         }
     }
@@ -314,22 +326,29 @@ pub(crate) async fn pr_view(
 }
 
 /// The open pull requests of the repository checked out at `dir`, or of
-/// `repository`, in `gh`'s order.
+/// `repository`, in `gh`'s order; merged and closed ones too when
+/// `every_state`. A `search` that isn't blank lists only what GitHub's
+/// search finds for it, the most recently updated first.
 pub(crate) async fn pr_list(
     config: &Config,
     dir: &Path,
     repository: Option<&str>,
+    every_state: bool,
+    search: &str,
 ) -> Result<Vec<PullRequestInfo>, Failure> {
+    let words = search_words(search);
     let mut args = vec![
         "pr",
         "list",
         "--state",
-        "open",
+        if every_state { "all" } else { "open" },
         "--limit",
         PR_LIST_LIMIT,
-        "--json",
-        PR_LIST_FIELDS,
     ];
+    if !search.trim().is_empty() {
+        args.extend(["--search", &words]);
+    }
+    args.extend(["--json", PR_LIST_FIELDS]);
     if let Some(repository) = repository {
         args.extend(["--repo", repository]);
     }
@@ -339,20 +358,22 @@ pub(crate) async fn pr_list(
 }
 
 /// The open issues, assigned or not, of the repository checked out at
-/// `dir`, or of `repository`, that GitHub's search finds for `search`
-/// (empty: every one), the most recently updated first.
+/// `dir`, or of `repository`, and the closed ones too when `every_state`,
+/// that GitHub's search finds for `search` (empty: every one), the most
+/// recently updated first.
 pub(crate) async fn issue_list(
     config: &Config,
     dir: &Path,
     repository: Option<&str>,
+    every_state: bool,
     search: &str,
 ) -> Result<Vec<IssueInfo>, Failure> {
-    let search = issue_search(search);
+    let search = search_words(search);
     let mut args = vec![
         "issue",
         "list",
         "--state",
-        "open",
+        if every_state { "all" } else { "open" },
         "--limit",
         ISSUE_LIST_LIMIT,
         "--search",
@@ -369,10 +390,10 @@ pub(crate) async fn issue_list(
     Ok(listed.into_iter().map(IssueInfo::from).collect())
 }
 
-/// What `gh issue list --search` gets for the typed `words`: at most
-/// [`ISSUE_SEARCH_CHARS`] of them, newest updated first.
-fn issue_search(words: &str) -> String {
-    let words: String = words.trim().chars().take(ISSUE_SEARCH_CHARS).collect();
+/// What `gh issue list --search` and `gh pr list --search` get for the
+/// typed `words`: at most [`SEARCH_CHARS`] of them, newest updated first.
+fn search_words(words: &str) -> String {
+    let words: String = words.trim().chars().take(SEARCH_CHARS).collect();
     format!("{words} sort:updated-desc").trim_start().to_owned()
 }
 
@@ -475,9 +496,9 @@ mod tests {
     use std::sync::Mutex;
 
     use ensemblr_core::paths::Places;
-    use ensemblr_protocol::{Failure, GhCommand, IssueInfo, PullRequestInfo};
+    use ensemblr_protocol::{Failure, GhCommand, IssueInfo, PullRequestInfo, PullRequestState};
 
-    use super::{Listed, PullRequest, issue_list, issue_search, parse, repo_clone};
+    use super::{Listed, PullRequest, issue_list, parse, pr_list, repo_clone, search_words};
     use crate::config::Config;
 
     /// A `gh` that prints its arguments, then git's progress and a failure
@@ -566,33 +587,57 @@ exit 3
     }
 
     /// A `gh` that keeps its arguments, one a line, beside itself and
-    /// prints one open issue.
+    /// prints an open issue and a closed one.
     const LISTING_GH: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > "$(dirname "$0")/args"
-printf '[{"number":12,"title":"Slow search","url":"https://github.com/o/r/issues/12","updatedAt":"2026-10-28T12:00:00Z"}]'
+printf '[{"number":12,"title":"Slow search","url":"https://github.com/o/r/issues/12","state":"OPEN","updatedAt":"2026-10-28T12:00:00Z"},'
+printf '{"number":9,"title":"Old search","url":"https://github.com/o/r/issues/9","state":"CLOSED","updatedAt":"2026-01-01T00:00:00Z"}]'
 "#;
 
-    #[tokio::test]
-    async fn issues_list_every_open_one_with_the_typed_words_newest_first() {
+    /// A `gh` that keeps its arguments, one a line, beside itself and
+    /// lists nothing.
+    const EMPTY_GH: &str = r#"#!/bin/sh
+printf '%s\n' "$@" > "$(dirname "$0")/args"
+printf '[]'
+"#;
+
+    /// A folder holding `script` as `gh`, and a config that runs it.
+    fn fake_gh(script: &str) -> (tempfile::TempDir, Config) {
         let dir = tempfile::tempdir().unwrap();
         let gh = dir.path().join("gh");
-        std::fs::write(&gh, LISTING_GH).unwrap();
+        std::fs::write(&gh, script).unwrap();
         std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
         let mut config = Config::new(Places::under(dir.path()));
         config.gh = gh;
+        (dir, config)
+    }
 
-        let issues = issue_list(&config, dir.path(), Some("o/r"), "  slow search ")
+    #[tokio::test]
+    async fn issues_list_every_open_and_closed_one_with_the_typed_words_newest_first() {
+        let (dir, config) = fake_gh(LISTING_GH);
+
+        let issues = issue_list(&config, dir.path(), Some("o/r"), true, "  slow search ")
             .await
             .unwrap();
 
         assert_eq!(
             issues,
-            [IssueInfo {
-                number: 12,
-                title: "Slow search".to_owned(),
-                url: "https://github.com/o/r/issues/12".to_owned(),
-                updated_at: "2026-10-28T12:00:00Z".to_owned(),
-            }]
+            [
+                IssueInfo {
+                    number: 12,
+                    title: "Slow search".to_owned(),
+                    url: "https://github.com/o/r/issues/12".to_owned(),
+                    closed: false,
+                    updated_at: "2026-10-28T12:00:00Z".to_owned(),
+                },
+                IssueInfo {
+                    number: 9,
+                    title: "Old search".to_owned(),
+                    url: "https://github.com/o/r/issues/9".to_owned(),
+                    closed: true,
+                    updated_at: "2026-01-01T00:00:00Z".to_owned(),
+                },
+            ]
         );
         let args = std::fs::read_to_string(dir.path().join("args")).unwrap();
         assert_eq!(
@@ -601,21 +646,61 @@ printf '[{"number":12,"title":"Slow search","url":"https://github.com/o/r/issues
                 "issue",
                 "list",
                 "--state",
-                "open",
+                "all",
                 "--limit",
                 "100",
                 "--search",
                 "slow search sort:updated-desc",
                 "--json",
-                "number,title,url,updatedAt",
+                "number,title,url,state,updatedAt",
                 "--repo",
                 "o/r",
             ]
         );
-        assert_eq!(issue_search(""), "sort:updated-desc");
+        assert_eq!(search_words(""), "sort:updated-desc");
         assert_eq!(
-            issue_search(&"x".repeat(500)).len(),
+            search_words(&"x".repeat(500)).len(),
             200 + " sort:updated-desc".len()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pull_request_search_asks_for_every_state_newest_first_and_no_search_asks_none() {
+        let (dir, config) = fake_gh(EMPTY_GH);
+        let args = || std::fs::read_to_string(dir.path().join("args")).unwrap();
+        let fields = "number,title,author,headRefName,baseRefName,url,isDraft,state,isCrossRepository,updatedAt";
+
+        let found = pr_list(&config, dir.path(), Some("o/r"), true, " 247 ")
+            .await
+            .unwrap();
+        let searched = args();
+        let _open = pr_list(&config, dir.path(), None, false, "  ")
+            .await
+            .unwrap();
+
+        assert_eq!(found, Vec::<PullRequestInfo>::new());
+        assert_eq!(
+            searched.lines().collect::<Vec<_>>(),
+            [
+                "pr",
+                "list",
+                "--state",
+                "all",
+                "--limit",
+                "200",
+                "--search",
+                "247 sort:updated-desc",
+                "--json",
+                fields,
+                "--repo",
+                "o/r",
+            ]
+        );
+        assert_eq!(
+            args().lines().collect::<Vec<_>>(),
+            [
+                "pr", "list", "--state", "open", "--limit", "200", "--json", fields
+            ]
         );
     }
 
@@ -631,13 +716,16 @@ printf '[{"number":12,"title":"Slow search","url":"https://github.com/o/r/issues
     }
 
     #[test]
-    fn a_listed_pull_request_keeps_its_author_s_login_and_a_deleted_one_is_blank() {
+    fn a_listed_pull_request_keeps_its_author_s_login_its_state_and_a_deleted_one_is_blank() {
         let json = br#"[{"number":7,"title":"Add it","author":{"id":"U1","is_bot":false,"login":"octocat","name":"Mona"},
             "headRefName":"pr-head","baseRefName":"main","url":"https://github.com/o/r/pull/7",
-            "isDraft":true,"isCrossRepository":false,"updatedAt":"2026-10-28T12:00:00Z"},
+            "isDraft":true,"state":"OPEN","isCrossRepository":false,"updatedAt":"2026-10-28T12:00:00Z"},
             {"number":8,"title":"Old","author":null,"headRefName":"old","baseRefName":"main",
-            "url":"https://github.com/o/r/pull/8","isDraft":false,"isCrossRepository":true,
-            "updatedAt":"2026-01-01T00:00:00Z"}]"#;
+            "url":"https://github.com/o/r/pull/8","isDraft":false,"state":"MERGED","isCrossRepository":true,
+            "updatedAt":"2026-01-01T00:00:00Z"},
+            {"number":6,"title":"Dropped","author":null,"headRefName":"dropped","baseRefName":"main",
+            "url":"https://github.com/o/r/pull/6","isDraft":false,"state":"CLOSED","isCrossRepository":false,
+            "updatedAt":"2025-12-01T00:00:00Z"}]"#;
 
         let listed: Vec<Listed> = parse(json, GhCommand::PrList).unwrap();
         let pulls: Vec<PullRequestInfo> = listed.into_iter().map(PullRequestInfo::from).collect();
@@ -647,5 +735,14 @@ printf '[{"number":12,"title":"Slow search","url":"https://github.com/o/r/issues
         assert!(pulls[0].draft);
         assert_eq!(pulls[1].author, "");
         assert!(pulls[1].cross_repository);
+        let states: Vec<PullRequestState> = pulls.iter().map(|pull| pull.state).collect();
+        assert_eq!(
+            states,
+            [
+                PullRequestState::Open,
+                PullRequestState::Merged,
+                PullRequestState::Closed
+            ]
+        );
     }
 }

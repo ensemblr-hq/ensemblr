@@ -15,7 +15,8 @@ use ensemblr_core::layers::PersonalSetting;
 use ensemblr_core::{Ownership, ProjectId};
 use ensemblr_daemon::testing::InProcess;
 use ensemblr_protocol::{
-    BranchInfo, Failure, GhCommand, PullRequestInfo, Request, Response, SourceRequest,
+    BranchInfo, Failure, GhCommand, PullRequestInfo, PullRequestState, Request, Response,
+    SourceRequest,
 };
 use support::{Fixture, add_project, create, git_dated, git_ok, git_out, new_workspace};
 
@@ -33,9 +34,15 @@ async fn branches(daemon: &InProcess, project: ProjectId) -> Result<Vec<BranchIn
 async fn pull_requests(
     daemon: &InProcess,
     project: ProjectId,
+    every_state: bool,
+    search: &str,
 ) -> Result<Vec<PullRequestInfo>, Failure> {
     match daemon
-        .request(Request::ListPullRequests { project })
+        .request(Request::ListPullRequests {
+            project,
+            every_state,
+            search: search.to_owned(),
+        })
         .await?
     {
         Response::PullRequests { pull_requests } => Ok(pull_requests),
@@ -124,16 +131,20 @@ async fn pull_requests_come_from_gh_the_most_recently_updated_first() {
             "number": 8, "title": "Newer", "author": {"login": "hubot"},
             "headRefName": "fork-head", "baseRefName": "main",
             "url": "https://github.com/octocat/demo/pull/8", "isDraft": true,
-            "isCrossRepository": true, "updatedAt": "2026-10-28T12:00:00Z",
+            "state": "OPEN", "isCrossRepository": true, "updatedAt": "2026-10-28T12:00:00Z",
         },
     ]);
     fs::write(fixture.gh.join("prs.json"), json.to_string()).unwrap();
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await;
 
-    let listed = pull_requests(&daemon, project.id).await.unwrap();
+    let listed = pull_requests(&daemon, project.id, false, "").await.unwrap();
+    let every = pull_requests(&daemon, project.id, true, "").await.unwrap();
+    let _found = pull_requests(&daemon, project.id, true, "247")
+        .await
+        .unwrap();
     fs::write(fixture.gh.join("prs.fail"), "HTTP 502: Bad Gateway\n").unwrap();
-    let failed = pull_requests(&daemon, project.id).await;
+    let failed = pull_requests(&daemon, project.id, false, "").await;
 
     assert_eq!(
         listed[0],
@@ -145,16 +156,31 @@ async fn pull_requests_come_from_gh_the_most_recently_updated_first() {
             base: "main".to_owned(),
             url: "https://github.com/octocat/demo/pull/8".to_owned(),
             draft: true,
+            state: PullRequestState::Open,
             cross_repository: true,
             updated_at: "2026-10-28T12:00:00Z".to_owned(),
         }
     );
     assert_eq!(listed[1].number, 7);
     assert_eq!(listed.len(), 2);
+    // Every state asks for the open ones on their own too; a pull request
+    // both lists hold shows once.
+    assert_eq!(every, listed);
     let log = fs::read_to_string(fixture.gh.join("log")).unwrap();
+    let fields =
+        "number,title,author,headRefName,baseRefName,url,isDraft,state,isCrossRepository,updatedAt";
+    for state in ["open", "all"] {
+        assert!(
+            log.lines()
+                .any(|line| line == format!("pr list --state {state} --limit 200 --json {fields}")),
+            "{log}"
+        );
+    }
     assert!(
         log.lines().any(|line| line
-            == "pr list --state open --limit 200 --json number,title,author,headRefName,baseRefName,url,isDraft,isCrossRepository,updatedAt"),
+            == format!(
+                "pr list --state all --limit 200 --search 247 sort:updated-desc --json {fields}"
+            )),
         "{log}"
     );
     assert_eq!(
@@ -165,7 +191,7 @@ async fn pull_requests_come_from_gh_the_most_recently_updated_first() {
         })
     );
     assert_eq!(
-        pull_requests(&daemon, unknown()).await,
+        pull_requests(&daemon, unknown(), false, "").await,
         Err(Failure::UnknownProject { project: unknown() })
     );
     daemon.close();

@@ -1,11 +1,12 @@
 //! What a Workspace can be created from, as the Create from… dialog lists
 //! it: a Project's branches, read from its checkout without fetching, so
 //! the list is instant and works offline, and its open pull requests, from
-//! `gh pr list`; and the open issues the composer's `#` lists, from
-//! `gh issue list`.
+//! `gh pr list`; and the issues and pull requests of every state the
+//! composer's `#` lists, from `gh issue list` and `gh pr list`.
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::future::Future;
 
 use ensemblr_core::{ProjectId, layers};
 use ensemblr_protocol::{BranchInfo, Failure, Response};
@@ -29,27 +30,93 @@ pub(crate) async fn branches(shared: &Shared, project: ProjectId) -> Result<Resp
     })
 }
 
-/// `ListPullRequests`.
+/// `ListPullRequests`, the most recently updated first. Every state with
+/// no search lists the open ones on their own as well, so the newest
+/// merged and closed ones can't push an older open one past `gh`'s cap.
 pub(crate) async fn pull_requests(
     shared: &Shared,
     project: ProjectId,
+    every_state: bool,
+    search: &str,
 ) -> Result<Response, Failure> {
     let (root, _, repository) = create::project_place(shared, project)?;
-    let mut pull_requests = gh::pr_list(&shared.config, &root, repository.as_deref()).await?;
-    // GitHub gives every time in UTC as `…Z`, so the text sorts as time does.
-    pull_requests.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-    Ok(Response::PullRequests { pull_requests })
+    let list = |every_state| {
+        gh::pr_list(
+            &shared.config,
+            &root,
+            repository.as_deref(),
+            every_state,
+            search,
+        )
+    };
+    let listed = if every_state && search.trim().is_empty() {
+        either(list(false), list(true)).await?
+    } else {
+        list(every_state).await?
+    };
+    Ok(Response::PullRequests {
+        pull_requests: newest_first(listed, |pull| (&pull.url, &pull.updated_at)),
+    })
 }
 
-/// `ListIssues`: every open issue GitHub's search finds for `search`.
+/// `ListIssues`: every issue, open or closed, GitHub's search finds for
+/// `search`, the most recently updated first. With no search the open ones
+/// are listed on their own as well, as [`pull_requests`]' are.
 pub(crate) async fn issues(
     shared: &Shared,
     project: ProjectId,
     search: &str,
 ) -> Result<Response, Failure> {
     let (root, _, repository) = create::project_place(shared, project)?;
-    let issues = gh::issue_list(&shared.config, &root, repository.as_deref(), search).await?;
-    Ok(Response::Issues { issues })
+    let list = |every_state| {
+        gh::issue_list(
+            &shared.config,
+            &root,
+            repository.as_deref(),
+            every_state,
+            search,
+        )
+    };
+    let listed = if search.trim().is_empty() {
+        either(list(false), list(true)).await?
+    } else {
+        list(true).await?
+    };
+    Ok(Response::Issues {
+        issues: newest_first(listed, |issue| (&issue.url, &issue.updated_at)),
+    })
+}
+
+/// What the `open` and `every` lists hold together. One that `gh`
+/// couldn't read is logged and left out, so the other still lists; the
+/// open one's failure is the answer when neither could be read.
+async fn either<T>(
+    open: impl Future<Output = Result<Vec<T>, Failure>>,
+    every: impl Future<Output = Result<Vec<T>, Failure>>,
+) -> Result<Vec<T>, Failure> {
+    match tokio::join!(open, every) {
+        (Err(failure), Err(_)) => Err(failure),
+        (open, every) => Ok([open, every]
+            .into_iter()
+            .filter_map(|listed| {
+                listed
+                    .inspect_err(|failure| tracing::warn!(?failure, "`gh` couldn't list"))
+                    .ok()
+            })
+            .flatten()
+            .collect()),
+    }
+}
+
+/// `rows` the most recently updated first, each page once as its copy
+/// updated last; `key` gives a row's page and time. GitHub gives every
+/// time in UTC as `…Z`, so the text sorts as time does.
+fn newest_first<T>(mut rows: Vec<T>, key: impl Fn(&T) -> (&String, &String)) -> Vec<T> {
+    rows.sort_by(|a, b| key(b).1.cmp(key(a).1));
+    let mut seen = HashSet::new();
+    rows.into_iter()
+        .filter(|row| seen.insert(key(row).0.clone()))
+        .collect()
 }
 
 /// The branch `tips` name, merged by short name, without `<remote>/HEAD`:
@@ -86,7 +153,51 @@ fn listed(tips: &[BranchTip], remote: &str, cuts_from: Option<&str>) -> Vec<Bran
 
 #[cfg(test)]
 mod tests {
-    use super::{BranchTip, listed};
+    use ensemblr_protocol::{Failure, GhCommand};
+
+    use super::{BranchTip, either, listed, newest_first};
+
+    #[test]
+    fn a_page_listed_twice_keeps_its_copy_updated_last_newest_first() {
+        let rows: Vec<(String, String)> = [
+            ("pull/7", "2026-11-01T00:00:00Z"),
+            ("pull/8", "2026-11-10T00:00:00Z"),
+            ("pull/7", "2026-11-20T00:00:00Z"),
+        ]
+        .into_iter()
+        .map(|(page, at)| (page.to_owned(), at.to_owned()))
+        .collect();
+
+        let kept = newest_first(rows, |(page, at)| (page, at));
+
+        let kept: Vec<(&str, &str)> = kept
+            .iter()
+            .map(|(page, at)| (page.as_str(), at.as_str()))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                ("pull/7", "2026-11-20T00:00:00Z"),
+                ("pull/8", "2026-11-10T00:00:00Z")
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn one_list_gh_couldnt_read_leaves_the_other_and_both_failing_fail() {
+        let failed = || Failure::GhFailed {
+            command: GhCommand::PrList,
+            status: Some(1),
+        };
+
+        let open = either(async { Ok(vec![7]) }, async { Err(failed()) }).await;
+        let every = either(async { Err(failed()) }, async { Ok(vec![8]) }).await;
+        let neither = either::<u64>(async { Err(failed()) }, async { Err(failed()) }).await;
+
+        assert_eq!(open, Ok(vec![7]));
+        assert_eq!(every, Ok(vec![8]));
+        assert_eq!(neither, Err(failed()));
+    }
 
     #[test]
     fn branches_merge_by_short_name_with_the_one_cut_from_first_then_the_newest() {

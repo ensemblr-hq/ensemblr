@@ -78,7 +78,7 @@ fn a_drafts_slash_lists_the_commands_its_harness_offers_once_the_daemon_answers(
 fn hash_lists_the_projects_issues_and_pull_requests_and_a_pick_attaches_a_link(
     cx: &mut TestAppContext,
 ) {
-    use ensemblr_client::{IssueInfo, PullRequestInfo};
+    use ensemblr_client::{IssueInfo, PullRequestInfo, PullRequestState};
     use ensemblr_core::integrations::{IssueState, TrackerIssue, TrackerKey};
 
     use crate::model::chat::composer::Found;
@@ -131,6 +131,7 @@ fn hash_lists_the_projects_issues_and_pull_requests_and_a_pick_attaches_a_link(
                     number: 8,
                     title: "Assigned search bug".to_owned(),
                     url: "https://github.com/o/r/issues/8".to_owned(),
+                    closed: false,
                     updated_at: String::new(),
                 }],
                 pulls: vec![PullRequestInfo {
@@ -141,6 +142,7 @@ fn hash_lists_the_projects_issues_and_pull_requests_and_a_pick_attaches_a_link(
                     base: "main".to_owned(),
                     url: "https://github.com/o/r/pull/9".to_owned(),
                     draft: false,
+                    state: PullRequestState::Open,
                     cross_repository: false,
                     updated_at: String::new(),
                 }],
@@ -157,16 +159,17 @@ fn hash_lists_the_projects_issues_and_pull_requests_and_a_pick_attaches_a_link(
         .iter()
         .map(|item| super::popup_label(item).to_string())
         .collect();
+    // Open issues before open pull requests.
     assert_eq!(
         labels,
         [
-            "#9 Speed up search",
             "#7 Slow search",
-            "#8 Assigned search bug"
+            "#8 Assigned search bug",
+            "#9 Speed up search"
         ]
     );
 
-    assert!(composer.update(cx, |state, cx| state.pick(0, cx)));
+    assert!(composer.update(cx, |state, cx| state.pick(2, cx)));
     let attached = the_picked_link(&composer, &events.borrow(), 4..5, cx);
     assert_eq!(attached.kind, AttachmentKind::PullRequest);
     assert_eq!(attached.name, "PR #9");

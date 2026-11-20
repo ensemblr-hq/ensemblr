@@ -1,12 +1,14 @@
 //! The `#` popup's rows. The Backlog, which the app already follows, is
 //! the instant answer. When the popup opens, the daemon is asked for the
-//! started and unstarted Linear issues of every account (the Linear view's
-//! list), the Project's open GitHub issues, assigned or not, and its open
-//! pull requests; once the typing after `#` pauses for 80 ms, Linear and
+//! started and unstarted Linear issues of every account and the most
+//! recently updated ones in every state (the Linear view's list), the
+//! Project's GitHub issues, open and closed, assigned or not, and its pull
+//! requests of every state; once the typing after `#` pauses, Linear and
 //! GitHub are searched for it too, and an answer to an older query is
-//! dropped. The Workspace's own pull request and issue lead the list. A
-//! pick attaches the issue or pull request as a chip, a link to its page
-//! (`composer::Reference::attachment`).
+//! dropped. The Workspace's own pull request and issue lead the list, and
+//! the rest go from Backlog to Canceled, then from draft pull requests to
+//! closed ones. A pick attaches the issue or pull request as a chip, a
+//! link to its page (`composer::Reference::attachment`).
 
 use std::time::Duration;
 
@@ -119,9 +121,9 @@ impl ComposerState {
         vec![PopupItem::Note(note)]
     }
 
-    /// Asks the daemon for the open issues and pull requests `#` lists
-    /// before anything is typed, unless it is asking already. Nothing
-    /// happens offline.
+    /// Asks the daemon for the issues and pull requests `#` lists before
+    /// anything is typed, unless it is asking already. Nothing happens
+    /// offline.
     fn list_issues(&mut self, cx: &mut Context<'_, Self>) {
         if self.lookup.listing {
             return;
@@ -148,8 +150,9 @@ impl ComposerState {
         .detach();
     }
 
-    /// Searches Linear and the Project's GitHub issues for `query` once the
-    /// typing pauses; an answer to an older query is dropped, as `@`'s is.
+    /// Searches Linear and the Project's GitHub issues and pull requests for
+    /// `query` once the typing pauses; an answer to an older query is
+    /// dropped, as `@`'s is.
     fn search_issues(&mut self, query: String, cx: &mut Context<'_, Self>) {
         self.searches += 1;
         let generation = self.searches;
@@ -218,48 +221,63 @@ fn kept_selection(before: &[PopupItem], selected: usize, next: &[PopupItem]) -> 
 }
 
 /// What `#` lists before anything is typed: every account's started and
-/// unstarted Linear issues, and `project`'s open GitHub issues and pull
-/// requests. `None` when no source answered.
+/// unstarted Linear issues and its most recently updated ones in every
+/// state, and `project`'s GitHub issues and pull requests of every state.
+/// `None` when no source answered.
 async fn listed(client: &Client, project: ProjectId) -> Option<Found> {
     let linear = |scope| LinearFilter {
         account: None,
         team: None,
         scope,
     };
-    let (started, unstarted, github, pulls) = tokio::join!(
+    let (started, unstarted, recent, github, pulls) = tokio::join!(
         client.linear_issues(linear(LinearScope::Started)),
         client.linear_issues(linear(LinearScope::Unstarted)),
+        client.linear_issues(linear(LinearScope::Window)),
         client.list_issues(project, String::new()),
-        client.list_pull_requests(project),
+        client.list_pull_requests(project, true, String::new()),
     );
     let started = kept(
         started.map(|list: LinearList| list.issues),
         "started Linear issues",
     );
     let unstarted = kept(unstarted.map(|list| list.issues), "unstarted Linear issues");
+    let recent = kept(recent.map(|list| list.issues), "recent Linear issues");
     let github = kept(github, "the Project's GitHub issues");
     let pulls = kept(pulls, "the Project's pull requests");
-    let answered = started.is_some() || unstarted.is_some() || github.is_some() || pulls.is_some();
+    let answered = started.is_some()
+        || unstarted.is_some()
+        || recent.is_some()
+        || github.is_some()
+        || pulls.is_some();
     answered.then(|| Found {
-        linear: started.into_iter().chain(unstarted).flatten().collect(),
+        linear: started
+            .into_iter()
+            .chain(unstarted)
+            .chain(recent)
+            .flatten()
+            .collect(),
         github: github.unwrap_or_default(),
         pulls: pulls.unwrap_or_default(),
     })
 }
 
-/// What Linear's search and the Project's GitHub issues find for `query`.
-/// `None` when neither answered.
+/// What Linear's search and the search of the Project's GitHub issues and
+/// pull requests, in every state, find for `query`. `None` when none
+/// answered.
 async fn searched(client: &Client, project: ProjectId, query: String) -> Option<Found> {
-    let (linear, github) = tokio::join!(
+    let (linear, github, pulls) = tokio::join!(
         client.linear_search(&query, None, None, false),
         client.list_issues(project, query.clone()),
+        client.list_pull_requests(project, true, query.clone()),
     );
     let linear = kept(linear.map(|list| list.issues), "Linear's search");
     let github = kept(github, "the Project's GitHub issues");
-    (linear.is_some() || github.is_some()).then(|| Found {
+    let pulls = kept(pulls, "the Project's pull requests");
+    (linear.is_some() || github.is_some() || pulls.is_some()).then(|| Found {
         linear: linear.unwrap_or_default(),
         github: github.unwrap_or_default(),
-        pulls: Vec::new(),
+        pulls: pulls.unwrap_or_default(),
     })
 }
 
@@ -284,6 +302,8 @@ mod tests {
             title: url.to_owned(),
             url: url.to_owned(),
             organization: None,
+            state: None,
+            state_name: String::new(),
         })
     }
 

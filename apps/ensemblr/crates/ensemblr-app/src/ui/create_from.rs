@@ -280,7 +280,11 @@ impl CreateFrom {
         cx: &mut Context<'_, Self>,
     ) {
         let project = self.project;
-        let pulls = io.run(async move { client.list_pull_requests(project).await });
+        let pulls = io.run(async move {
+            client
+                .list_pull_requests(project, false, String::new())
+                .await
+        });
         cx.spawn(async move |this, cx| {
             let answer = pulls.await.unwrap_or(Err(ClientError::Disconnected));
             let _gone = this.update(cx, |this, cx| {

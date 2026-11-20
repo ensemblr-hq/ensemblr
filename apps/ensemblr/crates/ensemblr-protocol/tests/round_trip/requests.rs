@@ -105,7 +105,6 @@ fn every_request_reads_back_as_it_was_written() {
             },
             Request::RemoveProject { project: project() },
             Request::ListBranches { project: project() },
-            Request::ListPullRequests { project: project() },
             Request::ListWorkspaces {
                 project: Some(project()),
                 archived: true,
@@ -182,6 +181,21 @@ fn every_request_reads_back_as_it_was_written() {
         "type",
         request_tag,
     );
+}
+
+#[test]
+fn a_pull_request_list_reads_back_with_its_states_and_search_and_without_them() {
+    for (every_state, search) in [(true, "247"), (false, "")] {
+        round_trip(
+            &Request::ListPullRequests {
+                project: project(),
+                every_state,
+                search: search.to_owned(),
+            },
+            "type",
+            "list_pull_requests",
+        );
+    }
 }
 
 #[test]
@@ -330,6 +344,22 @@ fn a_send_reads_back_with_its_prompt_id_and_without_one_as_before() {
     assert_eq!(written["prompt_id"], "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d77");
     let read: Request = serde_json::from_value(written).unwrap();
     assert_eq!(read, named);
+}
+
+#[test]
+fn a_pull_request_list_from_an_older_client_asks_for_every_open_one() {
+    let older = serde_json::json!({"type": "list_pull_requests", "project": project()});
+
+    let read: Request = serde_json::from_value(older).unwrap();
+
+    assert_eq!(
+        read,
+        Request::ListPullRequests {
+            project: project(),
+            every_state: false,
+            search: String::new(),
+        }
+    );
 }
 
 #[test]

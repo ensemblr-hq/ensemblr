@@ -1,15 +1,15 @@
 //! The `#` popup's rows: the Workspace's own pull request and issue, the
-//! Project's open pull requests, and open Tracker issues (the Backlog's,
-//! and what the daemon finds in Linear and GitHub), narrowed and ordered
-//! by what follows `#` ([`super::matching`]); and what a pick attaches to
-//! the message: a link to its page, as a chip.
+//! Project's pull requests, and Tracker issues (the Backlog's, and what the
+//! daemon finds in Linear and GitHub), in every state, narrowed and ordered
+//! by what follows `#` ([`super::matching`]) and by where each stands; and
+//! what a pick attaches to the message: a link to its page, as a chip.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use ensemblr_client::{IssueInfo, PullRequestInfo};
+use ensemblr_client::{IssueInfo, PullRequestInfo, PullRequestState};
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
-use ensemblr_core::integrations::{IssueSource, TrackerIssue};
+use ensemblr_core::integrations::{IssueSource, IssueState, TrackerIssue};
 use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::{ProjectId, Source, Tracker};
 
@@ -69,6 +69,13 @@ pub(crate) struct Reference {
     pub(crate) url: String,
     /// A Linear issue's organization, the tag merged lists carry.
     pub(crate) organization: Option<String>,
+    /// An issue's state, which orders the rows (a closed GitHub issue's
+    /// is `Completed`); `None` for a pull request, whose kind says it, and
+    /// for the Workspace's own issue.
+    pub(crate) state: Option<IssueState>,
+    /// A Linear issue's state as its team names it (`In Progress`), for
+    /// its tag; empty when there is none.
+    pub(crate) state_name: String,
 }
 
 impl Reference {
@@ -83,6 +90,8 @@ impl Reference {
             title: issue.title.clone(),
             url: issue.url.clone(),
             organization: issue.organization_name.clone(),
+            state: Some(issue.state),
+            state_name: issue.state_name.clone(),
         }
     }
 
@@ -94,15 +103,22 @@ impl Reference {
             title: issue.title.clone(),
             url: issue.url.clone(),
             organization: None,
+            state: Some(if issue.closed {
+                IssueState::Completed
+            } else {
+                IssueState::Open
+            }),
+            state_name: String::new(),
         }
     }
 
-    /// `pull`'s row.
+    /// `pull`'s row. A closed draft is closed.
     fn of_pull(pull: &PullRequestInfo) -> Self {
-        let state = if pull.draft {
-            PullState::Draft
-        } else {
-            PullState::Open
+        let state = match (pull.state, pull.draft) {
+            (PullRequestState::Merged, _) => PullState::Merged,
+            (PullRequestState::Closed, _) => PullState::Closed,
+            (PullRequestState::Open, true) => PullState::Draft,
+            (PullRequestState::Open, false) => PullState::Open,
         };
         Self {
             kind: ReferenceKind::PullRequest(state),
@@ -110,6 +126,8 @@ impl Reference {
             title: pull.title.clone(),
             url: pull.url.clone(),
             organization: None,
+            state: None,
+            state_name: String::new(),
         }
     }
 
@@ -157,32 +175,57 @@ pub(crate) const PULL_MARK: &str = "icons/git-pull-request.svg";
 /// popup opened, and its search hits for what was typed since.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Found {
-    /// Linear issues across every account: started, unstarted, and hits.
+    /// Linear issues across every account: started, unstarted, the most
+    /// recently updated in every state, and hits.
     pub(crate) linear: Vec<TrackerIssue>,
-    /// The Project's open GitHub issues, assigned or not.
+    /// The Project's GitHub issues, open and closed, assigned or not.
     pub(crate) github: Vec<IssueInfo>,
-    /// The Project's open pull requests.
+    /// The Project's pull requests, in every state.
     pub(crate) pulls: Vec<PullRequestInfo>,
 }
 
 impl Found {
-    /// `self` with `more`'s rows added; a row of a page already here takes
-    /// `more`'s place.
+    /// `self` with `more`'s rows added; a page both have keeps its copy
+    /// updated last, `more`'s on a tie, so a late answer can't take a row
+    /// back to an older state.
     pub(crate) fn merged(self, more: Self) -> Self {
         Self {
-            linear: merge(self.linear, more.linear, |issue| &issue.url),
-            github: merge(self.github, more.github, |issue| &issue.url),
-            pulls: merge(self.pulls, more.pulls, |pull| &pull.url),
+            linear: merge(self.linear, more.linear, |issue| {
+                (&issue.url, &issue.updated_at)
+            }),
+            github: merge(self.github, more.github, |issue| {
+                (&issue.url, &issue.updated_at)
+            }),
+            pulls: merge(self.pulls, more.pulls, |pull| (&pull.url, &pull.updated_at)),
         }
     }
 }
 
-/// `old`'s rows whose page `new` hasn't, then `new`'s.
-fn merge<T>(old: Vec<T>, new: Vec<T>, page: impl Fn(&T) -> &String) -> Vec<T> {
-    let fresh: HashSet<String> = new.iter().map(|row| page(row).clone()).collect();
-    old.into_iter()
-        .filter(|row| !fresh.contains(page(row)))
-        .chain(new)
+/// `old`'s rows whose page `new` hasn't or holds an older copy of, then
+/// `new`'s other rows; `key` gives a row's page and time (RFC 3339 in UTC,
+/// whose text sorts as the time does).
+fn merge<T>(old: Vec<T>, new: Vec<T>, key: impl Fn(&T) -> (&String, &String)) -> Vec<T> {
+    let fresh: HashMap<String, String> = new
+        .iter()
+        .map(|row| (key(row).0.clone(), key(row).1.clone()))
+        .collect();
+    let kept: Vec<T> = old
+        .into_iter()
+        .filter(|row| {
+            let (page, at) = key(row);
+            fresh.get(page).is_none_or(|newer| at > newer)
+        })
+        .collect();
+    let newer_here: HashSet<String> = kept
+        .iter()
+        .map(|row| key(row).0.clone())
+        .filter(|page| fresh.contains_key(page))
+        .collect();
+    kept.into_iter()
+        .chain(
+            new.into_iter()
+                .filter(|row| !newer_here.contains(key(row).0)),
+        )
         .collect()
 }
 
@@ -196,7 +239,7 @@ pub(crate) struct Own {
 }
 
 /// The Workspace's pull request `number`, whose pill is `pill`: its page
-/// and title from the open ones listed (`pulls`), else from `source` when
+/// and title from the ones listed (`pulls`), else from `source` when
 /// the Workspace was made from it. `None` when neither has it.
 pub(crate) fn own_pull(
     number: u64,
@@ -222,6 +265,8 @@ pub(crate) fn own_pull(
         title,
         url,
         organization: None,
+        state: None,
+        state_name: String::new(),
     })
 }
 
@@ -246,15 +291,18 @@ pub(crate) fn own_issue(source: &Source) -> Option<Reference> {
         title: title.clone(),
         url: url.clone(),
         organization: None,
+        state: None,
+        state_name: String::new(),
     })
 }
 
 /// The `#` rows for `query`, at most [`POPUP_MAX`], each page once. Rows
-/// are ordered by how well they match (`Query::tier`), then by where
-/// they come from: the Workspace's own pull request and issue, the
-/// Project's open pull requests, the open issues `project` takes (the
-/// Backlog's, then `found`'s), then the open Linear issues of every other
-/// Project. A GitHub issue of another Project's repository stays off.
+/// are ordered by how well they match (`Query::tier`); then the
+/// Workspace's own pull request and issue lead; then by where each stands
+/// ([`standing`]): issues from Backlog to Canceled, then pull requests
+/// from drafts to closed; then the issues `project` takes (the Backlog's,
+/// then `found`'s) before the Linear issues of every other Project. A
+/// GitHub issue of another Project's repository stays off.
 pub(crate) fn references(
     own: &Own,
     backlog: &[TrackerIssue],
@@ -265,35 +313,106 @@ pub(crate) fn references(
     let query = Query::parse(query);
     let taken =
         |issue: &TrackerIssue| project.is_some_and(|project| issue.takers.contains(&project));
-    let own = own
-        .pull
-        .iter()
-        .chain(&own.issue)
-        .map(|row| (0, row.clone()));
-    let pulls = found.pulls.iter().map(|pull| (1, Reference::of_pull(pull)));
+    // Each row's lead: the Workspace's own pull request, then its issue;
+    // and rank: another Project's Linear issue after this Project's rows of
+    // the same standing. The own rows have no time, so any listed copy of
+    // them shows instead.
+    let own = (own.pull.iter().map(|row| (0, row)))
+        .chain(own.issue.iter().map(|row| (1, row)))
+        .map(|(lead, row)| Candidate::new(lead, 0, "", row.clone()));
+    let pulls = (found.pulls.iter())
+        .map(|pull| Candidate::new(2, 0, &pull.updated_at, Reference::of_pull(pull)));
     let issues = backlog
         .iter()
         .chain(&found.linear)
-        .filter(|issue| !issue.state.is_terminal())
         .filter(|issue| taken(issue) || issue.key.source() == IssueSource::Linear)
-        .map(|issue| (if taken(issue) { 2 } else { 3 }, Reference::of_issue(issue)));
-    let github = found
-        .github
-        .iter()
-        .map(|issue| (2, Reference::of_github(issue)));
-    let mut rows: Vec<(u8, u8, Reference)> = own
-        .chain(pulls)
-        .chain(issues)
-        .chain(github)
-        .filter_map(|(rank, row)| Some((query.tier(&row)?, rank, row)))
-        .collect();
-    rows.sort_by_key(|(tier, rank, _)| (*tier, *rank));
-    let mut seen = HashSet::new();
+        .map(|issue| {
+            let rank = u8::from(!taken(issue));
+            Candidate::new(2, rank, &issue.updated_at, Reference::of_issue(issue))
+        });
+    let github = (found.github.iter())
+        .map(|issue| Candidate::new(2, 0, &issue.updated_at, Reference::of_github(issue)));
+    let mut rows: Vec<((u8, u8, u8, u8), Reference)> =
+        each_once(own.chain(pulls).chain(issues).chain(github))
+            .into_iter()
+            .filter_map(
+                |Candidate {
+                     lead, rank, row, ..
+                 }| {
+                    Some(((query.tier(&row)?, lead, standing(&row), rank), row))
+                },
+            )
+            .collect();
+    rows.sort_by_key(|(order, _)| *order);
     rows.into_iter()
-        .map(|(_, _, row)| row)
-        .filter(|row| seen.insert(row.url.clone()))
+        .map(|(_, row)| row)
         .take(POPUP_MAX)
         .collect()
+}
+
+/// A `#` row before it is ordered, and the time its source last changed.
+struct Candidate<'a> {
+    lead: u8,
+    rank: u8,
+    updated: &'a str,
+    row: Reference,
+}
+
+impl<'a> Candidate<'a> {
+    const fn new(lead: u8, rank: u8, updated: &'a str, row: Reference) -> Self {
+        Self {
+            lead,
+            rank,
+            updated,
+            row,
+        }
+    }
+}
+
+/// Each page once, where it was first met: ordered by the best lead and
+/// rank any copy of it has, and shown as the copy updated last, since the
+/// Backlog's copy can lag the lists `#` asked for. Times are RFC 3339 in
+/// UTC, so their text sorts as they do; a tie keeps the first copy.
+fn each_once<'a>(candidates: impl Iterator<Item = Candidate<'a>>) -> Vec<Candidate<'a>> {
+    let mut at: HashMap<String, usize> = HashMap::new();
+    let mut rows: Vec<Candidate<'a>> = Vec::new();
+    for candidate in candidates {
+        if let Some(kept) = at
+            .get(&candidate.row.url)
+            .and_then(|&index| rows.get_mut(index))
+        {
+            kept.lead = kept.lead.min(candidate.lead);
+            kept.rank = kept.rank.min(candidate.rank);
+            if candidate.updated > kept.updated {
+                kept.updated = candidate.updated;
+                kept.row = candidate.row;
+            }
+        } else {
+            at.insert(candidate.row.url.clone(), rows.len());
+            rows.push(candidate);
+        }
+    }
+    rows
+}
+
+/// Where `row` stands in `#`'s order: Linear's workflow from Triage and
+/// Backlog to Completed and Canceled (a GitHub issue open as unstarted,
+/// closed as completed), then pull requests: drafts, open, merged, closed.
+const fn standing(row: &Reference) -> u8 {
+    match (row.kind, row.state) {
+        (ReferenceKind::PullRequest(state), _) => match state {
+            PullState::Draft => 6,
+            PullState::Open => 7,
+            PullState::Merged => 8,
+            PullState::Closed => 9,
+        },
+        (_, Some(IssueState::Triage)) => 0,
+        (_, Some(IssueState::Backlog)) => 1,
+        (_, Some(IssueState::Unstarted | IssueState::Open) | None) => 2,
+        (_, Some(IssueState::Started)) => 3,
+        (_, Some(IssueState::Completed)) => 4,
+        (_, Some(IssueState::Canceled)) => 5,
+    }
 }
 
 #[cfg(test)]
