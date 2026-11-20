@@ -352,6 +352,34 @@ fn a_task_removed_from_the_server_drops_its_waiting_events() {
     assert_eq!(store.reader().unwrap().pending(account(1)).unwrap(), []);
 }
 
+#[test]
+fn dropping_an_own_waiting_event_takes_the_ones_above_it_so_the_run_stays_unbroken() {
+    let (_directory, mut store, _) = store();
+    store.add_stream(account(1)).unwrap();
+    let machine = MachineId::from_uuid(Uuid::from_u128(0x77));
+    let waiting = |sequence: u64, task: u128| PendingEvent {
+        own: true,
+        machine,
+        sequence,
+        scope: Some(task_id(task).uuid()),
+        envelope: format!("{{\"sequence\":{sequence}}}"),
+    };
+    // #8 is about the Task that goes, #9 about another.
+    store
+        .update_pending(account(1), &[waiting(8, 1), waiting(9, 2)], &[])
+        .unwrap();
+    assert_eq!(
+        store.reader().unwrap().pending_heads(account(1)).unwrap(),
+        [(machine, 9)]
+    );
+
+    store.remove_task_from(task_id(1), account(1)).unwrap();
+
+    let reader = store.reader().unwrap();
+    assert_eq!(reader.pending(account(1)).unwrap(), []);
+    assert_eq!(reader.pending_heads(account(1)).unwrap(), []);
+}
+
 fn collaborator(task: u128, who: u128, invited: bool, epoch: Option<u32>) -> Event {
     let (account, email) = (account(who), email(&format!("c{who}@example.com")));
     Event::Task(if invited {

@@ -95,17 +95,38 @@ fn looks_unified(text: &str) -> bool {
         .is_some_and(|first| first.starts_with("@@") || first.starts_with("--- "))
 }
 
-/// A unified diff or a patch's lines, its headers left out.
+/// A unified diff or a patch's lines, its headers left out. Inside a hunk
+/// a line starting `--- ` or `+++ ` is a change (a removed `-- ` comment,
+/// an added `++ ` line), unless a `--- ` and `+++ ` pair opens a file.
 fn unified(text: &str) -> Vec<DiffLine> {
-    text.lines()
-        .filter(|text| !is_header(text))
-        .map(|text| match text.split_at_checked(1) {
+    let mut lines = text.lines().peekable();
+    let mut in_hunk = false;
+    let mut kept = Vec::new();
+    while let Some(text) = lines.next() {
+        let opens_file =
+            text.starts_with("--- ") && lines.peek().is_some_and(|next| next.starts_with("+++ "));
+        if opens_file {
+            lines.next();
+            in_hunk = false;
+            continue;
+        }
+        let changes = in_hunk && (text.starts_with("--- ") || text.starts_with("+++ "));
+        if !changes && is_header(text) {
+            // A patch's file lines are followed by its changes; a hunk
+            // goes on past "\ No newline".
+            in_hunk = text.starts_with("@@")
+                || text.starts_with("***")
+                || (in_hunk && text.starts_with('\\'));
+            continue;
+        }
+        kept.push(match text.split_at_checked(1) {
             Some(("+", rest)) => line(DiffSide::Added, rest),
             Some(("-", rest)) => line(DiffSide::Removed, rest),
             Some((" ", rest)) => line(DiffSide::Context, rest),
             _ => line(DiffSide::Context, text),
-        })
-        .collect()
+        });
+    }
+    kept
 }
 
 /// Whether `text` is a diff's or a patch's header rather than a line.
@@ -166,6 +187,22 @@ mod tests {
         assert_eq!(count("Edit", &claude), (2, 1));
         assert_eq!(count("MultiEdit", &pi), (2, 1));
         assert_eq!(count("Edit", &codex), (2, 1));
+    }
+
+    #[test]
+    fn a_hunk_line_that_starts_like_a_header_is_a_change() {
+        let diff = "--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,2 @@\n--- old note\n \
+                    SELECT 1;\n+++ new\n--- a/r.sql\n+++ b/r.sql\n@@ -1 +1 @@\n-x\n+y";
+        assert_eq!(
+            sides("Edit", &json!({"diff": diff})),
+            [
+                (DiffSide::Removed, "-- old note".to_owned()),
+                (DiffSide::Context, "SELECT 1;".to_owned()),
+                (DiffSide::Added, "++ new".to_owned()),
+                (DiffSide::Removed, "x".to_owned()),
+                (DiffSide::Added, "y".to_owned()),
+            ]
+        );
     }
 
     #[test]

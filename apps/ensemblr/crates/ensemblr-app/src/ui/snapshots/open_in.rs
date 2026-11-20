@@ -67,17 +67,13 @@ const ICONS: [(&str, &str); 5] = [
 
 /// Where the fixture icons go: under the snapshots' own folder.
 fn icons() -> PathBuf {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../target/ui-snapshots/fixtures/open-in");
-    if std::fs::create_dir_all(&dir).is_ok() {
-        for (name, svg) in ICONS {
-            let path = dir.join(format!("{name}.svg"));
-            if std::fs::read_to_string(&path).ok().as_deref() != Some(svg) {
-                let _written = std::fs::write(&path, svg);
-            }
-        }
-    }
-    dir
+    let written = ICONS.map(|(name, svg)| {
+        super::fixtures::fixture_file(&format!("open-in/{name}.svg"), svg.as_bytes())
+    });
+    written[0]
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default()
 }
 
 /// The crowded window with phase 15's state, its Open in targets found.
@@ -335,44 +331,4 @@ fn quick_start_with(
         });
     });
     main.into()
-}
-
-/// Part B's scenes alone, as `render_the_ensemblr_app` renders every one:
-/// the palette, the reference, Open in, the dialogs and the popover, for a
-/// quicker look while working on them.
-#[test]
-#[ignore = "renders on the GPU into target/ui-snapshots; run by hand"]
-fn render_part_b_scenes() {
-    use ensemblr_ui::snapshots::{Shot, shoot};
-    use ensemblr_ui::theme::Look;
-    use gpui::{px, size};
-    use gpui_component::ThemeMode;
-
-    let dir =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots/ensemblr");
-    let scenes = [
-        scenes(),
-        super::palette::scenes(),
-        super::shortcuts::scenes(),
-    ];
-    for scene in scenes.into_iter().flatten() {
-        for &(size_name, width, height) in scene.sizes {
-            for (mode_name, mode) in [("light", ThemeMode::Light), ("dark", ThemeMode::Dark)] {
-                for (chrome_name, chrome) in scene.chromes.each() {
-                    let name = format!("{}-{size_name}-{mode_name}-{chrome_name}", scene.name);
-                    let shot = Shot {
-                        name: &name,
-                        size: size(px(width), px(height)),
-                        mode,
-                        chrome,
-                    };
-                    shoot(&dir, &shot, Look::Ensemblr, |window, cx| {
-                        super::keys_follow(chrome, cx);
-                        let view = (scene.build)(chrome, window, cx);
-                        cx.new(|_| super::Shown(view))
-                    });
-                }
-            }
-        }
-    }
 }

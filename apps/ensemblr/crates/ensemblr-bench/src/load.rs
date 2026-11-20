@@ -52,6 +52,16 @@ const fn takes_message(state: SessionState) -> bool {
     )
 }
 
+/// Whether a Session in `state` crashed: failed other than by a rate limit,
+/// which the bench rides out, or an interrupt.
+pub(crate) const fn crashed(state: SessionState) -> bool {
+    matches!(
+        state,
+        SessionState::Failed { failure }
+            if !matches!(failure, TurnFailure::RateLimit { .. } | TurnFailure::Interrupted)
+    )
+}
+
 /// Whether a Session in `state` has stopped streaming.
 const fn settled(state: SessionState) -> bool {
     matches!(state, SessionState::Idle | SessionState::Failed { .. })
@@ -117,6 +127,9 @@ struct Shared {
     driving: AtomicBool,
     /// `continue`s sent but not answered.
     in_flight: AtomicUsize,
+    /// `continue`s the daemon refused: each leaves its Session idle for
+    /// good, since only a change to idle sends another.
+    stalled: AtomicU64,
     /// Updates read while measuring, every feed.
     updates: AtomicU64,
     /// Times a feed lost the daemon.
@@ -151,6 +164,7 @@ impl Shared {
         tokio::spawn(async move {
             if client.send_message(session, "continue").await.is_err() {
                 shared.refused.fetch_add(1, Ordering::Relaxed);
+                shared.stalled.fetch_add(1, Ordering::Relaxed);
             }
             shared.in_flight.fetch_sub(1, Ordering::SeqCst);
         });
@@ -367,20 +381,26 @@ impl Load {
         Ok((detail, sessions))
     }
 
-    /// Stops driving, interrupts every Session, and waits until each one
-    /// has stopped.
+    /// Stops driving, fails if a Session crashed or a `continue` was
+    /// refused (the last ones in flight counted too), interrupts every
+    /// Session, waits until each one has stopped, and checks for crashes
+    /// again.
     pub(crate) async fn stop_streams(&self) -> Result<(), BenchError> {
         self.shared.driving.store(false, Ordering::SeqCst);
         wait_until("the last `continue` answered", || {
             self.shared.in_flight.load(Ordering::SeqCst) == 0
         })
         .await?;
+        self.ensure_no_crashes()?;
         for (_, session) in &self.sessions {
             if self.client.interrupt_session(*session).await.is_err() {
                 self.shared.refused.fetch_add(1, Ordering::Relaxed);
             }
         }
-        wait_until("every Session stopped", || self.shared.all_settled()).await
+        wait_until("every Session stopped", || self.shared.all_settled()).await?;
+        // A crash its feed told after the first check: a failed Session
+        // counts as settled.
+        self.ensure_no_crashes()
     }
 
     /// Fails when a Session streams again: its idle window would measure
@@ -392,6 +412,23 @@ impl Load {
         Err(BenchError::Run(
             "a Session ran on after it was interrupted".to_owned(),
         ))
+    }
+
+    /// Fails when a Session crashed, or the daemon refused one its
+    /// `continue`: it stopped streaming, and a lighter load could pass the
+    /// budgets.
+    fn ensure_no_crashes(&self) -> Result<(), BenchError> {
+        let crashes = lock(&self.shared.states)
+            .values()
+            .filter(|state| crashed(**state))
+            .count();
+        let stalled = self.shared.stalled.load(Ordering::Relaxed);
+        if crashes == 0 && stalled == 0 {
+            return Ok(());
+        }
+        Err(BenchError::Run(format!(
+            "{crashes} Sessions crashed and {stalled} `continue`s were refused during the load"
+        )))
     }
 
     /// Ends every feed, and answers what they saw.
@@ -425,7 +462,7 @@ mod tests {
     use ensemblr_client::SessionState;
     use ensemblr_core::timeline::TurnFailure;
 
-    use super::{settled, takes_message};
+    use super::{crashed, settled, takes_message};
 
     #[test]
     fn idle_and_rate_limited_sessions_are_sent_continue_and_crashed_ones_not() {
@@ -441,5 +478,19 @@ mod tests {
             failure: TurnFailure::Crash { exit: Some(101) }
         }));
         assert!(!settled(SessionState::AwaitingApproval));
+    }
+
+    #[test]
+    fn only_a_crash_is_a_crash_not_a_rate_limit_or_an_interrupt() {
+        assert!(crashed(SessionState::Failed {
+            failure: TurnFailure::Crash { exit: Some(101) }
+        }));
+        assert!(!crashed(SessionState::Failed {
+            failure: TurnFailure::RateLimit { resets_at: None }
+        }));
+        assert!(!crashed(SessionState::Failed {
+            failure: TurnFailure::Interrupted
+        }));
+        assert!(!crashed(SessionState::Idle));
     }
 }

@@ -1,8 +1,8 @@
 //! The confirmation boundary (phase 12's §3.8): what the user is asked,
 //! the wait for the answer (it ends with the answer, with the call, or,
 //! for a non-blocking op, just before the server's deadline: ADR 0175),
-//! AFK's approval of a control write and a settings change at
-//! this boundary only, and the frontier models approved per Workspace for
+//! AFK's approval of a control write at this boundary only (a settings
+//! change it refuses), and the frontier models approved per Workspace for
 //! the daemon's run. A decline isn't remembered; its refusal tells the
 //! agent not to ask again.
 
@@ -35,6 +35,11 @@ pub(super) fn asks(kind: ConfirmKind, facts: OpFacts) -> Vec<ConfirmKind> {
 /// The most a confirmation ends before the server's deadline, so the
 /// refusal reaches the agent before the server's `timeout` does.
 const MARGIN: Duration = Duration::from_secs(1);
+
+/// AFK's refusal of a settings change: nobody is there to approve it.
+const AFK_SETTINGS: &str = "The user is away (AFK is on), and a change to Ensemblr's settings \
+     needs their confirmation. Leave the settings as they are, and say in your report what you \
+     would change.";
 
 /// What an agent is told when the user didn't answer before the deadline.
 const UNANSWERED: &str = "The user didn't answer the confirmation in time, so nothing was done. \
@@ -96,8 +101,14 @@ pub(super) async fn confirm(
              the settings as they are.",
         ));
     }
-    if moment.afk && matches!(kind, ConfirmKind::ControlWrite | ConfirmKind::AppSettings) {
-        return Ok(());
+    if moment.afk {
+        match kind {
+            ConfirmKind::ControlWrite => return Ok(()),
+            ConfirmKind::AppSettings => {
+                return Err(Envelope::new(Code::DeniedPermission, AFK_SETTINGS));
+            }
+            _ => {}
+        }
     }
     let Some(workspace) = workspace else {
         return Err(Envelope::new(

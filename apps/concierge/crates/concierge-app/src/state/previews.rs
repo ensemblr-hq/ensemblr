@@ -7,7 +7,7 @@
 //! (ADR 0031).
 
 use std::collections::HashMap;
-use std::fs::{self, File};
+use std::fs;
 use std::io::{self, Cursor, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,6 +18,7 @@ use gpui::{
 };
 use image::{Frame, ImageReader, Limits};
 
+use crate::desktop::open_plain_file;
 use crate::model::previews::{
     Found, PreviewKind, THUMBNAIL, is_markdown, markdown_start, snippet, thumbnail_crop,
     thumbnail_size,
@@ -121,6 +122,12 @@ impl Previews {
         self.slots.get(path).and_then(|slot| slot.preview.clone())
     }
 
+    /// The last preview made of `path`, if any, without starting one: for a
+    /// tile a folded grid doesn't show.
+    pub(crate) fn peek(&self, path: &Path) -> Option<Preview> {
+        self.slots.get(path).and_then(|slot| slot.preview.clone())
+    }
+
     /// Makes the preview of `path` again, as of the revision it has, when
     /// the file went or came back. The old one shows until it's made.
     pub(crate) fn refresh(&mut self, path: &Path, cx: &mut Context<'_, Self>) {
@@ -218,7 +225,7 @@ fn preview(path: &Path, svg: &SvgRenderer) -> Preview {
 
 /// The picture at `path`, made small enough to show.
 fn thumbnail(path: &Path, svg: &SvgRenderer) -> Result<Arc<RenderImage>, Unreadable> {
-    let bytes = fs::read(path)?;
+    let bytes = read_at_most(path, LARGEST)?;
     let is_svg = path
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"));
@@ -249,10 +256,26 @@ fn thumbnail(path: &Path, svg: &SvgRenderer) -> Result<Arc<RenderImage>, Unreada
     Ok(Arc::new(RenderImage::new(vec![Frame::new(pixels)])))
 }
 
+/// The plain file at `path`, refused past `largest` bytes: a file that grew
+/// after it was looked at is cut off before it fills memory.
+fn read_at_most(path: &Path, largest: u64) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    open_plain_file(path)?
+        .take(largest + 1)
+        .read_to_end(&mut bytes)?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > largest {
+        return Err(io::Error::new(
+            io::ErrorKind::FileTooLarge,
+            "it grew too large to preview",
+        ));
+    }
+    Ok(bytes)
+}
+
 /// The first lines of the text file at `path`.
 fn first_lines(path: &Path) -> Result<Vec<String>, Unreadable> {
     let mut start = Vec::new();
-    File::open(path)?
+    open_plain_file(path)?
         .take(SNIPPET_BYTES)
         .read_to_end(&mut start)?;
     snippet(&start).ok_or(Unreadable::NotText)
@@ -261,7 +284,7 @@ fn first_lines(path: &Path) -> Result<Vec<String>, Unreadable> {
 /// The start of the Markdown file at `path`, `len` bytes long.
 fn start_of_markdown(path: &Path, len: u64) -> Result<Content, Unreadable> {
     let mut start = Vec::new();
-    File::open(path)?
+    open_plain_file(path)?
         .take(MARKDOWN_BYTES)
         .read_to_end(&mut start)?;
     let (text, more) = markdown_start(&start, len > MARKDOWN_BYTES).ok_or(Unreadable::NotText)?;

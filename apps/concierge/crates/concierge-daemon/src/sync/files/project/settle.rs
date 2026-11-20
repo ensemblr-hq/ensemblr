@@ -33,6 +33,10 @@ const MAX_COPIES: u32 = 20;
 
 /// What a pass changed.
 #[derive(Debug, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is a separate fact about the pass, read on its own"
+)]
 struct Changes {
     events: Vec<Event>,
     bases: BTreeMap<String, Option<String>>,
@@ -44,6 +48,9 @@ struct Changes {
     /// Whether a Conflict copy was made or removed, which the Project's
     /// badge shows.
     copies_changed: bool,
+    /// Whether a file was left unsent, as the Account is full or locked
+    /// here, for the next pass to send.
+    left_unsent: bool,
 }
 
 /// Staged copies of the log's versions, removed when this goes.
@@ -111,6 +118,11 @@ impl<'a> Pass<'a> {
     /// Whether the pass made files that another one sends.
     pub(super) fn made_new_files(&self) -> bool {
         self.changes.wrote_new_files
+    }
+
+    /// Whether the pass left a file unsent that the next one sends.
+    pub(super) fn left_unsent(&self) -> bool {
+        self.changes.left_unsent
     }
 
     /// Does what [`merge::decide`] says for the file at `key`.
@@ -288,6 +300,7 @@ impl<'a> Pass<'a> {
             path: self.places.path(key),
         };
         let Some(content) = self.send_file(outgoing).await? else {
+            self.changes.left_unsent = true;
             return Ok(());
         };
         self.record(key, content, versions.base);
@@ -419,6 +432,7 @@ impl<'a> Pass<'a> {
             path: path.to_owned(),
         };
         let Some(content) = self.send_file(outgoing).await? else {
+            self.changes.left_unsent = true;
             return Ok(());
         };
         // Made from the log's version, which it supersedes.
@@ -483,6 +497,7 @@ impl<'a> Pass<'a> {
                     path: path.clone(),
                 };
                 let Some(content) = self.send_file(outgoing).await? else {
+                    self.changes.left_unsent = true;
                     return Ok(());
                 };
                 // Made from the log's version, which it supersedes.

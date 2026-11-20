@@ -136,13 +136,7 @@ impl Actor {
     /// Checks the message and lets it in: the Task isn't archived, it says
     /// something, and the daemon still takes work.
     pub(super) fn admit(&self, message: &mut Outgoing) -> Result<(), Failure> {
-        if self.archived {
-            return Err(Failure::new(
-                FailureKind::Archived,
-                "This Task is archived. Unarchive it to send it a message.",
-            ));
-        }
-        self.refuse_removed()?;
+        self.refuse_closed()?;
         self.refuse_missing_harness()?;
         message.text = message.text.trim().to_owned();
         if message.text.is_empty() && message.attachments.is_empty() {
@@ -155,6 +149,15 @@ impl Actor {
         // for idle Tasks can't stop in between (ADR 0025).
         message.admitted = Some(self.shared.admit()?);
         Ok(())
+    }
+
+    /// Refuses work in a Task that is archived, or that the user was
+    /// removed from.
+    pub(super) fn refuse_closed(&self) -> Result<(), Failure> {
+        if self.archived {
+            return Err(archived());
+        }
+        self.refuse_removed()
     }
 
     /// Records the message and hands it to `claude`, starting one if none
@@ -253,10 +256,22 @@ impl Actor {
 
 /// Refuses a message that starts a turn while `task` has Folders this
 /// Machine hasn't mapped, unless it says to go without them.
-async fn refuse_unmapped(shared: &Shared, task: &Task, message: &Outgoing) -> Result<(), Failure> {
+pub(super) async fn refuse_unmapped(
+    shared: &Shared,
+    task: &Task,
+    message: &Outgoing,
+) -> Result<(), Failure> {
     let unmapped = files::unmapped_folders(shared, task).await?;
     if unmapped.is_empty() || message.without_unmapped {
         return Ok(());
     }
     Err(super::remote::unmapped_refusal(&unmapped))
+}
+
+/// What a message to an archived Task is refused with.
+pub(super) fn archived() -> Failure {
+    Failure::new(
+        FailureKind::Archived,
+        "This Task is archived. Unarchive it to send it a message.",
+    )
 }

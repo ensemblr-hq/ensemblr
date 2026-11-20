@@ -120,9 +120,35 @@ fn daemon(start: Value) -> FakeDaemon {
                 *status = signed_out(None);
                 answer(&status)
             }
+            Some("new_task_defaults") => defaults_answer(&status),
             _ => refused("unsupported", "not in this test"),
         }
     })
+}
+
+/// The defaults as the daemon answers with no Default Account picked: the
+/// first Account signed in to, or This Machine only. The starred model
+/// repeats it, so a test can tell when the app took in a read.
+fn defaults_answer(status: &Value) -> Value {
+    let account = status["accounts"][0]["account"]
+        .as_str()
+        .unwrap_or("this-machine");
+    json!({"ok": {
+        "type": "new_task_defaults",
+        "defaults": {
+            "access": "full_access",
+            "approval_mode": "ask",
+            "grants": [],
+            "follow_last_choice": true,
+            "account": account,
+        },
+        "models": [],
+        "starred_models": [account],
+    }})
+}
+
+fn starred(app: &Entity<AppState>, cx: &TestAppContext) -> Vec<String> {
+    app.read_with(cx, |app, _| app.model_lists().starred.clone())
 }
 
 /// The status read from `fake`, with the app connected to it.
@@ -364,6 +390,31 @@ fn the_right_code_signs_in_and_lists_the_accounts_machines(cx: &mut TestAppConte
     model.read_with(cx, |model, _| {
         assert_eq!(model.failure(), None);
         assert_eq!(model.code(), "");
+    });
+}
+
+#[gpui::test]
+fn signing_in_reads_the_default_account_again(cx: &mut TestAppContext) {
+    let fake = daemon(signed_out(None));
+    let (app, model, _runtime) = loaded(&fake, cx);
+    wait_until(cx, |cx| starred(&app, cx) == ["this-machine"]);
+    type_in(&model, SERVER, "ada@example.com", cx);
+    model.update(cx, AccountModel::send_code);
+    settled(&model, cx);
+
+    model.update(cx, |model, cx| {
+        model.set_code("123456".to_owned(), cx);
+        model.sign_in(cx);
+    });
+    settled(&model, cx);
+
+    // With no Default Account picked, the daemon's is now the first Account.
+    wait_until(cx, |cx| starred(&app, cx) == [ACCOUNT]);
+    app.read_with(cx, |app, _| {
+        assert_eq!(
+            app.accounts().default_choice(),
+            AccountChoice::Account(account())
+        );
     });
 }
 

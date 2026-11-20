@@ -85,7 +85,7 @@ fn chain_to(code: &str, at: usize) -> (Vec<&str>, usize) {
 /// file's own tests counts.
 #[must_use]
 pub fn framed_scrollers(name: &str, source: &str) -> Vec<String> {
-    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+    let code = code_of(source);
     let mut found = Vec::new();
     for start in STARTS {
         for (at, _) in code.match_indices(start) {
@@ -114,6 +114,42 @@ pub fn framed_scrollers_under(dir: &Path) -> std::io::Result<Vec<String>> {
     scan_under(dir, &[], &[], &framed_scrollers)
 }
 
+/// `source` up to its own tests: the first `#[cfg(test)]` that opens a
+/// module inline (`mod tests {`). One that names a module in a file of its
+/// own (`mod tests;`) or gates one item doesn't end the code: the file's
+/// code goes on after it.
+#[must_use]
+pub fn code_of(source: &str) -> &str {
+    let end = source
+        .match_indices("#[cfg(test)]")
+        .find(|(at, attribute)| opens_inline_module(&source[at + attribute.len()..]))
+        .map_or(source.len(), |(at, _)| at);
+    &source[..end]
+}
+
+/// Whether `after`, what follows an attribute, opens a module inline, past
+/// other attributes and a visibility.
+fn opens_inline_module(after: &str) -> bool {
+    let mut rest = after.trim_start();
+    while rest.starts_with("#[") {
+        let Some(close) = rest.find(']') else {
+            return false;
+        };
+        rest = rest[close + 1..].trim_start();
+    }
+    let rest = ["pub(crate) ", "pub(super) ", "pub "]
+        .iter()
+        .find_map(|visibility| rest.strip_prefix(visibility))
+        .unwrap_or(rest);
+    let Some(rest) = rest.strip_prefix("mod ") else {
+        return false;
+    };
+    let name = rest
+        .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .unwrap_or(rest.len());
+    rest[name..].trim_start().starts_with('{')
+}
+
 /// How many lines of `code` start before `at`: the line a finding names.
 fn line_of(code: &str, at: usize) -> usize {
     code.get(..at).map_or(0, |before| before.lines().count())
@@ -122,7 +158,7 @@ fn line_of(code: &str, at: usize) -> usize {
 /// Where in `source` (the file `name`) one of `calls` is made:
 /// `name:line: call`. Only the code before the file's own tests counts.
 fn calls_in(name: &str, source: &str, calls: &[&str]) -> Vec<String> {
-    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+    let code = code_of(source);
     calls
         .iter()
         .flat_map(|call| {
@@ -455,7 +491,7 @@ pub fn capitalised_buttons(
     strings: Option<&Path>,
     proper: &[&str],
 ) -> Vec<String> {
-    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+    let code = code_of(source);
     let modules = string_modules(code);
     code.match_indices("Button::new(")
         .flat_map(|(at, _)| {
@@ -495,7 +531,7 @@ pub fn capitalised_buttons_under(
 /// file's own tests counts.
 #[must_use]
 pub fn plain_refreshes(name: &str, source: &str) -> Vec<String> {
-    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+    let code = code_of(source);
     code.match_indices("Button::new(")
         .filter_map(|(at, _)| {
             let (_, end) = chain_to(code, at);
@@ -627,7 +663,7 @@ fn from_tokens(fill: &str, code: &str) -> bool {
 /// what`. Only the code before the file's own tests counts.
 #[must_use]
 pub fn ad_hoc_state_fills(name: &str, source: &str) -> Vec<String> {
-    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+    let code = code_of(source);
     let line = |at: usize| code[..at].lines().count().max(1);
     let mut found = std::collections::BTreeMap::new();
     for fill in AD_HOC_FILLS {

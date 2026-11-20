@@ -6,12 +6,20 @@
 //! by an escape sequence isn't found. Phase 9, Builder B.
 
 use std::fmt;
+use std::sync::Arc;
+
+use aho_corasick::{AhoCorasick, Input, MatchKind};
 
 /// A streaming search and replace over a terminal's output.
 #[derive(Clone, Default)]
 pub struct Redactor {
-    /// Each value, by the name `[redacted:NAME]` shows.
-    values: Vec<(String, Vec<u8>)>,
+    /// Each value, by the name `[redacted:NAME]` shows; shared by every
+    /// clone, so a redactor per string costs no copy of the table.
+    values: Arc<[(String, Vec<u8>)]>,
+    /// One automaton over `values`, in order, so a chunk is searched once
+    /// however many there are. `None` when there are no values, or when the
+    /// builder refused them: `earliest` then searches each by itself.
+    automaton: Option<AhoCorasick>,
     /// A value the password field sent, masked until the next newline.
     echo: Option<Vec<u8>>,
     /// Bytes held back because a value may start in them.
@@ -29,11 +37,18 @@ impl Redactor {
     /// `[redacted:NAME]`. Empty values are ignored.
     #[must_use]
     pub fn with(values: Vec<(String, Vec<u8>)>) -> Self {
+        let values: Vec<(String, Vec<u8>)> = values
+            .into_iter()
+            .filter(|(_, value)| !value.is_empty())
+            .collect();
+        // Leftmost start, then longest: the order `earliest` always chose by.
+        let automaton = AhoCorasick::builder()
+            .match_kind(MatchKind::LeftmostLongest)
+            .build(values.iter().map(|(_, value)| value))
+            .ok();
         Self {
-            values: values
-                .into_iter()
-                .filter(|(_, value)| !value.is_empty())
-                .collect(),
+            values: values.into(),
+            automaton,
             ..Self::default()
         }
     }
@@ -63,22 +78,23 @@ impl Redactor {
         self.process(text, out, false);
     }
 
-    /// Replaces the matches in `text`. A non-final chunk retains a suffix
-    /// that a later chunk could complete; a final one resolves every complete
-    /// match before emitting the remainder.
+    /// Replaces the matches in `text`, the held bytes and the new chunk, in
+    /// one leftmost-longest pass. Everything before `hold` is decided: no
+    /// value the next chunk finishes can start there, so a match starting
+    /// there is the stream's own and plain bytes there are plain. From `hold`
+    /// on (or from the end of a match past it) nothing goes out; those bytes
+    /// are searched again with the next chunk. A final chunk holds nothing.
     fn process(&mut self, mut text: Vec<u8>, out: &mut Vec<u8>, final_chunk: bool) {
         // The echo is masked only before the first newline.
         let newline = text.iter().position(|byte| *byte == b'\n');
         let mut at = 0;
-        let mut keep = None;
+        let hold = if final_chunk {
+            text.len()
+        } else {
+            self.hold(&text)
+        };
         while let Some((start, length, mask)) = self.earliest(&text, at, newline) {
-            // A longer value may start here and end in the next chunk.
-            if !final_chunk
-                && text
-                    .get(start..)
-                    .is_some_and(|rest| self.could_start(rest, length + 1))
-            {
-                keep = Some(start);
+            if start >= hold {
                 break;
             }
             out.extend_from_slice(text.get(at..start).unwrap_or_default());
@@ -93,18 +109,9 @@ impl Redactor {
             }
             at = start + length;
         }
-        let keep = keep.unwrap_or_else(|| {
-            if final_chunk {
-                text.len()
-            } else {
-                (at..text.len())
-                    .find(|start| {
-                        text.get(*start..)
-                            .is_some_and(|rest| self.could_start(rest, 1))
-                    })
-                    .unwrap_or(text.len())
-            }
-        });
+        // Never past `hold` unscanned: a match that ran past it keeps the
+        // rest, which the next pass searches with the next chunk.
+        let keep = at.max(hold);
         out.extend_from_slice(text.get(at..keep).unwrap_or_default());
         if newline.is_some_and(|newline| newline < keep) {
             self.echo = None;
@@ -115,7 +122,15 @@ impl Redactor {
 
     /// Appends what it holds back, as the output ends.
     pub fn flush(&mut self, out: &mut Vec<u8>) {
-        let text = std::mem::take(&mut self.carry);
+        self.finish(&[], out);
+    }
+
+    /// Appends `input`, the last of the output, to `out` with every value
+    /// replaced, then what it held back: [`Self::apply`] and [`Self::flush`]
+    /// in one pass, without looking for a value the next chunk could finish.
+    pub fn finish(&mut self, input: &[u8], out: &mut Vec<u8>) {
+        let mut text = std::mem::take(&mut self.carry);
+        text.extend_from_slice(input);
         self.process(text, out, true);
         self.echo = None;
     }
@@ -128,34 +143,65 @@ impl Redactor {
         at: usize,
         newline: Option<usize>,
     ) -> Option<(usize, usize, Mask)> {
-        let values = self
-            .values
-            .iter()
-            .enumerate()
-            .map(|(index, (_, value))| (value.as_slice(), Mask::Value(index)));
+        let found = match &self.automaton {
+            Some(automaton) => automaton
+                .find(Input::new(text).span(at..text.len()))
+                .map(|found| {
+                    (
+                        found.start(),
+                        found.len(),
+                        Mask::Value(found.pattern().as_usize()),
+                    )
+                }),
+            None => self.earliest_value_slow(text, at),
+        };
         let echo = self
             .echo
             .as_deref()
             .map(|value| (value, Mask::Echo))
             .filter(|_| newline.is_none_or(|newline| newline >= at));
-        values
+        let echo = echo.and_then(|(value, mask)| {
+            let start = at + find(text.get(at..)?, value)?;
+            let ends_in_time = newline.is_none_or(|newline| start + value.len() <= newline);
+            ends_in_time.then_some((start, value.len(), mask))
+        });
+        found
+            .into_iter()
             .chain(echo)
-            .filter_map(|(value, mask)| {
+            .min_by_key(|(start, length, _)| (*start, std::cmp::Reverse(*length)))
+    }
+
+    /// The same search without the automaton, one value at a time: what runs
+    /// if the builder refused the values, so none is ever left unredacted.
+    fn earliest_value_slow(&self, text: &[u8], at: usize) -> Option<(usize, usize, Mask)> {
+        self.values
+            .iter()
+            .enumerate()
+            .filter_map(|(index, (_, value))| {
                 let start = at + find(text.get(at..)?, value)?;
-                let ends_in_time = mask != Mask::Echo
-                    || newline.is_none_or(|newline| start + value.len() <= newline);
-                ends_in_time.then_some((start, value.len(), mask))
+                Some((start, value.len(), Mask::Value(index)))
             })
             .min_by_key(|(start, length, _)| (*start, std::cmp::Reverse(*length)))
     }
 
-    /// Whether `rest`, the end of the output so far, could be the start of
-    /// a value at least `shortest` bytes long that the next chunk finishes.
-    fn could_start(&self, rest: &[u8], shortest: usize) -> bool {
-        let values = self.values.iter().map(|(_, value)| value.as_slice());
-        values
+    /// The first position where the rest of `text` could be the start of a
+    /// value (or the echo) that the next chunk finishes, else `text.len()`.
+    /// Only a value's own last `len - 1` bytes can start it, so each value
+    /// is tried there alone and one long value costs only its own length.
+    fn hold(&self, text: &[u8]) -> usize {
+        self.values
+            .iter()
+            .map(|(_, value)| value.as_slice())
             .chain(self.echo.as_deref())
-            .any(|value| value.len() >= shortest.max(rest.len() + 1) && value.starts_with(rest))
+            .filter_map(|value| {
+                let first = text.len().saturating_sub(value.len().saturating_sub(1));
+                (first..text.len()).find(|start| {
+                    text.get(*start..)
+                        .is_some_and(|rest| value.starts_with(rest))
+                })
+            })
+            .min()
+            .unwrap_or(text.len())
     }
 }
 
@@ -231,5 +277,106 @@ mod tests {
             redactor.flush(&mut out);
             assert_eq!(out, case.expected);
         }
+    }
+
+    #[test]
+    fn finishing_redacts_the_held_bytes_and_the_last_chunk_and_holds_nothing() {
+        let mut redactor = prefixes();
+        let mut out = Vec::new();
+        redactor.apply(b"x ab", &mut out);
+        redactor.finish(b"cdef abc ab", &mut out);
+        assert_eq!(out, b"x [redacted:LONG] [redacted:SHORT] ab");
+        redactor.flush(&mut out);
+        assert_eq!(out, b"x [redacted:LONG] [redacted:SHORT] ab");
+    }
+
+    #[test]
+    fn a_value_inside_a_longer_one_never_leaks_the_longer_one_across_a_split() {
+        let redact = |chunks: &[&[u8]]| {
+            let mut redactor = Redactor::with(vec![
+                ("LONG".to_owned(), b"ABCDWXYZEFGH".to_vec()),
+                ("SHORT".to_owned(), b"WXYZ".to_vec()),
+            ]);
+            let mut out = Vec::new();
+            for chunk in chunks {
+                redactor.apply(chunk, &mut out);
+            }
+            redactor.flush(&mut out);
+            out
+        };
+        assert_eq!(redact(&[b"x ABCDWXYZEFGH y"]), b"x [redacted:LONG] y");
+        assert_eq!(redact(&[b"x ABCDWXYZ", b"EFGH y"]), b"x [redacted:LONG] y");
+        assert_eq!(redact(&[b"x ABCDWXYZ", b" y"]), b"x ABCD[redacted:SHORT] y");
+    }
+
+    #[test]
+    fn every_split_of_the_output_redacts_as_one_chunk_does() {
+        // Values inside, before and around each other, a repeating one, and
+        // the echo, which only counts before the first newline.
+        let values: &[(&str, &[u8])] = &[
+            ("LONG", b"ABCDWXYZEFGH"),
+            ("SHORT", b"WXYZ"),
+            ("M1", b"QA"),
+            ("PRE", b"abc"),
+            ("PREFIXED", b"abcdef"),
+            ("REP", b"aaaa"),
+        ];
+        let run = |chunks: &[&[u8]]| {
+            let mut redactor = Redactor::with(
+                values
+                    .iter()
+                    .map(|(name, value)| ((*name).to_owned(), value.to_vec()))
+                    .collect(),
+            );
+            redactor.mask_echo(b"PASSWD".to_vec());
+            let mut out = Vec::new();
+            for chunk in chunks {
+                redactor.apply(chunk, &mut out);
+            }
+            redactor.flush(&mut out);
+            out
+        };
+        let mixed: &[u8] = b"x QABCDWXYZ y abcabcdef ABCDWXYZEFGH aaaaa PASSWD\nPASSWD WXYZQA";
+        assert_eq!(
+            String::from_utf8_lossy(&run(&[mixed])),
+            "x [redacted:M1]BCD[redacted:SHORT] y [redacted:PRE][redacted:PREFIXED] \
+             [redacted:LONG] [redacted:REP]a ••••••••\nPASSWD [redacted:SHORT][redacted:M1]"
+        );
+        let mut inputs: Vec<Vec<u8>> = values
+            .iter()
+            .map(|(_, value)| [b"x ".as_slice(), value, b" y"].concat())
+            .collect();
+        inputs.push(mixed.to_vec());
+        for input in &inputs {
+            let whole = run(&[input]);
+            for (name, value) in values {
+                assert!(super::find(&whole, value).is_none(), "{name} leaked");
+            }
+            for first in 0..=input.len() {
+                for second in first..=input.len() {
+                    let chunks = [&input[..first], &input[first..second], &input[second..]];
+                    assert_eq!(run(&chunks), whole, "split at {first} and {second}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn many_values_redact_a_repeated_one_and_ignore_one_that_never_occurs() {
+        let mut values: Vec<(String, Vec<u8>)> = (0..50)
+            .map(|index| {
+                (
+                    format!("NEVER{index}"),
+                    format!("never-{index}-x").into_bytes(),
+                )
+            })
+            .collect();
+        values.push(("HIT".to_owned(), b"s3cret".to_vec()));
+        let mut redactor = Redactor::with(values);
+        let input = b"s3cret;".repeat(200);
+        let mut out = Vec::new();
+        redactor.apply(&input, &mut out);
+        redactor.flush(&mut out);
+        assert_eq!(out, b"[redacted:HIT];".repeat(200));
     }
 }

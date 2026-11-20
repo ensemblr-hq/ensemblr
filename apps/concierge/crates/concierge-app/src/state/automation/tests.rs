@@ -28,7 +28,7 @@ fn app(cx: &mut TestAppContext) -> (Entity<AppState>, Runtime) {
     (cx.new(|_| AppState::new(io)), runtime)
 }
 
-fn automation_id() -> AutomationId {
+pub(super) fn automation_id() -> AutomationId {
     "0190f0e2-6c1e-7b1a-9f00-000000000201".parse().unwrap()
 }
 
@@ -36,7 +36,7 @@ fn task_id() -> TaskId {
     "0190f0e2-6c1e-7b1a-9f00-000000000007".parse().unwrap()
 }
 
-fn receipts() -> AutomationInfo {
+pub(super) fn receipts() -> AutomationInfo {
     AutomationInfo {
         id: automation_id(),
         slug: "receipts".to_owned(),

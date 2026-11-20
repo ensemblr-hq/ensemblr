@@ -5,7 +5,7 @@ mod pickers;
 pub(crate) mod settings;
 
 use ensemblr_client::integrations::{LinearIssueDetail, LinearScope};
-use ensemblr_core::integrations::TrackerIssue;
+use ensemblr_core::integrations::{TrackerIssue, TrackerKey};
 use ensemblr_ui::focus::{ArrowKeys as _, Reach as _};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::refresh::Refresh;
@@ -81,7 +81,7 @@ struct SearchField {
 }
 
 struct EditorFields {
-    identifier: String,
+    key: TrackerKey,
     title: Entity<InputState>,
     description: Entity<TextareaState>,
     /// Enter in the title saves it.

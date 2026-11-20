@@ -7,6 +7,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ensemblr_core::EnvironmentId;
+
 use ensemblr_ui::dialog::{self, Kind, Size};
 use ensemblr_ui::menu::{Menu, Row as MenuRow};
 use ensemblr_ui::parts::Dense as _;
@@ -50,6 +52,10 @@ pub(super) fn pane(context: &PaneContext, window: &mut Window, cx: &mut App) -> 
         .into()
 }
 
+/// Which card a log or an open Details belongs to: a slot shifts when an
+/// entry above it is removed, so the Environment's id rides along.
+type CardKey = (Slot, Option<EnvironmentId>);
+
 /// A log the user opened.
 enum Log {
     /// Asked for; nothing yet.
@@ -60,9 +66,9 @@ enum Log {
 
 struct EnvironmentsPane {
     app: Entity<AppState>,
-    logs: BTreeMap<Slot, Log>,
+    logs: BTreeMap<CardKey, Log>,
     /// The cards whose Details are open.
-    details: BTreeSet<Slot>,
+    details: BTreeSet<CardKey>,
     /// The Fleet section under the list (part D6).
     fleet: Entity<FleetSection>,
     _app: Subscription,
@@ -127,7 +133,8 @@ impl EnvironmentsPane {
     }
 
     fn toggle_log(&mut self, row: &Row, cx: &mut Context<'_, Self>) {
-        if self.logs.remove(&row.slot).is_some() {
+        let key = (row.slot, row.id);
+        if self.logs.remove(&key).is_some() {
             cx.notify();
             return;
         }
@@ -137,12 +144,11 @@ impl EnvironmentsPane {
             (app.client_in(row.slot), app.ssh_places())
         };
         let (Some(client), Some(ssh)) = (client, ssh) else {
-            self.logs.insert(row.slot, Log::Lines(row.log.clone()));
+            self.logs.insert(key, Log::Lines(row.log.clone()));
             cx.notify();
             return;
         };
-        self.logs.insert(row.slot, Log::Asking);
-        let slot = row.slot;
+        self.logs.insert(key, Log::Asking);
         let running = ssh.io.run(async move { client.log_tail(LOG_LINES).await });
         cx.spawn(async move |this, cx| {
             let lines = match running.await {
@@ -150,7 +156,7 @@ impl EnvironmentsPane {
                 _ => Vec::new(),
             };
             let _gone = this.update(cx, |this, cx| {
-                if let Some(log) = this.logs.get_mut(&slot) {
+                if let Some(log) = this.logs.get_mut(&key) {
                     *log = Log::Lines(lines);
                     cx.notify();
                 }
@@ -219,7 +225,7 @@ impl EnvironmentsPane {
             Slot::Own => None,
             Slot::Other(index) => Some(index),
         };
-        let log_open = self.logs.contains_key(&slot);
+        let log_open = self.logs.contains_key(&(slot, row.id));
         let (pane, app, row) = (cx.entity().downgrade(), self.app.clone(), row.clone());
         Button::new(SharedString::from(format!("environment-more-{slot:?}")))
             .ghost()
@@ -243,16 +249,18 @@ impl EnvironmentsPane {
                 let entry = saved.map(|index| {
                     let (editing, removing) = (app.clone(), app.clone());
                     let name = row.name.clone();
-                    [
-                        MenuRow::new(words::EDIT).on_click(move |_, window, cx| {
-                            let app = editing.clone();
-                            window.defer(cx, move |window, cx| {
-                                let entry = app.read(cx).saved_environments().get(index).cloned();
-                                if let Some(entry) = entry {
-                                    let _view = add::open(&app, Some((index, entry)), window, cx);
-                                }
-                            });
-                        }),
+                    let edit = MenuRow::new(words::EDIT).on_click(move |_, window, cx| {
+                        let app = editing.clone();
+                        window.defer(cx, move |window, cx| {
+                            let entry = app.read(cx).saved_environments().get(index).cloned();
+                            if let Some(entry) = entry {
+                                let _view = add::open(&app, Some((index, entry)), window, cx);
+                            }
+                        });
+                    });
+                    // The Fleet's list brings a member's entry back: it
+                    // leaves through the Fleet section's Remove from Fleet.
+                    let remove = row.member.is_none().then(|| {
                         MenuRow::new(words::REMOVE)
                             .danger()
                             .on_click(move |_, window, cx| {
@@ -260,8 +268,9 @@ impl EnvironmentsPane {
                                 window.defer(cx, move |window, cx| {
                                     confirm_remove(&app, index, &name, window, cx);
                                 });
-                            }),
-                    ]
+                            })
+                    });
+                    std::iter::once(edit).chain(remove)
                 });
                 Menu::new()
                     .row(log)
@@ -284,13 +293,14 @@ impl EnvironmentsPane {
             return Some(note(label, cx).into_any_element());
         }
         let slot = row.slot;
-        let open = self.details.contains(&slot);
+        let key = (slot, row.id);
+        let open = self.details.contains(&key);
         let id = format!("environment-details-{slot:?}");
         let toggle = disclosure(SharedString::from(id.clone()), open, label, cx)
             .probe(id)
             .on_click(cx.listener(move |this, _, _, cx| {
-                if !this.details.remove(&slot) {
-                    this.details.insert(slot);
+                if !this.details.remove(&key) {
+                    this.details.insert(key);
                 }
                 cx.notify();
             }));
@@ -336,7 +346,7 @@ impl EnvironmentsPane {
         } else {
             hues.failed
         };
-        let log = self.logs.get(&row.slot).map(|log| match log {
+        let log = self.logs.get(&(row.slot, row.id)).map(|log| match log {
             Log::Asking => note(words::CONNECTING, cx).into_any_element(),
             Log::Lines(lines) if lines.is_empty() => note(words::LOG_EMPTY, cx).into_any_element(),
             Log::Lines(lines) => code(lines.join("\n"), cx)

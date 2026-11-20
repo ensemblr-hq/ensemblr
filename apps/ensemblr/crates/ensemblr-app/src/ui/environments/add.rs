@@ -175,10 +175,17 @@ impl AddView {
         else {
             return;
         };
-        // Editing keeps the Fleet entry the Environment already had.
+        // The fields changed since the dial: dial what they hold now.
+        if self.form(cx).draft().ok().as_ref() != Some(&draft) {
+            self.connect(cx);
+            return;
+        }
+        // Editing keeps the Fleet entry the Environment already had, unless
+        // the probe found another Environment.
         let fleet = self
             .editing
             .as_ref()
+            .filter(|(_, entry)| entry.id == found.id)
             .and_then(|(_, entry)| entry.fleet.clone());
         let saved = SavedEnvironment {
             fleet,

@@ -2,11 +2,16 @@
 //! field that grows with the reply and sends on ⌘↵, and Delete comment,
 //! which asks before the comment goes with its replies.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use ensemblr_core::review::CommentId;
+use ensemblr_core::review::anchor::Placement;
 use ensemblr_core::review::comment::CommentAuthor;
 use ensemblr_ui::dialog::{self as dialog_kit, Kind, Size};
 use ensemblr_ui::grow::GrowCap;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     App, AppContext as _, Entity, ParentElement as _, SharedString, Styled as _, Window, div,
@@ -29,9 +34,7 @@ pub(crate) fn reply(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let cap = std::rc::Rc::new(std::cell::Cell::new(GrowCap::for_window(
-        window, REPLY_LINE,
-    )));
+    let cap = Rc::new(Cell::new(GrowCap::for_window(window, REPLY_LINE)));
     let input = cx.new(|cx| {
         TextareaState::new(window, cx)
             .placeholder(surface::REPLY_PLACEHOLDER)
@@ -39,6 +42,8 @@ pub(crate) fn reply(
             .auto_grow(REPLY_ROWS, cap.get().rows().max(REPLY_ROWS))
     });
     let quoted = quote(&review, comment, cx);
+    // One reply on its way at a time; the dialog stays until it lands.
+    let sending = Rc::new(Cell::new(false));
     let title: SharedString = author_of(&review, comment, cx)
         .map_or_else(
             || surface::REPLY.to_owned(),
@@ -49,7 +54,7 @@ pub(crate) fn reply(
     {
         // The callback gets its field as the emitter: holding a handle of
         // its own would keep the field alive after the dialog closes.
-        let review = review.clone();
+        let (review, sending) = (review.clone(), sending.clone());
         window
             .subscribe(&input, cx, move |field, event: &InputEvent, window, cx| {
                 if matches!(
@@ -59,7 +64,7 @@ pub(crate) fn reply(
                         ..
                     }
                 ) {
-                    send_reply(&review, comment, &field, window, cx);
+                    send_reply(&review, comment, &field, &sending, window, cx);
                 }
             })
             .detach();
@@ -71,19 +76,23 @@ pub(crate) fn reply(
         window,
         cx,
         move |dialog, window, cx| {
-            let (review, input) = (review.clone(), input.clone());
+            // The words stay as sent until the daemon answers: a correction
+            // typed meanwhile would close with the dialog, unsent.
+            let held = sending.get();
+            let (review, input, sending) = (review.clone(), input.clone(), sending.clone());
             // It grows with the reply to two fifths of the window, then scrolls.
             let mut grow = cap.get();
             grow.fit(&input, REPLY_LINE, window, cx);
             cap.set(grow);
             let send = Button::new("reply-send")
+                .probe("reply-send")
                 .dense()
                 .primary()
                 .label(surface::REPLY)
                 .on_click(move |_, window, cx| {
-                    send_reply(&review, comment, &input, window, cx);
+                    send_reply(&review, comment, &input, &sending, window, cx);
                 });
-            let field = Textarea::new(&shown);
+            let field = Textarea::new(&shown).disabled(held);
             (
                 title.clone(),
                 dialog
@@ -120,12 +129,12 @@ fn quote(
         .comments
         .iter()
         .find(|view| view.comment.id == comment)?;
-    let path = view.comment.path.as_str();
-    let place = view
-        .comment
-        .anchor
-        .line
-        .map_or_else(|| path.to_owned(), |line| format!("{path}:{line}"));
+    // Where the comment sits now, numbered as its thread row numbers it.
+    let line = match view.placement {
+        Placement::At { line } => Some(line),
+        Placement::File | Placement::Outdated => view.comment.anchor.line,
+    };
+    let place = checks_words::place(view.comment.path.as_str(), line);
     Some((place.into(), view.comment.body.clone().into()))
 }
 
@@ -176,24 +185,39 @@ fn quote_block(place: &SharedString, body: &SharedString, cx: &App) -> gpui::Div
         )
 }
 
-/// Sends the Reply dialog's text, when it has any, and closes it.
+/// Sends the Reply dialog's text, when it has any and none is on its way,
+/// and closes it once the daemon took it: a refusal keeps the words.
 fn send_reply(
     review: &Entity<ReviewState>,
     comment: CommentId,
     input: &Entity<TextareaState>,
+    sending: &Rc<Cell<bool>>,
     window: &mut Window,
     cx: &mut App,
 ) {
     let body = input.read(cx).value().trim().to_owned();
-    if body.is_empty() {
+    if body.is_empty() || sending.replace(true) {
         return;
     }
+    // The field is held from the next frame on, not the next unrelated one.
+    window.refresh();
     let handle = window.window_handle();
     let sent = review.update(cx, |review, cx| review.reply(comment, body, cx));
-    window.close_dialog(cx);
+    let (field, sending) = (input.downgrade(), sending.clone());
     cx.spawn(async move |cx| {
-        if let Err(error) = sent.await {
-            cx.update(|cx| toast(handle, crate::state::toast::refusal(&error), cx));
+        let sent = sent.await;
+        sending.set(false);
+        match sent {
+            // The field outlives the dialog only while it is open.
+            Ok(_) if field.upgrade().is_some() => {
+                let _closed = handle.update(cx, |_, window, cx| window.close_dialog(cx));
+            }
+            Ok(_) => {}
+            Err(error) => {
+                // Refused: the field takes the words again.
+                let _gone = handle.update(cx, |_, window, _| window.refresh());
+                cx.update(|cx| toast(handle, crate::state::toast::refusal(&error), cx));
+            }
         }
     })
     .detach();
@@ -209,6 +233,7 @@ pub(crate) fn delete_comment(
     dialog_kit::open_alert(Size::Small, window, cx, move |alert, _, _| {
         let review = review.clone();
         alert
+            .probe("delete-comment")
             .confirm()
             .title(words::DELETE_COMMENT_TITLE)
             .description(words::DELETE_COMMENT_BODY)

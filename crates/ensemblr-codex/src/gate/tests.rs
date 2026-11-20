@@ -1,3 +1,4 @@
+use std::os::unix::fs::OpenOptionsExt;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -7,16 +8,20 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, Command};
 use tokio::time::timeout;
 
-use super::{HOOK_KEY, Relay, is_trusted, trust_hash};
+use super::{HOOK_KEY, MAX_REQUEST, REQUEST, Relay, is_trusted, read_request, trust_hash};
 
 const WAIT: Duration = Duration::from_secs(10);
 
 /// Runs the hook as Codex does: its command line through a login shell's
 /// `-c`, the hook's input on stdin.
 async fn run_hook(relay: &Relay, input: &serde_json::Value) -> Child {
+    run_command(&relay.command(), input).await
+}
+
+async fn run_command(command: &str, input: &serde_json::Value) -> Child {
     let mut child = Command::new("/bin/sh")
         .arg("-c")
-        .arg(relay.command())
+        .arg(command)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -87,6 +92,76 @@ async fn a_denied_hook_call_prints_codexs_deny_with_the_message() {
 }
 
 #[tokio::test]
+async fn an_allow_without_the_calls_token_blocks_it() {
+    let mut relay = Relay::open().unwrap();
+    let hook = run_hook(&relay, &bash_call("git push --force")).await;
+    let request = next_request(&mut relay).await;
+    // Another process of the same user writes to the call's FIFO first.
+    let fifo = relay.open[&request.id].directory.join("a");
+    tokio::task::spawn_blocking(move || std::fs::write(fifo, "allow\n"))
+        .await
+        .unwrap()
+        .unwrap();
+    let output = timeout(WAIT, hook.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+}
+
+#[tokio::test]
+async fn a_hook_call_nobody_answers_is_blocked_at_its_deadline() {
+    let mut relay = Relay::open().unwrap();
+    let command = relay.command_with(Duration::from_secs(1));
+    let hook = run_command(&command, &bash_call("touch x")).await;
+    let _unanswered = next_request(&mut relay).await;
+    let output = timeout(WAIT, hook.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+}
+
+#[tokio::test]
+async fn a_hook_call_whose_answer_fifo_is_removed_is_still_blocked_at_its_deadline() {
+    let mut relay = Relay::open().unwrap();
+    let command = relay.command_with(Duration::from_secs(1));
+    let hook = run_command(&command, &bash_call("touch x")).await;
+    let _unanswered = next_request(&mut relay).await;
+    let fifo = relay
+        .open
+        .values()
+        .next()
+        .unwrap()
+        .directory
+        .join(super::ANSWER);
+    // A writer's nonblocking open succeeds only once the script's `cat`
+    // has the FIFO open, and held, it leaves that `cat` blocked in its read.
+    let writer = timeout(WAIT, async {
+        loop {
+            let opened = std::fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(nix::fcntl::OFlag::O_NONBLOCK.bits())
+                .open(&fifo);
+            match opened {
+                Ok(writer) => break writer,
+                Err(_) => tokio::time::sleep(Duration::from_millis(10)).await,
+            }
+        }
+    })
+    .await
+    .unwrap();
+    std::fs::remove_file(&fifo).unwrap();
+
+    let output = timeout(WAIT, hook.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap();
+    drop(writer);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+}
+
+#[tokio::test]
 async fn a_hook_call_with_no_session_to_judge_it_is_blocked() {
     let relay = Relay::open().unwrap();
     let command = relay.command();
@@ -135,6 +210,15 @@ async fn an_unreadable_hook_call_is_refused_without_reaching_the_caller() {
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn a_hook_input_over_the_limit_is_refused() {
+    let call = tempfile::tempdir().unwrap();
+    let size = usize::try_from(MAX_REQUEST).unwrap() + 1;
+    std::fs::write(call.path().join(REQUEST), vec![b' '; size]).unwrap();
+    let error = read_request(call.path()).await.unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
 }
 
 #[tokio::test]

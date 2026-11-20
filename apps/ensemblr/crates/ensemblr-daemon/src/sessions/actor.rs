@@ -525,8 +525,9 @@ impl Actor {
         })
     }
 
-    /// Starts the next queued message, if no turn runs and the queue isn't
-    /// held.
+    /// Starts the next queued message, if no turn runs, the queue isn't
+    /// held and no plan waits for the user, who answers it first, as a
+    /// message sent now would be refused.
     async fn drain(&mut self) {
         let waiting = self
             .out
@@ -535,7 +536,10 @@ impl Actor {
             .queue
             .first()
             .is_some_and(|next| !next.parked);
-        if self.out.turn_open || !waiting {
+        if self.out.turn_open
+            || !waiting
+            || super::modes::check_send(&self.out.shared, self.out.id).is_err()
+        {
             return;
         }
         match followup::take_next(&self.out.shared, self.out.id) {

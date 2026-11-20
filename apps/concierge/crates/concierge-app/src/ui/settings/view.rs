@@ -234,6 +234,9 @@ impl SettingsView {
                 .into_any_element(),
             SettingsSection::Defaults => {
                 if self.defaults.is_none() {
+                    // The levels grey out from the sandbox's status, which
+                    // Diagnostics reads: read it now, whichever section came first.
+                    self.build_diagnostics(cx);
                     let model = cx.new(|cx| DefaultsModel::new(app, cx));
                     self.share_sandbox(Some(&model), cx);
                     let pane = cx.new(|cx| DefaultsPane::new(model.clone(), cx));
@@ -301,13 +304,7 @@ impl SettingsView {
                 .clone()
                 .into_any_element(),
             SettingsSection::Diagnostics => {
-                if self.diagnostics.is_none() {
-                    let model = cx.new(|cx| DiagnosticsModel::new(app, cx));
-                    self.subscriptions
-                        .push(cx.observe(&model, |this, _, cx| this.share_sandbox(None, cx)));
-                    let pane = cx.new(|cx| DiagnosticsPane::new(model.clone(), cx));
-                    self.diagnostics = Some((model, pane));
-                }
+                self.build_diagnostics(cx);
                 self.diagnostics.as_ref().map_or_else(
                     || div().into_any_element(),
                     |(_, pane)| pane.clone().into_any_element(),
@@ -370,6 +367,20 @@ impl SettingsView {
             || div().into_any_element(),
             |(_, pane)| pane.clone().into_any_element(),
         )
+    }
+
+    /// Builds the Diagnostics model and pane once, which reads the status
+    /// and shares the sandbox's with Defaults whenever it changes.
+    fn build_diagnostics(&mut self, cx: &mut Context<'_, Self>) {
+        if self.diagnostics.is_some() {
+            return;
+        }
+        let app = self.app.clone();
+        let model = cx.new(|cx| DiagnosticsModel::new(app, cx));
+        self.subscriptions
+            .push(cx.observe(&model, |this, _, cx| this.share_sandbox(None, cx)));
+        let pane = cx.new(|cx| DiagnosticsPane::new(model.clone(), cx));
+        self.diagnostics = Some((model, pane));
     }
 
     /// Tells the Defaults pane what Diagnostics found about the sandbox, so

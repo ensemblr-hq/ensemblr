@@ -742,7 +742,7 @@ fn the_sessions_summary_landing_before_the_answer_adds_no_tab(cx: &mut TestAppCo
                 .read(cx)
                 .state()
                 .read(cx)
-                .sending()
+                .is_sending()
         })
     });
     assert_eq!(tab_state(&chat, cx), (vec![opened], Some(opened), true));

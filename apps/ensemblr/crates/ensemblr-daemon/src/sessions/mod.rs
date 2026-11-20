@@ -355,8 +355,17 @@ async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Resp
             session,
             queue,
             prompt_ids,
-        } => followup::edit(shared, session, &queue, &prompt_ids),
+            base,
+        } => followup::edit(
+            shared,
+            session,
+            (queue.as_slice(), prompt_ids.as_slice()),
+            base.as_deref(),
+        ),
         Request::ResumeQueue { session } => followup::resume(shared, session).await,
+        Request::SendQueued { session, prompt_id } => {
+            followup::send_now(shared, session, prompt_id).await
+        }
         _ => Err(Failure::Unsupported),
     }
 }

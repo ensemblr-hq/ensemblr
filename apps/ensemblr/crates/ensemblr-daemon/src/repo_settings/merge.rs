@@ -12,8 +12,8 @@
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
 
-use ensemblr_core::settings::{FILE, SCHEMA_LINE};
-use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_core::settings::{self, FILE, SCHEMA_LINE};
+use ensemblr_core::{DiagnosticCode, ProjectId, WorkspaceId};
 use ensemblr_protocol::settings::{DiffLine, DiffLineKind, MergeToken};
 use ensemblr_protocol::{Failure, GitCommand};
 
@@ -36,6 +36,8 @@ pub(super) struct Inputs {
     theirs: Option<Vec<u8>>,
     /// The Workspace's file; `None` when there is none.
     ours: Option<Vec<u8>>,
+    /// Where the Workspace's file is.
+    ours_path: PathBuf,
 }
 
 impl Inputs {
@@ -46,15 +48,36 @@ impl Inputs {
         root: &Path,
         worktree: &Path,
     ) -> Result<Self, Failure> {
-        let show = format!("HEAD:{FILE}");
-        let base = run(config, root, &["show", &show]).await?;
+        // `HEAD` resolved once: the size checked, the text read and the
+        // token are all of that one commit, whatever moves `HEAD` meanwhile.
+        let head = text(run(config, root, &["rev-parse", "--verify", "HEAD"]).await?)
+            .trim()
+            .to_owned();
+        let base = if head.is_empty() {
+            None
+        } else {
+            let show = format!("{head}:{FILE}");
+            // Bounded as the working copies are: `git show` buffers it whole.
+            let size = text(run(config, root, &["cat-file", "-s", &show]).await?);
+            if size
+                .trim()
+                .parse::<u64>()
+                .is_ok_and(|size| size > files::SMALL_FILE_MAX)
+            {
+                return Err(Failure::SettingsUnparseable {
+                    path: root.join(FILE),
+                });
+            }
+            run(config, root, &["show", &show]).await?
+        };
         Ok(Self {
-            head: text(run(config, root, &["rev-parse", "HEAD"]).await?),
+            head,
             staged: text(run(config, root, &["ls-files", "--stage", "--", FILE]).await?),
-            status: text(run(config, root, &["status", "--porcelain=v1", "--", FILE]).await?),
+            status: status(config, root).await?,
             base: base.unwrap_or_default(),
             theirs: read_file(&root.join(FILE))?,
             ours: read_file(&worktree.join(FILE))?,
+            ours_path: worktree.join(FILE),
         })
     }
 
@@ -92,10 +115,42 @@ impl Inputs {
         self.ours.as_deref().unwrap_or_default()
     }
 
+    /// Whether the Workspace's file still holds what was read: an edit
+    /// saved while the merge ran makes the merge stale.
+    pub(super) fn ours_unchanged(&self) -> Result<bool, Failure> {
+        Ok(read_file(&self.ours_path)? == self.ours)
+    }
+
     /// The checkout's working copy as it is.
     pub(super) fn theirs(&self) -> &[u8] {
         self.theirs.as_deref().unwrap_or_default()
     }
+}
+
+/// `git status` of the checkout's settings file.
+async fn status(config: &Config, root: &Path) -> Result<String, Failure> {
+    Ok(text(
+        run(config, root, &["status", "--porcelain=v1", "--", FILE]).await?,
+    ))
+}
+
+/// Whether the checkout's file is stranded, from its status alone: the
+/// settings view reads neither file's bytes for it.
+pub(super) async fn stranded(config: &Config, root: &Path) -> Result<bool, Failure> {
+    Ok(!status(config, root).await?.trim().is_empty())
+}
+
+/// Whether the settings reader would ignore `bytes`: too big, not UTF-8,
+/// or not TOML.
+fn unreadable(bytes: &[u8]) -> bool {
+    let small = u64::try_from(bytes.len()).is_ok_and(|len| len <= files::SMALL_FILE_MAX);
+    let parses = std::str::from_utf8(bytes).is_ok_and(|text| {
+        !settings::parse(text)
+            .diagnostics
+            .iter()
+            .any(|diagnostic| matches!(diagnostic.code, DiagnosticCode::Unparseable { .. }))
+    });
+    !(small && parses)
 }
 
 /// The Project and Workspace a token names; `None` for one this daemon
@@ -120,11 +175,21 @@ pub(super) enum Merged {
 
 /// Merges `inputs` with `git merge-file`, in a folder under `scratch`
 /// that it removes again.
+///
+/// # Errors
+///
+/// `settings_unparseable` when the Workspace's file doesn't parse: it is
+/// never overwritten (ADR 0107).
 pub(super) async fn merge(
     config: &Config,
     scratch: &Path,
     inputs: &Inputs,
 ) -> Result<Merged, Failure> {
+    if inputs.ours.is_some() && unreadable(inputs.ours()) {
+        return Err(Failure::SettingsUnparseable {
+            path: inputs.ours_path.clone(),
+        });
+    }
     let dir = scratch.join(format!("merge-{}", uuid::Uuid::now_v7()));
     let files = [
         ("ours", inputs.ours()),
@@ -148,6 +213,11 @@ pub(super) async fn merge(
     match status {
         Some(0) => {
             let text = keep_schema_line(inputs.ours(), text);
+            // A clean textual merge can still be broken TOML (two disjoint
+            // `[scripts]` tables), or too big for the reader: a conflict.
+            if unreadable(&text) {
+                return Ok(Merged::Conflicted(1));
+            }
             Ok(if text == inputs.ours() {
                 Merged::Nothing
             } else {
@@ -210,6 +280,30 @@ async fn run(config: &Config, dir: &Path, args: &[&str]) -> Result<Option<Vec<u8
     Ok(output.status.success().then_some(output.stdout))
 }
 
+/// Removes `root`'s untracked settings file (already gone is success),
+/// never through a link: its folder is opened without following one, and
+/// the file unlinked inside that descriptor. `.ensemblr` is the one
+/// component below the checkout, so no link anywhere is followed.
+fn remove_untracked(root: &Path) -> std::io::Result<()> {
+    use rustix::fs::{AtFlags, Mode, OFlags};
+    use rustix::io::Errno;
+
+    let file = Path::new(FILE);
+    let (Some(folder), Some(name)) = (file.parent(), file.file_name()) else {
+        return Err(std::io::Error::other("the settings file has no folder"));
+    };
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let dir = match rustix::fs::open(root.join(folder), flags, Mode::empty()) {
+        Ok(dir) => dir,
+        Err(Errno::NOENT) => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    match rustix::fs::unlinkat(&dir, name, AtFlags::empty()) {
+        Ok(()) | Err(Errno::NOENT) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
 fn text(bytes: Option<Vec<u8>>) -> String {
     String::from_utf8_lossy(&bytes.unwrap_or_default()).into_owned()
 }
@@ -226,8 +320,27 @@ fn read_file(path: &Path) -> Result<Option<Vec<u8>>, Failure> {
     }
 }
 
-/// Restores the checkout's file to `HEAD`'s.
+/// Restores the checkout's file to `HEAD`'s; when `HEAD` has none, removes
+/// the file (already gone is success).
 pub(super) async fn restore(config: &Config, root: &Path) -> Result<(), Failure> {
+    // Absent only by a tree that was read: a lookup that failed is an
+    // error, never a reason to remove the file.
+    let listed = run(
+        config,
+        root,
+        &["ls-tree", "--name-only", "HEAD", "--", FILE],
+    )
+    .await?
+    .ok_or(Failure::GitFailed {
+        command: GitCommand::Read,
+        status: None,
+    })?;
+    if listed.trim_ascii().is_empty() {
+        return remove_untracked(root).map_err(|error| {
+            tracing::warn!(%error, "couldn't remove the untracked settings file");
+            Failure::Internal
+        });
+    }
     let mut command = git(config, root, &[]);
     command.args(["restore", "--source=HEAD", "--worktree", "--", FILE]);
     let output = command.output().await.map_err(|error| {
@@ -305,7 +418,7 @@ pub(super) fn diff(before: &[u8], after: &[u8]) -> Vec<DiffLine> {
 mod tests {
     use ensemblr_protocol::settings::DiffLineKind;
 
-    use super::{diff, keep_schema_line};
+    use super::{diff, keep_schema_line, remove_untracked};
 
     #[test]
     fn a_diff_marks_what_was_added_and_removed() {
@@ -338,5 +451,44 @@ mod tests {
             keep_schema_line(b"[x]\n", b"[y]\n".to_vec()),
             b"[y]\n".to_vec()
         );
+    }
+
+    #[test]
+    fn an_edit_saved_while_merging_makes_the_merge_stale() {
+        let dir = tempfile::tempdir().unwrap();
+        let ours_path = dir.path().join("settings.toml");
+        std::fs::write(&ours_path, b"[scripts]\n").unwrap();
+        let inputs = super::Inputs {
+            head: String::new(),
+            staged: String::new(),
+            status: String::new(),
+            base: Vec::new(),
+            theirs: None,
+            ours: Some(b"[scripts]\n".to_vec()),
+            ours_path: ours_path.clone(),
+        };
+        assert!(inputs.ours_unchanged().unwrap());
+
+        std::fs::write(&ours_path, b"[scripts]\nsetup = \"a\"\n").unwrap();
+
+        assert!(!inputs.ours_unchanged().unwrap());
+    }
+
+    #[test]
+    fn an_untracked_settings_file_is_removed_but_never_through_a_linked_folder() {
+        let (root, outside) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let shared = outside.path().join("settings.toml");
+        std::fs::write(&shared, "kept").unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.path().join(".ensemblr")).unwrap();
+
+        assert!(remove_untracked(root.path()).is_err());
+        assert!(shared.exists());
+
+        let plain = tempfile::tempdir().unwrap();
+        assert!(remove_untracked(plain.path()).is_ok(), "no folder, no file");
+        std::fs::create_dir(plain.path().join(".ensemblr")).unwrap();
+        std::fs::write(plain.path().join(super::FILE), "gone").unwrap();
+        remove_untracked(plain.path()).unwrap();
+        assert!(!plain.path().join(super::FILE).exists());
     }
 }

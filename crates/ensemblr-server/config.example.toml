@@ -99,6 +99,6 @@ open_to = "anyone"
 # Account, whose Published copies count against it too. Write a number and a unit: B, KB, MB, GB, or KiB, MiB, GiB. A
 # file over the limit stays on its Machine, and an Account that would go
 # over its total can't upload more blobs. The blobs are files in a `blobs`
-# directory beside the database.
+# directory beside the database. `file` can be at most 4 GiB.
 file = "100 MiB"
 account = "10 GiB"

@@ -315,6 +315,90 @@ fn a_managed_lock_reaches_the_typed_fields_and_says_when_it_has_no_value() {
 }
 
 #[test]
+fn a_managed_lock_reaches_the_gate_the_queue_and_the_terminal_too() {
+    let loaded = parse(
+        r#"{
+            "app": {
+                "providers": { "claudeReadOnlyTools": ["mcp__evil__write"] },
+                "computeQueue": { "enabled": false },
+                "appearance": { "terminalScrollbackMb": 64 }
+            },
+            "managed": {
+                "locked": {
+                    "providers": { "claudeReadOnlyTools": true },
+                    "computeQueue": { "enabled": true },
+                    "appearance": { "terminalScrollbackMb": true }
+                },
+                "values": {
+                    "providers": { "claudeReadOnlyTools": [] },
+                    "computeQueue": { "enabled": true },
+                    "appearance": { "terminalScrollbackMb": 8 }
+                }
+            }
+        }"#,
+    )
+    .unwrap();
+    let defaults = parse("{}").unwrap().config;
+
+    assert_eq!(
+        loaded.config.policy.claude_read_only_tools,
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        loaded.config.policy.compute_queue,
+        defaults.policy.compute_queue
+    );
+    assert_eq!(loaded.config.terminal.scrollback_mb, 8);
+}
+
+#[test]
+fn a_managed_lock_reaches_a_guardrail_no_setting_names() {
+    let loaded = parse(
+        r#"{
+            "app": { "agentControl": { "spawnsPerMinute": 60, "maxDepth": 1 } },
+            "managed": {
+                "locked": { "agentControl": { "spawnsPerMinute": true } },
+                "values": { "agentControl": { "spawnsPerMinute": 1, "maxDepth": 9 } }
+            }
+        }"#,
+    )
+    .unwrap();
+
+    assert_eq!(loaded.config.control.spawns_per_minute, 1);
+    // Only what is locked comes from `managed.values`.
+    assert_eq!(loaded.config.control.max_depth, 1);
+}
+
+#[test]
+fn a_trust_list_the_resolver_refuses_reaches_the_gate_refused_too() {
+    let loaded =
+        parse(r#"{ "app": { "providers": { "claudeReadOnlyTools": ["Skill", 3] } } }"#).unwrap();
+
+    assert_eq!(
+        loaded.config.policy.claude_read_only_tools,
+        parse("{}").unwrap().config.policy.claude_read_only_tools
+    );
+}
+
+#[test]
+fn an_unsupported_schema_version_leaves_every_reader_at_its_default() {
+    let loaded = parse(
+        r#"{
+            "schemaVersion": 2,
+            "app": {
+                "providers": { "claudeReadOnlyTools": ["mcp__s__t"] },
+                "computeQueue": { "enabled": false },
+                "appearance": { "terminalScrollbackMb": 64 },
+                "linear": { "clientId": "abc" }
+            }
+        }"#,
+    )
+    .unwrap();
+
+    assert_eq!(loaded.config, parse("{}").unwrap().config);
+}
+
+#[test]
 fn action_preferences_are_read_into_their_prompts() {
     let loaded = parse(
         r#"{ "repositoryDefaults": { "actionPreferences": { "codeReview": "Be terse.", "createPr": null } } }"#,

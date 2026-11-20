@@ -70,6 +70,8 @@ gpui.workspace = true
 gpui-component.workspace = true
 # The pictures image reads show, read with caps on their size.
 image.workspace = true
+# Opens a picture file without blocking (`bounded_image::read_file`).
+libc.workspace = true
 # A link's file address, percent-decoded (`markdown::link_target`).
 percent-encoding.workspace = true
 raw-window-handle.workspace = true
@@ -78,6 +80,8 @@ sha2 = { workspace = true, optional = true }
 # The channels between the code highlighter and its worker.
 tokio = { workspace = true, features = ["sync"] }
 tracing.workspace = true
+# The pictures an SVG embeds, checked before GPUI draws it.
+usvg.workspace = true
 tree-sitter = { workspace = true, optional = true }
 tree-sitter-ada = { workspace = true, optional = true }
 tree-sitter-c = { workspace = true, optional = true }

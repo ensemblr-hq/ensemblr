@@ -30,7 +30,7 @@ pub(super) use toolbar::gauge_popover;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use std::ops::Range;
 
-use ensemblr_client::{ContextUsage, QueuedMessage, SessionState};
+use ensemblr_client::{ContextUsage, QueuedMessage};
 use ensemblr_core::HarnessId;
 use ensemblr_core::followup::{Disposition, SendHow, on_message};
 use ensemblr_ui::grow::GrowCap;
@@ -409,15 +409,8 @@ impl ComposerView {
             TabKey::Session(session) => app.store().sessions.get(&session),
             TabKey::Draft(_) => None,
         };
-        let running = summary.is_some_and(|summary| {
-            matches!(
-                summary.state,
-                SessionState::Starting
-                    | SessionState::Running
-                    | SessionState::AwaitingApproval
-                    | SessionState::AwaitingAnswer
-            )
-        });
+        let running =
+            summary.is_some_and(|summary| crate::model::workspaces::in_turn(&summary.state));
         let detail = state
             .timeline()
             .and_then(|timeline| timeline.read(cx).detail());

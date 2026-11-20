@@ -254,3 +254,9 @@ fn no_shared_or_ensemblr_view_frames_a_scroller() {
         found.join("\n")
     );
 }
+
+#[test]
+fn code_after_a_test_module_in_a_file_of_its_own_is_scanned() {
+    let source = "#[cfg(test)]\nmod tests;\n\nfn view() { Button::new(\"x\").tooltip(\"y\"); }\n#[cfg(test)]\n#[path = \"more.rs\"]\nmod more {\n    fn t() { a.tooltip(b); }\n}\n";
+    assert_eq!(foreign_tooltips("a.rs", source), ["a.rs:4: .tooltip("]);
+}

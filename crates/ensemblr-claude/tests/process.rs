@@ -61,7 +61,13 @@ impl Fake {
             .map(|&(name, value)| (name, value.to_owned()));
         let mut wrapper = String::from("#!/bin/sh\n");
         for (name, value) in files.into_iter().chain(extra) {
-            writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();
+            // A default: a value the session's own environment sets wins. The
+            // value stays single-quoted, so JSON's braces and quotes stay literal.
+            writeln!(
+                wrapper,
+                "[ -n \"${{{name}+set}}\" ] || {name}='{value}'; export {name}"
+            )
+            .unwrap();
         }
         writeln!(wrapper, "exec /bin/sh '{FAKE_CLAUDE}' \"$@\"").unwrap();
         fs::write(path("claude"), wrapper).unwrap();
@@ -296,6 +302,39 @@ async fn a_user_who_is_not_logged_in_gets_not_logged_in() {
         matches!(started, Err(StartError::NotLoggedIn)),
         "{started:?}"
     );
+}
+
+#[tokio::test]
+async fn a_login_only_the_sessions_environment_has_lets_it_start() {
+    let fake = Fake::with_environment(HANDSHAKE, &[("FAKE_CLAUDE_LOGGED_IN", "0")]);
+    let mut settings = fake.settings();
+    settings
+        .environment
+        .push(("FAKE_CLAUDE_LOGGED_IN".into(), Some("1".into())));
+
+    let started = fake
+        .backend()
+        .start(&settings, SessionStart::new_session())
+        .await;
+
+    assert!(started.is_ok(), "{started:?}");
+}
+
+#[tokio::test]
+async fn a_login_found_relative_to_the_sessions_directory_lets_it_start() {
+    let fake = Fake::with_environment(HANDSHAKE, &[("FAKE_CLAUDE_LOGGED_IN", "0")]);
+    let mut settings = fake.settings();
+    fs::write(settings.working_directory.join("signed-in"), "").unwrap();
+    settings
+        .environment
+        .push(("FAKE_CLAUDE_LOGIN_FILE".into(), Some("signed-in".into())));
+
+    let started = fake
+        .backend()
+        .start(&settings, SessionStart::new_session())
+        .await;
+
+    assert!(started.is_ok(), "{started:?}");
 }
 
 #[tokio::test]

@@ -11,12 +11,13 @@
 //! - `Avatar`, `LinearAsset`: the answers that fetch and keep them.
 //! - `OpenInIcon`: the icon the target was found with.
 //!
-//! A file's hash is kept in memory by path, size and modification time, so
-//! the chunks of one read don't hash the file again.
+//! A file's hash is kept in memory by its inode, size, modification and
+//! change times, so the chunks of one read don't hash the file again.
 
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read as _, Seek as _, SeekFrom};
+use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
@@ -36,8 +37,10 @@ use crate::{avatars, media, open_in};
 /// The most hashes remembered.
 const HASHES_MAX: usize = 1_024;
 
-/// What is measured about a file: its path, size and modification time.
-type Key = (PathBuf, u64, SystemTime);
+/// What is measured about an open file: its device and inode, size,
+/// modification time and change time. The change time moves on every
+/// write, and also when a writer puts the modification time back.
+type Key = (u64, u64, u64, SystemTime, i64, i64);
 
 static HASHES: Mutex<Option<HashMap<Key, BlobHash>>> = Mutex::new(None);
 
@@ -184,7 +187,24 @@ fn hash_of(bytes: &[u8]) -> BlobHash {
 
 /// `path`'s hash and size, from the memory when nothing changed.
 fn hash_file(path: &Path) -> Result<(BlobHash, u64), Failure> {
-    let metadata = std::fs::metadata(path).map_err(|_| refuse(BlobFailure::NotFound))?;
+    hash_open(&open(path)?)
+}
+
+/// `path` opened to read. `O_NONBLOCK`: a FIFO, even one swapped in for
+/// the file, never holds the open waiting for a writer; [`hash_open`],
+/// which every opened file goes through, refuses what isn't regular.
+fn open(path: &Path) -> Result<File, Failure> {
+    File::options()
+        .read(true)
+        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits().cast_signed())
+        .open(path)
+        .map_err(|_| refuse(BlobFailure::NotFound))
+}
+
+/// The hash and size of what `file` holds, measured on the descriptor
+/// itself, so the key and the bytes hashed are of one file.
+fn hash_open(file: &File) -> Result<(BlobHash, u64), Failure> {
+    let metadata = file.metadata().map_err(|_| refuse(BlobFailure::NotFound))?;
     if !metadata.is_file() {
         return Err(refuse(BlobFailure::NotFound));
     }
@@ -192,8 +212,14 @@ fn hash_file(path: &Path) -> Result<(BlobHash, u64), Failure> {
     if size > STORE_MAX {
         return Err(refuse(BlobFailure::TooLarge));
     }
-    let modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-    let key: Key = (path.to_owned(), size, modified);
+    let key: Key = (
+        metadata.dev(),
+        metadata.ino(),
+        size,
+        metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+        metadata.ctime(),
+        metadata.ctime_nsec(),
+    );
     if let Some(hash) = HASHES
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -202,11 +228,14 @@ fn hash_file(path: &Path) -> Result<(BlobHash, u64), Failure> {
     {
         return Ok((hash.clone(), size));
     }
-    let mut file = File::open(path).map_err(|_| refuse(BlobFailure::NotFound))?;
+    let mut reader = file;
+    reader
+        .seek(SeekFrom::Start(0))
+        .map_err(|_| refuse(BlobFailure::NotFound))?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0_u8; 64 * 1024];
     loop {
-        let read = file
+        let read = reader
             .read(&mut buffer)
             .map_err(|_| refuse(BlobFailure::NotFound))?;
         if read == 0 {
@@ -239,11 +268,11 @@ fn read(source: &Source, hash: &BlobHash, offset: u64, len: u32) -> Result<Vec<u
             Ok(bytes.get(from..to).unwrap_or_default().to_vec())
         }
         Source::File(path) => {
-            let (now, _) = hash_file(path)?;
+            let mut file = open(path)?;
+            let (now, _) = hash_open(&file)?;
             if now != *hash {
                 return Err(refuse(BlobFailure::Changed));
             }
-            let mut file = File::open(path).map_err(|_| refuse(BlobFailure::NotFound))?;
             file.seek(SeekFrom::Start(offset))
                 .map_err(|_| refuse(BlobFailure::NotFound))?;
             let mut bytes = Vec::new();
@@ -293,7 +322,7 @@ fn sniff(bytes: &[u8]) -> Option<&'static str> {
 mod tests {
     use ensemblr_protocol::{BlobFailure, BlobHash, Failure};
 
-    use super::{Source, hash_file, hash_of, media_type, read, sniff};
+    use super::{Source, hash_file, hash_of, hash_open, media_type, read, sniff};
 
     #[test]
     fn a_file_is_read_in_pieces_that_join_to_it() {
@@ -324,6 +353,29 @@ mod tests {
     }
 
     #[test]
+    fn a_file_rewritten_at_its_size_and_time_is_hashed_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.png");
+        std::fs::write(&path, b"one").unwrap();
+        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let (before, _) = hash_file(&path).unwrap();
+        // Past a coarse clock's tick, so the rewrite's change time differs.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&path, b"two").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+
+        let (after, _) = hash_file(&path).unwrap();
+
+        assert_ne!(before, after);
+        assert_eq!(after, hash_of(b"two"));
+    }
+
+    #[test]
     fn bytes_are_checked_against_their_hash_too() {
         let bytes = b"abc".to_vec();
         let hash = hash_of(&bytes);
@@ -348,6 +400,25 @@ mod tests {
         ));
         assert!(matches!(
             hash_file(dir.path()),
+            Err(Failure::Blob(BlobFailure::NotFound))
+        ));
+    }
+
+    #[test]
+    fn a_pipe_is_opened_without_waiting_for_a_writer_and_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let pipe = dir.path().join("p.png");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap();
+        assert!(made.success());
+
+        // A blocking open would wait here for a writer that never comes.
+        let opened = super::open(&pipe).unwrap();
+
+        assert!(matches!(
+            hash_open(&opened),
             Err(Failure::Blob(BlobFailure::NotFound))
         ));
     }

@@ -301,6 +301,7 @@ impl LinearModel {
         };
         self.assignee = AssigneeFilter::All;
         self.state = None;
+        self.drop_search_hits();
     }
 
     /// Whether any filter is narrowed from its default.
@@ -354,6 +355,14 @@ impl LinearModel {
     pub(crate) fn set_account(&mut self, account: Option<LinearAccountId>) {
         self.filter.account = account;
         self.filter.team = None;
+        self.drop_search_hits();
+    }
+
+    /// A filter change leaves the hits, and any answer on its way, stale.
+    fn drop_search_hits(&mut self) {
+        self.found = None;
+        self.searching = false;
+        self.search_request = self.search_request.wrapping_add(1);
     }
 
     /// The organization filter's compact label.
@@ -395,6 +404,7 @@ impl LinearModel {
     /// Picks the team filter.
     pub(crate) fn set_team(&mut self, team: Option<LinearTeamId>) {
         self.filter.team = team;
+        self.drop_search_hits();
     }
 
     /// The team filter's compact label.
@@ -484,7 +494,9 @@ impl LinearModel {
                     issue.account.is_some_and(|id| {
                         self.info.as_ref().is_some_and(|info| {
                             info.linear.iter().any(|account| {
-                                account.id == id && account.viewer_name == person.name
+                                account.id == id
+                                    && !account.viewer_id.is_empty()
+                                    && account.viewer_id == person.id
                             })
                         })
                     })
@@ -802,6 +814,66 @@ mod tests {
         let me = model.me();
         assert_eq!(me.len(), 1);
         assert_eq!(me[0].id, "user-ada");
+    }
+
+    #[test]
+    fn assigned_to_me_matches_the_viewer_id_not_the_display_name() {
+        use ensemblr_client::integrations::{
+            IntegrationsInfo, KeyringState, LinearAccountInfo, LinearAccountState,
+        };
+        use ensemblr_core::integrations::Person;
+
+        use super::AssigneeFilter;
+        let mut model = LinearModel {
+            info: Some(IntegrationsInfo {
+                keyring: KeyringState::Memory,
+                linear_client_id: true,
+                linear: vec![LinearAccountInfo {
+                    id: "00000000-0000-0000-0000-000000000001".parse().unwrap(),
+                    organization: LinearOrganizationId::new("org"),
+                    organization_name: "Acme".to_owned(),
+                    url_key: "acme".to_owned(),
+                    viewer_id: "user-ada".to_owned(),
+                    viewer_name: "Ada".to_owned(),
+                    state: LinearAccountState::Connected,
+                }],
+                infisical: Vec::new(),
+            }),
+            ..LinearModel::default()
+        };
+        let assigned = |identifier: &str, id: &str| {
+            let mut row = issue(identifier, "2026-03-01T00:00:00Z");
+            row.assignee = Some(Person {
+                id: id.to_owned(),
+                name: "Ada".to_owned(),
+            });
+            row
+        };
+        model.set_list(
+            vec![
+                assigned("ENG-1", "user-other"),
+                assigned("ENG-2", "user-ada"),
+            ],
+            Vec::new(),
+        );
+        model.assignee = AssigneeFilter::Me;
+        assert_eq!(shown_ids(&model), ["ENG-2"]);
+    }
+
+    #[test]
+    fn a_filter_change_drops_the_search_hits() {
+        let mut model = searchable();
+        model.set_search("billing");
+        model.set_found("billing", vec![titled("OPS-9", "Invoice export")]);
+        assert!(model.found.is_some());
+        model.set_account(None);
+        assert!(model.found.is_none());
+        model.set_found("billing", vec![titled("OPS-9", "Invoice export")]);
+        model.set_team(None);
+        assert!(model.found.is_none());
+        model.set_found("billing", vec![titled("OPS-9", "Invoice export")]);
+        model.reset_filter();
+        assert!(model.found.is_none(), "and so does Reset");
     }
 
     fn named(identifier: &str, state: IssueState, name: &str) -> TrackerIssue {

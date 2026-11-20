@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ensemblr_core::{BranchName, ProjectId};
+use ensemblr_core::{BranchName, ProjectId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
 use crate::shared::Shared;
@@ -79,17 +79,22 @@ impl Created {
 /// Removes what `created` lists, in reverse: the transcripts put back as they
 /// were, the branch and refs this Move made, the worktree. Never touches a
 /// ref or a branch the clone had before, and never a worktree it didn't
-/// make. Logs what it can't undo and carries on.
-pub(super) async fn undo(shared: &Shared, created: &Created) {
+/// make. Logs what it can't undo and carries on; answers whether every
+/// transcript was put back.
+pub(super) async fn undo(shared: &Shared, workspace: WorkspaceId, created: &Created) -> bool {
+    let mut restored = true;
     for placed in created.transcripts.iter().rev() {
-        put_back(placed);
+        if let Err(error) = put_back(placed) {
+            tracing::warn!(%error, path = %placed.dest.display(), "couldn't put a transcript back");
+            restored = false;
+        }
     }
     let (Some(root), Some(path)) = (created.root.as_deref(), created.worktree()) else {
-        return;
+        return restored;
     };
     let config = &shared.config;
     let Some(project) = created.project else {
-        return;
+        return restored;
     };
     let project_lock = shared.state.project_lock(project);
     let _held = project_lock.lock().await;
@@ -109,7 +114,12 @@ pub(super) async fn undo(shared: &Shared, created: &Created) {
             tracing::warn!(%failure, "couldn't prune worktrees");
         }
     }
-    for name in &created.refs_new {
+    // A journal written before `run_apply` vetted the names may hold any.
+    for name in created
+        .refs_new
+        .iter()
+        .filter(|name| crate::workspace_bundle::allowed(workspace, name))
+    {
         if let Err(failure) = crate::git::cli::delete_ref(config, root, name).await {
             tracing::warn!(%failure, name, "couldn't remove a ref a Move made");
         }
@@ -141,6 +151,7 @@ pub(super) async fn undo(shared: &Shared, created: &Created) {
             tracing::warn!(%failure, %branch, "couldn't delete the branch a Move made");
         }
     }
+    restored
 }
 
 /// Copies the original transcript into its recovery backup.
@@ -157,24 +168,27 @@ pub(super) fn backup(placed: &Placed, input: &mut impl std::io::Read) -> std::io
 }
 
 /// Puts a transcript back as it was before the Move: the old file where
-/// there was one, nothing where there wasn't.
-fn put_back(placed: &Placed) {
-    let result = if placed.had {
-        if placed.backup.exists() {
-            std::fs::copy(&placed.backup, &placed.dest).map(|_| ())
-        } else {
-            // The placing never got as far as the backup: the file is as it was.
-            Ok(())
-        }
-    } else {
-        match std::fs::remove_file(&placed.dest) {
+/// there was one, nothing where there wasn't. The old file is restored through
+/// a temporary file and a rename, so a failure leaves the backup in place.
+fn put_back(placed: &Placed) -> std::io::Result<()> {
+    if !placed.had {
+        return match std::fs::remove_file(&placed.dest) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
             other => other,
-        }
-    };
-    if let Err(error) = result {
-        tracing::warn!(%error, path = %placed.dest.display(), "couldn't put a transcript back");
+        };
     }
+    if !placed.backup.exists() {
+        // The placing never got as far as the backup: the file is as it was.
+        return Ok(());
+    }
+    let parent = placed
+        .dest
+        .parent()
+        .ok_or_else(|| std::io::Error::other("transcript has no directory"))?;
+    super::place::place_at(parent, &placed.dest, 0o600, |out| {
+        std::io::copy(&mut std::fs::File::open(&placed.backup)?, out)?;
+        out.sync_all()
+    })
 }
 
 #[cfg(test)]
@@ -207,12 +221,14 @@ mod tests {
             dest: old.clone(),
             had: true,
             backup,
-        });
+        })
+        .unwrap();
         put_back(&Placed {
             dest: new.clone(),
             had: false,
             backup: directory.path().join("none"),
-        });
+        })
+        .unwrap();
         assert_eq!(std::fs::read_to_string(&old).unwrap(), "the original");
         assert!(!new.exists());
         // A placing that never made its backup leaves the old file alone.
@@ -220,9 +236,30 @@ mod tests {
             dest: old.clone(),
             had: true,
             backup: directory.path().join("never-made"),
-        });
+        })
+        .unwrap();
         assert_eq!(std::fs::read_to_string(&old).unwrap(), "the original");
     }
+
+    #[test]
+    fn a_failed_put_back_answers_err_and_keeps_the_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let placed = Placed {
+            dest: dir.path().join("missing-dir").join("t.jsonl"),
+            had: true,
+            backup: dir.path().join("backup"),
+        };
+        std::fs::write(&placed.backup, "the original").unwrap();
+        // A folder where the file belongs is refused by the atomic restore.
+        std::fs::create_dir(dir.path().join("missing-dir")).unwrap();
+        std::fs::create_dir(&placed.dest).unwrap();
+        assert!(put_back(&placed).is_err());
+        assert_eq!(
+            std::fs::read_to_string(&placed.backup).unwrap(),
+            "the original"
+        );
+    }
+
     #[test]
     fn recovery_keeps_the_original_when_its_backup_copy_was_interrupted() {
         use std::io::{self, Read as _};
@@ -241,7 +278,7 @@ mod tests {
         std::fs::write(&placed.dest, "complete original").unwrap();
         let mut input = io::Cursor::new(b"partial").chain(Failed);
         assert!(backup(&placed, &mut input).is_err());
-        put_back(&placed);
+        put_back(&placed).unwrap();
         assert_eq!(
             std::fs::read_to_string(&placed.dest).unwrap(),
             "complete original"

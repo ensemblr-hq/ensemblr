@@ -5,6 +5,7 @@
     reason = "a request that isn't what the test expects should fail it"
 )]
 
+use ensemblr_server::ByteSize;
 use ensemblr_sync::wire::{ErrorKind, Held, MachineToken, PullRequest, Pulled};
 use serde_json::json;
 use uuid::Uuid;
@@ -302,6 +303,21 @@ fn a_removed_tasks_blob_that_another_task_names_stays() {
     assert!(on_disk(&server, &shared_blob));
     remove(&server, &ada, kept).unwrap();
     assert!(!on_disk(&server, &shared_blob));
+}
+
+#[test]
+fn a_removed_tasks_blob_named_only_by_an_event_scoped_to_it_goes() {
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let blob = upload(&server, &ada, b"scope only");
+    let gone = task(42);
+    let mut scoped = scratch_stored(&server, (1, 2), gone, blob);
+    scoped.task = None;
+    push(&server, &ada, vec![created(&server, 1, 1, gone), scoped]);
+
+    remove(&server, &ada, gone).unwrap();
+
+    assert!(!on_disk(&server, &blob));
 }
 
 #[test]
@@ -651,4 +667,53 @@ fn a_collaborator_invited_again_gets_what_was_written_while_they_were_removed() 
             "event {missed} written while Bob was removed reaches him: {seen:?}"
         );
     }
+}
+
+#[test]
+fn at_the_limit_removing_a_task_nothing_is_held_of_is_refused_and_a_held_one_goes_through() {
+    let server = TestServer::start_with(|config| config.limits.account = ByteSize::bytes(4096));
+    let ada = server.machine_token(ADA, machine(1));
+    let held = task(40);
+    push(&server, &ada, vec![created(&server, 1, 1, held)]);
+
+    // Each removal of a Task nothing is held of costs a row; one is refused.
+    let refused = (100..140)
+        .map(|n| remove(&server, &ada, task(n)))
+        .find(Result::is_err);
+    assert_eq!(refused, Some(Err(ErrorKind::AccountFull)));
+
+    remove(&server, &ada, held).unwrap();
+}
+
+#[test]
+fn at_the_limit_a_batch_pays_for_what_it_frees_nothing_of_and_a_repeat_goes_through() {
+    let server = TestServer::start_with(|config| config.limits.account = ByteSize::bytes(4096));
+    let ada = server.machine_token(ADA, machine(1));
+    let held = [task(40), task(41), task(42)];
+    push(
+        &server,
+        &ada,
+        vec![
+            created(&server, 1, 1, held[0]),
+            created(&server, 1, 2, held[1]),
+            created(&server, 1, 3, held[2]),
+        ],
+    );
+    let refused = (100..140)
+        .map(|n| remove(&server, &ada, task(n)))
+        .find(Result::is_err);
+    assert_eq!(refused, Some(Err(ErrorKind::AccountFull)));
+
+    // One scope that frees held data carries no others that free nothing.
+    assert_eq!(
+        remove_scopes(&server, &ada, vec![held[0], task(200), task(201)]),
+        Err(ErrorKind::AccountFull)
+    );
+    // Each held one goes through at the limit, and so does asking again,
+    // past it, as a retry after a lost answer does.
+    for id in held {
+        remove_scopes(&server, &ada, vec![id]).unwrap();
+    }
+    remove_scopes(&server, &ada, vec![held[0]]).unwrap();
+    remove(&server, &ada, held[1]).unwrap();
 }

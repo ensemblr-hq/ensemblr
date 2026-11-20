@@ -27,12 +27,13 @@ use std::sync::LazyLock;
 use gpui::{Refineable as _, StyleRefinement, Styled as _};
 use gpui_component::text::{MarkdownExtensions, TextView, TextViewPlugin, TextViewStyle};
 
+pub(crate) use self::rich::openable;
 pub use self::rich::{
     Answers, LOAD_IMAGE, Media, NOT_SHOWN, NoMedia, Opened, Resolver, Resolving, Shown, UNDRAWN,
     forget_answers, is_web, name_of,
 };
 use self::table::Surface;
-pub use self::target::{LinkTarget, link_target, opens_link};
+pub use self::target::{LinkTarget, link_target, open_address, opens_link};
 pub use self::verbatim::{fenced, verbatim};
 use crate::theme::{Density, code_features, code_look};
 use crate::type_ramp::{BODY, READING, SECTION, Step};
@@ -228,7 +229,9 @@ impl TextViewPlugin for BodyAnswer {
 }
 
 /// [`Answer`] for text that sits under a title of its own, such as a
-/// Linear issue's description: its headings stay below that title.
+/// Linear issue's description: its headings stay below that title. Its
+/// links open through [`open_address`]; an app's own `on_link_click` after
+/// the plugin replaces it.
 #[derive(Debug)]
 pub struct Titled;
 
@@ -238,6 +241,7 @@ impl TextViewPlugin for Titled {
             .inline_code_style(inline_code())
             .code_block_actions(verbatim::header)
             .markdown_extensions(rich::defaults())
+            .on_link_click(open_address)
     }
 }
 
@@ -253,8 +257,10 @@ pub(crate) fn tables() -> MarkdownExtensions {
 /// a pane that is its own box does.
 #[must_use]
 pub fn pane_tables() -> MarkdownExtensions {
+    // Guarded as an answer is: a picture in the pane loads only through a
+    // resolver, and a pane has none.
     static TABLES: LazyLock<MarkdownExtensions> =
-        LazyLock::new(|| table::extensions(Surface::Pane));
+        LazyLock::new(|| rich::guard(table::extensions(Surface::Pane)));
     TABLES.clone()
 }
 

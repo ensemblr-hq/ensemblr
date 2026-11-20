@@ -52,14 +52,19 @@ pub(crate) fn serve(app: &Entity<AppState>, window: &Window, cx: &mut App) {
     let Some(mut requests) = Broker::global(&ssh.folder).and_then(Broker::take_requests) else {
         return;
     };
-    let (app, handle) = (app.clone(), window.window_handle());
+    let (app, captured) = (app.clone(), window.window_handle());
     cx.spawn(async move |cx| {
+        let mut recalls = askpass::Recalls::default();
         while let Some(incoming) = requests.recv().await {
-            let recalled = recall(&app, &incoming, cx).await;
+            let recalled = recall(&app, &incoming, &mut recalls, cx).await;
             if let Some(answer) = recalled {
                 incoming.answer(Some(answer));
             } else {
                 let (app, waiting) = (app.clone(), Rc::new(RefCell::new(Waiting(Some(incoming)))));
+                // The Main window may have closed and reopened since.
+                let handle = cx
+                    .update(|cx| crate::app::main_window(cx))
+                    .unwrap_or(captured);
                 let _gone = handle.update(cx, move |_, window, cx| ask(&app, waiting, window, cx));
             }
         }
@@ -68,21 +73,43 @@ pub(crate) fn serve(app: &Entity<AppState>, window: &Window, cx: &mut App) {
 }
 
 /// What the keyring holds for `incoming`, when it is a password or
-/// passphrase of an Environment it knows.
+/// passphrase of an Environment it knows. One it sent just before was
+/// refused: it is forgotten, and the user is asked instead.
 async fn recall(
     app: &Entity<AppState>,
     incoming: &Incoming,
+    recalls: &mut askpass::Recalls,
     cx: &mut gpui::AsyncApp,
 ) -> Option<String> {
     let env = incoming.context.env?;
     let key = askpass::key_for(&incoming.kind, env)?;
     let io = cx.update(|cx| app.read(cx).ssh_places())?.io;
-    io.run(async move {
-        let store = askpass::keyring().await?;
-        askpass::recalled(&store, &key).await
+    let looked_up = key.clone();
+    let held = io
+        .run(async move {
+            let store = askpass::keyring().await?;
+            askpass::recalled(&store, &looked_up).await
+        })
+        .await
+        .flatten()?;
+    if recalls.may_send(
+        &incoming.token,
+        incoming.ssh,
+        &key,
+        std::time::Instant::now(),
+    ) {
+        return Some(held);
+    }
+    let running = io.run(async move {
+        if let Some(store) = askpass::keyring().await {
+            askpass::forget(&store, &key).await;
+        }
+    });
+    cx.spawn(async move |_| {
+        let _done = running.await;
     })
-    .await
-    .flatten()
+    .detach();
+    None
 }
 
 /// Opens the dialog for `incoming`, for fixtures.
@@ -187,7 +214,13 @@ impl PromptView {
 
     fn keep(&self, value: String, cx: &mut Context<'_, Self>) {
         let Some(env) = self.env else {
-            askpass::park(self.kind.clone(), value);
+            // A dialog left open past its Add's end answers no Add.
+            let live = self.waiting.borrow().0.as_ref().is_some_and(|incoming| {
+                Broker::running().is_some_and(|broker| broker.is_live(&incoming.token))
+            });
+            if live {
+                askpass::park(self.kind.clone(), value);
+            }
             return;
         };
         let (Some(key), Some(ssh)) = (

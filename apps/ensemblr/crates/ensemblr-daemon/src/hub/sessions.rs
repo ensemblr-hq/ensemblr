@@ -34,6 +34,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use ensemblr_core::message::PromptId;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry};
 use ensemblr_core::{SessionId, SessionRecord, WorkspaceId};
 use ensemblr_protocol::{
@@ -382,6 +383,14 @@ impl SessionFeed {
     /// say, go. A client drops its own once the Session stops running.
     pub(crate) fn end_turn(&self) {
         lock(&self.feed).live.clear();
+    }
+
+    /// Whether the timeline's tail holds the user's prompt sent as
+    /// `prompt_id`: a send that failed after the actor recorded it.
+    pub(crate) fn has_prompt(&self, prompt_id: PromptId) -> bool {
+        lock(&self.feed).tail.iter().any(|(entry, _)| {
+            matches!(&entry.kind, EntryKind::UserPrompt { prompt_id: Some(id), .. } if *id == prompt_id)
+        })
     }
 
     /// The Session stopped: its tail is let go, and a client pages it from

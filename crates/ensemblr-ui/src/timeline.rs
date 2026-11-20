@@ -28,14 +28,14 @@ pub use self::actions::{Actions, FileAction, FilePlace, FilesPress, TextPart};
 pub use self::draw::work_breath as breath;
 pub use self::draw::{
     Column, GUTTER, LONE_TILE, NEEDS_YOU_EDGE, PREVIEW_HEIGHT, READING_WIDTH, ROW_GROUP,
-    SNIPPET_LINES, STEP_INDENT, TILE, approval_card, tile_size, verbatim_style,
+    SNIPPET_LINES, STEP_INDENT, TILE, approval_card, folded_row, tile_size, verbatim_style,
 };
 pub use self::model::*;
 pub use self::preset::{
     ChangesShown, Durations, InputShown, Preset, RichResults, Sending, SubAgents, Target, ToolLine,
 };
 pub use self::read_pictures::ReadPictures;
-pub use self::settle::{Folded, Part, fold, settle};
+pub use self::settle::{Folded, Part, fold};
 
 #[cfg(test)]
 mod tests;

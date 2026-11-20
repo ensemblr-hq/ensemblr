@@ -36,6 +36,9 @@ const QUIET: Duration = Duration::from_millis(500);
 /// How long each member gets, from dialing to its answer.
 const EACH: Duration = Duration::from_secs(5);
 
+/// How long a member that couldn't be told waits before the next try.
+const RETRY: Duration = Duration::from_secs(60);
+
 /// Who `Hello` says this is.
 const CLIENT: &str = "ensemblr-daemon-fleet";
 
@@ -62,6 +65,11 @@ impl Gossip {
     }
 
     #[cfg(test)]
+    pub(super) fn pending_len(&self) -> usize {
+        lock(&self.pending).len()
+    }
+
+    #[cfg(test)]
     pub(super) fn sent(&self) -> u64 {
         self.sent.load(Ordering::Relaxed)
     }
@@ -71,7 +79,15 @@ impl Gossip {
 pub(super) async fn run(shared: Arc<Shared>) {
     let gossip = &shared.fleet.gossip;
     loop {
-        gossip.wake.notified().await;
+        if lock(&gossip.pending).is_empty() {
+            gossip.wake.notified().await;
+        } else {
+            // Members that couldn't be told are tried again after a while.
+            tokio::select! {
+                () = gossip.wake.notified() => {}
+                () = sleep(RETRY) => {}
+            }
+        }
         loop {
             tokio::select! {
                 () = gossip.wake.notified() => {}
@@ -103,7 +119,7 @@ pub(super) async fn pass_on(shared: &Arc<Shared>) {
         tellings.spawn(async move {
             let told = timeout(EACH, tell(&secret, channel, &member, list, &shared)).await;
             match told {
-                Ok(Ok(())) => {}
+                Ok(Ok(())) => return None,
                 Ok(Err(reason)) => tracing::debug!(
                     member = %member.name,
                     %reason,
@@ -111,9 +127,23 @@ pub(super) async fn pass_on(shared: &Arc<Shared>) {
                 ),
                 Err(_) => tracing::debug!(member = %member.name, "passing the Fleet's list on took too long"),
             }
+            Some(member)
         });
     }
-    while tellings.join_next().await.is_some() {}
+    let mut failed = Vec::new();
+    while let Some(done) = tellings.join_next().await {
+        if let Ok(Some(member)) = done {
+            failed.push(member);
+        }
+    }
+    // A member that was asleep is tried again; a newer entry added meanwhile
+    // wins, and a Machine that left meanwhile retries nothing.
+    if fleet.secret().is_some() {
+        let mut pending = lock(&fleet.gossip.pending);
+        for member in failed {
+            pending.entry(member.key).or_insert(member);
+        }
+    }
 }
 
 /// Dials `member`, says hello and sends it one `Merge` of `list`.

@@ -80,11 +80,17 @@ impl TaskModel {
 
     /// Moves the Task to `harness`, then onto its `model` at `level`, from
     /// the model picker while the Task has had no message (ADR 0088, 0144).
+    /// `level` is `None` to keep what the move gave it, `Some(None)` to
+    /// follow the Harness's default (ADR 0094).
+    #[expect(
+        clippy::option_option,
+        reason = "keep, follow and pin are the three answers, as picked_level gives them"
+    )]
     pub(crate) fn move_to(
         &mut self,
         harness: Harness,
         model: Option<String>,
-        level: Option<ThinkingLevel>,
+        level: Option<Option<ThinkingLevel>>,
         cx: &mut Context<'_, Self>,
     ) {
         if self.changing_harness || self.changing_model {
@@ -105,7 +111,7 @@ impl TaskModel {
                     .set_model(task, model)
                     .await
                     .map_err(|error| Failed(MODEL_FAILED, error))?;
-                if level.is_some() {
+                if let Some(level) = level {
                     client
                         .set_thinking_level(task, level)
                         .await

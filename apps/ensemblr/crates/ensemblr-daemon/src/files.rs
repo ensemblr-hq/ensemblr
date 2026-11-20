@@ -134,22 +134,34 @@ pub(crate) fn dir_size(path: &Path) -> u64 {
     total
 }
 
-/// Copies the file or symlink at `from` to `to`, making `to`'s directories,
-/// keeping its mode; a symlink is copied as a symlink.
-pub(crate) fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
-    if let Some(parent) = to.parent() {
-        fs::create_dir_all(parent)?;
+/// Copies the file or symlink at `from` to `relative` under `root`, keeping
+/// its mode; a symlink is copied as a symlink. `relative`'s directories are
+/// made one at a time and the file is opened without following a link: a
+/// worktree's branch can commit a link where a folder or the file goes, and
+/// writing through it would land outside `root` (`InvalidInput`, `ELOOP`).
+pub(crate) fn copy_file(from: &Path, root: &Path, relative: &Path) -> io::Result<()> {
+    let (Some(parent), Some(name)) = (relative.parent(), relative.file_name()) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} names no file", relative.display()),
+        ));
+    };
+    let to = crate::context_files::dir_inside(root, parent, 0o777)?.join(name);
+    let metadata = fs::symlink_metadata(from)?;
+    if metadata.file_type().is_symlink() {
+        return std::os::unix::fs::symlink(fs::read_link(from)?, to);
     }
-    if fs::symlink_metadata(from)?.file_type().is_symlink() {
-        std::os::unix::fs::symlink(fs::read_link(from)?, to)
-    } else {
-        fs::copy(from, to).map(|_| ())
-    }
+    // `open_plain` refuses a pipe or a device rather than waiting on it.
+    let mut source = crate::context_files::open_plain(from)?;
+    let mut out = crate::context_files::create_nofollow(&to)?;
+    io::copy(&mut source, &mut out)?;
+    out.set_permissions(metadata.permissions())
 }
 
-/// Copies the tree at `from` into `to`, which it makes, file by file as
-/// [`copy_file`] does. A missing `from` copies nothing.
-pub(crate) fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
+/// Copies the tree at `from` into `relative` under `root`, which it makes,
+/// file by file as [`copy_file`] does, never entering a link. A missing
+/// `from` copies nothing; a pipe, a socket or a device is skipped.
+pub(crate) fn copy_tree(from: &Path, root: &Path, relative: &Path) -> io::Result<()> {
     let mut pending = vec![from.to_owned()];
     while let Some(next) = pending.pop() {
         let metadata = match fs::symlink_metadata(&next) {
@@ -157,14 +169,16 @@ pub(crate) fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error),
         };
-        let target = to.join(next.strip_prefix(from).unwrap_or(&next));
+        let target = relative.join(next.strip_prefix(from).unwrap_or(&next));
         if metadata.is_dir() {
-            fs::create_dir_all(&target)?;
+            crate::context_files::dir_inside(root, &target, 0o777)?;
             for entry in fs::read_dir(&next)? {
                 pending.push(entry?.path());
             }
+        } else if metadata.is_file() || metadata.is_symlink() {
+            copy_file(&next, root, &target)?;
         } else {
-            copy_file(&next, &target)?;
+            tracing::info!(path = %next.display(), "not a file, a folder or a link; not copied");
         }
     }
     Ok(())
@@ -197,7 +211,9 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
-    use super::{copy_tree, dir_size, files_under, read_small, read_small_text, write_atomic};
+    use super::{
+        copy_file, copy_tree, dir_size, files_under, read_small, read_small_text, write_atomic,
+    };
 
     #[test]
     fn an_atomic_write_never_follows_a_link_planted_at_the_old_temporary_name() {
@@ -250,7 +266,7 @@ mod tests {
         std::os::unix::fs::symlink("g", from.join("link")).unwrap();
 
         assert_eq!(dir_size(&from), 9);
-        copy_tree(&from, &temp.path().join("to")).unwrap();
+        copy_tree(&from, temp.path(), std::path::Path::new("to")).unwrap();
         let mut copied = files_under(&temp.path().join("to")).unwrap();
         copied.sort();
 
@@ -258,6 +274,63 @@ mod tests {
         assert_eq!(
             fs::read_link(temp.path().join("to/link")).unwrap(),
             std::path::Path::new("g")
+        );
+    }
+
+    #[test]
+    fn a_pipe_or_a_socket_in_the_tree_is_skipped_rather_than_waited_on() {
+        let temp = tempfile::tempdir().unwrap();
+        let from = temp.path().join("from");
+        fs::create_dir_all(&from).unwrap();
+        fs::write(from.join("note.md"), "kept").unwrap();
+        let made = std::process::Command::new("mkfifo")
+            .arg(from.join("pipe"))
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let _socket = std::os::unix::net::UnixListener::bind(from.join("socket")).unwrap();
+
+        copy_tree(&from, temp.path(), std::path::Path::new("to")).unwrap();
+
+        assert_eq!(
+            files_under(&temp.path().join("to")).unwrap(),
+            [std::path::PathBuf::from("note.md")]
+        );
+        assert!(copy_file(&from.join("pipe"), temp.path(), std::path::Path::new("p")).is_err());
+    }
+
+    #[test]
+    fn a_copy_never_writes_through_a_link_the_target_tree_holds() {
+        let temp = tempfile::tempdir().unwrap();
+        let (from, root, outside) = (
+            temp.path().join("from"),
+            temp.path().join("root"),
+            temp.path().join("outside"),
+        );
+        for dir in [&from, &root, &outside] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        fs::write(from.join("local.env"), "secret").unwrap();
+        fs::write(outside.join("precious"), "kept").unwrap();
+        // A branch that commits `config` and `.context` as links out of the worktree.
+        std::os::unix::fs::symlink(&outside, root.join("config")).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join(".context")).unwrap();
+        std::os::unix::fs::symlink(outside.join("precious"), root.join("precious")).unwrap();
+
+        let relative = std::path::Path::new;
+        assert!(copy_file(&from.join("local.env"), &root, relative("config/local.env")).is_err());
+        assert!(copy_tree(&from, &root, relative(".context")).is_err());
+        assert!(copy_file(&from.join("local.env"), &root, relative("precious")).is_err());
+
+        let mut left: Vec<_> = fs::read_dir(&outside)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        left.sort();
+        assert_eq!(left, [std::ffi::OsString::from("precious")]);
+        assert_eq!(
+            fs::read_to_string(outside.join("precious")).unwrap(),
+            "kept"
         );
     }
 

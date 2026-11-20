@@ -147,9 +147,12 @@ impl GithubDialog {
             return;
         };
         let asked = io.run(async move { client.list_gh_repositories(None).await });
+        // An answer from an Environment the dialog has left isn't shown.
+        let env = self.env;
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
             let _gone = this.update(cx, |this, cx| match answer {
+                _ if this.env != env => {}
                 Ok(repositories) => this.receive(repositories, cx),
                 Err(error) => {
                     this.repositories = Loaded::Failed(failures::of(&error));

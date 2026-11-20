@@ -43,7 +43,7 @@ pub fn description(op: Op, spelling: Spelling) -> String {
 }
 
 /// The playbook `audience` gets at `initialize` and at open; empty for a
-/// retired origin and the Bridge.
+/// Bridge.
 #[must_use]
 pub fn instructions(audience: &Audience, spelling: Spelling) -> String {
     let text = parts(*audience)
@@ -73,9 +73,6 @@ fn section(name: &str) -> String {
 
 /// The parts of `audience`'s playbook, in order.
 fn parts(audience: Audience) -> Vec<&'static str> {
-    if audience.retired {
-        return Vec::new();
-    }
     let kind = audience.kind;
     let root = kind == AudienceKind::Root;
     let ensemblr = audience.delegation == Delegation::Ensemblr;

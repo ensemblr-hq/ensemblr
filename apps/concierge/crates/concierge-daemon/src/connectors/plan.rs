@@ -147,7 +147,12 @@ impl Plan {
                 && loads(entry, working_directory)
             {
                 // Even Full access's sandbox refuses Apple Events (ADR 0185).
-                plan.host(entry, setting);
+                // A Program in Claude Code's catalog is Claude Code's: Codex
+                // and Pi load their own (ADR 0087, 0089), so they get none
+                // run outside their sandbox.
+                if harness == Harness::ClaudeCode {
+                    plan.host(entry, setting);
+                }
                 if level != AccessLevel::FullAccess {
                     plan.let_through(entry);
                 }
@@ -603,6 +608,26 @@ mod tests {
         assert_eq!(plan.ask_first, [name("plugin:hm:rea")]);
         // An Online service or an App that asks first is still reached.
         assert_eq!(plan.ports, [2587]);
+    }
+
+    #[test]
+    fn only_a_claude_code_task_gets_a_program_run_on_the_host() {
+        let catalog = [program("notes")];
+        for (harness, hosted) in [
+            (Harness::ClaudeCode, 1),
+            (Harness::Codex, 0),
+            (Harness::Pi, 0),
+        ] {
+            let plan = Plan::new(
+                &catalog,
+                &[],
+                AccessLevel::Sandboxed,
+                Path::new("/work"),
+                harness,
+            );
+
+            assert_eq!(plan.programs.len(), hosted, "{harness:?}");
+        }
     }
 
     #[test]

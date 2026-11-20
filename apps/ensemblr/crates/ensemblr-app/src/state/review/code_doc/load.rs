@@ -10,7 +10,7 @@ use ensemblr_client::{
     BlobPlace, ClientError, ConflictKind, FileDiff, FileRef, TextAnswer, TextMeta, TextRef,
 };
 use ensemblr_core::review::anchor::Side;
-use ensemblr_core::review::{ContentHash, DiffSource};
+use ensemblr_core::review::{ChangedFile, ContentHash, DiffSource};
 use ensemblr_core::{RepoPath, WorkspaceId};
 use gpui::{AppContext as _, Context};
 
@@ -35,6 +35,8 @@ impl CodeDoc {
             _ => Vec::new(),
         };
         let blobs = Blobs::get(cx);
+        // A read again that fails keeps what shows.
+        let again = matches!(self.content, Content::Diff { .. } | Content::File { .. });
         let read = self.review.update(cx, |review, cx| {
             review.call_in(
                 workspace,
@@ -42,13 +44,53 @@ impl CodeDoc {
                 cx,
             )
         });
-        self.tasks.push(cx.spawn(async move |this, cx| {
+        self.reading = Some(cx.spawn(async move |this, cx| {
             let read = read.await;
             let _gone = this.update(cx, |doc, cx| match read {
                 Ok(content) => doc.take(content, cx),
+                Err(error) if again => {
+                    tracing::warn!(%error, "couldn't read a diff again");
+                    doc.reread_failed = Some(doc.review.read(cx).shown().revision);
+                }
                 Err(error) => doc.receive(Content::Failed(failures::of(&error).into()), cx),
             });
         }));
+    }
+
+    /// Reads the diff again when the Changes list, for its source, says
+    /// the file's texts moved on from the ones shown: an agent edited it.
+    pub(super) fn reread_if_moved(&mut self, cx: &mut Context<'_, Self>) {
+        // An offline document, the snapshots', has nothing to read again.
+        let (Preview::Diff { source, path, .. }, Content::Diff { old, new, .. }, false) =
+            (&self.preview, &self.content, self.sync)
+        else {
+            return;
+        };
+        let shown = self.review.read(cx).shown();
+        // A read again that failed (a dropped connection) tries once more
+        // when the daemon next says anything, the same texts listed or not.
+        if retries(self.reread_failed, shown.revision) {
+            self.reread = None;
+            self.reread_failed = None;
+        }
+        let listed = shown
+            .changes
+            .as_ref()
+            .filter(|_| shown.workspace == Some(self.workspace()))
+            .and_then(|list| {
+                seen(
+                    listed(&list.files, path),
+                    &list.source,
+                    source,
+                    old.meta.hash,
+                )
+            });
+        if let Some(listed) = listed
+            && moved(listed, (old.meta.hash, new.meta.hash), self.reread)
+        {
+            self.reread = Some(listed);
+            self.load(cx);
+        }
     }
 
     /// The sides of `path` whose texts the app holds already, so the
@@ -78,7 +120,7 @@ impl CodeDoc {
         if let Some(path) = &picture {
             // GPUI keeps a path's first picture for good: drop it, so a
             // file the agent drew again shows as it is now.
-            gpui::ImageSource::from(path.clone()).remove_asset(cx);
+            cx.remove_asset::<ensemblr_ui::bounded_image::Bounded>(&Arc::from(path.as_path()));
         }
         self.picture = picture;
         let content = match read {
@@ -113,6 +155,18 @@ impl CodeDoc {
                 content
             }
             Read::File { answer, root, .. } => {
+                // A Markdown image drawn again under its name: drop its
+                // first decode too, as for the diff's picture above.
+                if let (Some(root), Some(text), Some(document)) =
+                    (&root, answer.text.as_deref(), self.path())
+                {
+                    for image in markdown_doc::images_of(text, document) {
+                        let at = root.join(image.as_str());
+                        cx.remove_asset::<ensemblr_ui::bounded_image::Bounded>(&Arc::from(
+                            at.as_path(),
+                        ));
+                    }
+                }
                 let lines = answer
                     .text
                     .as_deref()
@@ -176,9 +230,13 @@ impl CodeDoc {
         });
         self.widest = self.widest_side[0].max(self.widest_side[1]);
         self.colours = [None, None];
+        // The last content's colourings would style this text with its runs.
+        self.colouring = [None, None];
         self.words = [HashMap::new(), HashMap::new()];
         self.asked.clear();
         self.colour(cx);
+        // New content lays its rows out again, whatever else held still.
+        self.laid = None;
         self.relayout(cx);
         cx.notify();
     }
@@ -220,7 +278,7 @@ impl CodeDoc {
             let work = cx.background_spawn(highlight::highlight_in_turn(
                 lines, language, theme, surface,
             ));
-            self.tasks.push(cx.spawn(async move |this, cx| {
+            *slot_mut(&mut self.colouring, side) = Some(cx.spawn(async move |this, cx| {
                 let coloured = Arc::new(work.await);
                 let _gone = this.update(cx, |doc, cx| {
                     let current = key.look() == doc.look;
@@ -311,7 +369,16 @@ async fn read_diff(
         .await?;
     let picture = if worktree && pictured(&path, &diff.new) {
         match resolved(client, workspace, &path).await {
-            Some(own) => localised(blobs, client, workspace, &path, own).await,
+            Some(own) => {
+                localised(
+                    blobs,
+                    client,
+                    workspace,
+                    FileRef::Workspace { path: path.clone() },
+                    own,
+                )
+                .await
+            }
             None => None,
         }
     } else {
@@ -354,10 +421,16 @@ async fn read_file(
         FileRef::Workspace { path } => language::is_image(path.as_str()),
         FileRef::External { path } => language::is_image(&path.to_string_lossy()),
     };
+    // The picture's bytes come from the daemon's Machine, as the file it
+    // asked about: the worktree's, or the outside one.
+    let pictured = match &image_path {
+        Some(path) => FileRef::Workspace { path: path.clone() },
+        None => file.clone(),
+    };
     let answer = client.read_text(workspace, TextRef::File { file }).await?;
-    let picture = match (answer.resolved.clone().filter(|_| image), &image_path) {
-        (Some(own), Some(path)) => localised(blobs, client, workspace, path, own).await,
-        (picture, _) => picture,
+    let picture = match answer.resolved.clone().filter(|_| image) {
+        Some(own) => localised(blobs, client, workspace, pictured, own).await,
+        None => None,
     };
     let root = match markdown {
         Some(path) if client.socket().is_none() => {
@@ -380,19 +453,17 @@ fn pictured(path: &RepoPath, new: &TextMeta) -> bool {
     language::is_image(path.as_str()) && new.binary && new.hash.is_some()
 }
 
-/// `path` of the worktree as a file on this Machine: the daemon's own path
-/// when it shares this disk, else the bytes read through `BlobPlace`.
+/// `file`, as the daemon reads it, as a file on this Machine: the daemon's
+/// own path `own` when it shares this disk, else the bytes read through
+/// `BlobPlace`.
 async fn localised(
     blobs: &Blobs,
     client: &ensemblr_client::Client,
     workspace: WorkspaceId,
-    path: &RepoPath,
+    file: FileRef,
     own: PathBuf,
 ) -> Option<PathBuf> {
-    let place = BlobPlace::WorkspaceFile {
-        workspace,
-        file: FileRef::Workspace { path: path.clone() },
-    };
+    let place = BlobPlace::WorkspaceFile { workspace, file };
     blobs
         .local(client, own, place)
         .await
@@ -411,16 +482,39 @@ async fn mirrored(
     body: &str,
 ) -> Option<PathBuf> {
     let root = blobs.tree_root(&workspace.to_string());
+    // shortcut: fetched one after another, at most `images_of`'s cap, before the text shows; fetch them concurrently, text first, when Fleet previews of image-heavy documents feel slow
+    let mut fetched: u64 = 0;
     for image in markdown_doc::images_of(body, document) {
-        let Some(local) = localised(blobs, client, workspace, &image, PathBuf::new()).await else {
+        // Past the allowance the text shows; the images left stay undrawn.
+        if fetched >= MOST_MIRRORED_BYTES {
+            break;
+        }
+        let Some(local) = localised(
+            blobs,
+            client,
+            workspace,
+            FileRef::Workspace {
+                path: image.clone(),
+            },
+            PathBuf::new(),
+        )
+        .await
+        else {
+            // A deleted image keeps no link to its last copy.
+            let _gone = std::fs::remove_file(root.join(image.as_str()));
             continue;
         };
+        fetched = fetched.saturating_add(std::fs::metadata(&local).map_or(0, |meta| meta.len()));
         if let Err(error) = Blobs::link_in_tree(&root, image.as_str(), &local) {
             tracing::warn!(%error, "couldn't lay out a Markdown image");
         }
     }
     Some(root)
 }
+
+/// What one Fleet preview fetches of its images before it shows its text:
+/// 64 large screenshots would otherwise move gigabytes first.
+const MOST_MIRRORED_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Where `path` is on this Machine, asked as a path the daemon resolves.
 async fn resolved(
@@ -453,6 +547,52 @@ async fn root_of(
     Some(root.to_path_buf())
 }
 
+/// Whether the texts `listed` for a file differ from the ones `shown`,
+/// and weren't read again for already (`reread`), which a side the read
+/// can't hash would otherwise repeat for good.
+fn moved(listed: Hashes, shown: Hashes, reread: Option<Hashes>) -> bool {
+    listed != shown && reread != Some(listed)
+}
+
+/// Whether a read again that failed at revision `failed` may go again at
+/// `revision`: not before the daemon delivered something since.
+fn retries(failed: Option<u64>, revision: u64) -> bool {
+    failed.is_some_and(|failed| failed != revision)
+}
+
+/// What a list of source `from`, its texts `listed`, says of a diff from
+/// `source`: the list's texts when the sources match; when both read the
+/// worktree, which All changes and Uncommitted share as their new side,
+/// that side with the shown `old` kept; nothing for a commit's diff under
+/// another list.
+fn seen(
+    listed: Hashes,
+    from: &DiffSource,
+    source: &DiffSource,
+    old: Option<ContentHash>,
+) -> Option<Hashes> {
+    let worktree = |source: &DiffSource| !matches!(source, DiffSource::Commit { .. });
+    if from == source {
+        Some(listed)
+    } else if worktree(from) && worktree(source) {
+        Some((old, listed.1))
+    } else {
+        None
+    }
+}
+
+/// The texts `files` list for `path`; none for a path that left the list,
+/// its change undone, so a diff still showing one is read again.
+fn listed(files: &[ChangedFile], path: &RepoPath) -> Hashes {
+    files
+        .iter()
+        .find(|file| &file.path == path)
+        .map_or((None, None), |file| (file.old, file.new))
+}
+
+/// A file's old and new texts, by content.
+pub(super) type Hashes = (Option<ContentHash>, Option<ContentHash>);
+
 /// A diff's content, its texts not yet taken in.
 fn diff_content(
     diff: Box<FileDiff>,
@@ -481,7 +621,14 @@ mod tests {
     use ensemblr_core::RepoPath;
     use ensemblr_core::review::ContentHash;
 
-    use super::pictured;
+    use super::{moved, pictured, retries};
+
+    #[test]
+    fn a_failed_read_again_goes_again_only_after_the_daemon_next_spoke() {
+        assert!(!retries(None, 7));
+        assert!(!retries(Some(7), 7), "a relayout alone doesn't ask again");
+        assert!(retries(Some(7), 8));
+    }
 
     fn side(binary: bool, exists: bool) -> TextMeta {
         TextMeta {
@@ -500,5 +647,82 @@ mod tests {
         assert!(!pictured(&svg, &side(false, true)), "an SVG's diff is text");
         let blob = RepoPath::parse("assets/data.bin").unwrap();
         assert!(!pictured(&blob, &side(true, true)));
+    }
+
+    #[test]
+    fn a_diff_is_read_again_once_for_each_change_the_list_shows() {
+        let (a, b) = (
+            ContentHash::from_bytes([1; 20]),
+            ContentHash::from_bytes([2; 20]),
+        );
+        assert!(!moved((None, Some(a)), (None, Some(a)), None));
+        assert!(moved((None, Some(b)), (None, Some(a)), None));
+        assert!(!moved(
+            (None, Some(b)),
+            (None, Some(a)),
+            Some((None, Some(b)))
+        ));
+        assert!(moved(
+            (None, Some(a)),
+            (None, Some(b)),
+            Some((None, Some(b)))
+        ));
+    }
+
+    #[test]
+    fn a_diff_whose_file_left_the_list_is_read_again_once() {
+        use ensemblr_core::review::{ChangeStatus, ChangedFile};
+
+        use super::listed;
+
+        let (a, b) = (
+            ContentHash::from_bytes([1; 20]),
+            ContentHash::from_bytes([2; 20]),
+        );
+        let path = RepoPath::parse("src/x.rs").unwrap();
+        let files = vec![ChangedFile {
+            path: path.clone(),
+            status: ChangeStatus::Modified,
+            lines: None,
+            binary: false,
+            old: Some(a),
+            new: Some(b),
+        }];
+        assert_eq!(listed(&files, &path), (Some(a), Some(b)));
+        // Its edit undone: the row goes, the diff showing it reads again.
+        let gone = listed(&[], &path);
+        assert!(moved(gone, (Some(a), Some(b)), None));
+        // Read again, it shows the file unchanged: no read after that.
+        assert!(!moved(gone, (Some(a), Some(a)), Some(gone)));
+    }
+
+    #[test]
+    fn a_worktree_diff_follows_the_other_worktree_sources_list() {
+        use ensemblr_core::review::{CommitId, DiffSource};
+
+        use super::seen;
+
+        let (a, b, c) = (
+            ContentHash::from_bytes([1; 20]),
+            ContentHash::from_bytes([2; 20]),
+            ContentHash::from_bytes([3; 20]),
+        );
+        let (all, uncommitted) = (DiffSource::AllChanges, DiffSource::Uncommitted);
+        let commit = DiffSource::Commit {
+            commit: CommitId::from_bytes([7; 20]),
+        };
+        // Same source: the list's own texts.
+        assert_eq!(
+            seen((Some(a), Some(b)), &all, &all, Some(c)),
+            Some((Some(a), Some(b)))
+        );
+        // An agent edit listed under Uncommitted reaches an All changes diff.
+        let listed = seen((Some(a), Some(c)), &uncommitted, &all, Some(b));
+        assert_eq!(listed, Some((Some(b), Some(c))));
+        assert!(moved(listed.unwrap(), (Some(b), Some(a)), None));
+        // A commit's diff never moves, and a commit's list says nothing of
+        // the worktree.
+        assert_eq!(seen((Some(a), Some(b)), &all, &commit, Some(c)), None);
+        assert_eq!(seen((Some(a), Some(b)), &commit, &all, Some(c)), None);
     }
 }

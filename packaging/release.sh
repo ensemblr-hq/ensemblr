@@ -92,6 +92,9 @@ secrets_stream() {
 # shared one could hand it another build's binaries.
 make_source() {
     src=$(mktemp -d "${TMPDIR:-/tmp}/concierge-release.XXXXXX")
+    # The Mac's folder is this run's own: a release-check of the same commit
+    # from another shell would otherwise remove it under the build.
+    mac_dir=/tmp/concierge-release-$sha-${src##*.}
     trap remove_source EXIT
     git -C "$root" worktree add --quiet --detach "$src" "$sha"
 }
@@ -123,7 +126,6 @@ main() {
     sha=$(git -C "$root" rev-parse HEAD)
     commit=$(git -C "$root" rev-parse --short=12 "$sha")
     date=$(git -C "$root" show -s --format=%cs "$sha")
-    mac_dir=/tmp/concierge-release-$sha
     make_source
     version=$("$src/packaging/version.sh")
     check_secrets
@@ -138,27 +140,39 @@ main() {
 
     mkdir -p "$out"
     rm -f "$out"/Concierge-* "$out"/Ensemblr-* "$out/SHA256SUMS" "$out/macos.log"
+    # The artifacts are hashed and uploaded from the release's own worktree,
+    # which no agent of this Workspace edits; $out gets copies for you.
+    local dist="$src/target/dist"
+    mkdir -p "$dist"
     echo "release: building both DMGs on $mac_host; its log is $out/macos.log"
     on_mac build >"$out/macos.log" 2>&1 &
     local mac=$!
     # Git can't read the worktree inside the container, so the commit goes in
     # by name for the build's About.
     (cd "$src" && CONCIERGE_GIT_COMMIT=$commit CONCIERGE_BUILD_DATE=$date just appimage-docker)
-    cp "$src/target/appimage/Concierge-$version-x86_64.AppImage" "$out/"
+    cp "$src/target/appimage/Concierge-$version-x86_64.AppImage" "$dist/"
     if ! wait "$mac"; then
         tail -n 40 "$out/macos.log" >&2
         fail "the Mac's half failed; the whole log is $out/macos.log"
     fi
     rsync -a --include="Concierge-$version-*.dmg" --include="Ensemblr-$version-*.dmg" \
-        --exclude='*' "$mac_host:$mac_dir/target/macos/" "$out/"
+        --exclude='*' "$mac_host:$mac_dir/target/macos/" "$dist/"
     local app
     for app in Concierge Ensemblr; do
-        compgen -G "$out/$app-$version-*.dmg" >/dev/null || fail "the Mac left no $app DMG"
+        compgen -G "$dist/$app-$version-*.dmg" >/dev/null || fail "the Mac left no $app DMG"
     done
-    (cd "$out" && sha256sum Concierge-* Ensemblr-* >SHA256SUMS && cat SHA256SUMS)
+    (cd "$dist" && sha256sum Concierge-* Ensemblr-* >SHA256SUMS && cat SHA256SUMS)
+    cp "$dist"/Concierge-* "$dist"/Ensemblr-* "$dist/SHA256SUMS" "$out/"
 
-    gh release create "v$version" --target "$sha" --title "Concierge and Ensemblr $version" \
-        --generate-notes "$out"/Concierge-* "$out"/Ensemblr-* "$out/SHA256SUMS"
+    # Create-only, at the commit built here: gh ignores --target for a tag that
+    # exists, so a tag made since check_commit, or one its check misread, would
+    # otherwise get these artifacts.
+    gh api --method POST "repos/{owner}/{repo}/git/refs" --silent \
+        -f ref="refs/tags/v$version" -f sha="$sha" ||
+        fail "couldn't tag $sha as v$version; is v$version tagged already?"
+    gh release create "v$version" --verify-tag --title "Concierge and Ensemblr $version" \
+        --generate-notes "$dist"/Concierge-* "$dist"/Ensemblr-* "$dist/SHA256SUMS" ||
+        fail "v$version is tagged at $sha, but its Release didn't publish. Run \`gh release view v$version\` first: gh may have left a draft with some of the files. Finish that draft with the files in $out, checked against the sums above, or delete it before you retry the line above or delete the tag"
     echo "release: published v$version from $sha"
 }
 

@@ -7,7 +7,7 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{FromRequest as _, Path, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use ensemblr_base::{EmailAddress, SignInCode};
@@ -28,6 +28,20 @@ use crate::store::WebSignIn;
 const SESSION_LIFETIME: Duration = Duration::from_hours(720);
 
 const ONLY_ACCOUNTS: &str = "Only people with an Account on this server can read this copy.";
+
+/// How long a posted form may take to arrive: it is a few hundred bytes,
+/// so one still coming after this holds no connection, nor a shutdown.
+const FORM_DEADLINE: Duration = Duration::from_secs(30);
+
+/// The body of `request`, a form up to the route's limit, or the status to
+/// answer when it is larger or hasn't arrived within `deadline`.
+async fn read_form(request: Request, deadline: Duration) -> Result<Bytes, StatusCode> {
+    match tokio::time::timeout(deadline, Bytes::from_request(request, &())).await {
+        Ok(Ok(form)) => Ok(form),
+        Ok(Err(rejection)) => Err(rejection.status()),
+        Err(_) => Err(StatusCode::REQUEST_TIMEOUT),
+    }
+}
 
 /// What a posted form holds.
 fn field(form: &Bytes, name: &str) -> String {
@@ -52,7 +66,7 @@ pub(super) async fn form(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
     Path(id): Path<String>,
-    form: Bytes,
+    request: Request,
 ) -> Result<Response, WebError> {
     if let Some(refused) = super::throttle(&state, ip) {
         return Ok(refused);
@@ -60,6 +74,14 @@ pub(super) async fn form(
     if !needs_sign_in(&state, &id).await? {
         return Ok(not_found());
     }
+    let form = match read_form(request, FORM_DEADLINE).await {
+        Ok(form) => form,
+        Err(code) => {
+            let mut refused = code.into_response();
+            secure(refused.headers_mut());
+            return Ok(refused);
+        }
+    };
     if form_urlencoded::parse(&form).any(|(key, _)| key == "code") {
         sign_in(&state, ip, &id, &form).await
     } else {
@@ -174,4 +196,32 @@ fn signed_in(state: &AppState, id: &str, token: &str) -> Response {
         headers.insert(header::LOCATION, value);
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use axum::body::{Body, Bytes};
+    use axum::http::StatusCode;
+    use futures_util::{StreamExt as _, stream};
+
+    use super::read_form;
+
+    #[tokio::test]
+    async fn a_form_that_never_finishes_arriving_is_refused_at_the_deadline() {
+        let started =
+            stream::once(async { Ok::<_, std::io::Error>(Bytes::from_static(b"email=a")) })
+                .chain(stream::pending());
+        let request = axum::http::Request::builder()
+            .body(Body::from_stream(started))
+            .unwrap();
+        let read = tokio::time::timeout(
+            Duration::from_secs(10),
+            read_form(request, Duration::from_millis(100)),
+        )
+        .await
+        .expect("the deadline should end the read");
+        assert_eq!(read.unwrap_err(), StatusCode::REQUEST_TIMEOUT);
+    }
 }

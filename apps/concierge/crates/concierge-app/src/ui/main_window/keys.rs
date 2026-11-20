@@ -95,14 +95,17 @@ impl MainWindow {
     /// Opens the Task below the open one in the sidebar, or above it when
     /// not `down`.
     pub(crate) fn select_adjacent(&mut self, down: bool, cx: &mut Context<'_, Self>) {
-        self.app.update(cx, |app, cx| app.select_adjacent(down, cx));
+        let this = &*self;
+        self.app.update(cx, |app, cx| {
+            app.select_adjacent_in(down, cx, |app, selected| this.shown_order(app, selected));
+        });
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use concierge_client::{TaskInfo, TaskListEvent, TaskStatus};
-    use concierge_core::{AccessLevel, ApprovalMode, TaskId};
+    use concierge_client::{AccountEntry, TaskInfo, TaskListEvent, TaskStatus};
+    use concierge_core::{AccessLevel, AccountChoice, AccountId, ApprovalMode, TaskId};
     use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
     use tokio::runtime::Runtime;
 
@@ -137,7 +140,7 @@ mod tests {
             last_activity: 0,
             place: 0,
             places: Vec::new(),
-            account: concierge_core::AccountChoice::ThisMachineOnly,
+            account: AccountChoice::ThisMachineOnly,
             can_change_account: false,
             ensemblr_projects: Vec::new(),
         }
@@ -236,5 +239,61 @@ mod tests {
 
         assert!(!search_focused(&main, cx));
         app.read_with(cx, |app, _| assert!(app.settings_open()));
+    }
+
+    #[gpui::test]
+    fn next_task_skips_the_tasks_of_a_folded_account(cx: &mut TestAppContext) {
+        let account = |last: &str| {
+            AccountChoice::Account(
+                format!("0190f0e2-6c1e-7b1a-9f00-0000000000{last}")
+                    .parse::<AccountId>()
+                    .unwrap(),
+            )
+        };
+        let (home, work) = (account("a1"), account("a2"));
+        let entries: Vec<AccountEntry> = [home, work]
+            .iter()
+            .map(|account| AccountEntry {
+                account: account.account().unwrap(),
+                server: "https://sync.example".to_owned(),
+                email: "ada@example.com".to_owned(),
+                alias: None,
+                machines: Vec::new(),
+                problem: None,
+                sync: None,
+                signed_out_elsewhere: false,
+            })
+            .collect();
+        cx.update(gpui_component::init);
+        let runtime = runtime::start().unwrap();
+        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+        let at_home: TaskId = "0190f0e2-6c1e-7b1a-9f00-000000000008".parse().unwrap();
+        app.update(cx, |app, cx| {
+            app.take_in_accounts(&entries, cx);
+            app.take_in_default_account(Some(work), cx);
+            let placed = [(at_home, home), (task_id(), work)].map(|(id, account)| TaskInfo {
+                id,
+                account,
+                ..task()
+            });
+            app.receive(
+                ListFeed::Event(TaskListEvent::Resubscribed(placed.to_vec())),
+                cx,
+            );
+        });
+        let mut main = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let view = cx.new(|cx| MainWindow::new(app.clone(), window, cx));
+            main = Some(view.clone());
+            gpui::base::Root::new(view, window, cx)
+        });
+        let main = main.unwrap();
+        draw(cx);
+        // Home is not the Default Account and holds nothing open, so its
+        // group is folded; Work's is open.
+        cx.update(|_, cx| main.update(cx, |main, cx| main.select_adjacent(true, cx)));
+        app.read_with(cx, |app, _| assert_eq!(app.selected(), Some(task_id())));
+        cx.update(|_, cx| main.update(cx, |main, cx| main.select_adjacent(true, cx)));
+        app.read_with(cx, |app, _| assert_eq!(app.selected(), Some(task_id())));
     }
 }

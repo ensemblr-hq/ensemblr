@@ -75,6 +75,9 @@ pub(crate) struct AutomationModel {
     /// The Account's Machines, to pick where Runs happen. Empty until read,
     /// and while this Machine isn't signed in to an Account.
     machines: Vec<AccountMachine>,
+    /// The Account `machines` was last asked for. Machine ids are an
+    /// Account's own (ADR 0097), so another one needs another roster.
+    roster: AccountChoice,
     /// The Account a new Automation outside a Project goes in, once the user
     /// picked one; the Default Account until then (ADR 0097).
     account: Option<AccountChoice>,
@@ -129,7 +132,7 @@ impl AutomationModel {
             |automation| Target::Scope(ConnectorScope::Automation { automation }),
         );
         let connectors = cx.new(|cx| ConnectorsModel::new(app.clone(), target, cx));
-        let this = Self {
+        let mut this = Self {
             _following: [
                 cx.observe(&app, |this, _, cx| this.follow_daemon(cx)),
                 cx.observe(&connectors, |this, connectors, cx| {
@@ -153,17 +156,21 @@ impl AutomationModel {
             connector_choices: false,
             prompt_file: None,
             machines: Vec::new(),
+            // Set by the read below.
+            roster: AccountChoice::ThisMachineOnly,
             account: None,
         };
         this.read_machines(cx);
         this
     }
 
-    /// Reads which Machines the Account has, for the switches that pick
-    /// where Runs happen. A Machine that isn't signed in has none to pick
+    /// Reads which Machines the Automation's Account has, for the switches
+    /// that pick where Runs happen; This Machine only has none. A Machine that isn't signed in has none to pick
     /// from, so the switches stay hidden; so do they when the read fails, and
     /// the Automation keeps the Machines it has.
-    fn read_machines(&self, cx: &mut Context<'_, Self>) {
+    fn read_machines(&mut self, cx: &mut Context<'_, Self>) {
+        let account = self.machines_account(cx);
+        self.roster = account;
         let app = self.app.read(cx);
         let Some(client) = app.client().cloned() else {
             return;
@@ -178,13 +185,8 @@ impl AutomationModel {
                 }
                 None => return,
             };
-            // TODO(THE-310): the Automation's own Account's Machines
-            let Some(account) = status.accounts.into_iter().next() else {
-                return;
-            };
             let _gone = this.update(cx, |this, cx| {
-                this.machines = account.machines;
-                cx.notify();
+                this.take_machines(account, status.accounts, cx);
             });
         })
         .detach();
@@ -219,21 +221,23 @@ impl AutomationModel {
     /// rename from the sidebar or an edit from another client, in every
     /// field the user hasn't changed in the form. What they typed stays.
     fn follow_daemon(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(id) = self.id else {
-            return;
-        };
         if self.pending == Some(Pending::Saving) {
             return;
         }
-        let Some(known) = self.app.read(cx).automations().get(id) else {
-            return;
-        };
-        let known = AutomationDraft::from_info(known);
-        if known != self.baseline {
-            self.draft = self.draft.rebased(&self.baseline, &known);
-            self.baseline = known;
-            cx.notify();
+        if let Some(id) = self.id {
+            let Some(known) = self.app.read(cx).automations().get(id) else {
+                return;
+            };
+            let known = AutomationDraft::from_info(known);
+            if known != self.baseline {
+                self.draft = self.draft.rebased(&self.baseline, &known);
+                self.baseline = known;
+                cx.notify();
+            }
         }
+        // Moved to another Account, from the sidebar or another client; a
+        // new one's Project moved, or its Account signed out.
+        self.account_may_have_changed(cx);
     }
 
     pub(crate) const fn id(&self) -> Option<AutomationId> {
@@ -358,6 +362,7 @@ impl AutomationModel {
             self.connectors.update(cx, |connectors, cx| {
                 connectors.set_unsaved_project(project, cx);
             });
+            self.account_may_have_changed(cx);
         }
         self.note = None;
         if self.shown.shows_all() {
@@ -461,7 +466,10 @@ impl AutomationModel {
         })
         .detach();
     }
+}
 
+/// The requests the editor makes of the daemon about the saved Automation.
+impl AutomationModel {
     /// Deletes the open Automation, once the user said yes to the question
     /// before it. The app closes it once the daemon has.
     pub(crate) fn delete(&mut self, cx: &mut Context<'_, Self>) {

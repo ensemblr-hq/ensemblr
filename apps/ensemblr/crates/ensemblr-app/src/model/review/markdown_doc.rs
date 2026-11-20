@@ -4,8 +4,16 @@
 //! resolves against the document's own folder.
 
 use std::fmt::Write as _;
+use std::path::{Component, Path, PathBuf};
 
 use ensemblr_core::RepoPath;
+
+/// The most entries a metadata band holds.
+const MOST_ENTRIES: usize = 64;
+
+/// The most images a preview on another Machine fetches; later ones show
+/// as broken images.
+const MOST_IMAGES: usize = 64;
 
 /// A document split at its frontmatter.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,7 +57,8 @@ pub(crate) fn split(text: &str) -> Split<'_> {
             && !key.starts_with([' ', '\t', '-', '#'])
             && !key.contains(' ')
             && !value.trim().is_empty();
-        if !flat || entries.iter().any(|(seen, _)| *seen == key) {
+        // Every frame splits again: a block longer than a band stays text.
+        if !flat || entries.len() == MOST_ENTRIES || entries.iter().any(|(seen, _)| *seen == key) {
             return whole;
         }
         entries.push((key, value.trim()));
@@ -110,14 +119,23 @@ pub(crate) fn resolve(document: &RepoPath, destination: &str) -> Target {
 /// `body` with each inline image's destination (`![alt](dest)`) made one
 /// the preview can draw: a file in the worktree as its absolute path under
 /// `root`, the web as it is; anything else becomes its alt text, as the
-/// preview refuses images outside the worktree.
-pub(crate) fn rewrite_images(
-    body: &str,
-    document: &RepoPath,
-    root: Option<&std::path::Path>,
-) -> String {
+/// preview refuses images outside the worktree. Code, fenced or inline,
+/// stays as written.
+pub(crate) fn rewrite_images(body: &str, document: &RepoPath, root: Option<&Path>) -> String {
     let mut out = String::with_capacity(body.len());
-    let mut rest = body;
+    for (piece, code) in pieces(body) {
+        if code {
+            out.push_str(piece);
+        } else {
+            rewrite_prose(piece, document, root, &mut out);
+        }
+    }
+    out
+}
+
+/// [`rewrite_images`] over `prose`, which holds no code, into `out`.
+fn rewrite_prose(prose: &str, document: &RepoPath, root: Option<&Path>, out: &mut String) {
+    let mut rest = prose;
     while let Some((before, after)) = rest.split_once("![") {
         let Some((alt, tail)) = after.split_once("](") else {
             break;
@@ -141,37 +159,114 @@ pub(crate) fn rewrite_images(
         rest = next;
     }
     out.push_str(rest);
-    out
 }
 
-/// The files of the worktree `body`'s inline images name, each once: what
-/// a preview on another Machine has to fetch before it can draw them.
+/// The files of the worktree `body`'s inline images name, each once and at
+/// most [`MOST_IMAGES`]: what a preview on another Machine has to fetch
+/// before it can draw them.
 pub(crate) fn images_of(body: &str, document: &RepoPath) -> Vec<RepoPath> {
     let mut found: Vec<RepoPath> = Vec::new();
-    let mut rest = body;
-    while let Some((_, after)) = rest.split_once("![") {
-        let Some((_, tail)) = after.split_once("](") else {
-            break;
-        };
-        let Some((inner, next)) = tail.split_once(')') else {
-            break;
-        };
-        let destination = inner.split_whitespace().next().unwrap_or_default();
-        if let Target::Workspace(path) = resolve(document, destination)
-            && !found.contains(&path)
-        {
-            found.push(path);
+    for (mut rest, _) in pieces(body).into_iter().filter(|(_, code)| !code) {
+        while let Some((_, after)) = rest.split_once("![") {
+            let Some((_, tail)) = after.split_once("](") else {
+                break;
+            };
+            let Some((inner, next)) = tail.split_once(')') else {
+                break;
+            };
+            let destination = inner.split_whitespace().next().unwrap_or_default();
+            if let Target::Workspace(path) = resolve(document, destination)
+                && !found.contains(&path)
+            {
+                found.push(path);
+                if found.len() == MOST_IMAGES {
+                    return found;
+                }
+            }
+            rest = next;
         }
-        rest = next;
     }
     found
 }
 
+/// The file a preview image's `uri` names on this Machine: an absolute
+/// path under `root`, as [`rewrite_images`] writes one; `None` otherwise.
+pub(crate) fn local_image(uri: &str, root: Option<&Path>) -> Option<PathBuf> {
+    let path = Path::new(uri);
+    let inside = root.is_some_and(|root| path.starts_with(root))
+        && !path.components().any(|part| part == Component::ParentDir);
+    (path.is_absolute() && inside).then(|| path.to_path_buf())
+}
+
+/// `body` cut into pieces, each saying whether it is code: a fenced block,
+/// from its fence of three or more backticks or tildes to the first fence
+/// of the same mark at least as long, which closes it, or an inline span.
+fn pieces(body: &str) -> Vec<(&str, bool)> {
+    let mut pieces = Vec::new();
+    let mut open: Option<(u8, usize)> = None;
+    for line in body.split_inclusive('\n') {
+        let fence = fence_of(line.trim_start());
+        if let Some((mark, length)) = open {
+            pieces.push((line, true));
+            // A closing fence holds nothing after its mark but spaces.
+            if fence.is_some_and(|(close, run)| {
+                close == mark
+                    && run >= length
+                    && line
+                        .trim_start()
+                        .get(run..)
+                        .is_some_and(|after| after.trim().is_empty())
+            }) {
+                open = None;
+            }
+        } else if fence.is_some() {
+            open = fence;
+            pieces.push((line, true));
+        } else {
+            spans(line, &mut pieces);
+        }
+    }
+    pieces
+}
+
+/// The fence `line` starts with: its mark and how many of it, three or more.
+fn fence_of(line: &str) -> Option<(u8, usize)> {
+    let mark = *line.as_bytes().first()?;
+    let run = line.bytes().take_while(|byte| *byte == mark).count();
+    (matches!(mark, b'`' | b'~') && run >= 3).then_some((mark, run))
+}
+
+/// `line`'s inline code spans, and the prose around them.
+fn spans<'a>(line: &'a str, pieces: &mut Vec<(&'a str, bool)>) {
+    let mut rest = line;
+    while let Some(open) = rest.find('`') {
+        let Some((before, code)) = rest.split_at_checked(open) else {
+            break;
+        };
+        let ticks = code.bytes().take_while(|byte| *byte == b'`').count();
+        let Some((run, after)) = code.split_at_checked(ticks) else {
+            break;
+        };
+        let Some(close) = after.find(run) else {
+            break;
+        };
+        let Some((span, tail)) = code.split_at_checked(ticks + close + ticks) else {
+            break;
+        };
+        pieces.push((before, false));
+        pieces.push((span, true));
+        rest = tail;
+    }
+    pieces.push((rest, false));
+}
+
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use ensemblr_core::RepoPath;
 
-    use super::{Target, images_of, resolve, rewrite_images, split};
+    use super::{Target, images_of, local_image, resolve, rewrite_images, split};
 
     #[test]
     fn images_inside_the_worktree_draw_and_the_rest_become_their_words() {
@@ -195,6 +290,85 @@ mod tests {
             .map(|path| path.as_str().to_owned())
             .collect();
         assert_eq!(found, ["docs/img/a.png", "b.png"]);
+    }
+
+    #[test]
+    fn a_body_with_more_images_than_the_cap_lists_only_the_first_ones() {
+        let doc = RepoPath::parse("README.md").unwrap();
+        let body = (0..=super::MOST_IMAGES).fold(String::new(), |mut out, n| {
+            let _ = write!(out, "![{n}]({n}.png) ");
+            out
+        });
+        let found = images_of(&body, &doc);
+        assert_eq!(found.len(), super::MOST_IMAGES);
+        assert_eq!(found[0].as_str(), "0.png");
+    }
+
+    #[test]
+    fn images_inside_code_stay_as_written_and_are_not_fetched() {
+        let doc = RepoPath::parse("README.md").unwrap();
+        let root = std::path::Path::new("/work/tree");
+        let body = "```md\n![logo](logo.png)\n```\nsee `![x](x.png)` and ![y](y.png)\n";
+        assert_eq!(
+            rewrite_images(body, &doc, Some(root)),
+            "```md\n![logo](logo.png)\n```\nsee `![x](x.png)` and ![y](</work/tree/y.png>)\n"
+        );
+        let found: Vec<String> = images_of(body, &doc)
+            .iter()
+            .map(|path| path.as_str().to_owned())
+            .collect();
+        assert_eq!(found, ["y.png"]);
+    }
+
+    #[test]
+    fn a_shorter_fence_inside_a_longer_one_doesnt_close_it() {
+        let doc = RepoPath::parse("README.md").unwrap();
+        let body = "````md\n```\n![a](a.png)\n```\n````\n![b](b.png)\n";
+        let found: Vec<String> = images_of(body, &doc)
+            .iter()
+            .map(|path| path.as_str().to_owned())
+            .collect();
+        assert_eq!(found, ["b.png"]);
+        assert_eq!(
+            images_of("~~~\n```\n![c](c.png)\n~~~\n", &doc),
+            Vec::<RepoPath>::new()
+        );
+    }
+
+    #[test]
+    fn a_fence_with_words_after_it_doesnt_close_the_block() {
+        let doc = RepoPath::parse("README.md").unwrap();
+        let body = "```\n``` example\n![a](a.png)\n```  \n![b](b.png)\n";
+        let found: Vec<String> = images_of(body, &doc)
+            .iter()
+            .map(|path| path.as_str().to_owned())
+            .collect();
+        assert_eq!(found, ["b.png"]);
+    }
+
+    #[test]
+    fn a_block_longer_than_a_band_stays_verbatim() {
+        let entries = (0..=super::MOST_ENTRIES).fold(String::new(), |mut out, key| {
+            let _ = writeln!(out, "key{key}: value");
+            out
+        });
+        let text = format!("---\n{entries}---\nbody");
+        let doc = split(&text);
+        assert_eq!(doc.frontmatter.len(), 0);
+        assert_eq!(doc.body, text);
+    }
+
+    #[test]
+    fn only_a_path_under_the_root_is_a_local_image() {
+        let root = std::path::Path::new("/work/tree");
+        assert_eq!(
+            local_image("/work/tree/y.png", Some(root)),
+            Some(std::path::PathBuf::from("/work/tree/y.png"))
+        );
+        assert_eq!(local_image("/etc/x.png", Some(root)), None);
+        assert_eq!(local_image("/work/tree/../x.png", Some(root)), None);
+        assert_eq!(local_image("https://e.com/p.png", Some(root)), None);
+        assert_eq!(local_image("/work/tree/y.png", None), None);
     }
 
     #[test]

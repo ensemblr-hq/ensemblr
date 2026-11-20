@@ -137,7 +137,6 @@ pub(crate) async fn confirm_discard(
 ) -> Result<(u32, u32), Failure> {
     // A Discard that began before a Move's hold must not cross it.
     shared.state.refuse_if_held(workspace)?;
-    let all = scope == DiscardScope::AllUncommitted;
     let plan = blocking(shared, workspace, move |_, git, _| {
         Ok(super::discard::plan(git, &scope)?)
     })
@@ -147,7 +146,7 @@ pub(crate) async fn confirm_discard(
     }
     shared.state.refuse_if_held(workspace)?;
     let git = workspaces::git(shared, workspace)?;
-    super::discard::run(&shared.config, &git, &plan, all).await?;
+    super::discard::run(&shared.config, &git, &plan).await?;
     Ok((plan.tracked_files, count(&plan.untracked)))
 }
 

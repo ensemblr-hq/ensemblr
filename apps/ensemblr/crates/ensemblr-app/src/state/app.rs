@@ -167,8 +167,9 @@ pub(crate) struct AppState {
     /// What the Workspaces made here were made from, for a switch to ask
     /// the other Environment for the same.
     sources: BTreeMap<WorkspaceId, ensemblr_client::NewWorkspace>,
-    /// The work of each switch.
-    switch_tasks: BTreeMap<WorkspaceId, Task<()>>,
+    /// The work of each switch, and whether the user cancelled it: the
+    /// work runs on until it ends, so its result still lands.
+    switch_tasks: BTreeMap<WorkspaceId, (Task<()>, Arc<std::sync::atomic::AtomicBool>)>,
     /// Each Workspace a switch made again, by the id it had: the views
     /// that showed it carry on with the new one (`app/switching`).
     successors: BTreeMap<WorkspaceId, WorkspaceId>,
@@ -303,6 +304,11 @@ impl AppState {
         self.merged.as_ref().unwrap_or(&self.environments.own.store)
     }
 
+    /// This Machine's own summaries: what its daemon runs and can stop.
+    pub(crate) const fn own_store(&self) -> &Store {
+        &self.environments.own.store
+    }
+
     /// The Stores the Projects are merged from, each with its Environment:
     /// the Ready ones when several are, else the own.
     pub(crate) fn project_stores(&self) -> Vec<(ensemblr_core::EnvironmentId, &Store)> {
@@ -400,9 +406,14 @@ impl AppState {
     }
 
     /// The client of the Environment that holds `project`: the one whose
-    /// Store lists it, else the own.
+    /// Store lists it; none while no Store does, so a request about a
+    /// Project gone from view never lands on this Machine's daemon instead
+    /// (ADR 0189).
     pub(crate) fn client_of_project(&self, project: ProjectId) -> Option<&Client> {
-        self.client_for(self.project_key(project).env)
+        let (_, conn) = self.environments.all().find(|(_, conn)| {
+            conn.duplicate_of.is_none() && conn.store.project(project).is_some()
+        })?;
+        self.client_for(conn.id.unwrap_or_else(|| self.environments.own_key()))
     }
 
     /// The selected Workspace.

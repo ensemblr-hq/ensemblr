@@ -9,7 +9,7 @@ use std::time::Duration;
 use concierge_client::{Author, Entry, EntryKind, TaskInfo};
 use gpui_component::ThemeMode;
 
-use super::surfaces::{Opened, open_main, render_each};
+use super::surfaces::{Opened, open_main};
 use super::{entry, task_id, tasks};
 use crate::state::shortcuts;
 use crate::ui::main_window::key_binding;
@@ -128,7 +128,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_the_tooltips() {
-    render_each(
+    super::render_scenes(
         &[
             (Scene::Command, "tooltip-command"),
             (Scene::Path, "tooltip-path"),

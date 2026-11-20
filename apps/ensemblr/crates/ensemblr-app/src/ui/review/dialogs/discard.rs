@@ -3,8 +3,10 @@
 //! new counts show and the user confirms again. Enter never discards.
 
 use ensemblr_client::{ClientError, DiscardPreview, DiscardScope, Failure, ReviewFailure};
+use ensemblr_core::WorkspaceId;
 use ensemblr_ui::dialog::{self as dialog_kit, Kind, Size};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -24,6 +26,8 @@ use crate::strings::review::{dialogs as words, said, surface};
 /// The discard dialog's content: the counts, then the confirm.
 pub(crate) struct DiscardDialog {
     review: Entity<ReviewState>,
+    /// The Workspace it opened for: what shows may change under it.
+    workspace: Option<WorkspaceId>,
     scope: DiscardScope,
     preview: Option<Result<DiscardPreview, SharedString>>,
     /// The files changed since the dialog opened: these are the new counts.
@@ -71,7 +75,8 @@ pub(crate) fn show_discard(
                 // Enter never discards: what goes can't come back, so only
                 // the dialog's button does it.
                 .on_ok(|_, _, _| false)
-                .child(view.clone()),
+                .child(view.clone())
+                .probe("discard-dialog"),
             )
         },
     );
@@ -79,8 +84,10 @@ pub(crate) fn show_discard(
 
 impl DiscardDialog {
     fn new(review: Entity<ReviewState>, scope: DiscardScope, cx: &mut Context<'_, Self>) -> Self {
+        let workspace = review.read(cx).shown().workspace;
         let mut dialog = Self {
             review,
+            workspace,
             scope,
             preview: None,
             stale: false,
@@ -99,6 +106,7 @@ impl DiscardDialog {
     ) -> Self {
         Self {
             review,
+            workspace: None,
             scope,
             preview: Some(Ok(preview)),
             stale: false,
@@ -108,10 +116,10 @@ impl DiscardDialog {
 
     /// What the discard would do now.
     fn ask(&mut self, cx: &mut Context<'_, Self>) {
-        let scope = self.scope.clone();
-        let asked = self
-            .review
-            .update(cx, |review, cx| review.preview_discard(scope, cx));
+        let (workspace, scope) = (self.workspace, self.scope.clone());
+        let asked = self.review.update(cx, |review, cx| {
+            review.preview_discard(workspace, scope, cx)
+        });
         cx.spawn(async move |this, cx| {
             let answer = asked.await;
             let _gone = this.update(cx, |dialog, cx| {
@@ -133,10 +141,10 @@ impl DiscardDialog {
         let Some(Ok(preview)) = &self.preview else {
             return;
         };
-        let (scope, token) = (self.scope.clone(), preview.token.clone());
+        let (workspace, scope, token) = (self.workspace, self.scope.clone(), preview.token.clone());
         let done = self
             .review
-            .update(cx, |review, cx| review.discard(scope, token, cx));
+            .update(cx, |review, cx| review.discard(workspace, scope, token, cx));
         self.busy = true;
         cx.notify();
         let handle = window.window_handle();

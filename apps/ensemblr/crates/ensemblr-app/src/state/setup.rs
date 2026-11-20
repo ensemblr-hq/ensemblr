@@ -216,8 +216,9 @@ impl Setup {
     }
 
     /// Runs the checks again, all or `only` these; the results come on the
-    /// subscription.
-    pub(crate) fn recheck(&self, only: Option<Vec<CheckId>>, cx: &mut Context<'_, Self>) {
+    /// subscription, which starts again first when it had ended.
+    pub(crate) fn recheck(&mut self, only: Option<Vec<CheckId>>, cx: &mut Context<'_, Self>) {
+        self.follow(cx);
         let (Some(client), Some(io)) = (self.app.read(cx).client().cloned(), &self.io) else {
             return;
         };

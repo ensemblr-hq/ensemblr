@@ -69,10 +69,18 @@ pub(crate) fn name_of(conn: &EnvironmentConn) -> String {
     }
 }
 
-/// Whether `conn` follows its daemon and may be asked things: Connected, and
-/// not another entry's Environment.
-pub(crate) fn is_ready(conn: &EnvironmentConn) -> bool {
-    conn.connection == Connection::Ready && conn.duplicate_of.is_none()
+/// How the app reaches `conn`: `ssh://user@host`, the Fleet, "This Mac".
+fn route_of(conn: &EnvironmentConn) -> String {
+    match &conn.reach {
+        Reach::Own => words::ROUTE_OWN.to_owned(),
+        Reach::Ssh(target, _) => target.describe(),
+        Reach::Fleet { ssh: None, .. } => crate::strings::fleet::ROUTE_FLEET.to_owned(),
+        Reach::Fleet {
+            ssh: Some((target, _)),
+            ..
+        } => crate::strings::fleet::route_fleet_or_ssh(&target.describe()),
+        Reach::Removed => crate::strings::fleet::REMOVED_FROM_FLEET.to_owned(),
+    }
 }
 
 fn row(slot: Slot, conn: &EnvironmentConn, all: &Environments) -> Row {
@@ -103,16 +111,7 @@ fn row(slot: Slot, conn: &EnvironmentConn, all: &Environments) -> Row {
         member: conn.reach.member().map(|member| member.key),
         over_ssh_only: matches!(conn.reach, Reach::Ssh(..)),
         removed: matches!(conn.reach, Reach::Removed),
-        route: match &conn.reach {
-            Reach::Own => words::ROUTE_OWN.to_owned(),
-            Reach::Ssh(target, _) => target.describe(),
-            Reach::Fleet { ssh: None, .. } => crate::strings::fleet::ROUTE_FLEET.to_owned(),
-            Reach::Fleet {
-                ssh: Some((target, _)),
-                ..
-            } => crate::strings::fleet::route_fleet_or_ssh(&target.describe()),
-            Reach::Removed => crate::strings::fleet::REMOVED_FROM_FLEET.to_owned(),
-        },
+        route: route_of(conn),
         version: conn.status.as_ref().map(|status| status.version.clone()),
         addresses: conn
             .status
@@ -150,6 +149,11 @@ pub(crate) struct Choice {
     pub(crate) own: bool,
 }
 
+/// How `env` is reached: tells two Machines of one name apart.
+pub(crate) fn route_named(all: &Environments, env: EnvironmentId) -> Option<String> {
+    all.get(env).map(route_of)
+}
+
 /// Every Environment, the own one first; Duplicates are left out, being
 /// another entry's.
 pub(crate) fn choices(all: &Environments) -> Vec<Choice> {
@@ -158,7 +162,7 @@ pub(crate) fn choices(all: &Environments) -> Vec<Choice> {
         .map(|(slot, conn)| Choice {
             id: conn.id.unwrap_or(UNKNOWN),
             name: name_of(conn),
-            ready: is_ready(conn),
+            ready: conn.is_ready(),
             own: slot == Slot::Own,
         })
         .collect()
@@ -262,6 +266,22 @@ mod tests {
             RowState::Duplicate(words::THIS_MACHINE.to_owned())
         );
         assert_eq!(choices(&all).len(), 2);
+    }
+
+    #[test]
+    fn two_machines_of_one_name_differ_by_route_and_id() {
+        let mut first = saved(2, "a", Connection::Ready);
+        let mut second = saved(3, "b", Connection::Ready);
+        first.name = Some("build".to_owned());
+        second.name = Some("build".to_owned());
+        let all = all(vec![first, second]);
+        let choices = choices(&all);
+        assert_eq!(choices[1].name, choices[2].name);
+        assert_ne!(choices[1].id, choices[2].id);
+        assert_ne!(
+            route_named(&all, choices[1].id),
+            route_named(&all, choices[2].id)
+        );
     }
 
     #[test]

@@ -6,7 +6,7 @@ use ensemblr_core::{EnvironmentId, Lifecycle, MoveId};
 use ensemblr_protocol::{MoveBusy, MoveFailure, MoveState, WorkState};
 use sha2::{Digest as _, Sha256};
 
-use super::{abandon, check, finish, package, prepare, read, status};
+use super::{abandon, check, finish, package, prepare, read, status, sweep_leftovers};
 use crate::moves::hold::fixture::{Fixture, git};
 use crate::moves::pack::{Kind, Reader};
 use crate::moves::{HOLD_EXPIRES, hold};
@@ -356,4 +356,18 @@ async fn a_hold_that_ran_out_is_expired_for_read_finish_and_status_and_the_sourc
         MoveFailure::Expired
     );
     assert!(fixture.worktree.exists());
+}
+
+#[tokio::test]
+async fn the_start_sweeps_packages_a_stopped_daemon_left_and_nothing_else() {
+    let fixture = Fixture::new();
+    let directory = package::directory(&fixture.shared);
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join("old.pack"), "left").unwrap();
+    std::fs::write(directory.join("note.txt"), "kept").unwrap();
+
+    sweep_leftovers(&fixture.shared);
+
+    assert!(!directory.join("old.pack").exists());
+    assert!(directory.join("note.txt").exists());
 }

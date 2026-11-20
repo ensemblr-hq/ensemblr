@@ -86,6 +86,19 @@ pub(crate) enum PanelRow {
     WorkFile(usize),
 }
 
+/// The files of `gone`, found missing here, that no other Machine has
+/// either: one the daemon says another Machine has stays listed, though a
+/// check here may have counted it missing before the daemon said so.
+pub(crate) fn gone_here(
+    gone: &HashSet<PathBuf>,
+    elsewhere: &HashMap<PathBuf, String>,
+) -> HashSet<PathBuf> {
+    gone.iter()
+        .filter(|path| !elsewhere.contains_key(*path))
+        .cloned()
+        .collect()
+}
+
 /// Every file whose presence the Task view keeps checking: its Outputs and
 /// its Work files, but for those only another Machine has, which are never
 /// here to be found.
@@ -132,7 +145,7 @@ mod tests {
     use concierge_client::{Entry, EntryId, EntryKind, Update};
     use concierge_core::{MachineId, OutputChange};
 
-    use super::{OutputList, PanelRow, flipped, touches, watched, work_files_heading};
+    use super::{OutputList, PanelRow, flipped, gone_here, touches, watched, work_files_heading};
     use crate::model::timeline::Timeline;
     use std::collections::HashMap;
 
@@ -286,6 +299,20 @@ mod tests {
             watched(&timeline, &files),
             HashSet::from([PathBuf::from("/s/report.md")])
         );
+    }
+
+    #[test]
+    fn a_file_found_missing_here_stays_listed_once_another_machine_has_it() {
+        let timeline = timeline(&[("/s/report.md", false), ("/home/ada/Taxes/a.pdf", false)]);
+        let gone = HashSet::from([
+            PathBuf::from("/s/report.md"),
+            "/home/ada/Taxes/a.pdf".into(),
+        ]);
+        let files = HashMap::from([(PathBuf::from("/home/ada/Taxes/a.pdf"), "desktop".to_owned())]);
+
+        let list = OutputList::of(&timeline, &gone_here(&gone, &files)).with_elsewhere(&files);
+
+        assert_eq!(list.outputs, paths(&["/home/ada/Taxes/a.pdf"]));
     }
 
     #[test]

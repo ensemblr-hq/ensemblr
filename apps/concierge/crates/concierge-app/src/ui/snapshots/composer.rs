@@ -23,7 +23,7 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, Theme, ThemeMode, ThemeStyled as _, h_flex};
 
 use super::{entry, headless_app, history, projects, task_id, tasks};
-use crate::state::dictation::{self, DictationModel, Phase, Progress};
+use crate::state::dictation::{DictationModel, Phase, Progress};
 use crate::state::task::TaskFeed;
 use crate::ui::composer::Composer;
 use crate::ui::composer::context_window_meter::panel;
@@ -349,6 +349,9 @@ fn history_with_attachments() -> Vec<Entry> {
 /// with Attachments, which another Account sent in the [`Scene::Shared`]
 /// scene.
 fn scene_history(scene: Scene) -> Vec<Entry> {
+    if unsent(scene) {
+        return Vec::new();
+    }
     let mut entries = history_with_attachments();
     if matches!(scene, Scene::Shared)
         && let Some(Entry {
@@ -359,6 +362,17 @@ fn scene_history(scene: Scene) -> Vec<Entry> {
         *sender = Some(COLLABORATOR.to_owned());
     }
     entries
+}
+
+/// Whether the scene's Task can still change its Harness or Account, which
+/// the daemon allows only before its first message (ADR 0088): such a Task
+/// has no history and is idle.
+fn unsent(scene: Scene) -> bool {
+    match scene {
+        Scene::NewTaskAccount => true,
+        Scene::Picker(picker) => picker != PickerScene::Held,
+        _ => false,
+    }
 }
 
 /// The Task the scene's composer belongs to.
@@ -378,8 +392,11 @@ fn scene_task(scene: Scene) -> TaskInfo {
                 by: Some(COLLABORATOR.to_owned()),
             };
         }
-        Scene::Picker(picker) => info.can_change_harness = picker != PickerScene::Held,
+        Scene::Picker(_) => info.can_change_harness = unsent(scene),
+        // The daemon lets a Task's Account change only before its first
+        // message and outside a Project, which decides it there.
         Scene::NewTaskAccount => {
+            info.project = None;
             info.can_change_harness = true;
             info.can_change_account = true;
             info.account = super::accounts::work();
@@ -393,6 +410,9 @@ fn scene_task(scene: Scene) -> TaskInfo {
             }];
         }
         _ => {}
+    }
+    if unsent(scene) {
+        info.status = TaskStatus::Idle;
     }
     if on_model {
         info.model = Some(MODEL.to_owned());
@@ -408,14 +428,7 @@ fn scene_task(scene: Scene) -> TaskInfo {
 /// The state the scene's Task is attached with.
 fn scene_state(scene: Scene, info: TaskInfo) -> TaskState {
     TaskState {
-        task: info,
-        last_entry: None,
-        partial: None,
-        prompts: Vec::new(),
-        questions: Vec::new(),
-        options: options(),
         context_window: scene.context_window(),
-        subagents: Vec::new(),
         held: if matches!(scene, Scene::Elsewhere) {
             vec![HeldMessage {
                 text: "Also add the March receipts.".to_owned(),
@@ -424,7 +437,6 @@ fn scene_state(scene: Scene, info: TaskInfo) -> TaskState {
         } else {
             Vec::new()
         },
-        waiting: Vec::new(),
         sharing: if matches!(scene, Scene::Shared) {
             Sharing {
                 collaborators: vec![Collaborator {
@@ -443,6 +455,7 @@ fn scene_state(scene: Scene, info: TaskInfo) -> TaskState {
         } else {
             Vec::new()
         },
+        ..super::task_state(info)
     }
 }
 
@@ -452,7 +465,7 @@ fn stage(
     cx: &mut gpui::HeadlessAppContext,
     window: AnyWindowHandle,
     composer: &Entity<Composer>,
-    dictation: &Entity<DictationModel>,
+    dictation: Option<&Entity<DictationModel>>,
 ) {
     match scene {
         Scene::Commands => {
@@ -494,6 +507,8 @@ fn stage(
             });
         }
         Scene::Download => {
+            // `render_the_composer` renders this scene only on Linux.
+            let dictation = dictation.unwrap();
             let progress = Arc::new(Progress::default());
             progress.set(31 * 1024 * 1024, 81_781_811);
             cx.update(|cx| {
@@ -547,7 +562,7 @@ fn stage(
 fn render(scene: Scene, mode: ThemeMode, path: &Path, window_size: (f32, f32)) {
     let (mut cx, app, _runtime) = headless_app();
     let models = tempfile::tempdir().unwrap();
-    let dictation = cx.update(|cx| dictation::install(models.path(), cx));
+    let dictation = super::install_dictation(models.path(), &mut cx);
     cx.update(|cx| {
         app.update(cx, |app, cx| {
             app.projects_loaded(projects(), cx);
@@ -596,7 +611,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path, window_size: (f32, f32)) {
             );
         });
     });
-    stage(scene, &mut cx, window.into(), &composer, &dictation);
+    stage(scene, &mut cx, window.into(), &composer, dictation.as_ref());
     let shot: AnyWindowHandle = match scene {
         Scene::ModelMenu | Scene::DefaultsMenu | Scene::Picker(_) => {
             let state = match scene {
@@ -605,9 +620,8 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path, window_size: (f32, f32)) {
             };
             cx.update_window(window.into(), |_, window, cx| {
                 composer.update(cx, |composer, cx| composer.open_picker(window, cx));
-                if let Some(picker) = composer.read(cx).picker().cloned() {
-                    picker.update(cx, |picker, cx| state.drive(picker, window, cx));
-                }
+                let picker = composer.read(cx).picker().cloned().unwrap();
+                picker.update(cx, |picker, cx| state.drive(picker, window, cx));
             })
             .unwrap();
             window.into()
@@ -617,7 +631,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path, window_size: (f32, f32)) {
     };
     cx.run_until_parked();
     let image = cx.capture_screenshot(shot).unwrap();
-    image.save(path).unwrap();
+    super::save(&image, path);
 }
 
 /// The context window meter's panel, as it opens over the composer, with
@@ -669,7 +683,7 @@ fn panels_window(cx: &mut gpui::HeadlessAppContext) -> AnyWindowHandle {
 pub(super) fn render_the_composer() {
     let directory = super::directory();
     std::fs::create_dir_all(&directory).unwrap();
-    for (scene, name) in [
+    let scenes: Vec<(Scene, &str)> = [
         (Scene::Commands, "composer-commands"),
         (Scene::Files, "composer-files"),
         (Scene::Download, "composer-download"),
@@ -686,19 +700,20 @@ pub(super) fn render_the_composer() {
         (Scene::NewTaskAccount, "composer-account-chip"),
         (Scene::Reach, "composer-account-reach"),
         (Scene::Long, "composer-long"),
-    ] {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(
-                scene,
-                mode,
-                &directory.join(format!("{name}-{suffix}.png")),
-                (1280., 820.),
-            );
-        }
-    }
+    ]
+    .into_iter()
+    // Only Linux offers Concierge's own dictation and its model download.
+    .filter(|(scene, _)| cfg!(target_os = "linux") || !matches!(scene, Scene::Download))
+    .collect();
+    super::render_scenes(&scenes, |scene, mode, path| {
+        render(scene, mode, path, (1280., 820.));
+    });
     // The model picker's states at 1440×900 and the window's smallest.
     for (picker, name) in PickerScene::ALL {
-        for (size, width, height) in [("1440", 1440., 900.), ("min", 760., 520.)] {
+        for (size, width, height) in [
+            ("1440", 1440., 900.),
+            ("min", crate::app::MIN_SIZE.0, crate::app::MIN_SIZE.1),
+        ] {
             for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
                 render(
                     Scene::Picker(picker),

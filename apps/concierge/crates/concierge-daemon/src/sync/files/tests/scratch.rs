@@ -1,5 +1,6 @@
 //! A Task's Scratch going up and coming down (ADR 0074).
 
+use std::collections::HashSet;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
@@ -650,4 +651,37 @@ async fn while_a_turn_runs_here_the_others_files_wait_and_come_down_when_it_ends
         studio.read(id, "late.md").as_deref(),
         Some("from the laptop")
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_the_server_didnt_take_are_counted_so_a_move_waits_for_them() {
+    let server = Server::start().await;
+    let laptop = Machine::start(&server, "Laptop").await;
+    let task = chat(13);
+    laptop.make(&task, None).await;
+    laptop.write(task.id(), "report.md", "# Report\n");
+    // Locked here, so the file can't go up, as when the Account is full.
+    let shut = crate::sync::ServerSession {
+        keys: None,
+        ..laptop.server.clone()
+    };
+
+    let left = scratch::sync_counting(&laptop.shared, &shut, task.id(), false, &HashSet::new())
+        .await
+        .unwrap();
+    assert_eq!(left, 1);
+    assert_eq!(
+        paths(&manifest(&laptop, task.id()).await),
+        Vec::<String>::new()
+    );
+    let left = scratch::sync_counting(
+        &laptop.shared,
+        &laptop.server,
+        task.id(),
+        false,
+        &HashSet::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(left, 0, "unlocked, it goes up");
 }

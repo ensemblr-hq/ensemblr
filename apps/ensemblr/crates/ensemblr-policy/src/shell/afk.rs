@@ -47,7 +47,11 @@ pub fn afk_denial(command: &str) -> Option<Denial> {
 }
 
 fn within(command: &str, depth: u8) -> Option<&'static str> {
-    let segments = lex(command, LexMode::Tolerant).unwrap_or_default();
+    // Tolerant fails only on nesting too deep to read: refuse what it hides.
+    let segments = match lex(command, LexMode::Tolerant) {
+        Ok(segments) => segments,
+        Err(violation) => return Some(violation.message),
+    };
     segments
         .iter()
         .find_map(|segment| run(&words(segment), depth))

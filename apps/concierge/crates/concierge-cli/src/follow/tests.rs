@@ -3,7 +3,7 @@
 use concierge_client::{EntryKind, HeldMessage, TaskStatus};
 use concierge_core::{AccessLevel, Grant, Harness};
 
-use super::{elsewhere_notes, folder_line, setting_line};
+use super::{drop_typed, elsewhere_notes, folder_line, next_line, setting_line};
 
 fn held(text: &str, files: &[&str]) -> HeldMessage {
     HeldMessage {
@@ -140,4 +140,21 @@ fn a_models_default_is_the_default_of_the_harness_that_runs_the_task() {
         setting_line(&model, Harness::ClaudeCode).as_deref(),
         Some("Model is now Claude Code's default")
     );
+}
+
+#[tokio::test]
+async fn a_line_typed_before_a_prompt_is_dropped_and_the_next_one_answers_it() {
+    let (sender, typed) = tokio::sync::mpsc::unbounded_channel();
+    let mut terminal = Some(typed);
+    sender.send(Ok(Some("y".to_owned()))).unwrap();
+
+    drop_typed(terminal.as_mut().unwrap());
+    sender.send(Ok(Some("n".to_owned()))).unwrap();
+
+    assert_eq!(
+        next_line(&mut terminal).await.unwrap().as_deref(),
+        Some("n")
+    );
+    drop(sender);
+    assert_eq!(next_line(&mut terminal).await.unwrap(), None);
 }

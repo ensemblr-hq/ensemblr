@@ -207,8 +207,9 @@ pub enum Request {
     /// replaces that one, renamed. Answered with
     /// [`Response::Skills`](crate::Response::Skills).
     SaveSkill {
-        /// The Skill this edits, when it renames one; `None` saves under
-        /// the name `text` gives.
+        /// The Skill this edits: its own name to save it again, another to
+        /// rename it. `None` makes a new Skill, refused when one is already
+        /// called what `text` names.
         #[serde(default)]
         previous: Option<String>,
         /// The whole `SKILL.md`.

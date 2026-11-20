@@ -12,12 +12,13 @@
 
 use std::ffi::OsStr;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
 use clap::Parser;
-use ensemblr_bench::Budget;
+use ensemblr_bench::{Budget, GIT_ELSEWHERE};
 
 /// Times a checkpoint of a dirty clone of a checkout.
 #[derive(Debug, Parser)]
@@ -98,7 +99,7 @@ fn dirty(clone: &Path) -> Result<(), String> {
         .split(|byte| *byte == 0)
         .filter(|name| !name.is_empty())
         .map(|name| clone.join(String::from_utf8_lossy(name).as_ref()))
-        .filter(|path| path.is_file())
+        .filter(|path| fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()))
         .take(DIRTY)
         .collect();
     for path in &files {
@@ -107,11 +108,14 @@ fn dirty(clone: &Path) -> Result<(), String> {
         fs::write(path, text).map_err(|error| error.to_string())?;
     }
     for n in 0..UNTRACKED {
-        fs::write(
-            clone.join(format!("bench-untracked-{n}.txt")),
-            format!("new {n}\n"),
-        )
-        .map_err(|error| error.to_string())?;
+        let path = clone.join(format!("bench-untracked-{n}.txt"));
+        // A new file only: a tracked symlink of that name isn't followed.
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .and_then(|mut file| file.write_all(format!("new {n}\n").as_bytes()))
+            .map_err(|error| format!("{}: {error}", path.display()))?;
     }
     Ok(())
 }
@@ -171,7 +175,9 @@ fn capture(clone: &Path, git_dir: &Path, n: usize) -> Result<(), String> {
 pub(crate) fn command(dir: &Path) -> Command {
     let mut command = Command::new("git");
     for (name, _) in std::env::vars_os() {
-        if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
+        if name.as_encoded_bytes().starts_with(b"ENSEMBLR_")
+            || GIT_ELSEWHERE.iter().any(|elsewhere| name == elsewhere)
+        {
             command.env_remove(name);
         }
     }

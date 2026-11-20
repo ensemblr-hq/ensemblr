@@ -50,7 +50,7 @@ pub(crate) async fn read(
             .await
             .map_err(|_| Failure::Internal)?
     };
-    let stranded = Inputs::read(&shared.config, &root, &dir).await?.stranded();
+    let stranded = merge::stranded(&shared.config, &root).await?;
     let data = layer::layer_data(shared, project, parsed.settings.clone())?;
     let app = user_config::resolved(shared);
     let gh_login = shared.state.gh_login.get().cloned().flatten();
@@ -77,8 +77,9 @@ pub(crate) async fn read(
 
 /// The settings file in `dir`, where it stands, and its `.worktreeinclude`.
 fn read_file(dir: &Path) -> (Parsed, RepoFile, Option<String>) {
-    let include = std::fs::read_to_string(dir.join(WORKTREE_INCLUDE)).ok();
-    let Ok(text) = std::fs::read_to_string(dir.join(settings::FILE)) else {
+    let include = files::read_small_text(&dir.join(WORKTREE_INCLUDE), files::SMALL_FILE_MAX);
+    let Some(text) = files::read_small_text(&dir.join(settings::FILE), files::SMALL_FILE_MAX)
+    else {
         return (Parsed::default(), RepoFile::Missing, include);
     };
     let parsed = settings::parse(&text);
@@ -101,7 +102,7 @@ fn read_file(dir: &Path) -> (Parsed, RepoFile, Option<String>) {
 /// # Errors
 ///
 /// `unknown_project`, `unknown_workspace`, `no_live_workspace`,
-/// `git_failed`.
+/// `git_failed`, `settings_unparseable`.
 pub(crate) async fn preview(
     shared: &Arc<Shared>,
     project: ProjectId,
@@ -131,7 +132,8 @@ pub(crate) async fn preview(
 ///
 /// # Errors
 ///
-/// `preview_stale`, `merge_conflicted`, `no_live_workspace`, `git_failed`.
+/// `preview_stale`, `merge_conflicted`, `no_live_workspace`, `git_failed`,
+/// `settings_unparseable`.
 pub(crate) async fn publish(shared: &Arc<Shared>, token: MergeToken) -> Result<Response, Failure> {
     let stale = || Failure::Settings(SettingsFailure::PreviewStale);
     let (project, workspace) = merge::parse_token(&token).ok_or_else(stale)?;
@@ -151,6 +153,9 @@ pub(crate) async fn publish(shared: &Arc<Shared>, token: MergeToken) -> Result<R
         }
         Merged::Nothing => return Err(stale()),
     };
+    if !inputs.ours_unchanged()? {
+        return Err(stale());
+    }
     let snapshot = merge::snapshot(
         &shared.config.places.data_dir,
         project,
@@ -158,11 +163,7 @@ pub(crate) async fn publish(shared: &Arc<Shared>, token: MergeToken) -> Result<R
         inputs.ours(),
     )?;
     let path = dir.join(settings::FILE);
-    let written = path
-        .parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| files::write_atomic(&path, &text));
-    if let Err(error) = written {
+    if let Err(error) = layer::write_file(&dir, &text) {
         tracing::warn!(%error, path = %path.display(), "couldn't publish the settings");
         return Err(Failure::Internal);
     }

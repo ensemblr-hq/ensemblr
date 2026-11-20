@@ -114,7 +114,7 @@ async fn what_a_folder_imports_comes_back_from_v4_and_from_an_older_instance() {
             .collect();
         assert_eq!(
             values,
-            [("SHARED", "imported"), ("API_KEY", "dev-value")],
+            [("API_KEY", "dev-value"), ("SHARED", "imported")],
             "legacy: {legacy}"
         );
     }

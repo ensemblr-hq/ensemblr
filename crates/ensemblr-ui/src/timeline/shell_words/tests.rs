@@ -130,6 +130,55 @@ fn secrets_are_masked() {
 }
 
 #[test]
+fn a_quoted_secret_of_many_words_is_masked_whole() {
+    assert_eq!(
+        mask("tool --password \"correct horse battery\" --user me"),
+        "tool --password \"•••\" --user me"
+    );
+    assert_eq!(
+        mask("tool --password='correct horse' --user me"),
+        "tool --password=•••' --user me"
+    );
+    assert_eq!(
+        mask("tool --password 'one' --user me"),
+        "tool --password '•••' --user me"
+    );
+}
+
+#[test]
+fn an_escaped_quote_inside_a_quoted_secret_does_not_close_it() {
+    // The escaped quote in a later word, then in the first.
+    assert_eq!(
+        mask("tool --password \"correct \\\"horse battery\" --user me"),
+        "tool --password \"•••\" --user me"
+    );
+    let first = mask("tool --password \"correct\\\" horse\" --user me");
+    assert!(!first.contains("horse"), "{first}");
+    assert!(first.ends_with(" --user me"), "{first}");
+    // In single quotes a backslash is a plain character.
+    assert_eq!(
+        mask("tool --password 'a\\' --user me"),
+        "tool --password '•••' --user me"
+    );
+    // An escaped quote right before the closing one ends the value there.
+    let last = mask("tool --password \"abc\\\"\" --user me");
+    assert!(!last.contains("abc"), "{last}");
+    assert!(last.ends_with("\" --user me"), "{last}");
+}
+
+#[test]
+fn a_secret_of_adjacent_quoted_fragments_is_masked_to_its_end() {
+    assert_eq!(
+        mask("tool --password 'alpha bravo''charlie' --user me"),
+        "tool --password '•••' --user me"
+    );
+    assert_eq!(
+        mask("tool --password=\"alpha bravo\"'charlie delta' --user me"),
+        "tool --password=•••' --user me"
+    );
+}
+
+#[test]
 fn a_long_summary_or_description_is_cut_with_an_ellipsis() {
     let long = format!("{} run", "a".repeat(80));
     let cut = summary(&long).unwrap();

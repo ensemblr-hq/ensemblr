@@ -8,6 +8,7 @@
 
 mod agent_files;
 mod agent_modes;
+mod blobs;
 mod chat_tab;
 mod connection;
 mod control;

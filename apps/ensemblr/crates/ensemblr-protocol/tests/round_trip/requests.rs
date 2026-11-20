@@ -45,6 +45,7 @@ tag_fn! {
         Request::AnswerQuestion { .. } => "answer_question",
         Request::EditQueue { .. } => "edit_queue",
         Request::ResumeQueue { .. } => "resume_queue",
+        Request::SendQueued { .. } => "send_queued",
         Request::ReadTimeline { .. } => "read_timeline",
         Request::ReadPrompts { .. } => "read_prompts",
         Request::ListHarnesses => "list_harnesses",
@@ -244,8 +245,15 @@ fn every_phase_6_request_reads_back_as_it_was_written() {
                     Some("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap()),
                     None,
                 ],
+                base: Some(vec![
+                    "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap(),
+                ]),
             },
             Request::ResumeQueue { session: session() },
+            Request::SendQueued {
+                session: session(),
+                prompt_id: "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap(),
+            },
             Request::ReadTimeline {
                 session: session(),
                 before: Some(TimelineSeq(101)),
@@ -322,6 +330,19 @@ fn a_send_reads_back_with_its_prompt_id_and_without_one_as_before() {
     assert_eq!(written["prompt_id"], "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d77");
     let read: Request = serde_json::from_value(written).unwrap();
     assert_eq!(read, named);
+}
+
+#[test]
+fn a_queue_edit_from_an_older_client_reads_without_a_base() {
+    let older = serde_json::json!({
+        "type": "edit_queue",
+        "session": session(),
+        "queue": [message()],
+    });
+
+    let read: Request = serde_json::from_value(older).unwrap();
+
+    assert!(matches!(read, Request::EditQueue { base: None, .. }));
 }
 
 #[test]

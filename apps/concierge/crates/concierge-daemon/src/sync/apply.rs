@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use concierge_core::{Folder, FolderMode, MachineId, Project, ProjectId, TaskId};
-use concierge_event::{Event, ProjectEvent, Recorded, TaskEvent};
+use concierge_event::{AutomationEvent, Event, ProjectEvent, Recorded, TaskEvent};
 use concierge_store::{Ingested, Reader};
 
 use super::files;
@@ -31,6 +31,14 @@ pub(super) async fn ingested(
         );
     }
     files::ingested(shared, &ingested.recorded);
+    let connectors = ingested.recorded.iter().any(|recorded| {
+        matches!(
+            recorded.event,
+            Event::Task(TaskEvent::ConnectorsChanged { .. })
+                | Event::Project(ProjectEvent::ConnectorsChanged { .. })
+                | Event::Automation(AutomationEvent::ConnectorsChanged { .. })
+        )
+    });
 
     let sorted = Sorted::of(ingested.recorded, ingested.rebuilt_tasks);
     for (task, touch) in sorted.touched {
@@ -66,6 +74,10 @@ pub(super) async fn ingested(
             shared.triggers.reload(None).await;
         }
         shared.publish_automations();
+    }
+    // Open Connector reports ask again, as for a change made here.
+    if connectors {
+        shared.publish_connectors();
     }
     // Another Machine's Skills reach the next Task here (ADR 0090).
     if ingested.skills_changed {

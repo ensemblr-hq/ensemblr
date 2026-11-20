@@ -271,8 +271,54 @@ impl Client {
             session,
             queue,
             prompt_ids,
+            base: None,
         })
         .await
+    }
+
+    /// [`Client::edit_queue`] of the queue whose prompt ids were `base`
+    /// when the client read it: a message queued since, under another id,
+    /// stays after the client's instead of going.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn edit_queue_from(
+        &self,
+        session: SessionId,
+        queue: Vec<Message>,
+        prompt_ids: Vec<Option<PromptId>>,
+        base: Vec<PromptId>,
+    ) -> Result<(), ClientError> {
+        self.done(Request::EditQueue {
+            session,
+            queue,
+            prompt_ids,
+            base: Some(base),
+        })
+        .await
+    }
+
+    /// Sends the message queued as `prompt_id` now: what the daemon did
+    /// with it, or `None` when it had already left the queue, so nothing
+    /// was sent again.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn send_queued(
+        &self,
+        session: SessionId,
+        prompt_id: PromptId,
+    ) -> Result<Option<Disposition>, ClientError> {
+        match self
+            .request(Request::SendQueued { session, prompt_id })
+            .await?
+        {
+            Response::Sent { disposition } => Ok(Some(disposition)),
+            Response::Done => Ok(None),
+            _ => Err(ClientError::Unexpected),
+        }
     }
 
     /// Lets a held queue go again.

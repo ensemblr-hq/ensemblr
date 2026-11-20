@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use concierge_core::{
-    Access, Automation, AutomationId, MachineId, Name, Output, Project, ProjectId, Run, RunOutcome,
-    Skill, SkillName, Task, TaskId,
+    Access, Automation, AutomationId, ConnectorChoices, MachineId, Name, Output, Project,
+    ProjectId, Run, RunOutcome, Skill, SkillName, Task, TaskId,
 };
 use rusqlite::{Connection, Params, Row, params};
 use uuid::Uuid;
@@ -13,7 +13,7 @@ use concierge_event::codec::{
     StoredAutomation, StoredEvent, StoredOutputChange, StoredProject, StoredRun, StoredRunOutcome,
     StoredTask, from_json,
 };
-use concierge_event::{Event, EventId, Hlc, PermissionOutcome, Recorded, TaskActivity};
+use concierge_event::{Event, EventId, Hlc, PermissionOutcome, Recorded, TaskActivity, TaskEvent};
 
 use crate::error::StoreError;
 use crate::projection::{hlc, key};
@@ -534,7 +534,8 @@ fn history_page(
     let limit = limit.clamp(1, MAX_PAGE);
     // One row past the page says whether an older page exists.
     let fetch = i64::try_from(limit + 1).unwrap_or(i64::MAX);
-    let task = key(task.uuid());
+    let page_task = task.uuid();
+    let task = key(page_task);
     let mut statement;
     let mut rows = if let Some(before) = before {
         statement = connection.prepare_cached(
@@ -572,21 +573,9 @@ fn history_page(
             });
         }
         read += 1;
-        let id = event_id(&row.get::<_, Vec<u8>>(0)?, row.get(1)?)?;
-        let at = hlc(row.get(2)?)?;
-        last = Some(Cursor { at, id });
-        // An event this version can't read, such as one from a newer
-        // Concierge, still takes its place in the paging, but there is
-        // nothing to show for it (ADR 0011).
-        let stored = from_json(&row.get::<_, String>(3)?).unwrap_or(StoredEvent::Unknown);
-        // What another Account sets for itself in a shared Task is its
-        // own, and isn't this Account's history (ADR 0086).
-        if others.contains(&id.machine) && !crate::sharing::belongs_to_the_task(&stored) {
-            continue;
-        }
-        if let Ok(Some(event)) = stored.to_event() {
-            entries.push(Recorded { id, at, event });
-        }
+        let (cursor, entry) = history_row(row, &others, page_task)?;
+        last = Some(cursor);
+        entries.extend(entry);
     }
     Ok(HistoryPage {
         entries,
@@ -594,21 +583,89 @@ fn history_page(
     })
 }
 
+/// The cursor of one `history_page` row, and what it shows in the page:
+/// `None` for an event the page leaves out.
+fn history_row(
+    row: &Row<'_>,
+    others: &std::collections::HashSet<MachineId>,
+    page_task: Uuid,
+) -> Result<(Cursor, Option<Recorded>), StoreError> {
+    let id = event_id(&row.get::<_, Vec<u8>>(0)?, row.get(1)?)?;
+    let at = hlc(row.get(2)?)?;
+    let cursor = Cursor { at, id };
+    // An event this version can't read, such as one from a newer
+    // Concierge, still takes its place in the paging, but there is
+    // nothing to show for it (ADR 0011).
+    let stored = from_json(&row.get::<_, String>(3)?).unwrap_or(StoredEvent::Unknown);
+    // What another Account sets for itself in a shared Task is its
+    // own, and isn't this Account's history (ADR 0086).
+    let decoded = stored.to_event();
+    // Nor is an event it stored under this Task that is about another,
+    // which replay and ingest leave out too.
+    if others.contains(&id.machine)
+        && (!crate::sharing::belongs_to_the_task(&stored)
+            || matches!(&decoded, Ok(Some(event))
+                if crate::projection::strays(event, Some(page_task))))
+    {
+        return Ok((cursor, None));
+    }
+    let entry = match decoded {
+        Ok(Some(event)) => Some(Recorded { id, at, event }),
+        _ => None,
+    };
+    Ok((cursor, entry))
+}
+
 pub(crate) fn access_before(
     connection: &Connection,
     task: TaskId,
     before: Cursor,
 ) -> Result<Option<Access>, StoreError> {
-    // Only the events that set the Access are read back, picked out by the
-    // tags `StoredEvent` writes. A payload that isn't JSON is passed over,
-    // as history passes over an event it can't read.
+    last_before(
+        connection,
+        task,
+        before,
+        ["created", "access_changed"],
+        TaskEvent::access,
+    )
+}
+
+pub(crate) fn connectors_before(
+    connection: &Connection,
+    task: TaskId,
+    before: Cursor,
+) -> Result<Option<ConnectorChoices>, StoreError> {
+    last_before(
+        connection,
+        task,
+        before,
+        ["connectors_changed", "connectors_changed"],
+        |event| match event {
+            TaskEvent::ConnectorsChanged { choices, .. } => Some(choices.clone()),
+            _ => None,
+        },
+    )
+}
+
+/// What `pick` takes from the last of `task`'s events of the `kinds`
+/// before `before`.
+fn last_before<T>(
+    connection: &Connection,
+    task: TaskId,
+    before: Cursor,
+    kinds: [&str; 2],
+    pick: impl Fn(&TaskEvent) -> Option<T>,
+) -> Result<Option<T>, StoreError> {
+    // Only those events are read back, picked out by the tags `StoredEvent`
+    // writes. A payload that isn't JSON is passed over, as history passes
+    // over an event it can't read.
     let mut statement = connection.prepare_cached(
         "SELECT payload FROM events
          WHERE task = ?1 AND (hlc, machine, sequence) < (?2, ?3, ?4)
            AND machine NOT IN (SELECT machine FROM machine_accounts)
            AND CASE WHEN json_valid(payload)
                THEN json_extract(payload, '$.group') = 'task'
-                    AND json_extract(payload, '$.kind') IN ('created', 'access_changed')
+                    AND json_extract(payload, '$.kind') IN (?5, ?6)
                ELSE 0 END
          ORDER BY hlc DESC, machine DESC, sequence DESC",
     )?;
@@ -617,13 +674,15 @@ pub(crate) fn access_before(
         before.at.to_packed(),
         key(before.id.machine.uuid()),
         sequence_to_sql(before.id.sequence),
+        kinds[0],
+        kinds[1],
     ])?;
     while let Some(row) = rows.next()? {
         let stored = from_json(&row.get::<_, String>(0)?).unwrap_or(StoredEvent::Unknown);
         if let Ok(Some(Event::Task(event))) = stored.to_event()
-            && let Some(access) = event.access()
+            && let Some(found) = pick(&event)
         {
-            return Ok(Some(access));
+            return Ok(Some(found));
         }
     }
     Ok(None)

@@ -170,7 +170,8 @@ impl ComposerState {
             (Recovery::Retry, TabKey::Session(session)) if !self.sending => {
                 self.send_to(session, echo.message, (SendHow::Auto, Some(id)), cx);
             }
-            (Recovery::EditPrompt, _) => {
+            // Before the echo is taken: it stays, to edit once stored.
+            (Recovery::EditPrompt, _) if !self.waits_for_storing(cx) => {
                 self.app.update(cx, |app, cx| {
                     app.chat_mut().take_echo(id);
                     cx.notify();
@@ -203,17 +204,20 @@ impl ComposerState {
             .as_ref()
             .and_then(|timeline| timeline.read(cx).prompt(turn));
         match (recovery, prompt) {
-            (Recovery::Continue, _) => {
+            (Recovery::Continue, _) if !self.sending => {
                 let carry_on = Message::text(words::CONTINUE);
                 self.send_to(session, carry_on, (SendHow::Auto, None), cx);
             }
-            (Recovery::Retry, Some(prompt)) => {
+            (Recovery::Retry, Some(prompt)) if !self.sending => {
                 self.send_to(session, prompt, (SendHow::Auto, None), cx);
             }
-            (Recovery::EditPrompt, Some(prompt)) => cx.emit(ComposerEvent::GiveBack(prompt)),
+            (Recovery::EditPrompt, Some(prompt)) if !self.waits_for_storing(cx) => {
+                cx.emit(ComposerEvent::GiveBack(prompt));
+            }
             (Recovery::Retry | Recovery::EditPrompt, None) => self.say(words::PROMPT_GONE, cx),
-            // The row opens the Permission mode menu itself.
-            (Recovery::ChangePermissionMode, _) => {}
+            // A send on its way, as Send's guard, or an attachment being
+            // stored; the row opens the Permission mode menu itself.
+            _ => {}
         }
     }
 
@@ -226,8 +230,14 @@ impl ComposerState {
             return;
         };
         let draft = self.draft(cx);
-        // Named here, so the tab knows its Session's summary on arrival.
-        let id = SessionId::from_uuid(uuid::Uuid::now_v7());
+        // Named here, so the tab knows its Session's summary on arrival; a
+        // send again names the same one, which the daemon may already have.
+        let pending = self
+            .app
+            .read(cx)
+            .chat()
+            .pending_opening(self.workspace, number);
+        let id = pending.unwrap_or_else(|| SessionId::from_uuid(uuid::Uuid::now_v7()));
         let prompt_id = self.prompt_id_for(echo, cx);
         let new = NewSession {
             prompt_id: Some(prompt_id),
@@ -322,21 +332,16 @@ impl ComposerState {
         self.sending = true;
         cx.spawn(async move |this, cx| {
             let state = match sending.await {
-                // It shows until the daemon's prompt takes its place.
-                Ok(Disposition::Start | Disposition::Steer) => Some(EchoState::Sending),
-                Ok(Disposition::Queue) => Some(EchoState::Queued),
-                Ok(Disposition::Refuse) => Some(EchoState::Failed(words::BLOCKED.to_owned())),
-                Err(error) => Some(EchoState::Failed(failures::of(&error))),
+                Ok(disposition) => landed(disposition),
+                Err(error) => EchoState::Failed(failures::of(&error)),
             };
-            if let Some(state) = state {
-                cx.update(|cx| {
-                    app.update(cx, |app, cx| {
-                        if app.chat_mut().set_echo(echo, state) {
-                            cx.notify();
-                        }
-                    });
+            cx.update(|cx| {
+                app.update(cx, |app, cx| {
+                    if app.chat_mut().set_echo(echo, state) {
+                        cx.notify();
+                    }
                 });
-            }
+            });
             let _closed = this.update(cx, |this, cx| {
                 this.sending = false;
                 cx.notify();
@@ -421,6 +426,17 @@ impl ComposerState {
         let (client, io) = (app.client_of_workspace(self.workspace)?.clone(), app.io()?);
         let running = io.run(work(client));
         Some(async move { running.await.unwrap_or(Err(ClientError::Disconnected)) })
+    }
+}
+
+/// Where a sent message's echo stands after the daemon's `disposition`:
+/// on its way until the daemon's prompt takes its place, in the queue's
+/// strip, or failed when refused.
+pub(super) fn landed(disposition: Disposition) -> EchoState {
+    match disposition {
+        Disposition::Start | Disposition::Steer => EchoState::Sending,
+        Disposition::Queue => EchoState::Queued,
+        Disposition::Refuse => EchoState::Failed(words::BLOCKED.to_owned()),
     }
 }
 

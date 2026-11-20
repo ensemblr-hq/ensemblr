@@ -1,7 +1,12 @@
 //! Settings' keyboard: Esc goes back to what was open, unless the shortcut
 //! recorder is waiting for a key.
 
-use concierge_client::{TaskInfo, TaskListEvent, TaskStatus};
+use std::path::PathBuf;
+
+use concierge_client::{
+    ClaudeCheck, ClaudeStatus, Diagnostics, Fixes, LogSink, Support, TaskInfo, TaskListEvent,
+    TaskStatus,
+};
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use tokio::runtime::Runtime;
@@ -195,4 +200,55 @@ fn the_recorder_stops_when_settings_shows_another_section_or_closes(cx: &mut Tes
     view.update(cx, SettingsView::close);
     assert_eq!(recording(cx), None);
     app.read_with(cx, |app, _| assert!(!app.settings_open()));
+}
+
+#[gpui::test]
+fn defaults_reads_the_sandbox_status_even_before_diagnostics(cx: &mut TestAppContext) {
+    let (app, view, cx, _runtime) = settings(cx);
+
+    show(&app, SettingsSection::Defaults, cx);
+    let (defaults, diagnostics) = view.read_with(cx, |view, _| {
+        (
+            view.defaults_model().cloned().unwrap(),
+            view.diagnostics_model().cloned().unwrap(),
+        )
+    });
+
+    diagnostics.update(cx, |model, cx| model.loaded(unsandboxed(), cx));
+    cx.run_until_parked();
+
+    defaults.read_with(cx, |model, _| {
+        assert_eq!(model.no_sandbox(), Some("bubblewrap is missing"));
+    });
+}
+
+/// Diagnostics from a machine that can't sandbox a Task.
+fn unsandboxed() -> Diagnostics {
+    Diagnostics {
+        version: "0.1.0".to_owned(),
+        pid: 1,
+        started: 0,
+        socket: PathBuf::from("/run/user/1000/concierge/daemon.sock"),
+        log: LogSink::Journal {
+            identifier: "concierge-daemon".to_owned(),
+        },
+        claude: ClaudeCheck {
+            status: ClaudeStatus::Ready,
+            program: None,
+            version: None,
+            oldest_supported: "2.1.290".to_owned(),
+            outdated: false,
+            account: None,
+            sign_in: None,
+            fixes: Fixes::default(),
+            restarting: false,
+        },
+        harnesses: Vec::new(),
+        path: None,
+        sandbox: Support::Unavailable {
+            reason: "bubblewrap is missing".to_owned(),
+        },
+        grants: Vec::new(),
+        storage: Vec::new(),
+    }
 }

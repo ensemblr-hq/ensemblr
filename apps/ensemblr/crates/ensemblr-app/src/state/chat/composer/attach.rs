@@ -5,23 +5,29 @@
 //! goes to the daemon as a temporary file it removes, never in a frame.
 
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write as _};
+use std::io::{self, Read as _, Write as _};
 use std::ops::Range;
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use ensemblr_client::{AttachmentSource, Client, ClientError, FileMatch, SavedSummary};
+use ensemblr_client::{
+    AttachmentSource, Client, ClientError, Failure, FileMatch, SavedSummary, UploadFailure,
+};
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::attachment::{self, Attachment, AttachmentKind};
 use ensemblr_ui::parts::{extension, file_name};
-use gpui::{Context, Image, SharedString};
+use gpui::{App, Context, Entity, Image, SharedString};
 use gpui_component::input::InlineToken;
 
 use super::{ComposerEvent, ComposerState, TrayItem};
 use crate::model::agent::files::outside_folder;
+use crate::model::chat::TabKey;
 use crate::model::chat::composer::token_text;
 use crate::state::agent::files::offer_link;
+use crate::state::agent::modes::composer_of;
+use crate::state::app::AppState;
 use crate::state::review::ToChat;
 use crate::strings::chat::composer as words;
 use crate::strings::failures;
@@ -145,26 +151,12 @@ impl ComposerState {
             extension(image.format)
         ));
         let id = self.token(None, &file_name(&file), cx);
-        let written = cx
-            .background_executor()
-            .spawn(async move { write_private(&file, &image.bytes).map(|()| file) });
-        let task = cx.spawn(async move |this, cx| {
-            let written = written.await;
-            let _closed = this.update(cx, |this, cx| match written {
-                Ok(path) => {
-                    let source = AttachmentSource::External {
-                        path,
-                        remove_after: true,
-                    };
-                    this.store(id, Goes::Field, source, cx);
-                }
-                Err(error) => {
-                    tracing::warn!(%error, "couldn't keep a pasted picture");
-                    this.failed(&id, Goes::Field, words::PICTURE_UNKEPT.into(), cx);
-                }
-            });
-        });
-        self.storing.push(task);
+        // Written in the store's own task, which outlives this composer.
+        let source = Sourced::Picture {
+            path: file,
+            bytes: image.bytes,
+        };
+        self.store_sourced(id, Goes::Field, source, cx);
     }
 
     /// Takes what review's Add to chat sends (`ToChat`): documents into
@@ -245,50 +237,77 @@ impl ComposerState {
             return;
         };
         let workspace = self.workspace;
+        let state = self.app.clone();
+        let (tab, unwanted) = (self.tab, Rc::clone(&self.unwanted));
         let stored = io.run(async move { send(&client, workspace, source).await });
-        let task = cx.spawn(async move |this, cx| {
+        // Detached: an attachment on its way outlives its composer (a tab
+        // switch builds a new one) and is handed on when the composer is gone.
+        cx.spawn(async move |this, cx| {
             let stored = stored.await;
-            let _closed = this.update(cx, |this, cx| match stored {
-                Some(Ok(attachment)) => {
-                    match into {
-                        Goes::Field => {
-                            this.summaries_storing.remove(&id);
-                            this.attached.insert(id, Some(attachment));
-                        }
-                        Goes::Tray => {
-                            if let Some(item) = this.tray.iter_mut().find(|item| item.id == id) {
-                                item.name = attachment.name.clone().into();
-                                item.preview =
-                                    attachment.preview.clone().unwrap_or_default().into();
-                                item.attachment = Some(attachment);
-                            }
-                            this.save_tray(cx);
-                        }
+            let rescue = match &stored {
+                Some(Ok(attachment)) => Some((id.clone(), attachment.clone())),
+                _ => None,
+            };
+            let gone = this.update(cx, |this, cx| this.settle(id, into, stored, cx));
+            if gone.is_err()
+                && let Some((id, attachment)) = rescue
+                && !unwanted.borrow().contains(&id)
+            {
+                cx.update(|cx| hand_over(&state, tab, attachment, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Takes the daemon's answer for the token or tray item `id`: the
+    /// stored attachment, or why there is none.
+    fn settle(
+        &mut self,
+        id: SharedString,
+        into: Goes,
+        stored: Option<Result<Attachment, Unsent>>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match stored {
+            Some(Ok(attachment)) => {
+                match into {
+                    Goes::Field => {
+                        self.summaries_storing.remove(&id);
+                        self.attached.insert(id, Some(attachment));
                     }
-                    cx.emit(ComposerEvent::Stored);
-                    cx.notify();
-                }
-                Some(Err(Unsent::Unreadable(folder))) => {
-                    let why = if folder {
-                        words::FOLDER_REMOTE
-                    } else {
-                        words::UNREADABLE
-                    };
-                    this.failed(&id, into, why.into(), cx);
-                }
-                Some(Err(Unsent::Client(error))) => {
-                    if let Some(folder) = outside_folder(&error).map(Path::to_path_buf) {
-                        // Deferred: offering re-enters this composer's update.
-                        let composer = cx.entity();
-                        cx.defer(move |cx| offer_link(&composer, folder, cx));
+                    Goes::Tray => {
+                        if let Some(item) = self.tray.iter_mut().find(|item| item.id == id) {
+                            item.name = attachment.name.clone().into();
+                            item.preview = attachment.preview.clone().unwrap_or_default().into();
+                            item.attachment = Some(attachment);
+                        }
+                        self.save_tray(cx);
                     }
-                    this.failed(&id, into, failures::of(&error).into(), cx);
                 }
-                None => this.failed(&id, into, words::NOT_CONNECTED.into(), cx),
-            });
-        });
-        self.storing.retain(|task| !task.is_ready());
-        self.storing.push(task);
+                cx.emit(ComposerEvent::Stored);
+                cx.notify();
+            }
+            Some(Err(Unsent::Unkept)) => {
+                self.failed(&id, into, words::PICTURE_UNKEPT.into(), cx);
+            }
+            Some(Err(Unsent::Unreadable(folder))) => {
+                let why = if folder {
+                    words::FOLDER_REMOTE
+                } else {
+                    words::UNREADABLE
+                };
+                self.failed(&id, into, why.into(), cx);
+            }
+            Some(Err(Unsent::Client(error))) => {
+                if let Some(folder) = outside_folder(&error).map(Path::to_path_buf) {
+                    // Deferred: offering re-enters this composer's update.
+                    let composer = cx.entity();
+                    cx.defer(move |cx| offer_link(&composer, folder, cx));
+                }
+                self.failed(&id, into, failures::of(&error).into(), cx);
+            }
+            None => self.failed(&id, into, words::NOT_CONNECTED.into(), cx),
+        }
     }
 
     /// The token or tray item `id` couldn't be stored: it goes, and the
@@ -312,11 +331,36 @@ impl ComposerState {
     }
 }
 
+/// Gives the stored `attachment` of a composer that is gone to `tab`'s
+/// current composer, or to its draft's tray while the draft exists.
+fn hand_over(app: &Entity<AppState>, tab: TabKey, attachment: Attachment, cx: &mut App) {
+    if let Some(composer) = composer_of(tab, cx) {
+        composer.update(cx, |composer, cx| composer.adopt_stored(attachment, cx));
+        return;
+    }
+    app.update(cx, |app, _| {
+        if let Some(draft) = app.chat_mut().drafts.get_mut(&tab)
+            && !draft.message.tray.contains(&attachment)
+        {
+            draft.message.tray.push(attachment);
+        }
+    });
+}
+
 /// What a composer has to store: a source for the daemon, or bytes the
 /// app holds that an Environment on another Machine gets by upload.
 enum Sourced {
     Source(AttachmentSource),
-    Bytes { name: String, bytes: Vec<u8> },
+    Bytes {
+        name: String,
+        bytes: Vec<u8>,
+    },
+    /// A pasted picture, written to `path` first for the daemon to store
+    /// and remove.
+    Picture {
+        path: PathBuf,
+        bytes: Vec<u8>,
+    },
 }
 
 /// Why nothing was stored.
@@ -326,6 +370,8 @@ enum Unsent {
     Client(ClientError),
     /// A file of this computer couldn't be read; `true` when it is a folder.
     Unreadable(bool),
+    /// A pasted picture couldn't be written for the daemon.
+    Unkept,
 }
 
 impl From<ClientError> for Unsent {
@@ -355,23 +401,73 @@ async fn send(
             let upload = client.upload(workspace, &name, &bytes).await?;
             AttachmentSource::Uploaded { upload, name }
         }
+        Sourced::Picture { path, bytes } => {
+            write_private(&path, &bytes).map_err(|error| {
+                tracing::warn!(%error, "couldn't keep a pasted picture");
+                Unsent::Unkept
+            })?;
+            AttachmentSource::External {
+                path,
+                remove_after: true,
+            }
+        }
     };
     Ok(client.store_attachment(workspace, source).await?)
 }
 
 /// A file's bytes, removing it after when `remove`; a folder is refused.
 fn read_file(path: &Path, remove: bool) -> Result<Vec<u8>, Unsent> {
-    if path.is_dir() {
-        return Err(Unsent::Unreadable(true));
-    }
-    let read = fs::read(path).map_err(|error| {
-        tracing::warn!(%error, "couldn't read a file to upload");
-        Unsent::Unreadable(false)
-    });
+    read_capped(path, remove, attachment::STORE_MAX)
+}
+
+/// [`read_file`] refusing a file over `max` bytes, as the daemon's store
+/// would, before the rest of it is read.
+fn read_capped(path: &Path, remove: bool, max: u64) -> Result<Vec<u8>, Unsent> {
+    let read = read_within(path, max);
     if remove {
         let _gone = fs::remove_file(path);
     }
     read
+}
+
+/// The platform's `O_NONBLOCK`, which std doesn't name: a regular file
+/// reads as ever under it.
+#[cfg(target_os = "linux")]
+const NONBLOCK: i32 = 0o4000;
+#[cfg(target_os = "macos")]
+const NONBLOCK: i32 = 0x0004;
+
+/// Reads at most `max` bytes of the regular file at `path`.
+fn read_within(path: &Path, max: u64) -> Result<Vec<u8>, Unsent> {
+    let unreadable = |error: io::Error| {
+        tracing::warn!(%error, "couldn't read a file to upload");
+        Unsent::Unreadable(false)
+    };
+    // Non-blocking, so a FIFO with no writer can't hang the open, and judged
+    // by the descriptor, which can't be swapped after the check, as the
+    // daemon's store does.
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(NONBLOCK)
+        .open(path)
+        .map_err(unreadable)?;
+    let kind = file.metadata().map_err(unreadable)?;
+    if kind.is_dir() {
+        return Err(Unsent::Unreadable(true));
+    }
+    if !kind.is_file() {
+        return Err(Unsent::Unreadable(false));
+    }
+    let mut bytes = Vec::new();
+    file.take(max.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(unreadable)?;
+    if bytes.len() as u64 > max {
+        return Err(Unsent::Client(ClientError::Daemon(Failure::Upload(
+            UploadFailure::TooLarge { max },
+        ))));
+    }
+    Ok(bytes)
 }
 
 /// Writes a pasted picture's `bytes` to `path` as a new file only its user
@@ -441,6 +537,37 @@ mod tests {
         assert!(matches!(
             read_file(&directory.join("gone"), false),
             Err(Unsent::Unreadable(false))
+        ));
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_fifo_with_no_writer_is_refused_without_hanging() {
+        let directory = scratch("fifo");
+        let fifo = directory.join("pipe");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        assert!(matches!(
+            read_file(&fifo, false),
+            Err(Unsent::Unreadable(false))
+        ));
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_file_over_the_cap_is_refused_as_too_large() {
+        let directory = scratch("cap");
+        let file = directory.join("big.bin");
+        fs::write(&file, b"12345").unwrap();
+        assert_eq!(read_capped(&file, false, 5).unwrap(), b"12345");
+        assert!(matches!(
+            read_capped(&file, false, 4),
+            Err(Unsent::Client(ClientError::Daemon(Failure::Upload(
+                UploadFailure::TooLarge { max: 4 }
+            ))))
         ));
         fs::remove_dir_all(directory).unwrap();
     }

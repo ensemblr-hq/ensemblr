@@ -88,9 +88,7 @@ impl HarnessProcess {
         name: &'static str,
         ledger: Option<Arc<dyn GroupLedger>>,
     ) -> Option<(Self, ChildStdout, mpsc::WeakUnboundedSender<String>)> {
-        // Before anything can go wrong: a daemon that dies from here on
-        // leaves the group on the ledger for the next one.
-        let registration = register(ledger, child.id(), name).await;
+        let pid = child.id();
         let group = child
             .id()
             .and_then(|pid| i32::try_from(pid).ok())
@@ -102,17 +100,22 @@ impl HarnessProcess {
         let tail = Arc::default();
         let (lines, unwritten) = mpsc::unbounded_channel();
         let weak = lines.downgrade();
-        let process = Self {
+        let mut process = Self {
             name,
             stdin_writer: tokio::spawn(write_stdin(stdin, unwritten, name)),
             stderr_reader: tokio::spawn(read_stderr(stderr, Arc::clone(&tail), name)),
             child,
             stdin: Some(lines),
             stderr: tail,
-            registration,
+            registration: None,
             group,
             leftovers: None,
         };
+        // Registered once `process` exists, whose drop kills the group: a
+        // caller cancelled while the ledger is busy leaves nothing running.
+        // A daemon that dies from here on leaves the group on the ledger
+        // for the next one.
+        process.registration = register(ledger, pid, name).await;
         Some((process, stdout, weak))
     }
 
@@ -550,5 +553,71 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert!(ended, "the sleep that ignores SIGTERM still runs");
+    }
+
+    /// Holds every registration until the sender drops; says it was asked.
+    #[derive(Debug)]
+    struct BusyLedger {
+        waiting: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+        asked: std::sync::atomic::AtomicBool,
+    }
+
+    impl crate::ledger::GroupLedger for BusyLedger {
+        fn started(&self, _group: u32) -> crate::ledger::Registration {
+            self.asked.store(true, std::sync::atomic::Ordering::Release);
+            let _released = self.waiting.lock().map(|waiting| waiting.recv());
+            crate::ledger::Registration::new(())
+        }
+    }
+
+    #[tokio::test]
+    async fn an_attach_cancelled_while_the_ledger_is_busy_ends_the_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("left");
+        let child = Command::new("/bin/sh")
+            .arg("-c")
+            .arg("sleep 60 >/dev/null 2>&1 & echo $! > \"$0\"; wait")
+            .arg(&file)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let (release, waiting) = std::sync::mpsc::channel();
+        let ledger = std::sync::Arc::new(BusyLedger {
+            waiting: std::sync::Mutex::new(waiting),
+            asked: std::sync::atomic::AtomicBool::default(),
+        });
+        let attaching = tokio::spawn(HarnessProcess::attach(
+            child,
+            "sh",
+            Some(std::sync::Arc::clone(&ledger) as _),
+        ));
+        let mut left = None;
+        for _ in 0..100 {
+            let written = std::fs::read_to_string(&file).unwrap_or_default();
+            left = written.trim().parse().ok().and_then(Pid::from_raw);
+            if left.is_some() && ledger.asked.load(std::sync::atomic::Ordering::Acquire) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let left = left.unwrap();
+
+        attaching.abort();
+        let _ = attaching.await;
+
+        let mut ended = false;
+        for _ in 0..100 {
+            if test_kill_process(left).is_err() {
+                ended = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        drop(release);
+        assert!(ended, "the background sleep still runs");
     }
 }

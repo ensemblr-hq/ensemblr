@@ -14,7 +14,7 @@ allow	echo "a | b"	quotes: a pipe inside double quotes
 allow	grep '$(id)' file	quotes: substitution inside single quotes is text
 allow	echo "\$(id)"	quotes: an escaped dollar inside double quotes is text
 deny	echo \$(id)	quotes: a ( after an escaped $ opens a subshell
-allow	cat src/\{NL}lib.rs	quotes: a backslash and a newline join lines
+deny	cat src/\{NL}lib.rs	quotes: a line continuation is refused, since bash joins it before any token and it can hide one
 allow	ls # rm -rf /	quotes: a comment isn't run
 allow	echo a#b	quotes: # inside a word isn't a comment
 deny	echo 'unterminated	quotes: an unterminated single quote
@@ -526,3 +526,23 @@ deny	find . $ARGS	opaque: expanded arguments of find
 deny	git log $X	opaque: an expanded git argument
 deny	sed -n "$R" file	opaque: an expanded sed script
 deny	sort [-]o x	opaque: a bracket glob can match -o
+deny	echo ${x:=a[$\(touch x\)]} >/dev/null	substitution: an assignment in a parameter stores a value that arithmetic runs
+deny	echo ${HOME:x:1}	substitution: an offset evaluates a variable as arithmetic
+deny	echo "${HOME[x]}"	substitution: a subscript evaluates a variable as arithmetic
+deny	echo 'a[$\(touch x\)]'; echo "${!_}"	substitution: an indirection resolves the last word as a name, subscript included
+deny	echo '$(touch x)'; echo "${y:-${_@P}}"	substitution: a transformation nested in a default prompt-expands the last word
+deny	echo '$(touch x)'; echo $\{NL}{_@P}	substitution: a line continuation after $ hides a transformation
+deny	echo x; echo "${y:-${_@\{NL}U}}"	substitution: a line continuation inside a parameter hides a nested transformation
+deny	echo "${HOME\{NL}:1:3}"	substitution: a line continuation inside a parameter hides an offset
+deny	echo ${x\{NL}:=a[$\(touch x\)]} >/dev/null	substitution: a line continuation inside a parameter hides an assignment
+deny	echo "${a:-${b:-build}}"	substitution: a default nested in a default is past the plain forms
+deny	echo ${x:-a[$y]}	substitution: a subscript in a default's text
+allow	echo "${XDG_CONFIG_HOME:-$HOME/.config}"	substitution: a default naming a variable reads
+allow	echo "${XDG_CONFIG_HOME:-${HOME}/.config}"	substitution: a default naming a braced variable reads
+allow	echo ${f%.*} ${f##*/}	substitution: a suffix and a prefix strip read
+deny	git config a.b c --get	git-denied: a --get past the first operand is a value pattern, and the call sets a.b
+deny	git reflog --output=/tmp/f	git-denied: reflog --output writes a file
+deny	git stash show --output=src/main.rs	git-denied: stash show --output writes a file
+deny	git stash list --ext-diff	git-denied: stash list --ext-diff runs a program
+deny	git --git-dir=vendor/x status	git-denied: --git-dir opens a repository whose configuration may run programs
+deny	git --work-tree x status	git-denied: --work-tree

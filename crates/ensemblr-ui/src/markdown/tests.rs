@@ -370,3 +370,25 @@ fn density_reaches_the_timeline_styles_only(cx: &mut TestAppContext) {
     cx.update(|cx| crate::theme::set_density(Density::Default, cx));
     assert_eq!(super::answer_style(READING).paragraph_gap, gpui::rems(1.));
 }
+
+/// A header 2,000 columns wide over 2,000 one-cell rows: drawn as a table,
+/// four million cells from 16 KB of source.
+#[gpui::test]
+fn a_table_far_wider_than_its_rows_shows_as_its_source(cx: &mut TestAppContext) {
+    let markdown = format!(
+        "{}|\n{}|\n{}",
+        "| a ".repeat(2_000),
+        "| - ".repeat(2_000),
+        "| x |\n".repeat(2_000)
+    );
+    let started = std::time::Instant::now();
+    let shown = open(Box::leak(markdown.into_boxed_str()), cx);
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    assert!(shown.debug_bounds("table-0").is_none(), "no table is built");
+}
+
+#[gpui::test]
+fn a_table_within_the_cap_draws_as_a_table(cx: &mut TestAppContext) {
+    let shown = open("| a | b |\n| - | - |\n| x | y |\n", cx);
+    assert!(shown.debug_bounds("table-0").is_some());
+}

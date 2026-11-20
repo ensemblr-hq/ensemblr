@@ -158,21 +158,12 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 TaskFeed::Attached {
                     history: entries,
                     state: Box::new(TaskState {
-                        task: info(scene),
-                        last_entry: None,
-                        partial: None,
                         prompts: matches!(scene, Scene::DeletePrompt | Scene::CodexPrompt)
                             .then(delete_prompt)
                             .into_iter()
                             .collect(),
-                        questions: Vec::new(),
                         options: ClaudeOptions::default(),
-                        context_window: None,
-                        subagents: Vec::new(),
-                        held: Vec::new(),
-                        waiting: Vec::new(),
-                        sharing: concierge_client::Sharing::default(),
-                        typing: Vec::new(),
+                        ..super::task_state(info(scene))
                     }),
                 },
                 cx,
@@ -181,9 +172,8 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     });
     if matches!(scene, Scene::NeverAskQuestion) {
         cx.update_window(window.into(), |_, window, cx| {
-            if let Some(question) = ask_before(ApprovalMode::Auto, ApprovalMode::NeverAsk) {
-                confirm_never_ask(question, window, cx, |_| {});
-            }
+            let question = ask_before(ApprovalMode::Auto, ApprovalMode::NeverAsk).unwrap();
+            confirm_never_ask(question, window, cx, |_| {});
         })
         .unwrap();
     }
@@ -192,7 +182,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         cx.run_until_parked();
     }
     let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    super::save(&image, path);
 }
 
 #[cfg_attr(test, test)]

@@ -19,14 +19,15 @@
 //! is refused. A link anywhere from `sessions` down to a rollout's or a Pi
 //! session's directory is refused the same way.
 
+use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use concierge_core::{Harness, Task, TaskId};
-use concierge_event::{BlobRef, Event, FilesEvent};
+use concierge_event::{BlobHash, BlobRef, Event, FilesEvent};
 use concierge_store::SessionParts;
 use ensemblr_codex::rollout_path;
-pub(crate) use ensemblr_codex::{find_rollout, sessions_directory as codex_sessions};
+pub(crate) use ensemblr_codex::sessions_directory as codex_sessions;
 use ensemblr_pi::{find_session_file as find_pi_session, session_file_name as pi_file_name};
 #[cfg(test)]
 use ensemblr_sync::files::parts::Inspected;
@@ -152,12 +153,25 @@ fn hashes_of(parts: &[BlobRef]) -> Vec<String> {
 /// # Errors
 ///
 /// A [`FilesError`]; a transcript with a line too large for the server is
-/// logged and left.
+/// logged and left. `Ok(false)` when a part was left for later, the Account
+/// being full or locked.
 pub(super) async fn upload(
     shared: &Shared,
     server: &ServerSession,
     task: &Task,
-) -> Result<(), FilesError> {
+) -> Result<bool, FilesError> {
+    upload_resending(shared, server, task, &HashSet::new()).await
+}
+
+/// [`upload`], sending the whole transcript again when a part the log names
+/// is a blob in `stale`, which the server lacks: a move's, back to an
+/// Account that never held it.
+pub(super) async fn upload_resending(
+    shared: &Shared,
+    server: &ServerSession,
+    task: &Task,
+    stale: &HashSet<BlobHash>,
+) -> Result<bool, FilesError> {
     let id = task.id();
     let session = task.session().to_string();
     let Place { path, root } = locate(shared, task).await?;
@@ -172,6 +186,13 @@ pub(super) async fn upload(
         .store
         .read(move |reader| reader.session_parts(id))
         .await?;
+    // With no part held here, what goes is the whole file, as part 0.
+    let lacking = log.as_ref().is_some_and(|log| {
+        log.parts
+            .iter()
+            .any(|part| part.seal.is_some_and(|seal| stale.contains(&seal.name)))
+    });
+    let held = held.filter(|_| !lacking);
     let log_hashes = log
         .as_ref()
         .map(|log| hashes_of(&log.parts))
@@ -189,10 +210,10 @@ pub(super) async fn upload(
         .map_err(|error| FilesError::disk("read", &path, error))?
     };
     let Some(inspected) = inspected else {
-        return Ok(());
+        return Ok(true);
     };
     let (from, part) = match what_to_send(held.as_ref(), &session, &log_hashes, &inspected) {
-        ToSend::Nothing => return Ok(()),
+        ToSend::Nothing => return Ok(true),
         ToSend::Append { from, part } => (from, part),
         ToSend::Whole => (0, 0),
     };
@@ -201,9 +222,9 @@ pub(super) async fn upload(
         Parts::Done(sent) => sent,
         Parts::TooLarge => {
             tracing::warn!(task = %id, "a line of the transcript is too large for the Sync server, so it stays here");
-            return Ok(());
+            return Ok(true);
         }
-        Parts::Left => return Ok(()),
+        Parts::Left => return Ok(false),
     };
     let mut parts = if part == 0 {
         Vec::new()
@@ -233,7 +254,7 @@ pub(super) async fn upload(
         .store
         .append_with_meta(events, vec![(meta_key(id), saved)])
         .await?;
-    Ok(())
+    Ok(true)
 }
 
 /// What came of sending the parts of a transcript.

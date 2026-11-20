@@ -6,9 +6,9 @@
 
 use ensemblr_client::{DiscardScope, DocumentSelection, FileRef};
 use ensemblr_core::RepoPath;
-use ensemblr_core::review::ChangeStatus;
 use ensemblr_core::review::pr::{CheckState, PrState};
 use ensemblr_core::review::prompts::PromptAction;
+use ensemblr_core::review::{ChangeStatus, DiffSource};
 use gpui::{Action, App, Div, Entity, Window};
 
 use super::{dialogs, file_search};
@@ -53,11 +53,7 @@ pub(crate) fn run(
         ReviewCommand::ShowUncommitted => {
             if let Some(workspace) = review.read(cx).shown().workspace {
                 review.update(cx, |review, cx| {
-                    review.update_view(
-                        workspace,
-                        |view| view.source = ensemblr_core::review::DiffSource::Uncommitted,
-                        cx,
-                    );
+                    review.update_view(workspace, |view| view.source = DiffSource::Uncommitted, cx);
                 });
             }
             show(review, PanelTab::Changes, window, cx);
@@ -69,8 +65,8 @@ pub(crate) fn run(
         | ReviewCommand::DiscardFile
         | ReviewCommand::CopyPath
         | ReviewCommand::ToggleViewed => {
-            if let Some(path) = current_file(review, cx) {
-                on_file(command, review, path, window, cx);
+            if let Some((path, source)) = current_file(review, cx) {
+                on_file_from(command, review, path, source, window, cx);
             }
         }
         ReviewCommand::AddCommentToChat
@@ -161,11 +157,10 @@ fn create_or_update(review: &Entity<ReviewState>, cx: &App) -> PromptAction {
             body: draft.body,
             title_touched: draft.title_touched,
             body_touched: draft.body_touched,
-            force_with_lease: state
-                .shown()
-                .checks
-                .as_ref()
-                .is_some_and(|checks| checks.git.behind > 0 && checks.git.unpushed > 0),
+            // Behind the base isn't rebased, and the app can't tell a rebase
+            // from a teammate's push to the branch: the agent pushes plainly
+            // and reports a push the remote refuses.
+            force_with_lease: false,
         }
     } else {
         PromptAction::CreatePr {
@@ -179,8 +174,10 @@ fn create_or_update(review: &Entity<ReviewState>, cx: &App) -> PromptAction {
 /// Asks the agent to resolve the conflicts the daemon lists now.
 fn resolve_conflicts(review: &Entity<ReviewState>, window: &Window, cx: &mut App) {
     let handle = Some(window.window_handle());
+    let asked = review.read(cx).shown().workspace;
     let listed = review.update(cx, |review, cx| {
-        review.call(
+        review.call_in(
+            asked,
             |client, workspace| async move { client.list_conflicts(workspace).await },
             cx,
         )
@@ -194,6 +191,10 @@ fn resolve_conflicts(review: &Entity<ReviewState>, window: &Window, cx: &mut App
             .chain(conflicts.against_base)
             .collect();
         review.update(cx, |review, cx| {
+            // Another Workspace shows now: its agent isn't the one asked.
+            if review.shown().workspace != asked {
+                return;
+            }
             if files.is_empty() {
                 if let Some(handle) = handle {
                     crate::state::review::actions::toast(
@@ -215,8 +216,10 @@ fn resolve_conflicts(review: &Entity<ReviewState>, window: &Window, cx: &mut App
 /// Asks the agent to fix the checks that fail now.
 fn fix_errors(review: &Entity<ReviewState>, window: &Window, cx: &mut App) {
     let handle = Some(window.window_handle());
+    let asked = review.read(cx).shown().workspace;
     let read = review.update(cx, |review, cx| {
-        review.call(
+        review.call_in(
+            asked,
             |client, workspace| async move {
                 let feed = client.subscribe_checks(workspace).await?;
                 Ok(feed.start().clone())
@@ -235,7 +238,9 @@ fn fix_errors(review: &Entity<ReviewState>, window: &Window, cx: &mut App) {
             .filter(|check| matches!(check.state, CheckState::Fail | CheckState::Cancelled))
             .collect();
         review.update(cx, |review, cx| {
-            review.send_action(PromptAction::FixErrors { failing }, handle, cx);
+            if review.shown().workspace == asked {
+                review.send_action(PromptAction::FixErrors { failing }, handle, cx);
+            }
         });
     })
     .detach();
@@ -266,8 +271,20 @@ fn surface(
         }
         ReviewCommand::AddComment => {
             if let Some(doc) = doc {
+                // Over rendered Markdown the rows don't show: Source shows
+                // them, and the note goes on the whole file.
+                let rendered = doc
+                    .read(cx)
+                    .renders_markdown(review.read(cx).prefs().source);
+                if rendered {
+                    toggle(|prefs| prefs.source = true, cx);
+                }
                 doc.update(cx, |doc, cx| {
-                    let at = doc.line_of(doc.cursor());
+                    let at = if rendered {
+                        None
+                    } else {
+                        doc.line_of(doc.cursor())
+                    };
                     doc.start_comment(at, window, cx);
                 });
             }
@@ -283,22 +300,52 @@ fn surface(
 }
 
 /// The file the file commands act on: the document in front's, else the
-/// Changes row the keyboard is on.
-fn current_file(review: &Entity<ReviewState>, cx: &App) -> Option<RepoPath> {
+/// Changes row the keyboard is on. A file outside the worktree in front
+/// has none: the row behind it isn't what the user is looking at.
+fn current_file(review: &Entity<ReviewState>, cx: &App) -> Option<(RepoPath, Option<DiffSource>)> {
     let state = review.read(cx);
     let shown = state.shown().workspace?;
-    state
+    // A diff in front keeps its own source: the panel's may name another.
+    match state
         .active()
-        .filter(|doc| doc.read(cx).workspace() == shown)
-        .and_then(|doc| doc.read(cx).path().cloned())
-        .or_else(|| state.view().cursor)
+        .map(|doc| doc.read(cx))
+        .filter(|doc| doc.workspace() == shown)
+    {
+        Some(doc) => Some((doc.path()?.clone(), doc.diff_source())),
+        // A cursor left from another source names a file this list lacks.
+        None => state
+            .view()
+            .cursor
+            .clone()
+            .filter(|path| {
+                state
+                    .shown()
+                    .changes
+                    .as_ref()
+                    .is_some_and(|list| list.files.iter().any(|file| &file.path == path))
+            })
+            .map(|path| (path, None)),
+    }
 }
 
-/// Runs a file command on `path`.
+/// Runs a file command on `path`, from the panel's source.
 pub(crate) fn on_file(
     command: ReviewCommand,
     review: &Entity<ReviewState>,
     path: RepoPath,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    on_file_from(command, review, path, None, window, cx);
+}
+
+/// Runs a file command on `path`, its diff from `source` or else the
+/// panel's.
+fn on_file_from(
+    command: ReviewCommand,
+    review: &Entity<ReviewState>,
+    path: RepoPath,
+    source: Option<DiffSource>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -307,7 +354,10 @@ pub(crate) fn on_file(
     let Some(workspace) = state.shown().workspace else {
         return;
     };
-    let source = state.view().source;
+    // A diff in front names its own source: the panel's conflict is
+    // another source's.
+    let front = source.is_some();
+    let source = source.unwrap_or(state.view().source);
     let changed = state
         .shown()
         .changes
@@ -320,15 +370,16 @@ pub(crate) fn on_file(
         .is_some_and(|list| list.viewed.contains(&path));
     match command {
         ReviewCommand::OpenDiff => {
-            let preview = if changed.is_some_and(|file| file.status == ChangeStatus::Conflicted) {
-                Preview::Conflict { workspace, path }
-            } else {
-                Preview::Diff {
-                    workspace,
-                    source,
-                    path,
-                }
-            };
+            let preview =
+                if !front && changed.is_some_and(|file| file.status == ChangeStatus::Conflicted) {
+                    Preview::Conflict { workspace, path }
+                } else {
+                    Preview::Diff {
+                        workspace,
+                        source,
+                        path,
+                    }
+                };
             review.update(cx, |review, cx| review.open(preview, cx));
         }
         ReviewCommand::OpenFile => review.update(cx, |review, cx| {

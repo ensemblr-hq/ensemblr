@@ -1,6 +1,6 @@
 //! A Project's GitHub source (plan §1.1): which repository it asks, the
 //! unassigned open issues `gh issue list` gives for it, through
-//! `spawn::command` and phase 10's gh semaphore, and what its failures
+//! `review::run::gh_ran` and phase 10's gh semaphore, and what its failures
 //! mean. `gh` speaks only English, so its error output is read for the few
 //! cases that have a code of their own; nothing it printed reaches a code.
 
@@ -14,9 +14,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{changed, now_ms, single_flight, store};
 use crate::git::cli;
+use crate::review::run::gh_ran;
 use crate::settings;
 use crate::shared::Shared;
-use crate::spawn;
 use crate::state::lock;
 
 /// What `gh issue list` asks for.
@@ -158,12 +158,9 @@ async fn fetch(shared: &Shared, project: ProjectId, root: &Path) -> Fetched {
         "issue", "list", "--repo", &repo, "--state", "open", "--search", SEARCH, "--limit", LIMIT,
         "--json", FIELDS,
     ];
+    // Bounded: a stalled `gh` must not keep the shared permit.
     let permit = shared.review.github.gh_permit().await;
-    let output = spawn::command(&shared.config, &shared.config.gh)
-        .args(args)
-        .current_dir(root)
-        .output()
-        .await;
+    let output = gh_ran(&shared.config, Some(root), args).await;
     drop(permit);
     let output = match output {
         Ok(output) => output,
@@ -175,9 +172,8 @@ async fn fetch(shared: &Shared, project: ProjectId, root: &Path) -> Fetched {
             };
         }
     };
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    if !output.status.success() {
-        return match classify_and_log_failure(&repo, output.status.code(), &stderr) {
+    if !output.succeeded() {
+        return match classify_and_log_failure(&repo, output.status, &output.stderr) {
             None => Fetched::Issues {
                 repo,
                 issues: Vec::new(),
@@ -275,13 +271,14 @@ fn show_upstream(layers: &Layers<'_>) -> bool {
 
 /// The repository `gh repo set-default --view` names in `root`, if any.
 async fn set_default(shared: &Shared, root: &Path) -> Option<String> {
-    let output = spawn::command(&shared.config, &shared.config.gh)
-        .args(["repo", "set-default", "--view"])
-        .current_dir(root)
-        .output()
-        .await
-        .ok()?;
-    if !output.status.success() {
+    let output = gh_ran(
+        &shared.config,
+        Some(root),
+        ["repo", "set-default", "--view"],
+    )
+    .await
+    .ok()?;
+    if !output.succeeded() {
         return None;
     }
     let said = String::from_utf8_lossy(&output.stdout).trim().to_owned();

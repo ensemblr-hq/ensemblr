@@ -5,6 +5,7 @@
 pub(crate) mod screen;
 
 use std::cmp::Reverse;
+use std::collections::HashMap;
 
 use concierge_client::{ProjectInfo, TaskInfo};
 use concierge_core::{ProjectId, TaskId};
@@ -176,6 +177,11 @@ pub(crate) fn sidebar<'a>(tasks: &'a TaskList, projects: &'a ProjectList) -> Sid
             tasks: Vec::new(),
         })
         .collect();
+    let at: HashMap<ProjectId, usize> = groups
+        .iter()
+        .enumerate()
+        .map(|(index, group)| (group.project.id, index))
+        .collect();
     let mut standalone = Vec::new();
     let mut pinned = Vec::new();
     for task in tasks.unarchived() {
@@ -185,7 +191,8 @@ pub(crate) fn sidebar<'a>(tasks: &'a TaskList, projects: &'a ProjectList) -> Sid
         }
         let group = task
             .project
-            .and_then(|id| groups.iter_mut().find(|group| group.project.id == id));
+            .and_then(|id| at.get(&id))
+            .and_then(|index| groups.get_mut(*index));
         match group {
             Some(group) => group.tasks.push(task),
             None => standalone.push(task),

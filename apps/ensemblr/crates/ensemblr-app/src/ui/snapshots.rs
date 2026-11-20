@@ -54,8 +54,6 @@ pub(super) enum Chromes {
     Both,
     /// Linux's only: the title-band menu, which macOS doesn't have.
     Linux,
-    /// The Mac's only: a part drawn the same on both, rendered once.
-    Mac,
 }
 
 /// One scene: a view in a state.
@@ -79,7 +77,23 @@ fn all() -> Vec<surface::Surface> {
         .map(surface::Surface::from)
         .chain(fleet_scenes::surfaces())
         .chain(surfaces::scenes())
+        .chain(settings_scrolled::surfaces())
+        .chain(tooltips::surfaces())
+        .chain(chat::code::surfaces())
         .collect()
+}
+
+#[test]
+fn every_shot_has_a_file_of_its_own() {
+    // Builds every scene's list, which also finds each scene a surface
+    // opens over by its name.
+    let mut seen = std::collections::BTreeSet::new();
+    for scene in all() {
+        for (size_name, ..) in scene.sizes {
+            let file = format!("{}-{size_name}", scene.name);
+            assert!(seen.insert(file.clone()), "two scenes write {file}-*.png");
+        }
+    }
 }
 
 /// Every part's scenes.
@@ -141,7 +155,6 @@ impl Chromes {
         match self {
             Self::Both => vec![("linux", linux), ("mac", mac)],
             Self::Linux => vec![("linux", linux)],
-            Self::Mac => vec![("mac", mac)],
         }
     }
 }
@@ -181,25 +194,11 @@ pub(crate) fn run() {
     for scene in all().into_iter().filter(|scene| wanted(scene.name)) {
         render_scene(&dir, &scene, &pack);
     }
-    // The scenes that act on the window after it opens render themselves.
-    let acted: [(&str, RenderSelf); 4] = [
-        (settings_scrolled::NAME, settings_scrolled::render),
-        (
-            settings_scrolled::TEXT_GENERATION,
-            settings_scrolled::render_text_generation,
-        ),
-        (tooltips::NAME, tooltips::render),
-        (chat::code::NAME, chat::code::render),
-    ];
-    for (_, render) in acted.into_iter().filter(|(name, _)| wanted(name)) {
-        render(&dir);
-    }
     runner::finish();
 }
 
-/// `scene`'s shots in `pack`, into `dir`: each file's name and hash.
-fn render_scene(dir: &Path, scene: &surface::Surface, pack: &str) -> Vec<(String, String)> {
-    let mut files = Vec::new();
+/// `scene`'s shots in `pack`, into `dir`.
+fn render_scene(dir: &Path, scene: &surface::Surface, pack: &str) {
     for &(size_name, width, height) in scene.sizes {
         for (mode_name, mode) in [("light", ThemeMode::Light), ("dark", ThemeMode::Dark)] {
             for (chrome_name, chrome) in scene.chromes.each() {
@@ -214,7 +213,7 @@ fn render_scene(dir: &Path, scene: &surface::Surface, pack: &str) -> Vec<(String
                     chrome,
                 };
                 let (build, act) = (scene.build, scene.act);
-                let hash = shoot_with(
+                let _hash = shoot_with(
                     dir,
                     &shot,
                     Look::Ensemblr,
@@ -231,15 +230,10 @@ fn render_scene(dir: &Path, scene: &surface::Surface, pack: &str) -> Vec<(String
                         }
                     },
                 );
-                files.push((format!("{name}.png"), hash));
             }
         }
     }
-    files
 }
-
-/// A scene that renders itself into a directory: each file's name and hash.
-type RenderSelf = fn(&Path) -> Vec<(String, String)>;
 
 /// Whether a shot belongs to `pack`: everything when it is empty, else the
 /// design council's core or full pack.

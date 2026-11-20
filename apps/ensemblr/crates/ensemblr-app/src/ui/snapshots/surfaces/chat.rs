@@ -10,7 +10,6 @@ use ensemblr_client::{FileMatch, IndexState, SessionDetail};
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Entity, Window};
 
-use super::super::Chromes;
 use super::super::chat::composer::{app_with, chat_window, open_session, three_tabs};
 use super::super::surface::Surface;
 use super::surface;
@@ -18,9 +17,6 @@ use crate::model::chat::TabKey;
 use crate::model::chat::composer::{Sigil, Trigger};
 use crate::state::chat::composer::{Popup, PopupItem};
 use crate::ui::chat::composer::ComposerView;
-
-/// The smallest window, alone.
-const MIN: [(&str, f32, f32); 1] = [("min", 960., 600.)];
 
 /// Every chat surface.
 pub(super) fn scenes() -> Vec<Surface> {
@@ -91,13 +87,9 @@ pub(super) fn scenes() -> Vec<Surface> {
         }),
         still("composer-grow-one", one_line),
         still("composer-grow-capped", capped),
-        Surface {
-            name: "composer-popup-min",
-            sizes: &MIN,
-            chromes: Chromes::Both,
-            build: popup_over_grown,
-            act: None,
-        },
+        // The popup's height comes from the room above the composer, which
+        // each size changes (ADR 0116: every view at every size).
+        still("composer-popup-grown", popup_over_grown),
     ]
 }
 

@@ -33,7 +33,7 @@ pub fn name(path: &Path) -> String {
 }
 
 /// The file `path` shows as, relative to `base` when it isn't absolute:
-/// canonical, a picture or a video, inside `places`.
+/// canonical, a picture or a video, and inside `places`.
 ///
 /// # Errors
 ///
@@ -59,11 +59,10 @@ pub async fn resolve(places: &Places, base: &Path, path: &Path) -> Result<PathBu
     if !is_picture_or_video(&file) {
         return Err(Refused::NotAPicture);
     }
-    if reaches(places, &file).await {
-        Ok(file)
-    } else {
-        Err(Refused::Outside)
+    if !reaches(places, &file).await {
+        return Err(Refused::Outside);
     }
+    Ok(file)
 }
 
 /// Whether `file`, canonical, is inside one of the places' directories or

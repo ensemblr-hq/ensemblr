@@ -2,11 +2,14 @@
 //! deleted, with its Outputs, and every Project, deleted ones included.
 //! Read from the store in one go, before anything on disk is looked at.
 
-use std::collections::HashSet;
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use concierge_core::{Output, Project, ProjectId, Task, TaskId};
 use concierge_store::{Reader, StoreError};
+
+use crate::sync::files;
 
 /// A Task the history knows.
 #[derive(Debug, Clone)]
@@ -42,6 +45,9 @@ pub(crate) struct Inventory {
     pub(crate) codex_home: PathBuf,
     /// Pi's home directory, where the sessions of its Tasks are.
     pub(crate) pi_home: PathBuf,
+    /// Codex's rollouts by thread id, found by walking its `sessions` tree
+    /// once, when the first Codex Task asks.
+    codex_rollouts: OnceLock<HashMap<String, PathBuf>>,
 }
 
 impl Inventory {
@@ -89,7 +95,19 @@ impl Inventory {
             reserved: Vec::new(),
             codex_home: PathBuf::new(),
             pi_home: PathBuf::new(),
+            codex_rollouts: OnceLock::new(),
         })
+    }
+
+    /// The rollout of Codex thread `thread` under `codex_home`, if there is
+    /// one.
+    pub(crate) fn codex_rollout(&self, thread: &str) -> Option<&Path> {
+        self.codex_rollouts
+            .get_or_init(|| {
+                ensemblr_codex::rollouts_by_thread(&files::codex_sessions(&self.codex_home))
+            })
+            .get(thread)
+            .map(PathBuf::as_path)
     }
 
     /// The Project `id`, deleted or not.
@@ -105,5 +123,38 @@ impl Inventory {
     /// Whether `id` is a Task the history knows, or the warm spare's.
     pub(crate) fn owns(&self, id: TaskId) -> bool {
         self.reserved.contains(&id) || self.task(id).is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    const ONE: &str = "0198c3a5-6e0b-7c2a-9d41-5a3f8e2b1c07";
+    const TWO: &str = "0198c3a5-6e0b-7c2a-9d41-5a3f8e2b1c08";
+
+    #[test]
+    fn a_codex_rollout_is_found_by_its_thread_and_an_unknown_thread_by_none() {
+        let home = tempfile::tempdir().unwrap();
+        let day = files::codex_sessions(home.path()).join("2026/11/20");
+        fs::create_dir_all(&day).unwrap();
+        let first = day.join(format!("rollout-2026-11-20T01-02-03-{ONE}.jsonl"));
+        let second = day.join(format!("rollout-2026-11-20T04-05-06-{TWO}.jsonl"));
+        fs::write(&first, "").unwrap();
+        fs::write(&second, "").unwrap();
+        fs::write(day.join(format!("notes-{ONE}.jsonl")), "").unwrap();
+        let inventory = Inventory {
+            codex_home: home.path().to_path_buf(),
+            ..Inventory::default()
+        };
+
+        assert_eq!(inventory.codex_rollout(ONE), Some(first.as_path()));
+        assert_eq!(inventory.codex_rollout(TWO), Some(second.as_path()));
+        assert_eq!(
+            inventory.codex_rollout("0198c3a5-6e0b-7c2a-9d41-000000000000"),
+            None
+        );
     }
 }

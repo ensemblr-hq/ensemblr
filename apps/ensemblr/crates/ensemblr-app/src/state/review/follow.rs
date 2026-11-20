@@ -5,6 +5,7 @@
 //! Offline, with no client, nothing follows and fixtures feed the state.
 
 use std::future::Future;
+use std::time::Duration;
 
 use ensemblr_client::{Client, ClientError, Feed, FeedEvent};
 use ensemblr_core::review::DiffSource;
@@ -18,6 +19,13 @@ use crate::runtime::Io;
 
 /// The most commits the source menu lists.
 const COMMITS: u32 = 50;
+
+/// The pause before a feed that failed to open, in a way waiting can fix,
+/// is opened again; it doubles up to [`RETRY_MOST`].
+const RETRY_FIRST: Duration = Duration::from_secs(1);
+
+/// The longest pause between two tries.
+const RETRY_MOST: Duration = Duration::from_secs(30);
 
 /// What a pump hands the state.
 enum Got<T> {
@@ -63,8 +71,20 @@ impl ReviewState {
             ReviewState::receive_changes,
             cx,
         );
-        self.follows.changes = Some((source, task));
+        // The last source's rows would open its paths under the new one.
+        if self.follows.changes.replace((source, task)).is_some() {
+            self.shown.changes = None;
+            self.shown.revision += 1;
+            cx.notify();
+        }
         Self::list_commits(workspace, client, &io, cx);
+    }
+
+    /// Lists `workspace`'s commits again, for the source menu.
+    pub(super) fn relist_commits(&self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
+        if let Some((client, io)) = self.wire(workspace, cx) {
+            Self::list_commits(workspace, client, &io, cx);
+        }
     }
 
     /// Follows `workspace`'s comments and todos, unless it does.
@@ -127,7 +147,7 @@ impl ReviewState {
         workspace: WorkspaceId,
         shows: bool,
         slot: fn(&mut Follows) -> &mut Option<Task<()>>,
-        open: impl FnOnce(Client) -> F + Send + 'static,
+        open: impl Fn(Client) -> F + Send + Sync + 'static,
         apply: fn(&mut ReviewState, T, &mut Context<'_, ReviewState>),
         cx: &mut Context<'_, Self>,
     ) where
@@ -160,7 +180,12 @@ impl ReviewState {
         let listed = io.run(async move { client.list_commits(workspace, COMMITS).await });
         cx.spawn(async move |this, cx| match listed.await {
             Some(Ok(commits)) => {
-                let _gone = this.update(cx, |state, cx| state.receive_commits(commits, cx));
+                let _gone = this.update(cx, |state, cx| {
+                    // A list for a Workspace no longer shown isn't this one's.
+                    if state.shown.workspace == Some(workspace) {
+                        state.receive_commits(commits, cx);
+                    }
+                });
             }
             Some(Err(error)) => tracing::debug!(%error, "no commits for the source menu"),
             None => {}
@@ -179,12 +204,22 @@ impl ReviewState {
         let Some((client, io)) = self.wire(workspace, cx) else {
             return;
         };
+        let asked = self
+            .views
+            .get(&workspace)
+            .map_or(0, |view| view.tree.generation(dir.as_ref()));
         let listed =
             io.run(async move { client.list_directory(workspace, dir, offset, PAGE).await });
         cx.spawn(async move |this, cx| match listed.await {
             Some(Ok(listing)) => {
                 let _gone = this.update(cx, |state, cx| {
-                    state.receive_listing(workspace, listing, offset, cx);
+                    let follows = state
+                        .views
+                        .get(&workspace)
+                        .is_none_or(|view| view.tree.follows(listing.dir.as_ref(), offset, asked));
+                    if follows {
+                        state.receive_listing(workspace, listing, offset, cx);
+                    }
                 });
             }
             Some(Err(error)) => tracing::warn!(%error, "couldn't list a directory"),
@@ -213,7 +248,7 @@ impl ReviewState {
 fn follow<T, F>(
     io: &Io,
     client: Client,
-    open: impl FnOnce(Client) -> F + Send + 'static,
+    open: impl Fn(Client) -> F + Send + Sync + 'static,
     apply: fn(&mut ReviewState, T, &mut Context<'_, ReviewState>),
     cx: &mut Context<'_, ReviewState>,
 ) -> Task<()>
@@ -224,7 +259,7 @@ where
     let mut feed = io.forward(move |sender| async move {
         tokio::select! {
             () = sender.closed() => {}
-            () = pump(open(client), &sender) => {}
+            () = pump(|| open(client.clone()), &sender) => {}
         }
     });
     cx.spawn(async move |this, cx| {
@@ -242,16 +277,12 @@ where
 
 /// Sends the feed's first value, then each change, until it fails or
 /// nobody listens.
-async fn pump<T: Clone>(
-    open: impl Future<Output = Result<Feed<T>, ClientError>>,
-    sender: &UnboundedSender<Got<T>>,
-) {
-    let mut feed = match open.await {
-        Ok(feed) => feed,
-        Err(error) => {
-            let _gone = sender.send(Got::Failed(error));
-            return;
-        }
+async fn pump<T: Clone, F>(open: impl Fn() -> F, sender: &UnboundedSender<Got<T>>)
+where
+    F: Future<Output = Result<Feed<T>, ClientError>>,
+{
+    let Some(mut feed) = opened(open, sender, RETRY_FIRST).await else {
+        return;
     };
     if sender.send(Got::Value(feed.start().clone())).is_err() {
         return;
@@ -266,5 +297,71 @@ async fn pump<T: Clone>(
         if sender.send(got).is_err() || failed {
             return;
         }
+    }
+}
+
+/// What `open` opens, tried again after a pause that grows from `pause`
+/// while it fails in a way waiting can fix (a route or a connection that
+/// dropped), so a feed doesn't stay closed while its Workspace shows.
+/// `None`, the failure sent, once waiting won't fix it. A feed open already
+/// reconnects by itself.
+async fn opened<V, T, F>(
+    open: impl Fn() -> F,
+    sender: &UnboundedSender<Got<T>>,
+    mut pause: Duration,
+) -> Option<V>
+where
+    F: Future<Output = Result<V, ClientError>>,
+{
+    loop {
+        match open().await {
+            Ok(feed) => return Some(feed),
+            Err(error) if error.is_transient() => {
+                tracing::debug!(%error, "a review feed didn't open; trying again");
+                tokio::time::sleep(pause).await;
+                pause = (pause * 2).min(RETRY_MOST);
+            }
+            Err(error) => {
+                let _gone = sender.send(Got::Failed(error));
+                return None;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::time::Duration;
+
+    use ensemblr_client::ClientError;
+
+    use super::{Got, opened};
+
+    #[test]
+    fn a_feed_opens_again_while_waiting_can_fix_it_and_stops_when_not() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let tries = Cell::new(0);
+        let (sender, mut got) = tokio::sync::mpsc::unbounded_channel::<Got<()>>();
+        let open = || {
+            tries.set(tries.get() + 1);
+            let error = if tries.get() < 3 {
+                ClientError::Disconnected
+            } else {
+                ClientError::Unexpected
+            };
+            async move { Err::<(), _>(error) }
+        };
+        let feed = runtime.block_on(opened(open, &sender, Duration::from_millis(1)));
+        assert!(feed.is_none());
+        assert_eq!(tries.get(), 3);
+        assert!(matches!(
+            got.try_recv(),
+            Ok(Got::Failed(ClientError::Unexpected))
+        ));
+        assert!(got.try_recv().is_err(), "one failure sent");
     }
 }

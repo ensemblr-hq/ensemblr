@@ -2,7 +2,8 @@
 # A stand-in for the `claude` CLI in the process tests (tests/process.rs).
 #
 # `--version` and `auth status --json` answer from FAKE_CLAUDE_VERSION and
-# FAKE_CLAUDE_LOGGED_IN; `--help` lists `--forward-subagent-text`, and `--chrome` unless FAKE_CLAUDE_NO_CHROME=1. Anything else plays the scenario file named by
+# FAKE_CLAUDE_LOGGED_IN, or logged in when the file FAKE_CLAUDE_LOGIN_FILE
+# names exists, a relative name read from the working directory; `--help` lists `--forward-subagent-text`, and `--chrome` unless FAKE_CLAUDE_NO_CHROME=1. Anything else plays the scenario file named by
 # FAKE_CLAUDE_SCENARIO, one step per line:
 #
 #   <             read one line from stdin
@@ -52,7 +53,7 @@ case "${1:-}" in
 	exit 0
 	;;
 auth)
-	if [ "${FAKE_CLAUDE_LOGGED_IN:-1}" = 1 ]; then
+	if [ "${FAKE_CLAUDE_LOGGED_IN:-1}" = 1 ] || { [ -n "${FAKE_CLAUDE_LOGIN_FILE:-}" ] && [ -e "$FAKE_CLAUDE_LOGIN_FILE" ]; }; then
 		echo '{"loggedIn": true, "authMethod": "claude.ai"}'
 		exit 0
 	fi

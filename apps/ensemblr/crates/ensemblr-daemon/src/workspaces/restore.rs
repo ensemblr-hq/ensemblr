@@ -28,13 +28,24 @@ pub(crate) async fn restore(
     workspace: WorkspaceId,
 ) -> Result<Response, Failure> {
     let _held = shared.state.workspace_lock(workspace)?;
-    let (entry, root, _) = current(shared, workspace)?;
+    let (entry, root, project_slug) = current(shared, workspace)?;
     let archived = entry.workspace.lifecycle == Lifecycle::Archived;
     if !archived && entry.work != WorkState::Missing {
         return Err(Failure::NotArchived);
     }
+    // A Missing Workspace may be one whose archive was cut off after its
+    // worktree went: what it kept comes back with it.
+    let left = if archived {
+        None
+    } else {
+        super::archive::left_behind(shared, &entry, &root, &project_slug)?
+    };
     workspaces::set_work(shared, workspace, WorkState::Restoring);
-    let archive = entry.archive.as_ref().filter(|_| archived);
+    let archive = entry
+        .archive
+        .as_ref()
+        .filter(|_| archived)
+        .or(left.as_ref());
     let restored = put_back(shared, &entry, &root, archive).await;
     let notices = match restored {
         Ok(notices) => notices,
@@ -253,7 +264,9 @@ async fn set_aside(
 }
 
 /// Copies `.context/` and the kept files back into the worktree at
-/// `path`. Best effort: what can't be copied is logged.
+/// `path`, never through a link the branch committed. Anything it can't
+/// copy fails the restore, which rolls back: the archive's folder is then
+/// still the only copy, and the next archive would delete it.
 async fn copy_back(path: &Path, archive: &ArchiveRow) -> Result<(), Failure> {
     let (directory, files_dir, path) = (
         archive.directory.clone(),
@@ -261,16 +274,24 @@ async fn copy_back(path: &Path, archive: &ArchiveRow) -> Result<(), Failure> {
         path.to_owned(),
     );
     let copied = tokio::task::spawn_blocking(move || {
-        files::copy_tree(&directory.join(".context"), &path.join(".context"))?;
-        if let Some(files_dir) = files_dir {
-            copy_files::copy_all(&files_dir, &path, &files::files_under(&files_dir)?);
+        files::copy_tree(&directory.join(".context"), &path, Path::new(".context"))?;
+        match files_dir {
+            Some(files_dir)
+                if !copy_files::copy_back_all(
+                    &files_dir,
+                    &path,
+                    &files::files_under(&files_dir)?,
+                ) =>
+            {
+                Err(std::io::Error::other("a kept file wasn't copied back"))
+            }
+            _ => Ok(()),
         }
-        Ok::<(), std::io::Error>(())
     })
     .await
     .map_err(|error| blocking_failed(&error))?;
-    if let Err(error) = copied {
+    copied.map_err(|error| {
         tracing::warn!(%error, "couldn't put everything the archive kept back");
-    }
-    Ok(())
+        Failure::Internal
+    })
 }

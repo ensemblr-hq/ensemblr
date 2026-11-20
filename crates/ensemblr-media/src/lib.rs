@@ -7,7 +7,9 @@
 //!   or a video by its name.
 //! - [`fetch`]: a web address is fetched with no cookies and no referrer,
 //!   one redirect at a time, each hop checked to be public before it is
-//!   asked ([`address`]), and at most a limit of bytes.
+//!   asked ([`address`]), and at most a limit of bytes. How much a picture
+//!   takes decoded is checked where it is decoded, in the UI
+//!   (`ensemblr_ui::bounded_image`).
 //! - [`cache`]: what was fetched, one file per address, named by its hash.
 //!
 //! Which addresses an answer may fetch unasked, and under which setting,

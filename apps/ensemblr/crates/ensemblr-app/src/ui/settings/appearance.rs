@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::{group, section};
 use ensemblr_ui::theme::CodeTheme;
@@ -60,7 +61,14 @@ impl std::fmt::Debug for AppearancePane {
 impl Render for AppearancePane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let mut sections = vec![self.interface(window, cx), self.code(window, cx)];
-        sections.push(self.form.group(GroupId::Timeline, window, cx));
+        // Probed, so a snapshot scrolls until the group shows.
+        let timeline = self.form.group(GroupId::Timeline, window, cx);
+        sections.push(
+            div()
+                .child(timeline)
+                .probe("settings-timeline")
+                .into_any_element(),
+        );
         sections.push(self.terminal(window, cx));
         stack(sections)
     }

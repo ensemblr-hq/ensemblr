@@ -469,28 +469,3 @@ pub struct Working {
     /// in secondary.
     pub elsewhere: bool,
 }
-
-/// A turn, for an app that hands the module whole turns to settle
-/// ([`super::settle`]).
-#[derive(Debug, Clone, PartialEq)]
-pub struct Turn {
-    /// Its lines, in order, its prompt first.
-    pub lines: Vec<Line>,
-    /// Where it is.
-    pub state: TurnState,
-    /// How long it worked.
-    pub worked: Option<Duration>,
-}
-
-/// Where a turn is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TurnState {
-    /// Under way.
-    Running,
-    /// Over, the usual way.
-    Done,
-    /// Over, in a failure: its ledger stays open.
-    Failed,
-    /// The user stopped it.
-    Stopped,
-}

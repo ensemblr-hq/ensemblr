@@ -35,7 +35,6 @@ use gpui_component::{Icon, IconName, h_flex, v_flex};
 use super::{markdown_preview, menus, parts};
 use crate::command::review::{CODE_SURFACE_CONTEXT, ReviewCommand};
 use crate::model::review::diff_rows::DiffRow;
-use crate::model::review::language;
 use crate::model::review::text::MAX_COLUMNS;
 use crate::state::review::code_doc::{COMPOSER_LINE, CodeDoc, Content};
 use crate::state::review::{Prefs, Preview, ReviewState, ThreadRef};
@@ -215,7 +214,23 @@ impl CodeSurface {
 
     /// Keys the rows answer while the surface has the keyboard: ↑ and ↓
     /// move the row the keyboard is on.
-    fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<'_, Self>) {
+    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if menu_key(&event.keystroke) {
+            // The row menu (Copy Line, Copy Hunk) from the keyboard, at the
+            // cursor's row, with the Board's chord (ADR 0116).
+            let doc = self.doc.read(cx);
+            let row = doc.cursor();
+            let at = doc
+                .rows()
+                .get(row)
+                .filter(|shown| has_line_menu(shown))
+                .and_then(|_| doc.list().bounds_for_item(row));
+            if let Some(bounds) = at {
+                self.open_row_menu(row, bounds.bottom_left(), window, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
         let step: isize = match event.keystroke.key.as_str() {
             "up" => -1,
             "down" => 1,
@@ -402,10 +417,7 @@ impl CodeSurface {
         {
             return picture::picture(&self.picture, &path, cx);
         }
-        if matches!(doc.content(), Content::File { .. })
-            && language::is_markdown(&doc.title())
-            && !prefs.source
-        {
+        if doc.renders_markdown(prefs.source) {
             return markdown_preview::preview(&self.review, doc, &self.markdown, cx);
         }
         if doc.rows().is_empty() {
@@ -609,6 +621,12 @@ fn has_line_menu(row: &DiffRow) -> bool {
     !matches!(row, DiffRow::Thread(_) | DiffRow::Composer { .. })
 }
 
+/// Whether `keys` open a row's menu: Shift+F10, the Board's chord.
+fn menu_key(keys: &gpui::Keystroke) -> bool {
+    let mods = keys.modifiers;
+    keys.key == "f10" && mods.shift && !(mods.control || mods.alt || mods.platform)
+}
+
 #[cfg(test)]
 mod menu_tests {
     use ensemblr_core::review::anchor::Side;
@@ -628,5 +646,13 @@ mod menu_tests {
         };
         assert!(!has_line_menu(&composer));
         assert!(has_line_menu(&gap));
+    }
+
+    #[test]
+    fn shift_f10_alone_opens_the_row_menu() {
+        let keys = |text: &'static str| gpui::Keystroke::parse(text).unwrap();
+        assert!(super::menu_key(&keys("shift-f10")));
+        assert!(!super::menu_key(&keys("f10")));
+        assert!(!super::menu_key(&keys("ctrl-shift-f10")));
     }
 }

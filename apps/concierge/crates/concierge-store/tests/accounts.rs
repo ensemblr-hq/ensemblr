@@ -647,6 +647,39 @@ fn a_project_moves_with_its_tasks_automations_runs_and_files() {
 }
 
 #[test]
+fn another_machines_folder_mapping_arriving_through_the_old_account_after_a_move_stays_behind() {
+    let (_directory, mut store, _) = store();
+    let (_other_directory, mut other, _) = a_project_with_everything(&mut store);
+    store
+        .move_to(&Thing::Project(project_id(1)), in_account(2))
+        .unwrap();
+    other
+        .append(Event::Project(ProjectEvent::FolderMapped {
+            project: project_id(1),
+            folder: folder("/home/me/a"),
+            path: Some(folder("/Users/bo/late")),
+        }))
+        .unwrap();
+    other
+        .append(said(1, Author::User, "Written after the move"))
+        .unwrap();
+
+    deliver_via(&other, &mut store, account(1));
+
+    let copies = live(&store, stream(&store, in_account(2)));
+    assert!(
+        copies
+            .iter()
+            .any(|payload| payload.contains("Written after the move"))
+    );
+    assert!(
+        !copies
+            .iter()
+            .any(|payload| payload.contains("/Users/bo/late"))
+    );
+}
+
+#[test]
 fn a_task_in_a_project_or_a_shared_one_does_not_move_alone() {
     let (_directory, mut store, _) = store();
     store.add_stream(account(1)).unwrap();

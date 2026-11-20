@@ -171,3 +171,21 @@ fn a_search_offers_every_unlinked_match_ignoring_case() {
     assert_eq!(names("zzz"), Vec::<String>::new());
     assert_eq!(suggestions(&rows, "e").1, 0);
 }
+
+#[test]
+fn a_project_named_just_the_search_comes_first_so_enter_links_it() {
+    let rows = vec![
+        row("a", "a-api", false),
+        row("b", "api", false),
+        row("c", "api-docs", false),
+    ];
+    let names = |search: &str| -> Vec<String> {
+        suggestions(&rows, search)
+            .0
+            .into_iter()
+            .map(|row| row.project.name)
+            .collect()
+    };
+    assert_eq!(names(" API "), ["api", "a-api", "api-docs"]);
+    assert_eq!(names("ap"), ["a-api", "api", "api-docs"]);
+}

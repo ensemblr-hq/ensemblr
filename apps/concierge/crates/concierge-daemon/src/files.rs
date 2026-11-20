@@ -20,7 +20,6 @@ use ensemblr_sandbox::{Config, Places, Reach, RootKind};
 
 use crate::registry::{Registry, Shared, internal, unknown_task};
 use crate::task::launch;
-use crate::task::outputs::Roots;
 use search::{Budget, Root, Search};
 
 /// The most matches one request gets.
@@ -111,7 +110,7 @@ struct Reached {
 
 impl Reached {
     async fn of(shared: &Shared, task: TaskId) -> Result<Self, Failure> {
-        let (summary, project, outputs) = shared
+        let (summary, project) = shared
             .store
             .read(move |reader| {
                 let Some(summary) = reader.task(task)? else {
@@ -121,7 +120,7 @@ impl Reached {
                     Some(project) => reader.project(project)?,
                     None => None,
                 };
-                Ok(Some((summary, project, reader.outputs(task)?)))
+                Ok(Some((summary, project)))
             })
             .await
             .map_err(|error| internal(&error))?
@@ -140,17 +139,20 @@ impl Reached {
             None => Config::default(),
         };
         // Work files aren't Outputs, and the walk skips the hidden folders
-        // they are in (ADR 0057).
-        let roots = Roots::of(&shared.layout, &task, project.as_ref());
+        // they are in (ADR 0057). One only on another Machine says nothing
+        // of what is at its path here (ADR 0076).
+        let outputs = shared
+            .outputs(task.id())
+            .await?
+            .into_iter()
+            .filter(|output| output.elsewhere.is_none() && !output.work_file)
+            .map(|output| output.path)
+            .collect();
         Ok(Self {
             level: task.access().level(),
             places,
             config,
-            outputs: outputs
-                .iter()
-                .map(|output| output.path().to_owned())
-                .filter(|path| !roots.is_work_file(path))
-                .collect(),
+            outputs,
         })
     }
 }

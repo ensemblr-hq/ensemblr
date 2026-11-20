@@ -170,9 +170,14 @@ fn show_chat(app: &Entity<AppState>, id: &str, cx: &mut App) {
 /// Opens `url` in the browser when it is a web page: a message's link may
 /// come from another Machine, so nothing else reaches the system's opener.
 fn browse(url: &str, cx: &App) {
-    if url.starts_with("https://") || url.starts_with("http://") {
+    if is_web(url) {
         cx.open_url(url);
     }
+}
+
+/// Whether `url` is a web page's address.
+fn is_web(url: &str) -> bool {
+    url.starts_with("https://") || url.starts_with("http://")
 }
 
 /// Opens the Linear issue whose page is `url` in the Linear view, through
@@ -239,11 +244,12 @@ pub(crate) fn open(workspace: WorkspaceId, path: &Path, window: AnyWindowHandle,
     }
 }
 
-/// What a click on a link in an answer of `workspace`'s does: an address
-/// with a scheme opens in the system, and a file in a preview tab, its path
-/// as the agent wrote it for the daemon to resolve from the worktree
-/// (`FileRef::External`). gpui-base's own default hands every link to the
-/// system, which can't open a path.
+/// What a click on a link in an answer of `workspace`'s does: a web
+/// address opens in the browser, and no other scheme reaches the system
+/// (an agent may write `smb://` or an app's own scheme); a file opens in a
+/// preview tab, its path as the agent wrote it for the daemon to resolve
+/// from the worktree (`FileRef::External`). gpui-base's own default hands
+/// every link to the system, which can't open a path.
 pub(crate) fn on_link(
     workspace: Option<WorkspaceId>,
 ) -> impl Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync + 'static {
@@ -252,7 +258,7 @@ pub(crate) fn on_link(
             return;
         }
         match (markdown::link_target(url), workspace) {
-            (LinkTarget::Address, _) => cx.open_url(url),
+            (LinkTarget::Address, _) => browse(url, cx),
             (LinkTarget::File(path) | LinkTarget::Relative(path), Some(workspace)) => {
                 let file = FileRef::External { path };
                 show(
@@ -307,8 +313,22 @@ mod tests {
     use ensemblr_core::WorkspaceId;
     use ensemblr_core::attachment::AttachmentKind;
 
-    use super::{ChipClick, linear_issue, preview_of};
+    use super::{ChipClick, is_web, linear_issue, preview_of};
     use crate::state::review::Preview;
+
+    #[test]
+    fn only_a_web_address_reaches_the_systems_opener() {
+        assert!(is_web("https://example.com/ci"));
+        assert!(is_web("http://localhost:3000"));
+        for other in [
+            "smb://attacker.example/share",
+            "someapp://run?cmd=x",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+        ] {
+            assert!(!is_web(other), "{other}");
+        }
+    }
 
     #[test]
     fn a_chip_opens_a_worktree_file_or_one_outside_it() {

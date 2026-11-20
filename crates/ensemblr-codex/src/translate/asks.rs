@@ -13,7 +13,7 @@
 //! `serverRequest/resolved` for a request still waiting withdraws its
 //! permission requests, as Claude Code's `control_cancel_request` does.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ensemblr_harness::{
     Event, PermissionDecision, PermissionRequest, PermissionRequestId, QuestionRequest,
@@ -215,8 +215,17 @@ impl Translator {
         let call = text(params.get("itemId")).to_owned();
         let key = id.to_string();
         let permission_id = PermissionRequestId::new(format!("codex-{key}"));
+        // Answers come back keyed by a Question's text, so two of the same
+        // text can't be told apart: neither is asked.
+        let distinct = asked
+            .iter()
+            .map(|question| text(question.get("question")))
+            .collect::<HashSet<_>>()
+            .len()
+            == asked.len();
         let Some(request) =
             QuestionRequest::read(permission_id.clone(), &input, Some(call.clone()))
+                .filter(|_| distinct)
         else {
             out.push(Output::Send(wire::reply(id, json!({"answers": {}}))));
             return;

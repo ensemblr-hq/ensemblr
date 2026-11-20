@@ -31,27 +31,25 @@ pub(super) fn text(
         part_name(part),
         id.key
     )));
-    match part {
+    let view = match part {
         TextPart::Prompt => TextView::markdown(key, markdown::verbatim(text))
             .selectable(true)
             .style(verbatim_style(cx))
             // A prompt with a link is a paragraph, not a code block: it
             // takes the bubble's ink here.
-            .text_color(cx.theme().secondary_foreground)
-            .into_any_element(),
-        TextPart::Streaming => TextView::markdown(key, text.clone())
-            .plugin(column.answers())
-            .into_any_element(),
+            .text_color(cx.theme().secondary_foreground),
+        TextPart::Streaming => TextView::markdown(key, text.clone()).plugin(column.answers()),
         TextPart::Answer | TextPart::Report => TextView::markdown(key, text.clone())
             .selectable(true)
-            .plugin(column.answers())
-            .into_any_element(),
+            .plugin(column.answers()),
         // Both sit in body text, under their label.
         TextPart::Printed | TextPart::Thinking => TextView::markdown(key, text.clone())
             .selectable(true)
-            .plugin(markdown::BodyAnswer)
-            .into_any_element(),
-    }
+            .plugin(markdown::BodyAnswer),
+    };
+    // No app handler reaches this view: a file link opens nothing.
+    view.on_link_click(markdown::open_address)
+        .into_any_element()
 }
 
 /// A prompt's words `marked` with its tokens as chips, for an app that
@@ -68,6 +66,7 @@ pub(super) fn chipped(id: &Id, prompt: &Prompt, marked: &chips::Marked, cx: &App
         .style(verbatim_style(cx))
         .text_color(cx.theme().secondary_foreground)
         .plugin(chips::Chips::new(id.key.clone(), files, None))
+        .on_link_click(markdown::open_address)
         .into_any_element()
 }
 

@@ -4,6 +4,7 @@
 //! it and take what it answers, so the tests feed it bytes.
 
 use std::mem;
+use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -19,12 +20,15 @@ use alacritty_terminal::term::{Config, Osc52, TermMode, viewport_to_point};
 use alacritty_terminal::vte::ansi::{Processor, Rgb, StdSyncHandler};
 use ensemblr_core::terminal::listening::Scanner;
 use ensemblr_core::terminal::{
-    CellPx, GridSize, Input, Key, Modes, Mods, MouseButton, MouseFormat, MouseInput, MouseKind,
-    MouseReport, Palette, Redactor, ScrollOp, Secret, SelectKind, SelectOp, Side, encode, prompt,
+    CellPx, GridSize, Input, Key, MAX_PASTE, Modes, Mods, MouseButton, MouseFormat, MouseInput,
+    MouseKind, MouseReport, Palette, Redactor, ScrollOp, Secret, SelectKind, SelectOp, Side,
+    encode, prompt,
 };
 
 use crate::frames::Slot;
+use crate::handler::CappedTerm;
 use crate::lock;
+use crate::strings::StringCap;
 
 /// The most text a copy returns; a bigger selection copies nothing.
 const MAX_COPY: usize = 8 * 1024 * 1024;
@@ -127,6 +131,14 @@ pub(crate) struct Emulator {
     answered: Option<String>,
     /// Where input and answers go; gone once the process has ended.
     pub(crate) writer: Option<SyncSender<Vec<u8>>>,
+    /// Bytes sent to the writer and not yet written: input and answers.
+    pub(crate) queued: Arc<AtomicUsize>,
+    /// Caps the strings the parser buffers.
+    strings: StringCap,
+    /// Scratch for what the cap copies.
+    capped: Vec<u8>,
+    /// The parser ran a line feed since the last step.
+    line_fed: bool,
     pub(crate) slots: Vec<Slot>,
     pub(crate) next_slot: u64,
     /// The synchronized update's end the timer was last told of.
@@ -167,6 +179,10 @@ impl Emulator {
             prompt: None,
             answered: None,
             writer: None,
+            queued: Arc::default(),
+            strings: StringCap::new(),
+            capped: Vec::new(),
+            line_fed: false,
             slots: Vec::new(),
             next_slot: 0,
             armed: None,
@@ -179,9 +195,10 @@ impl Emulator {
     /// Feeds saved scrollback before the program's first output: parsed,
     /// with nothing answered and nothing detected.
     pub(crate) fn preload(&mut self, history: &[u8]) {
-        self.parser.advance(&mut self.term, history);
-        self.parser.stop_sync(&mut self.term);
+        self.advance(history);
+        self.stop_sync();
         lock(&self.events.0).clear();
+        self.line_fed = false;
     }
 
     /// Feeds what the program wrote: redacted, then [`Self::parse`]d. With
@@ -208,11 +225,32 @@ impl Emulator {
             changed.port = Some(found);
             self.port = None;
         }
-        self.parser.advance(&mut self.term, input);
+        self.advance(input);
         // A synchronized update shows nothing until it ends.
         let parsed = self.parser.sync_timeout().sync_timeout().is_none();
         self.after_parse(parsed, &mut changed);
         changed
+    }
+
+    /// Every byte the parser sees passes the string cap first, and it
+    /// writes through [`CappedTerm`].
+    fn advance(&mut self, input: &[u8]) {
+        let mut capped = mem::take(&mut self.capped);
+        let mut term = CappedTerm {
+            term: &mut self.term,
+            line_fed: &mut self.line_fed,
+        };
+        self.parser
+            .advance(&mut term, self.strings.apply(input, &mut capped));
+        self.capped = capped;
+    }
+
+    /// Runs what a synchronized update holds back.
+    fn stop_sync(&mut self) {
+        self.parser.stop_sync(&mut CappedTerm {
+            term: &mut self.term,
+            line_fed: &mut self.line_fed,
+        });
     }
 
     /// The output has ended: what the redactor held back goes in.
@@ -221,9 +259,9 @@ impl Emulator {
         if !self.redactor.is_empty() {
             let mut held = Vec::new();
             self.redactor.flush(&mut held);
-            self.parser.advance(&mut self.term, &held);
+            self.advance(&held);
         }
-        self.parser.stop_sync(&mut self.term);
+        self.stop_sync();
         self.after_parse(true, &mut changed);
         changed
     }
@@ -237,13 +275,20 @@ impl Emulator {
             .sync_timeout()
             .is_some_and(|deadline| deadline <= now)
         {
-            self.parser.stop_sync(&mut self.term);
+            self.stop_sync();
             self.after_parse(true, &mut changed);
         }
         changed
     }
 
     fn after_parse(&mut self, parsed: bool, changed: &mut Changed) {
+        // A line feed the parser ran moved past the answered prompt's line:
+        // the same prompt on the cursor line now is a new one, as a retry
+        // printed in the same read is. One a synchronized update still
+        // holds, or one inside a title, moves nothing yet.
+        if mem::take(&mut self.line_fed) {
+            self.answered = None;
+        }
         self.drain_events(changed);
         if self.prompts {
             changed.prompt = self.detect_prompt();
@@ -286,9 +331,7 @@ impl Emulator {
     }
 
     fn reply(&self, bytes: Vec<u8>) {
-        if let Some(writer) = &self.writer
-            && writer.try_send(bytes).is_err()
-        {
+        if self.writer.is_some() && crate::send(self, bytes, usize::MAX).is_err() {
             tracing::debug!("a terminal's answer to its program was dropped");
         }
     }
@@ -343,13 +386,14 @@ impl Emulator {
     /// Answers the prompt shown with `value` and a return, masking its
     /// echo, and clears it. Whether it was sent.
     pub(crate) fn answer(&mut self, value: &Secret) -> bool {
-        let Some(writer) = self.writer.as_ref().filter(|_| self.prompt.is_some()) else {
+        // A client's text, held to the size and the writer budget of input.
+        if self.prompt.is_none() || value.expose().len() > MAX_PASTE {
             return false;
-        };
+        }
         let mut bytes = Vec::with_capacity(value.expose().len() + 1);
         bytes.extend_from_slice(value.expose().as_bytes());
         bytes.push(b'\r');
-        if writer.try_send(bytes).is_err() {
+        if crate::send(self, bytes, crate::WRITER_BYTES).is_err() {
             return false;
         }
         self.prompt = None;
@@ -462,9 +506,13 @@ impl Emulator {
     /// Scrolls the screen through the history.
     pub(crate) fn scroll(&mut self, op: ScrollOp) {
         let rows = i32::from(self.size.rows);
+        // alacritty adds the delta to the offset before clamping: an
+        // extreme one overflows.
+        let history = i32::try_from(self.term.grid().history_size()).unwrap_or(i32::MAX);
+        let delta = |lines: i32| Scroll::Delta(lines.clamp(-history, history));
         let scroll = match op {
-            ScrollOp::Lines(lines) => Scroll::Delta(lines),
-            ScrollOp::Pages(pages) => Scroll::Delta(pages.saturating_mul(rows)),
+            ScrollOp::Lines(lines) => delta(lines),
+            ScrollOp::Pages(pages) => delta(pages.saturating_mul(rows)),
             ScrollOp::Top => Scroll::Top,
             ScrollOp::Bottom => Scroll::Bottom,
         };
@@ -538,9 +586,10 @@ impl Emulator {
     /// Takes `size`, which reflows, and `cell`. Whether the grid's size
     /// changed.
     pub(crate) fn resize(&mut self, size: GridSize, cell: CellPx) -> bool {
+        let cell_changed = cell != self.cell;
         self.cell = cell;
         if size == self.size {
-            return false;
+            return cell_changed;
         }
         let columns_changed = size.cols != self.size.cols;
         self.size = size;

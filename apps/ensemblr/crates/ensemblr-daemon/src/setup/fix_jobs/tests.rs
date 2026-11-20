@@ -4,7 +4,7 @@ use ensemblr_harness::{ChildRun, RunOptions};
 use tokio::process::Command;
 use tokio::sync::oneshot;
 
-use super::{wait, wait_for};
+use super::{Ended, wait, wait_for, wait_for_git};
 
 fn finished_run() -> ChildRun {
     let mut command = Command::new("/bin/sh");
@@ -42,4 +42,40 @@ async fn a_wait_that_goes_on_waiting_lets_the_stop_win() {
     stop_now.send(()).unwrap();
 
     assert!(wait_for(run, &mut stop, false).await.is_none());
+}
+
+#[tokio::test]
+async fn a_git_probe_that_hangs_lets_the_stop_win() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let top = tempfile::tempdir().unwrap();
+    let git = top.path().join("git");
+    let probing = top.path().join("probing");
+    std::fs::write(
+        &git,
+        format!("#!/bin/sh\ntouch '{}'\nsleep 30\n", probing.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let shared = crate::shared::Shared::open(crate::config::Config {
+        harnesses: false,
+        git,
+        ..crate::config::Config::new(ensemblr_core::paths::Places::under(
+            &top.path().join("dirs"),
+        ))
+    })
+    .unwrap();
+    let (stop_now, mut stop) = oneshot::channel();
+    // Stop only once the probe runs, so a check made before it starts can't win.
+    tokio::spawn(async move {
+        while !probing.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let _sent = stop_now.send(());
+    });
+
+    let ended =
+        tokio::time::timeout(Duration::from_secs(5), wait_for_git(&shared, &mut stop)).await;
+
+    assert!(matches!(ended, Ok(Ended::Stopped)));
 }

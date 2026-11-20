@@ -202,8 +202,10 @@ impl SetupFixes {
 
     /// Stops the sign-in to Codex, and forgets how the last one failed.
     pub(crate) async fn stop_codex_sign_in(&self) {
-        let stopped = std::mem::take(&mut *self.codex_sign_in.lock().await);
-        if let CodexSignIn::Waiting(run, _) = stopped {
+        // Held until `codex login` has stopped, so a new one can't start
+        // and race it for the browser's callback port (ADR 0199).
+        let mut state = self.codex_sign_in.lock().await;
+        if let CodexSignIn::Waiting(run, _) = std::mem::take(&mut *state) {
             run.stop().await;
             tracing::info!("stopped codex login");
         }
@@ -211,8 +213,10 @@ impl SetupFixes {
 
     /// Stops the Install of `harness`, and forgets how the last one failed.
     pub(crate) async fn stop_install(&self, harness: Harness) {
-        let stopped = self.installs.lock().await.remove(&harness);
-        if let Some(InstallState::Running { run, .. }) = stopped {
+        // Held until the installer has stopped, so no new Install of it
+        // starts on the same paths while it still runs (ADR 0199).
+        let mut installs = self.installs.lock().await;
+        if let Some(InstallState::Running { run, .. }) = installs.remove(&harness) {
             run.stop().await;
             tracing::info!(%harness, "stopped the install");
         }
@@ -371,6 +375,15 @@ pub(crate) fn watch_sign_in(shared: &Arc<Shared>, harness: Harness) {
     });
 }
 
+/// Runs `stop` on a task of its own: a client that hangs up while it waits
+/// stops only its wait, never the stop part-way, so what the stop holds
+/// stays held until the program has stopped (ADR 0199).
+async fn to_the_end(stop: impl Future<Output = ()> + Send + 'static) {
+    if let Err(error) = tokio::spawn(stop).await {
+        tracing::error!(%error, "stopping an Install or a Sign-in failed");
+    }
+}
+
 impl Registry {
     /// Runs `fix`: an Install or a Sign-in for a Harness, or stops one.
     pub(crate) async fn fix_harness(&self, fix: HarnessFix) -> Result<(), Failure> {
@@ -378,7 +391,8 @@ impl Registry {
         match action {
             FixAction::Install { way } => self.install(harness, way).await,
             FixAction::StopInstall => {
-                self.shared.setup_fixes.stop_install(harness).await;
+                let shared = Arc::clone(&self.shared);
+                to_the_end(async move { shared.setup_fixes.stop_install(harness).await }).await;
                 Ok(())
             }
             FixAction::SignIn { method } => match harness {
@@ -387,9 +401,15 @@ impl Registry {
                 Harness::Pi => Err(Failure::new(FailureKind::Unsupported, NO_FIX)),
             },
             FixAction::StopSignIn => {
+                let shared = Arc::clone(&self.shared);
                 match harness {
-                    Harness::ClaudeCode => self.cancel_claude_sign_in().await,
-                    Harness::Codex => self.shared.setup_fixes.stop_codex_sign_in().await,
+                    Harness::ClaudeCode => {
+                        to_the_end(async move { shared.claude_setup.stop_sign_in().await }).await;
+                    }
+                    Harness::Codex => {
+                        to_the_end(async move { shared.setup_fixes.stop_codex_sign_in().await })
+                            .await;
+                    }
                     Harness::Pi => {}
                 }
                 Ok(())
@@ -399,7 +419,7 @@ impl Registry {
 
     /// Stops every sign-in the daemon started.
     pub(crate) async fn cancel_sign_in(&self) {
-        self.cancel_claude_sign_in().await;
+        self.shared.claude_setup.stop_sign_in().await;
         self.shared.setup_fixes.stop_codex_sign_in().await;
     }
 

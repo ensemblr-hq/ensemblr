@@ -71,9 +71,8 @@ pub(crate) fn card_line(app: &Entity<AppState>, workspace: WorkspaceId, cx: &App
             .dense()
             .icon(IconName::Close)
             .tip(words::CANCEL_TIP)
-            .on_click(move |_, window, cx| {
-                let handle = Some(window.window_handle());
-                app.update(cx, |app, cx| app.cancel_move(workspace, handle, cx));
+            .on_click(move |_, _, cx| {
+                app.update(cx, |app, _| app.cancel_move(workspace));
             })
     });
     Some(

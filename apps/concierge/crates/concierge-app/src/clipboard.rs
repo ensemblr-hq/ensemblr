@@ -9,7 +9,9 @@
 //! runs off the UI thread.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use chrono::Local;
 use gpui::{App, AppContext as _, Global, Image, Task};
@@ -29,24 +31,34 @@ use macos as platform;
 /// Reads the files on the clipboard: `None` when it holds none.
 type ReadFiles = Arc<dyn Fn() -> Option<Vec<PathBuf>> + Send + Sync>;
 
-/// The app's clipboard: where pasted pictures wait, and how the clipboard's
-/// files are read.
+/// The files the composers' drafts hold, which pruning leaves alone.
+type Held = Rc<dyn Fn(&App) -> Vec<PathBuf>>;
+
+/// The app's clipboard: where pasted pictures wait, how the clipboard's
+/// files are read, and which pictures drafts still hold.
 struct Clipboard {
     pictures: Option<PathBuf>,
     read_files: ReadFiles,
+    held: Held,
 }
 
 impl Global for Clipboard {}
 
-/// Sets the clipboard up for the app. Without it, paste takes text only.
-pub(crate) fn start(cx: &mut App) {
+/// Sets the clipboard up for the app, and clears the pictures pasted long
+/// enough ago, which no draft holds yet; each paste clears them again,
+/// except the ones `held` names. Without it, paste takes text only.
+pub(crate) fn start(held: impl Fn(&App) -> Vec<PathBuf> + 'static, cx: &mut App) {
     let pictures = pictures::directory();
-    if pictures.is_none() {
+    if let Some(directory) = pictures.clone() {
+        cx.background_spawn(async move { pictures::prune(&directory, SystemTime::now(), &[]) })
+            .detach();
+    } else {
         tracing::warn!("there's no cache directory; pasted pictures can't be kept");
     }
     cx.set_global(Clipboard {
         pictures,
         read_files: Arc::new(platform::read_copied_files),
+        held: Rc::new(held),
     });
 }
 
@@ -61,6 +73,7 @@ pub(crate) fn install(
     cx.set_global(Clipboard {
         pictures: Some(pictures.to_path_buf()),
         read_files: Arc::new(read_files),
+        held: Rc::new(|_| Vec::new()),
     });
 }
 
@@ -72,17 +85,26 @@ pub(crate) fn copied_files(cx: &App) -> Option<Task<Option<Vec<PathBuf>>>> {
 }
 
 /// Keeps a pasted `image` as a file for an Attachment, off the UI thread,
-/// and returns where, or what to tell the user.
+/// and returns where, or what to tell the user. The pictures pasted long
+/// enough ago that no draft holds go then, so an app left running doesn't
+/// keep them all (ADR 0035).
 pub(crate) fn keep_picture(image: Image, cx: &App) -> Task<Result<PathBuf, String>> {
-    let directory = cx
-        .try_global::<Clipboard>()
-        .and_then(|clipboard| clipboard.pictures.clone());
+    let clipboard = cx.try_global::<Clipboard>();
+    let directory = clipboard.and_then(|clipboard| clipboard.pictures.clone());
+    // shortcut: a picture on its way in a message, out of its draft, can go
+    // if it is older than a day and another paste lands before the daemon
+    // copies it; track sends too if that is ever seen.
+    let held = clipboard
+        .map(|clipboard| (clipboard.held)(cx))
+        .unwrap_or_default();
     cx.background_spawn(async move {
         let directory = directory.ok_or_else(|| platform::NOWHERE_FOR_PICTURES.to_owned())?;
-        pictures::keep(&directory, &image, Local::now()).map_err(|error| {
+        let kept = pictures::keep(&directory, &image, Local::now()).map_err(|error| {
             tracing::warn!(%error, directory = %directory.display(), "couldn't keep a pasted picture");
             format!("Couldn't keep the pasted picture. Paste it again. ({error})")
-        })
+        });
+        pictures::prune(&directory, SystemTime::now(), &held);
+        kept
     })
 }
 

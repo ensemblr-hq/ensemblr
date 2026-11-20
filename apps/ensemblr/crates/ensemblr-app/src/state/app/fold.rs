@@ -54,19 +54,24 @@ impl AppState {
 
     /// Applies one feed of another Environment: its Store is kept current
     /// and merged into the one the views read.
-    pub(super) fn receive_from(&mut self, slot: Slot, feed: Feed, cx: &mut Context<'_, Self>) {
+    pub(crate) fn receive_from(&mut self, slot: Slot, feed: Feed, cx: &mut Context<'_, Self>) {
         if slot == Slot::Own {
             self.receive(feed, cx);
             return;
         }
         let connected = matches!(&feed, Feed::Connected { .. });
+        let resubscribed = matches!(&feed, Feed::Event(WorkspacesEvent::Resubscribed { .. }));
         let changed = self.fold_slot(slot, feed);
         if changed != Changed::Nothing || self.changed.is_none() {
             self.changed = Some(changed);
         }
         if connected {
-            self.finish_pending_moves(cx);
             self.compare_on_connect(slot, cx);
+        }
+        // A link back after a drop settles too: a Move left waiting then
+        // may have finished on its source since.
+        if connected || resubscribed {
+            self.finish_pending_moves(cx);
         }
         cx.notify();
     }
@@ -101,6 +106,7 @@ impl AppState {
             &feed,
             Feed::Event(WorkspacesEvent::FleetChanged | WorkspacesEvent::Resubscribed { .. })
         );
+        let resubscribed = matches!(&feed, Feed::Event(WorkspacesEvent::Resubscribed { .. }));
         let before = self.selected();
         let arrival = self.arrival(&feed);
         let changed = self.fold(feed);
@@ -113,6 +119,9 @@ impl AppState {
         }
         if connected {
             self.follow_integrations(cx);
+        }
+        // A link back after a drop settles too, as in `receive_from`.
+        if connected || resubscribed {
             self.finish_pending_moves(cx);
         }
         // The Fleet's list changed in the daemon, or the app just met it.

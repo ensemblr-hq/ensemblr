@@ -766,6 +766,11 @@ pub(crate) async fn attach_task(
         TaskStatus::Idle | TaskStatus::Failed { .. }
     );
     if !follow && !busy {
+        // A Failed Task fails here as it does when the reconnect path finds it so.
+        if let TaskStatus::Failed { message } = &state.task.status {
+            eprintln!("{}", render::visible(message));
+            return Ok(ExitCode::FAILURE);
+        }
         return Ok(ExitCode::SUCCESS);
     }
     following.show_state(&state);

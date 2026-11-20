@@ -41,6 +41,7 @@ use ensemblr_sync::wire::{ErrorKind, Push};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
+use keys::Made;
 pub(crate) use keys::{AccountKeys, LOCKED};
 pub(crate) use migrate::migrate;
 use saved::Saved;
@@ -77,6 +78,17 @@ const LEFT_OUT: &str = "Concierge couldn't read some of the Accounts this Machin
 const LOCKED_THINGS: &str = "This Account is locked on this Machine, so nothing it holds here \
     reached its server, and signing out would delete it. Enter its Recovery key, or move its \
     Tasks, Projects and Automations to another Account or to This Machine only first.";
+
+/// What a sign-out is refused with when the server lists no other Machine
+/// of the Account now, though it did when this Machine last asked: the Sign
+/// out dialog, shown from that list, didn't say the Account goes with it.
+const NOW_LAST: &str = "This is now the Account's last Machine: the others signed out. Signing \
+    out deletes the Account and everything it holds on the Sync server. Sign out again to do \
+    that anyway.";
+
+/// How long a sign-out waits for the server's list of the Account's
+/// Machines before it goes by the one it has.
+const MACHINES_PATIENCE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// What a sign-out that was the Account's last Machine is told.
 const ACCOUNT_DELETED: &str = "Signed out. This was the Account's last Machine, so the Sync \
@@ -156,6 +168,18 @@ struct Inner {
 struct SignIn {
     pending: Option<Pending>,
     notice: Option<String>,
+    /// The keys of the last sign-in that got no good answer. The server may
+    /// have made the Account with them before the reply was lost, and then
+    /// they hold the Account's only Recovery key.
+    unanswered: Option<Unanswered>,
+}
+
+/// Keys a Machine made for a new Account whose sign-in got no good answer,
+/// and which sign-in they were for.
+struct Unanswered {
+    server: ServerAddress,
+    email: EmailAddress,
+    made: Made,
 }
 
 /// A code on its way.
@@ -384,16 +408,17 @@ impl Accounts {
         let sent = client.request_code(&email).await.map_err(fail)?;
         let expires_at = now() + i64::from(sent.expires_in_seconds) * 1000;
         self.inner.refuse_second(client.address())?;
-        *self.inner.sign_in.lock().await = SignIn {
-            pending: Some(Pending {
-                id: self.inner.next_id.fetch_add(1, Ordering::SeqCst),
-                client,
-                email,
-                new_account: sent.new_account,
-                expires_at,
-            }),
-            notice: None,
-        };
+        let mut sign_in = self.inner.sign_in.lock().await;
+        // `unanswered` stays: a code for the same server and email may need it.
+        sign_in.pending = Some(Pending {
+            id: self.inner.next_id.fetch_add(1, Ordering::SeqCst),
+            client,
+            email,
+            new_account: sent.new_account,
+            expires_at,
+        });
+        sign_in.notice = None;
+        drop(sign_in);
         Ok(self.view().await)
     }
 
@@ -430,7 +455,10 @@ impl Accounts {
 
     /// Forgets the code that is waiting, if one is.
     pub(crate) async fn cancel_sign_in(&self) -> AccountsStatus {
-        *self.inner.sign_in.lock().await = SignIn::default();
+        let mut sign_in = self.inner.sign_in.lock().await;
+        sign_in.pending = None;
+        sign_in.notice = None;
+        drop(sign_in);
         self.view().await
     }
 
@@ -446,6 +474,18 @@ impl Accounts {
         let account = self.signed_in(account)?;
         if !force && account.keys().is_none() && self.holds_things(account.id).await? {
             return Err(Failure::new(FailureKind::InvalidRequest, LOCKED_THINGS));
+        }
+        // The list only a socket that opens refreshes may be hours old, and
+        // the last Machine's sign-out deletes the Account on the server.
+        let warned = account.is_last_known();
+        if tokio::time::timeout(MACHINES_PATIENCE, account.refresh())
+            .await
+            .is_err()
+        {
+            tracing::warn!(account = %account.id, "the server didn't list the Account's Machines in time; signing out by the list this Machine has");
+        }
+        if !warned && account.is_last_known() {
+            return Err(Failure::new(FailureKind::InvalidRequest, NOW_LAST));
         }
         account.set_leaving(true);
         let answer = account
@@ -737,10 +777,8 @@ fn expire(sign_in: &mut SignIn) {
             "The code sent to {} expired. Send a new one.",
             pending.email
         );
-        *sign_in = SignIn {
-            pending: None,
-            notice: Some(notice),
-        };
+        sign_in.pending = None;
+        sign_in.notice = Some(notice);
     }
 }
 

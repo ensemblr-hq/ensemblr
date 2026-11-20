@@ -374,39 +374,3 @@ fn queue_panel(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         cx,
     )
 }
-
-/// Only this part's scenes, into `target/ui-snapshots/ensemblr/`, as
-/// `just ui-snapshots` renders every part's: for working on the views.
-#[test]
-#[ignore = "renders on the GPU into target/ui-snapshots; run with just ui-snapshots"]
-fn render_the_modes_scenes() {
-    use std::path::Path;
-
-    use ensemblr_ui::snapshots::{Shot, shoot};
-    use ensemblr_ui::theme::Look;
-    use gpui::{px, size};
-    use gpui_component::ThemeMode;
-
-    let dir =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots/ensemblr");
-    for scene in scenes() {
-        for &(size_name, width, height) in scene.sizes {
-            for (mode_name, mode) in [("light", ThemeMode::Light), ("dark", ThemeMode::Dark)] {
-                for (chrome_name, chrome) in scene.chromes.each() {
-                    let name = format!("{}-{size_name}-{mode_name}-{chrome_name}", scene.name);
-                    let shot = Shot {
-                        name: &name,
-                        size: size(px(width), px(height)),
-                        mode,
-                        chrome,
-                    };
-                    shoot(&dir, &shot, Look::Ensemblr, |window, cx| {
-                        super::super::keys_follow(chrome, cx);
-                        let view = (scene.build)(chrome, window, cx);
-                        cx.new(|_| super::super::Shown(view))
-                    });
-                }
-            }
-        }
-    }
-}

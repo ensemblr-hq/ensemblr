@@ -22,7 +22,7 @@
 //! git-ignored (phase 4).
 
 use std::fmt::Write as _;
-use std::fs::{self, File};
+use std::fs;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -31,7 +31,7 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_protocol::{Failure, SavedSummary};
 
-use crate::context_files::dir_inside;
+use crate::context_files::{dir_inside, open_plain};
 use crate::files::write_atomic;
 use crate::shared::Shared;
 
@@ -146,7 +146,18 @@ fn parse(text: &str) -> Header {
 /// Every summary saved in `worktree`, newest first; none when the folder
 /// isn't there. A file that can't be read is left out.
 pub(crate) fn read_all(worktree: &Path) -> Vec<SavedSummary> {
-    let entries = match fs::read_dir(worktree.join(directory())) {
+    // The agent can make the folder, or `.context/`, a link out of the worktree.
+    let inside = |folder: PathBuf| {
+        if folder.starts_with(fs::canonicalize(worktree)?) {
+            fs::read_dir(folder)
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the summaries folder leads out of the worktree",
+            ))
+        }
+    };
+    let entries = match fs::canonicalize(worktree.join(directory())).and_then(inside) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Vec::new(),
         Err(error) => {
@@ -171,11 +182,9 @@ fn read(path: &Path) -> Option<SavedSummary> {
     if path.extension().is_none_or(|extension| extension != "md") {
         return None;
     }
-    let file = File::open(path).ok()?;
+    // The agent writes in this folder: a planted pipe or link reads as nothing.
+    let file = open_plain(path).ok()?;
     let metadata = file.metadata().ok()?;
-    if !metadata.is_file() {
-        return None;
-    }
     let mut head = Vec::new();
     file.take(HEAD_BYTES).read_to_end(&mut head).ok()?;
     let header = parse(&String::from_utf8_lossy(&head));
@@ -336,6 +345,34 @@ mod tests {
         assert_eq!(summaries.len(), 1);
         assert_eq!(summaries[0].title, "notes");
         assert_eq!(summaries[0].session, None);
+    }
+
+    #[test]
+    fn a_planted_pipe_or_link_is_left_out_without_waiting() {
+        let temp = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let folder = temp.path().join(directory());
+        fs::create_dir_all(&folder).unwrap();
+        let made = std::process::Command::new("mkfifo")
+            .arg(folder.join("pipe.md"))
+            .status()
+            .unwrap();
+        assert!(made.success());
+        fs::write(outside.path().join("secret.md"), "# Secret\n").unwrap();
+        std::os::unix::fs::symlink(outside.path().join("secret.md"), folder.join("link.md"))
+            .unwrap();
+        assert_eq!(read_all(temp.path()), Vec::new());
+    }
+
+    #[test]
+    fn a_summaries_folder_that_links_out_of_the_worktree_lists_none() {
+        let temp = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::create_dir_all(temp.path().join(".context")).unwrap();
+        fs::write(outside.path().join("secret.md"), "# Secret\n").unwrap();
+        std::os::unix::fs::symlink(outside.path(), temp.path().join(directory())).unwrap();
+
+        assert_eq!(read_all(temp.path()), Vec::new());
     }
 
     #[test]

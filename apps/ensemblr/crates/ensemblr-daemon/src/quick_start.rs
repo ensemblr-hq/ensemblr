@@ -17,7 +17,6 @@
 use std::ffi::OsStr;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::process::Output;
 use std::sync::Arc;
 
 use ensemblr_core::NameProblem;
@@ -29,6 +28,7 @@ use serde::Deserialize;
 
 use crate::config::Config;
 use crate::git::cli;
+use crate::review::run::{Ran, gh_ran};
 use crate::shared::Shared;
 use crate::{projects, spawn, store};
 
@@ -47,36 +47,31 @@ const NAME_MAX: usize = 100;
 /// The first commit's message.
 const FIRST_COMMIT: &str = "Initial commit";
 
-/// Runs `gh` with `args`, in `dir` when given.
-async fn gh<I, S>(config: &Config, dir: Option<&Path>, args: I) -> Result<Output, Failure>
+/// Runs `gh` with `args`, in `dir` when given, with review's deadline.
+async fn gh<I, S>(config: &Config, dir: Option<&Path>, args: I) -> Result<Ran, Failure>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    let mut command = spawn::command(config, &config.gh);
-    command.args(args);
-    if let Some(dir) = dir {
-        command.current_dir(dir);
-    }
-    command.output().await.map_err(|error| {
+    gh_ran(config, dir, args).await.map_err(|error| {
         tracing::warn!(%error, gh = %config.gh.display(), "couldn't start gh");
         Failure::GhUnavailable
     })
 }
 
 /// `output`'s standard output when it exited 0.
-fn succeeded(output: Output) -> Result<Vec<u8>, Failure> {
-    if output.status.success() {
+fn succeeded(output: Ran) -> Result<Vec<u8>, Failure> {
+    if output.succeeded() {
         return Ok(output.stdout);
     }
     tracing::warn!(
-        status = ?output.status.code(),
-        stderr = %String::from_utf8_lossy(&output.stderr).trim(),
+        status = ?output.status,
+        stderr = %output.stderr.trim(),
         "gh failed"
     );
     Err(Failure::GhFailed {
         command: GhCommand::ApiUser,
-        status: output.status.code(),
+        status: output.status,
     })
 }
 
@@ -159,9 +154,11 @@ pub(crate) async fn owners(shared: &Arc<Shared>) -> Result<Response, Failure> {
 async fn blocked(config: &Config, organization: &str) -> Option<OwnerBlock> {
     let path = format!("orgs/{organization}");
     let output = gh(config, None, ["api", path.as_str()]).await.ok()?;
-    if !output.status.success() {
-        let said = String::from_utf8_lossy(&output.stderr);
-        return said.contains("403").then_some(OwnerBlock::NoAccess);
+    if !output.succeeded() {
+        return output
+            .stderr
+            .contains("403")
+            .then_some(OwnerBlock::NoAccess);
     }
     let organization: Organization = serde_json::from_slice(&output.stdout).ok()?;
     (organization.members_can_create_repositories == Some(false)).then_some(OwnerBlock::OwnersOnly)

@@ -27,7 +27,7 @@ fn render((width, height): (f32, f32), mode: ThemeMode, path: &Path) {
     });
     super::settle(&sheet, &mut cx);
     let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    super::save(&image, path);
 }
 
 #[cfg_attr(test, test)]
@@ -38,7 +38,7 @@ fn render((width, height): (f32, f32), mode: ThemeMode, path: &Path) {
 pub(super) fn render_the_states_sheet() {
     super::render_scenes(
         &[
-            ((960., 600.), "states-sheet-min"),
+            (crate::app::MIN_SIZE, "states-sheet-min"),
             ((1440., 900.), "states-sheet-1440x900"),
         ],
         render,

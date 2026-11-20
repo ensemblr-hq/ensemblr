@@ -450,6 +450,14 @@ fn copy_puts_the_charts_data_on_the_clipboard_as_tsv(cx: &mut TestAppContext) {
     assert_eq!(copied.as_deref(), Some("m\ts\nJan\t1\nFeb\t2\n"));
 }
 
+#[test]
+fn a_chart_cut_short_is_unfinished_only_until_its_fence_closes() {
+    assert!(!super::chart::closed("```chart\n{\"mark\": "));
+    assert!(!super::chart::closed("```chart"));
+    assert!(super::chart::closed("```chart\n{\"mark\": \n```\n"));
+    assert!(super::chart::closed("~~~chart\n{\"mark\": \n  ~~~"));
+}
+
 #[gpui::test]
 fn a_chart_that_doesnt_parse_keeps_its_code_and_says_so(cx: &mut TestAppContext) {
     let cx = open("```chart\n{\"mark\": \"pie\", \n```\n", None, cx);
@@ -483,6 +491,17 @@ fn the_renderer_reads_only_files_the_resolver_returned(cx: &mut TestAppContext) 
     assert_eq!(fake.asked("https://tracker.test/p.gif"), 0);
 }
 
+#[gpui::test]
+fn a_local_document_alone_on_its_line_is_never_a_card(cx: &mut TestAppContext) {
+    let fake = Fake::new(vec![]);
+    let markdown = "[report](/home/me/report.pdf)\n\n[notes](https://example.com/notes)\n";
+    let _cx = open(markdown, Some(fake.clone()), cx);
+    // The web link is asked about for a card; the document stays a plain
+    // link of the outer view, with the app's handler.
+    assert_eq!(fake.asked("https://example.com/notes"), 1);
+    assert_eq!(fake.asked("/home/me/report.pdf"), 0);
+}
+
 #[test]
 fn only_a_picture_or_a_video_goes_to_the_systems_app() {
     use std::path::Path;
@@ -491,4 +510,43 @@ fn only_a_picture_or_a_video_goes_to_the_systems_app() {
     assert!(!super::media::openable(Path::new("/task/run.command")));
     assert!(!super::media::openable(Path::new("/task/drawing.svg")));
     assert!(!super::media::openable(Path::new("/task/no-extension")));
+}
+
+#[test]
+fn a_video_swapped_for_a_link_to_a_script_never_opens() {
+    let task = tempfile::tempdir().unwrap();
+    let (clip, script) = (
+        task.path().join("clip.mp4"),
+        task.path().join("run.command"),
+    );
+    std::fs::write(&clip, b"video").unwrap();
+    std::fs::write(&script, b"#!/bin/sh").unwrap();
+    assert_eq!(
+        super::media::openable_file(&clip),
+        Some(std::fs::canonicalize(&clip).unwrap())
+    );
+
+    std::fs::remove_file(&clip).unwrap();
+    std::os::unix::fs::symlink(&script, &clip).unwrap();
+    assert_eq!(super::media::openable_file(&clip), None);
+    // Nor a directory called as a video is.
+    std::fs::create_dir(task.path().join("folder.mp4")).unwrap();
+    assert_eq!(
+        super::media::openable_file(&task.path().join("folder.mp4")),
+        None
+    );
+}
+
+#[test]
+fn a_reference_style_picture_is_its_alt_text_never_a_picture() {
+    use gpui_component::text::markdown_ast::{ImageReference, Node, ReferenceKind};
+    let node = Node::ImageReference(ImageReference {
+        position: None,
+        alt: "chart".to_owned(),
+        reference_kind: ReferenceKind::Full,
+        identifier: "x".to_owned(),
+        label: Some("x".to_owned()),
+    });
+    let words = super::parse::inline(&node).expect("a reference picture is guarded");
+    assert_eq!(words.as_text(), "chart");
 }

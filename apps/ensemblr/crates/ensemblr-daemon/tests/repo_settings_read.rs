@@ -145,3 +145,18 @@ async fn a_named_workspaces_file_is_the_one_read() {
     );
     daemon.close();
 }
+
+#[tokio::test]
+async fn a_device_at_the_settings_path_reads_as_missing() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await.id;
+    // The fixture's checkout holds a settings file already: swap it for the device.
+    fs::remove_file(fixture.root.join(FILE)).unwrap();
+    std::os::unix::fs::symlink("/dev/zero", fixture.root.join(FILE)).unwrap();
+
+    let view = view(&daemon, project, None).await;
+
+    assert_eq!(view.file, RepoFile::Missing);
+    daemon.close();
+}

@@ -236,3 +236,240 @@ fn nothing_is_sent_while_an_attachment_is_stored(cx: &mut TestAppContext) {
     assert_eq!(saved.text, "see ");
     assert_eq!(saved.tokens, Vec::new());
 }
+
+#[gpui::test]
+fn a_plan_is_not_approved_while_an_attachment_is_stored(cx: &mut TestAppContext) {
+    let composer = composer(cx);
+    let token: InlineToken = composer.update(cx, |state, _| state.storing_token("log.txt"));
+    let content = InputContent::new("see log.txt".to_owned())
+        .with_token(4..11, token)
+        .unwrap();
+    composer.update(cx, |state, cx| state.edited(&content, 11, cx));
+
+    let waits = composer.update(cx, ComposerState::waits_for_storing);
+
+    assert!(waits, "approval waits, as Send does");
+    composer.read_with(cx, |state, _| {
+        assert_eq!(
+            state.problem().map(ToString::to_string),
+            Some(words::STILL_STORING.to_owned())
+        );
+    });
+}
+
+#[gpui::test]
+fn a_tray_item_taken_out_while_stored_is_never_handed_on(cx: &mut TestAppContext) {
+    let composer = composer(cx);
+    composer.update(cx, |state, cx| {
+        let pending = |id: &str| super::TrayItem {
+            id: id.to_owned().into(),
+            name: "a.log".into(),
+            preview: "".into(),
+            attachment: None,
+        };
+        state.tray.push(pending("t1"));
+        state.tray.push(super::TrayItem {
+            attachment: Some(stored("b.log")),
+            ..pending("t2")
+        });
+        state.remove_tray("t1", cx);
+        state.remove_tray("t2", cx);
+        // Only the one on its way: its store finds it unwanted.
+        let unwanted = state.unwanted.borrow();
+        assert!(unwanted.contains("t1"));
+        assert!(!unwanted.contains("t2"));
+    });
+}
+
+#[gpui::test]
+fn a_field_token_deleted_while_stored_is_never_handed_on(cx: &mut TestAppContext) {
+    let composer = composer(cx);
+    let (kept, deleted): (InlineToken, InlineToken) = composer.update(cx, |state, _| {
+        (state.storing_token("a.log"), state.storing_token("b.log"))
+    });
+    let content = InputContent::new("a.log b.log".to_owned())
+        .with_token(0..5, kept.clone())
+        .and_then(|content| content.with_token(6..11, deleted.clone()))
+        .unwrap();
+    composer.update(cx, |state, cx| state.edited(&content, 11, cx));
+    // The user deletes the second chip; the first stays.
+    let content = InputContent::new("a.log ".to_owned())
+        .with_token(0..5, kept.clone())
+        .unwrap();
+    composer.update(cx, |state, cx| state.edited(&content, 6, cx));
+
+    let unwanted = |token: &InlineToken, cx: &mut TestAppContext| {
+        composer.read_with(cx, |state, _| {
+            state
+                .unwanted
+                .borrow()
+                .contains(token.id().to_string().as_str())
+        })
+    };
+    assert!(unwanted(&deleted, cx));
+    assert!(!unwanted(&kept, cx));
+    // An undo brings it back, wanted again.
+    let content = InputContent::new("a.log b.log".to_owned())
+        .with_token(0..5, kept.clone())
+        .and_then(|content| content.with_token(6..11, deleted.clone()))
+        .unwrap();
+    composer.update(cx, |state, cx| state.edited(&content, 11, cx));
+    assert!(!unwanted(&deleted, cx));
+}
+
+fn stored(name: &str) -> ensemblr_core::attachment::Attachment {
+    ensemblr_core::attachment::Attachment {
+        kind: AttachmentKind::Diff,
+        name: name.to_owned(),
+        path: format!(".ensemblr/{name}").into(),
+        bytes: 4,
+        preview: None,
+    }
+}
+
+#[gpui::test]
+fn a_given_back_messages_tray_joins_the_tray_once(cx: &mut TestAppContext) {
+    let composer = composer(cx);
+    let given = ensemblr_core::message::Message {
+        tray: vec![stored("a.diff")],
+        ..Default::default()
+    };
+    composer.update(cx, |state, _| {
+        state.content_of(&given);
+        state.content_of(&given);
+    });
+    composer.read_with(cx, |state, _| {
+        let held: Vec<_> = state.tray().iter().map(|i| i.attachment.clone()).collect();
+        assert_eq!(held, [Some(stored("a.diff"))]);
+    });
+}
+
+#[gpui::test]
+fn an_approved_plan_clears_the_carried_draft_and_its_tray_only_if_unchanged(
+    cx: &mut TestAppContext,
+) {
+    let composer = composer(cx);
+    let carried = ensemblr_core::message::Message {
+        text: "go".to_owned(),
+        tray: vec![stored("a.diff")],
+        ..Default::default()
+    };
+    composer.update(cx, |state, cx| {
+        state.content_of(&carried);
+        let tab = state.tab();
+        state.app().clone().update(cx, |app, _| {
+            app.chat_mut().drafts.entry(tab).or_default().message = carried.clone();
+        });
+        // Typed while the request was in flight: kept.
+        let edited = ensemblr_core::message::Message {
+            text: "go on".to_owned(),
+            ..carried.clone()
+        };
+        state.app().clone().update(cx, |app, _| {
+            app.chat_mut().drafts.entry(tab).or_default().message = edited;
+        });
+        state.settle_approved(&carried, cx);
+        assert_eq!(state.draft(cx).message.text, "go on");
+        assert_eq!(state.tray().len(), 1);
+        state.app().clone().update(cx, |app, _| {
+            app.chat_mut().drafts.entry(tab).or_default().message = carried.clone();
+        });
+        // Pasted while the request was in flight, still being stored: kept.
+        state.tray.push(super::TrayItem {
+            id: "pasted".into(),
+            name: "a.log".into(),
+            preview: "".into(),
+            attachment: None,
+        });
+        state.settle_approved(&carried, cx);
+        assert_eq!(
+            state.draft(cx).message,
+            ensemblr_core::message::Message::default()
+        );
+        let kept: Vec<_> = state
+            .tray()
+            .iter()
+            .map(|item| item.id.to_string())
+            .collect();
+        assert_eq!(kept, ["pasted"]);
+    });
+}
+
+#[gpui::test]
+fn a_queued_message_is_not_taken_back_while_an_attachment_is_stored(cx: &mut TestAppContext) {
+    let composer = composer(cx);
+    let token: InlineToken = composer.update(cx, |state, _| state.storing_token("big.bin"));
+    let content = InputContent::new("see big.bin".to_owned())
+        .with_token(4..11, token)
+        .unwrap();
+    composer.update(cx, |state, cx| state.edited(&content, 11, cx));
+
+    composer.update(cx, |state, cx| state.edit_queued((0, None), cx));
+
+    composer.read_with(cx, |state, _| {
+        assert_eq!(
+            state.problem().map(ToString::to_string),
+            Some(words::STILL_STORING.to_owned())
+        );
+    });
+}
+
+#[gpui::test]
+fn a_failed_prompt_is_not_taken_back_while_an_attachment_is_stored(cx: &mut TestAppContext) {
+    use crate::model::chat::echo::EchoState;
+    use crate::model::chat::failure::Recovery;
+    let composer = composer(cx);
+    let token: InlineToken = composer.update(cx, |state, _| state.storing_token("big.bin"));
+    let content = InputContent::new("see big.bin".to_owned())
+        .with_token(4..11, token)
+        .unwrap();
+    composer.update(cx, |state, cx| state.edited(&content, 11, cx));
+    let id = composer.update(cx, |state, cx| {
+        let tab = state.tab();
+        state.app().clone().update(cx, |app, _| {
+            let prompt_id = ensemblr_core::message::PromptId::from_uuid(uuid::Uuid::from_u128(1));
+            app.chat_mut().echo(
+                tab,
+                ensemblr_core::message::Message::text("fix it"),
+                (prompt_id, EchoState::Failed("Not connected".into())),
+            )
+        })
+    });
+
+    composer.update(cx, |state, cx| {
+        state.recover_echo(Recovery::EditPrompt, id, cx);
+    });
+
+    composer.read_with(cx, |state, cx| {
+        assert_eq!(
+            state.problem().map(ToString::to_string),
+            Some(words::STILL_STORING.to_owned())
+        );
+        let echoes = state.app().read(cx).chat().echoes_of(state.tab());
+        assert_eq!(echoes.len(), 1, "the failed prompt stays, to edit later");
+    });
+}
+
+#[gpui::test]
+fn a_failure_rows_continue_waits_for_the_send_on_its_way(cx: &mut TestAppContext) {
+    use crate::model::chat::failure::Recovery;
+    let mut app = AppState::offline();
+    app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
+        projects: vec![project(1, "ensemblr")],
+        workspaces: vec![workspace(1, 1, "One")],
+        sessions: Vec::new(),
+        harnesses: Vec::new(),
+    }));
+    let app = cx.new(|_| app);
+    let session = ensemblr_core::SessionId::from_uuid(uuid::Uuid::from_u128(0x5e));
+    let composer =
+        cx.new(|cx| ComposerState::new(app, workspace_id(1), TabKey::Session(session), None, cx));
+
+    composer.update(cx, |state, cx| {
+        state.sending = true;
+        state.recover(Recovery::Continue, 1, cx);
+    });
+
+    // Offline, a send that went would say it isn't connected.
+    composer.read_with(cx, |state, _| assert_eq!(state.problem(), None));
+}

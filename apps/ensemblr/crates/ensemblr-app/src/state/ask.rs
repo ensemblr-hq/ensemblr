@@ -20,9 +20,25 @@ where
     T: Send + 'static,
     F: Future<Output = Result<T, ClientError>> + Send + 'static,
 {
+    ask_with(app, AppState::client, work, cx, done)
+}
+
+/// `ask` through the client `pick` chooses; `false`, and nothing runs, when
+/// it picks none or no I/O runtime is up.
+pub(crate) fn ask_with<T, F>(
+    app: &Entity<AppState>,
+    pick: impl FnOnce(&AppState) -> Option<&Client>,
+    work: impl FnOnce(Client) -> F,
+    cx: &mut App,
+    done: impl FnOnce(Result<T, ClientError>, &mut App) + 'static,
+) -> bool
+where
+    T: Send + 'static,
+    F: Future<Output = Result<T, ClientError>> + Send + 'static,
+{
     let (client, io) = {
         let app = app.read(cx);
-        match (app.client(), app.io()) {
+        match (pick(app), app.io()) {
             (Some(client), Some(io)) => (client.clone(), io.clone()),
             _ => return false,
         }

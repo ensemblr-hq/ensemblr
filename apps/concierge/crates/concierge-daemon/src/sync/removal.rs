@@ -437,16 +437,17 @@ pub(crate) async fn remove_away(
 ) -> Result<(), Failure> {
     let shared = &registry.shared;
     if !force {
-        let held = shared
+        // The mark and the stream it counts from are read together: a
+        // takeover between them would pair the old mark with the new stream.
+        let key = account_key(HELD_KEY, account);
+        let (held, unsent) = shared
             .store
-            .meta(&account_key(HELD_KEY, account))
-            .await
-            .map_err(|error| internal(&error))?
-            .and_then(|held| held.parse::<u64>().ok());
-        let since = held.unwrap_or(0);
-        let unsent = shared
-            .store
-            .read(move |reader| reader.unsent(account, since))
+            .read(move |reader| {
+                reader.snapshot(|reader| {
+                    let held = reader.meta(&key)?.and_then(|held| held.parse::<u64>().ok());
+                    Ok((held, reader.unsent(account, held.unwrap_or(0))?))
+                })
+            })
             .await
             .map_err(|error| internal(&error))?;
         if unsent > 0 {

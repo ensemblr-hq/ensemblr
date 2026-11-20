@@ -49,9 +49,12 @@ fn files_under(directory: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// What a blob of at most 4 KiB is charged: one block.
+const BLOCK: u64 = 4096;
+
 fn small_limits(config: &mut Config) {
     config.limits.file = ByteSize::bytes(1024);
-    config.limits.account = ByteSize::bytes(3 * 1024);
+    config.limits.account = ByteSize::bytes(3 * BLOCK);
 }
 
 #[test]
@@ -153,7 +156,7 @@ fn a_file_exactly_at_the_limit_is_kept() {
 fn an_account_over_its_total_is_full_and_every_other_account_keeps_its_own() {
     let server = TestServer::start_with(|config| {
         small_limits(config);
-        config.limits.account = ByteSize::bytes(2048);
+        config.limits.account = ByteSize::bytes(2 * BLOCK);
     });
     let ada = server.machine_token(ADA, machine(1));
     let bob = server.machine_token(BOB, machine(2));
@@ -335,6 +338,33 @@ fn raw_upload(server: &TestServer, head: &str, body: &[u8]) -> String {
 }
 
 #[test]
+fn an_upload_that_announces_no_length_is_read_only_as_far_as_the_account_has_room() {
+    let server = TestServer::start_with(|config| {
+        small_limits(config);
+        config.upload_stall = Duration::from_secs(60);
+    });
+    let ada = server.machine_token(ADA, machine(1));
+    for n in 1_u8..=3 {
+        let (path, hash) = file(&server, &format!("blob{n}"), &[n; 1024]);
+        server
+            .run(server.client().put_blob(&ada, &hash, &path))
+            .unwrap();
+    }
+    let token = server.sign_in(ADA, machine(2));
+    let hash = BlobHash::of(b"more");
+    let head = format!(
+        "PUT /v1/blobs/{hash} HTTP/1.1\r\nHost: sync\r\nConnection: close\r\n\
+         Authorization: Bearer {token}\r\nTransfer-Encoding: chunked\r\n\r\n"
+    );
+
+    // One chunk and then nothing: the Account has no room for even that.
+    let reply = raw_upload(&server, &head, b"4\r\nmore\r\n");
+
+    assert!(reply.contains("account_full"), "{reply}");
+    assert_eq!(files_under(&server.blobs_dir()).len(), 3);
+}
+
+#[test]
 fn an_upload_that_stalls_is_given_up_on_and_leaves_no_file() {
     let server = TestServer::start_with(|config| {
         config.upload_stall = Duration::from_millis(300);
@@ -352,6 +382,54 @@ fn an_upload_that_stalls_is_given_up_on_and_leaves_no_file() {
     assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
     assert!(reply.contains("stalled"), "{reply}");
     assert_none(&files_under(&server.blobs_dir()));
+}
+
+#[test]
+fn nine_stalled_large_event_bodies_in_a_row_leave_the_server_able_to_take_a_push() {
+    let server = TestServer::start_with(|config| {
+        config.upload_stall = Duration::from_millis(300);
+    });
+    let token = server.sign_in(ADA, machine(1));
+    let head = format!(
+        "POST /v1/events HTTP/1.1\r\nHost: sync\r\nConnection: close\r\n\
+         Authorization: Bearer {token}\r\nContent-Type: application/json\r\n\
+         Content-Length: 2097152\r\n\r\n"
+    );
+
+    for _ in 0..9 {
+        let reply = raw_upload(&server, &head, b"{\"events\":");
+        assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
+        assert!(reply.contains("stalled"), "{reply}");
+    }
+
+    // A leaked permit would hang this push.
+    // The Machine is signed in already: a second sign-in is refused.
+    let machine_token = ensemblr_sync::wire::MachineToken::new(token);
+    let batch = ensemblr_sync::wire::EventBatch { events: Vec::new() };
+    server
+        .run(server.client().push_events(&machine_token, &batch))
+        .unwrap();
+}
+
+#[test]
+fn a_blob_whose_file_is_gone_can_be_uploaded_again_with_its_account_at_the_limit() {
+    let server = TestServer::start_with(small_limits);
+    let ada = server.machine_token(ADA, machine(1));
+    let client = server.client();
+    let blobs: Vec<_> = (1_u8..=3)
+        .map(|n| file(&server, &format!("blob{n}"), &[n; 1024]))
+        .collect();
+    for (path, hash) in &blobs {
+        server.run(client.put_blob(&ada, hash, path)).unwrap();
+    }
+    for kept in files_under(&server.blobs_dir()) {
+        fs::remove_file(kept).unwrap();
+    }
+
+    let (path, hash) = &blobs[0];
+    server.run(client.put_blob(&ada, hash, path)).unwrap();
+
+    assert_eq!(files_under(&server.blobs_dir()).len(), 1);
 }
 
 #[test]

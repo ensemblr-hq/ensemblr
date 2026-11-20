@@ -13,7 +13,7 @@ use concierge_core::MachineId;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 use crate::account_keys;
-use crate::render::{ago, now_millis};
+use crate::render::{ago, now_millis, visible};
 use crate::{CliError, out};
 
 /// How many codes a person typing them gets to try.
@@ -411,7 +411,7 @@ pub(crate) fn find_machine(
         several => {
             let listed: Vec<String> = several
                 .iter()
-                .map(|machine| format!("  {}  {}", machine.id, machine.name))
+                .map(|machine| format!("  {}  {}", machine.id, visible(&machine.name)))
                 .collect();
             Err(CliError::Usage(format!(
                 "\"{wanted}\" could be more than one Machine; name one by more of its id:\n{}",
@@ -439,7 +439,7 @@ fn describe(status: &AccountsStatus, now: u64) -> String {
         let _infallible = writeln!(text, "{:<16}{}", "Email", pending.email);
     }
     if let Some(notice) = &status.notice {
-        let _infallible = writeln!(text, "\n{:<16}{notice}", "Notice");
+        let _infallible = writeln!(text, "\n{:<16}{}", "Notice", visible(notice));
     }
     text
 }
@@ -453,7 +453,7 @@ fn signed_in(account: &AccountEntry, now: u64) -> String {
     }
     let _infallible = writeln!(text, "{:<16}{}", "Sync server", account.server);
     if let Some(problem) = &account.problem {
-        let _infallible = writeln!(text, "{:<16}{problem}", "Problem");
+        let _infallible = writeln!(text, "{:<16}{}", "Problem", visible(problem));
     }
     if let Some(sync) = &account.sync {
         let synced = sync
@@ -466,7 +466,7 @@ fn signed_in(account: &AccountEntry, now: u64) -> String {
             let _infallible = writeln!(text, "{:<16}{} changes not sent yet", "", sync.unsent);
         }
         if let Some(problem) = &sync.problem {
-            let _infallible = writeln!(text, "{:<16}{problem}", "Sync problem");
+            let _infallible = writeln!(text, "{:<16}{}", "Sync problem", visible(problem));
         }
     }
     let _infallible = writeln!(text, "\nMachines");
@@ -480,7 +480,8 @@ fn signed_in(account: &AccountEntry, now: u64) -> String {
         let _infallible = writeln!(
             text,
             "  {}  {}{this}, last seen {seen}",
-            machine.id, machine.name
+            machine.id,
+            visible(&machine.name)
         );
     }
     text

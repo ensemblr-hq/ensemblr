@@ -359,11 +359,11 @@ fn a_new_file_starts_with_the_schema_line_and_only_non_defaults() {
 }
 
 #[test]
-fn a_blank_setup_command_removes_its_key() {
+fn a_cleared_setup_command_removes_its_key() {
     let written = edit_scripts(
         Some("[scripts]\n# Installs.\nsetup = \"bun ci\"\narchive = \"x\"\n"),
         &Scripts {
-            setup: Some("  ".to_owned()),
+            setup: None,
             archive: Some("x".to_owned()),
             ..Scripts::default()
         },
@@ -470,4 +470,43 @@ fn infisical_keeps_the_keys_it_doesnt_model() {
             "{SCHEMA_LINE}\n\n[infisical]\nproject_id = \"q\"\nenvironment = \"dev\"\nproject_name = \"Secrets\"\n"
         )
     );
+}
+
+#[test]
+fn a_blank_committed_setup_survives_an_unrelated_save() {
+    let original = "[scripts]\nsetup = \"\"\n\n[scripts.run.dev]\ncommand = \"bun dev\"\n";
+    let mut scripts = settings::parse(original).settings.scripts;
+    assert_eq!(scripts.setup.as_deref(), Some(""));
+    scripts.run[0].icon = RunIcon::Activity;
+
+    let written = edit_scripts(Some(original), &scripts).unwrap();
+
+    assert!(written.contains("setup = \"\""), "{written}");
+    assert!(written.contains("icon = \"activity\""), "{written}");
+}
+
+const WITH_UNMODELLED_RUN: &str = "[scripts]\nsetup = \"a\"\n\n[scripts.run.dev]\ncommand = \"bun dev\"\n\n[scripts.run.preview]\nx_team_note = \"keep\"\n";
+const PREVIEW: &str = "[scripts.run.preview]\nx_team_note = \"keep\"\n";
+
+#[test]
+fn a_run_table_the_reader_could_not_model_survives_an_unrelated_save() {
+    let mut scripts = settings::parse(WITH_UNMODELLED_RUN).settings.scripts;
+    assert_eq!(scripts.run.len(), 1);
+    scripts.setup = Some("b".to_owned());
+
+    let written = edit_scripts(Some(WITH_UNMODELLED_RUN), &scripts).unwrap();
+
+    assert!(written.contains(PREVIEW), "{written}");
+    assert!(written.contains("setup = \"b\""), "{written}");
+}
+
+#[test]
+fn emptying_the_run_list_keeps_a_run_table_the_reader_could_not_model() {
+    let mut scripts = settings::parse(WITH_UNMODELLED_RUN).settings.scripts;
+    scripts.run.clear();
+
+    let written = edit_scripts(Some(WITH_UNMODELLED_RUN), &scripts).unwrap();
+
+    assert!(!written.contains("scripts.run.dev"), "{written}");
+    assert!(written.contains(PREVIEW), "{written}");
 }

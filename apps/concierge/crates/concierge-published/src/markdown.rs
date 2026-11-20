@@ -24,26 +24,23 @@ pub(crate) fn render(source: &str, pictures: &Pictures<'_>) -> String {
     };
     let mut out = String::with_capacity(html.len());
     let mut rest = html.as_str();
-    while !rest.is_empty() {
-        let href = rest.split_once("<a href=\"");
-        let image = rest.split_once("<img ");
-        if let Some((before, after)) = image.filter(|(before, _)| {
-            href.is_none_or(|(link_before, _)| before.len() < link_before.len())
-        }) {
-            out.push_str(before);
-            let Some((tag, tail)) = after.split_once('>') else {
-                out.push_str("<img ");
-                out.push_str(after);
-                break;
+    // Inside a link a remote image shows as text: an anchor of its own
+    // would close the one around it, and the badge would open its picture.
+    let mut linked = false;
+    while let Some(at) = rest.find('<') {
+        let (before, tag) = rest.split_at(at);
+        out.push_str(before);
+        if let Some(after) = tag.strip_prefix("<img ") {
+            let Some((attributes, tail)) = after.split_once('>') else {
+                out.push_str(tag);
+                return rich::charts(&out);
             };
-            show_image(tag, pictures, &mut out);
+            show_image(attributes, linked, pictures, &mut out);
             rest = tail;
-        } else if let Some((before, after)) = href {
-            out.push_str(before);
+        } else if let Some(after) = tag.strip_prefix("<a href=\"") {
             let Some((url, tail)) = after.split_once('"') else {
-                out.push_str("<a href=\"");
-                out.push_str(after);
-                break;
+                out.push_str(tag);
+                return rich::charts(&out);
             };
             let lower = url.to_ascii_lowercase();
             if lower.starts_with("https://")
@@ -56,19 +53,22 @@ pub(crate) fn render(source: &str, pictures: &Pictures<'_>) -> String {
             } else {
                 out.push_str("<a");
             }
+            linked = true;
             rest = tail;
         } else {
-            out.push_str(rest);
-            break;
+            linked &= !tag.starts_with("</a>");
+            out.push('<');
+            rest = tag.get(1..).unwrap_or_default();
         }
     }
+    out.push_str(rest);
     rich::charts(&out)
 }
 
-/// What the page shows for the image whose tag holds `tag`. Its attributes
-/// are already escaped by markdown-rs. Only the copy's own pictures load:
-/// the page's CSP lets in no other.
-fn show_image(tag: &str, pictures: &Pictures<'_>, out: &mut String) {
+/// What the page shows for the image whose tag holds `tag`, inside a link
+/// when `linked`. Its attributes are already escaped by markdown-rs. Only
+/// the copy's own pictures load: the page's CSP lets in no other.
+fn show_image(tag: &str, linked: bool, pictures: &Pictures<'_>, out: &mut String) {
     let attribute = |name: &str| {
         tag.split(&format!("{name}=\""))
             .nth(1)
@@ -79,17 +79,29 @@ fn show_image(tag: &str, pictures: &Pictures<'_>, out: &mut String) {
     let lower = source.to_ascii_lowercase();
     if lower.starts_with("https://") || lower.starts_with("http://") {
         let text = if alt.is_empty() { source } else { alt };
-        let _ = write!(out, "<a href=\"{source}\">{text}</a>");
-    } else if let Some(number) = pictures.number(&percent_decode_str(source).decode_utf8_lossy()) {
+        if linked {
+            out.push_str(text);
+        } else {
+            let _ = write!(out, "<a href=\"{source}\">{text}</a>");
+        }
+    } else if let Some(number) = pictures.number(&local_path(source)) {
         let _ = write!(out, "<img data-file={number} alt=\"{alt}\">");
     } else {
         out.push_str(alt);
     }
 }
 
+/// The path a local `src` names: markdown-rs percent-encodes it, but
+/// leaves `&` as is and so writes it as `&amp;`.
+fn local_path(source: &str) -> String {
+    percent_decode_str(&source.replace("&amp;", "&"))
+        .decode_utf8_lossy()
+        .into_owned()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::render;
+    use super::{local_path, render};
     use crate::rich::Pictures;
 
     fn render_alone(source: &str) -> String {
@@ -116,5 +128,23 @@ mod tests {
         assert!(html.contains("<a href=\"https://example.com/a.png\">a &lt;cat&gt;</a>"));
         assert!(html.contains("gone"));
         assert!(!html.contains("<img"));
+    }
+
+    #[test]
+    fn a_linked_badge_keeps_its_link_and_shows_as_its_text() {
+        let html = render_alone(
+            "[![build](https://img.test/badge.svg)](https://ci.test/run) ![after](https://img.test/a.png)",
+        );
+        assert!(html.contains("<a href=\"https://ci.test/run\">build</a>"));
+        assert!(!html.contains("href=\"https://img.test/badge.svg\""));
+        assert!(html.contains("<a href=\"https://img.test/a.png\">after</a>"));
+    }
+
+    #[test]
+    fn a_local_picture_path_with_an_ampersand_or_a_space_is_decoded() {
+        // What the compiler writes for a picture called `sales&ops.png`.
+        assert!(markdown::to_html("![x](sales&ops.png)").contains("src=\"sales&amp;ops.png\""));
+        assert_eq!(local_path("sales&amp;ops.png"), "sales&ops.png");
+        assert_eq!(local_path("Q%201.png"), "Q 1.png");
     }
 }

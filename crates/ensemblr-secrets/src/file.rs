@@ -8,6 +8,7 @@ use std::fs::{self, File};
 use std::io::{ErrorKind, Read as _, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use oo7::file::{Error, Item, UnlockedKeyring};
 use rustix::fs::{Mode, OFlags};
@@ -202,34 +203,83 @@ fn key(
     directory: &File,
 ) -> Result<Zeroizing<Vec<u8>>, StoreError> {
     match secure_file(path)? {
-        Some(mut file) => {
-            let mut key = Zeroizing::new(Vec::with_capacity(KEY_LEN));
-            file.read_to_end(&mut key).map_err(io)?;
-            if key.len() == KEY_LEN {
-                Ok(key)
-            } else {
-                Err(StoreError::Corrupt)
-            }
-        }
+        Some(file) => read_key(file),
         // A keyring without its key can't be read again: never replace it.
         None if keyring_exists => Err(StoreError::Corrupt),
-        None => {
-            let mut key = Zeroizing::new(vec![0_u8; KEY_LEN]);
-            getrandom::fill(&mut key).map_err(|_| StoreError::Io(ErrorKind::Other))?;
-            let descriptor = rustix::fs::open(
-                path,
-                OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-                Mode::RUSR | Mode::WUSR,
-            )
-            .map_err(|error| io(error.into()))?;
-            let mut file = File::from(descriptor);
-            file.set_permissions(fs::Permissions::from_mode(0o600))
-                .map_err(io)?;
-            file.write_all(&key).map_err(io)?;
-            file.sync_all().map_err(io)?;
+        None => create_key(path, directory),
+    }
+}
+
+fn read_key(mut file: File) -> Result<Zeroizing<Vec<u8>>, StoreError> {
+    let mut key = Zeroizing::new(Vec::with_capacity(KEY_LEN));
+    file.read_to_end(&mut key).map_err(io)?;
+    if key.len() == KEY_LEN {
+        Ok(key)
+    } else {
+        Err(StoreError::Corrupt)
+    }
+}
+
+/// Numbers each staging file this process makes, so two first opens at once
+/// never write one inode.
+static STAGING: AtomicU64 = AtomicU64::new(0);
+
+/// A staging file's name beside `path`, unique to this process and this call.
+fn staging_path(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(format!(
+        ".{}.{}.new",
+        std::process::id(),
+        STAGING.fetch_add(1, Ordering::Relaxed)
+    ));
+    PathBuf::from(name)
+}
+
+/// Creates the staging file `staging`, which no one else writes. One there
+/// already was left by a run that died under the same process id: it goes.
+fn open_staging(staging: &Path) -> Result<File, StoreError> {
+    let open = || {
+        rustix::fs::open(
+            staging,
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::RUSR | Mode::WUSR,
+        )
+    };
+    let descriptor = match open() {
+        Err(rustix::io::Errno::EXIST) => {
+            fs::remove_file(staging).map_err(io)?;
+            open()
+        }
+        opened => opened,
+    }
+    .map_err(|error| io(error.into()))?;
+    Ok(File::from(descriptor))
+}
+
+/// Writes a new key to a staging file, then links it to `path`, so `path`
+/// never holds a short key. The link fails when `path` exists: that run won,
+/// and its key is the one to read.
+fn create_key(path: &Path, directory: &File) -> Result<Zeroizing<Vec<u8>>, StoreError> {
+    let mut key = Zeroizing::new(vec![0_u8; KEY_LEN]);
+    getrandom::fill(&mut key).map_err(|_| StoreError::Io(ErrorKind::Other))?;
+    let staging = staging_path(path);
+    let mut file = open_staging(&staging)?;
+    file.set_permissions(fs::Permissions::from_mode(0o600))
+        .map_err(io)?;
+    file.write_all(&key).map_err(io)?;
+    file.sync_all().map_err(io)?;
+    let linked = fs::hard_link(&staging, path);
+    fs::remove_file(&staging).map_err(io)?;
+    match linked {
+        Ok(()) => {
             directory.sync_all().map_err(io)?;
             Ok(key)
         }
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => match secure_file(path)? {
+            Some(file) => read_key(file),
+            None => Err(StoreError::Corrupt),
+        },
+        Err(error) => Err(io(error)),
     }
 }
 
@@ -244,5 +294,48 @@ fn failed(error: &Error) -> StoreError {
         Error::Io(error) => StoreError::Io(error.kind()),
         Error::Locked => StoreError::Locked,
         _ => StoreError::Corrupt,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_staging_file_left_by_a_dead_run_is_replaced() {
+        let temp = tempfile::tempdir().unwrap();
+        let staging = temp.path().join("secrets.key.1.0.new");
+        fs::write(&staging, b"short").unwrap();
+
+        let mut file = open_staging(&staging).unwrap();
+        file.write_all(b"new").unwrap();
+
+        assert_eq!(fs::read(&staging).unwrap(), b"new");
+    }
+
+    #[test]
+    fn first_opens_at_once_all_get_the_installed_key() {
+        const OPENS: usize = 8;
+        for _ in 0..20 {
+            let temp = tempfile::tempdir().unwrap();
+            let path = temp.path().join(KEY_FILE);
+            let barrier = std::sync::Barrier::new(OPENS);
+            let keys: Vec<_> = std::thread::scope(|scope| {
+                let opens: Vec<_> = (0..OPENS)
+                    .map(|_| {
+                        scope.spawn(|| {
+                            let directory = directory(temp.path()).unwrap();
+                            barrier.wait();
+                            key(&path, false, &directory).unwrap()
+                        })
+                    })
+                    .collect();
+                opens.into_iter().map(|open| open.join().unwrap()).collect()
+            });
+
+            let installed = fs::read(&path).unwrap();
+            assert!(keys.iter().all(|key| **key == installed));
+            assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
+        }
     }
 }

@@ -76,8 +76,10 @@ pub(crate) enum TimelineFeed {
     Changes(Vec<SessionChange>),
     /// A page asked for.
     Page(TimelinePage),
-    /// The subscription ended, or a page couldn't be read.
+    /// The subscription ended.
     Failed(ClientError),
+    /// A page asked for couldn't be read.
+    PageFailed(ClientError),
 }
 
 /// One block the Harness is still writing, as the live row shows it.
@@ -354,14 +356,13 @@ impl SessionTimeline {
             TimelineFeed::Changes(changes) => self.take_changes(changes, cx),
             TimelineFeed::Page(page) => self.take_page(page),
             TimelineFeed::Failed(error) => {
-                // A page asked for is what failed, else the subscription.
-                if self.asked.take().is_none() {
-                    tracing::warn!(%error, session = %self.session, "the timeline stopped following");
-                    self.follow = None;
-                } else {
-                    tracing::warn!(%error, session = %self.session, "a timeline page couldn't be read");
-                    self.stalled = true;
-                }
+                tracing::warn!(%error, session = %self.session, "the timeline stopped following");
+                self.follow = None;
+            }
+            TimelineFeed::PageFailed(error) => {
+                tracing::warn!(%error, session = %self.session, "a timeline page couldn't be read");
+                self.asked = None;
+                self.stalled = true;
             }
         }
         self.settle();
@@ -453,15 +454,7 @@ impl SessionTimeline {
             .as_ref()
             .map(|summary| summary.state)
             .or(self.known)
-            .is_some_and(|state| {
-                matches!(
-                    state,
-                    SessionState::Starting
-                        | SessionState::Running
-                        | SessionState::AwaitingApproval
-                        | SessionState::AwaitingAnswer
-                )
-            })
+            .is_some_and(|state| crate::model::workspaces::in_turn(&state))
     }
 
     /// Opens or folds the work line of the settled turn `turn`.
@@ -585,7 +578,8 @@ impl SessionTimeline {
     }
 
     /// The prompt that started `turn`, as the user sent it, if the window
-    /// holds it: what Retry sends again and Edit prompt puts back.
+    /// holds it: what Retry sends again and Edit prompt puts back. A
+    /// message steered into the turn never stands in for it.
     pub(crate) fn prompt(&self, turn: u32) -> Option<Message> {
         self.rows.iter().find_map(|row| {
             let Row::Entry(entry) = row else {
@@ -593,7 +587,11 @@ impl SessionTimeline {
             };
             match &entry.entry.kind {
                 EntryKind::UserPrompt {
-                    text, tokens, tray, ..
+                    text,
+                    steered: false,
+                    tokens,
+                    tray,
+                    ..
                 } if entry.entry.turn == turn => Some(Message {
                     text: text.clone(),
                     tokens: tokens.clone(),

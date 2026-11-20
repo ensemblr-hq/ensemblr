@@ -212,6 +212,19 @@ fn the_answers_go_to_the_daemon_once_after_the_review(cx: &mut TestAppContext) {
         model.confirm_answers(cx);
     });
     model.read_with(cx, |model, _| assert!(model.is_sending_answers()));
+    // On their way, the answers shown stay those that went.
+    let sent = model.read_with(cx, |model, _| model.question_form().unwrap().answer());
+    model.update(cx, |model, cx| {
+        model.edit_answers(
+            |form| {
+                form.step_by(-1);
+                form.press_number(1);
+            },
+            cx,
+        );
+    });
+    let shown = model.read_with(cx, |model, _| model.question_form().unwrap().answer());
+    assert_eq!(shown, sent);
     wait_until(cx, |_| !fake.requests("answer_question").is_empty());
     cx.run_until_parked();
 
@@ -245,7 +258,16 @@ fn declining_tells_the_daemon_the_user_declined(cx: &mut TestAppContext) {
     });
     let (model, _runtime) = waiting(Some(&fake), vec![prompt("q1")], cx);
 
-    model.update(cx, TaskModel::decline_questions);
+    model.update(cx, |model, cx| {
+        model.edit_answers(|form| form.press_number(2), cx);
+        model.decline_questions(cx);
+    });
+    // Enter while the decline is on its way moves the prompt nowhere.
+    let step = model.read_with(cx, |model, _| model.question_form().unwrap().step());
+    model.update(cx, TaskModel::confirm_answers);
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.question_form().unwrap().step(), step);
+    });
     wait_until(cx, |_| !fake.requests("answer_question").is_empty());
 
     assert_eq!(

@@ -22,6 +22,7 @@ use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use ensemblr_policy::Spelling;
+use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
@@ -292,6 +293,7 @@ fn stream(
         outcome: Option<Outcome>,
         beats: u64,
     }
+    let stop = app.stop.clone();
     let start = Beat {
         app,
         id,
@@ -323,6 +325,7 @@ fn stream(
             }
         }
     });
+    let events = events.take_until(super::stopped(stop));
     let mut response = Response::new(Body::from_stream(events));
     let headers = response.headers_mut();
     headers.insert(

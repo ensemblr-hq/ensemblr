@@ -2,16 +2,13 @@
 //! asks an Environment on another Machine for when it draws a picture or
 //! opens a file the daemon answered with a path for.
 
+use ensemblr_core::attachment::STORE_MAX;
 use ensemblr_protocol::{
     BLOB_CHUNK_MAX, BlobHash, BlobPlace, BlobRequest, BlobStat, Request, Response,
 };
 
 use crate::client::Client;
 use crate::error::ClientError;
-
-/// The most a whole read reserves before it has the bytes: a daemon that
-/// lies about a size can't make the client allocate more.
-const RESERVE_MAX: usize = 64 * 1024 * 1024;
 
 impl Client {
     /// The size, type and hash of `place`, so a read can be skipped when the
@@ -44,16 +41,18 @@ impl Client {
         offset: u64,
         len: u32,
     ) -> Result<Vec<u8>, ClientError> {
+        let len = len.min(BLOB_CHUNK_MAX);
         let request = BlobRequest::Read {
             place,
             hash,
             offset,
-            len: len.min(BLOB_CHUNK_MAX),
+            len,
         };
         match self.request(Request::Blob(request)).await? {
-            Response::BlobChunk(chunk) if chunk.offset == offset => {
-                chunk.decode().ok_or(ClientError::Unexpected)
-            }
+            Response::BlobChunk(chunk) if chunk.offset == offset => chunk
+                .decode()
+                .filter(|bytes| bytes.len() as u64 <= u64::from(len))
+                .ok_or(ClientError::Unexpected),
             _ => Err(ClientError::Unexpected),
         }
     }
@@ -64,14 +63,19 @@ impl Client {
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses, and
     /// [`ClientError::Unexpected`] when it sends fewer bytes than it said
-    /// the file holds.
+    /// the file holds, says it holds more than a daemon serves, or sends
+    /// bytes whose SHA-256 isn't the stat's hash.
     pub async fn read_blob_all(
         &self,
         place: BlobPlace,
     ) -> Result<(BlobStat, Vec<u8>), ClientError> {
         let stat = self.stat_blob(place.clone()).await?;
-        let mut bytes =
-            Vec::with_capacity(usize::try_from(stat.size).map_or(0, |size| size.min(RESERVE_MAX)));
+        // A daemon refuses anything larger, so a bigger size is a lie that
+        // would have this read grow without end.
+        if stat.size > STORE_MAX {
+            return Err(ClientError::Unexpected);
+        }
+        let mut bytes = Vec::with_capacity(usize::try_from(stat.size).unwrap_or(0));
         while (bytes.len() as u64) < stat.size {
             let want = (stat.size - bytes.len() as u64).min(u64::from(BLOB_CHUNK_MAX));
             let len = u32::try_from(want).unwrap_or(BLOB_CHUNK_MAX);
@@ -82,6 +86,11 @@ impl Client {
                 return Err(ClientError::Unexpected);
             }
             bytes.extend_from_slice(&chunk);
+        }
+        // The app caches by this hash: bytes that don't match it, from a file
+        // rewritten the daemon's hash memory didn't notice, must not land there.
+        if crate::upload::hash_of(&bytes) != stat.hash {
+            return Err(ClientError::Unexpected);
         }
         Ok((stat, bytes))
     }

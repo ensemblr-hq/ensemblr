@@ -97,6 +97,10 @@ pub(crate) const TOUCHED: &str =
 pub(crate) const NO_REMOTE: &str =
     "This Project has no remote, so it can't be cloned to another Environment.";
 
+/// Why a switch can't start yet: a cancelled one's work is still ending.
+pub(crate) const CANCEL_FINISHING: &str =
+    "The cancelled move is still finishing. Try again once it has.";
+
 /// The line before a failure's own words.
 pub(crate) fn failed(machine: &str) -> String {
     format!("Couldn't move the Workspace to {machine}.")

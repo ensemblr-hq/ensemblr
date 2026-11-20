@@ -187,6 +187,10 @@ impl State {
                 false
             }
             _ => {
+                // A request that timed out has gone: without pruning, a blank
+                // stream would keep one per call and copy the first frame to
+                // each.
+                self.waiting.retain(|waiting| !waiting.is_closed());
                 self.waiting.push(reply);
                 true
             }
@@ -205,6 +209,7 @@ impl State {
     /// Whether the frame that just came has to be copied: only when a
     /// request waits for it. Otherwise it only marks the copy as behind.
     fn wants_frame(&mut self) -> bool {
+        self.waiting.retain(|waiting| !waiting.is_closed());
         if self.waiting.is_empty() {
             self.dirty = true;
             return false;
@@ -642,6 +647,23 @@ mod tests {
         state.latest();
 
         assert!(answered.try_recv().is_err());
+        assert_eq!(state.waiting.len(), 1);
+    }
+
+    #[test]
+    fn a_request_that_has_gone_is_neither_kept_nor_copied_to() {
+        let mut state = State {
+            format: Some((PixelFormat::Rgbx, 1, 1)),
+            ..State::default()
+        };
+        for _ in 0..3 {
+            let (gone, _) = oneshot::channel();
+            state.take(gone);
+        }
+        assert_eq!(state.waiting.len(), 1, "only the latest, until it goes");
+        assert!(!state.wants_frame(), "nobody waits any more");
+        let (reply, _answered) = oneshot::channel();
+        state.take(reply);
         assert_eq!(state.waiting.len(), 1);
     }
 

@@ -1,4 +1,6 @@
 use ensemblr_client::{SessionState, SessionSummary, WorkspacesEvent};
+use ensemblr_core::attachment::{Attachment, AttachmentKind};
+use ensemblr_core::message::Message;
 use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::{HarnessId, SessionId};
 
@@ -120,17 +122,56 @@ fn closing_asks_first_only_when_it_would_lose_a_turn_a_queue_or_text() {
     use super::{CloseLoss, close_loss};
     use ensemblr_client::SessionState;
 
+    let said = |text: &str| Message::text(text);
     assert_eq!(
-        close_loss(Some(&SessionState::Running), 0, ""),
+        close_loss(Some(&SessionState::Running), 0, None, false),
         Some(CloseLoss::Turn)
     );
     assert_eq!(
-        close_loss(Some(&SessionState::Idle), 2, ""),
+        close_loss(Some(&SessionState::Idle), 2, None, false),
         Some(CloseLoss::Queued(2))
     );
-    assert_eq!(close_loss(None, 0, "half a thought"), Some(CloseLoss::Text));
-    assert_eq!(close_loss(Some(&SessionState::Idle), 0, "  \n"), None);
-    assert_eq!(close_loss(None, 0, ""), None);
+    assert_eq!(
+        close_loss(None, 0, Some(&said("half a thought")), false),
+        Some(CloseLoss::Text)
+    );
+    assert_eq!(
+        close_loss(Some(&SessionState::Idle), 0, Some(&said("  \n")), false),
+        None
+    );
+    assert_eq!(close_loss(None, 0, Some(&said("")), false), None);
+    assert_eq!(close_loss(None, 0, None, false), None);
+    let mut pasted = said("");
+    pasted.tray.push(Attachment {
+        kind: AttachmentKind::File,
+        name: "a.log".to_owned(),
+        path: "a.log".into(),
+        bytes: 3,
+        preview: None,
+    });
+    assert_eq!(
+        close_loss(None, 0, Some(&pasted), false),
+        Some(CloseLoss::Text)
+    );
+    // A failed send's echo, or a paste still being stored, is unsent too.
+    assert_eq!(
+        close_loss(Some(&SessionState::Idle), 0, None, true),
+        Some(CloseLoss::Text)
+    );
+}
+
+#[test]
+fn a_draft_reopening_names_its_unadopted_session_again() {
+    let mut tabs = ChatTabs::default();
+    let (workspace, id) = (
+        workspace_id(1),
+        SessionId::from_uuid(uuid::Uuid::from_u128(9)),
+    );
+    assert_eq!(tabs.pending_opening(workspace, 1), None);
+    tabs.opening(workspace, 1, id);
+    assert_eq!(tabs.pending_opening(workspace, 1), Some(id));
+    tabs.opening(workspace, 1, id);
+    assert_eq!(tabs.workspaces[&workspace].opening.len(), 1);
 }
 
 #[test]
@@ -142,8 +183,7 @@ fn a_draft_tab_becomes_its_sessions_once_however_often_the_summary_lands() {
     entry.active = Some(TabKey::Draft(5));
     let named = SessionId::from_uuid(uuid::Uuid::from_u128(9));
     tabs.opening(workspace, 5, named);
-    tabs.drafts.entry(TabKey::Draft(5)).or_default().message =
-        ensemblr_core::message::Message::text("typed meanwhile");
+    tabs.drafts.entry(TabKey::Draft(5)).or_default().message = Message::text("typed meanwhile");
     let mut store = Store::default();
 
     tabs.adopt(&store);

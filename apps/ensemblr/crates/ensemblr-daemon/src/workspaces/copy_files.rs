@@ -13,6 +13,10 @@ use crate::git::cli;
 use crate::settings::LayerData;
 use crate::shared::Shared;
 
+/// Where under `.context/` Restore puts a kept file whose path the restored
+/// branch now holds with other bytes.
+const SET_ASIDE: &str = "kept-at-archive";
+
 /// The legacy list of patterns, which outranks every layer.
 const WORKTREE_INCLUDE: &str = ".worktreeinclude";
 
@@ -50,22 +54,239 @@ pub(super) async fn copy_in(shared: &Shared, root: &Path, worktree: &Path, layer
         }
     };
     let (root, worktree) = (root.to_owned(), worktree.to_owned());
-    let copied = tokio::task::spawn_blocking(move || copy_all(&root, &worktree, &found)).await;
+    // Best effort: what failed is logged, and the checkout still has it.
+    let copied = tokio::task::spawn_blocking(move || {
+        let _all = copy_all(&root, &worktree, &found);
+    })
+    .await;
     if let Err(error) = copied {
         tracing::warn!(%error, "copying the files to copy stopped");
     }
 }
 
 /// Copies each of `relative` from `from` to `to`, leaving what is there
-/// already alone.
-pub(super) fn copy_all(from: &Path, to: &Path, relative: &[PathBuf]) {
+/// already alone and never writing through a link `to` holds. Whether
+/// every file that wasn't there got copied; each one that didn't is logged.
+pub(super) fn copy_all(from: &Path, to: &Path, relative: &[PathBuf]) -> bool {
+    let mut all = true;
     for path in relative {
-        let target = to.join(path);
-        if target.symlink_metadata().is_ok() {
+        if to.join(path).symlink_metadata().is_ok() {
             continue;
         }
-        if let Err(error) = files::copy_file(&from.join(path), &target) {
+        if let Err(error) = files::copy_file(&from.join(path), to, path) {
             tracing::warn!(%error, path = %path.display(), "couldn't copy a file");
+            all = false;
         }
+    }
+    all
+}
+
+/// Copies the files an archive kept back into `to`, as [`copy_all`] does,
+/// except that one the restored branch's tree keeps from its own path (it
+/// holds that path with other bytes, or a file or a link where a folder of
+/// the path was) is set aside under `.context/` rather than dropped: the
+/// archive's copy is the only one, and the next archive keeps `.context/`.
+/// Whether every file landed somewhere.
+// shortcut: a set-aside file is only logged, no Notice; add one if users miss it.
+pub(super) fn copy_back_all(from: &Path, to: &Path, relative: &[PathBuf]) -> bool {
+    let mut all = true;
+    for path in relative {
+        match land(&from.join(path), to, path) {
+            Err(error) => {
+                tracing::warn!(%error, path = %path.display(), "couldn't copy a kept file back");
+                all = false;
+            }
+            Ok(place) if place != *path => {
+                tracing::warn!(path = %path.display(), aside = %place.display(), "the branch holds this path now; the kept file was set aside");
+            }
+            Ok(_) => {}
+        }
+    }
+    all
+}
+
+/// How many set-aside folders a kept file may try before Restore gives up.
+const SET_ASIDE_TRIES: usize = 16;
+
+/// Copies the kept file `source` to the first place under `to` that is
+/// free or holds its bytes already: `path`, then
+/// `.context/kept-at-archive/<path>`, `.context/kept-at-archive-2/<path>`
+/// and on, so an earlier restore's set-aside is never written over. Where
+/// it landed.
+fn land(source: &Path, to: &Path, path: &Path) -> std::io::Result<PathBuf> {
+    let set_aside = (1..=SET_ASIDE_TRIES).map(|n| {
+        let folder = match n {
+            1 => SET_ASIDE.to_owned(),
+            n => format!("{SET_ASIDE}-{n}"),
+        };
+        Path::new(".context").join(folder).join(path)
+    });
+    let mut last = std::io::Error::other("every place to set the kept file aside is taken");
+    for place in std::iter::once(path.to_owned()).chain(set_aside) {
+        let there = to.join(&place);
+        match there.symlink_metadata() {
+            // The same bytes count only inside the worktree, not behind a
+            // link where a folder of `place` was.
+            Ok(_) if folders_are_real(to, &place) && same_bytes(source, &there) => {
+                return Ok(place);
+            }
+            // Taken, or a folder of it is a file (`NotADirectory`).
+            Ok(_) => continue,
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => continue,
+            Err(_) => {}
+        }
+        // A link where a folder of `place` was is refused here.
+        match files::copy_file(source, to, &place) {
+            Ok(()) => return Ok(place),
+            Err(error) => last = error,
+        }
+    }
+    Err(last)
+}
+
+/// Whether every folder of `place` under `to` is a real folder: no link,
+/// no `..`.
+fn folders_are_real(to: &Path, place: &Path) -> bool {
+    let mut dir = to.to_owned();
+    place
+        .parent()
+        .into_iter()
+        .flat_map(Path::components)
+        .all(|part| {
+            dir.push(part);
+            matches!(part, std::path::Component::Normal(_))
+                && dir
+                    .symlink_metadata()
+                    .is_ok_and(|metadata| metadata.is_dir())
+        })
+}
+
+/// Whether the regular files `one` and `two` hold the same bytes, read a
+/// piece at a time; a link, a pipe or anything unreadable isn't.
+fn same_bytes(one: &Path, two: &Path) -> bool {
+    use std::io::Read as _;
+    const PIECE: usize = 64 * 1024;
+    let open = |path: &Path| {
+        let file = crate::context_files::open_plain(path).ok()?;
+        let len = file.metadata().ok()?.len();
+        Some((file, len))
+    };
+    let (Some((mut first, len)), Some((mut second, other))) = (open(one), open(two)) else {
+        return false;
+    };
+    if len != other {
+        return false;
+    }
+    let (mut ours, mut theirs) = (vec![0; PIECE], vec![0; PIECE]);
+    loop {
+        match first.read(&mut ours) {
+            Ok(0) => return true,
+            Ok(read) => {
+                let (Some(mine), Some(there)) = (ours.get(..read), theirs.get_mut(..read)) else {
+                    return false;
+                };
+                if second.read_exact(there).is_err() || mine != &*there {
+                    return false;
+                }
+            }
+            Err(_) => return false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use super::copy_back_all;
+
+    #[test]
+    fn a_kept_file_the_branch_now_tracks_is_set_aside_not_dropped() {
+        let temp = tempfile::tempdir().unwrap();
+        let (kept, worktree) = (temp.path().join("kept"), temp.path().join("worktree"));
+        fs::create_dir_all(&kept).unwrap();
+        fs::create_dir_all(&worktree).unwrap();
+        for (name, saved, there) in [
+            ("local.env", "SECRET=1", Some("placeholder")),
+            ("same.env", "A=1", Some("A=1")),
+            ("new.env", "B=2", None),
+        ] {
+            fs::write(kept.join(name), saved).unwrap();
+            if let Some(there) = there {
+                fs::write(worktree.join(name), there).unwrap();
+            }
+        }
+        let names = ["local.env", "same.env", "new.env"].map(PathBuf::from);
+
+        assert!(copy_back_all(&kept, &worktree, &names));
+
+        let read = |path: &str| fs::read_to_string(worktree.join(path)).unwrap();
+        assert_eq!(read("local.env"), "placeholder");
+        assert_eq!(read(".context/kept-at-archive/local.env"), "SECRET=1");
+        assert_eq!(read("new.env"), "B=2");
+        assert!(!Path::new(&worktree.join(".context/kept-at-archive/same.env")).exists());
+    }
+
+    #[test]
+    fn a_kept_file_never_overwrites_an_earlier_set_aside_or_fails_under_a_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let (kept, worktree) = (temp.path().join("kept"), temp.path().join("worktree"));
+        let outside = temp.path().join("outside");
+        for dir in [
+            &kept.join("config"),
+            &kept.join("linked"),
+            &worktree,
+            &outside,
+        ] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        // An earlier restore set `local.env` aside; the branch holds it again.
+        fs::write(kept.join("local.env"), "SECOND=2").unwrap();
+        fs::write(worktree.join("local.env"), "placeholder").unwrap();
+        fs::create_dir_all(worktree.join(".context/kept-at-archive")).unwrap();
+        fs::write(
+            worktree.join(".context/kept-at-archive/local.env"),
+            "FIRST=1",
+        )
+        .unwrap();
+        // The branch made `config` a file and `linked` a link to a folder.
+        fs::write(kept.join("config/local.env"), "C=1").unwrap();
+        fs::write(worktree.join("config"), "now a file").unwrap();
+        fs::write(kept.join("linked/x.env"), "L=1").unwrap();
+        std::os::unix::fs::symlink(&outside, worktree.join("linked")).unwrap();
+        // `alias` links to a folder holding the kept bytes: not kept there.
+        fs::create_dir_all(kept.join("alias")).unwrap();
+        fs::write(kept.join("alias/y.env"), "Y=1").unwrap();
+        fs::write(outside.join("y.env"), "Y=1").unwrap();
+        std::os::unix::fs::symlink(&outside, worktree.join("alias")).unwrap();
+        // Same length, a different last byte past the first piece.
+        let big = vec![b'a'; 64 * 1024 + 1];
+        let mut other = big.clone();
+        other[64 * 1024] = b'b';
+        fs::write(kept.join("big.bin"), &big).unwrap();
+        fs::write(worktree.join("big.bin"), &other).unwrap();
+        let names = [
+            "local.env",
+            "config/local.env",
+            "linked/x.env",
+            "alias/y.env",
+            "big.bin",
+        ]
+        .map(PathBuf::from);
+
+        assert!(copy_back_all(&kept, &worktree, &names));
+
+        let read = |path: &str| fs::read(worktree.join(path)).unwrap();
+        assert_eq!(read(".context/kept-at-archive/local.env"), b"FIRST=1");
+        assert_eq!(read(".context/kept-at-archive-2/local.env"), b"SECOND=2");
+        assert_eq!(read(".context/kept-at-archive/config/local.env"), b"C=1");
+        assert_eq!(read(".context/kept-at-archive/linked/x.env"), b"L=1");
+        assert!(
+            !outside.join("x.env").exists(),
+            "nothing went through the link"
+        );
+        assert_eq!(read(".context/kept-at-archive/alias/y.env"), b"Y=1");
+        assert_eq!(read(".context/kept-at-archive/big.bin"), big);
     }
 }

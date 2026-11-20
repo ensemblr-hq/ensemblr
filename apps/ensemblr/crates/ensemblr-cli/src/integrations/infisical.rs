@@ -10,6 +10,8 @@ use ensemblr_client::integrations::{InfisicalAccountInfo, InfisicalProblem, Secr
 use ensemblr_core::integrations::InfisicalAccountId;
 
 use super::secrets::read_secret;
+use crate::refs::pick;
+use crate::render::visible;
 use crate::{CliError, json, out};
 
 /// `ensemblr infisical`'s commands.
@@ -118,7 +120,7 @@ async fn projects(client: &Client, json_output: bool) -> Result<(), CliError> {
     for left in &narrowed {
         eprintln!(
             "{} couldn't list its projects: {}",
-            left.label,
+            visible(&left.label),
             word(left.problem)
         );
     }
@@ -135,9 +137,9 @@ async fn projects(client: &Client, json_output: bool) -> Result<(), CliError> {
         let _ = writeln!(
             text,
             "{}  {}  [{}]  {}",
-            project.id,
-            project.name,
-            environments.join(", "),
+            visible(&project.id),
+            visible(&project.name),
+            visible(&environments.join(", ")),
             short(project.account)
         );
     }
@@ -152,32 +154,18 @@ const US_CLOUD: &str = "https://app.infisical.com";
 /// Infisical's EU cloud.
 const EU_CLOUD: &str = "https://eu.infisical.com";
 
-/// The Machine Identity `typed` names: its label, its id, or the start of
-/// its id.
+/// The Machine Identity `typed` names: its id, else its label, else the
+/// start of its id.
 async fn resolve(client: &Client, typed: &str) -> Result<InfisicalAccountId, CliError> {
     let accounts = client.infisical_accounts().await?;
-    let typed = typed.trim();
-    let by_label: Vec<&InfisicalAccountInfo> = accounts
-        .iter()
-        .filter(|account| account.label.eq_ignore_ascii_case(typed))
-        .collect();
-    let found: Vec<&InfisicalAccountInfo> = if by_label.is_empty() {
+    pick(
+        typed.trim(),
         accounts
             .iter()
-            .filter(|account| !typed.is_empty() && account.id.to_string().starts_with(typed))
-            .collect()
-    } else {
-        by_label
-    };
-    match found.as_slice() {
-        [one] => Ok(one.id),
-        [] => Err(CliError::Usage(format!(
-            "no Machine Identity is called {typed}; see `ensemblr infisical list`"
-        ))),
-        _ => Err(CliError::Usage(format!(
-            "more than one Machine Identity matches {typed}; name it by id"
-        ))),
-    }
+            .map(|account| (account.id, account.label.as_str())),
+        "Machine Identity",
+        "ensemblr infisical list",
+    )
 }
 
 fn short(id: InfisicalAccountId) -> String {
@@ -204,9 +192,9 @@ fn table(accounts: &[InfisicalAccountInfo]) -> String {
             text,
             "{}  {}  {}  {}  {}",
             short(account.id),
-            account.label,
-            account.site_url,
-            account.client_id,
+            visible(&account.label),
+            visible(&account.site_url),
+            visible(&account.client_id),
             state
         );
         text

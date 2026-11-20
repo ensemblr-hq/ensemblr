@@ -110,8 +110,8 @@ fn close_stays_while_there_is_something_to_run(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("cutover-close").is_some());
 }
 
-#[gpui::test]
-fn close_stays_once_nothing_is_left_to_run(cx: &mut TestAppContext) {
+/// A review whose plan, of nothing to move, is on screen and may run.
+fn reviewed_nothing() -> CutoverModel {
     use ensemblr_core::cutover::{
         ConfigDigest, CutoverFacts, CutoverPath, CutoverPlaces, CutoverPlan,
     };
@@ -132,12 +132,41 @@ fn close_stays_once_nothing_is_left_to_run(cx: &mut TestAppContext) {
         not_migrated: Vec::new(),
     })
     .unwrap();
-    let mut empty = CutoverModel::default();
-    let request = empty.begin_scan();
-    assert!(empty.finish_scan(request, Ok(plan)));
-    let cx = opened(empty, cx);
+    let mut model = CutoverModel::default();
+    let request = model.begin_scan();
+    assert!(model.finish_scan(request, Ok(plan)));
+    model
+}
+
+#[gpui::test]
+fn close_stays_once_nothing_is_left_to_run(cx: &mut TestAppContext) {
+    let cx = opened(reviewed_nothing(), cx);
     assert!(
         cx.debug_bounds("cutover-close").is_some(),
         "Close shows in every state"
     );
+}
+
+#[gpui::test]
+fn reopening_while_an_apply_runs_keeps_that_apply(cx: &mut TestAppContext) {
+    use crate::model::cutover::CutoverStage;
+    let mut model = reviewed_nothing();
+    assert!(model.begin_apply().is_some());
+    let app = cx.new(|_| AppState::offline());
+    app.update(cx, |app, cx| app.set_cutover_fixture(model, cx));
+    cx.update(|cx| crate::state::cutover::open(&app, cx));
+    let stage = app.read_with(cx, |app, _| app.cutover().stage());
+    assert_eq!(stage, CutoverStage::Applying);
+}
+
+#[gpui::test]
+fn a_failed_apply_offers_check_again_beside_its_plan(cx: &mut TestAppContext) {
+    use crate::model::cutover::CutoverProblem;
+    let mut model = reviewed_nothing();
+    let (request, _) = model.begin_apply().unwrap();
+    let stale = CutoverProblem::Message("The plan changed.".to_owned());
+    assert!(model.finish_apply(request, Err(stale)));
+    assert!(model.plan().is_some());
+    let cx = opened(model, cx);
+    assert!(cx.debug_bounds("cutover-check-again").is_some());
 }

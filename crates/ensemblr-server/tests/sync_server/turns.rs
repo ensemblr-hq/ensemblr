@@ -13,6 +13,7 @@ use ensemblr_sync::wire::{MachineRef, MachineToken, TURN_LEASE, TurnClaim};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::copy_support::{created, push};
 use crate::support::{Cli as _, PushSocket, TestServer, assert_none, machine};
 
 const ADA: &str = "ada@example.com";
@@ -279,6 +280,58 @@ fn a_lease_the_sweep_ended_is_kept_so_the_next_claim_names_who_was_cut_off() {
     let started = server.next_push(&mut cy_hears).unwrap();
     assert_eq!(started["type"], "turn_started");
     assert_eq!(started["turn"]["machine"], machine(2).to_string());
+}
+
+#[test]
+fn an_ended_lease_is_deleted_after_a_day_and_kept_before() {
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let bob = server.machine_token(ADA, machine(2));
+    claim(&server, &ada, 2);
+    run_out(&server);
+    server.sweep_turns();
+    server.clock.advance(Duration::from_hours(25));
+    server.sweep_turns();
+
+    claim(&server, &ada, 1);
+    run_out(&server);
+    server.sweep_turns();
+    server.clock.advance(Duration::from_hours(1));
+    server.sweep_turns();
+
+    taken_over_from_ada(&claim(&server, &bob, 1));
+    granted(&claim(&server, &bob, 2));
+}
+
+#[test]
+fn the_cut_off_lease_of_a_task_the_server_holds_is_kept_past_a_day() {
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let bob = server.machine_token(ADA, machine(2));
+    push(&server, &ada, vec![created(&server, 1, 1, task(1))]);
+    claim(&server, &ada, 1);
+    run_out(&server);
+    server.sweep_turns();
+    server.clock.advance(Duration::from_hours(48));
+    server.sweep_turns();
+
+    taken_over_from_ada(&claim(&server, &bob, 1));
+}
+
+#[test]
+fn another_accounts_events_of_the_task_keep_no_ended_lease_past_a_day() {
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let ada_too = server.machine_token(ADA, machine(2));
+    let bob = server.machine_token(BOB, machine(3));
+    push(&server, &bob, vec![created(&server, 3, 1, task(1))]);
+    claim(&server, &ada, 1);
+    run_out(&server);
+    server.sweep_turns();
+    server.clock.advance(Duration::from_hours(25));
+    server.sweep_turns();
+
+    granted(&claim(&server, &ada_too, 1));
 }
 
 #[test]

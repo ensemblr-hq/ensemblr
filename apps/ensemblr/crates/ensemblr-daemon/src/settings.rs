@@ -3,9 +3,14 @@
 //! of `[scripts]` and `[infisical]`, which touch only a live Workspace's
 //! worktree, never the Project's own checkout (phase 4, Builder C).
 
-use std::io;
+use std::ffi::{OsStr, OsString};
+use std::fs::File;
+use std::io::{self, Write as _};
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+use rustix::fs::{AtFlags, Mode, OFlags};
 
 use ensemblr_core::config::UserConfig;
 use ensemblr_core::layers::{Layers, PersonalSettings};
@@ -165,16 +170,68 @@ async fn write(
     };
     let edited = edit(original.as_deref())
         .map_err(|_refused: EditRefused| Failure::SettingsUnparseable { path: path.clone() })?;
-    let written = path
-        .parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| files::write_atomic(&path, edited.as_bytes()));
-    if let Err(error) = written {
+    if let Err(error) = write_file(&worktree, edited.as_bytes()) {
         tracing::warn!(%error, path = %path.display(), "couldn't write the settings");
         return Err(Failure::Internal);
     }
     workspaces::reread_settings(shared, workspace);
     workspaces::answer(shared, workspace, Vec::new())
+}
+
+/// Writes `bytes` as `worktree`'s settings file, atomically. Its folder is
+/// made with `dir_inside`, which refuses a link at any component, then
+/// opened without following one, and the file is made and renamed inside
+/// that descriptor: a `.ensemblr` that points out of the worktree, even
+/// one swapped in after the check, is never written through. Bytes over
+/// what the reader takes are refused: written, they'd drop every setting.
+pub(crate) fn write_file(worktree: &Path, bytes: &[u8]) -> io::Result<()> {
+    if !u64::try_from(bytes.len()).is_ok_and(|len| len <= files::SMALL_FILE_MAX) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the settings would be over the reader's limit",
+        ));
+    }
+    let file = Path::new(settings::FILE);
+    let (Some(folder), Some(name)) = (file.parent(), file.file_name()) else {
+        return Err(io::Error::other("the settings file has no folder"));
+    };
+    let dir = crate::context_files::dir_inside(worktree, folder, 0o777)?;
+    let pinned = rustix::fs::open(
+        &dir,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    let mut temporary = OsString::from(".");
+    temporary.push(name);
+    temporary.push(format!(".{}.tmp", uuid::Uuid::now_v7().simple()));
+    let written = write_in(&pinned, &temporary, name, bytes);
+    if written.is_err() {
+        let _gone = rustix::fs::unlinkat(&pinned, temporary.as_os_str(), AtFlags::empty());
+    }
+    written?;
+    // The rename itself reaches the disk with the folder.
+    Ok(rustix::fs::fsync(&pinned)?)
+}
+
+/// Makes `temporary` in `dir` holding `bytes`, with the mode of the regular
+/// file `name` is or links to, and renames it to `name`. A link's own mode
+/// is never copied: on Linux it is 0777.
+fn write_in(dir: &OwnedFd, temporary: &OsStr, name: &OsStr, bytes: &[u8]) -> io::Result<()> {
+    let made = rustix::fs::openat(
+        dir,
+        temporary,
+        OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::from_raw_mode(0o666),
+    )?;
+    let mut made = File::from(made);
+    made.write_all(bytes)?;
+    if let Ok(old) = rustix::fs::statat(dir, name, AtFlags::empty())
+        && rustix::fs::FileType::from_raw_mode(old.st_mode) == rustix::fs::FileType::RegularFile
+    {
+        rustix::fs::fchmod(&made, Mode::from_raw_mode(old.st_mode))?;
+    }
+    made.sync_all()?;
+    Ok(rustix::fs::renameat(dir, temporary, dir, name)?)
 }
 
 #[cfg(test)]
@@ -212,5 +269,68 @@ mod tests {
 
         assert_eq!(read(big.path()), Parsed::default());
         assert_eq!(read(device.path()), Parsed::default());
+    }
+
+    #[test]
+    fn writing_through_a_linked_settings_folder_is_refused() {
+        let worktree = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(outside.path(), worktree.path().join(".ensemblr")).unwrap();
+
+        assert!(super::write_file(worktree.path(), b"[scripts]\n").is_err());
+        assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_rewrite_replaces_the_bytes_keeps_the_mode_and_leaves_no_temporary() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let worktree = worktree_with("[scripts]\n");
+        let path = worktree.path().join(FILE);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+
+        super::write_file(worktree.path(), b"[scripts]\nsetup = \"a\"\n").unwrap();
+
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "[scripts]\nsetup = \"a\"\n"
+        );
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_rewrite_of_a_linked_settings_file_takes_its_targets_mode() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let worktree = tempfile::tempdir().unwrap();
+        fs::create_dir_all(worktree.path().join(".ensemblr")).unwrap();
+        let target = worktree.path().join("template.toml");
+        fs::write(&target, "[scripts]\n").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+        let path = worktree.path().join(FILE);
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+
+        super::write_file(worktree.path(), b"[scripts]\nsetup = \"a\"\n").unwrap();
+
+        assert_eq!(
+            fs::symlink_metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+
+    #[test]
+    fn settings_over_the_readers_limit_are_never_written() {
+        let worktree = worktree_with("[scripts]\n");
+        let big = vec![b'#'; usize::try_from(SMALL_FILE_MAX).unwrap() + 1];
+
+        assert!(super::write_file(worktree.path(), &big).is_err());
+        assert_eq!(
+            fs::read_to_string(worktree.path().join(FILE)).unwrap(),
+            "[scripts]\n"
+        );
     }
 }

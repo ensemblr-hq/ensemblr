@@ -6,6 +6,7 @@ use ensemblr_base::AccountId;
 use ensemblr_event::BlobHash;
 use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior, params};
 
+use super::events::{EVENT_BLOB_BYTES, EVENT_ROW_BYTES};
 use super::{Store, StoreError};
 
 /// What recording a blob came to.
@@ -20,15 +21,43 @@ pub(crate) enum Recorded {
     },
 }
 
-/// What `account` holds against its limit: the sizes of its blobs, the
-/// lengths of the documents of its Published copies and the bytes its
-/// events' payloads take.
+/// The least a blob is charged: one 4 KiB block, what its file takes on
+/// disk however few its bytes, so tiny blobs can't fill the disk.
+const BLOB_FILE_BYTES: u64 = 4096;
+
+/// What a blob of `size` bytes is charged against its Account's limit.
+fn blob_charge(size: u64) -> u64 {
+    size.max(BLOB_FILE_BYTES)
+}
+
+/// What `account` holds against its limit: [`held`] plus a row's bytes for
+/// each removal it recorded.
 pub(super) fn usage(connection: &Connection, account: &str) -> Result<u64, StoreError> {
+    let removals: i64 = connection.query_row(
+        "SELECT count(*) FROM removals WHERE account = ?1",
+        [account],
+        |row| row.get(0),
+    )?;
+    Ok(held(connection, account)?
+        .saturating_add(EVENT_ROW_BYTES.saturating_mul(u64::try_from(removals).unwrap_or(0))))
+}
+
+/// The bytes `account` holds that a removal can free: what its blobs are
+/// charged ([`blob_charge`]), the lengths of the documents of its Published copies plus a row's
+/// bytes for each copy and a blob's for each of its files, and the bytes its
+/// events' payloads take.
+fn held(connection: &Connection, account: &str) -> Result<u64, StoreError> {
     let used: i64 = connection.query_row(
-        "SELECT (SELECT COALESCE(SUM(size), 0) FROM blobs WHERE account = ?1)
+        &format!(
+            "SELECT (SELECT COALESCE(SUM(max(size, {BLOB_FILE_BYTES})), 0)
+                     FROM blobs WHERE account = ?1)
               + (SELECT COALESCE(SUM(length(document)), 0)
                  FROM published_copies WHERE account = ?1)
-              + (SELECT COALESCE(SUM(bytes), 0) FROM event_heads WHERE account = ?1)",
+              + {EVENT_ROW_BYTES} * (SELECT count(*) FROM published_copies WHERE account = ?1)
+              + {EVENT_BLOB_BYTES} * (SELECT count(*) FROM published_files f
+                 JOIN published_copies c ON c.id = f.copy WHERE c.account = ?1)
+              + (SELECT COALESCE(SUM(bytes), 0) FROM event_heads WHERE account = ?1)"
+        ),
         [account],
         |row| row.get(0),
     )?;
@@ -36,8 +65,8 @@ pub(super) fn usage(connection: &Connection, account: &str) -> Result<u64, Store
 }
 
 impl Store {
-    /// How many bytes `account` holds: its blobs, the documents of its
-    /// Published copies and its events.
+    /// How many bytes `account` holds: its blobs, its Published copies,
+    /// its events and its removals.
     pub(crate) fn blob_usage(&self, account: AccountId) -> Result<u64, StoreError> {
         usage(&self.lock(), &account.to_string())
     }
@@ -100,7 +129,7 @@ impl Store {
             return Ok(Recorded::Held);
         }
         let used = usage(&transaction, &account)?;
-        if used.saturating_add(size) > limit {
+        if used.saturating_add(blob_charge(size)) > limit {
             return Ok(Recorded::Full { used });
         }
         transaction.execute(
@@ -153,6 +182,56 @@ mod tests {
             )
             .unwrap();
         assert_eq!(document.len(), 10);
-        assert_eq!(usage(&connection, "a").unwrap(), 10);
+        assert_eq!(usage(&connection, "a").unwrap(), 10 + 512);
+    }
+
+    #[test]
+    fn a_tiny_blob_is_charged_a_block_and_a_big_one_its_bytes() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        migrate(&mut connection).unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO accounts (id, email, created) VALUES ('a', 'ada@example.com', 0);
+                 INSERT INTO blobs (account, hash, size, created) VALUES ('a', 'tiny', 3, 0);
+                 INSERT INTO blobs (account, hash, size, created) VALUES ('a', 'big', 10000, 0);",
+            )
+            .unwrap();
+        assert_eq!(usage(&connection, "a").unwrap(), 4096 + 10_000);
+    }
+
+    #[test]
+    fn usage_charges_a_copys_files_and_each_removal_a_row() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        migrate(&mut connection).unwrap();
+        connection
+            .execute(
+                "INSERT INTO accounts (id, email, created) VALUES ('a', 'ada@example.com', 0)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO published_copies (id, account, task, published, document)
+                 VALUES ('c', 'a', 't', 0, x'0102030405')",
+                [],
+            )
+            .unwrap();
+        for number in 0..2 {
+            connection
+                .execute(
+                    "INSERT INTO published_files (copy, number, hash) VALUES ('c', ?1, 'h')",
+                    [number],
+                )
+                .unwrap();
+        }
+        assert_eq!(usage(&connection, "a").unwrap(), 5 + 512 + 2 * 128);
+        let before = usage(&connection, "a").unwrap();
+        connection
+            .execute(
+                "INSERT INTO removals (account, scope) VALUES ('a', 't2')",
+                [],
+            )
+            .unwrap();
+        assert_eq!(usage(&connection, "a").unwrap(), before + 512);
     }
 }

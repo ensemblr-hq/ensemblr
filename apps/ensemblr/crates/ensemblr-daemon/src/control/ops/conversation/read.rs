@@ -15,6 +15,7 @@ use ensemblr_control::{Envelope, Origin, Reply};
 use ensemblr_core::catalogue::ModelEntry;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::control::{Delegation, SpawnKind};
+use ensemblr_core::terminal::Redactor;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_policy::Role;
@@ -417,7 +418,7 @@ pub(super) async fn conversation(
             .and_then(|page| page.entries.into_iter().next())
             .filter(|entry| entry.seq.0 == ordinal)
             .ok_or_else(|| missing(origin, ordinal))?;
-        let hidden = secrets::pairs(shared, None);
+        let hidden = Redactor::with(secrets::pairs(shared, None));
         let (entry, cut) = fit::strings(shown(&hidden, &entry), MAX_AGENT_PAYLOAD_CHARS);
         return Ok(json!({ "entries": [entry], "truncated": cut }));
     }
@@ -427,7 +428,7 @@ pub(super) async fn conversation(
         return Err(missing(origin, from));
     };
     let mut cut = false;
-    let hidden = secrets::pairs(shared, None);
+    let hidden = Redactor::with(secrets::pairs(shared, None));
     let entries: Vec<(u64, Value)> = page
         .entries
         .iter()
@@ -464,7 +465,7 @@ fn missing(origin: &Origin, ordinal: u64) -> Envelope {
 /// An entry as `read_conversation` shows it: its kind's fields, with its
 /// ordinal and turn, and every one of `hidden` (every live token and every
 /// Workspace's secrets, which a tool's output may hold) redacted.
-fn shown(hidden: &[(String, Vec<u8>)], entry: &TimelineEntry) -> Value {
+fn shown(hidden: &Redactor, entry: &TimelineEntry) -> Value {
     let kind = serde_json::to_value(&entry.kind).unwrap_or_else(|_| json!({}));
     let mut shown = redacted(hidden, kind);
     if let Some(fields) = shown.as_object_mut() {
@@ -478,7 +479,7 @@ fn shown(hidden: &[(String, Vec<u8>)], entry: &TimelineEntry) -> Value {
 }
 
 /// `value` with every one of `hidden` replaced in each of its strings.
-fn redacted(hidden: &[(String, Vec<u8>)], value: Value) -> Value {
+fn redacted(hidden: &Redactor, value: Value) -> Value {
     match value {
         Value::String(text) => Value::String(secrets::redact_with(hidden, &text).0),
         Value::Array(items) => items

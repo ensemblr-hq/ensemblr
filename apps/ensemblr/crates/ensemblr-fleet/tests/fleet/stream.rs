@@ -1,13 +1,20 @@
 //! What crosses an established connection, and what a bad message does.
 
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
-use ensemblr_fleet::{FleetReader, FleetStream, FleetWriter, PLAINTEXT_MOST};
-use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, ReadHalf, WriteHalf};
+use ensemblr_fleet::{FleetReader, FleetStream, FleetWriter, PLAINTEXT_MOST, accept, connect};
+use tokio::io::{
+    AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf, ReadHalf, WriteHalf,
+    duplex,
+};
 use tokio::time::timeout;
 
-use crate::common::{pair, record, replayed};
+use crate::common::{CHANNEL, pair, record, replayed, secret};
 
 type Reader = FleetReader<ReadHalf<DuplexStream>>;
 type Writer = FleetWriter<WriteHalf<DuplexStream>>;
@@ -85,10 +92,20 @@ async fn twenty_mib_cross_in_each_direction_byte_for_byte() {
 async fn one_write_is_one_message_of_at_most_the_most_and_reads_come_back_in_pieces() {
     let ((_, mut caller_out), (mut responder_in, _)) = halves().await;
     let big = pattern(PLAINTEXT_MOST * 2 + 5, 3);
-    let (taken, got) = tokio::join!(caller_out.write(&big), async {
-        let mut got = vec![0_u8; PLAINTEXT_MOST];
-        responder_in.read_exact(&mut got).await.map(|_| got)
-    });
+    // A full message is 65537 bytes on the wire and the pipe holds 65536: the
+    // write is acknowledged with its last byte still held, and only a flush
+    // (or the next write) polls the writer again to send it.
+    let (taken, got) = tokio::join!(
+        async {
+            let taken = caller_out.write(&big).await;
+            caller_out.flush().await.expect("flush");
+            taken
+        },
+        async {
+            let mut got = vec![0_u8; PLAINTEXT_MOST];
+            responder_in.read_exact(&mut got).await.map(|_| got)
+        }
+    );
     assert_eq!(taken.expect("write"), PLAINTEXT_MOST);
     assert_eq!(got.expect("read"), big[..PLAINTEXT_MOST]);
 
@@ -182,4 +199,81 @@ async fn a_close_inside_a_message_is_an_error_not_an_end() {
     cut.extend_from_slice(&[1; 10]);
     assert_refused(&cut, true, ErrorKind::UnexpectedEof).await;
     assert_refused(&[0], true, ErrorKind::UnexpectedEof).await;
+}
+
+/// A stream whose writes return Pending, accepting nothing, until `open`.
+struct Gated {
+    inner: DuplexStream,
+    open: Arc<AtomicBool>,
+}
+
+impl AsyncRead for Gated {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for Gated {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        data: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        if self.open.load(Ordering::Relaxed) {
+            Pin::new(&mut self.inner).poll_write(cx, data)
+        } else {
+            Poll::Pending
+        }
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(cx)
+    }
+}
+
+#[tokio::test]
+async fn a_write_that_returned_pending_leaves_no_trace_when_another_buffer_follows() {
+    let (a, b) = (secret(), secret());
+    let (caller, responder) = (a.public(), b.public());
+    let (left, right) = duplex(1 << 16);
+    let open = Arc::new(AtomicBool::new(true));
+    let gated = Gated {
+        inner: left,
+        open: Arc::clone(&open),
+    };
+    let accepting =
+        tokio::spawn(async move { accept(right, &b, CHANNEL, |key| *key == caller).await });
+    let stream = connect(gated, &a, &responder, CHANNEL)
+        .await
+        .expect("connect");
+    let (_, responder_stream) = accepting.await.expect("task").expect("accept");
+    let (_, mut writer) = stream.into_split();
+    let (mut reader, _) = responder_stream.into_split();
+
+    let mut cx = Context::from_waker(Waker::noop());
+    open.store(false, Ordering::Relaxed);
+    // The first write is sealed and acknowledged; its drain is held back.
+    let first = Pin::new(&mut writer).poll_write(&mut cx, b"first");
+    assert!(matches!(first, Poll::Ready(Ok(5))), "{first:?}");
+    // The second finds the first still undrained: Pending, nothing accepted.
+    let second = Pin::new(&mut writer).poll_write(&mut cx, b"never accepted");
+    assert!(second.is_pending(), "{second:?}");
+
+    // The caller gives up on it, opens the way and writes something else.
+    open.store(true, Ordering::Relaxed);
+    writer.write_all(b"third").await.expect("write");
+    writer.flush().await.expect("flush");
+    writer.shutdown().await.expect("shutdown");
+
+    let mut got = Vec::new();
+    reader.read_to_end(&mut got).await.expect("read");
+    assert_eq!(got, b"firstthird");
 }

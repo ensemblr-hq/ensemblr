@@ -130,10 +130,12 @@ impl ReviewState {
     /// What discarding `scope` would do.
     pub(crate) fn preview_discard(
         &self,
+        workspace: Option<WorkspaceId>,
         scope: DiscardScope,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<DiscardPreview, ClientError>> {
-        self.call(
+        self.call_in(
+            workspace,
             move |client, workspace| async move { client.preview_discard(workspace, scope).await },
             cx,
         )
@@ -143,11 +145,13 @@ impl ReviewState {
     /// from.
     pub(crate) fn discard(
         &self,
+        workspace: Option<WorkspaceId>,
         scope: DiscardScope,
         token: DiscardToken,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<ensemblr_client::Discarded, ClientError>> {
-        self.call(
+        self.call_in(
+            workspace,
             move |client, workspace| async move { client.discard(workspace, scope, token).await },
             cx,
         )
@@ -291,9 +295,11 @@ impl ReviewState {
     /// The merge dialog's summary.
     pub(crate) fn preview_merge(
         &self,
+        workspace: Option<WorkspaceId>,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<Box<MergePreview>, ClientError>> {
-        self.call(
+        self.call_in(
+            workspace,
             |client, workspace| async move { client.preview_merge(workspace).await },
             cx,
         )
@@ -302,12 +308,14 @@ impl ReviewState {
     /// Merges the pull request against the head the summary showed.
     pub(crate) fn merge(
         &self,
+        workspace: Option<WorkspaceId>,
         method: MergeMethod,
         override_checks: bool,
         head: CommitId,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<MergeOutcome, ClientError>> {
-        self.call(
+        self.call_in(
+            workspace,
             move |client, workspace| async move {
                 client
                     .merge_pull_request(workspace, method, override_checks, head)

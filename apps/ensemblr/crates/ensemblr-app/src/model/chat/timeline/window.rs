@@ -29,6 +29,7 @@
 //! Subagent is a step of its parent; its own steps aren't shown (Claude Code
 //! doesn't nest them).
 
+use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -54,10 +55,10 @@ pub(crate) const FILL: usize = 150;
 
 /// The calls that launch a Subagent (`ensemblr_harness::starts_subagent`):
 /// their row is the Subagent's card.
-const SUBAGENT_TOOLS: [&str; 2] = ["Agent", "Task"];
+pub(crate) const SUBAGENT_TOOLS: [&str; 2] = ["Agent", "Task"];
 
 /// The call whose task list is the row (`sessions::normalize`'s).
-const TODO_WRITE: &str = "TodoWrite";
+pub(crate) const TODO_WRITE: &str = "TodoWrite";
 
 /// What a change does to the list's rows, in order, each in the numbering
 /// the ones before it left.
@@ -191,6 +192,21 @@ impl Window {
     /// latest, or the one from a prompt the rail jumped to.
     pub(crate) fn of_page(page: TimelinePage) -> (Self, RowOp) {
         Self::open(page.entries, page.more, page.more_after)
+    }
+
+    /// The newest entry the feed or the rows put in this window's place
+    /// has seen: what a page that replaces it must still reach.
+    pub(crate) fn seen(&self) -> Option<TimelineSeq> {
+        self.newest.max(self.end)
+    }
+
+    /// Takes `seen`, the newest entry a window it replaces saw: past this
+    /// one's end, entries lie after it, and it asks for them.
+    pub(crate) fn catch_up(&mut self, seen: Option<TimelineSeq>) {
+        if seen > self.end {
+            self.more_after = true;
+            self.newest = seen;
+        }
     }
 
     /// Its rows, oldest first.
@@ -417,12 +433,11 @@ impl Window {
                 }
             }
             for loose in self.loose.remove(key).unwrap_or_default() {
-                let into = if loose.step {
-                    &mut row.steps
+                if loose.step {
+                    insert_sorted(&mut row.steps, Arc::new(loose.entry));
                 } else {
-                    &mut row.followers
-                };
-                insert_sorted(into, loose.entry);
+                    insert_sorted(&mut row.followers, loose.entry);
+                }
             }
             self.leaders.insert(key.clone(), row.entry.seq);
         }
@@ -447,12 +462,12 @@ impl Window {
             return;
         };
         let row = Arc::make_mut(row);
-        let into = if loose.step {
-            &mut row.steps
+        let added = if loose.step {
+            insert_sorted(&mut row.steps, Arc::new(loose.entry))
         } else {
-            &mut row.followers
+            insert_sorted(&mut row.followers, loose.entry)
         };
-        if insert_sorted(into, loose.entry) {
+        if added {
             ops.changed(index);
         }
     }
@@ -499,11 +514,10 @@ impl Window {
                 .followers
                 .into_iter()
                 .map(|entry| Loose { step: false, entry })
-                .chain(
-                    row.steps
-                        .into_iter()
-                        .map(|entry| Loose { step: true, entry }),
-                )
+                .chain(row.steps.into_iter().map(|entry| Loose {
+                    step: true,
+                    entry: Arc::unwrap_or_clone(entry),
+                }))
                 .filter(|loose| loose.entry.seq >= start);
             self.loose.entry(key).or_default().extend(later);
         }
@@ -543,8 +557,8 @@ fn key_of(entry: &TimelineEntry) -> Option<Key> {
 
 /// Puts `entry` in `entries` by its `seq`, unless one with that `seq` is
 /// there: whether it went in.
-fn insert_sorted(entries: &mut Vec<TimelineEntry>, entry: TimelineEntry) -> bool {
-    match entries.binary_search_by_key(&entry.seq, |each| each.seq) {
+fn insert_sorted<T: Borrow<TimelineEntry>>(entries: &mut Vec<T>, entry: T) -> bool {
+    match entries.binary_search_by_key(&entry.borrow().seq, |each| each.borrow().seq) {
         Ok(_) => false,
         Err(at) => {
             entries.insert(at, entry);

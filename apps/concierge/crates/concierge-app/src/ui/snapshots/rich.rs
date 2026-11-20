@@ -182,7 +182,10 @@ impl Piece {
 }
 
 /// The Main window's sizes: full, and its smallest.
-const SIZES: [(f32, f32, &str); 2] = [(1280., 820., "main"), (760., 520., "min")];
+const SIZES: [(f32, f32, &str); 2] = [
+    (1280., 820., "main"),
+    (crate::app::MIN_SIZE.0, crate::app::MIN_SIZE.1, "min"),
+];
 
 /// Where *View data* is in the window at each size: the chart's header,
 /// at the column's right.
@@ -202,21 +205,11 @@ fn attached(answer: &str) -> TaskFeed {
             entry(2, says(Author::Claude, answer)),
         ],
         state: Box::new(TaskState {
-            task: concierge_client::TaskInfo {
+            options: ClaudeOptions::default(),
+            ..super::task_state(concierge_client::TaskInfo {
                 status: TaskStatus::Idle,
                 ..tasks().remove(0)
-            },
-            last_entry: None,
-            partial: None,
-            prompts: Vec::new(),
-            questions: Vec::new(),
-            options: ClaudeOptions::default(),
-            context_window: None,
-            subagents: Vec::new(),
-            held: Vec::new(),
-            waiting: Vec::new(),
-            sharing: concierge_client::Sharing::default(),
-            typing: Vec::new(),
+            })
         }),
     }
 }
@@ -347,7 +340,7 @@ fn render_ensemblr(mode: ThemeMode, path: &Path) {
         let _first = cx.capture_screenshot(window.into()).unwrap();
     }
     let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    super::save(&image, path);
 }
 
 #[cfg_attr(test, test)]
@@ -356,8 +349,6 @@ fn render_ensemblr(mode: ThemeMode, path: &Path) {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_the_rich_answers() {
-    let directory = super::directory();
-    std::fs::create_dir_all(&directory).unwrap();
     let pictures = tempfile::tempdir().unwrap();
     let fixtures = Arc::new(Fixtures {
         photo: pictures.path().join("receipt.png"),
@@ -387,13 +378,10 @@ pub(super) fn render_the_rich_answers() {
         .iter()
         .map(|(scene, name)| (*scene, name.as_str()))
         .collect();
-    super::surfaces::render_each(&scenes, |(piece, at), mode, path| {
+    super::render_scenes(&scenes, |(piece, at), mode, path| {
         render(piece, at, mode, &fixtures, path);
     });
-    for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-        render_ensemblr(
-            mode,
-            &directory.join(format!("rich-ensemblr-chart-{suffix}.png")),
-        );
-    }
+    super::render_scenes(&[((), "rich-ensemblr-chart")], |(), mode, path| {
+        render_ensemblr(mode, path);
+    });
 }

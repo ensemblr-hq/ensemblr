@@ -7,6 +7,7 @@ use ensemblr_core::{BoardColumn, WorkspaceId};
 use gpui::{AnyWindowHandle, Context, Task};
 
 use super::{AppState, changed};
+use crate::model::board;
 use crate::model::work_state::Busy;
 
 impl AppState {
@@ -19,6 +20,18 @@ impl AppState {
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
+        let env = self.key(workspace).env;
+        let before = match before {
+            Some(card) if self.key(card).env != env => {
+                let columns = board::columns(self.store(), "", None);
+                let order = columns
+                    .iter()
+                    .filter(|shown| shown.kind == column)
+                    .flat_map(board::Column::workspaces);
+                board::before_on_its_daemon(order, card, |other| self.key(other).env == env)
+            }
+            mine => mine,
+        };
         self.request_on(
             workspace,
             move |client| async move {

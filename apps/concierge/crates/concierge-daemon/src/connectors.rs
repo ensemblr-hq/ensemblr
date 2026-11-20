@@ -376,12 +376,13 @@ fn shown(reader: &Reader, layout: &Layout, scope: ConnectorScope) -> Result<Show
 }
 
 /// Whether `scope`'s Tasks can get the apps of the user's Codex account
-/// (ADR 0096): those of the defaults and of a Project, which may run on
-/// Codex, and a Codex Task. An Automation's Runs run on Claude Code.
+/// (ADR 0096): those of the defaults, of a Project and of an Automation,
+/// which may run on Codex (ADR 0200), and a Codex Task.
 fn gets_codex_apps(reader: &Reader, scope: ConnectorScope) -> Result<bool, StoreError> {
     Ok(match scope {
-        ConnectorScope::Defaults | ConnectorScope::Project { .. } => true,
-        ConnectorScope::Automation { .. } => false,
+        ConnectorScope::Defaults
+        | ConnectorScope::Project { .. }
+        | ConnectorScope::Automation { .. } => true,
         ConnectorScope::Task { task } => reader
             .task(task)?
             .is_some_and(|summary| summary.task.harness() == Harness::Codex),

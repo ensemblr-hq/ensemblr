@@ -14,7 +14,8 @@ use gpui::{Context, Entity, SharedString};
 
 use crate::model::secrets::RowScope;
 use crate::state::app::AppState;
-use crate::state::ask::{ask, said};
+use crate::state::ask::{ask, ask_with, said};
+use crate::strings::integrations::secrets as words;
 
 /// Snapshot-only answers, so scenes never start a daemon or touch a keyring.
 #[cfg(any(test, feature = "ui-snapshots"))]
@@ -193,7 +194,7 @@ struct RepoAnswer {
     accounts: Vec<InfisicalAccountInfo>,
     projects: Vec<InfisicalProject>,
     narrowed: Vec<InfisicalNarrowed>,
-    link: InfisicalLinkStatus,
+    link: Option<InfisicalLinkStatus>,
     rows: BTreeMap<RowScope, Vec<SecretRow>>,
 }
 
@@ -238,8 +239,12 @@ impl RepoSecrets {
         state
     }
 
+    /// Reads `workspace`'s link instead. The last one's link and rows go at
+    /// once: until its own answer, nothing of it can be saved into this one.
     pub(crate) fn set_workspace(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
         self.workspace = Some(workspace);
+        self.link = None;
+        self.rows.remove(&RowScope::Workspace);
         self.load(cx);
     }
 
@@ -256,50 +261,69 @@ impl RepoSecrets {
         self.rows.get(&self.scope).map_or(&[], Vec::as_slice)
     }
 
+    /// Whether an answer about `scope`'s rows, asked while `asked` was the
+    /// picked Workspace, still belongs to the pane.
+    fn answers_for(&self, scope: RowScope, asked: Option<WorkspaceId>) -> bool {
+        scope != RowScope::Workspace || self.workspace == asked
+    }
+
     fn selected_scope(&self) -> Option<SecretScope> {
         self.scope.resolve(self.project, self.workspace)
     }
 
     pub(crate) fn load(&mut self, cx: &mut Context<'_, Self>) {
-        let (Some(project), Some(workspace)) = (self.project, self.workspace) else {
+        let Some(project) = self.project else {
             return;
         };
+        let workspace = self.workspace;
         let state = cx.entity().downgrade();
         self.busy = true;
         self.failure = None;
-        let asked = ask(
+        let asked = ask_with(
             &self.app,
+            move |app| pane_client(app, Some(project)),
             move |client| async move {
                 let info = client.integrations_info().await?;
                 let (projects, narrowed) = client.infisical_projects().await?;
-                let link = client.infisical_link(workspace).await?;
-                let app_rows = client.secret_rows(SecretScope::App).await?;
-                let repository_rows = client.secret_rows(SecretScope::Repository(project)).await?;
-                let workspace_rows = client
-                    .secret_rows(SecretScope::Workspace(workspace))
-                    .await?;
+                let mut rows = BTreeMap::from([
+                    (RowScope::App, client.secret_rows(SecretScope::App).await?),
+                    (
+                        RowScope::Repository,
+                        client.secret_rows(SecretScope::Repository(project)).await?,
+                    ),
+                ]);
+                let mut link = None;
+                if let Some(workspace) = workspace {
+                    link = Some(client.infisical_link(workspace).await?);
+                    rows.insert(
+                        RowScope::Workspace,
+                        client
+                            .secret_rows(SecretScope::Workspace(workspace))
+                            .await?,
+                    );
+                }
                 Ok(RepoAnswer {
                     accounts: info.infisical,
                     projects,
                     narrowed,
                     link,
-                    rows: BTreeMap::from([
-                        (RowScope::App, app_rows),
-                        (RowScope::Repository, repository_rows),
-                        (RowScope::Workspace, workspace_rows),
-                    ]),
+                    rows,
                 })
             },
             cx,
             move |answer, cx| {
                 let _gone = state.update(cx, |state, cx| {
+                    // Another Workspace was picked meanwhile: its own read answers.
+                    if state.workspace != workspace {
+                        return;
+                    }
                     state.busy = false;
                     match answer {
                         Ok(answer) => {
                             state.accounts = answer.accounts;
                             state.projects = answer.projects;
                             state.narrowed = answer.narrowed;
-                            state.link = Some(answer.link);
+                            state.link = answer.link;
                             state.rows = answer.rows;
                         }
                         Err(error) => state.failure = Some(said(&error)),
@@ -309,7 +333,7 @@ impl RepoSecrets {
             },
         );
         if !asked {
-            self.busy = false;
+            self.unasked();
         }
         cx.notify();
     }
@@ -393,20 +417,32 @@ impl RepoSecrets {
         let state = cx.entity().downgrade();
         self.busy = true;
         self.failure = None;
-        let asked = ask(&self.app, work, cx, move |answer, cx| {
-            let _gone = state.update(cx, |state, cx| {
-                state.busy = false;
-                match answer {
-                    Ok(rows) => {
-                        state.rows.insert(scope, rows);
+        let (project, workspace) = (self.project, self.workspace);
+        let asked = ask_with(
+            &self.app,
+            move |app| pane_client(app, project),
+            work,
+            cx,
+            move |answer, cx| {
+                let _gone = state.update(cx, |state, cx| {
+                    // An answer about a Workspace no longer picked is nothing of this one's,
+                    // and the newly picked Workspace's own read still keeps the pane busy.
+                    if !state.answers_for(scope, workspace) {
+                        return;
                     }
-                    Err(error) => state.failure = Some(said(&error)),
-                }
-                cx.notify();
-            });
-        });
+                    state.busy = false;
+                    match answer {
+                        Ok(rows) => {
+                            state.rows.insert(scope, rows);
+                        }
+                        Err(error) => state.failure = Some(said(&error)),
+                    }
+                    cx.notify();
+                });
+            },
+        );
         if !asked {
-            self.busy = false;
+            self.unasked();
         }
         cx.notify();
     }
@@ -424,24 +460,115 @@ impl RepoSecrets {
         let state = cx.entity().downgrade();
         self.busy = true;
         self.failure = None;
-        let asked = ask(&self.app, work, cx, move |answer, cx| {
-            let _gone = state.update(cx, |state, cx| {
-                state.busy = false;
-                match answer {
-                    Ok(answer) => {
-                        done(state, answer);
-                        if reread {
-                            state.load(cx);
+        let project = self.project;
+        let asked = ask_with(
+            &self.app,
+            move |app| pane_client(app, project),
+            work,
+            cx,
+            move |answer, cx| {
+                let _gone = state.update(cx, |state, cx| {
+                    state.busy = false;
+                    match answer {
+                        Ok(answer) => {
+                            done(state, answer);
+                            if reread {
+                                state.load(cx);
+                            }
                         }
+                        Err(error) => state.failure = Some(said(&error)),
                     }
-                    Err(error) => state.failure = Some(said(&error)),
-                }
-                cx.notify();
-            });
-        });
+                    cx.notify();
+                });
+            },
+        );
         if !asked {
-            self.busy = false;
+            self.unasked();
         }
         cx.notify();
+    }
+
+    /// No client to ask: say so, instead of an empty pane that saves nothing.
+    fn unasked(&mut self) {
+        self.busy = false;
+        self.failure = Some(words::NOT_CONNECTED.into());
+    }
+}
+
+/// The client a pane's requests go through: the Environment that holds
+/// `project`, never this Machine's daemon as a stand-in (ADR 0189), else
+/// the own when the pane has no Project.
+fn pane_client(app: &AppState, project: Option<ProjectId>) -> Option<&ensemblr_client::Client> {
+    match project {
+        Some(project) => app.client_of_project(project),
+        None => app.client(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use ensemblr_client::integrations::{AccountMatch, InfisicalLinkStatus};
+    use ensemblr_core::{ProjectId, WorkspaceId};
+    use gpui::{AppContext as _, TestAppContext};
+    use uuid::Uuid;
+
+    use super::RepoSecrets;
+    use crate::model::secrets::RowScope;
+    use crate::state::app::AppState;
+
+    #[gpui::test]
+    fn picking_another_workspace_drops_the_last_ones_link_and_rows(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        let (a, b) = (
+            WorkspaceId::from_uuid(Uuid::from_u128(1)),
+            WorkspaceId::from_uuid(Uuid::from_u128(2)),
+        );
+        let state = cx.new(|_| RepoSecrets {
+            app,
+            project: Some(ProjectId::from_uuid(Uuid::from_u128(9))),
+            workspace: Some(a),
+            projects: Vec::new(),
+            accounts: Vec::new(),
+            narrowed: Vec::new(),
+            link: Some(InfisicalLinkStatus {
+                link: None,
+                origin: None,
+                account: AccountMatch::None,
+                names: Vec::new(),
+            }),
+            rows: BTreeMap::from([(RowScope::Workspace, Vec::new())]),
+            scope: RowScope::Repository,
+            busy: false,
+            failure: None,
+        });
+
+        state.update(cx, |state, cx| state.set_workspace(b, cx));
+
+        state.read_with(cx, |state, _| {
+            assert_eq!(state.workspace, Some(b));
+            assert!(state.link.is_none(), "A's link can't be saved into B");
+            assert!(!state.rows.contains_key(&RowScope::Workspace));
+            // A row saved in A answers late: A's rows aren't shown as B's.
+            assert!(!state.answers_for(RowScope::Workspace, Some(a)));
+            assert!(state.answers_for(RowScope::Workspace, Some(b)));
+            assert!(state.answers_for(RowScope::Repository, Some(a)));
+        });
+    }
+
+    #[gpui::test]
+    fn a_pane_with_no_client_to_ask_says_its_computer_is_not_connected(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        let project = Some(ProjectId::from_uuid(Uuid::from_u128(9)));
+        let state = cx.new(|cx| RepoSecrets::new(app, project, cx));
+
+        state.read_with(cx, |state, _| {
+            assert!(!state.busy);
+            assert_eq!(
+                state.failure.as_deref(),
+                Some(crate::strings::integrations::secrets::NOT_CONNECTED)
+            );
+        });
     }
 }

@@ -103,6 +103,11 @@ impl Drafts {
         self.drafts.get(&owner)
     }
 
+    /// Every draft's files.
+    pub(crate) fn files(&self) -> impl Iterator<Item = &PathBuf> {
+        self.drafts.values().flat_map(Draft::files)
+    }
+
     /// Keeps `draft` as `owner`'s, in place of the one before. An empty
     /// draft, such as the box after a message went out, leaves nothing.
     pub(crate) fn save(&mut self, owner: DraftFor, draft: Draft) {

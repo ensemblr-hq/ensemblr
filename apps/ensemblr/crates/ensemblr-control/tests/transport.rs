@@ -1,7 +1,7 @@
 //! The control server's transport (phase 12's §8 test 4): the token on
 //! every route, the Host and Origin guards, the body cap, the methods, the
-//! connection cap, a hang-up dropping the call, and the deadline detaching
-//! one that outlasts it. A real server on a stub dispatcher.
+//! connection cap, a hang-up or the server's stop dropping the call, and
+//! the deadline detaching one that outlasts it. A real server on a stub dispatcher.
 #[allow(
     dead_code,
     reason = "each test binary uses a different part of the support module"
@@ -13,7 +13,7 @@ use std::time::Duration;
 use ensemblr_control::Op;
 use ensemblr_control::server::Config;
 use serde_json::json;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use transport_support::{Happened, PATIENCE, head, post, read_answer, send, serve, with_body};
 
@@ -248,4 +248,74 @@ async fn a_released_token_is_refused_at_once() {
         &[],
     );
     assert_eq!(send(served.port(), raw.as_bytes()).await.status, 401);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_token_released_during_the_body_upload_is_refused() {
+    let served = serve(Config::default());
+    let session = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap();
+    let raw = post(
+        &served,
+        "/invoke",
+        &json!({"op": "getWorkspaceStatus"}),
+        &[("Expect", "100-continue")],
+    );
+    let head_end = raw.find("\r\n\r\n").unwrap() + 4;
+    let (started, body) = raw.as_bytes().split_at(head_end);
+    let mut stream = TcpStream::connect(("127.0.0.1", served.port()))
+        .await
+        .unwrap();
+    stream.write_all(started).await.unwrap();
+    // The server sends 100 Continue once it passed the token check and
+    // started reading the body.
+    let mut continued = Vec::new();
+    while !continued.ends_with(b"\r\n\r\n") {
+        let mut byte = [0];
+        tokio::time::timeout(PATIENCE, stream.read_exact(&mut byte))
+            .await
+            .unwrap()
+            .unwrap();
+        continued.push(byte[0]);
+    }
+    assert!(continued.starts_with(b"HTTP/1.1 100"));
+
+    assert!(served.registry.release_session(session));
+    stream.write_all(body).await.unwrap();
+
+    assert_eq!(read_answer(&mut stream).await.status, 401);
+    assert_eq!(served.running.dispatched(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stopping_the_server_drops_the_calls_still_running() {
+    let served = serve(Config::default());
+    let asked = json!({"op": "askUserQuestion", "args": {"questions": [
+        {"question": "Which?", "options": [{"label": "a"}, {"label": "b"}]},
+    ]}});
+    let mut invoked = TcpStream::connect(("127.0.0.1", served.port()))
+        .await
+        .unwrap();
+    let raw = post(&served, "/invoke", &asked, &[]);
+    invoked.write_all(raw.as_bytes()).await.unwrap();
+    let waits = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                       "params": {"name": "ensemblr_wait_for_agents", "arguments": {}}});
+    let mut streamed = TcpStream::connect(("127.0.0.1", served.port()))
+        .await
+        .unwrap();
+    let sse = ("Accept", "application/json, text/event-stream");
+    let raw = post(&served, "/mcp", &waits, &[sse]);
+    streamed.write_all(raw.as_bytes()).await.unwrap();
+    served.until(Happened::Started, Op::AskUserQuestion).await;
+    served.until(Happened::Started, Op::WaitForAgents).await;
+
+    drop(served.running);
+
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    for op in [Op::AskUserQuestion, Op::WaitForAgents] {
+        while !served.stub.seen.lock().unwrap().dropped.contains(&op) {
+            assert!(tokio::time::Instant::now() < deadline, "{op:?} ran on");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+    assert_eq!(read_answer(&mut invoked).await.status, 503);
 }

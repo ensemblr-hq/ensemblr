@@ -117,34 +117,102 @@ pub fn summary(command: &str) -> Option<String> {
 pub fn mask(command: &str) -> String {
     let mut masked = String::with_capacity(command.len());
     let mut before = "";
+    // A masked value's quoting, while its argument runs on: `--password "a b"`.
+    let mut in_secret: Option<Quoting> = None;
     for piece in command.split_inclusive(char::is_whitespace) {
+        if let Some(mut quoting) = in_secret {
+            if let Some(at) = quoting.end(piece) {
+                // Only the closing quotes show of the argument's last word.
+                let (Some(last), Some(after)) = (piece.get(..at), piece.get(at..)) else {
+                    // Not a char boundary: show nothing and keep hiding.
+                    in_secret = Some(quoting);
+                    continue;
+                };
+                masked.push_str(
+                    last.get(last.trim_end_matches(QUOTES).len()..)
+                        .unwrap_or_default(),
+                );
+                masked.push_str(after);
+                in_secret = None;
+                before = last;
+            } else {
+                in_secret = Some(quoting);
+            }
+            continue;
+        }
         let word = piece.trim_end();
         let space = piece.strip_prefix(word).unwrap_or_default();
         let after_lead = word.trim_start_matches(QUOTES);
         let lead = word.strip_suffix(after_lead).unwrap_or_default();
         let core = after_lead.trim_end_matches(QUOTES);
         let trail = after_lead.strip_prefix(core).unwrap_or_default();
-        let hidden = if follows_secret_flag(before) {
-            MASKED.to_owned()
+        // Where in `piece` a masked value starts, as a flag's or a setting's.
+        let (hidden, value_at) = if follows_secret_flag(before) {
+            (MASKED.to_owned(), Some(0))
         } else if let Some((name, _)) = core
             .split_once('=')
             .filter(|(name, value)| is_secret_name(name) && !value.is_empty())
         {
-            format!("{name}={MASKED}")
+            (
+                format!("{name}={MASKED}"),
+                Some(lead.len() + name.len() + 1),
+            )
         } else if looks_secret(core) {
-            MASKED.to_owned()
+            (MASKED.to_owned(), None)
         } else {
-            core.to_owned()
+            (core.to_owned(), None)
         };
         masked.push_str(lead);
         masked.push_str(&hidden);
         masked.push_str(trail);
-        masked.push_str(space);
+        // A value that opens with a quote is hidden to the end of its shell
+        // argument, which may run past this word.
+        in_secret = value_at
+            .and_then(|at| piece.get(at..))
+            .filter(|value| value.starts_with(QUOTES))
+            .and_then(|value| {
+                let mut quoting = Quoting::default();
+                quoting.end(value).is_none().then_some(quoting)
+            });
+        if in_secret.is_none() {
+            masked.push_str(space);
+        }
         if !word.is_empty() {
             before = word;
         }
     }
     masked
+}
+
+/// A shell argument's quoting as it is read: the quote it is inside, and
+/// whether a backslash escapes the next character. In single quotes a
+/// backslash is plain, as in a shell.
+#[derive(Debug, Clone, Copy, Default)]
+struct Quoting {
+    quote: Option<char>,
+    escape: bool,
+}
+
+impl Quoting {
+    /// Reads `text` on from where the argument stands: where a blank outside
+    /// quotes ends it, or `None` when it runs past `text`.
+    fn end(&mut self, text: &str) -> Option<usize> {
+        for (at, c) in text.char_indices() {
+            if self.escape {
+                self.escape = false;
+                continue;
+            }
+            match (self.quote, c) {
+                (Some(quote), _) if c == quote => self.quote = None,
+                (Some('\''), _) => {}
+                (_, '\\') => self.escape = true,
+                (None, '\'' | '"') => self.quote = Some(c),
+                (None, _) if c.is_whitespace() => return Some(at),
+                _ => {}
+            }
+        }
+        None
+    }
 }
 
 /// The last command of `command`'s first line, the first of its pipe:

@@ -25,7 +25,9 @@ use std::path::PathBuf;
 
 use ensemblr_client::{AgentFailure, ClientError, Failure, PlanAnswer, SessionState};
 use ensemblr_core::SessionId;
-use ensemblr_core::modes::SessionModes;
+use ensemblr_core::followup::SendHow;
+use ensemblr_core::message::Message;
+use ensemblr_core::modes::{ModeChange, SessionModes};
 use ensemblr_core::plan::{PlanDecision, PlanState};
 use ensemblr_core::timeline::{EntryKind, SessionNotice};
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal};
@@ -148,6 +150,45 @@ async fn plan_submission_writes_the_file_and_locks_the_composer() {
     );
     let (read, markdown) = world.client.read_plan(session).await.unwrap();
     assert_eq!((read, markdown.as_str()), (plan, PLAN));
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_queued_while_planning_waits_for_the_plans_answer() {
+    let (world, journal) = world().await;
+    let session = open(&world, "planner", "Plan the receipts", PLANNING)
+        .await
+        .id;
+    world
+        .client
+        .send(session, Message::text("and the invoices"), SendHow::Queue)
+        .await
+        .unwrap();
+    let mut follow = world.follow(session).await;
+
+    follow
+        .until(|view| view.summary.state == SessionState::AwaitingPlanReview)
+        .await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+
+    assert_eq!(
+        sent(&journal, session).len(),
+        1,
+        "only the planning turn ran"
+    );
+    assert_eq!(
+        world.client.read_plan(session).await.unwrap().0.state,
+        PlanState::Pending
+    );
+
+    // Plan Mode off dismisses the plan, and the queue starts its message.
+    world
+        .client
+        .set_session_modes(session, ModeChange::Plan(false))
+        .await
+        .unwrap();
+    follow.until(|_| sent(&journal, session).len() == 2).await;
+    assert!(sent(&journal, session)[1].contains("and the invoices"));
     world.shutdown().await;
 }
 

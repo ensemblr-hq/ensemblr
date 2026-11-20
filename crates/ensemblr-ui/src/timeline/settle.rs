@@ -15,11 +15,9 @@
 //!
 //! [`fold`] works on [`Part`]s, so an app that folds its own history, as
 //! Concierge does from its daemon's items, follows the same rule as one
-//! that hands the module whole turns through [`settle`].
+//! that folds the turns of its own model.
 
-use gpui::SharedString;
-
-use super::model::{Approval, CallState, Entry, Id, Line, Turn, TurnState, WorkLine};
+use super::model::{Approval, CallState, Entry};
 
 /// What the rule needs to know of one entry of a settled turn, after its
 /// prompt.
@@ -113,51 +111,6 @@ pub fn fold(parts: &[Part]) -> Folded {
     }
 }
 
-/// The lines `turn` shows, its work folded once it ended; `open` when the
-/// user opened its work line.
-#[must_use]
-pub fn settle(turn: &Turn, open: bool) -> Vec<Line> {
-    if turn.state == TurnState::Running {
-        return turn.lines.clone();
-    }
-    let lines = &turn.lines;
-    let start =
-        usize::from(matches!(lines.first(), Some(line) if matches!(line.entry, Entry::Prompt(_))));
-    let (head, body) = lines.split_at(start);
-    let parts: Vec<Part> = body.iter().map(|line| Part::of(&line.entry)).collect();
-    let folded = fold(&parts);
-    if folded.work.is_empty() {
-        return lines.clone();
-    }
-    let at = |at: &usize| body.get(*at).cloned();
-    let work = Line::new(
-        head.first()
-            .map_or_else(|| Id::new("turn", 0), |prompt| prompt.id.clone()),
-        Entry::Work(WorkLine {
-            worked: turn.worked,
-            calls: folded.calls,
-            failed_calls: folded.failed_calls,
-            failure: folded
-                .failed_last
-                .and_then(|at| body.get(at))
-                .and_then(failure),
-            open,
-        }),
-    );
-    let steps = folded
-        .work
-        .iter()
-        .filter(|_| open)
-        .filter_map(at)
-        .map(Line::as_step);
-    head.iter()
-        .cloned()
-        .chain([work])
-        .chain(steps)
-        .chain(folded.shown.iter().filter_map(at))
-        .collect()
-}
-
 /// The most a short note runs to, in characters. The agent's notes between
 /// calls are one line well under it; its messages to the user pass it or
 /// take more than one line (ADR 0201).
@@ -203,19 +156,4 @@ fn part(entry: &Entry) -> Part {
         // what the app draws itself stay where they came.
         _ => Part::Kept,
     }
-}
-
-/// Why the failed call on `line` failed, for the work line.
-fn failure(line: &Line) -> Option<SharedString> {
-    let Entry::Tool(call) = &line.entry else {
-        return None;
-    };
-    let CallState::Failed { reason } = &call.state else {
-        return None;
-    };
-    Some(
-        reason
-            .clone()
-            .unwrap_or_else(|| format!("{} failed", call.verb).into()),
-    )
 }

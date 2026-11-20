@@ -14,7 +14,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::base::ScrollBounce;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, div, px, relative,
 };
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
@@ -25,6 +25,10 @@ use crate::state::review::{Preview, ReviewState};
 
 /// The band's key column.
 const KEY: f32 = 120.;
+
+/// The most of the pane's height the band takes; a longer one scrolls,
+/// so the body stays in reach in the smallest window.
+const BAND_SHARE: f32 = 0.4;
 
 /// The column the preview reads in: the transcript's reading column with
 /// its side padding, centred in the pane as the transcript is.
@@ -66,6 +70,14 @@ pub(crate) fn preview(
     let title = doc.title();
     let whole = lays_out_whole(lines.len());
     let view = TextView::markdown(SharedString::from(format!("preview-{title}")), body);
+    // GPUI fetches a path-like image URI over HTTP: a worktree image the
+    // rewrite made a path under `root` is drawn from that file, within the
+    // picture budget: a small GIF can unpack into gigabytes.
+    let images = root.clone();
+    let view = view.image_source(move |uri| {
+        markdown_doc::local_image(uri, images.as_deref())
+            .map_or_else(|| uri.clone().into(), ensemblr_ui::bounded_image::source)
+    });
     let view = view.on_link_click(move |url, _, _, cx| {
         let Some(document) = &document else { return };
         match markdown_doc::resolve(document, url) {
@@ -165,7 +177,10 @@ fn band(entries: &[(&str, &str)], cx: &App) -> AnyElement {
                 .child(div().min_w_0().child((*value).to_owned()))
         }));
     div()
+        .id("preview-frontmatter")
         .flex_none()
+        .max_h(relative(BAND_SHARE))
+        .overflow_y_scroll()
         .w_full()
         .max_w(px(MEASURE))
         .px(px(SIDE))

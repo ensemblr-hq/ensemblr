@@ -33,6 +33,12 @@ use crate::{spawn, terminals, workspaces};
 /// The file beside an archive's `.context/` that says what it is.
 const METADATA: &str = "archive-metadata.json";
 
+/// How long the archive script may run. Archiving holds the Workspace's
+/// lock throughout, and a Move's Finish its hold, which lapses after
+/// `moves::HOLD_EXPIRES`: a script stuck on something that never comes
+/// would keep the Workspace `Archiving` until the daemon restarts.
+const SCRIPT_PATIENCE: std::time::Duration = std::time::Duration::from_mins(5);
+
 /// The ref that pins `workspace`'s snapshot and branch history.
 fn snapshot_ref(workspace: WorkspaceId) -> String {
     format!("refs/ensemblr/archived/{workspace}")
@@ -132,7 +138,7 @@ async fn quiesce(shared: &Arc<Shared>, workspace: WorkspaceId) {
     setup::stop(shared, workspace);
     crate::sessions::stop_workspace(shared, workspace).await;
     shared.sessions.harnesses.forget(workspace);
-    crate::compute_queue::workspace_closed(shared, workspace);
+    crate::compute_queue::workspace_closed(shared, workspace).await;
     terminals::close_workspace(shared, workspace).await;
     crate::control::launch::workspace_closed(shared, workspace);
 }
@@ -240,14 +246,41 @@ async fn run_script(
     }
     // With no pane nothing can answer a prompt, so it doesn't get to ask.
     script.envs(spawn::QUIET);
-    let mut child = script
+    let child = script
         .spawn()
         .inspect_err(|error| tracing::warn!(%error, "couldn't start the archive script"))
         .ok()?;
-    match child.wait().await {
-        Ok(status) => status.code(),
-        Err(error) => {
+    wait_or_stop(child, SCRIPT_PATIENCE).await
+}
+
+/// `child`'s exit status once it ends; `None` when a signal ended it, it
+/// was lost, or it ran past `patience`. Either way its whole process group
+/// is then killed (`SIGKILL`: a writer that ignores `SIGTERM` mustn't
+/// outlive it), so nothing it left running writes into what the archive
+/// captures (ADR 0154), and the leader reaped before the archive goes on.
+pub(super) async fn wait_or_stop(
+    mut child: tokio::process::Child,
+    patience: std::time::Duration,
+) -> Option<i32> {
+    let leader = child.id();
+    let ended = tokio::time::timeout(patience, child.wait()).await;
+    if ended.is_err() {
+        tracing::warn!(
+            ?SCRIPT_PATIENCE,
+            "the archive script ran out of time; stopping it"
+        );
+    }
+    if let Some(leader) = leader {
+        spawn::signal_group(leader, rustix::process::Signal::KILL);
+    }
+    match ended {
+        Ok(Ok(status)) => status.code(),
+        Ok(Err(error)) => {
             tracing::warn!(%error, "lost the archive script");
+            None
+        }
+        Err(_) => {
+            let _reaped = child.wait().await;
             None
         }
     }
@@ -336,6 +369,37 @@ fn new_directory(shared: &Shared, project_slug: &str, slug: &str) -> Result<Path
     Err(Failure::Internal)
 }
 
+/// What an archive of `entry` cut off between the worktree's removal and
+/// its row kept (ADR 0154): its folder, newer than any recorded archive's,
+/// and its snapshot. A restore of the `Missing` Workspace puts it back, so
+/// the next archive can't overwrite the snapshot that holds the work.
+pub(super) fn left_behind(
+    shared: &Shared,
+    entry: &WorkspaceEntry,
+    root: &Path,
+    project_slug: &str,
+) -> Result<Option<ArchiveRow>, Failure> {
+    let Some(directory) = left_directory(shared, project_slug, entry.workspace.id) else {
+        return Ok(None);
+    };
+    if entry
+        .archive
+        .as_ref()
+        .is_some_and(|recorded| recorded.directory == directory)
+    {
+        return Ok(None);
+    }
+    let files_dir = directory.join("files");
+    Ok(Some(ArchiveRow {
+        snapshot_ref: left_snapshot(root, entry.workspace.id)?,
+        branch_deleted: false,
+        files_dir: files_dir.is_dir().then_some(files_dir),
+        bytes_reclaimed: 0,
+        archived_at: String::new(),
+        directory,
+    }))
+}
+
 /// The newest folder of `project_slug` that an archive of `workspace` kept
 /// and never recorded.
 fn left_directory(shared: &Shared, project_slug: &str, workspace: WorkspaceId) -> Option<PathBuf> {
@@ -368,8 +432,8 @@ async fn keep(
 ) -> Result<(Option<String>, Option<PathBuf>), Failure> {
     let workspace = entry.workspace.id;
     let path = &entry.place.path;
-    let (context, kept_context) = (path.join(".context"), directory.join(".context"));
-    tokio::task::spawn_blocking(move || files::copy_tree(&context, &kept_context))
+    let (context, kept) = (path.join(".context"), directory.to_owned());
+    tokio::task::spawn_blocking(move || files::copy_tree(&context, &kept, Path::new(".context")))
         .await
         .map_err(|error| blocking_failed(&error))?
         .map_err(|error| {
@@ -385,10 +449,15 @@ async fn keep(
         .await
         .map_err(|_| files_failed())?;
     let files_dir = directory.join("files");
-    let (from, to, list) = (path.clone(), files_dir.clone(), preserved.clone());
+    let (from, to, list) = (path.clone(), directory.to_owned(), preserved.clone());
     tokio::task::spawn_blocking(move || {
-        list.iter()
-            .try_for_each(|relative| files::copy_file(&from.join(relative), &to.join(relative)))
+        list.iter().try_for_each(|relative| {
+            files::copy_file(
+                &from.join(relative),
+                &to,
+                &Path::new("files").join(relative),
+            )
+        })
     })
     .await
     .map_err(|error| blocking_failed(&error))?
@@ -536,10 +605,21 @@ pub(crate) async fn delete_untouched(
     })
     .await
     .map_err(|error| blocking_failed(&error))??;
-    if totals.files != 0 || totals.ahead != 0 {
+    if totals.files != 0 || totals.ahead != 0 || has_staged(shared, &entry.place.path).await {
         return Err(touched());
     }
     delete_locked(shared, workspace).await
+}
+
+/// Whether the index at `worktree` differs from `HEAD`: a staged edit whose
+/// working copy went back to `HEAD` shows in no total. Unknown counts as yes.
+async fn has_staged(shared: &Shared, worktree: &Path) -> bool {
+    let mut command = cli::git(&shared.config, worktree, &[]);
+    command.args(["diff", "--cached", "--quiet", "--no-ext-diff"]);
+    !matches!(
+        command.status().await.map(|status| status.code()),
+        Ok(Some(0))
+    )
 }
 
 async fn delete_locked(shared: &Arc<Shared>, workspace: WorkspaceId) -> Result<Response, Failure> {

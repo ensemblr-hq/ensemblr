@@ -20,10 +20,10 @@ use crate::ui::main_window::MainWindow;
 use crate::ui::placement::open_move;
 
 /// The Main window's least width, as `app.rs` opens it.
-const LEAST_WIDTH: f32 = 760.;
+const LEAST_WIDTH: f32 = crate::app::MIN_SIZE.0;
 
 /// The Main window's least height, as `app.rs` opens it.
-const LEAST_HEIGHT: f32 = 520.;
+const LEAST_HEIGHT: f32 = crate::app::MIN_SIZE.1;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scene {
@@ -208,7 +208,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
     let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    super::save(&image, path);
 }
 
 #[cfg_attr(test, test)]

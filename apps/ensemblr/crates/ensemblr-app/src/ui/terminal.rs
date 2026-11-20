@@ -349,6 +349,7 @@ impl Render for TerminalView {
             .on_mouse_move(cx.listener(Self::moved))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::release))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::middle))
+            .on_mouse_up(MouseButton::Middle, cx.listener(Self::middle_up))
             .on_scroll(cx.listener(Self::scrolled))
             .on_modifiers_changed(cx.listener(Self::modifiers))
             // Before the grid: a probe after a full-height child lands below it.

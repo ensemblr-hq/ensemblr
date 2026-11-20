@@ -19,6 +19,7 @@ mod support;
 #[path = "move_workspace/world.rs"]
 mod world;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ensemblr_client::move_workspace::{
@@ -35,6 +36,9 @@ use ensemblr_protocol::{
 use support::git_out;
 use support::sessions::{ended, eventually};
 use world::{Env, Pair, Snapshot};
+
+/// A Move nobody cancels.
+static KEEP_GOING: AtomicBool = AtomicBool::new(false);
 
 /// A run script that outlives every test.
 const RUN: &str = "[scripts.run.web]\ncommand = \"sleep 60\"\ndefault = true\n";
@@ -115,6 +119,7 @@ async fn a_moved_workspace_arrives_whole_and_its_session_resumes() {
         summary.id,
         &target.client,
         target.environment,
+        &KEEP_GOING,
         move |step| seen.lock().unwrap().push(step),
     )
     .await
@@ -202,6 +207,7 @@ async fn a_move_started_while_work_runs_is_refused_and_the_source_stays_live() {
             workspace,
             &target.client,
             target.environment,
+            &KEEP_GOING,
             |_| {},
         )
     };
@@ -302,6 +308,7 @@ async fn a_move_that_loses_the_target_halfway_leaves_the_source_live() {
         summary.id,
         &target.client,
         target.environment,
+        &KEEP_GOING,
         move |step| {
             if let MoveStep::Sending { sent, total } = step
                 && sent * 2 >= total
@@ -359,6 +366,7 @@ async fn a_diverged_branch_on_the_target_fails_the_move_and_changes_nothing() {
         summary.id,
         &target.client,
         target.environment,
+        &KEEP_GOING,
         |_| {},
     )
     .await;
@@ -382,6 +390,80 @@ async fn a_diverged_branch_on_the_target_fails_the_move_and_changes_nothing() {
     pair.target.shutdown().await;
 }
 
+/// The user cancels while the source packs: `Prepare` answers first, so
+/// the source is given back and nothing reaches the target.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_cancelled_while_packing_gives_the_source_back() {
+    let pair = Pair::new("").await;
+    let (source, target) = (&pair.source, &pair.target);
+    let (summary, _session, _follow) = pair.worked(true).await;
+    pair.share_origin();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let set = Arc::clone(&cancel);
+
+    let cancelled = move_workspace(
+        &source.client,
+        summary.id,
+        &target.client,
+        target.environment,
+        &cancel,
+        move |step| {
+            if step == MoveStep::Packing {
+                set.store(true, Ordering::Relaxed);
+            }
+        },
+    )
+    .await;
+
+    assert!(
+        matches!(cancelled, Err(MoveError::Cancelled)),
+        "{cancelled:?}"
+    );
+    assert_live_and_unheld(source, summary.id).await;
+    assert_eq!(target.client.move_pending().await.unwrap(), Vec::new());
+    pair.source.shutdown().await;
+    pair.target.shutdown().await;
+}
+
+/// The user cancels during the last Write: the Move stops before Apply
+/// unpacks, and the source is given back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_cancelled_on_the_last_write_rolls_back_without_unpacking() {
+    let pair = Pair::new("").await;
+    let (source, target) = (&pair.source, &pair.target);
+    let (summary, _session, _follow) = pair.worked(true).await;
+    pair.share_origin();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let unpacked = Arc::new(AtomicBool::new(false));
+    let (set, saw) = (Arc::clone(&cancel), Arc::clone(&unpacked));
+
+    let cancelled = move_workspace(
+        &source.client,
+        summary.id,
+        &target.client,
+        target.environment,
+        &cancel,
+        move |step| match step {
+            MoveStep::Sending { sent, total } if sent == total && total > 0 => {
+                set.store(true, Ordering::Relaxed);
+            }
+            MoveStep::Unpacking => saw.store(true, Ordering::Relaxed),
+            _ => {}
+        },
+    )
+    .await;
+
+    assert!(
+        matches!(cancelled, Err(MoveError::Cancelled)),
+        "{cancelled:?}"
+    );
+    assert!(!unpacked.load(Ordering::Relaxed));
+    assert_live_and_unheld(source, summary.id).await;
+    assert_eq!(target.client.move_pending().await.unwrap(), Vec::new());
+    pair.source.shutdown().await;
+    pair.target.shutdown().await;
+}
+
 /// The target is lost between the source's `Finish` and its `Commit`: the
 /// source is archived and the next run commits, once, with nothing lost.
 #[tokio::test(flavor = "multi_thread")]
@@ -398,6 +480,7 @@ async fn a_move_lost_after_the_commit_point_is_finished_by_the_next_run() {
         summary.id,
         &target.client,
         target.environment,
+        &KEEP_GOING,
         move |step| {
             if step == MoveStep::Committing {
                 link.cut();
@@ -414,6 +497,18 @@ async fn a_move_lost_after_the_commit_point_is_finished_by_the_next_run() {
     assert!(left.moved_to.is_some());
     target.link.heal();
     assert_eq!(target.all().await, Vec::new(), "not live yet");
+    assert_eq!(target.client.move_pending().await.unwrap().len(), 1);
+
+    // A source that can't answer fails that arrival alone: the pass still
+    // answers, and the arrival waits for the next one.
+    source.link.cut();
+    assert_eq!(
+        finish_pending(&source.client, source.environment, &target.client)
+            .await
+            .unwrap(),
+        Vec::<FinishedArrival>::new()
+    );
+    source.link.heal();
     assert_eq!(target.client.move_pending().await.unwrap().len(), 1);
 
     let finished = finish_pending(&source.client, source.environment, &target.client)
@@ -453,6 +548,7 @@ async fn a_restored_source_makes_the_next_run_discard_the_arrival() {
         summary.id,
         &target.client,
         target.environment,
+        &KEEP_GOING,
         move |step| {
             if step == MoveStep::Committing {
                 link.cut();
@@ -493,6 +589,7 @@ async fn a_workspace_moved_there_and_back_is_live_once_where_it_started() {
         summary.id,
         &target.client,
         target.environment,
+        &KEEP_GOING,
         |_| {},
     )
     .await
@@ -504,6 +601,7 @@ async fn a_workspace_moved_there_and_back_is_live_once_where_it_started() {
         summary.id,
         &source.client,
         source.environment,
+        &KEEP_GOING,
         |_| {},
     )
     .await

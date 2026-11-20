@@ -1,6 +1,7 @@
 mod stand_in;
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -442,6 +443,39 @@ async fn the_last_machine_signing_out_is_told_the_server_deleted_the_account() {
 }
 
 #[tokio::test]
+async fn a_sign_out_that_became_the_last_machine_since_the_list_was_read_is_refused_once() {
+    const ONLY_THIS: &str = r#"{"account":{"id":"0198c3a5-6e0b-7c2a-9d41-5a3f8e2b1c07","email":"ada@example.com"},"machines":[{"id":"67e55044-10b1-426f-9247-bb680e5fe0c8","name":"workstation","signed_in":1,"last_seen":2}]}"#;
+    let reads = Arc::new(AtomicUsize::new(0));
+    let stand_in = StandIn::start({
+        let reads = Arc::clone(&reads);
+        move |line| {
+            if !line.starts_with("GET /v1/account") {
+                return Answer::now("200 OK", r#"{"account_deleted":true}"#);
+            }
+            // The laptop signs out after the first read.
+            let state = if reads.fetch_add(1, Ordering::SeqCst) == 0 {
+                ACCOUNT_STATE
+            } else {
+                ONLY_THIS
+            };
+            Answer::now("200 OK", state)
+        }
+    })
+    .await;
+    let rig = Rig::new(Some(&stand_in.address)).await;
+    rig.accounts.status().await;
+
+    let failure = rig.accounts.sign_out(account(), false).await.unwrap_err();
+    assert_eq!(failure.kind, FailureKind::InvalidRequest);
+    assert!(failure.message.contains("last Machine"), "{failure:?}");
+    assert_eq!(rig.saved(), 1, "still signed in");
+
+    let status = rig.accounts.sign_out(account(), false).await.unwrap();
+    assert!(status.notice.unwrap().contains("deleted the Account"));
+    assert_eq!(rig.saved(), 0);
+}
+
+#[tokio::test]
 async fn a_bare_401_from_a_gateway_is_a_problem_not_a_sign_out() {
     let stand_in =
         StandIn::start(|_| Answer::now("401 Unauthorized", "<html>Sign in</html>")).await;
@@ -544,6 +578,57 @@ async fn a_client_gone_mid_sign_in_keeps_the_token_the_server_issued() {
     }
     assert_eq!(saved.len(), 1, "the token was lost");
     assert_eq!(saved[0].token, MachineToken::new("fresh-token".to_owned()));
+    rig.accounts.stop();
+}
+
+#[tokio::test]
+async fn a_lost_reply_to_a_new_accounts_first_sign_in_keeps_its_recovery_key() {
+    let bodies: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = Arc::clone(&bodies);
+    let calls = AtomicUsize::new(0);
+    let stand_in = StandIn::start_recording(bodies, move |line| {
+        if line.starts_with("POST /v1/sign-in") {
+            if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                // The server made the Account, and the reply never arrives.
+                return Answer::now("500 Internal Server Error", "");
+            }
+            // The Account exists now: the server answers with the keys the
+            // first request carried.
+            let first: serde_json::Value = serde_json::from_str(&seen.lock().unwrap()[0]).unwrap();
+            let keys = &first["new_account_keys"];
+            let body = serde_json::json!({
+                "account": {"id": OTHER, "email": "ada@example.com"},
+                "token": "fresh-token",
+                "wrapped_key": keys["wrapped_key"],
+                "public_key": keys["public_key"],
+            });
+            Answer::now("200 OK", &body.to_string())
+        } else if line.starts_with("GET /v1/account") {
+            Answer::now("200 OK", ACCOUNT_STATE)
+        } else {
+            Answer::now("404 Not Found", "")
+        }
+    })
+    .await;
+    let rig = Rig::new(None).await;
+    let pending = |id, new_account| Pending {
+        id,
+        client: SyncClient::new(ServerAddress::parse(&stand_in.address).unwrap()),
+        email: EmailAddress::parse("ada@example.com").unwrap(),
+        new_account,
+        expires_at: now() + 600_000,
+    };
+    rig.accounts.inner.sign_in.lock().await.pending = Some(pending(0, true));
+    assert!(rig.accounts.sign_in("123456").await.is_err());
+
+    // The next code says the Account exists, as the server does now.
+    rig.accounts.inner.sign_in.lock().await.pending = Some(pending(1, false));
+    let status = rig.accounts.sign_in("654321").await.unwrap();
+    assert_eq!(status.accounts.len(), 1);
+    let keys = rig.accounts.keys_status();
+    assert_eq!(keys.len(), 1);
+    assert!(!keys[0].locked, "the Account opened locked");
+    assert!(keys[0].recovery_key.is_some(), "the Recovery key was lost");
     rig.accounts.stop();
 }
 

@@ -8,6 +8,7 @@ use std::rc::Rc;
 use ensemblr_client::across;
 use ensemblr_ui::dialog::{self, Kind, Size};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::settings_parts::choices::RadioFocus;
 use ensemblr_ui::settings_parts::{alert, note};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
@@ -53,6 +54,7 @@ pub(crate) fn open(
 pub(crate) struct CopyView {
     route: Route,
     plan: Option<Result<CopyPlan, ()>>,
+    focus: RadioFocus,
 }
 
 impl CopyView {
@@ -65,6 +67,7 @@ impl CopyView {
         let view = Self {
             route: Route::new(app, from, targets),
             plan: None,
+            focus: RadioFocus::new(cx),
         };
         view.ask_plan(cx);
         view
@@ -155,7 +158,7 @@ impl CopyView {
 }
 
 impl Render for CopyView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let this = cx.entity().downgrade();
         let pick: targets::OnPick = Rc::new(move |id, cx| {
             let _gone = this.update(cx, |this, cx| {
@@ -212,9 +215,10 @@ impl Render for CopyView {
                     )
                     .child(targets::list(
                         "copy-settings-to",
-                        &self.route.targets,
-                        self.route.selected,
+                        &self.route,
+                        &self.focus,
                         &pick,
+                        window,
                         cx,
                     )),
             )

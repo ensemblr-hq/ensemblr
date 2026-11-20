@@ -322,6 +322,9 @@ rusqlite = { version = "0.41.1", features = ["bundled"] }
 rustix = { version = "1.1.5", default-features = false, features = ["process", "std"] }
 # System call numbers and errno values for the seccomp filter.
 libc = "0.2.190"
+# Checks the pictures an SVG embeds with the parser GPUI draws it with
+# (`ensemblr_ui::bounded_image`); the version GPUI 0.3.12 pins.
+usvg = { version = "=0.46.0", default-features = false }
 # Builds and installs the seccomp filter that keeps Unix sockets out of a
 # sandbox, with a safe API. No `json`: the filter is built in code.
 seccompiler = { version = "0.5.0", default-features = false }
@@ -361,6 +364,8 @@ ureq = { version = "3.4.2", default-features = false, features = ["rustls"] }
 # Checks the speech model's SHA-256. 0.10: 0.11 dropped `io::Write`. Also the
 # hash behind `ensemblr-crypto`'s key derivation, nonces and fingerprints.
 sha2 = "0.10.9"
+# One pass over a terminal chunk for every secret at once (the redactor).
+aho-corasick = "1"
 # The Fleet's handshake (ADR 0192): Noise IK, pure Rust. `default-resolver` is
 # what `snow::Builder::new` resolves its primitives through; without default
 # features it has to be named.

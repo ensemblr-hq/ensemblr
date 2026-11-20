@@ -1,8 +1,6 @@
 //! A log that owns its database, for an app that starts on this crate.
 
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
 
 use ensemblr_base::MachineId;
 use ensemblr_event::{Clock, EventId, Hlc, Recorded, Subject};
@@ -13,13 +11,9 @@ use crate::rows::{is_new, last_sequence, latest};
 use crate::schema::{machine_id, migrate};
 use crate::table::{Continuity, Entry, Inserted, Subjects, Table};
 
-/// New events, in the batches their writes committed in.
-pub type Batch = Arc<[Recorded<String>]>;
-
 /// The log in one SQLite database, which it owns, with the app's own tables
 /// beside it. It numbers this Machine's events 1, 2, 3 with no gaps and
-/// stamps them from its clock (ADR 0011), and tells subscribers about every
-/// event a write adds.
+/// stamps them from its clock (ADR 0011).
 ///
 /// It owns the only connection that writes, so every change goes through
 /// `&mut self`; readers open connections of their own.
@@ -33,7 +27,6 @@ pub struct Log {
     last: Hlc,
     /// The sequence number this Machine's next event gets.
     next: u64,
-    subscribers: Vec<Sender<Batch>>,
 }
 
 impl Log {
@@ -63,7 +56,6 @@ impl Log {
             machine,
             clock: Box::new(clock),
             next,
-            subscribers: Vec::new(),
             connection,
         })
     }
@@ -87,9 +79,8 @@ impl Log {
     }
 
     /// Runs `work` in one transaction. When it succeeds the transaction
-    /// commits, the clock and the numbering move on, and every subscriber
-    /// gets the events `work` added, in order. When it fails nothing
-    /// changes, in the database or here.
+    /// commits, and the clock and the numbering move on. When it fails
+    /// nothing changes, in the database or here.
     ///
     /// # Errors
     ///
@@ -106,33 +97,18 @@ impl Log {
             now: self.clock.now_millis(),
             last: self.last,
             next: self.next,
-            added: Vec::new(),
         };
         let value = work(&mut write)?;
         let Write {
             transaction,
             last,
             next,
-            added,
             ..
         } = write;
         transaction.commit().map_err(LogError::from)?;
         self.last = last;
         self.next = next;
-        if !added.is_empty() {
-            let batch: Batch = added.into();
-            self.subscribers
-                .retain(|subscriber| subscriber.send(Arc::clone(&batch)).is_ok());
-        }
         Ok(value)
-    }
-
-    /// New events from now on, in batches, as each write commits. A
-    /// subscriber whose receiver is dropped is forgotten.
-    pub fn subscribe(&mut self) -> Receiver<Batch> {
-        let (sender, receiver) = channel();
-        self.subscribers.push(sender);
-        receiver
     }
 }
 
@@ -145,7 +121,6 @@ pub struct Write<'a> {
     now: u64,
     last: Hlc,
     next: u64,
-    added: Vec<Recorded<String>>,
 }
 
 impl Write<'_> {
@@ -184,7 +159,6 @@ impl Write<'_> {
             .next
             .checked_add(1)
             .ok_or(LogError::SequenceExhausted)?;
-        self.added.push(event.clone());
         Ok((event, entry))
     }
 
@@ -208,7 +182,6 @@ impl Write<'_> {
             // One of this Machine's own, restored from elsewhere: number on from it.
             self.next = self.next.max(event.id.sequence.saturating_add(1));
         }
-        self.added.push(event.clone());
         Ok(Inserted::New(entry))
     }
 }

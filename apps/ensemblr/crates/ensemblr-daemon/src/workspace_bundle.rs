@@ -29,6 +29,7 @@ use ensemblr_core::bundle::BundleRecord;
 use ensemblr_core::session::HarnessId;
 use ensemblr_core::{ProjectId, WorkspaceId};
 
+pub(crate) use self::bundle::allowed;
 use self::files::Staged;
 use self::git::Git;
 pub(crate) use self::transcripts::Homes;
@@ -367,13 +368,30 @@ pub(crate) fn file_of(path: &Path, name: &str) -> io::Result<Option<Found>> {
 /// Every regular file under `root`, named `<prefix>/<relative>` (or the
 /// relative name when `prefix` is empty). Links, sockets and pipes aren't
 /// followed and are listed as skipped; a name that isn't UTF-8 too. A
-/// `root` that isn't there has none.
+/// `root` that isn't there has none, and one that is itself a link (a
+/// branch can commit `.context` as one) is skipped whole, never entered.
 ///
 /// # Errors
 ///
 /// What reading a directory failed with.
 pub(crate) fn walk(root: &Path, prefix: &str) -> io::Result<Walked> {
     let mut walked = Walked::default();
+    match std::fs::symlink_metadata(root) {
+        Ok(metadata) if metadata.is_dir() => {}
+        Ok(_) => {
+            walked.skipped.push(if prefix.is_empty() {
+                root.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned()
+            } else {
+                prefix.to_owned()
+            });
+            return Ok(walked);
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(walked),
+        Err(error) => return Err(error),
+    }
     let mut pending = vec![(root.to_owned(), prefix.to_owned())];
     while let Some((directory, name)) = pending.pop() {
         let entries = match std::fs::read_dir(&directory) {

@@ -4,7 +4,10 @@
 
 use concierge_client::{Question, QuestionOption, QuestionPrompt, TaskInfo, TaskState, TaskStatus};
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
-use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
+use gpui::{
+    AppContext as _, Entity, Focusable as _, KeyDownEvent, Keystroke, TestAppContext,
+    VisualTestContext,
+};
 use tokio::runtime::Runtime;
 
 use super::{Placement, QuestionCard};
@@ -198,6 +201,15 @@ fn esc_leaves_the_field_then_asks_and_a_second_esc_declines(cx: &mut TestAppCont
     assert!(armed(cx));
     assert!(!failed(cx));
 
+    // The first Esc held down repeats: that is no second press.
+    cx.simulate_event(KeyDownEvent {
+        keystroke: Keystroke::parse("escape").unwrap(),
+        is_held: true,
+        prefer_character_input: false,
+    });
+    assert!(armed(cx));
+    assert!(!failed(cx));
+
     // Any other key lets the decline go.
     cx.simulate_keystrokes("down escape");
     assert!(armed(cx));
@@ -208,6 +220,36 @@ fn esc_leaves_the_field_then_asks_and_a_second_esc_declines(cx: &mut TestAppCont
     assert!(!armed(cx));
     assert!(failed(cx));
     model.read_with(cx, |model, _| assert!(model.question_form().is_some()));
+}
+
+#[gpui::test]
+fn a_held_enter_opens_the_review_but_only_a_fresh_press_sends_it(cx: &mut TestAppContext) {
+    let (model, _card, cx, _runtime) = card(
+        vec![
+            question("Format", false, &["Summary", "Full report"]),
+            // Multiple choice, so a number toggles and only Enter goes on to
+            // the review; a single choice's number would open it itself.
+            question("Tone", true, &["Plain", "Warm"]),
+        ],
+        cx,
+    );
+    let failed = |cx: &mut VisualTestContext| model.read_with(cx, |model, _| model.answer_failed());
+
+    cx.simulate_keystrokes("1 1 enter");
+    assert_eq!(step(&model, cx), Some(Step::Review));
+
+    // The Enter that opened the review, held down, repeats.
+    cx.simulate_event(KeyDownEvent {
+        keystroke: Keystroke::parse("enter").unwrap(),
+        is_held: true,
+        prefer_character_input: false,
+    });
+    assert_eq!(step(&model, cx), Some(Step::Review));
+    assert!(!failed(cx));
+
+    // No daemon takes the answers, so the card says they didn't go out.
+    cx.simulate_keystrokes("enter");
+    assert!(failed(cx));
 }
 
 #[gpui::test]

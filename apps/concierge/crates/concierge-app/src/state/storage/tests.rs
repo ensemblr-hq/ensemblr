@@ -344,6 +344,9 @@ fn removing_a_task_from_the_server_asks_for_it_and_measures_again(cx: &mut TestA
         );
     });
     let before = fake.requests("storage").len();
+    model.update(cx, |model, cx| {
+        model.failed("an earlier Refresh failed", cx);
+    });
 
     let went = model.update(cx, |model, cx| {
         model.remove_from_server(DELETED.parse().unwrap(), cx)
@@ -356,7 +359,11 @@ fn removing_a_task_from_the_server_asks_for_it_and_measures_again(cx: &mut TestA
         fake.requests("remove_from_server")[0]["task"],
         json!(DELETED)
     );
-    model.read_with(cx, |model, _| assert_eq!(model.refusal(), None));
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.refusal(), None);
+        // The fresh report the removal brought ends the failed Refresh.
+        assert_eq!(model.load_failed(), None);
+    });
 }
 
 #[gpui::test]

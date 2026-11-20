@@ -5,6 +5,7 @@
 //! held says so, with Resume.
 
 use ensemblr_client::QueuedMessage;
+use ensemblr_core::message::PromptId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -17,7 +18,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 
-use crate::state::chat::composer::ComposerState;
+use crate::state::chat::composer::{ComposerState, QueuedRow};
 use crate::strings::chat::composer as words;
 use crate::ui::sidebar::rows::{landing, preview};
 
@@ -33,8 +34,10 @@ const GRIP_ICON: f32 = 14.;
 /// A queued message being dragged to another place.
 #[derive(Debug, Clone)]
 struct DraggedQueued {
-    /// Its place in the queue.
+    /// Its place in the queue as the drag began, for the landing's look.
     from: usize,
+    /// The prompt id it was queued under, which finds it again at the drop.
+    id: Option<PromptId>,
     /// Its text on one line, as the preview shows it.
     text: SharedString,
 }
@@ -107,6 +110,18 @@ pub(super) fn queue_strip(
     )
 }
 
+/// What dropping a dragged queued message on `row` does: the message takes
+/// that row's place, both found again by their prompt ids.
+fn drop_on(
+    row: QueuedRow,
+    state: Entity<ComposerState>,
+) -> impl Fn(&DraggedQueued, &mut Window, &mut App) + 'static {
+    move |dragged, _, cx| {
+        let from = (dragged.from, dragged.id);
+        state.update(cx, |state, cx| state.move_dragged_queued(from, row, cx));
+    }
+}
+
 /// One queued message: its grip, its text, and Send now, Edit and Remove.
 /// The message dragged onto it by its grip takes its place.
 fn queue_row(
@@ -125,8 +140,11 @@ fn queue_row(
     };
     let dragged = DraggedQueued {
         from: index,
+        id: queued.prompt_id,
         text: text.clone(),
     };
+    // The buttons name the row as drawn; the queue may move on before a click.
+    let row = (index, queued.prompt_id);
     let (send, edit, remove, reorder) =
         (state.clone(), state.clone(), state.clone(), state.clone());
     h_flex()
@@ -140,10 +158,7 @@ fn queue_row(
                 landing(style, dragged.from, index, cx)
             }
         })
-        .on_drop(move |dragged: &DraggedQueued, _, cx| {
-            let from = dragged.from;
-            reorder.update(cx, |state, cx| state.move_queued(from, index, cx));
-        })
+        .on_drop(drop_on(row, reorder))
         .child(
             div()
                 .id(("queued-grip", index))
@@ -194,7 +209,7 @@ fn queue_row(
                 words::SEND_QUEUED_NOW,
             )
             .on_click(move |_, _, cx| {
-                send.update(cx, |state, cx| state.send_queued_now(index, cx));
+                send.update(cx, |state, cx| state.send_queued_now(row, cx));
             }),
         )
         .child(
@@ -204,13 +219,13 @@ fn queue_row(
                 words::EDIT_QUEUED,
             )
             .on_click(move |_, _, cx| {
-                edit.update(cx, |state, cx| state.edit_queued(index, cx));
+                edit.update(cx, |state, cx| state.edit_queued(row, cx));
             }),
         )
         .child(
             button("queued-remove", Icon::new(IconName::Close), words::REMOVE).on_click(
                 move |_, _, cx| {
-                    remove.update(cx, |state, cx| state.remove_queued(index, cx));
+                    remove.update(cx, |state, cx| state.remove_queued(row, cx));
                 },
             ),
         )

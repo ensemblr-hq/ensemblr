@@ -50,6 +50,6 @@ pub(crate) struct EntryRow {
     /// The later entries that complete it, in order.
     pub(crate) followers: Vec<TimelineEntry>,
     /// A Subagent's own entries, in order, as far as the window holds
-    /// them.
-    pub(crate) steps: Vec<TimelineEntry>,
+    /// them. Shared, so a row's copy on write copies pointers.
+    pub(crate) steps: Vec<Arc<TimelineEntry>>,
 }

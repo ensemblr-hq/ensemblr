@@ -379,8 +379,9 @@ impl TaskView {
         let LaidOut { live, working, .. } = laid_out;
         let watched = outputs::watched(model.timeline(), model.elsewhere_files());
         let touches = outputs::touches(model.timeline());
-        let listed = OutputList::of(model.timeline(), self.presence.read(cx).gone())
-            .with_elsewhere(model.elsewhere_files());
+        let gone = outputs::gone_here(self.presence.read(cx).gone(), model.elsewhere_files());
+        let listed =
+            OutputList::of(model.timeline(), &gone).with_elsewhere(model.elsewhere_files());
         let mut shown = rows(
             model.timeline(),
             &Fold {
@@ -391,7 +392,7 @@ impl TaskView {
                 open_lines: &self.lines.open,
                 source_lines: &self.lines.source,
                 all_files: &self.lines.all,
-                gone: self.presence.read(cx).gone(),
+                gone: &gone,
             },
         );
         if self.questions.read(cx).is_asking(cx) {

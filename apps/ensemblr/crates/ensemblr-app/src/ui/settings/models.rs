@@ -18,6 +18,7 @@ use ensemblr_core::catalogue::{Catalogue, ModelEntry};
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::{HarnessId, ThinkingLevel};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::settings_parts::choices::{Pick, picker};
 use ensemblr_ui::settings_parts::section;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -655,7 +656,11 @@ impl Render for ModelsPane {
             words::SAME_AS_NEW,
             cx,
         );
-        let text_generation = self.text_generation(cx);
+        // Probed, so a snapshot scrolls until the group shows.
+        let text_generation = div()
+            .child(self.text_generation(cx))
+            .probe("settings-text-generation")
+            .into_any_element();
         let visibility = self.visibility(cx);
         let delegation = self.delegation(window, cx);
         stack(vec![

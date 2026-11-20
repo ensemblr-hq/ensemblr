@@ -8,8 +8,6 @@
 //! Workspace's chat open, B's rows of every kind above its composer; the
 //! dialogs open over it once the window's root exists.
 
-#[cfg(test)]
-use std::path::Path;
 use std::path::PathBuf;
 
 use ensemblr_client::{
@@ -488,38 +486,4 @@ fn link_offer(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             offer_link(composer, home("code/ensemblr-docs"), cx);
         },
     )
-}
-
-/// Renders this file's scenes alone, as `render_the_ensemblr_app` renders
-/// every part's: the quick loop while drawing them.
-#[test]
-#[ignore = "renders on the GPU into target/ui-snapshots; run with just ui-snapshots"]
-fn render_the_files_scenes() {
-    use ensemblr_ui::snapshots::{Shot, shoot};
-    use ensemblr_ui::theme::Look;
-    use gpui::{px, size};
-    use gpui_component::ThemeMode;
-
-    let dir =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../target/ui-snapshots/ensemblr");
-    for scene in scenes() {
-        for &(size_name, width, height) in scene.sizes {
-            for (mode_name, mode) in [("light", ThemeMode::Light), ("dark", ThemeMode::Dark)] {
-                for (chrome_name, chrome) in scene.chromes.each() {
-                    let name = format!("{}-{size_name}-{mode_name}-{chrome_name}", scene.name);
-                    let shot = Shot {
-                        name: &name,
-                        size: size(px(width), px(height)),
-                        mode,
-                        chrome,
-                    };
-                    shoot(&dir, &shot, Look::Ensemblr, |window, cx| {
-                        super::super::keys_follow(chrome, cx);
-                        let view = (scene.build)(chrome, window, cx);
-                        cx.new(|_| super::super::Shown(view))
-                    });
-                }
-            }
-        }
-    }
 }

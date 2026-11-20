@@ -23,7 +23,7 @@ mod site;
 #[cfg(feature = "fake")]
 pub mod fake;
 
-pub use cli_config::{CLI_CONFIG, Detected, read_cli_config};
+pub use cli_config::{CLI_CONFIG, Detected, parse_cli_config};
 pub use client::{AccessToken, Client, Environment, Project, Scope, Secrets};
 pub use site::{EU_CLOUD, US_CLOUD, normalize};
 

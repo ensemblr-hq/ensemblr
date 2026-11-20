@@ -89,9 +89,12 @@ impl SessionTimeline {
         self.take_entries(entries);
     }
 
-    /// A page asked for.
+    /// A page asked for. A prompt recorded in it retires its echo, as one
+    /// the feed brings does: it may be older than the view that opened.
     pub(super) fn take_page(&mut self, page: TimelinePage) {
         self.stalled = false;
+        self.settle_prompts(&page.entries);
+        let seen = self.window.seen();
         match self.asked.take() {
             Some(Asked::Older) => {
                 let ops = self.window.prepend(page);
@@ -102,13 +105,15 @@ impl SessionTimeline {
                 self.apply(ops);
             }
             Some(Asked::Latest) | None => {
-                let (window, _) = Window::of_page(page);
+                let (mut window, _) = Window::of_page(page);
+                window.catch_up(seen);
                 self.start_over(window);
                 self.following = true;
                 self.below = 0;
             }
             Some(Asked::At(prompt)) => {
-                let (window, _) = Window::of_page(page);
+                let (mut window, _) = Window::of_page(page);
+                window.catch_up(seen);
                 self.start_over(window);
                 self.landing = Some(prompt);
             }
@@ -204,6 +209,11 @@ impl SessionTimeline {
 
     /// Starts the list over from `window`.
     fn start_over(&mut self, window: Window) {
+        // A page asked for next to the old window would land in the new one.
+        if matches!(self.asked, Some(Asked::Older | Asked::Newer)) {
+            self.asked = None;
+            self.reading = None;
+        }
         self.window = window;
         self.shown = self.wanted();
         self.list.reset(self.shown.total());

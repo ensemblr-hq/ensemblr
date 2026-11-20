@@ -129,7 +129,9 @@ pub(crate) const fn belongs_to_the_task(event: &StoredEvent) -> bool {
 /// or a change to the Folders in a Task another Account started. Another
 /// Account's count when they belong to the Task itself
 /// ([`belongs_to_the_task`]); its start only when this Machine doesn't know
-/// the Task yet, so a Task can't be started over from outside, and its
+/// the Task yet, which includes a start this Account's own Machines wrote
+/// that the fold hasn't reached, so a Task can't be started over from
+/// outside, even by an event stamped before this Account's own, and its
 /// invitations, removals and changes to the Folders only when it started
 /// the Task, and the thread a Codex Task runs in only for a Codex Task and
 /// not when it is already another Task's, so a Collaborator can't point a
@@ -196,12 +198,25 @@ const fn owners_only(event: &StoredTaskEvent) -> Option<Uuid> {
     }
 }
 
-/// Whether this Machine knows `task`, deleted or not.
+/// Whether this Machine knows `task`, deleted or not: the projection holds
+/// it, or the log holds its start from one of this Account's own Machines.
+///
+/// The log is read too because a rebuild empties the projection and folds in
+/// hlc order. An event another Account stamped before this Account's own
+/// start would otherwise find the Task unknown and start it over, which
+/// ingest refused, so a rebuild would answer differently from ingest.
 fn known(transaction: &Transaction<'_>, task: Uuid) -> Result<bool, StoreError> {
     Ok(transaction
         .prepare_cached(
             "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1)
-                 OR EXISTS (SELECT 1 FROM deleted_tasks WHERE id = ?1)",
+                 OR EXISTS (SELECT 1 FROM deleted_tasks WHERE id = ?1)
+                 OR EXISTS (SELECT 1 FROM events
+                            WHERE task = ?1
+                              AND machine NOT IN (SELECT machine FROM machine_accounts)
+                              AND CASE WHEN json_valid(payload)
+                                  THEN json_extract(payload, '$.group') = 'task'
+                                       AND json_extract(payload, '$.kind') = 'created'
+                                  ELSE 0 END)",
         )?
         .query_row(params![key(task)], |row| row.get(0))?)
 }

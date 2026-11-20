@@ -126,6 +126,370 @@ async fn a_folder_another_machine_makes_read_only_for_a_task_stops_its_turn_here
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_access_level_another_machine_lowers_stops_the_turn_here_at_once() {
+    let server = Server::start(open()).await;
+    let a = harness(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
+    let b = harness("");
+    let (ac, bc) = (a.client().await, b.client().await);
+    server.sign_in(&ac, ADA).await;
+    server.sign_in(&bc, ADA).await;
+    let task = ac
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            None,
+            Vec::new(),
+        )
+        .await
+        .unwrap()
+        .id;
+    let mut subscription = ac.subscribe_task(task).await.unwrap();
+    ac.send_message(task, "start", Vec::new()).await.unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
+    timeout(PATIENCE, async {
+        while !bc
+            .list_tasks(false)
+            .await
+            .unwrap()
+            .iter()
+            .any(|info| info.id == task)
+        {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    bc.set_access_level(task, AccessLevel::HomeAccess)
+        .await
+        .unwrap();
+
+    let updates = updates_until(&mut subscription, turn_finished).await;
+    assert_eq!(
+        updates.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Interrupted
+        })
+    );
+}
+
+/// What another Machine narrows in a Task while a turn runs here.
+enum Narrowing {
+    MoveOutOfProject,
+    ConnectorOff,
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_out_of_its_project_on_another_machine_stops_the_turn_here_at_once() {
+    narrowed_elsewhere(Narrowing::MoveOutOfProject).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connector_another_machine_turns_off_stops_the_turn_here_at_once() {
+    narrowed_elsewhere(Narrowing::ConnectorOff).await;
+}
+
+async fn narrowed_elsewhere(narrowing: Narrowing) {
+    use concierge_core::ConnectorSetting;
+
+    let server = Server::start(open()).await;
+    let a = harness(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
+    let b = harness("");
+    let (ac, bc) = (a.client().await, b.client().await);
+    server.sign_in(&ac, ADA).await;
+    server.sign_in(&bc, ADA).await;
+    let project = ac.create_project("Shop", Vec::new()).await.unwrap();
+    let task = ac
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            Some(project.id),
+            Vec::new(),
+        )
+        .await
+        .unwrap()
+        .id;
+    // The `ensemblr` Connector is Off by default, so B's Off narrows only
+    // from Allowed.
+    if matches!(narrowing, Narrowing::ConnectorOff) {
+        set_ensemblr(&ac, task, ConnectorSetting::Allowed).await;
+    }
+    let mut subscription = ac.subscribe_task(task).await.unwrap();
+    ac.send_message(task, "start", Vec::new()).await.unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
+    timeout(PATIENCE, async {
+        while !bc
+            .list_tasks(false)
+            .await
+            .unwrap()
+            .iter()
+            .any(|info| info.id == task && info.project == Some(project.id))
+        {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let notice = match narrowing {
+        Narrowing::MoveOutOfProject => {
+            bc.move_task(task, None).await.unwrap();
+            "Claude stopped because the Task moved out of its Project."
+        }
+        Narrowing::ConnectorOff => {
+            set_ensemblr(&bc, task, ConnectorSetting::Off).await;
+            "Claude stopped because the Task's Connectors changed."
+        }
+    };
+
+    let updates = updates_until(&mut subscription, turn_finished).await;
+    assert_eq!(
+        updates.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Interrupted
+        })
+    );
+    timeout(PATIENCE, async {
+        while !ac
+            .history(task, None, 100)
+            .await
+            .unwrap()
+            .entries
+            .iter()
+            .any(|entry| matches!(&entry.kind, EntryKind::Notice { text, .. } if text == notice))
+        {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Sets the `ensemblr` Connector of `task` to `setting` from `client`.
+async fn set_ensemblr(
+    client: &concierge_client::Client,
+    task: concierge_core::TaskId,
+    setting: concierge_core::ConnectorSetting,
+) {
+    use concierge_client::{ConnectorChangeSpec, ConnectorScope};
+
+    client
+        .set_connectors(
+            ConnectorScope::Task { task },
+            false,
+            vec![ConnectorChangeSpec {
+                connector: Some("ensemblr".into()),
+                setting: Some(setting),
+            }],
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connector_another_machine_opens_up_lets_the_turn_here_finish() {
+    use concierge_client::WaitingChange;
+    use concierge_core::ConnectorSetting;
+
+    let server = Server::start(open()).await;
+    let a = harness(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
+    let b = harness("");
+    let (ac, bc) = (a.client().await, b.client().await);
+    server.sign_in(&ac, ADA).await;
+    server.sign_in(&bc, ADA).await;
+    let task = ac
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            None,
+            Vec::new(),
+        )
+        .await
+        .unwrap()
+        .id;
+    set_ensemblr(&ac, task, ConnectorSetting::Off).await;
+    let mut subscription = ac.subscribe_task(task).await.unwrap();
+    ac.send_message(task, "start", Vec::new()).await.unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
+    timeout(PATIENCE, async {
+        while !bc
+            .list_tasks(false)
+            .await
+            .unwrap()
+            .iter()
+            .any(|info| info.id == task)
+        {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    set_ensemblr(&bc, task, ConnectorSetting::Allowed).await;
+
+    // Opening a Connector up waits for the turn, as it does when the
+    // change is made here (ADR 0083).
+    let updates = updates_until(&mut subscription, |update| {
+        matches!(update, Update::WaitingChanged { changes } if changes == &[WaitingChange::Connectors])
+    })
+    .await;
+    assert!(
+        !updates.iter().any(turn_finished),
+        "the turn went on: {updates:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_into_a_project_on_another_machine_waits_for_the_turn_here() {
+    use concierge_client::WaitingChange;
+
+    let server = Server::start(open()).await;
+    let a = harness(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
+    let b = harness("");
+    let (ac, bc) = (a.client().await, b.client().await);
+    server.sign_in(&ac, ADA).await;
+    server.sign_in(&bc, ADA).await;
+    let project = ac.create_project("Shop", Vec::new()).await.unwrap();
+    let task = ac
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            None,
+            Vec::new(),
+        )
+        .await
+        .unwrap()
+        .id;
+    let mut subscription = ac.subscribe_task(task).await.unwrap();
+    ac.send_message(task, "start", Vec::new()).await.unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
+    timeout(PATIENCE, async {
+        while !bc
+            .list_tasks(false)
+            .await
+            .unwrap()
+            .iter()
+            .any(|info| info.id == task)
+            || !bc
+                .list_projects()
+                .await
+                .unwrap()
+                .iter()
+                .any(|info| info.id == project.id)
+        {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    bc.move_task(task, Some(project.id)).await.unwrap();
+
+    // A follow-up waits for the `claude` that runs in the Project, as it
+    // does when the move is made here (ADR 0083).
+    let updates = updates_until(&mut subscription, |update| {
+        matches!(update, Update::WaitingChanged { changes } if changes == &[WaitingChange::Project { project: project.id }])
+    })
+    .await;
+    assert!(
+        !updates.iter().any(turn_finished),
+        "the turn went on: {updates:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connector_another_machine_turns_off_starts_an_idle_claude_here_again() {
+    use concierge_client::{ConnectorScope, NamedConnectorSetting, TaskListEvent};
+    use concierge_core::ConnectorSetting;
+
+    let server = Server::start(open()).await;
+    // A `claude` kept for the next message answers it too, so only the
+    // count of starts tells it was started again.
+    let a = harness(&format!("{HANDSHAKE}{}{}", support::REPLY, support::REPLY));
+    let b = harness("");
+    let (ac, bc) = (a.client().await, b.client().await);
+    server.sign_in(&ac, ADA).await;
+    server.sign_in(&bc, ADA).await;
+    let task = ac
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            None,
+            Vec::new(),
+        )
+        .await
+        .unwrap()
+        .id;
+    // From Allowed, so B's Off narrows (the default is Off).
+    set_ensemblr(&ac, task, ConnectorSetting::Allowed).await;
+    let mut subscription = ac.subscribe_task(task).await.unwrap();
+    ac.send_message(task, "first", Vec::new()).await.unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+    timeout(PATIENCE, async {
+        while !bc
+            .list_tasks(false)
+            .await
+            .unwrap()
+            .iter()
+            .any(|info| info.id == task)
+        {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let mut list = ac.subscribe_task_list().await.unwrap();
+    set_ensemblr(&bc, task, ConnectorSetting::Off).await;
+    let off = NamedConnectorSetting {
+        name: "ensemblr".into(),
+        setting: ConnectorSetting::Off,
+    };
+    timeout(PATIENCE, async {
+        while !ac
+            .connectors(ConnectorScope::Task { task })
+            .await
+            .unwrap()
+            .named
+            .contains(&off)
+        {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    // An open Connector report hears of it, as of a change made here.
+    timeout(PATIENCE, async {
+        while !matches!(list.next().await.unwrap(), TaskListEvent::ConnectorsChanged) {}
+    })
+    .await
+    .expect("the Task list to hear the Connectors changed");
+    // The store has the change a moment before the Task's actor does.
+    sleep(Duration::from_millis(500)).await;
+
+    ac.send_message(task, "second", Vec::new()).await.unwrap();
+    updates_until(&mut subscription, turn_finished).await;
+
+    assert_eq!(
+        a.started().len(),
+        2,
+        "the second message started claude again"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn remote_task_link_removal_stops_the_turn_and_replaces_its_token() {
     remote_link_removal(false).await;
 }

@@ -14,6 +14,11 @@ pub const BLOBS_PATH: &str = "/v1/blobs";
 /// [`BlobList`] of the ones it doesn't hold.
 pub const MISSING_BLOBS_PATH: &str = "/v1/blobs/missing";
 
+/// The largest blob a server may keep, and so the most bytes a download
+/// takes before it stops: a server or network that sends more can't fill
+/// the Machine's disk. A server's `limits.file` can't be set above it.
+pub const MAX_BLOB_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+
 /// The path of the blob `hash`.
 #[must_use]
 pub fn blob_path(hash: &BlobHash) -> String {

@@ -40,19 +40,31 @@ fail() {
     exit 1
 }
 
-# Deletes the keychain and the key file, which `unlock` made.
+# Deletes the key file and the keychain, which `unlock` made. Fails when
+# either won't go, keeping the keychain's name so `cleanup` tries again: a
+# secret is still reachable, so nothing may build. Each step checks itself,
+# since `lock || fail` turns errexit off in here.
 lock() {
+    local status=0
+    if [ -n "$scratch" ] && ! rm -f "$scratch/notary.p8"; then
+        echo "release (macOS): couldn't delete $scratch/notary.p8" >&2
+        status=1
+    fi
     if [ -n "$keychain" ] && [ -f "$keychain" ]; then
-        security delete-keychain "$keychain"
+        if security delete-keychain "$keychain"; then
+            keychain=""
+        else
+            echo "release (macOS): couldn't delete the keychain $keychain" >&2
+            status=1
+        fi
+    else
+        keychain=""
     fi
-    keychain=""
-    if [ -n "$scratch" ]; then
-        rm -f "$scratch/notary.p8"
-    fi
+    return "$status"
 }
 
 cleanup() {
-    lock
+    lock || true
     if [ -n "$scratch" ]; then
         rm -rf "$scratch"
     fi
@@ -183,7 +195,7 @@ main() {
     trap cleanup EXIT
     unlock
     preflight
-    lock
+    lock || fail "the signing keychain is still unlocked; nothing builds"
     [ "$mode" = build ] || return 0
 
     # Both apps build before anything is unlocked.

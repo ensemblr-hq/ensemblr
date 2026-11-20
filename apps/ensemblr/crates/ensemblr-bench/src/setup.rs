@@ -163,12 +163,28 @@ pub(crate) fn setup_failed(what: &str, error: &dyn std::fmt::Display) -> BenchEr
     BenchError::Setup(format!("{what}: {error}"))
 }
 
+/// The variables that point git at another repository, which a hook can
+/// export; the daemon's `ELSEWHERE` list.
+pub const GIT_ELSEWHERE: [&str; 8] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_PREFIX",
+    "GIT_NAMESPACE",
+];
+
 /// `command` without the inherited variables it must not keep: every
-/// `ENSEMBLR_*` (ADR 0106) and `JOURNAL_STREAM`, which would send the
-/// daemon's log to the journal.
+/// `ENSEMBLR_*` (ADR 0106), the [`GIT_ELSEWHERE`] ones and `JOURNAL_STREAM`,
+/// which would send the daemon's log to the journal.
 pub(crate) fn scrub(command: &mut Command, inherited: &[(OsString, OsString)]) {
     for (name, _) in inherited {
-        if is_inherited_ensemblr(name) || name == "JOURNAL_STREAM" {
+        if is_inherited_ensemblr(name)
+            || name == "JOURNAL_STREAM"
+            || GIT_ELSEWHERE.iter().any(|elsewhere| name == elsewhere)
+        {
             command.env_remove(name);
         }
     }
@@ -548,6 +564,16 @@ mod tests {
                 "JOURNAL_STREAM"
             ]
         );
+    }
+
+    #[test]
+    fn a_child_keeps_no_inherited_git_repository_variable() {
+        let mut command = Command::new("true");
+        let inherited = [("GIT_DIR".into(), "/real/.git".into())];
+
+        scrub(&mut command, &inherited);
+
+        assert!(removes(&command, "GIT_DIR"));
     }
 
     #[test]

@@ -39,7 +39,9 @@ stdenvNoCC.mkDerivation {
     browser=$out/share/concierge/browser
     for target in firefox chromium; do
       mkdir -p "$browser/$target"
-      install -m644 manifest.$target.json "$browser/$target/manifest.json"
+      # The workspace's version, so a release bump needs no edit here.
+      jq --arg version ${lib.escapeShellArg version} '.version = $version' \
+        manifest.$target.json >"$browser/$target/manifest.json"
       install -m644 src/background.js "$browser/$target/background.js"
       install -d "$browser/$target/icons"
       install -m644 icons/*.png "$browser/$target/icons/"
@@ -67,10 +69,6 @@ stdenvNoCC.mkDerivation {
     runHook preInstallCheck
 
     find "$out" -name '*.json' -print0 | xargs -0 -n1 jq empty
-    for target in firefox chromium; do
-      test "$(jq -r .version "$out/share/concierge/browser/$target/manifest.json")" = "${version}" \
-        || { echo "$target manifest version differs from the workspace's ${version}" >&2; exit 1; }
-    done
     unzip -l "$out/share/concierge/browser/concierge-firefox.xpi" | grep -q ' manifest.json$'
 
     runHook postInstallCheck

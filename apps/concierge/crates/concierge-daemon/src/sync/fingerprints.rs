@@ -122,8 +122,22 @@ pub(super) async fn sender_keys(
     account: AccountId,
     events: &[SharedEvent],
 ) -> HashMap<AccountId, PublicKey> {
+    // Those of the keys still waiting count too: a lookup that failed once
+    // is tried again with the next page, not only with another seal.
+    let waiting = match shared
+        .store
+        .read(move |reader| super::inbound::waited(reader, account))
+        .await
+    {
+        Ok((_, waiting)) => waiting,
+        Err(error) => {
+            tracing::warn!(%error, "couldn't read the events waiting for their keys");
+            Vec::new()
+        }
+    };
     let mut senders: Vec<AccountId> = events
         .iter()
+        .chain(&waiting)
         .filter(|event| {
             event
                 .event

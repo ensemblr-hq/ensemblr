@@ -169,12 +169,35 @@ fn a_page_that_couldnt_be_read_isnt_asked_for_again_at_once(cx: &mut TestAppCont
     );
     feed(
         &timeline,
-        TimelineFeed::Failed(ensemblr_client::ClientError::Unexpected),
+        TimelineFeed::PageFailed(ensemblr_client::ClientError::Unexpected),
         cx,
     );
     timeline.read_with(cx, |timeline, _| {
         assert_eq!(timeline.asked, None, "it waits for the view to move");
         assert!(timeline.stalled);
+    });
+}
+
+#[gpui::test]
+fn a_subscription_that_dies_leaves_the_page_asked_for(cx: &mut TestAppContext) {
+    let timeline = timeline(cx);
+    feed(
+        &timeline,
+        view(
+            (90..=99).map(|seq| text(seq, "a")).collect(),
+            Vec::new(),
+            true,
+        ),
+        cx,
+    );
+    feed(
+        &timeline,
+        TimelineFeed::Failed(ensemblr_client::ClientError::Unexpected),
+        cx,
+    );
+    timeline.read_with(cx, |timeline, _| {
+        assert_eq!(timeline.asked, Some(Asked::Older), "the page is still due");
+        assert!(!timeline.stalled);
     });
 }
 
@@ -245,6 +268,26 @@ fn the_echoed_prompt_becomes_the_daemons_by_its_id_with_no_duplicate(cx: &mut Te
     // AppState lets it go: the same rows, no jump.
     timeline.update(cx, |timeline, cx| timeline.set_echoes(&[], cx));
     assert_eq!(rows(&timeline, cx), ["1", "2", "3"]);
+}
+
+#[gpui::test]
+fn a_prompt_recorded_in_a_page_takes_its_echos_place(cx: &mut TestAppContext) {
+    let timeline = timeline(cx);
+    let recorded = heard(&timeline, cx);
+    feed(&timeline, view(vec![text(5, "hi")], Vec::new(), true), cx);
+    let sent = [echo(7, "fix it")];
+    timeline.update(cx, |timeline, cx| timeline.set_echoes(&sent, cx));
+    // Recorded before the view's first entry, so only a page brings it.
+    let SessionChange::Entry { entry, .. } = stored_prompt(2, "fix it", Some(7)) else {
+        unreachable!("stored_prompt is an entry");
+    };
+    let page = TimelinePage {
+        entries: vec![entry],
+        more: false,
+        more_after: true,
+    };
+    feed(&timeline, TimelineFeed::Page(page), cx);
+    assert_eq!(*recorded.borrow(), [7]);
 }
 
 #[gpui::test]
@@ -528,4 +571,47 @@ fn a_jump_to_a_prompt_past_the_window_opens_it_there_at_the_top(cx: &mut TestApp
         assert!(!timeline.following(), "the newest entries are past it");
         assert_eq!(timeline.asked, Some(Asked::Older), "the page above follows");
     });
+}
+
+#[gpui::test]
+fn a_view_that_starts_over_drops_the_page_asked_next_to_the_old_window(cx: &mut TestAppContext) {
+    let timeline = timeline(cx);
+    let entries = |seqs: std::ops::RangeInclusive<u64>| seqs.map(|seq| text(seq, "a")).collect();
+    feed(&timeline, view(entries(90..=99), Vec::new(), true), cx);
+    assert_eq!(
+        timeline.read_with(cx, |timeline, _| timeline.asked),
+        Some(Asked::Older)
+    );
+
+    // A resync that doesn't continue the window: the page above 90 would
+    // land above 121.
+    feed(&timeline, view(entries(121..=184), Vec::new(), false), cx);
+
+    timeline.read_with(cx, |timeline, _| assert_eq!(timeline.asked, None));
+    assert_eq!(rows(&timeline, cx)[0], "121");
+}
+
+#[gpui::test]
+fn a_steered_message_never_stands_in_for_the_prompt_that_started_its_turn(cx: &mut TestAppContext) {
+    let timeline = timeline(cx);
+    let steer = TimelineEntry {
+        kind: EntryKind::UserPrompt {
+            text: "and the tests".to_owned(),
+            steered: true,
+            tokens: Vec::new(),
+            tray: Vec::new(),
+            linked: Vec::new(),
+            checkpoint: None,
+            prompt_id: None,
+        },
+        ..text(40, "")
+    };
+    feed(
+        &timeline,
+        view(vec![steer, text(41, "a")], Vec::new(), true),
+        cx,
+    );
+
+    let found = timeline.read_with(cx, |timeline, _| timeline.prompt(1));
+    assert!(found.is_none(), "the turn's own prompt is on an older page");
 }

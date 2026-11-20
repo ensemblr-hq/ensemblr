@@ -18,10 +18,13 @@ pub(super) struct Publishing {
     /// The Task's copies, newest first.
     copies: Vec<PublishedCopy>,
     /// Whether this Machine is signed in to a Sync server, once the daemon
-    /// has said.
-    signed_in: Option<bool>,
+    /// has said: set by a read's answer alone, which tests wait on.
+    pub(super) signed_in: Option<bool>,
     /// Whether a publish or an unpublish is on its way.
     busy: bool,
+    /// How many publishes and unpublishes have started: a read begun before
+    /// the last one answers with copies older than its.
+    started: u64,
     /// Why the last request failed, until the next one.
     error: Option<String>,
 }
@@ -72,6 +75,8 @@ impl TaskModel {
             return;
         };
         let task = self.id;
+        // A read begun during a publish or unpublish may miss what it does.
+        let (begun, begun_busy) = (self.publishing.started, self.publishing.busy);
         let read = self.app.read(cx).io().run(async move {
             let signed_in = !client.accounts().await?.accounts.is_empty();
             let copies = if signed_in {
@@ -86,18 +91,23 @@ impl TaskModel {
                 return;
             };
             let _gone = this.update(cx, |this, cx| {
+                // A publish's or unpublish's answer, or one on its way, is
+                // newer than this read, and its error stays.
+                let outdated =
+                    begun_busy || this.publishing.busy || this.publishing.started != begun;
                 match read {
                     Ok((signed_in, copies)) => {
                         this.publishing.signed_in = Some(signed_in);
-                        this.publishing.error = None;
-                        // An answer to a request in flight is newer.
-                        if !this.publishing.busy {
+                        if !outdated {
+                            this.publishing.error = None;
                             this.publishing.copies = copies;
                         }
                     }
                     Err(error) => {
                         tracing::warn!(%error, "couldn't read the Task's Published copies");
-                        this.publishing.error = Some(error.to_string());
+                        if !outdated {
+                            this.publishing.error = Some(error.to_string());
+                        }
                     }
                 }
                 cx.notify();
@@ -141,6 +151,7 @@ impl TaskModel {
         };
         self.publishing.error = None;
         self.publishing.busy = true;
+        self.publishing.started += 1;
         let finished = self.app.read(cx).io().run(call(client));
         cx.spawn(async move |this, cx| {
             let finished = finished.await;

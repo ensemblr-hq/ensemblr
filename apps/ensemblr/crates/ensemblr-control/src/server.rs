@@ -35,6 +35,7 @@ use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::response::Response;
 use futures_util::StreamExt;
 use serde_json::{Value, json};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 pub use self::mcp::{PROTOCOL_VERSIONS, tool_list};
@@ -87,6 +88,9 @@ pub struct Running {
     port: u16,
     stats: Arc<stats::Stats>,
     task: JoinHandle<()>,
+    /// Never sent on: dropped with `Running`, it ends the calls still
+    /// running on accepted connections, which aborting `task` leaves be.
+    _stop: watch::Sender<()>,
 }
 
 impl Running {
@@ -142,6 +146,7 @@ pub fn start(
         tokio::net::TcpListener::from_std(bound)?
     };
     let stats = Arc::new(stats::Stats::default());
+    let (stop, stopping) = watch::channel(());
     let app = Arc::new(App {
         config,
         registry,
@@ -149,6 +154,7 @@ pub fn start(
         stats: Arc::clone(&stats),
         tools: mcp::Tools::default(),
         inflight: Arc::default(),
+        stop: stopping,
     });
     let router = Router::new().fallback(handle).with_state(app);
     let capped = listener::Capped::new(listener, config.connections);
@@ -157,7 +163,12 @@ pub fn start(
             tracing::error!(%error, "the control server stopped");
         }
     });
-    Ok(Running { port, stats, task })
+    Ok(Running {
+        port,
+        stats,
+        task,
+        _stop: stop,
+    })
 }
 
 /// What every request reads.
@@ -168,36 +179,71 @@ struct App {
     stats: Arc<stats::Stats>,
     tools: mcp::Tools,
     inflight: Arc<mcp::Inflight>,
+    /// Ends once `Running` is dropped.
+    stop: watch::Receiver<()>,
 }
 
-/// Every request: the guards, the token, the body, the route.
+/// Resolves once the server is stopped: `Running` dropped its sender.
+async fn stopped(mut stop: watch::Receiver<()>) {
+    while stop.changed().await.is_ok() {}
+}
+
+/// Every request until the server stops; a call still running then is
+/// dropped, so what it held is withdrawn (an SSE answer's own stream ends
+/// in `mcp::stream`).
 async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
+    let stop = app.stop.clone();
+    tokio::select! {
+        response = route(app, request) => response,
+        () = stopped(stop) => status(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
+/// A request: the guards, the token, the body, the route.
+async fn route(app: Arc<App>, request: Request) -> Response {
     let (parts, body) = request.into_parts();
     if !guard::host(&parts.headers) || !guard::origin(&parts.headers) {
         return status(StatusCode::FORBIDDEN);
     }
     let presented = guard::bearer(&parts.headers);
-    let Some((token, origin)) = presented.and_then(|presented| {
-        let origin = app.registry.resolve(presented)?;
-        Some((crate::origin::Token::parse(presented)?, origin))
-    }) else {
-        let refused = Envelope::new(Code::DeniedPermission, UNKNOWN_TOKEN);
-        return json(StatusCode::UNAUTHORIZED, &refused.to_json());
+    let Some(token) = presented
+        .filter(|_| refreshed(&app, presented).is_some())
+        .and_then(crate::origin::Token::parse)
+    else {
+        return unauthorized();
     };
     match (parts.uri.path(), &parts.method) {
         ("/health", &Method::GET) => json(StatusCode::OK, &json!({"ok": true})),
         ("/invoke", &Method::POST) => match read(body, app.config.body_limit).await {
-            Ok(bytes) => invoke::answer(&app, origin, &bytes).await,
+            Ok(bytes) => match refreshed(&app, presented) {
+                Some(origin) => invoke::answer(&app, origin, &bytes).await,
+                None => unauthorized(),
+            },
             Err(refused) => status(refused),
         },
         ("/mcp", &Method::POST) => match read(body, app.config.body_limit).await {
-            Ok(bytes) => mcp::answer(&app, origin, token, &parts.headers, &bytes).await,
+            Ok(bytes) => match refreshed(&app, presented) {
+                Some(origin) => mcp::answer(&app, origin, token, &parts.headers, &bytes).await,
+                None => unauthorized(),
+            },
             Err(refused) => status(refused),
         },
         ("/mcp" | "/invoke", _) => not_allowed("POST"),
         ("/health", _) => not_allowed("GET"),
         _ => status(StatusCode::NOT_FOUND),
     }
+}
+
+/// The origin `presented` resolves to now, after the body is in: a token
+/// released or re-bound during a slow upload must not dispatch as before.
+fn refreshed(app: &App, presented: Option<&str>) -> Option<Arc<Origin>> {
+    app.registry.resolve(presented?)
+}
+
+/// 401, the answer for a token that isn't (or is no longer) held.
+fn unauthorized() -> Response {
+    let refused = Envelope::new(Code::DeniedPermission, UNKNOWN_TOKEN);
+    json(StatusCode::UNAUTHORIZED, &refused.to_json())
 }
 
 /// The body, read as it streams in, never trusting `Content-Length`; 413

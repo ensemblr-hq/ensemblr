@@ -334,13 +334,6 @@ impl Timeline {
         *self = timeline;
     }
 
-    /// Whether the history shows a file the Task created or changed.
-    pub(crate) fn has_outputs(&self) -> bool {
-        self.items
-            .iter()
-            .any(|item| matches!(item, Item::Output { .. }))
-    }
-
     /// How many of the user's messages Claude has finished answering: the
     /// turns of the rest are still to finish.
     pub(crate) const fn answered(&self) -> usize {
@@ -534,10 +527,13 @@ impl Timeline {
                     // a Subagent's doesn't stream.
                     Author::Claude if owner.is_none() => self.partial = None,
                     Author::Claude => {}
-                    // The user's takes the place of its pending copy.
+                    // The user's takes the place of its pending copy; a
+                    // Collaborator's never does, whatever it says.
                     Author::User => {
                         self.asked += 1;
-                        self.take_copied(&text, attachments.len(), at);
+                        if sender.is_none() {
+                            self.take_copied(&text, attachments.len(), at);
+                        }
                     }
                 }
                 self.push_owned(

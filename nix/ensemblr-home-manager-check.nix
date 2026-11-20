@@ -50,6 +50,7 @@ let
       extraPath = [ pkgs.hello ];
       environment = {
         GREETING = ''say "hi"'';
+        PS4 = "%Y> ";
         ENSEMBLR_DIRS = "/tmp/ensemblr";
       };
     };
@@ -139,6 +140,7 @@ let
         ''"ENSEMBLR_DIRS=/tmp/ensemblr"''
         ''"ENSEMBLR_LOG=debug"''
         ''"GREETING=say \"hi\""''
+        ''"PS4=%%Y> "''
         ''"SHELL=/bin/zsh"''
       ];
     "extra PATH entries go through a script" =

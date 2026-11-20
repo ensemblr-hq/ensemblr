@@ -122,10 +122,9 @@ fn stage(parent: &Path, files: &[(&str, &str)]) -> io::Result<PathBuf> {
     if target.is_dir() {
         return Ok(target);
     }
-    let temporary = parent.join(format!(".{name}.{}", std::process::id()));
-    if temporary.exists() {
-        fs::remove_dir_all(&temporary)?;
-    }
+    // One per attempt: two starts staging the same files at once each
+    // write their own, and the first rename wins.
+    let temporary = parent.join(format!(".{name}.{}", uuid::Uuid::now_v7().simple()));
     for (file, text) in files {
         let path = temporary.join(file);
         if let Some(directory) = path.parent() {
@@ -166,6 +165,32 @@ mod tests {
             "two"
         );
         assert_eq!(std::fs::read_dir(top.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn starts_that_stage_the_same_files_at_once_all_get_them_whole() {
+        let top = tempfile::tempdir().unwrap();
+        let text = "x".repeat(1 << 16);
+        let files = [("a.md", text.as_str()), ("skills/x/SKILL.md", "two")];
+
+        let staged: Vec<_> = std::thread::scope(|scope| {
+            let starts: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| stage(top.path(), &files)))
+                .collect();
+            starts
+                .into_iter()
+                .map(|start| start.join().unwrap())
+                .collect()
+        });
+
+        let first = staged[0].as_ref().unwrap();
+        assert!(staged.iter().all(|one| one.as_ref().ok() == Some(first)));
+        assert_eq!(std::fs::read_to_string(first.join("a.md")).unwrap(), text);
+        assert_eq!(
+            std::fs::read_to_string(first.join("skills/x/SKILL.md")).unwrap(),
+            "two"
+        );
+        assert_eq!(std::fs::read_dir(top.path()).unwrap().count(), 1);
     }
 
     #[test]

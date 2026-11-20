@@ -272,3 +272,66 @@ async fn the_root_checkout_is_never_a_merge_target() {
     );
     world.daemon.close();
 }
+
+#[tokio::test]
+async fn a_clean_textual_merge_that_is_not_toml_is_a_conflict() {
+    let base = "# shared\n\n\n\n\n\n\n\n# end\n";
+    let world = world(base).await;
+    let ours = format!("[scripts]\nsetup = \"a\"\n{base}");
+    let theirs = format!("{base}[scripts]\nsetup = \"b\"\n");
+    write(&world.worktree, &ours);
+    write(&world.fixture.root, &theirs);
+
+    assert_eq!(world.preview().await, MergePreview::Conflicted { count: 1 });
+    assert_eq!(read(&world.worktree), ours);
+    world.daemon.close();
+}
+
+#[tokio::test]
+async fn a_workspace_file_that_does_not_parse_is_never_merged_over() {
+    let broken = "[scripts\nsetup = \"a\"\n";
+    let world = world(broken).await;
+    // The checkout fixed it; the Workspace still holds HEAD's broken text.
+    write(&world.fixture.root, CONCIERGE);
+
+    let previewed = settings(
+        &world.daemon,
+        SettingsRequest::PreviewSettingsMerge {
+            project: world.project,
+            workspace: world.workspace.id,
+        },
+    )
+    .await;
+
+    assert!(
+        matches!(previewed, Err(Failure::SettingsUnparseable { .. })),
+        "{previewed:?}"
+    );
+    assert_eq!(read(&world.worktree), broken);
+    world.daemon.close();
+}
+
+#[tokio::test]
+async fn restore_removes_a_root_file_that_head_never_tracked() {
+    let fixture = Fixture::new();
+    // The fixture's HEAD tracks a settings file: drop it from HEAD.
+    git(&fixture.root, &["rm", "--quiet", "--force", FILE]);
+    git(
+        &fixture.root,
+        &["commit", "--quiet", "--message", "untrack settings"],
+    );
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await.id;
+    write(&fixture.root, CONCIERGE);
+
+    let restored = settings(&daemon, SettingsRequest::RestoreRootSettings { project })
+        .await
+        .unwrap();
+
+    let SettingsResponse::SettingsRestored { snapshot } = restored else {
+        panic!("{restored:?}");
+    };
+    assert_eq!(fs::read_to_string(snapshot).unwrap(), CONCIERGE);
+    assert!(!fixture.root.join(FILE).exists());
+    daemon.close();
+}

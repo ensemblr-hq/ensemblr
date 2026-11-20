@@ -211,7 +211,10 @@ pub(super) fn slot(timeline: WeakEntity<SessionTimeline>) -> DrawSlot {
             };
             let entry = row::entry_of(timeline.read(cx), seq)?;
             match &entry.entry.kind {
-                EntryKind::Plan { .. } => crate::ui::agent::modes::plan_card(&entry, &timeline, cx),
+                EntryKind::Plan { .. } => {
+                    let workspace = row::workspace(timeline.read(cx), cx);
+                    crate::ui::agent::modes::plan_card(&entry, &timeline, workspace, cx)
+                }
                 EntryKind::PlanDecided { decision } => {
                     crate::ui::agent::modes::plan_decided(*decision, cx)
                 }

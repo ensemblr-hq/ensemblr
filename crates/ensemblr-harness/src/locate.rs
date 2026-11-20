@@ -249,11 +249,7 @@ async fn run_login_shell(
         .stderr(Stdio::null())
         .process_group(0)
         .kill_on_drop(true);
-    env::vars_os()
-        .filter(|(name, _)| name.as_bytes().starts_with(b"ENSEMBLR_"))
-        .for_each(|(name, _)| {
-            command.env_remove(name);
-        });
+    crate::without_inherited_ensemblr(&mut command);
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }

@@ -423,7 +423,8 @@ fn document_lines(
                             }),
                     )
                     .inline_code_style(markdown::inline_code())
-                    .markdown_extensions(markdown::pane_tables()),
+                    .markdown_extensions(markdown::pane_tables())
+                    .on_link_click(markdown::open_address),
             )
             .into_any_element()
     };

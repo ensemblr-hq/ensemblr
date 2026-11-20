@@ -13,7 +13,7 @@ use concierge_client::{
 };
 use concierge_core::Harness;
 use rustix::termios::QueueSelector;
-use tokio::io::{AsyncBufReadExt, BufReader, Lines, Stdin};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use crate::questions::{self, Dialog, Step};
 use crate::{CliError, out, project, render};
@@ -61,8 +61,9 @@ pub(crate) struct Follow<'a> {
     subagents: Vec<String>,
     /// What following waits for before `chat` ends.
     awaiting: Awaiting,
-    /// The terminal, while the user can answer requests on it.
-    terminal: Option<Lines<BufReader<Stdin>>>,
+    /// The lines typed on the terminal, while the user can answer requests
+    /// on it.
+    terminal: Option<Typed>,
     /// The notice the last entry printed was, while nothing else followed
     /// it.
     last_notice: Option<String>,
@@ -73,9 +74,7 @@ pub(crate) struct Follow<'a> {
 
 impl<'a> Follow<'a> {
     pub(crate) fn new(client: &'a Client, subscription: TaskSubscription) -> Self {
-        let terminal = io::stdin()
-            .is_terminal()
-            .then(|| BufReader::new(tokio::io::stdin()).lines());
+        let terminal = io::stdin().is_terminal().then(read_terminal);
         Self {
             client,
             subscription,
@@ -470,6 +469,14 @@ impl Follow<'_> {
         self.questions.push_back(prompt);
     }
 
+    /// Throws away the lines read before the next prompt: one typed for a
+    /// request answered elsewhere would otherwise answer it.
+    fn drop_buffered_lines(&mut self) {
+        if let Some(typed) = &mut self.terminal {
+            drop_typed(typed);
+        }
+    }
+
     /// Puts the oldest waiting request to the user, if nothing else is
     /// being asked.
     fn ask_next(&mut self) {
@@ -482,6 +489,7 @@ impl Follow<'_> {
         };
         self.end_line();
         discard_typed_ahead();
+        self.drop_buffered_lines();
         eprint!(
             "\n{}\n{}",
             render::prompt(&prompt, self.agent()),
@@ -497,6 +505,7 @@ impl Follow<'_> {
         };
         self.end_line();
         discard_typed_ahead();
+        self.drop_buffered_lines();
         let dialog = Dialog::new(prompt);
         eprint!("\n{}", dialog.opening(self.agent()));
         self.dialog = Some(dialog);
@@ -745,10 +754,36 @@ fn settled(state: &TaskState, until: Until) -> Option<ExitCode> {
     }
 }
 
+/// The lines one reader reads off stdin, `Ok(None)` at its end.
+type Typed = UnboundedReceiver<io::Result<Option<String>>>;
+
+/// Reads stdin on a thread of its own for the whole follow. A blocking
+/// read can't be cancelled, so one reader that never goes away is the
+/// only one whose lines can't be lost; the thread dies with the process.
+fn read_terminal() -> Typed {
+    let (sender, typed) = unbounded_channel();
+    std::thread::spawn(move || {
+        for line in io::stdin().lines() {
+            let failed = line.is_err();
+            if sender.send(line.map(Some)).is_err() || failed {
+                return;
+            }
+        }
+        let _closed = sender.send(Ok(None));
+    });
+    typed
+}
+
+/// Throws away the lines read so far.
+fn drop_typed(typed: &mut Typed) {
+    while typed.try_recv().is_ok() {}
+}
+
 /// The next line the user types, or nothing ever without a terminal.
-async fn next_line(terminal: &mut Option<Lines<BufReader<Stdin>>>) -> io::Result<Option<String>> {
+async fn next_line(terminal: &mut Option<Typed>) -> io::Result<Option<String>> {
     match terminal {
-        Some(lines) => lines.next_line().await,
+        // A reader gone takes its end with it.
+        Some(typed) => typed.recv().await.unwrap_or(Ok(None)),
         None => std::future::pending().await,
     }
 }

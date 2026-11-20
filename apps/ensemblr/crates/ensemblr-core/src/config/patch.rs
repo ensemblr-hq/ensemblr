@@ -6,9 +6,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 
-use super::agents::is_variable_name;
 use super::spec::{Kind, SettingId};
-use crate::diagnostics::{DiagnosticCode, Format, ValueKind};
+use crate::diagnostics::{DiagnosticCode, Format, ValueKind, is_uri, is_variable_name};
 
 /// One change: a setting's new value, or `None` to remove the key so its
 /// default fills in.
@@ -30,9 +29,6 @@ pub enum PatchRefusal {
     /// The value isn't one the setting takes.
     #[error("{key}: {code}", key = .0.key(), code = .1)]
     Invalid(SettingId, DiagnosticCode),
-    /// Who asked may not change it (phase 12's agents).
-    #[error("{} can't be changed from here", .0.key())]
-    NotWritable(SettingId),
 }
 
 /// The roles `roleAssignments` names.
@@ -144,16 +140,7 @@ fn finite(bound: f64) -> Number {
 
 /// An absolute URI: a scheme, `:`, and more, without whitespace.
 fn uri(value: &Value) -> Result<(), DiagnosticCode> {
-    let text = string(value)?;
-    let scheme_ok = text.split_once(':').is_some_and(|(scheme, rest)| {
-        let mut letters = scheme.chars();
-        letters
-            .next()
-            .is_some_and(|first| first.is_ascii_alphabetic())
-            && letters.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-            && !rest.is_empty()
-    });
-    if scheme_ok && !text.chars().any(char::is_whitespace) {
+    if is_uri(string(value)?) {
         Ok(())
     } else {
         Err(DiagnosticCode::BadFormat {
@@ -296,7 +283,12 @@ fn role_assignment(value: &Value) -> Result<(), DiagnosticCode> {
 
 fn tool_names(value: &Value, mcp_only: bool) -> Result<(), DiagnosticCode> {
     let names = strings(value)?;
-    if mcp_only && !names.iter().all(|name| is_mcp_tool(name)) {
+    // `Skill` is the one other name the gate trusts (ADR 0170, `policy.rs`).
+    if mcp_only
+        && !names
+            .iter()
+            .all(|name| is_mcp_tool(name) || *name == "Skill")
+    {
         return Err(DiagnosticCode::ToolNotMcp);
     }
     Ok(())
@@ -325,12 +317,25 @@ fn executable(value: &Value) -> Result<(), DiagnosticCode> {
 ///
 /// # Errors
 ///
-/// The first change [`validate`] refuses, or one `locked` locks.
+/// The first change [`validate`] refuses, or one `locked` locks; the first
+/// change when the file's `schemaVersion` isn't 1, which the reader ignores
+/// whole (`super::Loaded`), so a write there would change nothing it reads.
 pub fn apply(
     raw: &Value,
     changes: &[ConfigChange],
     locked: &dyn Fn(SettingId) -> bool,
 ) -> Result<Value, PatchRefusal> {
+    if let (Some(found), Some(change)) = (
+        raw.get("schemaVersion").filter(|found| **found != 1),
+        changes.first(),
+    ) {
+        return Err(PatchRefusal::Invalid(
+            change.id,
+            DiagnosticCode::UnsupportedSchemaVersion {
+                found: found.clone(),
+            },
+        ));
+    }
     // A file whose top isn't an object holds no setting to keep.
     let mut next = if raw.is_object() {
         raw.clone()
@@ -355,7 +360,7 @@ pub fn apply(
 
 /// Sets `id`'s key in `root`, making the objects on its way; one that
 /// isn't an object holds nothing to keep and becomes one.
-fn set(root: &mut Value, id: SettingId, value: Value) {
+pub(super) fn set(root: &mut Value, id: SettingId, value: Value) {
     let segments: Vec<&str> = id.segments().collect();
     let Some((last, parents)) = segments.split_last() else {
         return;

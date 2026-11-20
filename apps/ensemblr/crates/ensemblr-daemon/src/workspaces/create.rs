@@ -785,9 +785,11 @@ async fn roll_back(shared: &Shared, root: &Path, path: &Path, cut: Option<&Branc
 /// Keeps `.context/` out of git without touching the repository's config:
 /// a `.gitignore` inside it that ignores everything.
 pub(super) fn write_context_ignore(worktree: &Path) -> std::io::Result<()> {
-    let context = worktree.join(".context");
-    std::fs::create_dir_all(&context)?;
-    std::fs::write(context.join(".gitignore"), "*\n")
+    use std::io::Write as _;
+    // The branch may commit `.context` or its `.gitignore` as a link out of
+    // the worktree: neither is followed.
+    let context = crate::context_files::dir_inside(worktree, Path::new(".context"), 0o777)?;
+    crate::context_files::create_nofollow(&context.join(".gitignore"))?.write_all(b"*\n")
 }
 
 fn io_failed(error: &std::io::Error, path: &Path) -> Failure {

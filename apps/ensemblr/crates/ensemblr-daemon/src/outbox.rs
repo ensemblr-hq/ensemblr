@@ -78,6 +78,30 @@ impl Outbox {
     }
 }
 
+/// Plans one `run` `delay` from now, unless one is planned already (`planned`)
+/// or no follower waits for one (`waiting`). Needs a tokio runtime; without
+/// one it plans nothing.
+pub(crate) fn plan_once(
+    shared: std::sync::Weak<crate::shared::Shared>,
+    delay: std::time::Duration,
+    (planned, waiting): (&mut bool, bool),
+    run: fn(&Arc<crate::shared::Shared>),
+) {
+    if *planned || !waiting {
+        return;
+    }
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    *planned = true;
+    runtime.spawn(async move {
+        tokio::time::sleep(delay).await;
+        if let Some(shared) = shared.upgrade() {
+            run(&shared);
+        }
+    });
+}
+
 /// What became of an update.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Delivery {

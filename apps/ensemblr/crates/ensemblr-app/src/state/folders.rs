@@ -80,13 +80,16 @@ pub(crate) fn pick(
     window: &mut Window,
     cx: &mut App,
 ) -> Task<Option<Picked>> {
-    let remote = app
-        .read(cx)
-        .client_for(env)
-        .is_some_and(|client| client.socket().is_none());
+    let state = app.read(cx);
+    // Another Environment with no client still gets the browser, which says
+    // it isn't connected: the system's picker would show this Machine's disk.
+    let remote = !is_own(state.environments.own_key(), env)
+        && state
+            .client_for(env)
+            .is_none_or(|client| client.socket().is_none());
     let several = ready(app, cx).len() > 1 && !what.pinned;
     if !remote && !several {
-        return native(env, what, cx);
+        return native(app, env, what, cx);
     }
     let (send, receive) = oneshot::channel();
     crate::ui::folder_browser::open(app, env, what, send, window, cx);
@@ -138,6 +141,13 @@ pub(crate) fn own(app: &Entity<AppState>, cx: &App) -> EnvironmentId {
     app.read(cx).environments.own_key()
 }
 
+/// Whether `env` is this Machine's, `own` its key now. [`UNKNOWN`] is too:
+/// only the own Environment goes unidentified (saved ones carry their id),
+/// and a pick that began before it identified still carries it.
+fn is_own(own: EnvironmentId, env: EnvironmentId) -> bool {
+    env == own || env == UNKNOWN
+}
+
 /// Adds `path`, a folder on `env`'s disk, as a Project of that Environment.
 /// The own Environment's goes through the app's own path (it selects what
 /// it adds); another's is asked of its daemon, and its Project arrives
@@ -150,14 +160,16 @@ pub(crate) fn add_project_at(
     cx: &mut App,
 ) {
     let state = app.read(cx);
-    let remote = state
-        .client_for(env)
-        .is_some_and(|client| client.socket().is_none());
-    if !remote {
+    if is_own(state.environments.own_key(), env) {
         app.update(cx, |app, cx| app.add_project(path, window, cx).detach());
         return;
     }
+    // Another Environment's path never goes to this Machine's daemon, even
+    // when that Environment dropped out while its folder was picked.
     let (Some(client), Some(io)) = (state.client_for(env).cloned(), state.io().cloned()) else {
+        if let Some(window) = window {
+            crate::state::toast::error(window, crate::strings::folders::NOT_CONNECTED, cx);
+        }
         return;
     };
     let added = io.run(async move { client.add_project(path).await });
@@ -172,16 +184,25 @@ pub(crate) fn add_project_at(
     .detach();
 }
 
-/// The system's picker.
-fn native(env: EnvironmentId, what: Pick, cx: &mut App) -> Task<Option<Picked>> {
+/// The system's picker. The own Environment's answer names its id as it is
+/// when the user chooses: the daemon may have identified meanwhile.
+fn native(
+    app: &Entity<AppState>,
+    env: EnvironmentId,
+    what: Pick,
+    cx: &mut App,
+) -> Task<Option<Picked>> {
     let picked = cx.prompt_for_paths(PathPromptOptions {
         files: what.files,
         directories: what.folders,
         multiple: what.multiple,
         prompt: Some(SharedString::new_static(what.accept)),
     });
-    cx.spawn(async move |_| {
+    let app = app.clone();
+    cx.spawn(async move |cx| {
         let paths = picked.await.ok()?.ok()??;
+        let now = cx.update(|cx| own(&app, cx));
+        let env = if is_own(now, env) { now } else { env };
         Some(Picked { env, paths })
     })
 }
@@ -314,6 +335,9 @@ impl FolderBrowser {
 
     /// Lists `path`, the home folder when it is `None`.
     pub(crate) fn go(&mut self, path: Option<PathBuf>, cx: &mut Context<'_, Self>) {
+        // Before the link check: a choice made on another Environment must
+        // not be answered under this one's id.
+        self.chosen.clear();
         let Some((client, io)) = self.link.clone() else {
             self.listing =
                 Listing::Failed(failures::of(&ensemblr_client::ClientError::Disconnected));
@@ -323,7 +347,6 @@ impl FolderBrowser {
         self.asks += 1;
         let ask = self.asks;
         self.listing = Listing::Loading;
-        self.chosen.clear();
         let files = self.what.files;
         let is_home = path.is_none();
         let listed = io.run(async move { client.list_folder(path, files).await });
@@ -530,6 +553,33 @@ mod tests {
             assert!(!browser.can_choose());
             browser.select(&entry("notes.md", FolderEntryKind::File), cx);
             assert!(browser.can_choose());
+        });
+    }
+
+    #[test]
+    fn a_pick_begun_before_the_own_environment_identified_is_still_this_machine_s() {
+        assert!(is_own(env(1), env(1)));
+        assert!(
+            is_own(env(1), UNKNOWN),
+            "picked while the own id was unknown"
+        );
+        assert!(is_own(UNKNOWN, UNKNOWN));
+        assert!(!is_own(env(1), env(2)), "another Environment's");
+        assert!(!is_own(UNKNOWN, env(2)));
+    }
+
+    #[gpui::test]
+    fn switching_to_an_environment_that_cannot_list_drops_the_choice(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let browser = cx.new(|_| browser(Pick::folder("Choose")));
+        browser.update(cx, |browser, cx| {
+            browser.select(&entry("app", FolderEntryKind::Folder), cx);
+            assert!(browser.can_choose());
+            browser.switch(env(3), cx);
+            assert_eq!(browser.chosen, Vec::<PathBuf>::new());
+            assert!(!browser.can_choose(), "nothing of env 2 answers as env 3's");
+            assert!(matches!(browser.listing, Listing::Failed(_)));
         });
     }
 

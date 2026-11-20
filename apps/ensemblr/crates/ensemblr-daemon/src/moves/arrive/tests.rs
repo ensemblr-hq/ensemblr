@@ -58,7 +58,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 /// A target daemon with one Project, and everything a Move brings.
 struct World {
-    _directory: tempfile::TempDir,
+    directory: tempfile::TempDir,
     shared: Arc<Shared>,
     project: ProjectId,
     root: PathBuf,
@@ -214,7 +214,8 @@ fn moved_state(ids: (WorkspaceId, SessionId, HarnessSessionId), transcript: bool
             })
             .collect(),
         rows: LocalRows::default(),
-        sessions: vec![session],
+        // Apply refuses a package naming a Session its events never open.
+        sessions: if transcript { vec![session] } else { vec![] },
         bundle: None,
     }
 }
@@ -296,7 +297,7 @@ async fn world(transcript: bool) -> World {
     let state = moved_state((workspace, session, conversation), transcript);
     let package = package_of(&bundle, &state, (session, conversation), transcript);
     World {
-        _directory: directory,
+        directory,
         shared,
         project,
         root,
@@ -496,6 +497,13 @@ async fn receive_refuses_a_live_workspace_and_write_keeps_order() {
         ),
         "a package that isn't all here isn't applied"
     );
+    assert_eq!(world.state_of(), InState::Receiving, "the upload can go on");
+    let rest = BlobChunk::new(10, &world.package.0[10..]);
+    assert_eq!(
+        write(&world.shared, world.mv, rest.offset, &rest.bytes).await,
+        Ok(world.package.1.size)
+    );
+    assert!(apply(&world.shared, world.mv).await.is_ok());
 }
 
 #[tokio::test]
@@ -510,7 +518,7 @@ async fn a_corrupted_package_fails_its_hash_and_discard_leaves_nothing() {
         Err(MoveFailure::HashMismatch)
     );
 
-    assert_eq!(world.state_of(), InState::Applying);
+    assert_eq!(world.state_of(), InState::Receiving);
     assert_eq!(discard(&world.shared, world.mv).await, Ok(()));
     assert_eq!(world.state_of(), InState::Discarded);
     assert!(!staging_dir(&world.shared, world.mv).exists());
@@ -556,6 +564,146 @@ async fn a_diverged_branch_is_refused_before_anything_is_written() {
 
     assert_eq!(discard(&world.shared, world.mv).await, Ok(()));
     assert_eq!(git(&world.root, &["rev-parse", "feature"]), tip);
+}
+
+#[tokio::test]
+async fn a_package_whose_manifest_names_another_branch_than_its_bundle_is_refused() {
+    let world = world(false).await;
+    git(&world.root, &["checkout", "--quiet", "-b", "feature"]);
+    fs::write(world.root.join("mine.txt"), "mine\n").unwrap();
+    git(&world.root, &["add", "."]);
+    git(&world.root, &["commit", "--quiet", "--message", "mine"]);
+    git(&world.root, &["checkout", "--quiet", "main"]);
+    let tip = git(&world.root, &["rev-parse", "feature"]);
+    let mut manifest = world.manifest();
+    manifest.branch = BranchName::new("fresh").unwrap();
+    receive(&world.shared, manifest, world.project)
+        .await
+        .unwrap();
+    let mut offset = 0_u64;
+    for part in world.package.0.chunks(8192) {
+        let chunk = BlobChunk::new(offset, part);
+        offset = write(&world.shared, world.mv, chunk.offset, &chunk.bytes)
+            .await
+            .unwrap();
+    }
+
+    assert!(matches!(
+        apply(&world.shared, world.mv).await,
+        Err(MoveFailure::Failed { .. })
+    ));
+    assert_eq!(
+        git(&world.root, &["rev-parse", "feature"]),
+        tip,
+        "the branch didn't move"
+    );
+}
+
+#[tokio::test]
+async fn a_package_whose_bundle_record_names_another_branch_is_refused() {
+    let mut world = world(false).await;
+    let top = fs::canonicalize(world.directory.path()).unwrap();
+    let head: ensemblr_core::bundle::GitOid = world.bundle_head.parse().unwrap();
+    // The manifest and the folded Workspace say `feature`; only the record differs.
+    let mut state = moved_state((world.workspace, world.session, world.conversation), false);
+    state.bundle = Some(ensemblr_core::bundle::BundleRecord {
+        part: 0,
+        head: head.clone(),
+        branch: BranchName::new("other").unwrap(),
+        base: None,
+        wip: head,
+        prerequisites: Vec::new(),
+        refs: Vec::new(),
+        chunks: Vec::new(),
+        size: 0,
+    });
+    world.package = package_of(
+        &top.join("out.bundle"),
+        &state,
+        (world.session, world.conversation),
+        false,
+    );
+    git(&world.root, &["branch", "other", "main"]);
+    let before = git(&world.root, &["rev-parse", "other"]);
+    world.send(8192).await;
+
+    assert!(matches!(
+        apply(&world.shared, world.mv).await,
+        Err(MoveFailure::Failed { .. })
+    ));
+    assert_eq!(
+        git(&world.root, &["rev-parse", "other"]),
+        before,
+        "the record's branch didn't move"
+    );
+}
+
+#[tokio::test]
+async fn a_project_with_a_move_on_its_way_in_is_not_removed() {
+    let world = world(false).await;
+    world.send(8192).await;
+    apply(&world.shared, world.mv).await.unwrap();
+
+    assert!(matches!(
+        crate::projects::remove(&world.shared, world.project),
+        Err(ensemblr_protocol::Failure::ProjectHasWorkspaces { count: 1 })
+    ));
+}
+
+#[tokio::test]
+async fn a_package_whose_record_names_a_ref_outside_its_workspace_never_deletes_it() {
+    let mut world = world(false).await;
+    let top = fs::canonicalize(world.directory.path()).unwrap();
+    let head: ensemblr_core::bundle::GitOid = world.bundle_head.parse().unwrap();
+    let mut state = moved_state((world.workspace, world.session, world.conversation), false);
+    state.bundle = Some(ensemblr_core::bundle::BundleRecord {
+        part: 0,
+        head: head.clone(),
+        branch: BranchName::new("feature").unwrap(),
+        base: None,
+        wip: head.clone(),
+        prerequisites: Vec::new(),
+        refs: vec![ensemblr_core::bundle::BundledRef {
+            name: "refs/heads/main".to_owned(),
+            tip: head,
+        }],
+        chunks: Vec::new(),
+        size: 0,
+    });
+    world.package = package_of(
+        &top.join("out.bundle"),
+        &state,
+        (world.session, world.conversation),
+        false,
+    );
+    let before = git(&world.root, &["rev-parse", "main"]);
+    world.send(8192).await;
+
+    assert!(matches!(
+        apply(&world.shared, world.mv).await,
+        Err(MoveFailure::Failed { .. })
+    ));
+    discard(&world.shared, world.mv).await.unwrap();
+    assert_eq!(
+        git(&world.root, &["rev-parse", "main"]),
+        before,
+        "a ref the clone had stays"
+    );
+}
+
+#[tokio::test]
+async fn a_package_naming_a_session_its_workspace_does_not_hold_is_refused() {
+    let mut world = world(false).await;
+    let top = fs::canonicalize(world.directory.path()).unwrap();
+    let mut state = moved_state((world.workspace, world.session, world.conversation), false);
+    state
+        .sessions
+        .push(SessionId::from_uuid(uuid::Uuid::now_v7()));
+    let ids = (world.session, world.conversation);
+    world.package = package_of(&top.join("out.bundle"), &state, ids, false);
+    world.send(8192).await;
+    let applied = apply(&world.shared, world.mv).await;
+    assert!(matches!(applied, Err(MoveFailure::Failed { .. })));
 }
 
 #[tokio::test]
@@ -615,6 +763,55 @@ async fn discard_after_apply_leaves_no_worktree_no_ref_no_branch_and_puts_a_tran
             .contains_key(&world.workspace)
     );
     assert_eq!(pending(&world.shared), []);
+}
+
+#[tokio::test]
+async fn a_transcript_place_holding_a_link_is_refused_before_it_is_journaled() {
+    let world = world(true).await;
+    world.send(8192).await;
+    let name = WorkspaceName::new("Moving").unwrap();
+    let chosen =
+        crate::workspaces::allocate(&world.shared, world.project, world.workspace, &name).unwrap();
+    let entry = ensemblr_sandbox::claude_projects_entry(&world.homes.home, &chosen.path);
+    fs::create_dir_all(&entry).unwrap();
+    let elsewhere = world.directory.path().join("elsewhere.txt");
+    fs::write(&elsewhere, "not a transcript\n").unwrap();
+    let link = entry.join(format!("{}.jsonl", world.conversation.uuid()));
+    std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
+
+    assert!(apply(&world.shared, world.mv).await.is_err());
+    assert_eq!(discard(&world.shared, world.mv).await, Ok(()));
+    assert!(link.symlink_metadata().unwrap().is_symlink());
+    assert_eq!(pending(&world.shared), []);
+}
+
+#[tokio::test]
+async fn a_discard_that_cannot_put_a_transcript_back_leaves_the_arrival_uncommittable() {
+    let world = world(true).await;
+    world.send(8192).await;
+    let name = WorkspaceName::new("Moving").unwrap();
+    let chosen =
+        crate::workspaces::allocate(&world.shared, world.project, world.workspace, &name).unwrap();
+    let entry = ensemblr_sandbox::claude_projects_entry(&world.homes.home, &chosen.path);
+    fs::create_dir_all(&entry).unwrap();
+    let old = entry.join(format!("{}.jsonl", world.conversation.uuid()));
+    fs::write(&old, "the old transcript\n").unwrap();
+    apply(&world.shared, world.mv).await.unwrap();
+    // A folder where the transcript goes back: the put-back is refused.
+    fs::remove_file(&old).unwrap();
+    fs::create_dir(&old).unwrap();
+
+    assert!(discard(&world.shared, world.mv).await.is_err());
+
+    assert_eq!(world.state_of(), InState::Applying);
+    assert!(
+        apply(&world.shared, world.mv).await.is_err(),
+        "not answered as applied"
+    );
+    fs::remove_dir(&old).unwrap();
+    assert_eq!(discard(&world.shared, world.mv).await, Ok(()));
+    assert_eq!(world.state_of(), InState::Discarded);
+    assert_eq!(fs::read_to_string(&old).unwrap(), "the old transcript\n");
 }
 
 #[tokio::test]

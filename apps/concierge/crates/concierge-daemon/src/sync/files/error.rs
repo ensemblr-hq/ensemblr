@@ -58,11 +58,25 @@ impl FilesError {
         match self {
             Self::Unsafe(_) | Self::Unreadable(_) | Self::Disk { .. } => true,
             Self::Server(error) => {
-                matches!(error, SyncError::Local { .. })
-                    || error.kind() == Some(ErrorKind::NotFound)
+                matches!(error, SyncError::Local { .. }) || self.is_missing_blob()
             }
             Self::Store(_) | Self::Encode(_) | Self::Stopped => false,
         }
+    }
+
+    /// Whether the server doesn't hold the blob a file's event names, which
+    /// it may yet: a move's copy of it to a new Account still on its way.
+    pub(super) fn is_missing_blob(&self) -> bool {
+        matches!(self, Self::Server(error) if error.kind() == Some(ErrorKind::NotFound))
+    }
+
+    /// Whether a file this failed for may land on a later try: this
+    /// computer failed, not the file's name or the server's copy of it.
+    pub(super) fn is_local(&self) -> bool {
+        matches!(
+            self,
+            Self::Disk { .. } | Self::Server(SyncError::Local { .. })
+        )
     }
 
     /// The error for `action` on the file at `path` failing with `source`.
@@ -72,5 +86,33 @@ impl FilesError {
             path: path.display().to_string(),
             source,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_that_failed_on_this_disk_may_land_later_and_an_unsafe_name_never_does() {
+        let disk = FilesError::disk("write", Path::new("notes.md"), io::Error::other("full"));
+
+        assert!(disk.is_local());
+        assert!(!FilesError::Unsafe("../notes.md".to_owned()).is_local());
+    }
+
+    #[test]
+    fn a_blob_the_server_doesnt_hold_is_about_one_file_and_may_come_later() {
+        let missing = FilesError::Server(SyncError::Refused(ensemblr_sync::wire::ErrorBody {
+            kind: ErrorKind::NotFound,
+            message: "no such blob".to_owned(),
+            retry_after_seconds: None,
+        }));
+
+        assert!(missing.is_about_one_file());
+        assert!(missing.is_missing_blob());
+        assert!(
+            !FilesError::disk("write", Path::new("a"), io::Error::other("x")).is_missing_blob()
+        );
     }
 }

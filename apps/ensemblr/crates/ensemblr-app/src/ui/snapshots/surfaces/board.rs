@@ -1,7 +1,7 @@
 //! The Board's surfaces: its toolbar's dropdowns, the Project facet, the
 //! issue view and the team, each opened by a click on its button; and
-//! where the wells don't all fit, the column navigator open, and the Board
-//! scrolled to Done through it.
+//! where the wells don't all fit, the column navigator open, folded into
+//! Filters at the smallest size, the only one where they don't.
 
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
@@ -26,17 +26,6 @@ pub(super) fn scenes() -> Vec<Surface> {
         }),
         narrow("surface-board-columns-nav", |d| {
             d.click_or("board-columns-nav", "board-filters");
-        }),
-        narrow("surface-board-columns-done", |d| {
-            if !d.has("board-columns-nav") {
-                // The narrow Board folds Columns into Filters.
-                d.click("board-filters");
-                return;
-            }
-            d.click("board-columns-nav");
-            // Done, the fourth row: 4 px under the button, 4 of padding,
-            // three 28 px rows, then the middle of the fourth.
-            d.click_below("board-columns-nav", 4. + 4. + 3. * 28. + 13.);
         }),
     ]
 }

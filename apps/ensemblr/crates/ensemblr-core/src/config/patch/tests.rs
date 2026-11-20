@@ -134,6 +134,8 @@ fn good_values_of_each_kind_pass() {
             SettingId::ClaudeReadOnlyTools,
             json!(["mcp__linear__list_issues"]),
         ),
+        // The one non-MCP name the gate trusts (ADR 0170).
+        (SettingId::ClaudeReadOnlyTools, json!(["Skill"])),
         (SettingId::PiReadOnlyTools, json!(["read", "grep"])),
         (SettingId::ConciergeAutoClearAtPercent, json!(0.5)),
         (
@@ -226,6 +228,29 @@ fn a_patch_replaces_what_isnt_an_object_on_its_way() {
         next,
         json!({ "app": { "appearance": { "theme": "light" } } })
     );
+}
+
+#[test]
+fn a_patch_to_a_schema_version_the_reader_ignores_is_refused() {
+    let refused = apply(
+        &json!({ "schemaVersion": 2 }),
+        &[change(SettingId::Theme, json!("light"))],
+        NOTHING_LOCKED,
+    );
+
+    assert_eq!(
+        refused,
+        Err(PatchRefusal::Invalid(
+            SettingId::Theme,
+            DiagnosticCode::UnsupportedSchemaVersion { found: json!(2) },
+        ))
+    );
+    let accepted = apply(
+        &json!({ "schemaVersion": 1 }),
+        &[change(SettingId::Theme, json!("light"))],
+        NOTHING_LOCKED,
+    );
+    assert!(accepted.is_ok());
 }
 
 #[test]

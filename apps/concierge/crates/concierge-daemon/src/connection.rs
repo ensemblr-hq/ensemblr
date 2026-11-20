@@ -378,6 +378,29 @@ impl Client {
                 let answered = answer_project(&self.registry, change).await;
                 Ok(Box::pin(ready(answered)))
             }
+            // Started as it is read, on a task of its own: a client that
+            // hangs up stops only its wait, never a Run before its Task has
+            // the prompt, a save before the triggers reload, or a Project's
+            // deletion before its files go.
+            whole @ (Request::RunAutomationNow { .. }
+            | Request::TriggerAutomation { .. }
+            | Request::CreateAutomation { .. }
+            | Request::UpdateAutomation { .. }
+            | Request::SetAutomationEnabled { .. }
+            | Request::DeleteAutomation { .. }
+            | Request::RotateWebhookSecret { .. }
+            | Request::DeleteProject { .. }) => {
+                let running = tokio::spawn(answer(Arc::clone(&self.registry), whole));
+                Ok(Box::pin(async move {
+                    running.await.unwrap_or_else(|error| {
+                        tracing::error!(%error, "a request the daemon finishes alone failed");
+                        Err(Failure::new(
+                            FailureKind::Internal,
+                            "The daemon couldn't finish this request.",
+                        ))
+                    })
+                }))
+            }
             query => Ok(Box::pin(answer(Arc::clone(&self.registry), query))),
         }
     }

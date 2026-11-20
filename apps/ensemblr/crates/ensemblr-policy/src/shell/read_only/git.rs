@@ -69,9 +69,8 @@ fn global_options(args: &[Word]) -> Result<Option<usize>, Denial> {
             break;
         }
         at += match text {
-            "-C" | "--git-dir" | "--work-tree" => 2,
+            "-C" => 2,
             "--no-pager" | "-P" | "--no-optional-locks" | "--literal-pathspecs" => 1,
-            _ if text.starts_with("--git-dir=") || text.starts_with("--work-tree=") => 1,
             "--version" | "--help" | "-h" => return Ok(None),
             _ => return deny(global_refused(text)),
         };
@@ -88,6 +87,11 @@ fn global_refused(text: &str) -> String {
         )
     } else if text.starts_with("--exec-path") {
         "`git --exec-path` points git at other programs to run.".to_owned()
+    } else if text.starts_with("--git-dir") || text.starts_with("--work-tree") {
+        format!(
+            "`git {text}` opens a repository wherever it points, even one whose configuration \
+             names programs git runs; run git inside the repository, or with `-C <path>`."
+        )
     } else if matches!(text, "-p" | "--paginate") {
         format!("`git {text}` runs a pager program.")
     } else {
@@ -108,8 +112,9 @@ fn subcommand(sub: &str, rest: &[Word]) -> Result<(), Denial> {
             Some(other) => deny(format!("`git remote {other}` changes remotes.")),
         },
         // git reads the word right after `stash` as the subcommand; any flag there is `push`'s.
+        // `list` and `show` take log's and diff's options, `--output` among them.
         "stash" => match rest.first().map(|word| word.text.as_str()) {
-            Some("list" | "show") => Ok(()),
+            Some("list" | "show") => reader("stash", rest),
             None => deny("A bare `git stash` stashes the changes away.".to_owned()),
             Some(other) => deny(format!(
                 "`git stash {other}` changes the stash or the files."
@@ -128,7 +133,8 @@ fn by_operand(sub: &str, rest: &[Word]) -> Result<(), Denial> {
             _ => deny("`git worktree` reads only as `git worktree list`.".to_owned()),
         },
         "reflog" => match first_operand(rest) {
-            None | Some("show" | "list" | "exists") => Ok(()),
+            // Its reading forms take log's options, `--output` among them.
+            None | Some("show" | "list" | "exists") => reader("reflog", rest),
             Some(other) => deny(format!("`git reflog {other}` changes the reflog.")),
         },
         "notes" => notes(rest),
@@ -365,7 +371,9 @@ fn listing(form: &Listing, args: &[Word]) -> Result<(), Denial> {
 }
 
 /// `config` with `--get…` or `--list` (or the `get` and `list`
-/// subcommands), and nothing that changes it.
+/// subcommands), and nothing that changes it. The legacy form reads
+/// options only up to its first operand: in `git config k v --get` the
+/// `--get` is a value pattern, and the call sets `k`.
 fn config(args: &[Word]) -> Result<(), Denial> {
     let mut reads = false;
     let mut first = true;
@@ -377,7 +385,11 @@ fn config(args: &[Word]) -> Result<(), Denial> {
         } else if let Some(letters) = text.strip_prefix('-').filter(|letters| !letters.is_empty()) {
             config_short(letters, &mut words)?
         } else if std::mem::take(&mut first) {
-            config_verb(text)?
+            let verb = config_verb(text)?;
+            if !verb {
+                break;
+            }
+            verb
         } else {
             false
         };

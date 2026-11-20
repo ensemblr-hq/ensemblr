@@ -154,3 +154,60 @@ fn a_good_read_clears_an_error_an_earlier_request_left(cx: &mut TestAppContext) 
         model.read_with(cx, |m, _| m.publishing_error().is_none())
     });
 }
+
+#[gpui::test]
+fn a_read_begun_before_a_publish_doesnt_undo_it(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start_concurrent(|request| match request["type"].as_str() {
+        Some("accounts") => account(true),
+        Some("published_copies") => {
+            // Answers after the publish has.
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            copies(&[copy("old", 1)])
+        }
+        Some("publish") => copies(&[copy("new", 2), copy("old", 1)]),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (model, _runtime) = connected(&fake, cx);
+    model.update(cx, TaskModel::refresh_publishing);
+    model.update(cx, TaskModel::publish);
+    settle(&model, cx);
+    assert_eq!(ids(&model, cx), ["new", "old"]);
+
+    let published = std::time::Instant::now();
+    wait_until(cx, |_| {
+        published.elapsed() > std::time::Duration::from_millis(600)
+    });
+    assert_eq!(ids(&model, cx), ["new", "old"]);
+}
+
+#[gpui::test]
+fn a_read_begun_during_a_publish_doesnt_undo_it(cx: &mut TestAppContext) {
+    // The read's answer waits until the test lets it go.
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = std::sync::Mutex::new(held);
+    let fake = FakeDaemon::start_concurrent(move |request| match request["type"].as_str() {
+        Some("accounts") => account(true),
+        Some("published_copies") => {
+            let _waited = held
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .recv_timeout(std::time::Duration::from_secs(10));
+            copies(&[copy("old", 1)])
+        }
+        Some("publish") => copies(&[copy("new", 2), copy("old", 1)]),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (model, _runtime) = connected(&fake, cx);
+    model.update(cx, TaskModel::publish);
+    model.update(cx, TaskModel::refresh_publishing);
+    settle(&model, cx);
+    assert_eq!(ids(&model, cx), ["new", "old"]);
+
+    // Read before the publish landed, answered after it has.
+    wait_until(cx, |_| fake.requests("published_copies").len() == 1);
+    release.send(()).unwrap();
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.publishing.signed_in.is_some())
+    });
+    assert_eq!(ids(&model, cx), ["new", "old"]);
+}

@@ -11,7 +11,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ensemblr_client::Askpass;
 use ensemblr_core::EnvironmentId;
@@ -72,6 +72,11 @@ fn passphrase_file(prompt: &str) -> Option<String> {
     (!file.is_empty()).then(|| file.to_owned())
 }
 
+/// The prefix of every keyring key of an Environment's ssh secrets.
+pub(crate) fn keys_of(env: EnvironmentId) -> Key {
+    Key::new(format!("ssh:{env}:"))
+}
+
 /// The keyring key of an Environment's password (§8.2).
 pub(crate) fn password_key(env: EnvironmentId) -> Key {
     Key::new(format!("ssh:{env}:password"))
@@ -112,6 +117,11 @@ pub(crate) struct Incoming {
     pub(crate) prompt: String,
     /// What it is.
     pub(crate) kind: PromptKind,
+    /// The dial's token: tells two dials of one Environment apart.
+    pub(crate) token: String,
+    /// The asking `ssh`'s pid, when its askpass told: tells a wrong-password
+    /// re-ask (same process) from a fresh login (new process).
+    pub(crate) ssh: Option<u32>,
     reply: Sender<Option<String>>,
 }
 
@@ -124,6 +134,8 @@ impl Incoming {
             kind: PromptKind::of(prompt, None),
             prompt: prompt.to_owned(),
             context,
+            token: String::new(),
+            ssh: None,
             reply,
         }
     }
@@ -216,6 +228,14 @@ impl Broker {
         }
     }
 
+    /// Whether `token`'s dial still asks: a revoked one (an Add stopped or
+    /// finished) keeps nothing the user answers late.
+    pub(crate) fn is_live(&self, token: &str) -> bool {
+        self.tokens
+            .lock()
+            .is_ok_and(|tokens| tokens.keys().any(|live| same(live, token)))
+    }
+
     /// Lets `env`'s questions reach the user again. A refused question
     /// (Cancel, a closed dialog, "no" to a host key) silences its Environment,
     /// or the app's redial would ask again every 2 to 30 s for good; the
@@ -304,11 +324,11 @@ fn serve(
         tokens
             .iter()
             .find(|(token, _)| same(token, &request.token))
-            .map(|(_, context)| context.clone())
+            .map(|(token, context)| (token.clone(), context.clone()))
     });
     let answer = match context {
         None => None,
-        Some(context) => {
+        Some((token, context)) => {
             let env = context.env;
             let kind = PromptKind::of(&request.prompt, request.kind.as_deref());
             let silenced = env.is_some_and(|env| {
@@ -325,6 +345,8 @@ fn serve(
                     kind,
                     prompt: request.prompt,
                     context,
+                    token,
+                    ssh: request.ssh,
                     reply,
                 };
                 if sender.send(incoming).is_err() {
@@ -363,6 +385,11 @@ pub(crate) fn park(kind: PromptKind, value: String) {
     }
 }
 
+/// Drops what [`park`] held: an Add that ended without saving keeps nothing.
+pub(crate) fn discard_parked() {
+    drop(take_parked());
+}
+
 /// What [`park`] held, emptied.
 pub(crate) fn take_parked() -> Vec<(PromptKind, String)> {
     PARKED
@@ -395,6 +422,63 @@ pub(crate) async fn remember(store: &Store, key: &Key, label: &str, value: &str)
     let secret = Secret::from(value.to_owned());
     if let Err(error) = store.set(key, label, &secret).await {
         tracing::warn!(%error, "couldn't keep an ssh secret in the keychain");
+    }
+}
+
+/// Deletes `key` from the keyring: the answer in it was refused.
+pub(crate) async fn forget(store: &Store, key: &Key) {
+    if let Err(error) = store.delete(key).await {
+        tracing::warn!(%error, "couldn't forget a refused ssh secret");
+    }
+}
+
+/// How soon `ssh` asking again for an answer just sent from the keyring
+/// means it refused it: it asks at once after a wrong one, and the app's
+/// redials come within 30 s.
+const REFUSED_WITHIN: Duration = Duration::from_secs(60);
+
+/// When each remembered answer was last sent, per dial and per `ssh`
+/// process: two routes to one Machine share its keys but log in apart, and a
+/// fresh login (a redial, a dropped transport) is a new `ssh` that asks
+/// again within `REFUSED_WITHIN` without having refused anything. `ssh`
+/// re-prompts a wrong password in-process, so only the same pid is a refusal.
+/// An older askpass sends no pid (`None`), which matches itself: per dial.
+#[derive(Default)]
+pub(crate) struct Recalls(HashMap<(String, Option<u32>, Key), Instant>);
+
+/// How many fresh `ssh` logins of one dial get a remembered answer within
+/// `REFUSED_WITHIN`: an `ssh` that exits after one wrong password (sshd's
+/// tries spent on keys, `NumberOfPasswordPrompts 1`) never asks twice, so
+/// only this bound stops a stale answer going out on every redial.
+const FRESH_SENDS: usize = 2;
+
+impl Recalls {
+    /// Whether `key`'s remembered answer may be sent to `token`'s dial, asked
+    /// by `ssh`, at `now`. `false` when that same `ssh` was sent it within
+    /// `REFUSED_WITHIN` (it was refused), or `FRESH_SENDS` other ones of the
+    /// dial were: the next one sent is the user's.
+    pub(crate) fn may_send(
+        &mut self,
+        token: &str,
+        ssh: Option<u32>,
+        key: &Key,
+        now: Instant,
+    ) -> bool {
+        // An older send tells nothing: keep only the last minute's.
+        self.0
+            .retain(|_, sent| now.saturating_duration_since(*sent) < REFUSED_WITHIN);
+        let at = (token.to_owned(), ssh, key.clone());
+        if self.0.remove(&at).is_some() {
+            return false;
+        }
+        let fresh = (self.0.keys())
+            .filter(|(sent_to, _, sent)| sent_to == token && sent == key)
+            .count();
+        if fresh >= FRESH_SENDS {
+            return false;
+        }
+        self.0.insert(at, now);
+        true
     }
 }
 
@@ -445,6 +529,85 @@ mod tests {
         assert_ne!(one, other);
         assert!(!one.as_str().contains("id_a"));
         assert!(key_for(&PromptKind::HostKey, env(5)).is_none());
+        assert!(
+            password_key(env(5))
+                .as_str()
+                .starts_with(keys_of(env(5)).as_str())
+        );
+        assert!(one.as_str().starts_with(keys_of(env(5)).as_str()));
+    }
+
+    #[test]
+    fn a_remembered_answer_sent_twice_in_a_row_was_refused() {
+        let key = password_key(env(5));
+        let start = Instant::now();
+        let mut recalls = Recalls::default();
+        assert!(recalls.may_send("a", Some(7), &key, start));
+        assert!(!recalls.may_send("a", Some(7), &key, start + Duration::from_secs(5)));
+        // After the refusal, the next one is the user's.
+        assert!(recalls.may_send("a", Some(7), &key, start + Duration::from_secs(6)));
+        // One long after is fine.
+        assert!(recalls.may_send("a", Some(7), &key, start + Duration::from_secs(600)));
+    }
+
+    #[test]
+    fn a_fresh_ssh_login_on_the_same_dial_gets_the_remembered_answer_again() {
+        let key = password_key(env(5));
+        let start = Instant::now();
+        let mut recalls = Recalls::default();
+        assert!(recalls.may_send("a", Some(1), &key, start));
+        assert!(recalls.may_send("a", Some(2), &key, start + Duration::from_secs(5)));
+        assert!(!recalls.may_send("a", Some(2), &key, start + Duration::from_secs(6)));
+        // An older askpass sends no pid: per dial, as before.
+        assert!(recalls.may_send("a", None, &key, start));
+        assert!(!recalls.may_send("a", None, &key, start + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn a_stale_answer_goes_to_two_fresh_logins_a_minute_then_the_user_is_asked() {
+        let key = password_key(env(5));
+        let start = Instant::now();
+        let mut recalls = Recalls::default();
+        // Each `ssh` exits after one wrong answer; the app redials.
+        assert!(recalls.may_send("a", Some(1), &key, start));
+        assert!(recalls.may_send("a", Some(2), &key, start + Duration::from_secs(2)));
+        assert!(!recalls.may_send("a", Some(3), &key, start + Duration::from_secs(6)));
+        // Another dial's logins count apart.
+        assert!(recalls.may_send("b", Some(4), &key, start + Duration::from_secs(6)));
+        // A minute on, the old sends are gone and a fresh login gets it.
+        assert!(recalls.may_send("a", Some(5), &key, start + Duration::from_secs(70)));
+        assert_eq!(recalls.0.len(), 1, "sends older than a minute are dropped");
+    }
+
+    #[test]
+    fn two_routes_to_one_machine_each_get_the_remembered_answer() {
+        let key = password_key(env(5));
+        let start = Instant::now();
+        let mut recalls = Recalls::default();
+        assert!(recalls.may_send("lan", Some(7), &key, start));
+        assert!(recalls.may_send("tailscale", Some(7), &key, start + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn a_revoked_dial_is_no_longer_live() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let broker = Broker::start(dir.path()).expect("starts");
+        let askpass = broker
+            .issue(Context {
+                label: "build".to_owned(),
+                env: None,
+            })
+            .expect("a token");
+        let token = askpass
+            .variable
+            .1
+            .split_once('\t')
+            .expect("a token")
+            .1
+            .to_owned();
+        assert!(broker.is_live(&token));
+        broker.revoke(&askpass);
+        assert!(!broker.is_live(&token));
     }
 
     #[test]
@@ -491,7 +654,7 @@ mod tests {
     }
 
     fn next(requests: &mut UnboundedReceiver<Incoming>) -> Incoming {
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         loop {
             if let Ok(incoming) = requests.try_recv() {
                 return incoming;

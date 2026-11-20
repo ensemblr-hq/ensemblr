@@ -6,7 +6,9 @@
 //! Machine has says where it is.
 
 use concierge_core::OutputChange;
-use ensemblr_ui::timeline::{Changes, Entry, FileLines, FileTile, Id, Line, TileChange, TileKind};
+use ensemblr_ui::timeline::{
+    Changes, Entry, FileLines, FileTile, Id, Line, TileChange, TileKind, folded_row,
+};
 use gpui::{App, Entity};
 
 use crate::model::previews::{Found, PreviewKind, file_line};
@@ -23,28 +25,49 @@ pub(super) fn outputs(
     (files, all): (&[OutputFile], bool),
     cx: &mut App,
 ) -> Line {
-    let (previews, elsewhere) = {
+    // The Machine each file is only on, if any: just this row's names.
+    let (previews, machines) = {
         let this = view.read(cx);
-        (
-            this.previews.clone(),
-            this.model.read(cx).elsewhere_files().clone(),
-        )
+        let elsewhere = this.model.read(cx).elsewhere_files();
+        let machines: Vec<Option<String>> = files
+            .iter()
+            .map(|file| elsewhere.get(&file.path).cloned())
+            .collect();
+        (this.previews.clone(), machines)
     };
-    let tiles = files
+    // Folded, only the first row's files are read: the rest show the last
+    // preview made, if any, until the user shows them all.
+    let mut tiles: Vec<FileTile> = files
         .iter()
-        .map(|file| {
-            // A file only another Machine has has nothing to read here.
-            let machine = elsewhere.get(&file.path).cloned();
-            let preview = if machine.is_none() {
-                previews.update(cx, |previews, cx| {
-                    previews.get(&file.path, file.revision, cx)
-                })
-            } else {
+        .zip(&machines)
+        .map(|(file, machine)| {
+            let preview = if all || machine.is_some() {
                 None
+            } else {
+                previews.read(cx).peek(&file.path)
             };
             tile(file, preview.as_ref(), machine.as_deref())
         })
         .collect();
+    let read: Vec<usize> = if all {
+        (0..files.len()).collect()
+    } else {
+        folded_row(&tiles)
+    };
+    for index in read {
+        let (Some(file), Some(machine)) = (files.get(index), machines.get(index)) else {
+            continue;
+        };
+        // A file only another Machine has has nothing to read here.
+        if machine.is_none() {
+            let preview = previews.update(cx, |previews, cx| {
+                previews.get(&file.path, file.revision, cx)
+            });
+            if let Some(slot) = tiles.get_mut(index) {
+                *slot = tile(file, preview.as_ref(), None);
+            }
+        }
+    }
     Line::new(
         Id::new(turn.to_string(), index),
         Entry::Changes(Changes::Files {

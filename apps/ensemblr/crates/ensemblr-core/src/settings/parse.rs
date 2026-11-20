@@ -10,7 +10,9 @@ use toml_edit::{DocumentMut, Item, Table};
 use super::{
     GitSettings, Infisical, Parsed, Prompts, RepoSettings, RunIcon, RunMode, RunScript, Scripts,
 };
-use crate::diagnostics::{self, Diagnostic, DiagnosticCode, Node, Notes, ValueKind, child};
+use crate::diagnostics::{
+    self, Diagnostic, DiagnosticCode, Node, Notes, ValueKind, child, is_uri, is_variable_name,
+};
 
 /// Top-level keys that must be strings and that nothing reads.
 const EXECUTABLE_PATHS: [&str; 8] = [
@@ -431,25 +433,6 @@ impl Reader {
     }
 }
 
-/// `^[A-Za-z_][A-Za-z0-9_]*$`, the names `[environment_variables]` takes.
-fn is_variable_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars
-        .next()
-        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
-/// Whether `text` starts with a URI scheme and a colon.
-fn is_uri(text: &str) -> bool {
-    text.split_once(':').is_some_and(|(scheme, _)| {
-        scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-            && scheme
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::{is_uri, is_variable_name, location};
@@ -471,11 +454,13 @@ mod tests {
     }
 
     #[test]
-    fn a_uri_needs_a_scheme() {
+    fn a_uri_needs_a_scheme_and_more_as_config_json_does() {
         assert!(is_uri("https://app.infisical.com"));
         assert!(is_uri("urn:x"));
         assert!(!is_uri("app.infisical.com"));
         assert!(!is_uri("1http://x"));
         assert!(!is_uri(":x"));
+        assert!(!is_uri("https:"));
+        assert!(!is_uri("https://my host"));
     }
 }

@@ -58,7 +58,16 @@ pub(in super::super) struct ScriptsPane {
     open: BTreeSet<RepoKey>,
     /// Why the empty state's new Workspace wasn't made, under its button.
     create_failed: Option<SharedString>,
+    /// The last `[scripts]` written: Enter and then leaving the field
+    /// commit one edit twice.
+    sent: Option<Scripts>,
     subscriptions: Vec<Subscription>,
+}
+
+/// Whether writing `next` repeats the write `sent` while it is on its way:
+/// its own guard read would find the file changed and call it stale.
+fn repeats(sent: Option<&Scripts>, pending: bool, next: &Scripts) -> bool {
+    pending && sent == Some(next)
 }
 
 /// Adds the new script when Enter is pressed in one of its fields.
@@ -110,6 +119,7 @@ impl ScriptsPane {
             refused: None,
             open: BTreeSet::new(),
             create_failed: None,
+            sent: None,
             subscriptions,
         };
         pane.pick_first_target(cx);
@@ -129,11 +139,15 @@ impl ScriptsPane {
         }
     }
 
-    /// The file read, when it is a Workspace's.
+    /// The file read, when it is the picked Workspace's: another's, left
+    /// from before a pick whose read failed, is never shown or written over.
     fn scripts(&self, cx: &gpui::App) -> Option<Scripts> {
         let state = self.state.read(cx);
-        state.workspace()?;
-        state.view().map(|view| view.scripts.clone())
+        let workspace = state.workspace()?;
+        state
+            .view()
+            .filter(|view| view.workspace == Some(workspace))
+            .map(|view| view.scripts.clone())
     }
 
     /// Puts the file's commands in the fields the user isn't typing in, and
@@ -180,20 +194,36 @@ impl ScriptsPane {
         }
     }
 
-    /// Writes `next` onto the Workspace read, when it changed anything.
-    fn write(&self, next: Option<Scripts>, cx: &mut Context<'_, Self>) {
-        if let Some(next) = next {
-            self.state
-                .update(cx, |state, cx| state.write_scripts(next, cx));
+    /// Writes `next`, made from the read shown, onto the Workspace read,
+    /// when it changed anything.
+    fn write(&mut self, next: Option<Scripts>, cx: &mut Context<'_, Self>) {
+        let (Some(next), Some(base)) = (next, self.scripts(cx)) else {
+            return;
+        };
+        if repeats(self.sent.as_ref(), self.state.read(cx).pending(), &next) {
+            return;
         }
+        self.sent = Some(next.clone());
+        self.state
+            .update(cx, |state, cx| state.write_scripts(base, next, cx));
     }
 
-    fn commit_lifecycle(&self, setup: bool, cx: &mut Context<'_, Self>) {
+    fn commit_lifecycle(&mut self, setup: bool, cx: &mut Context<'_, Self>) {
         let Some(scripts) = self.scripts(cx) else {
             return;
         };
-        let field = if setup { &self.setup } else { &self.archive };
-        let typed = text_value(&field.read(cx).value());
+        let (field, current) = if setup {
+            (&self.setup, &scripts.setup)
+        } else {
+            (&self.archive, &scripts.archive)
+        };
+        let text = field.read(cx).value().to_string();
+        // Leaving a field untouched writes nothing: an explicit blank shows
+        // as empty too, and `None` would remove it.
+        if text.trim() == current.as_deref().unwrap_or_default().trim() {
+            return;
+        }
+        let typed = text_value(&text);
         let mut next = scripts.clone();
         if setup {
             next.setup = typed;
@@ -203,7 +233,7 @@ impl ScriptsPane {
         self.write((next != scripts).then_some(next), cx);
     }
 
-    fn commit_command(&self, index: usize, cx: &mut Context<'_, Self>) {
+    fn commit_command(&mut self, index: usize, cx: &mut Context<'_, Self>) {
         let (Some(scripts), Some((_, field))) = (self.scripts(cx), self.commands.get(index)) else {
             return;
         };
@@ -447,9 +477,12 @@ impl Render for ScriptsPane {
         if state.project().is_some() && targets.is_empty() {
             return column(vec![self.no_workspace(cx)]);
         }
+        // Loading or failed, Writes to stays: the way back to another Workspace.
         let view = match loaded(state, cx) {
             Ok(view) => view.clone(),
-            Err(empty) => return column(vec![empty]),
+            Err(empty) => {
+                return column(vec![self.writes_to(&targets, state.pending(), cx), empty]);
+            }
         };
         let locked = matches!(view.file, RepoFile::Unparseable { .. });
         let workspace = workspace_branch(state, view.workspace, cx);

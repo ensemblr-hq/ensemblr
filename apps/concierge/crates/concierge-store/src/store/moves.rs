@@ -315,7 +315,13 @@ pub(super) fn follow_moves(
         if late.is_empty() {
             continue;
         }
-        copy::copy_into(transaction, streams, &late, stream, Copy::MovedIn)?;
+        let mut carried = Vec::with_capacity(late.len());
+        for original in &late {
+            if !is_another_machines_place(transaction, original)? {
+                carried.push(original.clone());
+            }
+        }
+        copy::copy_into(transaction, streams, &carried, stream, Copy::MovedIn)?;
         copy::tombstone_all(transaction, &late)?;
         copy::rebuild_all(transaction, &only)?;
     }
@@ -323,7 +329,11 @@ pub(super) fn follow_moves(
 }
 
 /// Sets the meta `key` to `value`, or removes it for an empty value.
-fn set_meta(transaction: &Transaction<'_>, key: &str, value: &str) -> Result<(), StoreError> {
+pub(super) fn set_meta(
+    transaction: &Transaction<'_>,
+    key: &str,
+    value: &str,
+) -> Result<(), StoreError> {
     if super::RESERVED_META.contains(&key) {
         return Err(unwritable(format!(
             "the meta key {key:?} belongs to the store"

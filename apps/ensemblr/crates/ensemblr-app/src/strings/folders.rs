@@ -24,5 +24,8 @@ pub(crate) const EMPTY: &str = "Nothing in this folder.";
 /// A folder chip clicked for a Workspace on another computer.
 pub(crate) const REVEAL_REMOTE: &str =
     "That folder is on another computer, so it can't be shown in this one's file manager.";
+/// A folder picked on another computer that dropped out before it was added.
+pub(crate) const NOT_CONNECTED: &str =
+    "That folder is on another computer that isn't connected now, so it wasn't added.";
 /// The label over the choice of Environment in the flows that add a Project.
 pub(crate) const ENVIRONMENT: &str = "Environment";

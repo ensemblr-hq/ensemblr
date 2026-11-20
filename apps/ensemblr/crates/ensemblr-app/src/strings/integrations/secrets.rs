@@ -4,6 +4,11 @@ use ensemblr_client::integrations::{
     InfisicalNarrowed, InfisicalProblem, IntegrationsFailure, IntegrationsNotice,
 };
 
+/// The Secrets pane's line while the computer that holds its Project isn't
+/// connected, so nothing it asks can be read or saved.
+pub(crate) const NOT_CONNECTED: &str =
+    "The computer that holds this Project isn't connected, so its secrets can't be read or saved.";
+
 /// Why one Machine Identity's projects are missing from a merged picker.
 pub(crate) fn narrowed(narrowed: &InfisicalNarrowed) -> String {
     let reason = match narrowed.problem {

@@ -3,7 +3,6 @@
 //! person drives it, so each menu, popover and dialog opens from its own
 //! button or row with the app's own anchoring.
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use gpui::{
@@ -13,7 +12,7 @@ use gpui::{
 use gpui_component::{Theme, ThemeMode, WindowExt as _};
 use image::RgbaImage;
 
-use concierge_client::{Entry, TaskInfo, TaskState};
+use concierge_client::{Entry, TaskInfo};
 
 use super::{HEIGHT, automations, headless_app, history, projects};
 use crate::state::app::AppState;
@@ -102,7 +101,7 @@ impl Opened {
         self.cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
         self.cx.run_until_parked();
         let image = self.cx.capture_screenshot(self.window).unwrap();
-        image.save(path).unwrap();
+        super::save(&image, path);
     }
 
     /// Attaches the open Task's view to `task`, with the sample history.
@@ -123,20 +122,7 @@ impl Opened {
                 model.receive(
                     TaskFeed::Attached {
                         history,
-                        state: Box::new(TaskState {
-                            task,
-                            last_entry: None,
-                            partial: None,
-                            prompts: Vec::new(),
-                            questions: Vec::new(),
-                            options: super::composer::options(),
-                            context_window: None,
-                            subagents: Vec::new(),
-                            held: Vec::new(),
-                            waiting: Vec::new(),
-                            sharing: concierge_client::Sharing::default(),
-                            typing: Vec::new(),
-                        }),
+                        state: Box::new(super::task_state(task)),
                     },
                     cx,
                 );
@@ -179,7 +165,7 @@ impl Opened {
         panic!(
             "{}: the {what} at ({x}, {y}) changed nothing on screen; has its control moved? \
              The window is in {}",
-            scene(),
+            super::scene(),
             missed.display(),
         );
     }
@@ -243,7 +229,7 @@ impl Opened {
             panic!(
                 "{}: the click at ({x}, {y}) opened no dialog; has its button moved? \
                  The window before it is in {}",
-                scene(),
+                super::scene(),
                 missed.display(),
             );
         }
@@ -277,36 +263,14 @@ impl Opened {
     pub(super) fn save(mut self, path: &Path) {
         self.redraw();
         let image = self.cx.capture_screenshot(self.window).unwrap();
-        image.save(path).unwrap();
+        super::save(&image, path);
     }
-}
-
-thread_local! {
-    /// The scene [`render_each`] is rendering, for a press that misses to name.
-    static SCENE: RefCell<String> = const { RefCell::new(String::new()) };
-}
-
-fn scene() -> String {
-    SCENE.with_borrow(Clone::clone)
 }
 
 /// Writes `frame` beside the scenes as `<scene>-missed.png`, so a scene
 /// whose press missed shows where its controls are.
 fn missed(frame: &RgbaImage) -> PathBuf {
-    let path = super::directory().join(format!("{}-missed.png", scene()));
+    let path = super::directory().join(format!("{}-missed.png", super::scene()));
     frame.save(&path).unwrap();
     path
-}
-
-/// Renders each of `scenes` in light and dark through `render`.
-pub(super) fn render_each<S: Copy>(scenes: &[(S, &str)], render: impl Fn(S, ThemeMode, &Path)) {
-    let directory = super::directory();
-    std::fs::create_dir_all(&directory).unwrap();
-    for &(scene, name) in scenes {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            let file = format!("{name}-{suffix}");
-            SCENE.set(file.clone());
-            render(scene, mode, &directory.join(format!("{file}.png")));
-        }
-    }
 }

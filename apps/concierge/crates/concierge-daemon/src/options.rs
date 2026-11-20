@@ -231,7 +231,7 @@ pub(crate) fn chosen_model(model: Option<String>) -> Result<Option<Model>, Failu
 pub(crate) fn from_session(options: &SessionOptions) -> ClaudeOptions {
     let default = default_model(&options.models);
     ClaudeOptions {
-        models: newest_of_each_family(&options.models)
+        models: newest_of_each_family(&options.models, default)
             .into_iter()
             .map(|model| ModelOption {
                 value: model.value.clone(),
@@ -333,8 +333,13 @@ fn default_row(model: &ModelOption) -> ModelOption {
 /// order. A model's version is the dotted number that is the second word
 /// of its name, 5.5 in "Opus 5.5", and its family the rest of the name, so
 /// "Opus 5.5 (1M context)" is a family of its own. Claude Code's own pick,
-/// and a model whose name has no version there, always stay.
-fn newest_of_each_family(models: &[SessionModel]) -> Vec<&SessionModel> {
+/// the Harness's `default` model, and a model whose name has no version
+/// there, always stay: without the default, nothing is marked and there is
+/// no "Default" row to go back to it (ADR 0094).
+fn newest_of_each_family<'a>(
+    models: &'a [SessionModel],
+    default: Option<&str>,
+) -> Vec<&'a SessionModel> {
     let mut newest: Vec<(String, Vec<u32>)> = Vec::new();
     for model in models {
         if model.value == DEFAULT_MODEL {
@@ -362,11 +367,14 @@ fn newest_of_each_family(models: &[SessionModel]) -> Vec<&SessionModel> {
             let is_newest = newest
                 .iter()
                 .any(|(known, highest)| *known == family && *highest == version);
-            if !is_newest || kept.contains(&family) {
-                return false;
+            // The default stays, and when it is the newest it is the family's
+            // one, so a later alias of the same version isn't offered too.
+            let is_default = default == Some(model.value.as_str());
+            if is_newest && !kept.contains(&family) {
+                kept.push(family);
+                return true;
             }
-            kept.push(family);
-            true
+            is_default
         })
         .collect()
 }
@@ -427,7 +435,7 @@ mod tests {
             listed("claude-opus-5-5", "Opus 5.5"),
         ];
 
-        let offered: Vec<&str> = newest_of_each_family(&models)
+        let offered: Vec<&str> = newest_of_each_family(&models, None)
             .iter()
             .map(|model| model.value.as_str())
             .collect();
@@ -446,12 +454,29 @@ mod tests {
             listed("bare", ""),
         ];
 
-        let offered: Vec<&str> = newest_of_each_family(&models)
+        let offered: Vec<&str> = newest_of_each_family(&models, None)
             .iter()
             .map(|model| model.value.as_str())
             .collect();
 
         assert_eq!(offered, ["claude-opus-4-10", "opus[1m]", "custom", "bare"]);
+    }
+
+    /// Pi set to an older model of a family: it stays beside the newest, so
+    /// it can be marked and the "Default" row can stand for it.
+    #[test]
+    fn the_harness_default_stays_though_its_family_has_a_newer_one() {
+        let models = [
+            listed("claude-3-7-sonnet", "Claude 3.7 Sonnet"),
+            listed("claude-3-5-sonnet", "Claude 3.5 Sonnet"),
+        ];
+
+        let offered: Vec<&str> = newest_of_each_family(&models, Some("claude-3-5-sonnet"))
+            .iter()
+            .map(|model| model.value.as_str())
+            .collect();
+
+        assert_eq!(offered, ["claude-3-7-sonnet", "claude-3-5-sonnet"]);
     }
 
     fn session_with(models: &[(&str, &str)]) -> SessionOptions {

@@ -25,7 +25,7 @@ use tokio::time::timeout;
 
 use super::lease::{Parking, acquire};
 use super::remote::{Reload, read_task};
-use super::sending::Outgoing;
+use super::sending::{Outgoing, refuse_unmapped};
 use super::{Actor, Initial};
 use crate::registry::Shared;
 use crate::sync::files;
@@ -72,8 +72,10 @@ impl Drop for Preparing {
 /// What preparing a turn came to.
 #[derive(Debug)]
 pub(super) struct Prepared {
-    /// The Task as the store has it after the round, if it was read.
-    fresh: Option<Initial>,
+    /// Whether the Task was read again after the round. The actor reads it
+    /// once more before the turn starts: a change made while this ran, such
+    /// as a lower Access level, must not give way to the copy read here.
+    caught_up: bool,
     /// What the Task's history says before the message.
     notices: Vec<String>,
     /// How claiming the turn ended, or why the turn can't start.
@@ -84,7 +86,7 @@ impl Prepared {
     /// What a preparation whose task ended without an answer comes to.
     fn abandoned() -> Self {
         Self {
-            fresh: None,
+            caught_up: false,
             notices: Vec::new(),
             outcome: Err(Failure::new(
                 FailureKind::Internal,
@@ -138,7 +140,7 @@ async fn prepare(
         Ok(Ok(None)) => {}
         Ok(Err(sentence)) => {
             return Prepared {
-                fresh,
+                caught_up: fresh.is_some(),
                 notices,
                 outcome: Err(Failure::new(FailureKind::Internal, sentence)),
             };
@@ -150,7 +152,7 @@ async fn prepare(
     }
     let claim = acquire(shared, parking, id, epoch, lost).await;
     Prepared {
-        fresh,
+        caught_up: fresh.is_some(),
         notices,
         outcome: Ok(claim),
     }
@@ -194,8 +196,24 @@ impl Actor {
         };
         let messages = mem::take(&mut preparing.messages);
         drop(preparing);
-        if let Some(fresh) = prepared.fresh {
+        if prepared.caught_up
+            && let Some(fresh) = read_task(&self.shared, self.task.id()).await
+        {
             self.take_fresh(fresh, Reload::default()).await;
+        }
+        // Archived, or the user removed, while the turn was prepared; or
+        // catching up brought a Folder this Machine has no place for
+        // (ADR 0076).
+        let refused = match (self.refuse_closed(), messages.first()) {
+            (Ok(()), Some(first)) => refuse_unmapped(&self.shared, &self.task, first).await,
+            (closed, _) => closed,
+        };
+        if let Err(failure) = refused {
+            if let Ok(Claim::Granted { lease, .. }) = prepared.outcome {
+                tokio::spawn(async move { lease.release().await });
+            }
+            self.not_started(messages, failure).await;
+            return;
         }
         match prepared.outcome {
             Err(failure) => self.not_started(messages, failure).await,

@@ -28,15 +28,17 @@
 
 mod emulator;
 mod frames;
+mod handler;
 mod pty;
 mod serialize;
+mod strings;
 mod sync;
 
 use std::ffi::OsString;
 use std::fmt;
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, TrySendError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
@@ -206,6 +208,8 @@ pub enum InputError {
 
 /// How many writes may wait for a terminal's writer.
 const WRITER_QUEUE: usize = 64;
+/// How many input bytes may wait for the writer: one largest paste and keys.
+pub(crate) const WRITER_BYTES: usize = 2 * MAX_PASTE;
 /// The most bytes the writer hands the PTY at once.
 const WRITE_CHUNK: usize = 32 * 1024;
 /// How much the reader takes from the PTY at once.
@@ -345,21 +349,25 @@ impl Terminal {
         let mut bytes = Vec::new();
         emu.encode(input, &mut bytes);
         // Under the lock, so two inputs reach the PTY in the order they came.
-        send(&emu, bytes)
+        send(&emu, bytes, WRITER_BYTES)
     }
 
     /// Resizes the grid, which reflows, and the PTY, whose foreground
-    /// process gets `SIGWINCH`. The size is clamped; an unchanged one does
-    /// nothing.
+    /// process gets `SIGWINCH`. The size is clamped; an unchanged one, cell
+    /// pixels included, does nothing.
     pub fn resize(&self, size: GridSize, cell: CellPx) {
         let size = size.clamp();
-        if !lock(&self.inner.emu).resize(size, cell) {
+        // Held through the PTY's resize, so two clients' resizes reach the
+        // grid and the PTY in the same order.
+        let mut emu = lock(&self.inner.emu);
+        if !emu.resize(size, cell) {
             return;
         }
         let pty = pty::pty_size(size, cell.width, cell.height);
         if let Err(error) = lock(&self.inner.master).resize(pty) {
             tracing::debug!(%error, "couldn't resize a terminal's PTY");
         }
+        drop(emu);
     }
 
     /// Scrolls the screen through the history.
@@ -375,7 +383,7 @@ impl Terminal {
         let mut bytes = Vec::new();
         emu.wheel(lines, (line, col), mods, &mut bytes);
         if !self.inner.read_only {
-            let _unsent = send(&emu, bytes);
+            let _unsent = send(&emu, bytes, WRITER_BYTES);
         }
     }
 
@@ -485,10 +493,11 @@ impl Terminal {
     /// The whole grid, history and screen, oldest line first, as ANSI text:
     /// SGR on each change of style, `\r\n` at a row's end, none after a
     /// wrapped row, so it reflows when fed to a grid of another width.
-    /// What it holds was redacted on the way in.
+    /// Over `max_bytes`, the oldest lines go, so what a restore reads is the
+    /// newest. What it holds was redacted on the way in.
     #[must_use]
-    pub fn history_ansi(&self) -> Vec<u8> {
-        lock(&self.inner.emu).history_ansi()
+    pub fn history_ansi(&self, max_bytes: usize) -> Vec<u8> {
+        lock(&self.inner.emu).history_ansi(max_bytes)
     }
 
     /// The last `max_lines` lines of history and screen as text, with SGR
@@ -516,16 +525,35 @@ impl fmt::Debug for Terminal {
     }
 }
 
-/// Queues `bytes` for the PTY.
-fn send(emu: &Emulator, bytes: Vec<u8>) -> Result<(), InputError> {
+/// Queues `bytes` for the PTY, counted until the writer has written them,
+/// unless that would put more than `budget` bytes in its queue. Input has
+/// [`WRITER_BYTES`]; the emulator's own small answers have no limit, but
+/// count, so the writer's subtraction frees only what was added.
+pub(crate) fn send(emu: &Emulator, bytes: Vec<u8>, budget: usize) -> Result<(), InputError> {
     if bytes.is_empty() {
         return Ok(());
     }
     let writer = emu.writer.as_ref().ok_or(InputError::Exited)?;
-    writer.try_send(bytes).map_err(|error| match error {
-        TrySendError::Full(_) => InputError::Busy,
-        TrySendError::Disconnected(_) => InputError::Exited,
+    let queued = &*emu.queued;
+    let len = bytes.len();
+    // Callers hold the emulator's lock, so the check and the add don't race.
+    if queued.load(Ordering::Acquire).saturating_add(len) > budget {
+        return Err(InputError::Busy);
+    }
+    queued.fetch_add(len, Ordering::AcqRel);
+    writer.try_send(bytes).map_err(|error| {
+        subtract(queued, len);
+        match error {
+            TrySendError::Full(_) => InputError::Busy,
+            TrySendError::Disconnected(_) => InputError::Exited,
+        }
     })
+}
+
+fn subtract(queued: &AtomicUsize, len: usize) {
+    let _ = queued.try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+        Some(n.saturating_sub(len))
+    });
 }
 
 impl Inner {
@@ -537,9 +565,10 @@ impl Inner {
         queued: Receiver<Vec<u8>>,
     ) -> std::io::Result<()> {
         let (drained, read_done) = mpsc::channel::<()>();
+        let counted = Arc::clone(&lock(&self.emu).queued);
         thread::Builder::new()
             .name(thread_name("w", self.id))
-            .spawn(move || write_loop(writer, &queued))?;
+            .spawn(move || write_loop(writer, &queued, &counted))?;
         let inner = Arc::clone(self);
         thread::Builder::new()
             .name(thread_name("r", self.id))
@@ -755,13 +784,20 @@ impl Drop for Reading<'_> {
     }
 }
 
-fn write_loop(mut writer: Box<dyn Write + Send>, queued: &Receiver<Vec<u8>>) {
+/// Every write on the channel was counted by [`send`]; the subtraction
+/// saturates all the same.
+fn write_loop(
+    mut writer: Box<dyn Write + Send>,
+    queued: &Receiver<Vec<u8>>,
+    counted: &AtomicUsize,
+) {
     for bytes in queued {
         for chunk in bytes.chunks(WRITE_CHUNK) {
             if writer.write_all(chunk).is_err() {
                 return;
             }
         }
+        subtract(counted, bytes.len());
         if writer.flush().is_err() {
             return;
         }

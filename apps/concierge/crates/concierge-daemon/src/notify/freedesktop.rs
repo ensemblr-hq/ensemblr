@@ -267,11 +267,27 @@ fn notify_arguments(notice: &Notice) -> NotifyArguments {
         0,
         "",
         notice.summary(),
-        notice.body(),
+        escape_markup(&notice.body()),
         vec![DEFAULT_ACTION, DEFAULT_LABEL],
         hints,
         -1,
     )
+}
+
+/// `text` with what body markup reads escaped: a server that advertises
+/// `body-markup` would otherwise drop `<String>` from a question, and make a
+/// link of an `<a>` a Task put there. The summary takes no markup.
+fn escape_markup(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for character in text.chars() {
+        match character {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            other => escaped.push(other),
+        }
+    }
+    escaped
 }
 
 /// Asks the running UI to open `open`'s Task in the Main window.

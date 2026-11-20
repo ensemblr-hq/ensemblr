@@ -153,6 +153,11 @@ fn run(
     cause: RunCause,
     outcome: Option<RunOutcome>,
 ) -> RunInfo {
+    // A Run reads its Task's live status, as the daemon does.
+    let status = tasks()
+        .into_iter()
+        .find(|info| info.id == task_id(task))
+        .map_or(TaskStatus::Idle, |info| info.status);
     RunInfo {
         id: format!("0190f0e2-6c1e-7b1a-9f00-0000000003{n:02}")
             .parse()
@@ -163,9 +168,9 @@ fn run(
         started: now_ms() - ago,
         title: None,
         task_deleted: false,
-        status: TaskStatus::Idle,
+        state: RunState::resolve(outcome, &status, false),
+        status,
         outcome,
-        state: RunState::resolve(outcome, &TaskStatus::Idle, false),
     }
 }
 
@@ -189,14 +194,20 @@ pub(super) fn runs(automation: u8) -> Vec<RunInfo> {
                 RunCause::RunNow,
                 Some(RunOutcome::Failed),
             ),
-            run(
-                4,
-                1,
-                6,
-                14 * 24 * HOUR,
-                RunCause::Schedule,
-                Some(RunOutcome::Interrupted),
-            ),
+            // Its Task deleted since, so not in the live list: the row stays,
+            // muted, and opens nothing. "Run now": Run 5 still waits for
+            // approval, and a schedule firing then starts nothing (ADR 0021).
+            RunInfo {
+                task_deleted: true,
+                ..run(
+                    4,
+                    1,
+                    7,
+                    14 * 24 * HOUR,
+                    RunCause::RunNow,
+                    Some(RunOutcome::Interrupted),
+                )
+            },
             run(5, 1, 1, 15 * 24 * HOUR, RunCause::Schedule, None),
         ],
         3 => vec![

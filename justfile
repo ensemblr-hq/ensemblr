@@ -49,8 +49,10 @@ concierge-macos-packaging-test:
 
 # Vouches for HEAD as GitHub has it, so it refuses uncommitted or unpushed
 # work, and checks a detached worktree of that commit, not this live one
-# (ADR 0171). It shares this checkout's target directory, so it compiles only
-# what changed. The escape tests must run a real sandbox, not skip.
+# (ADR 0171). Its target directory is its own, never this checkout's: cargo
+# judges a crate fresh by mtime, so a build of an edit here could pass for the
+# commit's. The escape tests must run a real sandbox, not skip. A failing run
+# marks the commit failing, so an earlier pass doesn't stand.
 # Run `just check` on HEAD and post it to GitHub as `just check (<platform>)`.
 signoff: require-pushed
     #!/usr/bin/env bash
@@ -59,12 +61,14 @@ signoff: require-pushed
     export CONCIERGE_REQUIRE_SANDBOX=1
     # `ensemblr daemon pipe`'s tests need a real `sshd`, not a skip.
     export ENSEMBLR_REQUIRE_SSHD=1
-    export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-{{ justfile_directory() }}/target}
-    scripts/at-commit.sh "$sha" just check
+    export CARGO_TARGET_DIR="{{ justfile_directory() }}/target/signoff"
+    state=success result=Passed
+    scripts/at-commit.sh "$sha" just check || { state=failure result=Failed; }
     gh api --method POST "repos/{owner}/{repo}/statuses/$sha" --silent \
-        -f state=success -f context="just check ({{ platform }})" \
-        -f description="Passed on $(uname -n)"
-    echo "signoff: marked $sha as passing just check ({{ platform }})"
+        -f state="$state" -f context="just check ({{ platform }})" \
+        -f description="$result on $(uname -n)"
+    echo "signoff: marked $sha as $state for just check ({{ platform }})"
+    [ "$state" = success ]
 
 # A signoff names a commit, so the tree has to be that commit, and GitHub has
 # to have it to show the status.
@@ -122,15 +126,20 @@ appimage:
     packaging/appimage/build.sh
 
 # Crates and the Rust toolchain stay in two Docker volumes between runs, and
-# what the build writes is handed back to you.
+# what the build writes is handed back to you: target/appimage is made as you
+# first, so a fresh checkout's target/ isn't root's. The base is pinned by digest,
+# as packaging/server/Dockerfile's are, so a release starts from the image its
+# commit names; bump it from `docker buildx imagetools inspect ubuntu:24.04`.
 # Build the AppImage in an ubuntu:24.04 container, as the release does.
 [linux]
 appimage-docker:
+    mkdir -p "{{ justfile_directory() }}/target/appimage"
     docker run --rm --volume "{{ justfile_directory() }}:/src" --workdir /src \
         --volume concierge-appimage-cargo:/root/.cargo \
         --volume concierge-appimage-rustup:/root/.rustup \
         --env OWNER="$(id -u):$(id -g)" \
-        --env CONCIERGE_GIT_COMMIT --env CONCIERGE_BUILD_DATE ubuntu:24.04 \
+        --env CONCIERGE_GIT_COMMIT --env CONCIERGE_BUILD_DATE \
+        ubuntu:24.04@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8 \
         bash -c 'trap "chown -R \$OWNER target/appimage" EXIT; \
             packaging/appimage/build-deps.sh && packaging/appimage/build.sh'
 
@@ -548,12 +557,14 @@ mac-signoff: require-pushed
     dir=/tmp/concierge-signoff-$sha
     # The copy and its target dir take many GB; drop them, pass or fail.
     trap 'ssh {{ mac_host }} "rm -rf $dir" || echo "mac-signoff: could not remove {{ mac_host }}:$dir" >&2' EXIT
+    state=success result=Passed
     CONCIERGE_REQUIRE_SANDBOX=1 ENSEMBLR_REQUIRE_SSHD=1 scripts/at-commit.sh "$sha" \
-        just mac-check-tree . "$dir"
+        just mac-check-tree . "$dir" || { state=failure result=Failed; }
     gh api --method POST "repos/{owner}/{repo}/statuses/$sha" --silent \
-        -f state=success -f context="just check (macOS)" \
-        -f description="Passed on {{ mac_host }} over SSH"
-    echo "mac-signoff: marked $sha as passing just check (macOS)"
+        -f state="$state" -f context="just check (macOS)" \
+        -f description="$result on {{ mac_host }} over SSH"
+    echo "mac-signoff: marked $sha as $state for just check (macOS)"
+    [ "$state" = success ]
 
 # Needs a logged-in GUI session on the Mac that lets SSH capture the screen;
 # without one `screencapture` fails, and that goes in ASSUMPTIONS.md.

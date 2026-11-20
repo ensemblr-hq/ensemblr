@@ -243,6 +243,7 @@ pub(super) fn unified(
         .when(diff, |gutter| {
             gutter.child(sign(piece.kind, piece.first, &paint.colors))
         });
+    let line = line.filter(|_| paint.doc.anchors(side));
     let gutter = comment_target(numbers, surface, side, line, cx);
     line_frame(paint, piece.kind)
         .child(gutter)
@@ -280,7 +281,13 @@ pub(super) fn split(
             .min_w_0()
             .h_full()
             .when_some(line_tint(piece.kind, &paint.colors), Div::bg)
-            .child(comment_target(gutter, surface, side, Some(piece.line), cx))
+            .child(comment_target(
+                gutter,
+                surface,
+                side,
+                paint.doc.anchors(side).then_some(piece.line),
+                cx,
+            ))
             .child(text_column(paint, side, piece, cx))
     };
     // The right half's padding keeps its text clear of the scrollbar under

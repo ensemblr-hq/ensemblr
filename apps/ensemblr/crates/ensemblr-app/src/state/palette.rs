@@ -101,7 +101,9 @@ impl Palette {
         if let Some((seq, asked)) = self.requests.ask(&query) {
             self.send(seq, asked, cx);
         }
-        if query.trim().is_empty() {
+        // Another query's matches would stay selectable until this one's
+        // answer, or for good when it fails.
+        if query != self.query || query.trim().is_empty() {
             self.results = None;
         }
         self.query = query;
@@ -129,13 +131,15 @@ impl Palette {
         self.relayout(cx);
     }
 
-    /// Asks the daemon for query `seq`.
-    fn send(&self, seq: u32, query: String, cx: &mut Context<'_, Self>) {
+    /// Asks the daemon for query `seq`; with no client to ask, `seq` is
+    /// answered at once, so it never holds the queries behind it.
+    fn send(&mut self, seq: u32, query: String, cx: &mut Context<'_, Self>) {
         let app = self.app.read(cx);
         let (Some(client), Some(io)) = (app.client().cloned(), &self.io) else {
+            self.answered(seq, None, cx);
             return;
         };
-        let workspace = app.selected();
+        let workspace = files_of(app);
         let asked =
             io.run(async move { client.palette_search(seq, query, workspace, LIMIT).await });
         cx.spawn(async move |this, cx| {
@@ -174,5 +178,101 @@ impl Palette {
             self.lines = Rc::from(lines);
         }
         cx.notify();
+    }
+}
+
+/// The Workspace whose files the search lists: the selected one while this
+/// Machine's daemon, the only one asked, holds it. Another's id would be
+/// refused and take every group with it.
+fn files_of(app: &AppState) -> Option<WorkspaceId> {
+    let own = app.environments.own_key();
+    app.selected().filter(|&id| app.key(id).env == own)
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::Palette;
+
+    #[gpui::test]
+    fn a_workspace_on_another_environment_is_not_sent_to_this_machine_s_daemon(
+        cx: &mut TestAppContext,
+    ) {
+        use ensemblr_client::WorkspacesEvent;
+        use ensemblr_core::EnvironmentId;
+
+        use crate::model::workspaces::Everything;
+        use crate::model::workspaces::testing::{project, workspace, workspace_id};
+        use crate::state::app::Feed;
+
+        let env = |n| EnvironmentId::from_uuid(uuid::Uuid::from_u128(n));
+        let mut state = AppState::offline();
+        state.fold(Feed::Event(WorkspacesEvent::Resubscribed {
+            projects: vec![project(1, "r")],
+            workspaces: vec![workspace(1, 1, "mine")],
+            sessions: Vec::new(),
+            harnesses: Vec::new(),
+        }));
+        let state = state.with_own_environment(env(1)).with_ready_environment(
+            env(2),
+            "Studio",
+            Everything {
+                projects: vec![project(101, "r")],
+                workspaces: vec![workspace(101, 101, "theirs")],
+                ..Everything::default()
+            },
+        );
+        let app = cx.new(|_| state);
+        app.update(cx, |app, cx| {
+            app.select(workspace_id(101), cx);
+            assert_eq!(super::files_of(app), None, "Studio's Workspace stays out");
+            app.select(workspace_id(1), cx);
+            assert_eq!(super::files_of(app), Some(workspace_id(1)));
+        });
+    }
+    use crate::command::Ctx;
+    use crate::state::app::AppState;
+    use crate::state::layout::SavedLayout;
+
+    #[gpui::test]
+    fn a_query_with_no_daemon_to_ask_holds_no_later_query(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        let palette = cx.new(|cx| Palette::new(app, None, cx));
+        palette.update(cx, |palette, cx| {
+            let ctx = Ctx::for_model_test(&AppState::offline(), &SavedLayout::default(), true);
+            palette.set_query("foo".to_owned(), &ctx, cx);
+            assert!(palette.requests.ask("food").is_some());
+        });
+    }
+
+    #[gpui::test]
+    fn a_changed_query_drops_the_last_query_s_matches(cx: &mut TestAppContext) {
+        use ensemblr_client::settings::{FilesIndex, PaletteResults};
+
+        let app = cx.new(|_| AppState::offline());
+        let palette = cx.new(|cx| Palette::new(app, None, cx));
+        palette.update(cx, |palette, cx| {
+            let ctx = Ctx::for_model_test(&AppState::offline(), &SavedLayout::default(), true);
+            palette.set_query("payments".to_owned(), &ctx, cx);
+            palette.receive(
+                PaletteResults {
+                    seq: 0,
+                    workspaces: Vec::new(),
+                    projects: Vec::new(),
+                    sessions: Vec::new(),
+                    files: Vec::new(),
+                    files_index: FilesIndex::NoWorkspace,
+                },
+                cx,
+            );
+            palette.set_query("payments".to_owned(), &ctx, cx);
+            assert!(palette.results.is_some(), "the same query keeps its answer");
+            palette.set_query("billing".to_owned(), &ctx, cx);
+            assert!(
+                palette.results.is_none(),
+                "payments' matches aren't billing's"
+            );
+        });
     }
 }

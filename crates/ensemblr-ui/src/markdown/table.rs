@@ -159,6 +159,7 @@ fn render(node: &MarkdownNode, surface: Surface, window: &mut Window, cx: &mut A
     // the paragraph before it.
     let boxed = div()
         .id(("table", key))
+        .debug_selector(move || format!("table-{key}"))
         .group(GROUP)
         .relative()
         .w_full()
@@ -344,6 +345,15 @@ fn needs(
     needs
 }
 
+/// The Markdown extensions of a cell: a picture in it is its words, as in
+/// the answer around the table, so none loads outside the resolver.
+fn cell_extensions() -> MarkdownExtensions {
+    // Built once: a `TextView` parses again for extensions it hasn't seen.
+    static CELL: std::sync::LazyLock<MarkdownExtensions> =
+        std::sync::LazyLock::new(|| super::rich::guard(MarkdownExtensions::default()));
+    CELL.clone()
+}
+
 /// The rows of `table`, the header first, its columns `layout` wide, the
 /// cells' text selectable when they are `armed`.
 fn rows(table: &Table, layout: &ColumnWidths, armed: bool, cx: &App) -> Vec<AnyElement> {
@@ -382,7 +392,9 @@ fn rows(table: &Table, layout: &ColumnWidths, armed: bool, cx: &App) -> Vec<AnyE
                     .when(align == Align::Right, gpui::Styled::text_right)
                     .child(
                         TextView::markdown(("table-cell", row * columns + column), markdown)
-                            .selectable(armed),
+                            .selectable(armed)
+                            .markdown_extensions(cell_extensions())
+                            .on_link_click(super::open_address),
                     )
             });
             div()

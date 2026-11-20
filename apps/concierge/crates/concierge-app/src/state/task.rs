@@ -632,6 +632,13 @@ impl TaskModel {
         self.changing_account
     }
 
+    /// Whether a change of the Account, Harness, model or Thinking level is
+    /// on its way. No message goes meanwhile: the daemon would take it
+    /// between the change's requests, on the old setup (ADR 0088, 0097).
+    pub(crate) const fn is_changing_setup(&self) -> bool {
+        self.changing_account || self.changing_harness || self.changing_model
+    }
+
     /// Whether `grant` is being switched.
     pub(crate) fn is_switching(&self, grant: Grant) -> bool {
         self.switching.contains(&grant)

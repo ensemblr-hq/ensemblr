@@ -252,6 +252,22 @@ pub(crate) fn offered_levels(model: &ModelOption) -> &[ThinkingLevel] {
     model.thinking_levels.as_deref().unwrap_or_default()
 }
 
+/// What picking `model` at the level in place `at` of its levels asks for:
+/// `None` keeps the Task's level, `Some(None)` follows the Harness's
+/// default, as the level tagged Default does (ADR 0094), and `Some(level)`
+/// pins one.
+#[expect(
+    clippy::option_option,
+    reason = "keep, follow and pin are the three answers, as set_model_and_level reads them"
+)]
+pub(crate) fn picked_level(
+    model: &ModelOption,
+    at: Option<usize>,
+) -> Option<Option<ThinkingLevel>> {
+    let level = offered_levels(model).get(at?).copied()?;
+    Some((model.default_level != Some(level)).then_some(level))
+}
+
 /// What picking `model` asks the daemon for: `None` for Claude Code's
 /// default.
 pub(crate) fn model_choice(model: &ModelOption) -> Option<String> {
@@ -559,6 +575,23 @@ mod tests {
         assert_eq!(picker_label(&models, None, Some(High)), "Opus 5.5 · High");
         // The level fits the levels of Claude Code's `default`.
         assert_eq!(picker_label(&models, None, Some(Xhigh)), "Opus 5.5 · High");
+    }
+
+    #[test]
+    fn picking_the_level_tagged_default_follows_the_harness() {
+        use ThinkingLevel::{High, Low, Medium};
+        let fable = ModelOption {
+            default_level: Some(Medium),
+            ..with_levels("fable", "Fable 5.1", Some(&[Low, Medium, High]))
+        };
+        assert_eq!(picked_level(&fable, Some(1)), Some(None));
+        assert_eq!(picked_level(&fable, Some(2)), Some(Some(High)));
+        // The model's row alone keeps the level; so does a place it lacks.
+        assert_eq!(picked_level(&fable, None), None);
+        assert_eq!(picked_level(&fable, Some(3)), None);
+        // Where the Harness named no default, every level pins.
+        let sonnet = with_levels("sonnet", "Sonnet 5.5", Some(&[Low, High]));
+        assert_eq!(picked_level(&sonnet, Some(0)), Some(Some(Low)));
     }
 
     #[test]

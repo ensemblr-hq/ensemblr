@@ -22,16 +22,18 @@ function compact(message) {
 }
 
 // Strings only: the host decides what to do with schemes like file: or data:.
+// tab.title needs activeTab, which a context-menu click grants; info.pageUrl
+// still names the page, as it does in frames.
 function messageFor(info, tab) {
   switch (info.menuItemId) {
     case "page":
-      return compact({ kind: "page", url: tab?.url, title: tab?.title });
+      return compact({ kind: "page", url: info.pageUrl ?? tab?.url, title: tab?.title });
     case "link":
       return compact({ kind: "link", url: info.linkUrl, title: info.linkText });
     case "image":
       return compact({ kind: "image", url: info.srcUrl, title: tab?.title });
     case "selection":
-      return compact({ kind: "selection", text: info.selectionText, url: tab?.url, title: tab?.title });
+      return compact({ kind: "selection", text: info.selectionText, url: info.pageUrl ?? tab?.url, title: tab?.title });
     default:
       return null;
   }

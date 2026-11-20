@@ -77,6 +77,12 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("review-checks-merged", |c, w, cx| {
             checks(c, w, cx, data::merged())
         }),
+        scene("review-checks-draft", |c, w, cx| {
+            checks(c, w, cx, data::checks(PrPill::Draft))
+        }),
+        scene("review-checks-closed", |c, w, cx| {
+            checks(c, w, cx, data::checks(PrPill::Closed))
+        }),
         scene("review-checks-agents-working", agents_working),
         scene("review-missing-worktree", missing_worktree),
         scene("review-checks-refresh-failed", |c, w, cx| {
@@ -611,7 +617,6 @@ fn picture(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
 fn tall_picture() -> std::path::PathBuf {
     static FILE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
     FILE.get_or_init(|| {
-        let path = std::env::temp_dir().join("ensemblr-ui-snapshots-tall.png");
         let (width, height) = (400, 1200);
         let picture = image::RgbaImage::from_fn(width, height, |x, y| {
             let band = u8::try_from(y * 6 / height).unwrap_or(0);
@@ -622,10 +627,7 @@ fn tall_picture() -> std::path::PathBuf {
                 image::Rgba([90 + band * 25, 150, 220 - band * 20, 255])
             }
         });
-        if let Err(error) = picture.save(&path) {
-            panic!("couldn't write the scene's picture: {error}");
-        }
-        path
+        fixtures::picture_file("tall.png", &picture)
     })
     .clone()
 }

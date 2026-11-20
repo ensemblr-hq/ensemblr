@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::published::{Freed, drop_unnamed_blobs};
 use super::{Store, StoreError, parse_email, parse_id};
+use crate::secret::Hash;
 
 /// The columns of `events` an event is read from, after `position`, in the
 /// order [`wire_event`] reads them.
@@ -39,6 +40,24 @@ pub(crate) fn payload_bytes(event: &WireEvent) -> usize {
         .take_while(|b| **b == b'=')
         .count();
     (text.len() / 4 * 3).saturating_sub(padding)
+}
+
+/// What `event` adds to a pull's answer: its payload, its key, its sealed
+/// keys and each blob it names (an over-estimate of one hash in JSON), so a
+/// page of events with big envelopes still fits the client's limit.
+pub(crate) fn pulled_bytes(event: &WireEvent) -> usize {
+    let sealed = event
+        .sealed
+        .iter()
+        .fold(0usize, |sum, sealed| sum.saturating_add(sealed.key.len()));
+    let blobs = event
+        .blobs
+        .len()
+        .saturating_mul(usize::try_from(EVENT_BLOB_BYTES).unwrap_or(usize::MAX));
+    payload_bytes(event)
+        .saturating_add(event.key.len())
+        .saturating_add(sealed)
+        .saturating_add(blobs)
 }
 
 /// Whether `payload` is base64 the server can count: standard, padded and
@@ -75,6 +94,9 @@ pub(crate) enum Stored {
         /// How many bytes the Account holds.
         used: u64,
     },
+    /// The Machine signed out after its batch was accepted. Nothing of it
+    /// is held.
+    SignedOut,
     /// The batch skips events the server doesn't hold.
     Gap {
         /// The sequence number the server needs next.
@@ -105,15 +127,21 @@ impl Store {
     /// Stores `events`, which are all `machine`'s, if they follow on from
     /// what the server holds of that Machine and keep the Account within
     /// `limit` bytes. All or nothing. `app` is the Machine's: its stream and
-    /// the Tasks it shares are that app's.
+    /// the Tasks it shares are that app's. A batch whose token, `token_hash`,
+    /// no Machine holds any more is refused, even if its Machine signed in
+    /// again since.
     pub(crate) fn store_events(
         &self,
         (account, machine, app): (AccountId, MachineId, App),
+        token_hash: &Hash,
         events: &[WireEvent],
         (now, limit): (i64, u64),
     ) -> Result<Stored, StoreError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if !token_held(&transaction, token_hash)? {
+            return Ok(Stored::SignedOut);
+        }
         let stored = append(&transaction, (account, machine, app), events, (now, limit))?;
         // Anything but a held batch rolls back as the transaction drops.
         if matches!(stored, Stored::Held { .. }) {
@@ -125,17 +153,22 @@ impl Store {
     /// The events of the Account's other Machines of `app`, the asker's,
     /// past what `holds` says the asking Machine has, in the order the
     /// server took them: at most `max_events`, and about `max_bytes` of
-    /// payload, though never fewer than one event.
+    /// payload and envelope, though never fewer than one event. `None` when
+    /// no Machine holds the asker's token, `token_hash`, any more: a pull
+    /// that outlived its sign-out mustn't bring back its cursors.
     pub(crate) fn pull_events(
         &self,
         (account, asker, app): (AccountId, MachineId, App),
+        token_hash: &Hash,
         holds: &HashMap<MachineId, u64>,
         shared_applied: Option<u64>,
-        max_events: usize,
-        max_bytes: usize,
-    ) -> Result<Pulled, StoreError> {
+        (max_events, max_bytes): (usize, usize),
+    ) -> Result<Option<Pulled>, StoreError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if !token_held(&transaction, token_hash)? {
+            return Ok(None);
+        }
         let account = account.to_string();
         let asker_text = asker.to_string();
         if let Some(applied) = shared_applied {
@@ -168,7 +201,7 @@ impl Store {
         let own_bytes: usize = rows
             .iter()
             .take(taken)
-            .map(|row| payload_bytes(&row.event))
+            .map(|row| pulled_bytes(&row.event))
             .sum();
         rows.truncate(taken);
         let shared = read_shared(
@@ -182,14 +215,23 @@ impl Store {
         let more = more || shared.more;
         let yours = highest(&transaction, &account, &asker_text)?;
         transaction.commit()?;
-        Ok(Pulled {
+        Ok(Some(Pulled {
             events: rows.into_iter().map(|row| row.event).collect(),
             more,
             yours,
             shared: shared.events,
             shared_through: shared.through,
-        })
+        }))
     }
+}
+
+/// Whether a Machine still holds the token `token_hash`.
+fn token_held(connection: &rusqlite::Connection, token_hash: &Hash) -> rusqlite::Result<bool> {
+    connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM machines WHERE token_hash = ?1)",
+        [token_hash.as_slice()],
+        |row| row.get(0),
+    )
 }
 
 /// One Machine's events past what the asker holds of them.
@@ -201,7 +243,7 @@ struct Run {
 
 /// The first of `machine`'s events past `held`, as many as could fit in
 /// an answer on their own: at most `limit.0` events and about `limit.1`
-/// bytes of payload.
+/// bytes of payload and envelope.
 fn read_run(
     connection: &rusqlite::Connection,
     account: &str,
@@ -231,7 +273,7 @@ fn read_run(
         let position: i64 = row.get(0)?;
         let mut event = wire_event(row, 1)?;
         event.blobs = blobs_of(connection, position)?;
-        bytes += payload_bytes(&event);
+        bytes += pulled_bytes(&event);
         rows.push(Row { position, event });
     }
     Ok(Run {
@@ -241,11 +283,11 @@ fn read_run(
 }
 
 /// How many of `rows`, in order, an answer takes: at most `max_events`
-/// and about `max_bytes` of payload, but at least one.
+/// and about `max_bytes` of payload and envelope, but at least one.
 fn fit(rows: &[Row], max_events: usize, max_bytes: usize) -> usize {
     let (mut taken, mut bytes) = (0, 0);
     for row in rows {
-        let size = payload_bytes(&row.event);
+        let size = pulled_bytes(&row.event);
         if taken >= max_events || (taken > 0 && bytes + size > max_bytes) {
             break;
         }
@@ -385,6 +427,8 @@ fn is_same_as_held(
             .iter()
             .map(|hash| parse_id(hash))
             .collect::<Result<_, _>>()?,
+        // The stored row has no `moved_in` column: it always reads false.
+        moved_in: false,
         ..event.clone()
     };
     Ok(stored == sent)
@@ -899,7 +943,7 @@ fn shared_event_at(
 }
 
 /// The events at the first of `positions`, which are in order, that an
-/// answer takes: at most `limit.0` and about `limit.1` bytes of payload,
+/// answer takes: at most `limit.0` and about `limit.1` bytes of payload and envelope,
 /// and one larger than that alone if `allow_oversize`. Each is read only
 /// once it is the next to take. With the position of the last one taken,
 /// and whether any of `positions` was left out.
@@ -915,7 +959,7 @@ fn take_page(
             return Ok((events, last, true));
         }
         let event = shared_event_at(connection, position)?;
-        let size = payload_bytes(&event.event);
+        let size = pulled_bytes(&event.event);
         if bytes + size > max_bytes && !(allow_oversize && bytes == 0) {
             return Ok((events, last, true));
         }

@@ -8,7 +8,7 @@ use ensemblr_core::queue::JobId;
 
 use super::{ModeWord, PlanCommand, QueueCommand};
 use crate::refs::SessionRef;
-use crate::{CliError, json, out};
+use crate::{CliError, json, out, out_document};
 
 /// `ensemblr mode <session> plan|afk|off`.
 pub(super) async fn mode(
@@ -32,8 +32,13 @@ pub(super) async fn plan(client: &Client, command: PlanCommand) -> Result<(), Cl
     match command {
         PlanCommand::Show { session } => {
             let (plan, markdown) = client.read_plan(session.resolve(client).await?).await?;
-            eprintln!("{} (revision {}, {})", plan.title, plan.revision, plan.path);
-            out(&format!("{}\n", markdown.trim_end()))
+            eprintln!(
+                "{} (revision {}, {})",
+                crate::render::visible(&plan.title),
+                plan.revision,
+                crate::render::visible(plan.path.as_str())
+            );
+            out_document(&format!("{}\n", markdown.trim_end()))
         }
         PlanCommand::Approve { session } => {
             let id = session.resolve(client).await?;
@@ -118,7 +123,12 @@ fn job_table(jobs: &[JobView]) -> String {
             JobState::Exited { code: None } => "killed".to_owned(),
             JobState::Cancelled => "cancelled".to_owned(),
         };
-        let _infallible = writeln!(table, "{}  {state:<12}  {}", job.id, job.label);
+        let _infallible = writeln!(
+            table,
+            "{}  {state:<12}  {}",
+            job.id,
+            crate::render::visible(&job.label)
+        );
     }
     table
 }

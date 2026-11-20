@@ -15,7 +15,7 @@ use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::SmallText as _;
 use gpui::assets::IconName as Lucide;
 use gpui::{
-    Anchor, AnyElement, App, Div, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Anchor, AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -25,7 +25,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex}
 
 use crate::model::file_menu::{TaskPlace, task_places};
 use crate::model::folder_mode::FolderModes;
-use crate::model::folders::{Mapping, can_forget, mapping, missing_note, place_of, reachable};
+use crate::model::folders::{Mapping, can_forget, mapping, place_of, reachable};
 use crate::model::grants::HELD_BACK;
 use crate::state::app::AppState;
 use crate::state::task::TaskModel;
@@ -40,11 +40,6 @@ const CHIP_MAX_WIDTH: f32 = 240.;
 /// The least a chip shrinks to in a narrow line: its buttons and a few
 /// letters, so it truncates inside its own rounded edge.
 const CHIP_MIN_WIDTH: f32 = 96.;
-
-/// The chips sit in the Task's quiet context line, where a missing
-/// Folder's note and its Map… button would crowd out the rest; the warning
-/// above the composer says what is wrong and offers Map….
-const LINE_CHIPS: bool = true;
 
 /// The button in the Task's context line that attaches a Folder, read and
 /// write or read only as the menu it opens picks (`TaskView`'s
@@ -168,22 +163,15 @@ enum Owner {
 }
 
 impl Owner {
-    const fn ids(self) -> [&'static str; 5] {
+    const fn ids(self) -> [&'static str; 4] {
         match self {
             Self::Project => [
                 "project-folder",
-                "map-project-folder",
                 "forget-project-folder",
                 "detach-project-folder",
                 "project-folder-mode",
             ],
-            Self::Task => [
-                "folder",
-                "map-folder",
-                "forget-folder",
-                "detach-folder",
-                "folder-mode",
-            ],
+            Self::Task => ["folder", "forget-folder", "detach-folder", "folder-mode"],
         }
     }
 }
@@ -271,12 +259,12 @@ impl Chip<'_> {
     }
 
     /// Its name and, when it is mapped, the path here in the tooltip before
-    /// `note`; when it isn't, that it isn't, and a button that maps it. A
+    /// `note`; when it isn't, a warning edge, the composer's warning mapping it. A
     /// Folder attached elsewhere and mapped here has a button that forgets
     /// the mapping. A Task's own Folder has the button that detaches it,
     /// disabled while the daemon is still at it.
     fn render(&self, model: &Entity<TaskModel>, cx: &App) -> AnyElement {
-        let [pill, map, forget, detach_id, mode_id] = self.owner.ids();
+        let [pill, forget, detach_id, mode_id] = self.owner.ids();
         let id = (pill, self.index);
         let folder = self.folder;
         let mapping = self.place.map(mapping);
@@ -286,15 +274,12 @@ impl Chip<'_> {
             _ => folder,
         };
         let tooltip = SharedString::from(self.tip_text(shown));
-        let missing = match mapping {
-            Some(Mapping::Missing { attached_on }) => Some(missing_note(attached_on)),
-            _ => None,
-        };
+        // The chip only names a Folder that isn't here: the warning above
+        // the composer says what is wrong and offers Map….
+        let missing = matches!(mapping, Some(Mapping::Missing { .. }));
         let removable = self.detach.is_some();
         let forgettable = self.place.is_some_and(can_forget);
         let (target, original) = (self.target, folder.to_path_buf());
-        let mapper = model.clone();
-        let map_from = original.clone();
         let forgetter = model.clone();
         h_flex()
             .id(id)
@@ -305,7 +290,7 @@ impl Chip<'_> {
             // The mode button's own padding spaces its glyph from the name.
             .gap_0()
             .pl(px(2.))
-            .pr(px(if removable || missing.is_some() || forgettable {
+            .pr(px(if removable || missing || forgettable {
                 2.
             } else {
                 10.
@@ -313,32 +298,15 @@ impl Chip<'_> {
             .rounded_full()
             // Quiet as the line it sits in: an edge only for a Folder that
             // isn't on this Machine, a fill only under the pointer.
-            .when(missing.is_some(), |chip| {
+            .when(missing, |chip| {
                 chip.border_1().border_color(cx.theme().warning.opacity(0.5))
             })
             .hover(|chip| chip.bg(Fill::Quiet.color(cx)))
             .text_small()
             .text_color(cx.theme().muted_foreground)
             .tip(tooltip.clone())
-            .child(self.mode_button(mode_id, removable && missing.is_none(), model, cx))
+            .child(self.mode_button(mode_id, removable && !missing, model, cx))
             .child(div().min_w_0().truncate().child(file_name(shown)))
-            // The line's chip names the Folder; the warning above the
-            // composer says what is wrong and offers Map….
-            .children(missing.filter(|_| !LINE_CHIPS).map(|note| warning_note(note, cx)))
-            .children(
-                self.place
-                    .is_some_and(|place| !LINE_CHIPS && place.here.is_none())
-                    .then(|| {
-                        quiet(Button::new((map, self.index)), cx)
-                            .dense()
-                            .label("Map…")
-                            .tip("Choose where this Folder is on this Machine")
-                            .on_click(move |_, _, cx| {
-                                let folder = map_from.clone();
-                                mapper.update(cx, |model, cx| model.map_folder(target, folder, cx));
-                            })
-                    }),
-            )
             .children(forgettable.then(|| {
                 quiet(Button::new((forget, self.index)), cx)
                     .dense()
@@ -408,14 +376,4 @@ impl Chip<'_> {
             },
         )
     }
-}
-
-/// The chip's note that its Folder isn't on this Machine, which truncates
-/// before it pushes the chip's buttons out.
-fn warning_note(note: impl Into<SharedString>, cx: &App) -> Div {
-    div()
-        .min_w_0()
-        .truncate()
-        .text_color(cx.theme().warning)
-        .child(note.into())
 }

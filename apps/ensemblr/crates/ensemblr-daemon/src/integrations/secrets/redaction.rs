@@ -94,20 +94,19 @@ pub(crate) fn redact_text(
     workspace: Option<WorkspaceId>,
     text: &str,
 ) -> (String, bool) {
-    redact_with(&pairs(shared, workspace), text)
+    redact_with(&Redactor::with(pairs(shared, workspace)), text)
 }
 
-/// `text` with every one of `pairs` (as [`pairs`] answers them) replaced
-/// by `[redacted:NAME]`, and whether anything was: for many texts against
-/// one set.
-pub(crate) fn redact_with(pairs: &[(String, Vec<u8>)], text: &str) -> (String, bool) {
-    let mut redactor = Redactor::with(pairs.to_vec());
+/// `text` with every value of a fresh `redactor` replaced by
+/// `[redacted:NAME]`, and whether anything was: for many texts against one
+/// set, built once (a clone shares its automaton).
+pub(crate) fn redact_with(redactor: &Redactor, text: &str) -> (String, bool) {
+    let mut redactor = redactor.clone();
     if redactor.is_empty() {
         return (text.to_owned(), false);
     }
     let mut out = Vec::with_capacity(text.len());
-    redactor.apply(text.as_bytes(), &mut out);
-    redactor.flush(&mut out);
+    redactor.finish(text.as_bytes(), &mut out);
     let redacted = String::from_utf8_lossy(&out).into_owned();
     let changed = redacted != text;
     (redacted, changed)

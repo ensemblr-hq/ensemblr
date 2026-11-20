@@ -3,7 +3,7 @@
 
 use ensemblr_core::bundle::BundleRecord;
 use ensemblr_core::events::{self, WorkspaceEvent};
-use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_core::{SessionId, Workspace, WorkspaceId};
 use ensemblr_event::{EventId, Hlc, Recorded, Subject};
 use ensemblr_log::{Continuity, Write};
 use ensemblr_protocol::MoveFailure;
@@ -314,6 +314,62 @@ pub(crate) fn import(
     Ok(())
 }
 
+/// Whether `state` names rows that aren't `workspace`'s own here: a Session
+/// its `folded` events don't hold, or another Workspace here holds, or a
+/// comment another Workspace's position here keys. [`import`] replaces the
+/// rows of whoever `state` names, so `Apply` refuses such a package before
+/// anything is made (ADR 0194).
+///
+/// # Errors
+///
+/// `MoveFailure::Failed` when the store does.
+pub(crate) fn names_foreign_rows(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    folded: &Workspace,
+    state: &MovedState,
+) -> Result<bool, MoveFailure> {
+    let foreign_session = {
+        let records = shared.state.records();
+        state.sessions.iter().any(|session| {
+            !folded.sessions.contains_key(session)
+                || records.workspaces.values().any(|entry| {
+                    entry.workspace.id != workspace
+                        && entry.workspace.sessions.contains_key(session)
+                })
+        })
+    };
+    if foreign_session {
+        return Ok(true);
+    }
+    shared
+        .state
+        .store()
+        .read(|connection| foreign_comments(connection, workspace, &state.rows.comment_positions))
+        .map_err(|error| store_failed(&error))
+}
+
+/// Whether a row of `rows` keys a comment another Workspace's position here
+/// holds, or names none.
+fn foreign_comments(
+    connection: &Connection,
+    workspace: WorkspaceId,
+    rows: &[Value],
+) -> Result<bool, StoreError> {
+    let mut held = connection
+        .prepare_cached("SELECT 1 FROM comment_positions WHERE comment = ?1 AND workspace != ?2")?;
+    let workspace = workspace.to_string();
+    for row in rows {
+        let Some(comment) = row.get("comment").and_then(Value::as_str) else {
+            return Ok(true);
+        };
+        if held.exists([comment, workspace.as_str()])? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn recorded(event: &MovedEvent, subject: Subject) -> Result<Recorded<String>, StoreError> {
     let machine = uuid::Uuid::parse_str(&event.machine)
         .map(ensemblr_base::MachineId::from_uuid)
@@ -413,7 +469,7 @@ mod tests {
         }
     }
 
-    fn folded(store: &Store, workspace: WorkspaceId) -> Option<ensemblr_core::Workspace> {
+    fn folded(store: &Store, workspace: WorkspaceId) -> Option<Workspace> {
         let subject = Subject {
             kind: events::WORKSPACE,
             id: workspace.uuid(),
@@ -486,6 +542,32 @@ mod tests {
     }
 
     #[test]
+    fn a_package_naming_another_workspaces_comment_names_foreign_rows() {
+        let (_one, mut target) = store();
+        let workspace = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
+        let session = SessionId::from_uuid(uuid::Uuid::now_v7());
+        // `c1` is this Workspace's own here, `c2` is `other`'s.
+        seed(
+            &mut target,
+            workspace,
+            session,
+            ProjectId::from_uuid(uuid::Uuid::now_v7()),
+        );
+        let foreign = |rows: Vec<Value>| {
+            target
+                .read(|connection| foreign_comments(connection, workspace, &rows))
+                .unwrap()
+        };
+        assert!(!foreign(vec![serde_json::json!({"comment": "c1"})]));
+        assert!(!foreign(vec![serde_json::json!({"comment": "new"})]));
+        assert!(foreign(vec![serde_json::json!({"comment": "c2"})]));
+        assert!(
+            foreign(vec![serde_json::json!({"line": 3})]),
+            "a row naming no comment"
+        );
+    }
+
+    #[test]
     fn what_one_store_exports_another_takes_in_and_folds_the_same_with_the_targets_project() {
         let (_one, mut source) = store();
         let (_two, mut target) = store();
@@ -521,7 +603,7 @@ mod tests {
         assert_eq!(after.project, ours, "the fold takes the target's Project");
         assert_eq!(after.lifecycle, Lifecycle::Live);
         assert_eq!(
-            ensemblr_core::Workspace {
+            Workspace {
                 project: theirs,
                 ..after
             },

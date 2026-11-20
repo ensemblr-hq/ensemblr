@@ -1,6 +1,7 @@
 //! The domain types Concierge and Ensemblr share (ADR 0102), named after
-//! `GLOSSARY.md`. Plain types: no I/O, no clock, no randomness, no platform
-//! code.
+//! `GLOSSARY.md`, and the terminal-escape filter both CLIs print through.
+//! Plain types and pure functions: no I/O, no clock, no randomness, no
+//! platform code.
 
 mod access;
 mod account;
@@ -10,6 +11,7 @@ mod host;
 mod id;
 mod model;
 mod sign_in;
+mod terminal_text;
 #[cfg(feature = "serde")]
 mod text_serde;
 mod thinking;
@@ -22,6 +24,7 @@ pub use host::{HostAdvice, HostPattern, InvalidHostPattern, SHARED_SERVICES};
 pub use id::{AccountId, MachineId, ParseIdError, SessionId};
 pub use model::{InvalidModel, MAX_MODEL_LENGTH, Model};
 pub use sign_in::{InvalidSignInCode, SignInCode};
+pub use terminal_text::visible;
 pub use thinking::ThinkingLevel;
 
 /// What [`id!`] expands to, so the crate that calls it needs no `uuid` of

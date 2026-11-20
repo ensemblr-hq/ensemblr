@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -18,7 +19,7 @@ use super::turns::RemoteTurns;
 #[derive(Debug)]
 pub(super) enum Request {
     /// Run a round that starts from now, and answer once it ends.
-    CatchUp(oneshot::Sender<()>),
+    CatchUp(oneshot::Sender<bool>),
 }
 
 /// How often a round compares the Projects' Instructions and Memory with the
@@ -89,6 +90,9 @@ pub(crate) struct Lane {
     /// The run requests this Machine took lately, and whether each is
     /// settled, so one the server delivers twice starts one Run.
     taken: Mutex<VecDeque<(RunRequestId, bool)>>,
+    /// A run request was left for the server's next delivery since the
+    /// engine last asked for the waiting ones.
+    left: AtomicBool,
 }
 
 /// How many run requests the hub remembers having taken.
@@ -134,21 +138,22 @@ impl Lane {
                 turns: Mutex::default(),
                 standing: Mutex::default(),
                 taken: Mutex::default(),
+                left: AtomicBool::new(false),
             },
             inbox,
         )
     }
 
     /// Has the engine run a round that starts now and waits for it, for at
-    /// most `within`. Returns whether it ended in time; a turn that gave up
-    /// waiting goes on without it. An engine that doesn't run answers at
-    /// once.
+    /// most `within`. Returns whether a round ended in time and synced; a
+    /// turn that gave up waiting goes on without it. An engine that doesn't
+    /// run answers at once.
     pub(crate) async fn catch_up(&self, within: Duration) -> bool {
         let (answer, answered) = oneshot::channel();
         if self.requests.send(Request::CatchUp(answer)).is_err() {
             return false;
         }
-        matches!(timeout(within, answered).await, Ok(Ok(())))
+        matches!(timeout(within, answered).await, Ok(Ok(true)))
     }
 
     /// Reads or changes who runs turns elsewhere in the Account.
@@ -196,6 +201,20 @@ impl Lane {
     /// is left to the server's next delivery.
     pub(super) fn untake_run_request(&self, id: RunRequestId) {
         lock(&self.taken).retain(|(known, _)| *known != id);
+        self.leave_run_requests();
+    }
+
+    /// Has the engine ask for the waiting run requests after the next round
+    /// that syncs, as one that asked and failed must.
+    pub(super) fn leave_run_requests(&self) {
+        self.left.store(true, Ordering::Release);
+    }
+
+    /// Whether a run request was left since the last call. The server
+    /// delivers one again only when the push socket opens, so the engine
+    /// asks for the waiting ones itself once a round syncs (ADR 0078).
+    pub(super) fn take_left_run_requests(&self) -> bool {
+        self.left.swap(false, Ordering::AcqRel)
     }
 }
 
@@ -257,8 +276,8 @@ impl Hub {
     }
 
     /// Has `account`'s engine run a round that starts now and waits for it,
-    /// for at most `within`; see [`Lane::catch_up`]. Without an engine for
-    /// it, answers at once.
+    /// for at most `within`; see [`Lane::catch_up`]: returns whether a round
+    /// ended in time and synced. Without an engine for it, answers at once.
     pub(crate) async fn catch_up(&self, account: AccountId, within: Duration) -> bool {
         match self.lane(account) {
             Some(lane) => lane.catch_up(within).await,
@@ -352,10 +371,25 @@ mod tests {
             let Some(Request::CatchUp(answer)) = requests.recv().await else {
                 panic!("no request came");
             };
-            answer.send(()).unwrap();
+            answer.send(true).unwrap();
         });
 
         assert!(hub.catch_up(account(1), Duration::from_secs(5)).await);
+        engine.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_turn_waiting_for_a_round_that_failed_is_told_it_did_not_catch_up() {
+        let hub = Hub::default();
+        let (_lane, mut requests) = hub.open_lane(account(1));
+        let engine = tokio::spawn(async move {
+            let Some(Request::CatchUp(answer)) = requests.recv().await else {
+                panic!("no request came");
+            };
+            answer.send(false).unwrap();
+        });
+
+        assert!(!hub.catch_up(account(1), Duration::from_secs(5)).await);
         engine.await.unwrap();
     }
 
@@ -431,6 +465,21 @@ mod tests {
         hub.untake_run_request(request(1));
 
         assert_eq!(hub.take_run_request(request(1)), Delivery::Fresh);
+    }
+
+    #[test]
+    fn a_run_request_left_for_later_has_the_engine_ask_for_the_waiting_ones_once() {
+        let (hub, _requests) = Lane::new();
+        assert!(!hub.take_left_run_requests());
+        assert_eq!(hub.take_run_request(request(1)), Delivery::Fresh);
+
+        hub.untake_run_request(request(1));
+
+        assert!(hub.take_left_run_requests());
+        assert!(!hub.take_left_run_requests());
+        // The ask failed: the next round that syncs asks again.
+        hub.leave_run_requests();
+        assert!(hub.take_left_run_requests());
     }
 
     #[test]

@@ -191,20 +191,30 @@ impl Environments {
         conn.name = Some(status.machine.clone());
         conn.id = Some(id);
         conn.status = Some(status);
-        if slot == Slot::Own {
-            for conn in &mut self.others {
-                if conn.id == Some(id) && conn.duplicate_of.is_none() {
-                    conn.duplicate_of = Some(id);
-                    conn.client = None;
-                    conn.store = Store::default();
-                }
+        if seen_before.is_some() {
+            if let Some(conn) = self.slot_mut(slot) {
+                conn.client = None;
+                conn.store = Store::default();
             }
-        } else if seen_before.is_some()
-            && let Some(conn) = self.slot_mut(slot)
-        {
-            conn.client = None;
-            conn.store = Store::default();
+            return;
         }
+        // This slot keeps `id`: every later saved entry holding it is the same
+        // Environment seen twice, whatever order the answers came in.
+        for (at, conn) in self.others.iter_mut().enumerate() {
+            if Slot::Other(at) > slot && conn.id == Some(id) && conn.duplicate_of.is_none() {
+                conn.duplicate_of = Some(id);
+                conn.client = None;
+                conn.store = Store::default();
+            }
+        }
+    }
+
+    /// The saved entries after `index` demoted as twins of `id`.
+    pub(crate) fn twins_after(&self, index: usize, id: EnvironmentId) -> Vec<Slot> {
+        (self.others.iter().enumerate())
+            .filter(|(at, conn)| *at > index && conn.duplicate_of == Some(id))
+            .map(|(at, _)| Slot::Other(at))
+            .collect()
     }
 
     /// The Environment whose Store holds `workspace`: ids are UUID v7, so
@@ -304,6 +314,30 @@ mod tests {
         all.identify(Slot::Other(1), status(env(9), "box again"));
         assert!(all.others[0].duplicate_of.is_none());
         assert_eq!(all.others[1].duplicate_of, Some(env(9)));
+    }
+
+    #[test]
+    fn the_earlier_saved_entry_answering_second_still_keeps_the_environment() {
+        let mut all = two();
+        all.identify(Slot::Other(1), status(env(9), "box again"));
+        all.identify(Slot::Other(0), status(env(9), "box"));
+        assert!(all.others[0].duplicate_of.is_none());
+        assert_eq!(all.others[1].duplicate_of, Some(env(9)));
+    }
+
+    #[test]
+    fn a_twin_demoted_for_an_entry_edited_away_is_found_and_keeps_the_id_when_it_answers_again() {
+        let mut all = two();
+        all.identify(Slot::Other(0), status(env(9), "box"));
+        all.identify(Slot::Other(1), status(env(9), "box again"));
+        // The first entry is edited into a route to another Machine.
+        all.others[0] = saved(4);
+        assert_eq!(all.twins_after(0, env(9)), [Slot::Other(1)]);
+        assert_eq!(all.twins_after(1, env(9)), []);
+        // Its fresh pump answers: it is no one's twin now.
+        all.identify(Slot::Other(1), status(env(9), "box again"));
+        assert!(all.others[1].duplicate_of.is_none());
+        assert_eq!(all.slot_of(env(9)), Some(Slot::Other(1)));
     }
 
     #[test]

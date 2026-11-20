@@ -110,6 +110,29 @@ fn a_sent_message_shows_at_once_and_its_copy_takes_its_place(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn no_message_goes_while_the_model_or_account_is_changing(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("send_message") => done(),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (model, _runtime) = connected(&fake, cx);
+
+    // A model and its Thinking level are two requests: one sent between
+    // them would run on the old level.
+    model.update(cx, |model, _| model.changing_model = true);
+    assert!(!send(&model, "Plan my week", Refused::StaysInHistory, cx));
+    model.update(cx, |model, _| {
+        model.changing_model = false;
+        model.changing_account = true;
+    });
+    assert!(!send(&model, "Plan my week", Refused::StaysInHistory, cx));
+    assert_eq!(pending(&model, cx), Shown::new());
+
+    model.update(cx, |model, _| model.changing_account = false);
+    assert!(send(&model, "Plan my week", Refused::StaysInHistory, cx));
+}
+
+#[gpui::test]
 fn a_refused_message_stays_saying_why_and_goes_again_on_retry(cx: &mut TestAppContext) {
     let calls = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&calls);

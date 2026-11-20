@@ -15,7 +15,6 @@ use gpui::{Entity, HeadlessAppContext, px};
 use gpui_component::{Theme, ThemeMode};
 
 use super::{MACHINE, headless_app, projects, task_id, tasks};
-use crate::state::dictation;
 use crate::state::now_ms;
 use crate::state::task::{TaskFeed, TaskModel};
 use crate::ui::main_window::MainWindow;
@@ -301,7 +300,7 @@ fn task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) -> Entity<TaskMo
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     let models = tempfile::tempdir().unwrap();
-    cx.update(|cx| dictation::install(models.path(), cx));
+    super::install_dictation(models.path(), &mut cx);
     cx.update(|cx| {
         app.update(cx, |app, cx| {
             app.projects_loaded(projects(), cx);
@@ -332,21 +331,12 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 TaskFeed::Attached {
                     history: history(scene),
                     state: Box::new(TaskState {
-                        task: concierge_client::TaskInfo {
+                        options: ClaudeOptions::default(),
+                        subagents: running.iter().map(|&call| call.to_owned()).collect(),
+                        ..super::task_state(concierge_client::TaskInfo {
                             status: status.clone(),
                             ..tasks().remove(0)
-                        },
-                        last_entry: None,
-                        partial: None,
-                        prompts: Vec::new(),
-                        questions: Vec::new(),
-                        options: ClaudeOptions::default(),
-                        context_window: None,
-                        subagents: running.iter().map(|&call| call.to_owned()).collect(),
-                        held: Vec::new(),
-                        waiting: Vec::new(),
-                        sharing: concierge_client::Sharing::default(),
-                        typing: Vec::new(),
+                        })
                     }),
                 },
                 cx,
@@ -369,7 +359,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
     let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    super::save(&image, path);
 }
 
 #[cfg_attr(test, test)]
@@ -378,14 +368,11 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_the_subagents() {
-    let directory = super::directory();
-    std::fs::create_dir_all(&directory).unwrap();
-    for (scene, name) in [
-        (Scene::Working, "subagents-working"),
-        (Scene::Done, "subagents-done"),
-    ] {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
-        }
-    }
+    super::render_scenes(
+        &[
+            (Scene::Working, "subagents-working"),
+            (Scene::Done, "subagents-done"),
+        ],
+        render,
+    );
 }

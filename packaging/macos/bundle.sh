@@ -98,12 +98,14 @@ make_app() {
 }
 
 # Asks every program for its version, and refuses a binary that loads a
-# library from /nix/store, which no other Mac has.
+# library from /nix/store, which no other Mac has, by its install name or an
+# rpath: the load commands of every architecture.
 check_app() {
-    local binary
+    local binary commands
     for binary in "${binaries[@]}"; do
-        if otool -L "$app/Contents/MacOS/$binary" | grep -q /nix/store; then
-            fail "$binary links a library from /nix/store: $(otool -L "$app/Contents/MacOS/$binary" | grep /nix/store)"
+        commands=$(otool -l -arch all "$app/Contents/MacOS/$binary") || fail "otool can't read $binary"
+        if grep -q /nix/store <<<"$commands"; then
+            fail "$binary loads from /nix/store: $(grep /nix/store <<<"$commands")"
         fi
     done
     "$app/Contents/MacOS/concierge-daemon" --version

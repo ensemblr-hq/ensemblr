@@ -91,7 +91,7 @@ fn completed(
     Row::Entry(Arc::new(EntryRow {
         entry,
         followers,
-        steps,
+        steps: steps.into_iter().map(Arc::new).collect(),
     }))
 }
 

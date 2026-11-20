@@ -116,6 +116,18 @@ impl Popup {
     pub(crate) fn has_items(&self) -> bool {
         self.suggestions.len() > 0
     }
+
+    /// Whether the daemon is still looking for the files of what was typed:
+    /// any listed are still those of what was typed before.
+    pub(crate) const fn is_searching(&self) -> bool {
+        matches!(
+            self.suggestions,
+            Suggestions::Files {
+                searching: true,
+                ..
+            }
+        )
+    }
 }
 
 /// The composer of one Task.
@@ -141,6 +153,8 @@ pub(crate) struct ComposerState {
     /// What the daemon was last asked about them.
     reach_asked: reach::Asked,
     reach_check: Option<Task<()>>,
+    /// How many file drops, pastes or choices are still being looked at.
+    looking_up: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -171,6 +185,7 @@ impl ComposerState {
             reach: None,
             reach_asked: reach::Asked::default(),
             reach_check: None,
+            looking_up: 0,
             _subscriptions: subscriptions,
         }
     }
@@ -225,7 +240,11 @@ impl ComposerState {
         let (owner, app) = (DraftFor::Task(task.id()), task.app().clone());
         app.update(cx, |app, _| app.save_composer_draft(owner, draft));
     }
+}
 
+/// The popup of slash commands and files, the search behind it, and what the
+/// user does to the draft from there.
+impl ComposerState {
     /// Opens, refreshes or closes the popup for the text and cursor.
     fn update_popup(&mut self, cx: &mut Context<'_, Self>) {
         let trigger = trigger_at(&self.text, self.cursor);
@@ -395,9 +414,15 @@ impl ComposerState {
         cx.notify();
     }
 
-    /// Picks the selected item; see [`ComposerState::pick`].
+    /// Picks the selected item; see [`ComposerState::pick`]. Nothing while
+    /// a search runs: the files listed are still those of what was typed
+    /// before.
     pub(crate) fn pick_selected(&mut self, cx: &mut Context<'_, Self>) -> Option<Edit> {
-        let selected = self.popup.as_ref()?.selected;
+        let popup = self.popup.as_ref()?;
+        if popup.is_searching() {
+            return None;
+        }
+        let selected = popup.selected;
         self.pick(selected, cx)
     }
 
@@ -424,6 +449,8 @@ impl ComposerState {
         self.stop_search();
         self.text.clone_from(&edit.text);
         self.cursor = edit.cursor;
+        // The field's echo of this edit finds nothing new, so it saves here.
+        self.save(cx);
         self.check_reach(cx);
         cx.notify();
         Some(edit)
@@ -442,20 +469,19 @@ impl ComposerState {
     }
 
     /// Adds files to go with the next message: each once, no directories,
-    /// and no more than the daemon takes.
-    #[expect(
-        clippy::unused_self,
-        reason = "runs through `Entity::update`, which hands it the state"
-    )]
+    /// and no more than the daemon takes. Nothing sends until they are in.
     pub(crate) fn add_attachments(
         &mut self,
         paths: impl IntoIterator<Item = PathBuf>,
         cx: &mut Context<'_, Self>,
     ) {
         let looked_up = look_up(paths.into_iter().collect(), cx);
+        self.looking_up += 1;
+        cx.notify();
         cx.spawn(async move |this, cx| {
             let looked_up = looked_up.await;
             let _gone = this.update(cx, |this, cx| {
+                this.looking_up -= 1;
                 this.attachments.add(looked_up);
                 this.save(cx);
                 this.check_reach(cx);
@@ -480,6 +506,29 @@ impl ComposerState {
                 cx.notify();
             }
         }
+    }
+
+    /// Takes in a paste that is still reading the clipboard or keeping a
+    /// picture: nothing sends until it brought its files or turned out to
+    /// have none (ADR 0035).
+    pub(crate) fn take_in_paste(
+        &mut self,
+        pasting: Task<Option<Result<Vec<PathBuf>, String>>>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.looking_up += 1;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let pasted = pasting.await;
+            let _gone = this.update(cx, |this, cx| {
+                if let Some(pasted) = pasted {
+                    this.take_in(pasted, cx);
+                }
+                this.looking_up -= 1;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Takes Attachment `index` off the next message.
@@ -509,6 +558,9 @@ impl ComposerState {
     /// history at once and leaves the composer; one the daemon refuses
     /// stays there to send again or take back (ADR 0052).
     pub(crate) fn send(&mut self, text: String, cx: &mut Context<'_, Self>) {
+        if self.looking_up > 0 {
+            return;
+        }
         let attachments = self.attachments.files().to_vec();
         let sending = attachments.clone();
         if self.task.update(cx, |task, cx| {
@@ -523,6 +575,9 @@ impl ComposerState {
     /// With nothing in the box, the message the daemon refused for them goes
     /// again instead.
     pub(crate) fn send_without_unmapped(&mut self, text: String, cx: &mut Context<'_, Self>) {
+        if self.looking_up > 0 {
+            return;
+        }
         let attachments = self.attachments.files().to_vec();
         if text.trim().is_empty() && attachments.is_empty() {
             self.task
@@ -581,14 +636,18 @@ impl ComposerState {
     }
 
     /// Whether Send would send something now: not while another Task is
-    /// using the computer.
+    /// using the computer, nor while the Task's setup is changing or files
+    /// dropped are still being looked at.
     pub(crate) fn can_send(&self, cx: &App) -> bool {
         let task = self.task.read(cx);
-        can_send(
-            &self.text,
-            self.attachments.files().len(),
-            task.is_sending(),
-        ) && task.can_write()
+        self.looking_up == 0
+            && can_send(
+                &self.text,
+                self.attachments.files().len(),
+                task.is_sending(),
+            )
+            && !task.is_changing_setup()
+            && task.can_write()
             && !task.outside_session(cx)
     }
 

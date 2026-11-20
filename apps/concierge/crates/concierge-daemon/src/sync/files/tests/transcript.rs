@@ -1,6 +1,7 @@
 //! A Task's Claude Code transcript going up as parts and coming down into
 //! the entry this Machine's `claude` looks in (ADR 0074).
 
+use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::os::unix::fs::MetadataExt;
@@ -13,7 +14,7 @@ use concierge_store::{Reader, SessionParts};
 use uuid::{NoContext, Timestamp, Uuid};
 
 use super::support::{Machine, Server, chat, write};
-use crate::sync::files::transcript::{prepare, transcript_path, upload};
+use crate::sync::files::transcript::{prepare, transcript_path, upload, upload_resending};
 
 fn path(machine: &Machine, task: &Task) -> PathBuf {
     transcript_path(&machine.shared, task)
@@ -585,5 +586,59 @@ async fn a_pi_session_whose_header_has_no_usable_time_comes_down_under_the_epoch
     assert_eq!(
         path(&studio, &task),
         pi_directory(&studio, &task).join(format!("1970-01-01T00-00-00-000Z_{session}.jsonl"))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_part_the_server_didnt_take_is_reported_so_a_move_waits_for_it() {
+    let server = Server::start().await;
+    let laptop = Machine::start(&server, "Laptop").await;
+    let task = chat(30);
+    laptop.make(&task, None).await;
+    write(&path(&laptop, &task), "{\"a\":1}\n");
+    // Locked here, so the part can't go up, as when the Account is full.
+    let shut = crate::sync::ServerSession {
+        keys: None,
+        ..laptop.server.clone()
+    };
+
+    assert!(!upload(&laptop.shared, &shut, &task).await.unwrap());
+    assert!(parts(&laptop, &task).await.is_none());
+    assert!(upload(&laptop.shared, &laptop.server, &task).await.unwrap());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_transcript_whose_part_the_server_lacks_goes_up_whole_again() {
+    let server = Server::start().await;
+    let laptop = Machine::start(&server, "Laptop").await;
+    let task = chat(31);
+    laptop.make(&task, None).await;
+    write(&path(&laptop, &task), "one\ntwo\n");
+    upload(&laptop.shared, &laptop.server, &task).await.unwrap();
+    append(&path(&laptop, &task), "three\n");
+    upload(&laptop.shared, &laptop.server, &task).await.unwrap();
+    let first = parts(&laptop, &task).await.unwrap().parts[0]
+        .seal
+        .unwrap()
+        .name;
+
+    let unchanged = HashSet::from([BlobHash::of(b"another blob")]);
+    assert!(
+        upload_resending(&laptop.shared, &laptop.server, &task, &unchanged)
+            .await
+            .unwrap()
+    );
+    assert_eq!(sizes(&parts(&laptop, &task).await.unwrap()), [8, 6]);
+
+    let stale = HashSet::from([first]);
+    assert!(
+        upload_resending(&laptop.shared, &laptop.server, &task, &stale)
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        sizes(&parts(&laptop, &task).await.unwrap()),
+        [14],
+        "part 0 holds the whole transcript"
     );
 }

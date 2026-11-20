@@ -139,17 +139,18 @@ fn checked(
     origin: &Origin,
     ids: &[String],
 ) -> Result<Vec<SessionId>, ensemblr_control::Envelope> {
-    let mut targets: Vec<SessionId> = Vec::with_capacity(ids.len());
+    // Each target is checked as it is met, so the list kept holds only
+    // Sessions that exist and the scan for repeats stays that short.
+    let mut targets: Vec<SessionId> = Vec::new();
     for id in ids {
         let target = scope::session_id(id)?;
-        if !targets.contains(&target) {
-            targets.push(target);
+        if targets.contains(&target) {
+            continue;
         }
-    }
-    for target in &targets {
-        let (_, record) = scope::recorded(shared, origin, *target)?;
-        scope::manager_reaches(origin, &record, *target)?;
-        deadlock(shared, origin, *target)?;
+        let (_, record) = scope::recorded(shared, origin, target)?;
+        scope::manager_reaches(origin, &record, target)?;
+        deadlock(shared, origin, target)?;
+        targets.push(target);
     }
     Ok(targets)
 }

@@ -187,8 +187,13 @@ fn the_continue_link_of_a_stopped_turn_sends_continue_and_then_goes(cx: &mut Tes
         Some("send_message") => done(),
         _ => refused("unsupported", "not in this test"),
     });
-    let (_view, model, cx, kept) = task_view(cx);
+    let (view, model, cx, kept) = task_view(cx);
     connect(&model, &fake, &kept, cx);
+    // The next message, half typed: Continue doesn't send or clear it.
+    let composer = view.read_with(cx, |view, _| view.composer().clone());
+    composer.update_in(cx, |composer, window, cx| {
+        composer.type_text("Book the train", window, cx);
+    });
     let stopped = vec![entry(
         1,
         EntryKind::Notice {
@@ -214,6 +219,9 @@ fn the_continue_link_of_a_stopped_turn_sends_continue_and_then_goes(cx: &mut Tes
     assert_eq!(pending, ["Continue"]);
     // The turn is picked up again: a second Continue would answer twice.
     assert_eq!(cx.debug_bounds("notice-remedy-0"), None);
+    composer.read_with(cx, |composer, cx| {
+        assert_eq!(composer.state().read(cx).text(), "Book the train");
+    });
 }
 
 /// The selector of the line under the first refused message, which is

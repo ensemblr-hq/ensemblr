@@ -165,6 +165,56 @@ async fn an_issue_is_never_closed_and_an_unknown_state_fails_closed() {
 }
 
 #[tokio::test]
+async fn a_new_issue_for_a_team_two_accounts_see_is_refused_until_one_is_named() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let double = connect(
+        shared,
+        vec![
+            Double::account("personal", "eng", &["ENG-1"]),
+            Double::account("work", "eng", &["ENG-2"]),
+        ],
+    );
+    let origin = fixture.root(SessionModes::OFF);
+    let _listed = run(shared, &origin, Op::LinearListIssues, json!({})).await;
+    let _metadata = run(shared, &origin, Op::LinearGetMetadata, json!({})).await;
+
+    let unnamed = json!({"teamId": "eng", "title": "x"});
+    let ambiguous = run(shared, &origin, Op::LinearCreateIssue, unnamed).await;
+    assert_eq!(status(&ambiguous), "refused", "{ambiguous:?}");
+    assert_eq!(double.writes.lock().unwrap().len(), 0, "nothing was filed");
+
+    let named = json!({"teamId": "eng", "title": "x", "accountId": "personal"});
+    let filed = run(shared, &origin, Op::LinearCreateIssue, named).await;
+    assert_eq!(status(&filed), "ok", "{filed:?}");
+    assert_eq!(double.writes.lock().unwrap()[0].1, "personal");
+}
+
+#[tokio::test]
+async fn an_account_signed_out_since_the_team_was_seen_is_not_one_to_choose() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    connect(
+        shared,
+        vec![
+            Double::account("personal", "eng", &["ENG-1"]),
+            Double::account("work", "eng", &["ENG-2"]),
+        ],
+    );
+    let origin = fixture.root(SessionModes::OFF);
+    let _listed = run(shared, &origin, Op::LinearListIssues, json!({})).await;
+    let _metadata = run(shared, &origin, Op::LinearGetMetadata, json!({})).await;
+    // "personal" signs out; the team's cached accounts still hold it.
+    let double = connect(shared, vec![Double::account("work", "eng", &["ENG-2"])]);
+
+    let unnamed = json!({"teamId": "eng", "title": "x"});
+    let filed = run(shared, &origin, Op::LinearCreateIssue, unnamed).await;
+
+    assert_eq!(status(&filed), "ok", "{filed:?}");
+    assert_eq!(double.writes.lock().unwrap()[0].1, "work");
+}
+
+#[tokio::test]
 async fn an_issue_in_two_accounts_is_refused_until_one_is_named() {
     let fixture = Fixture::new().await;
     let shared = &fixture.shared;
@@ -195,6 +245,39 @@ async fn an_issue_in_two_accounts_is_refused_until_one_is_named() {
         status(&run(shared, &origin, Op::LinearCreateComment, comment).await),
         "refused"
     );
+}
+
+#[tokio::test]
+async fn an_issue_whose_comments_overflow_the_payload_keeps_its_newest() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let mut acme = Double::account("acme", "eng", &["ENG-1"]);
+    let comment = |n: usize, body: String| super::linear::IssueComment {
+        id: format!("c-{n}"),
+        body,
+        author: None,
+        created_at: format!("2026-11-0{n}T09:00:00Z"),
+    };
+    // Old comments past the whole payload, then a short newest one.
+    acme.issues[0].comments = (1..=4)
+        .map(|n| comment(n, "x".repeat(10_000)))
+        .chain([comment(5, "latest".to_owned())])
+        .collect();
+    connect(shared, vec![acme]);
+    let origin = fixture.root(SessionModes::OFF);
+
+    let read = run(
+        shared,
+        &origin,
+        Op::LinearGetIssue,
+        json!({"issueId": "ENG-1"}),
+    )
+    .await
+    .unwrap();
+
+    let kept = read["issue"]["comments"].as_array().unwrap();
+    assert_eq!(kept.last().unwrap()["body"], "latest", "{read}");
+    assert!(read["omittedComments"].as_u64().unwrap() >= 1);
 }
 
 #[tokio::test]

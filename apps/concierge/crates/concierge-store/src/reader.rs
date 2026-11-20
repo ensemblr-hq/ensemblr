@@ -70,6 +70,23 @@ impl Reader {
             .optional()?)
     }
 
+    /// Runs `read` on one state of the log: no commit of the store lands
+    /// between its reads, as one between [`Reader::meta`] and
+    /// [`Reader::unsent`] could pair a mark with a stream it isn't about.
+    ///
+    /// # Errors
+    ///
+    /// What `read` returns, and [`StoreError::Database`] when SQLite fails.
+    pub fn snapshot<T>(
+        &self,
+        read: impl FnOnce(&Self) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        let transaction = self.connection.unchecked_transaction()?;
+        let value = read(self)?;
+        transaction.commit()?;
+        Ok(value)
+    }
+
     /// Every Connector in the catalog, in name order.
     ///
     /// # Errors
@@ -449,6 +466,22 @@ impl Reader {
         before: Cursor,
     ) -> Result<Option<Access>, StoreError> {
         query::access_before(&self.connection, task, before)
+    }
+
+    /// What `task` said about Connectors just before the event at
+    /// `before`: what the newest of its Connector changes ordered before
+    /// that event set, on this Account's Machines. `None` when there is
+    /// none, as for a Task that never changed them.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`].
+    pub fn connectors_before(
+        &self,
+        task: TaskId,
+        before: Cursor,
+    ) -> Result<Option<ConnectorChoices>, StoreError> {
+        query::connectors_before(&self.connection, task, before)
     }
 
     /// What the user allowed to delete for the rest of `task`, on any of

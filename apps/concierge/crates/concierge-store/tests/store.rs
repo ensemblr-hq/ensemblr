@@ -1023,6 +1023,28 @@ fn a_deleted_task_leaves_the_task_list_and_search_but_storage_keeps_it_with_its_
 }
 
 #[test]
+fn a_message_written_after_a_task_was_deleted_is_not_searchable() {
+    let (_directory, mut store, _) = store();
+    store
+        .append_all([
+            Event::Task(TaskEvent::Created(task(1))),
+            Event::Task(TaskEvent::Deleted { task: task_id(1) }),
+            message(1, "the invoice from Basel"),
+        ])
+        .unwrap();
+
+    assert_eq!(
+        store.reader().unwrap().search("invoice", 10).unwrap().len(),
+        0
+    );
+    store.rebuild_projections().unwrap();
+    assert_eq!(
+        store.reader().unwrap().search("invoice", 10).unwrap().len(),
+        0
+    );
+}
+
+#[test]
 fn projects_go_by_the_users_order_then_by_name_and_a_deleted_one_leaves_the_list() {
     let (_directory, mut store, _) = store();
     store

@@ -248,9 +248,6 @@ pub struct FleetWriter<W> {
     /// The message being written: its length, then its ciphertext.
     out: Vec<u8>,
     out_pos: usize,
-    /// The plaintext bytes `out` holds, owed to the caller of `poll_write`
-    /// once it is out.
-    owed: Option<usize>,
     failed: bool,
 }
 
@@ -262,7 +259,6 @@ impl<W> FleetWriter<W> {
             nonce: 0,
             out: Vec::new(),
             out_pos: 0,
-            owed: None,
             failed: false,
         }
     }
@@ -337,14 +333,17 @@ impl<W: AsyncWrite + Unpin> AsyncWrite for FleetWriter<W> {
         if this.failed {
             return Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()));
         }
-        if this.owed.is_none() {
-            if buf.is_empty() {
-                return Poll::Ready(Ok(0));
-            }
-            this.owed = Some(this.seal(buf)?);
-        }
+        // What an earlier write sealed goes out first; Pending accepted nothing.
         ready!(this.poll_drain(cx))?;
-        Poll::Ready(Ok(this.owed.take().unwrap_or(0)))
+        if buf.is_empty() {
+            return Poll::Ready(Ok(0));
+        }
+        let taken = this.seal(buf)?;
+        // Acknowledged now; flush and the next write finish a Pending drain.
+        if let Poll::Ready(Err(error)) = this.poll_drain(cx) {
+            return Poll::Ready(Err(error));
+        }
+        Poll::Ready(Ok(taken))
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {

@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use ensemblr_core::settings::{RunMode, Scripts};
 use ensemblr_core::terminal::{
@@ -81,10 +82,27 @@ pub(crate) async fn start_as(
         history: None,
         restored: false,
     };
-    let info = spawn(shared, workspace, plan, worktree, env, control).await?;
+    // Up to the spawn: a sibling's start that came meanwhile stops this one.
+    let turn = if nonconcurrent {
+        Some(shared.terminals.nonconcurrent.lock().await)
+    } else {
+        None
+    };
     if nonconcurrent {
-        stop_siblings(shared, workspace);
+        // Before the spawn, so a server on a fixed port finds it free.
+        let stopped = stop_siblings(shared, workspace);
+        let settle = tokio::task::spawn_blocking(move || {
+            for terminal in stopped {
+                let _settled =
+                    terminal.wait_settled(ensemblr_terminal::STOP_GRACE + Duration::from_secs(1));
+            }
+        });
+        if let Err(error) = settle.await {
+            tracing::warn!(%error, %workspace, "waiting for the sibling run scripts to stop failed");
+        }
     }
+    let info = spawn(shared, workspace, plan, worktree, env, control).await?;
+    drop(turn);
     if let Some(text) = typed {
         // The user's own line, as their keyboard would type it: no heavy
         // gate, which is for agents' input (ADR 0188).
@@ -320,6 +338,11 @@ async fn spawn(
     drop(registry);
     if !plan.restored {
         persist::remember(shared, plan.id, workspace, &info.kind);
+        // A shell that exited at once may be gone and forgotten already:
+        // don't leave its row for the next start to restore.
+        if !lock(&shared.terminals.registry).contains_key(&plan.id) {
+            persist::forget(shared, workspace, plan.id);
+        }
     }
     registry::publish(shared, workspace);
     Ok(info)
@@ -392,8 +415,9 @@ fn claim(
 }
 
 /// `run_mode = "nonconcurrent"`: the run scripts of the Project's other
-/// Workspaces stop, best effort and without waiting.
-fn stop_siblings(shared: &Shared, workspace: WorkspaceId) {
+/// Workspaces are told to stop, best effort; the stopped terminals come back
+/// so the caller can wait for them to settle.
+fn stop_siblings(shared: &Shared, workspace: WorkspaceId) -> Vec<Terminal> {
     let siblings: Vec<WorkspaceId> = {
         let records = shared.state.records();
         let Some(project) = records
@@ -401,7 +425,7 @@ fn stop_siblings(shared: &Shared, workspace: WorkspaceId) {
             .get(&workspace)
             .map(|entry| entry.workspace.project)
         else {
-            return;
+            return Vec::new();
         };
         records
             .workspaces
@@ -410,9 +434,9 @@ fn stop_siblings(shared: &Shared, workspace: WorkspaceId) {
             .map(|entry| entry.workspace.id)
             .collect()
     };
-    for sibling in siblings {
-        if let Some(running) = registry::running_run(shared, sibling) {
-            running.stop(StopHow::Term);
-        }
-    }
+    siblings
+        .into_iter()
+        .filter_map(|sibling| registry::running_run(shared, sibling))
+        .inspect(|running| running.stop(StopHow::Term))
+        .collect()
 }

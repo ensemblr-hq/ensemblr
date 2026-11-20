@@ -36,7 +36,12 @@ pub fn file_patch(
     budget: usize,
 ) -> FilePatch {
     let mut text = header(path, status, !hunks.is_empty());
-    let (old, new): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+    let open = (unterminated(old), unterminated(new));
+    // Split on `\n` alone: a `\r` before it is the file's, and git's.
+    let (old, new): (Vec<&str>, Vec<&str>) = (
+        old.split_terminator('\n').collect(),
+        new.split_terminator('\n').collect(),
+    );
     let len = |lines: &[&str]| u32::try_from(lines.len()).unwrap_or(u32::MAX);
     let rows = rows::unified(hunks, len(&old), len(&new), CONTEXT, &Expanded::default());
     let mut used = text.chars().count();
@@ -44,7 +49,7 @@ pub fn file_patch(
         .split(|row| matches!(row, Row::Gap { .. }))
         .filter(|group| !group.is_empty())
     {
-        let hunk = hunk_text(group, &old, &new);
+        let hunk = hunk_text(group, (&old, &new), open);
         used += hunk.chars().count();
         if used > budget {
             return FilePatch { text, cut: true };
@@ -60,32 +65,89 @@ fn header(path: &RepoPath, status: &ChangeStatus, hunks: bool) -> String {
         ChangeStatus::Renamed { from } => from,
         _ => path,
     };
-    let mut text = format!("diff --git a/{from} b/{path}\n");
+    let (from, path) = (from.as_str(), path.as_str());
+    let mut text = format!(
+        "diff --git {} {}\n",
+        git_name("a/", from),
+        git_name("b/", path)
+    );
     match status {
-        ChangeStatus::Added | ChangeStatus::Untracked => text.push_str("new file\n"),
-        ChangeStatus::Deleted => text.push_str("deleted file\n"),
-        ChangeStatus::Renamed { from } => {
-            let _ = write!(text, "rename from {from}\nrename to {path}\n");
+        // `git apply` needs a mode here, and an empty file has nothing else.
+        // shortcut: the mode isn't known here, so an executable applies as a
+        // plain file; carry the file's mode to the patch to keep it.
+        ChangeStatus::Added | ChangeStatus::Untracked => text.push_str("new file mode 100644\n"),
+        ChangeStatus::Deleted => text.push_str("deleted file mode 100644\n"),
+        ChangeStatus::Renamed { .. } => {
+            let _ = write!(
+                text,
+                "rename from {}\nrename to {}\n",
+                git_name("", from),
+                git_name("", path)
+            );
         }
         ChangeStatus::Modified | ChangeStatus::Conflicted => {}
     }
     if hunks {
         let old = match status {
             ChangeStatus::Added | ChangeStatus::Untracked => "/dev/null".to_owned(),
-            _ => format!("a/{from}"),
+            _ => git_name("a/", from),
         };
         let new = match status {
             ChangeStatus::Deleted => "/dev/null".to_owned(),
-            _ => format!("b/{path}"),
+            _ => git_name("b/", path),
         };
         let _ = write!(text, "--- {old}\n+++ {new}\n");
     }
     text
 }
 
+/// `prefix` and `path` as git writes a name in a patch header: in C-style
+/// quotes when it holds a `"`, a `\` or a control character, which
+/// `git apply` would read as a quoted name, a line's end or a name's end.
+fn git_name(prefix: &str, path: &str) -> String {
+    let name = format!("{prefix}{path}");
+    if !name
+        .chars()
+        .any(|c| matches!(c, '"' | '\\') || c.is_ascii_control())
+    {
+        return name;
+    }
+    let mut quoted = String::with_capacity(name.len() + 2);
+    quoted.push('"');
+    for c in name.chars() {
+        match c {
+            '"' | '\\' => {
+                quoted.push('\\');
+                quoted.push(c);
+            }
+            '\t' => quoted.push_str("\\t"),
+            '\n' => quoted.push_str("\\n"),
+            '\r' => quoted.push_str("\\r"),
+            c if c.is_ascii_control() => {
+                let _ = write!(quoted, "\\{:03o}", u32::from(c));
+            }
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+/// Whether `text`'s last line has no newline, which git marks.
+fn unterminated(text: &str) -> bool {
+    !text.is_empty() && !text.ends_with('\n')
+}
+
+/// What git writes after a side's last line when it has no newline.
+const NO_NEWLINE: &str = "\\ No newline at end of file\n";
+
 /// One `@@` hunk from a run of rows between gaps. A side with no line in
-/// it starts at 0, as git writes an empty side.
-fn hunk_text(rows: &[Row], old: &[&str], new: &[&str]) -> String {
+/// it starts at 0, as git writes an empty side. A side's last line without
+/// a newline (`open`) is marked as git marks it.
+fn hunk_text(rows: &[Row], (old, new): (&[&str], &[&str]), open: (bool, bool)) -> String {
+    let last = |lines: &[&str], at: u32, open: bool| {
+        open && usize::try_from(at).is_ok_and(|at| at + 1 == lines.len())
+    };
     let line = |lines: &[&str], at: u32| -> String {
         usize::try_from(at)
             .ok()
@@ -94,23 +156,26 @@ fn hunk_text(rows: &[Row], old: &[&str], new: &[&str]) -> String {
     };
     let (mut body, mut olds, mut news) = (String::new(), Vec::new(), Vec::new());
     for row in rows {
-        let (sign, text) = match *row {
+        let (sign, text, marked) = match *row {
             Row::Context { old: at, new: to } => {
                 olds.push(at);
                 news.push(to);
-                (' ', line(old, at))
+                (' ', line(old, at), last(old, at, open.0))
             }
             Row::Removed { old: at } => {
                 olds.push(at);
-                ('-', line(old, at))
+                ('-', line(old, at), last(old, at, open.0))
             }
             Row::Added { new: at } => {
                 news.push(at);
-                ('+', line(new, at))
+                ('+', line(new, at), last(new, at, open.1))
             }
             Row::Gap { .. } => continue,
         };
         let _ = writeln!(body, "{sign}{text}");
+        if marked {
+            body.push_str(NO_NEWLINE);
+        }
     }
     let start = |lines: &[u32]| lines.first().map_or(0, |first| first + 1);
     format!(
@@ -175,7 +240,7 @@ mod tests {
         );
         assert_eq!(
             added.text,
-            "diff --git a/n.txt b/n.txt\nnew file\n--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1,1 @@\n+hi\n"
+            "diff --git a/n.txt b/n.txt\nnew file mode 100644\n--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1,1 @@\n+hi\n"
         );
 
         let renamed = file_patch(
@@ -190,6 +255,81 @@ mod tests {
         assert_eq!(
             renamed.text,
             "diff --git a/a.txt b/b.txt\nrename from a.txt\nrename to b.txt\n"
+        );
+    }
+
+    #[test]
+    fn a_path_with_a_quote_or_control_character_is_quoted_as_git_quotes_it() {
+        let modified = file_patch(
+            &path("a\"b\tc\nd\u{1}"),
+            &ChangeStatus::Modified,
+            &[HunkSpan {
+                old: 0..1,
+                new: 0..1,
+            }],
+            ("x\n", "y\n"),
+            usize::MAX,
+        );
+        let name = |prefix: &str| format!("\"{prefix}a\\\"b\\tc\\nd\\001\"");
+        assert_eq!(
+            modified.text,
+            format!(
+                "diff --git {} {}\n--- {}\n+++ {}\n@@ -1,1 +1,1 @@\n-x\n+y\n",
+                name("a/"),
+                name("b/"),
+                name("a/"),
+                name("b/")
+            )
+        );
+
+        let renamed = file_patch(
+            &path("plain é"),
+            &ChangeStatus::Renamed {
+                from: path("old\nname"),
+            },
+            &[],
+            ("", ""),
+            usize::MAX,
+        );
+        assert_eq!(
+            renamed.text,
+            "diff --git \"a/old\\nname\" b/plain é\nrename from \"old\\nname\"\nrename to plain é\n"
+        );
+    }
+
+    #[test]
+    fn an_empty_file_added_or_deleted_is_its_header_with_a_mode() {
+        let patch = |status| file_patch(&path("e"), &status, &[], ("", ""), usize::MAX).text;
+
+        assert_eq!(
+            patch(ChangeStatus::Added),
+            "diff --git a/e b/e\nnew file mode 100644\n"
+        );
+        assert_eq!(
+            patch(ChangeStatus::Deleted),
+            "diff --git a/e b/e\ndeleted file mode 100644\n"
+        );
+    }
+
+    #[test]
+    fn a_last_line_without_a_newline_is_marked_and_a_carriage_return_kept() {
+        let patch = file_patch(
+            &path("a.json"),
+            &ChangeStatus::Modified,
+            &[HunkSpan {
+                old: 1..2,
+                new: 1..2,
+            }],
+            ("a\r\nb", "a\r\nc\n"),
+            usize::MAX,
+        );
+
+        assert!(
+            patch
+                .text
+                .ends_with("@@ -1,2 +1,2 @@\n a\r\n-b\n\\ No newline at end of file\n+c\n"),
+            "{}",
+            patch.text
         );
     }
 

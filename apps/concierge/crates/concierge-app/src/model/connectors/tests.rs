@@ -6,8 +6,8 @@ use concierge_core::{ConnectorKind, ConnectorSetting, Harness};
 
 use super::{
     CODEX_SIGN_IN, COULDNT_CONNECT, ConnectorRow, PROGRAM_WARNING, all_said, allowed_count,
-    change_subject, count_label, followed, is_unsupported, origin, own, task_note, title,
-    tool_hints, unsaid, warning, warns, with_change,
+    change_subject, count_label, followed, is_unsupported, origin, others_choice, own, task_note,
+    title, tool_hints, unsaid, warning, warns, with_change,
 };
 use crate::model::connectors::ensemblr::WARNING as ENSEMBLR_WARNING;
 use crate::model::diagnostics::status::Tone;
@@ -427,5 +427,19 @@ fn the_ensemblr_connector_is_named_ensemblr_bridge_and_warns_unless_off() {
     assert_eq!(
         warning(&program, ConnectorSetting::Allowed),
         Some(PROGRAM_WARNING)
+    );
+}
+
+#[test]
+fn other_connectors_shows_a_setting_only_the_cli_makes_as_a_third_choice() {
+    assert_eq!(others_choice(None), (0, None));
+    assert_eq!(others_choice(Some(ConnectorSetting::Off)), (1, None));
+    assert_eq!(
+        others_choice(Some(ConnectorSetting::AskFirst)),
+        (2, Some(ConnectorSetting::AskFirst))
+    );
+    assert_eq!(
+        others_choice(Some(ConnectorSetting::Allowed)),
+        (2, Some(ConnectorSetting::Allowed))
     );
 }

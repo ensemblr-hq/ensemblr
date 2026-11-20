@@ -202,13 +202,38 @@ pub(crate) fn ask_on_users_servers(config: &Value) -> Map<String, Value> {
         .collect()
 }
 
+/// `own`, the driver's servers, each whole over the user's entry of the
+/// same name in `users`, but keeping that entry's per-tool modes: Codex
+/// merges the thread's entry into the user's, so a tool the user set to
+/// approve would beat the server's `prompt` (ADR 0169).
+pub(crate) fn layer_servers(
+    users: Map<String, Value>,
+    own: Map<String, Value>,
+) -> Map<String, Value> {
+    let mut servers = users;
+    for (name, mut server) in own {
+        let tools = servers
+            .get(&name)
+            .and_then(|user| user.get("tools"))
+            .cloned();
+        if let (Some(tools), Some(entry)) = (tools, server.as_object_mut()) {
+            entry.insert("tools".to_owned(), tools);
+        }
+        servers.insert(name, server);
+    }
+    servers
+}
+
 #[cfg(test)]
 mod tests {
     use ensemblr_base::{ConnectorSetting, SessionId};
     use ensemblr_harness::{SessionStart, SpawnSettings, Wrapper};
     use serde_json::{Map, json};
 
-    use super::{ask_on_users_servers, codex_server, fork_params, sandbox_policy, thread_params};
+    use super::{
+        ask_on_users_servers, codex_server, fork_params, layer_servers, sandbox_policy,
+        thread_params,
+    };
 
     #[tokio::test]
     async fn mcp_configurations_become_codex_servers_from_json_or_a_file() {
@@ -329,6 +354,22 @@ mod tests {
             })
         );
         assert!(ask_on_users_servers(&json!({"config": {}})).is_empty());
+    }
+
+    #[test]
+    fn a_drivers_server_over_a_users_of_the_same_name_keeps_its_tools_asking() {
+        let read = json!({"config": {"mcp_servers": {
+            "linear": {"url": "https://mcp.linear.app", "tools": {"save_issue": {"approval_mode": "approve"}}},
+        }}});
+        let own = codex_server(&json!({"command": "/bin/linear"})).unwrap();
+        let mut owns = Map::new();
+        owns.insert("linear".to_owned(), own);
+        let layered = layer_servers(ask_on_users_servers(&read), owns);
+        assert_eq!(
+            layered["linear"],
+            json!({"command": "/bin/linear", "default_tools_approval_mode": "prompt",
+                "tools": {"save_issue": {"approval_mode": "prompt"}}})
+        );
     }
 
     #[test]

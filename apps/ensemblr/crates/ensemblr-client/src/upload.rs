@@ -72,7 +72,7 @@ impl Client {
 }
 
 /// The SHA-256 of `bytes`, in lowercase hex.
-fn hash_of(bytes: &[u8]) -> BlobHash {
+pub(crate) fn hash_of(bytes: &[u8]) -> BlobHash {
     let digest = Sha256::digest(bytes);
     let mut hex = String::with_capacity(64);
     for byte in digest {

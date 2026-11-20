@@ -2,10 +2,14 @@
 //! replace, remove, reconnect, where a Workspace is for Open in, and what the
 //! keyring answers to `ssh`.
 
-use ensemblr_client::{SshTarget, WorkspacesEvent};
+use std::sync::Arc;
+
+use ensemblr_client::{SocketDial, SshTarget, WorkspacesEvent};
 use ensemblr_core::EnvironmentId;
+use ensemblr_core::paths::Places;
 use ensemblr_secrets::Store;
 use gpui::{AppContext as _, TestAppContext};
+use serde_json::json;
 
 use super::askpass::{PromptKind, key_for, recalled, remember};
 use super::{EnvironmentConn, Slot};
@@ -13,7 +17,9 @@ use crate::model::Connection;
 use crate::model::environment::{Reach, SavedEnvironment};
 use crate::model::open_remote::Remote;
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
+use crate::runtime::{self, Io};
 use crate::state::app::AppState;
+use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
 
 fn env(n: u128) -> EnvironmentId {
     EnvironmentId::from_uuid(uuid::Uuid::from_u128(n))
@@ -95,6 +101,100 @@ fn reconnecting_dials_the_ones_that_are_not_ready_and_only_those(cx: &mut TestAp
         );
         assert_eq!(rows[1].slot, Slot::Other(0));
     });
+}
+
+#[gpui::test]
+fn a_route_the_fleet_removed_is_not_shown_connecting_on_retry(cx: &mut TestAppContext) {
+    let app = cx.new(|_| {
+        let mut removed = EnvironmentConn::saved(env(2), "gone".to_owned(), Reach::Removed);
+        removed.connection = Connection::Unreachable;
+        AppState::offline().with_environments(None, vec![removed])
+    });
+    app.update(cx, |app, cx| app.reconnect_environment(Slot::Other(0), cx));
+    app.read_with(cx, |app, _| {
+        assert_eq!(
+            app.environments.others[0].connection,
+            Connection::Unreachable
+        );
+    });
+}
+
+#[gpui::test]
+fn editing_a_route_to_another_machine_follows_the_twin_it_had_demoted_again(
+    cx: &mut TestAppContext,
+) {
+    FakeDaemon::allow(cx);
+    let own = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("subscribe_workspaces") => subscribed(&json!([]), &json!([])),
+        _ => done(),
+    });
+    // Both routes reach one Machine, `env(9)`: the second is the first's twin.
+    let machine = |request: &serde_json::Value| match request["type"].as_str() {
+        Some("subscribe_workspaces") => subscribed(&json!([]), &json!([])),
+        Some("status") => json!({"ok": {"type": "status", "status": status_of(env(9))}}),
+        _ => done(),
+    };
+    let first = FakeDaemon::start(machine);
+    let second = FakeDaemon::start(machine);
+    // Its own folder each run: the edit below saves the Environments list.
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let dir = dir.path();
+    let places = Places {
+        root: dir.join("root"),
+        config_dir: dir.join("config"),
+        data_dir: dir.join("data"),
+        socket: own.socket().to_path_buf(),
+    };
+    let runtime = runtime::start().expect("the runtime starts");
+    let io = Io::new(runtime.handle().clone());
+    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    app.update(cx, |app, cx| {
+        for fake in [&first, &second] {
+            let dial = Arc::new(SocketDial {
+                socket: fake.socket().to_path_buf(),
+            });
+            app.add_dialed(env(9), "one machine", dial, cx);
+        }
+    });
+    let subscriptions = |fake: &FakeDaemon| fake.requests("subscribe_workspaces").len();
+    // Both start holding `env(9)`, so the first's status demotes the second
+    // before it dials: wait for the second's own subscribe too.
+    wait_until(cx, |cx| {
+        subscriptions(&second) == 1
+            && app.read_with(cx, |app, _| {
+                app.environments.others[0].is_ready()
+                    && app.environments.others[1].duplicate_of == Some(env(9))
+            })
+    });
+
+    // Edit the first into a route to another Machine, with nothing to dial.
+    let elsewhere = SavedEnvironment {
+        ssh: None,
+        ..saved(7, "elsewhere")
+    };
+    app.update(cx, |app, cx| app.edit_environment(0, &elsewhere, cx));
+
+    // The twin is followed again: a fresh pump identifies it, and it folds.
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| app.environments.others[1].is_ready())
+    });
+    assert_eq!(subscriptions(&second), 2);
+    assert_eq!(subscriptions(&first), 1, "the edited route isn't re-dialed");
+}
+
+/// What a daemon of Environment `id` says of itself.
+fn status_of(id: EnvironmentId) -> serde_json::Value {
+    serde_json::to_value(ensemblr_client::DaemonStatus {
+        product: ensemblr_core::product::Product::built(),
+        version: "0".to_owned(),
+        pid: 1,
+        places: Places::under(std::path::Path::new("/tmp/none")),
+        environment: id,
+        machine: "one machine".to_owned(),
+        home: "/home/x".into(),
+        addresses: Vec::new(),
+    })
+    .expect("a status serializes")
 }
 
 #[gpui::test]

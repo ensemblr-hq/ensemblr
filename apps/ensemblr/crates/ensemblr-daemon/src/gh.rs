@@ -17,6 +17,7 @@ use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt as _};
 
 use crate::config::Config;
+use crate::review::run::{Ran, gh_ran};
 use crate::spawn;
 
 /// What `gh` printed on its error output when there is no such pull
@@ -128,32 +129,15 @@ pub(crate) struct Issue {
     pub(crate) url: String,
 }
 
-/// How a `gh` command ended, when it ran.
-struct Ran {
-    status: Option<i32>,
-    stdout: Vec<u8>,
-    stderr: String,
-}
-
-/// Runs `gh` with `args` in `dir`.
+/// Runs `gh` with `args` in `dir`, with a deadline.
 async fn run<I, S>(config: &Config, dir: Option<&Path>, args: I) -> Result<Ran, Failure>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    let mut command = spawn::command(config, &config.gh);
-    command.args(args);
-    if let Some(dir) = dir {
-        command.current_dir(dir);
-    }
-    let output = command.output().await.map_err(|error| {
+    gh_ran(config, dir, args).await.map_err(|error| {
         tracing::warn!(%error, gh = %config.gh.display(), "couldn't start gh");
         Failure::GhUnavailable
-    })?;
-    Ok(Ran {
-        status: output.status.code(),
-        stdout: output.stdout,
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
     })
 }
 

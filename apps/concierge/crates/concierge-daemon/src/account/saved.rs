@@ -161,12 +161,10 @@ pub(super) fn read_all(file: &Path) -> Result<(Vec<Saved>, Vec<Saved>), Unreadab
 /// Moves `file`, which couldn't be read, to a name of its own beside it,
 /// so nothing writes over it, and returns where it went.
 pub(super) fn set_aside(file: &Path) -> io::Result<PathBuf> {
-    let mut name = file.as_os_str().to_owned();
-    name.push(format!(
-        ".unreadable-{}",
-        chrono::Utc::now().timestamp_millis()
-    ));
-    let aside = PathBuf::from(name);
+    let aside = with_suffix(
+        file,
+        &format!(".unreadable-{}", chrono::Utc::now().timestamp_millis()),
+    );
     std::fs::rename(file, &aside)?;
     Ok(aside)
 }
@@ -224,8 +222,13 @@ pub(super) fn remove(file: &Path) -> io::Result<()> {
 
 /// The file earlier versions of `write` filled before the rename.
 fn left_by_earlier_versions(file: &Path) -> PathBuf {
+    with_suffix(file, ".tmp")
+}
+
+/// `file`'s path with `suffix` appended to its name.
+fn with_suffix(file: &Path, suffix: &str) -> PathBuf {
     let mut name = file.as_os_str().to_owned();
-    name.push(".tmp");
+    name.push(suffix);
     PathBuf::from(name)
 }
 

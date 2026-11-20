@@ -460,12 +460,17 @@ pub(crate) fn previous_change(rows: &[DiffRow], from: usize) -> Option<usize> {
         .find(|&index| starts_change(rows, index))
 }
 
+/// Whether row `index` changes and the line row before it, past any
+/// thread or composer under it, doesn't.
 fn starts_change(rows: &[DiffRow], index: usize) -> bool {
     rows.get(index).is_some_and(changes)
-        && index
-            .checked_sub(1)
-            .and_then(|before| rows.get(before))
-            .is_none_or(|before| !changes(before) && !matches!(before, DiffRow::Thread(_)))
+        && rows
+            .get(..index)
+            .unwrap_or_default()
+            .iter()
+            .rev()
+            .find(|row| !matches!(row, DiffRow::Thread(_) | DiffRow::Composer { .. }))
+            .is_none_or(|before| !changes(before))
 }
 
 /// What changed between `old` and `new` rows, for `ListState::splice`: the
@@ -487,13 +492,21 @@ pub(crate) fn splice(old: &[DiffRow], new: &[DiffRow]) -> Option<(Range<usize>, 
 }
 
 /// The most columns a line of `lines` takes, near enough to bound the
-/// sideways scroll: a tab counts as a whole stop.
+/// sideways scroll: a tab counts as a whole stop, a wide character as two.
 pub(crate) fn widest(lines: &Lines) -> u32 {
     (0..lines.len())
         .map(|line| {
-            let text = lines.line(line);
-            let tabs = text.bytes().filter(|byte| *byte == b'\t').count();
-            text.chars().count() + tabs * (super::text::TAB as usize - 1)
+            lines
+                .line(line)
+                .chars()
+                .map(|character| {
+                    u64::from(if character == '\t' {
+                        super::text::TAB
+                    } else {
+                        super::text::width(character)
+                    })
+                })
+                .sum::<u64>()
         })
         .max()
         .map_or(0, |widest| u32::try_from(widest).unwrap_or(u32::MAX))
@@ -674,10 +687,26 @@ mod tests {
     }
 
     #[test]
+    fn f7_stops_at_a_change_under_a_thread_on_the_line_above() {
+        let mut notes = Notes::default();
+        notes.new.insert(29, vec![Note::Local(0)]);
+        let rows = rows_of(Layout::default(), &Expanded::default(), &notes);
+        assert_eq!(rows[4], DiffRow::Thread(Note::Local(0)));
+        assert_eq!(next_change(&rows, 0), Some(5));
+        assert_eq!(next_change(&rows, 5), None);
+    }
+
+    #[test]
     fn a_file_is_a_row_a_line_and_its_width_bounds_the_scroll() {
         let lines = Lines::new(Arc::from("a\n\tbb\n"));
         let rows = file(&lines, Layout::default(), &Notes::default());
         assert_eq!(rows.len(), 2);
+        assert_eq!(widest(&lines), 6);
+    }
+
+    #[test]
+    fn a_wide_character_takes_two_columns_of_the_scroll() {
+        let lines = Lines::new(Arc::from("ab\n日本語\n"));
         assert_eq!(widest(&lines), 6);
     }
 }

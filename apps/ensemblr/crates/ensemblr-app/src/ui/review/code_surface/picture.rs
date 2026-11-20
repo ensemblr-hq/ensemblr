@@ -11,11 +11,13 @@ use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Bounds, Context, CursorStyle, Div, ImgResourceLoader, InteractiveElement as _,
-    IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit,
-    ParentElement as _, PinchEvent, Pixels, Point, Resource, ScrollEvent, Styled as _,
-    StyledImage as _, canvas, div, img, px, relative,
+    AnyElement, App, Bounds, Context, CursorStyle, Div, InteractiveElement as _, IntoElement,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, ParentElement as _,
+    PinchEvent, Pixels, Point, ScrollEvent, Styled as _, StyledImage as _, canvas, div, img, px,
+    relative,
 };
+
+use ensemblr_ui::bounded_image::{self, Bounded};
 
 use super::CodeSurface;
 use crate::model::review::zoom::{Stage, Xy, Zoom, wheel_factor};
@@ -81,10 +83,10 @@ pub(super) fn picture(
     path: &Path,
     cx: &mut Context<'_, CodeSurface>,
 ) -> AnyElement {
-    let source = Resource::Path(Arc::from(path));
+    let source: Arc<Path> = Arc::from(path);
     let zoomed = viewer.zoom.is_zoomed();
     let grabbing = viewer.grab.is_some();
-    let image = img(path.to_path_buf()).absolute();
+    let image = img(bounded_image::source(source.clone())).absolute();
     let image = match viewer
         .picture
         .and_then(|picture| viewer.zoom.frame(picture))
@@ -131,7 +133,7 @@ pub(super) fn picture(
 }
 
 /// `body` answering the zoom's gestures, for the picture at `source`.
-fn gestures(body: Div, source: Resource, cx: &mut Context<'_, CodeSurface>) -> Div {
+fn gestures(body: Div, source: Arc<Path>, cx: &mut Context<'_, CodeSurface>) -> Div {
     body.on_scroll(cx.listener({
         let source = source.clone();
         move |surface, event: &ScrollEvent, _, cx| {
@@ -204,8 +206,8 @@ fn let_go(
 
 /// The picture's own size, once `img` has loaded it, in the units its
 /// fit uses.
-fn natural_size(source: &Resource, cx: &mut App) -> Option<Xy> {
-    let image = cx.fetch_asset::<ImgResourceLoader>(source)?.ok()?;
+fn natural_size(source: &Arc<Path>, cx: &mut App) -> Option<Xy> {
+    let image = cx.fetch_asset::<Bounded>(source)?.ok()?;
     let size = image.size(0);
     let length = |pixels| Pixels::from(u32::from(pixels)).as_f32();
     Some(Xy::new(length(size.width), length(size.height)))

@@ -459,9 +459,9 @@ async fn open_thread(
     }
     // After the extra root, so its Skills are among the commands.
     list_skills(session, &settings.working_directory).await;
-    let mut servers = users_servers(session, settings).await?;
+    let users = users_servers(session, settings).await?;
     // The driver's own, whole, over a user's server of the same name.
-    servers.extend(mcp_servers);
+    let servers = config::layer_servers(users, mcp_servers);
     let hooks = session.gate.as_ref().map(Relay::thread_config);
     let params = opening.params(settings, servers, hooks.as_ref());
     let answer = match session.call(opening.method(), params, THREAD_TIMEOUT).await {

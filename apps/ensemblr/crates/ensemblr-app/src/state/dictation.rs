@@ -258,7 +258,8 @@ impl DictationModel {
 
     /// `owner`'s microphone button: starts a dictation, finishes the
     /// recording under way, or stops the microphone starting. A download
-    /// or transcription whose composer closed becomes `owner`'s. Does
+    /// whose composer closed becomes `owner`'s; a transcription whose
+    /// composer closed is nobody's, so its words aren't adopted. Does
     /// nothing while another composer's dictation is going on.
     pub(crate) fn toggle(&mut self, owner: EntityId, cx: &mut Context<'_, Self>) {
         if !self.answers_to(owner) {
@@ -271,12 +272,14 @@ impl DictationModel {
             }
             Phase::Recording(_) => self.finish(cx),
             Phase::Confirming | Phase::Starting => self.go_idle(cx),
-            Phase::Downloading | Phase::Transcribing => {
+            Phase::Downloading => {
                 if self.hold.owner.is_none() {
                     self.hold.owner = Some(owner);
                     cx.notify();
                 }
             }
+            // The words belong to the composer that closed; nobody adopts them.
+            Phase::Transcribing => {}
         }
     }
 
@@ -331,9 +334,23 @@ impl DictationModel {
         }
         self.ask(
             |client| async move { client.download_speech_model().await },
-            Self::watch,
+            Self::follow_download,
             cx,
         );
+    }
+
+    /// After a download request: follows the download, or, when it failed and
+    /// nothing downloads, says so where the dictation waits on it.
+    fn follow_download(&mut self, cx: &mut Context<'_, Self>) {
+        let downloading = matches!(
+            self.status.map(|status| status.model),
+            Some(SpeechModel::Downloading { .. })
+        );
+        if matches!(self.hold.phase, Phase::Downloading) && !downloading {
+            self.fail(Trouble::Unreachable, Step::Download, cx);
+            return;
+        }
+        self.watch(cx);
     }
 
     /// Stops the download; what arrived is kept for the next one.
@@ -560,7 +577,7 @@ impl DictationModel {
                         client.remove_speech_model().await?;
                         client.download_speech_model().await
                     },
-                    Self::watch,
+                    Self::follow_download,
                     cx,
                 );
             }

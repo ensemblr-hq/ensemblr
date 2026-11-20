@@ -617,15 +617,19 @@ fn measures(soak: bool, daemon: &DaemonSide, loaded: &Loaded) -> Result<Vec<Meas
     measures.push(gate::measure());
     measures.push(loaded.control);
     if let Some(app) = &loaded.app {
-        measures.extend(app_measures(app, cpu(idle)?));
+        measures.extend(app_measures(app, cpu(idle)?)?);
     }
     Ok(measures)
 }
 
 /// The app's budgets, measured; `daemon_idle` is the daemon's CPU over the
 /// same idle window.
-fn app_measures(app: &AppInfo, daemon_idle: f64) -> Vec<Measure> {
-    let worst = |values: &mut dyn Iterator<Item = f64>| values.fold(0.0, f64::max);
+fn app_measures(app: &AppInfo, daemon_idle: f64) -> Result<Vec<Measure>, BenchError> {
+    let worst = |values: &mut dyn Iterator<Item = f64>, what: &str| {
+        values
+            .reduce(f64::max)
+            .ok_or_else(|| BenchError::Run(format!("no {what} was measured")))
+    };
     let streams = || {
         app.report.phases.iter().filter_map(|phase| match phase {
             AppPhase::Stream { frame_ms, .. } => Some(*frame_ms),
@@ -635,15 +639,15 @@ fn app_measures(app: &AppInfo, daemon_idle: f64) -> Vec<Measure> {
     let mut measures = vec![
         Measure::new(
             Budget::AppColdStart,
-            worst(&mut app.cold_starts_ms.iter().copied()),
+            worst(&mut app.cold_starts_ms.iter().copied(), "app cold start")?,
         ),
         Measure::new(
             Budget::AppFrameP99,
-            worst(&mut streams().map(|frames| frames.p99)),
+            worst(&mut streams().map(|frames| frames.p99), "app stream frame")?,
         ),
         Measure::new(
             Budget::AppFrameMax,
-            worst(&mut streams().map(|frames| frames.max)),
+            worst(&mut streams().map(|frames| frames.max), "app stream frame")?,
         ),
     ];
     for phase in &app.report.phases {
@@ -698,7 +702,10 @@ fn app_measures(app: &AppInfo, daemon_idle: f64) -> Vec<Measure> {
     measures.extend([
         Measure::new(
             Budget::AppCpuLoad,
-            worst(&mut app.cpu_by_stream.iter().map(|(_, cpu)| *cpu)),
+            worst(
+                &mut app.cpu_by_stream.iter().map(|(_, cpu)| *cpu),
+                "app stream CPU",
+            )?,
         ),
         Measure::new(Budget::AppRssLoad, app.rss_peak_mb),
         Measure::new(Budget::AppDaemonCpuIdle, app.cpu_idle + daemon_idle),
@@ -707,7 +714,7 @@ fn app_measures(app: &AppInfo, daemon_idle: f64) -> Vec<Measure> {
             app.cpu_hidden_terminals - app.cpu_idle,
         ),
     ]);
-    measures
+    Ok(measures)
 }
 
 /// The budgets the app measures more than once, at their worst: the

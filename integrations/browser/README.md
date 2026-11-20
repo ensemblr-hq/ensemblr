@@ -6,8 +6,10 @@ clicked to a native messaging host, `concierge browser-host`, which hands it to
 the Linux app the way `concierge share` does, and the Share picker opens.
 Nothing reaches Claude until you press Send in the Task's Composer (ADR 0039).
 
-The extension requests two permissions, `contextMenus` and `nativeMessaging`.
-It has no content scripts and does not read the page. It sends only what the
+The extension requests three permissions: `contextMenus`, `nativeMessaging`
+and `activeTab`. The browser grants `activeTab` for the tab you right-click,
+so the share can carry that page's title. The
+extension has no content scripts and does not read the page. It sends only what the
 context menu event provides.
 
 ## Files

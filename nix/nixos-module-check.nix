@@ -1,8 +1,7 @@
 # Evaluates the NixOS module without NixOS: a stub declares the options the
 # module sets, and the checks below read what it wrote. They happen at
 # evaluation, so `just flake-check` (`nix flake check --no-build`) catches a
-# broken module without building anything. Building the check also reads the
-# config files the module generates.
+# broken module without building anything, the generated files included.
 {
   lib,
   pkgs,
@@ -72,6 +71,12 @@ let
 
   serviceOf = config: config.systemd.services.concierge-server.serviceConfig;
   credential = "/run/credentials/concierge-server.service/smtp-password";
+  # What a generated file says: pkgs.formats.toml keeps the value it writes
+  # on the derivation, and writeShellScriptBin its text. A regex can't hold a
+  # store path's context, so the wrapper's text and its needle drop it.
+  configOf = config: config.services.concierge-server.configFile.value;
+  admin = builtins.unsafeDiscardStringContext (lib.head plain.environment.systemPackages).text;
+  plainConfig = builtins.unsafeDiscardStringContext "${plain.services.concierge-server.configFile}";
 
   checks = {
     "the module's assertions hold" = lib.all (assertion: assertion.assertion) plain.assertions;
@@ -114,30 +119,28 @@ let
     "the admin wrapper is installed, and the package itself is not" =
       lib.length plain.environment.systemPackages == 1
       && (lib.head plain.environment.systemPackages).name != package.name;
+    "the generated config holds the settings, and no password file without one" =
+      (configOf plain).listen == "127.0.0.1:8470"
+      && (configOf plain).database == "/var/lib/concierge-server/concierge.db"
+      && !(lib.hasAttrByPath [ "mail" "smtp" "password_file" ] (configOf plain));
+    "the generated config holds custom settings and the password file" =
+      (configOf custom).listen == "[::]:9000"
+      && (configOf custom).accounts.allowed_domains == [ "example.com" ]
+      && (configOf custom).mail.smtp.password_file == credential;
+    # It switches to the service's user instead of running as root, so the
+    # files it makes belong to the service, and never reads the credential.
+    "the admin wrapper runs as the service's user, umask 077, without the credential" =
+      lib.hasInfix "runuser -u concierge-server -- " admin
+      && lib.hasInfix "umask 077" admin
+      && lib.any (
+        line:
+        builtins.match "[[:space:]]*export CONCIERGE_SERVER_CONFIG=[^ ]*-concierge-server-admin\\.toml" line
+        != null
+      ) (lib.splitString "\n" admin)
+      && !(lib.hasInfix "CONCIERGE_SERVER_CONFIG=${plainConfig}" admin);
   };
 
   failed = lib.attrNames (lib.filterAttrs (_: passed: !passed) checks);
 in
 assert lib.assertMsg (failed == [ ]) "the NixOS module failed: ${lib.concatStringsSep "; " failed}";
-runCommand "concierge-nixos-module" { } ''
-  # What the generated files say, which evaluation can't read.
-  plain=${plain.services.concierge-server.configFile}
-  custom=${custom.services.concierge-server.configFile}
-
-  grep -qx 'listen = "127.0.0.1:8470"' $plain
-  grep -qx 'database = "/var/lib/concierge-server/concierge.db"' $plain
-  ! grep -q password_file $plain
-
-  grep -qx 'listen = "\[::\]:9000"' $custom
-  grep -qx 'allowed_domains = \["example.com"\]' $custom
-  grep -qx 'password_file = "${credential}"' $custom
-
-  # The admin wrapper switches to the service's user instead of running as
-  # root, so the files it makes belong to the service.
-  admin=${lib.head plain.environment.systemPackages}/bin/concierge-server
-  grep -q 'runuser -u concierge-server --' $admin
-  ! grep -q 'CONCIERGE_SERVER_CONFIG=${plain.services.concierge-server.configFile}' $admin
-  grep -q 'umask 077' $admin
-
-  touch $out
-''
+runCommand "concierge-nixos-module" { } "touch $out"

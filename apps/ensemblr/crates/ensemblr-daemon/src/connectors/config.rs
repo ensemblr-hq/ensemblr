@@ -44,7 +44,7 @@ struct Servers {
 pub(crate) fn listed(harness: HarnessId, worktree: &Path) -> Vec<Listed> {
     match harness {
         HarnessId::ClaudeCode | HarnessId::Fake => {
-            std::fs::read_to_string(worktree.join(".mcp.json"))
+            crate::files::read_small_text(&worktree.join(".mcp.json"), crate::files::SMALL_FILE_MAX)
                 .map(|text| claude(&text))
                 .unwrap_or_default()
         }
@@ -137,6 +137,16 @@ mod tests {
     fn a_broken_mcp_json_names_nothing() {
         assert_eq!(claude("{not json"), Vec::<Listed>::new());
         assert_eq!(claude("[]"), Vec::<Listed>::new());
+    }
+
+    #[test]
+    fn an_mcp_json_that_is_a_device_lists_nothing() {
+        let home = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink("/dev/zero", home.path().join(".mcp.json")).unwrap();
+        assert_eq!(
+            super::listed(HarnessId::ClaudeCode, home.path()),
+            Vec::<Listed>::new()
+        );
     }
 
     #[test]

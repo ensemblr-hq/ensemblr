@@ -9,7 +9,6 @@
 //! Each job's report carries the end of its output, redacted and fitted
 //! from the front, the verdict being last.
 
-use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -25,6 +24,7 @@ use serde_json::{Value, json};
 
 use super::{own_workspace, redact, refused};
 use crate::compute_queue::{self, Report, Submit};
+use crate::context_files;
 use crate::control::ops::conversation::interjected;
 use crate::shared::Shared;
 
@@ -36,6 +36,15 @@ const TAIL_CHARS: usize = 8_000;
 
 /// What a report's other fields take of the payload.
 const REPORT_OVERHEAD: usize = 2_000;
+
+/// The longest command a job takes, in bytes of its JSON form, which a
+/// control character takes six of. A job's row stays in every queue
+/// snapshot until it is pruned, and a snapshot must fit in one frame
+/// (ADR 0108), so neither its command nor its label grows unbounded.
+const MAX_COMMAND_BYTES: usize = 8_000;
+
+/// The most of a label a job's row keeps, in characters.
+const MAX_LABEL_CHARS: usize = 200;
 
 /// How a wait ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +63,16 @@ enum Ended {
 /// tree's queue budget, and waits for it unless `wait: false`.
 pub(super) async fn run_queued(shared: &Arc<Shared>, origin: &Origin, args: RunQueued) -> Reply {
     let workspace = own_workspace(origin)?;
+    let encoded = serde_json::to_string(&args.command).map_or(usize::MAX, |json| json.len());
+    if encoded > MAX_COMMAND_BYTES {
+        return Err(Envelope::new(
+            Code::InvalidArgs,
+            format!(
+                "`command` is too long for a queue row (over {MAX_COMMAND_BYTES} bytes encoded): \
+                 put it in a script and queue the script."
+            ),
+        ));
+    }
     let worktree = crate::workspaces::live_worktree(shared, workspace)
         .map_err(|failure| refused(&failure, origin.spelling))?;
     let cwd = match args.cwd.as_deref() {
@@ -68,6 +87,7 @@ pub(super) async fn run_queued(shared: &Arc<Shared>, origin: &Origin, args: RunQ
             ensemblr_policy::shell::heavy(&args.command, &settings).map(|heavy| heavy.label)
         })
         .unwrap_or_else(|| first_words(&args.command));
+    let label = fit::head(&label, MAX_LABEL_CHARS).text;
     let submit = Submit {
         workspace,
         session: origin.session(),
@@ -89,10 +109,7 @@ pub(super) async fn run_queued(shared: &Arc<Shared>, origin: &Origin, args: RunQ
 /// `wait_for_job`: waits for `jobIds`, or the caller's unfinished jobs.
 pub(super) async fn wait_for_job(shared: &Arc<Shared>, origin: &Origin, args: WaitForJob) -> Reply {
     let jobs = match args.job_ids {
-        Some(ids) => ids
-            .iter()
-            .map(|id| own_job(shared, origin, id))
-            .collect::<Result<Vec<_>, _>>()?,
+        Some(ids) => own_jobs(shared, origin, &ids)?,
         None => compute_queue::unfinished_of(shared, &origin.tree(), origin.session()),
     };
     if jobs.is_empty() {
@@ -114,6 +131,19 @@ pub(super) async fn cancel_job(shared: &Arc<Shared>, origin: &Origin, args: &Can
         job_report(shared, &report, TAIL_CHARS)
     });
     Ok(json!({"job": report}))
+}
+
+/// The jobs `ids` name, each once: a repeated id is looked up and reported
+/// once, so the list is at most as long as the queue is.
+fn own_jobs(shared: &Shared, origin: &Origin, ids: &[String]) -> Result<Vec<JobId>, Envelope> {
+    let mut jobs: Vec<JobId> = Vec::new();
+    for id in ids {
+        let seen = id.parse::<JobId>().is_ok_and(|job| jobs.contains(&job));
+        if !seen {
+            jobs.push(own_job(shared, origin, id)?);
+        }
+    }
+    Ok(jobs)
 }
 
 /// The job `id` names, if it is one of the caller's Workspace's.
@@ -243,12 +273,7 @@ fn job_report(shared: &Shared, report: &Report, budget: usize) -> Value {
     let ran = report
         .started_at
         .map(|started| report.ended_at.unwrap_or(now) - started);
-    let (tail, omitted) = tail(
-        shared,
-        view.workspace,
-        &report.worktree.join(&view.log),
-        budget,
-    );
+    let (tail, omitted) = tail(shared, view.workspace, &report.worktree, &view.log, budget);
     json!({
         "jobId": view.id,
         "label": view.label,
@@ -264,18 +289,29 @@ fn job_report(shared: &Shared, report: &Report, budget: usize) -> Value {
     })
 }
 
-/// The end of the log at `path`, redacted, at most `budget` characters,
-/// and about how many characters came before it.
-fn tail(shared: &Shared, workspace: WorkspaceId, path: &Path, budget: usize) -> (String, usize) {
-    let Ok(mut file) = std::fs::File::open(path) else {
-        return (String::new(), 0);
-    };
-    let length = file.metadata().map_or(0, |metadata| metadata.len());
-    let skipped = length.saturating_sub(LOG_WINDOW);
-    let mut read = Vec::new();
-    if file.seek(SeekFrom::Start(skipped)).is_err() || file.read_to_end(&mut read).is_err() {
+/// The end of the log at `log` in `worktree`, redacted, at most `budget`
+/// characters, and about how many characters came before it. The agent
+/// writes in that folder, so a log it swapped for a link, a pipe or a
+/// device reads as nothing.
+fn tail(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    worktree: &Path,
+    log: &str,
+    budget: usize,
+) -> (String, usize) {
+    if budget == 0 {
         return (String::new(), 0);
     }
+    let log = Path::new(log);
+    let (Some(folder), Some(name)) = (log.parent(), log.file_name()) else {
+        return (String::new(), 0);
+    };
+    let Ok((read, skipped)) = context_files::dir_inside(worktree, folder, 0o777)
+        .and_then(|folder| context_files::read_tail(&folder.join(name), LOG_WINDOW))
+    else {
+        return (String::new(), 0);
+    };
     let (text, _) = redact(shared, Some(workspace), &String::from_utf8_lossy(&read));
     let fitted = fit::tail(&text, budget);
     let before = usize::try_from(skipped).unwrap_or(usize::MAX);

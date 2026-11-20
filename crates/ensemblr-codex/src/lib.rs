@@ -47,7 +47,7 @@ mod wire;
 pub use codex::{Codex, OLDEST_SUPPORTED, SIGN_IN_TIMEOUT, TESTED_VERSIONS};
 pub use install::{INSTALL_PLAN, install};
 pub use rollouts::{
-    Rollout, find_rollout, restored_rollout, rollout_path, rollouts_by_cwd, rollouts_for_cwd,
-    sessions_directory,
+    Rollout, find_rollout, restored_rollout, rollout_path, rollouts_by_cwd, rollouts_by_thread,
+    rollouts_for_cwd, sessions_directory,
 };
 pub use session::{CodexBackend, CodexSession, thread_not_found};

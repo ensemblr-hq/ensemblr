@@ -179,8 +179,15 @@ pub(super) fn scoped(
             setting: *setting,
         })
         .collect();
-    let connectors = report()
-        .connectors
+    let defaults = report().connectors;
+    for name in &named {
+        assert!(
+            defaults.iter().any(|info| info.name == name.name),
+            "no Connector named {:?} in the report",
+            name.name
+        );
+    }
+    let connectors = defaults
         .into_iter()
         .map(|info| {
             let own = named
@@ -309,7 +316,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
     let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    super::save(&image, path);
 }
 
 #[cfg_attr(test, test)]

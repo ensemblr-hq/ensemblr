@@ -26,7 +26,8 @@ const TEMPORARY: &str = ".ensemblr-move.";
 /// source made it:
 ///
 /// - Claude Code: relative to its projects entry, so `<id>.jsonl` or
-///   `<id>/…`; the entry is named after the *target's* worktree.
+///   `<id>/…`, nothing else (`None`); the entry is named after the
+///   *target's* worktree.
 /// - Codex: the rollout's file name. Where it goes is Codex's own business:
 ///   the rollout of that thread that is here, else its date directory from
 ///   the thread's id.
@@ -40,8 +41,14 @@ pub(super) fn destination(
 ) -> Option<(PathBuf, PathBuf)> {
     match harness {
         HarnessId::ClaudeCode => {
+            // Only this conversation's own files, as the source packs them:
+            // the entry may hold other conversations of an earlier worktree.
+            let own = relative == format!("{id}.jsonl")
+                || relative
+                    .strip_prefix(&id.to_string())
+                    .is_some_and(|rest| rest.starts_with('/'));
             let entry = ensemblr_sandbox::claude_projects_entry(&homes.home, worktree);
-            Some((entry.join(relative), entry))
+            own.then(|| (entry.join(relative), entry))
         }
         HarnessId::Codex => {
             let sessions = ensemblr_codex::sessions_directory(&homes.codex);
@@ -65,7 +72,7 @@ fn refused(what: &str, path: &Path) -> io::Error {
 /// Makes each directory of `dest`'s parent below `root`, refusing a link or
 /// a file where a directory belongs. `root` itself may be a link: Nix keeps
 /// `~/.claude` as one.
-fn directories(root: &Path, dest: &Path) -> io::Result<PathBuf> {
+pub(super) fn directories(root: &Path, dest: &Path) -> io::Result<PathBuf> {
     let parent = dest
         .parent()
         .and_then(|parent| parent.strip_prefix(root).ok())
@@ -207,6 +214,16 @@ mod tests {
         .unwrap();
         assert_eq!(claude, root.join(format!("{id}.jsonl")));
         assert!(root.starts_with(homes.home.join(".claude/projects")));
+        let own = |relative: &str| {
+            destination(&homes, HarnessId::ClaudeCode, id, &worktree, relative).is_some()
+        };
+        assert!(own(&format!("{id}/subagents/a.jsonl")));
+        let other = ensemblr_base::SessionId::from_uuid(uuid::Uuid::now_v7());
+        assert!(
+            !own(&format!("{other}.jsonl")),
+            "another conversation's transcript"
+        );
+        assert!(!own(&format!("{id}x.jsonl")) && !own(&format!("{id}")));
 
         let (codex, root) =
             destination(&homes, HarnessId::Codex, id, &worktree, "rollout-x.jsonl").unwrap();

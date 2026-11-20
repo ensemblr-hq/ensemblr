@@ -38,6 +38,9 @@ pub(super) fn selection_row(
     let all = Checkbox::new("storage-select-all")
         .checked(picked.tasks.len() == selectable)
         .label(selection_line(&picked, selectable))
+        // A deletion's end clears the selection (ADR 0101), so none is
+        // picked while one runs.
+        .disabled(locked)
         .on_click(move |checked: &bool, _, cx| {
             let _gone = toggled.update(cx, |model, cx| model.select_all(*checked, cx));
         });
@@ -63,11 +66,13 @@ pub(super) fn selection_row(
     )
 }
 
-/// `task`'s checkbox. A deleted Task with nothing but files in Folders or
-/// the home directory left can't be picked, and says why.
+/// `task`'s checkbox, off while the pane is `locked`. A deleted Task with
+/// nothing but files in Folders or the home directory left can't be
+/// picked, and says why.
 pub(super) fn task_checkbox(
     task: &TaskStorage,
     model: &Entity<StorageModel>,
+    locked: bool,
     cx: &App,
 ) -> AnyElement {
     let id = task.id;
@@ -75,7 +80,7 @@ pub(super) fn task_checkbox(
     let toggled = model.downgrade();
     Checkbox::new(SharedString::from(format!("storage-select-{id}")))
         .checked(offered && model.read(cx).is_selected(id))
-        .disabled(!offered)
+        .disabled(locked || !offered)
         .when(!offered, |checkbox| checkbox.tip(NOTHING_TO_CLEAN))
         .on_click(move |checked: &bool, _, cx| {
             let _gone = toggled.update(cx, |model, cx| model.set_selected(id, *checked, cx));

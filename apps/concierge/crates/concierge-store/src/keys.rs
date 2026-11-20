@@ -279,19 +279,24 @@ pub(crate) fn pending_heads(
     connection: &Connection,
     account: AccountId,
 ) -> Result<Vec<(MachineId, u64)>, StoreError> {
-    Ok(pending(connection, account)?
-        .into_iter()
-        .filter(|event| event.own)
-        .fold(Vec::<(MachineId, u64)>::new(), |mut heads, event| {
-            match heads
-                .iter_mut()
-                .find(|(machine, _)| *machine == event.machine)
-            {
-                Some((_, top)) => *top = (*top).max(event.sequence),
-                None => heads.push((event.machine, event.sequence)),
-            }
-            heads
-        }))
+    let mut select = connection.prepare_cached(
+        "SELECT machine, MAX(sequence) FROM pending_events
+         WHERE account = ?1 AND own = 1 GROUP BY machine ORDER BY MIN(id)",
+    )?;
+    let rows = select.query_map(params![key(account.uuid())], |row| {
+        Ok((row.get::<_, [u8; 16]>(0)?, row.get::<_, i64>(1)?))
+    })?;
+    let mut heads = Vec::new();
+    for row in rows {
+        let (machine, sequence) = row?;
+        heads.push((
+            MachineId::from_uuid(Uuid::from_bytes(machine)),
+            u64::try_from(sequence).map_err(|_| StoreError::Corrupt {
+                reason: format!("negative sequence number {sequence}"),
+            })?,
+        ));
+    }
+    Ok(heads)
 }
 
 /// Forgets what `account` kept here, as signing out of it does: its Task
@@ -327,21 +332,31 @@ pub(crate) fn drop_pending_of(
     through: crate::removal::Through<'_>,
 ) -> Result<(), StoreError> {
     let mut select = transaction.prepare_cached(
-        "SELECT id, machine, sequence FROM pending_events WHERE account = ?1 AND scope = ?2",
+        "SELECT id, own, machine, sequence FROM pending_events WHERE account = ?1 AND scope = ?2",
     )?;
     let waiting = select
         .query_map(params![key(account.uuid()), key(scope)], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
-                row.get::<_, [u8; 16]>(1)?,
-                row.get::<_, i64>(2)?,
+                row.get::<_, bool>(1)?,
+                row.get::<_, [u8; 16]>(2)?,
+                row.get::<_, i64>(3)?,
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
     let mut delete = transaction.prepare_cached("DELETE FROM pending_events WHERE id = ?1")?;
-    for (id, machine, sequence) in waiting {
-        let machine = MachineId::from_uuid(Uuid::from_bytes(machine));
+    // An own Machine's numbers must stay unbroken: dropping #s takes what
+    // waits above it too, so the next pull fetches them again.
+    let mut delete_from = transaction.prepare_cached(
+        "DELETE FROM pending_events
+         WHERE account = ?1 AND machine = ?2 AND own = 1 AND sequence >= ?3",
+    )?;
+    for (id, own, machine_bytes, sequence) in waiting {
+        let machine = MachineId::from_uuid(Uuid::from_bytes(machine_bytes));
         if crate::removal::covers(through, machine, u64::try_from(sequence).unwrap_or(0)) {
+            if own {
+                delete_from.execute(params![key(account.uuid()), machine_bytes, sequence])?;
+            }
             delete.execute(params![id])?;
         }
     }

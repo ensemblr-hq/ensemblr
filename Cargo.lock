@@ -1335,6 +1335,7 @@ dependencies = [
  "concierge-client",
  "concierge-core",
  "concierge-daemon",
+ "ensemblr-base",
  "ensemblr-claude",
  "ensemblr-sandbox",
  "ensemblr-server",
@@ -2462,6 +2463,7 @@ name = "ensemblr-cli"
 version = "0.3.0"
 dependencies = [
  "clap",
+ "ensemblr-base",
  "ensemblr-client",
  "ensemblr-core",
  "ensemblr-daemon",
@@ -2531,6 +2533,7 @@ dependencies = [
 name = "ensemblr-core"
 version = "0.3.0"
 dependencies = [
+ "aho-corasick",
  "ensemblr-base",
  "ensemblr-event",
  "serde",
@@ -2914,6 +2917,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "unicode-width",
 ]
 
 [[package]]
@@ -2924,6 +2928,7 @@ dependencies = [
  "gpui-component",
  "gpui-kit",
  "image",
+ "libc",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "percent-encoding",
@@ -2969,6 +2974,7 @@ dependencies = [
  "tree-sitter-swift",
  "tree-sitter-vue-next",
  "tree-sitter-xml",
+ "usvg 0.46.0",
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",

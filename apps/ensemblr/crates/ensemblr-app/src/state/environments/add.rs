@@ -15,7 +15,7 @@ use ensemblr_runtime::Io;
 use gpui::{Context, Entity, Task};
 
 use super::Slot;
-use super::askpass::{Broker, Context as AskContext};
+use super::askpass::{self, Broker, Context as AskContext};
 use crate::model::Connection;
 use crate::model::environment::{Reach, SavedEnvironment};
 use crate::model::fleet::{DialOrder, dial_order};
@@ -240,6 +240,8 @@ impl Adding {
         draft: Draft,
         cx: &mut Context<'_, Self>,
     ) {
+        // Answers parked by an earlier attempt are not this one's.
+        askpass::discard_parked();
         let Some(ssh) = app.read(cx).ssh_places() else {
             self.progress = Progress::Failed(Failure {
                 headline: words::FAILED.to_owned(),
@@ -271,7 +273,10 @@ impl Adding {
             let _gone = this.update(cx, |this, cx| {
                 this.progress = match result {
                     Ok(found) => Progress::Connected(found),
-                    Err(error) => Progress::Failed(Failure::of(&label, &error)),
+                    Err(error) => {
+                        askpass::discard_parked();
+                        Progress::Failed(Failure::of(&label, &error))
+                    }
                 };
                 this.revoke();
                 cx.notify();
@@ -298,6 +303,7 @@ impl Adding {
 impl Drop for Adding {
     fn drop(&mut self) {
         self.revoke();
+        askpass::discard_parked();
     }
 }
 
@@ -443,9 +449,17 @@ impl AppState {
         let Some(entry) = self.environments.others.get_mut(index) else {
             return;
         };
-        *entry = conn;
+        let old = std::mem::replace(entry, conn).id;
         self.persist_environments();
         self.follow_slot(Slot::Other(index), cx);
+        if let Some(old) = old.filter(|old| *old != saved.id) {
+            self.forget_orphaned_secrets(old, cx);
+            // A later route demoted as this one's twin keeps `old` now: a
+            // fresh pump identifies it again and it folds.
+            for slot in self.environments.twins_after(index, old) {
+                self.follow_slot(slot, cx);
+            }
+        }
         cx.notify();
     }
 
@@ -455,7 +469,10 @@ impl AppState {
         if index >= self.environments.others.len() {
             return;
         }
-        self.environments.others.remove(index);
+        let removed = self.environments.others.remove(index);
+        if let Some(id) = removed.id {
+            self.forget_orphaned_secrets(id, cx);
+        }
         self.environments_changed();
         self.persist_environments();
         // The later entries moved up a place: each pump names its own.
@@ -465,13 +482,42 @@ impl AppState {
         cx.notify();
     }
 
+    /// Deletes every ssh secret the keyring holds for `env`, once no saved
+    /// entry is `env`.
+    fn forget_orphaned_secrets(&self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
+        let held = self
+            .environments
+            .others
+            .iter()
+            .any(|other| other.id == Some(env));
+        let Some(ssh) = self.ssh_places().filter(|_| !held) else {
+            return;
+        };
+        let running = ssh.io.run(async move {
+            if let Some(store) = askpass::keyring().await
+                && let Err(error) = store.delete_prefix(&askpass::keys_of(env)).await
+            {
+                tracing::warn!(%error, "couldn't delete a removed Environment's ssh secrets");
+            }
+        });
+        cx.spawn(async move |_, _| {
+            let _done = running.await;
+        })
+        .detach();
+    }
+
     /// Dials `slot` again now.
     pub(crate) fn reconnect_environment(&mut self, slot: Slot, cx: &mut Context<'_, Self>) {
         if slot == Slot::Own {
             self.retry(cx);
             return;
         }
-        let Some(conn) = self.environments.slot_mut(slot) else {
+        // A route the Fleet removed has nothing to dial: it stays down.
+        let Some(conn) = self
+            .environments
+            .slot_mut(slot)
+            .filter(|conn| !matches!(conn.reach, Reach::Removed))
+        else {
             return;
         };
         if let Some(id) = conn.id {
@@ -509,6 +555,11 @@ impl AppState {
     /// The Ready Environments but `from`, where a copy can go.
     pub(crate) fn copy_targets(&self, from: EnvironmentId) -> Vec<super::list::Choice> {
         super::list::targets(&self.environments, from)
+    }
+
+    /// How `env` is reached, as a copy's destination row says it.
+    pub(crate) fn environment_route(&self, env: EnvironmentId) -> Option<String> {
+        super::list::route_named(&self.environments, env)
     }
 
     /// The client of the connection in `slot`, once it is connected.
@@ -643,6 +694,16 @@ fn control_dir(socket: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn leaving_an_add_discards_the_answers_it_parked(cx: &mut gpui::TestAppContext) {
+        use gpui::AppContext as _;
+        askpass::park(askpass::PromptKind::Password, "hunter2".to_owned());
+        let adding = cx.new(|_| Adding::new());
+        drop(adding);
+        cx.update(|_| ());
+        assert_eq!(askpass::take_parked(), Vec::new());
+    }
 
     fn form(host: &str) -> AddForm {
         AddForm {

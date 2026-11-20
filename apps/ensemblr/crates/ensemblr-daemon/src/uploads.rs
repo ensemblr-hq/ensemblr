@@ -9,8 +9,7 @@
 
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::Write as _;
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::{DirBuilderExt as _, FileExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
@@ -34,6 +33,14 @@ const SWEEP_AFTER: Duration = Duration::from_hours(1);
 /// frame around it stay far under the frame limit.
 const CHUNK: u32 = BLOB_CHUNK_MAX / 2;
 
+/// The most every upload not yet attached may reserve together: twenty
+/// attachments at the store's limit. Abandoned ones count until swept.
+const RESERVED_MAX: u64 = 20 * STORE_MAX;
+
+/// The most uploads not yet attached at once, whatever their size: an
+/// empty one still holds a folder, a file and a place in the registry.
+const WAITING_MAX: usize = 256;
+
 /// The longest file name kept, in bytes.
 const NAME_MAX: usize = 200;
 
@@ -52,7 +59,8 @@ struct Upload {
 }
 
 /// The uploads of every daemon in this process, by id: an id is a v7 UUID,
-/// so two daemons never share one.
+/// so two daemons never share one. Each daemon's limits and sweep count
+/// only its own, those under its uploads folder.
 static UPLOADS: Mutex<Option<HashMap<UploadId, Upload>>> = Mutex::new(None);
 
 fn registry() -> MutexGuard<'static, Option<HashMap<UploadId, Upload>>> {
@@ -161,7 +169,26 @@ fn start(
         let _gone = fs::remove_dir_all(&folder);
         return Err(refuse(UploadFailure::Disk));
     }
-    registry().get_or_insert_with(HashMap::new).insert(
+    let mut guard = registry();
+    let known = guard.get_or_insert_with(HashMap::new);
+    let (waiting, reserved) = known
+        .values()
+        .filter(|upload| upload.folder.starts_with(uploads))
+        .fold((0_usize, 0_u64), |(count, bytes), upload| {
+            (count + 1, bytes.saturating_add(upload.size))
+        });
+    if waiting >= WAITING_MAX || reserved.saturating_add(size) > RESERVED_MAX {
+        drop(guard);
+        tracing::warn!(
+            waiting,
+            reserved,
+            size,
+            "refused an upload: too much is waiting already"
+        );
+        let _gone = fs::remove_dir_all(&folder);
+        return Err(refuse(UploadFailure::Disk));
+    }
+    known.insert(
         id,
         Upload {
             workspace,
@@ -203,10 +230,15 @@ fn chunk(id: UploadId, offset: u64, bytes: String) -> Result<(), Failure> {
             field: "bytes".to_owned(),
         });
     }
+    // Not append: a write that failed partway left a fragment past `received`,
+    // and the retry must overwrite it.
     let written = File::options()
-        .append(true)
+        .write(true)
         .open(&upload.file)
-        .and_then(|mut file| file.write_all(&data));
+        .and_then(|file| {
+            file.set_len(upload.received)?;
+            file.write_all_at(&data, upload.received)
+        });
     if let Err(error) = written {
         tracing::warn!(%error, "couldn't write an upload's chunk");
         return Err(refuse(UploadFailure::Disk));
@@ -284,7 +316,9 @@ fn sweep(uploads: &Path, after: Duration) {
         let map = guard.get_or_insert_with(HashMap::new);
         let ids: Vec<UploadId> = map
             .iter()
-            .filter(|(_, upload)| upload.touched.elapsed() > after)
+            .filter(|(_, upload)| {
+                upload.folder.starts_with(uploads) && upload.touched.elapsed() > after
+            })
             .map(|(id, _)| *id)
             .collect();
         ids.iter()
@@ -368,6 +402,28 @@ mod tests {
     }
 
     #[test]
+    fn a_retry_overwrites_a_fragment_a_failed_write_left() {
+        use std::io::Write as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let ws = workspace();
+        let id = started(dir.path(), ws, 5);
+        chunk(id, 0, base64(b"hel")).unwrap();
+        let file = super::registry().as_ref().unwrap()[&id].file.clone();
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&file)
+            .unwrap()
+            .write_all(b"junk")
+            .unwrap();
+
+        chunk(id, 3, base64(b"lo")).unwrap();
+        finish(id, &hash(b"hello")).unwrap();
+
+        assert_eq!(std::fs::read(take(id, ws).unwrap()).unwrap(), b"hello");
+    }
+
+    #[test]
     fn a_chunk_out_of_order_is_refused_with_where_it_should_start() {
         let dir = tempfile::tempdir().unwrap();
         let id = started(dir.path(), workspace(), 5);
@@ -423,6 +479,47 @@ mod tests {
             refused,
             Err(Failure::Upload(UploadFailure::TooLarge { .. }))
         ));
+    }
+
+    #[test]
+    fn uploads_waiting_past_the_reserve_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = workspace();
+        let full = super::RESERVED_MAX / super::STORE_MAX;
+        let ids: Vec<_> = (0..full)
+            .map(|_| started(dir.path(), ws, super::STORE_MAX))
+            .collect();
+
+        let refused = start(dir.path(), ws, "one.png", 1);
+        for id in ids {
+            super::abort(id);
+        }
+        let after = start(dir.path(), ws, "one.png", 1);
+
+        assert!(matches!(refused, Err(Failure::Upload(UploadFailure::Disk))));
+        assert!(after.is_ok());
+    }
+
+    #[test]
+    fn many_empty_uploads_waiting_are_refused_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = workspace();
+        let ids: Vec<_> = (0..super::WAITING_MAX)
+            .map(|_| started(dir.path(), ws, 0))
+            .collect();
+
+        let refused = start(dir.path(), ws, "one.png", 0);
+        let elsewhere = tempfile::tempdir().unwrap();
+        let other_daemon = start(elsewhere.path(), ws, "one.png", 0);
+        for id in ids {
+            super::abort(id);
+        }
+
+        assert!(matches!(refused, Err(Failure::Upload(UploadFailure::Disk))));
+        let Ok(Response::UploadStarted(other)) = other_daemon else {
+            panic!("another uploads folder has its own limit: {other_daemon:?}");
+        };
+        super::abort(other.upload);
     }
 
     #[test]

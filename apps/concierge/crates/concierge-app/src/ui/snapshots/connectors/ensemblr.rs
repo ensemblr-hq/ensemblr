@@ -414,18 +414,12 @@ fn attach(main: &Entity<MainWindow>, status: TaskStatus, now: u64, cx: &mut App)
             TaskFeed::Attached {
                 history: supervisor_history(now),
                 state: Box::new(TaskState {
-                    task,
-                    last_entry: None,
-                    partial: None,
                     prompts: if asking {
                         vec![settings_prompt()]
                     } else {
                         Vec::new()
                     },
-                    questions: Vec::new(),
                     options: concierge_client::ClaudeOptions::default(),
-                    context_window: None,
-                    subagents: Vec::new(),
                     held: if asking {
                         vec![HeldMessage {
                             text: AGENT_MESSAGE.to_owned(),
@@ -434,9 +428,7 @@ fn attach(main: &Entity<MainWindow>, status: TaskStatus, now: u64, cx: &mut App)
                     } else {
                         Vec::new()
                     },
-                    waiting: Vec::new(),
-                    sharing: concierge_client::Sharing::default(),
-                    typing: Vec::new(),
+                    ..crate::ui::snapshots::task_state(task)
                 }),
             },
             cx,
@@ -551,6 +543,14 @@ pub(in crate::ui::snapshots) fn render_the_ensemblr_connector_scenes() {
     for scene in Scene::ALL {
         for (size_name, width, height) in SIZES
             .into_iter()
+            // Concierge's window goes down to its own least size, not Ensemblr's.
+            .map(|(name, width, height)| {
+                if name == "min" {
+                    (name, crate::app::MIN_SIZE.0, crate::app::MIN_SIZE.1)
+                } else {
+                    (name, width, height)
+                }
+            })
             .filter(|(name, ..)| pick("CONCIERGE_SIZES", name))
         {
             for (mode_name, mode) in [("light", ThemeMode::Light), ("dark", ThemeMode::Dark)] {

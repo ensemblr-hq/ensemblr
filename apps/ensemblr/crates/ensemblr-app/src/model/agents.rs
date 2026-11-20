@@ -87,7 +87,7 @@ pub(crate) fn rows(
                 mark: if closed {
                     Mark::Idle
                 } else {
-                    mark(summary.state, summary.unread > 0)
+                    mark(summary.state, summary.shows_unread())
                 },
                 harness: summary.harness,
                 model: summary.model.clone(),
@@ -360,6 +360,20 @@ mod tests {
         assert_eq!(rows[1].name, "New chat", "an unnamed tab's name");
         assert_eq!(rows[1].mark, Mark::Finished, "unread and idle");
         assert_eq!(rows[1].context, None);
+    }
+
+    #[test]
+    fn a_sub_agent_with_unread_entries_is_never_finished() {
+        let root = session(1, 0, None, SessionState::Idle);
+        let leaf = SessionSummary {
+            unread: 3,
+            ..session(2, 1, Some(1), SessionState::Idle)
+        };
+        let store = store(vec![root, leaf]);
+        let rows = rows(&store, &ChatTabs::default(), workspace_id(1), true);
+
+        assert_eq!(rows[1].session, id(2));
+        assert_eq!(rows[1].mark, Mark::Idle, "ADR 0158: no Finished check");
     }
 
     #[test]

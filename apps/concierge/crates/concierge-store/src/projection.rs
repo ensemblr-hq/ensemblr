@@ -35,7 +35,7 @@ use crate::sharing;
 /// [`apply`] changes what it makes of an event, so [`rebuild_if_stale`]
 /// rebuilds databases folded the old way, and a Machine that upgrades picks
 /// up the events it couldn't read before (ADR 0011).
-const FOLD_VERSION: i64 = 24;
+const FOLD_VERSION: i64 = 25;
 
 /// What the log's `payload` says, if this version can read it: the event as
 /// the projections fold it, and as the domain has it. That is not so for
@@ -560,7 +560,7 @@ fn apply_activity(
         StoredActivity::Unknown => return Ok(()),
     };
     if let Some(text) = searchable {
-        index(transaction, position, &text)?;
+        index(transaction, position, *task, &text)?;
     }
     touch(transaction, *task, at)
 }
@@ -868,14 +868,22 @@ fn set_archived(
     Ok(())
 }
 
-fn index(transaction: &Transaction<'_>, position: i64, text: &str) -> Result<(), StoreError> {
+/// Puts `text` in the search index unless `task` was deleted: a message
+/// another Machine wrote offline folds after the delete and mustn't be found.
+fn index(
+    transaction: &Transaction<'_>,
+    position: i64,
+    task: Uuid,
+    text: &str,
+) -> Result<(), StoreError> {
     // The snippet marks matches with these two characters, so text that
     // already holds them, such as a binary file a tool printed, would split
     // wrongly. The log keeps the original.
     let text = text.replace([MATCH_START, MATCH_END], " ");
     transaction.execute(
-        "INSERT INTO search (rowid, text) VALUES (?1, ?2)",
-        params![position, text],
+        "INSERT INTO search (rowid, text) SELECT ?1, ?2
+         WHERE NOT EXISTS (SELECT 1 FROM deleted_tasks WHERE id = ?3)",
+        params![position, text, key(task)],
     )?;
     Ok(())
 }

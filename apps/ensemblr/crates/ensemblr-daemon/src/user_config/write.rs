@@ -77,7 +77,6 @@ fn refused(refusal: PatchRefusal) -> Failure {
             id,
             problem: Box::new(code),
         },
-        PatchRefusal::NotWritable(id) => SettingsFailure::SettingNotWritable { id },
     })
 }
 

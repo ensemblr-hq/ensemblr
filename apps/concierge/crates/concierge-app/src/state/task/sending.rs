@@ -46,7 +46,31 @@ impl TaskModel {
         without_unmapped: bool,
         cx: &mut Context<'_, Self>,
     ) -> bool {
+        let went = self.post(text, attachments, (refused, without_unmapped), cx);
+        if went && refused == Refused::StaysInHistory {
+            cx.emit(Sent);
+        }
+        went
+    }
+
+    /// Sends `text`, which no box held (a notice's Continue): it shows at
+    /// the end of the history as [`TaskModel::send`]'s does, and no box
+    /// clears, so a draft typed meanwhile stays (ADR 0043, 0052).
+    pub(crate) fn send_unboxed(&mut self, text: String, cx: &mut Context<'_, Self>) -> bool {
+        self.post(text, Vec::new(), (Refused::StaysInHistory, false), cx)
+    }
+
+    /// Shows the message pending and asks the daemon for it, unless it
+    /// can't go now. Returns whether it went.
+    fn post(
+        &mut self,
+        text: String,
+        attachments: Vec<PathBuf>,
+        how: (Refused, bool),
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
         if !can_send(&text, attachments.len(), self.sending)
+            || self.is_changing_setup()
             || !self.can_write()
             || self.refuse_held_back(self.outside_session(cx), cx)
         {
@@ -54,10 +78,7 @@ impl TaskModel {
         }
         self.stop_typing(cx);
         let id = self.timeline.post(&text, attachments.clone(), now_ms());
-        if refused == Refused::StaysInHistory {
-            cx.emit(Sent);
-        }
-        self.deliver(id, text, attachments, (refused, without_unmapped), cx);
+        self.deliver(id, text, attachments, how, cx);
         true
     }
 
@@ -87,7 +108,10 @@ impl TaskModel {
     }
 
     fn resend_with(&mut self, id: u64, without_unmapped: bool, cx: &mut Context<'_, Self>) -> bool {
-        if self.sending || !self.can_write() || self.refuse_held_back(self.outside_session(cx), cx)
+        if self.sending
+            || self.is_changing_setup()
+            || !self.can_write()
+            || self.refuse_held_back(self.outside_session(cx), cx)
         {
             return false;
         }

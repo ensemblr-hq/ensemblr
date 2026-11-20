@@ -85,7 +85,7 @@ const MIGRATIONS: &[&str] = &[
     -- `machine` is no foreign key either: a lease whose Machine was signed
     -- out is ended by the sweep, which tells the others. A lease that ended
     -- without its Machine releasing it stays, `ended`, until the next claim
-    -- or the Machine's release replaces it: that is how the next Machine to
+    -- or the Machine's release replaces it, or a day passes: that is how the next Machine to
     -- claim the turn learns whom it cut off. `lease` numbers each grant.
     CREATE TABLE turns (
         account TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
@@ -331,6 +331,26 @@ const MIGRATIONS: &[&str] = &[
         WHERE events.account = event_heads.account AND events.machine = event_heads.machine
     );
     ",
+    // The turn sweep looks only for leases not yet ended, every few seconds.
+    "
+    CREATE INDEX turns_by_expiry ON turns (ended, expires);
+    ",
+    // Recording a removal looks for the Account's open one of that scope.
+    "
+    CREATE INDEX removals_open_by_scope ON removals (account, scope) WHERE through IS NULL;
+    ",
+    // Deleting an Account drops its own Task removal guards now; these are
+    // the ones Accounts deleted before left behind.
+    "
+    DELETE FROM removed_tasks WHERE account NOT IN (SELECT id FROM accounts);
+    ",
+    // Signing a Machine out drops its shared Task cursors now; these are
+    // the ones Machines signed out before left behind. Pulls and Account
+    // deletion look up an Account's shared Tasks by their owner.
+    "
+    DELETE FROM share_cursors WHERE machine NOT IN (SELECT id FROM machines);
+    CREATE INDEX shared_tasks_by_owner ON shared_tasks (owner);
+    ",
 ];
 
 /// The schema version this build writes.
@@ -379,7 +399,11 @@ mod tests {
     #[test]
     fn an_older_database_opens_with_each_streams_events_charged_as_they_are_now() {
         let mut connection = Connection::open_in_memory().unwrap();
-        let older = MIGRATIONS.len() - 1;
+        // Just before the migration that charges events again.
+        let older = MIGRATIONS
+            .iter()
+            .position(|migration| migration.contains("SUM(512 + length"))
+            .unwrap();
         for migration in &MIGRATIONS[..older] {
             connection.execute_batch(migration).unwrap();
         }
@@ -407,6 +431,73 @@ mod tests {
         let first = EVENT_ROW_BYTES + 4 + 3 + 4 + 2 * EVENT_BLOB_BYTES;
         let tombstone = EVENT_ROW_BYTES + 1;
         assert_eq!(u64::try_from(bytes).unwrap(), first + tombstone);
+    }
+
+    #[test]
+    fn an_older_database_loses_the_task_removal_guards_of_deleted_accounts_only() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        let older = MIGRATIONS
+            .iter()
+            .position(|migration| {
+                migration.contains("DELETE FROM removed_tasks WHERE account NOT IN")
+            })
+            .unwrap();
+        for migration in &MIGRATIONS[..older] {
+            connection.execute_batch(migration).unwrap();
+        }
+        connection
+            .pragma_update(None, "user_version", i64::try_from(older).unwrap())
+            .unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO accounts (id, email, created) VALUES ('a', 'ada@example.com', 0);
+                 INSERT INTO removed_tasks (task, account, removed, remover)
+                     VALUES ('t', 'a', 0, 1), ('t', 'gone', 0, 1);",
+            )
+            .unwrap();
+
+        migrate(&mut connection).unwrap();
+
+        let left: Vec<String> = connection
+            .prepare("SELECT account FROM removed_tasks")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(left, ["a"]);
+    }
+
+    #[test]
+    fn an_older_database_loses_the_shared_task_cursors_of_signed_out_machines_only() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        let older = MIGRATIONS.len() - 1;
+        for migration in &MIGRATIONS[..older] {
+            connection.execute_batch(migration).unwrap();
+        }
+        connection
+            .pragma_update(None, "user_version", i64::try_from(older).unwrap())
+            .unwrap();
+        connection
+            .execute_batch(
+                "INSERT INTO accounts (id, email, created) VALUES ('a', 'ada@example.com', 0);
+                 INSERT INTO machines (id, account, name, token_hash, signed_in, last_seen)
+                     VALUES ('m', 'a', 'Laptop', x'01', 0, 0);
+                 INSERT INTO share_cursors (machine, task, position)
+                     VALUES ('m', 't', 3), ('gone', 't', 3);",
+            )
+            .unwrap();
+
+        migrate(&mut connection).unwrap();
+
+        let left: Vec<String> = connection
+            .prepare("SELECT machine FROM share_cursors")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(left, ["m"]);
     }
 
     #[test]

@@ -1,14 +1,15 @@
 //! The dispatcher on a real daemon in a temporary directory (phase 12's
 //! §8 test 6, the confirmation half, and the scope and spend through it):
 //! Approval required raises one confirmation and the answer runs the call;
-//! AFK approves it; a peer under AFK is refused; a frontier model asks once
-//! per Workspace; a hang-up withdraws the question and refunds the spend; a
-//! write may not name another Workspace; a sub-agent's withheld op.
+//! AFK approves it; a peer and a settings change under AFK are refused; a
+//! frontier model asks once per Workspace; a hang-up withdraws the question
+//! and refunds the spend; a write may not name another Workspace; a
+//! sub-agent's withheld op.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use ensemblr_control::{Code, LeaseId, Op, OpArgs, Origin, OriginKind, Reply};
+use ensemblr_control::{Code, ConfirmKind, LeaseId, Moment, Op, OpArgs, Origin, OriginKind, Reply};
 use ensemblr_core::control::{Lineage, SpawnKind};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::{BoardColumn, PermissionMode};
@@ -16,6 +17,7 @@ use ensemblr_policy::Spelling;
 use ensemblr_protocol::{ConfirmationKind, ControlUpdate, PendingConfirmation};
 use serde_json::{Value, json};
 
+use super::confirm::confirm;
 use super::dispatch;
 use crate::control::feed;
 use crate::control::ops::workspace::tests::fixture::{Fixture, updates};
@@ -198,6 +200,40 @@ async fn afk_approves_a_control_write_and_refuses_a_peer() {
     assert_eq!(
         feed::pending(&fixture.shared),
         Vec::<PendingConfirmation>::new()
+    );
+}
+
+#[tokio::test]
+async fn afk_refuses_a_settings_change_without_asking() {
+    let fixture = Fixture::new().await;
+    let origin = fixture.root(AFK);
+
+    // `update_app_settings` is the Concierge's alone, so a Session's call
+    // never reaches the confirmation through `dispatch`: ask it directly.
+    let moment = Moment {
+        plan: false,
+        afk: true,
+        mode: PermissionMode::ApprovalRequired,
+    };
+    let reply = confirm(
+        &fixture.shared,
+        &origin,
+        origin.workspace,
+        &moment,
+        ConfirmKind::AppSettings,
+        &parsed(
+            Op::UpdateAppSettings,
+            json!({"git": {"setUpstreamOnPush": false}}),
+        ),
+    )
+    .await
+    .map(|()| Value::Null);
+
+    assert_eq!(code(&reply), Some(Code::DeniedPermission));
+    assert_eq!(
+        feed::pending(&fixture.shared),
+        Vec::<PendingConfirmation>::new(),
+        "nobody was asked"
     );
 }
 

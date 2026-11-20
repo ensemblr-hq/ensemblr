@@ -40,7 +40,9 @@ impl Actor {
     /// A tool call about to run, from Claude Code's `PreToolUse` hook.
     pub(super) async fn tool_gate(&mut self, request: PermissionRequest) {
         let parent_call = self.parent_call(&request);
-        match self.judge(&request, None) {
+        // The mode as it is now: a switch to Read only mid-turn holds for a
+        // tool the user allowed in Claude Code, which never asks again.
+        match self.judge(&request, Some(self.out.mode())) {
             Gate::Pass => {
                 self.answer_gate(&request.id, PermissionDecision::allow())
                     .await;

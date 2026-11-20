@@ -14,8 +14,7 @@
 //! - [`Rebuilds`] is the late-event rule: an app's [`Projection`] folds each
 //!   event on top, and only the scopes a late event touches are folded
 //!   again.
-//! - [`Log`] owns a database and does all of it, and [`Log::subscribe`]
-//!   tells subscribers of new events.
+//! - [`Log`] owns a database and does all of it.
 //! - [`compact`] gives a database's free pages back to the file system.
 //!
 //! It never parses a payload, and never updates or deletes an event.
@@ -30,7 +29,7 @@ mod table;
 
 pub use compact::{Compacted, compact};
 pub use error::LogError;
-pub use log::{Batch, Log, Write};
+pub use log::{Log, Write};
 pub use rows::{holds, is_new, last_sequence, latest};
 pub use schema::{LOG_V1, machine_id, migrate};
 pub use scopes::{Projection, Rebuilds, Rebuilt, ScopeKey, fold_local, is_late, rebuild, record};

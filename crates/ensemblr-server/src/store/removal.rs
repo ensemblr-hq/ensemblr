@@ -7,10 +7,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use ensemblr_base::AccountId;
 use ensemblr_sync::wire::{Held, Removed, WireEvent};
 use rusqlite::{
-    OptionalExtension as _, Transaction, TransactionBehavior, params, params_from_iter,
+    Connection, OptionalExtension as _, Transaction, TransactionBehavior, params, params_from_iter,
 };
 use uuid::Uuid;
 
+use super::blobs::usage;
 use super::events::EVENT_BLOB_BYTES;
 use super::published::{Freed, drop_unnamed_blobs};
 use super::{Store, StoreError, parse_id};
@@ -29,6 +30,9 @@ pub(crate) enum Removal {
     },
     /// Another Account started the Task.
     NotAllowed,
+    /// Nothing the Account held was freed and its removal rows take it over
+    /// its limit. Nothing is removed.
+    Full,
 }
 
 /// What removing a batch of scopes came to.
@@ -44,14 +48,24 @@ pub(crate) enum ScopesRemoval {
     /// One of the scopes is a Task another Account started. Nothing is
     /// removed.
     NotAllowed,
+    /// Nothing the Account held was freed and its removal rows take it over
+    /// its limit. Nothing is removed.
+    Full,
 }
 
 impl Store {
+    /// Whether `account` removed `task` already, as its remover: asking
+    /// again changes nothing.
+    pub(crate) fn removed_task(&self, account: AccountId, task: Uuid) -> Result<bool, StoreError> {
+        removed_by(&self.lock(), account, task)
+    }
+
     /// Removes `task` on `account`'s say-so, if it may. See ADR 0095.
     pub(crate) fn remove_task(
         &self,
         account: AccountId,
         task: Uuid,
+        limit: u64,
         now: i64,
     ) -> Result<Removal, StoreError> {
         let mut connection = self.lock();
@@ -59,7 +73,10 @@ impl Store {
         if !may_remove(&transaction, account, task)? {
             return Ok(Removal::NotAllowed);
         }
-        let removed = remove(&transaction, account, task, now)?;
+        let (removed, for_nothing) = remove(&transaction, account, task, now)?;
+        if for_nothing && over(&transaction, account, limit)? {
+            return Ok(Removal::Full);
+        }
         transaction.commit()?;
         Ok(removed)
     }
@@ -72,30 +89,40 @@ impl Store {
         &self,
         account: AccountId,
         scopes: &[Uuid],
+        limit: u64,
         now: i64,
     ) -> Result<ScopesRemoval, StoreError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut freed = Vec::new();
         let mut accounts = BTreeSet::new();
+        let mut any_for_nothing = false;
         for scope in scopes {
             let task = *scope;
-            if is_task(&transaction, account, task)? {
+            let for_nothing = if is_task(&transaction, account, task)? {
                 if !may_remove(&transaction, account, task)? {
                     return Ok(ScopesRemoval::NotAllowed);
                 }
+                let (removal, for_nothing) = remove(&transaction, account, task, now)?;
                 if let Removal::Removed {
                     freed: more,
                     accounts: concerned,
-                } = remove(&transaction, account, task, now)?
+                } = removal
                 {
                     freed.extend(more);
                     accounts.extend(concerned);
                 }
+                for_nothing
             } else {
-                freed.extend(remove_scope(&transaction, account, *scope, now)?);
+                let (more, for_nothing) = remove_scope(&transaction, account, *scope, now)?;
+                freed.extend(more);
                 accounts.insert(account);
-            }
+                for_nothing
+            };
+            any_for_nothing |= for_nothing;
+        }
+        if any_for_nothing && over(&transaction, account, limit)? {
+            return Ok(ScopesRemoval::Full);
         }
         transaction.commit()?;
         Ok(ScopesRemoval::Removed {
@@ -155,6 +182,13 @@ impl Store {
     }
 }
 
+/// Whether `account` is over `limit`. A removal that recorded a new row for
+/// a scope it freed nothing of is refused then; a scope it frees held data
+/// of, or one it removed already, goes through at the limit (ADR 0202).
+fn over(transaction: &Transaction<'_>, account: AccountId, limit: u64) -> Result<bool, StoreError> {
+    Ok(usage(transaction, &account.to_string())? > limit)
+}
+
 /// Whether `task` is a Task the server knows `account` has or shares, or
 /// removed, rather than some other thing's scope.
 fn is_task(
@@ -173,16 +207,17 @@ fn is_task(
 }
 
 /// Removes `account`'s events with `scope`, which names no Task, and
-/// remembers that it was, so its later events come in as tombstones.
+/// remembers that it was, so its later events come in as tombstones. Says
+/// too whether it recorded a new removal row while freeing nothing.
 fn remove_scope(
     transaction: &Transaction<'_>,
     account: AccountId,
     scope: Uuid,
     now: i64,
-) -> Result<Freed, StoreError> {
+) -> Result<(Freed, bool), StoreError> {
     let (account, scope) = (account.to_string(), scope.to_string());
-    let hashes = named_hashes(transaction, &account, "scope", &scope)?;
-    tombstone_events(
+    let hashes = named_hashes(transaction, &account, "e.scope = ?2", &scope)?;
+    let tombstoned = tombstone_events(
         transaction,
         "account = ?1 AND scope = ?2",
         &[&account, &scope],
@@ -191,19 +226,20 @@ fn remove_scope(
         "INSERT OR IGNORE INTO removed_scopes (account, scope, removed) VALUES (?1, ?2, ?3)",
         params![account, scope, now],
     )?;
-    record_removal(transaction, &account, &scope)?;
-    drop_unnamed_blobs(transaction, &account, hashes)
+    let recorded = record_removal(transaction, &account, &scope)?;
+    let freed = drop_unnamed_blobs(transaction, &account, hashes)?;
+    Ok((freed, recorded && tombstoned == 0))
 }
 
 /// Turns the events `condition` selects, which takes `values` as `?1`...,
 /// into tombstones: no payload, no blobs, no invitation and no keys. What
 /// they were charged for those comes off their Accounts' limits; each keeps
-/// the charge of its row and key (ADR 0202).
+/// the charge of its row and key (ADR 0202). Answers how many it turned.
 fn tombstone_events(
     transaction: &Transaction<'_>,
     condition: &str,
     values: &[&str],
-) -> Result<(), StoreError> {
+) -> Result<usize, StoreError> {
     transaction.execute(
         &format!(
             "UPDATE event_heads SET bytes = max(0, event_heads.bytes - freed.charged)
@@ -226,31 +262,29 @@ fn tombstone_events(
         ),
         params_from_iter(values),
     )?;
-    transaction.execute(
+    Ok(transaction.execute(
         &format!(
             "UPDATE events SET payload = '', tombstoned = 1, invites = NULL, removes = NULL,
                                sealed = NULL
              WHERE ({condition}) AND tombstoned = 0"
         ),
         params_from_iter(values),
-    )?;
-    Ok(())
+    )?)
 }
 
 /// Lists `scope` among the removals `account` is told of, once while it
-/// stays removed.
+/// stays removed. Answers whether that took a new row.
 fn record_removal(
     transaction: &Transaction<'_>,
     account: &str,
     scope: &str,
-) -> Result<(), StoreError> {
-    transaction.execute(
+) -> Result<bool, StoreError> {
+    Ok(transaction.execute(
         "INSERT INTO removals (account, scope)
          SELECT ?1, ?2 WHERE NOT EXISTS
              (SELECT 1 FROM removals WHERE account = ?1 AND scope = ?2 AND through IS NULL)",
         params![account, scope],
-    )?;
-    Ok(())
+    )? > 0)
 }
 
 /// Takes back into `account` what `event`, a copy a move brought in, is
@@ -323,13 +357,7 @@ fn may_remove(
     task: Uuid,
 ) -> Result<bool, StoreError> {
     let text = task.to_string();
-    let removed: bool = transaction.query_row(
-        "SELECT EXISTS (SELECT 1 FROM removed_tasks
-                        WHERE task = ?1 AND account = ?2 AND remover = 1)",
-        params![text, account.to_string()],
-        |row| row.get(0),
-    )?;
-    if removed {
+    if removed_by(transaction, account, task)? {
         return Ok(true);
     }
     let owner: Option<String> = transaction
@@ -358,19 +386,32 @@ fn may_remove(
     super::events::started(transaction, &account.to_string(), task)
 }
 
+/// Whether `account` removed `task` already, as its remover.
+fn removed_by(connection: &Connection, account: AccountId, task: Uuid) -> Result<bool, StoreError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM removed_tasks
+                        WHERE task = ?1 AND account = ?2 AND remover = 1)",
+        params![task.to_string(), account.to_string()],
+        |row| row.get(0),
+    )?)
+}
+
+/// Removes `task` for `remover` and the Accounts it concerns. Says too
+/// whether it recorded a new removal row of `remover`'s while it tombstoned
+/// no event and deleted no copy, so freed nothing held.
 pub(super) fn remove(
     transaction: &Transaction<'_>,
     remover: AccountId,
     task: Uuid,
     now: i64,
-) -> Result<Removal, StoreError> {
+) -> Result<(Removal, bool), StoreError> {
     let text = task.to_string();
     let accounts = concerned(transaction, remover, &text)?;
     let mut hashes = BTreeMap::<String, BTreeSet<String>>::new();
     for account in &accounts {
         hashes.insert(
             account.clone(),
-            named_hashes(transaction, account, "task", &text)?,
+            named_hashes(transaction, account, "e.task = ?2 OR e.scope = ?2", &text)?,
         );
     }
     // A Task's scope is its id, so the events that name it as their scope
@@ -382,43 +423,14 @@ pub(super) fn remove(
         .join(", ");
     let mut values: Vec<&str> = vec![&text];
     values.extend(accounts.iter().map(String::as_str));
-    tombstone_events(
+    let mut emptied = tombstone_events(
         transaction,
         &format!("(task = ?1 OR scope = ?1) AND account IN ({members})"),
         &values,
     )?;
-    for account in &accounts {
-        transaction.execute(
-            "INSERT OR IGNORE INTO removed_tasks (task, account, removed, remover)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![text, account, now, *account == remover.to_string()],
-        )?;
-        record_removal(transaction, account, &text)?;
-    }
-    let shared = transaction.execute(
-        "DELETE FROM shared_tasks WHERE task = ?1 AND owner = ?2",
-        params![text, remover.to_string()],
-    )?;
-    if shared > 0 {
-        transaction.execute("DELETE FROM share_cursors WHERE task = ?1", [&text])?;
-    }
-    for account in &accounts {
-        transaction.execute(
-            "DELETE FROM turns WHERE task = ?1 AND account = ?2",
-            params![text, account],
-        )?;
-    }
-    // Only the Accounts the Task concerns lose their copies of it.
-    for account in &accounts {
-        hashes
-            .entry(account.clone())
-            .or_default()
-            .extend(published_hashes(transaction, account, &text)?);
-        transaction.execute(
-            "DELETE FROM published_copies WHERE task = ?1 AND account = ?2",
-            params![text, account],
-        )?;
-    }
+    let recorded = record_removals(transaction, remover, &accounts, &text, now)?;
+    delete_shares_and_turns(transaction, remover, &accounts, &text)?;
+    emptied += delete_copies(transaction, &accounts, &text, &mut hashes)?;
     let mut freed = Vec::new();
     for (account, held) in hashes {
         freed.extend(drop_unnamed_blobs(transaction, &account, held)?);
@@ -427,7 +439,78 @@ pub(super) fn remove(
         .iter()
         .map(|account| parse_id(account))
         .collect::<Result<_, _>>()?;
-    Ok(Removal::Removed { freed, accounts })
+    Ok((
+        Removal::Removed { freed, accounts },
+        recorded && emptied == 0,
+    ))
+}
+
+/// Writes each concerned Account's removal row; whether `remover`'s own was
+/// new.
+fn record_removals(
+    transaction: &Transaction<'_>,
+    remover: AccountId,
+    accounts: &BTreeSet<String>,
+    text: &str,
+    now: i64,
+) -> Result<bool, StoreError> {
+    let mut recorded = false;
+    for account in accounts {
+        transaction.execute(
+            "INSERT OR IGNORE INTO removed_tasks (task, account, removed, remover)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![text, account, now, *account == remover.to_string()],
+        )?;
+        let new_row = record_removal(transaction, account, text)?;
+        recorded |= new_row && *account == remover.to_string();
+    }
+    Ok(recorded)
+}
+
+/// Drops `remover`'s sharing row of the Task and every concerned Account's
+/// turns of it.
+fn delete_shares_and_turns(
+    transaction: &Transaction<'_>,
+    remover: AccountId,
+    accounts: &BTreeSet<String>,
+    text: &str,
+) -> Result<(), StoreError> {
+    let shared = transaction.execute(
+        "DELETE FROM shared_tasks WHERE task = ?1 AND owner = ?2",
+        params![text, remover.to_string()],
+    )?;
+    if shared > 0 {
+        transaction.execute("DELETE FROM share_cursors WHERE task = ?1", [text])?;
+    }
+    for account in accounts {
+        transaction.execute(
+            "DELETE FROM turns WHERE task = ?1 AND account = ?2",
+            params![text, account],
+        )?;
+    }
+    Ok(())
+}
+
+/// Only the Accounts the Task concerns lose their copies of it: adds the
+/// copies' blobs to `hashes`, returns how many copies went.
+fn delete_copies(
+    transaction: &Transaction<'_>,
+    accounts: &BTreeSet<String>,
+    text: &str,
+    hashes: &mut BTreeMap<String, BTreeSet<String>>,
+) -> Result<usize, StoreError> {
+    let mut emptied = 0;
+    for account in accounts {
+        hashes
+            .entry(account.clone())
+            .or_default()
+            .extend(published_hashes(transaction, account, text)?);
+        emptied += transaction.execute(
+            "DELETE FROM published_copies WHERE task = ?1 AND account = ?2",
+            params![text, account],
+        )?;
+    }
+    Ok(emptied)
 }
 
 /// The Accounts a removal of `task` by `remover` concerns, which hear of it
@@ -455,17 +538,18 @@ fn concerned(
     Ok(accounts)
 }
 
-/// The blobs `account`'s events name whose `column` (`task` or `scope`) is
-/// `value`: its Scratch's files and the parts of its transcript.
+/// The blobs `account`'s events name that `matching` (over `e`, with
+/// `value` as `?2`) picks, the same events the removal tombstones: a
+/// Scratch's files and the parts of a transcript.
 fn named_hashes(
     transaction: &Transaction<'_>,
     account: &str,
-    column: &str,
+    matching: &str,
     value: &str,
 ) -> Result<BTreeSet<String>, StoreError> {
     let mut statement = transaction.prepare(&format!(
         "SELECT DISTINCT b.hash FROM event_blobs b JOIN events e ON e.position = b.position
-         WHERE e.account = ?1 AND e.{column} = ?2"
+         WHERE e.account = ?1 AND ({matching})"
     ))?;
     Ok(statement
         .query_map([account, value], |row| row.get::<_, String>(0))?

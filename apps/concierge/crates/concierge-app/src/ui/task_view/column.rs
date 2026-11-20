@@ -16,13 +16,13 @@ use gpui::{
     SharedString, Styled as _, WeakEntity, Window, div,
 };
 use gpui_component::ActiveTheme as _;
+use gpui_component::message_scroller::MessageScrollerState;
 use gpui_component::text::TextView;
 
 use crate::model::previews::PreviewKind;
 use crate::model::rows::Row;
 use crate::model::timeline::Item;
 use crate::state::pictures;
-use crate::state::task::Refused;
 use crate::state::transcript::Shown;
 use crate::ui::file_menu::{FileTarget, MenuHost, file_element, on_link, open_file, with_menu};
 use crate::ui::markdown;
@@ -383,9 +383,12 @@ impl TaskView {
                 app.update(cx, |app, cx| app.open_connectors_settings(connectors, cx));
             }
             Some(NoticeRemedy::Continue) => {
-                self.model.update(cx, |task, cx| {
-                    task.send(CONTINUE.to_owned(), Vec::new(), Refused::StaysInHistory, cx);
-                });
+                let went = self
+                    .model
+                    .update(cx, |task, cx| task.send_unboxed(CONTINUE.to_owned(), cx));
+                if went {
+                    self.rows.update(cx, MessageScrollerState::scroll_to_end);
+                }
             }
             None => {}
         }

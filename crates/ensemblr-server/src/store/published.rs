@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehav
 use uuid::Uuid;
 
 use super::blobs::usage;
+use super::events::{EVENT_BLOB_BYTES, EVENT_ROW_BYTES};
 use super::{Store, StoreError, parse_id, spend_code};
 use crate::blobs::BlobFiles;
 use crate::secret::Hash;
@@ -108,7 +109,13 @@ impl Store {
                 return Ok(Publishing::MissingBlob(*number));
             }
         }
-        let size = u64::try_from(copy.document.len()).unwrap_or(u64::MAX);
+        let size = u64::try_from(copy.document.len())
+            .unwrap_or(u64::MAX)
+            .saturating_add(EVENT_ROW_BYTES)
+            .saturating_add(
+                EVENT_BLOB_BYTES
+                    .saturating_mul(u64::try_from(copy.blobs.len()).unwrap_or(u64::MAX)),
+            );
         if usage(&transaction, &account)?.saturating_add(size) > limit {
             return Ok(Publishing::Full);
         }
@@ -242,12 +249,13 @@ impl Store {
     }
 
     /// Removes the files of `freed` that are still unclaimed. The lock is
-    /// held while they go, so a blob recorded again in the meantime keeps
-    /// its file. A file that won't go is logged: the request that freed it
-    /// has already done its work.
+    /// taken per file and held while that file goes, so a blob recorded
+    /// again in the meantime keeps its file and other requests get in
+    /// between the files. A file that won't go is logged: the request that
+    /// freed it has already done its work.
     pub(crate) fn remove_freed_files(&self, files: &BlobFiles, freed: &[(AccountId, BlobHash)]) {
-        let connection = self.lock();
         for (account, hash) in freed {
+            let connection = self.lock();
             let held = connection
                 .query_row(
                     "SELECT EXISTS (SELECT 1 FROM blobs WHERE account = ?1 AND hash = ?2)",

@@ -6,6 +6,7 @@
 //! `--share` with its options. `concierge share` passes the Share as JSON on
 //! stdin instead (`--json`), in the shape [`json_share`] reads.
 
+use std::ffi::OsString;
 use std::path::Path;
 
 use concierge_core::{Share, TaskId};
@@ -162,11 +163,28 @@ struct Sharing {
 impl Launch {
     /// Parses the arguments after the program name. Relative paths are
     /// taken from `cwd`, the directory the launch ran in, before they reach
-    /// an app that runs somewhere else.
-    pub(crate) fn parse(arguments: impl IntoIterator<Item = String>, cwd: &Path) -> Self {
+    /// an app that runs somewhere else. An argument that isn't UTF-8, such
+    /// as a file name from an old volume a file manager passes as it is,
+    /// is a problem, not a panic.
+    pub(crate) fn parse(arguments: impl IntoIterator<Item = OsString>, cwd: &Path) -> Self {
         let mut launch = Self::default();
         let mut sharing = Sharing::default();
-        let mut arguments = arguments.into_iter();
+        let mut unreadable = Vec::new();
+        let mut arguments = arguments
+            .into_iter()
+            .filter_map(|argument| {
+                argument
+                    .into_string()
+                    .map_err(|argument| {
+                        unreadable.push(format!(
+                            "{:?} isn't a name Concierge can share",
+                            argument.to_string_lossy()
+                        ));
+                    })
+                    .ok()
+            })
+            .collect::<Vec<_>>()
+            .into_iter();
         while let Some(argument) = arguments.next() {
             if !launch.take_flag(&argument)
                 && !launch.take_share_flag(&argument, &mut arguments, &mut sharing)
@@ -177,6 +195,7 @@ impl Launch {
         if sharing.asked {
             launch.share = Some(launch.share_request(sharing));
         }
+        launch.problems.extend(unreadable);
         launch
     }
 
@@ -385,6 +404,8 @@ mod tests {
     use concierge_core::Share;
     use serde_json::json;
 
+    use std::ffi::OsString;
+
     use super::{Launch, Print, json_share};
     use crate::command::{ShareRequest, ShareTarget};
     use crate::control::{Action, Forward};
@@ -394,14 +415,27 @@ mod tests {
     const TASK: &str = "0190f0e2-6c1e-7b1a-9f00-000000000001";
 
     fn parse(arguments: &[&str]) -> Launch {
-        Launch::parse(
-            arguments.iter().map(|argument| (*argument).to_owned()),
-            Path::new("/home/me"),
-        )
+        Launch::parse(arguments.iter().map(OsString::from), Path::new("/home/me"))
     }
 
     fn shared(launch: &Launch) -> &ShareRequest {
         launch.share.as_ref().expect("the launch shares something")
+    }
+
+    #[test]
+    fn a_file_name_that_isnt_utf8_is_a_problem_not_a_panic() {
+        use std::os::unix::ffi::OsStringExt as _;
+
+        let launch = Launch::parse(
+            [
+                OsString::from("--share"),
+                OsString::from_vec(b"/home/me/caf\xe9.txt".to_vec()),
+            ],
+            Path::new("/home/me"),
+        );
+
+        assert_eq!(launch.problems.len(), 1);
+        assert!(launch.refusal().is_some());
     }
 
     #[test]

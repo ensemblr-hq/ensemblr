@@ -225,7 +225,23 @@ pub(crate) async fn submit(shared: &Arc<Shared>, submit: Submit) -> Result<JobVi
 /// slot is free.
 fn enqueue(shared: &Arc<Shared>, job: Job) -> Result<JobView, Failure> {
     let id = job.view.id;
-    lock(&shared.agent.queue.inner).jobs.push(job);
+    // The control call that queued it stops holding its reservation as the
+    // job becomes visible, so admission counts it once (ADR 0111). A Move
+    // that began while the job's environment resolved holds the Workspace
+    // now: checked under the queue's lock, which its busy check reads
+    // under (ADR 0194). So is an Archive or a Delete that began meanwhile:
+    // it marks the Workspace first, then cancels its jobs under this lock,
+    // so a job is either refused here or there (ADR 0154).
+    crate::control::spend::queued(shared, || {
+        let mut inner = lock(&shared.agent.queue.inner);
+        shared.state.refuse_if_held(job.view.workspace)?;
+        workspaces::live_worktree(shared, job.view.workspace)?;
+        // Jobs cancelled before they started end no process, so no exit
+        // prunes them: each new job does.
+        prune(&mut inner);
+        inner.jobs.push(job);
+        Ok::<(), Failure>(())
+    })?;
     pump(shared);
     // `pump` tells the panel only when a job started; one that waits for a
     // slot is news too.
@@ -385,12 +401,17 @@ pub(crate) fn cancel(shared: &Arc<Shared>, job: JobId) -> Result<Response, Failu
 ///
 /// `agent` `unknown_job`.
 pub(crate) fn start_now(shared: &Arc<Shared>, job: JobId) -> Result<Response, Failure> {
-    let at = lock(&shared.agent.queue.inner)
-        .jobs
-        .iter()
-        .position(|known| known.view.id == job)
-        .ok_or(Failure::Agent(AgentFailure::UnknownJob { job }))?;
-    if launch(shared, at) {
+    let niceness = shared.state.user_config().policy.compute_queue.niceness;
+    let started = {
+        let mut inner = lock(&shared.agent.queue.inner);
+        let at = inner
+            .jobs
+            .iter()
+            .position(|known| known.view.id == job)
+            .ok_or(Failure::Agent(AgentFailure::UnknownJob { job }))?;
+        launch(shared, &mut inner, at, niceness)
+    };
+    if started {
         pump(shared);
         changed(shared);
     }
@@ -411,18 +432,32 @@ pub(crate) fn session_ended(shared: &Arc<Shared>, session: SessionId) {
     }
 }
 
-/// `workspace` is being archived or deleted: its jobs are cancelled, so no
+/// `workspace` is being archived or deleted: its jobs are cancelled, and it
+/// returns once the running ones are gone or [`CANCEL_WAIT`] is over, so no
 /// build writes into a worktree that is going.
-pub(crate) fn workspace_closed(shared: &Arc<Shared>, workspace: WorkspaceId) {
+pub(crate) async fn workspace_closed(shared: &Arc<Shared>, workspace: WorkspaceId) {
     let mut cancelled = false;
+    let mut running = Vec::new();
     for job in &mut lock(&shared.agent.queue.inner).jobs {
         if job.view.workspace == workspace {
             cancelled |= stop(job);
+            if matches!(job.view.state, JobState::Running { .. }) {
+                running.push(job.ended.subscribe());
+            }
         }
     }
     if cancelled {
         pump(shared);
         changed(shared);
+    }
+    let gone = async {
+        for mut ended in running {
+            // A job the queue forgot has ended too.
+            let _ended = ended.wait_for(Option::is_some).await.is_ok();
+        }
+    };
+    if tokio::time::timeout(CANCEL_WAIT, gone).await.is_err() {
+        tracing::warn!(%workspace, "a cancelled job of a closing Workspace is still running");
     }
 }
 
@@ -471,20 +506,20 @@ fn pump(shared: &Arc<Shared>) {
     let settings = shared.state.user_config().policy.compute_queue;
     let mut started = false;
     loop {
-        let next = {
-            let inner = lock(&shared.agent.queue.inner);
-            let free = slots::free(
-                &inner.jobs,
-                inner.held,
-                settings.concurrency,
-                settings.enabled,
-            );
-            (free > 0)
-                .then(|| slots::next(&inner.jobs, inner.last))
-                .flatten()
-        };
+        // The free slot, the job it goes to and its start under one lock:
+        // another pump, or an exit that prunes, can't come between them.
+        let mut inner = lock(&shared.agent.queue.inner);
+        let free = slots::free(
+            &inner.jobs,
+            inner.held,
+            settings.concurrency,
+            settings.enabled,
+        );
+        let next = (free > 0)
+            .then(|| slots::next(&inner.jobs, inner.last))
+            .flatten();
         let Some(at) = next else { break };
-        if !launch(shared, at) {
+        if !launch(shared, &mut inner, at, settings.niceness) {
             break;
         }
         started = true;
@@ -494,11 +529,9 @@ fn pump(shared: &Arc<Shared>) {
     }
 }
 
-/// Starts the queued job at `at`. Whether it was one to start; one that
-/// can't start ends at once.
-fn launch(shared: &Arc<Shared>, at: usize) -> bool {
-    let niceness = shared.state.user_config().policy.compute_queue.niceness;
-    let mut inner = lock(&shared.agent.queue.inner);
+/// Starts the queued job at `at` of `inner`, the queue as locked. Whether
+/// it was one to start; one that can't start ends at once.
+fn launch(shared: &Arc<Shared>, inner: &mut Inner, at: usize, niceness: u8) -> bool {
     let Some(job) = inner.jobs.get_mut(at) else {
         return false;
     };
@@ -523,7 +556,7 @@ fn launch(shared: &Arc<Shared>, at: usize) -> bool {
             let id = job.view.id;
             let cancelling = job.cancelling.subscribe();
             inner.last = Some(workspace);
-            drop(inner);
+            // It only spawns the watcher, which takes the lock once it runs.
             watch_exit(shared, id, child, copied, cancelling);
         }
         Err(error) => {
@@ -548,8 +581,11 @@ fn watch_exit(
 ) {
     let shared = Arc::downgrade(shared);
     tokio::spawn(async move {
-        let registration = register(&shared, child.id()).await;
-        let (code, cancelled) = run_out(child, cancelling).await;
+        // Side by side: a slow ledger write mustn't hold back a cancel's TERM,
+        // or a closing Workspace's wait ends before the build is gone.
+        let leader = child.id();
+        let (registration, (code, cancelled)) =
+            tokio::join!(register(&shared, leader), run_out(child, cancelling));
         drop(registration);
         if let Some(copied) = copied {
             drop(tokio::time::timeout(runner::LOG_PATIENCE, copied).await);

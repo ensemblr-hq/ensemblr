@@ -18,6 +18,7 @@ mod support;
 use std::fmt::Write as _;
 use std::fs;
 use std::future::Future;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -29,7 +30,7 @@ use concierge_core::{
     TaskId,
 };
 use ensemblr_sync::client::{ServerAddress, SyncClient};
-use ensemblr_sync::wire::{PullRequest, SignInRequest, WireEvent};
+use ensemblr_sync::wire::{MachineToken, PullRequest, SignInRequest, WireEvent};
 use support::server::{Server, open};
 use support::{HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until};
 use tokio::time::{sleep, timeout};
@@ -107,49 +108,64 @@ async fn file_with(what: &str, path: PathBuf, text: &str) {
     .await;
 }
 
-/// Whether `client`'s daemon lists `task`, archived or not.
-/// Every event `server` holds with the scope `scope`, as a Machine of
-/// Ada's that joins now is given them.
-async fn held_under(server: &Server, scope: Uuid) -> Vec<WireEvent> {
-    let client = SyncClient::new(ServerAddress::parse(&server.address()).unwrap());
-    let email = EmailAddress::parse(ADA).unwrap();
-    client.request_code(&email).await.unwrap();
-    let code = SignInCode::parse(&server.code(ADA)).unwrap();
-    let token = client
-        .sign_in(&SignInRequest {
-            email,
-            code,
-            machine: MachineId::from_uuid(Uuid::new_v4()),
-            machine_name: "probe".to_owned(),
-            new_account_keys: None,
-        })
-        .await
-        .unwrap()
-        .token;
-    let pulled = client
-        .pull(
-            &token,
-            &PullRequest {
-                holds: Vec::new(),
-                shared_applied: None,
-                removed_after: None,
-            },
-        )
-        .await
-        .unwrap();
-    pulled
-        .events
-        .into_iter()
-        .filter(|event| event.scope == Some(scope))
-        .collect()
+/// A Machine of Ada's, signed in once, that reads what a server holds. One
+/// sign-in serves every read: the server mails an address 5 codes in 15
+/// minutes, which polling with a sign-in per read would use up.
+struct Probe {
+    client: SyncClient,
+    token: MachineToken,
+}
+
+impl Probe {
+    async fn sign_in(server: &Server) -> Self {
+        let client = SyncClient::new(ServerAddress::parse(&server.address()).unwrap());
+        let email = EmailAddress::parse(ADA).unwrap();
+        client.request_code(&email).await.unwrap();
+        let code = SignInCode::parse(&server.code(ADA)).unwrap();
+        let token = client
+            .sign_in(&SignInRequest {
+                email,
+                code,
+                machine: MachineId::from_uuid(Uuid::new_v4()),
+                machine_name: "probe".to_owned(),
+                new_account_keys: None,
+            })
+            .await
+            .unwrap()
+            .token;
+        Self { client, token }
+    }
+
+    /// Every event the server holds with the scope `scope`, as a Machine of
+    /// Ada's that joins now is given them.
+    async fn held_under(&self, scope: Uuid) -> Vec<WireEvent> {
+        let pulled = self
+            .client
+            .pull(
+                &self.token,
+                &PullRequest {
+                    holds: Vec::new(),
+                    shared_applied: None,
+                    removed_after: None,
+                },
+            )
+            .await
+            .unwrap();
+        pulled
+            .events
+            .into_iter()
+            .filter(|event| event.scope == Some(scope))
+            .collect()
+    }
 }
 
 /// Waits until `server` holds events under each of `scopes`, and all of
 /// them are tombstones.
 async fn only_tombstones(server: &Server, scopes: [Uuid; 2]) {
+    let probe = Probe::sign_in(server).await;
     for scope in scopes {
         until("only tombstones of the thing on the server", || async {
-            let held = held_under(server, scope).await;
+            let held = probe.held_under(scope).await;
             (!held.is_empty() && held.iter().all(|event| event.tombstone)).then_some(())
         })
         .await;
@@ -723,4 +739,116 @@ async fn a_task_moves_back_into_the_account_it_left_and_keeps_going_there() {
         assert_eq!(filed(client, task).await, Some((a, None)));
         assert_eq!(sent(client, task).await, ["first"]);
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_moved_to_this_machine_only_brings_its_transcript_down_before_the_server_drops_it() {
+    let server = Server::start(open()).await;
+    let (author, mover) = (Harness::start(&quick()), Harness::start(&quick()));
+    let (ac, mc) = (author.client().await, mover.client().await);
+    server.sign_in(&ac, ADA).await;
+    server.sign_in(&mc, ADA).await;
+    let task = ac.create_task(ApprovalMode::Auto).await.unwrap().id;
+    author.play(&turn(
+        &author.scratch(task),
+        &[("report.md", "# Report")],
+        "a1",
+        &author.home().join("seen"),
+    ));
+    say(&ac, task, "first").await;
+    // The mover only has the Task's history: it never ran a turn, so it
+    // never fetched the transcript.
+    until("the Task on the mover", || async {
+        has(&mc, task).await.then_some(())
+    })
+    .await;
+
+    mc.move_to_account(
+        AccountThing::Task { id: task },
+        AccountChoice::ThisMachineOnly,
+    )
+    .await
+    .unwrap();
+
+    // Once the server holds only tombstones of the Task, the move worker
+    // has removed it: its files must have come down first.
+    let probe = Probe::sign_in(&server).await;
+    until("only tombstones of the Task on the server", || async {
+        let held = probe.held_under(task.uuid()).await;
+        (!held.is_empty() && held.iter().all(|event| event.tombstone)).then_some(())
+    })
+    .await;
+    file_with(
+        "the Scratch on the mover",
+        mover.scratch(task).join("report.md"),
+        "# Report",
+    )
+    .await;
+    let seen = mover.home().join("seen");
+    mover.play(&turn(&mover.scratch(task), &[], "b1", &seen));
+    say(&mc, task, "second, from the mover").await;
+    assert_eq!(fs::read_to_string(&seen).unwrap(), "{\"turn\":\"a1\"}\n");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_to_this_machine_only_keeps_the_servers_copy_while_a_scratch_file_cant_land_here() {
+    let server = Server::start(open()).await;
+    let (author, mover) = (Harness::start(&quick()), Harness::start(&quick()));
+    let (ac, mc) = (author.client().await, mover.client().await);
+    server.sign_in(&ac, ADA).await;
+    server.sign_in(&mc, ADA).await;
+    let task = ac.create_task(ApprovalMode::Auto).await.unwrap().id;
+    // The mover can't write into its copy of the Scratch: a full disk would
+    // do the same.
+    let blocked = mover.scratch(task);
+    fs::create_dir_all(&blocked).unwrap();
+    fs::set_permissions(&blocked, fs::Permissions::from_mode(0o555)).unwrap();
+    author.play(&turn(
+        &author.scratch(task),
+        &[("report.md", "# Report")],
+        "a1",
+        &author.home().join("seen"),
+    ));
+    say(&ac, task, "first").await;
+    until("the Task on the mover", || async {
+        has(&mc, task).await.then_some(())
+    })
+    .await;
+    // The Scratch file's event follows the Task's history, sent when the
+    // turn has ended; the move must find it in the mover's log.
+    sleep(ROUNDS * 2).await;
+
+    mc.move_to_account(
+        AccountThing::Task { id: task },
+        AccountChoice::ThisMachineOnly,
+    )
+    .await
+    .unwrap();
+    sleep(ROUNDS * 2).await;
+
+    let probe = Probe::sign_in(&server).await;
+    let held = probe.held_under(task.uuid()).await;
+    assert!(
+        held.iter().any(|event| !event.tombstone),
+        "the server keeps the Task while its Scratch file can't land here"
+    );
+    fs::set_permissions(&blocked, fs::Permissions::from_mode(0o700)).unwrap();
+    // The move worker tries again every 30 seconds.
+    timeout(Duration::from_secs(45), async {
+        loop {
+            let held = probe.held_under(task.uuid()).await;
+            if !held.is_empty() && held.iter().all(|event| event.tombstone) {
+                break;
+            }
+            sleep(Duration::from_millis(500)).await;
+        }
+    })
+    .await
+    .expect("the move finishes once the Scratch file lands");
+    file_with(
+        "the Scratch on the mover",
+        blocked.join("report.md"),
+        "# Report",
+    )
+    .await;
 }

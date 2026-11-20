@@ -234,9 +234,9 @@ pub enum Kind {
     ThinkingId,
     /// `roleAssignments`' list of `{ modelId, roles, runtime }`.
     RoleAssignments,
-    /// Tool names; with `mcp_only`, only `mcp__<server>__<tool>`.
+    /// Tool names; with `mcp_only`, only `mcp__<server>__<tool>` and `Skill`.
     ToolNames {
-        /// Only MCP tools count.
+        /// Only MCP tools, and `Skill`, count.
         mcp_only: bool,
     },
     /// An executable's absolute path; absent means `PATH`'s.

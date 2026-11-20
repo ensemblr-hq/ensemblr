@@ -411,6 +411,13 @@ impl CutoverView {
         );
         // Nothing left to run: the one way on is out, not a dead Run.
         let done = finished(model);
+        // An apply that failed keeps its plan on screen, so the state
+        // block's Check again doesn't show: the footer offers it instead.
+        let retry = model.plan().is_some()
+            && matches!(
+                model.stage(),
+                CutoverStage::BlockedRunning | CutoverStage::Failed
+            );
         let leave = self.app.clone();
         h_flex()
             .w_full()
@@ -450,6 +457,19 @@ impl CutoverView {
                             .primary()
                             .label(words::DONE)
                             .on_click(move |_, _, cx| leave.update(cx, AppState::back))
+                            .into_any_element()
+                    } else if retry {
+                        div()
+                            .debug_selector(|| "cutover-check-again".to_owned())
+                            .child(
+                                Button::new("cutover-check-again")
+                                    .primary()
+                                    .label(words::TRY_AGAIN)
+                                    .on_click(move |_, _, cx| {
+                                        crate::state::cutover::open(&app, cx);
+                                    }),
+                            )
+                            .into_any_element()
                     } else {
                         Button::new("cutover-run")
                             .primary_action(can_apply && !busy, cx)
@@ -458,6 +478,7 @@ impl CutoverView {
                             .on_click(move |_, _, cx| {
                                 crate::state::cutover::apply(&app, cx);
                             })
+                            .into_any_element()
                     }),
             )
             .into_any_element()

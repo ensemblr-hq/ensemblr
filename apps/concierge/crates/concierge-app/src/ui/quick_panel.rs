@@ -220,8 +220,8 @@ impl QuickPanel {
             composer.focus(window, cx);
         });
         let pasted_into = state.clone();
-        let paste = PasteCatcher::new(composer.clone(), move |pasted, cx| {
-            pasted_into.update(cx, |state, cx| state.take_in(pasted, cx));
+        let paste = PasteCatcher::new(composer.clone(), move |pasting, cx| {
+            pasted_into.update(cx, |state, cx| state.take_in_paste(pasting, cx));
         });
         Self {
             state,

@@ -144,6 +144,54 @@ async fn a_worktrees_login_path_is_asked_for_once() {
 }
 
 #[tokio::test]
+async fn a_login_path_that_was_missed_is_asked_for_again_and_a_found_one_kept() {
+    let root = tempfile::tempdir().unwrap();
+    let shell = root.path().join("shell");
+    let runs_file = root.path().join("runs");
+    // The first run prints no markers; later runs print the PATH.
+    let body = format!(
+        "#!/bin/sh\nif [ ! -e '{r}' ]; then echo run >> '{r}'; exit 0; fi\necho run >> '{r}'\nprintf '%s\\n' __CONCIERGE_LOGIN_PATH__ /from/login/bin __CONCIERGE_LOGIN_PATH__\n",
+        r = runs_file.display()
+    );
+    fs::write(&shell, body).unwrap();
+    fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
+    let paths = LoginPaths::default();
+
+    let first = paths.get(&shell, root.path()).await;
+    let second = paths.get(&shell, root.path()).await;
+    let third = paths.get(&shell, root.path()).await;
+
+    assert_eq!(first, None);
+    assert_eq!(second.as_deref(), Some(OsStr::new("/from/login/bin")));
+    assert_eq!(third, second);
+    assert_eq!(runs(&runs_file), 2);
+}
+
+#[tokio::test]
+async fn starts_that_come_together_share_one_missed_login_path() {
+    let root = tempfile::tempdir().unwrap();
+    let shell = root.path().join("shell");
+    let runs_file = root.path().join("runs");
+    // Slow enough for the second start to come while the first asks, and
+    // no markers: a miss.
+    let body = format!(
+        "#!/bin/sh\necho run >> '{}'\nsleep 0.3\n",
+        runs_file.display()
+    );
+    fs::write(&shell, body).unwrap();
+    fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
+    let paths = LoginPaths::default();
+
+    let (first, second) = tokio::join!(
+        paths.get(&shell, root.path()),
+        paths.get(&shell, root.path())
+    );
+
+    assert_eq!((first, second), (None, None));
+    assert_eq!(runs(&runs_file), 1);
+}
+
+#[tokio::test]
 async fn a_forgotten_worktrees_login_path_is_asked_for_again() {
     let root = tempfile::tempdir().unwrap();
     let (shell, counted) = counting_shell(root.path());

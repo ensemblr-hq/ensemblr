@@ -19,7 +19,7 @@ use super::away::Reuse;
 use super::keys::{self, Made};
 use super::saved::{Saved, SecretText};
 use super::words::{code_stopped, invalid, sync_failure};
-use super::{Account, Inner, expire, take_pending};
+use super::{Account, Inner, SignIn, Unanswered, expire, take_pending};
 
 /// What a Machine whose host has no name is called.
 const UNNAMED: &str = "Unnamed Machine";
@@ -39,15 +39,36 @@ impl Inner {
         let (pending, client, request, made) = {
             let mut sign_in = self.sign_in.lock().await;
             expire(&mut sign_in);
-            let Some(pending) = &sign_in.pending else {
+            // Fields apart, so the keys can leave while the code is read.
+            let SignIn {
+                pending,
+                unanswered,
+                ..
+            } = &mut *sign_in;
+            let Some(pending) = &*pending else {
                 return Err(Failure::new(
                     FailureKind::InvalidRequest,
                     "No code is waiting. Send one first.",
                 ));
             };
             let code = SignInCode::parse(code).map_err(|error| invalid(&error))?;
-            // A new Account gets its keys from the Machine that makes it.
-            let made = pending.new_account.then(Made::new).transpose()?;
+            // Before the keys are taken out: a refusal must not lose them.
+            self.refuse_second(pending.client.address())?;
+            self.refuse_beside_away(pending.client.address(), &pending.email)?;
+            // Keys an earlier sign-in made for this server and email, and
+            // never saw an answer to: the server may have kept them, and
+            // they hold the Account's only Recovery key. Otherwise a new
+            // Account gets its keys from the Machine that makes it. Keys for
+            // another server or email stay for their own retry.
+            let unanswered = unanswered
+                .take_if(|kept| {
+                    kept.server == *pending.client.address() && kept.email == pending.email
+                })
+                .map(|kept| kept.made);
+            let made = match unanswered {
+                Some(made) => Some(made),
+                None => pending.new_account.then(Made::new).transpose()?,
+            };
             let request = SignInRequest {
                 email: pending.email.clone(),
                 code,
@@ -58,8 +79,6 @@ impl Inner {
             };
             (pending.id, pending.client.clone(), request, made)
         };
-        self.refuse_second(client.address())?;
-        self.refuse_beside_away(client.address(), &request.email)?;
         // A stream this Machine had of the Account goes on: what it wrote
         // and the server never got goes up after the sign-in.
         let mut request = request;
@@ -109,6 +128,14 @@ impl Inner {
                     if take_pending(&mut sign_in, pending).is_some() {
                         sign_in.notice = Some(code_stopped(&request.email));
                     }
+                }
+                // No good answer: the server may have made the Account anyway.
+                if let Some(made) = keys.made {
+                    self.sign_in.lock().await.unanswered = Some(Unanswered {
+                        server: client.address().clone(),
+                        email: request.email.clone(),
+                        made,
+                    });
                 }
                 return Err(sync_failure(&error, client.address()));
             }
@@ -276,9 +303,13 @@ impl Inner {
             .flatten()
             .and_then(|held| held.parse::<u64>().ok())
             .unwrap_or(0);
+        // What the server held of the old stream says nothing of the new
+        // one, so the mark goes in the same transaction: a mark left behind
+        // would let a removal count the new stream's events as sent.
+        let reset = [(held_key, String::new())];
         let taken = self
             .store
-            .with(move |store| store.take_over_stream(old, stream, id, held))
+            .with(move |store| store.take_over_stream_noting(old, stream, id, held, &reset))
             .await
             .map_err(|error| {
                 tracing::error!(%error, account = %id, "couldn't take the Account's old stream over");
@@ -289,13 +320,8 @@ impl Inner {
             })?;
         tracing::info!(account = %id, %old, carried = taken.carried, "a new stream took over one the server still lists");
         super::lock(&self.taken_over).extend(taken.tasks);
-        // What the server held of the old stream says nothing of the new
-        // one; and a daemon that stops before `accounts.json` is written
-        // finds the new stream noted, and lists it as signed out here.
-        let reset = vec![(held_key, String::new())];
-        if let Err(error) = self.store.append_with_meta(Vec::new(), reset).await {
-            tracing::warn!(%error, account = %id, "couldn't reset how much of the stream the server holds");
-        }
+        // A daemon that stops before `accounts.json` is written finds the
+        // new stream noted, and lists it as signed out here.
         self.note_stream(account.client().address(), account.email(), stream)
             .await;
         self.sign_in

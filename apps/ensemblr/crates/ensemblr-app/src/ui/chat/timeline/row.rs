@@ -136,14 +136,16 @@ fn live(built: &Built, timeline: &Entity<SessionTimeline>, cx: &App) -> Vec<Line
         })
         .collect();
     let state = state(read, cx);
-    let under_way = state.filter(|state| at_work(*state)).map(|state| UnderWay {
-        state,
-        call: running_call(built),
-        elapsed: started(read).map(|at| {
-            let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
-            Duration::from_millis(u64::try_from(now - at).unwrap_or(0))
-        }),
-    });
+    let under_way = state
+        .filter(crate::model::workspaces::in_turn)
+        .map(|state| UnderWay {
+            state,
+            call: running_call(built),
+            elapsed: started(read).map(|at| {
+                let now = i64::try_from(ensemblr_ui::clock::now_ms(cx)).unwrap_or(i64::MAX);
+                Duration::from_millis(u64::try_from(now - at).unwrap_or(0))
+            }),
+        });
     let root = root(read, cx);
     live_lines(&blocks, under_way, root.as_deref())
 }
@@ -165,17 +167,6 @@ fn started(timeline: &SessionTimeline) -> Option<i64> {
         Row::Entry(entry) if entry.entry.turn == turn => Some(entry.entry.at),
         _ => None,
     })
-}
-
-/// Whether a Session in `state` works or waits for the user.
-pub(super) const fn at_work(state: SessionState) -> bool {
-    matches!(
-        state,
-        SessionState::Starting
-            | SessionState::Running
-            | SessionState::AwaitingApproval
-            | SessionState::AwaitingAnswer
-    )
 }
 
 /// Where `timeline`'s Session is: from its summary, or the summaries the
@@ -231,7 +222,10 @@ fn summary_of<T>(
 /// The turn that runs now, if one does: the last one, while the Session
 /// in `state` works or waits for the user.
 pub(super) fn running_turn(timeline: &SessionTimeline, state: Option<SessionState>) -> Option<u32> {
-    let running = state.map_or_else(|| !timeline.live().is_empty(), at_work);
+    let running = state.map_or_else(
+        || !timeline.live().is_empty(),
+        |state| crate::model::workspaces::in_turn(&state),
+    );
     running
         .then(|| {
             timeline.rows().iter().rev().find_map(|row| match row {

@@ -19,7 +19,7 @@ use gpui::{
 use gpui_component::popover::Popover;
 
 use super::Composer;
-use crate::model::composer::{model_choice, offered_levels, picker_label};
+use crate::model::composer::{model_choice, picked_level, picker_label};
 use crate::model::grants::{LEVELS, access_items, hold_back_levels};
 use crate::model::picker::{Choice, Facts, mark, picker_data};
 use crate::state::composer::ComposerState;
@@ -179,12 +179,14 @@ fn on_pick(
             let Some(choice) = choices.get(model) else {
                 return;
             };
-            let level = level.and_then(|at| offered_levels(&choice.model).get(at).copied());
+            let level = picked_level(&choice.model, level);
             let picked = model_choice(&choice.model);
             let harness = choice.harness;
             if harness != task.read(cx).harness() {
-                task.update(cx, |task, cx| task.move_to(harness, picked, level, cx));
-            } else if level.is_some() {
+                task.update(cx, |task, cx| {
+                    task.move_to(harness, picked, level, cx);
+                });
+            } else if let Some(level) = level {
                 state.update(cx, |state, cx| state.set_model_and_level(picked, level, cx));
             } else {
                 state.update(cx, |state, cx| state.set_model(picked, cx));

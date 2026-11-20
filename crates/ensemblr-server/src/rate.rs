@@ -54,9 +54,21 @@ pub(crate) enum Rule {
     /// that takes 100 wrong codes from at least four networks, which ADR 0172
     /// accepted for one.
     WrongCodesOnAddress,
-    /// Requests to remove things for good from one Machine: 60 per 15
-    /// minutes. Each takes the database's lock for as long as its scopes.
-    RemovalsPerMachine,
+    /// Requests to remove things for good from one Account: 60 per 15
+    /// minutes. Each takes the database's lock for as long as its scopes. It
+    /// counts the Account, not the Machine, which an Account gains by
+    /// signing in again.
+    RemovalsPerAccount,
+    /// Requests to remove one Task from one Account: 600 per 15 minutes. A
+    /// move removes its Tasks one request each, so this gets more room than
+    /// `RemovalsPerAccount`; every request still leaves rows behind, which
+    /// is why it has a limit at all.
+    TaskRemovalsPerAccount,
+    /// Requests to claim a turn from one Account: 600 per 15 minutes. A claim
+    /// for a Task the server holds nothing of still leaves a `turns` row for
+    /// a day, which is why it has a limit at all; 600 is far above the turns
+    /// any Account starts.
+    TurnClaimsPerAccount,
     /// Replacements of the Account's wrapped key from one Machine: 10 per
     /// 15 minutes.
     KeyChangesPerMachine,
@@ -74,7 +86,9 @@ impl Rule {
             Self::CodesPerAddress
             | Self::SignInsPerAddress
             | Self::SignInsPerIp
-            | Self::RemovalsPerMachine
+            | Self::RemovalsPerAccount
+            | Self::TaskRemovalsPerAccount
+            | Self::TurnClaimsPerAccount
             | Self::KeyChangesPerMachine => 15 * MINUTE,
             Self::CodesPerIp | Self::CodesOnServer | Self::KeyLookupsPerIp => 60 * MINUTE,
             Self::ReadersPerIp => MINUTE,
@@ -174,8 +188,9 @@ impl RateLimits {
             Rule::SignInsPerAddress | Rule::KeyChangesPerMachine => 10,
             Rule::SignInsPerIp | Rule::WrongCodesPerAddress => 30,
             Rule::WrongCodesOnAddress => 100,
-            Rule::RemovalsPerMachine | Rule::KeyLookupsPerIp => 60,
+            Rule::RemovalsPerAccount | Rule::KeyLookupsPerIp => 60,
             Rule::ReadersPerIp => 300,
+            Rule::TaskRemovalsPerAccount | Rule::TurnClaimsPerAccount => 600,
         }
     }
 
@@ -334,20 +349,20 @@ mod tests {
         let limits = RateLimits::new(200);
         for _ in 0..60 {
             limits
-                .admit(&[(Rule::RemovalsPerMachine, "machine")], 0)
+                .admit(&[(Rule::RemovalsPerAccount, "machine")], 0)
                 .unwrap();
         }
         assert!(
             limits
-                .admit(&[(Rule::RemovalsPerMachine, "machine")], 0)
+                .admit(&[(Rule::RemovalsPerAccount, "machine")], 0)
                 .is_err()
         );
         // Another Machine, and the Machine after the window.
         limits
-            .admit(&[(Rule::RemovalsPerMachine, "other")], 0)
+            .admit(&[(Rule::RemovalsPerAccount, "other")], 0)
             .unwrap();
         limits
-            .admit(&[(Rule::RemovalsPerMachine, "machine")], 15 * MINUTE)
+            .admit(&[(Rule::RemovalsPerAccount, "machine")], 15 * MINUTE)
             .unwrap();
         // A reader's window is a minute.
         for _ in 0..300 {

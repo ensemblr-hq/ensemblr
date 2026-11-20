@@ -236,14 +236,33 @@ impl RepoSettings {
         );
     }
 
-    /// Writes `scripts` onto the Workspace read from, then reads again.
-    pub(crate) fn write_scripts(&mut self, scripts: Scripts, cx: &mut Context<'_, Self>) {
-        let Some(workspace) = self.workspace else {
+    /// Writes `scripts`, an edit of `base`, onto the Workspace read from,
+    /// then reads again. The daemon replaces the whole `[scripts]`: when the
+    /// file's no longer `base` (an agent added a script meanwhile), nothing
+    /// is written, the read shows the file's and the pane says so.
+    pub(crate) fn write_scripts(
+        &mut self,
+        base: Scripts,
+        scripts: Scripts,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (Some(project), Some(workspace)) = (self.project, self.workspace) else {
             return;
         };
         self.run(
-            move |client| async move { client.write_scripts(workspace, scripts).await },
-            |_, _| {},
+            move |client| async move {
+                let now = client.read_repo_settings(project, Some(workspace)).await?;
+                let unchanged = now.scripts == base;
+                if unchanged {
+                    client.write_scripts(workspace, scripts).await?;
+                }
+                Ok(unchanged)
+            },
+            |this, written| {
+                if !written {
+                    this.failure = Some(crate::strings::repo_settings::SCRIPTS_CHANGED.to_owned());
+                }
+            },
             true,
             cx,
         );
@@ -300,7 +319,7 @@ impl RepoSettings {
 
     /// Runs `work` on the client on the I/O runtime; on its answer, `done`,
     /// then, with `reread`, a fresh read. A refusal is kept, in words, for
-    /// the pane to say. Nothing runs while disconnected.
+    /// the pane to say. Nothing runs while disconnected, and the pane says so.
     fn run<T, F>(
         &mut self,
         work: impl FnOnce(Client) -> F,
@@ -313,6 +332,8 @@ impl RepoSettings {
     {
         let app = self.app.read(cx);
         let (Some(client), Some(io)) = (self.client(app), app.io().cloned()) else {
+            self.failure = Some(crate::strings::repo_settings::NOT_CONNECTED.to_owned());
+            cx.notify();
             return;
         };
         let running = io.run(work(client));
@@ -325,10 +346,12 @@ impl RepoSettings {
                 this.pending = this.pending.saturating_sub(1);
                 match outcome {
                     Ok(answer) => {
-                        done(this, answer);
+                        // Read first: starting a read clears the failure,
+                        // and `done` may set one.
                         if reread {
                             this.load(cx);
                         }
+                        done(this, answer);
                     }
                     Err(error) => {
                         tracing::warn!(%error, "the daemon refused a repository settings request");
@@ -341,3 +364,6 @@ impl RepoSettings {
         .detach();
     }
 }
+
+#[cfg(test)]
+mod tests;

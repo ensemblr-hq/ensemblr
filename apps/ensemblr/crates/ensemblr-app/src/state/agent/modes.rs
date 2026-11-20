@@ -19,7 +19,7 @@ use crate::model::agent::modes::ComposerModes;
 use crate::model::chat::TabKey;
 use crate::model::chat::timeline::Row;
 use crate::state::app::AppState;
-use crate::state::chat::composer::{ComposerEvent, ComposerState};
+use crate::state::chat::composer::ComposerState;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::failures;
 use tokio::sync::mpsc::UnboundedSender;
@@ -172,6 +172,13 @@ pub(crate) fn answer(
     cx: &mut App,
 ) {
     let composer = composer_of(TabKey::Session(session), cx);
+    let approves = matches!(answer, PlanAnswer::Approve { .. });
+    if approves
+        && let Some(composer) = &composer
+        && composer.update(cx, ComposerState::waits_for_storing)
+    {
+        return;
+    }
     let answer = match answer {
         PlanAnswer::Approve { .. } => PlanAnswer::Approve {
             message: composer
@@ -181,7 +188,10 @@ pub(crate) fn answer(
         },
         answer => answer,
     };
-    let carried = matches!(&answer, PlanAnswer::Approve { message: Some(_) });
+    let carried = match &answer {
+        PlanAnswer::Approve { message } => message.clone(),
+        _ => None,
+    };
     // One decision at a time: a second click while it's on its way sends
     // nothing.
     if !set_deciding(session, true, cx) {
@@ -200,15 +210,10 @@ pub(crate) fn answer(
                     app.session_changed(summary, cx);
                 });
             }
-            if let Some(composer) = composer.filter(|_| carried) {
-                composer.update(cx, |composer, cx| {
-                    let tab = composer.tab();
-                    composer.app().clone().update(cx, |app, _| {
-                        app.chat_mut().drafts.entry(tab).or_default().message =
-                            ensemblr_core::message::Message::default();
-                    });
-                    cx.emit(ComposerEvent::Sent);
-                });
+            // The tab's composer now: a tab switch meanwhile built another.
+            let composer = composer_of(TabKey::Session(session), cx).or(composer);
+            if let (Some(composer), Some(carried)) = (composer, carried) {
+                composer.update(cx, |composer, cx| composer.settle_approved(&carried, cx));
             }
         },
         move |cx| {

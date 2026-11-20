@@ -122,13 +122,25 @@ async fn join(shared: &Arc<Shared>) -> Result<FleetMember, Failure> {
 async fn resume_held(shared: &Arc<Shared>) {
     let fleet = &shared.fleet;
     match key::load(shared).await {
+        Ok(Some(secret)) if fleet.list().removed.contains_key(&secret.public()) => {
+            // Removed while the daemon was down or leaving: finish leaving.
+            leave(shared).await;
+        }
         Ok(Some(secret)) => {
+            let me = secret.public();
             *lock(&fleet.secret) = Some(Arc::new(secret));
             listen::rebind(shared).await;
             // Its port may be another one than it listed last time.
             if let Err(failure) = commit(shared, fleet.list()).await {
                 tracing::warn!(%failure, "couldn't update this Machine's entry in the Fleet");
             }
+            // Who wasn't told before the daemon stopped was kept only in
+            // memory: everyone hears the stored list again, so a removal
+            // still reaches a member that was offline (ADR 0192).
+            let members = fleet.list().members;
+            fleet
+                .gossip
+                .changed(members.into_values().filter(|member| member.key != me));
         }
         Ok(None) => tracing::warn!(
             "this Machine's Fleet list has members but the keyring holds no key for it; join the Fleet again"
@@ -290,6 +302,11 @@ fn reconcile(shared: &Shared, list: &mut FleetList, me: MachineKey) {
 async fn commit(shared: &Arc<Shared>, mut next: FleetList) -> Result<(), Failure> {
     let me = own_key(shared).ok_or_else(not_joined)?;
     if next.removed.contains_key(&me) {
+        // Stored first: a daemon that dies while leaving must not wake up
+        // with its old list and key and rejoin.
+        if let Err(error) = store::write_list(&shared.state, &next) {
+            tracing::warn!(%error, "couldn't store the list that removes this Machine");
+        }
         leave(shared).await;
         return Ok(());
     }

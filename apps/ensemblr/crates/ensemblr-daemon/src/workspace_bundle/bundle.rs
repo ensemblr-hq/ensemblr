@@ -57,7 +57,7 @@ fn prefixes(workspace: WorkspaceId, archived: bool) -> Vec<String> {
 
 /// Whether `name` is a ref a part of `workspace` may create: under its
 /// checkpoints, or its archive ref, made of plain names.
-pub(super) fn allowed(workspace: WorkspaceId, name: &str) -> bool {
+pub(crate) fn allowed(workspace: WorkspaceId, name: &str) -> bool {
     let Some(rest) = name.strip_prefix(REF_ROOT) else {
         return false;
     };

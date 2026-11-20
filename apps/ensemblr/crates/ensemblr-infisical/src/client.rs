@@ -3,6 +3,7 @@
 //! (Ensemblr 0.2's ADR 0051 §4). Only the status and the fields named here
 //! are read; a body never reaches an [`Error`].
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
@@ -29,11 +30,16 @@ impl fmt::Debug for Client {
     }
 }
 
+/// The longest a token is taken to live, a day: an instance's answer
+/// past it (up to `u64::MAX` seconds) would overflow the clock a caller
+/// adds it to, and a refused token is logged in again anyway.
+const MAX_LIFETIME: Duration = Duration::from_hours(24);
+
 /// A Machine Identity's access token: kept in memory only, never shown.
 #[derive(Clone)]
 pub struct AccessToken {
     token: Secret,
-    /// How long Infisical said it lives.
+    /// How long Infisical said it lives, at most a day.
     pub expires_in: Duration,
 }
 
@@ -98,7 +104,8 @@ pub struct Scope {
 /// A scope's secrets.
 #[derive(Debug, Default)]
 pub struct Secrets {
-    /// Each name and its value, a folder's own over what it imports.
+    /// Each name and its value, a folder's own over what it imports, in
+    /// name order.
     pub values: Vec<(String, Secret)>,
     /// The names whose values Infisical hides from this identity: skipped.
     pub hidden: Vec<String>,
@@ -160,7 +167,7 @@ impl Client {
         let login: Login = serde_json::from_slice(&body).map_err(|_| Error::Unexpected)?;
         Ok(AccessToken {
             token: Secret::from(login.access_token),
-            expires_in: Duration::from_secs(login.expires_in),
+            expires_in: lifetime(login.expires_in),
         })
     }
 
@@ -318,20 +325,29 @@ struct RawSecret {
 }
 
 impl SecretsAnswer {
-    /// The values, a folder's own over the ones it imports.
+    /// The values, a folder's own over the ones it imports, by name: one
+    /// winner per name, then hidden or not, so a hidden own secret also
+    /// keeps out an import of the same name.
     fn into_secrets(self) -> Secrets {
-        let mut secrets = Secrets::default();
+        // `None` for a value hidden from this identity.
+        let mut winners: BTreeMap<String, Option<Secret>> = BTreeMap::new();
         let imported = self.imports.into_iter().flat_map(|import| import.secrets);
         for raw in imported.chain(self.secrets) {
-            if raw.secret_value_hidden {
-                secrets.hidden.push(raw.secret_key);
-                continue;
-            }
-            let Some(value) = raw.secret_value else {
+            let value = if raw.secret_value_hidden {
+                None
+            } else if let Some(value) = raw.secret_value {
+                Some(Secret::from(value))
+            } else {
                 continue;
             };
-            secrets.values.retain(|(name, _)| *name != raw.secret_key);
-            secrets.values.push((raw.secret_key, Secret::from(value)));
+            winners.insert(raw.secret_key, value);
+        }
+        let mut secrets = Secrets::default();
+        for (name, value) in winners {
+            match value {
+                Some(value) => secrets.values.push((name, value)),
+                None => secrets.hidden.push(name),
+            }
         }
         secrets
     }
@@ -371,9 +387,23 @@ fn read(
     }
 }
 
+/// `seconds` from a login's `expiresIn`, at most [`MAX_LIFETIME`].
+fn lifetime(seconds: u64) -> Duration {
+    Duration::from_secs(seconds).min(MAX_LIFETIME)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::SecretsAnswer;
+    use std::time::{Duration, Instant};
+
+    use super::{SecretsAnswer, lifetime};
+
+    #[test]
+    fn a_huge_lifetime_is_cut_to_a_day_so_the_clock_can_take_it() {
+        assert_eq!(lifetime(7200), Duration::from_secs(7200));
+        assert_eq!(lifetime(u64::MAX), Duration::from_hours(24));
+        assert!(Instant::now().checked_add(lifetime(u64::MAX)).is_some());
+    }
 
     #[test]
     fn a_folders_own_secrets_win_over_imports_and_hidden_ones_are_skipped() {
@@ -395,7 +425,31 @@ mod tests {
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_str().unwrap()))
             .collect();
-        assert_eq!(values, [("SHARED", "shared"), ("API_KEY", "own")]);
+        assert_eq!(values, [("API_KEY", "own"), ("SHARED", "shared")]);
         assert_eq!(secrets.hidden, ["HIDDEN"]);
+    }
+
+    #[test]
+    fn a_hidden_own_secret_keeps_out_an_import_and_a_visible_one_unhides_it() {
+        let answer: SecretsAnswer = serde_json::from_str(
+            r#"{"secrets": [
+                    {"secretKey": "DB_URL", "secretValue": "", "secretValueHidden": true},
+                    {"secretKey": "API_URL", "secretValue": "own"}
+                ],
+                "imports": [{"secretPath": "/shared", "secrets": [
+                    {"secretKey": "DB_URL", "secretValue": "staging"},
+                    {"secretKey": "API_URL", "secretValue": "", "secretValueHidden": true}
+                ]}]}"#,
+        )
+        .unwrap();
+
+        let secrets = answer.into_secrets();
+        let values: Vec<(&str, &str)> = secrets
+            .values
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str().unwrap()))
+            .collect();
+        assert_eq!(values, [("API_URL", "own")]);
+        assert_eq!(secrets.hidden, ["DB_URL"]);
     }
 }

@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use axum::Json;
-use axum::extract::{FromRequest as _, Request, State};
+use axum::extract::{Request, State};
 use ensemblr_base::{AccountId, MachineId};
 use ensemblr_event::Hlc;
 use ensemblr_sync::wire::{
@@ -14,7 +14,7 @@ use ensemblr_sync::wire::{
 };
 use uuid::Uuid;
 
-use super::extract::{Authenticated, JsonBody};
+use super::extract::{Authenticated, JsonBody, read_json_body};
 use super::{ApiError, AppState};
 use crate::clock::millis;
 use crate::store::{Stored, is_payload};
@@ -24,8 +24,10 @@ use crate::store::{Stored, is_payload};
 const PULL_BYTES: usize = 8 * 1024 * 1024;
 
 /// `POST /v1/events`: stores a batch of the asking Machine's own events.
-/// The body is read only once the Account has room among its batches, so
-/// many at once can't hold many batches in memory.
+/// The body is read only once the Account has room among its batches and,
+/// unless it is small, the server among its large bodies; within
+/// `BODY_DEADLINE`, and only while it keeps arriving, so many at once can't
+/// hold many batches in memory (see `read_json_body`).
 pub(super) async fn store_events(
     State(state): State<AppState>,
     signed_in: Authenticated,
@@ -34,20 +36,17 @@ pub(super) async fn store_events(
     let machine = signed_in.owner.machine;
     let account = signed_in.owner.account.id;
     let app = signed_in.owner.app;
-    let _batch = state
-        .0
-        .batches
-        .start(account)
-        .await
-        .map_err(|error| ApiError::internal(&error))?;
-    let JsonBody(batch) = JsonBody::<EventBatch>::from_request(request, &state).await?;
+    let (batch, _permits) = read_json_body::<EventBatch>(&state, account, request).await?;
     check_events(&batch.events, &signed_in, state.now())?;
     let events = batch.events;
     let count = events.len();
     let now = state.now();
     let limit = state.0.config.limits.account.as_u64();
+    let token_hash = signed_in.token_hash;
     let stored = state
-        .store(move |store| store.store_events((account, machine, app), &events, (now, limit)))
+        .store(move |store| {
+            store.store_events((account, machine, app), &token_hash, &events, (now, limit))
+        })
         .await?;
     match stored {
         Stored::Held {
@@ -91,6 +90,10 @@ pub(super) async fn store_events(
                 ),
             ))
         }
+        Stored::SignedOut => Err(ApiError::new(
+            ErrorKind::SignedOut,
+            "this Machine signed out while its batch was on the way",
+        )),
         Stored::Gap { expected, got } => Err(ApiError::new(
             ErrorKind::EventGap,
             format!(
@@ -276,17 +279,24 @@ pub(super) async fn pull_events(
     }
     let applied = request.shared_applied;
     let removed_after = request.removed_after.unwrap_or(0);
+    let token_hash = signed_in.token_hash;
     let pulled = state
         .store(move |store| {
             store.pull_events(
                 (account, machine, app),
+                &token_hash,
                 &holds,
                 applied,
-                MAX_PULL_EVENTS,
-                PULL_BYTES,
+                (MAX_PULL_EVENTS, PULL_BYTES),
             )
         })
-        .await?;
+        .await?
+        .ok_or_else(|| {
+            ApiError::new(
+                ErrorKind::SignedOut,
+                "this Machine signed out while its pull was on the way",
+            )
+        })?;
     let (removals, removed_through) = state
         .store(move |store| store.removals_after(account, removed_after))
         .await?;

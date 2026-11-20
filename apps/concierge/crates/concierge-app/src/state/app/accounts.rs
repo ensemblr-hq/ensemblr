@@ -32,7 +32,8 @@ impl AppState {
 
     /// Takes in the Accounts a status names. Settings' Account section
     /// calls it with every status it gets, so a sign-in shows everywhere at
-    /// once.
+    /// once. Until the user picks one, the Default Account is the first
+    /// Account signed in to (ADR 0097), so a change to them reads it again.
     pub(crate) fn take_in_accounts(
         &mut self,
         entries: &[AccountEntry],
@@ -41,6 +42,7 @@ impl AppState {
         let known = KnownAccount::from_entries(entries);
         if self.accounts.known() != known.as_slice() {
             self.accounts.set_known(known);
+            self.load_harnesses(cx);
             cx.notify();
         }
     }

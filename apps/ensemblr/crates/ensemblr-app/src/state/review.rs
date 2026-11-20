@@ -33,6 +33,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use ensemblr_client::{ChangeList, ChecksView, CommitInfo, FileRef, ReviewView};
 use ensemblr_core::review::DiffSource;
+use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::comment::Document;
 use ensemblr_core::{Lifecycle, RepoPath, SessionId, WorkspaceId};
 use gpui::{App, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
@@ -118,6 +119,27 @@ impl Preview {
             } => None,
         }
     }
+
+    /// Whether a comment's line on `side` here is the one the daemon
+    /// anchors it to: the worktree's (New) or All changes' base (Old). A
+    /// commit's sides and a conflict's ours and theirs are neither.
+    pub(crate) const fn anchors(&self, side: Side) -> bool {
+        match self {
+            Self::File {
+                file: FileRef::Workspace { .. },
+                ..
+            }
+            | Self::Diff {
+                source: DiffSource::Uncommitted,
+                ..
+            } => matches!(side, Side::New),
+            Self::Diff {
+                source: DiffSource::AllChanges,
+                ..
+            } => true,
+            _ => false,
+        }
+    }
 }
 
 /// The user asked to keep the preview tab in front as a tab of its own
@@ -195,8 +217,9 @@ pub(crate) struct PrDraft {
 pub(crate) struct Shown {
     /// The Workspace, while one shows.
     pub(crate) workspace: Option<WorkspaceId>,
-    /// Its change list for the source shown.
-    pub(crate) changes: Option<ChangeList>,
+    /// Its change list for the source shown, shared: every render of the
+    /// Changes tab reads it.
+    pub(crate) changes: Option<std::sync::Arc<ChangeList>>,
     /// Its comments and todos.
     pub(crate) review: Box<ReviewView>,
     /// Its Checks tab, while that follows.
@@ -205,6 +228,9 @@ pub(crate) struct Shown {
     pub(crate) commits: Vec<CommitInfo>,
     /// Bumps on every change, so the views know when to lay out again.
     pub(crate) revision: u64,
+    /// Bumps when the comments and todos change, or the Workspace: what
+    /// an open document's rows hang on.
+    pub(crate) review_revision: u64,
 }
 
 /// The feeds that run for the shown Workspace.
@@ -402,13 +428,16 @@ impl ReviewState {
         &self.shown
     }
 
-    /// The shown Workspace's panel; its default before it was set.
-    pub(crate) fn view(&self) -> PanelView {
+    /// The shown Workspace's panel; its default before it was set. Borrowed:
+    /// renders read it, and its tree can hold thousands of entries.
+    pub(crate) fn view(&self) -> std::borrow::Cow<'_, PanelView> {
         self.shown
             .workspace
             .and_then(|workspace| self.views.get(&workspace))
-            .cloned()
-            .unwrap_or_default()
+            .map_or_else(
+                || std::borrow::Cow::Owned(PanelView::default()),
+                std::borrow::Cow::Borrowed,
+            )
     }
 
     /// `workspace`'s panel, to change; then the feeds follow it.
@@ -541,6 +570,7 @@ impl ReviewState {
             self.shown = Shown {
                 workspace,
                 revision: self.shown.revision + 1,
+                review_revision: self.shown.review_revision + 1,
                 ..Shown::default()
             };
             seed_tree(&mut self.views, workspace);
@@ -554,8 +584,11 @@ impl ReviewState {
         let Some(workspace) = workspace else {
             return;
         };
-        let view = self.views.get(&workspace).cloned().unwrap_or_default();
-        self.follow_changes(workspace, view.source, cx);
+        let (source, tab) = self
+            .views
+            .get(&workspace)
+            .map_or_else(Default::default, |view| (view.source, view.tab));
+        self.follow_changes(workspace, source, cx);
         self.follow_review(workspace, cx);
         // The status band sits over every tab, and at the chat tab strip's
         // end while the panel is closed: Checks follows while a Workspace
@@ -563,12 +596,18 @@ impl ReviewState {
         self.follow_checks(workspace, true, cx);
         // All files follows the worktree's entries while it shows, so it
         // lists again when it shows and whenever one appears or goes.
-        self.follow_files(workspace, view.tab == PanelTab::AllFiles, cx);
+        self.follow_files(workspace, tab == PanelTab::AllFiles, cx);
     }
 
     /// Takes in a change list, from the feed or a fixture.
     pub(crate) fn receive_changes(&mut self, list: ChangeList, cx: &mut Context<'_, Self>) {
-        self.shown.changes = Some(list);
+        // A commit made, amended or dropped meanwhile keeps no count the
+        // list shows: the source menu lists again on each list after the
+        // first, which `follow_changes` listed for.
+        if let (true, Some(workspace)) = (self.shown.changes.is_some(), self.shown.workspace) {
+            self.relist_commits(workspace, cx);
+        }
+        self.shown.changes = Some(std::sync::Arc::new(list));
         self.shown.revision += 1;
         cx.notify();
     }
@@ -577,6 +616,7 @@ impl ReviewState {
     pub(crate) fn receive_review(&mut self, review: Box<ReviewView>, cx: &mut Context<'_, Self>) {
         self.shown.review = review;
         self.shown.revision += 1;
+        self.shown.review_revision += 1;
         cx.notify();
     }
 
@@ -646,7 +686,12 @@ mod tests {
     use ensemblr_client::WorkspacesEvent;
     use ensemblr_core::Lifecycle;
 
-    use super::still_kept;
+    use ensemblr_client::FileRef;
+    use ensemblr_core::RepoPath;
+    use ensemblr_core::review::DiffSource;
+    use ensemblr_core::review::anchor::Side;
+
+    use super::{Preview, still_kept};
     use crate::model::workspaces::Store;
     use crate::model::workspaces::testing::{workspace, workspace_id};
 
@@ -668,5 +713,33 @@ mod tests {
         assert!(!still_kept(&store, None, workspace_id(2)));
         assert!(!still_kept(&store, None, workspace_id(3)));
         assert!(still_kept(&store, Some(workspace_id(3)), workspace_id(3)));
+    }
+
+    #[test]
+    fn comments_go_only_on_the_sides_the_daemon_anchors_to() {
+        let (workspace, path) = (workspace_id(1), RepoPath::parse("x.rs").unwrap());
+        let diff = |source| Preview::Diff {
+            workspace,
+            source,
+            path: path.clone(),
+        };
+        let all = diff(DiffSource::AllChanges);
+        assert!(all.anchors(Side::Old) && all.anchors(Side::New));
+        let uncommitted = diff(DiffSource::Uncommitted);
+        assert!(!uncommitted.anchors(Side::Old) && uncommitted.anchors(Side::New));
+        let commit = diff(DiffSource::Commit {
+            commit: ensemblr_core::review::CommitId::from_bytes([1; 20]),
+        });
+        assert!(!commit.anchors(Side::Old) && !commit.anchors(Side::New));
+        let conflict = Preview::Conflict {
+            workspace,
+            path: path.clone(),
+        };
+        assert!(!conflict.anchors(Side::New));
+        let file = Preview::File {
+            workspace,
+            file: FileRef::Workspace { path },
+        };
+        assert!(file.anchors(Side::New) && !file.anchors(Side::Old));
     }
 }

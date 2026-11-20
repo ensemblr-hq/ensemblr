@@ -44,7 +44,9 @@ let
     "ENSEMBLR_PORT_RANGE"
   ];
   environmentIsUnowned = lib.all (name: !(cfg.daemon.environment ? ${name})) ownedEnvironment;
-  quote = value: ''"${lib.replaceStrings [ "\\" "\"" ] [ "\\\\" "\\\"" ] value}"'';
+  # systemd reads `Environment="NAME=value"` with C-style escapes, and
+  # expands `%` specifiers in it, so a value's `%` is written `%%`.
+  quote = value: ''"${lib.replaceStrings [ "\\" "\"" "%" ] [ "\\\\" "\\\"" "%%" ] value}"'';
 in
 {
   options.programs.ensemblr = {

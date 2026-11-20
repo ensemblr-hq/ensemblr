@@ -255,6 +255,36 @@ async fn a_mode_change_reaches_the_workspace_and_its_sessions_detail() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_switch_to_read_only_mid_turn_refuses_the_turns_next_write() {
+    // At rate 1 the script's 2 s pause is 2 s of real time: room for the
+    // switch below to land before the Edit is judged, on a busy machine too.
+    let world = World::new(fake(1.0), None).await;
+    let session = world.open("edit-later", "go").await.id;
+    let mut follow = world.follow(session).await;
+    follow
+        .until(|view| view.summary.state == SessionState::Running)
+        .await;
+
+    world
+        .client
+        .set_permission_mode(world.workspace, Some(PermissionMode::ReadOnly))
+        .await
+        .unwrap();
+    follow.until_idle().await;
+
+    // The hook judges with the live mode, not the one the turn started in.
+    assert!(
+        follow
+            .kinds()
+            .into_iter()
+            .any(|kind| matches!(kind, EntryKind::ToolRefused { .. })),
+        "{:#?}",
+        follow.view.entries
+    );
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn config_json_sets_the_mode_a_workspace_without_its_own_runs_in() {
     let config = r#"{ "security": { "permissionMode": "read-only" } }"#;
     let world = World::new(fake(50.0), Some(config)).await;

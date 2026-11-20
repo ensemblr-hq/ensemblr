@@ -74,6 +74,7 @@ pub(super) fn footer(
         .ghost()
         .dense()
         .icon(Icon::new(gpui::assets::IconName::Settings))
+        .probe("sidebar-settings")
         .tip(with_keys(
             setup_words::SETTINGS,
             CommandId::Settings(SettingsCommand::OpenSettings),

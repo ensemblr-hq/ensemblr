@@ -1,6 +1,8 @@
 //! The spec a `chart` block holds and its parser. Keys outside the subset
 //! are ignored; what the subset needs and is wrong is a [`ChartError`].
 
+use std::collections::HashSet;
+
 use chrono::{DateTime, NaiveDate, NaiveDateTime};
 use serde_json::{Map, Value};
 
@@ -91,6 +93,14 @@ impl Encoding {
     }
 }
 
+/// An [`XValue`] as a hash key: see [`XValue::key`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum XKey<'a> {
+    Category(&'a str),
+    Number(u64),
+    Time(u64, &'a str),
+}
+
 /// A row's `x` value.
 #[derive(Debug, Clone, PartialEq)]
 pub enum XValue {
@@ -116,6 +126,16 @@ impl XValue {
             Self::Category(_) => None,
             Self::Number(number) => Some(*number),
             Self::Time { millis, .. } => Some(*millis),
+        }
+    }
+
+    /// What tells it apart from another value as `==` does, hashable: a
+    /// number by its bits, zero's two signs as one.
+    pub(crate) fn key(&self) -> XKey<'_> {
+        match self {
+            Self::Category(text) => XKey::Category(text),
+            Self::Number(number) => XKey::Number((number + 0.0).to_bits()),
+            Self::Time { millis, text } => XKey::Time((millis + 0.0).to_bits(), text),
         }
     }
 
@@ -171,33 +191,25 @@ impl ChartSpec {
     /// index in the palette.
     #[must_use]
     pub fn series_names(&self) -> Vec<Option<String>> {
-        let mut names: Vec<Option<String>> = Vec::new();
-        for point in &self.points {
-            if !names.contains(&point.series) {
-                names.push(point.series.clone());
-            }
-        }
-        names
-    }
-
-    /// The index in [`ChartSpec::series_names`] of `point`'s series.
-    pub(crate) fn series_of(names: &[Option<String>], point: &Datum) -> usize {
-        names
+        let mut seen = HashSet::new();
+        self.points
             .iter()
-            .position(|name| *name == point.series)
-            .unwrap_or(0)
+            .filter(|point| seen.insert(&point.series))
+            .map(|point| point.series.clone())
+            .collect()
     }
 
     /// The distinct `x` values, one per band: in the order they first
     /// appear, or ascending for a quantitative or temporal field.
     #[must_use]
     pub fn bands(&self) -> Vec<XValue> {
-        let mut bands: Vec<XValue> = Vec::new();
-        for point in &self.points {
-            if !bands.contains(&point.x) {
-                bands.push(point.x.clone());
-            }
-        }
+        let mut seen = HashSet::new();
+        let mut bands: Vec<XValue> = self
+            .points
+            .iter()
+            .filter(|point| seen.insert(point.x.key()))
+            .map(|point| point.x.clone())
+            .collect();
         if self.x.kind.is_continuous() {
             bands.sort_by(|a, b| {
                 let (a, b) = (a.position().unwrap_or(0.0), b.position().unwrap_or(0.0));

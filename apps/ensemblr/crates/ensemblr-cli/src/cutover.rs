@@ -9,6 +9,7 @@ use ensemblr_core::cutover::{
     CutoverNotMigrated, CutoverPlan, CutoverSkipReason, CutoverVerdict, NotMigratedKind,
 };
 
+use crate::render::visible;
 use crate::{CliError, out};
 
 /// Scan the legacy Release installation and optionally adopt it.
@@ -52,11 +53,11 @@ fn report(plan: &CutoverPlan) -> String {
     let _ = writeln!(
         report,
         "Places: source_root={}; source_config={}; destination_root={}; destination_config={}; destination_data={}",
-        plan.facts.places.source_root.as_str(),
-        plan.facts.places.source_config.as_str(),
-        plan.facts.places.destination_root.as_str(),
-        plan.facts.places.destination_config.as_str(),
-        plan.facts.places.destination_data.as_str(),
+        visible(plan.facts.places.source_root.as_str()),
+        visible(plan.facts.places.source_config.as_str()),
+        visible(plan.facts.places.destination_root.as_str()),
+        visible(plan.facts.places.destination_config.as_str()),
+        visible(plan.facts.places.destination_data.as_str()),
     );
     let _ = writeln!(report, "Config digest: {}", plan.facts.config_digest);
     counts(
@@ -69,14 +70,14 @@ fn report(plan: &CutoverPlan) -> String {
         let _ = writeln!(
             report,
             "  {}: {}; source={}; destination={}; remote={}; branch={}; head={}; common_dir={}",
-            project.name,
+            visible(&project.name),
             verdict(&project.verdict),
-            project.source.as_str(),
-            project.destination.as_str(),
-            project.remote.as_deref().unwrap_or("<none>"),
-            project.branch.as_deref().unwrap_or("<detached>"),
-            project.head.as_deref().unwrap_or("<unborn>"),
-            project.common_dir.as_str(),
+            visible(project.source.as_str()),
+            visible(project.destination.as_str()),
+            visible(project.remote.as_deref().unwrap_or("<none>")),
+            visible(project.branch.as_deref().unwrap_or("<detached>")),
+            visible(project.head.as_deref().unwrap_or("<unborn>")),
+            visible(project.common_dir.as_str()),
         );
     }
     report.push_str("Workspace ledger:\n");
@@ -84,14 +85,14 @@ fn report(plan: &CutoverPlan) -> String {
         let _ = writeln!(
             report,
             "  {}/{}: {}; source={}; destination={}; branch={}; head={}; common_dir={}",
-            workspace.project,
-            workspace.name,
+            visible(&workspace.project),
+            visible(&workspace.name),
             verdict(&workspace.verdict),
-            workspace.source.as_str(),
-            workspace.destination.as_str(),
-            workspace.branch,
-            workspace.head,
-            workspace.common_dir.as_str(),
+            visible(workspace.source.as_str()),
+            visible(workspace.destination.as_str()),
+            visible(&workspace.branch),
+            visible(&workspace.head),
+            visible(workspace.common_dir.as_str()),
         );
     }
     report.push_str("Session ledger:\n");
@@ -99,11 +100,11 @@ fn report(plan: &CutoverPlan) -> String {
         let _ = writeln!(
             report,
             "  {}/{}: {}; harness={}; harness_session={}",
-            session.project,
-            session.workspace,
+            visible(&session.project),
+            visible(&session.workspace),
             verdict(&session.verdict),
             session.harness.word(),
-            session.harness_session,
+            visible(&session.harness_session),
         );
     }
     counts(
@@ -120,7 +121,7 @@ fn report(plan: &CutoverPlan) -> String {
         report.push_str("Skipped:\n");
         for skip in &plan.facts.skips {
             let item = skip.item.as_deref().unwrap_or("<unsafe path>");
-            let _ = writeln!(report, "  {item}: {}", reason(&skip.reason));
+            let _ = writeln!(report, "  {}: {}", visible(item), reason(&skip.reason));
         }
     }
     report.push_str("Not migrated:\n");

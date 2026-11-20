@@ -32,9 +32,11 @@ mod queue;
 mod send;
 mod summaries;
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use ensemblr_client::SlashCommandInfo;
 use ensemblr_core::attachment::Attachment;
@@ -51,6 +53,7 @@ use crate::state::app::AppState;
 use crate::state::chat::timeline::SessionTimeline;
 
 pub(crate) use popup::{Popup, PopupItem, label as popup_label};
+pub(crate) use queue::QueuedRow;
 
 /// What the composer asks of its field.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,6 +113,10 @@ pub(crate) struct ComposerState {
     /// id: it counts as attached, so a second click adds no second token.
     summaries_storing: HashMap<SharedString, PathBuf>,
     tray: Vec<TrayItem>,
+    /// The tray items taken out while still being stored, shared with
+    /// their stores, which outlive this composer: one of these is never
+    /// handed to the tab's next composer.
+    unwanted: Rc<RefCell<HashSet<SharedString>>>,
     next: u32,
     popup: Option<Popup>,
     /// Where the word whose popup Escape closed starts.
@@ -122,8 +129,6 @@ pub(crate) struct ComposerState {
     /// A message is on its way.
     sending: bool,
     catalogue: Option<Catalogue>,
-    /// Attachments on their way to the store; dropping them stops them.
-    storing: Vec<Task<()>>,
     /// The Workspace's saved Session summaries, newest first, as the
     /// daemon last listed them.
     summaries: Vec<ensemblr_client::SavedSummary>,
@@ -185,6 +190,7 @@ impl ComposerState {
             attached: HashMap::new(),
             summaries_storing: HashMap::new(),
             tray: Vec::new(),
+            unwanted: Rc::default(),
             next: 0,
             popup: None,
             dismissed: None,
@@ -193,7 +199,6 @@ impl ComposerState {
             problem,
             sending: false,
             catalogue: None,
-            storing: Vec::new(),
             summaries: Vec::new(),
             offered_commands: None,
             command_lists: 0,
@@ -201,13 +206,8 @@ impl ComposerState {
             lookup: issues::IssueLookup::default(),
         };
         for attachment in draft.message.tray {
-            let id = this.next_id();
-            this.tray.push(TrayItem {
-                id,
-                name: attachment.name.clone().into(),
-                preview: attachment.preview.clone().unwrap_or_default().into(),
-                attachment: Some(attachment),
-            });
+            let item = this.stored_item(attachment);
+            this.tray.push(item);
         }
         this.load_catalogue(cx);
         this.load_summaries(cx, |_| {});
@@ -308,12 +308,6 @@ impl ComposerState {
         self.problem.as_ref()
     }
 
-    /// Whether a message is on its way.
-    #[cfg(test)]
-    pub(crate) const fn sending(&self) -> bool {
-        self.sending
-    }
-
     /// A message is on its way.
     pub(crate) const fn is_sending(&self) -> bool {
         self.sending
@@ -336,8 +330,71 @@ impl ComposerState {
             .map(|entry| entry.harness)
     }
 
-    /// The field's content for `message`: its text, each token adopted.
+    /// A tray item for the stored `attachment`.
+    fn stored_item(&mut self, attachment: Attachment) -> TrayItem {
+        TrayItem {
+            id: self.next_id(),
+            name: attachment.name.clone().into(),
+            preview: attachment.preview.clone().unwrap_or_default().into(),
+            attachment: Some(attachment),
+        }
+    }
+
+    /// Whether the tray holds the stored `attachment`.
+    fn holds(&self, attachment: &Attachment) -> bool {
+        self.tray
+            .iter()
+            .any(|item| item.attachment.as_ref() == Some(attachment))
+    }
+
+    /// Puts `attachment` in the tray and saves it, unless the tray holds it.
+    pub(crate) fn adopt_stored(&mut self, attachment: Attachment, cx: &mut Context<'_, Self>) {
+        if self.holds(&attachment) {
+            return;
+        }
+        let item = self.stored_item(attachment);
+        self.tray.push(item);
+        self.save_tray(cx);
+        cx.notify();
+    }
+
+    /// Whether an attachment is still being stored, the strip saying so:
+    /// what carries the draft (a plan's approval) or rebuilds the field
+    /// from what is stored (an Edit prompt) waits as Send does.
+    pub(crate) fn waits_for_storing(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        let waits = self.any_storing();
+        if waits {
+            self.say(crate::strings::chat::composer::STILL_STORING, cx);
+        }
+        waits
+    }
+
+    /// The plan's approval took `carried`, the draft it carried: when the
+    /// draft still holds just that, it and the tray's stored items are
+    /// emptied and the field told; a draft edited meanwhile is left alone,
+    /// and so is a tray item added since and still being stored.
+    pub(crate) fn settle_approved(&mut self, carried: &Message, cx: &mut Context<'_, Self>) {
+        if self.draft(cx).message != *carried {
+            return;
+        }
+        let tab = self.tab;
+        self.tray.retain(|item| item.attachment.is_none());
+        self.app.update(cx, |app, _| {
+            app.chat_mut().drafts.entry(tab).or_default().message = Message::default();
+        });
+        cx.emit(ComposerEvent::Sent);
+        cx.notify();
+    }
+
+    /// The field's content for `message`: its text, each token adopted,
+    /// its tray's attachments added to the tray.
     pub(crate) fn content_of(&mut self, message: &Message) -> InputContent {
+        for attachment in &message.tray {
+            if !self.holds(attachment) {
+                let item = self.stored_item(attachment.clone());
+                self.tray.push(item);
+            }
+        }
         let mut content = InputContent::new(message.text.clone());
         for token in &message.tokens {
             let range = token.range.start as usize..token.range.end as usize;
@@ -364,6 +421,7 @@ impl ComposerState {
         cx: &mut Context<'_, Self>,
     ) {
         let message = self.message(content);
+        self.disown_deleted(content);
         let tab = self.tab;
         self.app.update(cx, |app, _| {
             let draft = app.chat_mut().drafts.entry(tab).or_default();
@@ -376,6 +434,25 @@ impl ComposerState {
             .map(gpui_component::input::InlineTokenSpan::range)
             .collect();
         self.follow_caret(content.text(), cursor, &tokens, cx);
+    }
+
+    /// Each field token still being stored that `content` no longer holds
+    /// is unwanted, so its store, which outlives this composer, hands
+    /// nothing on; one it holds again (an undo) is wanted again.
+    fn disown_deleted(&self, content: &InputContent) {
+        let held: HashSet<String> = content
+            .tokens()
+            .iter()
+            .map(|span| span.token().id().to_string())
+            .collect();
+        let mut unwanted = self.unwanted.borrow_mut();
+        unwanted.retain(|id| !held.contains(id.as_ref()));
+        let deleted = self
+            .attached
+            .iter()
+            .filter(|(id, stored)| stored.is_none() && !held.contains(id.as_ref()))
+            .map(|(id, _)| id.clone());
+        unwanted.extend(deleted);
     }
 
     /// The message `content` and the tray make: what is still being stored
@@ -395,6 +472,13 @@ impl ComposerState {
 
     /// Takes the tray's item `id` out.
     pub(crate) fn remove_tray(&mut self, id: &str, cx: &mut Context<'_, Self>) {
+        let pending = self
+            .tray
+            .iter()
+            .find(|item| item.id == id && item.attachment.is_none());
+        if let Some(item) = pending {
+            self.unwanted.borrow_mut().insert(item.id.clone());
+        }
         self.tray.retain(|item| item.id != id);
         self.save_tray(cx);
         cx.notify();

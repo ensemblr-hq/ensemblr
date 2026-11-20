@@ -19,7 +19,11 @@ use concierge_client::{
     TurnOutcome, Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
+use concierge_protocol::frame::{read_message, write_message};
+use concierge_protocol::handshake::{Hello, HelloReply};
+use concierge_protocol::{ClientFrame, PROTOCOL_VERSION, Request, RequestId};
 use support::{HANDSHAKE, Harness, REPLY, eventually, turn_finished, updates_until};
+use tokio::net::UnixStream;
 
 /// Reads the message, asks to write a file, reads the answer and ends the
 /// turn.
@@ -561,6 +565,43 @@ async fn a_deleted_project_lets_its_tasks_go_and_takes_its_directory() {
         .await
         .unwrap_err();
     assert!(refused_as(&refused, FailureKind::UnknownProject));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_deleted_by_a_client_that_hangs_up_at_once_still_loses_its_directory() {
+    let harness = Harness::start("");
+    let client = harness.client().await;
+    let project = client.create_project("Taxes", Vec::new()).await.unwrap();
+    let instructions = client.open_instructions(project.id).await.unwrap();
+    fs::write(&instructions, "Answer in German.").unwrap();
+    let directory = harness.project_directory(project.id);
+    assert!(directory.is_dir());
+
+    // Asks and hangs up without waiting: the daemon reads the request and
+    // then the end of the stream, which drops the requests still waiting,
+    // before the directory has gone.
+    let mut stream = UnixStream::connect(harness.socket()).await.unwrap();
+    let hello = Hello {
+        protocol: PROTOCOL_VERSION,
+        client: "a client that hangs up".to_owned(),
+    };
+    write_message(&mut stream, &hello).await.unwrap();
+    let reply: Option<HelloReply> = read_message(&mut stream).await.unwrap();
+    assert!(
+        matches!(reply, Some(HelloReply::Welcome { .. })),
+        "{reply:?}"
+    );
+    let frame = ClientFrame {
+        id: RequestId(1),
+        request: Request::DeleteProject {
+            project: project.id,
+        },
+    };
+    write_message(&mut stream, &frame).await.unwrap();
+    drop(stream);
+
+    eventually(|| !directory.exists()).await;
+    assert_eq!(client.list_projects().await.unwrap(), []);
 }
 
 #[tokio::test(flavor = "multi_thread")]

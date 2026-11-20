@@ -7,7 +7,7 @@ use std::path::Path;
 use concierge_client::PublishedCopy;
 use gpui_component::ThemeMode;
 
-use super::surfaces::{Opened, render_each};
+use super::surfaces::Opened;
 use super::surfaces_menus::open_task;
 use crate::state::now_ms;
 
@@ -69,7 +69,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_the_popovers() {
-    render_each(
+    super::render_scenes(
         &[
             (Scene::Copies, "surface-publish-panel"),
             (Scene::SignedOut, "surface-publish-panel-signed-out"),

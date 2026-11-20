@@ -276,6 +276,8 @@ pub(crate) async fn apply(shared: &Arc<Shared>, mv: MoveId) -> Result<PathBuf, M
         InState::Receiving => {}
         _ => return Err(failed("this arrival isn't waiting to be applied")),
     }
+    // Before the ledger moves on: an unfinished upload stays resumable.
+    check_package(&package_of(&staging_dir(shared, mv)), &row.manifest).await?;
     if !ledger::in_advance(shared, mv, &[InState::Receiving], InState::Applying)? {
         return Err(failed("this arrival is being applied already"));
     }
@@ -289,7 +291,7 @@ async fn run_apply(shared: &Arc<Shared>, row: &InRow) -> Result<PathBuf, MoveFai
     let manifest = &row.manifest;
     let mv = manifest.mv;
     let staging = staging_dir(shared, mv);
-    let opened = unpack_package(&staging, manifest).await?;
+    let opened = unpack_package(&staging).await?;
     let workspace = fold(&opened.state, manifest.workspace)?;
 
     let mut created = Created::from_json(&row.created);
@@ -308,6 +310,7 @@ async fn run_apply(shared: &Arc<Shared>, row: &InRow) -> Result<PathBuf, MoveFai
             .await?
         }
     };
+    vet_package(shared, manifest, &workspace, &record, &opened.state)?;
     let allocated = choose_place(shared, project, manifest, &workspace, &mut created)?;
     created.branch = Some(manifest.branch.clone());
     // Before anything can fail: a discard deletes the branch only if this
@@ -354,13 +357,39 @@ async fn run_apply(shared: &Arc<Shared>, row: &InRow) -> Result<PathBuf, MoveFai
     Ok(allocated.path)
 }
 
-/// Checks the package, opens it and keeps its `state.json` beside it.
-async fn unpack_package(
-    staging: &Path,
+/// The refusals that come before anything is made, in order.
+fn vet_package(
+    shared: &Shared,
     manifest: &MoveManifest,
-) -> Result<unpack::Opened, MoveFailure> {
+    workspace: &Workspace,
+    record: &ensemblr_core::bundle::BundleRecord,
+    state: &super::state::MovedState,
+) -> Result<(), MoveFailure> {
+    // `check` vets the manifest's branch and the checkout takes the record's:
+    // a package naming two branches could reset one `check` never saw.
+    if record.branch != manifest.branch || workspace.branch != manifest.branch {
+        return Err(failed("the package names more than one branch"));
+    }
+    // Before `refs_new` is journaled: a Discard deletes every ref it names.
+    if record
+        .refs
+        .iter()
+        .any(|bundled| !workspace_bundle::allowed(manifest.workspace, &bundled.name))
+    {
+        return Err(failed("the package names a ref it may not make"));
+    }
+    // Commit replaces the rows of every Session and comment it names.
+    if super::state::names_foreign_rows(shared, manifest.workspace, workspace, state)? {
+        return Err(failed(
+            "the package names another Workspace's Session or comment",
+        ));
+    }
+    Ok(())
+}
+
+/// Opens the package (`apply` has checked it) and keeps its `state.json` beside it.
+async fn unpack_package(staging: &Path) -> Result<unpack::Opened, MoveFailure> {
     let package = package_of(staging);
-    check_package(&package, manifest).await?;
     let opened = {
         let (package, staging) = (package.clone(), staging.to_path_buf());
         blocking(move || unpack::first_pass(&package, &staging)).await??
@@ -498,11 +527,15 @@ async fn place_files(
 /// A `.gitignore` inside `.context/` that ignores everything, as a new
 /// Workspace has, unless the package brought one.
 fn keep_context_out_of_git(worktree: &Path) -> Result<(), MoveFailure> {
-    let folder = worktree.join(".context");
+    use std::io::Write as _;
+    let context = Path::new(".context");
+    let folder = crate::context_files::dir_inside(worktree, context, 0o755)
+        .map_err(|error| disk(&error, &worktree.join(context)))?;
     let ignore = folder.join(".gitignore");
-    std::fs::create_dir_all(&folder).map_err(|error| disk(&error, &folder))?;
     if std::fs::symlink_metadata(&ignore).is_err() {
-        std::fs::write(&ignore, "*\n").map_err(|error| disk(&error, &ignore))?;
+        crate::context_files::create_nofollow(&ignore)
+            .and_then(|mut file| file.write_all(b"*\n"))
+            .map_err(|error| disk(&error, &ignore))?;
     }
     Ok(())
 }
@@ -527,9 +560,28 @@ async fn discard_row(shared: &Shared, row: &InRow) -> Result<(), MoveFailure> {
     match row.state {
         InState::Committed => return Err(MoveFailure::Committed),
         InState::Discarded => return Ok(()),
-        InState::Receiving | InState::Applying | InState::Applied => {}
+        InState::Receiving | InState::Applying => {}
+        // Not committable while the undo runs: a failed one leaves the
+        // arrival `applying`, which `recover` and another Discard retry.
+        InState::Applied => {
+            ledger::in_advance(
+                shared,
+                row.manifest.mv,
+                &[InState::Applied],
+                InState::Applying,
+            )?;
+        }
     }
-    undo(shared, &Created::from_json(&row.created)).await;
+    if !undo(
+        shared,
+        row.manifest.workspace,
+        &Created::from_json(&row.created),
+    )
+    .await
+    {
+        // The backup stays and the row stays retryable.
+        return Err(failed("couldn't put a replaced transcript back"));
+    }
     ledger::in_advance(
         shared,
         row.manifest.mv,
@@ -553,6 +605,19 @@ async fn remove_staging(shared: &Shared, mv: MoveId) {
 }
 
 /// The arrivals not committed or discarded.
+/// How many open arrivals are bound for `project`: `RemoveProject` counts
+/// them with its live Workspaces, so a Commit never lands in a removed one.
+///
+/// # Errors
+///
+/// `Failed` when the ledger can't be read.
+pub(crate) fn arriving_in(shared: &Shared, project: ProjectId) -> Result<usize, MoveFailure> {
+    Ok(ledger::in_open(shared)?
+        .iter()
+        .filter(|row| Created::from_json(&row.created).project == Some(project))
+        .count())
+}
+
 pub(crate) fn pending(shared: &Shared) -> Vec<PendingArrival> {
     match ledger::in_open(shared) {
         Ok(rows) => rows

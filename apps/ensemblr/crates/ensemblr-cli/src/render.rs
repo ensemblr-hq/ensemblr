@@ -2,6 +2,7 @@
 //! with fields two spaces apart, and every string from the daemon made
 //! [`visible`].
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::error::Error;
 use std::fmt::Write as _;
@@ -9,36 +10,17 @@ use std::fmt::Write as _;
 use ensemblr_client::{Notice, ProjectInfo, SetupState, WorkState, WorkspaceSummary};
 use ensemblr_core::{Lifecycle, ProjectId};
 
-/// `text` with every control character but newline and tab written out as
-/// an escape such as `\u{1b}`, so a name or a path can't move the cursor
-/// or repaint the terminal.
-pub(crate) fn visible(text: &str) -> String {
-    text.chars()
-        .fold(String::with_capacity(text.len()), |mut shown, character| {
-            if is_hidden(character) {
-                shown.extend(character.escape_unicode());
-            } else {
-                shown.push(character);
-            }
-            shown
-        })
-}
+pub(crate) use ensemblr_base::visible;
 
-/// Whether `character` could move the cursor, repaint the terminal or
-/// change how the text around it reads: a control character other than a
-/// newline or a tab, or an invisible formatting character such as a bidi
-/// override.
-fn is_hidden(character: char) -> bool {
-    (character.is_control() && character != '\n' && character != '\t')
-        || matches!(
-            character,
-            '\u{00AD}'
-                | '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2060}'..='\u{2069}'
-                | '\u{FEFF}'
-        )
+/// Text an agent or a repository wrote, as stdout gets it: on a terminal
+/// [`visible`], so it can't repaint the screen; piped, untouched, so a
+/// patch or a plan round-trips.
+pub(crate) fn for_stdout(text: &str, terminal: bool) -> Cow<'_, str> {
+    if terminal {
+        Cow::Owned(visible(text))
+    } else {
+        Cow::Borrowed(text)
+    }
 }
 
 /// An error and its sources, one after the other, made [`visible`].
@@ -193,17 +175,10 @@ mod tests {
     use ensemblr_core::Lifecycle;
 
     use super::{
-        error_chain, notices, project_table, readable_size, visible, workspace_line,
+        error_chain, for_stdout, notices, project_table, readable_size, workspace_line,
         workspace_table,
     };
     use crate::tests::{project, workspace};
-
-    #[test]
-    fn control_characters_in_a_name_are_written_out() {
-        assert_eq!(visible("a\u{1b}[2Jb"), "a\\u{1b}[2Jb");
-        assert_eq!(visible("tab\tand\nnewline"), "tab\tand\nnewline");
-        assert_eq!(visible("\u{202e}evil"), "\\u{202e}evil");
-    }
 
     #[test]
     fn an_error_reads_once_however_many_layers_repeat_it() {
@@ -293,5 +268,13 @@ mod tests {
             text.lines().all(|line| line.starts_with("note: ")),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_document_is_escaped_on_a_terminal_and_untouched_when_piped() {
+        let patch = "+evil\u{1b}[2J\r\n";
+
+        assert_eq!(for_stdout(patch, true), "+evil\\u{1b}[2J\\u{d}\n");
+        assert_eq!(for_stdout(patch, false), patch);
     }
 }

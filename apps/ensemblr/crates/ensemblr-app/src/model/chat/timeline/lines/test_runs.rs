@@ -22,7 +22,11 @@ pub(super) fn read(output: &str) -> Option<TestRun> {
         cargo
             .iter()
             .map(|line| tally(line))
-            .fold((0, 0), |(p, f), (dp, df)| (p + dp, f + df))
+            // Saturating: the counts come from what an agent ran, and an
+            // overflow would panic the render with overflow checks on.
+            .fold((0_usize, 0_usize), |(p, f), (dp, df)| {
+                (p.saturating_add(dp), f.saturating_add(df))
+            })
     };
     Some(TestRun {
         passed,
@@ -59,7 +63,7 @@ fn tally(line: &str) -> (usize, usize) {
                 }
                 _ => None,
             })
-            .sum()
+            .fold(0, usize::saturating_add)
     };
     (before("passed"), before("failed"))
 }
@@ -124,6 +128,16 @@ mod tests {
             counts(jest),
             Some((12, 1, vec!["Login › redirects".to_owned()]))
         );
+    }
+
+    #[test]
+    fn counts_past_usize_saturate_instead_of_panicking() {
+        let max = usize::MAX;
+        let cargo =
+            format!("test result: ok. {max} passed; 0 failed\ntest result: ok. 1 passed; 0 failed");
+        assert_eq!(counts(&cargo), Some((max, 0, Vec::new())));
+        let line = format!("Tests: {max} passed, 1 passed, 0 failed");
+        assert_eq!(counts(&line), Some((max, 0, Vec::new())));
     }
 
     #[test]

@@ -45,8 +45,10 @@ impl Io {
         }
     }
 
-    /// Runs `pump` on the runtime and hands back what it sends. `pump`
-    /// should stop once sending fails: nobody is listening any more.
+    /// Runs `pump` on the runtime and hands back what it sends. `pump` is
+    /// dropped as soon as the receiver is, even while it waits for
+    /// something to send, so what it holds (a subscription, a connection)
+    /// goes with it.
     pub fn forward<T, F>(
         &self,
         pump: impl FnOnce(mpsc::UnboundedSender<T>) -> F,
@@ -56,7 +58,40 @@ impl Io {
         F: Future<Output = ()> + Send + 'static,
     {
         let (sender, receiver) = mpsc::unbounded_channel();
-        self.handle.spawn(pump(sender));
+        let listening = sender.clone();
+        let pump = pump(sender);
+        self.handle.spawn(async move {
+            tokio::select! {
+                () = listening.closed() => {}
+                () = pump => {}
+            }
+        });
         receiver
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use tokio::runtime::Handle;
+    use tokio::sync::oneshot;
+
+    use super::Io;
+
+    #[tokio::test]
+    async fn a_pump_waiting_to_send_stops_once_its_receiver_is_dropped() {
+        let io = Io::new(Handle::current());
+        let (alive, stopped) = oneshot::channel::<()>();
+        let feed = io.forward::<(), _>(move |_sender| async move {
+            let _alive = alive;
+            std::future::pending::<()>().await;
+        });
+        drop(feed);
+        let ended = tokio::time::timeout(Duration::from_secs(5), stopped).await;
+        assert!(
+            matches!(ended, Ok(Err(_))),
+            "the pump outlived its receiver"
+        );
     }
 }

@@ -106,18 +106,35 @@ impl QuickStartDialog {
             self.owners = Loaded::Failed(failures::of(&ClientError::Disconnected));
             return;
         };
-        let asked = io.run(async move { client.list_gh_owners().await });
+        let (asked, env) = (
+            io.run(async move { client.list_gh_owners().await }),
+            self.env,
+        );
         cx.spawn(async move |this, cx| {
             let answer = asked.await.unwrap_or(Err(ClientError::Disconnected));
-            let _gone = this.update(cx, |this, cx| match answer {
-                Ok(owners) => this.receive(owners, cx),
-                Err(error) => {
-                    this.owners = Loaded::Failed(failures::of(&error));
-                    cx.notify();
-                }
-            });
+            let _gone = this.update(cx, |this, cx| this.answered(env, answer, cx));
         })
         .detach();
+    }
+
+    /// Takes `env`'s owners, or why `gh` gave none; dropped once another
+    /// Environment is picked, whose own lookup answers for it.
+    pub(super) fn answered(
+        &mut self,
+        env: EnvironmentId,
+        answer: Result<GhOwners, ClientError>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if env != self.env {
+            return;
+        }
+        match answer {
+            Ok(owners) => self.receive(owners, cx),
+            Err(error) => {
+                self.owners = Loaded::Failed(failures::of(&error));
+                cx.notify();
+            }
+        }
     }
 
     /// Takes the owners, as the daemon or a scene gives them.
@@ -131,7 +148,7 @@ impl QuickStartDialog {
     }
 
     /// What the owner part shows.
-    fn choice(&self) -> OwnerChoice {
+    pub(super) fn choice(&self) -> OwnerChoice {
         match &self.owners {
             Loaded::Ready(owners) => match choice(Some(owners)) {
                 OwnerChoice::Picker { owners, .. } => OwnerChoice::Picker {

@@ -18,9 +18,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_client::{ConflictKind, FileDiff, FileRef, TextAnswer, TextMeta};
-use ensemblr_core::review::ContentHash;
 use ensemblr_core::review::anchor::{Placement, Side};
 use ensemblr_core::review::rows::Expanded;
+use ensemblr_core::review::{ContentHash, DiffSource};
 use ensemblr_core::{RepoPath, WorkspaceId};
 use gpui::{
     Context, Entity, FocusHandle, ListAlignment, ListOffset, ListState, SharedString, Subscription,
@@ -149,13 +149,26 @@ pub(crate) struct CodeDoc {
     sync: bool,
     /// The texts were asked for again, none taken as held.
     retried: bool,
+    /// The Changes list's texts the diff was last read again for.
+    reread: Option<load::Hashes>,
+    /// The review revision a read again failed at: the next one tries again.
+    reread_failed: Option<u64>,
     /// A conflict's worktree file with its markers, once read.
     markers: Option<Lines>,
     /// File mode shows those markers in place of the diff.
     showing_markers: bool,
     /// A picture file's place on this Machine, as the daemon resolved it.
     picture: Option<PathBuf>,
+    /// The read on its way: a newer one drops it, so an older answer
+    /// landing late never replaces a newer one.
+    reading: Option<Task<()>>,
+    /// Each side's colouring on its way, old then new: new content or a
+    /// newer colouring drops it, so old runs never style new text.
+    colouring: [Option<Task<()>>; 2],
     tasks: Vec<Task<()>>,
+    /// How many posted comments the daemon answered: tests wait on it.
+    #[cfg(test)]
+    answered: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -194,10 +207,16 @@ impl CodeDoc {
             focus: cx.focus_handle(),
             sync: false,
             retried: false,
+            reread: None,
+            reread_failed: None,
             markers: None,
             showing_markers: false,
             picture: None,
+            reading: None,
+            colouring: [None, None],
             tasks: Vec::new(),
+            #[cfg(test)]
+            answered: 0,
             _subscriptions: subscriptions,
         };
         doc.load(cx);
@@ -215,9 +234,22 @@ impl CodeDoc {
     ) -> Self {
         let mut doc = Self::new(review, preview, cx);
         doc.sync = true;
-        doc.tasks.clear();
+        doc.reading = None;
         doc.receive(content, cx);
         doc
+    }
+
+    /// Colours what it receives next on the background executor, as a
+    /// connected document does.
+    #[cfg(test)]
+    pub(crate) const fn colour_in_background(&mut self) {
+        self.sync = false;
+    }
+
+    /// How many posted comments the daemon answered, taken or refused.
+    #[cfg(test)]
+    pub(crate) const fn answered(&self) -> usize {
+        self.answered
     }
 
     /// Draws the picture at `path`: snapshots' and view tests' way to a
@@ -225,6 +257,11 @@ impl CodeDoc {
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn set_picture(&mut self, path: PathBuf) {
         self.picture = Some(path);
+    }
+
+    /// Whether a comment on `side` can go on a line here.
+    pub(crate) const fn anchors(&self, side: Side) -> bool {
+        self.preview.anchors(side)
     }
 
     /// Its Workspace.
@@ -256,6 +293,14 @@ impl CodeDoc {
         }
     }
 
+    /// The source of the diff it shows; `None` for a file or a conflict.
+    pub(crate) const fn diff_source(&self) -> Option<DiffSource> {
+        match &self.preview {
+            Preview::Diff { source, .. } => Some(*source),
+            Preview::File { .. } | Preview::Conflict { .. } => None,
+        }
+    }
+
     /// What it shows.
     pub(crate) const fn content(&self) -> &Content {
         &self.content
@@ -279,6 +324,14 @@ impl CodeDoc {
             return None;
         }
         self.picture.as_deref()
+    }
+
+    /// Whether the body draws a Markdown file rendered, its rows hidden,
+    /// unless `source` asks for its text.
+    pub(crate) fn renders_markdown(&self, source: bool) -> bool {
+        !source
+            && matches!(self.content, Content::File { .. })
+            && crate::model::review::language::is_markdown(&self.title())
     }
 
     /// The rows, as laid out.
@@ -417,10 +470,11 @@ impl CodeDoc {
     /// Lays the rows out again if what they depend on changed: the
     /// toggles, the width, the comments, the composer, the gaps.
     pub(crate) fn relayout(&mut self, cx: &mut Context<'_, Self>) {
+        self.reread_if_moved(cx);
         let state = self.review.read(cx);
         let laid = Laid {
             layout: self.layout(state.prefs()),
-            revision: state.shown().revision,
+            revision: state.shown().review_revision,
             composer: self
                 .composer
                 .as_ref()
@@ -459,7 +513,14 @@ impl CodeDoc {
                     && markers.is_some()
                     && let Some(lines) = &self.markers
                 {
-                    return diff_rows::file(lines, layout, &Notes::default());
+                    // The marker text numbers its lines its own way: only
+                    // what sits on the whole file shows over it.
+                    let on_file = Notes {
+                        file: notes.file.clone(),
+                        composer: notes.composer.filter(|(_, line)| line.is_none()),
+                        ..Notes::default()
+                    };
+                    return diff_rows::file(lines, layout, &on_file);
                 }
                 diff_rows::diff(
                     &diff.hunks,
@@ -495,7 +556,15 @@ impl CodeDoc {
         } else if let Some((range, count)) = diff_rows::splice(&self.rows, &rows) {
             self.list.splice(range, count);
         }
-        self.cursor = self.cursor.min(rows.len().saturating_sub(1));
+        // The keyboard stays on its line when a thread lands above it.
+        let kept = self
+            .rows
+            .get(self.cursor)
+            .and_then(diff_rows::anchor)
+            .and_then(|line| diff_rows::find(&rows, line));
+        self.cursor = kept
+            .unwrap_or(self.cursor)
+            .min(rows.len().saturating_sub(1));
         self.rows = rows;
     }
 
@@ -512,14 +581,13 @@ impl CodeDoc {
         let Some(path) = self.path() else {
             return notes;
         };
-        let file_only = matches!(self.preview, Preview::File { .. });
         for (index, view) in review.comments.iter().enumerate() {
             if &view.comment.path != path {
                 continue;
             }
             let side = view.comment.anchor.side;
             match view.placement {
-                Placement::At { line } if !file_only || side == Side::New => {
+                Placement::At { line } if self.preview.anchors(side) => {
                     place(&mut notes, side, line, Note::Local(index));
                 }
                 Placement::File => notes.file.push(Note::Local(index)),
@@ -533,7 +601,7 @@ impl CodeDoc {
             // shortcut: GitHub's head line is taken as the worktree's; the
             // daemon relocating it from the head blob is the upgrade.
             match thread.line {
-                Some(line) if !file_only || thread.side == Side::New => {
+                Some(line) if self.preview.anchors(thread.side) => {
                     place(&mut notes, thread.side, line, Note::Github(index));
                 }
                 Some(_) => {}

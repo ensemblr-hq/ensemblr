@@ -12,7 +12,7 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use gpui::{App, ClipboardEntry, ClipboardItem, Entity, Focusable as _, Image, Window};
+use gpui::{App, ClipboardEntry, ClipboardItem, Entity, Focusable as _, Image, Task, Window};
 use gpui_component::input::{Paste, TextareaState};
 
 use crate::clipboard;
@@ -21,8 +21,9 @@ use crate::model::attachments::may_hold_files;
 /// What a paste attaches: the files, or why a picture couldn't be kept.
 pub(crate) type Pasted = Result<Vec<PathBuf>, String>;
 
-/// Hands what a paste attaches to the composer.
-type Attach = Rc<dyn Fn(Pasted, &mut App)>;
+/// Hands a paste to the composer as soon as it starts: what it attaches
+/// once read, `None` when it attaches nothing. Send waits for it.
+type Attach = Rc<dyn Fn(Task<Option<Pasted>>, &mut App)>;
 
 /// Takes one text field's `Paste` first; see the module.
 #[derive(Clone)]
@@ -39,7 +40,7 @@ impl PasteCatcher {
     /// `attach`.
     pub(crate) fn new(
         input: Entity<TextareaState>,
-        attach: impl Fn(Pasted, &mut App) + 'static,
+        attach: impl Fn(Task<Option<Pasted>>, &mut App) + 'static,
     ) -> Self {
         Self {
             input,
@@ -57,7 +58,7 @@ impl PasteCatcher {
         let read = cx.read_from_clipboard();
         if let Some(paths) = read.as_ref().and_then(copied_paths) {
             cx.stop_propagation();
-            (self.attach)(Ok(paths), cx);
+            (self.attach)(Task::ready(Some(Ok(paths))), cx);
             return;
         }
         let text = read.as_ref().and_then(ClipboardItem::text);
@@ -75,27 +76,21 @@ impl PasteCatcher {
         cx.stop_propagation();
         let this = self.clone();
         let has_text = text.is_some();
-        window
-            .spawn(cx, async move |cx| {
-                let files = files.await;
-                let _closed = cx.update(|window, cx| match files {
-                    Some(paths) => (this.attach)(Ok(paths), cx),
-                    None if has_text => this.paste_text(window, cx),
-                    None => {}
-                });
-            })
-            .detach();
+        let read = window.spawn(cx, async move |cx| {
+            let files = files.await;
+            if files.is_none() && has_text {
+                let _closed = cx.update(|window, cx| this.paste_text(window, cx));
+            }
+            files.map(Ok)
+        });
+        (self.attach)(read, cx);
     }
 
     /// Keeps `image` as a file, then attaches it.
     fn attach_picture(&self, image: Image, cx: &mut App) {
         let kept = clipboard::keep_picture(image, cx);
-        let attach = Rc::clone(&self.attach);
-        cx.spawn(async move |cx| {
-            let kept = kept.await;
-            cx.update(|cx| attach(kept.map(|path| vec![path]), cx));
-        })
-        .detach();
+        let kept = cx.spawn(async move |_| Some(kept.await.map(|path| vec![path])));
+        (self.attach)(kept, cx);
     }
 
     /// Sends the paste on to the text field, if the user is still in it.

@@ -194,7 +194,7 @@ async fn remember_held(registry: &Registry, account: AccountId, held: u64) {
 struct Running {
     task: JoinHandle<Outcome>,
     /// The turns waiting for it to end.
-    answering: Vec<oneshot::Sender<()>>,
+    answering: Vec<oneshot::Sender<bool>>,
 }
 
 struct Engine {
@@ -208,7 +208,7 @@ struct Engine {
     signed_in: bool,
     round: Option<Running>,
     /// Turns that asked for a round that starts after their ask.
-    waiting: Vec<oneshot::Sender<()>>,
+    waiting: Vec<oneshot::Sender<bool>>,
     /// A round is due.
     wanted: bool,
     /// When a round for events this Machine wrote is due.
@@ -482,6 +482,7 @@ impl Engine {
         let Some(running) = self.round.take() else {
             return;
         };
+        let synced = matches!(&ended, Ok(outcome) if outcome.trouble.is_none());
         match ended {
             Ok(outcome) => self.settle(outcome).await,
             // Cancelled: the engine stops or the Machine signed out.
@@ -493,7 +494,7 @@ impl Engine {
         }
         for turn in running.answering {
             // A turn that stopped waiting needs no answer.
-            let _gone = turn.send(());
+            let _gone = turn.send(synced);
         }
     }
 
@@ -527,6 +528,15 @@ impl Engine {
             self.backoff.reset();
             self.lane
                 .set_standing(|standing| standing.last_synced = Some(now()));
+            if self.lane.take_left_run_requests() {
+                let (registry, account, lane) = self.parts();
+                self.jobs.spawn(async move {
+                    if account.is_signed_in() {
+                        runs::start_waiting(&registry, &ServerSession::from(&*account), &lane)
+                            .await;
+                    }
+                });
+            }
             None
         };
         let standing = self.lane.standing();

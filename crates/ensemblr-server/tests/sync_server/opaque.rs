@@ -266,6 +266,22 @@ fn moved_in(event: WireEvent) -> WireEvent {
 }
 
 #[test]
+fn sending_a_batch_with_a_moved_in_event_again_adds_nothing_and_is_no_conflict() {
+    let server = TestServer::start();
+    let ada = server.machine_token(ADA, machine(1));
+    let batch = vec![moved_in(event(
+        &server,
+        machine(1),
+        1,
+        (None, Some(scope(70))),
+    ))];
+    push(&server, &ada, batch.clone());
+    push(&server, &ada, batch);
+    let fresh = server.machine_token(ADA, machine(4));
+    assert_eq!(pull(&server, &fresh, None).events.len(), 1);
+}
+
+#[test]
 fn a_scope_moved_back_in_comes_back_and_its_removal_reaches_only_what_came_before() {
     let server = TestServer::start();
     let ada = server.machine_token(ADA, machine(1));

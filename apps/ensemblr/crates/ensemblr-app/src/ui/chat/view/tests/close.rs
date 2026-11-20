@@ -1,6 +1,6 @@
 //! Closing a tab is instant: the tab, its timeline and the neighbour that
 //! takes its place change in one update, before the daemon answers; a
-//! refusal brings the tab back where it was and says why. The Closed tabs
+//! refusal brings the tab back where it was, its draft kept, and says why. The Closed tabs
 //! button shows only while there are closed tabs, and reopening one brings
 //! its Session back in front.
 
@@ -113,6 +113,13 @@ fn a_refused_close_brings_the_tab_back_where_it_was_and_says_why(cx: &mut TestAp
         TabKey::Session(session_id(2)),
     );
 
+    let typed = ensemblr_core::message::Message::text("half a thought");
+    cx.update(|_, cx| {
+        app.update(cx, |app, _| {
+            app.chat_mut().drafts.entry(first).or_default().message = typed.clone();
+        });
+    });
+
     close(&tabs, first, cx);
     assert_eq!(shown(&tabs, cx).0, vec![second]);
     settle(cx, |_| !told.borrow().is_empty());
@@ -122,6 +129,14 @@ fn a_refused_close_brings_the_tab_back_where_it_was_and_says_why(cx: &mut TestAp
         (vec![first, second], Some(first), Some(session_id(1)))
     );
     assert!(!told.borrow()[0].is_empty(), "the reason is told");
+    let kept = cx.update(|_, cx| {
+        app.read(cx)
+            .chat()
+            .drafts
+            .get(&first)
+            .map(|d| d.message.clone())
+    });
+    assert_eq!(kept, Some(typed), "its draft comes back with it");
 }
 
 /// Session `n`, closed at `at`.

@@ -7,15 +7,17 @@ use std::process::ExitCode;
 use std::str::FromStr as _;
 
 use clap::{Args, Subcommand, ValueEnum};
-use ensemblr_client::{ChecksView, Client, DocumentSelection, NewComment, ReviewView};
+use ensemblr_client::{ChecksView, Client, NewComment, ReviewView};
 use ensemblr_core::RepoPath;
 use ensemblr_core::review::anchor::{Placement, Side};
 use ensemblr_core::review::comment::CommentAuthor;
 use ensemblr_core::review::merge::{MergeMethod, MergeOutcome, MergePreview};
+use ensemblr_core::review::patch::file_patch;
 use ensemblr_core::review::{ChangedFile, CommentId, CommitId, DiffSource};
 
 use crate::refs::WorkspaceRef;
-use crate::{CliError, json, out};
+use crate::render::visible;
+use crate::{CliError, json, out, out_document};
 
 /// Phase 10's commands, flattened into the top level.
 #[derive(Debug, Subcommand)]
@@ -206,13 +208,11 @@ fn file_line(file: &ChangedFile) -> String {
         .next()
         .unwrap_or_default()
         .to_owned();
+    let path = visible(file.path.as_str());
     match &file.lines {
-        Some(lines) => format!(
-            "{status:<10} {}  +{} -{}",
-            file.path, lines.added, lines.removed
-        ),
-        None if file.binary => format!("{status:<10} {}  binary", file.path),
-        None => format!("{status:<10} {}", file.path),
+        Some(lines) => format!("{status:<10} {path}  +{} -{}", lines.added, lines.removed),
+        None if file.binary => format!("{status:<10} {path}  binary"),
+        None => format!("{status:<10} {path}"),
     }
 }
 
@@ -225,20 +225,47 @@ async fn diff(
 ) -> Result<(), CliError> {
     let workspace = workspace.resolve(client).await?;
     let (path, source) = (repo_path(path)?, source.source()?);
-    if as_patch {
-        let selection = DocumentSelection::Diff { source, path };
-        let documents = client.render_documents(workspace, selection).await?;
-        let text: String = documents
-            .documents
-            .iter()
-            .map(|document| document.markdown.as_str())
-            .collect();
-        return out(&text);
-    }
     let diff = client
         .read_file_diff(workspace, source, path, Vec::new())
         .await?;
-    out(&json::pretty(&diff)?)
+    if !as_patch {
+        return out(&json::pretty(&diff)?);
+    }
+    if diff.old.binary || diff.new.binary {
+        return Err(CliError::Usage(format!(
+            "{}: a binary file has no text patch; `git diff --binary` writes one",
+            visible(diff.path.as_str())
+        )));
+    }
+    if diff.old.truncated || diff.new.truncated {
+        return Err(CliError::Usage(format!(
+            "{}: the file is too big for a full patch",
+            visible(diff.path.as_str())
+        )));
+    }
+    // The daemon sends text decoded lossily: a side that wasn't UTF-8 holds
+    // U+FFFD where its bytes were, and a patch of it wouldn't apply.
+    if diff.texts.iter().any(|text| text.text.contains('\u{FFFD}')) {
+        return Err(CliError::Usage(format!(
+            "{}: the file isn't UTF-8 text; `git diff` writes its patch",
+            visible(diff.path.as_str())
+        )));
+    }
+    let text_of = |hash: Option<&ensemblr_core::review::ContentHash>| {
+        hash.and_then(|hash| diff.texts.iter().find(|text| &text.hash == hash))
+            .map_or("", |text| text.text.as_str())
+    };
+    let rendered = file_patch(
+        &diff.path,
+        &diff.status,
+        &diff.hunks,
+        (
+            text_of(diff.key.old.as_ref()),
+            text_of(diff.key.new.as_ref()),
+        ),
+        usize::MAX,
+    );
+    out_document(&rendered.text)
 }
 
 async fn comment(client: &Client, command: CommentCommand) -> Result<(), CliError> {
@@ -313,22 +340,23 @@ fn at_line(at: &str) -> Result<(RepoPath, Option<u32>), CliError> {
 fn comment_lines(view: &ReviewView) -> String {
     let mut text = String::new();
     for comment in &view.comments {
+        let path = visible(comment.comment.path.as_str());
         let place = match comment.placement {
-            Placement::At { line } => format!("{}:{}", comment.comment.path, line + 1),
-            Placement::File => comment.comment.path.to_string(),
-            Placement::Outdated => format!("{} (outdated)", comment.comment.path),
+            Placement::At { line } => format!("{path}:{}", line + 1),
+            Placement::File => path,
+            Placement::Outdated => format!("{path} (outdated)"),
         };
         let author = match &comment.comment.author {
             CommentAuthor::User => "you".to_owned(),
             CommentAuthor::Agent { session } => format!("agent {session}"),
-            CommentAuthor::Github { login, .. } => format!("@{login}"),
+            CommentAuthor::Github { login, .. } => format!("@{}", visible(login)),
         };
         let status = if comment.comment.resolved.is_some() {
             " resolved"
         } else {
             ""
         };
-        let body = comment.comment.body.lines().next().unwrap_or_default();
+        let body = visible(comment.comment.body.lines().next().unwrap_or_default());
         let _infallible = writeln!(
             text,
             "{}  {place}  {author}{status}: {body}",
@@ -337,7 +365,7 @@ fn comment_lines(view: &ReviewView) -> String {
     }
     for todo in &view.todos {
         let mark = if todo.done { 'x' } else { ' ' };
-        let _infallible = writeln!(text, "[{mark}] {}", todo.text);
+        let _infallible = writeln!(text, "[{mark}] {}", visible(&todo.text));
     }
     text
 }
@@ -385,14 +413,21 @@ fn status_lines(checks: &ChecksView) -> String {
             let _infallible = writeln!(
                 text,
                 "#{} {:?}: {}\n{}",
-                pr.pr.number, pr.state, pr.title, pr.pr.url
+                pr.pr.number,
+                pr.state,
+                visible(&pr.title),
+                visible(pr.pr.url.as_str())
             );
             if let Some(pill) = checks.pill {
                 let _infallible = writeln!(text, "pill: {pill:?}");
             }
             for check in &pr.checks {
-                let _infallible =
-                    writeln!(text, "{:<10} {}", format!("{:?}", check.state), check.name);
+                let _infallible = writeln!(
+                    text,
+                    "{:<10} {}",
+                    format!("{:?}", check.state),
+                    visible(&check.name)
+                );
             }
         }
         None => text.push_str("No pull request.\n"),
@@ -453,7 +488,10 @@ async fn merge(
 fn preview_lines(preview: &MergePreview) -> String {
     let mut text = format!(
         "#{} {}\n{} into {}\n",
-        preview.pr.number, preview.title, preview.pr.head, preview.pr.base
+        preview.pr.number,
+        visible(&preview.title),
+        visible(preview.pr.head.as_str()),
+        visible(preview.pr.base.as_str())
     );
     for check in &preview.checks {
         let required = if check.required == Some(true) {
@@ -465,7 +503,7 @@ fn preview_lines(preview: &MergePreview) -> String {
             text,
             "{:<10} {}{required}",
             format!("{:?}", check.state),
-            check.name
+            visible(&check.name)
         );
     }
     let _infallible = writeln!(
@@ -485,7 +523,7 @@ fn preview_lines(preview: &MergePreview) -> String {
         after
             .issue
             .as_ref()
-            .map_or("none", |issue| issue.url.as_str()),
+            .map_or_else(|| "none".to_owned(), |issue| visible(issue.url.as_str())),
         after.base_sync,
         if after.archive { "archived" } else { "kept" }
     );
@@ -494,7 +532,10 @@ fn preview_lines(preview: &MergePreview) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::at_line;
+    use super::{at_line, comment_lines};
+    use ensemblr_client::ReviewView;
+    use ensemblr_core::review::TodoId;
+    use ensemblr_core::review::todo::Todo;
 
     #[test]
     fn a_comment_goes_on_a_file_or_a_line_counted_from_one() {
@@ -506,5 +547,20 @@ mod tests {
         assert_eq!(at_line("a:b.rs").unwrap().0.as_str(), "a:b.rs");
         assert!(at_line("src/lib.rs:0").is_err());
         assert!(at_line("../up.rs:3").is_err());
+    }
+
+    #[test]
+    fn a_todo_from_the_daemon_prints_with_its_escape_made_visible() {
+        let view = ReviewView {
+            todos: vec![Todo {
+                id: "00000000-0000-7000-8000-000000000001"
+                    .parse::<TodoId>()
+                    .unwrap(),
+                text: "fix \u{1b}[31mred".to_owned(),
+                done: false,
+            }],
+            ..ReviewView::default()
+        };
+        assert!(!comment_lines(&view).contains('\u{1b}'));
     }
 }

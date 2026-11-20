@@ -221,7 +221,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     });
     cx.run_until_parked();
     let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    super::save(&image, path);
 }
 
 fn render_quick_panel(mode: ThemeMode, path: &Path) {
@@ -251,7 +251,7 @@ fn render_quick_panel(mode: ThemeMode, path: &Path) {
     });
     cx.run_until_parked();
     let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    super::save(&image, path);
 }
 
 #[cfg_attr(test, test)]
@@ -277,8 +277,7 @@ pub(super) fn render_the_setup_screen() {
         ],
         render,
     );
-    let directory = super::directory();
-    for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-        render_quick_panel(mode, &directory.join(format!("quick-setup-{suffix}.png")));
-    }
+    super::render_scenes(&[((), "quick-setup")], |(), mode, path| {
+        render_quick_panel(mode, path);
+    });
 }

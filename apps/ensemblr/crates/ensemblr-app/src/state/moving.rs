@@ -4,14 +4,15 @@
 //! `ensemblr_client::move_workspace`; the app only shows where it is.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use ensemblr_client::move_workspace::{self, FinishedArrival, MoveError, MoveStep, finish_pending};
-use ensemblr_client::{Client, MoveState, WorkspaceSummary};
+use ensemblr_client::{Client, WorkspaceSummary};
 use ensemblr_core::{EnvironmentId, WorkspaceId};
 use gpui::{AnyWindowHandle, Context, Task};
 use tokio::sync::mpsc;
-use tokio::task::AbortHandle;
 
 use super::app::AppState;
 use super::toast;
@@ -25,8 +26,9 @@ struct Running {
     progress: MoveProgress,
     /// Follows the runtime's answers; dropping it stops following.
     _follow: Task<()>,
-    /// Stops the Move itself; a fixture has none.
-    abort: Option<AbortHandle>,
+    /// Set when the user cancels: the driver rolls back at its next step,
+    /// once a request in flight has answered.
+    cancel: Arc<AtomicBool>,
 }
 
 /// Every Move the app drives or waits on, by the Workspace on its source.
@@ -67,9 +69,17 @@ impl Moves {
             Running {
                 progress,
                 _follow: Task::ready(()),
-                abort: None,
+                cancel: Arc::default(),
             },
         );
+    }
+
+    /// Forgets the waiting Moves whose Workspace `holding` now finds on
+    /// another Environment: a `Commit` whose answer was lost went through,
+    /// and no pending arrival is left to settle it.
+    fn forget_arrived(&mut self, holding: impl Fn(WorkspaceId) -> Option<EnvironmentId>) {
+        self.unfinished
+            .retain(|key, _| holding(key.id).is_none_or(|env| env == key.env));
     }
 
     /// Shows a Move that waits for `machine`, for fixtures.
@@ -78,6 +88,7 @@ impl Moves {
         self.unfinished.insert(
             key,
             Unfinished {
+                mv: ensemblr_core::MoveId::from_uuid(uuid::Uuid::nil()),
                 machine: machine.to_owned(),
             },
         );
@@ -138,11 +149,20 @@ impl AppState {
             .map(|summary| summary.name.as_str().to_owned())
             .unwrap_or_default();
         let (sender, mut feed) = mpsc::unbounded_channel();
-        let job = io.handle().spawn(async move {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancelled = Arc::clone(&cancel);
+        io.handle().spawn(async move {
             let steps = sender.clone();
-            let done = move_workspace::move_workspace(&from, workspace, &target, to, move |step| {
-                let _gone = steps.send(Event::Step(step));
-            })
+            let done = move_workspace::move_workspace(
+                &from,
+                workspace,
+                &target,
+                to,
+                &cancelled,
+                move |step| {
+                    let _gone = steps.send(Event::Step(step));
+                },
+            )
             .await;
             let _gone = sender.send(Event::Done(Box::new(done)));
         });
@@ -163,7 +183,7 @@ impl AppState {
             Running {
                 progress: begin,
                 _follow: follow,
-                abort: Some(job.abort_handle()),
+                cancel,
             },
         );
         cx.notify();
@@ -202,10 +222,14 @@ impl AppState {
                 );
                 Self::follow_moved(summary.id, to, cx);
             }
-            Err(MoveError::Unfinished { machine, .. }) => {
+            Err(MoveError::Unfinished { mv, machine }) => {
                 self.moves_mut()
                     .unfinished
-                    .insert(key, Unfinished { machine });
+                    .insert(key, Unfinished { mv, machine });
+            }
+            Err(MoveError::Cancelled) => {
+                let text = words::cancelled(name);
+                tell(window, |window, cx| toast::info(window, text, cx), cx);
             }
             Err(MoveError::Refused(failure)) => {
                 let text = words::refused(&failure, name, machine);
@@ -252,58 +276,30 @@ impl AppState {
         .detach();
     }
 
-    /// Stops the Move of `workspace` while it can still be stopped, and
-    /// puts both ends back as they were.
-    pub(crate) fn cancel_move(
-        &mut self,
-        workspace: WorkspaceId,
-        window: Option<AnyWindowHandle>,
-        cx: &mut Context<'_, Self>,
-    ) {
+    /// Stops the Move of `workspace` while it can still be stopped. The
+    /// driver puts both ends back at its next step, so a `Prepare` still
+    /// packing answers first and the source is given back too; its end
+    /// says so.
+    pub(crate) fn cancel_move(&mut self, workspace: WorkspaceId) {
         let key = self.key(workspace);
-        let cancellable = self
+        if let Some(running) = self
             .moves()
-            .progress(key)
-            .is_some_and(MoveProgress::can_cancel);
-        if !cancellable {
-            return;
+            .running
+            .get(&key)
+            .filter(|running| running.progress.can_cancel())
+        {
+            running.cancel.store(true, Ordering::Relaxed);
         }
-        let Some(running) = self.moves_mut().running.remove(&key) else {
-            return;
-        };
-        if let Some(abort) = &running.abort {
-            abort.abort();
-        }
-        let name = self
-            .store()
-            .workspace(workspace)
-            .map(|summary| summary.name.as_str().to_owned())
-            .unwrap_or_default();
-        let target = running.progress.machine.clone();
-        let to = self
-            .environments
-            .all()
-            .find(|(_, conn)| conn.name.as_deref() == Some(target.as_str()))
-            .and_then(|(_, conn)| conn.id);
-        if let (Some(from), Some(to), Some(io)) = (
-            self.client_for(key.env).cloned(),
-            to.and_then(|to| self.client_for(to).cloned()),
-            self.io.clone(),
-        ) {
-            io.handle().spawn(undo(from, to, workspace));
-        }
-        tell(
-            window,
-            |window, cx| toast::info(window, words::cancelled(&name), cx),
-            cx,
-        );
-        cx.notify();
     }
 
     /// Asks every Ready Environment for the arrivals it holds from another
     /// Ready one and finishes or discards each, with a toast for each that
     /// goes live: what a connection that makes two Environments Ready does.
     pub(crate) fn finish_pending_moves(&mut self, cx: &mut Context<'_, Self>) {
+        let environments = &self.environments;
+        self.moves
+            .forget_arrived(|workspace| environments.holding(workspace));
+        cx.notify();
         let ready: Vec<EnvironmentId> = self.environments.stores().map(|(env, _)| env).collect();
         if ready.len() < 2 {
             return;
@@ -349,23 +345,31 @@ impl AppState {
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) {
-        if let FinishedArrival::Committed(summary) = done {
-            let machine = environment_name(&self.environments, target);
-            let text = words::finished(summary.name.as_str(), &machine);
-            tell(window, |window, cx| toast::info(window, text, cx), cx);
-            self.moves_mut()
-                .unfinished
-                .retain(|key, _| key.id != summary.id);
+        match done {
+            FinishedArrival::Committed(summary) => {
+                let machine = environment_name(&self.environments, target);
+                let text = words::finished(summary.name.as_str(), &machine);
+                tell(window, |window, cx| toast::info(window, text, cx), cx);
+                self.moves_mut()
+                    .unfinished
+                    .retain(|key, _| key.id != summary.id);
+            }
+            FinishedArrival::Discarded(mv) => {
+                self.moves_mut()
+                    .unfinished
+                    .retain(|_, waiting| waiting.mv != mv);
+            }
         }
         cx.notify();
     }
 
-    /// Asks `workspace`'s waiting Move to finish again.
+    /// Asks `workspace`'s waiting Move to finish again. Its marker stays
+    /// until settlement commits or discards it: a source still archiving
+    /// answers `Prepared`, and the user can ask again.
     pub(crate) fn retry_move(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
         let key = self.key(workspace);
-        if self.moves_mut().unfinished.remove(&key).is_some() {
+        if self.moves().unfinished.contains_key(&key) {
             self.finish_pending_moves(cx);
-            cx.notify();
         }
     }
 }
@@ -399,22 +403,58 @@ async fn settle(
     }
 }
 
-/// Puts both ends back after the user cancelled: the arrival the target
-/// holds for `workspace` is discarded and its source lifts the hold, unless
-/// the source finished in the meantime, which the next connection settles.
-async fn undo(from: Client, to: Client, workspace: WorkspaceId) {
-    let Ok(arrivals) = to.move_pending().await else {
-        return;
-    };
-    for arrival in arrivals
-        .into_iter()
-        .filter(|arrival| arrival.manifest.workspace == workspace)
-    {
-        let mv = arrival.manifest.mv;
-        if matches!(from.move_status(mv).await, Ok(MoveState::Finished)) {
-            continue;
-        }
-        let _gone = to.move_discard(mv).await;
-        let _gone = from.move_abandon(mv).await;
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::move_workspace::FinishedArrival;
+    use ensemblr_core::{EnvironmentId, MoveId};
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::AppState;
+    use crate::model::moving::Unfinished;
+    use crate::model::workspaces::testing::workspace_id;
+
+    #[gpui::test]
+    fn a_retry_keeps_the_marker_until_settlement_discards_its_move(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        let mv = MoveId::from_uuid(uuid::Uuid::from_u128(7));
+        let other = MoveId::from_uuid(uuid::Uuid::from_u128(8));
+        app.update(cx, |app, cx| {
+            let key = app.key(workspace_id(1));
+            let machine = "Studio server".to_owned();
+            app.moves_mut()
+                .unfinished
+                .insert(key, Unfinished { mv, machine });
+
+            app.retry_move(workspace_id(1), cx);
+            assert!(app.move_unfinished(workspace_id(1)).is_some());
+
+            app.settled(key.env, FinishedArrival::Discarded(other), None, cx);
+            assert!(app.move_unfinished(workspace_id(1)).is_some());
+
+            app.settled(key.env, FinishedArrival::Discarded(mv), None, cx);
+            assert!(app.move_unfinished(workspace_id(1)).is_none());
+        });
+    }
+
+    #[gpui::test]
+    fn a_waiting_move_is_forgotten_once_its_workspace_is_held_elsewhere(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        app.update(cx, |app, _| {
+            let key = app.key(workspace_id(1));
+            let machine = "Studio server".to_owned();
+            let mv = MoveId::from_uuid(uuid::Uuid::from_u128(7));
+            app.moves_mut()
+                .unfinished
+                .insert(key, Unfinished { mv, machine });
+
+            app.moves_mut().forget_arrived(|_| Some(key.env));
+            assert!(app.move_unfinished(workspace_id(1)).is_some());
+            app.moves_mut().forget_arrived(|_| None);
+            assert!(app.move_unfinished(workspace_id(1)).is_some());
+
+            let elsewhere = EnvironmentId::from_uuid(uuid::Uuid::from_u128(9));
+            app.moves_mut().forget_arrived(|_| Some(elsewhere));
+            assert!(app.move_unfinished(workspace_id(1)).is_none());
+        });
     }
 }

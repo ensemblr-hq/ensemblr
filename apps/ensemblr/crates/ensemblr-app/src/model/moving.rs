@@ -84,6 +84,8 @@ impl MoveProgress {
 /// A Move the source archived and the target hasn't confirmed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Unfinished {
+    /// The Move, so its discard clears this too.
+    pub(crate) mv: ensemblr_core::MoveId,
     /// The target's Machine.
     pub(crate) machine: String,
 }

@@ -48,7 +48,9 @@ pub(super) fn log_path(worktree: &Path, terminal: TerminalId) -> PathBuf {
 
 /// Saves `terminal`'s scrollback in `worktree`, best effort.
 pub(super) fn save(worktree: &Path, terminal: &Terminal) {
-    if let Err(error) = write_private(worktree, terminal.id(), &terminal.history_ansi()) {
+    // No more than a restore reads, so it reads the newest output.
+    let max = usize::try_from(log_max()).unwrap_or(usize::MAX);
+    if let Err(error) = write_private(worktree, terminal.id(), &terminal.history_ansi(max)) {
         tracing::warn!(%error, terminal = %terminal.id(), "couldn't save a terminal's scrollback");
     }
 }
@@ -193,9 +195,10 @@ pub(super) async fn restore(shared: &Arc<Shared>) {
         };
         let history = read_log(worktree, kept.id).await;
         let restored = start::restore(shared, kept.workspace, kept.id, kind, history).await;
+        // Its row stays for the next start: a failure here (no PTY left, say)
+        // may pass, and the Workspace's archive drops the row anyway.
         if let Err(failure) = restored {
-            tracing::warn!(%failure, terminal = %kept.id, "couldn't bring a terminal back");
-            drop_row(shared, kept.id);
+            tracing::warn!(%failure, terminal = %kept.id, "couldn't bring a terminal back; trying again at the next start");
         }
     }
 }

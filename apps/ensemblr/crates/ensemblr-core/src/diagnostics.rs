@@ -181,6 +181,30 @@ pub(crate) fn position(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }
 
+/// Whether `name` is a variable name a shell takes, `[A-Za-z_][A-Za-z0-9_]*`:
+/// the one rule for config.json's and settings.toml's environments.
+pub(crate) fn is_variable_name(name: &str) -> bool {
+    let mut characters = name.chars();
+    characters
+        .next()
+        .is_some_and(|first| first == '_' || first.is_ascii_alphabetic())
+        && characters.all(|character| character == '_' || character.is_ascii_alphanumeric())
+}
+
+/// Whether `text` is an absolute URI: a scheme, `:` and more, without
+/// whitespace. The one rule for both settings files.
+pub(crate) fn is_uri(text: &str) -> bool {
+    let scheme_ok = text.split_once(':').is_some_and(|(scheme, rest)| {
+        let mut letters = scheme.chars();
+        letters
+            .next()
+            .is_some_and(|first| first.is_ascii_alphabetic())
+            && letters.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+            && !rest.is_empty()
+    });
+    scheme_ok && !text.chars().any(char::is_whitespace)
+}
+
 /// A value in a settings file, TOML or JSON, as [`Notes`] reads it.
 pub(crate) trait Node {
     /// The value, if it is a string.

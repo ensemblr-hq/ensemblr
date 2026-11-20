@@ -88,10 +88,13 @@ pub(crate) async fn answer(
                 PlanDecision::Refining,
             )
             .await?;
+            modes::drain(shared, session).await;
             None
         }
         PlanAnswer::HandOff { model } => {
-            Some(hand_off(shared, workspace, session, &record, model).await?)
+            let opened = hand_off(shared, workspace, session, &record, model).await?;
+            modes::drain(shared, session).await;
+            Some(opened)
         }
     };
     Ok(Response::Agent(AgentResponse::PlanAnswered { opened }))
@@ -225,7 +228,7 @@ pub(crate) fn read(shared: &Arc<Shared>, session: SessionId) -> Result<Response,
         .plan
         .ok_or(Failure::Agent(AgentFailure::NoPendingPlan { session }))?;
     let worktree = workspaces::live_worktree(shared, workspace)?;
-    let markdown = file::read(&worktree.join(&plan.path)).map_err(|error| {
+    let markdown = file::read(&worktree, &plan.path).map_err(|error| {
         tracing::warn!(%session, %error, path = %plan.path, "couldn't read a plan's file");
         Failure::Internal
     })?;

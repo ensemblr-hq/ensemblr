@@ -79,6 +79,17 @@ pub(crate) const fn setting_hint(setting: ConnectorSetting) -> &'static str {
     }
 }
 
+/// The Other Connectors switch for `others`: which choice is checked (0
+/// follows the default, 1 is Off) and the third choice it offers while
+/// Allowed or Ask first holds, which only the CLI sets, checked at 2.
+pub(crate) fn others_choice(others: Option<ConnectorSetting>) -> (usize, Option<ConnectorSetting>) {
+    match others {
+        None => (0, None),
+        Some(ConnectorSetting::Off) => (1, None),
+        Some(setting) => (2, Some(setting)),
+    }
+}
+
 /// What a row says about one Connector, whatever its setting.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ConnectorRow {

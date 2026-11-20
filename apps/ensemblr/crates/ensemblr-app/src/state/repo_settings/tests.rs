@@ -1,0 +1,153 @@
+//! `write_scripts` reads the file again before it writes: an edit made from
+//! a stale read must not drop a run script an agent added meanwhile.
+
+use std::path::PathBuf;
+
+use ensemblr_client::settings::{RepoFile, RepoSettingsView};
+use ensemblr_core::paths::Places;
+use ensemblr_core::settings::{RunIcon, RunScript, Scripts};
+use gpui::{AppContext as _, Entity, TestAppContext};
+use serde_json::{Value, json};
+
+use super::RepoSettings;
+use crate::model::workspaces::testing::{project, project_id, workspace, workspace_id};
+use crate::runtime::{self, Io};
+use crate::state::app::AppState;
+use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
+
+fn to_json<T: serde::Serialize>(value: T) -> Value {
+    serde_json::to_value(value).expect("it serialises")
+}
+
+fn run_script(name: &str) -> RunScript {
+    RunScript {
+        name: name.to_owned(),
+        command: format!("just {name}"),
+        icon: RunIcon::default(),
+        default: false,
+        available_in: None,
+    }
+}
+
+fn scripts(names: &[&str]) -> Scripts {
+    Scripts {
+        run: names.iter().map(|name| run_script(name)).collect(),
+        ..Scripts::default()
+    }
+}
+
+fn view(scripts: Scripts) -> RepoSettingsView {
+    RepoSettingsView {
+        project: project_id(1),
+        workspace: Some(workspace_id(1)),
+        path: PathBuf::from("/code/api/.ensemblr/settings.toml"),
+        file: RepoFile::Parsed,
+        keys: Vec::new(),
+        scripts,
+        infisical: None,
+        diagnostics: Vec::new(),
+        stranded: false,
+    }
+}
+
+/// An app and a `RepoSettings` for Workspace 1 of Project 1 (showing
+/// `shown`), on a daemon whose file holds `on_disk`.
+fn connected(
+    on_disk: Scripts,
+    shown: Scripts,
+    cx: &mut TestAppContext,
+) -> (tokio::runtime::Runtime, FakeDaemon, Entity<RepoSettings>) {
+    FakeDaemon::allow(cx);
+    let on_disk = to_json(view(on_disk));
+    let fake = FakeDaemon::start(move |request| match request["type"].as_str() {
+        Some("subscribe_workspaces") => subscribed(
+            &json!([to_json(project(1, "concierge"))]),
+            &json!([to_json(workspace(1, 1, "scripts"))]),
+        ),
+        Some("read_repo_settings") => {
+            json!({"ok": {"type": "repo_settings", "view": on_disk}})
+        }
+        // A write answers with the Workspace as it is now, as the daemon's does.
+        Some("write_scripts") => json!({"ok": {
+            "type": "workspace",
+            "summary": to_json(workspace(1, 1, "scripts")),
+            "notices": [],
+        }}),
+        _ => done(),
+    });
+    let dir = std::env::temp_dir().join("ensemblr-app-test-repo-settings");
+    let places = Places {
+        root: dir.join("root"),
+        config_dir: dir.join("config"),
+        data_dir: dir.join("data"),
+        socket: fake.socket().to_path_buf(),
+    };
+    let runtime = runtime::start().expect("the runtime starts");
+    let io = Io::new(runtime.handle().clone());
+    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| app.store().project(project_id(1)).is_some())
+    });
+    let settings = cx.new(|_| RepoSettings::shown(app, Some(project_id(1)), Some(view(shown))));
+    (runtime, fake, settings)
+}
+
+#[gpui::test]
+fn an_edit_from_a_stale_read_writes_nothing_and_reads_again(cx: &mut TestAppContext) {
+    let base = scripts(&["check"]);
+    // An agent added `test` after the pane read the file.
+    let (_runtime, fake, settings) = connected(scripts(&["check", "test"]), base.clone(), cx);
+
+    settings.update(cx, |settings, cx| {
+        settings.write_scripts(base, scripts(&["check", "lint"]), cx);
+    });
+    // The guard's read, then the read that shows the file's.
+    wait_until(cx, |_| fake.requests("read_repo_settings").len() >= 2);
+
+    assert!(
+        fake.requests("write_scripts").is_empty(),
+        "the stale edit would have dropped the agent's script"
+    );
+    settings.read_with(cx, |settings, _| {
+        assert_eq!(
+            settings.failure(),
+            Some(crate::strings::repo_settings::SCRIPTS_CHANGED),
+            "the user's edit isn't dropped without a word"
+        );
+    });
+}
+
+#[gpui::test]
+fn an_edit_of_an_unchanged_file_is_written(cx: &mut TestAppContext) {
+    let base = scripts(&["check"]);
+    let edited = scripts(&["check", "lint"]);
+    let (_runtime, fake, settings) = connected(base.clone(), base.clone(), cx);
+
+    settings.update(cx, |settings, cx| {
+        settings.write_scripts(base, edited.clone(), cx);
+    });
+    wait_until(cx, |_| fake.requests("write_scripts").len() == 1);
+
+    let write = &fake.requests("write_scripts")[0];
+    assert_eq!(write["workspace"], to_json(workspace_id(1)));
+    assert_eq!(write["scripts"], to_json(edited));
+    settings.read_with(cx, |settings, _| assert_eq!(settings.failure(), None));
+}
+
+#[gpui::test]
+fn a_pane_with_no_client_to_ask_says_its_computer_is_not_connected(cx: &mut TestAppContext) {
+    let app = cx.new(|_| AppState::offline());
+    let settings =
+        cx.new(|_| RepoSettings::shown(app, Some(project_id(1)), Some(view(scripts(&["check"])))));
+
+    settings.update(cx, RepoSettings::restore);
+
+    settings.read_with(cx, |settings, _| {
+        assert!(!settings.pending());
+        assert_eq!(
+            settings.failure(),
+            Some(crate::strings::repo_settings::NOT_CONNECTED),
+            "a request that never left isn't dropped without a word"
+        );
+    });
+}

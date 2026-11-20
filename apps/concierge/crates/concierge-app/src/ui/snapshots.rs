@@ -11,6 +11,7 @@
 //! it needs a GPU; `just ui-snapshots` runs it and writes
 //! `target/ui-snapshots/`.
 
+use std::cell::RefCell;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -27,6 +28,7 @@ use concierge_core::{
 use ensemblr_ui::snapshots::runner;
 use gpui::{AppContext as _, Entity, HeadlessAppContext, px, size};
 use gpui_component::{Theme, ThemeMode};
+use image::RgbaImage;
 
 use crate::model::automations::tabs::AutomationTab;
 use crate::runtime::{self, Io};
@@ -148,11 +150,9 @@ pub(crate) fn render_all() {
     let wanted = |name: &str| only.is_empty() || only.split(',').any(|pick| pick == name);
     let root = directory();
     let once = runner::once();
-    // Each shard compares its own first pass.
-    let first = root.join(match runner::shard() {
-        Some(shard) => format!("first-pass-{}", shard.index),
-        None => "first-pass".to_owned(),
-    });
+    // Each process, a shard or another run in this checkout, compares its
+    // own first pass, which no other one removes.
+    let first = root.join(format!("first-pass-{}", std::process::id()));
     if !once {
         let _ = fs::remove_dir_all(&first);
         fs::create_dir_all(&first).unwrap();
@@ -162,14 +162,7 @@ pub(crate) fn render_all() {
     } else {
         vec![Some(first.clone()), None]
     };
-    for pass in passes {
-        *FIRST_PASS.lock().unwrap() = pass;
-        for (position, (name, scene)) in SCENES.into_iter().enumerate() {
-            if wanted(name) && runner::wanted(position, name) {
-                runner::attempt(name, scene);
-            }
-        }
-    }
+    let writers = render_passes(passes, &first, &wanted);
     if wanted("ensemblr-connector") {
         runner::attempt(
             "ensemblr-connector",
@@ -185,24 +178,77 @@ pub(crate) fn render_all() {
             );
         }
     } else {
-        let mut taken = 0_usize;
-        for file in fs::read_dir(&first).unwrap() {
-            let name = file.unwrap().file_name();
-            taken += 1;
-            if fs::read(first.join(&name)).ok() != fs::read(root.join(&name)).ok() {
-                runner::fail(
-                    &name.to_string_lossy(),
-                    "two renders differ, so something in this scene isn't fixed".to_owned(),
-                );
-            }
-        }
-        fs::remove_dir_all(&first).unwrap();
-        println!(
-            "{taken} Concierge snapshots, each rendered twice, in {}",
-            root.display()
-        );
+        compare_passes(&first, &root, &writers);
     }
     runner::finish();
+}
+
+/// Renders every wanted scene once per entry of `passes`, the first pass's
+/// files going to `first`. Returns which renderer wrote each first-pass
+/// file: `UI_SNAPSHOTS_ONLY` picks renderers, so a file that differs is
+/// reported under its renderer.
+fn render_passes(
+    passes: Vec<Option<PathBuf>>,
+    first: &Path,
+    wanted: &impl Fn(&str) -> bool,
+) -> Vec<(String, &'static str)> {
+    let mut writers: Vec<(String, &'static str)> = Vec::new();
+    for pass in passes {
+        let first_pass = pass.is_some();
+        *FIRST_PASS.lock().unwrap() = pass;
+        for (position, (name, scene)) in SCENES.into_iter().enumerate() {
+            if wanted(name) && runner::wanted(position, name) {
+                runner::attempt(name, scene);
+                if first_pass {
+                    note_writers(first, name, &mut writers);
+                }
+            }
+        }
+    }
+    writers
+}
+
+/// Records `name` as the writer of each file in `first` no renderer has
+/// claimed yet.
+fn note_writers(first: &Path, name: &'static str, writers: &mut Vec<(String, &'static str)>) {
+    for file in fs::read_dir(first).unwrap() {
+        let file = file.unwrap().file_name().to_string_lossy().into_owned();
+        if !writers.iter().any(|(written, _)| *written == file) {
+            writers.push((file, name));
+        }
+    }
+}
+
+/// Fails the renderer of each file whose first render differs from the
+/// second, in `root`, then removes the first pass.
+fn compare_passes(first: &Path, root: &Path, writers: &[(String, &str)]) {
+    for (file, renderer) in writers {
+        if fs::read(first.join(file)).ok() != fs::read(root.join(file)).ok() {
+            runner::fail(
+                renderer,
+                format!("{file}: two renders differ, so something in this scene isn't fixed"),
+            );
+        }
+    }
+    fs::remove_dir_all(first).unwrap();
+    println!(
+        "{} Concierge snapshots, each rendered twice, in {}",
+        writers.len(),
+        root.display()
+    );
+}
+
+/// Saves a scene's PNG at `path`. Outside the first pass it goes in the
+/// manifest and the count of what changed, recorded by the process that saved
+/// it: a shard never hashes another shard's half-written file.
+fn save(image: &RgbaImage, path: &Path) {
+    image.save(path).unwrap();
+    if FIRST_PASS.lock().unwrap().is_none() {
+        let file = path.file_name().unwrap().to_string_lossy();
+        if let Err(error) = ensemblr_ui::snapshots::record(path.parent().unwrap(), &file) {
+            panic!("{file}: couldn't record it: {error}");
+        }
+    }
 }
 
 #[test]
@@ -389,11 +435,7 @@ fn entry(sequence: u64, kind: EntryKind) -> Entry {
 fn history() -> Vec<Entry> {
     let invoices = fixture_dir("Invoices/2026-03");
     let totals = invoices.join("totals.csv");
-    fs::create_dir_all(&invoices).unwrap();
-    // Whole or not at all: shards running at once read it while one writes.
-    let partial = invoices.join(format!("totals.csv.{}", std::process::id()));
-    fs::write(&partial, "vendor,amount\nACME GmbH,1240.00\n").unwrap();
-    fs::rename(&partial, &totals).unwrap();
+    write_fixture(&totals, "vendor,amount\nACME GmbH,1240.00\n");
     let tool = |sequence, call: &str, tool: &str, input: &str| {
         entry(
             sequence,
@@ -525,11 +567,10 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                     | Scene::AutomationRuns
                     | Scene::AutomationWebhook
                     | Scene::AutomationDisabled => {
-                        if let Some((open, tab)) = scene.automation() {
-                            app.runs_loaded(automation_id(open), runs(open), cx);
-                            app.show_automation_tab(automation_id(open), tab, cx);
-                            app.select_automation(automation_id(open), cx);
-                        }
+                        let (open, tab) = scene.automation().unwrap();
+                        app.runs_loaded(automation_id(open), runs(open), cx);
+                        app.show_automation_tab(automation_id(open), tab, cx);
+                        app.select_automation(automation_id(open), cx);
                     }
                     Scene::Welcome | Scene::Renaming | Scene::Deleting | Scene::NoDaemon => {}
                 }
@@ -580,7 +621,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     }
     settle(&main, &mut cx);
     let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    save(&image, path);
 }
 
 /// Turns the open Automation's prompt to its editor when `edit`, then
@@ -628,19 +669,8 @@ fn show_the_open_task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) {
                 TaskFeed::Attached {
                     history: history(),
                     state: Box::new(TaskState {
-                        task: tasks().remove(0),
-                        last_entry: None,
-                        partial: None,
                         prompts: vec![prompt()],
-                        questions: Vec::new(),
-                        // The models a signed-in Claude Code lists.
-                        options: composer::options(),
-                        context_window: None,
-                        subagents: Vec::new(),
-                        held: Vec::new(),
-                        waiting: Vec::new(),
-                        sharing: concierge_client::Sharing::default(),
-                        typing: Vec::new(),
+                        ..task_state(tasks().remove(0))
                     }),
                 },
                 cx,
@@ -661,37 +691,29 @@ fn show_the_open_task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 fn render_the_main_window() {
-    let directory = directory();
-    fs::create_dir_all(&directory).unwrap();
-    for (scene, name) in [
-        (Scene::Welcome, "welcome"),
-        (Scene::Renaming, "renaming"),
-        (Scene::Deleting, "deleting"),
-        (Scene::Task, "task"),
-        (Scene::TaskCollapsed, "task-collapsed"),
-        (Scene::NoDaemon, "no-daemon"),
-        (Scene::AutomationPrompt, "automation-prompt"),
-        (Scene::AutomationPromptMiddle, "automation-prompt-middle"),
-        (
-            Scene::AutomationPromptEditMiddle,
-            "automation-prompt-edit-middle",
-        ),
-        (Scene::AutomationSettings, "automation-settings"),
-        (Scene::AutomationRuns, "automation-runs"),
-        (Scene::AutomationWebhook, "automation-webhook"),
-        (Scene::AutomationDisabled, "automation-disabled"),
-    ] {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
-        }
-    }
+    render_scenes(
+        &[
+            (Scene::Welcome, "welcome"),
+            (Scene::Renaming, "renaming"),
+            (Scene::Deleting, "deleting"),
+            (Scene::Task, "task"),
+            (Scene::TaskCollapsed, "task-collapsed"),
+            (Scene::NoDaemon, "no-daemon"),
+            (Scene::AutomationPrompt, "automation-prompt"),
+            (Scene::AutomationPromptMiddle, "automation-prompt-middle"),
+            (
+                Scene::AutomationPromptEditMiddle,
+                "automation-prompt-edit-middle",
+            ),
+            (Scene::AutomationSettings, "automation-settings"),
+            (Scene::AutomationRuns, "automation-runs"),
+            (Scene::AutomationWebhook, "automation-webhook"),
+            (Scene::AutomationDisabled, "automation-disabled"),
+        ],
+        render,
+    );
 }
 
-/// Draws `view` once more once everything it waits on has come in. A
-/// headless window draws again only when a view in it notifies, so a scene
-/// that changes nothing after the theme would keep its first, light frame;
-/// and the editor wraps its lines on a background thread the test executor
-/// doesn't wait for, so the scene gives it a moment first.
 /// Renders each of `scenes` light and dark into [`directory`], as
 /// `<name>-light.png` and `<name>-dark.png`.
 pub(super) fn render_scenes<S: Copy>(scenes: &[(S, &str)], render: impl Fn(S, ThemeMode, &Path)) {
@@ -699,11 +721,48 @@ pub(super) fn render_scenes<S: Copy>(scenes: &[(S, &str)], render: impl Fn(S, Th
     fs::create_dir_all(&directory).unwrap();
     for &(scene, name) in scenes {
         for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
+            let file = format!("{name}-{suffix}");
+            SCENE.set(file.clone());
+            render(scene, mode, &directory.join(format!("{file}.png")));
         }
     }
 }
 
+/// The state a scene's Task is attached with when the scene says nothing
+/// else: no prompts, questions, Subagents or held messages, and the models a
+/// signed-in Claude Code lists.
+pub(super) fn task_state(task: TaskInfo) -> TaskState {
+    TaskState {
+        task,
+        last_entry: None,
+        partial: None,
+        prompts: Vec::new(),
+        questions: Vec::new(),
+        options: composer::options(),
+        context_window: None,
+        subagents: Vec::new(),
+        held: Vec::new(),
+        waiting: Vec::new(),
+        sharing: concierge_client::Sharing::default(),
+        typing: Vec::new(),
+    }
+}
+
+thread_local! {
+    /// The scene [`render_scenes`] is rendering, for a press that misses to name.
+    static SCENE: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// The file stem of the scene [`render_scenes`] is rendering.
+pub(super) fn scene() -> String {
+    SCENE.with_borrow(Clone::clone)
+}
+
+/// Draws `view` once more once everything it waits on has come in. A
+/// headless window draws again only when a view in it notifies, so a scene
+/// that changes nothing after the theme would keep its first, light frame;
+/// and the editor wraps its lines on a background thread the test executor
+/// doesn't wait for, so the scene gives it a moment first.
 pub(super) fn settle<V: 'static>(view: &Entity<V>, cx: &mut HeadlessAppContext) {
     cx.run_until_parked();
     std::thread::sleep(std::time::Duration::from_millis(150));
@@ -717,11 +776,56 @@ pub(super) fn settle<V: 'static>(view: &Entity<V>, cx: &mut HeadlessAppContext) 
 
 /// A directory for files a scene's views must find on disk, at the same
 /// path in every run: a temporary directory's random name would show in the
-/// views and change between the two renders.
+/// views and change between the two renders. Its root is this user's own.
 pub(super) fn fixture_dir(name: &str) -> PathBuf {
-    let directory = Path::new("/tmp/concierge-ui-snapshots").join(name);
+    let root = Path::new("/tmp/concierge-ui-snapshots");
+    private_root(root).unwrap();
+    let directory = root.join(name);
     fs::create_dir_all(&directory).unwrap();
     directory
+}
+
+/// Makes `root` a directory only this user can write, or refuses one that
+/// isn't: a link, another user's, or writable by others, any of whom could
+/// plant a link anywhere under it for a fixture write to follow.
+fn private_root(root: &Path) -> io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
+    match fs::DirBuilder::new().mode(0o700).create(root) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
+        _ => {}
+    }
+    let metadata = fs::symlink_metadata(root)?;
+    let own = metadata.is_dir()
+        && metadata.uid() == rustix::process::getuid().as_raw()
+        && metadata.mode() & 0o022 == 0;
+    if own {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!(
+            "{} isn't a directory only you can write; remove it and run again",
+            root.display()
+        )))
+    }
+}
+
+/// Writes `bytes` to `path` in [`fixture_dir`] whole or not at all: into a
+/// file of this process's own, made new so it follows no link planted in the
+/// shared directory, then renamed over `path`. Shards and other checkouts
+/// read these files while one writes them.
+pub(super) fn write_fixture(path: &Path, bytes: impl AsRef<[u8]>) {
+    use std::io::Write as _;
+    let mut partial = path.as_os_str().to_owned();
+    partial.push(format!(".{}.partial", std::process::id()));
+    let partial = PathBuf::from(partial);
+    // A crashed run's leftover, or a link: removing either touches no target.
+    let _ = fs::remove_file(&partial);
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&partial)
+        .and_then(|mut file| file.write_all(bytes.as_ref()))
+        .unwrap();
+    fs::rename(&partial, path).unwrap();
 }
 
 /// The headless app every scene renders in, as `shoot` sets its own up:
@@ -736,6 +840,16 @@ pub(super) fn snapshot_app() -> HeadlessAppContext {
         crate::state::motion::set_for_test(true, cx);
     });
     cx
+}
+
+/// Sets dictation up with its model in `models` where the app offers its
+/// own: on Linux. On macOS Concierge leaves dictation to the system's (ADR
+/// 0063), as `dictation::start` does, so the composer has no microphone.
+pub(super) fn install_dictation(
+    models: &Path,
+    cx: &mut HeadlessAppContext,
+) -> Option<Entity<crate::state::dictation::DictationModel>> {
+    cfg!(target_os = "linux").then(|| cx.update(|cx| crate::state::dictation::install(models, cx)))
 }
 
 /// A headless app with the sample Tasks listed.
@@ -755,4 +869,53 @@ fn headless_app() -> (
         });
     });
     (cx, app, runtime)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use super::{FIRST_PASS, private_root, save, write_fixture};
+
+    #[test]
+    fn a_saved_png_is_recorded_only_outside_the_first_pass() {
+        let dir = tempfile::tempdir().unwrap();
+        let image = image::RgbaImage::new(1, 1);
+        *FIRST_PASS.lock().unwrap() = Some(dir.path().to_owned());
+        save(&image, &dir.path().join("first.png"));
+        *FIRST_PASS.lock().unwrap() = None;
+        save(&image, &dir.path().join("last.png"));
+        let manifest = ensemblr_ui::snapshots::read_manifest(dir.path());
+        assert_eq!(manifest.keys().collect::<Vec<_>>(), ["last.png"]);
+    }
+
+    #[test]
+    fn a_fixture_root_that_is_a_link_or_writable_by_others_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        private_root(&root).unwrap();
+        private_root(&root).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(private_root(&root).is_err());
+        let link = dir.path().join("link");
+        let theirs = dir.path().join("theirs");
+        fs::create_dir(&theirs).unwrap();
+        std::os::unix::fs::symlink(&theirs, &link).unwrap();
+        assert!(private_root(&link).is_err());
+    }
+
+    #[test]
+    fn a_fixture_write_replaces_a_planted_link_instead_of_writing_through_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("someone-elses.txt");
+        fs::write(&target, "theirs").unwrap();
+        let fixture = dir.path().join("totals.csv");
+        std::os::unix::fs::symlink(&target, &fixture).unwrap();
+        write_fixture(&fixture, "ours");
+        assert_eq!(fs::read_to_string(&target).unwrap(), "theirs");
+        assert_eq!(fs::read_to_string(&fixture).unwrap(), "ours");
+        assert!(!fs::symlink_metadata(&fixture).unwrap().is_symlink());
+    }
 }

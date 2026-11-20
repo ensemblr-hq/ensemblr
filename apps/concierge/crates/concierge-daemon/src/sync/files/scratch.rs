@@ -163,16 +163,24 @@ struct Plan {
     agreed: Vec<usize>,
 }
 
-/// Compares `scan` with what the log says.
-fn plan(scan: &Scan, manifest: &HashMap<PathBuf, ScratchEntry>) -> Plan {
+/// Compares `scan` with what the log says. A file the log names by a blob
+/// in `stale`, which the server lacks, goes again, changed here or not.
+fn plan(scan: &Scan, manifest: &HashMap<PathBuf, ScratchEntry>, stale: &HashSet<BlobHash>) -> Plan {
     let mut plan = Plan::default();
     for (index, local) in scan.files.iter().enumerate() {
-        let agrees = manifest.get(&local.relative).is_some_and(
-            |entry| matches!(entry.content, FileContent::Stored(blob) if blob.hash == local.hash),
-        );
+        let logged = manifest
+            .get(&local.relative)
+            .and_then(|entry| match entry.content {
+                FileContent::Stored(blob) => Some(blob),
+                _ => None,
+            });
+        let lacking = logged
+            .and_then(|blob| blob.seal)
+            .is_some_and(|seal| stale.contains(&seal.name));
+        let agrees = !lacking && logged.is_some_and(|blob| blob.hash == local.hash);
         if agrees {
             plan.agreed.push(index);
-        } else if local.changed() {
+        } else if lacking || local.changed() {
             plan.send.push(index);
         }
     }
@@ -225,6 +233,25 @@ pub(super) async fn sync(
     task: TaskId,
     apply_log: bool,
 ) -> Result<(), FilesError> {
+    sync_counting(shared, server, task, apply_log, &HashSet::new())
+        .await
+        .map(drop)
+}
+
+/// [`sync`], answering how many files another try may still get past. With
+/// `apply_log`, the log's files that didn't come down for a failure of this
+/// computer ([`FilesError::is_local`]): a move that removes the server's copy
+/// next waits for them. Without, this Machine's files the server didn't take
+/// for now, the Account being full or locked: a move from This Machine only
+/// waits for them. A file the log names by a blob in `stale` goes again: a
+/// move's, which the Account it came back to never held.
+pub(super) async fn sync_counting(
+    shared: &Shared,
+    server: &ServerSession,
+    task: TaskId,
+    apply_log: bool,
+    stale: &HashSet<BlobHash>,
+) -> Result<usize, FilesError> {
     let scratch = shared.layout.scratch(task);
     let (cache, manifest) = read_state(shared, task, &scratch).await?;
     let found = {
@@ -233,7 +260,7 @@ pub(super) async fn sync(
             .await
             .map_err(|_| FilesError::Stopped)?
     };
-    let plan = plan(&found, &manifest);
+    let plan = plan(&found, &manifest, stale);
     let sent = match send_changes(shared, server, task, &found, &plan).await {
         Ok(sent) => sent,
         Err(error) if apply_log => {
@@ -244,9 +271,10 @@ pub(super) async fn sync(
     };
     remember(shared, &found, &plan, &sent).await?;
     if apply_log {
-        bring_down(shared, server, task, &scratch, &found, &sent).await?;
+        return bring_down(shared, server, task, &scratch, &found, &sent).await;
     }
-    Ok(())
+    // The files the server didn't take for now (`Sealed::Left`).
+    Ok(plan.send.len().saturating_sub(sent.len()))
 }
 
 /// Sends the blobs of `plan` and records what they and the removals say, in
@@ -342,7 +370,8 @@ async fn remember(
 /// file changed here that isn't in the log yet stays as it is. A file that
 /// can't be put here, such as one whose path climbs out of the Scratch or
 /// lands on a link, is left out and the rest come down; only a server or
-/// store that fails stops the pass.
+/// store that fails stops the pass. Answers how many were left out for a
+/// failure of this computer.
 async fn bring_down(
     shared: &Shared,
     server: &ServerSession,
@@ -350,7 +379,7 @@ async fn bring_down(
     scratch: &Path,
     found: &Scan,
     recorded: &HashSet<usize>,
-) -> Result<(), FilesError> {
+) -> Result<usize, FilesError> {
     let (_, manifest) = read_state(shared, task, scratch).await?;
     let local: HashMap<&Path, (usize, &Local)> = found
         .files
@@ -368,6 +397,7 @@ async fn bring_down(
     }
     let mut fetched: Vec<KnownHash> = Vec::new();
     let mut outcome = Ok(());
+    let mut left = 0;
     for entry in entries {
         let here = local.get(entry.path.as_path());
         if let Some((index, local)) = here
@@ -393,6 +423,7 @@ async fn bring_down(
                     }
                     Err(error) if error.is_about_one_file() => {
                         tracing::warn!(path = %entry.path.display(), %error, "couldn't bring a Scratch file down");
+                        left += usize::from(error.is_local());
                     }
                     Err(error) => {
                         outcome = Err(error);
@@ -409,7 +440,7 @@ async fn bring_down(
         }
     }
     shared.store.remember_hashes(fetched).await?;
-    outcome
+    outcome.map(|()| left)
 }
 
 /// Fetches `blob` into the Scratch at `relative`, and reads what it made.
@@ -454,13 +485,13 @@ async fn remove_file(path: PathBuf) -> Result<(), FilesError> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::time::{Duration, SystemTime};
 
     use concierge_core::MachineId;
-    use concierge_event::{BlobHash, BlobRef, FileContent, Hlc};
+    use concierge_event::{BlobHash, BlobRef, BlobSeal, FileContent, Hlc};
     use concierge_store::{KnownHash, ScratchEntry};
     use uuid::Uuid;
 
@@ -518,7 +549,7 @@ mod tests {
         let found = scan_of(vec![local("a.md", "hello", None)], &[]);
 
         assert_eq!(
-            plan(&found, &HashMap::new()),
+            plan(&found, &HashMap::new(), &HashSet::new()),
             Plan {
                 send: vec![0],
                 ..Plan::default()
@@ -531,7 +562,7 @@ mod tests {
         let found = scan_of(vec![local("a.md", "new", Some("old"))], &[]);
         let manifest = HashMap::from([entry("a.md", stored("old"))]);
 
-        assert_eq!(plan(&found, &manifest).send, vec![0]);
+        assert_eq!(plan(&found, &manifest, &HashSet::new()).send, vec![0]);
     }
 
     #[test]
@@ -540,7 +571,7 @@ mod tests {
         let manifest = HashMap::from([entry("a.md", stored("same"))]);
 
         assert_eq!(
-            plan(&found, &manifest),
+            plan(&found, &manifest, &HashSet::new()),
             Plan {
                 agreed: vec![0],
                 ..Plan::default()
@@ -549,11 +580,33 @@ mod tests {
     }
 
     #[test]
+    fn a_file_the_log_has_by_a_blob_the_server_lacks_goes_up_again() {
+        let name = BlobHash::of(b"sealed for the first Account");
+        let sealed = FileContent::Stored(BlobRef {
+            hash: BlobHash::of(b"same"),
+            size: 4,
+            seal: Some(BlobSeal { name, key: [1; 32] }),
+        });
+        let found = scan_of(vec![local("a.md", "same", Some("same"))], &[]);
+        let manifest = HashMap::from([entry("a.md", sealed)]);
+
+        assert_eq!(
+            plan(&found, &manifest, &HashSet::from([name])).send,
+            vec![0]
+        );
+        assert_eq!(
+            plan(&found, &manifest, &HashSet::new()).agreed,
+            vec![0],
+            "a blob the server holds is only remembered"
+        );
+    }
+
+    #[test]
     fn a_file_unchanged_here_that_the_log_changed_is_left_for_the_log_to_replace() {
         let found = scan_of(vec![local("a.md", "old", Some("old"))], &[]);
         let manifest = HashMap::from([entry("a.md", stored("newer"))]);
 
-        assert_eq!(plan(&found, &manifest), Plan::default());
+        assert_eq!(plan(&found, &manifest, &HashSet::new()), Plan::default());
     }
 
     #[test]
@@ -565,7 +618,7 @@ mod tests {
         ]);
 
         assert_eq!(
-            plan(&found, &manifest).remove,
+            plan(&found, &manifest, &HashSet::new()).remove,
             vec![PathBuf::from("gone.md")]
         );
     }
@@ -575,7 +628,7 @@ mod tests {
         let found = scan_of(vec![local("big.bin", "xxxx", Some("xxxx"))], &[]);
         let manifest = HashMap::from([entry("big.bin", FileContent::TooLarge { size: 4 })]);
 
-        assert_eq!(plan(&found, &manifest), Plan::default());
+        assert_eq!(plan(&found, &manifest, &HashSet::new()), Plan::default());
     }
 
     #[test]

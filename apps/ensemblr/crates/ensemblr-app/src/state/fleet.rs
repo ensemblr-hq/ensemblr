@@ -220,6 +220,9 @@ impl AppState {
         for at in touched {
             self.rebuild_entry(at, cx);
         }
+        // An entry that lost its last route is no longer Ready: the merged
+        // Store drops its Workspaces now, not at the next feed's event.
+        self.environments_changed();
         self.persist_environments();
     }
 
@@ -379,6 +382,9 @@ impl AppState {
         let (Some(io), Some(own)) = (self.io.clone(), self.environments.own.client.clone()) else {
             return;
         };
+        if self.fleet.busy.is_some() {
+            return;
+        }
         self.fleet.busy = Some(Busy::Saving);
         self.fleet.notice = None;
         cx.notify();
@@ -489,6 +495,25 @@ mod tests {
                 rows[1].state,
                 crate::state::environments::list::RowState::Unreachable
             );
+        });
+    }
+
+    #[gpui::test]
+    fn a_member_removed_from_the_fleet_leaves_the_merged_store_at_once(cx: &mut TestAppContext) {
+        use crate::model::workspaces::testing::{workspace, workspace_id};
+        let app = cx.new(|_| AppState::offline());
+        app.update(cx, |app, cx| {
+            app.take_fleet_view(view(&[member(1, "mac"), member(2, "studio")]), cx);
+            let studio = &mut app.environments.others[0];
+            studio.connection = Connection::Ready;
+            studio
+                .store
+                .workspaces
+                .insert(workspace_id(7), workspace(7, 1, "Fix"));
+            app.environments_changed();
+            assert!(app.store().workspace(workspace_id(7)).is_some());
+            app.take_fleet_view(view(&[member(1, "mac")]), cx);
+            assert!(app.store().workspace(workspace_id(7)).is_none());
         });
     }
 

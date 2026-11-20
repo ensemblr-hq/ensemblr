@@ -5,9 +5,12 @@
 //! terminal command arrive through [`Registry::run_automation_now`] and
 //! [`Registry::trigger_automation`].
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
 use concierge_core::{
-    Automation, AutomationId, Run, RunCause, RunId, RunIds, RunOutcome, SessionId, TaskId,
-    TriggerKind,
+    AccountChoice, Automation, AutomationId, Run, RunCause, RunId, RunIds, RunOutcome, SessionId,
+    TaskId, TriggerKind,
 };
 use concierge_event::AutomationEvent;
 use concierge_protocol::{Failure, FailureKind, RunInfo};
@@ -18,6 +21,27 @@ use super::engine::is_newer_checkpoint;
 use super::spec::invalid;
 use crate::registry::{Beginning, Registry, internal};
 use crate::remembered;
+
+/// One lock per Automation, held while a Run of it starts, a checkpoint of
+/// it is written, or it is saved or deleted. Starting a Run takes seconds
+/// (the Harness spawns), so one lock for all would make every other
+/// Automation, and a webhook's answer, wait behind it.
+#[derive(Debug, Default)]
+pub(crate) struct StartLocks {
+    locks: Mutex<HashMap<AutomationId, Arc<tokio::sync::Mutex<()>>>>,
+}
+
+impl StartLocks {
+    /// Waits for `automation`'s lock. Entries are never removed: dropping
+    /// one while a caller waits on it would let a second caller in.
+    pub(crate) async fn lock(&self, automation: AutomationId) -> tokio::sync::OwnedMutexGuard<()> {
+        let lock = {
+            let mut locks = self.locks.lock().unwrap_or_else(PoisonError::into_inner);
+            Arc::clone(locks.entry(automation).or_default())
+        };
+        lock.lock_owned().await
+    }
+}
 
 /// What came of asking for a Run.
 #[derive(Debug)]
@@ -60,7 +84,7 @@ impl Registry {
         cause: RunCause,
         meta: Vec<(String, String)>,
     ) -> Result<RunStart, Failure> {
-        let _starting = self.starting.lock().await;
+        let _starting = self.starting.lock(automation).await;
         // Held until the Run's Task has its prompt and works, so a restart
         // that waits for idle Tasks can't stop in between (ADR 0025).
         let _admitted = self.shared.admit()?;
@@ -91,22 +115,76 @@ impl Registry {
                 return Ok(RunStart::Skipped);
             }
         }
+        let offered = meta.len();
         let meta = self.newer_than_stored(meta).await?;
-        self.begin_run(&automation, cause, meta)
+        // A save that took the lock first moved the schedule: this fire was
+        // queued for the old one, and the schedule counts from the save
+        // (ADR 0021).
+        if cause == RunCause::Trigger(TriggerKind::Schedule) && meta.len() < offered {
+            tracing::info!(
+                automation = %automation.id(),
+                "a save overtook a schedule's fire, so it starts no Run"
+            );
+            return Ok(RunStart::Skipped);
+        }
+        self.begin_run(&automation, cause, meta, None)
             .await
             .map(RunStart::Started)
     }
 
+    /// Starts the Run another Machine asked for through `account`'s Sync
+    /// server, as "Run now" does, once: `receipt` is written with the Run,
+    /// and a request whose receipt is stored already starts nothing and
+    /// answers `None`. The receipt and the Automation's Account are both
+    /// checked holding the Automation's `starting` lock, so a second delivery of the request, or
+    /// a move of the Automation to another Account, can't come between the
+    /// check and the Run (ADR 0078, 0097).
+    ///
+    /// # Errors
+    ///
+    /// As [`Registry::start_run`] for "Run now", and
+    /// [`FailureKind::InvalidRequest`] when the Automation no longer lives in
+    /// `account`.
+    pub(crate) async fn start_requested_run(
+        &self,
+        automation: AutomationId,
+        receipt: String,
+        account: AccountChoice,
+    ) -> Result<Option<RunInfo>, Failure> {
+        let _starting = self.starting.lock(automation).await;
+        let stored = self
+            .shared
+            .store
+            .meta(&receipt)
+            .await
+            .map_err(|error| internal(&error))?;
+        if stored.is_some() {
+            return Ok(None);
+        }
+        let _admitted = self.shared.admit()?;
+        let automation = self.automation(automation).await?;
+        self.begin_run(
+            &automation,
+            RunCause::RunNow,
+            vec![(receipt, "1".to_owned())],
+            Some(account),
+        )
+        .await
+        .map(Some)
+    }
+
     /// Sets `meta` in the store on its own, for a checkpoint with no Run.
     /// With `only_newer`, a schedule checkpoint older than the stored one is
-    /// dropped. It waits for a Run being started and a save, which write
-    /// checkpoints too, so none of them lands on top of a newer one.
+    /// dropped. It waits for a Run of that Automation being started and a save of it, which write
+    /// checkpoints too, so none of them lands on top of a newer one. The
+    /// wait is on `automation`'s lock only.
     pub(super) async fn record_checkpoints(
         &self,
+        automation: AutomationId,
         meta: Vec<(String, String)>,
         only_newer: bool,
     ) -> Result<(), Failure> {
-        let _starting = self.starting.lock().await;
+        let _starting = self.starting.lock(automation).await;
         let meta = if only_newer {
             self.newer_than_stored(meta).await?
         } else {
@@ -121,8 +199,8 @@ impl Registry {
     }
 
     /// `meta` without the schedule checkpoints the store has a newer one
-    /// of. Call it holding `starting`, which every writer of a checkpoint
-    /// holds.
+    /// of. Call it holding the Automation's `starting` lock, which every
+    /// writer of its checkpoint holds.
     async fn newer_than_stored(
         &self,
         meta: Vec<(String, String)>,
@@ -203,12 +281,14 @@ impl Registry {
     }
 
     /// Records the Run and its Task, starts the Task's actor and gives it
-    /// the prompt.
+    /// the prompt. With `expected`, only while the Automation lives in that
+    /// Account, read where the Run takes its Account from.
     async fn begin_run(
         &self,
         automation: &Automation,
         cause: RunCause,
         meta: Vec<(String, String)>,
+        expected: Option<AccountChoice>,
     ) -> Result<RunInfo, Failure> {
         let ids = RunIds {
             run: RunId::from_uuid(Uuid::now_v7()),
@@ -219,6 +299,13 @@ impl Registry {
         // The Automation's Run machines name the stream of its Account
         // (ADR 0092, 0097).
         let thing = Thing::Automation(automation.id());
+        let home = self.shared.store.home_now(&thing);
+        if expected.is_some_and(|expected| expected != home) {
+            return Err(invalid(format!(
+                "“{}” has moved to another Account since the Run was asked for.",
+                automation.name()
+            )));
+        }
         let machine = self.shared.store.stream_of(&thing);
         let started = match cause {
             RunCause::RunNow => automation.run_now(machine, ids),
@@ -234,7 +321,7 @@ impl Registry {
             events: vec![AutomationEvent::RunStarted(run).into()],
             meta,
             run: Some(run.id()),
-            account: Some(self.shared.store.home_now(&thing)),
+            account: Some(home),
         };
         let (_info, handle, recorded) = self.start_task(task, beginning).await?;
         self.shared
@@ -399,7 +486,7 @@ mod tests {
             status,
             created: 0,
             last_activity: 0,
-            account: concierge_core::AccountChoice::ThisMachineOnly,
+            account: AccountChoice::ThisMachineOnly,
             can_change_account: false,
             ensemblr_projects: Vec::new(),
         });
@@ -472,6 +559,42 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn a_schedule_fire_a_save_overtook_starts_no_run() {
+        let fixture = fixture();
+        let registry = &fixture.registry;
+        let id = automation(
+            registry,
+            TriggerSpec::Schedule {
+                cron: "0 9 * * *".to_owned(),
+            },
+        )
+        .await;
+        let fired = chrono::Utc::now();
+        let saved = fired + chrono::Duration::hours(1);
+        registry
+            .shared
+            .store
+            .append_with_meta(
+                Vec::new(),
+                vec![super::super::engine::checkpoint(id, saved)],
+            )
+            .await
+            .unwrap();
+
+        let start = registry
+            .start_run(
+                id,
+                RunCause::Trigger(TriggerKind::Schedule),
+                vec![super::super::engine::checkpoint(id, fired)],
+            )
+            .await
+            .unwrap();
+
+        assert!(matches!(start, RunStart::Skipped));
+        assert_eq!(registry.automation_runs(id, 10).await.unwrap(), []);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn a_trigger_the_automation_no_longer_has_is_refused() {
         let fixture = fixture();
         let registry = &fixture.registry;
@@ -484,6 +607,49 @@ mod tests {
 
         assert_eq!(error.kind, FailureKind::InvalidRequest);
         assert_eq!(registry.automation_runs(id, 10).await.unwrap(), []);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_run_request_delivered_again_after_its_run_started_starts_no_second_run() {
+        let fixture = fixture();
+        let registry = &fixture.registry;
+        let id = automation(registry, TriggerSpec::LoginOrWake).await;
+        let here = AccountChoice::ThisMachineOnly;
+        let receipt = || "run-request:1".to_owned();
+
+        let first = registry
+            .start_requested_run(id, receipt(), here)
+            .await
+            .unwrap();
+        let again = registry
+            .start_requested_run(id, receipt(), here)
+            .await
+            .unwrap();
+
+        assert!(first.is_some());
+        assert!(again.is_none());
+        assert_eq!(registry.automation_runs(id, 10).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_run_request_for_an_automation_now_in_another_account_is_refused() {
+        let fixture = fixture();
+        let registry = &fixture.registry;
+        let id = automation(registry, TriggerSpec::LoginOrWake).await;
+        let elsewhere =
+            AccountChoice::Account(concierge_core::AccountId::from_uuid(Uuid::from_u128(7)));
+
+        let error = registry
+            .start_requested_run(id, "run-request:2".to_owned(), elsewhere)
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.kind, FailureKind::InvalidRequest);
+        assert_eq!(registry.automation_runs(id, 10).await.unwrap(), []);
+        assert_eq!(
+            registry.shared.store.meta("run-request:2").await.unwrap(),
+            None
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]

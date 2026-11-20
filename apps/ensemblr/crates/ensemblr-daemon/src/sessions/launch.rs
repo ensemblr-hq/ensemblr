@@ -3,7 +3,8 @@
 //! answers every request that matters (ADR 0109, as Concierge ADR 0084),
 //! fixed ask rules so a mode change needs no restart, the model and level,
 //! and the environment: config.json's, the repository's, the Workspace's
-//! own variables, and every inherited `ENSEMBLR_*` removed (ADR 0106).
+//! own variables, and every inherited `ENSEMBLR_*` removed (ADR 0106),
+//! with git told to open a bare repository only when one is named.
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
@@ -50,6 +51,30 @@ pub(crate) struct Launch {
 /// none.
 const NO_HARNESS_CHECKPOINTS: (&str, &str) = ("CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING", "1");
 
+const GIT_CONFIG_PARAMETERS: &str = "GIT_CONFIG_PARAMETERS";
+
+/// `safe.bareRepository=explicit`, appended to the `GIT_CONFIG_PARAMETERS`
+/// already `set`: git then opens a bare repository only through
+/// `--git-dir` or `GIT_DIR`, never one it finds from the cwd, so a bare
+/// repository committed into a checkout can't hand a Read only git read its
+/// config (ADR 0121). An environment entry is command-line scope, which git
+/// honours for this protected setting. Git reads these parameters after
+/// `GIT_CONFIG_COUNT`'s entries and the last one wins, so neither undoes
+/// it; and the name holds no `KEY`, which Codex's shell environment policy
+/// may strip (a count left without its `GIT_CONFIG_KEY_0` fails every git
+/// command).
+fn explicit_bare_repositories(set: Option<&str>) -> (OsString, Option<OsString>) {
+    const ENTRY: &str = "'safe.bareRepository'='explicit'";
+    let value = match set {
+        Some(set) if !set.trim().is_empty() => format!("{set} {ENTRY}"),
+        _ => ENTRY.to_owned(),
+    };
+    (
+        OsString::from(GIT_CONFIG_PARAMETERS),
+        Some(OsString::from(value)),
+    )
+}
+
 /// The settings `workspace`'s Session starts its Harness with.
 ///
 /// # Errors
@@ -65,9 +90,14 @@ pub(crate) fn settings(
     let caller = launch.control;
     let layers = settings::workspace_layers(shared, workspace)?;
     let variables = plain_variables(&layers);
+    let git_configs = variables
+        .get(GIT_CONFIG_PARAMETERS)
+        .cloned()
+        .or_else(|| std::env::var(GIT_CONFIG_PARAMETERS).ok());
     let mut environment = environment(std::env::vars_os().map(|(name, _)| name), variables, own);
     let (name, value) = NO_HARNESS_CHECKPOINTS;
     environment.push((OsString::from(name), Some(OsString::from(value))));
+    environment.push(explicit_bare_repositories(git_configs.as_deref()));
     let settings = SpawnSettings {
         permission_mode: Some(PermissionMode::Default),
         settings: Some(ASK_RULES.to_owned()),
@@ -191,7 +221,7 @@ mod tests {
 
     use std::path::PathBuf;
 
-    use super::{ASK_RULES, environment, plain_variables};
+    use super::{ASK_RULES, environment, explicit_bare_repositories, plain_variables};
     use crate::settings::LayerData;
 
     #[test]
@@ -201,6 +231,27 @@ mod tests {
         let asked = rules["permissions"]["ask"].as_array().unwrap();
         assert!(asked.iter().any(|tool| tool == "Bash"));
         assert!(asked.iter().any(|tool| tool == "Write"));
+    }
+
+    #[test]
+    fn bare_repositories_open_only_when_named_after_the_configs_already_set() {
+        let set = "'safe.bareRepository'='all'";
+        let (name, value) = explicit_bare_repositories(Some(set));
+        assert_eq!(name, OsString::from("GIT_CONFIG_PARAMETERS"));
+        assert_eq!(
+            explicit_bare_repositories(Some(" ")).1,
+            Some(OsString::from("'safe.bareRepository'='explicit'"))
+        );
+        // A conflicting counted entry and parameter come before it in git.
+        let output = std::process::Command::new("git")
+            .args(["config", "--get", "safe.bareRepository"])
+            .env("GIT_CONFIG_COUNT", "1")
+            .env("GIT_CONFIG_KEY_0", "safe.bareRepository")
+            .env("GIT_CONFIG_VALUE_0", "all")
+            .env(&name, value.unwrap())
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "explicit");
     }
 
     #[test]

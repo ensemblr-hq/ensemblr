@@ -127,10 +127,11 @@ pub async fn replace_hosts(
     let mut root = match &text {
         Some(text) => {
             Config::parse(text, path, home).map_err(|source| EditError::Unreadable { source })?;
-            // A valid file is an object: `Config::parse` reads it as one.
+            // `Config::parse` reads a positional array too; written back as
+            // an object, it would lose what it held.
             match serde_json::from_str::<Value>(text) {
                 Ok(Value::Object(root)) => root,
-                _ => Map::new(),
+                _ => return Err(not_an_object(path, "the settings aren't a JSON object")),
             }
         }
         None if edit.allow.is_empty() && edit.servers.is_empty() => {
@@ -150,9 +151,10 @@ pub async fn replace_hosts(
     let network = root
         .entry("network")
         .or_insert_with(|| Value::Object(Map::new()));
-    if let Value::Object(network) = network {
-        set_hosts(network, "allow", &edit.allow);
-    }
+    let Value::Object(network) = network else {
+        return Err(not_an_object(path, "`network` isn't a JSON object"));
+    };
+    set_hosts(network, "allow", &edit.allow);
     if root
         .get("network")
         .and_then(Value::as_object)
@@ -175,6 +177,17 @@ pub async fn replace_hosts(
             source,
         })?;
     Ok(config)
+}
+
+/// The refusal of settings `Config::parse` reads positionally: written back
+/// as an object, they would lose what they held, or keep it unedited.
+fn not_an_object(path: &Path, why: &'static str) -> EditError {
+    EditError::Unreadable {
+        source: ConfigError::Invalid {
+            path: path.to_owned(),
+            source: <serde_json::Error as serde::de::Error>::custom(why),
+        },
+    }
 }
 
 /// Puts `hosts` under `key` in `object`, each once, in order. An empty list
@@ -374,6 +387,43 @@ mod tests {
         assert!(written.ends_with("}\n"));
         assert_eq!(config.allow.len(), 2);
         assert_eq!(config.servers[0].name, "notes");
+    }
+
+    #[tokio::test]
+    async fn a_file_that_isnt_an_object_is_refused_and_kept() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("sandbox.json");
+        let positional =
+            r#"[{ "allow": ["a.example"] }, { "notes": { "hosts": ["api.notes.app"] } }]"#;
+        std::fs::write(&path, positional).unwrap();
+
+        let refused = replace_hosts(&path, Path::new(HOME), &allow(&["b.example"])).await;
+
+        assert!(matches!(
+            refused,
+            Err(EditError::Unreadable {
+                source: ConfigError::Invalid { .. }
+            })
+        ));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), positional);
+    }
+
+    #[tokio::test]
+    async fn a_network_that_isnt_an_object_is_refused_and_kept() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("sandbox.json");
+        let positional = r#"{ "network": [["a.example"]] }"#;
+        std::fs::write(&path, positional).unwrap();
+
+        let refused = replace_hosts(&path, Path::new(HOME), &allow(&[])).await;
+
+        assert!(matches!(
+            refused,
+            Err(EditError::Unreadable {
+                source: ConfigError::Invalid { .. }
+            })
+        ));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), positional);
     }
 
     #[tokio::test]

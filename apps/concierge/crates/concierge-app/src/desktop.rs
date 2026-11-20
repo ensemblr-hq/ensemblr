@@ -12,7 +12,9 @@
 //! window a dialog belongs to, or ask which app. [`perform`] runs on the
 //! tokio runtime.
 
-use std::path::PathBuf;
+use std::fs::File;
+use std::io;
+use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -41,10 +43,27 @@ pub(crate) enum Action {
     OpenDirectory(PathBuf),
 }
 
+/// Opens the file at `path` to read, refusing anything but a plain file: a
+/// pipe or a device a Task left there would hold the reader up for good.
+pub(crate) fn open_plain_file(path: &Path) -> io::Result<File> {
+    use rustix::fs::{Mode, OFlags};
+
+    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC;
+    let file = File::from(rustix::fs::open(path, flags, Mode::empty())?);
+    if file.metadata()?.is_file() {
+        Ok(file)
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "it isn't a plain file",
+        ))
+    }
+}
+
 /// The first [`HEAD`](concierge_core::Opening::HEAD) bytes of `file`, or
 /// all of it when it is shorter: what Open looks at to tell a document from
 /// a program. It reads at offsets, so the file is left as it was opened.
-fn head(file: &std::fs::File) -> std::io::Result<Vec<u8>> {
+fn head(file: &File) -> io::Result<Vec<u8>> {
     use std::os::unix::fs::FileExt as _;
 
     let mut head = vec![0; concierge_core::Opening::HEAD];
@@ -53,10 +72,36 @@ fn head(file: &std::fs::File) -> std::io::Result<Vec<u8>> {
         match file.read_at(rest, filled as u64) {
             Ok(0) => break,
             Ok(read) => filled += read,
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error),
         }
     }
     head.truncate(filled);
     Ok(head)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+
+    use super::open_plain_file;
+
+    #[test]
+    fn a_plain_file_opens_and_a_pipe_in_its_place_is_refused_without_waiting() {
+        let dir = tempfile::tempdir().unwrap();
+        let plain = dir.path().join("SKILL.md");
+        std::fs::write(&plain, "text").unwrap();
+        let pipe = dir.path().join("picture.png");
+        assert!(
+            Command::new("mkfifo")
+                .arg(&pipe)
+                .status()
+                .unwrap()
+                .success()
+        );
+
+        assert!(open_plain_file(&plain).is_ok());
+        let refused = open_plain_file(&pipe).unwrap_err();
+        assert_eq!(refused.kind(), std::io::ErrorKind::InvalidInput);
+    }
 }

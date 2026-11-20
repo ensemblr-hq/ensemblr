@@ -161,3 +161,31 @@ async fn a_leaf_types_only_into_a_tokenless_shell_its_own_tree_started() {
     }
     shared.close();
 }
+
+#[tokio::test]
+async fn a_command_too_long_for_a_queue_row_is_refused() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let workspace = WorkspaceId::from_uuid(uuid::Uuid::from_u128(1));
+    let root = session_origin(10, workspace, Lineage::ROOT);
+    let args = ensemblr_control::args::terminal::RunQueued {
+        command: "x".repeat(8_001),
+        cwd: None,
+        label: None,
+        wait: Some(false),
+        timeout_ms: None,
+    };
+
+    // Few characters, but six bytes each once the snapshot encodes them.
+    let escaped = ensemblr_control::args::terminal::RunQueued {
+        command: "\u{1}".repeat(2_000),
+        ..args.clone()
+    };
+
+    let refused = super::queue::run_queued(&shared, &root, args).await;
+    let escaped = super::queue::run_queued(&shared, &root, escaped).await;
+
+    assert_eq!(refused.unwrap_err().code, Code::InvalidArgs);
+    assert_eq!(escaped.unwrap_err().code, Code::InvalidArgs);
+    shared.close();
+}

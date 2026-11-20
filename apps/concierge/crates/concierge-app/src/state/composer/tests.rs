@@ -355,6 +355,74 @@ fn a_message_with_only_attachments_goes_out_and_they_leave_the_composer_with_it(
 }
 
 #[gpui::test]
+fn nothing_sends_until_a_dropped_file_is_in_the_composer(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("send_message") => done(),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (composer, _runtime) = connected(&fake, cx);
+    let directory = tempfile::tempdir().unwrap();
+    let report = directory.path().join("report.pdf");
+    std::fs::write(&report, "pdf").unwrap();
+    type_text(&composer, "Summarize the attached report", cx);
+
+    // The drop is still being looked at off the UI thread.
+    composer.update(cx, |composer, cx| {
+        composer.add_attachments([report.clone()], cx);
+        assert!(!composer.can_send(cx));
+        composer.send("Summarize the attached report".to_owned(), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(fake.requests("send_message").len(), 0);
+
+    composer.update(cx, |composer, cx| {
+        assert!(composer.can_send(cx));
+        composer.send("Summarize the attached report".to_owned(), cx);
+    });
+    wait_until(cx, |cx| {
+        composer.read_with(cx, |composer, cx| !composer.task().read(cx).is_sending())
+    });
+    let sent = fake.requests("send_message");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["attachments"], json!([report]));
+}
+
+#[gpui::test]
+fn nothing_sends_while_a_paste_is_still_reading_the_clipboard(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("send_message") => done(),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (composer, _runtime) = connected(&fake, cx);
+    let directory = tempfile::tempdir().unwrap();
+    let shot = directory.path().join("shot.png");
+    std::fs::write(&shot, "png").unwrap();
+    type_text(&composer, "What is this?", cx);
+
+    // The paste is still keeping its picture when the user presses Send.
+    composer.update(cx, |composer, cx| {
+        let kept = cx.background_executor().timer(Duration::from_secs(1));
+        let path = shot.clone();
+        let pasting = cx.background_spawn(async move {
+            kept.await;
+            Some(Ok(vec![path]))
+        });
+        composer.take_in_paste(pasting, cx);
+        assert!(!composer.can_send(cx));
+        composer.send("What is this?".to_owned(), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(fake.requests("send_message").len(), 0);
+
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    composer.update(cx, |composer, cx| {
+        assert_eq!(composer.attachments.files(), std::slice::from_ref(&shot));
+        assert!(composer.can_send(cx));
+    });
+}
+
+#[gpui::test]
 fn an_attachment_added_while_a_message_is_on_its_way_stays_for_the_next(cx: &mut TestAppContext) {
     // The daemon holds its answer to the message until the test lets it go.
     let (release, held) = std::sync::mpsc::channel::<()>();
@@ -619,6 +687,30 @@ fn an_at_sign_searches_once_typing_pauses_and_a_pick_inserts_the_mention(cx: &mu
         Some("read @abc.md ".to_owned())
     );
     assert_eq!(listed(&composer, cx), None);
+    // The draft has the pick, for a Task left at once.
+    let app = composer.read_with(cx, |composer, cx| composer.task().read(cx).app().clone());
+    assert_eq!(draft_text(&app, cx).as_deref(), Some("read @abc.md "));
+}
+
+#[gpui::test]
+fn enter_picks_nothing_while_the_files_listed_are_for_what_was_typed_before(
+    cx: &mut TestAppContext,
+) {
+    let fake = finder("");
+    let (composer, _runtime) = connected(&fake, cx);
+    type_text(&composer, "@rep", cx);
+    cx.executor().advance_clock(SEARCH_DELAY);
+    wait_until(cx, |cx| !searching(&composer, cx));
+
+    type_text(&composer, "@report", cx);
+    assert!(searching(&composer, cx));
+    let picked = composer.update(cx, ComposerState::pick_selected);
+    assert_eq!(picked, None);
+
+    cx.executor().advance_clock(SEARCH_DELAY);
+    wait_until(cx, |cx| !searching(&composer, cx));
+    let picked = composer.update(cx, ComposerState::pick_selected);
+    assert_eq!(picked.map(|edit| edit.text), Some("@report.md ".to_owned()));
 }
 
 #[gpui::test]
@@ -696,6 +788,28 @@ fn picking_another_harness_s_model_moves_the_task_there_once(cx: &mut TestAppCon
         fake.requests("set_model"),
         [json!({"type": "set_model", "task": TASK, "model": "gpt-6"})]
     );
+}
+
+#[gpui::test]
+fn moving_to_another_harness_at_its_default_level_follows_it(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("set_harness" | "set_model" | "set_thinking_level") => done(),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (composer, _runtime) = connected(&fake, cx);
+    let task = composer.read_with(cx, |composer, _| composer.task().clone());
+
+    task.update(cx, |task, cx| {
+        task.move_to(Harness::Codex, None, Some(None), cx);
+    });
+    wait_until(cx, |cx| {
+        task.read_with(cx, |task, _| !task.is_changing_model())
+    });
+
+    task.read_with(cx, |task, _| assert_eq!(task.error(), None));
+    let levels = fake.requests("set_thinking_level");
+    assert_eq!(levels.len(), 1);
+    assert_eq!(levels[0]["level"], serde_json::Value::Null);
 }
 
 #[gpui::test]

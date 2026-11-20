@@ -81,8 +81,13 @@ fn picture_of(
     cx: &App,
 ) -> AnyElement {
     let (width, ratio) = fitted(size);
-    let resolver = column.actions.media.clone();
     let opened = path.to_path_buf();
+    // An SVG never goes to the system's app: it offers no open.
+    let resolver = column
+        .actions
+        .media
+        .clone()
+        .filter(|_| crate::markdown::openable(&opened));
     let key = id.key.clone();
     let caption = format!("{name} · {}", words::pixels(size));
     v_flex()

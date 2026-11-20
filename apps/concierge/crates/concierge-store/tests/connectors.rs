@@ -108,6 +108,43 @@ fn each_scope_reads_back_what_it_said_last_and_survives_a_rebuild() {
 }
 
 #[test]
+fn the_connectors_before_an_event_are_what_its_task_last_changed_them_to() {
+    let (_directory, mut store, _) = store();
+    let recorded = store
+        .append_all([
+            Event::Task(TaskEvent::Created(task(1))),
+            Event::Task(TaskEvent::ConnectorsChanged {
+                task: task_id(1),
+                choices: off("rea"),
+            }),
+            Event::Task(TaskEvent::ConnectorsChanged {
+                task: task_id(2),
+                choices: off("linear"),
+            }),
+            Event::Task(TaskEvent::ConnectorsChanged {
+                task: task_id(1),
+                choices: ConnectorChoices::new(),
+            }),
+        ])
+        .unwrap();
+    let reader = store.reader().unwrap();
+    let before = |recorded: &concierge_event::Recorded| {
+        reader
+            .connectors_before(
+                task_id(1),
+                concierge_store::Cursor {
+                    at: recorded.at,
+                    id: recorded.id,
+                },
+            )
+            .unwrap()
+    };
+
+    assert_eq!(before(&recorded[1]), None);
+    assert_eq!(before(&recorded[3]), Some(off("rea")));
+}
+
+#[test]
 fn changing_a_tasks_connectors_counts_as_activity() {
     let (_directory, mut store, clock) = store();
     store

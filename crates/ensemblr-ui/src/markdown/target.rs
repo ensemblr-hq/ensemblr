@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use gpui::{ClickEvent, MouseButton};
+use gpui::{App, ClickEvent, MouseButton, SharedString, Window};
 use percent_encoding::percent_decode_str;
 
 /// What a link's address points at.
@@ -35,8 +35,12 @@ pub fn link_target(url: &str) -> LinkTarget {
         .filter(|scheme| scheme.eq_ignore_ascii_case(FILE))
         .and_then(|_| url.get(FILE.len()..))
     {
-        // `file:///path` or `file://localhost/path`: no other host is here.
-        return match path_of(rest.strip_prefix("localhost").unwrap_or(rest)) {
+        // `file:///path`, `file://localhost/path` or `file:/path`: no other
+        // host is here.
+        let rest = rest
+            .strip_prefix("//")
+            .map_or(rest, |host| host.strip_prefix("localhost").unwrap_or(host));
+        return match path_of(rest) {
             Some(path) if path.starts_with('/') => LinkTarget::File(path.into()),
             _ => LinkTarget::Unknown,
         };
@@ -64,8 +68,33 @@ pub fn opens_link(event: &ClickEvent) -> bool {
     }
 }
 
+/// The link handler of every `TextView` this crate draws inside another
+/// view, where the app's own handler doesn't reach: it opens only a web
+/// page or a mail address. Without one, gpui-base hands any link, a
+/// `file://` script's or an `smb://` share's included, to the system's URL
+/// handler.
+pub fn open_address(url: &SharedString, event: &ClickEvent, _: &mut Window, cx: &mut App) {
+    if opens_address(url, event) {
+        cx.open_url(url);
+    }
+}
+
+/// Whether [`open_address`] opens `url` on `event`.
+fn opens_address(url: &str, event: &ClickEvent) -> bool {
+    let url = url.trim();
+    opens_link(event)
+        && link_target(url) == LinkTarget::Address
+        && OPENED.iter().any(|scheme| {
+            url.get(..scheme.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+        })
+}
+
+/// The schemes [`open_address`] opens, lowercase.
+const OPENED: [&str; 3] = ["https://", "http://", "mailto:"];
+
 /// The scheme of a file address, lowercase.
-const FILE: &str = "file://";
+const FILE: &str = "file:";
 
 /// The file `link` names: before its anchor or query, percent-decoded,
 /// without a line and column after it; `None` when nothing is left.
@@ -136,6 +165,8 @@ mod tests {
         assert_eq!(link_target("file:///tmp/a%20b.md"), file("/tmp/a b.md"));
         assert_eq!(link_target("FILE://localhost/tmp/x"), file("/tmp/x"));
         assert_eq!(link_target("file://elsewhere/tmp/x"), LinkTarget::Unknown);
+        assert_eq!(link_target("file:/tmp/x"), file("/tmp/x"));
+        assert_eq!(link_target("file:tmp/x"), LinkTarget::Unknown);
     }
 
     #[test]
@@ -168,5 +199,22 @@ mod tests {
         assert_eq!(link_target("/w/src/lib.rs:9"), file("/w/src/lib.rs"));
         assert_eq!(link_target("file:///w/a.md#top"), file("/w/a.md"));
         assert_eq!(link_target("notes.md?raw"), relative("notes.md"));
+    }
+
+    #[test]
+    fn a_nested_view_opens_an_address_and_never_a_file() {
+        let key = ClickEvent::Keyboard(gpui::KeyboardClickEvent::default());
+        assert!(opens_address("https://example.com", &key));
+        assert!(opens_address("mailto:me@example.com", &key));
+        for url in [
+            "file:///Users/me/work/run.command",
+            "file:/Users/me/work/run.command",
+            "smb://elsewhere/share",
+            "vscode://file/Users/me/x",
+            "/Users/me/work/run.command",
+            "run.desktop",
+        ] {
+            assert!(!opens_address(url, &key), "{url}");
+        }
     }
 }

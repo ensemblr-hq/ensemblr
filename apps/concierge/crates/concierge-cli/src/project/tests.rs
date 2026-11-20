@@ -25,6 +25,23 @@ fn project(id: &str, name: &str) -> ProjectInfo {
 }
 
 #[test]
+fn a_whole_project_id_wins_over_another_projects_name() {
+    let id = "0190f0e2-6c1e-7b1a-9f00-000000000001";
+    let projects = [
+        project(id, "Taxes"),
+        project("0290f0e2-6c1e-7b1a-9f00-000000000002", id),
+    ];
+    assert_eq!(
+        id.parse::<ProjectRef>().unwrap().pick(&projects).unwrap(),
+        projects[0].id
+    );
+    assert!(matches!(
+        pick_target(id, &projects, &[]),
+        Ok(FolderTarget::Project { id: found }) if found == projects[0].id
+    ));
+}
+
+#[test]
 fn a_project_is_named_by_its_name_before_the_start_of_an_id() {
     let projects = [
         project("0190f0e2-6c1e-7b1a-9f00-000000000001", "Taxes"),
