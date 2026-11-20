@@ -314,6 +314,12 @@ async fn a_workspace_file_that_does_not_parse_is_never_merged_over() {
 #[tokio::test]
 async fn restore_removes_a_root_file_that_head_never_tracked() {
     let fixture = Fixture::new();
+    // The fixture's HEAD tracks a settings file: drop it from HEAD.
+    git(&fixture.root, &["rm", "--quiet", "--force", FILE]);
+    git(
+        &fixture.root,
+        &["commit", "--quiet", "--message", "untrack settings"],
+    );
     let daemon = fixture.open();
     let project = add_project(&daemon, &fixture.root).await.id;
     write(&fixture.root, CONCIERGE);

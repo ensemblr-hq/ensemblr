@@ -214,7 +214,8 @@ fn moved_state(ids: (WorkspaceId, SessionId, HarnessSessionId), transcript: bool
             })
             .collect(),
         rows: LocalRows::default(),
-        sessions: vec![session],
+        // Apply refuses a package naming a Session its events never open.
+        sessions: if transcript { vec![session] } else { vec![] },
         bundle: None,
     }
 }

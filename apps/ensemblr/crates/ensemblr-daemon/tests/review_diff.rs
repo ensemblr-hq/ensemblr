@@ -363,10 +363,10 @@ async fn all_files_pages_a_directory_and_flags_ignored_and_large_ones() {
     // Creating the Workspace may have copied the root's own packages in.
     let packages = fs::read_dir(tree.join("node_modules")).unwrap().count();
     let ignored = list(Some("node_modules"), 0).await.unwrap();
-    assert_eq!(
-        (ignored.entries.len(), ignored.more),
-        (200, u32::try_from(packages - 200).unwrap())
-    );
+    // An ignored folder lists 200 entries and no more: the rest isn't a
+    // page a client could load, so no "N more" row is promised for it.
+    assert!(packages > 200, "the cap must be exercised");
+    assert_eq!((ignored.entries.len(), ignored.more), (200, 0));
     assert!(ignored.entries.iter().all(|entry| entry.ignored));
 
     assert_eq!(

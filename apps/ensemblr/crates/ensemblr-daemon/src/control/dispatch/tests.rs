@@ -9,7 +9,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use ensemblr_control::{Code, LeaseId, Op, OpArgs, Origin, OriginKind, Reply};
+use ensemblr_control::{Code, ConfirmKind, LeaseId, Moment, Op, OpArgs, Origin, OriginKind, Reply};
 use ensemblr_core::control::{Lineage, SpawnKind};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::{BoardColumn, PermissionMode};
@@ -17,6 +17,7 @@ use ensemblr_policy::Spelling;
 use ensemblr_protocol::{ConfirmationKind, ControlUpdate, PendingConfirmation};
 use serde_json::{Value, json};
 
+use super::confirm::confirm;
 use super::dispatch;
 use crate::control::feed;
 use crate::control::ops::workspace::tests::fixture::{Fixture, updates};
@@ -207,14 +208,26 @@ async fn afk_refuses_a_settings_change_without_asking() {
     let fixture = Fixture::new().await;
     let origin = fixture.root(AFK);
 
-    let reply = call(
+    // `update_app_settings` is the Concierge's alone, so a Session's call
+    // never reaches the confirmation through `dispatch`: ask it directly.
+    let moment = Moment {
+        plan: false,
+        afk: true,
+        mode: PermissionMode::ApprovalRequired,
+    };
+    let reply = confirm(
         &fixture.shared,
         &origin,
-        Op::UpdateAppSettings,
-        json!({"git": {"setUpstreamOnPush": false}}),
+        origin.workspace,
+        &moment,
+        ConfirmKind::AppSettings,
+        &parsed(
+            Op::UpdateAppSettings,
+            json!({"git": {"setUpstreamOnPush": false}}),
+        ),
     )
     .await
-    .unwrap();
+    .map(|()| Value::Null);
 
     assert_eq!(code(&reply), Some(Code::DeniedPermission));
     assert_eq!(
