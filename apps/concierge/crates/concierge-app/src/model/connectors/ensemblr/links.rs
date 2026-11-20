@@ -57,14 +57,16 @@ pub(crate) const UNLINK: &str = "Unlink";
 
 /// The unlinked rows whose name holds `search`, ignoring case, and how
 /// many more match than the field offers: with no search, it offers
-/// [`SUGGESTED`] at most.
+/// [`SUGGESTED`] at most. A Project named just `search` comes first, so
+/// Enter, which links the first, reaches it past longer names holding it.
 pub(crate) fn suggestions(rows: &[LinkRow], search: &str) -> (Vec<LinkRow>, usize) {
     let search = search.trim().to_lowercase();
-    let matching: Vec<LinkRow> = rows
+    let mut matching: Vec<LinkRow> = rows
         .iter()
         .filter(|row| !row.checked && row.project.name.to_lowercase().contains(&search))
         .cloned()
         .collect();
+    matching.sort_by_cached_key(|row| row.project.name.to_lowercase() != search);
     if !search.is_empty() || matching.len() <= SUGGESTED {
         return (matching, 0);
     }

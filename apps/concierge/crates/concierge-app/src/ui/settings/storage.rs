@@ -265,9 +265,19 @@ impl Render for StoragePane {
             ));
         };
         let locked = model.is_trashing() || *model.app().read(cx).connection() != Connection::Ready;
+        // A Refresh that failed leaves the last report up, so say so.
+        let failed = model.load_failed().map(|failed| {
+            alert(
+                IconName::CircleAlert,
+                cx.theme().danger,
+                format!("{}: {failed}", WAITING.failed),
+                cx,
+            )
+        });
         sections()
             .text_color(cx.theme().foreground)
             .child(self.header(cx))
+            .children(failed)
             .children(self.notices(cx))
             .child(totals::totals(&report.totals, cx))
             .child(tasks::tasks(&self.model, self.home.as_deref(), locked, cx))
