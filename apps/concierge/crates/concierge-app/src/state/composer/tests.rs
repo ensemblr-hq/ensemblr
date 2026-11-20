@@ -791,6 +791,28 @@ fn picking_another_harness_s_model_moves_the_task_there_once(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+fn moving_to_another_harness_at_its_default_level_follows_it(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("set_harness" | "set_model" | "set_thinking_level") => done(),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (composer, _runtime) = connected(&fake, cx);
+    let task = composer.read_with(cx, |composer, _| composer.task().clone());
+
+    task.update(cx, |task, cx| {
+        task.move_to(Harness::Codex, None, Some(None), cx);
+    });
+    wait_until(cx, |cx| {
+        task.read_with(cx, |task, _| !task.is_changing_model())
+    });
+
+    task.read_with(cx, |task, _| assert_eq!(task.error(), None));
+    let levels = fake.requests("set_thinking_level");
+    assert_eq!(levels.len(), 1);
+    assert_eq!(levels[0]["level"], serde_json::Value::Null);
+}
+
+#[gpui::test]
 fn a_harness_the_daemon_refuses_says_why(cx: &mut TestAppContext) {
     let fake = FakeDaemon::start(|_| refused("failed", "the first message went"));
     let (composer, _runtime) = connected(&fake, cx);

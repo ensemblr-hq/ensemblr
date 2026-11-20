@@ -184,7 +184,7 @@ fn on_pick(
             let harness = choice.harness;
             if harness != task.read(cx).harness() {
                 task.update(cx, |task, cx| {
-                    task.move_to(harness, picked, level.flatten(), cx);
+                    task.move_to(harness, picked, level, cx);
                 });
             } else if let Some(level) = level {
                 state.update(cx, |state, cx| state.set_model_and_level(picked, level, cx));
