@@ -374,11 +374,42 @@ fn an_approved_plan_clears_the_carried_draft_and_its_tray_only_if_unchanged(
         state.app().clone().update(cx, |app, _| {
             app.chat_mut().drafts.entry(tab).or_default().message = carried.clone();
         });
+        // Pasted while the request was in flight, still being stored: kept.
+        state.tray.push(super::TrayItem {
+            id: "pasted".into(),
+            name: "a.log".into(),
+            preview: "".into(),
+            attachment: None,
+        });
         state.settle_approved(&carried, cx);
         assert_eq!(
             state.draft(cx).message,
             ensemblr_core::message::Message::default()
         );
-        assert_eq!(state.tray().len(), 0);
+        let kept: Vec<_> = state
+            .tray()
+            .iter()
+            .map(|item| item.id.to_string())
+            .collect();
+        assert_eq!(kept, ["pasted"]);
+    });
+}
+
+#[gpui::test]
+fn a_queued_message_is_not_taken_back_while_an_attachment_is_stored(cx: &mut TestAppContext) {
+    let composer = composer(cx);
+    let token: InlineToken = composer.update(cx, |state, _| state.storing_token("big.bin"));
+    let content = InputContent::new("see big.bin".to_owned())
+        .with_token(4..11, token)
+        .unwrap();
+    composer.update(cx, |state, cx| state.edited(&content, 11, cx));
+
+    composer.update(cx, |state, cx| state.edit_queued((0, None), cx));
+
+    composer.read_with(cx, |state, _| {
+        assert_eq!(
+            state.problem().map(ToString::to_string),
+            Some(words::STILL_STORING.to_owned())
+        );
     });
 }

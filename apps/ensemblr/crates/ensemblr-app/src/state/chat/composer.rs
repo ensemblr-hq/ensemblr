@@ -369,14 +369,15 @@ impl ComposerState {
     }
 
     /// The plan's approval took `carried`, the draft it carried: when the
-    /// draft still holds just that, it and the tray are emptied and the
-    /// field told; a draft edited meanwhile is left alone.
+    /// draft still holds just that, it and the tray's stored items are
+    /// emptied and the field told; a draft edited meanwhile is left alone,
+    /// and so is a tray item added since and still being stored.
     pub(crate) fn settle_approved(&mut self, carried: &Message, cx: &mut Context<'_, Self>) {
         if self.draft(cx).message != *carried {
             return;
         }
         let tab = self.tab;
-        self.tray.clear();
+        self.tray.retain(|item| item.attachment.is_none());
         self.app.update(cx, |app, _| {
             app.chat_mut().drafts.entry(tab).or_default().message = Message::default();
         });
