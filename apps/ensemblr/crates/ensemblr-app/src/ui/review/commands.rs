@@ -288,17 +288,20 @@ fn surface(
 }
 
 /// The file the file commands act on: the document in front's, else the
-/// Changes row the keyboard is on.
+/// Changes row the keyboard is on. A file outside the worktree in front
+/// has none: the row behind it isn't what the user is looking at.
 fn current_file(review: &Entity<ReviewState>, cx: &App) -> Option<(RepoPath, Option<DiffSource>)> {
     let state = review.read(cx);
     let shown = state.shown().workspace?;
     // A diff in front keeps its own source: the panel's may name another.
-    state
+    match state
         .active()
         .map(|doc| doc.read(cx))
         .filter(|doc| doc.workspace() == shown)
-        .and_then(|doc| Some((doc.path()?.clone(), doc.diff_source())))
-        .or_else(|| state.view().cursor.clone().map(|path| (path, None)))
+    {
+        Some(doc) => Some((doc.path()?.clone(), doc.diff_source())),
+        None => state.view().cursor.clone().map(|path| (path, None)),
+    }
 }
 
 /// Runs a file command on `path`, from the panel's source.
@@ -327,6 +330,9 @@ fn on_file_from(
     let Some(workspace) = state.shown().workspace else {
         return;
     };
+    // A diff in front names its own source: the panel's conflict is
+    // another source's.
+    let front = source.is_some();
     let source = source.unwrap_or(state.view().source);
     let changed = state
         .shown()
@@ -340,15 +346,16 @@ fn on_file_from(
         .is_some_and(|list| list.viewed.contains(&path));
     match command {
         ReviewCommand::OpenDiff => {
-            let preview = if changed.is_some_and(|file| file.status == ChangeStatus::Conflicted) {
-                Preview::Conflict { workspace, path }
-            } else {
-                Preview::Diff {
-                    workspace,
-                    source,
-                    path,
-                }
-            };
+            let preview =
+                if !front && changed.is_some_and(|file| file.status == ChangeStatus::Conflicted) {
+                    Preview::Conflict { workspace, path }
+                } else {
+                    Preview::Diff {
+                        workspace,
+                        source,
+                        path,
+                    }
+                };
             review.update(cx, |review, cx| review.open(preview, cx));
         }
         ReviewCommand::OpenFile => review.update(cx, |review, cx| {

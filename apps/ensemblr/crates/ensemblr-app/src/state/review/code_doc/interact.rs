@@ -159,19 +159,25 @@ impl CodeDoc {
         cx.notify();
         self.tasks.push(cx.spawn(async move |this, cx| {
             let sent = sent.await;
-            let _gone = this.update(cx, |doc, cx| match sent {
-                Ok(_) => {
-                    if doc.sending_from(field).is_some() {
-                        doc.composer = None;
-                        doc.relayout(cx);
-                    }
+            let _gone = this.update(cx, |doc, cx| {
+                #[cfg(test)]
+                {
+                    doc.answered += 1;
                 }
-                Err(error) => {
-                    if let Some(composer) = doc.sending_from(field) {
-                        composer.sending = false;
+                match sent {
+                    Ok(_) => {
+                        if doc.sending_from(field).is_some() {
+                            doc.composer = None;
+                            doc.relayout(cx);
+                        }
                     }
-                    toast(handle, crate::state::toast::refusal(&error), cx);
-                    cx.notify();
+                    Err(error) => {
+                        if let Some(composer) = doc.sending_from(field) {
+                            composer.sending = false;
+                        }
+                        toast(handle, crate::state::toast::refusal(&error), cx);
+                        cx.notify();
+                    }
                 }
             });
         }));
@@ -193,7 +199,8 @@ impl CodeDoc {
     /// The hunk row `row` is in, as patch text: its removed lines, then
     /// its added ones.
     pub(crate) fn hunk_text(&self, row: usize) -> Option<String> {
-        let Content::Diff { diff, .. } = &self.content else {
+        // The marker text numbers its lines its own way: no hunk sits on it.
+        let (Content::Diff { diff, .. }, false) = (&self.content, self.showing_markers) else {
             return None;
         };
         let (side, line) = self.line_at(row)?;

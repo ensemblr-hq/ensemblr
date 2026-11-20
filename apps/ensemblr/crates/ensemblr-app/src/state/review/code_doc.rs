@@ -166,6 +166,9 @@ pub(crate) struct CodeDoc {
     /// newer colouring drops it, so old runs never style new text.
     colouring: [Option<Task<()>>; 2],
     tasks: Vec<Task<()>>,
+    /// How many posted comments the daemon answered: tests wait on it.
+    #[cfg(test)]
+    answered: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -212,6 +215,8 @@ impl CodeDoc {
             reading: None,
             colouring: [None, None],
             tasks: Vec::new(),
+            #[cfg(test)]
+            answered: 0,
             _subscriptions: subscriptions,
         };
         doc.load(cx);
@@ -239,6 +244,12 @@ impl CodeDoc {
     #[cfg(test)]
     pub(crate) const fn colour_in_background(&mut self) {
         self.sync = false;
+    }
+
+    /// How many posted comments the daemon answered, taken or refused.
+    #[cfg(test)]
+    pub(crate) const fn answered(&self) -> usize {
+        self.answered
     }
 
     /// Draws the picture at `path`: snapshots' and view tests' way to a

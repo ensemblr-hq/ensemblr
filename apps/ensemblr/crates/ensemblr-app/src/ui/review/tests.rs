@@ -278,6 +278,139 @@ fn attach_and_open_ask_the_chat_and_the_tab_strip(cx: &mut TestAppContext) {
     assert!(seen[1].starts_with("Diff"), "{seen:?}");
 }
 
+/// The tab-strip events `review` emits from now on.
+fn opened(review: &Entity<ReviewState>, cx: &mut TestAppContext) -> Rc<RefCell<Vec<Preview>>> {
+    let seen: Rc<RefCell<Vec<Preview>>> = Rc::default();
+    let tabs = Rc::clone(&seen);
+    cx.update(|cx| {
+        cx.subscribe(review, move |_, event: &Preview, _| {
+            tabs.borrow_mut().push(event.clone());
+        })
+        .detach();
+    });
+    seen
+}
+
+#[gpui::test]
+fn a_file_command_over_a_commit_diff_keeps_the_commit_the_user_reads(cx: &mut TestAppContext) {
+    use ensemblr_core::review::{CommitId, DiffSource};
+    let (_, review) = offline(cx);
+    // The panel shows All changes, where the file is in conflict.
+    review.update(cx, |review, cx| {
+        review.receive_changes(super::fixtures::changes(), cx);
+    });
+    let path = ensemblr_core::RepoPath::parse("src/merge.rs").unwrap();
+    let commit = DiffSource::Commit {
+        commit: CommitId::from_bytes([7; 20]),
+    };
+    let front = Preview::Diff {
+        workspace: workspace_id(1),
+        source: commit,
+        path: path.clone(),
+    };
+    let doc = cx.new(|cx| CodeDoc::offline(review.clone(), front, diff_content(), cx));
+    review.update(cx, |review, _| review.set_active(&doc));
+    let seen = opened(&review, cx);
+    let (_, window) = cx.add_window_view(|_, _| gpui::Empty);
+    window.update(|window, cx| {
+        super::commands::run(ReviewCommand::OpenDiff, &review, window, cx);
+    });
+    let seen = seen.borrow();
+    assert!(
+        matches!(seen.as_slice(), [Preview::Diff { source, path: opened, .. }] if *source == commit && *opened == path),
+        "{seen:?}"
+    );
+}
+
+#[gpui::test]
+fn a_file_command_over_an_outside_file_acts_on_nothing(cx: &mut TestAppContext) {
+    let (_, review) = offline(cx);
+    review.update(cx, |review, cx| {
+        review.update_view(
+            workspace_id(1),
+            |view| {
+                view.cursor = Some(ensemblr_core::RepoPath::parse("src/merge.rs").unwrap());
+            },
+            cx,
+        );
+    });
+    let outside = Preview::File {
+        workspace: workspace_id(1),
+        file: ensemblr_client::FileRef::External {
+            path: "/etc/notes.md".into(),
+        },
+    };
+    let doc = cx.new(|cx| {
+        CodeDoc::offline(
+            review.clone(),
+            outside,
+            super::fixtures::notes_content(),
+            cx,
+        )
+    });
+    review.update(cx, |review, _| review.set_active(&doc));
+    let seen = opened(&review, cx);
+    let (_, window) = cx.add_window_view(|_, _| gpui::Empty);
+    window.update(|window, cx| {
+        super::commands::run(ReviewCommand::OpenDiff, &review, window, cx);
+    });
+    assert!(seen.borrow().is_empty(), "{:?}", seen.borrow());
+}
+
+#[gpui::test]
+fn file_mode_over_conflict_markers_comments_on_the_file_and_copies_no_hunk(
+    cx: &mut TestAppContext,
+) {
+    use ensemblr_core::review::ContentHash;
+    let (_, review) = offline(cx);
+    let hash = ContentHash::from_bytes([0x5a; 20]);
+    let text: std::sync::Arc<str> = std::sync::Arc::from(
+        "fn merge() {\n<<<<<<< ours\n    a();\n=======\n    b();\n>>>>>>> theirs\n}\n",
+    );
+    cx.update(|cx| crate::state::review::text_cache::TextCache::put(hash, text, cx));
+    let Content::Diff {
+        diff,
+        old,
+        new,
+        conflict,
+        ..
+    } = super::fixtures::conflict_content()
+    else {
+        panic!("a conflict is a diff");
+    };
+    let content = Content::Diff {
+        diff,
+        old,
+        new,
+        conflict,
+        markers: Some(hash),
+    };
+    let preview = Preview::Conflict {
+        workspace: workspace_id(1),
+        path: ensemblr_core::RepoPath::parse("src/merge.rs").unwrap(),
+    };
+    let doc = cx.new(|cx| CodeDoc::offline(review.clone(), preview, content, cx));
+    review.update(cx, |review, cx| {
+        review.set_prefs(|prefs| prefs.whole = true, cx);
+    });
+    let (_, window) = cx.add_window_view(|_, _| gpui::Empty);
+    window.update(|window, cx| {
+        doc.update(cx, |doc, cx| doc.start_comment(None, window, cx));
+    });
+    doc.read_with(cx, |doc, _| {
+        assert!(
+            doc.rows()
+                .iter()
+                .any(|row| matches!(row, DiffRow::Composer { line: None, .. })),
+            "a file-level composer shows over the markers"
+        );
+        assert!(
+            (0..doc.rows().len()).all(|row| doc.hunk_text(row).is_none()),
+            "no hunk sits on the marker text"
+        );
+    });
+}
+
 /// The fake's answer to a review request.
 fn review_answer(request: &Value) -> Value {
     match request["review"].as_str() {
@@ -393,8 +526,8 @@ fn the_composer_posts_its_comment_as_add_comments(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_posted_comment_closes_only_its_own_composer(cx: &mut TestAppContext) {
-    let (fake, _runtime, review) = connected(cx, refresh_answers(done()));
-    let doc = cx.new(|cx| CodeDoc::offline(review.clone(), diff_preview(), diff_content(), cx));
+    let (fake, _runtime, review) = connected(cx, review_answer);
+    let doc = cx.new(|cx| CodeDoc::offline(review, diff_preview(), diff_content(), cx));
     let (_, window) = cx.add_window_view(|_, _| gpui::Empty);
     let write = |doc: &CodeDoc, text: &str, window: &mut gpui::Window, cx: &mut gpui::App| {
         if let Some(composer) = doc.composer() {
@@ -414,11 +547,9 @@ fn a_posted_comment_closes_only_its_own_composer(cx: &mut TestAppContext) {
             write(doc, "A second thought.", window, cx);
         });
     });
-    // Refresh answers after the post on the same connection.
-    review.update(cx, |review, cx| review.refresh(None, cx));
-    wait_until(cx, |cx| {
-        review.read_with(cx, |review, _| !review.refreshing())
-    });
+    // The post's own answer, not another request's, is what the draft has
+    // to outlive.
+    wait_until(cx, |cx| doc.read_with(cx, |doc, _| doc.answered() == 1));
     assert_eq!(
         fake.requests("review")
             .iter()

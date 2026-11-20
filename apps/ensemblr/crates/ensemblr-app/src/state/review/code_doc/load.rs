@@ -463,6 +463,7 @@ async fn mirrored(
     body: &str,
 ) -> Option<PathBuf> {
     let root = blobs.tree_root(&workspace.to_string());
+    // shortcut: fetched one after another, at most `images_of`'s cap, before the text shows; fetch them concurrently, text first, when Fleet previews of image-heavy documents feel slow
     for image in markdown_doc::images_of(body, document) {
         let Some(local) = localised(
             blobs,

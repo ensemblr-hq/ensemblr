@@ -11,6 +11,10 @@ use ensemblr_core::RepoPath;
 /// The most entries a metadata band holds.
 const MOST_ENTRIES: usize = 64;
 
+/// The most images a preview on another Machine fetches; later ones show
+/// as broken images.
+const MOST_IMAGES: usize = 64;
+
 /// A document split at its frontmatter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Split<'a> {
@@ -157,8 +161,9 @@ fn rewrite_prose(prose: &str, document: &RepoPath, root: Option<&Path>, out: &mu
     out.push_str(rest);
 }
 
-/// The files of the worktree `body`'s inline images name, each once: what
-/// a preview on another Machine has to fetch before it can draw them.
+/// The files of the worktree `body`'s inline images name, each once and at
+/// most [`MOST_IMAGES`]: what a preview on another Machine has to fetch
+/// before it can draw them.
 pub(crate) fn images_of(body: &str, document: &RepoPath) -> Vec<RepoPath> {
     let mut found: Vec<RepoPath> = Vec::new();
     for (mut rest, _) in pieces(body).into_iter().filter(|(_, code)| !code) {
@@ -174,6 +179,9 @@ pub(crate) fn images_of(body: &str, document: &RepoPath) -> Vec<RepoPath> {
                 && !found.contains(&path)
             {
                 found.push(path);
+                if found.len() == MOST_IMAGES {
+                    return found;
+                }
             }
             rest = next;
         }
@@ -272,6 +280,18 @@ mod tests {
             .map(|path| path.as_str().to_owned())
             .collect();
         assert_eq!(found, ["docs/img/a.png", "b.png"]);
+    }
+
+    #[test]
+    fn a_body_with_more_images_than_the_cap_lists_only_the_first_ones() {
+        let doc = RepoPath::parse("README.md").unwrap();
+        let body = (0..=super::MOST_IMAGES).fold(String::new(), |mut out, n| {
+            let _ = write!(out, "![{n}]({n}.png) ");
+            out
+        });
+        let found = images_of(&body, &doc);
+        assert_eq!(found.len(), super::MOST_IMAGES);
+        assert_eq!(found[0].as_str(), "0.png");
     }
 
     #[test]
