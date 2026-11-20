@@ -379,16 +379,24 @@ impl Client {
                 Ok(Box::pin(ready(answered)))
             }
             // Started as it is read, on a task of its own: a client that
-            // hangs up stops only its wait, never a Run part-way or before
-            // its Task has the prompt.
-            start @ (Request::RunAutomationNow { .. } | Request::TriggerAutomation { .. }) => {
-                let starting = tokio::spawn(answer(Arc::clone(&self.registry), start));
+            // hangs up stops only its wait, never a Run before its Task has
+            // the prompt, a save before the triggers reload, or a Project's
+            // deletion before its files go.
+            whole @ (Request::RunAutomationNow { .. }
+            | Request::TriggerAutomation { .. }
+            | Request::CreateAutomation { .. }
+            | Request::UpdateAutomation { .. }
+            | Request::SetAutomationEnabled { .. }
+            | Request::DeleteAutomation { .. }
+            | Request::RotateWebhookSecret { .. }
+            | Request::DeleteProject { .. }) => {
+                let running = tokio::spawn(answer(Arc::clone(&self.registry), whole));
                 Ok(Box::pin(async move {
-                    starting.await.unwrap_or_else(|error| {
-                        tracing::error!(%error, "starting a Run failed");
+                    running.await.unwrap_or_else(|error| {
+                        tracing::error!(%error, "a request the daemon finishes alone failed");
                         Err(Failure::new(
                             FailureKind::Internal,
-                            "Starting the Run failed.",
+                            "The daemon couldn't finish this request.",
                         ))
                     })
                 }))
