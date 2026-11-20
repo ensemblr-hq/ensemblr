@@ -157,8 +157,15 @@ main() {
     done
     (cd "$out" && sha256sum Concierge-* Ensemblr-* >SHA256SUMS && cat SHA256SUMS)
 
-    gh release create "v$version" --target "$sha" --title "Concierge and Ensemblr $version" \
-        --generate-notes "$out"/Concierge-* "$out"/Ensemblr-* "$out/SHA256SUMS"
+    # Create-only, at the commit built here: gh ignores --target for a tag that
+    # exists, so a tag made since check_commit, or one its check misread, would
+    # otherwise get these artifacts.
+    gh api --method POST "repos/{owner}/{repo}/git/refs" --silent \
+        -f ref="refs/tags/v$version" -f sha="$sha" ||
+        fail "couldn't tag $sha as v$version; is v$version tagged already?"
+    gh release create "v$version" --verify-tag --title "Concierge and Ensemblr $version" \
+        --generate-notes "$out"/Concierge-* "$out"/Ensemblr-* "$out/SHA256SUMS" ||
+        fail "v$version is tagged at $sha but has no Release; retry the line above by hand, or delete the tag"
     echo "release: published v$version from $sha"
 }
 

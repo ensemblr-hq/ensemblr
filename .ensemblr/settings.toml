@@ -42,15 +42,17 @@ icon = "badge-check"
 # signing and notarization secrets, from the "Apple Developer Secrets"
 # Infisical project through the logged-in `infisical` CLI. This file has no
 # [infisical] block on purpose: that would hand them to every run script,
-# terminal and build script (ADR 0171).
+# terminal and build script (ADR 0171). Each first checks, without them, that
+# the tree is HEAD and pushed, so an uncommitted edit to the dev shell or the
+# justfile never runs with them.
 
 # Linux only: checks that HEAD could be released, building nothing.
 [scripts.run.release-check]
-command = "infisical run --projectId a79a0de4-2054-4c44-8814-742f5ae80894 --env dev --domain https://infisical.theswisscheese.com -- nix develop -c just release-check"
+command = "nix develop -c just require-pushed && infisical run --projectId a79a0de4-2054-4c44-8814-742f5ae80894 --env dev --domain https://infisical.theswisscheese.com -- nix develop -c just release-check"
 icon = "list-checks"
 
 # Linux only: builds the AppImage here and the notarized DMG on the Mac, and
 # publishes both as v<version> (ADR 0068).
 [scripts.run.release]
-command = "infisical run --projectId a79a0de4-2054-4c44-8814-742f5ae80894 --env dev --domain https://infisical.theswisscheese.com -- nix develop -c just release"
+command = "nix develop -c just require-pushed && infisical run --projectId a79a0de4-2054-4c44-8814-742f5ae80894 --env dev --domain https://infisical.theswisscheese.com -- nix develop -c just release"
 icon = "rocket"

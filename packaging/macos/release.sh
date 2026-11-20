@@ -40,10 +40,12 @@ fail() {
     exit 1
 }
 
-# Deletes the keychain and the key file, which `unlock` made.
+# Deletes the keychain and the key file, which `unlock` made. A keychain that
+# won't go must not keep the key file on disk.
 lock() {
     if [ -n "$keychain" ] && [ -f "$keychain" ]; then
-        security delete-keychain "$keychain"
+        security delete-keychain "$keychain" ||
+            echo "release (macOS): couldn't delete the keychain $keychain" >&2
     fi
     keychain=""
     if [ -n "$scratch" ]; then
