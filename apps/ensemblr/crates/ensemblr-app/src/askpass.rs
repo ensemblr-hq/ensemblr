@@ -27,6 +27,11 @@ pub(crate) struct Request {
     pub(crate) prompt: String,
     /// `$SSH_ASKPASS_PROMPT`: `confirm`, `none` or empty.
     pub(crate) kind: Option<String>,
+    /// The asking `ssh`'s pid. `ssh` re-asks a wrong password in-process, so
+    /// the same pid asking again means a refusal; a new pid is a fresh login.
+    /// `None` from an older askpass.
+    #[serde(default)]
+    pub(crate) ssh: Option<u32>,
 }
 
 /// The app's answer: `None` is a refusal or a cancel.
@@ -66,6 +71,8 @@ pub(crate) fn ask(target: &str, prompt: &str, kind: Option<String>) -> io::Resul
         token: token.to_owned(),
         prompt: prompt.to_owned(),
         kind,
+        // askpass is `ssh`'s child.
+        ssh: Some(std::os::unix::process::parent_id()),
     };
     let mut line = serde_json::to_string(&request).map_err(io::Error::other)?;
     line.push('\n');

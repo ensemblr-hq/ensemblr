@@ -119,6 +119,9 @@ pub(crate) struct Incoming {
     pub(crate) kind: PromptKind,
     /// The dial's token: tells two dials of one Environment apart.
     pub(crate) token: String,
+    /// The asking `ssh`'s pid, when its askpass told: tells a wrong-password
+    /// re-ask (same process) from a fresh login (new process).
+    pub(crate) ssh: Option<u32>,
     reply: Sender<Option<String>>,
 }
 
@@ -132,6 +135,7 @@ impl Incoming {
             prompt: prompt.to_owned(),
             context,
             token: String::new(),
+            ssh: None,
             reply,
         }
     }
@@ -342,6 +346,7 @@ fn serve(
                     prompt: request.prompt,
                     context,
                     token,
+                    ssh: request.ssh,
                     reply,
                 };
                 if sender.send(incoming).is_err() {
@@ -432,17 +437,27 @@ pub(crate) async fn forget(store: &Store, key: &Key) {
 /// redials come within 30 s.
 const REFUSED_WITHIN: Duration = Duration::from_secs(60);
 
-/// When each remembered answer was last sent, per dial: two routes to one
-/// Machine share its keys but log in apart.
+/// When each remembered answer was last sent, per dial and per `ssh`
+/// process: two routes to one Machine share its keys but log in apart, and a
+/// fresh login (a redial, a dropped transport) is a new `ssh` that asks
+/// again within `REFUSED_WITHIN` without having refused anything. `ssh`
+/// re-prompts a wrong password in-process, so only the same pid is a refusal.
+/// An older askpass sends no pid (`None`), which matches itself: per dial.
 #[derive(Default)]
-pub(crate) struct Recalls(HashMap<(String, Key), Instant>);
+pub(crate) struct Recalls(HashMap<(String, Option<u32>, Key), Instant>);
 
 impl Recalls {
-    /// Whether `key`'s remembered answer may be sent to `token`'s dial at
-    /// `now`. `false` when that dial was sent it within `REFUSED_WITHIN`: it
-    /// was refused, and the next one sent is the user's.
-    pub(crate) fn may_send(&mut self, token: &str, key: &Key, now: Instant) -> bool {
-        let at = (token.to_owned(), key.clone());
+    /// Whether `key`'s remembered answer may be sent to `token`'s dial, asked
+    /// by `ssh`, at `now`. `false` when that same `ssh` was sent it within
+    /// `REFUSED_WITHIN`: it was refused, and the next one sent is the user's.
+    pub(crate) fn may_send(
+        &mut self,
+        token: &str,
+        ssh: Option<u32>,
+        key: &Key,
+        now: Instant,
+    ) -> bool {
+        let at = (token.to_owned(), ssh, key.clone());
         match self.0.remove(&at) {
             Some(sent) if now.saturating_duration_since(sent) < REFUSED_WITHIN => false,
             _ => {
@@ -513,12 +528,25 @@ mod tests {
         let key = password_key(env(5));
         let start = Instant::now();
         let mut recalls = Recalls::default();
-        assert!(recalls.may_send("a", &key, start));
-        assert!(!recalls.may_send("a", &key, start + Duration::from_secs(5)));
+        assert!(recalls.may_send("a", Some(7), &key, start));
+        assert!(!recalls.may_send("a", Some(7), &key, start + Duration::from_secs(5)));
         // After the refusal, the next one is the user's.
-        assert!(recalls.may_send("a", &key, start + Duration::from_secs(6)));
+        assert!(recalls.may_send("a", Some(7), &key, start + Duration::from_secs(6)));
         // One long after is fine.
-        assert!(recalls.may_send("a", &key, start + Duration::from_secs(600)));
+        assert!(recalls.may_send("a", Some(7), &key, start + Duration::from_secs(600)));
+    }
+
+    #[test]
+    fn a_fresh_ssh_login_on_the_same_dial_gets_the_remembered_answer_again() {
+        let key = password_key(env(5));
+        let start = Instant::now();
+        let mut recalls = Recalls::default();
+        assert!(recalls.may_send("a", Some(1), &key, start));
+        assert!(recalls.may_send("a", Some(2), &key, start + Duration::from_secs(5)));
+        assert!(!recalls.may_send("a", Some(2), &key, start + Duration::from_secs(6)));
+        // An older askpass sends no pid: per dial, as before.
+        assert!(recalls.may_send("a", None, &key, start));
+        assert!(!recalls.may_send("a", None, &key, start + Duration::from_secs(1)));
     }
 
     #[test]
@@ -526,8 +554,8 @@ mod tests {
         let key = password_key(env(5));
         let start = Instant::now();
         let mut recalls = Recalls::default();
-        assert!(recalls.may_send("lan", &key, start));
-        assert!(recalls.may_send("tailscale", &key, start + Duration::from_secs(1)));
+        assert!(recalls.may_send("lan", Some(7), &key, start));
+        assert!(recalls.may_send("tailscale", Some(7), &key, start + Duration::from_secs(1)));
     }
 
     #[test]

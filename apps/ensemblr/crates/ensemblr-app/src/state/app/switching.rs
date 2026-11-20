@@ -4,6 +4,9 @@
 //! empty one is removed; if the Project isn't there yet it is cloned first,
 //! the composer saying so with a spinner.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use ensemblr_client::across::{self, AcrossError};
 use ensemblr_client::{
     ClientError, NewWorkspace, SourceRequest, WorkspaceSummary, WorkspacesEvent,
@@ -27,13 +30,17 @@ struct Remake {
     /// The Project's `origin` and the URL to clone it from.
     origin: Option<(String, String)>,
     new: NewWorkspace,
+    /// Set when the user cancelled: checked before the Workspace is made
+    /// again, the one step that can't be taken back.
+    cancelled: Arc<AtomicBool>,
 }
 
 impl Remake {
     /// Clones the Project if it isn't there, then makes the Workspace on the
-    /// target and removes the first: the new Workspace, or why not. The
-    /// clone's lines go nowhere; the composer shows a spinner.
-    async fn run(mut self) -> Result<WorkspaceSummary, AcrossError> {
+    /// target and removes the first: the new Workspace, `None` when it was
+    /// cancelled before that began, or why not. The clone's lines go
+    /// nowhere; the composer shows a spinner.
+    async fn run(mut self) -> Result<Option<WorkspaceSummary>, AcrossError> {
         let project = match (self.present, self.origin.take()) {
             (Some(id), _) => id,
             (None, Some((origin, url))) => {
@@ -43,8 +50,13 @@ impl Remake {
             }
             (None, None) => return Err(AcrossError::NoRemote),
         };
+        if self.cancelled.load(Ordering::Acquire) {
+            return Ok(None);
+        }
         self.new.project = project;
-        across::recreate_on(&self.from, self.workspace, &self.to, self.new).await
+        across::recreate_on(&self.from, self.workspace, &self.to, self.new)
+            .await
+            .map(Some)
     }
 }
 
@@ -115,7 +127,9 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) {
         let from = self.key(workspace);
+        // A cancelled switch whose work hasn't ended yet still holds it.
         if from.env == to
+            || self.switch_tasks.contains_key(&workspace)
             || self
                 .switching
                 .get(&workspace)
@@ -172,6 +186,7 @@ impl AppState {
             },
         );
         cx.notify();
+        let cancelled = Arc::new(AtomicBool::new(false));
         let remake = Remake {
             from: from_client,
             to: to_client,
@@ -179,6 +194,7 @@ impl AppState {
             present,
             origin,
             new,
+            cancelled: Arc::clone(&cancelled),
         };
         let made = io.run(remake.run());
         let task = cx.spawn(async move |this, cx| {
@@ -187,7 +203,7 @@ impl AppState {
                 .unwrap_or(Err(AcrossError::Client(ClientError::Disconnected)));
             let _gone = this.update(cx, |app, cx| app.switched(workspace, to, made, window, cx));
         });
-        self.switch_tasks.insert(workspace, task);
+        self.switch_tasks.insert(workspace, (task, cancelled));
     }
 
     /// The Workspace a switch made again in place of `workspace`, once it
@@ -196,31 +212,43 @@ impl AppState {
         self.successors.get(&workspace).copied()
     }
 
-    /// Stops a switch the user cancelled, or dismisses the one that failed:
-    /// the first Workspace was never touched.
+    /// Cancels a switch, or dismisses the one that failed. A running one's
+    /// work is told to stop before it makes the Workspace again; its result
+    /// is still taken, as it may have begun that already.
     pub(crate) fn cancel_switch(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
-        self.switch_tasks.remove(&workspace);
+        if let Some((_, cancelled)) = self.switch_tasks.get(&workspace) {
+            cancelled.store(true, Ordering::Release);
+        }
         if self.switching.remove(&workspace).is_some() {
             cx.notify();
         }
     }
 
     /// The work ended: the Workspace is on `to`, or it stays and the composer
-    /// says why.
+    /// says why. A cancelled switch that made nothing ends quietly.
     pub(crate) fn switched(
         &mut self,
         workspace: WorkspaceId,
         to: EnvironmentId,
-        made: Result<WorkspaceSummary, AcrossError>,
+        made: Result<Option<WorkspaceSummary>, AcrossError>,
         _window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) {
-        self.switch_tasks.remove(&workspace);
+        let cancelled = self
+            .switch_tasks
+            .remove(&workspace)
+            .is_some_and(|(_, cancelled)| cancelled.load(Ordering::Acquire));
         let machine = environment_name(&self.environments, to);
         let summary = match made {
-            Ok(summary) => summary,
-            Err(error) => {
+            Ok(Some(summary)) => summary,
+            Err(error) if !cancelled => {
                 self.fail(workspace, &machine, &why(&error), cx);
+                return;
+            }
+            Ok(None) | Err(_) => {
+                if self.switching.remove(&workspace).is_some() {
+                    cx.notify();
+                }
                 return;
             }
         };
@@ -399,6 +427,43 @@ mod tests {
             app.remove_environment(0, cx);
             assert_eq!(app.store().workspaces().count(), 1);
             assert_eq!(app.selected(), None);
+        });
+    }
+
+    #[gpui::test]
+    fn a_cancelled_switch_still_takes_the_workspace_its_work_made(cx: &mut gpui::TestAppContext) {
+        use gpui::AppContext as _;
+        let app = cx.new(|_| two());
+        app.update(cx, |app, cx| {
+            let (mine, cancelled) = (workspace_id(1), Arc::new(AtomicBool::new(false)));
+            app.switch_tasks
+                .insert(mine, (gpui::Task::ready(()), Arc::clone(&cancelled)));
+            app.switching.insert(
+                mine,
+                Switching {
+                    to: Some(env(2)),
+                    cloning: true,
+                    ..Switching::default()
+                },
+            );
+            app.cancel_switch(mine, cx);
+            assert!(
+                cancelled.load(Ordering::Acquire),
+                "the work is told to stop"
+            );
+            assert!(
+                app.switch_tasks.contains_key(&mine),
+                "its result is awaited"
+            );
+            app.switch_environment(mine, env(2), None, cx);
+            assert!(
+                !app.switching.contains_key(&mine),
+                "no second switch starts while the first one's work runs"
+            );
+            // The work had begun making it again: the Workspace still moves.
+            let made = Ok(Some(workspace(103, 101, "mine")));
+            app.switched(mine, env(2), made, None, cx);
+            assert_eq!(app.successor(mine), Some(workspace_id(103)));
         });
     }
 

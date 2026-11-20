@@ -332,16 +332,25 @@ pub(crate) fn step(
 
 /// The `SetColumn` that moves `workspace` one step in `direction`: up or
 /// down past its neighbour, or into the next column at the same height;
-/// `None` at an edge.
+/// `None` at an edge. Up and down step past the neighbours `same_daemon`
+/// holds: another Environment's card is no place its daemon can order it.
 pub(crate) fn keyboard_move(
     columns: &[Column; 5],
     workspace: WorkspaceId,
     direction: Direction,
+    same_daemon: impl Fn(WorkspaceId) -> bool,
 ) -> Option<(BoardColumn, Option<WorkspaceId>)> {
     let (at, index) = position(columns, workspace)?;
     let column = columns.get(at)?;
-    let cards: Vec<WorkspaceId> = column.workspaces().collect();
     let kind = column.kind;
+    let cards: Vec<WorkspaceId> = column
+        .workspaces()
+        .filter(|card| *card == workspace || same_daemon(*card))
+        .collect();
+    let index = match direction {
+        Direction::Up | Direction::Down => cards.iter().position(|card| *card == workspace)?,
+        Direction::Left | Direction::Right => index,
+    };
     match direction {
         Direction::Up => Some((kind, Some(*cards.get(index.checked_sub(1)?)?))),
         Direction::Down => {
@@ -573,27 +582,46 @@ mod tests {
     fn keyboard_moves_name_the_card_they_go_before() {
         let board = board();
         assert_eq!(
-            keyboard_move(&board, workspace_id(4), Direction::Up),
+            keyboard_move(&board, workspace_id(4), Direction::Up, |_| true),
             Some((BoardColumn::InReview, Some(workspace_id(3))))
         );
         assert_eq!(
-            keyboard_move(&board, workspace_id(3), Direction::Down),
+            keyboard_move(&board, workspace_id(3), Direction::Down, |_| true),
             Some((BoardColumn::InReview, Some(workspace_id(5))))
         );
         assert_eq!(
-            keyboard_move(&board, workspace_id(4), Direction::Down),
+            keyboard_move(&board, workspace_id(4), Direction::Down, |_| true),
             Some((BoardColumn::InReview, None))
         );
         assert_eq!(
-            keyboard_move(&board, workspace_id(5), Direction::Down),
+            keyboard_move(&board, workspace_id(5), Direction::Down, |_| true),
             None
         );
         assert_eq!(
-            keyboard_move(&board, workspace_id(2), Direction::Right),
+            keyboard_move(&board, workspace_id(2), Direction::Right, |_| true),
             Some((BoardColumn::InProgress, None))
         );
         assert_eq!(
-            keyboard_move(&board, workspace_id(1), Direction::Left),
+            keyboard_move(&board, workspace_id(1), Direction::Left, |_| true),
+            None
+        );
+    }
+
+    #[test]
+    fn keyboard_moves_up_and_down_step_past_another_environment_s_cards() {
+        let board = board();
+        // In review holds 3 and 5 here, and 4 from another Environment.
+        let local = |card| card != workspace_id(4);
+        assert_eq!(
+            keyboard_move(&board, workspace_id(5), Direction::Up, local),
+            Some((BoardColumn::InReview, Some(workspace_id(3))))
+        );
+        assert_eq!(
+            keyboard_move(&board, workspace_id(3), Direction::Down, local),
+            Some((BoardColumn::InReview, None))
+        );
+        assert_eq!(
+            keyboard_move(&board, workspace_id(3), Direction::Up, local),
             None
         );
     }

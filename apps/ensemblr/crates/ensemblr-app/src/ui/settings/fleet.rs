@@ -190,7 +190,7 @@ impl FleetSection {
     }
 
     fn save_port(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.app.read(cx).fleet().view.is_none() {
+        if self.changing(cx) || self.app.read(cx).fleet().view.is_none() {
             return;
         }
         let text = self.port.read(cx).value().to_string();
@@ -229,7 +229,16 @@ impl FleetSection {
             .unwrap_or_default()
     }
 
+    /// Whether a Fleet change is in flight: a save now would be refused, so
+    /// Enter keeps what was typed.
+    fn changing(&self, cx: &App) -> bool {
+        self.app.read(cx).fleet().busy.is_some()
+    }
+
     fn add_hostname(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.changing(cx) {
+            return;
+        }
         let text = self.hostname.read(cx).value().trim().to_owned();
         if let Err(problem) = check_hostname(&text) {
             self.problem = Some(hostname_problem(problem).to_owned());
@@ -555,7 +564,9 @@ impl Render for FleetSection {
         let problem = self.problem.clone().or(notice);
         let body = v_flex()
             .gap_4()
-            .child(self.this_machine(view.as_ref(), working, window, cx))
+            // Any Fleet change in flight refuses this Machine's settings
+            // (`change_fleet`), Adding included: they wait with it.
+            .child(self.this_machine(view.as_ref(), busy.is_some(), window, cx))
             .when(joined, |column| {
                 column.child(self.members(&rows, picked, working, cx))
             })

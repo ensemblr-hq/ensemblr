@@ -167,8 +167,9 @@ pub(crate) struct AppState {
     /// What the Workspaces made here were made from, for a switch to ask
     /// the other Environment for the same.
     sources: BTreeMap<WorkspaceId, ensemblr_client::NewWorkspace>,
-    /// The work of each switch.
-    switch_tasks: BTreeMap<WorkspaceId, Task<()>>,
+    /// The work of each switch, and whether the user cancelled it: the
+    /// work runs on until it ends, so its result still lands.
+    switch_tasks: BTreeMap<WorkspaceId, (Task<()>, Arc<std::sync::atomic::AtomicBool>)>,
     /// Each Workspace a switch made again, by the id it had: the views
     /// that showed it carry on with the new one (`app/switching`).
     successors: BTreeMap<WorkspaceId, WorkspaceId>,

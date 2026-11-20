@@ -14,7 +14,7 @@ use gpui::{Context, Entity, SharedString};
 
 use crate::model::secrets::RowScope;
 use crate::state::app::AppState;
-use crate::state::ask::{ask, said};
+use crate::state::ask::{ask, ask_with, said};
 
 /// Snapshot-only answers, so scenes never start a daemon or touch a keyring.
 #[cfg(any(test, feature = "ui-snapshots"))]
@@ -193,7 +193,7 @@ struct RepoAnswer {
     accounts: Vec<InfisicalAccountInfo>,
     projects: Vec<InfisicalProject>,
     narrowed: Vec<InfisicalNarrowed>,
-    link: InfisicalLinkStatus,
+    link: Option<InfisicalLinkStatus>,
     rows: BTreeMap<RowScope, Vec<SecretRow>>,
 }
 
@@ -261,34 +261,42 @@ impl RepoSecrets {
     }
 
     pub(crate) fn load(&mut self, cx: &mut Context<'_, Self>) {
-        let (Some(project), Some(workspace)) = (self.project, self.workspace) else {
+        let Some(project) = self.project else {
             return;
         };
+        let workspace = self.workspace;
         let state = cx.entity().downgrade();
         self.busy = true;
         self.failure = None;
-        let asked = ask_in_project(
+        let asked = ask_with(
             &self.app,
-            self.project,
+            move |app| pane_client(app, Some(project)),
             move |client| async move {
                 let info = client.integrations_info().await?;
                 let (projects, narrowed) = client.infisical_projects().await?;
-                let link = client.infisical_link(workspace).await?;
-                let app_rows = client.secret_rows(SecretScope::App).await?;
-                let repository_rows = client.secret_rows(SecretScope::Repository(project)).await?;
-                let workspace_rows = client
-                    .secret_rows(SecretScope::Workspace(workspace))
-                    .await?;
+                let mut rows = BTreeMap::from([
+                    (RowScope::App, client.secret_rows(SecretScope::App).await?),
+                    (
+                        RowScope::Repository,
+                        client.secret_rows(SecretScope::Repository(project)).await?,
+                    ),
+                ]);
+                let mut link = None;
+                if let Some(workspace) = workspace {
+                    link = Some(client.infisical_link(workspace).await?);
+                    rows.insert(
+                        RowScope::Workspace,
+                        client
+                            .secret_rows(SecretScope::Workspace(workspace))
+                            .await?,
+                    );
+                }
                 Ok(RepoAnswer {
                     accounts: info.infisical,
                     projects,
                     narrowed,
                     link,
-                    rows: BTreeMap::from([
-                        (RowScope::App, app_rows),
-                        (RowScope::Repository, repository_rows),
-                        (RowScope::Workspace, workspace_rows),
-                    ]),
+                    rows,
                 })
             },
             cx,
@@ -300,7 +308,7 @@ impl RepoSecrets {
                             state.accounts = answer.accounts;
                             state.projects = answer.projects;
                             state.narrowed = answer.narrowed;
-                            state.link = Some(answer.link);
+                            state.link = answer.link;
                             state.rows = answer.rows;
                         }
                         Err(error) => state.failure = Some(said(&error)),
@@ -394,18 +402,25 @@ impl RepoSecrets {
         let state = cx.entity().downgrade();
         self.busy = true;
         self.failure = None;
-        let asked = ask_in_project(&self.app, self.project, work, cx, move |answer, cx| {
-            let _gone = state.update(cx, |state, cx| {
-                state.busy = false;
-                match answer {
-                    Ok(rows) => {
-                        state.rows.insert(scope, rows);
+        let project = self.project;
+        let asked = ask_with(
+            &self.app,
+            move |app| pane_client(app, project),
+            work,
+            cx,
+            move |answer, cx| {
+                let _gone = state.update(cx, |state, cx| {
+                    state.busy = false;
+                    match answer {
+                        Ok(rows) => {
+                            state.rows.insert(scope, rows);
+                        }
+                        Err(error) => state.failure = Some(said(&error)),
                     }
-                    Err(error) => state.failure = Some(said(&error)),
-                }
-                cx.notify();
-            });
-        });
+                    cx.notify();
+                });
+            },
+        );
         if !asked {
             self.busy = false;
         }
@@ -425,21 +440,28 @@ impl RepoSecrets {
         let state = cx.entity().downgrade();
         self.busy = true;
         self.failure = None;
-        let asked = ask_in_project(&self.app, self.project, work, cx, move |answer, cx| {
-            let _gone = state.update(cx, |state, cx| {
-                state.busy = false;
-                match answer {
-                    Ok(answer) => {
-                        done(state, answer);
-                        if reread {
-                            state.load(cx);
+        let project = self.project;
+        let asked = ask_with(
+            &self.app,
+            move |app| pane_client(app, project),
+            work,
+            cx,
+            move |answer, cx| {
+                let _gone = state.update(cx, |state, cx| {
+                    state.busy = false;
+                    match answer {
+                        Ok(answer) => {
+                            done(state, answer);
+                            if reread {
+                                state.load(cx);
+                            }
                         }
+                        Err(error) => state.failure = Some(said(&error)),
                     }
-                    Err(error) => state.failure = Some(said(&error)),
-                }
-                cx.notify();
-            });
-        });
+                    cx.notify();
+                });
+            },
+        );
         if !asked {
             self.busy = false;
         }
@@ -447,35 +469,12 @@ impl RepoSecrets {
     }
 }
 
-/// `ask`, through the Environment that holds `project`, else the own.
-fn ask_in_project<T, F>(
-    app: &Entity<AppState>,
-    project: Option<ProjectId>,
-    work: impl FnOnce(ensemblr_client::Client) -> F,
-    cx: &mut gpui::App,
-    done: impl FnOnce(Result<T, ensemblr_client::ClientError>, &mut gpui::App) + 'static,
-) -> bool
-where
-    T: Send + 'static,
-    F: Future<Output = Result<T, ensemblr_client::ClientError>> + Send + 'static,
-{
-    let (client, io) = {
-        let app = app.read(cx);
-        let client = project
-            .and_then(|project| app.client_of_project(project))
-            .or_else(|| app.client());
-        match (client, app.io()) {
-            (Some(client), Some(io)) => (client.clone(), io.clone()),
-            _ => return false,
-        }
-    };
-    let running = io.run(work(client));
-    cx.spawn(async move |cx| {
-        let outcome = running
-            .await
-            .unwrap_or(Err(ensemblr_client::ClientError::Disconnected));
-        cx.update(|cx| done(outcome, cx));
-    })
-    .detach();
-    true
+/// The client a pane's requests go through: the Environment that holds
+/// `project`, never this Machine's daemon as a stand-in (ADR 0189), else
+/// the own when the pane has no Project.
+fn pane_client(app: &AppState, project: Option<ProjectId>) -> Option<&ensemblr_client::Client> {
+    match project {
+        Some(project) => app.client_of_project(project),
+        None => app.client(),
+    }
 }

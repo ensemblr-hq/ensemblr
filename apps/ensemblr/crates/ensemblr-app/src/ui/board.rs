@@ -233,7 +233,14 @@ impl BoardView {
         let Some(card) = self.app.read(cx).cursor() else {
             return;
         };
-        if let Some((column, before)) = board::keyboard_move(&self.columns, card, direction) {
+        let same_daemon = {
+            let app = self.app.read(cx);
+            let env = app.key(card).env;
+            move |other| app.key(other).env == env
+        };
+        if let Some((column, before)) =
+            board::keyboard_move(&self.columns, card, direction, same_daemon)
+        {
             let window = self.window;
             self.app.update(cx, |app, cx| {
                 app.set_column(card, column, before, window, cx).detach();

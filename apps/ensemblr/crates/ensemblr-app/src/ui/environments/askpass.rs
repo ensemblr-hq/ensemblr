@@ -92,7 +92,12 @@ async fn recall(
         })
         .await
         .flatten()?;
-    if recalls.may_send(&incoming.token, &key, std::time::Instant::now()) {
+    if recalls.may_send(
+        &incoming.token,
+        incoming.ssh,
+        &key,
+        std::time::Instant::now(),
+    ) {
         return Some(held);
     }
     let running = io.run(async move {

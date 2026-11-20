@@ -25,7 +25,7 @@ fn a_draft_stays_put_when_its_workspace_is_made_again_on_another_environment(
         app.switched(
             workspace_id(1),
             UNKNOWN,
-            Ok(workspace(3, 1, "One")),
+            Ok(Some(workspace(3, 1, "One"))),
             None,
             cx,
         );

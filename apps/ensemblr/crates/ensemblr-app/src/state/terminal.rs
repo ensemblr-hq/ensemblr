@@ -485,37 +485,73 @@ async fn run_ops(
     }
 }
 
-/// Which run of motion `op` is a step of, if any.
-fn motion(op: &Op) -> Option<u8> {
-    match op {
-        Op::Act(TerminalOp::Input {
-            input:
-                Input::Mouse(MouseInput {
-                    kind: MouseKind::Move,
-                    ..
-                }),
-        }) => Some(0),
-        Op::Act(TerminalOp::Select {
-            select: SelectOp::Update { .. },
-        }) => Some(1),
-        _ => None,
+/// `after` folded into `latest` when both are steps of one run: motion and
+/// resizes keep only the newest (where the pointer is, and how big the grid
+/// is, are absolute), wheel notches with the same modifiers add up at the
+/// newest cell. Otherwise both come back, in order.
+fn absorb(latest: Op, after: Op) -> Result<Op, (Op, Op)> {
+    match (latest, after) {
+        (
+            Op::Act(TerminalOp::Input {
+                input:
+                    Input::Mouse(MouseInput {
+                        kind: MouseKind::Move,
+                        ..
+                    }),
+            }),
+            after @ Op::Act(TerminalOp::Input {
+                input:
+                    Input::Mouse(MouseInput {
+                        kind: MouseKind::Move,
+                        ..
+                    }),
+            }),
+        )
+        | (
+            Op::Act(TerminalOp::Select {
+                select: SelectOp::Update { .. },
+            }),
+            after @ Op::Act(TerminalOp::Select {
+                select: SelectOp::Update { .. },
+            }),
+        )
+        | (Op::Act(TerminalOp::Resize { .. }), after @ Op::Act(TerminalOp::Resize { .. })) => {
+            Ok(after)
+        }
+        (
+            Op::Act(TerminalOp::Wheel {
+                lines: before,
+                mods,
+                ..
+            }),
+            Op::Act(TerminalOp::Wheel {
+                lines,
+                line,
+                col,
+                mods: next,
+            }),
+        ) if mods == next => Ok(Op::Act(TerminalOp::Wheel {
+            lines: before.saturating_add(lines),
+            line,
+            col,
+            mods,
+        })),
+        (latest, after) => Err((latest, after)),
     }
 }
 
-/// `op`, or the latest step of the motion queued right behind it, and the
-/// op that ended that run, which goes next: only where the pointer is now
-/// matters, and one round trip a step would fall seconds behind on a
-/// remote Environment's link.
+/// `op`, or the run of motion, resizes or wheel notches queued right behind
+/// it folded into one op (see [`absorb`]), and the op that ended that run,
+/// which goes next: only where the pointer is now, how big the grid is and
+/// how far the wheel turned matter, and one round trip a step would fall
+/// seconds behind on a remote Environment's link.
 fn coalesce(op: Op, ops: &mut mpsc::UnboundedReceiver<Op>) -> (Op, Option<Op>) {
-    let Some(run) = motion(&op) else {
-        return (op, None);
-    };
     let mut latest = op;
     while let Ok(after) = ops.try_recv() {
-        if motion(&after) != Some(run) {
-            return (latest, Some(after));
+        match absorb(latest, after) {
+            Ok(merged) => latest = merged,
+            Err((sent, next)) => return (sent, Some(next)),
         }
-        latest = after;
     }
     (latest, None)
 }
@@ -639,6 +675,65 @@ mod tests {
         assert!(col(&after).is_none(), "the key goes next, in order");
         let (last, none) = coalesce(ops.try_recv().expect("one more"), &mut ops);
         assert_eq!(col(&last), Some(9));
+        assert!(none.is_none());
+    }
+
+    #[test]
+    fn queued_resizes_send_the_latest_and_wheel_notches_add_up() {
+        use ensemblr_client::TerminalOp;
+        use ensemblr_core::terminal::{Input, Key, Mods};
+
+        use super::{Op, coalesce};
+
+        let resized = |cols| {
+            let fit = fit(cols);
+            Op::Act(TerminalOp::Resize {
+                size: fit.size,
+                cell: fit.cell,
+            })
+        };
+        let wheel = |lines, col| {
+            Op::Act(TerminalOp::Wheel {
+                lines,
+                line: 1,
+                col,
+                mods: Mods::default(),
+            })
+        };
+        let key = || {
+            Op::Act(TerminalOp::Input {
+                input: Input::Key {
+                    key: Key::Enter,
+                    mods: Mods::default(),
+                },
+            })
+        };
+        let (sender, mut ops) = mpsc::unbounded_channel();
+        for op in [resized(90), resized(100), key(), wheel(2, 5), wheel(3, 7)] {
+            assert!(sender.send(op).is_ok());
+        }
+
+        let (sent, after) = coalesce(resized(80), &mut ops);
+        assert!(
+            matches!(&sent, Op::Act(TerminalOp::Resize { size, .. }) if size.cols == 100),
+            "the latest resize goes"
+        );
+        assert!(
+            matches!(after, Some(Op::Act(TerminalOp::Input { .. }))),
+            "the key between the runs stays in order"
+        );
+        let (sent, none) = coalesce(wheel(1, 2), &mut ops);
+        assert!(
+            matches!(
+                &sent,
+                Op::Act(TerminalOp::Wheel {
+                    lines: 6,
+                    col: 7,
+                    ..
+                })
+            ),
+            "notches add up at the latest cell"
+        );
         assert!(none.is_none());
     }
 
