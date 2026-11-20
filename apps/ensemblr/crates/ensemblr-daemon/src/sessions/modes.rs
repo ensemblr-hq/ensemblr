@@ -240,10 +240,22 @@ pub(crate) async fn set(
     }
     changed(shared, session, modes, waiting && !modes.plan);
     note(shared, session, entries).await;
+    if waiting && !modes.plan {
+        drain(shared, session).await;
+    }
     if (modes.afk && !record.modes.afk) || (modes.plan && !record.modes.plan) {
         tell_turn(shared, session).await;
     }
     Ok(Response::Agent(AgentResponse::Modes { modes }))
+}
+
+/// `session`'s plan stopped waiting without a turn of its own: its actor,
+/// if one runs, starts the message its queue held back meanwhile.
+pub(crate) async fn drain(shared: &Shared, session: SessionId) {
+    if let Some(commands) = shared.sessions.commands(session) {
+        // An actor that stopped meanwhile has no queue to start.
+        let _stopped = commands.send(Command::Drain).await;
+    }
 }
 
 /// A mode was switched on: `session`'s actor, if one runs, steers the

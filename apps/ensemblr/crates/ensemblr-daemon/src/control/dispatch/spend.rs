@@ -62,13 +62,22 @@ impl Drop for Spent<'_> {
     }
 }
 
-/// The job the running call queued is in the queue now, which counts it
-/// from here on: the call's reservation settles. Outside a call, nothing.
-pub(crate) fn queued(shared: &Shared) {
-    let reservation = HELD.try_with(|held| lock(held).take()).ok().flatten();
-    if let Some(reservation) = reservation {
-        ledger::settle(shared, reservation);
-    }
+/// Runs `publish`, which puts the running call's job in the queue, and
+/// settles the call's reservation with it under the ledger's lock: the
+/// queue counts the job from then on, and no reserve in between counts it
+/// twice. A `publish` that fails queued nothing, so the call keeps its
+/// reservation and refunds it as it ends. Outside a call, only `publish`.
+pub(crate) fn queued<T, E>(
+    shared: &Shared,
+    publish: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    let Ok(Some(reservation)) = HELD.try_with(|held| lock(held).take()) else {
+        return publish();
+    };
+    ledger::settle_with(shared, reservation, publish).map_err(|(error, reservation)| {
+        let _kept = HELD.try_with(|held| lock(held).replace(reservation));
+        error
+    })
 }
 
 fn end(shared: &Shared, reservation: Reservation, keep: bool) {

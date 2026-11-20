@@ -484,8 +484,9 @@ pub(super) async fn get_issue(
     };
     port.seen_teams(&account, [issue.team_id.clone()]);
     issue.description = issue.description.map(|text| clamp(&text, DESCRIPTION_MAX));
-    let mut budget = MAX_AGENT_PAYLOAD_CHARS.saturating_sub(json!(issue).to_string().len());
+    // Measured without its comments, which are charged one by one below.
     let mut comments = std::mem::take(&mut issue.comments);
+    let mut budget = MAX_AGENT_PAYLOAD_CHARS.saturating_sub(json!(issue).to_string().len());
     let total = comments.len();
     // The newest are kept: they come last.
     let mut kept = Vec::new();

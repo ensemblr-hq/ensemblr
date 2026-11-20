@@ -26,6 +26,8 @@ pub(crate) mod ledger;
 pub(crate) mod ops;
 mod server;
 
+pub(crate) use dispatch::spend;
+
 use std::sync::Arc;
 
 use ensemblr_core::terminal::TerminalId;

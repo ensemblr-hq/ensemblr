@@ -198,6 +198,39 @@ async fn an_issue_in_two_accounts_is_refused_until_one_is_named() {
 }
 
 #[tokio::test]
+async fn an_issue_whose_comments_overflow_the_payload_keeps_its_newest() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    let mut acme = Double::account("acme", "eng", &["ENG-1"]);
+    let comment = |n: usize, body: String| super::linear::IssueComment {
+        id: format!("c-{n}"),
+        body,
+        author: None,
+        created_at: format!("2026-11-0{n}T09:00:00Z"),
+    };
+    // Old comments past the whole payload, then a short newest one.
+    acme.issues[0].comments = (1..=4)
+        .map(|n| comment(n, "x".repeat(10_000)))
+        .chain([comment(5, "latest".to_owned())])
+        .collect();
+    connect(shared, vec![acme]);
+    let origin = fixture.root(SessionModes::OFF);
+
+    let read = run(
+        shared,
+        &origin,
+        Op::LinearGetIssue,
+        json!({"issueId": "ENG-1"}),
+    )
+    .await
+    .unwrap();
+
+    let kept = read["issue"]["comments"].as_array().unwrap();
+    assert_eq!(kept.last().unwrap()["body"], "latest", "{read}");
+    assert!(read["omittedComments"].as_u64().unwrap() >= 1);
+}
+
+#[tokio::test]
 async fn a_tab_whose_path_leads_out_of_the_workspace_is_refused() {
     let fixture = Fixture::new().await;
     let origin = fixture.root(SessionModes::OFF);

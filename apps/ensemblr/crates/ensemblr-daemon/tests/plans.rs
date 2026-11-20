@@ -27,7 +27,7 @@ use ensemblr_client::{AgentFailure, ClientError, Failure, PlanAnswer, SessionSta
 use ensemblr_core::SessionId;
 use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::Message;
-use ensemblr_core::modes::SessionModes;
+use ensemblr_core::modes::{ModeChange, SessionModes};
 use ensemblr_core::plan::{PlanDecision, PlanState};
 use ensemblr_core::timeline::{EntryKind, SessionNotice};
 use ensemblr_fake_harness::{FakeCall, FakeConfig, FakeJournal};
@@ -180,6 +180,15 @@ async fn a_message_queued_while_planning_waits_for_the_plans_answer() {
         world.client.read_plan(session).await.unwrap().0.state,
         PlanState::Pending
     );
+
+    // Plan Mode off dismisses the plan, and the queue starts its message.
+    world
+        .client
+        .set_session_modes(session, ModeChange::Plan(false))
+        .await
+        .unwrap();
+    follow.until(|_| sent(&journal, session).len() == 2).await;
+    assert!(sent(&journal, session)[1].contains("and the invoices"));
     world.shutdown().await;
 }
 

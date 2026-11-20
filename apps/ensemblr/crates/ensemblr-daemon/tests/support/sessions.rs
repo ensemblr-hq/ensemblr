@@ -22,7 +22,7 @@ pub(crate) const PATIENCE: Duration = Duration::from_secs(30);
 
 /// The scripts the Session tests play besides the bench's. Each asking one
 /// waits long for its answer, so only the daemon's answer moves it on.
-const SCRIPTS: [(&str, &str); 11] = [
+const SCRIPTS: [(&str, &str); 12] = [
     (
         "ask-read",
         r#"{"step":"tool","name":"Read","input":{"file_path":"src/lib.rs"},"result":"ok","permission":{"wait_ms":30000000,"on_timeout":"deny"}}"#,
@@ -66,6 +66,12 @@ const SCRIPTS: [(&str, &str); 11] = [
     (
         "mcp",
         r#"{"step":"tool","name":"mcp__notes__write","input":{"text":"x"},"result":"ok"}"#,
+    ),
+    // A write only the gate's hook hears of, after a pause a test changes
+    // the Permission mode in.
+    (
+        "edit-later",
+        "{\"step\":\"text\",\"literal\":\"Working.\"}\n{\"step\":\"pause\",\"ms\":2000}\n{\"step\":\"tool\",\"name\":\"Edit\",\"input\":{\"file_path\":\"src/lib.rs\",\"old_string\":\"a\",\"new_string\":\"b\"},\"result\":\"ok\"}",
     ),
 ];
 

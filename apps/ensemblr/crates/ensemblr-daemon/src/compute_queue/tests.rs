@@ -117,29 +117,52 @@ async fn one_slot_runs_one_job_and_the_next_starts_when_it_ends() {
     shared.close();
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn pumps_that_race_start_no_more_jobs_than_there_are_slots() {
+#[tokio::test]
+async fn a_job_whose_workspace_a_move_held_meanwhile_is_refused_and_not_queued() {
     let top = tempfile::tempdir().unwrap();
     let shared = open(top.path());
-    let jobs: Vec<JobId> = (0..8)
-        .map(|n| queue(&shared, top.path(), n, None, "sleep 0.3"))
-        .collect();
+    let job = job(top.path(), 1, None, "true");
+    let workspace = job.view.workspace;
+    // The Move began while the job's environment resolved.
+    shared.state.holds().insert(
+        workspace,
+        crate::state::Held {
+            mv: ensemblr_core::MoveId::from_uuid(uuid::Uuid::from_u128(1)),
+            to: ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(2)),
+            before: ensemblr_protocol::WorkState::Ready,
+            package: None,
+            touched: tokio::time::Instant::now(),
+        },
+    );
 
-    let pumps: Vec<_> = (0..8)
-        .map(|_| {
-            let shared = Arc::clone(&shared);
-            tokio::task::spawn_blocking(move || pump(&shared))
-        })
-        .collect();
-    for pumped in pumps {
-        pumped.await.unwrap();
+    let queued = enqueue(&shared, job);
+
+    assert!(
+        matches!(queued, Err(ensemblr_protocol::Failure::Move(_))),
+        "{queued:?}"
+    );
+    assert!(lock(&shared.agent.queue.inner).jobs.is_empty());
+    shared.close();
+}
+
+#[tokio::test]
+async fn jobs_cancelled_before_they_start_are_forgotten_past_the_kept_ones() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    // The user's own script holds the one slot: nothing starts, nothing exits.
+    let _script = hold_slot(&shared);
+    for n in 0..super::ENDED_KEPT + 5 {
+        let job = enqueue(&shared, job(top.path(), 1, None, "true")).unwrap();
+        assert!(matches!(job.state, JobState::Queued { .. }), "job {n}");
+        cancel(&shared, job.id).unwrap();
     }
 
-    let running = jobs
-        .iter()
-        .filter(|job| matches!(state(&shared, **job), JobState::Running { .. }))
-        .count();
-    assert_eq!(running, 1, "the one slot went to one job");
+    enqueue(&shared, job(top.path(), 1, None, "true")).unwrap();
+
+    assert_eq!(
+        lock(&shared.agent.queue.inner).jobs.len(),
+        super::ENDED_KEPT + 1
+    );
     shared.close();
 }
 

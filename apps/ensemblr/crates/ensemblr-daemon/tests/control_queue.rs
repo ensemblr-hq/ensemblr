@@ -60,6 +60,9 @@ async fn a_queued_command_runs_and_is_reported_with_its_output() {
     let log = job["logPath"].as_str().unwrap();
     assert!(log.starts_with(".context/compute-queue/"), "{log}");
     assert!(ran.get("timedOut").is_none());
+    let id = job["jobId"].as_str().unwrap();
+    let again = ok(&found, "waitForJob", &json!({"jobIds": [id, id, id]})).await;
+    assert_eq!(again["jobs"].as_array().unwrap().len(), 1, "{again}");
     world.shutdown().await;
 }
 

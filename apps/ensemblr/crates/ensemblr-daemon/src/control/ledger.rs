@@ -137,11 +137,34 @@ pub(crate) fn refund(shared: &Shared, reservation: Reservation) {
     release(shared, spend, key);
 }
 
+/// [`settle`], with `publish` run first under the ledger's lock: what it
+/// makes the service count and the reservation it replaces change at once,
+/// so no [`reserve`] counts the call twice or not at all. A `publish` that
+/// fails settles nothing and hands the reservation back.
+pub(crate) fn settle_with<T, E>(
+    shared: &Shared,
+    reservation: Reservation,
+    publish: impl FnOnce() -> Result<T, E>,
+) -> Result<T, (E, Reservation)> {
+    let mut held = lock(&shared.control.policy.ledger.held);
+    match publish() {
+        Ok(published) => {
+            let Reservation { spend, key, .. } = reservation;
+            unhold(&mut held, spend, key);
+            Ok(published)
+        }
+        Err(error) => Err((error, reservation)),
+    }
+}
+
 fn release(shared: &Shared, spend: Spend, key: String) {
+    unhold(&mut lock(&shared.control.policy.ledger.held), spend, key);
+}
+
+fn unhold(held: &mut HashMap<(Spend, String), u32>, spend: Spend, key: String) {
     if !spend.holds() {
         return;
     }
-    let mut held = lock(&shared.control.policy.ledger.held);
     let key = (spend, key);
     if let Some(count) = held.get_mut(&key) {
         *count = count.saturating_sub(1);

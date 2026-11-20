@@ -88,10 +88,13 @@ pub(crate) async fn answer(
                 PlanDecision::Refining,
             )
             .await?;
+            modes::drain(shared, session).await;
             None
         }
         PlanAnswer::HandOff { model } => {
-            Some(hand_off(shared, workspace, session, &record, model).await?)
+            let opened = hand_off(shared, workspace, session, &record, model).await?;
+            modes::drain(shared, session).await;
+            Some(opened)
         }
     };
     Ok(Response::Agent(AgentResponse::PlanAnswered { opened }))

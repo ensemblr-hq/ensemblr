@@ -33,15 +33,22 @@ pub(crate) fn dir_inside(worktree: &Path, relative: &Path, mode: u32) -> io::Res
     Ok(dir)
 }
 
-/// `path` for writing, created or emptied, never through a link.
+/// `path` for writing, created or emptied, never through a link; a pipe or
+/// a device planted there is refused (`InvalidInput`) rather than written.
 pub(crate) fn create_nofollow(path: &Path) -> io::Result<File> {
-    OpenOptions::new()
+    // `O_NONBLOCK` keeps the open of a planted pipe from waiting for a
+    // reader; a regular file ignores it.
+    let file = OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
         .mode(0o666)
-        .custom_flags(nofollow())
-        .open(path)
+        .custom_flags(nofollow() | OFlags::NONBLOCK.bits().cast_signed())
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(refused(path));
+    }
+    Ok(file)
 }
 
 /// Up to `max` bytes of the regular file at `path`: a link, a pipe or a
@@ -64,7 +71,7 @@ pub(crate) fn read_tail(path: &Path, window: u64) -> io::Result<(Vec<u8>, u64)> 
 }
 
 /// The regular file at `path`, opened to read without following a link.
-fn open_plain(path: &Path) -> io::Result<File> {
+pub(crate) fn open_plain(path: &Path) -> io::Result<File> {
     // `O_NONBLOCK` keeps the open of a planted pipe from waiting for a writer.
     let flags = nofollow() | OFlags::NONBLOCK.bits().cast_signed();
     let file = OpenOptions::new()
@@ -128,6 +135,19 @@ mod tests {
         assert!(read_capped(&link, 100).is_err());
         assert!(create_nofollow(&link).is_err());
         assert_eq!(fs::read_to_string(secret.path()).unwrap(), "secret");
+    }
+
+    #[test]
+    fn a_planted_pipe_is_refused_for_writing_without_waiting_for_a_reader() {
+        let worktree = tempfile::tempdir().unwrap();
+        let pipe = worktree.path().join("job.log");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap();
+        assert!(made.success());
+
+        assert!(create_nofollow(&pipe).is_err());
     }
 
     #[test]

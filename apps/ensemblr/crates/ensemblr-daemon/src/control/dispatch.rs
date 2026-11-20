@@ -22,7 +22,7 @@ mod confirm;
 pub(crate) mod linked;
 mod moment;
 pub(crate) mod scope;
-pub(super) mod spend;
+pub(crate) mod spend;
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, Weak};

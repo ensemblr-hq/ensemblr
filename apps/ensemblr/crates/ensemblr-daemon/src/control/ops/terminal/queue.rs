@@ -79,7 +79,6 @@ pub(super) async fn run_queued(shared: &Arc<Shared>, origin: &Origin, args: RunQ
     let job = compute_queue::submit(shared, submit)
         .await
         .map_err(|failure| refused(&failure, origin.spelling))?;
-    crate::control::dispatch::spend::queued(shared);
     if args.wait == Some(false) {
         return Ok(reports(shared, origin, &[job.id], Ended::Queued));
     }
@@ -90,10 +89,7 @@ pub(super) async fn run_queued(shared: &Arc<Shared>, origin: &Origin, args: RunQ
 /// `wait_for_job`: waits for `jobIds`, or the caller's unfinished jobs.
 pub(super) async fn wait_for_job(shared: &Arc<Shared>, origin: &Origin, args: WaitForJob) -> Reply {
     let jobs = match args.job_ids {
-        Some(ids) => ids
-            .iter()
-            .map(|id| own_job(shared, origin, id))
-            .collect::<Result<Vec<_>, _>>()?,
+        Some(ids) => own_jobs(shared, origin, &ids)?,
         None => compute_queue::unfinished_of(shared, &origin.tree(), origin.session()),
     };
     if jobs.is_empty() {
@@ -115,6 +111,19 @@ pub(super) async fn cancel_job(shared: &Arc<Shared>, origin: &Origin, args: &Can
         job_report(shared, &report, TAIL_CHARS)
     });
     Ok(json!({"job": report}))
+}
+
+/// The jobs `ids` name, each once: a repeated id is looked up and reported
+/// once, so the list is at most as long as the queue is.
+fn own_jobs(shared: &Shared, origin: &Origin, ids: &[String]) -> Result<Vec<JobId>, Envelope> {
+    let mut jobs: Vec<JobId> = Vec::new();
+    for id in ids {
+        let seen = id.parse::<JobId>().is_ok_and(|job| jobs.contains(&job));
+        if !seen {
+            jobs.push(own_job(shared, origin, id)?);
+        }
+    }
+    Ok(jobs)
 }
 
 /// The job `id` names, if it is one of the caller's Workspace's.
@@ -271,6 +280,9 @@ fn tail(
     log: &str,
     budget: usize,
 ) -> (String, usize) {
+    if budget == 0 {
+        return (String::new(), 0);
+    }
     let log = Path::new(log);
     let (Some(folder), Some(name)) = (log.parent(), log.file_name()) else {
         return (String::new(), 0);

@@ -12,9 +12,10 @@ use ensemblr_core::config::control::ControlConfig;
 use ensemblr_core::paths::Places;
 use ensemblr_policy::Spelling;
 
-use super::{Ask, refund, reserve, settle};
+use super::{Ask, refund, reserve, settle, settle_with};
 use crate::config::Config;
 use crate::shared::Shared;
+use crate::state::lock;
 
 const T0: i64 = 1_800_000_000_000;
 
@@ -229,5 +230,35 @@ async fn what_the_services_hold_is_counted_under_the_ledgers_lock() {
     let reservation = code(&shared, queue, T0).unwrap();
 
     refund(&shared, reservation);
+    shared.close();
+}
+
+#[tokio::test]
+async fn a_settle_publishes_what_replaces_the_reservation_under_the_ledgers_lock() {
+    let temp = tempfile::tempdir().unwrap();
+    let shared = open(temp.path());
+    let ledger = &shared.control.policy.ledger;
+    let queue = ask(Spend::Queue, "root");
+    let reservation = code(&shared, queue, T0).unwrap();
+
+    // A reserve between the job's publishing and the settle would count it
+    // twice: the publish runs while the ledger is locked.
+    let locked = settle_with(&shared, reservation, || {
+        Ok::<_, ()>(ledger.held.try_lock().is_err())
+    });
+
+    assert_eq!(locked.ok(), Some(true), "published outside the lock");
+    assert!(
+        lock(&ledger.held).is_empty(),
+        "the reservation is still held"
+    );
+    // One that fails to publish settles nothing: the call refunds it.
+    let reservation = code(&shared, queue, T0 + 1).unwrap();
+    let failed = settle_with(&shared, reservation, || Err::<(), _>(()));
+    let Err(((), kept)) = failed else {
+        panic!("a failed publish settled");
+    };
+    assert!(!lock(&ledger.held).is_empty(), "a failed publish unheld");
+    refund(&shared, kept);
     shared.close();
 }

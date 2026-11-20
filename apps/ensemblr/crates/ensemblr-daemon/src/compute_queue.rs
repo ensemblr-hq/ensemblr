@@ -225,7 +225,20 @@ pub(crate) async fn submit(shared: &Arc<Shared>, submit: Submit) -> Result<JobVi
 /// slot is free.
 fn enqueue(shared: &Arc<Shared>, job: Job) -> Result<JobView, Failure> {
     let id = job.view.id;
-    lock(&shared.agent.queue.inner).jobs.push(job);
+    // The control call that queued it stops holding its reservation as the
+    // job becomes visible, so admission counts it once (ADR 0111). A Move
+    // that began while the job's environment resolved holds the Workspace
+    // now: checked under the queue's lock, which its busy check reads
+    // under (ADR 0194).
+    crate::control::spend::queued(shared, || {
+        let mut inner = lock(&shared.agent.queue.inner);
+        shared.state.refuse_if_held(job.view.workspace)?;
+        // Jobs cancelled before they started end no process, so no exit
+        // prunes them: each new job does.
+        prune(&mut inner);
+        inner.jobs.push(job);
+        Ok::<(), Failure>(())
+    })?;
     pump(shared);
     // `pump` tells the panel only when a job started; one that waits for a
     // slot is news too.
