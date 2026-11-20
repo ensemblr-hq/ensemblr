@@ -117,29 +117,43 @@ pub fn summary(command: &str) -> Option<String> {
 pub fn mask(command: &str) -> String {
     let mut masked = String::with_capacity(command.len());
     let mut before = "";
+    // The quote a masked value opened and hasn't closed: `--password "a b"`.
+    let mut in_secret = None;
     for piece in command.split_inclusive(char::is_whitespace) {
+        if let Some(quote) = in_secret {
+            if let Some(at) = piece.find(quote) {
+                masked.push_str(&piece[at..]);
+                in_secret = None;
+                before = piece.trim_end();
+            }
+            continue;
+        }
         let word = piece.trim_end();
         let space = piece.strip_prefix(word).unwrap_or_default();
         let after_lead = word.trim_start_matches(QUOTES);
         let lead = word.strip_suffix(after_lead).unwrap_or_default();
         let core = after_lead.trim_end_matches(QUOTES);
         let trail = after_lead.strip_prefix(core).unwrap_or_default();
-        let hidden = if follows_secret_flag(before) {
-            MASKED.to_owned()
-        } else if let Some((name, _)) = core
+        let (hidden, opened) = if follows_secret_flag(before) {
+            (MASKED.to_owned(), lead.chars().next())
+        } else if let Some((name, value)) = core
             .split_once('=')
             .filter(|(name, value)| is_secret_name(name) && !value.is_empty())
         {
-            format!("{name}={MASKED}")
+            (format!("{name}={MASKED}"), value.chars().next())
         } else if looks_secret(core) {
-            MASKED.to_owned()
+            (MASKED.to_owned(), None)
         } else {
-            core.to_owned()
+            (core.to_owned(), None)
         };
         masked.push_str(lead);
         masked.push_str(&hidden);
         masked.push_str(trail);
-        masked.push_str(space);
+        // A quoted value the word doesn't close runs on to its quote.
+        in_secret = opened.filter(|quote| QUOTES.contains(quote) && !trail.contains(*quote));
+        if in_secret.is_none() {
+            masked.push_str(space);
+        }
         if !word.is_empty() {
             before = word;
         }

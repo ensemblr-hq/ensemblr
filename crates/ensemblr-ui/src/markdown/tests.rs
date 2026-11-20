@@ -382,6 +382,13 @@ fn a_table_far_wider_than_its_rows_shows_as_its_source(cx: &mut TestAppContext) 
         "| x |\n".repeat(2_000)
     );
     let started = std::time::Instant::now();
-    open(Box::leak(markdown.into_boxed_str()), cx);
+    let shown = open(Box::leak(markdown.into_boxed_str()), cx);
     assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    assert!(shown.debug_bounds("table-0").is_none(), "no table is built");
+}
+
+#[gpui::test]
+fn a_table_within_the_cap_draws_as_a_table(cx: &mut TestAppContext) {
+    let shown = open("| a | b |\n| - | - |\n| x | y |\n", cx);
+    assert!(shown.debug_bounds("table-0").is_some());
 }

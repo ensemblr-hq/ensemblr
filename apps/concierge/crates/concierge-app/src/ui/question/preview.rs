@@ -116,7 +116,9 @@ fn preview_text(focus: usize, text: &str, cx: &App) -> AnyElement {
                     )
                     .inline_code_style(markdown::inline_code())
                     // Tables on the pane's own surface, not on a box of their own.
-                    .markdown_extensions(markdown::pane_tables()),
+                    .markdown_extensions(markdown::pane_tables())
+                    // An agent wrote it: only a web or mail address opens.
+                    .on_link_click(markdown::open_address),
             )
             .into_any_element(),
         PreviewStyle::Monospace => div()

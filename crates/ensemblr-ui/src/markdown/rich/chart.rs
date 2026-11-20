@@ -50,9 +50,24 @@ pub(super) fn render(node: &MarkdownNode, window: &mut Window, cx: &mut App) -> 
     match &chart.spec {
         Ok(spec) => drawn(spec, key, window, cx),
         // A block still being written shows as code until it closes.
-        Err(ChartError::Unfinished) => undrawn(&chart.source, key, false, cx),
+        Err(ChartError::Unfinished) if !closed(&chart.source) => {
+            undrawn(&chart.source, key, false, cx)
+        }
         Err(_) => undrawn(&chart.source, key, true, cx),
     }
+}
+
+/// Whether the fenced block `source` has its closing fence: one whose spec
+/// is cut short then will never finish.
+pub(super) fn closed(source: &str) -> bool {
+    source
+        .trim_end()
+        .lines()
+        .skip(1)
+        .last()
+        .is_some_and(|line| {
+            line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~")
+        })
 }
 
 /// The spec that didn't parse: its code block, and a muted line under it

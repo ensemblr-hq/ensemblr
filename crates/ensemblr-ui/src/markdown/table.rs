@@ -159,6 +159,7 @@ fn render(node: &MarkdownNode, surface: Surface, window: &mut Window, cx: &mut A
     // the paragraph before it.
     let boxed = div()
         .id(("table", key))
+        .debug_selector(move || format!("table-{key}"))
         .group(GROUP)
         .relative()
         .w_full()

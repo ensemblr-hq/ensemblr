@@ -450,6 +450,14 @@ fn copy_puts_the_charts_data_on_the_clipboard_as_tsv(cx: &mut TestAppContext) {
     assert_eq!(copied.as_deref(), Some("m\ts\nJan\t1\nFeb\t2\n"));
 }
 
+#[test]
+fn a_chart_cut_short_is_unfinished_only_until_its_fence_closes() {
+    assert!(!super::chart::closed("```chart\n{\"mark\": "));
+    assert!(!super::chart::closed("```chart"));
+    assert!(super::chart::closed("```chart\n{\"mark\": \n```\n"));
+    assert!(super::chart::closed("~~~chart\n{\"mark\": \n  ~~~"));
+}
+
 #[gpui::test]
 fn a_chart_that_doesnt_parse_keeps_its_code_and_says_so(cx: &mut TestAppContext) {
     let cx = open("```chart\n{\"mark\": \"pie\", \n```\n", None, cx);

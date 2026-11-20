@@ -130,6 +130,22 @@ fn secrets_are_masked() {
 }
 
 #[test]
+fn a_quoted_secret_of_many_words_is_masked_whole() {
+    assert_eq!(
+        mask("tool --password \"correct horse battery\" --user me"),
+        "tool --password \"•••\" --user me"
+    );
+    assert_eq!(
+        mask("tool --password='correct horse' --user me"),
+        "tool --password=•••' --user me"
+    );
+    assert_eq!(
+        mask("tool --password 'one' --user me"),
+        "tool --password '•••' --user me"
+    );
+}
+
+#[test]
 fn a_long_summary_or_description_is_cut_with_an_ellipsis() {
     let long = format!("{} run", "a".repeat(80));
     let cut = summary(&long).unwrap();

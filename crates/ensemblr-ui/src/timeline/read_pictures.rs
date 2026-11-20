@@ -142,10 +142,12 @@ impl ReadPictures {
 }
 
 /// Drops `slot`'s picture from every window's atlas: GPUI keeps a picture
-/// it drew until it's told to.
+/// it drew until it's told to. Deferred: a line folds while its window
+/// draws, when GPUI holds that window outside the App's list that
+/// `drop_image` walks.
 fn free(slot: Slot, cx: &mut gpui::App) {
     if let ImageShown::Picture { picture, .. } = slot.shown {
-        cx.drop_image(picture, None);
+        cx.defer(move |cx| cx.drop_image(picture, None));
     }
 }
 
