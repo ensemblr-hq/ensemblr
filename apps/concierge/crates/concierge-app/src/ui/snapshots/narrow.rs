@@ -8,13 +8,15 @@
 
 use std::path::Path;
 
-use concierge_client::{Author, EntryKind, TaskInfo, TaskListEvent, Update};
+use concierge_client::{Author, EntryKind, TaskInfo, TaskListEvent, TaskStatus, Update};
 use concierge_core::{ConnectorSetting, Harness};
 use gpui::{AppContext as _, Entity, px, size};
 use gpui_component::{Theme, ThemeMode};
 
 use super::connectors::scoped;
-use super::{automations, entry, headless_app, projects, show_the_open_task, task_id, tasks};
+use super::{
+    automations, entry, headless_app, projects, show_the_open_task, task_id, task_state, tasks,
+};
 use crate::state::app::{AppState, ListFeed};
 use crate::state::task::TaskFeed;
 use crate::ui::main_window::MainWindow;
@@ -111,16 +113,24 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     if scene.chips {
         cx.update(|cx| {
             let model = main.read(cx).task_view().unwrap().read(cx).model().clone();
-            // Outside a Project, the one place a Task's Account can change.
+            // Outside a Project and before its first message, the one place
+            // a Task's Account can change: no history, nothing waiting.
             let task = TaskInfo {
                 project: None,
+                status: TaskStatus::Idle,
                 can_change_harness: true,
                 can_change_account: true,
                 account: super::accounts::work(),
                 ..tasks().remove(0)
             };
             model.update(cx, |model, cx| {
-                model.receive(TaskFeed::Update(Update::TaskChanged { task }), cx);
+                model.receive(
+                    TaskFeed::Attached {
+                        history: Vec::new(),
+                        state: Box::new(task_state(task)),
+                    },
+                    cx,
+                );
             });
         });
     }

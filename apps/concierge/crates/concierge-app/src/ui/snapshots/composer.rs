@@ -349,8 +349,7 @@ fn history_with_attachments() -> Vec<Entry> {
 /// with Attachments, which another Account sent in the [`Scene::Shared`]
 /// scene.
 fn scene_history(scene: Scene) -> Vec<Entry> {
-    // A Task whose Account can still change hasn't been written to.
-    if matches!(scene, Scene::NewTaskAccount) {
+    if unsent(scene) {
         return Vec::new();
     }
     let mut entries = history_with_attachments();
@@ -363,6 +362,17 @@ fn scene_history(scene: Scene) -> Vec<Entry> {
         *sender = Some(COLLABORATOR.to_owned());
     }
     entries
+}
+
+/// Whether the scene's Task can still change its Harness or Account, which
+/// the daemon allows only before its first message (ADR 0088): such a Task
+/// has no history and is idle.
+fn unsent(scene: Scene) -> bool {
+    match scene {
+        Scene::NewTaskAccount => true,
+        Scene::Picker(picker) => picker != PickerScene::Held,
+        _ => false,
+    }
 }
 
 /// The Task the scene's composer belongs to.
@@ -382,12 +392,11 @@ fn scene_task(scene: Scene) -> TaskInfo {
                 by: Some(COLLABORATOR.to_owned()),
             };
         }
-        Scene::Picker(picker) => info.can_change_harness = picker != PickerScene::Held,
+        Scene::Picker(_) => info.can_change_harness = unsent(scene),
         // The daemon lets a Task's Account change only before its first
         // message and outside a Project, which decides it there.
         Scene::NewTaskAccount => {
             info.project = None;
-            info.status = TaskStatus::Idle;
             info.can_change_harness = true;
             info.can_change_account = true;
             info.account = super::accounts::work();
@@ -401,6 +410,9 @@ fn scene_task(scene: Scene) -> TaskInfo {
             }];
         }
         _ => {}
+    }
+    if unsent(scene) {
+        info.status = TaskStatus::Idle;
     }
     if on_model {
         info.model = Some(MODEL.to_owned());

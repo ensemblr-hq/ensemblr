@@ -125,20 +125,35 @@ fn shoot_now<V: Render + 'static>(
     let file = format!("{}.png", shot.name);
     fs::write(dir.join(&file), &png)
         .unwrap_or_else(|error| fail(shot.name, "write the file", &error));
-    let hash = Sha256::digest(&png)
+    note(dir, &file, &png).unwrap_or_else(|error| fail(shot.name, "write the manifest", &error))
+}
+
+/// Records a PNG an app's own renderer saved as `file` in `dir` the way
+/// [`shoot`] records its shots: in this run's count of what changed and,
+/// outside a shard, in `dir`'s manifest.
+///
+/// # Errors
+///
+/// When the file can't be read or the manifest written.
+pub fn record(dir: &Path, file: &str) -> std::io::Result<()> {
+    note(dir, file, &fs::read(dir.join(file))?).map(drop)
+}
+
+/// Records `png`, written as `file` in `dir`: its hash, which it answers.
+fn note(dir: &Path, file: &str, png: &[u8]) -> std::io::Result<String> {
+    let hash = Sha256::digest(png)
         .iter()
         .fold(String::with_capacity(64), |mut hex, byte| {
             let _ = write!(hex, "{byte:02x}");
             hex
         });
-    runner::rendered(dir, &file, &hash);
+    runner::rendered(dir, file, &hash);
     if runner::shard().is_none() {
         let mut manifest = read_manifest(dir);
-        manifest.insert(file, hash.clone());
-        write_manifest(dir, &manifest)
-            .unwrap_or_else(|error| fail(shot.name, "write the manifest", &error));
+        manifest.insert(file.to_owned(), hash.clone());
+        write_manifest(dir, &manifest)?;
     }
-    hash
+    Ok(hash)
 }
 
 /// Replaces `dir`'s manifest with `manifest`, whole or not at all.

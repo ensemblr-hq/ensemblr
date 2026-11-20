@@ -189,13 +189,14 @@ pub(super) fn runs(automation: u8) -> Vec<RunInfo> {
                 RunCause::RunNow,
                 Some(RunOutcome::Failed),
             ),
-            // Its Task deleted since: the row stays, muted, and opens nothing.
+            // Its Task deleted since, so not in the live list: the row stays,
+            // muted, and opens nothing.
             RunInfo {
                 task_deleted: true,
                 ..run(
                     4,
                     1,
-                    6,
+                    7,
                     14 * 24 * HOUR,
                     RunCause::Schedule,
                     Some(RunOutcome::Interrupted),
