@@ -276,34 +276,18 @@ impl Actor {
                     .chain(shared)
                     .any(|now| now.id() == old.id())
             });
-        let (was, now) = (self.task.access(), fresh.task.access());
         let reason = if links_narrowed {
-            "the Task's linked Ensemblr Projects changed".to_owned()
-        } else if access
-            && (now.level() < was.level()
-                || was
-                    .grants()
-                    .iter()
-                    .any(|grant| !now.grants().contains(grant)))
-        {
-            "the Task's Access level or Grants went down".to_owned()
-        } else if moved
-            && self.task.project().is_some()
-            && fresh.task.project() != self.task.project()
-        {
-            "the Task moved out of its Project".to_owned()
+            Some("the Task's linked Ensemblr Projects changed".to_owned())
         } else if connectors {
-            "the Task's Connectors changed".to_owned()
-        } else if let Some(folder) = folders.iter().find(|folder| {
-            fresh.task.folder_mode(folder, project.as_ref())
-                > self.task.folder_mode(folder, project.as_ref())
-        }) {
-            format!("{} became read only", folder.path().display())
+            Some("the Task's Connectors changed".to_owned())
         } else {
+            narrowing(&self.task, &fresh.task, &folders, project.as_ref())
+        };
+        let Some(reason) = reason else {
             // A widening one waits for the turn, and the messages written
             // meanwhile wait for the `claude` that has it, as for a change
             // made here (ADR 0083).
-            let widened = widenings(&self.task, &fresh.task, access, moved);
+            let widened = widenings(&self.task, &fresh.task, project.as_ref());
             if !widened.is_empty() {
                 let reload = self.reload_due.take().unwrap_or_default();
                 self.take_fresh(fresh, reload).await;
@@ -457,28 +441,64 @@ impl Actor {
     }
 }
 
+/// What narrowed from `was`, the Task the actor holds, to `now`, the Task
+/// the store holds now. Every change since `was` counts, the batch's own
+/// and any still queued behind it, so a widening taken early can't hide a
+/// later narrowing (ADR 0083). `folders` are the batch's Folders; the
+/// read-only marks of `now` are checked too.
+fn narrowing(
+    was: &Task,
+    now: &Task,
+    folders: &[&Folder],
+    project: Option<&Project>,
+) -> Option<String> {
+    let (before, after) = (was.access(), now.access());
+    if after.level() < before.level()
+        || before
+            .grants()
+            .iter()
+            .any(|grant| !after.grants().contains(grant))
+    {
+        return Some("the Task's Access level or Grants went down".to_owned());
+    }
+    if was.project().is_some() && now.project() != was.project() {
+        return Some("the Task moved out of its Project".to_owned());
+    }
+    folders
+        .iter()
+        .copied()
+        .chain(now.read_only_marks())
+        .find(|folder| now.folder_mode(folder, project) > was.folder_mode(folder, project))
+        .map(|folder| format!("{} became read only", folder.path().display()))
+}
+
 /// What another Machine's change from `was` to `now` widened, given that it
-/// narrowed nothing: a higher Access level, Grants switched on (when
-/// `access` changed) and a move into a Project from none (when `moved`).
-fn widenings(was: &Task, now: &Task, access: bool, moved: bool) -> Vec<WaitingChange> {
+/// narrowed nothing: a higher Access level, Grants switched on, a Folder
+/// made read and write, and a move into a Project from none.
+fn widenings(was: &Task, now: &Task, project: Option<&Project>) -> Vec<WaitingChange> {
     let mut widened = Vec::new();
     let (before, after) = (was.access(), now.access());
-    if access && after.level() > before.level() {
+    if after.level() > before.level() {
         widened.push(WaitingChange::AccessLevel {
             level: after.level(),
         });
     }
-    if access {
-        widened.extend(
-            after
-                .grants()
-                .iter()
-                .filter(|grant| !before.grants().contains(*grant))
-                .map(|grant| WaitingChange::Grant { grant }),
-        );
+    widened.extend(
+        after
+            .grants()
+            .iter()
+            .filter(|grant| !before.grants().contains(*grant))
+            .map(|grant| WaitingChange::Grant { grant }),
+    );
+    // Only a read-only mark `was` had can go.
+    if was
+        .read_only_marks()
+        .iter()
+        .any(|folder| now.folder_mode(folder, project) < was.folder_mode(folder, project))
+    {
+        widened.push(WaitingChange::Writable);
     }
-    if moved
-        && was.project().is_none()
+    if was.project().is_none()
         && let Some(project) = now.project()
     {
         widened.push(WaitingChange::Project { project });
@@ -512,13 +532,13 @@ fn refuse_writing(
 #[cfg(test)]
 mod tests {
     use concierge_core::{
-        Access, AccessLevel, AccessLevelChange, ApprovalMode, Grant, ProjectId, SessionId, Task,
-        TaskId,
+        Access, AccessLevel, AccessLevelChange, ApprovalMode, Folder, FolderMode, Grant, ProjectId,
+        SessionId, Task, TaskId,
     };
     use concierge_protocol::WaitingChange;
     use uuid::Uuid;
 
-    use super::widenings;
+    use super::{narrowing, widenings};
 
     fn task(level: AccessLevel) -> Task {
         Task::new(
@@ -544,7 +564,7 @@ mod tests {
             .in_project(project);
 
         assert_eq!(
-            widenings(&was, &now, true, true),
+            widenings(&was, &now, None),
             vec![
                 WaitingChange::AccessLevel {
                     level: AccessLevel::FullAccess
@@ -555,7 +575,48 @@ mod tests {
                 WaitingChange::Project { project },
             ]
         );
-        // Only what the batch changed counts.
-        assert_eq!(widenings(&was, &now, false, false), Vec::new());
+        assert_eq!(narrowing(&was, &now, &[], None), None);
+        assert_eq!(widenings(&was, &was, None), Vec::new());
+    }
+
+    #[test]
+    fn a_remote_folder_made_read_and_write_waits_for_the_turn() {
+        let shop = Folder::new("/home/ada/shop").unwrap();
+        let was = task(AccessLevel::HomeAccess)
+            .with_folder(shop.clone())
+            .with_folder_mode(shop.clone(), FolderMode::ReadOnly);
+        let now = was
+            .clone()
+            .with_folder_mode(shop.clone(), FolderMode::ReadAndWrite);
+
+        assert_eq!(widenings(&was, &now, None), vec![WaitingChange::Writable]);
+        assert_eq!(narrowing(&was, &now, &[&shop], None), None);
+    }
+
+    #[test]
+    fn a_narrowing_queued_behind_a_widening_still_stops_the_turn() {
+        let project = ProjectId::from_uuid(Uuid::now_v7());
+        let was = task(AccessLevel::HomeAccess).in_project(project);
+        let AccessLevelChange::Restart(raised) = was.change_access_level(AccessLevel::FullAccess)
+        else {
+            panic!("raising the level restarts claude");
+        };
+        // One batch raised the level, a later one moved the Task out; the
+        // store holds both when the first is handled.
+        let now = raised.into_task().moved_to(None);
+        assert_eq!(
+            narrowing(&was, &now, &[], None).as_deref(),
+            Some("the Task moved out of its Project")
+        );
+
+        // A Folder made read only in a later batch counts though this one
+        // named no Folder.
+        let shop = Folder::new("/home/ada/shop").unwrap();
+        let was = task(AccessLevel::HomeAccess).with_folder(shop.clone());
+        let now = was.clone().with_folder_mode(shop, FolderMode::ReadOnly);
+        assert_eq!(
+            narrowing(&was, &now, &[], None).as_deref(),
+            Some("/home/ada/shop became read only")
+        );
     }
 }
