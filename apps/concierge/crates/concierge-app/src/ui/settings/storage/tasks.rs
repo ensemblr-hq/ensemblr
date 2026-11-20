@@ -164,7 +164,7 @@ fn task_row(
         .pl_3()
         .gap_2()
         .hover(|row| row.bg(Fill::Quiet.color(cx)))
-        .child(task_checkbox(task, model, cx))
+        .child(task_checkbox(task, model, locked, cx))
         .child(task_summary(task, model, now, locked, cx))
         .into_any_element()
 }
