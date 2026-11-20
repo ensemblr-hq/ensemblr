@@ -344,6 +344,18 @@ impl Watching {
             .filter(|path| matches!(self.folders.get(*path), Some(Folder::Watched)))
             .cloned()
             .collect();
+        if lost.is_empty() {
+            return false;
+        }
+        // Changes waiting to settle in a Folder that went away fire nothing,
+        // such as the removals of its files on the way out (ADR 0021).
+        let kept: HashSet<AutomationId> = self
+            .automations
+            .iter()
+            .filter(|(_, folder)| !lost.contains(*folder))
+            .map(|(automation, _)| *automation)
+            .collect();
+        self.debounce.retain(&kept);
         for folder in &lost {
             tracing::info!(folder = %folder.display(), "a watched Folder was removed or moved");
             self.folders.insert(
@@ -361,7 +373,7 @@ impl Watching {
                 self.start(folder.clone(), 0);
             }
         }
-        !lost.is_empty()
+        true
     }
 
     /// Sets `folder` up on the watcher's thread. `attempts` failures came
@@ -803,5 +815,31 @@ mod tests {
 
         assert_eq!(watching.debounce.next_deadline(), None);
         assert_eq!(watching.problem(id), None);
+    }
+
+    #[tokio::test]
+    async fn a_watched_folder_that_goes_away_drops_the_changes_waiting_to_settle() {
+        use notify::event::RemoveKind;
+
+        let directory = tempfile::tempdir().unwrap();
+        let (inbox, other) = (
+            directory.path().join("inbox"),
+            directory.path().join("other"),
+        );
+        std::fs::create_dir(&inbox).unwrap();
+        std::fs::create_dir(&other).unwrap();
+        let (mut watching, mut outcomes) = watching(&directory.path().join("data"));
+        let (id, stays) = (automation(), automation());
+        watching.set(HashMap::from([(id, inbox.clone()), (stays, other.clone())]));
+        settle(&mut watching, &mut outcomes).await;
+        let now = Instant::now();
+        watching.observe(Ok(created(&inbox.join("a"))), now, |_| false);
+        watching.observe(Ok(created(&other.join("b"))), now, |_| false);
+
+        std::fs::remove_dir_all(&inbox).unwrap();
+        let removed = Event::new(EventKind::Remove(RemoveKind::Folder)).add_path(inbox);
+        assert!(watching.lost(&Ok(removed), now));
+
+        assert_eq!(watching.debounce.settled(now + FORCE), [stays]);
     }
 }

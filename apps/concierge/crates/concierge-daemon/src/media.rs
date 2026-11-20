@@ -238,6 +238,9 @@ async fn places(registry: &Registry, task: TaskId) -> Result<(local::Places, Pat
         .outputs(task)
         .await?
         .into_iter()
+        // One only on another Machine says nothing of what is at its path
+        // here (ADR 0076).
+        .filter(|output| output.elsewhere.is_none())
         .map(|output| output.path)
         .collect();
     let places = local::Places {

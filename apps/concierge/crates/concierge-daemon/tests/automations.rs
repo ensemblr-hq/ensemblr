@@ -18,7 +18,9 @@ use concierge_client::{
     RunInfo, RunOutcome, RunState, TaskStatus, TriggerSpec, Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, AutomationId, Grant};
-use support::{HANDSHAKE, Harness, PATIENCE, REPLY, eventually, turn_finished, updates_until};
+use support::{
+    Gate, HANDSHAKE, Harness, PATIENCE, REPLY, eventually, turn_finished, updates_until,
+};
 use tokio::time::{sleep, timeout};
 
 /// Reads the message, asks to write a file, reads the answer and ends the
@@ -361,6 +363,40 @@ async fn run_now_starts_a_run_whose_task_gets_the_prompt() {
     );
     let listed = client.list_automations().await.unwrap();
     assert!(listed[0].last_run.is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_now_whose_client_hangs_up_while_it_starts_still_gets_its_prompt() {
+    // `claude` doesn't answer the daemon's handshake until the gate opens,
+    // so the Run is saved and its Task waits to take the prompt.
+    let gate = Gate::new();
+    let harness = Harness::start(&format!("{}{HANDSHAKE}{REPLY}", gate.wait()));
+    let client = harness.client().await;
+    let automation = client
+        .create_automation(spec("Receipts", TriggerSpec::LoginOrWake))
+        .await
+        .unwrap();
+
+    let asking = harness.client().await;
+    let waited = timeout(
+        Duration::from_millis(500),
+        asking.run_automation_now(automation.id),
+    )
+    .await;
+    assert!(
+        waited.is_err(),
+        "Run now answered before Claude Code was ready"
+    );
+    drop(asking);
+    gate.open();
+
+    eventually(|| {
+        harness
+            .stdin()
+            .iter()
+            .any(|line| line["type"] == "user" && line.to_string().contains(PROMPT))
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
