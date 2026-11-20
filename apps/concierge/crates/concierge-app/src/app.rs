@@ -259,7 +259,8 @@ fn start(io: &Io, startup: Startup, commands: Option<UnboundedReceiver<Received>
     // The composer's microphone, where this machine can dictate.
     dictation::start(cx);
     // Files and pictures pasted into a composer.
-    clipboard::start(cx);
+    let drafts = app.clone();
+    clipboard::start(move |cx| drafts.read(cx).draft_files(), cx);
     // Whether the desktop asks for reduced motion.
     motion::start(io, cx);
     cx.set_global(Concierge {
@@ -627,6 +628,9 @@ fn show_main_window(cx: &mut App) {
     }
 }
 
+/// The Main window's least size; the snapshots render at it too.
+pub(crate) const MIN_SIZE: (f32, f32) = (760., 520.);
+
 /// The Main window's size, its smallest, and its title.
 fn main_window_options(cx: &App) -> WindowOptions {
     WindowOptions {
@@ -635,7 +639,7 @@ fn main_window_options(cx: &App) -> WindowOptions {
             size(px(1180.), px(780.)),
             cx,
         ))),
-        window_min_size: Some(size(px(760.), px(520.))),
+        window_min_size: Some(size(px(MIN_SIZE.0), px(MIN_SIZE.1))),
         app_id: Some(APP_ID.to_owned()),
         ..platform_window_options()
     }

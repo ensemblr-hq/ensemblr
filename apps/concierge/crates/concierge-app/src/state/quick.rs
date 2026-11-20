@@ -145,13 +145,18 @@ impl QuickPanelState {
     }
 
     /// Keeps what the box holds as its draft. A question on its way has
-    /// left it, so only the Attachments added since stay; one that didn't
-    /// go out is saved again once that is known, from the box that still
-    /// holds it.
+    /// left it, so only what was typed and the Attachments added since stay;
+    /// one that didn't go out is saved again once that is known, from the
+    /// box that still holds it.
     fn save(&mut self, cx: &mut Context<'_, Self>) {
         self.busy = self.is_busy(cx);
         let draft = if self.busy {
-            Draft::new(String::new(), 0, self.attachments.staying())
+            let (text, cursor) = if self.question.as_deref() == Some(self.text.trim()) {
+                (String::new(), 0)
+            } else {
+                (self.text.clone(), self.cursor)
+            };
+            Draft::new(text, cursor, self.attachments.staying())
         } else {
             Draft::new(
                 self.text.clone(),
@@ -223,10 +228,15 @@ impl QuickPanelState {
                     chat.follow(cx);
                     chat
                 });
+                // The draft moves to the Chat: the next new Chat starts empty.
+                self.app.update(cx, |app, _| {
+                    app.save_composer_draft(DraftFor::NewChat, Draft::default());
+                });
                 self.chat = Some(Chat::watch(model.clone(), cx));
                 self.picked = None;
                 self.picked_account = None;
                 self.send(&model, cx);
+                self.save(cx);
             }
             Err(message) => {
                 self.phase = Phase::after_failure(false);
@@ -685,6 +695,35 @@ mod tests {
             panel.sent(cx);
         });
         panel.read_with(cx, |panel, _| assert_eq!(panel.text, ""));
+    }
+
+    #[gpui::test]
+    fn what_was_typed_while_the_chat_was_made_is_kept_and_moves_to_the_chat(
+        cx: &mut TestAppContext,
+    ) {
+        let (app, panel, _runtime) = panel(cx);
+        let draft = |owner, cx: &mut TestAppContext| {
+            app.read_with(cx, |app, _| {
+                app.composer_draft(owner).map(|d| d.text().to_owned())
+            })
+        };
+        panel.update(cx, |panel, cx| {
+            panel.question = Some("Plan my week".to_owned());
+            panel.creating = true;
+            panel.edited("And the weekend?", 16, cx);
+        });
+        assert_eq!(
+            draft(DraftFor::NewChat, cx).as_deref(),
+            Some("And the weekend?")
+        );
+
+        panel.update(cx, |panel, cx| panel.created(Ok(chat_id()), cx));
+
+        assert_eq!(draft(DraftFor::NewChat, cx), None);
+        assert_eq!(
+            draft(DraftFor::Task(chat_id()), cx).as_deref(),
+            Some("And the weekend?")
+        );
     }
 
     /// A panel whose app reached `fake`, with both Harnesses installed and

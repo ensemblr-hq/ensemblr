@@ -108,6 +108,12 @@ impl AppState {
         self.composer_drafts.save(owner, draft);
     }
 
+    /// Every file a composer's draft holds, so a pasted picture one still
+    /// holds isn't cleared away.
+    pub(crate) fn draft_files(&self) -> Vec<PathBuf> {
+        self.composer_drafts.files().cloned().collect()
+    }
+
     /// Puts the message `task` couldn't send back into its draft, whether
     /// or not a composer for it is open (ADR 0043).
     pub(crate) fn give_back_draft(&mut self, task: TaskId, text: String, files: Vec<PathBuf>) {

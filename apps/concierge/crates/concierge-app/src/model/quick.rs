@@ -76,9 +76,13 @@ impl Answer {
         };
         let mut answer = waiting;
         let mut parts: Vec<&str> = Vec::new();
+        // The turn ends where the next question starts, such as one asked
+        // in the Main window.
+        let next = question_index(timeline.items(), question + 1);
+        let end = next.unwrap_or(timeline.items().len());
         // What a Subagent writes and the tools it calls are its own; the
         // panel shows Claude's answer.
-        let claudes = (start + 1..timeline.items().len())
+        let claudes = (start + 1..end)
             .filter(|&index| timeline.owner(index).is_none())
             .filter_map(|index| timeline.items().get(index));
         for item in claudes {
@@ -98,7 +102,7 @@ impl Answer {
                 | Item::Permission(_) => {}
             }
         }
-        if let Some(partial) = timeline.partial() {
+        if let Some(partial) = timeline.partial().filter(|_| next.is_none()) {
             parts.push(partial);
             answer.streaming = true;
         }
@@ -217,6 +221,21 @@ mod tests {
 
     fn timeline(history: Vec<Entry>, partial: Option<&str>) -> Timeline {
         Timeline::new(history, &state(partial, Vec::new()))
+    }
+
+    #[test]
+    fn an_answer_stops_where_the_next_question_starts() {
+        let history = vec![
+            message(1, Author::User, "Plan my week"),
+            message(2, Author::Claude, "Monday: gym."),
+            message(3, Author::User, "And the weekend?"),
+            message(4, Author::Claude, "Saturday: rest."),
+        ];
+
+        let first = Answer::to_question(&timeline(history, Some("Sunday")), 1);
+
+        assert_eq!(first.text, "Monday: gym.");
+        assert!(!first.streaming);
     }
 
     #[test]

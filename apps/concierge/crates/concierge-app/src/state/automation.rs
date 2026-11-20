@@ -159,11 +159,12 @@ impl AutomationModel {
         this
     }
 
-    /// Reads which Machines the Account has, for the switches that pick
-    /// where Runs happen. A Machine that isn't signed in has none to pick
+    /// Reads which Machines the Automation's Account has, for the switches
+    /// that pick where Runs happen; This Machine only has none. A Machine that isn't signed in has none to pick
     /// from, so the switches stay hidden; so do they when the read fails, and
     /// the Automation keeps the Machines it has.
     fn read_machines(&self, cx: &mut Context<'_, Self>) {
+        let account = self.machines_account(cx);
         let app = self.app.read(cx);
         let Some(client) = app.client().cloned() else {
             return;
@@ -178,12 +179,8 @@ impl AutomationModel {
                 }
                 None => return,
             };
-            // TODO(THE-310): the Automation's own Account's Machines
-            let Some(account) = status.accounts.into_iter().next() else {
-                return;
-            };
             let _gone = this.update(cx, |this, cx| {
-                this.machines = account.machines;
+                this.machines = account::machines_of(status.accounts, account);
                 cx.notify();
             });
         })
