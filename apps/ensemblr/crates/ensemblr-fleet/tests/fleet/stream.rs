@@ -92,10 +92,20 @@ async fn twenty_mib_cross_in_each_direction_byte_for_byte() {
 async fn one_write_is_one_message_of_at_most_the_most_and_reads_come_back_in_pieces() {
     let ((_, mut caller_out), (mut responder_in, _)) = halves().await;
     let big = pattern(PLAINTEXT_MOST * 2 + 5, 3);
-    let (taken, got) = tokio::join!(caller_out.write(&big), async {
-        let mut got = vec![0_u8; PLAINTEXT_MOST];
-        responder_in.read_exact(&mut got).await.map(|_| got)
-    });
+    // A full message is 65537 bytes on the wire and the pipe holds 65536: the
+    // write is acknowledged with its last byte still held, and only a flush
+    // (or the next write) polls the writer again to send it.
+    let (taken, got) = tokio::join!(
+        async {
+            let taken = caller_out.write(&big).await;
+            caller_out.flush().await.expect("flush");
+            taken
+        },
+        async {
+            let mut got = vec![0_u8; PLAINTEXT_MOST];
+            responder_in.read_exact(&mut got).await.map(|_| got)
+        }
+    );
     assert_eq!(taken.expect("write"), PLAINTEXT_MOST);
     assert_eq!(got.expect("read"), big[..PLAINTEXT_MOST]);
 

@@ -61,7 +61,8 @@ impl Fake {
             .map(|&(name, value)| (name, value.to_owned()));
         let mut wrapper = String::from("#!/bin/sh\n");
         for (name, value) in files.into_iter().chain(extra) {
-            writeln!(wrapper, "{name}='{value}'; export {name}").unwrap();
+            // A default: a value the session's own environment sets wins.
+            writeln!(wrapper, "{name}=\"${{{name}-{value}}}\"; export {name}").unwrap();
         }
         writeln!(wrapper, "exec /bin/sh '{FAKE_CLAUDE}' \"$@\"").unwrap();
         fs::write(path("claude"), wrapper).unwrap();

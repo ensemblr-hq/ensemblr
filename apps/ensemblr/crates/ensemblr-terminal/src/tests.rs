@@ -544,7 +544,8 @@ fn most_marks(emu: &Emulator) -> usize {
 fn marks_the_parser_repeats_are_capped_in_the_cell() {
     let mut emu = emulator(20, 5);
 
-    emu.feed("e\u{301}\x1b[65535b".repeat(4).as_bytes());
+    // The longest repeat the string cap lets through; a longer one is dropped.
+    emu.feed("e\u{301}\x1b[1000b".repeat(4).as_bytes());
 
     assert_eq!(most_marks(&emu), crate::handler::MAX_ZERO_WIDTH);
 }
