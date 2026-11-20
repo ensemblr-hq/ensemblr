@@ -5,10 +5,13 @@
 //! [`MAX_DECODED`] and decodes the same bytes, so a file swapped after a
 //! check is never drawn unchecked.
 
+use std::fs::OpenOptions;
 use std::future::Future;
-use std::io::{Cursor, Read as _};
+use std::io::{self, Cursor, Read as _};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{App, Asset, Image, ImageCacheError, ImageSource, RenderImage, SvgRenderer};
 use image::codecs::gif::GifDecoder;
@@ -54,19 +57,54 @@ pub fn reason(error: &ImageCacheError) -> &str {
 }
 
 fn decode(path: &Path, svg: SvgRenderer) -> Result<Arc<RenderImage>, ImageCacheError> {
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)?
-        .take(LARGEST + 1)
-        .read_to_end(&mut bytes)?;
+    let bytes = read_file(path)?;
     if u64::try_from(bytes.len()).map_or(true, |read| read > LARGEST) || !fits(&bytes) {
         return Err(ImageCacheError::Asset(TOO_LARGE.into()));
     }
-    let format = gpui_format(&bytes).ok_or_else(|| ImageCacheError::Asset(UNREADABLE.into()))?;
-    Ok(Image::from_bytes(format, bytes).to_image_data(svg)?)
+    match gpui_format(&bytes) {
+        Some(format) => Ok(Image::from_bytes(format, bytes).to_image_data(svg)?),
+        None => still(&bytes),
+    }
+}
+
+/// At most [`LARGEST`] and one more byte of the file at `path`. It opens
+/// without blocking and must be a regular file, so a named pipe swapped in
+/// after the daemon's check can't hold a loader in `open` for ever.
+pub(crate) fn read_file(path: &Path) -> io::Result<Vec<u8>> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    let mut bytes = Vec::new();
+    file.take(LARGEST + 1).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// A still picture `image` reads in a format GPUI's own list leaves out
+/// (QOI, DDS, HDR, `OpenEXR`, Farbfeld), decoded as GPUI's file loader did:
+/// RGBA with red and blue swapped, the order GPUI draws.
+fn still(bytes: &[u8]) -> Result<Arc<RenderImage>, ImageCacheError> {
+    let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
+    reader.limits(limits());
+    let mut pixels = reader
+        .decode()
+        .map_err(|_: image::ImageError| ImageCacheError::Asset(UNREADABLE.into()))?
+        .into_rgba8();
+    for pixel in pixels.pixels_mut() {
+        pixel.0.swap(0, 2);
+    }
+    Ok(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
 }
 
 /// The format GPUI decodes `bytes` as: what `image` recognises, else an SVG,
-/// as GPUI's own loader guesses.
+/// as GPUI's own loader guesses; `None` for one `image` reads but GPUI's
+/// list lacks, which [`still`] decodes.
 fn gpui_format(bytes: &[u8]) -> Option<gpui::ImageFormat> {
     let Ok(format) = image::guess_format(bytes) else {
         return Some(gpui::ImageFormat::Svg);
@@ -86,9 +124,9 @@ fn gpui_format(bytes: &[u8]) -> Option<gpui::ImageFormat> {
 
 /// Whether the picture in `bytes` fits in [`MAX_DECODED`] once decoded,
 /// every frame of an animation counted. A gzip stream, a compressed SVG,
-/// doesn't: usvg would expand it with no limit. Another picture `image`
-/// can't read (an SVG, a broken file) fits: GPUI's decoder sizes or
-/// refuses it.
+/// doesn't: usvg would expand it with no limit. An SVG fits unless a
+/// picture it embeds doesn't ([`svg_fits`]). Another file `image` can't
+/// read fits: GPUI's decoder refuses it.
 #[must_use]
 pub fn fits(bytes: &[u8]) -> bool {
     if gzipped(bytes) {
@@ -98,6 +136,9 @@ pub fn fits(bytes: &[u8]) -> bool {
         return true;
     };
     let format = reader.format();
+    if format.is_none() {
+        return svg_fits(bytes);
+    }
     let Ok((width, height)) = reader.into_dimensions() else {
         return true;
     };
@@ -128,9 +169,49 @@ pub fn fits(bytes: &[u8]) -> bool {
     frames.is_some_and(|frames| frames.saturating_mul(frame) <= MAX_DECODED)
 }
 
+/// Whether every picture the SVG in `bytes` embeds, in a `data:` URL or a
+/// file it names, nested SVGs' included, [`fits`]. usvg 0.46 expands a
+/// compressed SVG embedded in a plain one with no limit, and GPUI's
+/// renderer keeps its default resolvers, so the embedded pictures are
+/// checked here with the same parser. A file that isn't an SVG fits.
+fn svg_fits(bytes: &[u8]) -> bool {
+    let refused = AtomicBool::new(false);
+    let check = |data: &[u8], options: &usvg::Options<'_>| {
+        if !fits_nested(data) {
+            refused.store(true, Ordering::Relaxed);
+        } else if image::guess_format(data).is_err() {
+            // An SVG inside: its own pictures come back through `check`.
+            let _ = usvg::Tree::from_data_nested(data, options);
+        }
+    };
+    let options = usvg::Options {
+        image_href_resolver: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_: &str, data: Arc<Vec<u8>>, options: &usvg::Options<'_>| {
+                check(&data, options);
+                None
+            }),
+            resolve_string: Box::new(|href: &str, options: &usvg::Options<'_>| {
+                let path = options.get_abs_path(Path::new(href));
+                if let Ok(data) = read_file(&path) {
+                    check(&data, options);
+                }
+                None
+            }),
+        },
+        ..usvg::Options::default()
+    };
+    let _ = usvg::Tree::from_data(bytes, &options);
+    !refused.load(Ordering::Relaxed)
+}
+
+/// [`fits`] for a picture inside an SVG, without parsing an SVG again.
+fn fits_nested(data: &[u8]) -> bool {
+    !gzipped(data) && (image::guess_format(data).is_err() || fits(data))
+}
+
 /// Whether `bytes` are a gzip stream, as a compressed SVG is: usvg expands
 /// one with no limit on what it unpacks to.
-pub(crate) fn gzipped(bytes: &[u8]) -> bool {
+fn gzipped(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0x1f, 0x8b])
 }
 

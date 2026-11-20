@@ -158,12 +158,12 @@ fn decode(path: &Path, svg: &SvgRenderer) -> Result<(Picture, (u32, u32)), &'sta
     if metadata.len() > LARGEST {
         return Err(TOO_LARGE);
     }
-    let bytes = std::fs::read(path).map_err(|_| NO_FILE)?;
+    let bytes = crate::bounded_image::read_file(path).map_err(|_| NO_FILE)?;
     let is_svg = path
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"));
     if is_svg {
-        if crate::bounded_image::gzipped(&bytes) {
+        if !crate::bounded_image::fits(&bytes) {
             return Err(TOO_LARGE);
         }
         return drawn_svg(&bytes, svg);

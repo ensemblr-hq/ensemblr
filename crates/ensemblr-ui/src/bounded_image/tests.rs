@@ -150,3 +150,56 @@ fn a_file_is_decoded_from_the_bytes_checked(cx: &mut TestAppContext) {
     let shown = decode(&small, svg).unwrap();
     assert_eq!(shown.frame_count(), 2);
 }
+
+/// An SVG whose one `<image>` embeds `base64` as an SVG.
+fn embedding(base64: &str) -> String {
+    format!(
+        "<svg xmlns='http://www.w3.org/2000/svg'>\
+         <image width='1' height='1' href='data:image/svg+xml;base64,{base64}'/></svg>"
+    )
+}
+
+#[test]
+fn an_svg_embedding_a_compressed_svg_at_any_depth_does_not_fit() {
+    // A plain SVG, then the gzip header of a compressed one.
+    assert!(fits(
+        embedding("PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnLz4=").as_bytes()
+    ));
+    assert!(!fits(embedding("H4sIAAAAAAAA").as_bytes()));
+    // A plain SVG that itself embeds the compressed one.
+    assert!(!fits(
+        embedding(
+            "PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnPjxpbWFnZSB3aWR0aD0nMScgaGVpZ2h0\
+             PScxJyBocmVmPSdkYXRhOmltYWdlL3N2Zyt4bWw7YmFzZTY0LEg0c0lBQUFBQUFBQScvPjwvc3ZnPg=="
+        )
+        .as_bytes()
+    ));
+}
+
+#[gpui::test]
+fn a_still_format_gpui_lists_no_variant_for_still_shows(cx: &mut TestAppContext) {
+    // One opaque red Farbfeld pixel: GPUI 0.3.12 turns on `image`'s `ff`.
+    let mut farbfeld = b"farbfeld".to_vec();
+    farbfeld.extend(1u32.to_be_bytes());
+    farbfeld.extend(1u32.to_be_bytes());
+    farbfeld.extend([0xFF, 0xFF, 0, 0, 0, 0, 0xFF, 0xFF]);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("red.ff");
+    std::fs::write(&path, farbfeld).unwrap();
+    let svg = cx.update(|cx| cx.svg_renderer());
+    let shown = decode(&path, svg).unwrap();
+    assert_eq!(shown.as_bytes(0), Some(&[0, 0, 0xFF, 0xFF][..]));
+}
+
+#[gpui::test]
+fn a_named_pipe_is_refused_without_waiting_for_a_writer(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let pipe = dir.path().join("pipe.png");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&pipe)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let svg = cx.update(|cx| cx.svg_renderer());
+    assert!(decode(&pipe, svg).is_err());
+}
