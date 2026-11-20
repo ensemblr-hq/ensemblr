@@ -3,9 +3,14 @@
 //! of `[scripts]` and `[infisical]`, which touch only a live Workspace's
 //! worktree, never the Project's own checkout (phase 4, Builder C).
 
-use std::io;
+use std::ffi::{OsStr, OsString};
+use std::fs::File;
+use std::io::{self, Write as _};
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+use rustix::fs::{AtFlags, Mode, OFlags};
 
 use ensemblr_core::config::UserConfig;
 use ensemblr_core::layers::{Layers, PersonalSettings};
@@ -174,15 +179,49 @@ async fn write(
 }
 
 /// Writes `bytes` as `worktree`'s settings file, atomically. Its folder is
-/// made with `dir_inside`, which refuses a link at any component, so a
-/// `.ensemblr` that points out of the worktree is never written through.
+/// made with `dir_inside`, which refuses a link at any component, then
+/// opened without following one, and the file is made and renamed inside
+/// that descriptor: a `.ensemblr` that points out of the worktree, even
+/// one swapped in after the check, is never written through.
 pub(crate) fn write_file(worktree: &Path, bytes: &[u8]) -> io::Result<()> {
     let file = Path::new(settings::FILE);
     let (Some(folder), Some(name)) = (file.parent(), file.file_name()) else {
         return Err(io::Error::other("the settings file has no folder"));
     };
     let dir = crate::context_files::dir_inside(worktree, folder, 0o777)?;
-    files::write_atomic(&dir.join(name), bytes)
+    let pinned = rustix::fs::open(
+        &dir,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    let mut temporary = OsString::from(".");
+    temporary.push(name);
+    temporary.push(format!(".{}.tmp", uuid::Uuid::now_v7().simple()));
+    let written = write_in(&pinned, &temporary, name, bytes);
+    if written.is_err() {
+        let _gone = rustix::fs::unlinkat(&pinned, temporary.as_os_str(), AtFlags::empty());
+    }
+    written?;
+    // The rename itself reaches the disk with the folder.
+    Ok(rustix::fs::fsync(&pinned)?)
+}
+
+/// Makes `temporary` in `dir` holding `bytes`, with the mode `name` has,
+/// and renames it to `name`.
+fn write_in(dir: &OwnedFd, temporary: &OsStr, name: &OsStr, bytes: &[u8]) -> io::Result<()> {
+    let made = rustix::fs::openat(
+        dir,
+        temporary,
+        OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::from_raw_mode(0o666),
+    )?;
+    let mut made = File::from(made);
+    made.write_all(bytes)?;
+    if let Ok(old) = rustix::fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+        rustix::fs::fchmod(&made, Mode::from_raw_mode(old.st_mode))?;
+    }
+    made.sync_all()?;
+    Ok(rustix::fs::renameat(dir, temporary, dir, name)?)
 }
 
 #[cfg(test)]
@@ -230,5 +269,26 @@ mod tests {
 
         assert!(super::write_file(worktree.path(), b"[scripts]\n").is_err());
         assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_rewrite_replaces_the_bytes_keeps_the_mode_and_leaves_no_temporary() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let worktree = worktree_with("[scripts]\n");
+        let path = worktree.path().join(FILE);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+
+        super::write_file(worktree.path(), b"[scripts]\nsetup = \"a\"\n").unwrap();
+
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "[scripts]\nsetup = \"a\"\n"
+        );
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
     }
 }

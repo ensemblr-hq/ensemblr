@@ -127,12 +127,20 @@ async fn resume_held(shared: &Arc<Shared>) {
             leave(shared).await;
         }
         Ok(Some(secret)) => {
+            let me = secret.public();
             *lock(&fleet.secret) = Some(Arc::new(secret));
             listen::rebind(shared).await;
             // Its port may be another one than it listed last time.
             if let Err(failure) = commit(shared, fleet.list()).await {
                 tracing::warn!(%failure, "couldn't update this Machine's entry in the Fleet");
             }
+            // Who wasn't told before the daemon stopped was kept only in
+            // memory: everyone hears the stored list again, so a removal
+            // still reaches a member that was offline (ADR 0192).
+            let members = fleet.list().members;
+            fleet
+                .gossip
+                .changed(members.into_values().filter(|member| member.key != me));
         }
         Ok(None) => tracing::warn!(
             "this Machine's Fleet list has members but the keyring holds no key for it; join the Fleet again"

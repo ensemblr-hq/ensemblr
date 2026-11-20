@@ -50,7 +50,7 @@ pub(crate) async fn read(
             .await
             .map_err(|_| Failure::Internal)?
     };
-    let stranded = Inputs::read(&shared.config, &root, &dir).await?.stranded();
+    let stranded = merge::stranded(&shared.config, &root).await?;
     let data = layer::layer_data(shared, project, parsed.settings.clone())?;
     let app = user_config::resolved(shared);
     let gh_login = shared.state.gh_login.get().cloned().flatten();
@@ -102,7 +102,7 @@ fn read_file(dir: &Path) -> (Parsed, RepoFile, Option<String>) {
 /// # Errors
 ///
 /// `unknown_project`, `unknown_workspace`, `no_live_workspace`,
-/// `git_failed`.
+/// `git_failed`, `settings_unparseable`.
 pub(crate) async fn preview(
     shared: &Arc<Shared>,
     project: ProjectId,
@@ -132,7 +132,8 @@ pub(crate) async fn preview(
 ///
 /// # Errors
 ///
-/// `preview_stale`, `merge_conflicted`, `no_live_workspace`, `git_failed`.
+/// `preview_stale`, `merge_conflicted`, `no_live_workspace`, `git_failed`,
+/// `settings_unparseable`.
 pub(crate) async fn publish(shared: &Arc<Shared>, token: MergeToken) -> Result<Response, Failure> {
     let stale = || Failure::Settings(SettingsFailure::PreviewStale);
     let (project, workspace) = merge::parse_token(&token).ok_or_else(stale)?;

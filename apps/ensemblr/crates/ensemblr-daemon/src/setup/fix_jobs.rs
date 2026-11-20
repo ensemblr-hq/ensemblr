@@ -242,12 +242,20 @@ async fn wait_for_git(shared: &Shared, stop: &mut oneshot::Receiver<()>) -> Ende
     let give_up = tokio::time::Instant::now() + INSTALL_TIMEOUT;
     loop {
         // Not while it is still the stub: that would raise Apple's dialog again.
-        let works = if checks::git_is_stub(config).await {
-            false
-        } else {
-            let mut command = spawn::command(config, &config.git);
-            command.arg("--version");
-            matches!(command.output().await, Ok(out) if out.status.success())
+        let probe = async {
+            if checks::git_is_stub(config).await {
+                false
+            } else {
+                let mut command = spawn::command(config, &config.git);
+                command.arg("--version").kill_on_drop(true);
+                matches!(command.output().await, Ok(out) if out.status.success())
+            }
+        };
+        // A probe that hangs (git on a stalled disk) neither outlasts Stop
+        // nor the deadline.
+        let works = tokio::select! {
+            _ = &mut *stop => return Ended::Stopped,
+            works = tokio::time::timeout_at(give_up, probe) => works.unwrap_or(false),
         };
         if works {
             return Ended::Done;

@@ -18,7 +18,7 @@ pub(crate) mod write;
 use std::hash::{BuildHasher as _, BuildHasherDefault, DefaultHasher};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use ensemblr_core::config::patch::ConfigChange;
@@ -285,13 +285,18 @@ pub(crate) fn follow(shared: &Arc<Shared>) {
 /// Reads the file and takes it in, if it changed: the watcher's ticks,
 /// and "Check again" on Settings' banner for a file that doesn't parse.
 pub(crate) fn reload(shared: &Arc<Shared>) {
-    let path = &shared.settings.config.path;
+    let service = &shared.settings.config;
+    let path = &service.path;
+    // Read under the lock `take` holds: bytes read before a patch can't be
+    // taken after it, and would otherwise stay, the watcher having seen the
+    // patch's bytes already.
+    let now = lock(&service.now);
     match std::fs::read(path) {
         Ok(bytes) => {
-            take(shared, Some(&bytes));
+            take_held(shared, now, Some(&bytes));
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            take(shared, None);
+            take_held(shared, now, None);
         }
         Err(error) => {
             tracing::warn!(%error, path = %path.display(), "couldn't read config.json; keeping what it was");
@@ -304,9 +309,13 @@ pub(crate) fn reload(shared: &Arc<Shared>) {
 /// bytes again, such as the echo of the daemon's own write, are dropped.
 /// The revision now.
 fn take(shared: &Arc<Shared>, bytes: Option<&[u8]>) -> u64 {
+    take_held(shared, lock(&shared.settings.config.now), bytes)
+}
+
+/// [`take`] with the lock on what is now already held.
+fn take_held(shared: &Arc<Shared>, mut now: MutexGuard<'_, Now>, bytes: Option<&[u8]>) -> u64 {
     let service = &shared.settings.config;
     let seen = bytes.map_or(Seen::Missing, |bytes| Seen::Bytes(hash(bytes)));
-    let mut now = lock(&service.now);
     if now.seen == Some(seen) {
         return now.revision;
     }

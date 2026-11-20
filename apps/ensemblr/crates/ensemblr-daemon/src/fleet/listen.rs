@@ -171,6 +171,8 @@ pub(super) fn reach(shared: &Shared) -> (Vec<IpAddr>, u16) {
     let mut addresses = match setting.mode {
         Listen::Off => Vec::new(),
         Listen::Addresses(chosen) => bound_only(chosen, &bound),
+        // Nothing listens: no address is reachable.
+        Listen::All if bound.is_empty() => Vec::new(),
         Listen::All => crate::environment::facts(shared)
             .addresses
             .into_iter()

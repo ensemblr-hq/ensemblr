@@ -324,6 +324,27 @@ mod tests {
     }
 
     #[test]
+    fn a_file_rewritten_at_its_size_and_time_is_hashed_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.png");
+        std::fs::write(&path, b"one").unwrap();
+        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let (before, _) = hash_file(&path).unwrap();
+        std::fs::write(&path, b"two").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+
+        let (after, _) = hash_file(&path).unwrap();
+
+        assert_ne!(before, after);
+        assert_eq!(after, hash_of(b"two"));
+    }
+
+    #[test]
     fn bytes_are_checked_against_their_hash_too() {
         let bytes = b"abc".to_vec();
         let hash = hash_of(&bytes);

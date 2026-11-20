@@ -272,7 +272,9 @@ impl<'repo> Reader<'repo> {
     }
 
     /// The blob id of `path`'s index entry when the file at `full` still
-    /// matches the entry's stat, as git's status tells an untouched file.
+    /// matches the entry's stat, as git's status tells an untouched file:
+    /// never a racy entry, one not older than the index, whose stat can't
+    /// tell a rewrite in the same second.
     fn unchanged_index_id(&mut self, full: &Path, path: &str) -> gix::Result<Option<ObjectId>> {
         let options = self.repo.stat_options()?;
         let (_, index) = self.filters()?;
@@ -284,12 +286,16 @@ impl<'repo> Reader<'repo> {
         let Ok(stat) = Stat::from_fs(&current) else {
             return Ok(None);
         };
-        Ok(entry.stat.matches(&stat, options).then_some(entry.id))
+        let untouched =
+            entry.stat.matches(&stat, options) && !entry.stat.is_racy(index.timestamp(), options);
+        Ok(untouched.then_some(entry.id))
     }
 
-    /// The file at `full` (repo-relative `path`) run through git's
+    /// The binary file at `full` (repo-relative `path`) run through git's
     /// worktree-to-git filters, hashed as the blob git would store; `None`
-    /// when no filter changes it. Only for a file of at most [`LARGEST`].
+    /// when no filter changes it. Binary stays binary whatever the filter
+    /// gives: it only says which blob that is. Only for a file of at most
+    /// [`LARGEST`].
     fn converted_side(&mut self, full: &Path, path: &str) -> gix::Result<Option<Side>> {
         let (pipeline, index) = self.filters()?;
         let file = File::open(full).map_err(gix::Error::from_error)?;
@@ -304,16 +310,7 @@ impl<'repo> Reader<'repo> {
                 bytes
             }
         };
-        let hash = blob_hash(&bytes)?;
-        let len = bytes.len() as u64;
-        Ok(Some(if len > LARGEST {
-            let head = bytes.get(..DISPLAY_BYTES).unwrap_or(&bytes).to_vec();
-            Side::large(hash, len, count_lines(&bytes), head)
-        } else if is_binary(&bytes) {
-            Side::binary(hash, len)
-        } else {
-            Side::new(hash, bytes)
-        }))
+        Ok(Some(Side::binary(blob_hash(&bytes)?, bytes.len() as u64)))
     }
 
     fn data(&self, kind: ResourceKind) -> Option<Data<'_>> {
@@ -612,6 +609,30 @@ mod tests {
         raw.push(b'\n');
         let (dir, blob) = cleaned_repo(&raw);
         assert_eq!(worktree_hash(dir.path()), blob);
+    }
+
+    #[test]
+    fn a_file_over_the_limit_whose_entry_is_racy_is_hashed_from_its_bytes() {
+        let mut raw = vec![b'a'; usize::try_from(super::LARGEST).unwrap() + 1];
+        raw.push(b'\n');
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        git(path, &["init", "-q"]);
+        git(path, &["config", "filter.up.clean", "tr a-z A-Z"]);
+        std::fs::write(path.join(".gitattributes"), "*.bin filter=up\n").unwrap();
+        std::fs::write(path.join("a.bin"), &raw).unwrap();
+        // Newer than the index: its stat can't vouch for the bytes.
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        std::fs::File::options()
+            .write(true)
+            .open(path.join("a.bin"))
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        git(path, &["add", "."]);
+
+        let raw_hash = git(path, &["hash-object", "--no-filters", "a.bin"]);
+        assert_eq!(worktree_hash(path), raw_hash);
     }
 
     #[test]

@@ -195,9 +195,10 @@ pub(super) async fn restore(shared: &Arc<Shared>) {
         };
         let history = read_log(worktree, kept.id).await;
         let restored = start::restore(shared, kept.workspace, kept.id, kind, history).await;
+        // Its row stays for the next start: a failure here (no PTY left, say)
+        // may pass, and the Workspace's archive drops the row anyway.
         if let Err(failure) = restored {
-            tracing::warn!(%failure, terminal = %kept.id, "couldn't bring a terminal back");
-            drop_row(shared, kept.id);
+            tracing::warn!(%failure, terminal = %kept.id, "couldn't bring a terminal back; trying again at the next start");
         }
     }
 }

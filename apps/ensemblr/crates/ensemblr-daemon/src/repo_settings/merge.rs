@@ -36,6 +36,8 @@ pub(super) struct Inputs {
     theirs: Option<Vec<u8>>,
     /// The Workspace's file; `None` when there is none.
     ours: Option<Vec<u8>>,
+    /// Where the Workspace's file is.
+    ours_path: PathBuf,
 }
 
 impl Inputs {
@@ -47,14 +49,26 @@ impl Inputs {
         worktree: &Path,
     ) -> Result<Self, Failure> {
         let show = format!("HEAD:{FILE}");
+        // Bounded as the working copies are: `git show` buffers it whole.
+        let size = text(run(config, root, &["cat-file", "-s", &show]).await?);
+        if size
+            .trim()
+            .parse::<u64>()
+            .is_ok_and(|size| size > files::SMALL_FILE_MAX)
+        {
+            return Err(Failure::SettingsUnparseable {
+                path: root.join(FILE),
+            });
+        }
         let base = run(config, root, &["show", &show]).await?;
         Ok(Self {
             head: text(run(config, root, &["rev-parse", "HEAD"]).await?),
             staged: text(run(config, root, &["ls-files", "--stage", "--", FILE]).await?),
-            status: text(run(config, root, &["status", "--porcelain=v1", "--", FILE]).await?),
+            status: status(config, root).await?,
             base: base.unwrap_or_default(),
             theirs: read_file(&root.join(FILE))?,
             ours: read_file(&worktree.join(FILE))?,
+            ours_path: worktree.join(FILE),
         })
     }
 
@@ -98,6 +112,32 @@ impl Inputs {
     }
 }
 
+/// `git status` of the checkout's settings file.
+async fn status(config: &Config, root: &Path) -> Result<String, Failure> {
+    Ok(text(
+        run(config, root, &["status", "--porcelain=v1", "--", FILE]).await?,
+    ))
+}
+
+/// Whether the checkout's file is stranded, from its status alone: the
+/// settings view reads neither file's bytes for it.
+pub(super) async fn stranded(config: &Config, root: &Path) -> Result<bool, Failure> {
+    Ok(!status(config, root).await?.trim().is_empty())
+}
+
+/// Whether the settings reader would ignore `bytes`: too big, not UTF-8,
+/// or not TOML.
+fn unreadable(bytes: &[u8]) -> bool {
+    let small = u64::try_from(bytes.len()).is_ok_and(|len| len <= files::SMALL_FILE_MAX);
+    let parses = std::str::from_utf8(bytes).is_ok_and(|text| {
+        !settings::parse(text)
+            .diagnostics
+            .iter()
+            .any(|diagnostic| matches!(diagnostic.code, DiagnosticCode::Unparseable { .. }))
+    });
+    !(small && parses)
+}
+
 /// The Project and Workspace a token names; `None` for one this daemon
 /// didn't make.
 pub(super) fn parse_token(token: &MergeToken) -> Option<(ProjectId, WorkspaceId)> {
@@ -120,11 +160,21 @@ pub(super) enum Merged {
 
 /// Merges `inputs` with `git merge-file`, in a folder under `scratch`
 /// that it removes again.
+///
+/// # Errors
+///
+/// `settings_unparseable` when the Workspace's file doesn't parse: it is
+/// never overwritten (ADR 0107).
 pub(super) async fn merge(
     config: &Config,
     scratch: &Path,
     inputs: &Inputs,
 ) -> Result<Merged, Failure> {
+    if inputs.ours.is_some() && unreadable(inputs.ours()) {
+        return Err(Failure::SettingsUnparseable {
+            path: inputs.ours_path.clone(),
+        });
+    }
     let dir = scratch.join(format!("merge-{}", uuid::Uuid::now_v7()));
     let files = [
         ("ours", inputs.ours()),
@@ -149,12 +199,8 @@ pub(super) async fn merge(
         Some(0) => {
             let text = keep_schema_line(inputs.ours(), text);
             // A clean textual merge can still be broken TOML (two disjoint
-            // `[scripts]` tables): treat it as a conflict.
-            let broken = settings::parse(&String::from_utf8_lossy(&text))
-                .diagnostics
-                .iter()
-                .any(|diagnostic| matches!(diagnostic.code, DiagnosticCode::Unparseable { .. }));
-            if broken {
+            // `[scripts]` tables), or too big for the reader: a conflict.
+            if unreadable(&text) {
                 return Ok(Merged::Conflicted(1));
             }
             Ok(if text == inputs.ours() {
@@ -238,11 +284,19 @@ fn read_file(path: &Path) -> Result<Option<Vec<u8>>, Failure> {
 /// Restores the checkout's file to `HEAD`'s; when `HEAD` has none, removes
 /// the file (already gone is success).
 pub(super) async fn restore(config: &Config, root: &Path) -> Result<(), Failure> {
-    let tracked = format!("HEAD:{FILE}");
-    if run(config, root, &["cat-file", "-e", &tracked])
-        .await?
-        .is_none()
-    {
+    // Absent only by a tree that was read: a lookup that failed is an
+    // error, never a reason to remove the file.
+    let listed = run(
+        config,
+        root,
+        &["ls-tree", "--name-only", "HEAD", "--", FILE],
+    )
+    .await?
+    .ok_or(Failure::GitFailed {
+        command: GitCommand::Read,
+        status: None,
+    })?;
+    if listed.trim_ascii().is_empty() {
         return match std::fs::remove_file(root.join(FILE)) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),

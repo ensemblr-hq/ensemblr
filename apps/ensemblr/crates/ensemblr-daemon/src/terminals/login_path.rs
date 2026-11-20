@@ -20,26 +20,40 @@ const LIMIT: Duration = Duration::from_secs(3);
 /// too slow) is not kept, so the next terminal asks again.
 #[derive(Debug, Default)]
 pub(super) struct LoginPaths {
-    found: Mutex<HashMap<PathBuf, Arc<OnceCell<OsString>>>>,
+    found: Mutex<HashMap<PathBuf, Arc<OnceCell<Option<OsString>>>>>,
 }
 
 impl LoginPaths {
     /// `worktree`'s `PATH` as `shell` sets it up, asked until one is found
-    /// and then remembered; callers that come meanwhile share the attempt.
+    /// and then remembered; callers that come meanwhile share the attempt,
+    /// a miss included.
     pub(super) async fn get(&self, shell: &Path, worktree: &Path) -> Option<OsString> {
         let cell = Arc::clone(lock(&self.found).entry(worktree.to_owned()).or_default());
-        cell.get_or_try_init(|| async {
-            let path = ensemblr_harness::login_path(shell, worktree, LIMIT).await;
-            path.ok_or_else(|| {
-                tracing::warn!(
-                    worktree = %worktree.display(),
-                    "the login shell gave no PATH; the worktree's terminals get the daemon's"
-                );
+        let path = cell
+            .get_or_init(|| async {
+                let path = ensemblr_harness::login_path(shell, worktree, LIMIT).await;
+                if path.is_none() {
+                    tracing::warn!(
+                        worktree = %worktree.display(),
+                        "the login shell gave no PATH; the worktree's terminals get the daemon's"
+                    );
+                }
+                path
             })
-        })
-        .await
-        .ok()
-        .cloned()
+            .await
+            .clone();
+        if path.is_none() {
+            // Not kept: a later start asks again, unless another took its
+            // place meanwhile.
+            let mut found = lock(&self.found);
+            if found
+                .get(worktree)
+                .is_some_and(|kept| Arc::ptr_eq(kept, &cell))
+            {
+                found.remove(worktree);
+            }
+        }
+        path
     }
 
     /// Drops `worktree`'s answer once its Workspace is archived or deleted,

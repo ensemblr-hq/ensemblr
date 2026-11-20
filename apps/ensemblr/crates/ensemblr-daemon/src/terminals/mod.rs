@@ -82,6 +82,11 @@ pub(crate) struct Terminals {
     capture: bool,
     /// `config.json`'s terminal settings, as last read.
     settings: Mutex<TerminalConfig>,
+    /// Held from a nonconcurrent run script's stop of its siblings to its
+    /// spawn, so two such starts can't both find the port free.
+    /// shortcut: one lock for every Project; one per Project if starts in
+    /// different Projects ever wait on each other noticeably.
+    nonconcurrent: tokio::sync::Mutex<()>,
 }
 
 impl Terminals {
@@ -100,6 +105,7 @@ impl Terminals {
                 .unwrap_or_else(|| PathBuf::from("/bin/sh")),
             capture: config.harnesses,
             settings: Mutex::default(),
+            nonconcurrent: tokio::sync::Mutex::default(),
         }
     }
 }

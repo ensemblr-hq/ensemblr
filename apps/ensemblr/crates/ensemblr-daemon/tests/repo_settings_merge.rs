@@ -288,6 +288,30 @@ async fn a_clean_textual_merge_that_is_not_toml_is_a_conflict() {
 }
 
 #[tokio::test]
+async fn a_workspace_file_that_does_not_parse_is_never_merged_over() {
+    let broken = "[scripts\nsetup = \"a\"\n";
+    let world = world(broken).await;
+    // The checkout fixed it; the Workspace still holds HEAD's broken text.
+    write(&world.fixture.root, CONCIERGE);
+
+    let previewed = settings(
+        &world.daemon,
+        SettingsRequest::PreviewSettingsMerge {
+            project: world.project,
+            workspace: world.workspace.id,
+        },
+    )
+    .await;
+
+    assert!(
+        matches!(previewed, Err(Failure::SettingsUnparseable { .. })),
+        "{previewed:?}"
+    );
+    assert_eq!(read(&world.worktree), broken);
+    world.daemon.close();
+}
+
+#[tokio::test]
 async fn restore_removes_a_root_file_that_head_never_tracked() {
     let fixture = Fixture::new();
     let daemon = fixture.open();

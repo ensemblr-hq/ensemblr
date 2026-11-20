@@ -82,6 +82,12 @@ pub(crate) async fn start_as(
         history: None,
         restored: false,
     };
+    // Up to the spawn: a sibling's start that came meanwhile stops this one.
+    let turn = if nonconcurrent {
+        Some(shared.terminals.nonconcurrent.lock().await)
+    } else {
+        None
+    };
     if nonconcurrent {
         // Before the spawn, so a server on a fixed port finds it free.
         let stopped = stop_siblings(shared, workspace);
@@ -96,6 +102,7 @@ pub(crate) async fn start_as(
         }
     }
     let info = spawn(shared, workspace, plan, worktree, env, control).await?;
+    drop(turn);
     if let Some(text) = typed {
         // The user's own line, as their keyboard would type it: no heavy
         // gate, which is for agents' input (ADR 0188).
