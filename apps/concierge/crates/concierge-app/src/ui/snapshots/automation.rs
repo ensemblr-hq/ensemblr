@@ -114,7 +114,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     }
     super::settle(&main, &mut cx);
     let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    super::save(&image, path);
 }
 
 #[cfg_attr(test, test)]

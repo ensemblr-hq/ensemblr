@@ -631,7 +631,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path, window_size: (f32, f32)) {
     };
     cx.run_until_parked();
     let image = cx.capture_screenshot(shot).unwrap();
-    image.save(path).unwrap();
+    super::save(&image, path);
 }
 
 /// The context window meter's panel, as it opens over the composer, with

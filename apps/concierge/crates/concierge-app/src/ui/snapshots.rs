@@ -12,12 +12,10 @@
 //! `target/ui-snapshots/`.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::SystemTime;
 
 use concierge_client::{
     Author, AutomationInfo, AutomationSpec, ClientError, Entry, EntryId, EntryKind,
@@ -30,6 +28,7 @@ use concierge_core::{
 use ensemblr_ui::snapshots::runner;
 use gpui::{AppContext as _, Entity, HeadlessAppContext, px, size};
 use gpui_component::{Theme, ThemeMode};
+use image::RgbaImage;
 
 use crate::model::automations::tabs::AutomationTab;
 use crate::runtime::{self, Io};
@@ -171,18 +170,7 @@ pub(crate) fn render_all() {
         *FIRST_PASS.lock().unwrap() = pass;
         for (position, (name, scene)) in SCENES.into_iter().enumerate() {
             if wanted(name) && runner::wanted(position, name) {
-                let before = (!first_pass).then(|| pngs(&root));
                 runner::attempt(name, scene);
-                // The renderers save their own PNGs: the last pass's go in
-                // the manifest and the count of what changed.
-                for file in before
-                    .iter()
-                    .flat_map(|before| written_since(&root, before))
-                {
-                    if let Err(error) = ensemblr_ui::snapshots::record(&root, &file) {
-                        runner::fail(name, format!("{file}: couldn't record it: {error}"));
-                    }
-                }
                 if first_pass {
                     for file in fs::read_dir(&first).unwrap() {
                         let file = file.unwrap().file_name().to_string_lossy().into_owned();
@@ -227,29 +215,17 @@ pub(crate) fn render_all() {
     runner::finish();
 }
 
-/// The PNGs in `dir`, with when each was last written.
-fn pngs(dir: &Path) -> BTreeMap<String, SystemTime> {
-    fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            let metadata = entry.metadata().ok()?;
-            let modified = metadata.modified().ok()?;
-            let png = Path::new(&name).extension().is_some_and(|ext| ext == "png");
-            (metadata.is_file() && png).then_some((name, modified))
-        })
-        .collect()
-}
-
-/// The PNGs written in `dir` since `before` listed it.
-fn written_since(dir: &Path, before: &BTreeMap<String, SystemTime>) -> Vec<String> {
-    pngs(dir)
-        .into_iter()
-        .filter(|(name, modified)| before.get(name) != Some(modified))
-        .map(|(name, _)| name)
-        .collect()
+/// Saves a scene's PNG at `path`. Outside the first pass it goes in the
+/// manifest and the count of what changed, recorded by the process that saved
+/// it: a shard never hashes another shard's half-written file.
+fn save(image: &RgbaImage, path: &Path) {
+    image.save(path).unwrap();
+    if FIRST_PASS.lock().unwrap().is_none() {
+        let file = path.file_name().unwrap().to_string_lossy();
+        if let Err(error) = ensemblr_ui::snapshots::record(path.parent().unwrap(), &file) {
+            panic!("{file}: couldn't record it: {error}");
+        }
+    }
 }
 
 #[test]
@@ -622,7 +598,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     }
     settle(&main, &mut cx);
     let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    save(&image, path);
 }
 
 /// Turns the open Automation's prompt to its editor when `edit`, then
@@ -878,17 +854,18 @@ mod tests {
 
     use std::os::unix::fs::PermissionsExt as _;
 
-    use super::{pngs, private_root, write_fixture, written_since};
+    use super::{FIRST_PASS, private_root, save, write_fixture};
 
     #[test]
-    fn only_the_pngs_a_renderer_wrote_count_as_written() {
+    fn a_saved_png_is_recorded_only_outside_the_first_pass() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("old.png"), "old").unwrap();
-        fs::create_dir(dir.path().join("first-pass-1.png")).unwrap();
-        let before = pngs(dir.path());
-        fs::write(dir.path().join("new.png"), "new").unwrap();
-        fs::write(dir.path().join("notes.txt"), "not a shot").unwrap();
-        assert_eq!(written_since(dir.path(), &before), ["new.png"]);
+        let image = image::RgbaImage::new(1, 1);
+        *FIRST_PASS.lock().unwrap() = Some(dir.path().to_owned());
+        save(&image, &dir.path().join("first.png"));
+        *FIRST_PASS.lock().unwrap() = None;
+        save(&image, &dir.path().join("last.png"));
+        let manifest = ensemblr_ui::snapshots::read_manifest(dir.path());
+        assert_eq!(manifest.keys().collect::<Vec<_>>(), ["last.png"]);
     }
 
     #[test]

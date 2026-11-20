@@ -47,7 +47,7 @@ fn render(scrolled: bool, mode: ThemeMode, path: &Path) {
         settle(&main, &mut cx);
     }
     let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    super::save(&image, path);
 }
 
 #[cfg_attr(test, test)]

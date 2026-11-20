@@ -102,7 +102,7 @@ fn render_share_picker(scene: Scene, mode: ThemeMode, path: &Path) {
     cx.update(|cx| picker.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
     let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    super::save(&image, path);
 }
 
 #[cfg_attr(test, test)]

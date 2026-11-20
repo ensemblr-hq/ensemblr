@@ -153,6 +153,11 @@ fn run(
     cause: RunCause,
     outcome: Option<RunOutcome>,
 ) -> RunInfo {
+    // A Run reads its Task's live status, as the daemon does.
+    let status = tasks()
+        .into_iter()
+        .find(|info| info.id == task_id(task))
+        .map_or(TaskStatus::Idle, |info| info.status);
     RunInfo {
         id: format!("0190f0e2-6c1e-7b1a-9f00-0000000003{n:02}")
             .parse()
@@ -163,9 +168,9 @@ fn run(
         started: now_ms() - ago,
         title: None,
         task_deleted: false,
-        status: TaskStatus::Idle,
+        state: RunState::resolve(outcome, &status, false),
+        status,
         outcome,
-        state: RunState::resolve(outcome, &TaskStatus::Idle, false),
     }
 }
 

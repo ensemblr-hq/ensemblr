@@ -254,7 +254,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
         cx.run_until_parked();
     }
     let image = cx.capture_screenshot(window).unwrap();
-    image.save(path).unwrap();
+    super::save(&image, path);
 }
 
 /// The Quick panel asking one Question whose options preview a drawing,
@@ -266,7 +266,7 @@ fn render_quick_panel(mode: ThemeMode, path: &Path) {
     let fitted = show_quick_panel(mode, px(ASKING_HEIGHT), |_, _| {});
     show_quick_panel(mode, fitted, |cx, window| {
         let image = cx.capture_screenshot(window).unwrap();
-        image.save(path).unwrap();
+        super::save(&image, path);
     });
 }
 

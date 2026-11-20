@@ -101,7 +101,7 @@ impl Opened {
         self.cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
         self.cx.run_until_parked();
         let image = self.cx.capture_screenshot(self.window).unwrap();
-        image.save(path).unwrap();
+        super::save(&image, path);
     }
 
     /// Attaches the open Task's view to `task`, with the sample history.
@@ -263,7 +263,7 @@ impl Opened {
     pub(super) fn save(mut self, path: &Path) {
         self.redraw();
         let image = self.cx.capture_screenshot(self.window).unwrap();
-        image.save(path).unwrap();
+        super::save(&image, path);
     }
 }
 

@@ -80,7 +80,7 @@ fn render(scene: Scene, picture: &Path, mode: ThemeMode, path: &Path) {
         .unwrap();
     cx.run_until_parked();
     let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    super::save(&image, path);
 }
 
 #[cfg_attr(test, test)]

@@ -340,7 +340,7 @@ fn render_ensemblr(mode: ThemeMode, path: &Path) {
         let _first = cx.capture_screenshot(window.into()).unwrap();
     }
     let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    super::save(&image, path);
 }
 
 #[cfg_attr(test, test)]

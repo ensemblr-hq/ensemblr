@@ -171,7 +171,7 @@ fn show_quick_panel(scene: Panel, mode: ThemeMode, height: Pixels, path: Option<
     cx.run_until_parked();
     if let Some(path) = path {
         let image = cx.capture_screenshot(window.into()).unwrap();
-        image.save(path).unwrap();
+        super::save(&image, path);
     }
     cx.update(|cx| panel.read(cx).fitted_height())
 }

@@ -73,7 +73,7 @@ fn render_computer_use(scene: ComputerUse, mode: ThemeMode, path: &Path) {
     };
     cx.run_until_parked();
     let image = cx.capture_screenshot(window).unwrap();
-    image.save(path).unwrap();
+    super::save(&image, path);
 }
 
 /// The Access level and Grant menus as they drop down for a Task at Home
@@ -156,7 +156,7 @@ fn render_pickers(mode: ThemeMode, during_session: bool, path: &Path) {
         .unwrap();
     cx.run_until_parked();
     let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    super::save(&image, path);
 }
 
 #[cfg_attr(test, test)]

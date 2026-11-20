@@ -443,7 +443,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     cx.update(|cx| main.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
     let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    super::save(&image, path);
 }
 
 /// The menu a right click on a message opens, with text selected.
@@ -478,7 +478,7 @@ fn render_menu(mode: ThemeMode, path: &Path) {
         .unwrap();
     cx.run_until_parked();
     let image = cx.capture_screenshot(window.into()).unwrap();
-    image.save(path).unwrap();
+    super::save(&image, path);
 }
 
 #[cfg_attr(test, test)]
