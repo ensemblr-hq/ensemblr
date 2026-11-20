@@ -46,7 +46,10 @@ impl Render for Gallery {
 }
 
 /// The sizes each scene renders at: the Main window's usual and its least.
-const SIZES: [(&str, f32, f32); 2] = [("main", 1280., 820.), ("min", 760., 520.)];
+const SIZES: [(&str, f32, f32); 2] = [
+    ("main", 1280., 820.),
+    ("min", crate::app::MIN_SIZE.0, crate::app::MIN_SIZE.1),
+];
 
 /// The size a `-narrow` scene renders at: its column, 572 wide past the
 /// gutters, holds two picture tiles where 712 would hold three.

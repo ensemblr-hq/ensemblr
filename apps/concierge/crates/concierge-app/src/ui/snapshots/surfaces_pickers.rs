@@ -11,7 +11,7 @@ use concierge_core::{AccountChoice, Harness};
 use gpui_component::ThemeMode;
 
 use super::settings::{self, Scene as Settings};
-use super::surfaces::{Opened, open_main, render_each};
+use super::surfaces::{Opened, open_main};
 use super::{accounts, task_id};
 use crate::model::placement::MovedKind;
 use crate::model::selection::SettingsSection;
@@ -155,7 +155,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
 }
 
 pub(super) fn render_the_pickers() {
-    render_each(
+    super::render_scenes(
         &[
             (Scene::Section, "surface-settings-section-menu"),
             (Scene::Model, "surface-defaults-model-picker"),

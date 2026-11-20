@@ -2,7 +2,6 @@
 //! tab: its Tasks, the Outputs they made, its Folders, its Automations,
 //! and its Instructions with Memory and Connectors.
 
-use std::fs;
 use std::path::Path;
 
 use concierge_client::{
@@ -161,7 +160,10 @@ pub(super) fn open(tab: ProjectTab, mode: ThemeMode) -> super::surfaces::Opened 
             model.set_show_archived(tab == ProjectTab::Tasks, cx);
             let connectors = model.connectors().clone();
             connectors.update(cx, |connectors, cx| {
-                connectors.loaded_report(scoped(&[("slack", ConnectorSetting::Off)], None), cx);
+                connectors.loaded_report(
+                    scoped(&[("claude.ai Slack", ConnectorSetting::Off)], None),
+                    cx,
+                );
             });
         });
         view.update(cx, |view, cx| view.show_tab(tab, cx));
@@ -175,16 +177,15 @@ pub(super) fn open(tab: ProjectTab, mode: ThemeMode) -> super::surfaces::Opened 
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_the_project_screen() {
-    let directory = super::directory();
-    fs::create_dir_all(&directory).unwrap();
     // The Ensemblr tab needs Ensemblr to have run; `ensemblr_links` shoots it.
-    for tab in ProjectTab::ALL
+    let names: Vec<(ProjectTab, String)> = ProjectTab::ALL
         .into_iter()
         .filter(|tab| *tab != ProjectTab::Ensemblr)
-    {
-        let name = format!("project-{}", tab.label().to_lowercase());
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(tab, mode, &directory.join(format!("{name}-{suffix}.png")));
-        }
-    }
+        .map(|tab| (tab, format!("project-{}", tab.label().to_lowercase())))
+        .collect();
+    let scenes: Vec<(ProjectTab, &str)> = names
+        .iter()
+        .map(|(tab, name)| (*tab, name.as_str()))
+        .collect();
+    super::render_scenes(&scenes, render);
 }

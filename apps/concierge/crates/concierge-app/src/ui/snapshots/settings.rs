@@ -194,7 +194,7 @@ impl Scene {
             | Self::AccountsShort
             | Self::AccountRecoveryKeyNarrow
             | Self::AccountLockedNarrow
-            | Self::AccountSignedOutElsewhereNarrow => 760.,
+            | Self::AccountSignedOutElsewhereNarrow => crate::app::MIN_SIZE.0,
             Self::AccountsWide => 1440.,
             _ => 1280.,
         }
@@ -231,7 +231,9 @@ impl Scene {
         Some(match self {
             Self::Account | Self::AccountRefused => 560.,
             // The least height the Main window has.
-            Self::AccountCodeSent | Self::AccountSigningIn | Self::AccountsShort => 520.,
+            Self::AccountCodeSent | Self::AccountSigningIn | Self::AccountsShort => {
+                crate::app::MIN_SIZE.1
+            }
             Self::AccountWaiting => 400.,
             Self::AccountSignedIn => 800.,
             Self::AccountSignOutFailed => 880.,

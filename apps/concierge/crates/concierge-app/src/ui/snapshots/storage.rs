@@ -93,15 +93,20 @@ fn task(
         created: 0,
         last_activity: 0,
         deleted: None,
-        // The Scratch's size counts its work folder.
-        size: items
-            .iter()
-            .filter(|item| item.exists && item.kind != StorageItemKind::WorkFolder)
-            .map(|item| item.size)
-            .sum(),
+        size: task_size(&items),
         items,
         removable_from_server: false,
     }
+}
+
+/// A Task's size from its items: those that exist, but not its work
+/// folder, which the Scratch's size already counts.
+fn task_size(items: &[StorageItem]) -> u64 {
+    items
+        .iter()
+        .filter(|item| item.exists && item.kind != StorageItemKind::WorkFolder)
+        .map(|item| item.size)
+        .sum()
 }
 
 /// The Tasks, most recently active first, as the daemon sends them.
@@ -266,7 +271,7 @@ pub(super) fn cleanup_outcome(now: u64) -> TrashOutcome {
                 .cloned()
                 .collect();
             TaskStorage {
-                size: items.iter().map(|item| item.size).sum(),
+                size: task_size(&items),
                 items,
                 ..task.clone()
             }

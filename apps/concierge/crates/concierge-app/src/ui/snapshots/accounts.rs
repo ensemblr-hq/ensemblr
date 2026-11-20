@@ -20,10 +20,10 @@ use crate::ui::main_window::MainWindow;
 use crate::ui::placement::open_move;
 
 /// The Main window's least width, as `app.rs` opens it.
-const LEAST_WIDTH: f32 = 760.;
+const LEAST_WIDTH: f32 = crate::app::MIN_SIZE.0;
 
 /// The Main window's least height, as `app.rs` opens it.
-const LEAST_HEIGHT: f32 = 520.;
+const LEAST_HEIGHT: f32 = crate::app::MIN_SIZE.1;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scene {

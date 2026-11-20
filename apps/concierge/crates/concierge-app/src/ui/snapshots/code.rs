@@ -10,7 +10,7 @@ use std::path::Path;
 use concierge_client::{Author, ClaudeOptions, EntryKind, TaskInfo, TaskState, TaskStatus};
 use gpui_component::ThemeMode;
 
-use super::surfaces::{Opened, open_main, render_each};
+use super::surfaces::{Opened, open_main};
 use super::{entry, task_id, tasks};
 use crate::state::task::TaskFeed;
 
@@ -67,18 +67,8 @@ fn attach(opened: &mut Opened, task: TaskInfo) {
                         entry(2, says(Author::Claude, ANSWER)),
                     ],
                     state: Box::new(TaskState {
-                        task,
-                        last_entry: None,
-                        partial: None,
-                        prompts: Vec::new(),
-                        questions: Vec::new(),
                         options: ClaudeOptions::default(),
-                        context_window: None,
-                        subagents: Vec::new(),
-                        held: Vec::new(),
-                        waiting: Vec::new(),
-                        sharing: concierge_client::Sharing::default(),
-                        typing: Vec::new(),
+                        ..super::task_state(task)
                     }),
                 },
                 cx,
@@ -114,7 +104,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_the_code_blocks() {
-    render_each(
+    super::render_scenes(
         &[
             (Scene::Rest, "code-rest"),
             (Scene::Hovered, "code-hovered"),

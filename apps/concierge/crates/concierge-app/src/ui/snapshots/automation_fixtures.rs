@@ -189,14 +189,18 @@ pub(super) fn runs(automation: u8) -> Vec<RunInfo> {
                 RunCause::RunNow,
                 Some(RunOutcome::Failed),
             ),
-            run(
-                4,
-                1,
-                6,
-                14 * 24 * HOUR,
-                RunCause::Schedule,
-                Some(RunOutcome::Interrupted),
-            ),
+            // Its Task deleted since: the row stays, muted, and opens nothing.
+            RunInfo {
+                task_deleted: true,
+                ..run(
+                    4,
+                    1,
+                    6,
+                    14 * 24 * HOUR,
+                    RunCause::Schedule,
+                    Some(RunOutcome::Interrupted),
+                )
+            },
             run(5, 1, 1, 15 * 24 * HOUR, RunCause::Schedule, None),
         ],
         3 => vec![

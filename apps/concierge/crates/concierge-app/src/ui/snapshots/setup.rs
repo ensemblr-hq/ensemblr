@@ -277,8 +277,7 @@ pub(super) fn render_the_setup_screen() {
         ],
         render,
     );
-    let directory = super::directory();
-    for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-        render_quick_panel(mode, &directory.join(format!("quick-setup-{suffix}.png")));
-    }
+    super::render_scenes(&[((), "quick-setup")], |(), mode, path| {
+        render_quick_panel(mode, path);
+    });
 }

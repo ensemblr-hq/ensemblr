@@ -12,7 +12,6 @@ use concierge_client::{Author, Entry, EntryKind, TaskListEvent, TaskState, Updat
 use concierge_core::Harness;
 use gpui::{AppContext as _, Entity, Pixels, px, size};
 use gpui_component::{Theme, ThemeMode};
-use std::fs;
 use std::path::Path;
 
 use super::{entry, prompt, task_id, tasks};
@@ -139,18 +138,9 @@ fn show_quick_panel(scene: Panel, mode: ThemeMode, height: Pixels, path: Option<
                     TaskFeed::Attached {
                         history: quick_history(),
                         state: Box::new(TaskState {
-                            task: tasks().remove(1),
-                            last_entry: None,
-                            partial: None,
                             prompts: vec![prompt()],
-                            questions: Vec::new(),
                             options: concierge_client::ClaudeOptions::default(),
-                            context_window: None,
-                            subagents: Vec::new(),
-                            held: Vec::new(),
-                            waiting: Vec::new(),
-                            sharing: concierge_client::Sharing::default(),
-                            typing: Vec::new(),
+                            ..super::task_state(tasks().remove(1))
                         }),
                     },
                     cx,
@@ -192,17 +182,14 @@ fn show_quick_panel(scene: Panel, mode: ThemeMode, height: Pixels, path: Option<
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_the_quick_panel() {
-    let directory = super::directory();
-    fs::create_dir_all(&directory).unwrap();
-    for (scene, name) in [
-        (Panel::Idle, "quick-idle"),
-        (Panel::Attaching, "quick-attaching"),
-        (Panel::Answering, "quick-answering"),
-        (Panel::Accounts, "quick-accounts"),
-        (Panel::Long, "quick-long"),
-    ] {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render_quick_panel(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
-        }
-    }
+    super::render_scenes(
+        &[
+            (Panel::Idle, "quick-idle"),
+            (Panel::Attaching, "quick-attaching"),
+            (Panel::Answering, "quick-answering"),
+            (Panel::Accounts, "quick-accounts"),
+            (Panel::Long, "quick-long"),
+        ],
+        render_quick_panel,
+    );
 }

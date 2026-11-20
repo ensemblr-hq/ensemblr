@@ -20,7 +20,7 @@ use crate::state::task::TaskFeed;
 use crate::ui::main_window::MainWindow;
 
 /// The main window's least width, as `app.rs` opens it.
-const LEAST_WIDTH: f32 = 760.;
+const LEAST_WIDTH: f32 = crate::app::MIN_SIZE.0;
 
 /// How the window is drawn.
 #[derive(Clone, Copy)]
@@ -111,7 +111,9 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     if scene.chips {
         cx.update(|cx| {
             let model = main.read(cx).task_view().unwrap().read(cx).model().clone();
+            // Outside a Project, the one place a Task's Account can change.
             let task = TaskInfo {
+                project: None,
                 can_change_harness: true,
                 can_change_account: true,
                 account: super::accounts::work(),

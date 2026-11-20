@@ -11,7 +11,7 @@ use std::path::Path;
 use gpui_component::ThemeMode;
 
 use super::settings::{self, Scene as Settings};
-use super::surfaces::{Opened, render_each};
+use super::surfaces::Opened;
 use super::surfaces_menus::{open_automation, sidebar};
 use super::surfaces_pickers::open_skills;
 use super::surfaces_popovers::open_publish_panel;
@@ -87,7 +87,7 @@ fn accounts_with_details(mode: ThemeMode) -> Opened {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_the_dialogs() {
-    render_each(
+    super::render_scenes(
         &[
             (Scene::DeleteProject, "surface-delete-project-dialog"),
             (Scene::DeleteAutomation, "surface-delete-automation-dialog"),

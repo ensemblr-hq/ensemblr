@@ -191,7 +191,7 @@ fn info(scene: Scene) -> TaskInfo {
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     let models = tempfile::tempdir().unwrap();
-    cx.update(|cx| crate::state::dictation::install(models.path(), cx));
+    super::install_dictation(models.path(), &mut cx);
     let (main, window) = open(scene, mode, &mut cx, &app);
     let model = task(&main, &mut cx);
     if matches!(scene, Scene::Composing) {
@@ -212,18 +212,9 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
                 TaskFeed::Attached {
                     history: history(scene.transcript()),
                     state: Box::new(TaskState {
-                        task: info(scene),
-                        last_entry: None,
-                        partial: None,
-                        prompts: Vec::new(),
                         questions: scene.prompt().into_iter().collect(),
                         options: ClaudeOptions::default(),
-                        context_window: None,
-                        subagents: Vec::new(),
-                        held: Vec::new(),
-                        waiting: Vec::new(),
-                        sharing: concierge_client::Sharing::default(),
-                        typing: Vec::new(),
+                        ..super::task_state(info(scene))
                     }),
                 },
                 cx,
@@ -326,21 +317,12 @@ fn show_quick_panel(
                         ),
                     ],
                     state: Box::new(TaskState {
-                        task: TaskInfo {
-                            status: TaskStatus::AwaitingAnswer,
-                            ..tasks().remove(1)
-                        },
-                        last_entry: None,
-                        partial: None,
-                        prompts: Vec::new(),
                         questions: vec![quick_prompt()],
                         options: ClaudeOptions::default(),
-                        context_window: None,
-                        subagents: Vec::new(),
-                        held: Vec::new(),
-                        waiting: Vec::new(),
-                        sharing: concierge_client::Sharing::default(),
-                        typing: Vec::new(),
+                        ..super::task_state(TaskInfo {
+                            status: TaskStatus::AwaitingAnswer,
+                            ..tasks().remove(1)
+                        })
                     }),
                 },
                 cx,

@@ -22,8 +22,7 @@ use gpui_component::menu::PopupMenu;
 use gpui_component::{ActiveTheme as _, Theme, ThemeMode};
 use image::{Rgba, RgbaImage};
 
-use super::{MACHINE, headless_app, projects, task_id, tasks};
-use crate::state::dictation;
+use super::{MACHINE, headless_app, projects, task_id, tasks, write_fixture};
 use crate::state::now_ms;
 use crate::state::task::{Refused, TaskFeed, TaskModel};
 use crate::ui::main_window::MainWindow;
@@ -94,24 +93,35 @@ fn files(directory: &Path) -> Vec<PathBuf> {
         ([60, 170, 110], [12, 22, 28, 25, 38, 44]),
     ];
     for (path, (colour, bars)) in paths.iter().zip(pictures) {
-        chart(colour, &bars, (960, 600)).save(path).unwrap();
+        write_fixture(path, png(&chart(colour, &bars, (960, 600))));
     }
     // Taller than its tile, so it has to be cropped to fit.
-    chart([150, 90, 200], &[20, 45, 70, 95], (600, 900))
-        .save(&paths[7])
-        .unwrap();
-    std::fs::write(
+    write_fixture(
+        &paths[7],
+        png(&chart([150, 90, 200], &[20, 45, 70, 95], (600, 900))),
+    );
+    write_fixture(
         &paths[4],
         "# March\n\nRevenue grew 14% on February.\n\n| Vendor | Amount |\n| --- | ---: |\n| ACME GmbH | €1,240.00 |\n",
-    )
-    .unwrap();
-    std::fs::write(
+    );
+    write_fixture(
         &paths[5],
         "month,revenue,costs,margin\njan,35200,21900,13300\nfeb,48100,22400,25700\nmar,54800,23100,31700\n",
-    )
-    .unwrap();
-    std::fs::write(&paths[6], [0_u8; 2_048]).unwrap();
+    );
+    write_fixture(&paths[6], [0_u8; 2_048]);
     paths
+}
+
+/// `image` as a PNG file's bytes.
+fn png(image: &RgbaImage) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    image
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+    bytes
 }
 
 /// The snapshots and logs a browser Claude drove kept in `directory`, in a
@@ -127,7 +137,7 @@ fn work_files(directory: &Path) -> Vec<EntryKind> {
     .iter()
     .map(|name| {
         let path = kept.join(name);
-        std::fs::write(&path, "- heading \"Revenue\"\n").unwrap();
+        write_fixture(&path, "- heading \"Revenue\"\n");
         EntryKind::Output {
             path,
             change: OutputChange::Created,
@@ -326,28 +336,18 @@ fn task(main: &Entity<MainWindow>, cx: &mut HeadlessAppContext) -> Entity<TaskMo
 /// nothing else going on.
 fn state_with(status: TaskStatus) -> TaskState {
     TaskState {
-        task: concierge_client::TaskInfo {
+        options: ClaudeOptions::default(),
+        ..super::task_state(concierge_client::TaskInfo {
             status,
             ..tasks().remove(0)
-        },
-        last_entry: None,
-        partial: None,
-        prompts: Vec::new(),
-        questions: Vec::new(),
-        options: ClaudeOptions::default(),
-        context_window: None,
-        subagents: Vec::new(),
-        held: Vec::new(),
-        waiting: Vec::new(),
-        sharing: concierge_client::Sharing::default(),
-        typing: Vec::new(),
+        })
     }
 }
 
 fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     let (mut cx, app, _runtime) = headless_app();
     let models = tempfile::tempdir().unwrap();
-    cx.update(|cx| dictation::install(models.path(), cx));
+    super::install_dictation(models.path(), &mut cx);
     let directory = super::fixture_dir("timeline");
     let files = files(&directory);
     let panel = matches!(scene, Scene::WorkFiles);
@@ -487,23 +487,20 @@ fn render_menu(mode: ThemeMode, path: &Path) {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_the_timeline() {
-    let directory = super::directory();
-    std::fs::create_dir_all(&directory).unwrap();
-    for (scene, name) in [
-        (Scene::Done, "timeline-done"),
-        (Scene::Opened, "timeline-opened"),
-        (Scene::Selected, "timeline-selected"),
-        (Scene::Working, "timeline-working"),
-        (Scene::Unsent, "timeline-unsent"),
-        (Scene::WorkFiles, "timeline-work-files"),
-        (Scene::Words, "timeline-words"),
-        (Scene::WordsOpened, "timeline-words-opened"),
-    ] {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
-        }
-    }
-    for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-        render_menu(mode, &directory.join(format!("timeline-menu-{suffix}.png")));
-    }
+    super::render_scenes(
+        &[
+            (Scene::Done, "timeline-done"),
+            (Scene::Opened, "timeline-opened"),
+            (Scene::Selected, "timeline-selected"),
+            (Scene::Working, "timeline-working"),
+            (Scene::Unsent, "timeline-unsent"),
+            (Scene::WorkFiles, "timeline-work-files"),
+            (Scene::Words, "timeline-words"),
+            (Scene::WordsOpened, "timeline-words-opened"),
+        ],
+        render,
+    );
+    super::render_scenes(&[((), "timeline-menu")], |(), mode, path| {
+        render_menu(mode, path);
+    });
 }

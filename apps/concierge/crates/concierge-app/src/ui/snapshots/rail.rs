@@ -161,21 +161,11 @@ fn attach(main: &Entity<MainWindow>, history: Vec<Entry>, cx: &mut HeadlessAppCo
                 TaskFeed::Attached {
                     history,
                     state: Box::new(TaskState {
-                        task: concierge_client::TaskInfo {
+                        options: ClaudeOptions::default(),
+                        ..super::task_state(concierge_client::TaskInfo {
                             status: TaskStatus::Idle,
                             ..tasks().remove(0)
-                        },
-                        last_entry: None,
-                        partial: None,
-                        prompts: Vec::new(),
-                        questions: Vec::new(),
-                        options: ClaudeOptions::default(),
-                        context_window: None,
-                        subagents: Vec::new(),
-                        held: Vec::new(),
-                        waiting: Vec::new(),
-                        sharing: concierge_client::Sharing::default(),
-                        typing: Vec::new(),
+                        })
                     }),
                 },
                 cx,

@@ -179,8 +179,15 @@ pub(super) fn scoped(
             setting: *setting,
         })
         .collect();
-    let connectors = report()
-        .connectors
+    let defaults = report().connectors;
+    for name in &named {
+        assert!(
+            defaults.iter().any(|info| info.name == name.name),
+            "no Connector named {:?} in the report",
+            name.name
+        );
+    }
+    let connectors = defaults
         .into_iter()
         .map(|info| {
             let own = named

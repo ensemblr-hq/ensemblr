@@ -140,18 +140,8 @@ fn attached(task: concierge_client::TaskInfo, scene: Scene) -> TaskFeed {
     TaskFeed::Attached {
         history: history(scene.question(), &scene.answer()),
         state: Box::new(TaskState {
-            task,
-            last_entry: None,
-            partial: None,
-            prompts: Vec::new(),
-            questions: Vec::new(),
             options: ClaudeOptions::default(),
-            context_window: None,
-            subagents: Vec::new(),
-            held: Vec::new(),
-            waiting: Vec::new(),
-            sharing: concierge_client::Sharing::default(),
-            typing: Vec::new(),
+            ..super::task_state(task)
         }),
     }
 }
@@ -265,19 +255,21 @@ pub(super) fn render_the_tables() {
         height,
         shows,
     };
-    for (scene, name) in [
-        // The Main window's smallest size (`app::main_window_options`).
-        (main(760., 520., Shows::Owner), "table-min"),
-        (main(1280., 820., Shows::Boards), "table-main"),
-        (main(2560., 1440., Shows::Boards), "table-wide"),
-        (main(1280., 820., Shows::Months), "table-scrolls"),
-        (main(900., 820., Shows::Names), "table-narrow"),
-        (Scene::Quick, "table-quick"),
-        (Scene::QuickScrolled, "table-quick-scrolled"),
-        (Scene::QuickProse, "table-quick-prose"),
-    ] {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
-        }
-    }
+    super::render_scenes(
+        &[
+            // The Main window's smallest size (`app::main_window_options`).
+            (
+                main(crate::app::MIN_SIZE.0, crate::app::MIN_SIZE.1, Shows::Owner),
+                "table-min",
+            ),
+            (main(1280., 820., Shows::Boards), "table-main"),
+            (main(2560., 1440., Shows::Boards), "table-wide"),
+            (main(1280., 820., Shows::Months), "table-scrolls"),
+            (main(900., 820., Shows::Names), "table-narrow"),
+            (Scene::Quick, "table-quick"),
+            (Scene::QuickScrolled, "table-quick-scrolled"),
+            (Scene::QuickProse, "table-quick-prose"),
+        ],
+        render,
+    );
 }

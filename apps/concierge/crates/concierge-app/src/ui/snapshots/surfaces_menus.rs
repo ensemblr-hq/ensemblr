@@ -14,7 +14,7 @@ use std::path::Path;
 use concierge_client::TaskInfo;
 use gpui_component::ThemeMode;
 
-use super::surfaces::{Opened, open_main, open_main_at, render_each};
+use super::surfaces::{Opened, open_main, open_main_at};
 use super::{accounts, automation_id, projects, task_id, tasks};
 use crate::model::automations::tabs::AutomationTab;
 use crate::model::projects::screen::ProjectTab;
@@ -204,7 +204,7 @@ fn render(scene: Scene, mode: ThemeMode, path: &Path) {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_the_menus() {
-    render_each(
+    super::render_scenes(
         &[
             (Scene::TaskRow, "surface-task-row-menu"),
             (Scene::TaskRowMove, "surface-task-row-move-menu"),

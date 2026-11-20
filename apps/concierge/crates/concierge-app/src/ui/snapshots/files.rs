@@ -89,23 +89,15 @@ fn render(scene: Scene, picture: &Path, mode: ThemeMode, path: &Path) {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_the_file_menus() {
-    let directory = super::directory();
-    std::fs::create_dir_all(&directory).unwrap();
     let files = tempfile::tempdir().unwrap();
     let picture = files.path().join("chart.png");
     std::fs::write(&picture, b"a picture").unwrap();
-    for (scene, name) in [
-        (Scene::Picture, "file-menu"),
-        (Scene::Missing, "file-menu-missing"),
-        (Scene::Places, "task-places-menu"),
-    ] {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render(
-                scene,
-                &picture,
-                mode,
-                &directory.join(format!("{name}-{suffix}.png")),
-            );
-        }
-    }
+    super::render_scenes(
+        &[
+            (Scene::Picture, "file-menu"),
+            (Scene::Missing, "file-menu-missing"),
+            (Scene::Places, "task-places-menu"),
+        ],
+        |scene, mode, path| render(scene, &picture, mode, path),
+    );
 }

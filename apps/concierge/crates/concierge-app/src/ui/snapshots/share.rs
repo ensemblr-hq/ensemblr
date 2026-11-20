@@ -111,15 +111,12 @@ fn render_share_picker(scene: Scene, mode: ThemeMode, path: &Path) {
     ignore = "needs a GPU; run `just ui-snapshots` and look at target/ui-snapshots"
 )]
 pub(super) fn render_the_share_picker() {
-    let directory = super::directory();
-    std::fs::create_dir_all(&directory).unwrap();
-    for (scene, name) in [
-        (Scene::Files, "share-files"),
-        (Scene::Page, "share-page"),
-        (Scene::NewInProject, "share-new-in-project"),
-    ] {
-        for (mode, suffix) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
-            render_share_picker(scene, mode, &directory.join(format!("{name}-{suffix}.png")));
-        }
-    }
+    super::render_scenes(
+        &[
+            (Scene::Files, "share-files"),
+            (Scene::Page, "share-page"),
+            (Scene::NewInProject, "share-new-in-project"),
+        ],
+        render_share_picker,
+    );
 }

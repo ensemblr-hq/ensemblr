@@ -108,18 +108,9 @@ fn open(scene: Scene, mode: ThemeMode) -> super::surfaces::Opened {
                 TaskFeed::Attached {
                     history: history(),
                     state: Box::new(TaskState {
-                        task: task(2, "Plan the Lisbon trip", TaskStatus::Idle, 40),
-                        last_entry: None,
-                        partial: None,
-                        prompts: Vec::new(),
-                        questions: Vec::new(),
                         options: ClaudeOptions::default(),
-                        context_window: None,
-                        subagents: Vec::new(),
-                        held: Vec::new(),
-                        waiting: Vec::new(),
                         sharing: sharing(scene),
-                        typing: Vec::new(),
+                        ..super::task_state(task(2, "Plan the Lisbon trip", TaskStatus::Idle, 40))
                     }),
                 },
                 cx,
