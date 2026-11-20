@@ -191,6 +191,30 @@ async fn a_new_issue_for_a_team_two_accounts_see_is_refused_until_one_is_named()
 }
 
 #[tokio::test]
+async fn an_account_signed_out_since_the_team_was_seen_is_not_one_to_choose() {
+    let fixture = Fixture::new().await;
+    let shared = &fixture.shared;
+    connect(
+        shared,
+        vec![
+            Double::account("personal", "eng", &["ENG-1"]),
+            Double::account("work", "eng", &["ENG-2"]),
+        ],
+    );
+    let origin = fixture.root(SessionModes::OFF);
+    let _listed = run(shared, &origin, Op::LinearListIssues, json!({})).await;
+    let _metadata = run(shared, &origin, Op::LinearGetMetadata, json!({})).await;
+    // "personal" signs out; the team's cached accounts still hold it.
+    let double = connect(shared, vec![Double::account("work", "eng", &["ENG-2"])]);
+
+    let unnamed = json!({"teamId": "eng", "title": "x"});
+    let filed = run(shared, &origin, Op::LinearCreateIssue, unnamed).await;
+
+    assert_eq!(status(&filed), "ok", "{filed:?}");
+    assert_eq!(double.writes.lock().unwrap()[0].1, "work");
+}
+
+#[tokio::test]
 async fn an_issue_in_two_accounts_is_refused_until_one_is_named() {
     let fixture = Fixture::new().await;
     let shared = &fixture.shared;

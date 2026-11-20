@@ -110,6 +110,17 @@ impl Drop for Gone {
     }
 }
 
+/// A connection's own task, aborted when dropped: a removed Machine's
+/// connection, whose `serve` is aborted, stops writing at once, even in the
+/// middle of a frame, and opens no subscription after (ADR 0192).
+struct Owned(tokio::task::JoinHandle<()>);
+
+impl Drop for Owned {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 /// Serves one client until it hangs up or the daemon stops. `reader` and
 /// `writer` are its two halves: a Unix socket's, or a Fleet connection's
 /// once its Noise handshake has passed. Nothing is read from them before
@@ -153,19 +164,19 @@ pub(crate) async fn serve<R, W>(
     let (frames, outgoing) = mpsc::channel(OUTBOX_CAPACITY);
     let outbox = Outbox::new(connection, frames);
     let (closing, closed) = oneshot::channel();
-    let sender = tokio::spawn(send_frames(
+    let mut sender = Owned(tokio::spawn(send_frames(
         writer,
         outgoing,
         closed,
         Arc::clone(&shared),
         outbox.backlog(),
-    ));
+    )));
     let (lane, queued) = mpsc::channel(MAX_IN_FLIGHT);
-    let subscriptions = tokio::spawn(subscribe_in_order(
+    let mut subscriptions = Owned(tokio::spawn(subscribe_in_order(
         Arc::clone(&shared),
         outbox.clone(),
         queued,
-    ));
+    )));
     let mut requests = JoinSet::new();
     // Kept across turns of the loop: a frame half read stays half read.
     let mut read = pin!(read_frame(reader));
@@ -214,7 +225,7 @@ pub(crate) async fn serve<R, W>(
         requests.detach_all();
     }
     drop(lane);
-    if let Err(error) = subscriptions.await {
+    if let Err(error) = (&mut subscriptions.0).await {
         tracing::error!(%connection, %error, "a subscription request failed");
     }
     gone.now();
@@ -222,7 +233,7 @@ pub(crate) async fn serve<R, W>(
     // The hub may still hold the outbox for a moment; the writer stops
     // taking frames now and sends what is already queued.
     let _gone = closing.send(());
-    if let Err(error) = sender.await {
+    if let Err(error) = (&mut sender.0).await {
         tracing::error!(%connection, %error, "a connection's writer failed");
     }
     tracing::debug!(%connection, %peer, "client disconnected");
@@ -718,5 +729,36 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[tokio::test]
+    async fn an_aborted_connections_writer_stops_mid_write() {
+        // A peer that reads nothing: the writer waits on a full pipe.
+        let (writer, _client) = tokio::io::duplex(8);
+        let (frames, outgoing) = mpsc::channel(1);
+        let outbox = Outbox::new(ConnectionId(1), frames);
+        let (_closing, closed) = oneshot::channel();
+        let (shared, _top) = shared();
+        let handle = tokio::spawn(send_frames(
+            writer,
+            outgoing,
+            closed,
+            shared,
+            outbox.backlog(),
+        ));
+        let task = handle.abort_handle();
+        outbox
+            .respond(RequestId(1), Outcome::Ok(Response::Done))
+            .await;
+        tokio::task::yield_now().await;
+
+        drop(Owned(handle));
+
+        let ended = async {
+            while !task.is_finished() {
+                tokio::task::yield_now().await;
+            }
+        };
+        assert!(timeout(Duration::from_secs(5), ended).await.is_ok());
     }
 }

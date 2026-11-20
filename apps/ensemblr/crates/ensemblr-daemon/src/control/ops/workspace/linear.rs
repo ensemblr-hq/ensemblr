@@ -636,7 +636,8 @@ pub(super) async fn create_issue(
 ) -> Value {
     let port = port(shared);
     let backend = port.backend();
-    if backend.accounts(shared).is_empty() {
+    let connected = backend.accounts(shared);
+    if connected.is_empty() {
         return not_connected();
     }
     let refused = |message: String| answer("refused", format!("{message} Nothing was filed."));
@@ -645,7 +646,18 @@ pub(super) async fn create_issue(
         let cache = lock(&port.cache);
         (
             cache.listed.contains(&caller(origin)),
-            cache.teams.get(&args.team_id).cloned(),
+            // An account signed out since the team was seen isn't one to
+            // choose between.
+            cache
+                .teams
+                .get(&args.team_id)
+                .map(|seen| {
+                    seen.iter()
+                        .filter(|account| connected.contains(account))
+                        .cloned()
+                        .collect::<BTreeSet<_>>()
+                })
+                .filter(|accounts| !accounts.is_empty()),
             args.state_id
                 .as_ref()
                 .map(|state| cache.states.get(state).cloned()),

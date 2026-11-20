@@ -37,6 +37,14 @@ const TAIL_CHARS: usize = 8_000;
 /// What a report's other fields take of the payload.
 const REPORT_OVERHEAD: usize = 2_000;
 
+/// The longest command a job takes, in characters. A job's row stays in
+/// every queue snapshot until it is pruned, and a snapshot must fit in one
+/// frame (ADR 0108), so neither its command nor its label grows unbounded.
+const MAX_COMMAND_CHARS: usize = 8_000;
+
+/// The most of a label a job's row keeps, in characters.
+const MAX_LABEL_CHARS: usize = 200;
+
 /// How a wait ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ended {
@@ -54,6 +62,15 @@ enum Ended {
 /// tree's queue budget, and waits for it unless `wait: false`.
 pub(super) async fn run_queued(shared: &Arc<Shared>, origin: &Origin, args: RunQueued) -> Reply {
     let workspace = own_workspace(origin)?;
+    if args.command.chars().count() > MAX_COMMAND_CHARS {
+        return Err(Envelope::new(
+            Code::InvalidArgs,
+            format!(
+                "`command` is longer than {MAX_COMMAND_CHARS} characters: put it in a script and \
+                 queue the script."
+            ),
+        ));
+    }
     let worktree = crate::workspaces::live_worktree(shared, workspace)
         .map_err(|failure| refused(&failure, origin.spelling))?;
     let cwd = match args.cwd.as_deref() {
@@ -68,6 +85,7 @@ pub(super) async fn run_queued(shared: &Arc<Shared>, origin: &Origin, args: RunQ
             ensemblr_policy::shell::heavy(&args.command, &settings).map(|heavy| heavy.label)
         })
         .unwrap_or_else(|| first_words(&args.command));
+    let label = fit::head(&label, MAX_LABEL_CHARS).text;
     let submit = Submit {
         workspace,
         session: origin.session(),

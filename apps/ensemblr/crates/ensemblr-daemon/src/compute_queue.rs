@@ -581,8 +581,11 @@ fn watch_exit(
 ) {
     let shared = Arc::downgrade(shared);
     tokio::spawn(async move {
-        let registration = register(&shared, child.id()).await;
-        let (code, cancelled) = run_out(child, cancelling).await;
+        // Side by side: a slow ledger write mustn't hold back a cancel's TERM,
+        // or a closing Workspace's wait ends before the build is gone.
+        let leader = child.id();
+        let (registration, (code, cancelled)) =
+            tokio::join!(register(&shared, leader), run_out(child, cancelling));
         drop(registration);
         if let Some(copied) = copied {
             drop(tokio::time::timeout(runner::LOG_PATIENCE, copied).await);

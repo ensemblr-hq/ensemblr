@@ -21,11 +21,14 @@ pub(crate) fn dir_inside(worktree: &Path, relative: &Path, mode: u32) -> io::Res
             return Err(refused(relative));
         };
         dir.push(name);
-        match fs::symlink_metadata(&dir) {
-            Ok(metadata) if metadata.is_dir() => {}
-            Ok(_) => return Err(refused(&dir)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                DirBuilder::new().mode(mode).create(&dir)?;
+        // Made first, then looked at: one another Session made a moment ago
+        // is used, and a link is refused either way.
+        match DirBuilder::new().mode(mode).create(&dir) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                if !fs::symlink_metadata(&dir)?.is_dir() {
+                    return Err(refused(&dir));
+                }
             }
             Err(error) => return Err(error),
         }
@@ -33,26 +36,34 @@ pub(crate) fn dir_inside(worktree: &Path, relative: &Path, mode: u32) -> io::Res
     Ok(dir)
 }
 
-/// `path` for writing, created or emptied, never through a link; a pipe, a
-/// device or a hard link planted there is refused (`InvalidInput`) rather
-/// than written.
+/// `path` for writing, a new file each time, never through a link; a link,
+/// a pipe, a device or a hard link planted there is refused
+/// (`InvalidInput`) rather than written.
 pub(crate) fn create_nofollow(path: &Path) -> io::Result<File> {
-    // `O_NONBLOCK` keeps the open of a planted pipe from waiting for a
-    // reader; a regular file ignores it. Emptied only once checked, so a
-    // hard link to a file elsewhere keeps what that file holds.
-    let file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o666)
-        .custom_flags(nofollow() | OFlags::NONBLOCK.bits().cast_signed())
-        .open(path)?;
-    let metadata = file.metadata()?;
-    if !metadata.is_file() || metadata.nlink() != 1 {
-        return Err(refused(path));
+    // A file already there is unlinked and made again, never emptied: an
+    // entry swapped for a hard link after the look loses only that entry,
+    // and the file elsewhere keeps what it holds.
+    match create_new(path) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            let metadata = fs::symlink_metadata(path)?;
+            if !metadata.is_file() || metadata.nlink() != 1 {
+                return Err(refused(path));
+            }
+            fs::remove_file(path)?;
+            create_new(path)
+        }
+        made => made,
     }
-    file.set_len(0)?;
-    Ok(file)
+}
+
+/// `path` made, `O_EXCL`: whatever is there already, a link included, is
+/// `AlreadyExists`.
+fn create_new(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o666)
+        .open(path)
 }
 
 /// Up to `max` bytes of the regular file at `path`: a link, a pipe or a
@@ -154,14 +165,29 @@ mod tests {
     }
 
     #[test]
-    fn a_file_written_again_is_emptied_first() {
+    fn a_file_written_again_is_replaced_not_emptied() {
         let worktree = tempfile::tempdir().unwrap();
         let log = worktree.path().join("job.log");
         fs::write(&log, "old and long").unwrap();
+        let mut before = fs::File::open(&log).unwrap();
 
         std::io::Write::write_all(&mut create_nofollow(&log).unwrap(), b"new").unwrap();
 
         assert_eq!(fs::read_to_string(&log).unwrap(), "new");
+        // The old inode was never truncated: what a link to it held stays.
+        let mut kept = String::new();
+        std::io::Read::read_to_string(&mut before, &mut kept).unwrap();
+        assert_eq!(kept, "old and long");
+    }
+
+    #[test]
+    fn a_directory_already_there_is_used_as_it_is() {
+        let worktree = tempfile::tempdir().unwrap();
+        let first = dir_inside(worktree.path(), ".context/summaries".as_ref(), 0o755).unwrap();
+
+        let again = dir_inside(worktree.path(), ".context/summaries".as_ref(), 0o755).unwrap();
+
+        assert_eq!(first, again);
     }
 
     #[test]
