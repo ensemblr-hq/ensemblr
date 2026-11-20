@@ -65,30 +65,72 @@ fn header(path: &RepoPath, status: &ChangeStatus, hunks: bool) -> String {
         ChangeStatus::Renamed { from } => from,
         _ => path,
     };
-    let mut text = format!("diff --git a/{from} b/{path}\n");
+    let (from, path) = (from.as_str(), path.as_str());
+    let mut text = format!(
+        "diff --git {} {}\n",
+        git_name("a/", from),
+        git_name("b/", path)
+    );
     match status {
         // `git apply` needs a mode here, and an empty file has nothing else.
         // shortcut: the mode isn't known here, so an executable applies as a
         // plain file; carry the file's mode to the patch to keep it.
         ChangeStatus::Added | ChangeStatus::Untracked => text.push_str("new file mode 100644\n"),
         ChangeStatus::Deleted => text.push_str("deleted file mode 100644\n"),
-        ChangeStatus::Renamed { from } => {
-            let _ = write!(text, "rename from {from}\nrename to {path}\n");
+        ChangeStatus::Renamed { .. } => {
+            let _ = write!(
+                text,
+                "rename from {}\nrename to {}\n",
+                git_name("", from),
+                git_name("", path)
+            );
         }
         ChangeStatus::Modified | ChangeStatus::Conflicted => {}
     }
     if hunks {
         let old = match status {
             ChangeStatus::Added | ChangeStatus::Untracked => "/dev/null".to_owned(),
-            _ => format!("a/{from}"),
+            _ => git_name("a/", from),
         };
         let new = match status {
             ChangeStatus::Deleted => "/dev/null".to_owned(),
-            _ => format!("b/{path}"),
+            _ => git_name("b/", path),
         };
         let _ = write!(text, "--- {old}\n+++ {new}\n");
     }
     text
+}
+
+/// `prefix` and `path` as git writes a name in a patch header: in C-style
+/// quotes when it holds a `"`, a `\` or a control character, which
+/// `git apply` would read as a quoted name, a line's end or a name's end.
+fn git_name(prefix: &str, path: &str) -> String {
+    let name = format!("{prefix}{path}");
+    if !name
+        .chars()
+        .any(|c| matches!(c, '"' | '\\') || c.is_ascii_control())
+    {
+        return name;
+    }
+    let mut quoted = String::with_capacity(name.len() + 2);
+    quoted.push('"');
+    for c in name.chars() {
+        match c {
+            '"' | '\\' => {
+                quoted.push('\\');
+                quoted.push(c);
+            }
+            '\t' => quoted.push_str("\\t"),
+            '\n' => quoted.push_str("\\n"),
+            '\r' => quoted.push_str("\\r"),
+            c if c.is_ascii_control() => {
+                let _ = write!(quoted, "\\{:03o}", u32::from(c));
+            }
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('"');
+    quoted
 }
 
 /// Whether `text`'s last line has no newline, which git marks.
@@ -213,6 +255,45 @@ mod tests {
         assert_eq!(
             renamed.text,
             "diff --git a/a.txt b/b.txt\nrename from a.txt\nrename to b.txt\n"
+        );
+    }
+
+    #[test]
+    fn a_path_with_a_quote_or_control_character_is_quoted_as_git_quotes_it() {
+        let modified = file_patch(
+            &path("a\"b\tc\nd\u{1}"),
+            &ChangeStatus::Modified,
+            &[HunkSpan {
+                old: 0..1,
+                new: 0..1,
+            }],
+            ("x\n", "y\n"),
+            usize::MAX,
+        );
+        let name = |prefix: &str| format!("\"{prefix}a\\\"b\\tc\\nd\\001\"");
+        assert_eq!(
+            modified.text,
+            format!(
+                "diff --git {} {}\n--- {}\n+++ {}\n@@ -1,1 +1,1 @@\n-x\n+y\n",
+                name("a/"),
+                name("b/"),
+                name("a/"),
+                name("b/")
+            )
+        );
+
+        let renamed = file_patch(
+            &path("plain é"),
+            &ChangeStatus::Renamed {
+                from: path("old\nname"),
+            },
+            &[],
+            ("", ""),
+            usize::MAX,
+        );
+        assert_eq!(
+            renamed.text,
+            "diff --git \"a/old\\nname\" b/plain é\nrename from \"old\\nname\"\nrename to plain é\n"
         );
     }
 
