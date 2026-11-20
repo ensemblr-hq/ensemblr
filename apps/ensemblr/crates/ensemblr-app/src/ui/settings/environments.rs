@@ -249,16 +249,18 @@ impl EnvironmentsPane {
                 let entry = saved.map(|index| {
                     let (editing, removing) = (app.clone(), app.clone());
                     let name = row.name.clone();
-                    [
-                        MenuRow::new(words::EDIT).on_click(move |_, window, cx| {
-                            let app = editing.clone();
-                            window.defer(cx, move |window, cx| {
-                                let entry = app.read(cx).saved_environments().get(index).cloned();
-                                if let Some(entry) = entry {
-                                    let _view = add::open(&app, Some((index, entry)), window, cx);
-                                }
-                            });
-                        }),
+                    let edit = MenuRow::new(words::EDIT).on_click(move |_, window, cx| {
+                        let app = editing.clone();
+                        window.defer(cx, move |window, cx| {
+                            let entry = app.read(cx).saved_environments().get(index).cloned();
+                            if let Some(entry) = entry {
+                                let _view = add::open(&app, Some((index, entry)), window, cx);
+                            }
+                        });
+                    });
+                    // The Fleet's list brings a member's entry back: it
+                    // leaves through the Fleet section's Remove from Fleet.
+                    let remove = row.member.is_none().then(|| {
                         MenuRow::new(words::REMOVE)
                             .danger()
                             .on_click(move |_, window, cx| {
@@ -266,8 +268,9 @@ impl EnvironmentsPane {
                                 window.defer(cx, move |window, cx| {
                                     confirm_remove(&app, index, &name, window, cx);
                                 });
-                            }),
-                    ]
+                            })
+                    });
+                    std::iter::once(edit).chain(remove)
                 });
                 Menu::new()
                     .row(log)

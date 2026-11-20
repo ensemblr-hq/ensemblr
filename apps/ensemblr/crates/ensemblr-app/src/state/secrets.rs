@@ -425,15 +425,17 @@ impl RepoSecrets {
             cx,
             move |answer, cx| {
                 let _gone = state.update(cx, |state, cx| {
+                    // An answer about a Workspace no longer picked is nothing of this one's,
+                    // and the newly picked Workspace's own read still keeps the pane busy.
+                    if !state.answers_for(scope, workspace) {
+                        return;
+                    }
                     state.busy = false;
-                    // An answer about a Workspace no longer picked is nothing of this one's.
-                    if state.answers_for(scope, workspace) {
-                        match answer {
-                            Ok(rows) => {
-                                state.rows.insert(scope, rows);
-                            }
-                            Err(error) => state.failure = Some(said(&error)),
+                    match answer {
+                        Ok(rows) => {
+                            state.rows.insert(scope, rows);
                         }
+                        Err(error) => state.failure = Some(said(&error)),
                     }
                     cx.notify();
                 });

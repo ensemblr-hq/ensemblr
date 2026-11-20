@@ -167,3 +167,17 @@ fn the_sidebars_new_workspace_still_opens_it(cx: &mut TestAppContext) {
         assert_eq!(app.view(), View::Workspace);
     });
 }
+
+#[test]
+fn a_commit_repeating_the_write_on_its_way_is_not_sent_again() {
+    use ensemblr_core::settings::Scripts;
+    let sent = Scripts {
+        setup: Some("just setup".to_owned()),
+        ..Scripts::default()
+    };
+    let other = Scripts::default();
+    assert!(super::repeats(Some(&sent), true, &sent));
+    assert!(!super::repeats(Some(&sent), false, &sent), "it landed");
+    assert!(!super::repeats(Some(&sent), true, &other), "another edit");
+    assert!(!super::repeats(None, true, &sent));
+}

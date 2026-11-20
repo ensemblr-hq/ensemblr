@@ -157,11 +157,14 @@ fn editing_a_route_to_another_machine_follows_the_twin_it_had_demoted_again(
         }
     });
     let subscriptions = |fake: &FakeDaemon| fake.requests("subscribe_workspaces").len();
+    // Both start holding `env(9)`, so the first's status demotes the second
+    // before it dials: wait for the second's own subscribe too.
     wait_until(cx, |cx| {
-        app.read_with(cx, |app, _| {
-            app.environments.others[0].is_ready()
-                && app.environments.others[1].duplicate_of == Some(env(9))
-        })
+        subscriptions(&second) == 1
+            && app.read_with(cx, |app, _| {
+                app.environments.others[0].is_ready()
+                    && app.environments.others[1].duplicate_of == Some(env(9))
+            })
     });
 
     // Edit the first into a route to another Machine, with nothing to dial.

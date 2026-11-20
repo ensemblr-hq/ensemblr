@@ -58,7 +58,16 @@ pub(in super::super) struct ScriptsPane {
     open: BTreeSet<RepoKey>,
     /// Why the empty state's new Workspace wasn't made, under its button.
     create_failed: Option<SharedString>,
+    /// The last `[scripts]` written: Enter and then leaving the field
+    /// commit one edit twice.
+    sent: Option<Scripts>,
     subscriptions: Vec<Subscription>,
+}
+
+/// Whether writing `next` repeats the write `sent` while it is on its way:
+/// its own guard read would find the file changed and call it stale.
+fn repeats(sent: Option<&Scripts>, pending: bool, next: &Scripts) -> bool {
+    pending && sent == Some(next)
 }
 
 /// Adds the new script when Enter is pressed in one of its fields.
@@ -110,6 +119,7 @@ impl ScriptsPane {
             refused: None,
             open: BTreeSet::new(),
             create_failed: None,
+            sent: None,
             subscriptions,
         };
         pane.pick_first_target(cx);
@@ -186,14 +196,19 @@ impl ScriptsPane {
 
     /// Writes `next`, made from the read shown, onto the Workspace read,
     /// when it changed anything.
-    fn write(&self, next: Option<Scripts>, cx: &mut Context<'_, Self>) {
-        if let (Some(next), Some(base)) = (next, self.scripts(cx)) {
-            self.state
-                .update(cx, |state, cx| state.write_scripts(base, next, cx));
+    fn write(&mut self, next: Option<Scripts>, cx: &mut Context<'_, Self>) {
+        let (Some(next), Some(base)) = (next, self.scripts(cx)) else {
+            return;
+        };
+        if repeats(self.sent.as_ref(), self.state.read(cx).pending(), &next) {
+            return;
         }
+        self.sent = Some(next.clone());
+        self.state
+            .update(cx, |state, cx| state.write_scripts(base, next, cx));
     }
 
-    fn commit_lifecycle(&self, setup: bool, cx: &mut Context<'_, Self>) {
+    fn commit_lifecycle(&mut self, setup: bool, cx: &mut Context<'_, Self>) {
         let Some(scripts) = self.scripts(cx) else {
             return;
         };
@@ -218,7 +233,7 @@ impl ScriptsPane {
         self.write((next != scripts).then_some(next), cx);
     }
 
-    fn commit_command(&self, index: usize, cx: &mut Context<'_, Self>) {
+    fn commit_command(&mut self, index: usize, cx: &mut Context<'_, Self>) {
         let (Some(scripts), Some((_, field))) = (self.scripts(cx), self.commands.get(index)) else {
             return;
         };
