@@ -189,7 +189,7 @@ pub(super) fn list(
     Ok(DirListing {
         dir: dir.cloned(),
         entries: page,
-        more: u32::try_from(total - end).unwrap_or(u32::MAX),
+        more: u32::try_from(shown - end).unwrap_or(u32::MAX),
     })
 }
 

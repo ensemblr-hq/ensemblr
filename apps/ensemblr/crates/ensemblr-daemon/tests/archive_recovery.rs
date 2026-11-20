@@ -145,3 +145,46 @@ async fn archiving_again_after_a_cut_off_archive_records_the_folder_it_kept() {
     );
     daemon.close();
 }
+
+#[tokio::test]
+async fn restoring_a_workspace_whose_archive_was_cut_off_puts_its_work_back() {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+    let (summary, _) = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::DefaultBranch),
+    )
+    .await
+    .unwrap();
+    let worktree = fixture.worktree(&summary);
+    fs::create_dir_all(worktree.join(".context/plans")).unwrap();
+    fs::write(worktree.join(".context/plans/p.md"), "plan\n").unwrap();
+    fs::write(worktree.join("README.md"), "changed\n").unwrap();
+    archive(&daemon, summary.id).await.unwrap();
+    restore(&daemon, summary.id).await.unwrap();
+    daemon.close();
+    // What a daemon killed between the worktree's removal and the archive's
+    // row leaves: the folder and the snapshot, no row, no worktree.
+    let store = rusqlite::Connection::open(fixture.places.database()).unwrap();
+    store.execute("DELETE FROM archives", []).unwrap();
+    drop(store);
+    git_out(
+        &fixture.root,
+        &["worktree", "remove", "--force", path(&worktree)],
+    );
+
+    let daemon = fixture.open();
+    let restored = restore(&daemon, summary.id).await;
+
+    assert!(restored.is_ok(), "{restored:?}");
+    assert_eq!(
+        fs::read_to_string(worktree.join("README.md")).unwrap(),
+        "changed\n"
+    );
+    assert_eq!(
+        fs::read_to_string(worktree.join(".context/plans/p.md")).unwrap(),
+        "plan\n"
+    );
+    daemon.close();
+}

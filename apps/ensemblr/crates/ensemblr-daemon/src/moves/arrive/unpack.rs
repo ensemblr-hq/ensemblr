@@ -146,7 +146,9 @@ pub(super) fn second_pass(
 ) -> Result<(), MoveFailure> {
     let file = File::open(package).map_err(|error| disk(&error, package))?;
     let mut reader = Reader::new(BufReader::new(file)).map_err(|error| unreadable(&error))?;
-    let context = targets.worktree.join(".context");
+    // Never through a `.context` link a repository committed.
+    let context = crate::context_files::dir_inside(targets.worktree, Path::new(".context"), 0o755)
+        .map_err(|error| disk(&error, &targets.worktree.join(".context")))?;
     let mut replaced = 0_u32;
     while let Some(record) = reader.next_record().map_err(|error| unreadable(&error))? {
         match record.kind {
@@ -285,5 +287,35 @@ mod tests {
         let bytes = std::fs::read(&path).unwrap();
         let expected = format!("{:x}", Sha256::digest(&bytes));
         assert_eq!(hash_of(&path).unwrap(), BlobHash(expected));
+    }
+
+    #[test]
+    fn a_context_link_in_the_worktree_is_refused_and_nothing_lands_outside() {
+        let directory = tempfile::tempdir().unwrap();
+        let (worktree, outside, staging) = (
+            directory.path().join("worktree"),
+            directory.path().join("outside"),
+            directory.path().join("staging"),
+        );
+        for dir in [&worktree, &outside, &staging] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::os::unix::fs::symlink(&outside, worktree.join(".context")).unwrap();
+        let homes = Homes {
+            home: directory.path().join("home"),
+            codex: directory.path().join("codex"),
+            pi: directory.path().join("pi"),
+        };
+        let plans = Plans::new();
+        let targets = Targets {
+            worktree: &worktree,
+            homes: &homes,
+            plans: &plans,
+            staging: &staging,
+        };
+        let path = package(directory.path(), true);
+        assert!(second_pass(&path, &targets, |_| Ok(())).is_err());
+        assert!(super::super::keep_context_out_of_git(&worktree).is_err());
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
     }
 }

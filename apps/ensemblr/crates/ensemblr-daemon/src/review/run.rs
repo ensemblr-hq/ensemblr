@@ -6,6 +6,7 @@
 
 use std::ffi::OsStr;
 use std::path::Path;
+use std::time::Duration;
 
 use ensemblr_protocol::{Failure, ReviewFailure, ReviewGh, ReviewGit};
 use tokio::process::Command;
@@ -81,15 +82,51 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
+    gh_ran(config, dir, args).await.map_err(|error| {
+        tracing::warn!(%error, ?command, gh = %config.gh.display(), "couldn't start gh");
+        Failure::GhUnavailable
+    })
+}
+
+/// How long `gh` gets before it is killed: a stalled network would otherwise
+/// hold a shared `gh` permit, and with it every PR monitor, for good.
+const GH_PATIENCE: Duration = Duration::from_mins(2);
+
+/// Runs `gh args`, in `dir` if given, giving up after [`GH_PATIENCE`].
+///
+/// # Errors
+///
+/// The I/O error when `gh` can't be started.
+pub(crate) async fn gh_ran<I, S>(
+    config: &Config,
+    dir: Option<&Path>,
+    args: I,
+) -> std::io::Result<Ran>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
     let mut started = spawn::command(config, &config.gh);
     started.args(args);
     if let Some(dir) = dir {
         started.current_dir(dir);
     }
-    output(started).await.map_err(|error| {
-        tracing::warn!(%error, ?command, gh = %config.gh.display(), "couldn't start gh");
-        Failure::GhUnavailable
-    })
+    with_patience(GH_PATIENCE, started).await
+}
+
+/// Runs `command`; past `patience` it is dropped (which kills it) and answers
+/// as a signal-ended run.
+async fn with_patience(patience: Duration, command: Command) -> std::io::Result<Ran> {
+    tokio::time::timeout(patience, output(command))
+        .await
+        .unwrap_or_else(|_| {
+            tracing::warn!(?patience, "gh ran out of time");
+            Ok(Ran {
+                status: None,
+                stdout: Vec::new(),
+                stderr: "gh ran out of time".into(),
+            })
+        })
 }
 
 async fn output(mut command: Command) -> std::io::Result<Ran> {
@@ -99,4 +136,23 @@ async fn output(mut command: Command) -> std::io::Result<Ran> {
         stdout: output.stdout,
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_command_past_its_patience_is_given_up_on() {
+        let mut command = Command::new("sleep");
+        command.arg("5").kill_on_drop(true);
+        let started = Instant::now();
+        let ran = with_patience(Duration::from_millis(100), command)
+            .await
+            .unwrap();
+        assert_eq!(ran.status, None);
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
 }

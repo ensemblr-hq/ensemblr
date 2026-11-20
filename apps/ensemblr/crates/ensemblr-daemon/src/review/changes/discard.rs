@@ -64,8 +64,9 @@ pub(super) fn plan(git: &WorkspaceGit, scope: &DiscardScope) -> gix::Result<Plan
     Ok(plan)
 }
 
-/// Discards what `plan` names. `all` cleans every untracked file of the
-/// worktree, not only those listed. Paths are literal, after `--`.
+/// Discards what `plan` names. `all` restores every tracked path (as `.`,
+/// not a list) and cleans every untracked file of the worktree, not only those
+/// listed. Paths are literal, after `--`.
 pub(super) async fn run(
     config: &Config,
     git: &WorkspaceGit,
@@ -82,7 +83,12 @@ pub(super) async fn run(
             "--worktree",
             "--",
         ];
-        args.extend(plan.tracked.iter().map(RepoPath::as_str));
+        if all {
+            // Every tracked path on argv would pass the OS limit in a big tree.
+            args.push(".");
+        } else {
+            args.extend(plan.tracked.iter().map(RepoPath::as_str));
+        }
         check(
             &run::git(config, dir, args, ReviewGit::Restore).await?,
             ReviewGit::Restore,

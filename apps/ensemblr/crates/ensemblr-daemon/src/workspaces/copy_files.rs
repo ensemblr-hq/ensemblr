@@ -50,22 +50,29 @@ pub(super) async fn copy_in(shared: &Shared, root: &Path, worktree: &Path, layer
         }
     };
     let (root, worktree) = (root.to_owned(), worktree.to_owned());
-    let copied = tokio::task::spawn_blocking(move || copy_all(&root, &worktree, &found)).await;
+    // Best effort: what failed is logged, and the checkout still has it.
+    let copied = tokio::task::spawn_blocking(move || {
+        let _all = copy_all(&root, &worktree, &found);
+    })
+    .await;
     if let Err(error) = copied {
         tracing::warn!(%error, "copying the files to copy stopped");
     }
 }
 
 /// Copies each of `relative` from `from` to `to`, leaving what is there
-/// already alone.
-pub(super) fn copy_all(from: &Path, to: &Path, relative: &[PathBuf]) {
+/// already alone and never writing through a link `to` holds. Whether
+/// every file that wasn't there got copied; each one that didn't is logged.
+pub(super) fn copy_all(from: &Path, to: &Path, relative: &[PathBuf]) -> bool {
+    let mut all = true;
     for path in relative {
-        let target = to.join(path);
-        if target.symlink_metadata().is_ok() {
+        if to.join(path).symlink_metadata().is_ok() {
             continue;
         }
-        if let Err(error) = files::copy_file(&from.join(path), &target) {
+        if let Err(error) = files::copy_file(&from.join(path), to, path) {
             tracing::warn!(%error, path = %path.display(), "couldn't copy a file");
+            all = false;
         }
     }
+    all
 }

@@ -283,3 +283,46 @@ async fn untouched_deletion_refuses_an_unresolved_base() {
     );
     assert!(fixture.worktree.exists());
 }
+
+#[test]
+fn keeping_context_out_of_git_never_writes_through_a_link_the_branch_committed() {
+    let temp = tempfile::tempdir().unwrap();
+    let (worktree, outside) = (temp.path().join("worktree"), temp.path().join("home"));
+    fs::create_dir_all(worktree.join("linked/.context")).unwrap();
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join(".zshrc"), "precious").unwrap();
+    // `.context` itself a link, and a real `.context` whose `.gitignore` is one.
+    std::os::unix::fs::symlink(&outside, worktree.join(".context")).unwrap();
+    std::os::unix::fs::symlink(
+        outside.join(".zshrc"),
+        worktree.join("linked/.context/.gitignore"),
+    )
+    .unwrap();
+
+    assert!(super::create::write_context_ignore(&worktree).is_err());
+    assert!(super::create::write_context_ignore(&worktree.join("linked")).is_err());
+
+    assert_eq!(
+        fs::read_to_string(outside.join(".zshrc")).unwrap(),
+        "precious"
+    );
+    assert!(!outside.join(".gitignore").exists());
+}
+
+#[tokio::test]
+async fn an_archive_script_past_its_patience_is_stopped_with_what_it_started() {
+    let temp = tempfile::tempdir().unwrap();
+    let config = config(temp.path());
+    let marker = temp.path().join("still-running");
+    // The child of the script outlives a kill of the shell alone.
+    let script = format!("(sleep 2; touch '{}') & wait", marker.display());
+    let child = spawn::script(&config, &script).spawn().unwrap();
+
+    let started = Instant::now();
+    let status = super::archive::wait_or_stop(child, Duration::from_millis(200)).await;
+
+    assert_eq!(status, None);
+    assert!(started.elapsed() < Duration::from_secs(2));
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert!(!marker.exists(), "the script's group kept running");
+}

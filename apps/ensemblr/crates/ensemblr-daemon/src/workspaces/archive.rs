@@ -33,6 +33,12 @@ use crate::{spawn, terminals, workspaces};
 /// The file beside an archive's `.context/` that says what it is.
 const METADATA: &str = "archive-metadata.json";
 
+/// How long the archive script may run. Archiving holds the Workspace's
+/// lock throughout, and a Move's Finish its hold, which lapses after
+/// `moves::HOLD_EXPIRES`: a script stuck on something that never comes
+/// would keep the Workspace `Archiving` until the daemon restarts.
+const SCRIPT_PATIENCE: std::time::Duration = std::time::Duration::from_mins(5);
+
 /// The ref that pins `workspace`'s snapshot and branch history.
 fn snapshot_ref(workspace: WorkspaceId) -> String {
     format!("refs/ensemblr/archived/{workspace}")
@@ -240,14 +246,35 @@ async fn run_script(
     }
     // With no pane nothing can answer a prompt, so it doesn't get to ask.
     script.envs(spawn::QUIET);
-    let mut child = script
+    let child = script
         .spawn()
         .inspect_err(|error| tracing::warn!(%error, "couldn't start the archive script"))
         .ok()?;
-    match child.wait().await {
-        Ok(status) => status.code(),
-        Err(error) => {
+    wait_or_stop(child, SCRIPT_PATIENCE).await
+}
+
+/// `child`'s exit status once it ends; `None` when a signal ended it, it
+/// was lost, or it ran past `patience`, when its whole process group is
+/// stopped.
+pub(super) async fn wait_or_stop(
+    mut child: tokio::process::Child,
+    patience: std::time::Duration,
+) -> Option<i32> {
+    let leader = child.id();
+    match tokio::time::timeout(patience, child.wait()).await {
+        Ok(Ok(status)) => status.code(),
+        Ok(Err(error)) => {
             tracing::warn!(%error, "lost the archive script");
+            None
+        }
+        Err(_) => {
+            tracing::warn!(
+                ?SCRIPT_PATIENCE,
+                "the archive script ran out of time; stopping it"
+            );
+            if let Some(leader) = leader {
+                spawn::kill_group(leader);
+            }
             None
         }
     }
@@ -336,6 +363,37 @@ fn new_directory(shared: &Shared, project_slug: &str, slug: &str) -> Result<Path
     Err(Failure::Internal)
 }
 
+/// What an archive of `entry` cut off between the worktree's removal and
+/// its row kept (ADR 0154): its folder, newer than any recorded archive's,
+/// and its snapshot. A restore of the `Missing` Workspace puts it back, so
+/// the next archive can't overwrite the snapshot that holds the work.
+pub(super) fn left_behind(
+    shared: &Shared,
+    entry: &WorkspaceEntry,
+    root: &Path,
+    project_slug: &str,
+) -> Result<Option<ArchiveRow>, Failure> {
+    let Some(directory) = left_directory(shared, project_slug, entry.workspace.id) else {
+        return Ok(None);
+    };
+    if entry
+        .archive
+        .as_ref()
+        .is_some_and(|recorded| recorded.directory == directory)
+    {
+        return Ok(None);
+    }
+    let files_dir = directory.join("files");
+    Ok(Some(ArchiveRow {
+        snapshot_ref: left_snapshot(root, entry.workspace.id)?,
+        branch_deleted: false,
+        files_dir: files_dir.is_dir().then_some(files_dir),
+        bytes_reclaimed: 0,
+        archived_at: String::new(),
+        directory,
+    }))
+}
+
 /// The newest folder of `project_slug` that an archive of `workspace` kept
 /// and never recorded.
 fn left_directory(shared: &Shared, project_slug: &str, workspace: WorkspaceId) -> Option<PathBuf> {
@@ -368,8 +426,8 @@ async fn keep(
 ) -> Result<(Option<String>, Option<PathBuf>), Failure> {
     let workspace = entry.workspace.id;
     let path = &entry.place.path;
-    let (context, kept_context) = (path.join(".context"), directory.join(".context"));
-    tokio::task::spawn_blocking(move || files::copy_tree(&context, &kept_context))
+    let (context, kept) = (path.join(".context"), directory.to_owned());
+    tokio::task::spawn_blocking(move || files::copy_tree(&context, &kept, Path::new(".context")))
         .await
         .map_err(|error| blocking_failed(&error))?
         .map_err(|error| {
@@ -385,10 +443,15 @@ async fn keep(
         .await
         .map_err(|_| files_failed())?;
     let files_dir = directory.join("files");
-    let (from, to, list) = (path.clone(), files_dir.clone(), preserved.clone());
+    let (from, to, list) = (path.clone(), directory.to_owned(), preserved.clone());
     tokio::task::spawn_blocking(move || {
-        list.iter()
-            .try_for_each(|relative| files::copy_file(&from.join(relative), &to.join(relative)))
+        list.iter().try_for_each(|relative| {
+            files::copy_file(
+                &from.join(relative),
+                &to,
+                &Path::new("files").join(relative),
+            )
+        })
     })
     .await
     .map_err(|error| blocking_failed(&error))?

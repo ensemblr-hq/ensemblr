@@ -26,7 +26,7 @@ mod feeds;
 mod github;
 pub(crate) mod merge;
 mod records;
-mod run;
+pub(crate) mod run;
 
 use std::sync::Arc;
 
