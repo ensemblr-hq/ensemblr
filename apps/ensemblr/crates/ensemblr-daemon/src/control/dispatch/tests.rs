@@ -1,9 +1,10 @@
 //! The dispatcher on a real daemon in a temporary directory (phase 12's
 //! §8 test 6, the confirmation half, and the scope and spend through it):
 //! Approval required raises one confirmation and the answer runs the call;
-//! AFK approves it; a peer under AFK is refused; a frontier model asks once
-//! per Workspace; a hang-up withdraws the question and refunds the spend; a
-//! write may not name another Workspace; a sub-agent's withheld op.
+//! AFK approves it; a peer and a settings change under AFK are refused; a
+//! frontier model asks once per Workspace; a hang-up withdraws the question
+//! and refunds the spend; a write may not name another Workspace; a
+//! sub-agent's withheld op.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -198,6 +199,28 @@ async fn afk_approves_a_control_write_and_refuses_a_peer() {
     assert_eq!(
         feed::pending(&fixture.shared),
         Vec::<PendingConfirmation>::new()
+    );
+}
+
+#[tokio::test]
+async fn afk_refuses_a_settings_change_without_asking() {
+    let fixture = Fixture::new().await;
+    let origin = fixture.root(AFK);
+
+    let reply = call(
+        &fixture.shared,
+        &origin,
+        Op::UpdateAppSettings,
+        json!({"git": {"setUpstreamOnPush": false}}),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(code(&reply), Some(Code::DeniedPermission));
+    assert_eq!(
+        feed::pending(&fixture.shared),
+        Vec::<PendingConfirmation>::new(),
+        "nobody was asked"
     );
 }
 

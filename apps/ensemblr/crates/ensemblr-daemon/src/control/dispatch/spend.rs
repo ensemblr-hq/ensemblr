@@ -1,8 +1,12 @@
 //! A call's spend of its tree's budgets (phase 12's §3.7), reserved on the
 //! ledger before it runs and settled or refunded after: a handler that
 //! fails refunds, one that answers keeps it, and a call dropped before its
-//! handler ran (the caller hung up at a confirmation) refunds too.
+//! handler ran (the caller hung up at a confirmation) refunds too. A
+//! `run_queued` settles once its job is in the queue ([`queued`]), which
+//! counts it from then on, so a call that waits for its job doesn't count
+//! it twice.
 
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ensemblr_control::guardrails::Spend;
@@ -12,11 +16,20 @@ use crate::control::ledger::{self, Ask, Reservation};
 use crate::control::ops::terminal::{open_terminals, unfinished_jobs};
 use crate::control::server::run_id;
 use crate::shared::Shared;
+use crate::state::lock;
+
+/// A reservation not settled or refunded yet, shared with the handler.
+type Held = Arc<Mutex<Option<Reservation>>>;
+
+tokio::task_local! {
+    /// The reservation of the call whose handler this task runs.
+    static HELD: Held;
+}
 
 /// A reservation the call holds, if its op spends one.
 pub(super) struct Spent<'a> {
     shared: &'a Shared,
-    reservation: Option<Reservation>,
+    reservation: Held,
     started: bool,
 }
 
@@ -26,9 +39,15 @@ impl Spent<'_> {
         self.started = true;
     }
 
+    /// Runs `handler`, which may settle the reservation early ([`queued`]).
+    pub(super) async fn run<F: Future>(&self, handler: F) -> F::Output {
+        HELD.scope(Arc::clone(&self.reservation), handler).await
+    }
+
     /// The handler answered: kept when it did what it was asked.
-    pub(super) fn finish(mut self, done: bool) {
-        if let Some(reservation) = self.reservation.take() {
+    pub(super) fn finish(self, done: bool) {
+        let reservation = lock(&self.reservation).take();
+        if let Some(reservation) = reservation {
             end(self.shared, reservation, done);
         }
     }
@@ -36,9 +55,19 @@ impl Spent<'_> {
 
 impl Drop for Spent<'_> {
     fn drop(&mut self) {
-        if let Some(reservation) = self.reservation.take() {
+        let reservation = lock(&self.reservation).take();
+        if let Some(reservation) = reservation {
             end(self.shared, reservation, self.started);
         }
+    }
+}
+
+/// The job the running call queued is in the queue now, which counts it
+/// from here on: the call's reservation settles. Outside a call, nothing.
+pub(crate) fn queued(shared: &Shared) {
+    let reservation = HELD.try_with(|held| lock(held).take()).ok().flatten();
+    if let Some(reservation) = reservation {
+        ledger::settle(shared, reservation);
     }
 }
 
@@ -63,7 +92,7 @@ pub(super) fn reserve<'a>(
     let Some(spend) = Spend::of(op) else {
         return Ok(Spent {
             shared,
-            reservation: None,
+            reservation: Held::default(),
             started: false,
         });
     };
@@ -72,7 +101,7 @@ pub(super) fn reserve<'a>(
         (Spend::ConciergeMessage, Some(session)) => session.to_string(),
         _ => key(shared, &tree),
     };
-    let observed = match spend {
+    let observed = || match spend {
         Spend::Terminal => open_terminals(shared, &tree),
         Spend::Queue => unfinished_jobs(shared, &tree),
         Spend::Spawn | Spend::ConciergeMessage => 0,
@@ -81,14 +110,14 @@ pub(super) fn reserve<'a>(
         spend,
         key: &key,
         depth: origin.lineage.depth,
-        observed,
+        observed: &observed,
         spelling: origin.spelling,
     };
     let limits = shared.state.user_config().control;
     let reservation = ledger::reserve(shared, ask, &limits, now())?;
     Ok(Spent {
         shared,
-        reservation: Some(reservation),
+        reservation: Arc::new(Mutex::new(Some(reservation))),
         started: false,
     })
 }

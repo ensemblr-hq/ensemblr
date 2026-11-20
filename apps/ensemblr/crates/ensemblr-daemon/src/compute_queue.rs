@@ -385,12 +385,17 @@ pub(crate) fn cancel(shared: &Arc<Shared>, job: JobId) -> Result<Response, Failu
 ///
 /// `agent` `unknown_job`.
 pub(crate) fn start_now(shared: &Arc<Shared>, job: JobId) -> Result<Response, Failure> {
-    let at = lock(&shared.agent.queue.inner)
-        .jobs
-        .iter()
-        .position(|known| known.view.id == job)
-        .ok_or(Failure::Agent(AgentFailure::UnknownJob { job }))?;
-    if launch(shared, at) {
+    let niceness = shared.state.user_config().policy.compute_queue.niceness;
+    let started = {
+        let mut inner = lock(&shared.agent.queue.inner);
+        let at = inner
+            .jobs
+            .iter()
+            .position(|known| known.view.id == job)
+            .ok_or(Failure::Agent(AgentFailure::UnknownJob { job }))?;
+        launch(shared, &mut inner, at, niceness)
+    };
+    if started {
         pump(shared);
         changed(shared);
     }
@@ -471,20 +476,20 @@ fn pump(shared: &Arc<Shared>) {
     let settings = shared.state.user_config().policy.compute_queue;
     let mut started = false;
     loop {
-        let next = {
-            let inner = lock(&shared.agent.queue.inner);
-            let free = slots::free(
-                &inner.jobs,
-                inner.held,
-                settings.concurrency,
-                settings.enabled,
-            );
-            (free > 0)
-                .then(|| slots::next(&inner.jobs, inner.last))
-                .flatten()
-        };
+        // The free slot, the job it goes to and its start under one lock:
+        // another pump, or an exit that prunes, can't come between them.
+        let mut inner = lock(&shared.agent.queue.inner);
+        let free = slots::free(
+            &inner.jobs,
+            inner.held,
+            settings.concurrency,
+            settings.enabled,
+        );
+        let next = (free > 0)
+            .then(|| slots::next(&inner.jobs, inner.last))
+            .flatten();
         let Some(at) = next else { break };
-        if !launch(shared, at) {
+        if !launch(shared, &mut inner, at, settings.niceness) {
             break;
         }
         started = true;
@@ -494,11 +499,9 @@ fn pump(shared: &Arc<Shared>) {
     }
 }
 
-/// Starts the queued job at `at`. Whether it was one to start; one that
-/// can't start ends at once.
-fn launch(shared: &Arc<Shared>, at: usize) -> bool {
-    let niceness = shared.state.user_config().policy.compute_queue.niceness;
-    let mut inner = lock(&shared.agent.queue.inner);
+/// Starts the queued job at `at` of `inner`, the queue as locked. Whether
+/// it was one to start; one that can't start ends at once.
+fn launch(shared: &Arc<Shared>, inner: &mut Inner, at: usize, niceness: u8) -> bool {
     let Some(job) = inner.jobs.get_mut(at) else {
         return false;
     };
@@ -523,7 +526,7 @@ fn launch(shared: &Arc<Shared>, at: usize) -> bool {
             let id = job.view.id;
             let cancelling = job.cancelling.subscribe();
             inner.last = Some(workspace);
-            drop(inner);
+            // It only spawns the watcher, which takes the lock once it runs.
             watch_exit(shared, id, child, copied, cancelling);
         }
         Err(error) => {

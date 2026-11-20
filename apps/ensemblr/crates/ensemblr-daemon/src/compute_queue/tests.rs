@@ -117,6 +117,32 @@ async fn one_slot_runs_one_job_and_the_next_starts_when_it_ends() {
     shared.close();
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn pumps_that_race_start_no_more_jobs_than_there_are_slots() {
+    let top = tempfile::tempdir().unwrap();
+    let shared = open(top.path());
+    let jobs: Vec<JobId> = (0..8)
+        .map(|n| queue(&shared, top.path(), n, None, "sleep 0.3"))
+        .collect();
+
+    let pumps: Vec<_> = (0..8)
+        .map(|_| {
+            let shared = Arc::clone(&shared);
+            tokio::task::spawn_blocking(move || pump(&shared))
+        })
+        .collect();
+    for pumped in pumps {
+        pumped.await.unwrap();
+    }
+
+    let running = jobs
+        .iter()
+        .filter(|job| matches!(state(&shared, **job), JobState::Running { .. }))
+        .count();
+    assert_eq!(running, 1, "the one slot went to one job");
+    shared.close();
+}
+
 #[tokio::test]
 async fn start_now_and_a_users_own_script_take_a_slot_at_once() {
     let top = tempfile::tempdir().unwrap();

@@ -2,7 +2,8 @@
 //! 15–17 and `redactText`), as a Session: a queued command run and
 //! reported, a wait that is a lap, a cancel, another Workspace's or an
 //! unknown job refused, a `cwd` outside the worktree refused, the fake's
-//! own `run_queued`, and the live token redacted.
+//! own `run_queued`, the live token redacted, and a waited-for job
+//! counted once against its tree's limit.
 
 #[allow(
     dead_code,
@@ -164,6 +165,51 @@ async fn the_seventh_unfinished_job_of_a_tree_is_refused() {
     assert_eq!(code, "denied-quota");
     for job in jobs {
         ok(&found, "cancelJob", &json!({"jobId": job})).await;
+    }
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_its_caller_waits_for_counts_once_against_the_trees_limit() {
+    let world = World::new(control_fake(), None).await;
+    let found = endpoint(&world).await;
+    let wait_args = json!({"command": "sleep 30", "timeoutMs": 60_000});
+    let waiting = || ok(&found, "runQueued", &wait_args);
+    let rest = async {
+        // The three waits are in the queue before the rest come.
+        let mut mine = Value::Null;
+        for _ in 0..500 {
+            mine = ok(&found, "waitForJob", &json!({"timeoutMs": 10})).await;
+            if mine["jobs"].as_array().is_some_and(|jobs| jobs.len() == 3) {
+                break;
+            }
+        }
+        assert_eq!(mine["jobs"].as_array().map(Vec::len), Some(3), "{mine}");
+        for _ in 0..3 {
+            ok(
+                &found,
+                "runQueued",
+                &json!({"command": "sleep 30", "wait": false}),
+            )
+            .await;
+        }
+        let (code, _) = refused(
+            &found,
+            "runQueued",
+            &json!({"command": "sleep 30", "wait": false}),
+        )
+        .await;
+        assert_eq!(code, "denied-quota");
+        let all = ok(&found, "waitForJob", &json!({"timeoutMs": 10})).await;
+        for job in all["jobs"].as_array().unwrap() {
+            ok(&found, "cancelJob", &json!({"jobId": job["jobId"]})).await;
+        }
+    };
+
+    let (one, two, three, ()) = tokio::join!(waiting(), waiting(), waiting(), rest);
+
+    for waited in [one, two, three] {
+        assert_eq!(waited["jobs"][0]["state"], "cancelled", "{waited}");
     }
     world.shutdown().await;
 }

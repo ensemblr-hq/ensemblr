@@ -50,7 +50,7 @@ pub(crate) struct Reservation {
 }
 
 /// What a reservation is checked against.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub(crate) struct Ask<'a> {
     /// The budget.
     pub(crate) spend: Spend,
@@ -58,8 +58,9 @@ pub(crate) struct Ask<'a> {
     pub(crate) key: &'a str,
     /// The caller's depth.
     pub(crate) depth: u8,
-    /// What the services see it hold now.
-    pub(crate) observed: usize,
+    /// What the services see it hold, counted under the ledger's lock so a
+    /// reservation that settles meanwhile is counted once, not missed.
+    pub(crate) observed: &'a dyn Fn() -> usize,
     /// How the caller spells the tools.
     pub(crate) spelling: Spelling,
 }
@@ -79,6 +80,8 @@ pub(crate) fn reserve(
 ) -> Result<Reservation, Envelope> {
     let ledger = &shared.control.policy.ledger;
     let mut held = lock(&ledger.held);
+    // Before the store's lock: the services take locks of their own.
+    let observed = (ask.observed)();
     let mut store = shared.state.store();
     let (lifetime, last_minute) = store
         .read(|connection| counts(connection, ask.spend, ask.key, now))
@@ -90,7 +93,7 @@ pub(crate) fn reserve(
     let counts = Counts {
         lifetime,
         last_minute,
-        held: u32::try_from(ask.observed)
+        held: u32::try_from(observed)
             .unwrap_or(u32::MAX)
             .saturating_add(reserved),
     };

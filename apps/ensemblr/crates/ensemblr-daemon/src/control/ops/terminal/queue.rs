@@ -9,7 +9,6 @@
 //! Each job's report carries the end of its output, redacted and fitted
 //! from the front, the verdict being last.
 
-use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -25,6 +24,7 @@ use serde_json::{Value, json};
 
 use super::{own_workspace, redact, refused};
 use crate::compute_queue::{self, Report, Submit};
+use crate::context_files;
 use crate::control::ops::conversation::interjected;
 use crate::shared::Shared;
 
@@ -79,6 +79,7 @@ pub(super) async fn run_queued(shared: &Arc<Shared>, origin: &Origin, args: RunQ
     let job = compute_queue::submit(shared, submit)
         .await
         .map_err(|failure| refused(&failure, origin.spelling))?;
+    crate::control::dispatch::spend::queued(shared);
     if args.wait == Some(false) {
         return Ok(reports(shared, origin, &[job.id], Ended::Queued));
     }
@@ -243,12 +244,7 @@ fn job_report(shared: &Shared, report: &Report, budget: usize) -> Value {
     let ran = report
         .started_at
         .map(|started| report.ended_at.unwrap_or(now) - started);
-    let (tail, omitted) = tail(
-        shared,
-        view.workspace,
-        &report.worktree.join(&view.log),
-        budget,
-    );
+    let (tail, omitted) = tail(shared, view.workspace, &report.worktree, &view.log, budget);
     json!({
         "jobId": view.id,
         "label": view.label,
@@ -264,18 +260,26 @@ fn job_report(shared: &Shared, report: &Report, budget: usize) -> Value {
     })
 }
 
-/// The end of the log at `path`, redacted, at most `budget` characters,
-/// and about how many characters came before it.
-fn tail(shared: &Shared, workspace: WorkspaceId, path: &Path, budget: usize) -> (String, usize) {
-    let Ok(mut file) = std::fs::File::open(path) else {
+/// The end of the log at `log` in `worktree`, redacted, at most `budget`
+/// characters, and about how many characters came before it. The agent
+/// writes in that folder, so a log it swapped for a link, a pipe or a
+/// device reads as nothing.
+fn tail(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    worktree: &Path,
+    log: &str,
+    budget: usize,
+) -> (String, usize) {
+    let log = Path::new(log);
+    let (Some(folder), Some(name)) = (log.parent(), log.file_name()) else {
         return (String::new(), 0);
     };
-    let length = file.metadata().map_or(0, |metadata| metadata.len());
-    let skipped = length.saturating_sub(LOG_WINDOW);
-    let mut read = Vec::new();
-    if file.seek(SeekFrom::Start(skipped)).is_err() || file.read_to_end(&mut read).is_err() {
+    let Ok((read, skipped)) = context_files::dir_inside(worktree, folder, 0o777)
+        .and_then(|folder| context_files::read_tail(&folder.join(name), LOG_WINDOW))
+    else {
         return (String::new(), 0);
-    }
+    };
     let (text, _) = redact(shared, Some(workspace), &String::from_utf8_lossy(&read));
     let fitted = fit::tail(&text, budget);
     let before = usize::try_from(skipped).unwrap_or(usize::MAX);

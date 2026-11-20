@@ -18,6 +18,11 @@ use crate::shared::Shared;
 
 const T0: i64 = 1_800_000_000_000;
 
+/// What the services see a tree hold.
+const NONE: &dyn Fn() -> usize = &|| 0;
+const ONE: &dyn Fn() -> usize = &|| 1;
+const SIX: &dyn Fn() -> usize = &|| 6;
+
 /// `app.agentControl` with 0.2's lifetime cap of 20 spawns a tree, which
 /// a user sets in config.json; the default has none (ADR 0157).
 fn capped() -> ControlConfig {
@@ -40,7 +45,7 @@ fn ask(spend: Spend, key: &str) -> Ask<'_> {
         spend,
         key,
         depth: 0,
-        observed: 0,
+        observed: NONE,
         spelling: Spelling::Mcp,
     }
 }
@@ -128,31 +133,31 @@ async fn two_reservations_racing_for_the_last_slot_take_it_once() {
 async fn a_slot_is_held_until_it_settles_and_the_ninth_terminal_is_refused() {
     let temp = tempfile::tempdir().unwrap();
     let shared = open(temp.path());
-    let terminals = |observed| Ask {
+    let terminals = |observed: &'static dyn Fn() -> usize| Ask {
         observed,
         ..ask(Spend::Terminal, "ws:x:run")
     };
     // Eight starts in flight, minutes apart so the rate never bites.
     let mut flying: Vec<_> = (0..8)
-        .map(|n| code(&shared, terminals(0), T0 + n * WINDOW_MS).unwrap())
+        .map(|n| code(&shared, terminals(NONE), T0 + n * WINDOW_MS).unwrap())
         .collect();
     assert_eq!(
-        code(&shared, terminals(0), T0 + 9 * WINDOW_MS).err(),
+        code(&shared, terminals(NONE), T0 + 9 * WINDOW_MS).err(),
         Some(Some(Code::DeniedQuota))
     );
     // One lands: the service sees it open now instead.
     settle(&shared, flying.remove(0));
     assert_eq!(
-        code(&shared, terminals(1), T0 + 10 * WINDOW_MS).err(),
+        code(&shared, terminals(ONE), T0 + 10 * WINDOW_MS).err(),
         Some(Some(Code::DeniedQuota))
     );
     // The user closes it: the slot is free again.
-    assert!(code(&shared, terminals(0), T0 + 11 * WINDOW_MS).is_ok());
+    assert!(code(&shared, terminals(NONE), T0 + 11 * WINDOW_MS).is_ok());
     for reservation in flying {
         refund(&shared, reservation);
     }
     let queue = Ask {
-        observed: 6,
+        observed: SIX,
         ..ask(Spend::Queue, "root")
     };
     assert_eq!(
@@ -202,5 +207,27 @@ async fn a_restart_keeps_the_lifetime_count_and_forgets_the_minute() {
         )
         .is_ok()
     );
+    shared.close();
+}
+
+#[tokio::test]
+async fn what_the_services_hold_is_counted_under_the_ledgers_lock() {
+    let temp = tempfile::tempdir().unwrap();
+    let shared = open(temp.path());
+    let ledger = &shared.control.policy.ledger;
+    // A reservation that settles while the count is taken would be missed
+    // by both: the count waits for the lock instead.
+    let observe = || {
+        assert!(ledger.held.try_lock().is_err(), "counted outside the lock");
+        0
+    };
+    let queue = Ask {
+        observed: &observe,
+        ..ask(Spend::Queue, "root")
+    };
+
+    let reservation = code(&shared, queue, T0).unwrap();
+
+    refund(&shared, reservation);
     shared.close();
 }

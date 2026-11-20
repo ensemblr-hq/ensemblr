@@ -22,7 +22,7 @@ mod confirm;
 pub(crate) mod linked;
 mod moment;
 pub(crate) mod scope;
-mod spend;
+pub(super) mod spend;
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, Weak};
@@ -130,7 +130,7 @@ async fn dispatch(shared: &Arc<Shared>, origin: &Origin, args: OpArgs) -> Reply 
     };
     confirm::within(shared, op, asked).await?;
     spent.started();
-    let reply = Box::pin(super::ops::run(shared, origin, args)).await;
+    let reply = Box::pin(spent.run(super::ops::run(shared, origin, args))).await;
     spent.finish(reply.is_ok());
     reply
 }

@@ -5,7 +5,7 @@
 //! opened without following a link (`O_NOFOLLOW`).
 
 use std::fs::{self, DirBuilder, File, OpenOptions};
-use std::io::{self, Read as _};
+use std::io::{self, Read as _, Seek as _, SeekFrom};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Component, Path, PathBuf};
 
@@ -47,6 +47,24 @@ pub(crate) fn create_nofollow(path: &Path) -> io::Result<File> {
 /// Up to `max` bytes of the regular file at `path`: a link, a pipe or a
 /// device is refused (`InvalidInput`) rather than read.
 pub(crate) fn read_capped(path: &Path, max: u64) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    open_plain(path)?.take(max).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// The last `window` bytes of the regular file at `path`, refused as
+/// [`read_capped`] refuses, and how many bytes came before them.
+pub(crate) fn read_tail(path: &Path, window: u64) -> io::Result<(Vec<u8>, u64)> {
+    let mut file = open_plain(path)?;
+    let skipped = file.metadata()?.len().saturating_sub(window);
+    file.seek(SeekFrom::Start(skipped))?;
+    let mut bytes = Vec::new();
+    file.take(window).read_to_end(&mut bytes)?;
+    Ok((bytes, skipped))
+}
+
+/// The regular file at `path`, opened to read without following a link.
+fn open_plain(path: &Path) -> io::Result<File> {
     // `O_NONBLOCK` keeps the open of a planted pipe from waiting for a writer.
     let flags = nofollow() | OFlags::NONBLOCK.bits().cast_signed();
     let file = OpenOptions::new()
@@ -56,9 +74,7 @@ pub(crate) fn read_capped(path: &Path, max: u64) -> io::Result<Vec<u8>> {
     if !file.metadata()?.is_file() {
         return Err(refused(path));
     }
-    let mut bytes = Vec::new();
-    file.take(max).read_to_end(&mut bytes)?;
-    Ok(bytes)
+    Ok(file)
 }
 
 fn nofollow() -> i32 {
@@ -77,7 +93,7 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::symlink;
 
-    use super::{create_nofollow, dir_inside, read_capped};
+    use super::{create_nofollow, dir_inside, read_capped, read_tail};
 
     #[test]
     fn a_dot_context_that_links_outside_is_refused_and_nothing_is_made_there() {
@@ -121,5 +137,22 @@ mod tests {
         fs::write(&path, vec![b'x'; 1000]).unwrap();
 
         assert_eq!(read_capped(&path, 100).unwrap().len(), 100);
+    }
+
+    #[test]
+    fn a_tail_is_the_files_end_and_a_link_or_a_directory_is_refused() {
+        let worktree = tempfile::tempdir().unwrap();
+        let log = worktree.path().join("job.log");
+        fs::write(&log, "0123456789").unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let secret = outside.path().join("secret");
+        fs::write(&secret, "secret").unwrap();
+        let linked = worktree.path().join("linked.log");
+        symlink(&secret, &linked).unwrap();
+
+        assert_eq!(read_tail(&log, 4).unwrap(), (b"6789".to_vec(), 6));
+        assert_eq!(read_tail(&log, 64).unwrap(), (b"0123456789".to_vec(), 0));
+        assert!(read_tail(&linked, 64).is_err());
+        assert!(read_tail(outside.path(), 64).is_err());
     }
 }
