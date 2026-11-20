@@ -460,3 +460,37 @@ pub(crate) fn incompatible() -> AppState {
 pub(super) fn in_progress() -> WorkspaceId {
     workspace_id(5)
 }
+
+/// A file a scene loads, `name` under `target/ui-snapshots/fixtures/`, with
+/// `bytes` in it: written only when they differ, to a file of this
+/// process's own first and renamed over it, so another shard's window
+/// never reads half a file. Panics, failing the shot, when it can't.
+pub(super) fn fixture_file(name: &str, bytes: &[u8]) -> PathBuf {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../../target/ui-snapshots/fixtures")
+        .join(name);
+    if std::fs::read(&path).ok().as_deref() == Some(bytes) {
+        return path;
+    }
+    let part = path.with_extension(format!("{}.part", std::process::id()));
+    let written = path
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(&part, bytes))
+        .and_then(|()| std::fs::rename(&part, &path));
+    if let Err(error) = written {
+        panic!("couldn't write the fixture {}: {error}", path.display());
+    }
+    path
+}
+
+/// [`fixture_file`] for a picture, as a PNG.
+pub(super) fn picture_file(name: &str, picture: &image::RgbaImage) -> PathBuf {
+    let mut png = Vec::new();
+    if let Err(error) =
+        picture.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+    {
+        panic!("couldn't encode the fixture {name}: {error}");
+    }
+    fixture_file(name, &png)
+}

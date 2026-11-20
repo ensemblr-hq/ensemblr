@@ -169,12 +169,9 @@ fn window_holding(
                         project: project_id(1),
                         repo: Some("ensemblr-hq/ensemblr".to_owned()),
                     },
-                    // A failing source last answered before it began to fail.
-                    fetched_at: Some(if failed {
-                        FROZEN - 4 * 60_000
-                    } else {
-                        1_793_088_000_000
-                    }),
+                    // A failing source last answered before it began to
+                    // fail; a working one, two minutes before the clock.
+                    fetched_at: Some(FROZEN - 60_000 * if failed { 4 } else { 2 }),
                     refreshing: false,
                     failure: failed.then_some(SourceProblem::GhNotAuthenticated),
                     failure_since: failed.then_some(FROZEN),

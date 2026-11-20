@@ -106,7 +106,6 @@ impl Resolver for Pictures {
 fn picture_file() -> PathBuf {
     static FILE: OnceLock<PathBuf> = OnceLock::new();
     FILE.get_or_init(|| {
-        let path = std::env::temp_dir().join("ensemblr-ui-snapshots-login.png");
         let (width, height) = (1200, 640);
         let picture = RgbaImage::from_fn(width, height, |x, y| {
             let before = x < width / 2;
@@ -125,10 +124,7 @@ fn picture_file() -> PathBuf {
                 255,
             ])
         });
-        if let Err(error) = picture.save(&path) {
-            panic!("couldn't write the scene's picture: {error}");
-        }
-        path
+        super::super::fixtures::picture_file("login.png", &picture)
     })
     .clone()
 }

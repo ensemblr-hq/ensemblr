@@ -306,6 +306,15 @@ impl<'a> Driver<'a> {
         });
     }
 
+    /// [`Self::scroll_down`], where the list must move: panics when the
+    /// wheel changes nothing on screen, as the list has moved or no longer
+    /// runs past the fold.
+    pub(super) fn scroll(&mut self, name: &str, by: f32) {
+        self.changing(&format!("scrolling {name:?} by {by} px"), |driver| {
+            driver.scroll_down(name, by);
+        });
+    }
+
     /// Turns the wheel over `area` by its own height, toward its top.
     fn page_up(&mut self, area: Bounds<Pixels>) {
         let at = area.center();
@@ -362,6 +371,14 @@ impl<'a> Driver<'a> {
         let at = self.centre(name);
         self.changing(&format!("the pointer over {name:?}"), |driver| {
             driver.move_to(at);
+        });
+    }
+
+    /// Moves the pointer to (`x`, `y`) in the window, onto a control no
+    /// probe names.
+    pub(super) fn hover_at(&mut self, x: f32, y: f32) {
+        self.changing(&format!("the pointer at ({x}, {y})"), |driver| {
+            driver.move_to(Point::new(px(x), px(y)));
         });
     }
 
