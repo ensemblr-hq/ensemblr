@@ -67,8 +67,11 @@ fn header(path: &RepoPath, status: &ChangeStatus, hunks: bool) -> String {
     };
     let mut text = format!("diff --git a/{from} b/{path}\n");
     match status {
-        ChangeStatus::Added | ChangeStatus::Untracked => text.push_str("new file\n"),
-        ChangeStatus::Deleted => text.push_str("deleted file\n"),
+        // `git apply` needs a mode here, and an empty file has nothing else.
+        // shortcut: the mode isn't known here, so an executable applies as a
+        // plain file; carry the file's mode to the patch to keep it.
+        ChangeStatus::Added | ChangeStatus::Untracked => text.push_str("new file mode 100644\n"),
+        ChangeStatus::Deleted => text.push_str("deleted file mode 100644\n"),
         ChangeStatus::Renamed { from } => {
             let _ = write!(text, "rename from {from}\nrename to {path}\n");
         }
@@ -195,7 +198,7 @@ mod tests {
         );
         assert_eq!(
             added.text,
-            "diff --git a/n.txt b/n.txt\nnew file\n--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1,1 @@\n+hi\n"
+            "diff --git a/n.txt b/n.txt\nnew file mode 100644\n--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1,1 @@\n+hi\n"
         );
 
         let renamed = file_patch(
@@ -210,6 +213,20 @@ mod tests {
         assert_eq!(
             renamed.text,
             "diff --git a/a.txt b/b.txt\nrename from a.txt\nrename to b.txt\n"
+        );
+    }
+
+    #[test]
+    fn an_empty_file_added_or_deleted_is_its_header_with_a_mode() {
+        let patch = |status| file_patch(&path("e"), &status, &[], ("", ""), usize::MAX).text;
+
+        assert_eq!(
+            patch(ChangeStatus::Added),
+            "diff --git a/e b/e\nnew file mode 100644\n"
+        );
+        assert_eq!(
+            patch(ChangeStatus::Deleted),
+            "diff --git a/e b/e\ndeleted file mode 100644\n"
         );
     }
 

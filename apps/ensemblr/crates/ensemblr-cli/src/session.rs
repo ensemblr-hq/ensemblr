@@ -8,7 +8,8 @@ use std::path::PathBuf;
 use clap::Subcommand;
 use ensemblr_client::{
     AttachmentSource, Client, ClientError, Failure, HarnessInfo, NewSession, Readiness,
-    SessionChange, SessionEvent, SessionState, SessionSubscription, SessionSummary,
+    SessionChange, SessionEvent, SessionState, SessionSubscription, SessionSummary, SessionView,
+    TimelinePage,
 };
 use ensemblr_core::attachment::Attachment;
 use ensemblr_core::catalogue::Catalogue;
@@ -255,15 +256,37 @@ async fn send(
     } else {
         None
     };
+    // Read before sending, so the prompt comes after it.
+    let printed = match &subscription {
+        Some(subscription) => last_before(client, id, subscription.view()).await?,
+        None => None,
+    };
     let how = if steer { SendHow::Steer } else { SendHow::Auto };
     let disposition = client.send(id, message, how).await?;
     eprintln!("{}", disposition_text(disposition));
     match subscription.as_mut() {
         Some(subscription) if disposition != Disposition::Queue => {
-            print_turn(client, id, subscription).await
+            print_turn(client, id, subscription, printed).await
         }
         _ => Ok(()),
     }
+}
+
+/// The Session's last entry: the view's, or the store's when its tail is
+/// empty but older entries are there (a daemon restarted, a tail let go).
+async fn last_before(
+    client: &Client,
+    id: SessionId,
+    view: &SessionView,
+) -> Result<Option<TimelineSeq>, CliError> {
+    if let Some(entry) = view.entries.last() {
+        return Ok(Some(entry.seq));
+    }
+    if !view.earlier {
+        return Ok(None);
+    }
+    let latest = client.read_timeline(id, None, 1).await?;
+    Ok(latest.entries.last().map(|entry| entry.seq))
 }
 
 /// `paths`, attached for `session`'s Workspace: a path of its worktree is
@@ -308,9 +331,10 @@ async fn print_turn(
     client: &Client,
     id: SessionId,
     subscription: &mut SessionSubscription,
+    printed: Option<TimelineSeq>,
 ) -> Result<(), CliError> {
     let mut turn = Turn {
-        printed: subscription.view().entries.last().map(|entry| entry.seq),
+        printed,
         ..Turn::default()
     };
     loop {
@@ -326,7 +350,11 @@ async fn print_turn(
             // newest entries they carried, the store the ones before.
             SessionEvent::Resync(view) | SessionEvent::Resubscribed(view) => {
                 if view.earlier {
-                    catch_up(client, id, &mut turn).await?;
+                    let until = view.entries.first().map(|entry| entry.seq);
+                    catch_up(&mut turn, until, |after| {
+                        client.read_timeline_after(id, after, CATCH_UP_PAGE)
+                    })
+                    .await?;
                 }
                 for entry in view.entries {
                     turn.entry(&entry)?;
@@ -340,17 +368,28 @@ async fn print_turn(
     }
 }
 
-/// Prints the entries after the last one printed, from the store: a
-/// resync's view keeps only the newest.
-async fn catch_up(client: &Client, id: SessionId, turn: &mut Turn) -> Result<(), CliError> {
+/// Prints the entries after the last one printed and before `until`, the
+/// first of a resync's view, which keeps only the newest: those after it
+/// come with the updates after the view, beside the state they lead to.
+async fn catch_up<Read, Page>(
+    turn: &mut Turn,
+    until: Option<TimelineSeq>,
+    mut read: Read,
+) -> Result<(), CliError>
+where
+    Read: FnMut(TimelineSeq) -> Page,
+    Page: Future<Output = Result<TimelinePage, ClientError>>,
+{
+    let before_until = |entry: &&TimelineEntry| until.is_none_or(|until| entry.seq < until);
     loop {
         // Seqs start at 1: nothing printed reads from the first.
         let after = turn.printed.unwrap_or(TimelineSeq(0));
-        let page = client.read_timeline_after(id, after, CATCH_UP_PAGE).await?;
-        for entry in &page.entries {
+        let page = read(after).await?;
+        for entry in page.entries.iter().take_while(before_until) {
             turn.entry(entry)?;
         }
-        if !page.more_after || turn.printed <= Some(after) {
+        let reached = page.entries.iter().any(|entry| !before_until(&entry));
+        if reached || !page.more_after || turn.printed <= Some(after) {
             return Ok(());
         }
     }
@@ -442,14 +481,16 @@ const fn waits_for_nothing(state: SessionState) -> bool {
     )
 }
 
-/// Whether `--wait` is done: the turn that `started` ended, or it waits
-/// for the user, who answers with another command.
+/// Whether `--wait` is done: the turn that `started` ended, it waits for
+/// the user, who answers with another command, or the Session closed and
+/// runs no turn again.
 const fn stops_waiting(state: SessionState, started: bool) -> bool {
     matches!(
         state,
         SessionState::AwaitingApproval
             | SessionState::AwaitingAnswer
             | SessionState::AwaitingPlanReview
+            | SessionState::Closed
     ) || (started && waits_for_nothing(state))
 }
 
@@ -565,10 +606,10 @@ fn model_table(catalogue: &Catalogue) -> String {
 
 #[cfg(test)]
 mod tests {
-    use ensemblr_client::SessionState;
+    use ensemblr_client::{ClientError, SessionState, TimelinePage};
     use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 
-    use super::{Turn, entry_line, stops_waiting, thinking};
+    use super::{Turn, catch_up, entry_line, stops_waiting, thinking};
 
     #[test]
     fn a_thinking_level_reads_from_its_word() {
@@ -582,6 +623,83 @@ mod tests {
         assert!(stops_waiting(SessionState::Idle, true));
         assert!(stops_waiting(SessionState::AwaitingApproval, false));
         assert!(!stops_waiting(SessionState::Running, true));
+        assert!(stops_waiting(SessionState::Closed, false));
+    }
+
+    fn text(seq: u64) -> TimelineEntry {
+        TimelineEntry {
+            seq: TimelineSeq(seq),
+            turn: 2,
+            at: 0,
+            parent_call: None,
+            kind: EntryKind::Text {
+                text: "Done.".to_owned(),
+                incomplete: false,
+            },
+        }
+    }
+
+    /// Pages of `seqs` each; every page but the last says more follow.
+    fn pages(seqs: &[&[u64]]) -> Vec<TimelinePage> {
+        seqs.iter()
+            .enumerate()
+            .map(|(at, page)| TimelinePage {
+                entries: page.iter().copied().map(text).collect(),
+                more: true,
+                more_after: at + 1 < seqs.len(),
+            })
+            .collect()
+    }
+
+    /// Runs [`catch_up`] over `pages`, and the seqs it read after.
+    async fn caught_up(
+        turn: &mut Turn,
+        until: Option<TimelineSeq>,
+        pages: Vec<TimelinePage>,
+    ) -> Vec<u64> {
+        let (mut pages, mut reads) = (pages.into_iter(), Vec::new());
+        catch_up(turn, until, |after| {
+            reads.push(after.0);
+            std::future::ready(pages.next().ok_or(ClientError::Unexpected))
+        })
+        .await
+        .unwrap();
+        reads
+    }
+
+    #[tokio::test]
+    async fn a_resync_pages_the_store_from_the_last_entry_printed() {
+        let mut turn = Turn {
+            printed: Some(TimelineSeq(3)),
+            ..Turn::default()
+        };
+
+        let reads = caught_up(&mut turn, Some(TimelineSeq(7)), pages(&[&[4, 5], &[6]])).await;
+
+        assert_eq!(reads, [3, 5]);
+        assert_eq!(turn.printed, Some(TimelineSeq(6)));
+        for seq in 5..=7 {
+            turn.entry(&text(seq)).unwrap();
+        }
+        assert_eq!(turn.printed, Some(TimelineSeq(7)));
+    }
+
+    #[tokio::test]
+    async fn a_resync_reads_no_entry_newer_than_its_view() {
+        let mut turn = Turn {
+            printed: Some(TimelineSeq(3)),
+            ..Turn::default()
+        };
+
+        let reads = caught_up(
+            &mut turn,
+            Some(TimelineSeq(6)),
+            pages(&[&[4, 5, 6, 7], &[8]]),
+        )
+        .await;
+
+        assert_eq!(reads, [3]);
+        assert_eq!(turn.printed, Some(TimelineSeq(5)));
     }
 
     #[test]

@@ -383,7 +383,8 @@ impl Load {
 
     /// Stops driving, fails if a Session crashed or a `continue` was
     /// refused (the last ones in flight counted too), interrupts every
-    /// Session, and waits until each one has stopped.
+    /// Session, waits until each one has stopped, and checks for crashes
+    /// again.
     pub(crate) async fn stop_streams(&self) -> Result<(), BenchError> {
         self.shared.driving.store(false, Ordering::SeqCst);
         wait_until("the last `continue` answered", || {
@@ -396,7 +397,10 @@ impl Load {
                 self.shared.refused.fetch_add(1, Ordering::Relaxed);
             }
         }
-        wait_until("every Session stopped", || self.shared.all_settled()).await
+        wait_until("every Session stopped", || self.shared.all_settled()).await?;
+        // A crash its feed told after the first check: a failed Session
+        // counts as settled.
+        self.ensure_no_crashes()
     }
 
     /// Fails when a Session streams again: its idle window would measure
