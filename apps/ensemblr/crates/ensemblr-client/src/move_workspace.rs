@@ -9,9 +9,10 @@
 //! staged on disk, and [`finish_pending`] commits it on the next connection.
 //!
 //! A failure that leaves it unknown whether the source archived its copy asks
-//! the source's `Status`: `Finished` rolls forward, any other answer rolls
-//! back, and a source that can't answer leaves the target's staged copy for
-//! [`finish_pending`] (nothing is lost either way).
+//! the source's `Status`: `Finished` rolls forward, `Prepared` (the source
+//! may still be archiving) and a source that can't answer leave the target's
+//! staged copy for [`finish_pending`], and any other answer rolls back
+//! (nothing is lost either way).
 
 use ensemblr_core::{EnvironmentId, MoveId, ProjectId, WorkspaceId};
 use ensemblr_protocol::settings::CloneLine;
@@ -87,8 +88,8 @@ pub enum FinishedArrival {
 /// # Errors
 ///
 /// [`MoveError::Refused`] when a daemon refuses, with the source live as it
-/// was; [`MoveError::Unfinished`] when the source archived its copy and the
-/// target didn't confirm; [`MoveError::Client`] or [`MoveError::Across`]
+/// was; [`MoveError::Unfinished`] when the source archived its copy, or may
+/// still be archiving it, and the target didn't confirm; [`MoveError::Client`] or [`MoveError::Across`]
 /// when an Environment fails.
 pub async fn move_workspace(
     from: &Client,
@@ -278,9 +279,8 @@ async fn send(
 }
 
 /// The commit point. A refusal means the source didn't archive its copy. A
-/// lost connection could mean either, so the source's `Status` decides:
-/// `Finished` goes on, anything else is a failure to roll back, and a source
-/// that can't answer leaves the Move to [`finish_pending`].
+/// lost connection could mean either, so the source's `Status` decides, as
+/// [`after_lost_finish`] says.
 async fn finish(from: &Client, mv: MoveId, machine: &str) -> Result<(), MoveError> {
     let error = match from.move_finish(mv).await {
         Ok(()) => return Ok(()),
@@ -289,13 +289,27 @@ async fn finish(from: &Client, mv: MoveId, machine: &str) -> Result<(), MoveErro
     if !error.is_transient() {
         return Err(refused(error));
     }
-    match from.move_status(mv).await {
-        Ok(MoveState::Finished) => Ok(()),
-        Ok(_) => Err(error.into()),
-        Err(_) => Err(MoveError::Unfinished {
+    after_lost_finish(from.move_status(mv).await.ok(), error, mv, machine)
+}
+
+/// What a `Finish` whose answer was lost comes to, by the source's `Status`
+/// (`None` when it can't answer): `Finished` goes on; `Prepared` may be a
+/// `Finish` still archiving (the source holds the Move until it records the
+/// end), and a source that can't answer may have finished, so both leave the
+/// Move to [`finish_pending`]; anything else is a failure to roll back.
+fn after_lost_finish(
+    status: Option<MoveState>,
+    lost: ClientError,
+    mv: MoveId,
+    machine: &str,
+) -> Result<(), MoveError> {
+    match status {
+        Some(MoveState::Finished) => Ok(()),
+        Some(MoveState::Prepared) | None => Err(MoveError::Unfinished {
             mv,
             machine: machine.to_owned(),
         }),
+        Some(_) => Err(lost.into()),
     }
 }
 
@@ -308,5 +322,38 @@ async fn roll_back(from: &Client, to: &Client, mv: MoveId) {
     }
     if let Err(error) = to.move_discard(mv).await {
         tracing::warn!(%error, %mv, "a Move couldn't remove what its target staged");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MV: &str = "0190f0e2-6c1e-7b1a-9f00-0000000000e1";
+
+    fn after(status: Option<MoveState>) -> Result<(), MoveError> {
+        after_lost_finish(
+            status,
+            ClientError::Disconnected,
+            MV.parse().unwrap(),
+            "box",
+        )
+    }
+
+    #[test]
+    fn a_lost_finish_on_a_source_still_holding_the_move_waits_instead_of_rolling_back() {
+        assert!(matches!(
+            after(Some(MoveState::Prepared)),
+            Err(MoveError::Unfinished { .. })
+        ));
+        assert!(matches!(after(None), Err(MoveError::Unfinished { .. })));
+    }
+
+    #[test]
+    fn a_lost_finish_goes_on_when_finished_and_rolls_back_when_given_up() {
+        assert!(after(Some(MoveState::Finished)).is_ok());
+        for state in [MoveState::Abandoned, MoveState::Expired, MoveState::Unknown] {
+            assert!(matches!(after(Some(state)), Err(MoveError::Client(_))));
+        }
     }
 }

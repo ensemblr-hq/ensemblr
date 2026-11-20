@@ -14,12 +14,13 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::process::Stdio;
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use ensemblr_core::product::{Channel, Product};
 use ensemblr_protocol::pipe::{BANNER_SEARCH_MAX, Banner};
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWrite, BufReader};
-use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
+use tokio::io::{AsyncBufReadExt as _, AsyncRead, AsyncReadExt as _, AsyncWrite, BufReader};
+use tokio::process::{Child, ChildStderr, ChildStdin, Command};
 use tokio::task::JoinHandle;
 
 use super::{Dial, DialError, Dialing, Reader, Writer};
@@ -29,6 +30,15 @@ const STDERR_LINES: usize = 20;
 
 /// How long `ssh` waits to connect before it gives up.
 const CONNECT_TIMEOUT_SECONDS: u32 = 15;
+
+/// How long the dial waits for the banner once `ssh` runs: well past the
+/// remote `ensemblr`'s own wait for its daemon to start, so only a login
+/// that never reaches it (a shell rc file reading stdin) runs out.
+const BANNER_PATIENCE: Duration = Duration::from_mins(1);
+
+/// The same while `ssh` may be asking the user for a password through the
+/// askpass, which the user answers at their own pace.
+const BANNER_PATIENCE_ASKING: Duration = Duration::from_mins(5);
 
 /// Where to log in: what the user typed in the Add Environment dialog.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,17 +184,29 @@ impl SshDial {
             return Err(self.failure(None, "ssh has no standard streams"));
         };
         let stderr = tokio::spawn(last_lines(stderr));
-        let (banner, rest, stdout) = match read_banner(stdout).await {
-            Ok(found) => found,
-            Err(BannerError::Closed) => return Err(self.ended(&mut child, stderr).await),
-            Err(BannerError::Flood) => {
-                return Err(self.failure(
+        let patience = if self.askpass.is_some() {
+            BANNER_PATIENCE_ASKING
+        } else {
+            BANNER_PATIENCE
+        };
+        let found = tokio::time::timeout(patience, async {
+            match read_banner(stdout).await {
+                Ok(found) => Ok(found),
+                Err(BannerError::Closed) => Err(self.ended(&mut child, stderr).await),
+                Err(BannerError::Flood) => Err(self.failure(
                     None,
                     format!("no Ensemblr banner in the first {BANNER_SEARCH_MAX} bytes"),
-                ));
+                )),
+                Err(BannerError::Io(error)) => Err(self.failure(None, error.to_string())),
             }
-            Err(BannerError::Io(error)) => return Err(self.failure(None, error.to_string())),
-        };
+        })
+        .await;
+        let (banner, rest, stdout) = found.map_err(|_elapsed| {
+            self.failure(
+                None,
+                format!("no Ensemblr banner within {} s", patience.as_secs()),
+            )
+        })??;
         match banner {
             Banner::Failed(failure) => Err(DialError::Pipe {
                 target: self.target.describe(),
@@ -251,9 +273,9 @@ enum BannerError {
 
 /// Reads `stdout` until a line is the banner; returns it, the bytes read
 /// past it, and the stream.
-async fn read_banner(
-    mut stdout: ChildStdout,
-) -> Result<(Banner, Vec<u8>, ChildStdout), BannerError> {
+async fn read_banner<R: AsyncRead + Unpin>(
+    mut stdout: R,
+) -> Result<(Banner, Vec<u8>, R), BannerError> {
     let mut seen: Vec<u8> = Vec::new();
     let mut from = 0;
     let mut chunk = [0u8; 4096];
@@ -369,6 +391,25 @@ mod tests {
         let error = dial.open().await.err().map(|error| error.to_string());
 
         assert!(error.is_some_and(|error| error.contains("isn't a host name")));
+    }
+
+    #[tokio::test]
+    async fn the_banner_is_found_past_login_noise_and_the_bytes_after_it_are_kept() {
+        let ready = Banner::Ready {
+            version: 1,
+            channel: Channel::Dev,
+        };
+        let frame = [0_u8, 0, 0, 3, b'{', b'}', b'\n'];
+        let mut stdout = b"Welcome to box\r\nmotd line\n".to_vec();
+        stdout.extend_from_slice(format!("{}\n", ready.line()).as_bytes());
+        stdout.extend_from_slice(&frame);
+
+        let Ok((banner, rest, _)) = read_banner(stdout.as_slice()).await else {
+            panic!("no banner found");
+        };
+
+        assert_eq!(banner, ready);
+        assert_eq!(rest, frame);
     }
 
     #[test]
