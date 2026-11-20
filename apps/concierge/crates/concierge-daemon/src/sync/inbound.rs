@@ -199,7 +199,7 @@ fn with_pinned(
 /// The events of `account` waiting for their keys, the Account's own and
 /// other Accounts', in the order they came. One that no longer reads is
 /// left out with a warning; the server holds it all the same.
-fn waited(
+pub(super) fn waited(
     reader: &Reader,
     account: AccountId,
 ) -> Result<(Vec<WireEvent>, Vec<WireShared>), StoreError> {

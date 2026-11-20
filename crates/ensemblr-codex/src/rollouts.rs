@@ -4,7 +4,7 @@
 //! ends with, wherever it is under `sessions`, so a rollout another Machine
 //! wrote can be put back under the date its id was made (phase 16).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -162,6 +162,51 @@ pub fn rollout_path(sessions: &Path, thread: SessionId) -> PathBuf {
 #[must_use]
 pub fn find_rollout(sessions: &Path, thread: &str) -> Option<PathBuf> {
     let suffix = format!("-{thread}.jsonl");
+    day_directories(sessions).into_iter().find_map(|day| {
+        fs::read_dir(day)
+            .ok()?
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+            .find(|entry| {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                name.starts_with("rollout-") && name.ends_with(&suffix)
+            })
+            .map(|entry| entry.path())
+    })
+}
+
+/// Every rollout in `sessions/<year>/<month>/<day>`, by the thread id its
+/// name ends with: `rollout-<time>-<thread>.jsonl`, the thread a 36-character
+/// UUID. The first of a thread's files wins. Links aren't looked through.
+#[must_use]
+pub fn rollouts_by_thread(sessions: &Path) -> HashMap<String, PathBuf> {
+    let mut found = HashMap::new();
+    for day in day_directories(sessions) {
+        for entry in fs::read_dir(day).into_iter().flatten().flatten() {
+            if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                continue;
+            }
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let thread = name
+                .strip_prefix("rollout-")
+                .and_then(|name| name.strip_suffix(".jsonl"))
+                .and_then(|stem| stem.get(stem.len().checked_sub(37)?..))
+                .and_then(|tail| tail.strip_prefix('-'));
+            if let Some(thread) = thread {
+                found
+                    .entry(thread.to_owned())
+                    .or_insert_with(|| entry.path());
+            }
+        }
+    }
+    found
+}
+
+/// Every `<year>/<month>/<day>` directory under `sessions`. Links aren't
+/// looked through.
+fn day_directories(sessions: &Path) -> Vec<PathBuf> {
     let directories = |parent: &Path| -> Vec<PathBuf> {
         fs::read_dir(parent)
             .into_iter()
@@ -175,18 +220,7 @@ pub fn find_rollout(sessions: &Path, thread: &str) -> Option<PathBuf> {
         .iter()
         .flat_map(|year| directories(year))
         .flat_map(|month| directories(&month))
-        .find_map(|day| {
-            fs::read_dir(day)
-                .ok()?
-                .flatten()
-                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
-                .find(|entry| {
-                    let name = entry.file_name();
-                    let name = name.to_string_lossy();
-                    name.starts_with("rollout-") && name.ends_with(&suffix)
-                })
-                .map(|entry| entry.path())
-        })
+        .collect()
 }
 
 /// Where a rollout of `thread` that isn't on this Machine is put: the date
@@ -220,7 +254,8 @@ mod tests {
     use ensemblr_base::SessionId;
 
     use super::{
-        find_rollout, restored_rollout, rollout_path, rollouts_for_cwd, sessions_directory,
+        find_rollout, restored_rollout, rollout_path, rollouts_by_thread, rollouts_for_cwd,
+        sessions_directory,
     };
 
     fn thread(text: &str) -> SessionId {
@@ -264,6 +299,30 @@ mod tests {
         );
         assert_eq!(rollout_path(&sessions, id), rollout);
         assert_eq!(find_rollout(&sessions, "nobody"), None);
+    }
+
+    #[test]
+    fn every_rollout_is_found_by_its_thread_ignoring_other_files_and_directories() {
+        let home = tempfile::tempdir().unwrap();
+        let sessions = sessions_directory(home.path());
+        let one = thread("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6e");
+        let two = thread("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d6f");
+        let day = sessions.join("2026/10/26");
+        let other_day = sessions.join("2026/10/27");
+        fs::create_dir_all(&day).unwrap();
+        fs::create_dir_all(&other_day).unwrap();
+        let first = day.join(format!("rollout-2026-10-26T09-00-00-{one}.jsonl"));
+        let second = other_day.join(format!("rollout-2026-10-27T09-00-00-{two}.jsonl"));
+        fs::write(&first, "{}\n").unwrap();
+        fs::write(&second, "{}\n").unwrap();
+        fs::write(day.join(format!("notes-{one}.jsonl")), "{}\n").unwrap();
+        fs::create_dir(day.join(format!("rollout-2026-10-26T10-00-00-{two}.jsonl"))).unwrap();
+
+        let found = rollouts_by_thread(&sessions);
+
+        assert_eq!(found.len(), 2);
+        assert_eq!(found.get(&one.to_string()), Some(&first));
+        assert_eq!(found.get(&two.to_string()), Some(&second));
     }
 
     #[test]

@@ -253,7 +253,8 @@ pub(crate) async fn send_up_project(shared: &Arc<Shared>, project: &Project) -> 
 
 /// Brings `task`'s Scratch and transcript down from `server`, as before a
 /// turn: for a Task that moved from its Account to This Machine only, whose
-/// copy there goes next (ADR 0097).
+/// copy there goes next (ADR 0097). Unlike a turn, a Scratch file this
+/// computer couldn't write fails it, so the move waits and tries again.
 pub(crate) async fn bring_down(
     shared: &Shared,
     server: &ServerSession,
@@ -261,9 +262,24 @@ pub(crate) async fn bring_down(
 ) -> Result<(), String> {
     let guarded = shared.files.task(task.id());
     let _held = guarded.lock.lock().await;
-    bring_down_for_turn(shared, server, task)
+    // The move removes the server's copy next, so a file this computer
+    // failed to write would be lost; a turn goes on without it instead.
+    let left = scratch::sync_counting(shared, server, task.id(), true)
         .await
-        .map_err(|(what, error)| format!("couldn't bring {what} down: {error}"))
+        .map_err(|error| format!("couldn't bring the Task's files down: {error}"))?;
+    if left > 0 {
+        return Err(format!(
+            "couldn't bring {left} of the Task's files down; trying again later"
+        ));
+    }
+    transcript::prepare(shared, server, task)
+        .await
+        .map_err(|error| {
+            format!(
+                "couldn't bring the Task's {} session down: {error}",
+                task.harness()
+            )
+        })
 }
 
 /// Brings `task`'s Scratch and transcript up to date before a turn starts

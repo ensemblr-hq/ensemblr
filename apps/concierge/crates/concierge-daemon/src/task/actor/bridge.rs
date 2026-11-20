@@ -5,7 +5,7 @@
 //! held ones go one per turn once the Task is free again. Stopping the
 //! Task, or the daemon, drops them with a notice, as ADR 0077 does.
 
-use concierge_protocol::TaskStatus;
+use concierge_protocol::{Failure, FailureKind, TaskStatus};
 
 use super::held::quoted;
 use super::sending::Outgoing;
@@ -14,6 +14,25 @@ use crate::task::{Reply, Sent};
 
 /// Where an agent's own words start in what the Bridge Task is sent.
 const BELOW_HEADER: &str = "\n---\n";
+
+/// How many messages from Ensemblr a busy Task holds. Each one held is
+/// shown, so the whole queue goes to every client on each change.
+const HELD_MAX: usize = 100;
+
+/// Refuses a message from Ensemblr when the Task holds [`HELD_MAX`]
+/// already; Ensemblr hears why with its acknowledgement.
+fn refuse_full(held: usize) -> Result<(), Failure> {
+    if held < HELD_MAX {
+        return Ok(());
+    }
+    Err(Failure::new(
+        FailureKind::InvalidRequest,
+        format!(
+            "The Task holds {HELD_MAX} messages from Ensemblr already. Send it again once it \
+             has taken some."
+        ),
+    ))
+}
 
 impl Actor {
     /// Takes a message from Ensemblr: sends it when the Task is free, holds
@@ -24,7 +43,8 @@ impl Actor {
             self.send(message).await;
             return;
         }
-        if let Err(failure) = self.admit(&mut message) {
+        let admitted = refuse_full(self.held_bridge.len()).and_then(|()| self.admit(&mut message));
+        if let Err(failure) = admitted {
             self.respond(message, Err(failure)).await;
             return;
         }
@@ -159,10 +179,17 @@ pub(super) fn unsent_notice(text: &str, reason: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{dropped_notice, unsent_notice};
+    use super::{HELD_MAX, dropped_notice, refuse_full, unsent_notice};
 
     const SENT: &str = "Message from an Ensemblr agent (reason: done)\n\
                         Workspace \"api\" (ws-1) in Project \"api\" · a terminal\n---\nAll green";
+
+    #[test]
+    fn a_busy_task_holds_messages_from_ensemblr_up_to_its_limit_and_refuses_the_next() {
+        assert!(refuse_full(0).is_ok());
+        assert!(refuse_full(HELD_MAX - 1).is_ok());
+        assert!(refuse_full(HELD_MAX).is_err());
+    }
 
     #[test]
     fn a_dropped_message_is_quoted_by_the_agents_words() {

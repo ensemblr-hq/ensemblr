@@ -225,6 +225,20 @@ pub(super) async fn sync(
     task: TaskId,
     apply_log: bool,
 ) -> Result<(), FilesError> {
+    sync_counting(shared, server, task, apply_log)
+        .await
+        .map(drop)
+}
+
+/// [`sync`], answering how many of the log's files didn't come down for a
+/// failure of this computer ([`FilesError::is_local`]), which another try may
+/// get past: a move that removes the server's copy next waits for them.
+pub(super) async fn sync_counting(
+    shared: &Shared,
+    server: &ServerSession,
+    task: TaskId,
+    apply_log: bool,
+) -> Result<usize, FilesError> {
     let scratch = shared.layout.scratch(task);
     let (cache, manifest) = read_state(shared, task, &scratch).await?;
     let found = {
@@ -244,9 +258,9 @@ pub(super) async fn sync(
     };
     remember(shared, &found, &plan, &sent).await?;
     if apply_log {
-        bring_down(shared, server, task, &scratch, &found, &sent).await?;
+        return bring_down(shared, server, task, &scratch, &found, &sent).await;
     }
-    Ok(())
+    Ok(0)
 }
 
 /// Sends the blobs of `plan` and records what they and the removals say, in
@@ -342,7 +356,8 @@ async fn remember(
 /// file changed here that isn't in the log yet stays as it is. A file that
 /// can't be put here, such as one whose path climbs out of the Scratch or
 /// lands on a link, is left out and the rest come down; only a server or
-/// store that fails stops the pass.
+/// store that fails stops the pass. Answers how many were left out for a
+/// failure of this computer.
 async fn bring_down(
     shared: &Shared,
     server: &ServerSession,
@@ -350,7 +365,7 @@ async fn bring_down(
     scratch: &Path,
     found: &Scan,
     recorded: &HashSet<usize>,
-) -> Result<(), FilesError> {
+) -> Result<usize, FilesError> {
     let (_, manifest) = read_state(shared, task, scratch).await?;
     let local: HashMap<&Path, (usize, &Local)> = found
         .files
@@ -368,6 +383,7 @@ async fn bring_down(
     }
     let mut fetched: Vec<KnownHash> = Vec::new();
     let mut outcome = Ok(());
+    let mut left = 0;
     for entry in entries {
         let here = local.get(entry.path.as_path());
         if let Some((index, local)) = here
@@ -393,6 +409,7 @@ async fn bring_down(
                     }
                     Err(error) if error.is_about_one_file() => {
                         tracing::warn!(path = %entry.path.display(), %error, "couldn't bring a Scratch file down");
+                        left += usize::from(error.is_local());
                     }
                     Err(error) => {
                         outcome = Err(error);
@@ -409,7 +426,7 @@ async fn bring_down(
         }
     }
     shared.store.remember_hashes(fetched).await?;
-    outcome
+    outcome.map(|()| left)
 }
 
 /// Fetches `blob` into the Scratch at `relative`, and reads what it made.

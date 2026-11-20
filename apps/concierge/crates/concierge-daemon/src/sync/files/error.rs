@@ -65,6 +65,15 @@ impl FilesError {
         }
     }
 
+    /// Whether a file this failed for may land on a later try: this
+    /// computer failed, not the file's name or the server's copy of it.
+    pub(super) fn is_local(&self) -> bool {
+        matches!(
+            self,
+            Self::Disk { .. } | Self::Server(SyncError::Local { .. })
+        )
+    }
+
     /// The error for `action` on the file at `path` failing with `source`.
     pub(super) fn disk(action: &'static str, path: &Path, source: io::Error) -> Self {
         Self::Disk {
@@ -72,5 +81,18 @@ impl FilesError {
             path: path.display().to_string(),
             source,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_that_failed_on_this_disk_may_land_later_and_an_unsafe_name_never_does() {
+        let disk = FilesError::disk("write", Path::new("notes.md"), io::Error::other("full"));
+
+        assert!(disk.is_local());
+        assert!(!FilesError::Unsafe("../notes.md".to_owned()).is_local());
     }
 }

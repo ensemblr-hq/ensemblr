@@ -3,7 +3,6 @@
 //! Read from the store in one go, before anything on disk is looked at.
 
 use std::collections::{HashMap, HashSet};
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -104,7 +103,9 @@ impl Inventory {
     /// one.
     pub(crate) fn codex_rollout(&self, thread: &str) -> Option<&Path> {
         self.codex_rollouts
-            .get_or_init(|| rollouts_in(&files::codex_sessions(&self.codex_home)))
+            .get_or_init(|| {
+                ensemblr_codex::rollouts_by_thread(&files::codex_sessions(&self.codex_home))
+            })
             .get(thread)
             .map(PathBuf::as_path)
     }
@@ -125,51 +126,10 @@ impl Inventory {
     }
 }
 
-/// The directories directly in `parent`. Links aren't looked through.
-fn subdirectories(parent: &Path) -> Vec<PathBuf> {
-    fs::read_dir(parent)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-        .map(|entry| entry.path())
-        .collect()
-}
-
-/// Every rollout in `sessions/<year>/<month>/<day>`, by the thread id its
-/// name ends with: `rollout-<time>-<thread>.jsonl`, the thread a 36-character
-/// UUID. The first of a thread's files wins.
-fn rollouts_in(sessions: &Path) -> HashMap<String, PathBuf> {
-    let mut found = HashMap::new();
-    let days = subdirectories(sessions)
-        .iter()
-        .flat_map(|year| subdirectories(year))
-        .flat_map(|month| subdirectories(&month))
-        .collect::<Vec<_>>();
-    for day in days {
-        for entry in fs::read_dir(day).into_iter().flatten().flatten() {
-            if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
-                continue;
-            }
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            let thread = name
-                .strip_prefix("rollout-")
-                .and_then(|name| name.strip_suffix(".jsonl"))
-                .and_then(|stem| stem.get(stem.len().checked_sub(37)?..))
-                .and_then(|tail| tail.strip_prefix('-'));
-            if let Some(thread) = thread {
-                found
-                    .entry(thread.to_owned())
-                    .or_insert_with(|| entry.path());
-            }
-        }
-    }
-    found
-}
-
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     const ONE: &str = "0198c3a5-6e0b-7c2a-9d41-5a3f8e2b1c07";

@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -89,6 +90,9 @@ pub(crate) struct Lane {
     /// The run requests this Machine took lately, and whether each is
     /// settled, so one the server delivers twice starts one Run.
     taken: Mutex<VecDeque<(RunRequestId, bool)>>,
+    /// A run request was left for the server's next delivery since the
+    /// engine last asked for the waiting ones.
+    left: AtomicBool,
 }
 
 /// How many run requests the hub remembers having taken.
@@ -134,6 +138,7 @@ impl Lane {
                 turns: Mutex::default(),
                 standing: Mutex::default(),
                 taken: Mutex::default(),
+                left: AtomicBool::new(false),
             },
             inbox,
         )
@@ -196,6 +201,14 @@ impl Lane {
     /// is left to the server's next delivery.
     pub(super) fn untake_run_request(&self, id: RunRequestId) {
         lock(&self.taken).retain(|(known, _)| *known != id);
+        self.left.store(true, Ordering::Release);
+    }
+
+    /// Whether a run request was left since the last call. The server
+    /// delivers one again only when the push socket opens, so the engine
+    /// asks for the waiting ones itself once a round syncs (ADR 0078).
+    pub(super) fn take_left_run_requests(&self) -> bool {
+        self.left.swap(false, Ordering::AcqRel)
     }
 }
 
@@ -446,6 +459,18 @@ mod tests {
         hub.untake_run_request(request(1));
 
         assert_eq!(hub.take_run_request(request(1)), Delivery::Fresh);
+    }
+
+    #[test]
+    fn a_run_request_left_for_later_has_the_engine_ask_for_the_waiting_ones_once() {
+        let (hub, _requests) = Lane::new();
+        assert!(!hub.take_left_run_requests());
+        assert_eq!(hub.take_run_request(request(1)), Delivery::Fresh);
+
+        hub.untake_run_request(request(1));
+
+        assert!(hub.take_left_run_requests());
+        assert!(!hub.take_left_run_requests());
     }
 
     #[test]

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use concierge_core::{Automation, AutomationId, RunCause};
+use concierge_core::{AccountChoice, Automation, AutomationId};
 use concierge_protocol::{Failure, FailureKind};
 use concierge_store::Thing;
 use ensemblr_sync::wire::{RunRequest, RunRequestId, RunRequestInfo};
@@ -121,8 +121,8 @@ pub(super) async fn start_requested(
 }
 
 /// The receipt of a started Run, kept in the store's meta in the Run's own
-/// transaction, so a request the server delivers again after a restart
-/// starts no second Run.
+/// transaction, so a request the server delivers again, after a restart or
+/// while the first delivery still waits to start, starts no second Run.
 fn receipt_key(id: RunRequestId) -> String {
     format!("run-request:{id}")
 }
@@ -137,18 +137,6 @@ fn receipt_key(id: RunRequestId) -> String {
 async fn start(registry: &Arc<Registry>, session: &ServerSession, request: RunRequestInfo) -> bool {
     let asked_by = request.requested_by.name;
     let automation = AutomationId::from_uuid(request.automation);
-    let key = receipt_key(request.id);
-    match registry.shared.store.meta(&key).await {
-        Ok(Some(_)) => {
-            tracing::info!(automation = %request.automation, %asked_by, "a Run another Machine asked for already started; not starting it again");
-            return true;
-        }
-        Ok(None) => {}
-        Err(error) => {
-            tracing::warn!(automation = %request.automation, %asked_by, %error, "couldn't read the receipt of a run request; the Sync server asks again");
-            return false;
-        }
-    }
     if !placed(registry, session, automation).await {
         let caught_up = registry
             .shared
@@ -165,11 +153,19 @@ async fn start(registry: &Arc<Registry>, session: &ServerSession, request: RunRe
         }
     }
     match registry
-        .start_run(automation, RunCause::RunNow, vec![(key, "1".to_owned())])
+        .start_requested_run(
+            automation,
+            receipt_key(request.id),
+            AccountChoice::Account(session.account),
+        )
         .await
     {
-        Ok(_) => {
+        Ok(Some(_)) => {
             tracing::info!(automation = %request.automation, %asked_by, "started a Run another Machine asked for");
+            true
+        }
+        Ok(None) => {
+            tracing::info!(automation = %request.automation, %asked_by, "a Run another Machine asked for already started; not starting it again");
             true
         }
         Err(failure) if is_permanent(&failure) => {
@@ -183,15 +179,20 @@ async fn start(registry: &Arc<Registry>, session: &ServerSession, request: RunRe
     }
 }
 
-/// Whether this Machine has `automation` and is one of its Run machines, as
-/// the Account of `session` knows it. A request that fails for another
+/// Whether `automation` lives in the Account of `session` and this Machine
+/// is one of its Run machines there. A request that fails for another
 /// reason isn't worth waiting on the log for.
 async fn placed(registry: &Registry, session: &ServerSession, automation: AutomationId) -> bool {
     let here = session.stream;
-    registry
-        .automation(automation)
-        .await
-        .is_ok_and(|automation| automation.runs_on(here))
+    let home = registry
+        .shared
+        .store
+        .home_now(&Thing::Automation(automation));
+    home == AccountChoice::Account(session.account)
+        && registry
+            .automation(automation)
+            .await
+            .is_ok_and(|automation| automation.runs_on(here))
 }
 
 /// Whether a request that failed with `failure` fails again however often it

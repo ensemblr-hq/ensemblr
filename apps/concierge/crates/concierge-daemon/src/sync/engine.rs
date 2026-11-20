@@ -528,6 +528,15 @@ impl Engine {
             self.backoff.reset();
             self.lane
                 .set_standing(|standing| standing.last_synced = Some(now()));
+            if self.lane.take_left_run_requests() {
+                let (registry, account, lane) = self.parts();
+                self.jobs.spawn(async move {
+                    if account.is_signed_in() {
+                        runs::start_waiting(&registry, &ServerSession::from(&*account), &lane)
+                            .await;
+                    }
+                });
+            }
             None
         };
         let standing = self.lane.standing();

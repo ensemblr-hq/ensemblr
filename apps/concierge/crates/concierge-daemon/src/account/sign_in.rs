@@ -58,15 +58,13 @@ impl Inner {
             // Keys an earlier sign-in made for this server and email, and
             // never saw an answer to: the server may have kept them, and
             // they hold the Account's only Recovery key. Otherwise a new
-            // Account gets its keys from the Machine that makes it.
-            let unanswered = match unanswered.take() {
-                Some(kept)
-                    if kept.server == *pending.client.address() && kept.email == pending.email =>
-                {
-                    Some(kept.made)
-                }
-                _ => None,
-            };
+            // Account gets its keys from the Machine that makes it. Keys for
+            // another server or email stay for their own retry.
+            let unanswered = unanswered
+                .take_if(|kept| {
+                    kept.server == *pending.client.address() && kept.email == pending.email
+                })
+                .map(|kept| kept.made);
             let made = match unanswered {
                 Some(made) => Some(made),
                 None => pending.new_account.then(Made::new).transpose()?,
