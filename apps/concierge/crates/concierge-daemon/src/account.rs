@@ -41,6 +41,7 @@ use ensemblr_sync::wire::{ErrorKind, Push};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
+use keys::Made;
 pub(crate) use keys::{AccountKeys, LOCKED};
 pub(crate) use migrate::migrate;
 use saved::Saved;
@@ -156,6 +157,18 @@ struct Inner {
 struct SignIn {
     pending: Option<Pending>,
     notice: Option<String>,
+    /// The keys of the last sign-in that got no good answer. The server may
+    /// have made the Account with them before the reply was lost, and then
+    /// they hold the Account's only Recovery key.
+    unanswered: Option<Unanswered>,
+}
+
+/// Keys a Machine made for a new Account whose sign-in got no good answer,
+/// and which sign-in they were for.
+struct Unanswered {
+    server: ServerAddress,
+    email: EmailAddress,
+    made: Made,
 }
 
 /// A code on its way.
@@ -384,16 +397,17 @@ impl Accounts {
         let sent = client.request_code(&email).await.map_err(fail)?;
         let expires_at = now() + i64::from(sent.expires_in_seconds) * 1000;
         self.inner.refuse_second(client.address())?;
-        *self.inner.sign_in.lock().await = SignIn {
-            pending: Some(Pending {
-                id: self.inner.next_id.fetch_add(1, Ordering::SeqCst),
-                client,
-                email,
-                new_account: sent.new_account,
-                expires_at,
-            }),
-            notice: None,
-        };
+        let mut sign_in = self.inner.sign_in.lock().await;
+        // `unanswered` stays: a code for the same server and email may need it.
+        sign_in.pending = Some(Pending {
+            id: self.inner.next_id.fetch_add(1, Ordering::SeqCst),
+            client,
+            email,
+            new_account: sent.new_account,
+            expires_at,
+        });
+        sign_in.notice = None;
+        drop(sign_in);
         Ok(self.view().await)
     }
 
@@ -430,7 +444,10 @@ impl Accounts {
 
     /// Forgets the code that is waiting, if one is.
     pub(crate) async fn cancel_sign_in(&self) -> AccountsStatus {
-        *self.inner.sign_in.lock().await = SignIn::default();
+        let mut sign_in = self.inner.sign_in.lock().await;
+        sign_in.pending = None;
+        sign_in.notice = None;
+        drop(sign_in);
         self.view().await
     }
 
@@ -737,10 +754,8 @@ fn expire(sign_in: &mut SignIn) {
             "The code sent to {} expired. Send a new one.",
             pending.email
         );
-        *sign_in = SignIn {
-            pending: None,
-            notice: Some(notice),
-        };
+        sign_in.pending = None;
+        sign_in.notice = Some(notice);
     }
 }
 

@@ -724,3 +724,51 @@ async fn a_task_moves_back_into_the_account_it_left_and_keeps_going_there() {
         assert_eq!(sent(client, task).await, ["first"]);
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_moved_to_this_machine_only_brings_its_transcript_down_before_the_server_drops_it() {
+    let server = Server::start(open()).await;
+    let (author, mover) = (Harness::start(&quick()), Harness::start(&quick()));
+    let (ac, mc) = (author.client().await, mover.client().await);
+    server.sign_in(&ac, ADA).await;
+    server.sign_in(&mc, ADA).await;
+    let task = ac.create_task(ApprovalMode::Auto).await.unwrap().id;
+    author.play(&turn(
+        &author.scratch(task),
+        &[("report.md", "# Report")],
+        "a1",
+        &author.home().join("seen"),
+    ));
+    say(&ac, task, "first").await;
+    // The mover only has the Task's history: it never ran a turn, so it
+    // never fetched the transcript.
+    until("the Task on the mover", || async {
+        has(&mc, task).await.then_some(())
+    })
+    .await;
+
+    mc.move_to_account(
+        AccountThing::Task { id: task },
+        AccountChoice::ThisMachineOnly,
+    )
+    .await
+    .unwrap();
+
+    // Once the server holds only tombstones of the Task, the move worker
+    // has removed it: its files must have come down first.
+    until("only tombstones of the Task on the server", || async {
+        let held = held_under(&server, task.uuid()).await;
+        (!held.is_empty() && held.iter().all(|event| event.tombstone)).then_some(())
+    })
+    .await;
+    file_with(
+        "the Scratch on the mover",
+        mover.scratch(task).join("report.md"),
+        "# Report",
+    )
+    .await;
+    let seen = mover.home().join("seen");
+    mover.play(&turn(&mover.scratch(task), &[], "b1", &seen));
+    say(&mc, task, "second, from the mover").await;
+    assert_eq!(fs::read_to_string(&seen).unwrap(), "{\"turn\":\"a1\"}\n");
+}

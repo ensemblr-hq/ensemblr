@@ -19,7 +19,7 @@ use super::away::Reuse;
 use super::keys::{self, Made};
 use super::saved::{Saved, SecretText};
 use super::words::{code_stopped, invalid, sync_failure};
-use super::{Account, Inner, expire, take_pending};
+use super::{Account, Inner, SignIn, Unanswered, expire, take_pending};
 
 /// What a Machine whose host has no name is called.
 const UNNAMED: &str = "Unnamed Machine";
@@ -39,15 +39,38 @@ impl Inner {
         let (pending, client, request, made) = {
             let mut sign_in = self.sign_in.lock().await;
             expire(&mut sign_in);
-            let Some(pending) = &sign_in.pending else {
+            // Fields apart, so the keys can leave while the code is read.
+            let SignIn {
+                pending,
+                unanswered,
+                ..
+            } = &mut *sign_in;
+            let Some(pending) = &*pending else {
                 return Err(Failure::new(
                     FailureKind::InvalidRequest,
                     "No code is waiting. Send one first.",
                 ));
             };
             let code = SignInCode::parse(code).map_err(|error| invalid(&error))?;
-            // A new Account gets its keys from the Machine that makes it.
-            let made = pending.new_account.then(Made::new).transpose()?;
+            // Before the keys are taken out: a refusal must not lose them.
+            self.refuse_second(pending.client.address())?;
+            self.refuse_beside_away(pending.client.address(), &pending.email)?;
+            // Keys an earlier sign-in made for this server and email, and
+            // never saw an answer to: the server may have kept them, and
+            // they hold the Account's only Recovery key. Otherwise a new
+            // Account gets its keys from the Machine that makes it.
+            let unanswered = match unanswered.take() {
+                Some(kept)
+                    if kept.server == *pending.client.address() && kept.email == pending.email =>
+                {
+                    Some(kept.made)
+                }
+                _ => None,
+            };
+            let made = match unanswered {
+                Some(made) => Some(made),
+                None => pending.new_account.then(Made::new).transpose()?,
+            };
             let request = SignInRequest {
                 email: pending.email.clone(),
                 code,
@@ -58,8 +81,6 @@ impl Inner {
             };
             (pending.id, pending.client.clone(), request, made)
         };
-        self.refuse_second(client.address())?;
-        self.refuse_beside_away(client.address(), &request.email)?;
         // A stream this Machine had of the Account goes on: what it wrote
         // and the server never got goes up after the sign-in.
         let mut request = request;
@@ -109,6 +130,14 @@ impl Inner {
                     if take_pending(&mut sign_in, pending).is_some() {
                         sign_in.notice = Some(code_stopped(&request.email));
                     }
+                }
+                // No good answer: the server may have made the Account anyway.
+                if let Some(made) = keys.made {
+                    self.sign_in.lock().await.unanswered = Some(Unanswered {
+                        server: client.address().clone(),
+                        email: request.email.clone(),
+                        made,
+                    });
                 }
                 return Err(sync_failure(&error, client.address()));
             }

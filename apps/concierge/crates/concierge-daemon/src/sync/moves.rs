@@ -701,7 +701,8 @@ async fn send_files(
             servers::copy_blobs(&registry.shared, source, target, pending).await
         }
         (None, Some(_)) => servers::send_up(registry, pending).await,
-        _ => Ok(()),
+        (Some(source), None) => servers::bring_down(registry, source, pending).await,
+        (None, None) => Ok(()),
     };
     if let Err(error) = sent {
         tracing::warn!(%error, "couldn't bring a move's files to its new Account's server yet");

@@ -54,7 +54,7 @@ pub(crate) use places::Placed;
 pub(crate) use places::{FolderMap, project_places, task_places_now, with_task_places};
 pub(crate) use project::conflicts;
 pub(crate) use publish::stage;
-pub(crate) use transcript::{codex_home, codex_sessions, find_rollout, pi_home};
+pub(crate) use transcript::{codex_home, codex_sessions, pi_home};
 
 /// What the sentence says when a turn starts without the Task's files from
 /// the Sync server, because it couldn't be used (ADR 0074, 0077).
@@ -85,11 +85,9 @@ struct Guarded {
     quiet: tokio::sync::Mutex<project::Memo>,
 }
 
-/// What the server said of its limit on one file, and to whom.
+/// What the server said of its limit on one file.
 #[derive(Debug)]
 struct Limit {
-    /// The token of the session that asked.
-    token: String,
     /// The most bytes in a file the server takes, or `None` for no limit.
     bytes: Option<u64>,
     asked: Instant,
@@ -100,7 +98,29 @@ struct Limit {
 pub(crate) struct FileSync {
     tasks: Mutex<HashMap<TaskId, Arc<Guarded>>>,
     projects: Mutex<HashMap<ProjectId, Arc<Guarded>>>,
-    limit: tokio::sync::Mutex<Option<Limit>>,
+    /// The server's limit, one answer per session token, so Accounts don't
+    /// evict each other's. Never held across the network ask.
+    limits: Mutex<HashMap<String, Limit>>,
+    /// Whether a sweep of every Project's files runs now.
+    passing: AtomicBool,
+}
+
+/// Held by the one sweep that runs; the flag clears when it ends, however
+/// it ends.
+struct Sweep<'a>(&'a AtomicBool);
+
+impl Sweep<'_> {
+    /// Whether the caller got the right to sweep: false when one runs. The
+    /// caller then makes a [`Sweep`] over the flag to clear it at the end.
+    fn claim(flag: &AtomicBool) -> bool {
+        !flag.swap(true, Ordering::AcqRel)
+    }
+}
+
+impl Drop for Sweep<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 
 impl FileSync {
@@ -127,22 +147,28 @@ impl FileSync {
     }
 
     /// The server's limit on one file, or `None` when it has none or can't
-    /// be asked. One answer is kept for a while for the session that asked,
-    /// so a pass doesn't ask on every round.
+    /// be asked. One answer is kept for a while per session, so a pass
+    /// doesn't ask on every round and a slow server stalls only its own.
     async fn file_limit(&self, server: &ServerSession) -> Option<u64> {
-        let mut kept = self.limit.lock().await;
-        if let Some(known) = kept.as_ref()
-            && known.token == server.token.as_str()
-            && known.asked.elapsed() < LIMIT_PATIENCE
+        let token = server.token.as_str();
         {
-            return known.bytes;
+            let limits = self.limits.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(known) = limits.get(token)
+                && known.asked.elapsed() < LIMIT_PATIENCE
+            {
+                return known.bytes;
+            }
         }
         let answer = blobs::ask_limit(server).await?;
-        *kept = Some(Limit {
-            token: server.token.as_str().to_owned(),
-            bytes: answer,
-            asked: Instant::now(),
-        });
+        let mut limits = self.limits.lock().unwrap_or_else(PoisonError::into_inner);
+        limits.retain(|_, known| known.asked.elapsed() < LIMIT_PATIENCE);
+        limits.insert(
+            token.to_owned(),
+            Limit {
+                bytes: answer,
+                asked: Instant::now(),
+            },
+        );
         answer
     }
 }
@@ -223,6 +249,21 @@ pub(crate) async fn send_up_project(shared: &Arc<Shared>, project: &Project) -> 
         .await
         .map(drop)
         .map_err(|error| error.to_string())
+}
+
+/// Brings `task`'s Scratch and transcript down from `server`, as before a
+/// turn: for a Task that moved from its Account to This Machine only, whose
+/// copy there goes next (ADR 0097).
+pub(crate) async fn bring_down(
+    shared: &Shared,
+    server: &ServerSession,
+    task: &Task,
+) -> Result<(), String> {
+    let guarded = shared.files.task(task.id());
+    let _held = guarded.lock.lock().await;
+    bring_down_for_turn(shared, server, task)
+        .await
+        .map_err(|(what, error)| format!("couldn't bring {what} down: {error}"))
 }
 
 /// Brings `task`'s Scratch and transcript up to date before a turn starts
@@ -440,9 +481,25 @@ async fn merge_locked(
     }
 }
 
-/// Compares every Project's Instructions and Memory with the log and
-/// merges, each through its own Account's server, after a sync round.
-pub(crate) async fn round(shared: &Arc<Shared>) {
+/// Starts, in the background, a sweep that compares every Project's
+/// Instructions and Memory with the log and merges, each through its own
+/// Account's server. It doesn't wait for the sweep, so a slow server holds
+/// up no round; one sweep runs at a time and one due while it runs is
+/// skipped.
+pub(crate) fn round(shared: &Arc<Shared>) {
+    if !Sweep::claim(&shared.files.passing) {
+        return;
+    }
+    let running = Arc::clone(shared);
+    if !spawn(async move {
+        let _sweep = Sweep(&running.files.passing);
+        sweep(&running).await;
+    }) {
+        shared.files.passing.store(false, Ordering::Release);
+    }
+}
+
+async fn sweep(shared: &Arc<Shared>) {
     let projects = match shared.store.read(Reader::projects).await {
         Ok(projects) => projects,
         Err(error) => {
@@ -500,5 +557,20 @@ pub(crate) async fn forget_project(shared: &Shared, project: &Project) {
         if let Err(error) = shared.store.forget_hashes_under(gone).await {
             tracing::warn!(project = %project.id(), %error, "couldn't forget the hashes of a deleted Project's files");
         }
+    }
+}
+
+#[cfg(test)]
+mod sweep_tests {
+    use super::*;
+
+    #[test]
+    fn a_second_sweep_is_refused_while_one_runs_and_allowed_after() {
+        let flag = AtomicBool::new(false);
+        assert!(Sweep::claim(&flag));
+        let running = Sweep(&flag);
+        assert!(!Sweep::claim(&flag));
+        drop(running);
+        assert!(Sweep::claim(&flag));
     }
 }

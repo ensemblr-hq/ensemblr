@@ -26,7 +26,7 @@ use concierge_core::{Harness, Task, TaskId};
 use concierge_event::{BlobRef, Event, FilesEvent};
 use concierge_store::SessionParts;
 use ensemblr_codex::rollout_path;
-pub(crate) use ensemblr_codex::{find_rollout, sessions_directory as codex_sessions};
+pub(crate) use ensemblr_codex::sessions_directory as codex_sessions;
 use ensemblr_pi::{find_session_file as find_pi_session, session_file_name as pi_file_name};
 #[cfg(test)]
 use ensemblr_sync::files::parts::Inspected;

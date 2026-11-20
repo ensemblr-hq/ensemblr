@@ -116,10 +116,11 @@ pub(super) async fn run(registry: &Arc<Registry>, account: &Account, lane: &Lane
     let trouble = match pull_then_push(&round, &mut held).await {
         Ok(()) => {
             // Once the log is level: Instructions and Memory are compared
-            // with it, and merged. Reading every Project's files isn't done
-            // at each round.
+            // with it, and merged, in the background: other Accounts'
+            // servers don't delay this round. Reading every Project's files
+            // isn't done at each round.
             if shared.sync.files_pass_due(Instant::now()) {
-                files::round(shared).await;
+                files::round(shared);
             }
             None
         }

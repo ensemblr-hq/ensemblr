@@ -9,6 +9,7 @@ use concierge_event::{BlobHash, BlobRef, FileContent};
 use concierge_store::{Reader, StoreError, Thing};
 use ensemblr_sync::client::SyncError;
 use ensemblr_sync::wire::{BlobList, ErrorKind};
+use uuid::Uuid;
 
 use super::Pending;
 use crate::registry::{Registry, Shared};
@@ -142,6 +143,30 @@ pub(super) async fn send_up(registry: &Registry, pending: &Pending) -> Result<()
     Ok(())
 }
 
+/// Brings the Scratch and transcript of `pending`'s Tasks down from
+/// `source`, the server of the Account they left for This Machine only, as
+/// a turn would. Its copy goes next, and may be the only one: this Machine
+/// fetches a transcript only for a turn (ADR 0097). Project files come down
+/// as their events arrive.
+pub(super) async fn bring_down(
+    registry: &Registry,
+    source: &ServerSession,
+    pending: &Pending,
+) -> Result<(), String> {
+    let shared: &Arc<Shared> = &registry.shared;
+    for task in pending.tasks() {
+        let summary = shared
+            .store
+            .read(move |reader| reader.task(task))
+            .await
+            .map_err(|error| error.to_string())?;
+        if let Some(summary) = summary {
+            files::bring_down(shared, source, &summary.task).await?;
+        }
+    }
+    Ok(())
+}
+
 /// Asks `server` to remove `things` for good, as ADR 0079 removes a Task:
 /// what moved from its Account to another, or to This Machine only
 /// (ADR 0097). A Task the server says another Account started stays
@@ -176,5 +201,100 @@ pub(crate) async fn remove_things(
     if scopes.is_empty() {
         return Ok(());
     }
-    server.client.remove_scopes(&server.token, scopes).await
+    remove_scopes(scopes, |scopes| {
+        server.client.remove_scopes(&server.token, scopes)
+    })
+    .await
+}
+
+/// Has `remove` remove `scopes` in one request. One never-synced scope can
+/// keep the whole request over the Account's limit (ADR 0202) though the
+/// others alone would go, so on that refusal each goes alone; the first
+/// refusal is returned, and the move asks again later.
+async fn remove_scopes<F, Fut>(scopes: Vec<Uuid>, remove: F) -> Result<(), SyncError>
+where
+    F: Fn(Vec<Uuid>) -> Fut,
+    Fut: Future<Output = Result<(), SyncError>>,
+{
+    match remove(scopes.clone()).await {
+        Err(error) if scopes.len() > 1 && error.kind() == Some(ErrorKind::AccountFull) => {
+            let mut refused = None;
+            for scope in scopes {
+                if let Err(error) = remove(vec![scope]).await {
+                    refused.get_or_insert(error);
+                }
+            }
+            refused.map_or(Ok(()), Err)
+        }
+        answer => answer,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use ensemblr_sync::client::SyncError;
+    use ensemblr_sync::wire::{ErrorBody, ErrorKind};
+    use uuid::Uuid;
+
+    use super::remove_scopes;
+
+    /// A server over its limit that refuses every request holding the
+    /// never-synced scope, and records what it removed.
+    fn full_for(
+        never_synced: Uuid,
+        removed: &Mutex<Vec<Uuid>>,
+        asked: &Mutex<usize>,
+    ) -> impl Fn(Vec<Uuid>) -> std::future::Ready<Result<(), SyncError>> {
+        move |scopes: Vec<Uuid>| {
+            *asked.lock().unwrap() += 1;
+            std::future::ready(if scopes.contains(&never_synced) {
+                Err(SyncError::Refused(ErrorBody {
+                    kind: ErrorKind::AccountFull,
+                    message: "full".to_owned(),
+                    retry_after_seconds: None,
+                }))
+            } else {
+                removed.lock().unwrap().extend(scopes);
+                Ok(())
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_never_synced_scope_refused_as_over_the_limit_no_longer_holds_back_the_others() {
+        let (project, automation) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let (removed, asked) = (Mutex::new(Vec::new()), Mutex::new(0));
+
+        let answer = remove_scopes(
+            vec![project, automation],
+            full_for(automation, &removed, &asked),
+        )
+        .await;
+
+        assert_eq!(
+            answer.unwrap_err().kind(),
+            Some(ErrorKind::AccountFull),
+            "the refused scope is asked for again later"
+        );
+        assert_eq!(*removed.lock().unwrap(), vec![project]);
+        assert_eq!(*asked.lock().unwrap(), 3);
+    }
+
+    #[tokio::test]
+    async fn scopes_the_server_takes_go_in_one_request() {
+        let (removed, asked) = (Mutex::new(Vec::new()), Mutex::new(0));
+        let scopes = vec![Uuid::from_u128(1), Uuid::from_u128(2)];
+
+        remove_scopes(
+            scopes.clone(),
+            full_for(Uuid::from_u128(3), &removed, &asked),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(*removed.lock().unwrap(), scopes);
+        assert_eq!(*asked.lock().unwrap(), 1);
+    }
 }

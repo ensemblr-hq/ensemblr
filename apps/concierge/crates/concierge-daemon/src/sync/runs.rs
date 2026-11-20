@@ -7,7 +7,7 @@ use std::time::Duration;
 use concierge_core::{Automation, AutomationId, RunCause};
 use concierge_protocol::{Failure, FailureKind};
 use concierge_store::Thing;
-use ensemblr_sync::wire::{RunRequest, RunRequestInfo};
+use ensemblr_sync::wire::{RunRequest, RunRequestId, RunRequestInfo};
 
 use super::ServerSession;
 use super::hub::{Delivery, Lane};
@@ -120,42 +120,57 @@ pub(super) async fn start_requested(
     }
 }
 
+/// The receipt of a started Run, kept in the store's meta in the Run's own
+/// transaction, so a request the server delivers again after a restart
+/// starts no second Run.
+fn receipt_key(id: RunRequestId) -> String {
+    format!("run-request:{id}")
+}
+
 /// Starts the Run `request` asks for. Returns whether the request is settled:
-/// the Run started, or the request can never start one. When this Machine
-/// doesn't have the Automation, or doesn't run it, the log catches up first:
-/// the asking Machine may have made it, or picked this Machine for it, in
-/// events that haven't come down yet. Either way one start is tried, so a
-/// request never records two Runs. One that fails while the log couldn't
-/// catch up is left for the server to deliver again.
+/// the Run started (now or before, by its receipt), or the request can never
+/// start one. When this Machine doesn't run the Automation as the Account
+/// knows it, the log catches up first: the asking Machine may have made it,
+/// or picked this Machine for it, in events that haven't come down yet. If it
+/// still isn't placed, the request is dropped when the log did catch up, and
+/// left for the server to deliver again when it didn't.
 async fn start(registry: &Arc<Registry>, session: &ServerSession, request: RunRequestInfo) -> bool {
     let asked_by = request.requested_by.name;
-    let caught_up = placed(
-        registry,
-        session,
-        AutomationId::from_uuid(request.automation),
-    )
-    .await
-        || registry
+    let automation = AutomationId::from_uuid(request.automation);
+    let key = receipt_key(request.id);
+    match registry.shared.store.meta(&key).await {
+        Ok(Some(_)) => {
+            tracing::info!(automation = %request.automation, %asked_by, "a Run another Machine asked for already started; not starting it again");
+            return true;
+        }
+        Ok(None) => {}
+        Err(error) => {
+            tracing::warn!(automation = %request.automation, %asked_by, %error, "couldn't read the receipt of a run request; the Sync server asks again");
+            return false;
+        }
+    }
+    if !placed(registry, session, automation).await {
+        let caught_up = registry
             .shared
             .sync
             .catch_up(session.account, CATCH_UP_PATIENCE)
             .await;
-    let started = registry
-        .start_run(
-            AutomationId::from_uuid(request.automation),
-            RunCause::RunNow,
-            Vec::new(),
-        )
-        .await;
-    match started {
+        if !placed(registry, session, automation).await {
+            if caught_up {
+                tracing::warn!(automation = %request.automation, %asked_by, "a Run another Machine asked for doesn't run on this Machine for the Account that asked; dropping the request");
+                return true;
+            }
+            tracing::warn!(automation = %request.automation, %asked_by, "a Run another Machine asked for can't start before the log catches up; the Sync server asks again");
+            return false;
+        }
+    }
+    match registry
+        .start_run(automation, RunCause::RunNow, vec![(key, "1".to_owned())])
+        .await
+    {
         Ok(_) => {
             tracing::info!(automation = %request.automation, %asked_by, "started a Run another Machine asked for");
             true
-        }
-        // What would place it may still be on its way down.
-        Err(failure) if is_permanent(&failure) && !caught_up => {
-            tracing::warn!(automation = %request.automation, %asked_by, %failure, "a Run another Machine asked for can't start before the log catches up; the Sync server asks again");
-            false
         }
         Err(failure) if is_permanent(&failure) => {
             tracing::warn!(automation = %request.automation, %asked_by, %failure, "a Run another Machine asked for can't start; dropping the request");
@@ -192,7 +207,10 @@ fn is_permanent(failure: &Failure) -> bool {
 mod tests {
     use concierge_protocol::{Failure, FailureKind};
 
-    use super::is_permanent;
+    use ensemblr_sync::wire::RunRequestId;
+    use uuid::Uuid;
+
+    use super::{is_permanent, receipt_key};
 
     #[test]
     fn a_request_for_an_automation_that_is_gone_or_not_ours_is_never_tried_again() {
@@ -207,5 +225,14 @@ mod tests {
             FailureKind::Internal,
             "Concierge is restarting. Send it again in a moment."
         )));
+    }
+
+    #[test]
+    fn each_run_request_has_a_receipt_of_its_own() {
+        let one = RunRequestId::from_uuid(Uuid::from_u128(1));
+        let two = RunRequestId::from_uuid(Uuid::from_u128(2));
+        assert_eq!(receipt_key(one), receipt_key(one));
+        assert_ne!(receipt_key(one), receipt_key(two));
+        assert!(receipt_key(one).starts_with("run-request:"));
     }
 }

@@ -1,7 +1,7 @@
 //! A stand-in Sync server on loopback: it answers each request by its
 //! request line, and holds the ones a test says to until it lets them go.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -43,6 +43,15 @@ pub(super) struct StandIn {
 
 impl StandIn {
     pub(super) async fn start(route: impl Fn(&str) -> Answer + Send + Sync + 'static) -> Self {
+        Self::start_recording(Arc::default(), route).await
+    }
+
+    /// `start`, pushing each request's body onto `bodies` before it is
+    /// routed, so a route can answer by what an earlier request sent.
+    pub(super) async fn start_recording(
+        bodies: Arc<Mutex<Vec<String>>>,
+        route: impl Fn(&str) -> Answer + Send + Sync + 'static,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         let (seen_sender, seen) = mpsc::unbounded_channel();
@@ -53,6 +62,7 @@ impl StandIn {
                 let route = Arc::clone(&route);
                 let seen = seen_sender.clone();
                 let mut released = released.clone();
+                let bodies = Arc::clone(&bodies);
                 tokio::spawn(async move {
                     let mut request = Vec::new();
                     let mut buffer = [0; 4096];
@@ -62,8 +72,30 @@ impl StandIn {
                             Ok(read) => request.extend_from_slice(&buffer[..read]),
                         }
                     }
+                    let head_end = request
+                        .windows(4)
+                        .position(|window| window == b"\r\n\r\n")
+                        .map_or(request.len(), |at| at + 4);
+                    let wanted = String::from_utf8_lossy(&request[..head_end])
+                        .lines()
+                        .find_map(|line| {
+                            let (name, value) = line.split_once(':')?;
+                            name.eq_ignore_ascii_case("content-length")
+                                .then(|| value.trim().parse::<usize>().ok())?
+                        })
+                        .unwrap_or(0);
+                    while request.len() < head_end + wanted {
+                        match stream.read(&mut buffer).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(read) => request.extend_from_slice(&buffer[..read]),
+                        }
+                    }
                     let text = String::from_utf8_lossy(&request);
                     let line = text.lines().next().unwrap_or_default().to_owned();
+                    bodies
+                        .lock()
+                        .unwrap()
+                        .push(String::from_utf8_lossy(&request[head_end..]).into_owned());
                     let answer = route(&line);
                     let _seen = seen.send(line);
                     if answer.hold {

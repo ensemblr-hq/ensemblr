@@ -164,7 +164,7 @@ fn task(
         ));
     }
     items.extend(claude_items(known, layout, shared));
-    items.extend(codex_items(known, layout, &inventory.codex_home));
+    items.extend(codex_items(known, layout, inventory));
     items.extend(pi_item(known, &inventory.pi_home));
     for item in items.iter().filter(|item| item.removable) {
         let roots = match item.kind {
@@ -340,15 +340,14 @@ fn claude_items(known: &Known, layout: &Layout, shared: &[PathBuf]) -> Vec<Stora
 /// `known`'s Codex files, for a Codex Task: its state directory and its
 /// thread's rollout under Codex's `sessions`, each only when it is there
 /// (ADR 0087).
-fn codex_items(known: &Known, layout: &Layout, codex_home: &Path) -> Vec<StorageItem> {
+fn codex_items(known: &Known, layout: &Layout, inventory: &Inventory) -> Vec<StorageItem> {
     if known.task.harness() != Harness::Codex {
         return Vec::new();
     }
     let deleted = known.deleted.is_some();
-    let rollout = files::find_rollout(
-        &files::codex_sessions(codex_home),
-        &known.task.session().to_string(),
-    );
+    let rollout = inventory
+        .codex_rollout(&known.task.session().to_string())
+        .map(Path::to_path_buf);
     [Some(layout.codex_state(known.task.id())), rollout]
         .into_iter()
         .flatten()

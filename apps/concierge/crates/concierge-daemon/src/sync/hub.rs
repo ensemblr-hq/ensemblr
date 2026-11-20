@@ -18,7 +18,7 @@ use super::turns::RemoteTurns;
 #[derive(Debug)]
 pub(super) enum Request {
     /// Run a round that starts from now, and answer once it ends.
-    CatchUp(oneshot::Sender<()>),
+    CatchUp(oneshot::Sender<bool>),
 }
 
 /// How often a round compares the Projects' Instructions and Memory with the
@@ -140,15 +140,15 @@ impl Lane {
     }
 
     /// Has the engine run a round that starts now and waits for it, for at
-    /// most `within`. Returns whether it ended in time; a turn that gave up
-    /// waiting goes on without it. An engine that doesn't run answers at
-    /// once.
+    /// most `within`. Returns whether a round ended in time and synced; a
+    /// turn that gave up waiting goes on without it. An engine that doesn't
+    /// run answers at once.
     pub(crate) async fn catch_up(&self, within: Duration) -> bool {
         let (answer, answered) = oneshot::channel();
         if self.requests.send(Request::CatchUp(answer)).is_err() {
             return false;
         }
-        matches!(timeout(within, answered).await, Ok(Ok(())))
+        matches!(timeout(within, answered).await, Ok(Ok(true)))
     }
 
     /// Reads or changes who runs turns elsewhere in the Account.
@@ -257,8 +257,8 @@ impl Hub {
     }
 
     /// Has `account`'s engine run a round that starts now and waits for it,
-    /// for at most `within`; see [`Lane::catch_up`]. Without an engine for
-    /// it, answers at once.
+    /// for at most `within`; see [`Lane::catch_up`]: returns whether a round
+    /// ended in time and synced. Without an engine for it, answers at once.
     pub(crate) async fn catch_up(&self, account: AccountId, within: Duration) -> bool {
         match self.lane(account) {
             Some(lane) => lane.catch_up(within).await,
@@ -352,10 +352,25 @@ mod tests {
             let Some(Request::CatchUp(answer)) = requests.recv().await else {
                 panic!("no request came");
             };
-            answer.send(()).unwrap();
+            answer.send(true).unwrap();
         });
 
         assert!(hub.catch_up(account(1), Duration::from_secs(5)).await);
+        engine.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_turn_waiting_for_a_round_that_failed_is_told_it_did_not_catch_up() {
+        let hub = Hub::default();
+        let (_lane, mut requests) = hub.open_lane(account(1));
+        let engine = tokio::spawn(async move {
+            let Some(Request::CatchUp(answer)) = requests.recv().await else {
+                panic!("no request came");
+            };
+            answer.send(false).unwrap();
+        });
+
+        assert!(!hub.catch_up(account(1), Duration::from_secs(5)).await);
         engine.await.unwrap();
     }
 
