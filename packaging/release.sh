@@ -138,24 +138,29 @@ main() {
 
     mkdir -p "$out"
     rm -f "$out"/Concierge-* "$out"/Ensemblr-* "$out/SHA256SUMS" "$out/macos.log"
+    # The artifacts are hashed and uploaded from the release's own worktree,
+    # which no agent of this Workspace edits; $out gets copies for you.
+    local dist="$src/target/dist"
+    mkdir -p "$dist"
     echo "release: building both DMGs on $mac_host; its log is $out/macos.log"
     on_mac build >"$out/macos.log" 2>&1 &
     local mac=$!
     # Git can't read the worktree inside the container, so the commit goes in
     # by name for the build's About.
     (cd "$src" && CONCIERGE_GIT_COMMIT=$commit CONCIERGE_BUILD_DATE=$date just appimage-docker)
-    cp "$src/target/appimage/Concierge-$version-x86_64.AppImage" "$out/"
+    cp "$src/target/appimage/Concierge-$version-x86_64.AppImage" "$dist/"
     if ! wait "$mac"; then
         tail -n 40 "$out/macos.log" >&2
         fail "the Mac's half failed; the whole log is $out/macos.log"
     fi
     rsync -a --include="Concierge-$version-*.dmg" --include="Ensemblr-$version-*.dmg" \
-        --exclude='*' "$mac_host:$mac_dir/target/macos/" "$out/"
+        --exclude='*' "$mac_host:$mac_dir/target/macos/" "$dist/"
     local app
     for app in Concierge Ensemblr; do
-        compgen -G "$out/$app-$version-*.dmg" >/dev/null || fail "the Mac left no $app DMG"
+        compgen -G "$dist/$app-$version-*.dmg" >/dev/null || fail "the Mac left no $app DMG"
     done
-    (cd "$out" && sha256sum Concierge-* Ensemblr-* >SHA256SUMS && cat SHA256SUMS)
+    (cd "$dist" && sha256sum Concierge-* Ensemblr-* >SHA256SUMS && cat SHA256SUMS)
+    cp "$dist"/Concierge-* "$dist"/Ensemblr-* "$dist/SHA256SUMS" "$out/"
 
     # Create-only, at the commit built here: gh ignores --target for a tag that
     # exists, so a tag made since check_commit, or one its check misread, would
@@ -164,8 +169,8 @@ main() {
         -f ref="refs/tags/v$version" -f sha="$sha" ||
         fail "couldn't tag $sha as v$version; is v$version tagged already?"
     gh release create "v$version" --verify-tag --title "Concierge and Ensemblr $version" \
-        --generate-notes "$out"/Concierge-* "$out"/Ensemblr-* "$out/SHA256SUMS" ||
-        fail "v$version is tagged at $sha but has no Release; retry the line above by hand, or delete the tag"
+        --generate-notes "$dist"/Concierge-* "$dist"/Ensemblr-* "$dist/SHA256SUMS" ||
+        fail "v$version is tagged at $sha but has no Release; retry the line above by hand with the files in $out, checked against the sums above, or delete the tag"
     echo "release: published v$version from $sha"
 }
 

@@ -40,21 +40,24 @@ fail() {
     exit 1
 }
 
-# Deletes the keychain and the key file, which `unlock` made. A keychain that
-# won't go must not keep the key file on disk.
+# Deletes the key file and the keychain, which `unlock` made. Fails when the
+# keychain won't go, keeping its name so `cleanup` tries again: it is still
+# unlocked, so nothing may build.
 lock() {
-    if [ -n "$keychain" ] && [ -f "$keychain" ]; then
-        security delete-keychain "$keychain" ||
-            echo "release (macOS): couldn't delete the keychain $keychain" >&2
-    fi
-    keychain=""
     if [ -n "$scratch" ]; then
         rm -f "$scratch/notary.p8"
     fi
+    if [ -n "$keychain" ] && [ -f "$keychain" ]; then
+        security delete-keychain "$keychain" || {
+            echo "release (macOS): couldn't delete the keychain $keychain" >&2
+            return 1
+        }
+    fi
+    keychain=""
 }
 
 cleanup() {
-    lock
+    lock || true
     if [ -n "$scratch" ]; then
         rm -rf "$scratch"
     fi
@@ -185,7 +188,7 @@ main() {
     trap cleanup EXIT
     unlock
     preflight
-    lock
+    lock || fail "the signing keychain is still unlocked; nothing builds"
     [ "$mode" = build ] || return 0
 
     # Both apps build before anything is unlocked.

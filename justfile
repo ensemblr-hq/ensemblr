@@ -61,7 +61,7 @@ signoff: require-pushed
     export CONCIERGE_REQUIRE_SANDBOX=1
     # `ensemblr daemon pipe`'s tests need a real `sshd`, not a skip.
     export ENSEMBLR_REQUIRE_SSHD=1
-    export CARGO_TARGET_DIR={{ justfile_directory() }}/target/signoff
+    export CARGO_TARGET_DIR="{{ justfile_directory() }}/target/signoff"
     state=success result=Passed
     scripts/at-commit.sh "$sha" just check || { state=failure result=Failed; }
     gh api --method POST "repos/{owner}/{repo}/statuses/$sha" --silent \
@@ -126,12 +126,14 @@ appimage:
     packaging/appimage/build.sh
 
 # Crates and the Rust toolchain stay in two Docker volumes between runs, and
-# what the build writes is handed back to you. The base is pinned by digest,
+# what the build writes is handed back to you: target/appimage is made as you
+# first, so a fresh checkout's target/ isn't root's. The base is pinned by digest,
 # as packaging/server/Dockerfile's are, so a release starts from the image its
 # commit names; bump it from `docker buildx imagetools inspect ubuntu:24.04`.
 # Build the AppImage in an ubuntu:24.04 container, as the release does.
 [linux]
 appimage-docker:
+    mkdir -p "{{ justfile_directory() }}/target/appimage"
     docker run --rm --volume "{{ justfile_directory() }}:/src" --workdir /src \
         --volume concierge-appimage-cargo:/root/.cargo \
         --volume concierge-appimage-rustup:/root/.rustup \

@@ -132,6 +132,11 @@ let
     "the admin wrapper runs as the service's user, umask 077, without the credential" =
       lib.hasInfix "runuser -u concierge-server -- " admin
       && lib.hasInfix "umask 077" admin
+      && lib.any (
+        line:
+        builtins.match "[[:space:]]*export CONCIERGE_SERVER_CONFIG=[^ ]*-concierge-server-admin\\.toml" line
+        != null
+      ) (lib.splitString "\n" admin)
       && !(lib.hasInfix "CONCIERGE_SERVER_CONFIG=${plainConfig}" admin);
   };
 

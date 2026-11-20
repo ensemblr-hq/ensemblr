@@ -22,7 +22,8 @@ function compact(message) {
 }
 
 // Strings only: the host decides what to do with schemes like file: or data:.
-// info.pageUrl, not tab.url: without the tabs permission a tab carries only its id.
+// tab.title needs activeTab, which a context-menu click grants; info.pageUrl
+// still names the page, as it does in frames.
 function messageFor(info, tab) {
   switch (info.menuItemId) {
     case "page":
