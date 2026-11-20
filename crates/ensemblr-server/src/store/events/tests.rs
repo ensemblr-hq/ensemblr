@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use base64::Engine as _;
@@ -94,6 +95,57 @@ fn a_batch_whose_token_was_signed_out_is_not_stored_though_its_machine_signed_in
 
     assert!(matches!(stored, Stored::SignedOut), "{stored:?}");
     assert_eq!(store.blob_usage(ada).unwrap(), 0);
+}
+
+#[test]
+fn a_pull_whose_token_was_signed_out_leaves_no_cursors_behind() {
+    let connection = database();
+    add_account(&connection, id(1), "ada@example.com");
+    add_machine(&connection, id(2), id(1));
+    connection
+        .execute(
+            "INSERT INTO shared_tasks (task, owner, since, app) VALUES (?1, ?2, 0, 'concierge')",
+            params![id(5).to_string(), id(1).to_string()],
+        )
+        .unwrap();
+    let store = Store {
+        connection: Mutex::new(connection),
+    };
+    let asker = (
+        AccountId::from_uuid(id(1)),
+        MachineId::from_uuid(id(2)),
+        App::Concierge,
+    );
+    let cursors = |store: &Store| -> i64 {
+        store
+            .lock()
+            .query_row("SELECT count(*) FROM share_cursors", [], |row| row.get(0))
+            .unwrap()
+    };
+
+    let pulled = store
+        .pull_events(
+            asker,
+            &token_of(id(9)),
+            &HashMap::new(),
+            Some(3),
+            (10, 1024),
+        )
+        .unwrap();
+    assert!(pulled.is_none());
+    assert_eq!(cursors(&store), 0);
+
+    let pulled = store
+        .pull_events(
+            asker,
+            &token_of(id(2)),
+            &HashMap::new(),
+            Some(3),
+            (10, 1024),
+        )
+        .unwrap();
+    assert!(pulled.is_some());
+    assert_eq!(cursors(&store), 1);
 }
 
 #[test]

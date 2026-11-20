@@ -10,7 +10,7 @@
 //! Every answer carries the same headers: no sniffing, no referrer, no
 //! caching and no indexing. A page also carries its Content-Security-Policy.
 
-mod files;
+pub(crate) mod files;
 mod login;
 pub(crate) mod page;
 mod reader;

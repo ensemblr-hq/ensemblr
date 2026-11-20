@@ -127,6 +127,7 @@ pub async fn start_with_clock(
         documents: Arc::new(tokio::sync::Semaphore::new(
             crate::web::MAX_DOCUMENTS_ON_SERVER,
         )),
+        document_readers: crate::web::files::Readers::default(),
         config,
         store: Arc::new(store),
         mailer,

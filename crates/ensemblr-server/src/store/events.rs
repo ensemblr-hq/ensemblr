@@ -139,12 +139,7 @@ impl Store {
     ) -> Result<Stored, StoreError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let signed_in: bool = transaction.query_row(
-            "SELECT EXISTS (SELECT 1 FROM machines WHERE token_hash = ?1)",
-            [token_hash.as_slice()],
-            |row| row.get(0),
-        )?;
-        if !signed_in {
+        if !token_held(&transaction, token_hash)? {
             return Ok(Stored::SignedOut);
         }
         let stored = append(&transaction, (account, machine, app), events, (now, limit))?;
@@ -158,17 +153,22 @@ impl Store {
     /// The events of the Account's other Machines of `app`, the asker's,
     /// past what `holds` says the asking Machine has, in the order the
     /// server took them: at most `max_events`, and about `max_bytes` of
-    /// payload and envelope, though never fewer than one event.
+    /// payload and envelope, though never fewer than one event. `None` when
+    /// no Machine holds the asker's token, `token_hash`, any more: a pull
+    /// that outlived its sign-out mustn't bring back its cursors.
     pub(crate) fn pull_events(
         &self,
         (account, asker, app): (AccountId, MachineId, App),
+        token_hash: &Hash,
         holds: &HashMap<MachineId, u64>,
         shared_applied: Option<u64>,
-        max_events: usize,
-        max_bytes: usize,
-    ) -> Result<Pulled, StoreError> {
+        (max_events, max_bytes): (usize, usize),
+    ) -> Result<Option<Pulled>, StoreError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if !token_held(&transaction, token_hash)? {
+            return Ok(None);
+        }
         let account = account.to_string();
         let asker_text = asker.to_string();
         if let Some(applied) = shared_applied {
@@ -215,14 +215,23 @@ impl Store {
         let more = more || shared.more;
         let yours = highest(&transaction, &account, &asker_text)?;
         transaction.commit()?;
-        Ok(Pulled {
+        Ok(Some(Pulled {
             events: rows.into_iter().map(|row| row.event).collect(),
             more,
             yours,
             shared: shared.events,
             shared_through: shared.through,
-        })
+        }))
     }
+}
+
+/// Whether a Machine still holds the token `token_hash`.
+fn token_held(connection: &rusqlite::Connection, token_hash: &Hash) -> rusqlite::Result<bool> {
+    connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM machines WHERE token_hash = ?1)",
+        [token_hash.as_slice()],
+        |row| row.get(0),
+    )
 }
 
 /// One Machine's events past what the asker holds of them.

@@ -75,6 +75,8 @@ pub(crate) struct Shared {
     /// The Published documents being sent to readers, at most
     /// [`MAX_DOCUMENTS_ON_SERVER`](crate::web::MAX_DOCUMENTS_ON_SERVER).
     pub(crate) documents: Arc<tokio::sync::Semaphore>,
+    /// How many of those documents each reader's IP key is being sent.
+    pub(crate) document_readers: crate::web::files::Readers,
     pub(crate) code_key: CodeKey,
 }
 

@@ -279,17 +279,24 @@ pub(super) async fn pull_events(
     }
     let applied = request.shared_applied;
     let removed_after = request.removed_after.unwrap_or(0);
+    let token_hash = signed_in.token_hash;
     let pulled = state
         .store(move |store| {
             store.pull_events(
                 (account, machine, app),
+                &token_hash,
                 &holds,
                 applied,
-                MAX_PULL_EVENTS,
-                PULL_BYTES,
+                (MAX_PULL_EVENTS, PULL_BYTES),
             )
         })
-        .await?;
+        .await?
+        .ok_or_else(|| {
+            ApiError::new(
+                ErrorKind::SignedOut,
+                "this Machine signed out while its pull was on the way",
+            )
+        })?;
     let (removals, removed_through) = state
         .store(move |store| store.removals_after(account, removed_after))
         .await?;
