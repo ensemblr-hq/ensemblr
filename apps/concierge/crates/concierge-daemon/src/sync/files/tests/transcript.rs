@@ -587,3 +587,21 @@ async fn a_pi_session_whose_header_has_no_usable_time_comes_down_under_the_epoch
         pi_directory(&studio, &task).join(format!("1970-01-01T00-00-00-000Z_{session}.jsonl"))
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_part_the_server_didnt_take_is_reported_so_a_move_waits_for_it() {
+    let server = Server::start().await;
+    let laptop = Machine::start(&server, "Laptop").await;
+    let task = chat(30);
+    laptop.make(&task, None).await;
+    write(&path(&laptop, &task), "{\"a\":1}\n");
+    // Locked here, so the part can't go up, as when the Account is full.
+    let shut = crate::sync::ServerSession {
+        keys: None,
+        ..laptop.server.clone()
+    };
+
+    assert!(!upload(&laptop.shared, &shut, &task).await.unwrap());
+    assert!(parts(&laptop, &task).await.is_none());
+    assert!(upload(&laptop.shared, &laptop.server, &task).await.unwrap());
+}

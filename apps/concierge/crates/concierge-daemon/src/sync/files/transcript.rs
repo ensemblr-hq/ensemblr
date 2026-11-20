@@ -152,12 +152,13 @@ fn hashes_of(parts: &[BlobRef]) -> Vec<String> {
 /// # Errors
 ///
 /// A [`FilesError`]; a transcript with a line too large for the server is
-/// logged and left.
+/// logged and left. `Ok(false)` when a part was left for later, the Account
+/// being full or locked.
 pub(super) async fn upload(
     shared: &Shared,
     server: &ServerSession,
     task: &Task,
-) -> Result<(), FilesError> {
+) -> Result<bool, FilesError> {
     let id = task.id();
     let session = task.session().to_string();
     let Place { path, root } = locate(shared, task).await?;
@@ -189,10 +190,10 @@ pub(super) async fn upload(
         .map_err(|error| FilesError::disk("read", &path, error))?
     };
     let Some(inspected) = inspected else {
-        return Ok(());
+        return Ok(true);
     };
     let (from, part) = match what_to_send(held.as_ref(), &session, &log_hashes, &inspected) {
-        ToSend::Nothing => return Ok(()),
+        ToSend::Nothing => return Ok(true),
         ToSend::Append { from, part } => (from, part),
         ToSend::Whole => (0, 0),
     };
@@ -201,9 +202,9 @@ pub(super) async fn upload(
         Parts::Done(sent) => sent,
         Parts::TooLarge => {
             tracing::warn!(task = %id, "a line of the transcript is too large for the Sync server, so it stays here");
-            return Ok(());
+            return Ok(true);
         }
-        Parts::Left => return Ok(()),
+        Parts::Left => return Ok(false),
     };
     let mut parts = if part == 0 {
         Vec::new()
@@ -233,7 +234,7 @@ pub(super) async fn upload(
         .store
         .append_with_meta(events, vec![(meta_key(id), saved)])
         .await?;
-    Ok(())
+    Ok(true)
 }
 
 /// What came of sending the parts of a transcript.

@@ -30,7 +30,7 @@ use concierge_core::{
     TaskId,
 };
 use ensemblr_sync::client::{ServerAddress, SyncClient};
-use ensemblr_sync::wire::{PullRequest, SignInRequest, WireEvent};
+use ensemblr_sync::wire::{MachineToken, PullRequest, SignInRequest, WireEvent};
 use support::server::{Server, open};
 use support::{HANDSHAKE, Harness, PATIENCE, REPLY, turn_finished, updates_until};
 use tokio::time::{sleep, timeout};
@@ -108,49 +108,64 @@ async fn file_with(what: &str, path: PathBuf, text: &str) {
     .await;
 }
 
-/// Whether `client`'s daemon lists `task`, archived or not.
-/// Every event `server` holds with the scope `scope`, as a Machine of
-/// Ada's that joins now is given them.
-async fn held_under(server: &Server, scope: Uuid) -> Vec<WireEvent> {
-    let client = SyncClient::new(ServerAddress::parse(&server.address()).unwrap());
-    let email = EmailAddress::parse(ADA).unwrap();
-    client.request_code(&email).await.unwrap();
-    let code = SignInCode::parse(&server.code(ADA)).unwrap();
-    let token = client
-        .sign_in(&SignInRequest {
-            email,
-            code,
-            machine: MachineId::from_uuid(Uuid::new_v4()),
-            machine_name: "probe".to_owned(),
-            new_account_keys: None,
-        })
-        .await
-        .unwrap()
-        .token;
-    let pulled = client
-        .pull(
-            &token,
-            &PullRequest {
-                holds: Vec::new(),
-                shared_applied: None,
-                removed_after: None,
-            },
-        )
-        .await
-        .unwrap();
-    pulled
-        .events
-        .into_iter()
-        .filter(|event| event.scope == Some(scope))
-        .collect()
+/// A Machine of Ada's, signed in once, that reads what a server holds. One
+/// sign-in serves every read: the server mails an address 5 codes in 15
+/// minutes, which polling with a sign-in per read would use up.
+struct Probe {
+    client: SyncClient,
+    token: MachineToken,
+}
+
+impl Probe {
+    async fn sign_in(server: &Server) -> Self {
+        let client = SyncClient::new(ServerAddress::parse(&server.address()).unwrap());
+        let email = EmailAddress::parse(ADA).unwrap();
+        client.request_code(&email).await.unwrap();
+        let code = SignInCode::parse(&server.code(ADA)).unwrap();
+        let token = client
+            .sign_in(&SignInRequest {
+                email,
+                code,
+                machine: MachineId::from_uuid(Uuid::new_v4()),
+                machine_name: "probe".to_owned(),
+                new_account_keys: None,
+            })
+            .await
+            .unwrap()
+            .token;
+        Self { client, token }
+    }
+
+    /// Every event the server holds with the scope `scope`, as a Machine of
+    /// Ada's that joins now is given them.
+    async fn held_under(&self, scope: Uuid) -> Vec<WireEvent> {
+        let pulled = self
+            .client
+            .pull(
+                &self.token,
+                &PullRequest {
+                    holds: Vec::new(),
+                    shared_applied: None,
+                    removed_after: None,
+                },
+            )
+            .await
+            .unwrap();
+        pulled
+            .events
+            .into_iter()
+            .filter(|event| event.scope == Some(scope))
+            .collect()
+    }
 }
 
 /// Waits until `server` holds events under each of `scopes`, and all of
 /// them are tombstones.
 async fn only_tombstones(server: &Server, scopes: [Uuid; 2]) {
+    let probe = Probe::sign_in(server).await;
     for scope in scopes {
         until("only tombstones of the thing on the server", || async {
-            let held = held_under(server, scope).await;
+            let held = probe.held_under(scope).await;
             (!held.is_empty() && held.iter().all(|event| event.tombstone)).then_some(())
         })
         .await;
@@ -757,8 +772,9 @@ async fn a_task_moved_to_this_machine_only_brings_its_transcript_down_before_the
 
     // Once the server holds only tombstones of the Task, the move worker
     // has removed it: its files must have come down first.
+    let probe = Probe::sign_in(&server).await;
     until("only tombstones of the Task on the server", || async {
-        let held = held_under(&server, task.uuid()).await;
+        let held = probe.held_under(task.uuid()).await;
         (!held.is_empty() && held.iter().all(|event| event.tombstone)).then_some(())
     })
     .await;
@@ -798,6 +814,9 @@ async fn a_move_to_this_machine_only_keeps_the_servers_copy_while_a_scratch_file
         has(&mc, task).await.then_some(())
     })
     .await;
+    // The Scratch file's event follows the Task's history, sent when the
+    // turn has ended; the move must find it in the mover's log.
+    sleep(ROUNDS * 2).await;
 
     mc.move_to_account(
         AccountThing::Task { id: task },
@@ -807,7 +826,8 @@ async fn a_move_to_this_machine_only_keeps_the_servers_copy_while_a_scratch_file
     .unwrap();
     sleep(ROUNDS * 2).await;
 
-    let held = held_under(&server, task.uuid()).await;
+    let probe = Probe::sign_in(&server).await;
+    let held = probe.held_under(task.uuid()).await;
     assert!(
         held.iter().any(|event| !event.tombstone),
         "the server keeps the Task while its Scratch file can't land here"
@@ -816,7 +836,7 @@ async fn a_move_to_this_machine_only_keeps_the_servers_copy_while_a_scratch_file
     // The move worker tries again every 30 seconds.
     timeout(Duration::from_secs(45), async {
         loop {
-            let held = held_under(&server, task.uuid()).await;
+            let held = probe.held_under(task.uuid()).await;
             if !held.is_empty() && held.iter().all(|event| event.tombstone) {
                 break;
             }

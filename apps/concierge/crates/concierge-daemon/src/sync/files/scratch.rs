@@ -230,9 +230,12 @@ pub(super) async fn sync(
         .map(drop)
 }
 
-/// [`sync`], answering how many of the log's files didn't come down for a
-/// failure of this computer ([`FilesError::is_local`]), which another try may
-/// get past: a move that removes the server's copy next waits for them.
+/// [`sync`], answering how many files another try may still get past. With
+/// `apply_log`, the log's files that didn't come down for a failure of this
+/// computer ([`FilesError::is_local`]): a move that removes the server's copy
+/// next waits for them. Without, this Machine's files the server didn't take
+/// for now, the Account being full or locked: a move from This Machine only
+/// waits for them.
 pub(super) async fn sync_counting(
     shared: &Shared,
     server: &ServerSession,
@@ -260,7 +263,8 @@ pub(super) async fn sync_counting(
     if apply_log {
         return bring_down(shared, server, task, &scratch, &found, &sent).await;
     }
-    Ok(0)
+    // The files the server didn't take for now (`Sealed::Left`).
+    Ok(plan.send.len().saturating_sub(sent.len()))
 }
 
 /// Sends the blobs of `plan` and records what they and the removals say, in

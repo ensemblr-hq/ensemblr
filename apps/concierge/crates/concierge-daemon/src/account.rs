@@ -79,6 +79,17 @@ const LOCKED_THINGS: &str = "This Account is locked on this Machine, so nothing 
     reached its server, and signing out would delete it. Enter its Recovery key, or move its \
     Tasks, Projects and Automations to another Account or to This Machine only first.";
 
+/// What a sign-out is refused with when the server lists no other Machine
+/// of the Account now, though it did when this Machine last asked: the Sign
+/// out dialog, shown from that list, didn't say the Account goes with it.
+const NOW_LAST: &str = "This is now the Account's last Machine: the others signed out. Signing \
+    out deletes the Account and everything it holds on the Sync server. Sign out again to do \
+    that anyway.";
+
+/// How long a sign-out waits for the server's list of the Account's
+/// Machines before it goes by the one it has.
+const MACHINES_PATIENCE: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// What a sign-out that was the Account's last Machine is told.
 const ACCOUNT_DELETED: &str = "Signed out. This was the Account's last Machine, so the Sync \
     server deleted the Account.";
@@ -463,6 +474,18 @@ impl Accounts {
         let account = self.signed_in(account)?;
         if !force && account.keys().is_none() && self.holds_things(account.id).await? {
             return Err(Failure::new(FailureKind::InvalidRequest, LOCKED_THINGS));
+        }
+        // The list only a socket that opens refreshes may be hours old, and
+        // the last Machine's sign-out deletes the Account on the server.
+        let warned = account.is_last_known();
+        if tokio::time::timeout(MACHINES_PATIENCE, account.refresh())
+            .await
+            .is_err()
+        {
+            tracing::warn!(account = %account.id, "the server didn't list the Account's Machines in time; signing out by the list this Machine has");
+        }
+        if !warned && account.is_last_known() {
+            return Err(Failure::new(FailureKind::InvalidRequest, NOW_LAST));
         }
         account.set_leaving(true);
         let answer = account

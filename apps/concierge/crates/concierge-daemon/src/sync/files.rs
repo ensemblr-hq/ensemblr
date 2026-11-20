@@ -221,19 +221,27 @@ async fn ended(shared: &Arc<Shared>, server: &ServerSession, task: &Task) {
 /// Sends up `task`'s Scratch and transcript through the server of the
 /// Account it lives in, as the end of a turn does, and says how it went:
 /// for a Task that moved there from This Machine only, whose files no
-/// server holds yet (ADR 0097).
+/// server holds yet (ADR 0097). A file the server didn't take for now, the
+/// Account being full or locked, fails it, so the move waits and tries
+/// again: no turn's end on another Machine would send it.
 pub(crate) async fn send_up(shared: &Arc<Shared>, task: &Task) -> Result<(), String> {
     let Some(server) = sync::session_for(shared, &Thing::Task(task.id())) else {
         return Ok(());
     };
     let guarded = shared.files.task(task.id());
     let _held = guarded.lock.lock().await;
-    scratch::sync(shared, &server, task.id(), false)
+    let left = scratch::sync_counting(shared, &server, task.id(), false)
         .await
         .map_err(|error| error.to_string())?;
-    transcript::upload(shared, &server, task)
+    let whole = transcript::upload(shared, &server, task)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    if left > 0 || !whole {
+        return Err(
+            "the Account didn't take all of the Task's files yet; trying again later".to_owned(),
+        );
+    }
+    Ok(())
 }
 
 /// Sends up `project`'s Instructions and Memory, as [`send_up`] does a

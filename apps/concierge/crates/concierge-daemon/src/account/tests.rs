@@ -443,6 +443,39 @@ async fn the_last_machine_signing_out_is_told_the_server_deleted_the_account() {
 }
 
 #[tokio::test]
+async fn a_sign_out_that_became_the_last_machine_since_the_list_was_read_is_refused_once() {
+    const ONLY_THIS: &str = r#"{"account":{"id":"0198c3a5-6e0b-7c2a-9d41-5a3f8e2b1c07","email":"ada@example.com"},"machines":[{"id":"67e55044-10b1-426f-9247-bb680e5fe0c8","name":"workstation","signed_in":1,"last_seen":2}]}"#;
+    let reads = Arc::new(AtomicUsize::new(0));
+    let stand_in = StandIn::start({
+        let reads = Arc::clone(&reads);
+        move |line| {
+            if !line.starts_with("GET /v1/account") {
+                return Answer::now("200 OK", r#"{"account_deleted":true}"#);
+            }
+            // The laptop signs out after the first read.
+            let state = if reads.fetch_add(1, Ordering::SeqCst) == 0 {
+                ACCOUNT_STATE
+            } else {
+                ONLY_THIS
+            };
+            Answer::now("200 OK", state)
+        }
+    })
+    .await;
+    let rig = Rig::new(Some(&stand_in.address)).await;
+    rig.accounts.status().await;
+
+    let failure = rig.accounts.sign_out(account(), false).await.unwrap_err();
+    assert_eq!(failure.kind, FailureKind::InvalidRequest);
+    assert!(failure.message.contains("last Machine"), "{failure:?}");
+    assert_eq!(rig.saved(), 1, "still signed in");
+
+    let status = rig.accounts.sign_out(account(), false).await.unwrap();
+    assert!(status.notice.unwrap().contains("deleted the Account"));
+    assert_eq!(rig.saved(), 0);
+}
+
+#[tokio::test]
 async fn a_bare_401_from_a_gateway_is_a_problem_not_a_sign_out() {
     let stand_in =
         StandIn::start(|_| Answer::now("401 Unauthorized", "<html>Sign in</html>")).await;

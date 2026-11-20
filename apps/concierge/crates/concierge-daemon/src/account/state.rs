@@ -288,6 +288,16 @@ impl Account {
         }
     }
 
+    /// Whether the server's list, as it last said, has no Machine of the
+    /// Account but this one, or was never read: what the Sign out dialog
+    /// warns of as deleting the Account.
+    pub(super) fn is_last_known(&self) -> bool {
+        lock(&self.known)
+            .machines
+            .iter()
+            .all(|machine| machine.id == self.stream)
+    }
+
     /// Leaves `machine`, which was just signed out, out of the list.
     pub(super) fn drop_machine(&self, machine: MachineId) {
         lock(&self.known)

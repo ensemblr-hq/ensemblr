@@ -267,3 +267,47 @@ async fn a_project_link_taken_away_stops_its_working_tasks_and_says_why() {
     )));
     assert_eq!(ensemblr.mint_scopes(), [scope(&["p-1"])]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_report_its_full_task_refuses_is_not_delivered_and_goes_to_no_other_task() {
+    let ensemblr = FakeEnsemblr::start().await;
+    // The origin's turn never ends, so what Ensemblr sends it is held.
+    let harness = Harness::with(&Fake {
+        scenario: &format!("{HANDSHAKE}<\n{BEGIN}<\n"),
+        ensemblr: Some(ensemblr.file()),
+        ..Fake::default()
+    });
+    let client = harness.client().await;
+    running(&client).await;
+    let bridge = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    let origin = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    client.set_ensemblr_task(Some(bridge)).await.unwrap();
+    let mut subscription = client.subscribe_task(origin).await.unwrap();
+    client
+        .send_message(origin, "work", Vec::new())
+        .await
+        .unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
+
+    // A busy Task holds 100 messages from Ensemblr; the 101st is refused.
+    for n in 0..=100 {
+        ensemblr.push(message_from(
+            &format!("m{n}"),
+            &format!("Report {n}"),
+            Some(origin.to_string()),
+        ));
+    }
+    eventually(|| {
+        let acks = ensemblr.acks();
+        acks.iter().filter(|ack| ack.delivered).count() == 100
+            && acks
+                .iter()
+                .any(|ack| ack.id == "m100" && !ack.delivered && ack.reason.is_some())
+    })
+    .await;
+
+    assert!(!history_has(&client, bridge, "Report 100").await);
+}

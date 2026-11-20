@@ -236,8 +236,13 @@ async fn pull(round: &Round<'_>) -> Result<u64, Failed> {
             .map_err(|error| failed(&error, &round.server))?;
         let nothing =
             pulled.events.is_empty() && pulled.shared.is_empty() && pulled.removed.is_empty();
-        if no_shared_cursor(pulled.shared.len(), pulled.shared_through) {
-            // Without one, the next pull would bring the same events again.
+        if shared_cursor_stalls(
+            pulled.shared.len(),
+            request.shared_applied,
+            pulled.shared_through,
+        ) {
+            // The next pull would bring the same events again, round after
+            // round.
             return Err(Failed::Problem(NO_SHARED_CURSOR.to_owned()));
         }
         if !pulled.events.is_empty() || !pulled.shared.is_empty() {
@@ -348,15 +353,23 @@ async fn holds(round: &Round<'_>) -> Result<Vec<Held>, Failed> {
         .map_err(local_failure)
 }
 
-/// What a server that sends shared events without saying how far they go
-/// says.
+/// What a server that sends shared events without a cursor past the last
+/// pull's says.
 const NO_SHARED_CURSOR: &str =
-    "The Sync server sent another Account's events without saying how far they go.";
+    "The Sync server sent another Account's events without a cursor past the ones it sent before.";
 
-/// Whether an answer with `shared` events from other Accounts lacks the
-/// cursor that the next pull starts after.
-const fn no_shared_cursor(shared: usize, through: Option<u64>) -> bool {
-    shared > 0 && through.is_none()
+/// Whether an answer with `shared` events from other Accounts lacks a
+/// cursor for the next pull to start after, or gives one no further than
+/// `asked`, where this pull started.
+const fn shared_cursor_stalls(shared: usize, asked: Option<u64>, through: Option<u64>) -> bool {
+    if shared == 0 {
+        return false;
+    }
+    match (asked, through) {
+        (_, None) => true,
+        (Some(asked), Some(through)) => through <= asked,
+        (None, Some(_)) => false,
+    }
 }
 
 /// What the server sent as bad.
@@ -526,7 +539,7 @@ mod tests {
     use ensemblr_sync::client::{ServerAddress, SyncError};
     use ensemblr_sync::wire::{ErrorBody, ErrorKind, MAX_BATCH_BLOBS, WireEvent};
 
-    use super::{Failed, failed, no_shared_cursor, restored_from_a_backup, within_blob_cap};
+    use super::{Failed, failed, restored_from_a_backup, shared_cursor_stalls, within_blob_cap};
 
     fn refused(kind: ErrorKind) -> SyncError {
         SyncError::Refused(ErrorBody {
@@ -573,9 +586,16 @@ mod tests {
 
     #[test]
     fn shared_events_without_a_cursor_are_refused_rather_than_pulled_again() {
-        assert!(no_shared_cursor(2, None));
-        assert!(!no_shared_cursor(2, Some(40)));
-        assert!(!no_shared_cursor(0, None));
+        assert!(shared_cursor_stalls(2, None, None));
+        assert!(!shared_cursor_stalls(2, None, Some(40)));
+        assert!(!shared_cursor_stalls(0, None, None));
+        assert!(!shared_cursor_stalls(2, Some(40), Some(41)));
+        assert!(
+            shared_cursor_stalls(2, Some(40), Some(40)),
+            "a repeated page"
+        );
+        assert!(shared_cursor_stalls(2, Some(40), Some(39)));
+        assert!(!shared_cursor_stalls(0, Some(40), Some(40)));
     }
 
     fn event_naming(sequence: u64, blobs: usize) -> WireEvent {
