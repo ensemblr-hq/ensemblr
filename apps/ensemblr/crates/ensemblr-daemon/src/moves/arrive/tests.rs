@@ -691,6 +691,21 @@ async fn a_package_whose_record_names_a_ref_outside_its_workspace_never_deletes_
 }
 
 #[tokio::test]
+async fn a_package_naming_a_session_its_workspace_does_not_hold_is_refused() {
+    let mut world = world(false).await;
+    let top = fs::canonicalize(world.directory.path()).unwrap();
+    let mut state = moved_state((world.workspace, world.session, world.conversation), false);
+    state
+        .sessions
+        .push(SessionId::from_uuid(uuid::Uuid::now_v7()));
+    let ids = (world.session, world.conversation);
+    world.package = package_of(&top.join("out.bundle"), &state, ids, false);
+    world.send(8192).await;
+    let applied = apply(&world.shared, world.mv).await;
+    assert!(matches!(applied, Err(MoveFailure::Failed { .. })));
+}
+
+#[tokio::test]
 async fn a_branch_the_clone_holds_behind_the_bundles_head_is_taken_forward() {
     let world = world(false).await;
     git(&world.root, &["branch", "feature", "main"]);

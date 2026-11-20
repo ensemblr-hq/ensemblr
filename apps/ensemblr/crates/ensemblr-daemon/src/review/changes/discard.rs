@@ -74,7 +74,7 @@ pub(super) async fn run(config: &Config, git: &WorkspaceGit, plan: &Plan) -> Res
     // Clean first: restoring a `.gitignore` first could unignore a file
     // the preview never showed. `clean` reads no pathspec file, so the
     // paths go in pieces that fit a command line.
-    for piece in plan.untracked.chunks(CLEAN_PIECE) {
+    for piece in pieces(&plan.untracked, CLEAN_PIECE) {
         let mut args = vec!["--literal-pathspecs", "clean", "-f", "--"];
         args.extend(piece.iter().map(RepoPath::as_str));
         check(
@@ -107,9 +107,28 @@ pub(super) async fn run(config: &Config, git: &WorkspaceGit, plan: &Plan) -> Res
     Ok(())
 }
 
-/// How many paths one `git clean` takes: 256 KiB at `RepoPath::MAX_LEN`,
-/// well under a command line's limit.
-const CLEAN_PIECE: usize = 64;
+/// How many bytes of paths one `git clean` takes, well under a command
+/// line's limit: about 6,000 typical paths a run, not one run per 64.
+const CLEAN_PIECE: usize = 256 * 1024;
+
+/// `paths` in runs whose lengths add up to at most `budget` bytes; a path
+/// longer than that is a run of its own.
+fn pieces(paths: &[RepoPath], budget: usize) -> Vec<&[RepoPath]> {
+    let mut out = Vec::new();
+    let (mut start, mut used) = (0, 0);
+    for (index, path) in paths.iter().enumerate() {
+        let len = path.as_str().len() + 1;
+        if index > start && used + len > budget {
+            out.push(&paths[start..index]);
+            (start, used) = (index, 0);
+        }
+        used += len;
+    }
+    if start < paths.len() {
+        out.push(&paths[start..]);
+    }
+    out
+}
 
 /// `paths`, each ended by a NUL, as `--pathspec-file-nul` reads them.
 fn nul_list(paths: &[RepoPath]) -> Vec<u8> {
@@ -134,4 +153,23 @@ fn check(ran: &run::Ran, command: ReviewGit) -> Result<(), Failure> {
         command,
         status: ran.status,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn untracked_paths_are_cleaned_in_runs_bounded_by_bytes_not_count() {
+        let paths: Vec<RepoPath> = (0..10)
+            .map(|n| RepoPath::parse(&format!("dir/file-{n}")).unwrap())
+            .collect();
+        // Each is 10 bytes and its separator: 3 fit in 33 bytes.
+        let runs: Vec<usize> = pieces(&paths, 33).iter().map(|run| run.len()).collect();
+        assert_eq!(runs, [3, 3, 3, 1]);
+        assert_eq!(pieces(&paths, CLEAN_PIECE).len(), 1);
+        // A path over the budget still goes, alone.
+        assert_eq!(pieces(&paths[..2], 4).len(), 2);
+        assert_eq!(pieces(&[], 4).len(), 0);
+    }
 }

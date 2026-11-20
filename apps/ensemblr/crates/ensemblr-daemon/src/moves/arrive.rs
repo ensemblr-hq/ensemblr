@@ -323,6 +323,12 @@ async fn run_apply(shared: &Arc<Shared>, row: &InRow) -> Result<PathBuf, MoveFai
     {
         return Err(failed("the package names a ref it may not make"));
     }
+    // Commit replaces the rows of every Session and comment it names.
+    if super::state::names_foreign_rows(shared, manifest.workspace, &workspace, &opened.state)? {
+        return Err(failed(
+            "the package names another Workspace's Session or comment",
+        ));
+    }
     let allocated = choose_place(shared, project, manifest, &workspace, &mut created)?;
     created.branch = Some(manifest.branch.clone());
     // Before anything can fail: a discard deletes the branch only if this

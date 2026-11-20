@@ -165,8 +165,10 @@ pub(super) fn second_pass(
                 };
                 let backup = targets.staging.join(format!("replaced-{replaced}"));
                 replaced += 1;
-                // Opened before it is journaled: a link or a pipe there is
-                // refused now, not met again by a Discard that can't put it back.
+                // Its folders checked and it opened before it is journaled: a
+                // link among them or a pipe there is refused now, not met again
+                // by a Discard that can't put it back.
+                super::place::directories(&root, &dest).map_err(|error| disk(&error, &dest))?;
                 let existing = match crate::context_files::open_plain(&dest) {
                     Ok(file) => Some(file),
                     Err(error) if error.kind() == io::ErrorKind::NotFound => None,
@@ -323,5 +325,54 @@ mod tests {
         assert!(second_pass(&path, &targets, |_| Ok(())).is_err());
         assert!(super::super::keep_context_out_of_git(&worktree).is_err());
         assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_transcript_under_a_linked_folder_is_refused_before_it_is_journaled() {
+        let directory = tempfile::tempdir().unwrap();
+        let (worktree, outside, staging) = (
+            directory.path().join("worktree"),
+            directory.path().join("outside"),
+            directory.path().join("staging"),
+        );
+        for dir in [&worktree, &outside, &staging] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(outside.join("a.jsonl"), b"not this Move's").unwrap();
+        let homes = Homes {
+            home: directory.path().join("home"),
+            codex: directory.path().join("codex"),
+            pi: directory.path().join("pi"),
+        };
+        let conversation = ensemblr_base::SessionId::from_uuid(uuid::Uuid::now_v7());
+        let entry = ensemblr_sandbox::claude_projects_entry(&homes.home, &worktree);
+        std::fs::create_dir_all(entry.join(conversation.to_string())).unwrap();
+        std::os::unix::fs::symlink(&outside, entry.join(format!("{conversation}/sub"))).unwrap();
+        let session = SessionId::from_uuid(conversation.uuid());
+        let plans = Plans::from([(session, (HarnessId::ClaudeCode, conversation))]);
+        let path = directory.path().join("package");
+        let mut writer = Writer::new(File::create(&path).unwrap()).unwrap();
+        let name = format!("{conversation}/{conversation}/sub/a.jsonl");
+        writer
+            .add_bytes(Kind::Transcript, &name, 0o600, b"{}\n")
+            .unwrap();
+        writer.finish().unwrap();
+        let targets = Targets {
+            worktree: &worktree,
+            homes: &homes,
+            plans: &plans,
+            staging: &staging,
+        };
+        let mut journaled = 0;
+        let placed = second_pass(&path, &targets, |_| {
+            journaled += 1;
+            Ok(())
+        });
+        assert!(placed.is_err());
+        assert_eq!(journaled, 0, "nothing for a Discard to put back");
+        assert_eq!(
+            std::fs::read(outside.join("a.jsonl")).unwrap(),
+            b"not this Move's"
+        );
     }
 }
