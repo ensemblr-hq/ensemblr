@@ -18,6 +18,7 @@ mod support;
 use std::fmt::Write as _;
 use std::fs;
 use std::future::Future;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -771,4 +772,63 @@ async fn a_task_moved_to_this_machine_only_brings_its_transcript_down_before_the
     mover.play(&turn(&mover.scratch(task), &[], "b1", &seen));
     say(&mc, task, "second, from the mover").await;
     assert_eq!(fs::read_to_string(&seen).unwrap(), "{\"turn\":\"a1\"}\n");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_to_this_machine_only_keeps_the_servers_copy_while_a_scratch_file_cant_land_here() {
+    let server = Server::start(open()).await;
+    let (author, mover) = (Harness::start(&quick()), Harness::start(&quick()));
+    let (ac, mc) = (author.client().await, mover.client().await);
+    server.sign_in(&ac, ADA).await;
+    server.sign_in(&mc, ADA).await;
+    let task = ac.create_task(ApprovalMode::Auto).await.unwrap().id;
+    // The mover can't write into its copy of the Scratch: a full disk would
+    // do the same.
+    let blocked = mover.scratch(task);
+    fs::create_dir_all(&blocked).unwrap();
+    fs::set_permissions(&blocked, fs::Permissions::from_mode(0o555)).unwrap();
+    author.play(&turn(
+        &author.scratch(task),
+        &[("report.md", "# Report")],
+        "a1",
+        &author.home().join("seen"),
+    ));
+    say(&ac, task, "first").await;
+    until("the Task on the mover", || async {
+        has(&mc, task).await.then_some(())
+    })
+    .await;
+
+    mc.move_to_account(
+        AccountThing::Task { id: task },
+        AccountChoice::ThisMachineOnly,
+    )
+    .await
+    .unwrap();
+    sleep(ROUNDS * 2).await;
+
+    let held = held_under(&server, task.uuid()).await;
+    assert!(
+        held.iter().any(|event| !event.tombstone),
+        "the server keeps the Task while its Scratch file can't land here"
+    );
+    fs::set_permissions(&blocked, fs::Permissions::from_mode(0o700)).unwrap();
+    // The move worker tries again every 30 seconds.
+    timeout(Duration::from_secs(45), async {
+        loop {
+            let held = held_under(&server, task.uuid()).await;
+            if !held.is_empty() && held.iter().all(|event| event.tombstone) {
+                break;
+            }
+            sleep(Duration::from_millis(500)).await;
+        }
+    })
+    .await
+    .expect("the move finishes once the Scratch file lands");
+    file_with(
+        "the Scratch on the mover",
+        blocked.join("report.md"),
+        "# Report",
+    )
+    .await;
 }

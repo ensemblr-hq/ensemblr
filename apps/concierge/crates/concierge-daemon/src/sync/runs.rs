@@ -78,7 +78,8 @@ pub(crate) async fn request(
 }
 
 /// Starts a Run for each run request `session`'s server holds for this
-/// Machine.
+/// Machine. When the server can't be asked, the next round that syncs asks
+/// again.
 pub(super) async fn start_waiting(registry: &Arc<Registry>, session: &ServerSession, lane: &Lane) {
     match session.client.run_requests(&session.token).await {
         Ok(waiting) => {
@@ -88,6 +89,7 @@ pub(super) async fn start_waiting(registry: &Arc<Registry>, session: &ServerSess
         }
         Err(error) => {
             tracing::warn!(%error, "couldn't ask the Sync server for waiting run requests");
+            lane.leave_run_requests();
         }
     }
 }

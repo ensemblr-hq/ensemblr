@@ -224,6 +224,7 @@ async fn pass_once(
     let outcome = settle_all(&mut pass, &state, server.stream).await;
     let copies = pass.copies_changed();
     let again = pass.made_new_files();
+    let unsent = pass.left_unsent();
     let changed = pass.finish(state.bases).await?;
     let left = outcome?;
     if copies {
@@ -232,9 +233,10 @@ async fn pass_once(
     if changed {
         Ok(Outcome::Made { again })
     } else {
-        // A file this computer failed to write isn't as the log says, so
-        // the next pass mustn't skip it for unchanged stamps.
-        memo.0 = if left { None } else { stamps };
+        // A file this computer failed to write, or that couldn't come down
+        // or go up yet, isn't as the log says, so the next pass mustn't skip
+        // it for unchanged stamps.
+        memo.0 = if left || unsent { None } else { stamps };
         Ok(Outcome::Quiet)
     }
 }
@@ -242,7 +244,8 @@ async fn pass_once(
 /// Settles each file of a Project in turn. A file that can't be read or
 /// written is logged and left, and the pass goes on; only a failure of the
 /// server or the store ends it. Answers whether a file was left for a
-/// failure of this computer, which a later pass tries again.
+/// failure of this computer or a blob the server doesn't hold yet, which a
+/// later pass tries again.
 async fn settle_all(
     pass: &mut Pass<'_>,
     state: &State,
@@ -269,7 +272,7 @@ async fn settle_all(
             Ok(()) => names.add(&key.path),
             Err(error) if error.is_about_one_file() => {
                 tracing::warn!(file = %key.path.display(), %error, "couldn't sync a Project file; going on with the others");
-                left |= error.is_local();
+                left |= error.is_local() || error.is_missing_blob();
             }
             Err(error) => return Err(error),
         }

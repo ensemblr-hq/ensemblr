@@ -201,6 +201,12 @@ impl Lane {
     /// is left to the server's next delivery.
     pub(super) fn untake_run_request(&self, id: RunRequestId) {
         lock(&self.taken).retain(|(known, _)| *known != id);
+        self.leave_run_requests();
+    }
+
+    /// Has the engine ask for the waiting run requests after the next round
+    /// that syncs, as one that asked and failed must.
+    pub(super) fn leave_run_requests(&self) {
         self.left.store(true, Ordering::Release);
     }
 
@@ -471,6 +477,9 @@ mod tests {
 
         assert!(hub.take_left_run_requests());
         assert!(!hub.take_left_run_requests());
+        // The ask failed: the next round that syncs asks again.
+        hub.leave_run_requests();
+        assert!(hub.take_left_run_requests());
     }
 
     #[test]

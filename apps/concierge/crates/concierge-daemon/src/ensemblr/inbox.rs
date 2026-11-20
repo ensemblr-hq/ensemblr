@@ -113,9 +113,10 @@ pub(super) async fn run(registry: Arc<Registry>, mut stopping: watch::Receiver<b
 
 /// Hands `messages` over, oldest first, and says what became of each:
 /// each to the Task whose orchestrator wrote it, when it names one this
-/// Machine has that can take it, and otherwise to the Bridge Task `bridge`,
-/// if one is picked. A Bridge Task that is archived or gone stops being the
-/// Bridge Task.
+/// Machine has, and otherwise to the Bridge Task `bridge`, if one is picked.
+/// A named Task that refuses a message, as a busy one that holds enough
+/// does, answers for it: the message isn't handed to another Task. A Bridge
+/// Task that is archived or gone stops being the Bridge Task.
 async fn deliver(
     registry: &Registry,
     bridge: Option<TaskId>,
@@ -126,8 +127,8 @@ async fn deliver(
         let text = text(&message);
         let delivered = match addressed(&message) {
             Some(task) if Some(task) != bridge => match deliver_to(registry, task, &text).await {
-                Ok(()) => Ok(()),
-                Err(_) => to_bridge(registry, bridge, &text).await,
+                Err(failure) if is_gone(failure.kind) => to_bridge(registry, bridge, &text).await,
+                delivered => delivered,
             },
             _ => to_bridge(registry, bridge, &text).await,
         };
@@ -168,14 +169,17 @@ async fn to_bridge(registry: &Registry, bridge: Option<TaskId>, text: &str) -> R
     };
     let delivered = deliver_to(registry, bridge, text).await;
     if let Err(failure) = &delivered
-        && matches!(
-            failure.kind,
-            FailureKind::Archived | FailureKind::UnknownTask
-        )
+        && is_gone(failure.kind)
     {
         super::task_left(&registry.shared, bridge).await;
     }
     delivered
+}
+
+/// Whether a delivery failed with `kind` because its Task is archived or
+/// isn't on this Machine, rather than because the Task refused it.
+fn is_gone(kind: FailureKind) -> bool {
+    matches!(kind, FailureKind::Archived | FailureKind::UnknownTask)
 }
 
 /// What the Bridge Task is sent for `message`: a header saying it is an
@@ -234,7 +238,17 @@ fn word(text: &str) -> String {
 mod tests {
     use ensemblr_bridge::{ConciergeMessage, Sender};
 
-    use super::text;
+    use concierge_protocol::FailureKind;
+
+    use super::{is_gone, text};
+
+    #[test]
+    fn only_a_task_that_is_gone_hands_its_messages_to_the_bridge_task() {
+        assert!(is_gone(FailureKind::UnknownTask));
+        assert!(is_gone(FailureKind::Archived));
+        // A busy Task that holds enough refuses so; its sender hears it.
+        assert!(!is_gone(FailureKind::InvalidRequest));
+    }
 
     fn message(session: Option<&str>) -> ConciergeMessage {
         ConciergeMessage {

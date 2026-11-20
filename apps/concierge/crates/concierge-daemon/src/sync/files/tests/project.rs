@@ -575,3 +575,26 @@ async fn a_pass_that_found_nothing_to_do_isnt_repeated_until_something_changes()
     write(&file, "rules, and more\n");
     assert!(looked(false).await, "or a file changed");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_left_unsent_is_looked_at_again_though_it_didnt_change() {
+    let (_server, laptop, _studio, project) = two_machines(27).await;
+    write(&directory(&laptop, &project).join("CLAUDE.md"), "rules\n");
+    // Locked here, so the file can't go up, as when the Account is full.
+    let shut = crate::sync::ServerSession {
+        keys: None,
+        ..laptop.server.clone()
+    };
+    let mut memo = Memo::default();
+    let mut looked = async |dirty: bool| {
+        pass_remembering(&laptop.shared, &shut, &project, &mut memo, dirty)
+            .await
+            .unwrap()
+    };
+
+    assert!(looked(true).await);
+    assert!(
+        looked(false).await,
+        "the next pass sends what this one couldn't"
+    );
+}
