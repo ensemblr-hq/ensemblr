@@ -29,6 +29,7 @@ use url::Url;
 
 use self::remote::{Asked, Web};
 use crate::registry::{Registry, Shared, internal, unknown_task};
+use crate::sync::files::FolderMap;
 
 /// The meta key of *Load images from the web*: `true` or `false`.
 const LOAD_FROM_WEB_KEY: &str = "media_load_from_web";
@@ -207,6 +208,7 @@ async fn reaches_web(registry: &Registry, task: TaskId) -> Result<bool, Failure>
 /// A [`Failure`] for a Task the daemon doesn't know, or a store that can't
 /// be read.
 async fn places(registry: &Registry, task: TaskId) -> Result<(local::Places, PathBuf), Failure> {
+    let machine = registry.shared.store.machine();
     let read = registry
         .shared
         .store
@@ -214,27 +216,23 @@ async fn places(registry: &Registry, task: TaskId) -> Result<(local::Places, Pat
             let Some(summary) = reader.task(task)? else {
                 return Ok(None);
             };
-            let project = match summary.task.project() {
-                Some(project) => reader.project(project)?,
-                None => None,
-            };
-            Ok(Some((summary.task, project)))
+            let folders = FolderMap::of_task(reader, machine, &summary.task)?;
+            Ok(Some((summary.task, folders)))
         })
         .await
         .map_err(|error| internal(&error))?;
-    let Some((record, project)) = read else {
+    let Some((record, folders)) = read else {
         return Err(unknown_task(task));
     };
     let layout = &registry.shared.layout;
-    let mut directories: Vec<PathBuf> = record
-        .folders(project.as_ref())
-        .map(|folders| {
-            folders
-                .iter()
-                .map(|folder| folder.path().to_owned())
-                .collect()
-        })
-        .unwrap_or_default();
+    // Where this Machine has each Folder, as the Task's launch reaches
+    // them, not where it was attached (ADR 0076).
+    let mut directories: Vec<PathBuf> = folders
+        .placed()
+        .iter()
+        .filter_map(|placed| placed.here.as_ref())
+        .map(|here| here.path().to_owned())
+        .collect();
     directories.push(layout.scratch(task));
     let outputs = registry
         .outputs(task)

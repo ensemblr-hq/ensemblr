@@ -341,10 +341,11 @@ pub(crate) struct Registry {
     /// Held while an Automation changes, so a change is read and written
     /// as one step.
     pub(crate) automations: tokio::sync::Mutex<()>,
-    /// Held while a Run starts, from the check that its Automation isn't
-    /// still running to the Task having its prompt, so two Triggers that
-    /// fire together never start two Runs.
-    pub(crate) starting: tokio::sync::Mutex<()>,
+    /// One lock per Automation, held while a Run of it starts, from the check
+    /// that it isn't still running to the Task having its prompt, so two
+    /// Triggers that fire together never start two Runs. Other Automations
+    /// don't wait on it.
+    pub(crate) starting: crate::automation::StartLocks,
     /// The `claude` kept ready for the next plain Chat (ADR 0023).
     reserve: Reserve,
 }
@@ -392,7 +393,7 @@ impl Registry {
             projects: tokio::sync::Mutex::default(),
             pins: tokio::sync::Mutex::default(),
             automations: tokio::sync::Mutex::default(),
-            starting: tokio::sync::Mutex::default(),
+            starting: crate::automation::StartLocks::default(),
             reserve: Reserve::off(),
         }
     }

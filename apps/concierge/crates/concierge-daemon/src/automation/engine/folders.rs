@@ -44,6 +44,9 @@ impl Engine {
 
     pub(super) fn change(&mut self, change: Change) {
         let now = Instant::now();
+        if self.watching.lost(&change, now) {
+            self.publish();
+        }
         let was_quiet = self.busy.is_empty();
         let (watching, busy) = (&mut self.watching, &mut self.busy);
         let (firing, shared) = (&self.firing, &self.registry.shared);

@@ -60,7 +60,20 @@ pub(crate) fn own_uid() -> u32 {
 #[derive(Debug)]
 pub(crate) struct Listening {
     pub(crate) listener: UnixListener,
-    _lock: File,
+    lock: File,
+}
+
+impl Listening {
+    /// A second handle on the lock, which holds it while either lives: the
+    /// daemon keeps one past the listener until its socket is removed, so a
+    /// daemon started meanwhile can't bind a socket this one then deletes.
+    pub(crate) fn held_lock(&self, socket: &Path) -> Result<File, SocketError> {
+        // An `flock`, which a duplicated descriptor shares.
+        self.lock.try_clone().map_err(|source| SocketError::Bind {
+            path: socket.to_owned(),
+            source,
+        })
+    }
 }
 
 /// Makes the socket's directory private, takes the lock beside the socket,
@@ -81,10 +94,7 @@ pub(crate) fn listen(path: &Path) -> Result<Listening, SocketError> {
     };
     let listener = UnixListener::bind(path).map_err(bind_error)?;
     fs::set_permissions(path, Permissions::from_mode(SOCKET_MODE)).map_err(bind_error)?;
-    Ok(Listening {
-        listener,
-        _lock: lock,
-    })
+    Ok(Listening { listener, lock })
 }
 
 /// Takes the lock `<socket>.lock`, held until the file is closed. The

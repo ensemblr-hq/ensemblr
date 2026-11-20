@@ -211,8 +211,10 @@ impl SetupFixes {
 
     /// Stops the Install of `harness`, and forgets how the last one failed.
     pub(crate) async fn stop_install(&self, harness: Harness) {
-        let stopped = self.installs.lock().await.remove(&harness);
-        if let Some(InstallState::Running { run, .. }) = stopped {
+        // Held until the installer has stopped, so no new Install of it
+        // starts on the same paths while it still runs (ADR 0199).
+        let mut installs = self.installs.lock().await;
+        if let Some(InstallState::Running { run, .. }) = installs.remove(&harness) {
             run.stop().await;
             tracing::info!(%harness, "stopped the install");
         }

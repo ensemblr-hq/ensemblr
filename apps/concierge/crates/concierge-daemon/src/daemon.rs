@@ -79,6 +79,8 @@ pub struct Daemon {
     ensemblr: Option<JoinHandle<()>>,
     webhook: Option<SocketAddr>,
     store: thread::JoinHandle<()>,
+    /// The locks on both sockets, held until shutdown has removed them.
+    locks: [fs::File; 2],
 }
 
 impl Daemon {
@@ -103,8 +105,11 @@ impl Daemon {
         let layout = Layout::new(data, config.home)
             .with_claude_config(config.cli.as_ref().and_then(Cli::config_directory))
             .with_trash(config.trash);
-        let (store, store_thread) = open_store(&layout)?;
+        // The socket first: until its lock is ours another daemon may run on
+        // this data, and opening the store recovers its open Runs and turns.
         let listener = socket::listen(&config.socket)?;
+        let socket_lock = listener.held_lock(&config.socket)?;
+        let (store, store_thread) = open_store(&layout)?;
         let socket_directory = socket_directory(&config.socket);
         // Both only after `listen`: until the socket is ours, another daemon
         // may be running, and these are its. And both before any Task can
@@ -115,6 +120,7 @@ impl Daemon {
         let ledger = Arc::new(leftovers::Ledger::new(&socket_directory));
         let computer_use_socket = socket_directory.join(computer_use::listener::SOCKET_NAME);
         let computer_use_listener = computer_use::listener::listen(&computer_use_socket)?;
+        let computer_use_lock = computer_use_listener.held_lock(&computer_use_socket)?;
         let broker = Arc::new(Broker::new(
             config.computer_use,
             computer_use_socket.clone(),
@@ -168,11 +174,7 @@ impl Daemon {
         registry.shared.accounts.resume();
         // What another Machine or a deletion changed while it was off reaches
         // the Skills directory before the first Task (ADR 0090).
-        let skills_shared = Arc::clone(&registry.shared);
-        tokio::spawn(async move {
-            // Logged there; the first Task's launch tries again.
-            let _ = crate::skills::write_out(&skills_shared).await;
-        });
+        write_out_skills(Arc::clone(&registry.shared));
         let (shutdown, stopping) = watch::channel(false);
         // Before the sync engine, which waits for the trigger engine's first
         // read of the Automations (ADR 0092).
@@ -206,6 +208,7 @@ impl Daemon {
             ensemblr,
             webhook: webhook_address,
             store: store_thread,
+            locks: [socket_lock, computer_use_lock],
         })
     }
 
@@ -289,7 +292,17 @@ impl Daemon {
                 }
             }
         }
+        // Only now may another daemon take the sockets: its own are safe.
+        drop(self.locks);
     }
+}
+
+/// Writes the Skills out in the background.
+fn write_out_skills(shared: Arc<Shared>) {
+    tokio::spawn(async move {
+        // Logged there; the first Task's launch tries again.
+        let _ = crate::skills::write_out(&shared).await;
+    });
 }
 
 /// Removes the session directories of sandboxes a crashed daemon left in

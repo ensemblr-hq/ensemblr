@@ -126,6 +126,21 @@ fn a_notification_has_a_default_action_and_names_the_apps_desktop_entry() {
     assert_eq!(hints["urgency"], Value::from(1_u8));
 }
 
+#[test]
+fn a_notification_body_shows_markup_characters_as_written() {
+    let mut notice = notice();
+    notice.action = "Replace `Vec<String>` & <a href=\"https://x\">open</a>".to_owned();
+
+    let (_, _, _, _, body, ..) = notify_arguments(&notice);
+
+    assert!(
+        body.starts_with(
+            "Replace `Vec&lt;String&gt;` &amp; &lt;a href=\"https://x\"&gt;open&lt;/a&gt;"
+        ),
+        "{body}"
+    );
+}
+
 /// A `dbus-daemon --session` of its own, stopped when dropped. Without
 /// `dbus-daemon` the test that asked for it skips, unless
 /// `CONCIERGE_REQUIRE_DBUS` is set.

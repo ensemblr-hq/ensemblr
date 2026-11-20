@@ -36,6 +36,7 @@ use uuid::Uuid;
 pub use clock::{Clock, PowerEvent, SystemClock};
 pub(crate) use engine::spawn as spawn_engine;
 pub(crate) use recovery::recover_runs;
+pub(crate) use start::StartLocks;
 pub(crate) use state::TriggerBoard;
 pub(crate) use webhook::WebhookListener;
 
@@ -189,7 +190,7 @@ impl Registry {
         let _changing = self.automations.lock().await;
         self.automation(automation).await?;
         {
-            let _starting = self.starting.lock().await;
+            let _starting = self.starting.lock(automation).await;
             self.shared
                 .store
                 .append_with_meta(
@@ -338,7 +339,7 @@ impl Registry {
             None
         };
         {
-            let _starting = self.starting.lock().await;
+            let _starting = self.starting.lock(automation.id()).await;
             // Its Project, checked again where no deletion can slip in.
             // Taken after `starting`, the order a Run's start takes them
             // in: the other order deadlocks with a Run that waits for it

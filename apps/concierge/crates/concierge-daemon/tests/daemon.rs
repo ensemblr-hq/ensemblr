@@ -349,7 +349,9 @@ async fn a_client_on_another_protocol_version_is_told_so_and_let_go() {
 async fn a_second_daemon_on_the_same_socket_refuses_to_start() {
     let harness = Harness::start(HANDSHAKE);
     let other = harness.directory.path().join("other");
-    std::fs::create_dir(&other).unwrap();
+    // A database there that can't be opened: the socket's lock is checked
+    // first, so the store of a daemon already running is never touched.
+    std::fs::create_dir_all(other.join("concierge.db")).unwrap();
     let config = Config::new(
         harness.socket(),
         other,

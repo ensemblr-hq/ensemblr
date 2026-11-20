@@ -790,7 +790,7 @@ async fn start(
     {
         Ok(RunStart::Started(run)) => Answer::Started(run.id),
         Ok(RunStart::Skipped) => {
-            advance(registry, meta).await;
+            advance(registry, automation, meta).await;
             Answer::Busy
         }
         // The daemon stopped taking Runs, to stop or restart: the Trigger
@@ -806,7 +806,7 @@ async fn start(
                 // checkpoint: writing it would bring it back.
                 FailureKind::UnknownAutomation | FailureKind::InvalidRequest => Answer::Unknown,
                 _ => {
-                    advance(registry, meta).await;
+                    advance(registry, automation, meta).await;
                     Answer::Failed
                 }
             }
@@ -815,8 +815,8 @@ async fn start(
 }
 
 /// Moves the checkpoints in `meta` forward without a Run.
-async fn advance(registry: &Registry, meta: Vec<(String, String)>) {
-    if let Err(failure) = registry.record_checkpoints(meta, true).await {
+async fn advance(registry: &Registry, automation: AutomationId, meta: Vec<(String, String)>) {
+    if let Err(failure) = registry.record_checkpoints(automation, meta, true).await {
         tracing::error!(%failure, "couldn't save a Trigger's checkpoint");
     }
 }

@@ -9,7 +9,7 @@
 
 use std::fs;
 
-use concierge_client::{BlockReason, Client, Media, MediaProblem, MediaSettings};
+use concierge_client::{BlockReason, Client, FolderTarget, Media, MediaProblem, MediaSettings};
 use concierge_core::{AccessLevel, ApprovalMode};
 use concierge_daemon::{Config, Daemon, LoginSource, PowerSource, Triggers};
 use tokio::sync::broadcast;
@@ -115,6 +115,45 @@ async fn a_task_shows_its_own_files_only() {
         Media::Blocked {
             name: "data:image/png;base64,AAAA".to_owned(),
             reason: BlockReason::Failed(MediaProblem::Missing)
+        }
+    );
+
+    daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_shows_where_this_machine_has_it_not_where_it_was_attached() {
+    let Setup {
+        _directory,
+        daemon,
+        client,
+        task,
+        folder,
+        elsewhere,
+        ..
+    } = setup().await;
+    client
+        .map_folder(
+            FolderTarget::Task { id: task },
+            folder.clone(),
+            Some(elsewhere.clone()),
+        )
+        .await
+        .unwrap();
+    let resolve =
+        |path: std::path::PathBuf| client.resolve_media(task, path.display().to_string(), false);
+
+    assert_eq!(
+        resolve(elsewhere.join("secret.png")).await.unwrap(),
+        Media::File {
+            path: elsewhere.join("secret.png")
+        }
+    );
+    assert_eq!(
+        resolve(folder.join("receipt.png")).await.unwrap(),
+        Media::Blocked {
+            name: "receipt.png".to_owned(),
+            reason: BlockReason::OutsideFolders
         }
     );
 
