@@ -260,6 +260,122 @@ fn the_wheel_comes_back_to_the_same_end_as_jump_to_latest(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn the_wheel_stops_short_of_the_end_of_a_window_without_the_newest_entries(
+    cx: &mut TestAppContext,
+) {
+    let shown = timeline(cx);
+    feed(&shown, view(entries(301..=400), Vec::new(), true), cx);
+    let mut cx = open(&shown, cx);
+    // The rail jumps to the first prompt: the window starts over there,
+    // its rows not yet measured, and asks for the page below.
+    shown.update(&mut cx, |timeline, cx| timeline.open_at(TimelineSeq(1), cx));
+    let page = TimelinePage {
+        entries: entries(1..=40),
+        more: false,
+        more_after: true,
+    };
+    shown.update(&mut cx, |timeline, cx| {
+        timeline.receive(TimelineFeed::Page(page), cx);
+    });
+    draw(&mut cx);
+    assert_eq!(top(&shown, &cx), 0);
+
+    // One long flick down, past every row the list measured.
+    wheel(-5000., &mut cx);
+    assert!(!pinned(&shown, &cx), "no jump to the window's last row");
+    let at = top(&shown, &cx);
+    assert!(at > 0, "it moved");
+    let before = bounds(&shown, at + 1, &cx).expect("a row in view");
+
+    let page = TimelinePage {
+        entries: entries(41..=140),
+        more: false,
+        more_after: true,
+    };
+    shown.update(&mut cx, |timeline, cx| {
+        timeline.receive(TimelineFeed::Page(page), cx);
+    });
+    draw(&mut cx);
+    assert_eq!(top(&shown, &cx), at, "the page came in below the view");
+    assert_eq!(bounds(&shown, at + 1, &cx), Some(before));
+}
+
+#[gpui::test]
+fn a_page_below_a_short_window_comes_in_under_its_rows(cx: &mut TestAppContext) {
+    let shown = timeline(cx);
+    feed(&shown, view(entries(301..=400), Vec::new(), true), cx);
+    let mut cx = open(&shown, cx);
+    // Ten rows don't fill the view, so the list pins itself to their end
+    // as it lays them out: no wheel turned.
+    shown.update(&mut cx, |timeline, cx| timeline.open_at(TimelineSeq(1), cx));
+    let page = TimelinePage {
+        entries: entries(1..=10),
+        more: false,
+        more_after: true,
+    };
+    shown.update(&mut cx, |timeline, cx| {
+        timeline.receive(TimelineFeed::Page(page), cx);
+    });
+    draw(&mut cx);
+
+    let page = TimelinePage {
+        entries: entries(11..=110),
+        more: false,
+        more_after: true,
+    };
+    shown.update(&mut cx, |timeline, cx| {
+        timeline.receive(TimelineFeed::Page(page), cx);
+    });
+    draw(&mut cx);
+    assert!(
+        !pinned(&shown, &cx),
+        "it didn't ride down to the page's end"
+    );
+    assert_eq!(top(&shown, &cx), 0, "the first row stays at the top");
+}
+
+#[gpui::test]
+fn an_older_page_that_lands_after_a_flick_to_the_end_keeps_the_end(cx: &mut TestAppContext) {
+    let shown = timeline(cx);
+    feed(&shown, view(entries(101..=700), Vec::new(), true), cx);
+    let mut cx = open(&shown, cx);
+    // Up near the top, where the page above is asked for.
+    for _ in 0..400 {
+        if top(&shown, &cx) <= 12 {
+            break;
+        }
+        wheel(ROW * 4., &mut cx);
+    }
+    // Back to the end in one flick before it lands: the scroll handler
+    // still says the rows near the top are in view.
+    wheel(-1_000_000., &mut cx);
+    assert!(pinned(&shown, &cx));
+    assert!(shown.read_with(&cx, |timeline, _| timeline.following()));
+
+    let page = TimelinePage {
+        entries: entries(1..=100),
+        more: false,
+        more_after: true,
+    };
+    shown.update(&mut cx, |timeline, cx| {
+        timeline.receive(TimelineFeed::Page(page), cx);
+    });
+    draw(&mut cx);
+    let last = shown.read_with(&cx, |timeline, _| match timeline.rows().last() {
+        Some(Row::Entry(entry)) => entry.entry.seq,
+        _ => TimelineSeq(0),
+    });
+    assert_eq!(last, TimelineSeq(700), "the rows at the end stay");
+    assert!(pinned(&shown, &cx));
+    assert!(shown.read_with(&cx, |timeline, _| timeline.following()));
+    assert_eq!(
+        shown.read_with(&cx, |timeline, _| timeline.rows().len()),
+        crate::model::chat::timeline::window::CAP + 1,
+        "the page far above the view went again: its rows and the loading row"
+    );
+}
+
+#[gpui::test]
 fn a_code_look_change_measures_the_rows_again_once(cx: &mut TestAppContext) {
     use ensemblr_ui::theme::{self, Density};
     let shown = timeline(cx);

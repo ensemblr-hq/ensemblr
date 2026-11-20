@@ -19,6 +19,14 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-20 · A timeline window may hold more than its cap while one view spans it
+
+- **Phase:** none; a bug the user reported, on phase 8's timeline (TSC-320).
+- **Decision:** on a long thread the wheel stopped about halfway up, and after a rail jump to the top the timeline jerked and wouldn't scroll. A row folded into a settled turn's work line draws 0 px, so one view can span the whole 600-row window. The eviction rule, which dropped the side away from the middle of the view, then dropped the page just read, and the window read it again, over and over. Now a page drops rows from the side away from the edge it came in at, and eviction keeps the rows in view and 40 rows on each side of them (`KEEP`, twice `NEAR`). The window holds more than `CAP` while one view spans it, and the next page or feed entry trims it back. A page that lands while the view sits at the bottom drops the top. A list pinned to the end of a window without the newest entry is anchored where its view stopped, both after the wheel pins it and before a newer page goes in below: pinned, it jumped to the window's last row and rode down with every page.
+- **Why:** these are the smallest changes that end the loop. Taking the 0 px rows out of the list would fix the mismatch between rows and pixels at its root, but every index the view uses would change, so it is left as a follow-up.
+- **How to undo:** `Window::evict` and `Edge` in `apps/ensemblr/crates/ensemblr-app/src/model/chat/timeline/window.rs`, `evict` and `take_page` in `.../state/chat/timeline/fold.rs`, and `unpin` and `scroll_view` in `.../state/chat/timeline/scroll.rs`. One commit; reverting it brings the loop back.
+- **ADR:** none.
+
 ### 2026-11-18 · A Workspace's row says what runs in its dock
 
 - **Phase:** none; asked for directly, on phase 9's dock and phase 7's sidebar.

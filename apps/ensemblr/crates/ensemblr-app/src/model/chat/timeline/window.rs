@@ -48,6 +48,19 @@ pub(crate) const PAGE: u32 = 100;
 /// How near an edge, in rows, the view asks for the next page there.
 pub(crate) const NEAR: usize = 20;
 
+/// The rows past the view, each side, that eviction keeps: more than
+/// [`NEAR`], so the rows it drops never bring the view near that edge.
+const KEEP: usize = 2 * NEAR;
+
+/// The edge of the window a page came in at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Edge {
+    /// An older page, above the first row.
+    Top,
+    /// A newer page, below the last row.
+    Bottom,
+}
+
 /// The fewest rows an open or an older page leaves before the window asks
 /// for another older page by itself, so a short window fills a tall view
 /// without the user scrolling.
@@ -295,18 +308,32 @@ impl Window {
         self.take(entries)
     }
 
-    /// Past [`CAP`] rows, drops the side away from `visible`, the rows in
-    /// view: the bottom when they are nearer the top, the top otherwise.
-    pub(crate) fn evict(&mut self, visible: &Range<usize>, cap: usize) -> Vec<RowOp> {
+    /// Past [`CAP`] rows, drops rows from the side away from `arrived`, the
+    /// edge a page just came in at; with none, from the side away from
+    /// `visible`, the rows in view. The rows in view and [`KEEP`] around
+    /// them stay, past the cap if need be: a row folded into a turn's work
+    /// line draws nothing, so one view can span the whole window, and rows
+    /// dropped from it would be read again at once.
+    pub(crate) fn evict(
+        &mut self,
+        visible: &Range<usize>,
+        cap: usize,
+        arrived: Option<Edge>,
+    ) -> Vec<RowOp> {
         let over = self.rows.len().saturating_sub(cap);
-        if over == 0 {
-            return Vec::new();
-        }
-        let middle = usize::midpoint(visible.start, visible.end);
-        if middle < self.rows.len() / 2 {
-            self.evict_bottom(over)
+        let bottom = match arrived {
+            Some(edge) => edge == Edge::Top,
+            None => usize::midpoint(visible.start, visible.end) < self.rows.len() / 2,
+        };
+        let spare = if bottom {
+            self.rows.len().saturating_sub(visible.end + KEEP)
         } else {
-            self.evict_top(over)
+            visible.start.saturating_sub(KEEP)
+        };
+        match over.min(spare) {
+            0 => Vec::new(),
+            count if bottom => self.evict_bottom(count),
+            count => self.evict_top(count),
         }
     }
 

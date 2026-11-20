@@ -18,6 +18,7 @@ use gpui::{AppContext as _, Entity, TestAppContext};
 use super::{Asked, Recorded, SessionTimeline, TimelineFeed};
 use crate::model::chat::echo::{Echo, EchoState};
 use crate::model::chat::timeline::Row;
+use crate::model::chat::timeline::window::CAP;
 
 pub(crate) fn session() -> SessionId {
     SessionId::from_uuid(uuid::Uuid::from_u128(0x8a))
@@ -570,6 +571,39 @@ fn a_jump_to_a_prompt_past_the_window_opens_it_there_at_the_top(cx: &mut TestApp
         assert_eq!(timeline.list().logical_scroll_top().item_ix, 1);
         assert!(!timeline.following(), "the newest entries are past it");
         assert_eq!(timeline.asked, Some(Asked::Older), "the page above follows");
+    });
+}
+
+#[gpui::test]
+fn an_older_page_stays_when_the_view_spans_the_whole_window(cx: &mut TestAppContext) {
+    // Rows folded into a turn's work line draw nothing, so one view can
+    // span every row the window holds. The page read above it must stay:
+    // evicted, it would be read again, and again.
+    let timeline = timeline(cx);
+    let cap = u64::try_from(CAP).expect("a small cap");
+    let held = (101..=100 + cap).map(|seq| text(seq, "a")).collect();
+    feed(&timeline, view(held, Vec::new(), true), cx);
+    timeline.update(cx, |timeline, cx| {
+        timeline.visible = Some(0..CAP);
+        timeline.ask_for_pages(cx);
+        assert_eq!(timeline.asked, Some(Asked::Older));
+    });
+
+    let page = TimelinePage {
+        entries: (1..=100).map(|seq| text(seq, "a")).collect(),
+        more: false,
+        more_after: true,
+    };
+    feed(&timeline, TimelineFeed::Page(page), cx);
+
+    assert_eq!(rows(&timeline, cx)[0], "1", "the page it read stays");
+    timeline.read_with(cx, |timeline, _| {
+        assert_eq!(
+            timeline.window.rows().len(),
+            CAP + 100,
+            "every row is in view, so it holds them past the cap"
+        );
+        assert_eq!(timeline.asked, None, "nothing is read again");
     });
 }
 

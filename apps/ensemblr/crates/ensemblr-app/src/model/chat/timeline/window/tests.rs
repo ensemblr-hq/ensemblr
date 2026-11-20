@@ -3,7 +3,7 @@ use ensemblr_core::permission::ApprovalAnswer;
 use ensemblr_core::timeline::{EntryKind, SubagentOutcome, TimelineEntry, TimelineSeq};
 use serde_json::json;
 
-use super::{CAP, NEAR, RowOp, Window};
+use super::{CAP, Edge, NEAR, RowOp, Window};
 
 fn entry(seq: u64, turn: u32, kind: EntryKind) -> TimelineEntry {
     TimelineEntry {
@@ -139,7 +139,7 @@ fn live_entries_append_and_complete_rows_in_place() {
 fn past_the_cap_the_far_side_goes() {
     let entries: Vec<_> = (1..=u64::try_from(CAP).unwrap() + 10).map(text).collect();
     let (mut window, _) = Window::open(entries, false, false);
-    let ops = window.evict(&(CAP..CAP + 10), CAP);
+    let ops = window.evict(&(CAP..CAP + 10), CAP, None);
     assert_eq!(
         ops,
         [RowOp::Splice {
@@ -151,7 +151,7 @@ fn past_the_cap_the_far_side_goes() {
     assert_eq!(window.start(), Some(TimelineSeq(11)));
     assert!(window.more_before() && window.attached());
 
-    let ops = window.evict(&(0..5), CAP - 100);
+    let ops = window.evict(&(0..5), CAP - 100, None);
     assert_eq!(
         ops,
         [RowOp::Splice {
@@ -166,6 +166,53 @@ fn past_the_cap_the_far_side_goes() {
     assert_eq!(
         window.end(),
         Some(TimelineSeq(u64::try_from(CAP).unwrap() - 90))
+    );
+}
+
+#[test]
+fn an_older_page_past_the_cap_drops_the_bottom_but_never_the_rows_in_view() {
+    let cap = u64::try_from(CAP).unwrap();
+    let (mut window, _) = Window::open((101..=100 + cap).map(text).collect(), true, false);
+    window.prepend(page((1..=100).map(text).collect(), true, false));
+
+    // The view spans every row, as when most are folded into work lines.
+    assert_eq!(window.evict(&(100..100 + CAP), CAP, Some(Edge::Top)), []);
+    assert_eq!(window.rows().len(), CAP + 100, "past the cap, for now");
+
+    // Near the top, the bottom goes, and never the page just read.
+    let ops = window.evict(&(100..120), CAP, Some(Edge::Top));
+    assert_eq!(
+        ops,
+        [RowOp::Splice {
+            range: CAP..CAP + 100,
+            count: 0
+        }]
+    );
+    assert_eq!(window.start(), Some(TimelineSeq(1)));
+    assert!(!window.attached());
+}
+
+#[test]
+fn a_newer_page_past_the_cap_drops_the_top_but_never_the_rows_in_view() {
+    let cap = u64::try_from(CAP).unwrap();
+    let (mut window, _) = Window::open((1..=cap).map(text).collect(), false, true);
+    window.append(page((cap + 1..=cap + 100).map(text).collect(), false, true));
+
+    assert_eq!(window.evict(&(0..CAP), CAP, Some(Edge::Bottom)), []);
+    assert_eq!(window.end(), Some(TimelineSeq(cap + 100)));
+
+    let ops = window.evict(&(CAP + 50..CAP + 60), CAP, Some(Edge::Bottom));
+    assert_eq!(
+        ops,
+        [RowOp::Splice {
+            range: 0..100,
+            count: 0
+        }]
+    );
+    assert_eq!(window.start(), Some(TimelineSeq(101)));
+    assert!(
+        !window.wants_older(&(CAP - 50..CAP - 40)),
+        "what went isn't asked for again at once"
     );
 }
 
@@ -325,15 +372,16 @@ fn answers_follow_their_requests() {
 
 #[test]
 fn a_row_evicted_from_the_top_finds_its_later_followers_when_it_comes_back() {
+    // A hundred rows: eviction keeps the rows in view and `KEEP` past them.
     let mut entries = vec![call(1, "slow", "Bash")];
-    entries.extend((2..=10).map(text));
-    entries.push(result(11, "slow"));
+    entries.extend((2..=100).map(text));
+    entries.push(result(101, "slow"));
     let (mut window, _) = Window::open(entries, false, false);
-    assert_eq!(followers(&window, 0), [11]);
-    window.evict(&(8..10), 5);
-    assert_eq!(seqs(&window), [6, 7, 8, 9, 10]);
+    assert_eq!(followers(&window, 0), [101]);
+    window.evict(&(95..100), 50, None);
+    assert_eq!(seqs(&window), (51..=100).collect::<Vec<_>>());
     window.prepend(page(
-        (1..=5)
+        (1..=50)
             .map(|seq| {
                 if seq == 1 {
                     call(1, "slow", "Bash")
@@ -346,7 +394,7 @@ fn a_row_evicted_from_the_top_finds_its_later_followers_when_it_comes_back() {
         true,
     ));
     assert_eq!(seqs(&window)[0], 1);
-    assert_eq!(followers(&window, 0), [11], "the result came back with it");
+    assert_eq!(followers(&window, 0), [101], "the result came back with it");
 }
 
 #[test]
