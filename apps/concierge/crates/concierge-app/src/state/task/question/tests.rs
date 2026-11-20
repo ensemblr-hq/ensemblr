@@ -258,7 +258,16 @@ fn declining_tells_the_daemon_the_user_declined(cx: &mut TestAppContext) {
     });
     let (model, _runtime) = waiting(Some(&fake), vec![prompt("q1")], cx);
 
-    model.update(cx, TaskModel::decline_questions);
+    model.update(cx, |model, cx| {
+        model.edit_answers(|form| form.press_number(2), cx);
+        model.decline_questions(cx);
+    });
+    // Enter while the decline is on its way moves the prompt nowhere.
+    let step = model.read_with(cx, |model, _| model.question_form().unwrap().step());
+    model.update(cx, TaskModel::confirm_answers);
+    model.read_with(cx, |model, _| {
+        assert_eq!(model.question_form().unwrap().step(), step);
+    });
     wait_until(cx, |_| !fake.requests("answer_question").is_empty());
 
     assert_eq!(

@@ -422,6 +422,12 @@ impl Composer {
                 self.on_tab(&IndentInline, window, cx);
                 return;
             }
+            // The files of a Mention are still on their way: Enter waits
+            // for them rather than sending the unfinished Mention.
+            if self.state.read(cx).popup().is_some_and(Popup::is_searching) {
+                cx.stop_propagation();
+                return;
+            }
         }
         if send_key(cx).sends(enter.shift, enter.secondary) {
             self.send(cx);

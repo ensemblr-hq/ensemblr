@@ -33,6 +33,9 @@ impl TaskModel {
     /// Enter in the prompt: goes on to the next Question or the review, or
     /// sends the answers when there is nowhere further to go.
     pub(crate) fn confirm_answers(&mut self, cx: &mut Context<'_, Self>) {
+        if self.is_sending_answers() {
+            return;
+        }
         let Some(confirmed) = self.form.as_mut().map(QuestionForm::confirm) else {
             return;
         };

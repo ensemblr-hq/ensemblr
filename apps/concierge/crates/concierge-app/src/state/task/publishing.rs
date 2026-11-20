@@ -149,6 +149,7 @@ impl TaskModel {
         };
         self.publishing.error = None;
         self.publishing.busy = true;
+        self.publishing.started += 1;
         let finished = self.app.read(cx).io().run(call(client));
         cx.spawn(async move |this, cx| {
             let finished = finished.await;

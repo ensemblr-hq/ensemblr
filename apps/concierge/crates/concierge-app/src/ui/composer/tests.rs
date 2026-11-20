@@ -17,6 +17,7 @@ use super::bridge::BridgeButton;
 use crate::model::shortcuts::SendKey;
 use crate::runtime::{self, Io};
 use crate::state::app::{AppState, NOT_CONNECTED};
+use crate::state::composer::SEARCH_DELAY;
 use crate::state::dictation::{self, Dictated, DictationModel, Phase};
 use crate::state::shortcuts;
 use crate::state::task::TaskModel;
@@ -198,6 +199,34 @@ fn by_default_enter_sends_and_shift_enter_adds_a_line(cx: &mut TestAppContext) {
     assert!(tried_to_send(&task, cx));
     // It left the field for the history, which shows it as typed.
     assert_eq!(text(&composer, cx), "");
+}
+
+#[gpui::test]
+fn enter_sends_nothing_while_the_files_of_a_mention_are_on_their_way(cx: &mut TestAppContext) {
+    let (app, _dictation, _models, _runtime) = app(cx);
+    let (composer, task, cx) = shown_composer(&app, cx);
+    composer.update_in(cx, |composer, window, cx| {
+        composer.type_text("Book the train @tick", window, cx);
+    });
+    cx.run_until_parked();
+    let searching = composer.read_with(cx, |composer, cx| {
+        composer
+            .state
+            .read(cx)
+            .popup()
+            .is_some_and(|popup| popup.is_searching() && !popup.has_items())
+    });
+    assert!(searching);
+
+    cx.simulate_keystrokes("enter");
+    assert!(!tried_to_send(&task, cx));
+    assert_eq!(text(&composer, cx), "Book the train @tick");
+
+    // With no daemon the search ends listing nothing, and Enter sends.
+    cx.executor().advance_clock(SEARCH_DELAY);
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    assert!(tried_to_send(&task, cx));
 }
 
 #[gpui::test]

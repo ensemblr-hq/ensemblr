@@ -116,6 +116,18 @@ impl Popup {
     pub(crate) fn has_items(&self) -> bool {
         self.suggestions.len() > 0
     }
+
+    /// Whether the daemon is still looking for the files of what was typed:
+    /// any listed are still those of what was typed before.
+    pub(crate) const fn is_searching(&self) -> bool {
+        matches!(
+            self.suggestions,
+            Suggestions::Files {
+                searching: true,
+                ..
+            }
+        )
+    }
 }
 
 /// The composer of one Task.
@@ -400,13 +412,7 @@ impl ComposerState {
     /// before.
     pub(crate) fn pick_selected(&mut self, cx: &mut Context<'_, Self>) -> Option<Edit> {
         let popup = self.popup.as_ref()?;
-        if matches!(
-            popup.suggestions,
-            Suggestions::Files {
-                searching: true,
-                ..
-            }
-        ) {
+        if popup.is_searching() {
             return None;
         }
         let selected = popup.selected;

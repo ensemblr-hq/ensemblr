@@ -360,7 +360,9 @@ fn other_row(
                     .appearance(false)
                     .dense()
                     .px_0()
-                    .text_body(),
+                    .text_body()
+                    // The prompt shows what went while it is on its way.
+                    .disabled(card.model.read(cx).is_sending_answers()),
             ),
         )
         .when(choice.multi, |row| row.child(quiet_number(choice, cx)))
@@ -468,7 +470,8 @@ fn note(card: &QuestionCard, cx: &App) -> AnyElement {
                     .appearance(false)
                     .dense()
                     .px_0()
-                    .text_body(),
+                    .text_body()
+                    .disabled(card.model.read(cx).is_sending_answers()),
             ),
         )
         .into_any_element()
