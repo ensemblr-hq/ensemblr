@@ -280,6 +280,8 @@ async fn carry(
         .await
         .map_err(refused)?;
     send(from, to, manifest, chunk, cancel, progress).await?;
+    // A cancel during the last Write stops here, before Apply unpacks.
+    go_on(cancel)?;
     progress(MoveStep::Unpacking);
     to.move_apply(manifest.mv).await.map_err(refused)?;
     go_on(cancel)

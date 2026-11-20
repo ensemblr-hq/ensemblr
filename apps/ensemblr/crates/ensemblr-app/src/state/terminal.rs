@@ -377,7 +377,9 @@ impl TerminalModel {
 }
 
 /// Follows `terminal`'s frames until nobody listens or it is stopped,
-/// subscribing again at the latest fit after a dropped connection.
+/// subscribing again at the latest fit after a dropped connection. A fit
+/// that changes while a reopen is still retrying cancels it (the
+/// subscription's `next` is cancel safe) and starts over at the new fit.
 async fn follow_frames(
     client: Client,
     terminal: TerminalId,
@@ -402,12 +404,14 @@ async fn follow_frames(
         return;
     }
     loop {
-        if fit.has_changed().unwrap_or(false) {
-            let now = *fit.borrow_and_update();
-            subscription.remember(now.size, now.cell, Some(now.palette));
-        }
         let event = tokio::select! {
             () = sender.closed() => return,
+            Ok(()) = fit.changed() => {
+                // A reopen still retrying starts over at the newer fit.
+                let now = *fit.borrow_and_update();
+                subscription.remember(now.size, now.cell, Some(now.palette));
+                continue;
+            }
             event = subscription.next() => event,
         };
         let feed = match event {
@@ -460,5 +464,143 @@ async fn run_ops(
                 let _ = answer.send(answered.ok());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{self, Read as _, Write as _};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::sync::mpsc as std_mpsc;
+    use std::time::Duration;
+
+    use ensemblr_client::{Client, PROTOCOL_VERSION};
+    use ensemblr_core::terminal::{
+        CellPx, Frame, GridSize, Modes, Palette, ScrollView, TerminalId,
+    };
+    use serde_json::{Value, json};
+    use tokio::sync::{mpsc, watch};
+
+    use super::{Fit, follow_frames};
+
+    fn fit(cols: u16) -> Fit {
+        Fit {
+            size: GridSize { cols, rows: 24 },
+            cell: CellPx {
+                width: 8,
+                height: 17,
+            },
+            palette: Palette {
+                dark: true,
+                fg: [255; 3],
+                bg: [0; 3],
+                cursor: [255; 3],
+                ansi: [[0; 3]; 16],
+            },
+        }
+    }
+
+    /// One frame: a 4-byte big-endian length, then that much JSON.
+    fn read_frame(stream: &mut UnixStream) -> Option<Value> {
+        let mut length = [0; 4];
+        stream.read_exact(&mut length).ok()?;
+        let mut body = vec![0; usize::try_from(u32::from_be_bytes(length)).ok()?];
+        stream.read_exact(&mut body).ok()?;
+        serde_json::from_slice(&body).ok()
+    }
+
+    fn write_frame(stream: &mut UnixStream, frame: &Value) -> io::Result<()> {
+        let body = serde_json::to_vec(frame).map_err(io::Error::other)?;
+        let length = u32::try_from(body.len()).map_err(io::Error::other)?;
+        stream.write_all(&length.to_be_bytes())?;
+        stream.write_all(&body)
+    }
+
+    /// Accepts a client, welcomes it, and answers its Subscribe with a blank
+    /// screen; returns the connection and the size the client asked for.
+    fn serve_subscribe(listener: &UnixListener) -> Option<(UnixStream, Value)> {
+        let (mut stream, _addr) = listener.accept().ok()?;
+        read_frame(&mut stream)?;
+        let welcome = json!({"outcome": "welcome", "protocol": PROTOCOL_VERSION, "daemon": "fake"});
+        write_frame(&mut stream, &welcome).ok()?;
+        let request = read_frame(&mut stream)?;
+        let frame = Frame {
+            size: GridSize { cols: 1, rows: 1 },
+            full: true,
+            rows: Vec::new(),
+            cursor: None,
+            selection: None,
+            scroll: ScrollView::default(),
+            modes: Modes::default(),
+        };
+        let outcome = json!({"ok": {
+            "type": "terminal",
+            "answer": "subscribed",
+            "frame": serde_json::to_value(frame).ok()?,
+        }});
+        let response = json!({"frame": "response", "id": request["id"], "outcome": outcome});
+        write_frame(&mut stream, &response).ok()?;
+        Some((stream, request["request"]["size"].clone()))
+    }
+
+    #[tokio::test]
+    async fn a_resize_while_reconnecting_resubscribes_at_the_new_size() {
+        let path = std::env::temp_dir().join(format!(
+            "ensemblr-app-follow-frames-{}.sock",
+            std::process::id()
+        ));
+        let _stale = std::fs::remove_file(&path);
+        let listener = UnixListener::bind(&path).expect("the test socket can be bound");
+        let (sizes, mut seen) = mpsc::unbounded_channel::<Value>();
+        let (commands, daemon_commands) = std_mpsc::channel::<()>();
+        let daemon_path = path.clone();
+        let daemon = std::thread::spawn(move || {
+            let first = serve_subscribe(&listener).expect("the first subscribe is served");
+            let _gone = sizes.send(first.1.clone());
+            // Hang up for good: no connection, no listener, no socket file.
+            daemon_commands.recv().ok();
+            drop(first);
+            drop(listener);
+            let _removed = std::fs::remove_file(&daemon_path);
+            let _gone = sizes.send(Value::Null);
+            // Come back at the same path.
+            daemon_commands.recv().ok();
+            let listener = UnixListener::bind(&daemon_path).expect("the socket can be rebound");
+            let second = serve_subscribe(&listener).expect("the second subscribe is served");
+            let _gone = sizes.send(second.1.clone());
+            daemon_commands.recv().ok();
+        });
+
+        let run = async {
+            let client = Client::connect(&path, "test")
+                .await
+                .expect("the client connects");
+            let terminal = TerminalId::from_uuid(uuid::Uuid::from_u128(1));
+            let (fit_sender, fit_receiver) = watch::channel(fit(80));
+            let (feeds, _kept_open) = mpsc::unbounded_channel();
+            let follower = tokio::spawn(follow_frames(client, terminal, fit_receiver, feeds));
+
+            let first = seen.recv().await.expect("the first size arrives");
+            assert_eq!(first, serde_json::to_value(fit(80).size).expect("a size"));
+
+            commands.send(()).expect("the daemon thread listens");
+            seen.recv().await.expect("the daemon hangs up");
+            // Long enough for the client's first redial to fail and sleep.
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            fit_sender.send(fit(100)).expect("the follower listens");
+            commands.send(()).expect("the daemon thread listens");
+
+            let second = seen.recv().await.expect("the second size arrives");
+            follower.abort();
+            second
+        };
+        let second = tokio::time::timeout(Duration::from_secs(20), run)
+            .await
+            .expect("the follower subscribes again in time");
+        drop(commands);
+        daemon.join().expect("the daemon thread ends");
+        let _removed = std::fs::remove_file(&path);
+
+        assert_eq!(second, serde_json::to_value(fit(100).size).expect("a size"));
     }
 }

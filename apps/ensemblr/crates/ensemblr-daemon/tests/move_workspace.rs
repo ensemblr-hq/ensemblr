@@ -425,6 +425,45 @@ async fn a_move_cancelled_while_packing_gives_the_source_back() {
     pair.target.shutdown().await;
 }
 
+/// The user cancels during the last Write: the Move stops before Apply
+/// unpacks, and the source is given back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_cancelled_on_the_last_write_rolls_back_without_unpacking() {
+    let pair = Pair::new("").await;
+    let (source, target) = (&pair.source, &pair.target);
+    let (summary, _session, _follow) = pair.worked(true).await;
+    pair.share_origin();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let unpacked = Arc::new(AtomicBool::new(false));
+    let (set, saw) = (Arc::clone(&cancel), Arc::clone(&unpacked));
+
+    let cancelled = move_workspace(
+        &source.client,
+        summary.id,
+        &target.client,
+        target.environment,
+        &cancel,
+        move |step| match step {
+            MoveStep::Sending { sent, total } if sent == total && total > 0 => {
+                set.store(true, Ordering::Relaxed);
+            }
+            MoveStep::Unpacking => saw.store(true, Ordering::Relaxed),
+            _ => {}
+        },
+    )
+    .await;
+
+    assert!(
+        matches!(cancelled, Err(MoveError::Cancelled)),
+        "{cancelled:?}"
+    );
+    assert!(!unpacked.load(Ordering::Relaxed));
+    assert_live_and_unheld(source, summary.id).await;
+    assert_eq!(target.client.move_pending().await.unwrap(), Vec::new());
+    pair.source.shutdown().await;
+    pair.target.shutdown().await;
+}
+
 /// The target is lost between the source's `Finish` and its `Commit`: the
 /// source is archived and the next run commits, once, with nothing lost.
 #[tokio::test(flavor = "multi_thread")]
