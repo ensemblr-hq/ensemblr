@@ -15,14 +15,15 @@ use std::cmp::Ordering;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use concierge_core::{Folder, FolderMode, Project, ProjectId, Task};
+use concierge_core::{ConnectorChoices, Folder, FolderMode, Project, ProjectId, Task};
 use concierge_event::{Event, Recorded, TaskEvent};
 use concierge_protocol::{Failure, FailureKind, WaitingChange};
+use concierge_store::Cursor;
 
 use super::remote::read_task;
 use super::{Actor, Command, Slot};
-use crate::folder;
 use crate::registry::internal;
+use crate::{connectors, folder};
 
 /// What only the Account that started a shared Task does to it.
 const CHANGE_FOLDERS: &str = "change its Folders";
@@ -243,11 +244,19 @@ impl Actor {
         };
         let access = recorded_any(|event| matches!(event, TaskEvent::AccessChanged { .. }));
         let moved = recorded_any(|event| matches!(event, TaskEvent::Moved { .. }));
-        // The choices before it are gone from the store, so every change
-        // from elsewhere counts as narrowing.
-        let connectors = recorded_any(|event| matches!(event, TaskEvent::ConnectorsChanged { .. }));
+        // `claude` takes its Connectors only when it starts, and an idle one
+        // isn't read again for them, so they count even while nothing works.
+        let connectors = match self.connectors_narrowed(recorded).await {
+            Some(true) => true,
+            Some(false) => {
+                self.widened(WaitingChange::Connectors).await;
+                false
+            }
+            None => false,
+        };
         if !links
-            && ((folders.is_empty() && !access && !moved && !connectors) || !self.is_working())
+            && !connectors
+            && ((folders.is_empty() && !access && !moved) || !self.is_working())
         {
             return false;
         }
@@ -298,6 +307,49 @@ impl Actor {
         self.take_fresh(fresh, reload).await;
         self.narrowed(stopped, &reason).await;
         true
+    }
+
+    /// Whether another Machine's Connector change in `recorded` narrows
+    /// what the Task can do, as [`Actor::set_connectors`] decides for one
+    /// made here, from what the Task said before the first of them; `None`
+    /// when `recorded` changes none. A store that can't be read counts as
+    /// narrowing.
+    async fn connectors_narrowed(&mut self, recorded: &[Recorded]) -> Option<bool> {
+        let first = recorded.iter().find(|recorded| {
+            matches!(
+                recorded.event,
+                Event::Task(TaskEvent::ConnectorsChanged { .. })
+            )
+        })?;
+        let cursor = Cursor {
+            at: first.at,
+            id: first.id,
+        };
+        let task = self.task.clone();
+        let read = self
+            .shared
+            .store
+            .read(move |reader| {
+                let before = reader.connectors_before(task.id(), cursor)?;
+                Ok((before, connectors::task_layers(reader, &task)?))
+            })
+            .await;
+        let (before, layers) = match read {
+            Ok(read) => read,
+            Err(error) => {
+                tracing::warn!(task = %self.task.id(), %error, "couldn't read the Task's Connectors before another Machine changed them");
+                return Some(true);
+            }
+        };
+        let mut layers = layers.into_iter();
+        let after = layers.next().unwrap_or_default();
+        let below: Vec<ConnectorChoices> = layers.collect();
+        let below: Vec<&ConnectorChoices> = below.iter().collect();
+        Some(!ConnectorChoices::widens(
+            &before.unwrap_or_default(),
+            &after,
+            &below,
+        ))
     }
 
     /// The Task's Project as the store has it now.

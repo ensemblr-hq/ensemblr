@@ -468,6 +468,22 @@ impl Reader {
         query::access_before(&self.connection, task, before)
     }
 
+    /// What `task` said about Connectors just before the event at
+    /// `before`: what the newest of its Connector changes ordered before
+    /// that event set, on this Account's Machines. `None` when there is
+    /// none, as for a Task that never changed them.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Database`].
+    pub fn connectors_before(
+        &self,
+        task: TaskId,
+        before: Cursor,
+    ) -> Result<Option<ConnectorChoices>, StoreError> {
+        query::connectors_before(&self.connection, task, before)
+    }
+
     /// What the user allowed to delete for the rest of `task`, on any of
     /// this Account's Machines: the deleter of every permission prompt
     /// answered "Allow for the rest of this Task" (ADR 0084). A
