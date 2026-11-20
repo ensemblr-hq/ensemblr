@@ -125,7 +125,11 @@ fn land(source: &Path, to: &Path, path: &Path) -> std::io::Result<PathBuf> {
     for place in std::iter::once(path.to_owned()).chain(set_aside) {
         let there = to.join(&place);
         match there.symlink_metadata() {
-            Ok(_) if same_bytes(source, &there) => return Ok(place),
+            // The same bytes count only inside the worktree, not behind a
+            // link where a folder of `place` was.
+            Ok(_) if folders_are_real(to, &place) && same_bytes(source, &there) => {
+                return Ok(place);
+            }
             // Taken, or a folder of it is a file (`NotADirectory`).
             Ok(_) => continue,
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => continue,
@@ -138,6 +142,23 @@ fn land(source: &Path, to: &Path, path: &Path) -> std::io::Result<PathBuf> {
         }
     }
     Err(last)
+}
+
+/// Whether every folder of `place` under `to` is a real folder: no link,
+/// no `..`.
+fn folders_are_real(to: &Path, place: &Path) -> bool {
+    let mut dir = to.to_owned();
+    place
+        .parent()
+        .into_iter()
+        .flat_map(Path::components)
+        .all(|part| {
+            dir.push(part);
+            matches!(part, std::path::Component::Normal(_))
+                && dir
+                    .symlink_metadata()
+                    .is_ok_and(|metadata| metadata.is_dir())
+        })
 }
 
 /// Whether the regular files `one` and `two` hold the same bytes, read a
@@ -229,13 +250,25 @@ mod tests {
         fs::write(worktree.join("config"), "now a file").unwrap();
         fs::write(kept.join("linked/x.env"), "L=1").unwrap();
         std::os::unix::fs::symlink(&outside, worktree.join("linked")).unwrap();
+        // `alias` links to a folder holding the kept bytes: not kept there.
+        fs::create_dir_all(kept.join("alias")).unwrap();
+        fs::write(kept.join("alias/y.env"), "Y=1").unwrap();
+        fs::write(outside.join("y.env"), "Y=1").unwrap();
+        std::os::unix::fs::symlink(&outside, worktree.join("alias")).unwrap();
         // Same length, a different last byte past the first piece.
         let big = vec![b'a'; 64 * 1024 + 1];
         let mut other = big.clone();
         other[64 * 1024] = b'b';
         fs::write(kept.join("big.bin"), &big).unwrap();
         fs::write(worktree.join("big.bin"), &other).unwrap();
-        let names = ["local.env", "config/local.env", "linked/x.env", "big.bin"].map(PathBuf::from);
+        let names = [
+            "local.env",
+            "config/local.env",
+            "linked/x.env",
+            "alias/y.env",
+            "big.bin",
+        ]
+        .map(PathBuf::from);
 
         assert!(copy_back_all(&kept, &worktree, &names));
 
@@ -248,6 +281,7 @@ mod tests {
             !outside.join("x.env").exists(),
             "nothing went through the link"
         );
+        assert_eq!(read(".context/kept-at-archive/alias/y.env"), b"Y=1");
         assert_eq!(read(".context/kept-at-archive/big.bin"), big);
     }
 }

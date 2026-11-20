@@ -498,6 +498,34 @@ async fn discard_all_keeps_a_file_only_the_discarded_ignore_rule_hid() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn discard_all_cleans_only_the_untracked_files_it_previewed() {
+    let world = world().await;
+    let tree = &world.worktree;
+    // `RepoPath` refuses a leading dash, so the preview can't show it.
+    fs::write(tree.join("-draft.md"), "hidden from the preview\n").unwrap();
+    fs::write(tree.join("shown.txt"), "previewed\n").unwrap();
+
+    let preview = world
+        .client
+        .preview_discard(world.workspace, DiscardScope::AllUncommitted)
+        .await
+        .unwrap();
+    assert_eq!(preview.untracked, 1);
+    world
+        .client
+        .discard(world.workspace, DiscardScope::AllUncommitted, preview.token)
+        .await
+        .unwrap();
+
+    assert!(!tree.join("shown.txt").exists());
+    assert!(
+        tree.join("-draft.md").exists(),
+        "a file the preview never showed stays"
+    );
+    world.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn merge_tree_names_the_files_that_would_conflict_with_the_base() {
     let world = world().await;
     let tree = &world.worktree;

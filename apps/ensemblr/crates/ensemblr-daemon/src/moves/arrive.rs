@@ -315,6 +315,14 @@ async fn run_apply(shared: &Arc<Shared>, row: &InRow) -> Result<PathBuf, MoveFai
     if record.branch != manifest.branch || workspace.branch != manifest.branch {
         return Err(failed("the package names more than one branch"));
     }
+    // Before `refs_new` is journaled: a Discard deletes every ref it names.
+    if record
+        .refs
+        .iter()
+        .any(|bundled| !workspace_bundle::allowed(manifest.workspace, &bundled.name))
+    {
+        return Err(failed("the package names a ref it may not make"));
+    }
     let allocated = choose_place(shared, project, manifest, &workspace, &mut created)?;
     created.branch = Some(manifest.branch.clone());
     // Before anything can fail: a discard deletes the branch only if this
@@ -546,7 +554,13 @@ async fn discard_row(shared: &Shared, row: &InRow) -> Result<(), MoveFailure> {
             )?;
         }
     }
-    if !undo(shared, &Created::from_json(&row.created)).await {
+    if !undo(
+        shared,
+        row.manifest.workspace,
+        &Created::from_json(&row.created),
+    )
+    .await
+    {
         // The backup stays and the row stays retryable.
         return Err(failed("couldn't put a replaced transcript back"));
     }
@@ -573,6 +587,19 @@ async fn remove_staging(shared: &Shared, mv: MoveId) {
 }
 
 /// The arrivals not committed or discarded.
+/// How many open arrivals are bound for `project`: `RemoveProject` counts
+/// them with its live Workspaces, so a Commit never lands in a removed one.
+///
+/// # Errors
+///
+/// `Failed` when the ledger can't be read.
+pub(crate) fn arriving_in(shared: &Shared, project: ProjectId) -> Result<usize, MoveFailure> {
+    Ok(ledger::in_open(shared)?
+        .iter()
+        .filter(|row| Created::from_json(&row.created).project == Some(project))
+        .count())
+}
+
 pub(crate) fn pending(shared: &Shared) -> Vec<PendingArrival> {
     match ledger::in_open(shared) {
         Ok(rows) => rows

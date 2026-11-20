@@ -638,6 +638,59 @@ async fn a_package_whose_bundle_record_names_another_branch_is_refused() {
 }
 
 #[tokio::test]
+async fn a_project_with_a_move_on_its_way_in_is_not_removed() {
+    let world = world(false).await;
+    world.send(8192).await;
+    apply(&world.shared, world.mv).await.unwrap();
+
+    assert!(matches!(
+        crate::projects::remove(&world.shared, world.project),
+        Err(ensemblr_protocol::Failure::ProjectHasWorkspaces { count: 1 })
+    ));
+}
+
+#[tokio::test]
+async fn a_package_whose_record_names_a_ref_outside_its_workspace_never_deletes_it() {
+    let mut world = world(false).await;
+    let top = fs::canonicalize(world.directory.path()).unwrap();
+    let head: ensemblr_core::bundle::GitOid = world.bundle_head.parse().unwrap();
+    let mut state = moved_state((world.workspace, world.session, world.conversation), false);
+    state.bundle = Some(ensemblr_core::bundle::BundleRecord {
+        part: 0,
+        head: head.clone(),
+        branch: BranchName::new("feature").unwrap(),
+        base: None,
+        wip: head.clone(),
+        prerequisites: Vec::new(),
+        refs: vec![ensemblr_core::bundle::BundledRef {
+            name: "refs/heads/main".to_owned(),
+            tip: head,
+        }],
+        chunks: Vec::new(),
+        size: 0,
+    });
+    world.package = package_of(
+        &top.join("out.bundle"),
+        &state,
+        (world.session, world.conversation),
+        false,
+    );
+    let before = git(&world.root, &["rev-parse", "main"]);
+    world.send(8192).await;
+
+    assert!(matches!(
+        apply(&world.shared, world.mv).await,
+        Err(MoveFailure::Failed { .. })
+    ));
+    discard(&world.shared, world.mv).await.unwrap();
+    assert_eq!(
+        git(&world.root, &["rev-parse", "main"]),
+        before,
+        "a ref the clone had stays"
+    );
+}
+
+#[tokio::test]
 async fn a_branch_the_clone_holds_behind_the_bundles_head_is_taken_forward() {
     let world = world(false).await;
     git(&world.root, &["branch", "feature", "main"]);
@@ -693,6 +746,26 @@ async fn discard_after_apply_leaves_no_worktree_no_ref_no_branch_and_puts_a_tran
             .workspaces
             .contains_key(&world.workspace)
     );
+    assert_eq!(pending(&world.shared), []);
+}
+
+#[tokio::test]
+async fn a_transcript_place_holding_a_link_is_refused_before_it_is_journaled() {
+    let world = world(true).await;
+    world.send(8192).await;
+    let name = WorkspaceName::new("Moving").unwrap();
+    let chosen =
+        crate::workspaces::allocate(&world.shared, world.project, world.workspace, &name).unwrap();
+    let entry = ensemblr_sandbox::claude_projects_entry(&world.homes.home, &chosen.path);
+    fs::create_dir_all(&entry).unwrap();
+    let elsewhere = world.directory.path().join("elsewhere.txt");
+    fs::write(&elsewhere, "not a transcript\n").unwrap();
+    let link = entry.join(format!("{}.jsonl", world.conversation.uuid()));
+    std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
+
+    assert!(apply(&world.shared, world.mv).await.is_err());
+    assert_eq!(discard(&world.shared, world.mv).await, Ok(()));
+    assert!(link.symlink_metadata().unwrap().is_symlink());
     assert_eq!(pending(&world.shared), []);
 }
 

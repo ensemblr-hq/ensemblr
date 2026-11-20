@@ -271,10 +271,11 @@ fn register(
     Ok(Response::Project { project })
 }
 
-/// `RemoveProject`: refused while it has live Workspaces; its archived
-/// ones are forgotten with it, and their Sessions' cached pictures go. No
-/// file of the Project's is deleted.
+/// `RemoveProject`: refused while it has live Workspaces or a Move on its
+/// way in; its archived ones are forgotten with it, and their Sessions'
+/// cached pictures go. No file of the Project's is deleted.
 pub(crate) fn remove(shared: &Shared, project: ProjectId) -> Result<Response, Failure> {
+    let arriving = crate::moves::arriving_in(shared, project).map_err(Failure::Move)?;
     let archived: Vec<_> = {
         let records = shared.state.records();
         if !records.projects.contains_key(&project) {
@@ -288,7 +289,8 @@ pub(crate) fn remove(shared: &Shared, project: ProjectId) -> Result<Response, Fa
         let live = ours
             .iter()
             .filter(|entry| entry.workspace.lifecycle == Lifecycle::Live)
-            .count();
+            .count()
+            + arriving;
         if live > 0 {
             return Err(Failure::ProjectHasWorkspaces {
                 count: u32::try_from(live).unwrap_or(u32::MAX),

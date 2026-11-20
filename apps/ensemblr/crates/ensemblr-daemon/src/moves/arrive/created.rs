@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use ensemblr_core::{BranchName, ProjectId};
+use ensemblr_core::{BranchName, ProjectId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
 use crate::shared::Shared;
@@ -81,7 +81,7 @@ impl Created {
 /// ref or a branch the clone had before, and never a worktree it didn't
 /// make. Logs what it can't undo and carries on; answers whether every
 /// transcript was put back.
-pub(super) async fn undo(shared: &Shared, created: &Created) -> bool {
+pub(super) async fn undo(shared: &Shared, workspace: WorkspaceId, created: &Created) -> bool {
     let mut restored = true;
     for placed in created.transcripts.iter().rev() {
         if let Err(error) = put_back(placed) {
@@ -114,7 +114,12 @@ pub(super) async fn undo(shared: &Shared, created: &Created) -> bool {
             tracing::warn!(%failure, "couldn't prune worktrees");
         }
     }
-    for name in &created.refs_new {
+    // A journal written before `run_apply` vetted the names may hold any.
+    for name in created
+        .refs_new
+        .iter()
+        .filter(|name| crate::workspace_bundle::allowed(workspace, name))
+    {
         if let Err(failure) = crate::git::cli::delete_ref(config, root, name).await {
             tracing::warn!(%failure, name, "couldn't remove a ref a Move made");
         }

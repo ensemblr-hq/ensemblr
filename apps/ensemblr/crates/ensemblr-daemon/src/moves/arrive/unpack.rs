@@ -165,14 +165,20 @@ pub(super) fn second_pass(
                 };
                 let backup = targets.staging.join(format!("replaced-{replaced}"));
                 replaced += 1;
-                let had = std::fs::symlink_metadata(&dest).is_ok();
+                // Opened before it is journaled: a link or a pipe there is
+                // refused now, not met again by a Discard that can't put it back.
+                let existing = match crate::context_files::open_plain(&dest) {
+                    Ok(file) => Some(file),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+                    Err(error) => return Err(disk(&error, &dest)),
+                };
+                let had = existing.is_some();
                 before(&Placed {
                     dest: dest.clone(),
                     had,
                     backup: backup.clone(),
                 })?;
-                if had {
-                    let mut input = File::open(&dest).map_err(|error| disk(&error, &dest))?;
+                if let Some(mut input) = existing {
                     super::created::backup(
                         &Placed {
                             dest: dest.clone(),

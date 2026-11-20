@@ -66,25 +66,17 @@ pub(super) fn plan(git: &WorkspaceGit, scope: &DiscardScope) -> gix::Result<Plan
 
 /// Discards what `plan` names. Its tracked paths go to `git restore` on
 /// standard input, never a wildcard: a path the preview didn't show (an
-/// index-only change, say) keeps what it holds. `all` cleans every
-/// untracked file of the worktree, not only those listed. Paths are literal.
-pub(super) async fn run(
-    config: &Config,
-    git: &WorkspaceGit,
-    plan: &Plan,
-    all: bool,
-) -> Result<(), Failure> {
+/// index-only change, say) keeps what it holds. Only the untracked files
+/// it lists are cleaned, never a folder or a name the preview couldn't
+/// show; an emptied folder stays. Paths are literal.
+pub(super) async fn run(config: &Config, git: &WorkspaceGit, plan: &Plan) -> Result<(), Failure> {
     let dir = &git.worktree;
     // Clean first: restoring a `.gitignore` first could unignore a file
-    // the preview never showed, and the clean would then take it.
-    if all || !plan.untracked.is_empty() {
-        let mut args = vec!["--literal-pathspecs", "clean", "-f"];
-        if all {
-            args.extend(["-d", "--", "."]);
-        } else {
-            args.push("--");
-            args.extend(plan.untracked.iter().map(RepoPath::as_str));
-        }
+    // the preview never showed. `clean` reads no pathspec file, so the
+    // paths go in pieces that fit a command line.
+    for piece in plan.untracked.chunks(CLEAN_PIECE) {
+        let mut args = vec!["--literal-pathspecs", "clean", "-f", "--"];
+        args.extend(piece.iter().map(RepoPath::as_str));
         check(
             &run::git(config, dir, args, ReviewGit::Clean).await?,
             ReviewGit::Clean,
@@ -114,6 +106,10 @@ pub(super) async fn run(
     }
     Ok(())
 }
+
+/// How many paths one `git clean` takes: 256 KiB at `RepoPath::MAX_LEN`,
+/// well under a command line's limit.
+const CLEAN_PIECE: usize = 64;
 
 /// `paths`, each ended by a NUL, as `--pathspec-file-nul` reads them.
 fn nul_list(paths: &[RepoPath]) -> Vec<u8> {

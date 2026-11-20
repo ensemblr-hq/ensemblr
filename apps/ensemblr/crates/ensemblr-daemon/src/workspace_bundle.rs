@@ -29,6 +29,7 @@ use ensemblr_core::bundle::BundleRecord;
 use ensemblr_core::session::HarnessId;
 use ensemblr_core::{ProjectId, WorkspaceId};
 
+pub(crate) use self::bundle::allowed;
 use self::files::Staged;
 use self::git::Git;
 pub(crate) use self::transcripts::Homes;
