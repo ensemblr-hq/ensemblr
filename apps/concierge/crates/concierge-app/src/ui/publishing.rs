@@ -16,6 +16,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::popover::Popover;
+use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use crate::model::publishing::{
@@ -29,6 +30,10 @@ use crate::ui::parts::now_ms;
 
 /// How wide the panel is.
 const PANEL_WIDTH: f32 = 360.;
+
+/// How tall the list of copies grows before it scrolls, so a Task with many
+/// keeps every Unpublish inside a laptop's window.
+const LIST_HEIGHT: f32 = 320.;
 
 /// The header's globe and its panel, with how many copies there are once
 /// there are any. `open` is whether the panel shows; `on_open_change` hears
@@ -142,13 +147,17 @@ fn copy_list(
             .into_any_element();
     }
     let now = now_ms(cx);
-    v_flex()
-        .gap_2()
-        .children(
-            copies
-                .iter()
-                .enumerate()
-                .map(|(index, copy)| copy_row(model, index, copy, now, busy, cx)),
+    div()
+        .id("publish-copies")
+        .max_h(px(LIST_HEIGHT))
+        .overflow_y_scrollbar()
+        .child(
+            v_flex().gap_2().children(
+                copies
+                    .iter()
+                    .enumerate()
+                    .map(|(index, copy)| copy_row(model, index, copy, now, busy, cx)),
+            ),
         )
         .into_any_element()
 }

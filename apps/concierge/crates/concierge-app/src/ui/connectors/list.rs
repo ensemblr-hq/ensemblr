@@ -15,8 +15,8 @@ use gpui_component::{ActiveTheme as _, IconName, h_flex, v_flex};
 
 use super::{Choice, empty, kind_icon, not_shown, switch, tone_color, warning_line};
 use crate::model::connectors::{
-    ConnectorRow, EMPTY, NO_CLAUDE_CODE, OTHERS, SETTINGS, followed, listed, own, setting_hint,
-    warning,
+    ConnectorRow, EMPTY, NO_CLAUDE_CODE, OTHERS, SETTINGS, followed, listed, others_choice, own,
+    setting_hint, warning,
 };
 use crate::model::diagnostics::status::Tone;
 use crate::model::grants::HELD_BACK;
@@ -175,9 +175,10 @@ impl ConnectorList {
     }
 
     /// The row for every Connector the list doesn't set: follow the
-    /// default, or Off.
+    /// default, or Off. Allowed or Ask first, which only the CLI sets,
+    /// shows as a third choice while it holds, so it reads true and stays.
     fn others_row(&self, report: &ConnectorsReport, locked: bool, cx: &App) -> AnyElement {
-        let options: Vec<Choice> = vec![
+        let mut options: Vec<Choice> = vec![
             (
                 "Follow the default".to_owned(),
                 "Each follows the default, as it would without this list",
@@ -187,20 +188,23 @@ impl ConnectorList {
                 "Only the Connectors set above, and none added later",
             ),
         ];
-        let index = match report.others {
-            None => Some(0),
-            Some(ConnectorSetting::Off) => Some(1),
-            Some(_) => None,
-        };
+        let (index, other) = others_choice(report.others);
+        if let Some(setting) = other {
+            options.push((setting.to_string(), setting_hint(setting)));
+        }
         let model = self.model.downgrade();
         let id = SharedString::from(format!("{}-connectors-others", self.place.key()));
         let control = switch(
             id,
             options,
-            index,
+            Some(index),
             locked,
             move |picked, cx| {
-                let setting = (picked == 1).then_some(ConnectorSetting::Off);
+                let setting = match picked {
+                    0 => None,
+                    1 => Some(ConnectorSetting::Off),
+                    _ => other,
+                };
                 let _gone = model.update(cx, |model, cx| model.set(None, setting, cx));
             },
             cx,

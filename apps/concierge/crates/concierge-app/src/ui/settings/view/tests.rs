@@ -196,3 +196,15 @@ fn the_recorder_stops_when_settings_shows_another_section_or_closes(cx: &mut Tes
     assert_eq!(recording(cx), None);
     app.read_with(cx, |app, _| assert!(!app.settings_open()));
 }
+
+#[gpui::test]
+fn defaults_reads_the_sandbox_status_even_before_diagnostics(cx: &mut TestAppContext) {
+    let (app, view, cx, _runtime) = settings(cx);
+
+    show(&app, SettingsSection::Defaults, cx);
+
+    view.read_with(cx, |view, _| {
+        assert!(view.defaults_model().is_some());
+        assert!(view.diagnostics_model().is_some());
+    });
+}
