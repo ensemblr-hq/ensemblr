@@ -484,3 +484,26 @@ async fn a_slow_subscriber_gets_a_gap_and_catches_up() {
     assert!(matches!(*lock(&watcher.pending), Pending::Clean));
     feed.unwatch(|_| true);
 }
+
+#[test]
+fn a_feed_knows_a_prompt_its_actor_recorded() {
+    let (hub, feed) = (Hub::new(), feed());
+    let id = |n| ensemblr_core::message::PromptId::from_uuid(uuid::Uuid::from_u128(n));
+    let prompt = TimelineEntry {
+        kind: EntryKind::UserPrompt {
+            text: "b".to_owned(),
+            steered: false,
+            tokens: Vec::new(),
+            tray: Vec::new(),
+            linked: Vec::new(),
+            checkpoint: None,
+            prompt_id: Some(id(2)),
+        },
+        ..text(1, "")
+    };
+
+    feed.entry(&hub, prompt, None, 10);
+
+    assert!(feed.has_prompt(id(2)));
+    assert!(!feed.has_prompt(id(3)));
+}

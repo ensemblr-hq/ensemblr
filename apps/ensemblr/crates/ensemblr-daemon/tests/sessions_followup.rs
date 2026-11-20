@@ -314,3 +314,43 @@ async fn send_now_sends_a_queued_message_once_and_an_edit_keeps_one_queued_since
     );
     world.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn send_now_a_harness_cant_steer_keeps_the_message_in_its_place() {
+    let world = World::new(
+        FakeConfig {
+            steers: false,
+            ..fake(RATE)
+        },
+        Some(&follow_up("queue")),
+    )
+    .await;
+    let session = world.open("long", "go").await.id;
+    let mut follow = world.follow(session).await;
+    follow
+        .until(|view| view.summary.state == SessionState::Running)
+        .await;
+    let ids: Vec<_> = (1..=3)
+        .map(|n| PromptId::from_uuid(uuid::Uuid::from_u128(n)))
+        .collect();
+    for (text, id) in ["a", "b", "c"].into_iter().zip(&ids) {
+        world
+            .client
+            .send_as(session, Message::text(text), (SendHow::Auto, Some(*id)))
+            .await
+            .unwrap();
+    }
+
+    let sent = world.client.send_queued(session, ids[1]).await.unwrap();
+
+    assert_eq!(sent, Some(Disposition::Queue));
+    // Still second, not sent to the back behind `c`.
+    let in_place: Vec<_> = ids.iter().copied().map(Some).collect();
+    follow
+        .until(|view| {
+            let queued: Vec<_> = view.detail.queue.iter().map(|q| q.prompt_id).collect();
+            queued == in_place
+        })
+        .await;
+    world.shutdown().await;
+}
