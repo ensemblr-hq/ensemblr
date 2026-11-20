@@ -6,7 +6,9 @@
 //! Machine has says where it is.
 
 use concierge_core::OutputChange;
-use ensemblr_ui::timeline::{Changes, Entry, FileLines, FileTile, Id, Line, TileChange, TileKind};
+use ensemblr_ui::timeline::{
+    Changes, Entry, FileLines, FileTile, Id, Line, TileChange, TileKind, folded_row,
+};
 use gpui::{App, Entity};
 
 use crate::model::previews::{Found, PreviewKind, file_line};
@@ -33,21 +35,35 @@ pub(super) fn outputs(
             .collect();
         (this.previews.clone(), machines)
     };
-    let tiles = files
+    // Folded, only the first row's files are read: the rest show the last
+    // preview made, if any, until the user shows them all.
+    let mut tiles: Vec<FileTile> = files
         .iter()
-        .zip(machines)
+        .zip(&machines)
         .map(|(file, machine)| {
-            // A file only another Machine has has nothing to read here.
-            let preview = if machine.is_none() {
-                previews.update(cx, |previews, cx| {
-                    previews.get(&file.path, file.revision, cx)
-                })
-            } else {
+            let preview = if all || machine.is_some() {
                 None
+            } else {
+                previews.read(cx).peek(&file.path)
             };
             tile(file, preview.as_ref(), machine.as_deref())
         })
         .collect();
+    let read: Vec<usize> = if all {
+        (0..files.len()).collect()
+    } else {
+        folded_row(&tiles)
+    };
+    for index in read {
+        let (file, machine) = (&files[index], machines[index].as_deref());
+        // A file only another Machine has has nothing to read here.
+        if machine.is_none() {
+            let preview = previews.update(cx, |previews, cx| {
+                previews.get(&file.path, file.revision, cx)
+            });
+            tiles[index] = tile(file, preview.as_ref(), machine);
+        }
+    }
     Line::new(
         Id::new(turn.to_string(), index),
         Entry::Changes(Changes::Files {

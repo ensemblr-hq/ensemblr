@@ -504,6 +504,29 @@ impl ComposerState {
         }
     }
 
+    /// Takes in a paste that is still reading the clipboard or keeping a
+    /// picture: nothing sends until it brought its files or turned out to
+    /// have none (ADR 0035).
+    pub(crate) fn take_in_paste(
+        &mut self,
+        pasting: Task<Option<Result<Vec<PathBuf>, String>>>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.looking_up += 1;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let pasted = pasting.await;
+            let _gone = this.update(cx, |this, cx| {
+                if let Some(pasted) = pasted {
+                    this.take_in(pasted, cx);
+                }
+                this.looking_up -= 1;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// Takes Attachment `index` off the next message.
     pub(crate) fn remove_attachment(&mut self, index: usize, cx: &mut Context<'_, Self>) {
         if self.attachments.remove(index) {

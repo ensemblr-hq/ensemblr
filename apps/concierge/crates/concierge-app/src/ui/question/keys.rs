@@ -67,9 +67,12 @@ impl QuestionCard {
         let Some(key) = CardKey::of(&keystroke.key, modifiers.shift) else {
             return;
         };
-        let taken = if key == CardKey::Escape {
-            // A held Esc repeats: only a second press declines.
-            event.is_held || self.escape(cx)
+        let taken = if event.is_held && matches!(key, CardKey::Escape | CardKey::Enter) {
+            // A held Esc or Enter repeats: only a second press declines,
+            // and only a fresh one sends the review (ADR 0038).
+            true
+        } else if key == CardKey::Escape {
+            self.escape(cx)
         } else {
             self.armed = None;
             self.press(key, window, cx)

@@ -18,8 +18,8 @@ pub(super) struct Publishing {
     /// The Task's copies, newest first.
     copies: Vec<PublishedCopy>,
     /// Whether this Machine is signed in to a Sync server, once the daemon
-    /// has said.
-    signed_in: Option<bool>,
+    /// has said: set by a read's answer alone, which tests wait on.
+    pub(super) signed_in: Option<bool>,
     /// Whether a publish or an unpublish is on its way.
     busy: bool,
     /// How many publishes and unpublishes have started: a read begun before

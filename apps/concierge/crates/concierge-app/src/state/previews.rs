@@ -122,6 +122,12 @@ impl Previews {
         self.slots.get(path).and_then(|slot| slot.preview.clone())
     }
 
+    /// The last preview made of `path`, if any, without starting one: for a
+    /// tile a folded grid doesn't show.
+    pub(crate) fn peek(&self, path: &Path) -> Option<Preview> {
+        self.slots.get(path).and_then(|slot| slot.preview.clone())
+    }
+
     /// Makes the preview of `path` again, as of the revision it has, when
     /// the file went or came back. The old one shows until it's made.
     pub(crate) fn refresh(&mut self, path: &Path, cx: &mut Context<'_, Self>) {

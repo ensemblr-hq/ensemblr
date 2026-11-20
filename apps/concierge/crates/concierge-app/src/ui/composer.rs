@@ -167,8 +167,8 @@ impl Composer {
             },
         ));
         let pasted_into = state.clone();
-        let paste = PasteCatcher::new(input.clone(), move |pasted, cx| {
-            pasted_into.update(cx, |state, cx| state.take_in(pasted, cx));
+        let paste = PasteCatcher::new(input.clone(), move |pasting, cx| {
+            pasted_into.update(cx, |state, cx| state.take_in_paste(pasting, cx));
         });
         let task_id = task.read(cx).id();
         let bridge = cx.new(|cx| BridgeButton::new(connectors, task_id, window, cx));

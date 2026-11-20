@@ -388,6 +388,41 @@ fn nothing_sends_until_a_dropped_file_is_in_the_composer(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn nothing_sends_while_a_paste_is_still_reading_the_clipboard(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("send_message") => done(),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (composer, _runtime) = connected(&fake, cx);
+    let directory = tempfile::tempdir().unwrap();
+    let shot = directory.path().join("shot.png");
+    std::fs::write(&shot, "png").unwrap();
+    type_text(&composer, "What is this?", cx);
+
+    // The paste is still keeping its picture when the user presses Send.
+    composer.update(cx, |composer, cx| {
+        let kept = cx.background_executor().timer(Duration::from_secs(1));
+        let path = shot.clone();
+        let pasting = cx.background_spawn(async move {
+            kept.await;
+            Some(Ok(vec![path]))
+        });
+        composer.take_in_paste(pasting, cx);
+        assert!(!composer.can_send(cx));
+        composer.send("What is this?".to_owned(), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(fake.requests("send_message").len(), 0);
+
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    composer.update(cx, |composer, cx| {
+        assert_eq!(composer.attachments.files(), std::slice::from_ref(&shot));
+        assert!(composer.can_send(cx));
+    });
+}
+
+#[gpui::test]
 fn an_attachment_added_while_a_message_is_on_its_way_stays_for_the_next(cx: &mut TestAppContext) {
     // The daemon holds its answer to the message until the test lets it go.
     let (release, held) = std::sync::mpsc::channel::<()>();

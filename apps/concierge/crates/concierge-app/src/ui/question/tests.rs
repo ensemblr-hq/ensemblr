@@ -223,6 +223,34 @@ fn esc_leaves_the_field_then_asks_and_a_second_esc_declines(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn a_held_enter_opens_the_review_but_only_a_fresh_press_sends_it(cx: &mut TestAppContext) {
+    let (model, _card, cx, _runtime) = card(
+        vec![
+            question("Format", false, &["Summary", "Full report"]),
+            question("Tone", false, &["Plain", "Warm"]),
+        ],
+        cx,
+    );
+    let failed = |cx: &mut VisualTestContext| model.read_with(cx, |model, _| model.answer_failed());
+
+    cx.simulate_keystrokes("1 1 enter");
+    assert_eq!(step(&model, cx), Some(Step::Review));
+
+    // The Enter that opened the review, held down, repeats.
+    cx.simulate_event(KeyDownEvent {
+        keystroke: Keystroke::parse("enter").unwrap(),
+        is_held: true,
+        prefer_character_input: false,
+    });
+    assert_eq!(step(&model, cx), Some(Step::Review));
+    assert!(!failed(cx));
+
+    // No daemon takes the answers, so the card says they didn't go out.
+    cx.simulate_keystrokes("enter");
+    assert!(failed(cx));
+}
+
+#[gpui::test]
 fn the_choice_the_keyboard_moves_to_scrolls_into_view(cx: &mut TestAppContext) {
     let (_model, card, cx, _runtime) = card(
         vec![question(

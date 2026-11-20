@@ -33,8 +33,14 @@ impl Field {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         let input = cx.new(|cx| TextareaState::new(window, cx));
-        let paste = PasteCatcher::new(input.clone(), move |pasted, _| {
-            attached.borrow_mut().push(pasted);
+        let paste = PasteCatcher::new(input.clone(), move |pasting, cx| {
+            let attached = Rc::clone(&attached);
+            cx.spawn(async move |_| {
+                if let Some(pasted) = pasting.await {
+                    attached.borrow_mut().push(pasted);
+                }
+            })
+            .detach();
         });
         Self { input, paste }
     }

@@ -9,6 +9,7 @@
 
 use std::path::Path;
 
+use super::READING_WIDTH;
 use super::tiles::{CARD_WIDTH, DOCUMENT_WIDTH, GAP, is_picture, tile_size};
 use crate::timeline::model::{FileLines, FileTile, TileChange, TileKind};
 
@@ -119,6 +120,19 @@ impl<'a> Grid<'a> {
     }
 }
 
+/// Which of `tiles` a folded grid can show, as indices into `tiles`: its
+/// first row in the widest column. A narrower column shows fewer of them,
+/// and a tile that grows or turns out missing only ever makes room for one
+/// further on, so an app can read just these files while the grid is
+/// folded and the rest once the user shows them all.
+#[must_use]
+pub fn folded_row(tiles: &[FileTile]) -> Vec<usize> {
+    let grid = Grid::of(tiles);
+    grid.first(grid.first_row(READING_WIDTH))
+        .filter_map(|shown| tiles.iter().position(|tile| std::ptr::eq(tile, *shown)))
+        .collect()
+}
+
 /// Whether `path` is a document a user would open to read.
 fn is_document(path: &Path) -> bool {
     path.extension()
@@ -133,7 +147,6 @@ fn is_document(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timeline::draw::READING_WIDTH;
     use crate::timeline::draw::tiles::TILE;
 
     fn tile(name: &str) -> FileTile {
@@ -283,5 +296,22 @@ mod tests {
         let tiles = [tile("chart.png"), missing("totals.csv")];
         assert!(Grid::of(&tiles).folds(READING_WIDTH));
         assert!(!Grid::of(&[]).folds(READING_WIDTH));
+    }
+
+    #[test]
+    fn a_folded_grid_shows_only_its_widest_first_row() {
+        // Twelve pictures, oldest first: the three newest can show.
+        assert_eq!(folded_row(&pictures(12)), [11, 10, 9]);
+        // A changed picture leads; a missing one waits for Show all.
+        let tiles = [
+            tile("old.png"),
+            missing("gone.png"),
+            changed("logo.png"),
+            tile("notes.json"),
+        ];
+        assert_eq!(folded_row(&tiles), [2, 0]);
+        // With only missing files, the newest of them show.
+        assert_eq!(folded_row(&[missing("a.csv"), missing("b.csv")]), [1, 0]);
+        assert_eq!(folded_row(&[]), Vec::<usize>::new());
     }
 }

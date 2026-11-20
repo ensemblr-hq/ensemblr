@@ -182,17 +182,19 @@ fn a_read_begun_before_a_publish_doesnt_undo_it(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_read_begun_during_a_publish_doesnt_undo_it(cx: &mut TestAppContext) {
-    let fake = FakeDaemon::start_concurrent(|request| match request["type"].as_str() {
+    // The read's answer waits until the test lets it go.
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = std::sync::Mutex::new(held);
+    let fake = FakeDaemon::start_concurrent(move |request| match request["type"].as_str() {
         Some("accounts") => account(true),
         Some("published_copies") => {
-            // Read before the publish lands, answered after it has.
-            std::thread::sleep(std::time::Duration::from_millis(300));
+            let _waited = held
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .recv_timeout(std::time::Duration::from_secs(10));
             copies(&[copy("old", 1)])
         }
-        Some("publish") => {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            copies(&[copy("new", 2), copy("old", 1)])
-        }
+        Some("publish") => copies(&[copy("new", 2), copy("old", 1)]),
         _ => refused("unsupported", "not in this test"),
     });
     let (model, _runtime) = connected(&fake, cx);
@@ -201,10 +203,11 @@ fn a_read_begun_during_a_publish_doesnt_undo_it(cx: &mut TestAppContext) {
     settle(&model, cx);
     assert_eq!(ids(&model, cx), ["new", "old"]);
 
+    // Read before the publish landed, answered after it has.
     wait_until(cx, |_| fake.requests("published_copies").len() == 1);
-    let published = std::time::Instant::now();
-    wait_until(cx, |_| {
-        published.elapsed() > std::time::Duration::from_millis(600)
+    release.send(()).unwrap();
+    wait_until(cx, |cx| {
+        model.read_with(cx, |model, _| model.publishing.signed_in.is_some())
     });
     assert_eq!(ids(&model, cx), ["new", "old"]);
 }
