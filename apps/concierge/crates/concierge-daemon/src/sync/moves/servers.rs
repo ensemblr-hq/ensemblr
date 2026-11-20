@@ -1,7 +1,7 @@
 //! A move's work on the servers (ADR 0097): bringing the files it names to
 //! the new Account's server, and removing what moved from the first one.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use concierge_core::{ProjectId, TaskId};
@@ -38,25 +38,36 @@ pub(super) async fn copy_blobs(
     tokio::fs::create_dir_all(&directory)
         .await
         .map_err(|error| format!("couldn't make {}: {error}", directory.display()))?;
+    for hash in missing_on(target, hashes).await? {
+        let path = directory.join(hash.to_string());
+        let copied = copy_one(source, target, &hash, &path).await;
+        // The copy is done with either way.
+        let _ = tokio::fs::remove_file(&path).await;
+        copied.map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// Which of `hashes` `target` doesn't hold, asked [`MISSING_BATCH`] at a
+/// time.
+async fn missing_on(
+    target: &ServerSession,
+    hashes: BTreeSet<BlobHash>,
+) -> Result<HashSet<BlobHash>, String> {
     let hashes: Vec<BlobHash> = hashes.into_iter().collect();
+    let mut missing = HashSet::new();
     for batch in hashes.chunks(MISSING_BATCH) {
         let asked = BlobList {
             hashes: batch.to_vec(),
         };
-        let missing = target
+        let answer = target
             .client
             .missing_blobs(&target.token, &asked)
             .await
             .map_err(|error| error.to_string())?;
-        for hash in missing.hashes {
-            let path = directory.join(hash.to_string());
-            let copied = copy_one(source, target, &hash, &path).await;
-            // The copy is done with either way.
-            let _ = tokio::fs::remove_file(&path).await;
-            copied.map_err(|error| error.to_string())?;
-        }
+        missing.extend(answer.hashes);
     }
-    Ok(())
+    Ok(missing)
 }
 
 /// Copies the blob `hash` from `source` to `target` through `path`.
@@ -116,9 +127,22 @@ fn hashes_of(
 
 /// Sends up the files of `pending`'s Tasks and Projects, which lived on
 /// This Machine only, so no server holds them: what a turn's end sends for
-/// a Task, and a Project's Instructions and Memory.
-pub(super) async fn send_up(registry: &Registry, pending: &Pending) -> Result<(), String> {
+/// a Task, and a Project's Instructions and Memory. A Task's file the log
+/// still names by an earlier Account's blob, which `target` lacks, goes
+/// again: a Task that came to This Machine only from an Account.
+pub(super) async fn send_up(
+    registry: &Registry,
+    target: &ServerSession,
+    pending: &Pending,
+) -> Result<(), String> {
     let shared: &Arc<Shared> = &registry.shared;
+    let tasks = pending.tasks();
+    let named = shared
+        .store
+        .read(move |reader| hashes_of(reader, &tasks, &[]))
+        .await
+        .map_err(|error| error.to_string())?;
+    let stale = missing_on(target, named).await?;
     for task in pending.tasks() {
         let summary = shared
             .store
@@ -127,7 +151,7 @@ pub(super) async fn send_up(registry: &Registry, pending: &Pending) -> Result<()
             .map_err(|error| error.to_string())?;
         // A deleted Task has no Scratch left to send.
         if let Some(summary) = summary {
-            files::send_up(shared, &summary.task).await?;
+            files::send_up(shared, &summary.task, &stale).await?;
         }
     }
     for project in pending.projects() {

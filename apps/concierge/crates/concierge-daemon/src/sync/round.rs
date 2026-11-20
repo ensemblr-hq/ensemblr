@@ -353,21 +353,21 @@ async fn holds(round: &Round<'_>) -> Result<Vec<Held>, Failed> {
         .map_err(local_failure)
 }
 
-/// What a server that sends shared events without a cursor past the last
-/// pull's says.
-const NO_SHARED_CURSOR: &str =
-    "The Sync server sent another Account's events without a cursor past the ones it sent before.";
+/// What a server that sends shared events without a cursor, or with the
+/// last pull's again, says.
+const NO_SHARED_CURSOR: &str = "The Sync server sent another Account's events without a cursor that moves on from the last one.";
 
 /// Whether an answer with `shared` events from other Accounts lacks a
-/// cursor for the next pull to start after, or gives one no further than
-/// `asked`, where this pull started.
+/// cursor for the next pull to start after, or repeats `asked`, where this
+/// pull started. A cursor below `asked` is no repeat: the history of a Task
+/// shared since the last pull starts before it, and the page may stop there.
 const fn shared_cursor_stalls(shared: usize, asked: Option<u64>, through: Option<u64>) -> bool {
     if shared == 0 {
         return false;
     }
     match (asked, through) {
         (_, None) => true,
-        (Some(asked), Some(through)) => through <= asked,
+        (Some(asked), Some(through)) => through == asked,
         (None, Some(_)) => false,
     }
 }
@@ -594,7 +594,10 @@ mod tests {
             shared_cursor_stalls(2, Some(40), Some(40)),
             "a repeated page"
         );
-        assert!(shared_cursor_stalls(2, Some(40), Some(39)));
+        assert!(
+            !shared_cursor_stalls(2, Some(40), Some(39)),
+            "a Task shared since the last pull, its history cut short"
+        );
         assert!(!shared_cursor_stalls(0, Some(40), Some(40)));
     }
 

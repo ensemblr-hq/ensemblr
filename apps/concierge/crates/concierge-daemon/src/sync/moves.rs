@@ -700,7 +700,7 @@ async fn send_files(
         (Some(source), Some(target)) => {
             servers::copy_blobs(&registry.shared, source, target, pending).await
         }
-        (None, Some(_)) => servers::send_up(registry, pending).await,
+        (None, Some(target)) => servers::send_up(registry, target, pending).await,
         (Some(source), None) => servers::bring_down(registry, source, pending).await,
         (None, None) => Ok(()),
     };

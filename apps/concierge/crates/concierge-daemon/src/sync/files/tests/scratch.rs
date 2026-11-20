@@ -1,5 +1,6 @@
 //! A Task's Scratch going up and coming down (ADR 0074).
 
+use std::collections::HashSet;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
@@ -665,7 +666,7 @@ async fn files_the_server_didnt_take_are_counted_so_a_move_waits_for_them() {
         ..laptop.server.clone()
     };
 
-    let left = scratch::sync_counting(&laptop.shared, &shut, task.id(), false)
+    let left = scratch::sync_counting(&laptop.shared, &shut, task.id(), false, &HashSet::new())
         .await
         .unwrap();
     assert_eq!(left, 1);
@@ -673,8 +674,14 @@ async fn files_the_server_didnt_take_are_counted_so_a_move_waits_for_them() {
         paths(&manifest(&laptop, task.id()).await),
         Vec::<String>::new()
     );
-    let left = scratch::sync_counting(&laptop.shared, &laptop.server, task.id(), false)
-        .await
-        .unwrap();
+    let left = scratch::sync_counting(
+        &laptop.shared,
+        &laptop.server,
+        task.id(),
+        false,
+        &HashSet::new(),
+    )
+    .await
+    .unwrap();
     assert_eq!(left, 0, "unlocked, it goes up");
 }

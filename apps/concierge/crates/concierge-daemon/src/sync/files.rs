@@ -37,7 +37,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use concierge_core::{Project, ProjectId, Task, TaskId};
-use concierge_event::{Event, FilesEvent, Recorded};
+use concierge_event::{BlobHash, Event, FilesEvent, Recorded};
 use concierge_protocol::Failure;
 use concierge_store::{Reader, Thing};
 use tokio::sync::OwnedMutexGuard;
@@ -223,17 +223,23 @@ async fn ended(shared: &Arc<Shared>, server: &ServerSession, task: &Task) {
 /// for a Task that moved there from This Machine only, whose files no
 /// server holds yet (ADR 0097). A file the server didn't take for now, the
 /// Account being full or locked, fails it, so the move waits and tries
-/// again: no turn's end on another Machine would send it.
-pub(crate) async fn send_up(shared: &Arc<Shared>, task: &Task) -> Result<(), String> {
+/// again: no turn's end on another Machine would send it. A file the log
+/// names by a blob in `stale`, which the server lacks, goes again: one an
+/// Account this Task left before held.
+pub(crate) async fn send_up(
+    shared: &Arc<Shared>,
+    task: &Task,
+    stale: &HashSet<BlobHash>,
+) -> Result<(), String> {
     let Some(server) = sync::session_for(shared, &Thing::Task(task.id())) else {
         return Ok(());
     };
     let guarded = shared.files.task(task.id());
     let _held = guarded.lock.lock().await;
-    let left = scratch::sync_counting(shared, &server, task.id(), false)
+    let left = scratch::sync_counting(shared, &server, task.id(), false, stale)
         .await
         .map_err(|error| error.to_string())?;
-    let whole = transcript::upload(shared, &server, task)
+    let whole = transcript::upload_resending(shared, &server, task, stale)
         .await
         .map_err(|error| error.to_string())?;
     if left > 0 || !whole {
@@ -272,7 +278,7 @@ pub(crate) async fn bring_down(
     let _held = guarded.lock.lock().await;
     // The move removes the server's copy next, so a file this computer
     // failed to write would be lost; a turn goes on without it instead.
-    let left = scratch::sync_counting(shared, server, task.id(), true)
+    let left = scratch::sync_counting(shared, server, task.id(), true, &HashSet::new())
         .await
         .map_err(|error| format!("couldn't bring the Task's files down: {error}"))?;
     if left > 0 {
