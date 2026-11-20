@@ -31,4 +31,32 @@ grep -q 'entitlements\[@\]}" "$app"' "$macos/sign.sh" ||
 grep -A1 'NSAppleEventsUsageDescription' "$macos/Info.plist" | grep -q '<string>.\+</string>' ||
     fail "the bundle doesn't say why it asks for Automation"
 
+# ADR 0067: both bundles refuse /nix/store in any load command, an rpath
+# included, and fail when otool can't read a binary.
+for script in bundle.sh ensemblr-bundle.sh; do
+    grep -q 'commands=$(otool -l -arch all .*) || fail' "$macos/$script" ||
+        fail "$script doesn't check every load command for /nix/store"
+done
+
+# ADR 0067: release.sh's `lock` fails while a secret is still reachable, the
+# key file or the keychain, and keeps the keychain's name for `cleanup`.
+eval "$(sed -n '/^lock() {/,/^}/p' "$macos/release.sh")"
+lock_status() {
+    local scratch keychain status=0
+    scratch=$(mktemp -d)
+    keychain="$scratch/signing.keychain-db"
+    : >"$scratch/notary.p8"
+    : >"$keychain"
+    [ "$1" = writable ] || chmod 500 "$scratch"
+    lock 2>/dev/null || status=$?
+    chmod 700 "$scratch"
+    rm -rf "$scratch"
+    echo "$status ${keychain:+kept}"
+}
+security() { return 0; }
+[ "$(lock_status read-only)" = "1 " ] || fail "lock succeeded with the key file still there"
+security() { return 1; }
+[ "$(lock_status writable)" = "1 kept" ] || fail "lock forgot a keychain it couldn't delete"
+unset -f security
+
 echo "concierge macOS packaging: contract passed"

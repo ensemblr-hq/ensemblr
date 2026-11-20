@@ -90,10 +90,12 @@ make_app() {
 }
 
 check_app() {
-    local binary linked_arch
+    local binary linked_arch commands
     for binary in "${binaries[@]}"; do
-        if otool -L "$ENSEMBLR_APP/Contents/MacOS/$binary" | grep -q /nix/store; then
-            fail "$binary links a library from /nix/store"
+        # Every architecture's load commands: an install name or an rpath.
+        commands=$(otool -l -arch all "$ENSEMBLR_APP/Contents/MacOS/$binary") || fail "otool can't read $binary"
+        if grep -q /nix/store <<<"$commands"; then
+            fail "$binary loads from /nix/store: $(grep /nix/store <<<"$commands")"
         fi
         linked_arch=$(lipo -archs "$ENSEMBLR_APP/Contents/MacOS/$binary")
         case "$ENSEMBLR_RUST_TARGET:$linked_arch" in

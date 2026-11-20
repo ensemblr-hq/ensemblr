@@ -40,20 +40,27 @@ fail() {
     exit 1
 }
 
-# Deletes the key file and the keychain, which `unlock` made. Fails when the
-# keychain won't go, keeping its name so `cleanup` tries again: it is still
-# unlocked, so nothing may build.
+# Deletes the key file and the keychain, which `unlock` made. Fails when
+# either won't go, keeping the keychain's name so `cleanup` tries again: a
+# secret is still reachable, so nothing may build. Each step checks itself,
+# since `lock || fail` turns errexit off in here.
 lock() {
-    if [ -n "$scratch" ]; then
-        rm -f "$scratch/notary.p8"
+    local status=0
+    if [ -n "$scratch" ] && ! rm -f "$scratch/notary.p8"; then
+        echo "release (macOS): couldn't delete $scratch/notary.p8" >&2
+        status=1
     fi
     if [ -n "$keychain" ] && [ -f "$keychain" ]; then
-        security delete-keychain "$keychain" || {
+        if security delete-keychain "$keychain"; then
+            keychain=""
+        else
             echo "release (macOS): couldn't delete the keychain $keychain" >&2
-            return 1
-        }
+            status=1
+        fi
+    else
+        keychain=""
     fi
-    keychain=""
+    return "$status"
 }
 
 cleanup() {
