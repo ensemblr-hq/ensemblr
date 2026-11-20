@@ -403,7 +403,8 @@ fn nine_stalled_large_event_bodies_in_a_row_leave_the_server_able_to_take_a_push
     }
 
     // A leaked permit would hang this push.
-    let machine_token = server.machine_token(ADA, machine(1));
+    // The Machine is signed in already: a second sign-in is refused.
+    let machine_token = ensemblr_sync::wire::MachineToken::new(token);
     let batch = ensemblr_sync::wire::EventBatch { events: Vec::new() };
     server
         .run(server.client().push_events(&machine_token, &batch))

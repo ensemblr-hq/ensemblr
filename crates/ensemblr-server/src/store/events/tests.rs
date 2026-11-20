@@ -241,7 +241,12 @@ fn removing_a_scope_gives_back_all_its_events_were_charged_but_their_rows() {
 
     let row = EVENT_ROW_BYTES + key;
     assert_eq!(charged, 2 * (row + payload + sealed + 2 * EVENT_BLOB_BYTES));
-    assert_eq!(kept, 2 * row, "a tombstone keeps its row's charge, no more");
+    // The removal itself is recorded, and a record is charged one row.
+    assert_eq!(
+        kept,
+        2 * row + EVENT_ROW_BYTES,
+        "a tombstone keeps its row's charge, no more, and the removal costs a row"
+    );
 }
 
 /// How many events have been read whole on `connection`: each is read with

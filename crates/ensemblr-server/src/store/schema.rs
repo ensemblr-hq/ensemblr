@@ -402,7 +402,7 @@ mod tests {
         // Just before the migration that charges events again.
         let older = MIGRATIONS
             .iter()
-            .position(|migration| migration.contains("UPDATE event_heads SET bytes"))
+            .position(|migration| migration.contains("SUM(512 + length"))
             .unwrap();
         for migration in &MIGRATIONS[..older] {
             connection.execute_batch(migration).unwrap();
@@ -438,7 +438,9 @@ mod tests {
         let mut connection = Connection::open_in_memory().unwrap();
         let older = MIGRATIONS
             .iter()
-            .position(|migration| migration.contains("DELETE FROM removed_tasks"))
+            .position(|migration| {
+                migration.contains("DELETE FROM removed_tasks WHERE account NOT IN")
+            })
             .unwrap();
         for migration in &MIGRATIONS[..older] {
             connection.execute_batch(migration).unwrap();
