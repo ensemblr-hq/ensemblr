@@ -18,9 +18,11 @@ use concierge_client::{
     RunInfo, RunOutcome, RunState, TaskStatus, TriggerSpec, Update,
 };
 use concierge_core::{AccessLevel, ApprovalMode, AutomationId, Grant};
-use support::{
-    Gate, HANDSHAKE, Harness, PATIENCE, REPLY, eventually, turn_finished, updates_until,
-};
+use concierge_protocol::frame::{read_message, write_message};
+use concierge_protocol::handshake::{Hello, HelloReply};
+use concierge_protocol::{ClientFrame, PROTOCOL_VERSION, Request, RequestId};
+use support::{HANDSHAKE, Harness, PATIENCE, REPLY, eventually, turn_finished, updates_until};
+use tokio::net::UnixStream;
 use tokio::time::{sleep, timeout};
 
 /// Reads the message, asks to write a file, reads the answer and ends the
@@ -366,29 +368,36 @@ async fn run_now_starts_a_run_whose_task_gets_the_prompt() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_run_now_whose_client_hangs_up_while_it_starts_still_gets_its_prompt() {
-    // `claude` doesn't answer the daemon's handshake until the gate opens,
-    // so the Run is saved and its Task waits to take the prompt.
-    let gate = Gate::new();
-    let harness = Harness::start(&format!("{}{HANDSHAKE}{REPLY}", gate.wait()));
+async fn a_run_now_whose_client_hangs_up_at_once_still_gets_its_prompt() {
+    let harness = Harness::start(&format!("{HANDSHAKE}{REPLY}"));
     let client = harness.client().await;
     let automation = client
         .create_automation(spec("Receipts", TriggerSpec::LoginOrWake))
         .await
         .unwrap();
 
-    let asking = harness.client().await;
-    let waited = timeout(
-        Duration::from_millis(500),
-        asking.run_automation_now(automation.id),
-    )
-    .await;
+    // Asks and hangs up without waiting: the daemon reads the request and
+    // then the end of the stream, which drops the requests still waiting,
+    // before the Run has started.
+    let mut stream = UnixStream::connect(harness.socket()).await.unwrap();
+    let hello = Hello {
+        protocol: PROTOCOL_VERSION,
+        client: "a client that hangs up".to_owned(),
+    };
+    write_message(&mut stream, &hello).await.unwrap();
+    let reply: Option<HelloReply> = read_message(&mut stream).await.unwrap();
     assert!(
-        waited.is_err(),
-        "Run now answered before Claude Code was ready"
+        matches!(reply, Some(HelloReply::Welcome { .. })),
+        "{reply:?}"
     );
-    drop(asking);
-    gate.open();
+    let frame = ClientFrame {
+        id: RequestId(1),
+        request: Request::RunAutomationNow {
+            automation: automation.id,
+        },
+    };
+    write_message(&mut stream, &frame).await.unwrap();
+    drop(stream);
 
     eventually(|| {
         harness

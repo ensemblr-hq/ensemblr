@@ -107,6 +107,18 @@ impl ClaudeSetup {
         }
     }
 
+    /// Stops the sign-in the daemon started for Claude Code, and forgets how
+    /// the last one failed.
+    pub(crate) async fn stop_sign_in(&self) {
+        // Held until `claude auth login` has stopped, so a new one can't
+        // start and race it for the browser (ADR 0199).
+        let mut state = self.sign_in.lock().await;
+        if let SignInState::Waiting { sign_in, .. } = std::mem::take(&mut *state) {
+            sign_in.stop().await;
+            tracing::info!("stopped claude auth login");
+        }
+    }
+
     /// The `claude` found since the daemon started without one, searching
     /// again unless one was found already.
     async fn find(&self) -> Option<Cli> {
@@ -428,16 +440,6 @@ impl Registry {
         drop(state);
         crate::setup_fixes::watch_sign_in(&self.shared, Harness::ClaudeCode);
         Ok(())
-    }
-
-    /// Stops the sign-in the daemon started for Claude Code, and forgets how
-    /// the last one failed.
-    pub(crate) async fn cancel_claude_sign_in(&self) {
-        let stopped = std::mem::take(&mut *self.shared.claude_setup.sign_in.lock().await);
-        if let SignInState::Waiting { sign_in, .. } = stopped {
-            sign_in.stop().await;
-            tracing::info!("stopped claude auth login");
-        }
     }
 }
 

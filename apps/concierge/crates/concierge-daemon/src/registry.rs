@@ -312,6 +312,33 @@ impl Shared {
             by,
         })
     }
+
+    /// [`Registry::outputs`], for what holds only the shared state.
+    pub(crate) async fn outputs(&self, task: TaskId) -> Result<Vec<OutputInfo>, Failure> {
+        let layout = self.layout.clone();
+        let this = self.store.stream_of(&Thing::Task(task));
+        let listing = self
+            .store
+            .read(move |reader| Listing::read(reader, &layout, this, task))
+            .await
+            .map_err(|error| internal(&error))?
+            .ok_or_else(|| unknown_task(task))?;
+        // A file deleted since leaves the list (ADR 0057). One on another
+        // Machine only, which can't be looked for here, stays (ADR 0076).
+        let paths = listing.to_look_for();
+        let looked = tokio::task::spawn_blocking(move || {
+            paths
+                .into_iter()
+                .filter(|path| std::fs::symlink_metadata(path).is_err())
+                .collect::<HashSet<PathBuf>>()
+        });
+        let gone = tokio::time::timeout(OUTPUTS_PATIENCE, looked)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        Ok(listing.infos(&gone, |machine| machine_name(self, machine)))
+    }
 }
 
 impl fmt::Debug for Shared {
@@ -710,30 +737,7 @@ impl Registry {
     /// The files `task` created or changed that are still there, by path,
     /// each marked as an Output or a Work file (ADR 0057).
     pub(crate) async fn outputs(&self, task: TaskId) -> Result<Vec<OutputInfo>, Failure> {
-        let layout = self.shared.layout.clone();
-        let this = self.shared.store.stream_of(&Thing::Task(task));
-        let listing = self
-            .shared
-            .store
-            .read(move |reader| Listing::read(reader, &layout, this, task))
-            .await
-            .map_err(|error| internal(&error))?
-            .ok_or_else(|| unknown_task(task))?;
-        // A file deleted since leaves the list (ADR 0057). One on another
-        // Machine only, which can't be looked for here, stays (ADR 0076).
-        let paths = listing.to_look_for();
-        let looked = tokio::task::spawn_blocking(move || {
-            paths
-                .into_iter()
-                .filter(|path| std::fs::symlink_metadata(path).is_err())
-                .collect::<HashSet<PathBuf>>()
-        });
-        let gone = tokio::time::timeout(OUTPUTS_PATIENCE, looked)
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .unwrap_or_default();
-        Ok(listing.infos(&gone, |machine| machine_name(&self.shared, machine)))
+        self.shared.outputs(task).await
     }
 
     /// The actor of `task` if it runs now. Unlike [`Registry::task`], it

@@ -378,6 +378,21 @@ impl Client {
                 let answered = answer_project(&self.registry, change).await;
                 Ok(Box::pin(ready(answered)))
             }
+            // Started as it is read, on a task of its own: a client that
+            // hangs up stops only its wait, never a Run part-way or before
+            // its Task has the prompt.
+            start @ (Request::RunAutomationNow { .. } | Request::TriggerAutomation { .. }) => {
+                let starting = tokio::spawn(answer(Arc::clone(&self.registry), start));
+                Ok(Box::pin(async move {
+                    starting.await.unwrap_or_else(|error| {
+                        tracing::error!(%error, "starting a Run failed");
+                        Err(Failure::new(
+                            FailureKind::Internal,
+                            "Starting the Run failed.",
+                        ))
+                    })
+                }))
+            }
             query => Ok(Box::pin(answer(Arc::clone(&self.registry), query))),
         }
     }

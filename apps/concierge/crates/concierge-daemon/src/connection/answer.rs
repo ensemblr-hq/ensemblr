@@ -9,7 +9,7 @@ use crate::registry::Registry;
 use crate::remembered;
 use crate::restart::PendingRestart;
 use crate::{account, connectors, diagnostics, files, network, peer, published, storage, sync};
-use concierge_protocol::{ConnectorChanges, Failure, FailureKind, Request, Response, SharedTask};
+use concierge_protocol::{ConnectorChanges, Failure, Request, Response, SharedTask};
 use std::sync::Arc;
 
 /// Answers a request the registry handles by itself, in no particular
@@ -78,9 +78,6 @@ pub(super) async fn answer(registry: Arc<Registry>, request: Request) -> Result<
         | Request::SaveSkill { .. }
         | Request::SetSkillEnabled { .. }
         | Request::DeleteSkill { .. }) => return answer_skills(&registry, skills).await,
-        start @ (Request::RunAutomationNow { .. } | Request::TriggerAutomation { .. }) => {
-            return start_run(registry, start).await;
-        }
         automation => return answer_automation(&registry, automation).await,
     })
 }
@@ -409,20 +406,6 @@ async fn answer_automation(registry: &Registry, request: Request) -> Result<Resp
         },
         run => return answer_run(registry, run).await,
     })
-}
-
-/// Starts a Run on a task of its own: a client that hangs up stops only
-/// its wait, never a Run between being saved and getting its prompt.
-async fn start_run(registry: Arc<Registry>, request: Request) -> Result<Response, Failure> {
-    tokio::spawn(async move { answer_run(&registry, request).await })
-        .await
-        .unwrap_or_else(|error| {
-            tracing::error!(%error, "starting a Run failed");
-            Err(Failure::new(
-                FailureKind::Internal,
-                "Starting the Run failed.",
-            ))
-        })
 }
 
 /// Answers a request about an Automation's Runs.

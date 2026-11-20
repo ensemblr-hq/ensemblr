@@ -401,10 +401,12 @@ impl Registry {
                 Harness::Pi => Err(Failure::new(FailureKind::Unsupported, NO_FIX)),
             },
             FixAction::StopSignIn => {
+                let shared = Arc::clone(&self.shared);
                 match harness {
-                    Harness::ClaudeCode => self.cancel_claude_sign_in().await,
+                    Harness::ClaudeCode => {
+                        to_the_end(async move { shared.claude_setup.stop_sign_in().await }).await;
+                    }
                     Harness::Codex => {
-                        let shared = Arc::clone(&self.shared);
                         to_the_end(async move { shared.setup_fixes.stop_codex_sign_in().await })
                             .await;
                     }
@@ -417,7 +419,7 @@ impl Registry {
 
     /// Stops every sign-in the daemon started.
     pub(crate) async fn cancel_sign_in(&self) {
-        self.cancel_claude_sign_in().await;
+        self.shared.claude_setup.stop_sign_in().await;
         self.shared.setup_fixes.stop_codex_sign_in().await;
     }
 
