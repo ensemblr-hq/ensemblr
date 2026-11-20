@@ -66,3 +66,29 @@ async fn a_chunk_longer_than_asked_is_refused() {
 
     assert!(matches!(read, Err(ClientError::Unexpected)));
 }
+
+#[tokio::test]
+async fn a_whole_read_refuses_bytes_whose_hash_isnt_the_stats() {
+    let daemon = FakeDaemon::bind();
+    let server = async {
+        let mut peer = daemon.accept().await;
+        let stat = BlobStat {
+            hash: hash(),
+            size: 4,
+            media_type: None,
+        };
+        let frame = peer.request().await;
+        peer.respond(frame.id, Response::BlobStat(stat)).await;
+        let frame = peer.request().await;
+        let chunk = BlobChunk::new(0, b"test");
+        peer.respond(frame.id, Response::BlobChunk(chunk)).await;
+    };
+    let client = Box::pin(async {
+        let client = Client::connect(&daemon.socket, "test").await.unwrap();
+        client.read_blob_all(place()).await
+    });
+
+    let ((), read) = within(async { tokio::join!(server, client) }).await;
+
+    assert!(matches!(read, Err(ClientError::Unexpected)));
+}

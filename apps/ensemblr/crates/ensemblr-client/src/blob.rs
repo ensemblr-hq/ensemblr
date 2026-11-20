@@ -63,7 +63,8 @@ impl Client {
     ///
     /// A [`ClientError`] when the daemon can't be reached or refuses, and
     /// [`ClientError::Unexpected`] when it sends fewer bytes than it said
-    /// the file holds, or says it holds more than a daemon serves.
+    /// the file holds, says it holds more than a daemon serves, or sends
+    /// bytes whose SHA-256 isn't the stat's hash.
     pub async fn read_blob_all(
         &self,
         place: BlobPlace,
@@ -85,6 +86,11 @@ impl Client {
                 return Err(ClientError::Unexpected);
             }
             bytes.extend_from_slice(&chunk);
+        }
+        // The app caches by this hash: bytes that don't match it, from a file
+        // rewritten the daemon's hash memory didn't notice, must not land there.
+        if crate::upload::hash_of(&bytes) != stat.hash {
+            return Err(ClientError::Unexpected);
         }
         Ok((stat, bytes))
     }

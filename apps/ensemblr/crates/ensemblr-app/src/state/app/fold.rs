@@ -60,13 +60,18 @@ impl AppState {
             return;
         }
         let connected = matches!(&feed, Feed::Connected { .. });
+        let resubscribed = matches!(&feed, Feed::Event(WorkspacesEvent::Resubscribed { .. }));
         let changed = self.fold_slot(slot, feed);
         if changed != Changed::Nothing || self.changed.is_none() {
             self.changed = Some(changed);
         }
         if connected {
-            self.finish_pending_moves(cx);
             self.compare_on_connect(slot, cx);
+        }
+        // A link back after a drop settles too: a Move left waiting then
+        // may have finished on its source since.
+        if connected || resubscribed {
+            self.finish_pending_moves(cx);
         }
         cx.notify();
     }
@@ -101,6 +106,7 @@ impl AppState {
             &feed,
             Feed::Event(WorkspacesEvent::FleetChanged | WorkspacesEvent::Resubscribed { .. })
         );
+        let resubscribed = matches!(&feed, Feed::Event(WorkspacesEvent::Resubscribed { .. }));
         let before = self.selected();
         let arrival = self.arrival(&feed);
         let changed = self.fold(feed);
@@ -113,6 +119,9 @@ impl AppState {
         }
         if connected {
             self.follow_integrations(cx);
+        }
+        // A link back after a drop settles too, as in `receive_from`.
+        if connected || resubscribed {
             self.finish_pending_moves(cx);
         }
         // The Fleet's list changed in the daemon, or the app just met it.

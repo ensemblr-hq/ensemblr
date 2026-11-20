@@ -78,6 +78,7 @@ impl Moves {
         self.unfinished.insert(
             key,
             Unfinished {
+                mv: ensemblr_core::MoveId::from_uuid(uuid::Uuid::nil()),
                 machine: machine.to_owned(),
             },
         );
@@ -202,10 +203,10 @@ impl AppState {
                 );
                 Self::follow_moved(summary.id, to, cx);
             }
-            Err(MoveError::Unfinished { machine, .. }) => {
+            Err(MoveError::Unfinished { mv, machine }) => {
                 self.moves_mut()
                     .unfinished
-                    .insert(key, Unfinished { machine });
+                    .insert(key, Unfinished { mv, machine });
             }
             Err(MoveError::Refused(failure)) => {
                 let text = words::refused(&failure, name, machine);
@@ -349,23 +350,31 @@ impl AppState {
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) {
-        if let FinishedArrival::Committed(summary) = done {
-            let machine = environment_name(&self.environments, target);
-            let text = words::finished(summary.name.as_str(), &machine);
-            tell(window, |window, cx| toast::info(window, text, cx), cx);
-            self.moves_mut()
-                .unfinished
-                .retain(|key, _| key.id != summary.id);
+        match done {
+            FinishedArrival::Committed(summary) => {
+                let machine = environment_name(&self.environments, target);
+                let text = words::finished(summary.name.as_str(), &machine);
+                tell(window, |window, cx| toast::info(window, text, cx), cx);
+                self.moves_mut()
+                    .unfinished
+                    .retain(|key, _| key.id != summary.id);
+            }
+            FinishedArrival::Discarded(mv) => {
+                self.moves_mut()
+                    .unfinished
+                    .retain(|_, waiting| waiting.mv != mv);
+            }
         }
         cx.notify();
     }
 
-    /// Asks `workspace`'s waiting Move to finish again.
+    /// Asks `workspace`'s waiting Move to finish again. Its marker stays
+    /// until settlement commits or discards it: a source still archiving
+    /// answers `Prepared`, and the user can ask again.
     pub(crate) fn retry_move(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
         let key = self.key(workspace);
-        if self.moves_mut().unfinished.remove(&key).is_some() {
+        if self.moves().unfinished.contains_key(&key) {
             self.finish_pending_moves(cx);
-            cx.notify();
         }
     }
 }
@@ -416,5 +425,39 @@ async fn undo(from: Client, to: Client, workspace: WorkspaceId) {
         }
         let _gone = to.move_discard(mv).await;
         let _gone = from.move_abandon(mv).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ensemblr_client::move_workspace::FinishedArrival;
+    use ensemblr_core::MoveId;
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::AppState;
+    use crate::model::moving::Unfinished;
+    use crate::model::workspaces::testing::workspace_id;
+
+    #[gpui::test]
+    fn a_retry_keeps_the_marker_until_settlement_discards_its_move(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        let mv = MoveId::from_uuid(uuid::Uuid::from_u128(7));
+        let other = MoveId::from_uuid(uuid::Uuid::from_u128(8));
+        app.update(cx, |app, cx| {
+            let key = app.key(workspace_id(1));
+            let machine = "Studio server".to_owned();
+            app.moves_mut()
+                .unfinished
+                .insert(key, Unfinished { mv, machine });
+
+            app.retry_move(workspace_id(1), cx);
+            assert!(app.move_unfinished(workspace_id(1)).is_some());
+
+            app.settled(key.env, FinishedArrival::Discarded(other), None, cx);
+            assert!(app.move_unfinished(workspace_id(1)).is_some());
+
+            app.settled(key.env, FinishedArrival::Discarded(mv), None, cx);
+            assert!(app.move_unfinished(workspace_id(1)).is_none());
+        });
     }
 }
