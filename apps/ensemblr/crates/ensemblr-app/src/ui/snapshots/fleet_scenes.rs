@@ -11,6 +11,7 @@ use ensemblr_client::{
     TunnelFailure,
 };
 use ensemblr_core::fleet::MachineKey;
+use ensemblr_core::product::Channel;
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
@@ -105,9 +106,12 @@ fn member(n: u8, name: &str, added_by: u8, addresses: &[&str], hostnames: &[&str
         revision: 1,
         addresses: addresses.iter().map(|text| ip(text)).collect(),
         hostnames: hostnames.iter().map(|text| (*text).to_owned()).collect(),
-        port: 7733,
+        port: PORT,
     }
 }
+
+/// The Release Channel's Fleet port, where no setting moves it.
+const PORT: u16 = Channel::Release.fleet_port();
 
 /// The Fleet this Machine, `ci-mac`, is in: the studio, which it added, and
 /// a build box the studio added.
@@ -124,14 +128,18 @@ fn view(joined: bool, setting: ListenSetting, problem: Option<&str>) -> FleetVie
         member(2, "studio", 1, &["192.168.1.20"], &[]),
         member(3, "build-box", 2, &["203.0.113.7"], &["build.example.com"]),
     ];
+    let port = setting.port.unwrap_or(PORT);
     let listening = match &setting.mode {
         Listen::Off => Vec::new(),
-        Listen::All => vec![SocketAddr::new(ip("::"), 7733)],
+        Listen::All => vec![SocketAddr::new(ip("::"), port)],
         Listen::Addresses(addresses) => addresses
             .iter()
-            .map(|address| SocketAddr::new(*address, 7733))
+            .map(|address| SocketAddr::new(*address, port))
             .collect(),
     };
+    // A failed bind leaves nothing bound: the daemon drops the old sockets
+    // first.
+    let bound = joined && problem.is_none();
     FleetView {
         me: joined.then_some(mine),
         list: FleetList {
@@ -142,7 +150,7 @@ fn view(joined: bool, setting: ListenSetting, problem: Option<&str>) -> FleetVie
             },
             removed: BTreeMap::new(),
         },
-        listening: if joined { listening } else { Vec::new() },
+        listening: if bound { listening } else { Vec::new() },
         setting,
         listen_problem: problem.map(str::to_owned),
     }

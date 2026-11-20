@@ -101,7 +101,8 @@ fn chip(
     source: DiffSource,
     cx: &App,
 ) -> AnyElement {
-    let (label, mono): (SharedString, bool) = match source {
+    // The probe names the source, so a scene can tell which one it picked.
+    let (label, mono, probe): (SharedString, bool, &str) = match source {
         DiffSource::Commit { commit } => (
             commit
                 .to_string()
@@ -110,14 +111,17 @@ fn chip(
                 .collect::<String>()
                 .into(),
             true,
+            "changes-source-commit",
         ),
-        DiffSource::Uncommitted | DiffSource::AllChanges => {
-            (words::UNCOMMITTED_SHORT.into(), false)
-        }
+        DiffSource::Uncommitted | DiffSource::AllChanges => (
+            words::UNCOMMITTED_SHORT.into(),
+            false,
+            "changes-source-uncommitted",
+        ),
     };
     let mono_font = cx.theme().mono_font_family.clone();
     Button::new("changes-source")
-        .probe("changes-source")
+        .probe(probe)
         .outline()
         .dense()
         .max_w(px(CHIP_MOST))

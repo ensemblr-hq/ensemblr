@@ -6,6 +6,7 @@ use ensemblr_client::{ClientError, DiscardPreview, DiscardScope, Failure, Review
 use ensemblr_core::WorkspaceId;
 use ensemblr_ui::dialog::{self as dialog_kit, Kind, Size};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -74,7 +75,8 @@ pub(crate) fn show_discard(
                 // Enter never discards: what goes can't come back, so only
                 // the dialog's button does it.
                 .on_ok(|_, _, _| false)
-                .child(view.clone()),
+                .child(view.clone())
+                .probe("discard-dialog"),
             )
         },
     );

@@ -11,6 +11,7 @@ use ensemblr_core::review::comment::CommentAuthor;
 use ensemblr_ui::dialog::{self as dialog_kit, Kind, Size};
 use ensemblr_ui::grow::GrowCap;
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     App, AppContext as _, Entity, ParentElement as _, SharedString, Styled as _, Window, div,
@@ -84,6 +85,7 @@ pub(crate) fn reply(
             grow.fit(&input, REPLY_LINE, window, cx);
             cap.set(grow);
             let send = Button::new("reply-send")
+                .probe("reply-send")
                 .dense()
                 .primary()
                 .label(surface::REPLY)
@@ -231,6 +233,7 @@ pub(crate) fn delete_comment(
     dialog_kit::open_alert(Size::Small, window, cx, move |alert, _, _| {
         let review = review.clone();
         alert
+            .probe("delete-comment")
             .confirm()
             .title(words::DELETE_COMMENT_TITLE)
             .description(words::DELETE_COMMENT_BODY)

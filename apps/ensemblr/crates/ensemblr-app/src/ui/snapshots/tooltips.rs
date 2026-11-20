@@ -1,9 +1,10 @@
-//! Tooltips, hovered as the user hovers them, at 1280×800, over a timeline
+//! Tooltips, hovered as the user hovers them, at every size, over a timeline
 //! with a long shell command: the Plan toggle's long tooltip with its
 //! shortcut, which wraps; the panel toggle at the window's top right
 //! corner, which shifts left to stay inside; and the sidebar's Settings
 //! button at the bottom, whose tooltip goes above it.
 
+use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
 use serde_json::json;
@@ -24,9 +25,6 @@ const COMMAND: &str = "which figlet toilet 2>&1; timeout 90 nix shell nixpkgs#to
 const PATH: &str = "/home/you/code/ensemblr/apps/ensemblr/crates/ensemblr-app/src/ui/\
     chat/composer/attachments/preview/thumbnails.rs";
 
-/// 1280×800, alone.
-const AT_1280: [(&str, f32, f32); 1] = [("1280x800", 1280., 800.)];
-
 /// How long the pointer rests: GPUI shows a tooltip half a second after
 /// it stops.
 const REST: u64 = 600;
@@ -35,7 +33,7 @@ const REST: u64 = 600;
 pub(super) fn surfaces() -> Vec<Surface> {
     let scene = |name, act: fn(&mut Driver<'_>)| Surface {
         name,
-        sizes: &AT_1280,
+        sizes: &SIZES,
         chromes: Chromes::Both,
         build: timeline,
         act: Some(act),

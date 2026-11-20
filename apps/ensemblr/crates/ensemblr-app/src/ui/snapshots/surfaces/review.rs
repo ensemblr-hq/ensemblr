@@ -56,6 +56,7 @@ pub(super) fn scenes() -> Vec<Surface> {
             // a chip that goes back to All changes.
             d.click("changes-source");
             d.click_below("changes-source", 49.);
+            d.find("changes-source-uncommitted");
         }),
         // The snapshot has no daemon, so the summary can't be made: the
         // dialog closes and the reason shows at the Checks tab's top with
@@ -69,6 +70,7 @@ pub(super) fn scenes() -> Vec<Surface> {
                 // Add to Chat, Reply, Resolve | Delete Comment.
                 d.click_item("open-menu", 1, 0);
             });
+            d.find("reply-send");
         }),
         surface(
             "surface-review-delete-comment",
@@ -78,6 +80,7 @@ pub(super) fn scenes() -> Vec<Surface> {
                     open_thread_menu(d);
                     d.click_item("open-menu", 3, 1);
                 });
+                d.find("delete-comment");
             },
         ),
         surface("surface-review-discard", on("review-changes"), |d| {
@@ -88,6 +91,7 @@ pub(super) fn scenes() -> Vec<Surface> {
                 // strip's ⋮.
                 d.click_below("changes-source", 177.);
             });
+            d.find("discard-dialog");
         }),
     ]
 }
