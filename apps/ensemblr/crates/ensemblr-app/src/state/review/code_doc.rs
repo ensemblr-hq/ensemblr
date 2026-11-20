@@ -326,6 +326,14 @@ impl CodeDoc {
         self.picture.as_deref()
     }
 
+    /// Whether the body draws a Markdown file rendered, its rows hidden,
+    /// unless `source` asks for its text.
+    pub(crate) fn renders_markdown(&self, source: bool) -> bool {
+        !source
+            && matches!(self.content, Content::File { .. })
+            && crate::model::review::language::is_markdown(&self.title())
+    }
+
     /// The rows, as laid out.
     pub(crate) fn rows(&self) -> &[DiffRow] {
         &self.rows
@@ -548,7 +556,15 @@ impl CodeDoc {
         } else if let Some((range, count)) = diff_rows::splice(&self.rows, &rows) {
             self.list.splice(range, count);
         }
-        self.cursor = self.cursor.min(rows.len().saturating_sub(1));
+        // The keyboard stays on its line when a thread lands above it.
+        let kept = self
+            .rows
+            .get(self.cursor)
+            .and_then(diff_rows::anchor)
+            .and_then(|line| diff_rows::find(&rows, line));
+        self.cursor = kept
+            .unwrap_or(self.cursor)
+            .min(rows.len().saturating_sub(1));
         self.rows = rows;
     }
 

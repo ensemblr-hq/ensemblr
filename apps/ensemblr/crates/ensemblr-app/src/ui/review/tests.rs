@@ -358,6 +358,35 @@ fn a_file_command_over_an_outside_file_acts_on_nothing(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn a_file_command_acts_only_on_a_cursor_the_shown_list_holds(cx: &mut TestAppContext) {
+    let (_, review) = offline(cx);
+    review.update(cx, |review, cx| {
+        review.receive_changes(super::fixtures::changes(), cx);
+    });
+    let seen = opened(&review, cx);
+    let (_, window) = cx.add_window_view(|_, _| gpui::Empty);
+    for (path, opens) in [("src/left_behind.rs", false), ("src/merge.rs", true)] {
+        seen.borrow_mut().clear();
+        window.update(|window, cx| {
+            review.update(cx, |review, cx| {
+                review.update_view(
+                    workspace_id(1),
+                    |view| view.cursor = Some(ensemblr_core::RepoPath::parse(path).unwrap()),
+                    cx,
+                );
+            });
+            super::commands::run(ReviewCommand::OpenDiff, &review, window, cx);
+        });
+        assert_eq!(
+            !seen.borrow().is_empty(),
+            opens,
+            "{path}: {:?}",
+            seen.borrow()
+        );
+    }
+}
+
+#[gpui::test]
 fn file_mode_over_conflict_markers_comments_on_the_file_and_copies_no_hunk(
     cx: &mut TestAppContext,
 ) {
@@ -408,6 +437,59 @@ fn file_mode_over_conflict_markers_comments_on_the_file_and_copies_no_hunk(
             (0..doc.rows().len()).all(|row| doc.hunk_text(row).is_none()),
             "no hunk sits on the marker text"
         );
+    });
+}
+
+#[gpui::test]
+fn add_comment_over_rendered_markdown_shows_the_source_and_notes_the_file(cx: &mut TestAppContext) {
+    let (_, review) = offline(cx);
+    let doc = cx.new(|cx| {
+        CodeDoc::offline(
+            review.clone(),
+            file_preview("README.md"),
+            file_content(Some("# Hi\n\nWords.\n")),
+            cx,
+        )
+    });
+    review.update(cx, |review, _| review.set_active(&doc));
+    assert!(doc.read_with(cx, |doc, _| doc.renders_markdown(false)));
+    let (_, window) = cx.add_window_view(|_, _| gpui::Empty);
+    window.update(|window, cx| {
+        super::commands::run(ReviewCommand::AddComment, &review, window, cx);
+    });
+    assert!(review.read_with(cx, |review, _| review.prefs().source));
+    doc.read_with(cx, |doc, _| {
+        assert!(
+            doc.rows()
+                .iter()
+                .any(|row| matches!(row, DiffRow::Composer { line: None, .. })),
+            "a file-level composer in the source rows"
+        );
+    });
+}
+
+#[gpui::test]
+fn the_keyboard_stays_on_its_line_when_a_file_note_lands_above_it(cx: &mut TestAppContext) {
+    let (_, review) = offline(cx);
+    let doc = cx.new(|cx| CodeDoc::offline(review, diff_preview(), diff_content(), cx));
+    let (rows, line) = doc.update(cx, |doc, cx| {
+        let row = (1..doc.rows().len())
+            .rev()
+            .find(|row| doc.line_of(*row).is_some())
+            .unwrap();
+        doc.set_cursor(row, cx);
+        (doc.rows().len(), doc.line_of(row))
+    });
+    let (_, window) = cx.add_window_view(|_, _| gpui::Empty);
+    window.update(|window, cx| {
+        doc.update(cx, |doc, cx| doc.start_comment(None, window, cx));
+    });
+    doc.read_with(cx, |doc, _| {
+        assert!(
+            doc.rows().len() > rows,
+            "the file-level composer took a row"
+        );
+        assert_eq!(doc.line_of(doc.cursor()), line);
     });
 }
 

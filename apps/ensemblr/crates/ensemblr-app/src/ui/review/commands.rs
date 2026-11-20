@@ -271,8 +271,20 @@ fn surface(
         }
         ReviewCommand::AddComment => {
             if let Some(doc) = doc {
+                // Over rendered Markdown the rows don't show: Source shows
+                // them, and the note goes on the whole file.
+                let rendered = doc
+                    .read(cx)
+                    .renders_markdown(review.read(cx).prefs().source);
+                if rendered {
+                    toggle(|prefs| prefs.source = true, cx);
+                }
                 doc.update(cx, |doc, cx| {
-                    let at = doc.line_of(doc.cursor());
+                    let at = if rendered {
+                        None
+                    } else {
+                        doc.line_of(doc.cursor())
+                    };
                     doc.start_comment(at, window, cx);
                 });
             }
@@ -300,7 +312,19 @@ fn current_file(review: &Entity<ReviewState>, cx: &App) -> Option<(RepoPath, Opt
         .filter(|doc| doc.workspace() == shown)
     {
         Some(doc) => Some((doc.path()?.clone(), doc.diff_source())),
-        None => state.view().cursor.clone().map(|path| (path, None)),
+        // A cursor left from another source names a file this list lacks.
+        None => state
+            .view()
+            .cursor
+            .clone()
+            .filter(|path| {
+                state
+                    .shown()
+                    .changes
+                    .as_ref()
+                    .is_some_and(|list| list.files.iter().any(|file| &file.path == path))
+            })
+            .map(|path| (path, None)),
     }
 }
 

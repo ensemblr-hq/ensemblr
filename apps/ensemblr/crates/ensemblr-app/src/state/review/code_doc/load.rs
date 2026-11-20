@@ -76,8 +76,15 @@ impl CodeDoc {
         let listed = shown
             .changes
             .as_ref()
-            .filter(|list| list.source == *source && shown.workspace == Some(self.workspace()))
-            .map(|list| listed(&list.files, path));
+            .filter(|_| shown.workspace == Some(self.workspace()))
+            .and_then(|list| {
+                seen(
+                    listed(&list.files, path),
+                    &list.source,
+                    source,
+                    old.meta.hash,
+                )
+            });
         if let Some(listed) = listed
             && moved(listed, (old.meta.hash, new.meta.hash), self.reread)
         {
@@ -148,6 +155,18 @@ impl CodeDoc {
                 content
             }
             Read::File { answer, root, .. } => {
+                // A Markdown image drawn again under its name: drop its
+                // first decode too, as for the diff's picture above.
+                if let (Some(root), Some(text), Some(document)) =
+                    (&root, answer.text.as_deref(), self.path())
+                {
+                    for image in markdown_doc::images_of(text, document) {
+                        let at = root.join(image.as_str());
+                        cx.remove_asset::<ensemblr_ui::bounded_image::Bounded>(&Arc::from(
+                            at.as_path(),
+                        ));
+                    }
+                }
                 let lines = answer
                     .text
                     .as_deref()
@@ -464,7 +483,12 @@ async fn mirrored(
 ) -> Option<PathBuf> {
     let root = blobs.tree_root(&workspace.to_string());
     // shortcut: fetched one after another, at most `images_of`'s cap, before the text shows; fetch them concurrently, text first, when Fleet previews of image-heavy documents feel slow
+    let mut fetched: u64 = 0;
     for image in markdown_doc::images_of(body, document) {
+        // Past the allowance the text shows; the images left stay undrawn.
+        if fetched >= MOST_MIRRORED_BYTES {
+            break;
+        }
         let Some(local) = localised(
             blobs,
             client,
@@ -476,14 +500,21 @@ async fn mirrored(
         )
         .await
         else {
+            // A deleted image keeps no link to its last copy.
+            let _gone = std::fs::remove_file(root.join(image.as_str()));
             continue;
         };
+        fetched = fetched.saturating_add(std::fs::metadata(&local).map_or(0, |meta| meta.len()));
         if let Err(error) = Blobs::link_in_tree(&root, image.as_str(), &local) {
             tracing::warn!(%error, "couldn't lay out a Markdown image");
         }
     }
     Some(root)
 }
+
+/// What one Fleet preview fetches of its images before it shows its text:
+/// 64 large screenshots would otherwise move gigabytes first.
+const MOST_MIRRORED_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Where `path` is on this Machine, asked as a path the daemon resolves.
 async fn resolved(
@@ -527,6 +558,27 @@ fn moved(listed: Hashes, shown: Hashes, reread: Option<Hashes>) -> bool {
 /// `revision`: not before the daemon delivered something since.
 fn retries(failed: Option<u64>, revision: u64) -> bool {
     failed.is_some_and(|failed| failed != revision)
+}
+
+/// What a list of source `from`, its texts `listed`, says of a diff from
+/// `source`: the list's texts when the sources match; when both read the
+/// worktree, which All changes and Uncommitted share as their new side,
+/// that side with the shown `old` kept; nothing for a commit's diff under
+/// another list.
+fn seen(
+    listed: Hashes,
+    from: &DiffSource,
+    source: &DiffSource,
+    old: Option<ContentHash>,
+) -> Option<Hashes> {
+    let worktree = |source: &DiffSource| !matches!(source, DiffSource::Commit { .. });
+    if from == source {
+        Some(listed)
+    } else if worktree(from) && worktree(source) {
+        Some((old, listed.1))
+    } else {
+        None
+    }
 }
 
 /// The texts `files` list for `path`; none for a path that left the list,
@@ -642,5 +694,35 @@ mod tests {
         assert!(moved(gone, (Some(a), Some(b)), None));
         // Read again, it shows the file unchanged: no read after that.
         assert!(!moved(gone, (Some(a), Some(a)), Some(gone)));
+    }
+
+    #[test]
+    fn a_worktree_diff_follows_the_other_worktree_sources_list() {
+        use ensemblr_core::review::{CommitId, DiffSource};
+
+        use super::seen;
+
+        let (a, b, c) = (
+            ContentHash::from_bytes([1; 20]),
+            ContentHash::from_bytes([2; 20]),
+            ContentHash::from_bytes([3; 20]),
+        );
+        let (all, uncommitted) = (DiffSource::AllChanges, DiffSource::Uncommitted);
+        let commit = DiffSource::Commit {
+            commit: CommitId::from_bytes([7; 20]),
+        };
+        // Same source: the list's own texts.
+        assert_eq!(
+            seen((Some(a), Some(b)), &all, &all, Some(c)),
+            Some((Some(a), Some(b)))
+        );
+        // An agent edit listed under Uncommitted reaches an All changes diff.
+        let listed = seen((Some(a), Some(c)), &uncommitted, &all, Some(b));
+        assert_eq!(listed, Some((Some(b), Some(c))));
+        assert!(moved(listed.unwrap(), (Some(b), Some(a)), None));
+        // A commit's diff never moves, and a commit's list says nothing of
+        // the worktree.
+        assert_eq!(seen((Some(a), Some(b)), &all, &commit, Some(c)), None);
+        assert_eq!(seen((Some(a), Some(b)), &commit, &all, Some(c)), None);
     }
 }
