@@ -44,6 +44,7 @@ fn listed(number: u64, title: &str) -> IssueInfo {
         number,
         title: title.to_owned(),
         url: format!("https://github.com/acme/app/issues/{number}"),
+        closed: false,
         updated_at: String::new(),
     }
 }
@@ -57,6 +58,7 @@ fn pull(number: u64, title: &str) -> PullRequestInfo {
         base: "main".to_owned(),
         url: format!("https://github.com/acme/app/pull/{number}"),
         draft: false,
+        state: PullRequestState::Open,
         cross_repository: false,
         updated_at: String::new(),
     }
@@ -71,7 +73,7 @@ fn shown(backlog: &[TrackerIssue], found: &Found, typed: &str) -> Vec<String> {
 }
 
 #[test]
-fn the_workspaces_own_rows_come_first_then_pull_requests_then_issues() {
+fn the_workspaces_own_rows_come_first_then_issues_then_pull_requests() {
     let backlog = [
         linear("ENG-1", "Elsewhere", IssueState::Unstarted),
         github(7, "Ours", vec![project(1)]),
@@ -96,13 +98,145 @@ fn the_workspaces_own_rows_come_first_then_pull_requests_then_issues() {
 
     let identifiers: Vec<&str> = rows.iter().map(|row| row.identifier.as_str()).collect();
     // #10 is the Workspace's and listed: it shows once, first. #7 is in
-    // the Backlog and in the list: it shows once too.
+    // the Backlog and in the list: it shows once too. ENG-2 is done and
+    // still listed; #8 is another repository's and isn't.
     assert_eq!(
         identifiers,
-        ["#10", "#4", "#9", "#7", "#6", "ENG-1", "ENG-3"]
+        ["#10", "#4", "#7", "#6", "ENG-1", "ENG-3", "ENG-2", "#9"]
     );
     assert_eq!(rows[0].kind, ReferenceKind::PullRequest(PullState::Draft));
-    assert_eq!(rows[2].kind, ReferenceKind::PullRequest(PullState::Open));
+    assert_eq!(rows[7].kind, ReferenceKind::PullRequest(PullState::Open));
+}
+
+#[test]
+fn every_state_is_listed_from_triage_to_canceled_then_drafts_to_closed_pull_requests() {
+    let found = Found {
+        linear: vec![
+            linear("ENG-6", "Dropped", IssueState::Canceled),
+            linear("ENG-5", "Done", IssueState::Completed),
+            linear("ENG-4", "Doing", IssueState::Started),
+            linear("ENG-3", "To do", IssueState::Unstarted),
+            linear("ENG-2", "Someday", IssueState::Backlog),
+            linear("ENG-1", "New", IssueState::Triage),
+        ],
+        github: vec![
+            IssueInfo {
+                closed: true,
+                ..listed(21, "Fixed")
+            },
+            listed(20, "Reported"),
+        ],
+        pulls: vec![
+            PullRequestInfo {
+                state: PullRequestState::Closed,
+                ..pull(13, "Abandoned")
+            },
+            PullRequestInfo {
+                state: PullRequestState::Merged,
+                ..pull(12, "Shipped")
+            },
+            pull(11, "Review me"),
+            PullRequestInfo {
+                draft: true,
+                ..pull(10, "Not yet")
+            },
+            PullRequestInfo {
+                state: PullRequestState::Closed,
+                draft: true,
+                ..pull(14, "A closed draft")
+            },
+        ],
+    };
+
+    let rows = references(&Own::default(), &[], &found, Some(project(1)), "");
+
+    let identifiers: Vec<&str> = rows.iter().map(|row| row.identifier.as_str()).collect();
+    // An open GitHub issue stands with the unstarted, a closed one with the
+    // completed, each before another Project's Linear issue.
+    assert_eq!(
+        identifiers,
+        [
+            "ENG-1", "ENG-2", "#20", "ENG-3", "ENG-4", "#21", "ENG-5", "ENG-6", "#10", "#11",
+            "#12", "#13", "#14"
+        ]
+    );
+    let pulls: Vec<ReferenceKind> = rows[8..].iter().map(|row| row.kind).collect();
+    assert_eq!(
+        pulls,
+        [
+            PullState::Draft,
+            PullState::Open,
+            PullState::Merged,
+            PullState::Closed,
+            PullState::Closed
+        ]
+        .map(ReferenceKind::PullRequest)
+    );
+    assert_eq!(rows[5].state, Some(IssueState::Completed));
+}
+
+#[test]
+fn an_issue_listed_twice_shows_its_copy_updated_last_where_its_best_copy_stands() {
+    let updated = |issue: TrackerIssue, at: &str| TrackerIssue {
+        updated_at: at.to_owned(),
+        ..issue
+    };
+    // The Backlog still has ENG-7 unstarted; the list `#` asked for says
+    // it was completed since. ENG-8 went the other way.
+    let backlog = [
+        updated(
+            linear("ENG-7", "Finished", IssueState::Unstarted),
+            "2026-11-01T00:00:00Z",
+        ),
+        updated(
+            linear("ENG-8", "Reopened", IssueState::Started),
+            "2026-11-20T00:00:00Z",
+        ),
+    ];
+    let found = Found {
+        linear: vec![
+            updated(
+                linear("ENG-7", "Finished", IssueState::Completed),
+                "2026-11-20T00:00:00Z",
+            ),
+            updated(
+                linear("ENG-8", "Reopened", IssueState::Completed),
+                "2026-11-01T00:00:00Z",
+            ),
+            linear("ENG-9", "Doing", IssueState::Started),
+        ],
+        github: vec![IssueInfo {
+            closed: true,
+            updated_at: "2026-11-20T00:00:00Z".to_owned(),
+            ..listed(4, "Make it")
+        }],
+        ..Found::default()
+    };
+    let own = Own {
+        pull: None,
+        issue: own_issue(&Source::Issue {
+            title: "Make it".to_owned(),
+            url: "https://github.com/acme/app/issues/4".to_owned(),
+            tracker: Tracker::Github { number: 4 },
+        }),
+    };
+
+    let rows = references(&own, &backlog, &found, Some(project(1)), "");
+
+    let shown: Vec<(&str, Option<IssueState>)> = rows
+        .iter()
+        .map(|row| (row.identifier.as_str(), row.state))
+        .collect();
+    // The Workspace's issue still leads, now with its state.
+    assert_eq!(
+        shown,
+        [
+            ("#4", Some(IssueState::Completed)),
+            ("ENG-8", Some(IssueState::Started)),
+            ("ENG-9", Some(IssueState::Started)),
+            ("ENG-7", Some(IssueState::Completed)),
+        ]
+    );
 }
 
 #[test]
@@ -112,11 +246,11 @@ fn digits_find_that_number_then_numbers_that_start_with_them_then_text() {
         pulls: vec![pull(142, "Bump"), pull(42, "Fix 42"), pull(4, "Tiny")],
         linear: vec![linear("ENG-42", "Linear", IssueState::Started)],
     };
-    // PR #42 and issue #42 (same number, different pages), then #420, then
-    // the rows that only hold "42".
+    // Issue #42 and PR #42 (same number, different pages), then #420,
+    // then the rows that only hold "42", issues before pull requests.
     assert_eq!(
         shown(&[], &found, "42"),
-        ["#42", "#42", "#420", "#142", "ENG-42"]
+        ["#42", "#42", "#420", "ENG-42", "#142"]
     );
 }
 
@@ -135,7 +269,7 @@ fn a_linear_key_finds_linear_identifiers_first() {
     // A team key alone lists its issues, then other rows that hold it.
     assert_eq!(
         shown(&[], &found, "ENG"),
-        ["ENG-120", "ENG-12", "#3", "DES-5"]
+        ["ENG-120", "ENG-12", "DES-5", "#3"]
     );
 }
 
@@ -150,7 +284,7 @@ fn other_text_matches_identifiers_and_titles() {
         ..Found::default()
     };
     assert_eq!(shown(&backlog, &found, "slow search"), ["#42"]);
-    assert_eq!(shown(&backlog, &found, "SEARCH"), ["#43", "#42"]);
+    assert_eq!(shown(&backlog, &found, "SEARCH"), ["#42", "#43"]);
     assert_eq!(shown(&backlog, &found, "on start"), ["ENG-12"]);
     assert_eq!(
         shown(&backlog, &found, "nothing like it"),
@@ -175,6 +309,38 @@ fn a_search_answer_adds_to_what_was_found_and_replaces_the_same_page() {
         .map(|issue| issue.title.as_str())
         .collect();
     assert_eq!(titles, ["Two", "New title", "Three"]);
+}
+
+#[test]
+fn a_late_answer_keeps_the_copy_updated_last_whichever_came_first() {
+    let at = |pull: PullRequestInfo, state, updated: &str| PullRequestInfo {
+        state,
+        updated_at: updated.to_owned(),
+        ..pull
+    };
+    let merged_now = || Found {
+        pulls: vec![at(
+            pull(150, "Ship it"),
+            PullRequestState::Merged,
+            "2026-11-20T00:00:00Z",
+        )],
+        ..Found::default()
+    };
+    let open_before = || Found {
+        pulls: vec![at(
+            pull(150, "Ship it"),
+            PullRequestState::Open,
+            "2026-11-10T00:00:00Z",
+        )],
+        ..Found::default()
+    };
+    for found in [
+        merged_now().merged(open_before()),
+        open_before().merged(merged_now()),
+    ] {
+        let states: Vec<PullRequestState> = found.pulls.iter().map(|pull| pull.state).collect();
+        assert_eq!(states, [PullRequestState::Merged]);
+    }
 }
 
 #[test]

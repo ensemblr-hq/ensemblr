@@ -245,7 +245,8 @@ impl Client {
     }
 
     /// `project`'s open pull requests, from `gh`, the most recently updated
-    /// first.
+    /// first; merged and closed ones too when `every_state`; only what
+    /// GitHub's search finds for `search` unless it is empty.
     ///
     /// # Errors
     ///
@@ -254,16 +255,25 @@ impl Client {
     pub async fn list_pull_requests(
         &self,
         project: ProjectId,
+        every_state: bool,
+        search: String,
     ) -> Result<Vec<PullRequestInfo>, ClientError> {
-        match self.request(Request::ListPullRequests { project }).await? {
+        match self
+            .request(Request::ListPullRequests {
+                project,
+                every_state,
+                search,
+            })
+            .await?
+        {
             Response::PullRequests { pull_requests } => Ok(pull_requests),
             _ => Err(ClientError::Unexpected),
         }
     }
 
-    /// `project`'s open GitHub issues, assigned or not, that GitHub's
-    /// search finds for `search` (empty: every one), from `gh`, the most
-    /// recently updated first.
+    /// `project`'s GitHub issues, open and closed, assigned or not, that
+    /// GitHub's search finds for `search` (empty: every one), from `gh`,
+    /// the most recently updated first.
     ///
     /// # Errors
     ///

@@ -74,14 +74,28 @@ pub(crate) const PASTED_TEXT: &str = "Pasted text.txt";
 
 /// The `#` popup with neither Linear nor GitHub to ask.
 pub(crate) const NO_TRACKER: &str = "No issue tracker connected";
-/// The `#` popup when no open issue or pull request matches.
+/// The `#` popup when no issue or pull request matches.
 pub(crate) const NO_ISSUES: &str = "No issues or pull requests match";
 /// The `#` popup while the daemon looks for issues and pull requests.
 pub(crate) const LISTING_ISSUES: &str = "Looking for issues and pull requests…";
-/// A `#` row's tag for a GitHub issue.
-pub(crate) const GITHUB_ISSUE: &str = "GitHub";
-/// A `#` row's tag for a Linear issue whose organization has no name.
-pub(crate) const LINEAR_ISSUE: &str = "Linear";
+/// A `#` row's tag for a GitHub issue, and whether it is closed.
+pub(crate) const fn github_tag(closed: bool) -> &'static str {
+    if closed {
+        "Closed GitHub issue"
+    } else {
+        "GitHub"
+    }
+}
+/// A `#` row's tag for a Linear issue: its `organization` (`Linear` when
+/// it has no name) and its state as its team names it (`In Progress`).
+pub(crate) fn linear_tag(organization: Option<&str>, state: &str) -> String {
+    let organization = organization.unwrap_or("Linear");
+    if state.is_empty() {
+        organization.to_owned()
+    } else {
+        format!("{organization} · {state}")
+    }
+}
 /// A `#` row's tag for a pull request, which says its state in words as
 /// its mark does in shape.
 pub(crate) const fn pull_request(state: PullState) -> &'static str {

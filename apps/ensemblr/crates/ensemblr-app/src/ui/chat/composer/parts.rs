@@ -6,6 +6,7 @@
 
 use ensemblr_client::{FileMatch, IndexState};
 use ensemblr_core::attachment::{Attachment, AttachmentKind};
+use ensemblr_core::integrations::IssueState;
 use ensemblr_ui::nested::{self, Inner};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
@@ -651,16 +652,17 @@ fn chat_row(chat: &ChatRef, cx: &App) -> impl IntoElement {
         )
 }
 
-/// Where a `#` row comes from: a Linear issue's organization, GitHub, or
-/// a pull request.
+/// Where a `#` row comes from and where it stands: a Linear issue's
+/// organization and its state's name, GitHub and whether the issue is
+/// closed, or a pull request's state.
 fn reference_tag(reference: &Reference) -> SharedString {
     match reference.kind {
-        ReferenceKind::LinearIssue => reference
-            .organization
-            .clone()
-            .unwrap_or_else(|| words::LINEAR_ISSUE.to_owned())
-            .into(),
-        ReferenceKind::GithubIssue => words::GITHUB_ISSUE.into(),
+        ReferenceKind::LinearIssue => {
+            words::linear_tag(reference.organization.as_deref(), &reference.state_name).into()
+        }
+        ReferenceKind::GithubIssue => {
+            words::github_tag(reference.state.is_some_and(IssueState::is_terminal)).into()
+        }
         ReferenceKind::PullRequest(state) => words::pull_request(state).into(),
     }
 }

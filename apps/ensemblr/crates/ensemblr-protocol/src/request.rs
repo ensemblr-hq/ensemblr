@@ -77,14 +77,21 @@ pub enum Request {
     ListPullRequests {
         /// The Project.
         project: ProjectId,
+        /// Merged and closed ones too, as the composer's `#` lists them.
+        #[serde(default)]
+        every_state: bool,
+        /// GitHub's search words (a number finds that pull request), empty
+        /// for every one.
+        #[serde(default)]
+        search: String,
     },
-    /// A Project's open GitHub issues, assigned or not, from `gh issue
-    /// list`, the most recently updated first → `Issues`. The composer's
-    /// `#` asks it.
+    /// A Project's GitHub issues, open and closed, assigned or not, from
+    /// `gh issue list`, the most recently updated first → `Issues`. The
+    /// composer's `#` asks it.
     ListIssues {
         /// The Project.
         project: ProjectId,
-        /// GitHub's search words, empty for every open issue.
+        /// GitHub's search words, empty for every issue.
         #[serde(default)]
         search: String,
     },

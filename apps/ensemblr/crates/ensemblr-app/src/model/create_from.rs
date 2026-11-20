@@ -181,6 +181,7 @@ mod tests {
             base: "master".to_owned(),
             url: format!("https://github.com/o/r/pull/{number}"),
             draft: false,
+            state: ensemblr_client::PullRequestState::Open,
             cross_repository: false,
             updated_at: "2026-10-28T00:00:00Z".to_owned(),
         }

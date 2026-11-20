@@ -98,8 +98,8 @@ pub use handshake::PROTOCOL_VERSION;
 pub use harness::{HarnessInfo, Readiness};
 pub use info::{
     BranchInfo, ChangeTotals, DaemonStatus, FileChange, FileStatus, IssueInfo, LineCounts,
-    ProjectInfo, PullRequestInfo, SetupState, WatchProblem, WatchState, WorkState, WorkspaceDetail,
-    WorkspaceSummary,
+    ProjectInfo, PullRequestInfo, PullRequestState, SetupState, WatchProblem, WatchState,
+    WorkState, WorkspaceDetail, WorkspaceSummary,
 };
 pub use integrations::{
     AccountFailure, AccountMatch, Assignee, InfisicalAccountInfo, InfisicalEnvironment,
