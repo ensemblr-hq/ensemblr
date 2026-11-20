@@ -200,6 +200,54 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_new_automations_project_moved_to_another_account_drops_the_old_accounts_machines(
+        cx: &mut TestAppContext,
+    ) {
+        let home = "0190f0e2-6c1e-7b1a-9f00-0000000000a1";
+        let work = "0190f0e2-6c1e-7b1a-9f00-0000000000a2";
+        let in_home = AccountChoice::Account(home.parse().unwrap());
+        let in_work = AccountChoice::Account(work.parse().unwrap());
+        let runtime = runtime::start().unwrap();
+        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+        let project: ProjectId = "0190f0e2-6c1e-7b1a-9f00-000000000301".parse().unwrap();
+        let in_account = |account| ProjectInfo {
+            id: project,
+            name: "Things".to_owned(),
+            folders: Vec::new(),
+            read_only: Vec::new(),
+            conflicts: Vec::new(),
+            places: Vec::new(),
+            account,
+            ensemblr_projects: Vec::new(),
+        };
+        app.update(cx, |app, cx| {
+            app.projects_loaded(vec![in_account(in_home)], cx);
+        });
+        let editor = cx.new(|cx| AutomationModel::new_in(app.clone(), Some(project), cx));
+        editor.update(cx, |editor, cx| {
+            editor.take_machines(
+                in_home,
+                vec![entry(home, "0190f0e2-6c1e-7b1a-9f00-000000000001")],
+                cx,
+            );
+            // This Machine alone, by its Home Machine id.
+            editor.switch_every_machine(false, cx);
+            assert!(editor.draft().machines.is_some());
+        });
+
+        // The sidebar moves the Project to Work.
+        app.update(cx, |app, cx| {
+            app.projects_loaded(vec![in_account(in_work)], cx);
+        });
+
+        editor.update(cx, |editor, cx| {
+            assert_eq!(editor.machines_account(cx), in_work);
+            assert_eq!(editor.account_machines(), []);
+            assert_eq!(editor.draft().machines, None);
+        });
+    }
+
+    #[gpui::test]
     fn a_saved_automation_moved_to_another_account_drops_the_old_accounts_machines(
         cx: &mut TestAppContext,
     ) {

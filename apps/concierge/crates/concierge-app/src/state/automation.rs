@@ -221,22 +221,22 @@ impl AutomationModel {
     /// rename from the sidebar or an edit from another client, in every
     /// field the user hasn't changed in the form. What they typed stays.
     fn follow_daemon(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(id) = self.id else {
-            return;
-        };
         if self.pending == Some(Pending::Saving) {
             return;
         }
-        let Some(known) = self.app.read(cx).automations().get(id) else {
-            return;
-        };
-        let known = AutomationDraft::from_info(known);
-        if known != self.baseline {
-            self.draft = self.draft.rebased(&self.baseline, &known);
-            self.baseline = known;
-            cx.notify();
+        if let Some(id) = self.id {
+            let Some(known) = self.app.read(cx).automations().get(id) else {
+                return;
+            };
+            let known = AutomationDraft::from_info(known);
+            if known != self.baseline {
+                self.draft = self.draft.rebased(&self.baseline, &known);
+                self.baseline = known;
+                cx.notify();
+            }
         }
-        // Moved to another Account, from the sidebar or another client.
+        // Moved to another Account, from the sidebar or another client; a
+        // new one's Project moved, or its Account signed out.
         self.account_may_have_changed(cx);
     }
 
