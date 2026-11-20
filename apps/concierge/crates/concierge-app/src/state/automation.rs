@@ -180,8 +180,7 @@ impl AutomationModel {
                 None => return,
             };
             let _gone = this.update(cx, |this, cx| {
-                this.machines = account::machines_of(status.accounts, account);
-                cx.notify();
+                this.take_machines(account, status.accounts, cx);
             });
         })
         .detach();
@@ -349,12 +348,14 @@ impl AutomationModel {
             return;
         }
         let project = self.draft.project;
+        let account = self.machines_account(cx);
         change(&mut self.draft);
         if self.id.is_none() && self.draft.project != project {
             let project = self.draft.project;
             self.connectors.update(cx, |connectors, cx| {
                 connectors.set_unsaved_project(project, cx);
             });
+            self.account_may_have_changed(account, cx);
         }
         self.note = None;
         if self.shown.shows_all() {

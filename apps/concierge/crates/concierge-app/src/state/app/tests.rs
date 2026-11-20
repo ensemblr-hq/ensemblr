@@ -277,6 +277,33 @@ fn a_chat_that_failed_after_the_panel_closed_puts_the_question_back_in_the_new_c
 }
 
 #[gpui::test]
+fn a_question_the_new_chat_cant_send_after_the_panel_closed_waits_in_its_draft(
+    cx: &mut TestAppContext,
+) {
+    let (app, _runtime) = app(cx);
+    // The daemon refuses this Chat's messages, so the send doesn't go.
+    let chat = TaskInfo {
+        harness_missing: true,
+        ..task(1, 0)
+    };
+    let id = chat.id;
+    app.update(cx, |app, cx| {
+        app.creating_detached = true;
+        let made = std::future::ready(Some(Ok::<_, ClientError>(chat)));
+        let gone = |_: Result<TaskId, String>, _: &mut gpui::App| false;
+        let files = vec![PathBuf::from("/tmp/calendar.ics")];
+        AppState::finish_detached_chat(Ok(made), "Plan my week".to_owned(), files, gone, cx);
+    });
+    cx.run_until_parked();
+
+    app.read_with(cx, |app, _| {
+        let draft = app.composer_draft(DraftFor::Task(id)).unwrap();
+        assert_eq!(draft.text(), "Plan my week");
+        assert_eq!(draft.files(), [PathBuf::from("/tmp/calendar.ics")]);
+    });
+}
+
+#[gpui::test]
 fn a_second_chat_asked_while_one_is_being_made_is_refused_without_clearing_the_flag(
     cx: &mut TestAppContext,
 ) {

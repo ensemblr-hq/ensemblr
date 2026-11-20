@@ -221,13 +221,7 @@ impl QuickPanel {
         });
         let pasted_into = state.clone();
         let paste = PasteCatcher::new(composer.clone(), move |pasting, cx| {
-            let pasted_into = pasted_into.clone();
-            cx.spawn(async move |cx| {
-                if let Some(pasted) = pasting.await {
-                    cx.update(|cx| pasted_into.update(cx, |state, cx| state.take_in(pasted, cx)));
-                }
-            })
-            .detach();
+            pasted_into.update(cx, |state, cx| state.take_in_paste(pasting, cx));
         });
         Self {
             state,

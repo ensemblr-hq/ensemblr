@@ -769,15 +769,28 @@ impl AppState {
 fn ask_unwatched(
     app: &Entity<AppState>,
     chat: TaskId,
-    question: String,
+    question: &str,
     attachments: Vec<PathBuf>,
     cx: &mut AsyncApp,
 ) {
     cx.update(|cx| {
         let model = cx.new(|cx| TaskModel::new(chat, app.clone(), cx));
-        model.update(cx, |model, cx| {
-            model.send(question, attachments, Refused::BackToDraft, cx)
+        let went = model.update(cx, |model, cx| {
+            model.send(
+                question.to_owned(),
+                attachments.clone(),
+                Refused::BackToDraft,
+                cx,
+            )
         });
+        // Refused before it went, as while another Task uses the computer:
+        // the question waits in the new Chat's box, as a daemon refusal's
+        // does (ADR 0043).
+        if !went {
+            app.update(cx, |app, cx| {
+                app.add_back_to_draft(chat, question, attachments, cx);
+            });
+        }
     });
 }
 

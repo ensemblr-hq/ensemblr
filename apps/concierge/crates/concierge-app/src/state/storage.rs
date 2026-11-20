@@ -211,6 +211,8 @@ impl StorageModel {
                     refused: outcome.refused,
                 });
                 self.trash_reports += 1;
+                // The answer brings a fresh report: a failed Refresh before it is over.
+                self.load_failed = None;
                 self.set_report(outcome.report);
             }
             Err(error) => {

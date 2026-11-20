@@ -99,7 +99,7 @@ impl AppState {
                 return;
             }
             match (id, this.upgrade()) {
-                (Some(id), Some(app)) => ask_unwatched(&app, id, question, attachments, cx),
+                (Some(id), Some(app)) => ask_unwatched(&app, id, &question, attachments, cx),
                 // No Chat and no panel: the question goes back to the new
                 // Chat's draft, which the next panel opens with (ADR 0043).
                 (None, Some(app)) => app.update(cx, |app, _| {

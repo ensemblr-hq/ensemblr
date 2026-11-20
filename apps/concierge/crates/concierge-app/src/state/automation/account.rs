@@ -1,5 +1,6 @@
 //! Which Account a new Automation outside a Project goes in (ADR 0097): the
-//! Default Account until the user picks another in its Settings tab.
+//! Default Account until the user picks another in its Settings tab. And
+//! whose Machines the form offers to run it on.
 
 use concierge_client::{AccountEntry, AccountMachine};
 use concierge_core::AccountChoice;
@@ -26,18 +27,57 @@ impl AutomationModel {
     }
 
     /// The Account whose Machines may run the Automation: the one a saved
-    /// Automation is in, else where a new one goes.
+    /// Automation is in, a new one's Project's (the daemon puts it there),
+    /// else where a new one goes.
     pub(super) fn machines_account(&self, cx: &App) -> AccountChoice {
-        self.id
-            .and_then(|id| self.app.read(cx).automations().get(id))
-            .map_or_else(|| self.account(cx), |info| info.account)
+        let app = self.app.read(cx);
+        if let Some(info) = self.id.and_then(|id| app.automations().get(id)) {
+            return info.account;
+        }
+        if let Some(project) = self.draft.project.and_then(|id| app.projects().get(id)) {
+            return project.account;
+        }
+        self.account(cx)
     }
 
     /// Picks the Account a new Automation goes in, and reads its Machines.
     pub(crate) fn set_account(&mut self, account: AccountChoice, cx: &mut Context<'_, Self>) {
+        let before = self.machines_account(cx);
         self.account = Some(account);
-        self.read_machines(cx);
+        self.account_may_have_changed(before, cx);
         cx.notify();
+    }
+
+    /// After a change that may move a new Automation to another Account:
+    /// the old roster, and the Machines picked from it, go, and the new
+    /// Account's Machines are read.
+    pub(super) fn account_may_have_changed(
+        &mut self,
+        before: AccountChoice,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.machines_account(cx) == before {
+            return;
+        }
+        self.machines.clear();
+        self.draft.machines = None;
+        self.sync_unsaved(cx);
+        self.read_machines(cx);
+    }
+
+    /// Takes in the Machines read for `account`, unless the form has moved
+    /// to another Account since: a late reply mustn't bring the old roster
+    /// back.
+    pub(super) fn take_machines(
+        &mut self,
+        account: AccountChoice,
+        accounts: Vec<AccountEntry>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.machines_account(cx) == account {
+            self.machines = machines_of(accounts, account);
+            cx.notify();
+        }
     }
 }
 
@@ -59,10 +99,14 @@ pub(super) fn machines_of(
 
 #[cfg(test)]
 mod tests {
-    use concierge_client::{AccountEntry, AccountMachine};
-    use concierge_core::AccountChoice;
+    use concierge_client::{AccountEntry, AccountMachine, ProjectInfo, RunMachinesSpec};
+    use concierge_core::{AccountChoice, ProjectId};
+    use gpui::{AppContext as _, TestAppContext};
 
     use super::machines_of;
+    use crate::runtime::{self, Io};
+    use crate::state::app::AppState;
+    use crate::state::automation::AutomationModel;
 
     fn entry(id: &str, machine: &str) -> AccountEntry {
         AccountEntry {
@@ -99,5 +143,59 @@ mod tests {
             machines_of(accounts(), AccountChoice::ThisMachineOnly),
             Vec::<AccountMachine>::new()
         );
+    }
+
+    #[gpui::test]
+    fn a_new_automation_in_a_project_offers_the_projects_machines_and_drops_a_late_reply(
+        cx: &mut TestAppContext,
+    ) {
+        let home = "0190f0e2-6c1e-7b1a-9f00-0000000000a1";
+        let work = "0190f0e2-6c1e-7b1a-9f00-0000000000a2";
+        let runtime = runtime::start().unwrap();
+        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+        let project: ProjectId = "0190f0e2-6c1e-7b1a-9f00-000000000301".parse().unwrap();
+        let in_work = AccountChoice::Account(work.parse().unwrap());
+        app.update(cx, |app, cx| {
+            app.projects_loaded(
+                vec![ProjectInfo {
+                    id: project,
+                    name: "Work things".to_owned(),
+                    folders: Vec::new(),
+                    read_only: Vec::new(),
+                    conflicts: Vec::new(),
+                    places: Vec::new(),
+                    account: in_work,
+                    ensemblr_projects: Vec::new(),
+                }],
+                cx,
+            );
+        });
+        let editor = cx.new(|cx| AutomationModel::new_in(app.clone(), Some(project), cx));
+
+        editor.update(cx, |editor, cx| {
+            assert_eq!(editor.machines_account(cx), in_work);
+            // A reply for the Default Account, read before, comes late.
+            let home_choice = AccountChoice::Account(home.parse().unwrap());
+            editor.take_machines(
+                home_choice,
+                vec![entry(home, "0190f0e2-6c1e-7b1a-9f00-000000000001")],
+                cx,
+            );
+            assert_eq!(editor.account_machines(), []);
+            editor.take_machines(
+                in_work,
+                vec![entry(work, "0190f0e2-6c1e-7b1a-9f00-000000000002")],
+                cx,
+            );
+            assert_eq!(editor.account_machines().len(), 1);
+
+            // Leaving the Project moves it to the Default Account, This
+            // Machine only here: the Work roster and its picks go.
+            editor.edit(|draft| draft.machines = Some(RunMachinesSpec::Every), cx);
+            editor.edit(|draft| draft.set_project(None), cx);
+            assert_eq!(editor.machines_account(cx), AccountChoice::ThisMachineOnly);
+            assert_eq!(editor.account_machines(), []);
+            assert_eq!(editor.draft().machines, None);
+        });
     }
 }
