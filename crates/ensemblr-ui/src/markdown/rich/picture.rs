@@ -4,6 +4,7 @@
 //! tile with a play button; a link as a card. What the resolver didn't
 //! show is a placeholder that names it and says why.
 
+use crate::bounded_image::{self, Bounded};
 use crate::tooltip::{Tip, Tipped as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,9 +12,9 @@ use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Entity, EntityId, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, RenderImage, Resource, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, Window, canvas, div, img, px,
+    AnyElement, App, Context, Entity, EntityId, ImageCacheError, InteractiveElement as _,
+    IntoElement, ObjectFit, ParentElement as _, RenderImage, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, canvas, div, img, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::text::{MarkdownNode, TextView};
@@ -160,13 +161,23 @@ struct Measured(Option<f32>);
 /// The picture at `path`, read from the file the resolver handed back,
 /// fitted to the column and [`MAX_HEIGHT`], `alt` as its caption.
 fn picture(at: &Place, path: &Path, alt: &str, window: &mut Window, cx: &mut App) -> AnyElement {
-    let Some(image) = load(path, window, cx) else {
-        return placeholder(
-            at,
-            (name_of(&path.to_string_lossy()).into(), LOADING.into()),
-            None,
-            cx,
-        );
+    let image = match load(path, window, cx) {
+        Some(Ok(image)) => image,
+        loading_or_failed => {
+            let reason = match &loading_or_failed {
+                Some(Err(error)) => bounded_image::reason(error),
+                _ => LOADING,
+            };
+            return placeholder(
+                at,
+                (
+                    name_of(&path.to_string_lossy()).into(),
+                    reason.to_owned().into(),
+                ),
+                None,
+                cx,
+            );
+        }
     };
     let measured = window.use_keyed_state(
         SharedString::from(format!("picture-width-{}", at.key)),
@@ -231,14 +242,16 @@ fn width_watch(measured: &Entity<Measured>) -> impl IntoElement {
     )
 }
 
-/// The picture at `path`, once read; `None` while it loads.
-pub(crate) fn load(path: &Path, window: &mut Window, cx: &mut App) -> Option<Arc<RenderImage>> {
+/// The picture at `path`, once read within [`bounded_image`]'s budget;
+/// `None` while it loads.
+pub(crate) fn load(
+    path: &Path,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
     #[cfg(test)]
     super::tests::DRAWN.with(|drawn| drawn.borrow_mut().push(path.to_path_buf()));
-    let resource = Resource::Path(path.into());
-    window
-        .use_asset::<gpui::ImgResourceLoader>(&resource, cx)
-        .and_then(Result::ok)
+    window.use_asset::<Bounded>(&Arc::from(path), cx)
 }
 
 /// `image`'s size in px.
@@ -287,7 +300,7 @@ fn video(
             .debug_selector(move || format!("play-{play_key}"))
             .child(button)
     };
-    let poster = poster.and_then(|poster| load(poster, window, cx));
+    let poster = poster.and_then(|poster| load(poster, window, cx)?.ok());
     let key = at.key.clone();
     let theme = cx.theme();
     let facts = duration.map(crate::timeline::words::duration);
@@ -359,7 +372,7 @@ fn link_card(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let thumbnail = thumbnail.and_then(|path| load(path, window, cx));
+    let thumbnail = thumbnail.and_then(|path| load(path, window, cx)?.ok());
     let resolver = at.resolver.clone();
     let key = at.key.clone();
     let theme = cx.theme();

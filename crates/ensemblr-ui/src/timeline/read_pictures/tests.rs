@@ -96,6 +96,11 @@ fn a_missing_huge_or_broken_file_shows_why_it_cant(cx: &mut TestAppContext) {
     let broken = dir.path().join("broken.png");
     std::fs::write(&broken, b"not a picture").unwrap();
     assert_eq!(reason(&read_in(&broken, cx)), UNREADABLE);
+
+    // A compressed SVG, which usvg would unpack with no limit.
+    let packed = dir.path().join("packed.svg");
+    std::fs::write(&packed, [0x1f, 0x8b, 8, 0]).unwrap();
+    assert_eq!(reason(&read_in(&packed, cx)), TOO_LARGE);
 }
 
 #[gpui::test]

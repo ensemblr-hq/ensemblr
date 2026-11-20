@@ -25,6 +25,7 @@
 pub mod appkit;
 pub mod assets;
 mod background_blur;
+pub mod bounded_image;
 pub mod chrome;
 pub mod clock;
 pub mod commands;

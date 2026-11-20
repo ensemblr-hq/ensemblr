@@ -169,7 +169,6 @@ pub(crate) async fn file(reach: &Reach<'_>, path: &Path) -> Media {
                 Refused::Missing => BlockReason::Failed(MediaProblem::Missing),
                 Refused::NotAPicture => BlockReason::Failed(MediaProblem::NotAnImage),
                 Refused::Outside => BlockReason::OutsideWorktree,
-                Refused::TooLarge => BlockReason::Failed(MediaProblem::TooLarge),
             },
         },
     }

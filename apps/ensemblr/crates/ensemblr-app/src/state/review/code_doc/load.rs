@@ -78,7 +78,7 @@ impl CodeDoc {
         if let Some(path) = &picture {
             // GPUI keeps a path's first picture for good: drop it, so a
             // file the agent drew again shows as it is now.
-            gpui::ImageSource::from(path.clone()).remove_asset(cx);
+            cx.remove_asset::<ensemblr_ui::bounded_image::Bounded>(&Arc::from(path.as_path()));
         }
         self.picture = picture;
         let content = match read {

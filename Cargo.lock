@@ -2757,7 +2757,6 @@ dependencies = [
 name = "ensemblr-media"
 version = "0.3.0"
 dependencies = [
- "image",
  "sha2 0.10.9",
  "tempfile",
  "tokio",

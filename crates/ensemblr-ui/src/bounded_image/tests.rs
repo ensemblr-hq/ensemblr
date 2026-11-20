@@ -1,0 +1,152 @@
+use std::io::Write as _;
+
+use gpui::TestAppContext;
+use image::codecs::gif::GifEncoder;
+use image::codecs::webp::WebPEncoder;
+use image::{Delay, ExtendedColorType, Frame, RgbaImage};
+
+use super::{MAX_DECODED, decode, fits, reason};
+use crate::timeline::read_pictures::TOO_LARGE;
+
+/// A 16² GIF whose canvas then claims 65535²: 16 GiB a frame.
+fn huge_canvas() -> Vec<u8> {
+    let mut bytes = gif(16, 1);
+    bytes[6..10].copy_from_slice(&[0xFF; 4]);
+    bytes
+}
+
+/// Where the image descriptor of `gif`'s first frame starts.
+fn first_frame(gif: &[u8]) -> usize {
+    let flags = gif[10];
+    let mut at = 13
+        + if flags & 0x80 == 0 {
+            0
+        } else {
+            3 << ((flags & 7) + 1)
+        };
+    while gif[at] == 0x21 {
+        at += 2;
+        while gif[at] != 0 {
+            at += usize::from(gif[at]) + 1;
+        }
+        at += 1;
+    }
+    assert_eq!(gif[at], 0x2C);
+    at
+}
+
+/// An animated WebP of `count` 1×1 frames on a `side`² canvas, each
+/// decoded as the whole canvas.
+fn webp(side: u32, count: usize) -> Vec<u8> {
+    fn chunk(name: [u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut chunk = name.to_vec();
+        chunk.extend(u32::try_from(body.len()).unwrap().to_le_bytes());
+        chunk.extend(body);
+        if body.len() % 2 == 1 {
+            chunk.push(0);
+        }
+        chunk
+    }
+    let u24 = |value: u32| value.to_le_bytes()[..3].to_vec();
+    let mut still = Vec::new();
+    WebPEncoder::new_lossless(&mut still)
+        .encode(&[0; 4], 1, 1, ExtendedColorType::Rgba8)
+        .unwrap();
+    // Past `RIFF`, its size and `WEBP`: the one `VP8L` chunk.
+    let picture = &still[12..];
+    // Alpha and animation.
+    let mut header = vec![0b0001_0010, 0, 0, 0];
+    header.extend(u24(side - 1));
+    header.extend(u24(side - 1));
+    let mut body = b"WEBP".to_vec();
+    body.extend(chunk(*b"VP8X", &header));
+    body.extend(chunk(*b"ANIM", &[0; 6]));
+    for _ in 0..count {
+        let mut frame = [u24(0), u24(0), u24(0), u24(0), u24(100)].concat();
+        frame.push(0);
+        frame.extend(picture);
+        body.extend(chunk(*b"ANMF", &frame));
+    }
+    chunk(*b"RIFF", &body)
+}
+
+fn gif(side: u32, count: usize) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = GifEncoder::new_with_speed(&mut bytes, 30);
+        let frames = (0..count).map(|_| {
+            Frame::from_parts(
+                RgbaImage::new(side, side),
+                0,
+                0,
+                Delay::from_numer_denom_ms(10, 1),
+            )
+        });
+        encoder.encode_frames(frames).unwrap();
+    }
+    bytes
+}
+
+#[test]
+fn an_animation_whose_frames_together_pass_the_budget_does_not_fit() {
+    // 2048² RGBA is 16 MiB a frame: 16 fit, 17 don't.
+    let fitting = usize::try_from(MAX_DECODED / (2048 * 2048 * 4)).unwrap();
+    assert!(fits(&gif(2048, fitting)));
+    assert!(!fits(&gif(2048, fitting + 1)));
+}
+
+#[test]
+fn an_animated_webp_whose_frames_together_pass_the_budget_does_not_fit() {
+    let fitting = usize::try_from(MAX_DECODED / (2048 * 2048 * 4)).unwrap();
+    assert!(fits(&webp(2048, fitting)));
+    assert!(!fits(&webp(2048, fitting + 1)));
+}
+
+#[test]
+fn a_gif_cut_off_is_refused_as_gpui_would_never_stop_decoding_it() {
+    let mut bytes = gif(16, 3);
+    // The trailer, the last block's end and two bytes of its pixels.
+    bytes.truncate(bytes.len() - 4);
+    assert!(!fits(&bytes));
+    // Only the trailer gone: every frame whole, the stream never ends.
+    let mut bytes = gif(1, 1);
+    bytes.pop();
+    assert!(!fits(&bytes));
+}
+
+#[test]
+fn a_frame_claiming_more_than_its_canvas_does_not_fit() {
+    let mut bytes = gif(16, 1);
+    let at = first_frame(&bytes);
+    // Its width and height, past the descriptor's mark, left and top.
+    bytes[at + 5..at + 9].copy_from_slice(&[0xFF; 4]);
+    assert!(!fits(&bytes));
+    assert!(!fits(&huge_canvas()));
+}
+
+#[test]
+fn a_small_picture_and_a_plain_svg_fit_and_a_compressed_svg_does_not() {
+    assert!(fits(&gif(16, 3)));
+    assert!(fits(b"<svg xmlns='http://www.w3.org/2000/svg'/>"));
+    assert!(!fits(&[0x1f, 0x8b, 8, 0, 0, 0, 0, 0]));
+}
+
+#[gpui::test]
+fn a_file_is_decoded_from_the_bytes_checked(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |name: &str, bytes: &[u8]| {
+        let path = dir.path().join(name);
+        std::fs::File::create(&path)
+            .unwrap()
+            .write_all(bytes)
+            .unwrap();
+        path
+    };
+    let svg = cx.update(|cx| cx.svg_renderer());
+    let bomb = write("bomb.gif", &huge_canvas());
+    let error = decode(&bomb, svg.clone()).err().unwrap();
+    assert_eq!(reason(&error), TOO_LARGE);
+    let small = write("small.gif", &gif(16, 2));
+    let shown = decode(&small, svg).unwrap();
+    assert_eq!(shown.frame_count(), 2);
+}

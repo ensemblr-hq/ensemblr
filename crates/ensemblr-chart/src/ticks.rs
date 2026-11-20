@@ -216,7 +216,14 @@ pub fn format_number(value: f64) -> String {
 
 /// The steps a time axis takes, in milliseconds, and the label each
 /// writes. A month is 30 days and a year 365.
-const TIME_STEPS: [(f64, &str); 14] = [
+const TIME_STEPS: [(f64, &str); 21] = [
+    (1.0, "%H:%M:%S%.3f"),
+    (10.0, "%H:%M:%S%.3f"),
+    (100.0, "%H:%M:%S%.3f"),
+    (1_000.0, "%H:%M:%S"),
+    (5_000.0, "%H:%M:%S"),
+    (15_000.0, "%H:%M:%S"),
+    (30_000.0, "%H:%M:%S"),
     (60_000.0, "%H:%M"),
     (300_000.0, "%H:%M"),
     (900_000.0, "%H:%M"),
@@ -384,5 +391,18 @@ mod tests {
         let axis = spec.x_axis().unwrap();
         let labels: Vec<&str> = axis.ticks.iter().map(|tick| tick.label.as_str()).collect();
         assert_eq!(labels, ["Mar 1", "Mar 3", "Mar 5", "Mar 7", "Mar 9"]);
+    }
+
+    #[test]
+    fn a_time_axis_over_seconds_ticks_in_seconds() {
+        let spec = parse(
+            r#"{"mark":"line","data":{"values":[{"d":"2026-03-01T12:00:00Z","v":1},{"d":"2026-03-01T12:00:05Z","v":2}]},
+            "encoding":{"x":{"field":"d","type":"temporal"},"y":{"field":"v","type":"quantitative"}}}"#,
+        )
+        .unwrap();
+        let axis = spec.x_axis().unwrap();
+        let labels: Vec<&str> = axis.ticks.iter().map(|tick| tick.label.as_str()).collect();
+        // The axis ends where the data does, not a minute on.
+        assert_eq!(labels, ["12:00:00", "12:00:05"]);
     }
 }

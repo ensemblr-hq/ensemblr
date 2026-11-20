@@ -103,7 +103,7 @@ fn avatar_file(app: &Entity<AppState>, owner: &str, cx: &mut App) -> Option<Path
 
 /// The picture at `path`, `size` square with rounded corners.
 fn picture(path: PathBuf, size: Pixels) -> AnyElement {
-    img(path)
+    img(ensemblr_ui::bounded_image::source(path))
         .flex_none()
         .size(size)
         .rounded(size * 0.22)

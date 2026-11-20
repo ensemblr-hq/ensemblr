@@ -167,7 +167,7 @@ impl LinearView {
             // each: a second placeholder would read as a second picture.
             .when(description.contains("uploads.linear.app"), |body| {
                 body.children(model.assets.values().map(|path| {
-                    img(path.clone())
+                    img(ensemblr_ui::bounded_image::source(path.as_path()))
                         .w_full()
                         .max_h(px(360.))
                         .rounded_lg()
