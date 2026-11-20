@@ -186,7 +186,14 @@ pub(crate) async fn patch(
         .await
         .map_err(|_| Failure::Internal)??;
     match written {
-        Some(bytes) => Ok(take(shared, Some(&bytes))),
+        // What is on disk now, read under the lock reloads take: an editor's
+        // save that landed after the rename, and was taken already, wins.
+        Some(_) => {
+            let shared = Arc::clone(shared);
+            tokio::task::spawn_blocking(move || reload(&shared))
+                .await
+                .map_err(|_| Failure::Internal)
+        }
         None => Ok(lock(&service.now).revision),
     }
 }
@@ -283,36 +290,29 @@ pub(crate) fn follow(shared: &Arc<Shared>) {
 }
 
 /// Reads the file and takes it in, if it changed: the watcher's ticks,
-/// and "Check again" on Settings' banner for a file that doesn't parse.
-pub(crate) fn reload(shared: &Arc<Shared>) {
+/// "Check again" on Settings' banner for a file that doesn't parse, and
+/// each patch once written. The revision now.
+pub(crate) fn reload(shared: &Arc<Shared>) -> u64 {
     let service = &shared.settings.config;
     let path = &service.path;
-    // Read under the lock `take` holds: bytes read before a patch can't be
-    // taken after it, and would otherwise stay, the watcher having seen the
-    // patch's bytes already.
+    // Read under the lock taking holds: bytes read before another read can't
+    // be taken after it, and would otherwise stay, the watcher having seen
+    // the newer bytes already.
     let now = lock(&service.now);
     match std::fs::read(path) {
-        Ok(bytes) => {
-            take_held(shared, now, Some(&bytes));
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            take_held(shared, now, None);
-        }
+        Ok(bytes) => take_held(shared, now, Some(&bytes)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => take_held(shared, now, None),
         Err(error) => {
             tracing::warn!(%error, path = %path.display(), "couldn't read config.json; keeping what it was");
+            now.revision
         }
     }
 }
 
-/// Takes in the file's `bytes` (`None`: there is none): a change is
-/// parsed, kept, handed to the daemon's readers and published; the same
-/// bytes again, such as the echo of the daemon's own write, are dropped.
-/// The revision now.
-fn take(shared: &Arc<Shared>, bytes: Option<&[u8]>) -> u64 {
-    take_held(shared, lock(&shared.settings.config.now), bytes)
-}
-
-/// [`take`] with the lock on what is now already held.
+/// Takes in the file's `bytes` (`None`: there is none), with the lock on
+/// what is now held: a change is parsed, kept, handed to the daemon's
+/// readers and published; the same bytes again, such as the echo of the
+/// daemon's own write, are dropped. The revision now.
 fn take_held(shared: &Arc<Shared>, mut now: MutexGuard<'_, Now>, bytes: Option<&[u8]>) -> u64 {
     let service = &shared.settings.config;
     let seen = bytes.map_or(Seen::Missing, |bytes| Seen::Bytes(hash(bytes)));

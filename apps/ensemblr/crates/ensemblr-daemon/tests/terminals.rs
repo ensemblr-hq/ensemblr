@@ -270,6 +270,47 @@ async fn a_nonconcurrent_run_stops_the_other_workspaces_run() {
 }
 
 #[tokio::test]
+async fn nonconcurrent_runs_started_at_once_leave_one_running() {
+    let (fixture, _) = fixture("");
+    run_scripts(
+        &fixture,
+        "run_mode = \"nonconcurrent\"",
+        "[scripts.run.dev]\ncommand = \"sleep 60\"\n",
+    );
+    let daemon = fixture.open();
+    let one = workspace(&daemon, &fixture).await;
+    let other = workspace(&daemon, &fixture).await;
+    let dev = StartTerminal::Run {
+        script: None,
+        restart: false,
+    };
+
+    let (first, second) = tokio::join!(
+        start(&daemon, one.id, dev.clone()),
+        start(&daemon, other.id, dev)
+    );
+    first.unwrap();
+    second.unwrap();
+
+    eventually("one sibling run is left running", || async {
+        let mut running = 0;
+        for id in [one.id, other.id] {
+            running += list(&daemon, id)
+                .await
+                .iter()
+                .filter(|info| {
+                    matches!(info.kind, TerminalKind::Run { .. })
+                        && info.state == TerminalState::Running
+                })
+                .count();
+        }
+        running == 1
+    })
+    .await;
+    daemon.close();
+}
+
+#[tokio::test]
 async fn auto_run_after_setup_starts_the_default_run_script() {
     let (fixture, _) = fixture("");
     run_scripts(

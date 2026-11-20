@@ -182,8 +182,15 @@ async fn write(
 /// made with `dir_inside`, which refuses a link at any component, then
 /// opened without following one, and the file is made and renamed inside
 /// that descriptor: a `.ensemblr` that points out of the worktree, even
-/// one swapped in after the check, is never written through.
+/// one swapped in after the check, is never written through. Bytes over
+/// what the reader takes are refused: written, they'd drop every setting.
 pub(crate) fn write_file(worktree: &Path, bytes: &[u8]) -> io::Result<()> {
+    if !u64::try_from(bytes.len()).is_ok_and(|len| len <= files::SMALL_FILE_MAX) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the settings would be over the reader's limit",
+        ));
+    }
     let file = Path::new(settings::FILE);
     let (Some(folder), Some(name)) = (file.parent(), file.file_name()) else {
         return Err(io::Error::other("the settings file has no folder"));
@@ -206,8 +213,9 @@ pub(crate) fn write_file(worktree: &Path, bytes: &[u8]) -> io::Result<()> {
     Ok(rustix::fs::fsync(&pinned)?)
 }
 
-/// Makes `temporary` in `dir` holding `bytes`, with the mode `name` has,
-/// and renames it to `name`.
+/// Makes `temporary` in `dir` holding `bytes`, with the mode of the regular
+/// file `name` is or links to, and renames it to `name`. A link's own mode
+/// is never copied: on Linux it is 0777.
 fn write_in(dir: &OwnedFd, temporary: &OsStr, name: &OsStr, bytes: &[u8]) -> io::Result<()> {
     let made = rustix::fs::openat(
         dir,
@@ -217,7 +225,9 @@ fn write_in(dir: &OwnedFd, temporary: &OsStr, name: &OsStr, bytes: &[u8]) -> io:
     )?;
     let mut made = File::from(made);
     made.write_all(bytes)?;
-    if let Ok(old) = rustix::fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+    if let Ok(old) = rustix::fs::statat(dir, name, AtFlags::empty())
+        && rustix::fs::FileType::from_raw_mode(old.st_mode) == rustix::fs::FileType::RegularFile
+    {
         rustix::fs::fchmod(&made, Mode::from_raw_mode(old.st_mode))?;
     }
     made.sync_all()?;
@@ -290,5 +300,37 @@ mod tests {
             0o600
         );
         assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_rewrite_of_a_linked_settings_file_takes_its_targets_mode() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let worktree = tempfile::tempdir().unwrap();
+        fs::create_dir_all(worktree.path().join(".ensemblr")).unwrap();
+        let target = worktree.path().join("template.toml");
+        fs::write(&target, "[scripts]\n").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+        let path = worktree.path().join(FILE);
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+
+        super::write_file(worktree.path(), b"[scripts]\nsetup = \"a\"\n").unwrap();
+
+        assert_eq!(
+            fs::symlink_metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+
+    #[test]
+    fn settings_over_the_readers_limit_are_never_written() {
+        let worktree = worktree_with("[scripts]\n");
+        let big = vec![b'#'; usize::try_from(SMALL_FILE_MAX).unwrap() + 1];
+
+        assert!(super::write_file(worktree.path(), &big).is_err());
+        assert_eq!(
+            fs::read_to_string(worktree.path().join(FILE)).unwrap(),
+            "[scripts]\n"
+        );
     }
 }

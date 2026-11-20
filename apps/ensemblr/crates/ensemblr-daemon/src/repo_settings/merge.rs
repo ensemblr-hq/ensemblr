@@ -48,21 +48,30 @@ impl Inputs {
         root: &Path,
         worktree: &Path,
     ) -> Result<Self, Failure> {
-        let show = format!("HEAD:{FILE}");
-        // Bounded as the working copies are: `git show` buffers it whole.
-        let size = text(run(config, root, &["cat-file", "-s", &show]).await?);
-        if size
+        // `HEAD` resolved once: the size checked, the text read and the
+        // token are all of that one commit, whatever moves `HEAD` meanwhile.
+        let head = text(run(config, root, &["rev-parse", "--verify", "HEAD"]).await?)
             .trim()
-            .parse::<u64>()
-            .is_ok_and(|size| size > files::SMALL_FILE_MAX)
-        {
-            return Err(Failure::SettingsUnparseable {
-                path: root.join(FILE),
-            });
-        }
-        let base = run(config, root, &["show", &show]).await?;
+            .to_owned();
+        let base = if head.is_empty() {
+            None
+        } else {
+            let show = format!("{head}:{FILE}");
+            // Bounded as the working copies are: `git show` buffers it whole.
+            let size = text(run(config, root, &["cat-file", "-s", &show]).await?);
+            if size
+                .trim()
+                .parse::<u64>()
+                .is_ok_and(|size| size > files::SMALL_FILE_MAX)
+            {
+                return Err(Failure::SettingsUnparseable {
+                    path: root.join(FILE),
+                });
+            }
+            run(config, root, &["show", &show]).await?
+        };
         Ok(Self {
-            head: text(run(config, root, &["rev-parse", "HEAD"]).await?),
+            head,
             staged: text(run(config, root, &["ls-files", "--stage", "--", FILE]).await?),
             status: status(config, root).await?,
             base: base.unwrap_or_default(),
@@ -104,6 +113,12 @@ impl Inputs {
     /// The Workspace's file as it is.
     pub(super) fn ours(&self) -> &[u8] {
         self.ours.as_deref().unwrap_or_default()
+    }
+
+    /// Whether the Workspace's file still holds what was read: an edit
+    /// saved while the merge ran makes the merge stale.
+    pub(super) fn ours_unchanged(&self) -> Result<bool, Failure> {
+        Ok(read_file(&self.ours_path)? == self.ours)
     }
 
     /// The checkout's working copy as it is.
@@ -416,5 +431,26 @@ mod tests {
             keep_schema_line(b"[x]\n", b"[y]\n".to_vec()),
             b"[y]\n".to_vec()
         );
+    }
+
+    #[test]
+    fn an_edit_saved_while_merging_makes_the_merge_stale() {
+        let dir = tempfile::tempdir().unwrap();
+        let ours_path = dir.path().join("settings.toml");
+        std::fs::write(&ours_path, b"[scripts]\n").unwrap();
+        let inputs = super::Inputs {
+            head: String::new(),
+            staged: String::new(),
+            status: String::new(),
+            base: Vec::new(),
+            theirs: None,
+            ours: Some(b"[scripts]\n".to_vec()),
+            ours_path: ours_path.clone(),
+        };
+        assert!(inputs.ours_unchanged().unwrap());
+
+        std::fs::write(&ours_path, b"[scripts]\nsetup = \"a\"\n").unwrap();
+
+        assert!(!inputs.ours_unchanged().unwrap());
     }
 }

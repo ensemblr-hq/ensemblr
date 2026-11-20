@@ -33,6 +33,10 @@ const SWEEP_AFTER: Duration = Duration::from_hours(1);
 /// frame around it stay far under the frame limit.
 const CHUNK: u32 = BLOB_CHUNK_MAX / 2;
 
+/// The most every upload not yet attached may reserve together: twenty
+/// attachments at the store's limit. Abandoned ones count until swept.
+const RESERVED_MAX: u64 = 20 * STORE_MAX;
+
 /// The longest file name kept, in bytes.
 const NAME_MAX: usize = 200;
 
@@ -160,7 +164,20 @@ fn start(
         let _gone = fs::remove_dir_all(&folder);
         return Err(refuse(UploadFailure::Disk));
     }
-    registry().get_or_insert_with(HashMap::new).insert(
+    let mut guard = registry();
+    let uploads = guard.get_or_insert_with(HashMap::new);
+    let reserved: u64 = uploads.values().map(|upload| upload.size).sum();
+    if reserved.saturating_add(size) > RESERVED_MAX {
+        drop(guard);
+        tracing::warn!(
+            reserved,
+            size,
+            "refused an upload: too much is waiting already"
+        );
+        let _gone = fs::remove_dir_all(&folder);
+        return Err(refuse(UploadFailure::Disk));
+    }
+    uploads.insert(
         id,
         Upload {
             workspace,
@@ -449,6 +466,25 @@ mod tests {
             refused,
             Err(Failure::Upload(UploadFailure::TooLarge { .. }))
         ));
+    }
+
+    #[test]
+    fn uploads_waiting_past_the_reserve_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = workspace();
+        let full = super::RESERVED_MAX / super::STORE_MAX;
+        let ids: Vec<_> = (0..full)
+            .map(|_| started(dir.path(), ws, super::STORE_MAX))
+            .collect();
+
+        let refused = start(dir.path(), ws, "one.png", 1);
+        for id in ids {
+            super::abort(id);
+        }
+        let after = start(dir.path(), ws, "one.png", 1);
+
+        assert!(matches!(refused, Err(Failure::Upload(UploadFailure::Disk))));
+        assert!(after.is_ok());
     }
 
     #[test]

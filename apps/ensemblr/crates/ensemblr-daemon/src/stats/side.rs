@@ -37,6 +37,10 @@ use crate::git::read;
 /// Sides larger than this are neither diffed nor counted (phase 4).
 pub(crate) const LARGEST: u64 = 8 * 1024 * 1024;
 
+/// Blobs larger than this aren't read at all: git hands an object over
+/// whole, so one is binary to the diff, with its size and no lines.
+const READ_MOST: u64 = 8 * LARGEST;
+
 /// A side shows at most this many lines, and isn't highlighted past it.
 pub(crate) const DISPLAY_LINES: usize = 20_000;
 
@@ -184,6 +188,9 @@ impl<'repo> Reader<'repo> {
     pub(crate) fn blob(&mut self, id: ObjectId, path: &str) -> gix::Result<Side> {
         let hash = content_hash(id)?;
         let stored = self.repo.find_header(id)?.size();
+        if stored > READ_MOST {
+            return Ok(Side::binary(hash, stored));
+        }
         if stored > LARGEST {
             let data = read::blob(self.repo, id)?;
             let head = data.get(..DISPLAY_BYTES).unwrap_or(&data).to_vec();
@@ -633,6 +640,22 @@ mod tests {
 
         let raw_hash = git(path, &["hash-object", "--no-filters", "a.bin"]);
         assert_eq!(worktree_hash(path), raw_hash);
+    }
+
+    #[test]
+    fn a_blob_over_the_read_limit_is_sized_without_being_read() {
+        let dir = tempfile::tempdir().unwrap();
+        git(dir.path(), &["init", "-q"]);
+        let repo = gix::open(dir.path()).unwrap();
+        let stored = usize::try_from(super::READ_MOST).unwrap() + 1;
+        let id = repo.write_blob(vec![b'a'; stored]).unwrap().detach();
+
+        let side = super::Reader::new(&repo)
+            .unwrap()
+            .blob(id, "big.txt")
+            .unwrap();
+
+        assert_eq!((side.body, side.bytes), (Body::Binary, stored as u64));
     }
 
     #[test]

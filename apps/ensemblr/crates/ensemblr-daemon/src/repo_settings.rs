@@ -153,6 +153,9 @@ pub(crate) async fn publish(shared: &Arc<Shared>, token: MergeToken) -> Result<R
         }
         Merged::Nothing => return Err(stale()),
     };
+    if !inputs.ours_unchanged()? {
+        return Err(stale());
+    }
     let snapshot = merge::snapshot(
         &shared.config.places.data_dir,
         project,
