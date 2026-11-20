@@ -441,9 +441,13 @@ mod tests {
         let (hung_up, hang_up_seen) = tokio::sync::mpsc::unbounded_channel::<()>();
         let daemon_path = path.clone();
         let daemon = std::thread::spawn(move || {
-            // Take the connection, then hang up for good: no connection,
+            // Welcome the client, then hang up for good: no connection,
             // no listener, no socket file.
-            let (stream, _addr) = listener.accept().expect("the client connects");
+            let (mut stream, _addr) = listener.accept().expect("the client connects");
+            read_frame(&mut stream).expect("the client says hello");
+            let welcome =
+                json!({"outcome": "welcome", "protocol": PROTOCOL_VERSION, "daemon": "fake"});
+            write_frame(&mut stream, &welcome).expect("the client is welcomed");
             drop(stream);
             drop(listener);
             let _removed = std::fs::remove_file(&daemon_path);

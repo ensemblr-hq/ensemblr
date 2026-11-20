@@ -406,9 +406,14 @@ impl AppState {
     }
 
     /// The client of the Environment that holds `project`: the one whose
-    /// Store lists it, else the own.
+    /// Store lists it; none while no Store does, so a request about a
+    /// Project gone from view never lands on this Machine's daemon instead
+    /// (ADR 0189).
     pub(crate) fn client_of_project(&self, project: ProjectId) -> Option<&Client> {
-        self.client_for(self.project_key(project).env)
+        let (_, conn) = self.environments.all().find(|(_, conn)| {
+            conn.duplicate_of.is_none() && conn.store.project(project).is_some()
+        })?;
+        self.client_for(conn.id.unwrap_or_else(|| self.environments.own_key()))
     }
 
     /// The selected Workspace.

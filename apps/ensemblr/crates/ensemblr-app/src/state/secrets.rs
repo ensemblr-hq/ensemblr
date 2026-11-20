@@ -15,6 +15,7 @@ use gpui::{Context, Entity, SharedString};
 use crate::model::secrets::RowScope;
 use crate::state::app::AppState;
 use crate::state::ask::{ask, ask_with, said};
+use crate::strings::integrations::secrets as words;
 
 /// Snapshot-only answers, so scenes never start a daemon or touch a keyring.
 #[cfg(any(test, feature = "ui-snapshots"))]
@@ -326,7 +327,7 @@ impl RepoSecrets {
             },
         );
         if !asked {
-            self.busy = false;
+            self.unasked();
         }
         cx.notify();
     }
@@ -430,7 +431,7 @@ impl RepoSecrets {
             },
         );
         if !asked {
-            self.busy = false;
+            self.unasked();
         }
         cx.notify();
     }
@@ -471,9 +472,15 @@ impl RepoSecrets {
             },
         );
         if !asked {
-            self.busy = false;
+            self.unasked();
         }
         cx.notify();
+    }
+
+    /// No client to ask: say so, instead of an empty pane that saves nothing.
+    fn unasked(&mut self) {
+        self.busy = false;
+        self.failure = Some(words::NOT_CONNECTED.into());
     }
 }
 
@@ -532,6 +539,21 @@ mod tests {
             assert_eq!(state.workspace, Some(b));
             assert!(state.link.is_none(), "A's link can't be saved into B");
             assert!(!state.rows.contains_key(&RowScope::Workspace));
+        });
+    }
+
+    #[gpui::test]
+    fn a_pane_with_no_client_to_ask_says_its_computer_is_not_connected(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        let project = Some(ProjectId::from_uuid(Uuid::from_u128(9)));
+        let state = cx.new(|cx| RepoSecrets::new(app, project, cx));
+
+        state.read_with(cx, |state, _| {
+            assert!(!state.busy);
+            assert_eq!(
+                state.failure.as_deref(),
+                Some(crate::strings::integrations::secrets::NOT_CONNECTED)
+            );
         });
     }
 }

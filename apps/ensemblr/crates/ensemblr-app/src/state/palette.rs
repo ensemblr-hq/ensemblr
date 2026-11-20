@@ -137,7 +137,7 @@ impl Palette {
             self.answered(seq, None, cx);
             return;
         };
-        let workspace = app.selected();
+        let workspace = files_of(app);
         let asked =
             io.run(async move { client.palette_search(seq, query, workspace, LIMIT).await });
         cx.spawn(async move |this, cx| {
@@ -179,11 +179,56 @@ impl Palette {
     }
 }
 
+/// The Workspace whose files the search lists: the selected one while this
+/// Machine's daemon, the only one asked, holds it. Another's id would be
+/// refused and take every group with it.
+fn files_of(app: &AppState) -> Option<WorkspaceId> {
+    let own = app.environments.own_key();
+    app.selected().filter(|&id| app.key(id).env == own)
+}
+
 #[cfg(test)]
 mod tests {
     use gpui::{AppContext as _, TestAppContext};
 
     use super::Palette;
+
+    #[gpui::test]
+    fn a_workspace_on_another_environment_is_not_sent_to_this_machine_s_daemon(
+        cx: &mut TestAppContext,
+    ) {
+        use ensemblr_client::WorkspacesEvent;
+        use ensemblr_core::EnvironmentId;
+
+        use crate::model::workspaces::Everything;
+        use crate::model::workspaces::testing::{project, workspace, workspace_id};
+        use crate::state::app::Feed;
+
+        let env = |n| EnvironmentId::from_uuid(uuid::Uuid::from_u128(n));
+        let mut state = AppState::offline();
+        state.fold(Feed::Event(WorkspacesEvent::Resubscribed {
+            projects: vec![project(1, "r")],
+            workspaces: vec![workspace(1, 1, "mine")],
+            sessions: Vec::new(),
+            harnesses: Vec::new(),
+        }));
+        let state = state.with_own_environment(env(1)).with_ready_environment(
+            env(2),
+            "Studio",
+            Everything {
+                projects: vec![project(101, "r")],
+                workspaces: vec![workspace(101, 101, "theirs")],
+                ..Everything::default()
+            },
+        );
+        let app = cx.new(|_| state);
+        app.update(cx, |app, cx| {
+            app.select(workspace_id(101), cx);
+            assert_eq!(super::files_of(app), None, "Studio's Workspace stays out");
+            app.select(workspace_id(1), cx);
+            assert_eq!(super::files_of(app), Some(workspace_id(1)));
+        });
+    }
     use crate::command::Ctx;
     use crate::state::app::AppState;
     use crate::state::layout::SavedLayout;

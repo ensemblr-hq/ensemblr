@@ -487,8 +487,9 @@ async fn run_ops(
 
 /// `after` folded into `latest` when both are steps of one run: motion and
 /// resizes keep only the newest (where the pointer is, and how big the grid
-/// is, are absolute), wheel notches with the same modifiers add up at the
-/// newest cell. Otherwise both come back, in order.
+/// is, are absolute), wheel notches over one cell, one way, with the same
+/// modifiers add up, as far as the emulator plays them out. Otherwise both
+/// come back, in order: a mouse-aware program hears each notch where it was.
 fn absorb(latest: Op, after: Op) -> Result<Op, (Op, Op)> {
     match (latest, after) {
         (
@@ -521,8 +522,9 @@ fn absorb(latest: Op, after: Op) -> Result<Op, (Op, Op)> {
         (
             Op::Act(TerminalOp::Wheel {
                 lines: before,
+                line: at_line,
+                col: at_col,
                 mods,
-                ..
             }),
             Op::Act(TerminalOp::Wheel {
                 lines,
@@ -530,12 +532,19 @@ fn absorb(latest: Op, after: Op) -> Result<Op, (Op, Op)> {
                 col,
                 mods: next,
             }),
-        ) if mods == next => Ok(Op::Act(TerminalOp::Wheel {
-            lines: before.saturating_add(lines),
-            line,
-            col,
-            mods,
-        })),
+        ) if mods == next
+            && (at_line, at_col) == (line, col)
+            && before.signum() == lines.signum()
+            && before.unsigned_abs().saturating_add(lines.unsigned_abs())
+                <= u32::from(GridSize::MAX_ROWS) =>
+        {
+            Ok(Op::Act(TerminalOp::Wheel {
+                lines: before + lines,
+                line,
+                col,
+                mods,
+            }))
+        }
         (latest, after) => Err((latest, after)),
     }
 }
@@ -709,7 +718,16 @@ mod tests {
             })
         };
         let (sender, mut ops) = mpsc::unbounded_channel();
-        for op in [resized(90), resized(100), key(), wheel(2, 5), wheel(3, 7)] {
+        let queued = [
+            resized(90),
+            resized(100),
+            key(),
+            wheel(2, 5),
+            wheel(3, 5),
+            wheel(-1, 5),
+            wheel(1, 7),
+        ];
+        for op in queued {
             assert!(sender.send(op).is_ok());
         }
 
@@ -722,19 +740,31 @@ mod tests {
             matches!(after, Some(Op::Act(TerminalOp::Input { .. }))),
             "the key between the runs stays in order"
         );
-        let (sent, none) = coalesce(wheel(1, 2), &mut ops);
+        let (sent, after) = coalesce(wheel(1, 5), &mut ops);
         assert!(
             matches!(
                 &sent,
                 Op::Act(TerminalOp::Wheel {
                     lines: 6,
-                    col: 7,
+                    col: 5,
                     ..
                 })
             ),
-            "notches add up at the latest cell"
+            "notches one way over one cell add up"
         );
-        assert!(none.is_none());
+        assert!(
+            matches!(after, Some(Op::Act(TerminalOp::Wheel { lines: -1, .. }))),
+            "a notch the other way goes on its own"
+        );
+        let (sent, after) = coalesce(wheel(-1, 5), &mut ops);
+        assert!(matches!(
+            &sent,
+            Op::Act(TerminalOp::Wheel { lines: -1, .. })
+        ));
+        assert!(
+            matches!(after, Some(Op::Act(TerminalOp::Wheel { col: 7, .. }))),
+            "a notch over another cell goes on its own"
+        );
     }
 
     #[gpui::test]

@@ -150,14 +150,16 @@ pub(crate) fn add_project_at(
     cx: &mut App,
 ) {
     let state = app.read(cx);
-    let remote = state
-        .client_for(env)
-        .is_some_and(|client| client.socket().is_none());
-    if !remote {
+    if env == state.environments.own_key() {
         app.update(cx, |app, cx| app.add_project(path, window, cx).detach());
         return;
     }
+    // Another Environment's path never goes to this Machine's daemon, even
+    // when that Environment dropped out while its folder was picked.
     let (Some(client), Some(io)) = (state.client_for(env).cloned(), state.io().cloned()) else {
+        if let Some(window) = window {
+            crate::state::toast::error(window, crate::strings::folders::NOT_CONNECTED, cx);
+        }
         return;
     };
     let added = io.run(async move { client.add_project(path).await });
