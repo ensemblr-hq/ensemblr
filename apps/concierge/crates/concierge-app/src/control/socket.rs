@@ -68,7 +68,16 @@ pub(super) async fn claim_in(
 /// Hands the command `line` asks for to the UI.
 fn receive(line: &str, commands: &UnboundedSender<Received>) -> Result<(), String> {
     let command = command_from_line(line)?;
-    tracing::debug!(?command, "asked over the app's socket");
+    // A Share's text, links and paths are the user's: only how many.
+    match &command {
+        UiCommand::Share(request) => tracing::debug!(
+            files = request.share.files().len(),
+            links = request.share.links().len(),
+            text = request.share.text().len(),
+            "asked to share over the app's socket"
+        ),
+        other => tracing::debug!(command = ?other, "asked over the app's socket"),
+    }
     commands
         .send(Received::now(command, Source::SecondLaunch))
         .map_err(|_closed| "Concierge is quitting.".to_owned())

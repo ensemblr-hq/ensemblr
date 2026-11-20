@@ -5,7 +5,7 @@ use concierge_core::{AutomationId, ProjectId, TaskId};
 use gpui::Context;
 
 use super::AppState;
-use crate::model::projects::{sidebar, step};
+use crate::model::projects::step;
 use crate::model::selection::{Selection, Switch};
 
 impl AppState {
@@ -17,13 +17,28 @@ impl AppState {
     /// Opens the Task one row below the open one in the sidebar, or above
     /// it when not `down`. In Settings, the Task open before it counts as
     /// the open one. Past either end nothing changes.
+    #[cfg(test)]
     pub(crate) fn select_adjacent(&mut self, down: bool, cx: &mut Context<'_, Self>) {
+        self.select_adjacent_in(down, cx, |app, selected| {
+            crate::model::projects::sidebar(&app.tasks, &app.projects)
+                .shown_order(|project| app.layout.project_collapsed(project), selected)
+        });
+    }
+
+    /// [`Self::select_adjacent`] over the order `order` gives for the open
+    /// Task: the window passes the rows it shows, which the Account groups
+    /// and their folds decide.
+    pub(crate) fn select_adjacent_in(
+        &mut self,
+        down: bool,
+        cx: &mut Context<'_, Self>,
+        order: impl FnOnce(&Self, Option<TaskId>) -> Vec<TaskId>,
+    ) {
         let selected = self.selected().or(match self.before_settings {
             Some(Selection::Task(task)) if self.settings_open() => Some(task),
             _ => None,
         });
-        let order = sidebar(&self.tasks, &self.projects)
-            .shown_order(|project| self.layout.project_collapsed(project), selected);
+        let order = order(self, selected);
         if let Some(task) = step(&order, selected, down) {
             self.select(Some(task), cx);
         }

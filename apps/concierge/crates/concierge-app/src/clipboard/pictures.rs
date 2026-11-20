@@ -1,7 +1,8 @@
 //! Pasted pictures, kept as files in the user's cache directory until their
 //! message takes them. The daemon copies an Attachment into the Task's
 //! Scratch when the message goes, so the file here is only needed until
-//! then; ones older than [`KEPT_FOR`] go whenever another is pasted.
+//! then; ones older than [`KEPT_FOR`] go when the app starts, before any
+//! draft can hold one, since drafts live only as long as the app.
 
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write as _};
@@ -36,7 +37,6 @@ pub(super) fn keep(directory: &Path, image: &Image, now: DateTime<Local>) -> io:
         .recursive(true)
         .mode(0o700)
         .create(directory)?;
-    prune(directory, now.into());
     let stem = format!("pasted-image-{}", now.format("%Y-%m-%d-%H%M%S"));
     let extension = extension(image.format);
     for count in 1..=MAX_SAME_SECOND {
@@ -69,8 +69,9 @@ pub(super) fn keep(directory: &Path, image: &Image, now: DateTime<Local>) -> io:
     ))
 }
 
-/// Removes the pictures pasted more than [`KEPT_FOR`] before `now`.
-fn prune(directory: &Path, now: SystemTime) {
+/// Removes the pictures pasted more than [`KEPT_FOR`] before `now`. Only
+/// when the app starts: a draft may hold an older picture later on.
+pub(super) fn prune(directory: &Path, now: SystemTime) {
     let Ok(entries) = fs::read_dir(directory) else {
         return;
     };
@@ -146,7 +147,7 @@ mod tests {
     }
 
     #[test]
-    fn pictures_older_than_a_day_go_when_another_is_pasted() {
+    fn pictures_older_than_a_day_go_when_pruned_and_the_recent_ones_stay() {
         let cache = tempfile::tempdir().unwrap();
         let now: SystemTime = pasted_at_noon().into();
         let old = cache.path().join("pasted-image-old.png");
@@ -154,11 +155,26 @@ mod tests {
         for (path, age) in [(&old, KEPT_FOR * 2), (&recent, KEPT_FOR / 2)] {
             File::create(path).unwrap().set_modified(now - age).unwrap();
         }
+
+        prune(cache.path(), now);
+
+        assert!(!old.exists());
+        assert!(recent.exists());
+    }
+
+    #[test]
+    fn a_picture_a_draft_still_holds_survives_a_later_paste() {
+        let cache = tempfile::tempdir().unwrap();
+        let now: SystemTime = pasted_at_noon().into();
+        let held = cache.path().join("pasted-image-yesterday.png");
+        File::create(&held)
+            .unwrap()
+            .set_modified(now - KEPT_FOR * 2)
+            .unwrap();
         let image = Image::from_bytes(ImageFormat::Png, Vec::new());
 
         keep(cache.path(), &image, pasted_at_noon()).unwrap();
 
-        assert!(!old.exists());
-        assert!(recent.exists());
+        assert!(held.exists());
     }
 }

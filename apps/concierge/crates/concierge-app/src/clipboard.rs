@@ -10,6 +10,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use chrono::Local;
 use gpui::{App, AppContext as _, Global, Image, Task};
@@ -38,10 +39,14 @@ struct Clipboard {
 
 impl Global for Clipboard {}
 
-/// Sets the clipboard up for the app. Without it, paste takes text only.
+/// Sets the clipboard up for the app, and clears the pictures pasted long
+/// enough ago, which no draft holds yet. Without it, paste takes text only.
 pub(crate) fn start(cx: &mut App) {
     let pictures = pictures::directory();
-    if pictures.is_none() {
+    if let Some(directory) = pictures.clone() {
+        cx.background_spawn(async move { pictures::prune(&directory, SystemTime::now()) })
+            .detach();
+    } else {
         tracing::warn!("there's no cache directory; pasted pictures can't be kept");
     }
     cx.set_global(Clipboard {

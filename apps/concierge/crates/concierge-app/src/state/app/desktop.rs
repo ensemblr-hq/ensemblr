@@ -33,10 +33,9 @@ impl AppState {
         window: &Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let parent = Parent::of(window);
         let project = match place {
             TaskPlace::Folder(path) => {
-                return self.perform(Action::OpenDirectory(path), parent, cx);
+                return self.perform(Action::OpenDirectory(path), Parent::of(window), cx);
             }
             TaskPlace::Scratch => false,
             TaskPlace::ProjectDirectory => true,
@@ -51,7 +50,9 @@ impl AppState {
                     Some(directories.scratch)
                 };
                 match directory {
-                    Some(directory) => this.perform(Action::OpenDirectory(directory), parent, cx),
+                    // No parent: the window's raw handles may name a
+                    // surface that closed while the daemon answered.
+                    Some(directory) => this.perform(Action::OpenDirectory(directory), None, cx),
                     None => this.report(NOT_IN_A_PROJECT.to_owned(), cx),
                 }
             },

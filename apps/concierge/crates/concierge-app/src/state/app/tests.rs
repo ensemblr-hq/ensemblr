@@ -11,6 +11,7 @@ use tokio::runtime::Runtime;
 
 use super::{AppState, ListFeed, NOT_CONNECTED};
 use crate::layout::{Layout, LayoutFile};
+use crate::model::draft::DraftFor;
 use crate::model::grants::HELD_BACK;
 use crate::model::status::{Connection, Hotkey, Remedy};
 use crate::runtime::{self, Io};
@@ -250,6 +251,29 @@ fn a_chat_that_failed_clears_the_flag_and_tells_whoever_is_listening(cx: &mut Te
     app.read_with(cx, |app, _| assert!(!app.is_creating_detached()));
     let told = delivered.borrow().clone().unwrap().unwrap_err();
     assert!(told.starts_with("Couldn't start a Chat"), "{told}");
+}
+
+#[gpui::test]
+fn a_chat_that_failed_after_the_panel_closed_puts_the_question_back_in_the_new_chats_draft(
+    cx: &mut TestAppContext,
+) {
+    let (app, _runtime) = app(cx);
+    app.update(cx, |app, cx| {
+        app.creating_detached = true;
+        let failed = std::future::ready(Some(Err::<TaskInfo, _>(ClientError::Handshake(
+            "refused".to_owned(),
+        ))));
+        let gone = |_: Result<TaskId, String>, _: &mut gpui::App| false;
+        let files = vec![PathBuf::from("/tmp/calendar.ics")];
+        AppState::finish_detached_chat(Ok(failed), "Plan my week".to_owned(), files, gone, cx);
+    });
+    cx.run_until_parked();
+
+    app.read_with(cx, |app, _| {
+        let draft = app.composer_draft(DraftFor::NewChat).unwrap();
+        assert_eq!(draft.text(), "Plan my week");
+        assert_eq!(draft.files(), [PathBuf::from("/tmp/calendar.ics")]);
+    });
 }
 
 #[gpui::test]

@@ -2,13 +2,14 @@
 //! encoded as a PNG, which every app that pastes pictures reads, on Linux
 //! and on macOS alike.
 
-use std::fs::File;
 use std::io::{self, Cursor, Read as _};
 use std::path::Path;
 use std::sync::Arc;
 
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ImageFormat, ImageReader};
+
+use crate::desktop::open_plain_file;
 
 /// The largest picture copied, as a file and as the PNG it becomes. A photo
 /// from a 50-megapixel camera or an 8K screenshot fits; past that, holding
@@ -41,7 +42,7 @@ pub(super) enum PictureError {
 
 /// The file at `path`, refused past [`MAX_PICTURE_BYTES`].
 pub(super) fn read_picture(path: &Path) -> Result<Vec<u8>, PictureError> {
-    let file = File::open(path).map_err(PictureError::Read)?;
+    let file = open_plain_file(path).map_err(PictureError::Read)?;
     let length = file.metadata().map_err(PictureError::Read)?.len();
     if length > MAX_PICTURE_BYTES {
         return Err(PictureError::TooLarge);

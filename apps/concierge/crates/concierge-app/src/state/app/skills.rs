@@ -3,13 +3,13 @@
 //! it as a Concierge Skill. Below Full access an agent can't change the
 //! Skills, so it drafts the file in its Scratch and the user adds it.
 
-use std::fs::File;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use gpui::{AppContext as _, Context};
 
 use super::AppState;
+use crate::desktop::open_plain_file;
 use crate::model::selection::SettingsSection;
 
 /// The most of a `SKILL.md` the app reads. A Skill is a page or two of
@@ -62,7 +62,7 @@ impl AppState {
 /// The text of the file at `path`, or why it can't be one: too big, not
 /// readable, or not UTF-8.
 fn read_skill_file(path: &Path) -> Result<String, String> {
-    let file = File::open(path).map_err(|error| error.to_string())?;
+    let file = open_plain_file(path).map_err(|error| error.to_string())?;
     let mut text = String::new();
     file.take(MAX_BYTES + 1)
         .read_to_string(&mut text)

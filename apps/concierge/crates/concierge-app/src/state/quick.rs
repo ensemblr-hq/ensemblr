@@ -45,14 +45,7 @@ impl Chat {
         Self {
             _watching: [
                 cx.observe(&model, |this, _, cx| this.refresh(cx)),
-                cx.subscribe(&model, |this, _, _: &Sent, cx| {
-                    this.attachments.sent();
-                    this.text.clear();
-                    this.cursor = 0;
-                    this.save(cx);
-                    cx.emit(Asked);
-                    cx.notify();
-                }),
+                cx.subscribe(&model, |this, _, _: &Sent, cx| this.sent(cx)),
             ],
             model,
         }
@@ -241,6 +234,23 @@ impl QuickPanelState {
             }
         }
         self.save_when_busy_changes(cx);
+        cx.notify();
+    }
+
+    /// The question reached the Chat. The box is cleared only when it still
+    /// holds the question: what was typed while it was on its way stays, as
+    /// the next draft.
+    fn sent(&mut self, cx: &mut Context<'_, Self>) {
+        self.attachments.sent();
+        let unchanged = self.question.as_deref() == Some(self.text.trim());
+        if unchanged {
+            self.text.clear();
+            self.cursor = 0;
+        }
+        self.save(cx);
+        if unchanged {
+            cx.emit(Asked);
+        }
         cx.notify();
     }
 
@@ -656,6 +666,25 @@ mod tests {
             assert_eq!(draft.text(), "And the weekend?");
             assert_eq!(app.composer_draft(DraftFor::NewChat), None);
         });
+    }
+
+    #[gpui::test]
+    fn what_was_typed_while_the_question_was_on_its_way_stays_in_the_box(cx: &mut TestAppContext) {
+        let (_app, panel, _runtime) = panel(cx);
+        panel.update(cx, |panel, cx| {
+            panel.question = Some("Plan my week".to_owned());
+            panel.edited("Plan my week\nAnd the weekend?", 29, cx);
+            panel.sent(cx);
+        });
+        panel.read_with(cx, |panel, _| {
+            assert_eq!(panel.text, "Plan my week\nAnd the weekend?");
+        });
+
+        panel.update(cx, |panel, cx| {
+            panel.edited("Plan my week ", 13, cx);
+            panel.sent(cx);
+        });
+        panel.read_with(cx, |panel, _| assert_eq!(panel.text, ""));
     }
 
     /// A panel whose app reached `fake`, with both Harnesses installed and

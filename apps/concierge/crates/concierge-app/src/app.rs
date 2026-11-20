@@ -778,7 +778,7 @@ fn read_launch() -> Result<Launch, String> {
     // Without a working directory a relative path stays relative, and a
     // Share takes no relative path.
     let cwd = env::current_dir().unwrap_or_default();
-    let launch = Launch::parse(env::args().skip(1), &cwd);
+    let launch = Launch::parse(env::args_os().skip(1), &cwd);
     let launch = if launch.json {
         let request = read_stdin_share()?;
         launch.with_stdin_share(request)

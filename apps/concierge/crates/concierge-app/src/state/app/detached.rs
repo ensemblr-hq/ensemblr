@@ -10,6 +10,7 @@ use concierge_core::{AccountChoice, Harness, TaskId};
 use gpui::{App, Context};
 
 use super::{ALREADY_STARTING, AppState, NOT_CONNECTED, ask_unwatched, setup};
+use crate::model::draft::DraftFor;
 use crate::model::grants::HELD_BACK;
 
 impl AppState {
@@ -94,9 +95,18 @@ impl AppState {
                 return;
             };
             let id = settled.as_ref().ok().copied();
-            let taken = cx.update(|cx| deliver(settled, cx));
-            if let (false, Some(id), Some(app)) = (taken, id, this.upgrade()) {
-                ask_unwatched(&app, id, question, attachments, cx);
+            if cx.update(|cx| deliver(settled, cx)) {
+                return;
+            }
+            match (id, this.upgrade()) {
+                (Some(id), Some(app)) => ask_unwatched(&app, id, question, attachments, cx),
+                // No Chat and no panel: the question goes back to the new
+                // Chat's draft, which the next panel opens with (ADR 0043).
+                (None, Some(app)) => app.update(cx, |app, _| {
+                    app.composer_drafts
+                        .add_back(DraftFor::NewChat, &question, attachments);
+                }),
+                (_, None) => {}
             }
         })
         .detach();
