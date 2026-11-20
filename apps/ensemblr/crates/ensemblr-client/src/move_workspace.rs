@@ -13,6 +13,12 @@
 //! may still be archiving) and a source that can't answer leave the target's
 //! staged copy for [`finish_pending`], and any other answer rolls back
 //! (nothing is lost either way).
+//!
+//! The user cancels through a flag the driver reads between steps, so a
+//! request in flight still answers: a `Prepare` that was packing gives back
+//! the [`MoveId`] the rollback needs.
+
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ensemblr_core::{EnvironmentId, MoveId, ProjectId, WorkspaceId};
 use ensemblr_protocol::settings::CloneLine;
@@ -60,6 +66,10 @@ pub enum MoveError {
     /// A daemon refused the Move; the source is live as it was.
     #[error("the Move was refused: {0}")]
     Refused(MoveFailure),
+    /// The user cancelled before the commit point; the source is live as it
+    /// was.
+    #[error("the Move was cancelled")]
+    Cancelled,
     /// The source archived its copy, or may have, and the target didn't
     /// confirm. [`finish_pending`] completes it, or discards the target's
     /// copy when the source says it didn't.
@@ -83,11 +93,13 @@ pub enum FinishedArrival {
 }
 
 /// Moves `workspace` from `from` to `to`, whose id is `to_env`. Before the
-/// source's `Finish`, any failure discards on `to` and abandons on `from`.
+/// source's `Finish`, any failure discards on `to` and abandons on `from`,
+/// and so does `cancel` once set: the driver reads it between steps.
 ///
 /// # Errors
 ///
-/// [`MoveError::Refused`] when a daemon refuses, with the source live as it
+/// [`MoveError::Refused`] when a daemon refuses, and [`MoveError::Cancelled`]
+/// when `cancel` was set before `Finish`, each with the source live as it
 /// was; [`MoveError::Unfinished`] when the source archived its copy, or may
 /// still be archiving it, and the target didn't confirm; [`MoveError::Client`] or [`MoveError::Across`]
 /// when an Environment fails.
@@ -96,6 +108,7 @@ pub async fn move_workspace(
     workspace: WorkspaceId,
     to: &Client,
     to_env: EnvironmentId,
+    cancel: &AtomicBool,
     mut progress: impl FnMut(MoveStep) + Send,
 ) -> Result<WorkspaceSummary, MoveError> {
     progress(MoveStep::Checking);
@@ -108,6 +121,7 @@ pub async fn move_workspace(
     })
     .await?
     .id;
+    go_on(cancel)?;
 
     progress(MoveStep::Packing);
     let prepared = from
@@ -116,7 +130,7 @@ pub async fn move_workspace(
         .map_err(refused)?;
     let mv = prepared.manifest.mv;
     // From here the source is held: any failure before `Finish` gives it back.
-    if let Err(error) = carry(from, to, project, &prepared, &mut progress).await {
+    if let Err(error) = carry(from, to, project, &prepared, cancel, &mut progress).await {
         roll_back(from, to, mv).await;
         return Err(error);
     }
@@ -140,12 +154,12 @@ pub async fn move_workspace(
 /// Finishes or discards `to`'s pending arrivals from `from` (whose id is
 /// `from_env`), by asking `from` what became of each Move: `Finished`
 /// commits, `Abandoned`, `Expired`, `Reclaimed` and `Unknown` discard, and
-/// `Prepared` is left alone.
+/// `Prepared` is left alone. An arrival that fails is logged and left for
+/// the next pass, and doesn't hide the others this pass settled.
 ///
 /// # Errors
 ///
-/// [`MoveError::Client`] when an Environment fails, [`MoveError::Refused`]
-/// when the target refuses to commit or discard.
+/// [`MoveError::Client`] when the target can't list its arrivals.
 pub async fn finish_pending(
     from: &Client,
     from_env: EnvironmentId,
@@ -157,22 +171,43 @@ pub async fn finish_pending(
         if arrival.manifest.from != from_env {
             continue;
         }
-        match from.move_status(mv).await? {
-            MoveState::Finished => {
-                let summary = to.move_commit(mv).await.map_err(refused)?;
-                finished.push(FinishedArrival::Committed(Box::new(summary)));
-            }
-            MoveState::Prepared => {}
-            MoveState::Abandoned
-            | MoveState::Expired
-            | MoveState::Reclaimed
-            | MoveState::Unknown => {
-                to.move_discard(mv).await.map_err(refused)?;
-                finished.push(FinishedArrival::Discarded(mv));
+        match settle(from, to, mv).await {
+            Ok(Some(done)) => finished.push(done),
+            Ok(None) => {}
+            Err(error) => {
+                tracing::warn!(%error, %mv, "a pending Move couldn't settle; the next pass asks again");
             }
         }
     }
     Ok(finished)
+}
+
+/// Commits or discards one arrival by what its source says of it; `None`
+/// while the source still holds the Move.
+async fn settle(
+    from: &Client,
+    to: &Client,
+    mv: MoveId,
+) -> Result<Option<FinishedArrival>, MoveError> {
+    Ok(match from.move_status(mv).await? {
+        MoveState::Finished => {
+            let summary = to.move_commit(mv).await.map_err(refused)?;
+            Some(FinishedArrival::Committed(Box::new(summary)))
+        }
+        MoveState::Prepared => None,
+        MoveState::Abandoned | MoveState::Expired | MoveState::Reclaimed | MoveState::Unknown => {
+            to.move_discard(mv).await.map_err(refused)?;
+            Some(FinishedArrival::Discarded(mv))
+        }
+    })
+}
+
+/// [`MoveError::Cancelled`] once the user has set `cancel`.
+fn go_on(cancel: &AtomicBool) -> Result<(), MoveError> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(MoveError::Cancelled);
+    }
+    Ok(())
 }
 
 /// A daemon's refusal of a Move request as [`MoveError::Refused`], any other
@@ -228,23 +263,26 @@ async fn origin_url_of(
         .unwrap_or_default())
 }
 
-/// Receive, the chunks, Apply: everything before `Finish`.
+/// Receive, the chunks, Apply: everything before `Finish`, stopping at the
+/// first step after `cancel` is set.
 async fn carry(
     from: &Client,
     to: &Client,
     project: ProjectId,
     prepared: &MovePrepared,
+    cancel: &AtomicBool,
     progress: &mut (impl FnMut(MoveStep) + Send),
 ) -> Result<(), MoveError> {
     let manifest = &prepared.manifest;
+    go_on(cancel)?;
     let chunk = to
         .move_receive(manifest.clone(), project)
         .await
         .map_err(refused)?;
-    send(from, to, manifest, chunk, progress).await?;
+    send(from, to, manifest, chunk, cancel, progress).await?;
     progress(MoveStep::Unpacking);
     to.move_apply(manifest.mv).await.map_err(refused)?;
-    Ok(())
+    go_on(cancel)
 }
 
 /// Reads the package from the source and writes it to the target, one chunk
@@ -254,12 +292,14 @@ async fn send(
     to: &Client,
     manifest: &MoveManifest,
     chunk: u32,
+    cancel: &AtomicBool,
     progress: &mut (impl FnMut(MoveStep) + Send),
 ) -> Result<(), MoveError> {
     let (mv, total) = (manifest.mv, manifest.size);
     let mut sent = 0_u64;
     progress(MoveStep::Sending { sent, total });
     while sent < total {
+        go_on(cancel)?;
         let len = u32::try_from(total - sent)
             .unwrap_or(u32::MAX)
             .min(chunk.max(1));
