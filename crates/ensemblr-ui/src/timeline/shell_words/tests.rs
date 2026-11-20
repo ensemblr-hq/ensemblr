@@ -160,6 +160,22 @@ fn an_escaped_quote_inside_a_quoted_secret_does_not_close_it() {
         mask("tool --password 'a\\' --user me"),
         "tool --password '•••' --user me"
     );
+    // An escaped quote right before the closing one ends the value there.
+    let last = mask("tool --password \"abc\\\"\" --user me");
+    assert!(!last.contains("abc"), "{last}");
+    assert!(last.ends_with("\" --user me"), "{last}");
+}
+
+#[test]
+fn a_secret_of_adjacent_quoted_fragments_is_masked_to_its_end() {
+    assert_eq!(
+        mask("tool --password 'alpha bravo''charlie' --user me"),
+        "tool --password '•••' --user me"
+    );
+    assert_eq!(
+        mask("tool --password=\"alpha bravo\"'charlie delta' --user me"),
+        "tool --password=•••' --user me"
+    );
 }
 
 #[test]

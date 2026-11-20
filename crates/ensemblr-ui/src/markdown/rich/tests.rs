@@ -491,6 +491,17 @@ fn the_renderer_reads_only_files_the_resolver_returned(cx: &mut TestAppContext) 
     assert_eq!(fake.asked("https://tracker.test/p.gif"), 0);
 }
 
+#[gpui::test]
+fn a_local_document_alone_on_its_line_is_never_a_card(cx: &mut TestAppContext) {
+    let fake = Fake::new(vec![]);
+    let markdown = "[report](/home/me/report.pdf)\n\n[notes](https://example.com/notes)\n";
+    let _cx = open(markdown, Some(fake.clone()), cx);
+    // The web link is asked about for a card; the document stays a plain
+    // link of the outer view, with the app's handler.
+    assert_eq!(fake.asked("https://example.com/notes"), 1);
+    assert_eq!(fake.asked("/home/me/report.pdf"), 0);
+}
+
 #[test]
 fn only_a_picture_or_a_video_goes_to_the_systems_app() {
     use std::path::Path;

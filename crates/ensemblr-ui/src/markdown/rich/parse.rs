@@ -7,6 +7,7 @@ use gpui_component::text::markdown_ast::Node;
 use gpui_component::text::{MarkdownNode, MarkdownParseContext};
 
 use super::Shown;
+use super::media::is_web;
 
 /// The name of a node of pictures, videos or a link card.
 pub(super) const MEDIA: &str = "ensemblr-media";
@@ -76,7 +77,9 @@ pub(super) fn media(
         .filter(|child| !is_blank(child))
         .collect();
     let references: Vec<Reference> = match parts.as_slice() {
-        [Node::Link(link)] => vec![Reference {
+        // Only a web page gets a card: any other link stays in the outer
+        // view, whose app's handler opens a local document.
+        [Node::Link(link)] if is_video(&link.url) || is_web(&link.url) => vec![Reference {
             kind: if is_video(&link.url) {
                 Kind::Video
             } else {
