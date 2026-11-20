@@ -358,7 +358,7 @@ fn newest_of_each_family<'a>(
     models
         .iter()
         .filter(|model| {
-            if model.value == DEFAULT_MODEL || default == Some(model.value.as_str()) {
+            if model.value == DEFAULT_MODEL {
                 return true;
             }
             let Some((family, version)) = family_and_version(&model.display_name) else {
@@ -367,11 +367,14 @@ fn newest_of_each_family<'a>(
             let is_newest = newest
                 .iter()
                 .any(|(known, highest)| *known == family && *highest == version);
-            if !is_newest || kept.contains(&family) {
-                return false;
+            // The default stays, and when it is the newest it is the family's
+            // one, so a later alias of the same version isn't offered too.
+            let is_default = default == Some(model.value.as_str());
+            if is_newest && !kept.contains(&family) {
+                kept.push(family);
+                return true;
             }
-            kept.push(family);
-            true
+            is_default
         })
         .collect()
 }

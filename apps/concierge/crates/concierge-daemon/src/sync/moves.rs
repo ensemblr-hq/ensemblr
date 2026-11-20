@@ -262,6 +262,10 @@ pub(crate) async fn move_task_into(
         .await
         .map_err(refusal)?;
     drop(held);
+    // The event was written outside an append, so the engines are told for
+    // every move, not only one that changes Account: another Machine's
+    // Task here stops or waits on it (ADR 0083).
+    shared.store.tell_engines();
     if let Some((moved, mut noted)) = noted {
         tracing::info!(from = %moved.from, to = %moved.to, "moved a Task into a Project of another Account");
         noted.through = target_last(shared, moved.to).await;

@@ -227,7 +227,9 @@ fn a_held_enter_opens_the_review_but_only_a_fresh_press_sends_it(cx: &mut TestAp
     let (model, _card, cx, _runtime) = card(
         vec![
             question("Format", false, &["Summary", "Full report"]),
-            question("Tone", false, &["Plain", "Warm"]),
+            // Multiple choice, so a number toggles and only Enter goes on to
+            // the review; a single choice's number would open it itself.
+            question("Tone", true, &["Plain", "Warm"]),
         ],
         cx,
     );
