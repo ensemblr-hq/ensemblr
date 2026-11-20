@@ -56,11 +56,14 @@ pub(crate) struct FileTree {
 
 impl FileTree {
     /// Takes in a page the daemon listed: the first replaces what the
-    /// folder held, a later one follows it.
+    /// folder held, a later one follows it. A later page asked twice, or
+    /// before a relist, starts elsewhere than the folder ends: it is dropped.
     pub(crate) fn receive(&mut self, page: DirListing, offset: u32) {
         let listing = self.listings.entry(page.dir).or_default();
         if offset == 0 {
             listing.entries.clear();
+        } else if usize::try_from(offset) != Ok(listing.entries.len()) {
+            return;
         }
         listing.entries.extend(page.entries);
         listing.more = page.more;
@@ -203,5 +206,21 @@ mod tests {
                 .iter()
                 .any(|row| matches!(row, FileRow::More { .. }))
         );
+    }
+
+    #[test]
+    fn a_page_that_doesnt_follow_what_is_listed_is_dropped() {
+        let mut tree = FileTree::default();
+        let mut first = root();
+        first.more = 1;
+        tree.receive(first, 0);
+        let page = DirListing {
+            dir: None,
+            entries: vec![entry("zeta.txt", DirEntryKind::File, false)],
+            more: 0,
+        };
+        tree.receive(page.clone(), 3);
+        tree.receive(page, 3);
+        assert_eq!(tree.listed(None), 4);
     }
 }

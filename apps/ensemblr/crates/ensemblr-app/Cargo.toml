@@ -43,7 +43,7 @@ gpui-component.workspace = true
 chrono = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
 tracing.workspace = true
 # C: the tray, opening at login and the single instance; the log;
 # CLOCK_MONOTONIC, which the bench's report gives its times on.

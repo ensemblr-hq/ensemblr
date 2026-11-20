@@ -460,12 +460,17 @@ pub(crate) fn previous_change(rows: &[DiffRow], from: usize) -> Option<usize> {
         .find(|&index| starts_change(rows, index))
 }
 
+/// Whether row `index` changes and the line row before it, past any
+/// thread or composer under it, doesn't.
 fn starts_change(rows: &[DiffRow], index: usize) -> bool {
     rows.get(index).is_some_and(changes)
-        && index
-            .checked_sub(1)
-            .and_then(|before| rows.get(before))
-            .is_none_or(|before| !changes(before) && !matches!(before, DiffRow::Thread(_)))
+        && rows
+            .get(..index)
+            .unwrap_or_default()
+            .iter()
+            .rev()
+            .find(|row| !matches!(row, DiffRow::Thread(_) | DiffRow::Composer { .. }))
+            .is_none_or(|before| !changes(before))
 }
 
 /// What changed between `old` and `new` rows, for `ListState::splice`: the
@@ -671,6 +676,16 @@ mod tests {
         assert_eq!(next_change(&rows, 0), Some(4));
         assert_eq!(next_change(&rows, 4), None);
         assert_eq!(previous_change(&rows, 9), Some(4));
+    }
+
+    #[test]
+    fn f7_stops_at_a_change_under_a_thread_on_the_line_above() {
+        let mut notes = Notes::default();
+        notes.new.insert(29, vec![Note::Local(0)]);
+        let rows = rows_of(Layout::default(), &Expanded::default(), &notes);
+        assert_eq!(rows[4], DiffRow::Thread(Note::Local(0)));
+        assert_eq!(next_change(&rows, 0), Some(5));
+        assert_eq!(next_change(&rows, 5), None);
     }
 
     #[test]

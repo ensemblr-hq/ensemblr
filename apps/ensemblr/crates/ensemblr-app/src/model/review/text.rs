@@ -205,6 +205,8 @@ impl Drawn {
         self.text.push(CUT_MARK);
         self.marks.push(start..self.text.len());
         self.columns += 1;
+        // Every later byte clamps to the end, never inside the mark.
+        self.moves.push((at + 1, self.text.len()));
     }
 
     /// Where line byte `at` is drawn.
@@ -296,6 +298,15 @@ mod tests {
         let drawn = Drawn::of("abcdef", Ending::None, false, 3);
         assert_eq!(drawn.text, "abc…");
         assert_eq!(drawn.marks, vec![3..6]);
+    }
+
+    #[test]
+    fn a_byte_past_the_cut_maps_to_the_end_not_into_the_mark() {
+        let drawn = Drawn::of("abcdef", Ending::None, false, 3);
+        for at in 4..=6 {
+            assert_eq!(drawn.map(at), drawn.text.len());
+        }
+        assert_eq!(drawn.map(3), 3);
     }
 
     #[test]

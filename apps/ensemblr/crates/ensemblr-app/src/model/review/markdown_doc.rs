@@ -4,6 +4,7 @@
 //! resolves against the document's own folder.
 
 use std::fmt::Write as _;
+use std::path::{Component, Path, PathBuf};
 
 use ensemblr_core::RepoPath;
 
@@ -110,14 +111,23 @@ pub(crate) fn resolve(document: &RepoPath, destination: &str) -> Target {
 /// `body` with each inline image's destination (`![alt](dest)`) made one
 /// the preview can draw: a file in the worktree as its absolute path under
 /// `root`, the web as it is; anything else becomes its alt text, as the
-/// preview refuses images outside the worktree.
-pub(crate) fn rewrite_images(
-    body: &str,
-    document: &RepoPath,
-    root: Option<&std::path::Path>,
-) -> String {
+/// preview refuses images outside the worktree. Code, fenced or inline,
+/// stays as written.
+pub(crate) fn rewrite_images(body: &str, document: &RepoPath, root: Option<&Path>) -> String {
     let mut out = String::with_capacity(body.len());
-    let mut rest = body;
+    for (piece, code) in pieces(body) {
+        if code {
+            out.push_str(piece);
+        } else {
+            rewrite_prose(piece, document, root, &mut out);
+        }
+    }
+    out
+}
+
+/// [`rewrite_images`] over `prose`, which holds no code, into `out`.
+fn rewrite_prose(prose: &str, document: &RepoPath, root: Option<&Path>, out: &mut String) {
+    let mut rest = prose;
     while let Some((before, after)) = rest.split_once("![") {
         let Some((alt, tail)) = after.split_once("](") else {
             break;
@@ -141,37 +151,91 @@ pub(crate) fn rewrite_images(
         rest = next;
     }
     out.push_str(rest);
-    out
 }
 
 /// The files of the worktree `body`'s inline images name, each once: what
 /// a preview on another Machine has to fetch before it can draw them.
 pub(crate) fn images_of(body: &str, document: &RepoPath) -> Vec<RepoPath> {
     let mut found: Vec<RepoPath> = Vec::new();
-    let mut rest = body;
-    while let Some((_, after)) = rest.split_once("![") {
-        let Some((_, tail)) = after.split_once("](") else {
-            break;
-        };
-        let Some((inner, next)) = tail.split_once(')') else {
-            break;
-        };
-        let destination = inner.split_whitespace().next().unwrap_or_default();
-        if let Target::Workspace(path) = resolve(document, destination)
-            && !found.contains(&path)
-        {
-            found.push(path);
+    for (mut rest, _) in pieces(body).into_iter().filter(|(_, code)| !code) {
+        while let Some((_, after)) = rest.split_once("![") {
+            let Some((_, tail)) = after.split_once("](") else {
+                break;
+            };
+            let Some((inner, next)) = tail.split_once(')') else {
+                break;
+            };
+            let destination = inner.split_whitespace().next().unwrap_or_default();
+            if let Target::Workspace(path) = resolve(document, destination)
+                && !found.contains(&path)
+            {
+                found.push(path);
+            }
+            rest = next;
         }
-        rest = next;
     }
     found
+}
+
+/// The file a preview image's `uri` names on this Machine: an absolute
+/// path under `root`, as [`rewrite_images`] writes one; `None` otherwise.
+pub(crate) fn local_image(uri: &str, root: Option<&Path>) -> Option<PathBuf> {
+    let path = Path::new(uri);
+    let inside = root.is_some_and(|root| path.starts_with(root))
+        && !path.components().any(|part| part == Component::ParentDir);
+    (path.is_absolute() && inside).then(|| path.to_path_buf())
+}
+
+/// `body` cut into pieces, each saying whether it is code: a fenced block,
+/// from its fence of three backticks or tildes to the one that closes it,
+/// or an inline span.
+fn pieces(body: &str) -> Vec<(&str, bool)> {
+    let mut pieces = Vec::new();
+    let mut fence: Option<&str> = None;
+    for line in body.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if let Some(mark) = fence {
+            pieces.push((line, true));
+            if trimmed.starts_with(mark) {
+                fence = None;
+            }
+        } else if let Some(mark) = ["```", "~~~"]
+            .into_iter()
+            .find(|mark| trimmed.starts_with(mark))
+        {
+            fence = Some(mark);
+            pieces.push((line, true));
+        } else {
+            spans(line, &mut pieces);
+        }
+    }
+    pieces
+}
+
+/// `line`'s inline code spans, and the prose around them.
+fn spans<'a>(line: &'a str, pieces: &mut Vec<(&'a str, bool)>) {
+    let mut rest = line;
+    while let Some(open) = rest.find('`') {
+        let ticks = rest[open..]
+            .bytes()
+            .take_while(|byte| *byte == b'`')
+            .count();
+        let Some(close) = rest[open + ticks..].find(&rest[open..open + ticks]) else {
+            break;
+        };
+        let end = open + ticks + close + ticks;
+        pieces.push((&rest[..open], false));
+        pieces.push((&rest[open..end], true));
+        rest = &rest[end..];
+    }
+    pieces.push((rest, false));
 }
 
 #[cfg(test)]
 mod tests {
     use ensemblr_core::RepoPath;
 
-    use super::{Target, images_of, resolve, rewrite_images, split};
+    use super::{Target, images_of, local_image, resolve, rewrite_images, split};
 
     #[test]
     fn images_inside_the_worktree_draw_and_the_rest_become_their_words() {
@@ -195,6 +259,35 @@ mod tests {
             .map(|path| path.as_str().to_owned())
             .collect();
         assert_eq!(found, ["docs/img/a.png", "b.png"]);
+    }
+
+    #[test]
+    fn images_inside_code_stay_as_written_and_are_not_fetched() {
+        let doc = RepoPath::parse("README.md").unwrap();
+        let root = std::path::Path::new("/work/tree");
+        let body = "```md\n![logo](logo.png)\n```\nsee `![x](x.png)` and ![y](y.png)\n";
+        assert_eq!(
+            rewrite_images(body, &doc, Some(root)),
+            "```md\n![logo](logo.png)\n```\nsee `![x](x.png)` and ![y](</work/tree/y.png>)\n"
+        );
+        let found: Vec<String> = images_of(body, &doc)
+            .iter()
+            .map(|path| path.as_str().to_owned())
+            .collect();
+        assert_eq!(found, ["y.png"]);
+    }
+
+    #[test]
+    fn only_a_path_under_the_root_is_a_local_image() {
+        let root = std::path::Path::new("/work/tree");
+        assert_eq!(
+            local_image("/work/tree/y.png", Some(root)),
+            Some(std::path::PathBuf::from("/work/tree/y.png"))
+        );
+        assert_eq!(local_image("/etc/x.png", Some(root)), None);
+        assert_eq!(local_image("/work/tree/../x.png", Some(root)), None);
+        assert_eq!(local_image("https://e.com/p.png", Some(root)), None);
+        assert_eq!(local_image("/work/tree/y.png", None), None);
     }
 
     #[test]

@@ -218,6 +218,17 @@ impl MergeDialog {
         cx.notify();
     }
 
+    /// Whether one of the shown Workspace's agents is inside a turn: one
+    /// may have begun since the summary opened, and merging waits for it
+    /// (ADR 0155).
+    fn agents_working(&self, cx: &App) -> bool {
+        let state = self.review.read(cx);
+        state
+            .shown()
+            .workspace
+            .is_some_and(|workspace| state.app().read(cx).store().turns_running(workspace))
+    }
+
     /// Ticks the override, or unticks it.
     pub(crate) fn set_ticked(&mut self, ticked: bool, cx: &mut Context<'_, Self>) {
         self.ticked = ticked;
@@ -231,7 +242,7 @@ impl MergeDialog {
             return;
         };
         let check = confirm(preview, self.ticked);
-        if !check.allowed() {
+        if !check.allowed() || self.agents_working(cx) {
             return;
         }
         let (method, head, override_checks) = (self.method, preview.head, check.danger());
@@ -422,7 +433,8 @@ impl MergeDialog {
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
         let check = preview.map(|preview| confirm(preview, self.ticked));
-        let allowed = check.as_ref().is_some_and(Confirm::allowed);
+        let working = self.agents_working(cx);
+        let allowed = check.as_ref().is_some_and(Confirm::allowed) && !working;
         let ok = Button::new("merge-confirm")
             .dense()
             .label(if merging {
@@ -440,6 +452,7 @@ impl MergeDialog {
             })
             .on_click(cx.listener(|dialog, _, window, cx| dialog.confirm(window, cx)));
         let ok = match &check {
+            _ if working => ok.tip(crate::strings::review::checks::AGENTS_WORKING),
             Some(Confirm::Refused(blocker)) => ok.tip(words::blocker(blocker)),
             _ => ok,
         };

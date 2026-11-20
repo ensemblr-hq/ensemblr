@@ -66,6 +66,13 @@ pub(crate) fn preview(
     let title = doc.title();
     let whole = lays_out_whole(lines.len());
     let view = TextView::markdown(SharedString::from(format!("preview-{title}")), body);
+    // GPUI fetches a path-like image URI over HTTP: a worktree image the
+    // rewrite made a path under `root` is drawn from that file.
+    let images = root.clone();
+    let view = view.image_source(move |uri| {
+        markdown_doc::local_image(uri, images.as_deref())
+            .map_or_else(|| uri.clone().into(), gpui::ImageSource::from)
+    });
     let view = view.on_link_click(move |url, _, _, cx| {
         let Some(document) = &document else { return };
         match markdown_doc::resolve(document, url) {

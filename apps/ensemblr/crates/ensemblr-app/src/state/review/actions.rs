@@ -130,10 +130,12 @@ impl ReviewState {
     /// What discarding `scope` would do.
     pub(crate) fn preview_discard(
         &self,
+        workspace: Option<WorkspaceId>,
         scope: DiscardScope,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<DiscardPreview, ClientError>> {
-        self.call(
+        self.call_in(
+            workspace,
             move |client, workspace| async move { client.preview_discard(workspace, scope).await },
             cx,
         )
@@ -143,11 +145,13 @@ impl ReviewState {
     /// from.
     pub(crate) fn discard(
         &self,
+        workspace: Option<WorkspaceId>,
         scope: DiscardScope,
         token: DiscardToken,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<ensemblr_client::Discarded, ClientError>> {
-        self.call(
+        self.call_in(
+            workspace,
             move |client, workspace| async move { client.discard(workspace, scope, token).await },
             cx,
         )

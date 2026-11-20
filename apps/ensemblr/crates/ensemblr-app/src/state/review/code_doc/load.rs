@@ -35,6 +35,8 @@ impl CodeDoc {
             _ => Vec::new(),
         };
         let blobs = Blobs::get(cx);
+        // A read again that fails keeps what shows.
+        let again = matches!(self.content, Content::Diff { .. } | Content::File { .. });
         let read = self.review.update(cx, |review, cx| {
             review.call_in(
                 workspace,
@@ -46,9 +48,35 @@ impl CodeDoc {
             let read = read.await;
             let _gone = this.update(cx, |doc, cx| match read {
                 Ok(content) => doc.take(content, cx),
+                Err(error) if again => tracing::warn!(%error, "couldn't read a diff again"),
                 Err(error) => doc.receive(Content::Failed(failures::of(&error).into()), cx),
             });
         }));
+    }
+
+    /// Reads the diff again when the Changes list, for its source, says
+    /// the file's texts moved on from the ones shown: an agent edited it.
+    pub(super) fn reread_if_moved(&mut self, cx: &mut Context<'_, Self>) {
+        // An offline document, the snapshots', has nothing to read again.
+        let (Preview::Diff { source, path, .. }, Content::Diff { old, new, .. }, false) =
+            (&self.preview, &self.content, self.sync)
+        else {
+            return;
+        };
+        let state = self.review.read(cx);
+        let listed = state
+            .shown()
+            .changes
+            .as_ref()
+            .filter(|list| list.source == *source)
+            .and_then(|list| list.files.iter().find(|file| &file.path == path))
+            .map(|file| (file.old, file.new));
+        if let Some(listed) = listed
+            && moved(listed, (old.meta.hash, new.meta.hash), self.reread)
+        {
+            self.reread = Some(listed);
+            self.load(cx);
+        }
     }
 
     /// The sides of `path` whose texts the app holds already, so the
@@ -179,6 +207,8 @@ impl CodeDoc {
         self.words = [HashMap::new(), HashMap::new()];
         self.asked.clear();
         self.colour(cx);
+        // New content lays its rows out again, whatever else held still.
+        self.laid = None;
         self.relayout(cx);
         cx.notify();
     }
@@ -311,7 +341,16 @@ async fn read_diff(
         .await?;
     let picture = if worktree && pictured(&path, &diff.new) {
         match resolved(client, workspace, &path).await {
-            Some(own) => localised(blobs, client, workspace, &path, own).await,
+            Some(own) => {
+                localised(
+                    blobs,
+                    client,
+                    workspace,
+                    FileRef::Workspace { path: path.clone() },
+                    own,
+                )
+                .await
+            }
             None => None,
         }
     } else {
@@ -354,10 +393,16 @@ async fn read_file(
         FileRef::Workspace { path } => language::is_image(path.as_str()),
         FileRef::External { path } => language::is_image(&path.to_string_lossy()),
     };
+    // The picture's bytes come from the daemon's Machine, as the file it
+    // asked about: the worktree's, or the outside one.
+    let pictured = match &image_path {
+        Some(path) => FileRef::Workspace { path: path.clone() },
+        None => file.clone(),
+    };
     let answer = client.read_text(workspace, TextRef::File { file }).await?;
-    let picture = match (answer.resolved.clone().filter(|_| image), &image_path) {
-        (Some(own), Some(path)) => localised(blobs, client, workspace, path, own).await,
-        (picture, _) => picture,
+    let picture = match answer.resolved.clone().filter(|_| image) {
+        Some(own) => localised(blobs, client, workspace, pictured, own).await,
+        None => None,
     };
     let root = match markdown {
         Some(path) if client.socket().is_none() => {
@@ -380,19 +425,17 @@ fn pictured(path: &RepoPath, new: &TextMeta) -> bool {
     language::is_image(path.as_str()) && new.binary && new.hash.is_some()
 }
 
-/// `path` of the worktree as a file on this Machine: the daemon's own path
-/// when it shares this disk, else the bytes read through `BlobPlace`.
+/// `file`, as the daemon reads it, as a file on this Machine: the daemon's
+/// own path `own` when it shares this disk, else the bytes read through
+/// `BlobPlace`.
 async fn localised(
     blobs: &Blobs,
     client: &ensemblr_client::Client,
     workspace: WorkspaceId,
-    path: &RepoPath,
+    file: FileRef,
     own: PathBuf,
 ) -> Option<PathBuf> {
-    let place = BlobPlace::WorkspaceFile {
-        workspace,
-        file: FileRef::Workspace { path: path.clone() },
-    };
+    let place = BlobPlace::WorkspaceFile { workspace, file };
     blobs
         .local(client, own, place)
         .await
@@ -412,7 +455,17 @@ async fn mirrored(
 ) -> Option<PathBuf> {
     let root = blobs.tree_root(&workspace.to_string());
     for image in markdown_doc::images_of(body, document) {
-        let Some(local) = localised(blobs, client, workspace, &image, PathBuf::new()).await else {
+        let Some(local) = localised(
+            blobs,
+            client,
+            workspace,
+            FileRef::Workspace {
+                path: image.clone(),
+            },
+            PathBuf::new(),
+        )
+        .await
+        else {
             continue;
         };
         if let Err(error) = Blobs::link_in_tree(&root, image.as_str(), &local) {
@@ -453,6 +506,16 @@ async fn root_of(
     Some(root.to_path_buf())
 }
 
+/// Whether the texts `listed` for a file differ from the ones `shown`,
+/// and weren't read again for already (`reread`), which a side the read
+/// can't hash would otherwise repeat for good.
+fn moved(listed: Hashes, shown: Hashes, reread: Option<Hashes>) -> bool {
+    listed != shown && reread != Some(listed)
+}
+
+/// A file's old and new texts, by content.
+pub(super) type Hashes = (Option<ContentHash>, Option<ContentHash>);
+
 /// A diff's content, its texts not yet taken in.
 fn diff_content(
     diff: Box<FileDiff>,
@@ -481,7 +544,7 @@ mod tests {
     use ensemblr_core::RepoPath;
     use ensemblr_core::review::ContentHash;
 
-    use super::pictured;
+    use super::{moved, pictured};
 
     fn side(binary: bool, exists: bool) -> TextMeta {
         TextMeta {
@@ -500,5 +563,25 @@ mod tests {
         assert!(!pictured(&svg, &side(false, true)), "an SVG's diff is text");
         let blob = RepoPath::parse("assets/data.bin").unwrap();
         assert!(!pictured(&blob, &side(true, true)));
+    }
+
+    #[test]
+    fn a_diff_is_read_again_once_for_each_change_the_list_shows() {
+        let (a, b) = (
+            ContentHash::from_bytes([1; 20]),
+            ContentHash::from_bytes([2; 20]),
+        );
+        assert!(!moved((None, Some(a)), (None, Some(a)), None));
+        assert!(moved((None, Some(b)), (None, Some(a)), None));
+        assert!(!moved(
+            (None, Some(b)),
+            (None, Some(a)),
+            Some((None, Some(b)))
+        ));
+        assert!(moved(
+            (None, Some(a)),
+            (None, Some(b)),
+            Some((None, Some(b)))
+        ));
     }
 }

@@ -228,8 +228,10 @@ impl Render for RightPanel {
                 .child(parts::quiet(words::NO_WORKSPACE, cx).pt_3())
                 .into_any_element();
         }
-        let view = state.view();
-        let shown = view.tab;
+        let (shown, source) = {
+            let view = state.view();
+            (view.tab, view.source)
+        };
         let facts: Vec<(PanelTab, Trailing, Option<AnyElement>)> = PanelTab::ALL
             .into_iter()
             .map(|tab| {
@@ -239,7 +241,7 @@ impl Render for RightPanel {
             .collect();
         // Every tab keeps its label while they all fit with the shown tab's
         // tools; else the tabs behind keep their icon.
-        let chip = view.source != DiffSource::AllChanges;
+        let chip = source != DiffSource::AllChanges;
         let widths: Vec<_> = facts
             .iter()
             .map(|(tab, width, _)| (words::tab(*tab), *width))

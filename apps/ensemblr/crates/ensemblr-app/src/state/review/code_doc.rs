@@ -149,6 +149,8 @@ pub(crate) struct CodeDoc {
     sync: bool,
     /// The texts were asked for again, none taken as held.
     retried: bool,
+    /// The Changes list's texts the diff was last read again for.
+    reread: Option<load::Hashes>,
     /// A conflict's worktree file with its markers, once read.
     markers: Option<Lines>,
     /// File mode shows those markers in place of the diff.
@@ -194,6 +196,7 @@ impl CodeDoc {
             focus: cx.focus_handle(),
             sync: false,
             retried: false,
+            reread: None,
             markers: None,
             showing_markers: false,
             picture: None,
@@ -225,6 +228,11 @@ impl CodeDoc {
     #[cfg(any(test, feature = "ui-snapshots"))]
     pub(crate) fn set_picture(&mut self, path: PathBuf) {
         self.picture = Some(path);
+    }
+
+    /// Whether a comment on `side` can go on a line here.
+    pub(crate) const fn anchors(&self, side: Side) -> bool {
+        self.preview.anchors(side)
     }
 
     /// Its Workspace.
@@ -417,10 +425,11 @@ impl CodeDoc {
     /// Lays the rows out again if what they depend on changed: the
     /// toggles, the width, the comments, the composer, the gaps.
     pub(crate) fn relayout(&mut self, cx: &mut Context<'_, Self>) {
+        self.reread_if_moved(cx);
         let state = self.review.read(cx);
         let laid = Laid {
             layout: self.layout(state.prefs()),
-            revision: state.shown().revision,
+            revision: state.shown().review_revision,
             composer: self
                 .composer
                 .as_ref()
@@ -512,14 +521,13 @@ impl CodeDoc {
         let Some(path) = self.path() else {
             return notes;
         };
-        let file_only = matches!(self.preview, Preview::File { .. });
         for (index, view) in review.comments.iter().enumerate() {
             if &view.comment.path != path {
                 continue;
             }
             let side = view.comment.anchor.side;
             match view.placement {
-                Placement::At { line } if !file_only || side == Side::New => {
+                Placement::At { line } if self.preview.anchors(side) => {
                     place(&mut notes, side, line, Note::Local(index));
                 }
                 Placement::File => notes.file.push(Note::Local(index)),
@@ -533,7 +541,7 @@ impl CodeDoc {
             // shortcut: GitHub's head line is taken as the worktree's; the
             // daemon relocating it from the head blob is the upgrade.
             match thread.line {
-                Some(line) if !file_only || thread.side == Side::New => {
+                Some(line) if self.preview.anchors(thread.side) => {
                     place(&mut notes, thread.side, line, Note::Github(index));
                 }
                 Some(_) => {}

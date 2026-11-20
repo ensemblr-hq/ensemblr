@@ -17,6 +17,7 @@ pub(crate) use rows::{head, tools};
 use std::cell::Cell;
 use std::rc::Rc;
 
+use ensemblr_core::WorkspaceId;
 use ensemblr_ui::probe::Probe as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -40,15 +41,17 @@ pub(crate) struct Fields {
     title: Entity<InputState>,
     body: Entity<TextareaState>,
     todo: Entity<InputState>,
-    /// The pull request the title and description were seeded from.
-    seeded: Option<u64>,
+    /// The Workspace and the pull request the title and description were
+    /// seeded from: two Workspaces with no pull request differ too.
+    seeded: Option<(Option<WorkspaceId>, Option<u64>)>,
 }
 
 /// The Checks tab.
 pub(crate) struct ChecksTab {
     review: Entity<ReviewState>,
     rows: Vec<ChecksRow>,
-    laid: Option<u64>,
+    /// The Workspace and the revision the rows were laid out for.
+    laid: Option<(Option<WorkspaceId>, u64)>,
     list: ListState,
     /// Rows run on past the panel's foot.
     below: Rc<Cell<bool>>,
@@ -122,9 +125,15 @@ impl ChecksTab {
     /// Lays the rows out when the pull request or the review changed.
     fn relayout(&mut self, cx: &gpui::App) {
         let state = self.review.read(cx);
-        let revision = state.shown().revision;
-        if self.laid == Some(revision) {
+        let laid = (state.shown().workspace, state.shown().revision);
+        if self.laid == Some(laid) {
             return;
+        }
+        if self.laid.is_some_and(|(workspace, _)| workspace != laid.0) {
+            // Another Workspace: its editor, folds and threads start closed.
+            self.editing = false;
+            self.opened = checks::Opened::default();
+            self.expanded = checks::Expanded::default();
         }
         let rows = state.shown().checks.as_ref().map_or_else(
             || vec![ChecksRow::Pull],
@@ -149,7 +158,7 @@ impl ChecksTab {
             self.list.reset(rows.len());
         }
         self.rows = rows;
-        self.laid = Some(revision);
+        self.laid = Some(laid);
     }
 
     /// Opens or closes `fold`.
@@ -197,7 +206,7 @@ impl ChecksTab {
 
     /// The fields, made the first time the tab draws, and seeded from the
     /// pull request when it is a new one.
-    fn fields(
+    pub(super) fn fields(
         &mut self,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
@@ -210,11 +219,13 @@ impl ChecksTab {
             let fields = self.make_fields(window, cx);
             self.fields = Some(fields);
         }
-        let draft = self.review.read(cx).draft();
+        let state = self.review.read(cx);
+        let (draft, workspace) = (state.draft(), state.shown().workspace);
         let Some(fields) = self.fields.as_mut() else {
             return self.make_fields(window, cx).inputs();
         };
-        if draft.seeded != fields.seeded {
+        let seed = Some((workspace, draft.seeded));
+        if seed != fields.seeded {
             // `set_value` sends no Change, so seeding touches nothing.
             fields.title.update(cx, |input, cx| {
                 input.set_value(draft.title.clone(), window, cx);
@@ -222,7 +233,7 @@ impl ChecksTab {
             fields.body.update(cx, |input, cx| {
                 input.set_value(draft.body.clone(), window, cx);
             });
-            fields.seeded = draft.seeded;
+            fields.seeded = seed;
         }
         fields.inputs()
     }

@@ -557,3 +557,39 @@ fn the_cache_key_and_surface_follow_the_code_theme(cx: &mut TestAppContext) {
     assert_ne!(surface_one, surface_two);
     assert_eq!(Some(surface_two), cut.map(|(background, _)| background));
 }
+
+#[gpui::test]
+fn the_pr_editor_shows_each_workspaces_own_draft(cx: &mut TestAppContext) {
+    let (app, review) = offline(cx);
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(ensemblr_client::WorkspacesEvent::Resubscribed {
+                projects: vec![project(1, "ensemblr")],
+                workspaces: vec![workspace(1, 1, "First"), workspace(2, 1, "Second")],
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            }),
+            cx,
+        );
+        app.select(workspace_id(1), cx);
+    });
+    cx.run_until_parked();
+    let tab = cx.new(|cx| super::checks::ChecksTab::new(review.clone(), cx));
+    let (_, window) = cx.add_window_view(|_, _| gpui::Empty);
+    let title = |window: &mut gpui::VisualTestContext| {
+        window.update(|window, cx| {
+            let (title, _, _) = tab.update(cx, |tab, cx| tab.fields(window, cx));
+            title.read(cx).value().to_string()
+        })
+    };
+    assert_eq!(title(window), "");
+    review.update(window, |review, _| {
+        review.set_draft(|draft| draft.title = "First's title".to_owned());
+    });
+    app.update(window, |app, cx| app.select(workspace_id(2), cx));
+    window.run_until_parked();
+    assert_eq!(title(window), "", "the second Workspace has no draft");
+    app.update(window, |app, cx| app.select(workspace_id(1), cx));
+    window.run_until_parked();
+    assert_eq!(title(window), "First's title");
+}

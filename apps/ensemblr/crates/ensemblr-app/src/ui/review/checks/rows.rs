@@ -54,34 +54,35 @@ pub(super) fn row(
     _: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    // Borrowed, not cloned: a row reads one entry of each.
+    let cx: &App = cx;
     let review = tab.read(cx).review.clone();
     let state = review.read(cx);
-    let checks = state.shown().checks.clone();
-    let view = state.shown().review.clone();
+    let checks = state.shown().checks.as_deref();
+    let view = &*state.shown().review;
     match row {
-        ChecksRow::Pull => details(tab, &review, checks.as_deref(), cx),
+        ChecksRow::Pull => details(tab, &review, checks, cx),
         ChecksRow::Editor => editor(inputs),
         ChecksRow::Fold(fold) => fold_row(tab, *fold, cx),
-        ChecksRow::Heading(section) => heading(&review, *section, checks.as_deref(), &view, cx),
+        ChecksRow::Heading(section) => heading(&review, *section, checks, view, cx),
         ChecksRow::Check(index) => checks
-            .as_deref()
             .and_then(|checks| checks.pr.as_ref())
             .and_then(|pr| pr.checks.get(*index))
             .map_or_else(
                 || gpui::Empty.into_any_element(),
                 |check| check_row(check, cx),
             ),
-        ChecksRow::Comment(index) => comment(tab, &review, &view, *index, cx),
-        ChecksRow::Github(index) => github(tab, &review, &view, *index, cx),
-        ChecksRow::Todo(index) => todo(&review, &view, *index, cx),
+        ChecksRow::Comment(index) => comment(tab, &review, view, *index, cx),
+        ChecksRow::Github(index) => github(tab, &review, view, *index, cx),
+        ChecksRow::Todo(index) => todo(&review, view, *index, cx),
         ChecksRow::NewTodo => div()
             .px_3()
             .py_1()
             .child(Input::new(inputs.todo).dense().w_full())
             .into_any_element(),
-        ChecksRow::Branch => branch(&review, checks.as_deref(), cx),
-        ChecksRow::Conflict(index) => conflict(&review, checks.as_deref(), *index, cx),
-        ChecksRow::Preview => preview(checks.as_deref(), cx),
+        ChecksRow::Branch => branch(&review, checks, cx),
+        ChecksRow::Conflict(index) => conflict(&review, checks, *index, cx),
+        ChecksRow::Preview => preview(checks, cx),
         ChecksRow::Empty(section) => parts::quiet(words::empty(*section), cx)
             .text_small()
             .into_any_element(),

@@ -63,8 +63,15 @@ impl CodeDoc {
         }
     }
 
-    /// Where a comment on row `row` goes: its line and side.
+    /// Where a comment on row `row` goes: its line and side; `None` on a
+    /// side the daemon doesn't anchor comments to.
     pub(crate) fn line_of(&self, row: usize) -> Option<(Side, u32)> {
+        self.line_at(row)
+            .filter(|(side, _)| self.preview.anchors(*side))
+    }
+
+    /// Row `row`'s line and side.
+    fn line_at(&self, row: usize) -> Option<(Side, u32)> {
         match self.rows.get(row)? {
             DiffRow::Line {
                 piece:
@@ -94,7 +101,10 @@ impl CodeDoc {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        if self.path().is_none() || matches!(self.content, Content::Loading | Content::Failed(_)) {
+        if self.path().is_none()
+            || matches!(self.content, Content::Loading | Content::Failed(_))
+            || at.is_some_and(|(side, _)| !self.preview.anchors(side))
+        {
             return;
         }
         let (side, line) = at.map_or((Side::New, None), |(side, line)| (side, Some(line)));
@@ -163,7 +173,7 @@ impl CodeDoc {
 
     /// The text of row `row`'s line.
     pub(crate) fn line_text(&self, row: usize) -> Option<String> {
-        let (side, line) = self.line_of(row)?;
+        let (side, line) = self.line_at(row)?;
         Some(self.lines(side)?.line(line).to_owned())
     }
 
@@ -173,7 +183,7 @@ impl CodeDoc {
         let Content::Diff { diff, .. } = &self.content else {
             return None;
         };
-        let (side, line) = self.line_of(row)?;
+        let (side, line) = self.line_at(row)?;
         let hunk = diff.hunks.iter().find(|hunk| match side {
             Side::Old => hunk.old.contains(&line),
             Side::New => hunk.new.contains(&line),
@@ -237,23 +247,28 @@ impl CodeDoc {
         let timer = cx.background_executor().timer(WORDS_AFTER);
         Some(cx.spawn(async move |cx| {
             timer.await;
-            let marked = this.update(cx, |doc, _| doc.asked.extend(hunks.clone()));
-            if marked.is_err() {
-                return;
-            }
+            let wanted = hunks.clone();
             let asked = review.update(cx, |review, cx| {
                 review.call_in(
                     workspace,
                     move |client, workspace| async move {
-                        client.read_words(workspace, key, hunks).await
+                        client.read_words(workspace, key, wanted).await
                     },
                     cx,
                 )
             });
+            // Marked only once here: a read dropped for a newer scroll's, or
+            // refused, leaves its hunks to ask for again.
             let Ok(words) = asked.await else {
                 return;
             };
-            let _gone = this.update(cx, |doc, cx| doc.take_words(words, cx));
+            let _gone = this.update(cx, |doc, cx| {
+                // A diff read again meanwhile has other hunks.
+                if matches!(&doc.content, Content::Diff { diff, .. } if diff.key == key) {
+                    doc.asked.extend(hunks);
+                    doc.take_words(words, cx);
+                }
+            });
         }))
     }
 
@@ -285,7 +300,7 @@ impl CodeDoc {
         let to = (visible.end + screen).min(self.rows.len());
         let mut found: Option<Range<u32>> = None;
         for row in from..to {
-            let Some((side, line)) = self.line_of(row) else {
+            let Some((side, line)) = self.line_at(row) else {
                 continue;
             };
             let hunk = diff.hunks.iter().position(|hunk| match side {

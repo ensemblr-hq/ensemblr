@@ -161,11 +161,10 @@ fn create_or_update(review: &Entity<ReviewState>, cx: &App) -> PromptAction {
             body: draft.body,
             title_touched: draft.title_touched,
             body_touched: draft.body_touched,
-            force_with_lease: state
-                .shown()
-                .checks
-                .as_ref()
-                .is_some_and(|checks| checks.git.behind > 0 && checks.git.unpushed > 0),
+            // Behind the base isn't rebased, and the app can't tell a rebase
+            // from a teammate's push to the branch: the agent pushes plainly
+            // and reports a push the remote refuses.
+            force_with_lease: false,
         }
     } else {
         PromptAction::CreatePr {
@@ -179,8 +178,10 @@ fn create_or_update(review: &Entity<ReviewState>, cx: &App) -> PromptAction {
 /// Asks the agent to resolve the conflicts the daemon lists now.
 fn resolve_conflicts(review: &Entity<ReviewState>, window: &Window, cx: &mut App) {
     let handle = Some(window.window_handle());
+    let asked = review.read(cx).shown().workspace;
     let listed = review.update(cx, |review, cx| {
-        review.call(
+        review.call_in(
+            asked,
             |client, workspace| async move { client.list_conflicts(workspace).await },
             cx,
         )
@@ -194,6 +195,10 @@ fn resolve_conflicts(review: &Entity<ReviewState>, window: &Window, cx: &mut App
             .chain(conflicts.against_base)
             .collect();
         review.update(cx, |review, cx| {
+            // Another Workspace shows now: its agent isn't the one asked.
+            if review.shown().workspace != asked {
+                return;
+            }
             if files.is_empty() {
                 if let Some(handle) = handle {
                     crate::state::review::actions::toast(
@@ -215,8 +220,10 @@ fn resolve_conflicts(review: &Entity<ReviewState>, window: &Window, cx: &mut App
 /// Asks the agent to fix the checks that fail now.
 fn fix_errors(review: &Entity<ReviewState>, window: &Window, cx: &mut App) {
     let handle = Some(window.window_handle());
+    let asked = review.read(cx).shown().workspace;
     let read = review.update(cx, |review, cx| {
-        review.call(
+        review.call_in(
+            asked,
             |client, workspace| async move {
                 let feed = client.subscribe_checks(workspace).await?;
                 Ok(feed.start().clone())
@@ -235,7 +242,9 @@ fn fix_errors(review: &Entity<ReviewState>, window: &Window, cx: &mut App) {
             .filter(|check| matches!(check.state, CheckState::Fail | CheckState::Cancelled))
             .collect();
         review.update(cx, |review, cx| {
-            review.send_action(PromptAction::FixErrors { failing }, handle, cx);
+            if review.shown().workspace == asked {
+                review.send_action(PromptAction::FixErrors { failing }, handle, cx);
+            }
         });
     })
     .detach();
@@ -291,7 +300,7 @@ fn current_file(review: &Entity<ReviewState>, cx: &App) -> Option<RepoPath> {
         .active()
         .filter(|doc| doc.read(cx).workspace() == shown)
         .and_then(|doc| doc.read(cx).path().cloned())
-        .or_else(|| state.view().cursor)
+        .or_else(|| state.view().cursor.clone())
 }
 
 /// Runs a file command on `path`.

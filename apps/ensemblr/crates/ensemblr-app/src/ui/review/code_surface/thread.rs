@@ -139,7 +139,7 @@ fn github(thread: &GithubThread) -> Option<Shown> {
         resolved: thread.resolved.then(|| format!("@{}", first.login)),
         thread: ThreadRef::Github(first.url.clone()),
         own: false,
-        side: Side::New,
+        side: thread.side,
     })
 }
 
@@ -189,9 +189,10 @@ fn open(shown: &Shown, now: i64, review: &Entity<ReviewState>, cx: &App) -> AnyE
             .child(div().text_color(muted).child(review_words::ago(at, now)))
     };
     let body = |id: String, text: &str| {
-        div()
-            .text_body()
-            .child(TextView::markdown(SharedString::from(id), text.to_owned()))
+        div().text_body().child(
+            TextView::markdown(SharedString::from(id), text.to_owned())
+                .on_link_click(ensemblr_ui::markdown::open_address),
+        )
     };
     let github = matches!(shown.thread, ThreadRef::Github(_));
     let actions = if github {
