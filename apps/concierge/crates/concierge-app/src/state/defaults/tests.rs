@@ -89,6 +89,29 @@ fn a_change_shows_what_was_asked_until_the_daemon_stores_it(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn a_change_leaves_the_default_account_to_the_account_section(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("new_task_defaults") => {
+            let mut defaults = stored();
+            defaults["account"] = json!("this-machine");
+            answer(&defaults)
+        }
+        Some("set_new_task_defaults") => answer(&request["defaults"]),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (_app, model, _runtime) = loaded(&fake, cx);
+
+    model.update(cx, |model, cx| {
+        model.change(DefaultsChange::Follow(false), cx);
+    });
+
+    wait_until(cx, |cx| model.read_with(cx, |model, _| !model.is_saving()));
+    let sent = fake.requests("set_new_task_defaults");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["defaults"].get("account"), None);
+}
+
+#[gpui::test]
 fn the_models_come_with_the_defaults_and_a_model_or_level_saves_without_asking(
     cx: &mut TestAppContext,
 ) {

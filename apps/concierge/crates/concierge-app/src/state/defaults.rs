@@ -179,9 +179,15 @@ impl DefaultsModel {
         self.in_flight = true;
         self.refusal = None;
         self.asked = Some(defaults.clone());
+        // The Account section sets the Default Account: this pane's copy may
+        // be stale, and `None` keeps the daemon's (ADR 0099).
+        let request = NewTaskDefaults {
+            account: None,
+            ..defaults
+        };
         let saved = app
             .io()
-            .run(async move { client.set_new_task_defaults(defaults).await });
+            .run(async move { client.set_new_task_defaults(request).await });
         self.saving.retain(|task| !task.is_ready());
         self.saving.push(cx.spawn(async move |this, cx| {
             let Some(saved) = saved.await else {

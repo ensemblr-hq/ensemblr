@@ -369,9 +369,6 @@ impl SettingsView {
         )
     }
 
-    /// Tells the Defaults pane what Diagnostics found about the sandbox, so
-    /// it greys out the levels this machine can't run. `defaults` is the
-    /// model being built, before it is stored.
     /// Builds the Diagnostics model and pane once, which reads the status
     /// and shares the sandbox's with Defaults whenever it changes.
     fn build_diagnostics(&mut self, cx: &mut Context<'_, Self>) {
@@ -386,6 +383,9 @@ impl SettingsView {
         self.diagnostics = Some((model, pane));
     }
 
+    /// Tells the Defaults pane what Diagnostics found about the sandbox, so
+    /// it greys out the levels this machine can't run. `defaults` is the
+    /// model being built, before it is stored.
     fn share_sandbox(&self, defaults: Option<&Entity<DefaultsModel>>, cx: &mut Context<'_, Self>) {
         let Some(defaults) = defaults.or(self.defaults.as_ref().map(|(model, _)| model)) else {
             return;
