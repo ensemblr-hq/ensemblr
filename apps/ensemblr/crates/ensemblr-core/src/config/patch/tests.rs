@@ -231,6 +231,29 @@ fn a_patch_replaces_what_isnt_an_object_on_its_way() {
 }
 
 #[test]
+fn a_patch_to_a_schema_version_the_reader_ignores_is_refused() {
+    let refused = apply(
+        &json!({ "schemaVersion": 2 }),
+        &[change(SettingId::Theme, json!("light"))],
+        NOTHING_LOCKED,
+    );
+
+    assert_eq!(
+        refused,
+        Err(PatchRefusal::Invalid(
+            SettingId::Theme,
+            DiagnosticCode::UnsupportedSchemaVersion { found: json!(2) },
+        ))
+    );
+    let accepted = apply(
+        &json!({ "schemaVersion": 1 }),
+        &[change(SettingId::Theme, json!("light"))],
+        NOTHING_LOCKED,
+    );
+    assert!(accepted.is_ok());
+}
+
+#[test]
 fn one_refused_change_refuses_the_patch() {
     let raw = json!({});
     let locked = |id| id == SettingId::Language;

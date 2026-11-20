@@ -186,22 +186,21 @@ impl Redactor {
 
     /// The first position where the rest of `text` could be the start of a
     /// value (or the echo) that the next chunk finishes, else `text.len()`.
-    /// Only the last `longest - 1` bytes can be one, so only they are tried.
+    /// Only a value's own last `len - 1` bytes can start it, so each value
+    /// is tried there alone and one long value costs only its own length.
     fn hold(&self, text: &[u8]) -> usize {
-        let values = || {
-            self.values
-                .iter()
-                .map(|(_, value)| value.as_slice())
-                .chain(self.echo.as_deref())
-        };
-        let longest = values().map(<[u8]>::len).max().unwrap_or(0);
-        let first = text.len().saturating_sub(longest.saturating_sub(1));
-        (first..text.len())
-            .find(|start| {
-                text.get(*start..).is_some_and(|rest| {
-                    values().any(|value| value.len() > rest.len() && value.starts_with(rest))
+        self.values
+            .iter()
+            .map(|(_, value)| value.as_slice())
+            .chain(self.echo.as_deref())
+            .filter_map(|value| {
+                let first = text.len().saturating_sub(value.len().saturating_sub(1));
+                (first..text.len()).find(|start| {
+                    text.get(*start..)
+                        .is_some_and(|rest| value.starts_with(rest))
                 })
             })
+            .min()
             .unwrap_or(text.len())
     }
 }

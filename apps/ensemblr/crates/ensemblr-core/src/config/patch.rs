@@ -317,12 +317,25 @@ fn executable(value: &Value) -> Result<(), DiagnosticCode> {
 ///
 /// # Errors
 ///
-/// The first change [`validate`] refuses, or one `locked` locks.
+/// The first change [`validate`] refuses, or one `locked` locks; the first
+/// change when the file's `schemaVersion` isn't 1, which the reader ignores
+/// whole (`super::Loaded`), so a write there would change nothing it reads.
 pub fn apply(
     raw: &Value,
     changes: &[ConfigChange],
     locked: &dyn Fn(SettingId) -> bool,
 ) -> Result<Value, PatchRefusal> {
+    if let (Some(found), Some(change)) = (
+        raw.get("schemaVersion").filter(|found| **found != 1),
+        changes.first(),
+    ) {
+        return Err(PatchRefusal::Invalid(
+            change.id,
+            DiagnosticCode::UnsupportedSchemaVersion {
+                found: found.clone(),
+            },
+        ));
+    }
     // A file whose top isn't an object holds no setting to keep.
     let mut next = if raw.is_object() {
         raw.clone()
