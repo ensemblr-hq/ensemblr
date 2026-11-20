@@ -9,37 +9,7 @@ use std::fmt::Write as _;
 use ensemblr_client::{Notice, ProjectInfo, SetupState, WorkState, WorkspaceSummary};
 use ensemblr_core::{Lifecycle, ProjectId};
 
-/// `text` with every control character but newline and tab written out as
-/// an escape such as `\u{1b}`, so a name or a path can't move the cursor
-/// or repaint the terminal.
-pub(crate) fn visible(text: &str) -> String {
-    text.chars()
-        .fold(String::with_capacity(text.len()), |mut shown, character| {
-            if is_hidden(character) {
-                shown.extend(character.escape_unicode());
-            } else {
-                shown.push(character);
-            }
-            shown
-        })
-}
-
-/// Whether `character` could move the cursor, repaint the terminal or
-/// change how the text around it reads: a control character other than a
-/// newline or a tab, or an invisible formatting character such as a bidi
-/// override.
-fn is_hidden(character: char) -> bool {
-    (character.is_control() && character != '\n' && character != '\t')
-        || matches!(
-            character,
-            '\u{00AD}'
-                | '\u{061C}'
-                | '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2060}'..='\u{2069}'
-                | '\u{FEFF}'
-        )
-}
+pub(crate) use ensemblr_base::visible;
 
 /// An error and its sources, one after the other, made [`visible`].
 pub(crate) fn error_chain(error: &dyn Error) -> String {
@@ -193,17 +163,9 @@ mod tests {
     use ensemblr_core::Lifecycle;
 
     use super::{
-        error_chain, notices, project_table, readable_size, visible, workspace_line,
-        workspace_table,
+        error_chain, notices, project_table, readable_size, workspace_line, workspace_table,
     };
     use crate::tests::{project, workspace};
-
-    #[test]
-    fn control_characters_in_a_name_are_written_out() {
-        assert_eq!(visible("a\u{1b}[2Jb"), "a\\u{1b}[2Jb");
-        assert_eq!(visible("tab\tand\nnewline"), "tab\tand\nnewline");
-        assert_eq!(visible("\u{202e}evil"), "\\u{202e}evil");
-    }
 
     #[test]
     fn an_error_reads_once_however_many_layers_repeat_it() {

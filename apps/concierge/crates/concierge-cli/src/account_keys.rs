@@ -124,10 +124,23 @@ pub(crate) async fn show_new(
             eprint!("{}", waits(email));
             continue;
         }
-        out(&recovery_key_text(email, recovery_key));
+        show_key(&recovery_key_text(email, recovery_key))?;
         client.recovery_key_seen(keys.account).await?;
     }
     Ok(())
+}
+
+/// Writes the key text to stdout; a failed write is an error, so the key
+/// stays waiting instead of being marked seen.
+fn show_key(text: &str) -> Result<(), CliError> {
+    write_key(&mut std::io::stdout().lock(), text)
+}
+
+fn write_key(writer: &mut impl std::io::Write, text: &str) -> Result<(), CliError> {
+    writer
+        .write_all(text.as_bytes())
+        .and_then(|()| writer.flush())
+        .map_err(|error| CliError::App(format!("couldn't show the Recovery key: {error}")))
 }
 
 /// What a new Recovery key says, once.
@@ -180,8 +193,10 @@ pub(crate) async fn new_recovery_key(
             eprint!("{}", waits(&account.email));
             return Ok(());
         }
-        out(&recovery_key_text(&account.email, recovery_key));
-        out("The old Recovery key no longer works on a new Machine.");
+        show_key(&format!(
+            "{}The old Recovery key no longer works on a new Machine.",
+            recovery_key_text(&account.email, recovery_key)
+        ))?;
         client.recovery_key_seen(account.account).await?;
     }
     Ok(())
@@ -193,7 +208,7 @@ fn status_of(keys: &[AccountKeyStatus], account: AccountId) -> Option<&AccountKe
 
 #[cfg(test)]
 mod tests {
-    use super::{recovery_key_text, waits};
+    use super::{recovery_key_text, waits, write_key};
 
     #[test]
     fn a_key_kept_from_a_pipe_says_where_to_see_it_and_not_what_it_is() {
@@ -206,5 +221,19 @@ mod tests {
         let text = recovery_key_text("ada@example.com", "ABCD-EFGH");
         assert!(text.contains("ABCD-EFGH"));
         assert!(text.contains("nobody can read"));
+    }
+
+    #[test]
+    fn a_failed_write_of_the_key_is_an_error() {
+        struct Broken;
+        impl std::io::Write for Broken {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        assert!(write_key(&mut Broken, "key").is_err());
     }
 }

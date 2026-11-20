@@ -320,6 +320,9 @@ fn pick_target(
 ) -> Result<FolderTarget, CliError> {
     let target = target.trim();
     let prefix = target.to_ascii_lowercase();
+    if let Some(project) = projects.iter().find(|p| p.id.to_string() == prefix) {
+        return Ok(FolderTarget::Project { id: project.id });
+    }
     let named: Vec<&ProjectInfo> = projects
         .iter()
         .filter(|project| project.name.eq_ignore_ascii_case(target))
@@ -466,6 +469,10 @@ impl ProjectRef {
             return Err(CliError::Usage(
                 "name a Project by its name or id".to_owned(),
             ));
+        }
+        let typed = self.0.to_ascii_lowercase();
+        if let Some(project) = projects.iter().find(|p| p.id.to_string() == typed) {
+            return Ok(project.id);
         }
         let named: Vec<ProjectId> = projects
             .iter()

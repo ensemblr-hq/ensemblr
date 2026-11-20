@@ -308,14 +308,14 @@ async fn print_turn(subscription: &mut SessionSubscription) -> Result<(), CliErr
         match subscription.next().await? {
             SessionEvent::Changes(changes) => {
                 for change in changes {
-                    if print_change(change, &mut started)? {
-                        return Ok(());
+                    if let Some(state) = print_change(change, &mut started)? {
+                        return turn_result(state);
                     }
                 }
             }
             SessionEvent::Resync(view) | SessionEvent::Resubscribed(view) => {
                 if stops_waiting(view.summary.state, started) {
-                    return Ok(());
+                    return turn_result(view.summary.state);
                 }
             }
             SessionEvent::Disconnected => {}
@@ -323,19 +323,35 @@ async fn print_turn(subscription: &mut SessionSubscription) -> Result<(), CliErr
     }
 }
 
-/// Prints `change` if it is an entry, and says whether `--wait` is done.
-fn print_change(change: SessionChange, started: &mut bool) -> Result<bool, CliError> {
+/// How `--wait` ended: a failed Session is a failed command, exit 1.
+fn turn_result(state: SessionState) -> Result<(), CliError> {
+    if matches!(state, SessionState::Failed { .. }) {
+        Err(CliError::Failed("the Session's turn failed".to_owned()))
+    } else {
+        Ok(())
+    }
+}
+
+/// Prints `change` if it is an entry. `Some(state)` is the state `--wait`
+/// ended in; `None` means it goes on.
+fn print_change(
+    change: SessionChange,
+    started: &mut bool,
+) -> Result<Option<SessionState>, CliError> {
     match change {
         SessionChange::Entry { entry, .. } => {
             *started |= !matches!(entry.kind, EntryKind::UserPrompt { .. });
-            out(&entry_line(&entry))?;
-            Ok(false)
+            match &entry.kind {
+                EntryKind::Text { text, .. } => out(&format!("{}\n", visible(text)))?,
+                _ => out(&entry_line(&entry))?,
+            }
+            Ok(None)
         }
         SessionChange::Summary { summary } => {
             *started |= !waits_for_nothing(summary.state);
-            Ok(stops_waiting(summary.state, *started))
+            Ok(stops_waiting(summary.state, *started).then_some(summary.state))
         }
-        _ => Ok(false),
+        _ => Ok(None),
     }
 }
 
@@ -493,7 +509,7 @@ mod tests {
     use ensemblr_client::SessionState;
     use ensemblr_core::timeline::{EntryKind, TimelineEntry, TimelineSeq};
 
-    use super::{entry_line, stops_waiting, thinking};
+    use super::{entry_line, stops_waiting, thinking, turn_result};
 
     #[test]
     fn a_thinking_level_reads_from_its_word() {
@@ -507,6 +523,15 @@ mod tests {
         assert!(stops_waiting(SessionState::Idle, true));
         assert!(stops_waiting(SessionState::AwaitingApproval, false));
         assert!(!stops_waiting(SessionState::Running, true));
+    }
+
+    #[test]
+    fn a_wait_that_ends_failed_is_a_failed_command() {
+        let failed = SessionState::Failed {
+            failure: ensemblr_core::timeline::TurnFailure::Billing,
+        };
+        assert!(turn_result(failed).is_err());
+        assert!(turn_result(SessionState::Idle).is_ok());
     }
 
     #[test]

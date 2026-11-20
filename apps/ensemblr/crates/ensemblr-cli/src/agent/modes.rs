@@ -32,7 +32,12 @@ pub(super) async fn plan(client: &Client, command: PlanCommand) -> Result<(), Cl
     match command {
         PlanCommand::Show { session } => {
             let (plan, markdown) = client.read_plan(session.resolve(client).await?).await?;
-            eprintln!("{} (revision {}, {})", plan.title, plan.revision, plan.path);
+            eprintln!(
+                "{} (revision {}, {})",
+                crate::render::visible(&plan.title),
+                plan.revision,
+                crate::render::visible(plan.path.as_str())
+            );
             out(&format!("{}\n", markdown.trim_end()))
         }
         PlanCommand::Approve { session } => {
@@ -118,7 +123,12 @@ fn job_table(jobs: &[JobView]) -> String {
             JobState::Exited { code: None } => "killed".to_owned(),
             JobState::Cancelled => "cancelled".to_owned(),
         };
-        let _infallible = writeln!(table, "{}  {state:<12}  {}", job.id, job.label);
+        let _infallible = writeln!(
+            table,
+            "{}  {state:<12}  {}",
+            job.id,
+            crate::render::visible(&job.label)
+        );
     }
     table
 }

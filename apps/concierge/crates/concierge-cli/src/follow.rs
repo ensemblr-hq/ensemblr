@@ -73,9 +73,7 @@ pub(crate) struct Follow<'a> {
 
 impl<'a> Follow<'a> {
     pub(crate) fn new(client: &'a Client, subscription: TaskSubscription) -> Self {
-        let terminal = io::stdin()
-            .is_terminal()
-            .then(|| BufReader::new(tokio::io::stdin()).lines());
+        let terminal = io::stdin().is_terminal().then(fresh_terminal);
         Self {
             client,
             subscription,
@@ -470,6 +468,15 @@ impl Follow<'_> {
         self.questions.push_back(prompt);
     }
 
+    /// Swaps in a fresh reader: the old one's buffered lines, or a read
+    /// still in flight for a request answered elsewhere, would otherwise
+    /// answer the next prompt.
+    fn drop_buffered_lines(&mut self) {
+        if self.terminal.is_some() {
+            self.terminal = Some(fresh_terminal());
+        }
+    }
+
     /// Puts the oldest waiting request to the user, if nothing else is
     /// being asked.
     fn ask_next(&mut self) {
@@ -482,6 +489,7 @@ impl Follow<'_> {
         };
         self.end_line();
         discard_typed_ahead();
+        self.drop_buffered_lines();
         eprint!(
             "\n{}\n{}",
             render::prompt(&prompt, self.agent()),
@@ -497,6 +505,7 @@ impl Follow<'_> {
         };
         self.end_line();
         discard_typed_ahead();
+        self.drop_buffered_lines();
         let dialog = Dialog::new(prompt);
         eprint!("\n{}", dialog.opening(self.agent()));
         self.dialog = Some(dialog);
@@ -743,6 +752,10 @@ fn settled(state: &TaskState, until: Until) -> Option<ExitCode> {
             _,
         ) => None,
     }
+}
+
+fn fresh_terminal() -> Lines<BufReader<Stdin>> {
+    BufReader::new(tokio::io::stdin()).lines()
 }
 
 /// The next line the user types, or nothing ever without a terminal.

@@ -98,7 +98,7 @@ fn dirty(clone: &Path) -> Result<(), String> {
         .split(|byte| *byte == 0)
         .filter(|name| !name.is_empty())
         .map(|name| clone.join(String::from_utf8_lossy(name).as_ref()))
-        .filter(|path| path.is_file())
+        .filter(|path| fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()))
         .take(DIRTY)
         .collect();
     for path in &files {
@@ -166,12 +166,27 @@ fn capture(clone: &Path, git_dir: &Path, n: usize) -> Result<(), String> {
     Ok(())
 }
 
+/// Variables that point git at another repository, as `setup::GIT_ELSEWHERE`
+/// (a library-private module this binary can't import).
+const GIT_ELSEWHERE: [&str; 8] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_PREFIX",
+    "GIT_NAMESPACE",
+];
+
 /// `git` in `dir`, with Ensemblr's identity and none of the inherited
 /// `ENSEMBLR_*` variables.
 pub(crate) fn command(dir: &Path) -> Command {
     let mut command = Command::new("git");
     for (name, _) in std::env::vars_os() {
-        if name.as_encoded_bytes().starts_with(b"ENSEMBLR_") {
+        if name.as_encoded_bytes().starts_with(b"ENSEMBLR_")
+            || GIT_ELSEWHERE.iter().any(|elsewhere| name == elsewhere)
+        {
             command.env_remove(name);
         }
     }

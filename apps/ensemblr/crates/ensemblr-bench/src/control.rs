@@ -10,9 +10,10 @@
 //! the scenario's. A regular run opens the agents inside it. A soak opens
 //! them before warm-up, then starts their second turn inside it.
 
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use ensemblr_client::Client;
+use ensemblr_client::{Client, SessionState, WorkspacesEvent, WorkspacesSubscription};
 use ensemblr_core::followup::Disposition;
 use ensemblr_core::{SessionId, WorkspaceId};
 
@@ -21,6 +22,10 @@ use crate::{BenchError, Budget, Measure, Scenario};
 
 /// The script they play (`apps/ensemblr/bench/scripts/control.jsonl`).
 const SCRIPT: &str = "fake/control";
+
+/// The longest a wait for a Session's state change lasts before the loop
+/// looks at the clock again.
+const TICK: Duration = Duration::from_secs(5);
 
 /// The control Sessions a soak prepares before its warm-up baseline.
 pub(crate) struct Agents(Vec<SessionId>);
@@ -40,6 +45,10 @@ pub(crate) async fn alongside(
     prepared: Option<Agents>,
 ) -> Result<Measure, BenchError> {
     let started = Instant::now();
+    let mut feed = client
+        .subscribe_workspaces()
+        .await
+        .map_err(|error| BenchError::Run(format!("following the control agents: {error}")))?;
     let before = status(client).await?.dispatched;
     let agents = match prepared {
         Some(agents) => {
@@ -51,9 +60,12 @@ pub(crate) async fn alongside(
         }
         None => prepare(client, workspaces, scenario).await?,
     };
-    tokio::time::sleep(scenario.load.saturating_sub(started.elapsed())).await;
+    let kept = agents
+        .keep_going(client, &mut feed, started + scenario.load)
+        .await;
     let after = status(client).await;
     agents.interrupt(client).await;
+    kept?;
     let after = after?;
     let p99_ms = if after.dispatched > before {
         float(after.dispatch_p99_us) / 1e3
@@ -99,6 +111,48 @@ impl Agents {
             require_start(*agent, disposition)?;
         }
         Ok(())
+    }
+
+    /// Until `deadline`, sends "go" to each of these Sessions the moment
+    /// its script ends (it is Idle), so they call for the whole window.
+    async fn keep_going(
+        &self,
+        client: &Client,
+        feed: &mut WorkspacesSubscription,
+        deadline: Instant,
+    ) -> Result<(), BenchError> {
+        let mut states: HashMap<SessionId, SessionState> = HashMap::new();
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Ok(());
+            }
+            match tokio::time::timeout(left.min(TICK), feed.next()).await {
+                Ok(Err(error)) => {
+                    return Err(BenchError::Run(format!(
+                        "following the control agents: {error}"
+                    )));
+                }
+                Ok(Ok(
+                    WorkspacesEvent::SessionsChanged(sessions)
+                    | WorkspacesEvent::Resubscribed { sessions, .. },
+                )) => {
+                    for summary in sessions.iter().filter(|s| self.0.contains(&s.id)) {
+                        states.insert(summary.id, summary.state);
+                    }
+                }
+                Err(_) | Ok(Ok(_)) => {}
+            }
+            for agent in &self.0 {
+                if matches!(states.get(agent), Some(SessionState::Idle)) {
+                    let disposition = client.send_message(*agent, "go").await.map_err(|error| {
+                        BenchError::Run(format!("resuming control agent {agent:?}: {error}"))
+                    })?;
+                    require_start(*agent, disposition)?;
+                    states.insert(*agent, SessionState::Running);
+                }
+            }
+        }
     }
 
     /// Stops exactly these Sessions; one that already stopped is fine.

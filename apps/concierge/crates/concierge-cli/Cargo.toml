@@ -16,6 +16,7 @@ path = "src/main.rs"
 clap.workspace = true
 concierge-client.workspace = true
 concierge-core.workspace = true
+ensemblr-base.workspace = true
 # Clears typed-ahead input before a permission question.
 rustix = { workspace = true, features = ["termios"] }
 serde_json.workspace = true

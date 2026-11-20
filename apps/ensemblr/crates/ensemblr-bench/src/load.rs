@@ -52,6 +52,16 @@ const fn takes_message(state: SessionState) -> bool {
     )
 }
 
+/// Whether a Session in `state` crashed: failed other than by a rate limit,
+/// which the bench rides out, or an interrupt.
+const fn crashed(state: SessionState) -> bool {
+    matches!(
+        state,
+        SessionState::Failed { failure }
+            if !matches!(failure, TurnFailure::RateLimit { .. } | TurnFailure::Interrupted)
+    )
+}
+
 /// Whether a Session in `state` has stopped streaming.
 const fn settled(state: SessionState) -> bool {
     matches!(state, SessionState::Idle | SessionState::Failed { .. })
@@ -394,6 +404,21 @@ impl Load {
         ))
     }
 
+    /// Fails when a Session crashed: it stopped streaming, and a lighter
+    /// load could pass the budgets.
+    pub(crate) fn ensure_no_crashes(&self) -> Result<(), BenchError> {
+        let crashes = lock(&self.shared.states)
+            .values()
+            .filter(|state| crashed(**state))
+            .count();
+        if crashes == 0 {
+            return Ok(());
+        }
+        Err(BenchError::Run(format!(
+            "{crashes} Sessions crashed during the load window"
+        )))
+    }
+
     /// Ends every feed, and answers what they saw.
     pub(crate) async fn finish(mut self) -> Seen {
         self.feeds.shutdown().await;
@@ -425,7 +450,7 @@ mod tests {
     use ensemblr_client::SessionState;
     use ensemblr_core::timeline::TurnFailure;
 
-    use super::{settled, takes_message};
+    use super::{crashed, settled, takes_message};
 
     #[test]
     fn idle_and_rate_limited_sessions_are_sent_continue_and_crashed_ones_not() {
@@ -441,5 +466,19 @@ mod tests {
             failure: TurnFailure::Crash { exit: Some(101) }
         }));
         assert!(!settled(SessionState::AwaitingApproval));
+    }
+
+    #[test]
+    fn only_a_crash_is_a_crash_not_a_rate_limit_or_an_interrupt() {
+        assert!(crashed(SessionState::Failed {
+            failure: TurnFailure::Crash { exit: Some(101) }
+        }));
+        assert!(!crashed(SessionState::Failed {
+            failure: TurnFailure::RateLimit { resets_at: None }
+        }));
+        assert!(!crashed(SessionState::Failed {
+            failure: TurnFailure::Interrupted
+        }));
+        assert!(!crashed(SessionState::Idle));
     }
 }

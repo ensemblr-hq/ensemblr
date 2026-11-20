@@ -12,6 +12,7 @@ use clap::{Args, Subcommand};
 use ensemblr_client::Client;
 use ensemblr_core::fleet::{FleetList, FleetMember, Listen, ListenSetting, MachineKey};
 
+use crate::render::visible;
 use crate::{CliError, json, out};
 
 /// What `ensemblr fleet` does.
@@ -103,12 +104,12 @@ fn render_list(list: &FleetList, me: MachineKey) -> String {
         } else {
             list.members
                 .get(&member.added_by)
-                .map_or_else(|| member.added_by.fingerprint(), |by| by.name.clone())
+                .map_or_else(|| member.added_by.fingerprint(), |by| visible(&by.name))
         };
         let _ = writeln!(
             text,
             "{}  {}  added by {added_by}{}",
-            member.name,
+            visible(&member.name),
             member.key.fingerprint(),
             if member.key == me {
                 "  (this Machine)"
@@ -136,7 +137,7 @@ fn reach(member: &FleetMember) -> String {
     format!(
         "addresses {}  hostnames {}  port {}",
         join_or_none(member.addresses.iter().map(ToString::to_string)),
-        join_or_none(member.hostnames.iter().cloned()),
+        join_or_none(member.hostnames.iter().map(|host| visible(host))),
         member.port
     )
 }
@@ -179,7 +180,12 @@ fn find(list: &FleetList, text: &str) -> Result<MachineKey, CliError> {
         many => {
             let mut message = format!("`{wanted}` matches more than one member:");
             for member in many {
-                let _ = write!(message, "\n  {}  {}", member.name, member.key.fingerprint());
+                let _ = write!(
+                    message,
+                    "\n  {}  {}",
+                    visible(&member.name),
+                    member.key.fingerprint()
+                );
             }
             Err(CliError::Usage(message))
         }
@@ -194,7 +200,7 @@ async fn remove(client: &Client, member: &str, yes: bool) -> Result<(), CliError
         .list
         .members
         .get(&key)
-        .map_or_else(|| key.fingerprint(), |found| found.name.clone());
+        .map_or_else(|| key.fingerprint(), |found| visible(&found.name));
     if !yes && !confirmed(&name, leaving)? {
         return out("Nothing removed.\n");
     }
@@ -241,7 +247,7 @@ async fn addresses(client: &Client) -> Result<(), CliError> {
         None => text.push_str("Reports: nothing, this Machine isn't in a Fleet\n"),
     }
     if let Some(problem) = &view.listen_problem {
-        let _ = writeln!(text, "Problem: {problem}");
+        let _ = writeln!(text, "Problem: {}", visible(problem));
     }
     out(&text)
 }
@@ -351,6 +357,15 @@ mod tests {
         assert_eq!(find(&list, "Mini").unwrap(), MachineKey([0xab; 32]));
         assert_eq!(find(&list, "abab").unwrap(), MachineKey([0xab; 32]));
         assert_eq!(find(&list, "abab abab").unwrap(), MachineKey([0xab; 32]));
+    }
+
+    #[test]
+    fn a_peers_name_is_listed_with_its_escape_made_visible() {
+        let mut list = FleetList::default();
+        let peer = member(0xcc, "evil\u{1b}[2Jbox");
+        list.members.insert(peer.key, peer);
+
+        assert!(!render_list(&list, MachineKey([0xaa; 32])).contains('\u{1b}'));
     }
 
     #[test]

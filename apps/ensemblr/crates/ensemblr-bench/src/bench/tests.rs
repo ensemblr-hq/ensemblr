@@ -2,9 +2,11 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::{
-    ControlTiming, Source, app_refresh_hz, control_timing, profile_of, scenario, source_is_stable,
+    ControlTiming, Source, app_measures, app_refresh_hz, control_timing, profile_of, scenario,
+    source_is_stable,
 };
-use crate::{Machine, Options, Scenario, Screen};
+use crate::app::{AppReport, AppWindow};
+use crate::{AppInfo, Machine, Options, Scenario, Screen};
 
 fn options() -> Options {
     Options {
@@ -155,4 +157,29 @@ fn a_run_refuses_a_checkout_that_changes_while_measured() {
             "{error}"
         );
     }
+}
+
+#[test]
+fn an_app_report_without_phases_is_an_error_not_a_pass() {
+    let app = AppInfo {
+        cold_starts_ms: Vec::new(),
+        report: AppReport {
+            interactive_at_monotonic_ns: 0,
+            window: AppWindow {
+                width: 1.0,
+                height: 1.0,
+                scale: 1.0,
+            },
+            phases: Vec::new(),
+        },
+        cpu_by_stream: Vec::new(),
+        rss_peak_mb: 0.0,
+        cpu_idle: 0.0,
+        cpu_hidden_terminals: 0.0,
+        rss_growth: None,
+        rss_series: Vec::new(),
+    };
+
+    let error = app_measures(&app, 0.0).unwrap_err();
+    assert!(error.to_string().contains("was measured"), "{error}");
 }

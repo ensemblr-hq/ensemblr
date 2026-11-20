@@ -191,6 +191,8 @@ pub(crate) enum CliError {
     Input(#[source] io::Error),
     #[error("the daemon returned an unexpected cutover answer")]
     UnexpectedCutoverAnswer,
+    #[error("{0}")]
+    Failed(String),
 }
 
 fn main() -> ExitCode {

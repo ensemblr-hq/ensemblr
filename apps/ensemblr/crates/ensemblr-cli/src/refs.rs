@@ -93,8 +93,8 @@ impl SessionRef {
     }
 }
 
-/// The one id among `candidates` whose name is `typed`, ignoring case, or
-/// else whose id starts with it.
+/// The one id among `candidates` that is `typed` in full, or else whose name
+/// is `typed`, ignoring case, or else whose id starts with it.
 fn pick<'a, Id>(
     typed: &str,
     candidates: impl Iterator<Item = (Id, &'a str)> + Clone,
@@ -109,16 +109,19 @@ where
             "name a {kind} by its name or its id"
         )));
     }
+    let lowered = typed.to_ascii_lowercase();
+    if let Some((id, _)) = candidates.clone().find(|(id, _)| id.to_string() == lowered) {
+        return Ok(id);
+    }
     let named: Vec<Id> = candidates
         .clone()
         .filter(|(_, name)| name.eq_ignore_ascii_case(typed))
         .map(|(id, _)| id)
         .collect();
     let matching = if named.is_empty() {
-        let prefix = typed.to_ascii_lowercase();
         candidates
             .map(|(id, _)| id)
-            .filter(|id| id.to_string().starts_with(&prefix))
+            .filter(|id| id.to_string().starts_with(&lowered))
             .collect()
     } else {
         named
@@ -158,6 +161,23 @@ mod tests {
         assert_eq!(pick("0290").unwrap(), projects[2].id);
         // The name beats the two ids that start with it.
         assert_eq!(pick("0190").unwrap(), projects[2].id);
+    }
+
+    #[test]
+    fn a_full_id_beats_another_candidates_name() {
+        let projects = [
+            project("0190f0e2-6c1e-7b1a-9f00-000000000001", "concierge"),
+            project(
+                "0190f0e2-6c1e-7b1a-9f00-000000000002",
+                "0190f0e2-6c1e-7b1a-9f00-000000000001",
+            ),
+        ];
+        let picked = "0190f0e2-6c1e-7b1a-9f00-000000000001"
+            .parse::<ProjectRef>()
+            .unwrap()
+            .pick(&projects);
+
+        assert_eq!(picked.unwrap(), projects[0].id);
     }
 
     #[test]

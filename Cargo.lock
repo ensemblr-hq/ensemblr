@@ -1335,6 +1335,7 @@ dependencies = [
  "concierge-client",
  "concierge-core",
  "concierge-daemon",
+ "ensemblr-base",
  "ensemblr-claude",
  "ensemblr-sandbox",
  "ensemblr-server",
@@ -2462,6 +2463,7 @@ name = "ensemblr-cli"
 version = "0.3.0"
 dependencies = [
  "clap",
+ "ensemblr-base",
  "ensemblr-client",
  "ensemblr-core",
  "ensemblr-daemon",
