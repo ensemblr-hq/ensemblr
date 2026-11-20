@@ -187,29 +187,33 @@ pub(crate) fn local_image(uri: &str, root: Option<&Path>) -> Option<PathBuf> {
 }
 
 /// `body` cut into pieces, each saying whether it is code: a fenced block,
-/// from its fence of three backticks or tildes to the one that closes it,
-/// or an inline span.
+/// from its fence of three or more backticks or tildes to the first fence
+/// of the same mark at least as long, which closes it, or an inline span.
 fn pieces(body: &str) -> Vec<(&str, bool)> {
     let mut pieces = Vec::new();
-    let mut fence: Option<&str> = None;
+    let mut open: Option<(u8, usize)> = None;
     for line in body.split_inclusive('\n') {
-        let trimmed = line.trim_start();
-        if let Some(mark) = fence {
+        let fence = fence_of(line.trim_start());
+        if let Some((mark, length)) = open {
             pieces.push((line, true));
-            if trimmed.starts_with(mark) {
-                fence = None;
+            if fence.is_some_and(|(close, run)| close == mark && run >= length) {
+                open = None;
             }
-        } else if let Some(mark) = ["```", "~~~"]
-            .into_iter()
-            .find(|mark| trimmed.starts_with(mark))
-        {
-            fence = Some(mark);
+        } else if fence.is_some() {
+            open = fence;
             pieces.push((line, true));
         } else {
             spans(line, &mut pieces);
         }
     }
     pieces
+}
+
+/// The fence `line` starts with: its mark and how many of it, three or more.
+fn fence_of(line: &str) -> Option<(u8, usize)> {
+    let mark = *line.as_bytes().first()?;
+    let run = line.bytes().take_while(|byte| *byte == mark).count();
+    (matches!(mark, b'`' | b'~') && run >= 3).then_some((mark, run))
 }
 
 /// `line`'s inline code spans, and the prose around them.
@@ -275,6 +279,21 @@ mod tests {
             .map(|path| path.as_str().to_owned())
             .collect();
         assert_eq!(found, ["y.png"]);
+    }
+
+    #[test]
+    fn a_shorter_fence_inside_a_longer_one_doesnt_close_it() {
+        let doc = RepoPath::parse("README.md").unwrap();
+        let body = "````md\n```\n![a](a.png)\n```\n````\n![b](b.png)\n";
+        let found: Vec<String> = images_of(body, &doc)
+            .iter()
+            .map(|path| path.as_str().to_owned())
+            .collect();
+        assert_eq!(found, ["b.png"]);
+        assert_eq!(
+            images_of("~~~\n```\n![c](c.png)\n~~~\n", &doc),
+            Vec::<RepoPath>::new()
+        );
     }
 
     #[test]

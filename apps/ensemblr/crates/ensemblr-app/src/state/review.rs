@@ -601,13 +601,10 @@ impl ReviewState {
 
     /// Takes in a change list, from the feed or a fixture.
     pub(crate) fn receive_changes(&mut self, list: ChangeList, cx: &mut Context<'_, Self>) {
-        // A commit made or dropped meanwhile: the source menu lists again.
-        let moved = self
-            .shown
-            .changes
-            .as_ref()
-            .is_some_and(|was| was.totals.ahead != list.totals.ahead);
-        if let (true, Some(workspace)) = (moved, self.shown.workspace) {
+        // A commit made, amended or dropped meanwhile keeps no count the
+        // list shows: the source menu lists again on each list after the
+        // first, which `follow_changes` listed for.
+        if let (true, Some(workspace)) = (self.shown.changes.is_some(), self.shown.workspace) {
             self.relist_commits(workspace, cx);
         }
         self.shown.changes = Some(std::sync::Arc::new(list));

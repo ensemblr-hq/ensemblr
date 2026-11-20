@@ -295,9 +295,11 @@ impl ReviewState {
     /// The merge dialog's summary.
     pub(crate) fn preview_merge(
         &self,
+        workspace: Option<WorkspaceId>,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<Box<MergePreview>, ClientError>> {
-        self.call(
+        self.call_in(
+            workspace,
             |client, workspace| async move { client.preview_merge(workspace).await },
             cx,
         )
@@ -306,12 +308,14 @@ impl ReviewState {
     /// Merges the pull request against the head the summary showed.
     pub(crate) fn merge(
         &self,
+        workspace: Option<WorkspaceId>,
         method: MergeMethod,
         override_checks: bool,
         head: CommitId,
         cx: &mut Context<'_, Self>,
     ) -> Task<Result<MergeOutcome, ClientError>> {
-        self.call(
+        self.call_in(
+            workspace,
             move |client, workspace| async move {
                 client
                     .merge_pull_request(workspace, method, override_checks, head)

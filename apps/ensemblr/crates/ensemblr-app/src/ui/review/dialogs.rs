@@ -6,6 +6,7 @@
 //! Escape or Cancel does nothing; the frame dims the window behind them.
 
 use ensemblr_client::{ClientError, Failure, ReviewFailure};
+use ensemblr_core::WorkspaceId;
 use ensemblr_core::review::merge::{MergeMethod, MergePreview};
 use ensemblr_core::review::pr::{PrRef, PrSnapshot};
 use ensemblr_ui::parts::Dense as _;
@@ -61,6 +62,9 @@ pub(crate) struct MergeDialog {
     /// The window the dialog is open in: a summary that can't be made
     /// closes it and lands under Merge… in Checks instead.
     window: Option<gpui::AnyWindowHandle>,
+    /// The Workspace shown as it opened: a switch meanwhile never merges
+    /// another Workspace's pull request from this summary.
+    workspace: Option<WorkspaceId>,
     step: MergeStep,
     method: MergeMethod,
     ticked: bool,
@@ -115,9 +119,11 @@ impl MergeDialog {
         window: Option<gpui::AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
+        let workspace = review.read(cx).shown().workspace;
         let mut dialog = Self {
             review,
             window,
+            workspace,
             step: MergeStep::Preparing,
             method: MergeMethod::default(),
             ticked: false,
@@ -129,9 +135,10 @@ impl MergeDialog {
     /// Asks for the summary, again after a failure.
     fn ask(&mut self, cx: &mut Context<'_, Self>) {
         self.step = MergeStep::Preparing;
+        let workspace = self.workspace;
         let asked = self
             .review
-            .update(cx, |review, cx| review.preview_merge(cx));
+            .update(cx, |review, cx| review.preview_merge(workspace, cx));
         cx.spawn(async move |this, cx| {
             let answer = asked.await;
             let _gone = this.update(cx, |dialog, cx| dialog.receive(answer, cx));
@@ -147,6 +154,7 @@ impl MergeDialog {
         Self {
             review,
             window: None,
+            workspace: None,
             step: MergeStep::Summary(Box::new(preview)),
             method,
             ticked: false,
@@ -160,6 +168,7 @@ impl MergeDialog {
         Self {
             review,
             window: None,
+            workspace: None,
             step: MergeStep::Preparing,
             method: MergeMethod::default(),
             ticked: false,
@@ -184,7 +193,12 @@ impl MergeDialog {
 
     /// The pull request as the panel behind the dialog shows it.
     fn shown_pr<'a>(&self, cx: &'a App) -> Option<&'a PrSnapshot> {
-        self.review.read(cx).shown().checks.as_ref()?.pr.as_ref()
+        let shown = self.review.read(cx).shown();
+        // A fixture's dialog, pinned to none, shows what the panel shows.
+        if self.workspace.is_some() && shown.workspace != self.workspace {
+            return None;
+        }
+        shown.checks.as_ref()?.pr.as_ref()
     }
 
     /// Takes in GitHub's `answer`: the summary, or why there is none.
@@ -218,14 +232,12 @@ impl MergeDialog {
         cx.notify();
     }
 
-    /// Whether one of the shown Workspace's agents is inside a turn: one
+    /// Whether one of its Workspace's agents is inside a turn: one
     /// may have begun since the summary opened, and merging waits for it
     /// (ADR 0155).
     fn agents_working(&self, cx: &App) -> bool {
         let state = self.review.read(cx);
-        state
-            .shown()
-            .workspace
+        self.workspace
             .is_some_and(|workspace| state.app().read(cx).store().turns_running(workspace))
     }
 
@@ -246,8 +258,9 @@ impl MergeDialog {
             return;
         }
         let (method, head, override_checks) = (self.method, preview.head, check.danger());
+        let workspace = self.workspace;
         let merged = self.review.update(cx, |review, cx| {
-            review.merge(method, override_checks, head, cx)
+            review.merge(workspace, method, override_checks, head, cx)
         });
         let MergeStep::Summary(preview) = std::mem::replace(&mut self.step, MergeStep::Preparing)
         else {
@@ -269,8 +282,9 @@ impl MergeDialog {
                     })),
                 ) => {
                     toast(handle, Notification::info(failures::of(&error)), cx);
-                    *dialog = Self::new(dialog.review.clone(), dialog.window, cx);
-                    cx.notify();
+                    // Made again for the same Workspace, whatever shows now.
+                    dialog.ticked = false;
+                    dialog.ask(cx);
                 }
                 Err(error) => {
                     toast(handle, crate::state::toast::refusal(&error), cx);

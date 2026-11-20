@@ -180,7 +180,12 @@ impl ReviewState {
         let listed = io.run(async move { client.list_commits(workspace, COMMITS).await });
         cx.spawn(async move |this, cx| match listed.await {
             Some(Ok(commits)) => {
-                let _gone = this.update(cx, |state, cx| state.receive_commits(commits, cx));
+                let _gone = this.update(cx, |state, cx| {
+                    // A list for a Workspace no longer shown isn't this one's.
+                    if state.shown.workspace == Some(workspace) {
+                        state.receive_commits(commits, cx);
+                    }
+                });
             }
             Some(Err(error)) => tracing::debug!(%error, "no commits for the source menu"),
             None => {}
@@ -199,12 +204,22 @@ impl ReviewState {
         let Some((client, io)) = self.wire(workspace, cx) else {
             return;
         };
+        let asked = self
+            .views
+            .get(&workspace)
+            .map_or(0, |view| view.tree.generation(dir.as_ref()));
         let listed =
             io.run(async move { client.list_directory(workspace, dir, offset, PAGE).await });
         cx.spawn(async move |this, cx| match listed.await {
             Some(Ok(listing)) => {
                 let _gone = this.update(cx, |state, cx| {
-                    state.receive_listing(workspace, listing, offset, cx);
+                    let follows = state
+                        .views
+                        .get(&workspace)
+                        .is_none_or(|view| view.tree.follows(listing.dir.as_ref(), offset, asked));
+                    if follows {
+                        state.receive_listing(workspace, listing, offset, cx);
+                    }
                 });
             }
             Some(Err(error)) => tracing::warn!(%error, "couldn't list a directory"),

@@ -75,6 +75,9 @@ pub(crate) fn reply(
         window,
         cx,
         move |dialog, window, cx| {
+            // The words stay as sent until the daemon answers: a correction
+            // typed meanwhile would close with the dialog, unsent.
+            let held = sending.get();
             let (review, input, sending) = (review.clone(), input.clone(), sending.clone());
             // It grows with the reply to two fifths of the window, then scrolls.
             let mut grow = cap.get();
@@ -87,7 +90,7 @@ pub(crate) fn reply(
                 .on_click(move |_, window, cx| {
                     send_reply(&review, comment, &input, &sending, window, cx);
                 });
-            let field = Textarea::new(&shown);
+            let field = Textarea::new(&shown).disabled(held);
             (
                 title.clone(),
                 dialog
@@ -207,6 +210,8 @@ fn send_reply(
             }
             Ok(_) => {}
             Err(error) => {
+                // Refused: the field takes the words again.
+                let _gone = handle.update(cx, |_, window, _| window.refresh());
                 cx.update(|cx| toast(handle, crate::state::toast::refusal(&error), cx));
             }
         }

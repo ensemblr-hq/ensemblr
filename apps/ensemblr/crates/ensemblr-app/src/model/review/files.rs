@@ -17,6 +17,9 @@ pub(crate) const PAGE: u32 = 500;
 struct Listing {
     entries: Vec<DirEntry>,
     more: u32,
+    /// How many first pages it took in: a later page asked before the
+    /// last one belongs to a listing since replaced.
+    generation: u32,
 }
 
 /// One row of the tree.
@@ -57,16 +60,32 @@ pub(crate) struct FileTree {
 impl FileTree {
     /// Takes in a page the daemon listed: the first replaces what the
     /// folder held, a later one follows it. A later page asked twice, or
-    /// before a relist, starts elsewhere than the folder ends: it is dropped.
+    /// before a relist, starts elsewhere than the folder ends: it is dropped,
+    /// as one [`Self::follows`] refuses is before it comes here.
     pub(crate) fn receive(&mut self, page: DirListing, offset: u32) {
         let listing = self.listings.entry(page.dir).or_default();
         if offset == 0 {
             listing.entries.clear();
+            listing.generation = listing.generation.wrapping_add(1);
         } else if usize::try_from(offset) != Ok(listing.entries.len()) {
             return;
         }
         listing.entries.extend(page.entries);
         listing.more = page.more;
+    }
+
+    /// Which listing of `dir` shows, noted as a page is asked for.
+    pub(crate) fn generation(&self, dir: Option<&RepoPath>) -> u32 {
+        self.listings
+            .get(&dir.cloned())
+            .map_or(0, |listing| listing.generation)
+    }
+
+    /// Whether a page of `dir` at `offset`, asked while `asked` was its
+    /// [`Self::generation`], still follows what shows: a first page always
+    /// does; a later one not once a relist replaced the listing it follows.
+    pub(crate) fn follows(&self, dir: Option<&RepoPath>, offset: u32, asked: u32) -> bool {
+        offset == 0 || self.generation(dir) == asked
     }
 
     /// How many entries of `dir` are listed: the next page's offset.
@@ -222,5 +241,17 @@ mod tests {
         tree.receive(page.clone(), 3);
         tree.receive(page, 3);
         assert_eq!(tree.listed(None), 4);
+    }
+
+    #[test]
+    fn a_later_page_asked_before_a_relist_landed_is_refused() {
+        let mut tree = FileTree::default();
+        tree.receive(root(), 0);
+        // The next page is asked for; a relist's first page lands first.
+        let asked = tree.generation(None);
+        tree.receive(root(), 0);
+        assert!(!tree.follows(None, 3, asked), "it follows the old listing");
+        assert!(tree.follows(None, 3, tree.generation(None)));
+        assert!(tree.follows(None, 0, asked), "a first page always shows");
     }
 }

@@ -157,6 +157,12 @@ pub(crate) struct CodeDoc {
     showing_markers: bool,
     /// A picture file's place on this Machine, as the daemon resolved it.
     picture: Option<PathBuf>,
+    /// The read on its way: a newer one drops it, so an older answer
+    /// landing late never replaces a newer one.
+    reading: Option<Task<()>>,
+    /// Each side's colouring on its way, old then new: new content or a
+    /// newer colouring drops it, so old runs never style new text.
+    colouring: [Option<Task<()>>; 2],
     tasks: Vec<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -200,6 +206,8 @@ impl CodeDoc {
             markers: None,
             showing_markers: false,
             picture: None,
+            reading: None,
+            colouring: [None, None],
             tasks: Vec::new(),
             _subscriptions: subscriptions,
         };
@@ -218,7 +226,7 @@ impl CodeDoc {
     ) -> Self {
         let mut doc = Self::new(review, preview, cx);
         doc.sync = true;
-        doc.tasks.clear();
+        doc.reading = None;
         doc.receive(content, cx);
         doc
     }

@@ -91,7 +91,9 @@ pub(super) fn row(
 
 /// A button that runs `command`.
 /// It waits while a request to the daemon is on its way, so a double click
-/// sends once. Which actions show at all is the Checks view's own call.
+/// sends once, and a pull request command waits for the Workspace's turns,
+/// as the band does (ADR 0155). Which actions show at all is the Checks
+/// view's own call.
 pub(super) fn button(
     id: &'static str,
     label: &'static str,
@@ -99,13 +101,24 @@ pub(super) fn button(
     review: &Entity<ReviewState>,
     cx: &App,
 ) -> Button {
-    let busy = review.read(cx).busy();
+    let state = review.read(cx);
+    let waits = crate::model::review::checks::waits_for_agents(command)
+        && state
+            .shown()
+            .workspace
+            .is_some_and(|workspace| state.app().read(cx).store().turns_running(workspace));
+    let busy = state.busy();
     let review = review.clone();
     Button::new(id)
         .dense()
         .label(label)
         .probe(id)
-        .disabled(busy)
+        .disabled(busy || waits)
+        .when(waits, |button| {
+            button.tip(crate::strings::commands::reason(
+                crate::command::DisabledReason::TurnsRunning,
+            ))
+        })
         .on_click(move |_, window, cx| commands::run(command, &review, window, cx))
 }
 

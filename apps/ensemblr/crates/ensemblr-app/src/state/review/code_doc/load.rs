@@ -10,7 +10,7 @@ use ensemblr_client::{
     BlobPlace, ClientError, ConflictKind, FileDiff, FileRef, TextAnswer, TextMeta, TextRef,
 };
 use ensemblr_core::review::anchor::Side;
-use ensemblr_core::review::{ContentHash, DiffSource};
+use ensemblr_core::review::{ChangedFile, ContentHash, DiffSource};
 use ensemblr_core::{RepoPath, WorkspaceId};
 use gpui::{AppContext as _, Context};
 
@@ -44,7 +44,7 @@ impl CodeDoc {
                 cx,
             )
         });
-        self.tasks.push(cx.spawn(async move |this, cx| {
+        self.reading = Some(cx.spawn(async move |this, cx| {
             let read = read.await;
             let _gone = this.update(cx, |doc, cx| match read {
                 Ok(content) => doc.take(content, cx),
@@ -63,14 +63,12 @@ impl CodeDoc {
         else {
             return;
         };
-        let state = self.review.read(cx);
-        let listed = state
-            .shown()
+        let shown = self.review.read(cx).shown();
+        let listed = shown
             .changes
             .as_ref()
-            .filter(|list| list.source == *source)
-            .and_then(|list| list.files.iter().find(|file| &file.path == path))
-            .map(|file| (file.old, file.new));
+            .filter(|list| list.source == *source && shown.workspace == Some(self.workspace()))
+            .map(|list| listed(&list.files, path));
         if let Some(listed) = listed
             && moved(listed, (old.meta.hash, new.meta.hash), self.reread)
         {
@@ -204,6 +202,8 @@ impl CodeDoc {
         });
         self.widest = self.widest_side[0].max(self.widest_side[1]);
         self.colours = [None, None];
+        // The last content's colourings would style this text with its runs.
+        self.colouring = [None, None];
         self.words = [HashMap::new(), HashMap::new()];
         self.asked.clear();
         self.colour(cx);
@@ -250,7 +250,7 @@ impl CodeDoc {
             let work = cx.background_spawn(highlight::highlight_in_turn(
                 lines, language, theme, surface,
             ));
-            self.tasks.push(cx.spawn(async move |this, cx| {
+            *slot_mut(&mut self.colouring, side) = Some(cx.spawn(async move |this, cx| {
                 let coloured = Arc::new(work.await);
                 let _gone = this.update(cx, |doc, cx| {
                     let current = key.look() == doc.look;
@@ -513,6 +513,15 @@ fn moved(listed: Hashes, shown: Hashes, reread: Option<Hashes>) -> bool {
     listed != shown && reread != Some(listed)
 }
 
+/// The texts `files` list for `path`; none for a path that left the list,
+/// its change undone, so a diff still showing one is read again.
+fn listed(files: &[ChangedFile], path: &RepoPath) -> Hashes {
+    files
+        .iter()
+        .find(|file| &file.path == path)
+        .map_or((None, None), |file| (file.old, file.new))
+}
+
 /// A file's old and new texts, by content.
 pub(super) type Hashes = (Option<ContentHash>, Option<ContentHash>);
 
@@ -583,5 +592,32 @@ mod tests {
             (None, Some(b)),
             Some((None, Some(b)))
         ));
+    }
+
+    #[test]
+    fn a_diff_whose_file_left_the_list_is_read_again_once() {
+        use ensemblr_core::review::{ChangeStatus, ChangedFile};
+
+        use super::listed;
+
+        let (a, b) = (
+            ContentHash::from_bytes([1; 20]),
+            ContentHash::from_bytes([2; 20]),
+        );
+        let path = RepoPath::parse("src/x.rs").unwrap();
+        let files = vec![ChangedFile {
+            path: path.clone(),
+            status: ChangeStatus::Modified,
+            lines: None,
+            binary: false,
+            old: Some(a),
+            new: Some(b),
+        }];
+        assert_eq!(listed(&files, &path), (Some(a), Some(b)));
+        // Its edit undone: the row goes, the diff showing it reads again.
+        let gone = listed(&[], &path);
+        assert!(moved(gone, (Some(a), Some(b)), None));
+        // Read again, it shows the file unchanged: no read after that.
+        assert!(!moved(gone, (Some(a), Some(a)), Some(gone)));
     }
 }
