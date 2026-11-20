@@ -25,7 +25,7 @@ use tokio::time::timeout;
 
 use super::lease::{Parking, acquire};
 use super::remote::{Reload, read_task};
-use super::sending::Outgoing;
+use super::sending::{Outgoing, refuse_unmapped};
 use super::{Actor, Initial};
 use crate::registry::Shared;
 use crate::sync::files;
@@ -201,8 +201,14 @@ impl Actor {
         {
             self.take_fresh(fresh, Reload::default()).await;
         }
-        // Archived, or the user removed, while the turn was prepared.
-        if let Err(failure) = self.refuse_closed() {
+        // Archived, or the user removed, while the turn was prepared; or
+        // catching up brought a Folder this Machine has no place for
+        // (ADR 0076).
+        let refused = match (self.refuse_closed(), messages.first()) {
+            (Ok(()), Some(first)) => refuse_unmapped(&self.shared, &self.task, first).await,
+            (closed, _) => closed,
+        };
+        if let Err(failure) = refused {
             if let Ok(Claim::Granted { lease, .. }) = prepared.outcome {
                 tokio::spawn(async move { lease.release().await });
             }

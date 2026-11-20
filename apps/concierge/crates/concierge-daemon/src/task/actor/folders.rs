@@ -208,9 +208,9 @@ impl Actor {
     }
 
     /// Another Machine made a Folder read only, lowered the Access level,
-    /// switched a Grant off or removed an Ensemblr link in `recorded` (or a
-    /// rebuild). That narrows what Claude can do,
-    /// so it can't wait for the turn: Claude stops at once and the Task is
+    /// switched a Grant off, moved the Task out of its Project, changed its
+    /// Connectors or removed an Ensemblr link in `recorded` (or a rebuild).
+    /// That narrows what Claude can do, so it can't wait for the turn: Claude stops at once and the Task is
     /// read again now, as for a change made here (ADR 0083, 0093). Returns
     /// whether it was. One that widens waits for the turn like any other
     /// change from elsewhere.
@@ -236,10 +236,19 @@ impl Actor {
                     Event::Task(TaskEvent::EnsemblrProjectsSet { .. })
                 )
             });
-        let access = recorded
-            .iter()
-            .any(|recorded| matches!(recorded.event, Event::Task(TaskEvent::AccessChanged { .. })));
-        if !links && ((folders.is_empty() && !access) || !self.is_working()) {
+        let recorded_any = |wanted: fn(&TaskEvent) -> bool| {
+            recorded
+                .iter()
+                .any(|recorded| matches!(&recorded.event, Event::Task(event) if wanted(event)))
+        };
+        let access = recorded_any(|event| matches!(event, TaskEvent::AccessChanged { .. }));
+        let moved = recorded_any(|event| matches!(event, TaskEvent::Moved { .. }));
+        // The choices before it are gone from the store, so every change
+        // from elsewhere counts as narrowing.
+        let connectors = recorded_any(|event| matches!(event, TaskEvent::ConnectorsChanged { .. }));
+        if !links
+            && ((folders.is_empty() && !access && !moved && !connectors) || !self.is_working())
+        {
             return false;
         }
         let Some(fresh) = read_task(&self.shared, self.task.id()).await else {
@@ -269,6 +278,13 @@ impl Actor {
                     .any(|grant| !now.grants().contains(grant)))
         {
             "the Task's Access level or Grants went down".to_owned()
+        } else if moved
+            && self.task.project().is_some()
+            && fresh.task.project() != self.task.project()
+        {
+            "the Task moved out of its Project".to_owned()
+        } else if connectors {
+            "the Task's Connectors changed".to_owned()
         } else if let Some(folder) = folders.iter().find(|folder| {
             fresh.task.folder_mode(folder, project.as_ref())
                 > self.task.folder_mode(folder, project.as_ref())

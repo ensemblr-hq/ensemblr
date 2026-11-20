@@ -176,6 +176,106 @@ async fn an_access_level_another_machine_lowers_stops_the_turn_here_at_once() {
     );
 }
 
+/// What another Machine narrows in a Task while a turn runs here.
+enum Narrowing {
+    MoveOutOfProject,
+    ConnectorOff,
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_out_of_its_project_on_another_machine_stops_the_turn_here_at_once() {
+    narrowed_elsewhere(Narrowing::MoveOutOfProject).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connector_another_machine_turns_off_stops_the_turn_here_at_once() {
+    narrowed_elsewhere(Narrowing::ConnectorOff).await;
+}
+
+async fn narrowed_elsewhere(narrowing: Narrowing) {
+    use concierge_client::{ConnectorChangeSpec, ConnectorScope};
+    use concierge_core::ConnectorSetting;
+
+    let server = Server::start(open()).await;
+    let a = harness(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
+    let b = harness("");
+    let (ac, bc) = (a.client().await, b.client().await);
+    server.sign_in(&ac, ADA).await;
+    server.sign_in(&bc, ADA).await;
+    let project = ac.create_project("Shop", Vec::new()).await.unwrap();
+    let task = ac
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            Some(project.id),
+            Vec::new(),
+        )
+        .await
+        .unwrap()
+        .id;
+    let mut subscription = ac.subscribe_task(task).await.unwrap();
+    ac.send_message(task, "start", Vec::new()).await.unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
+    timeout(PATIENCE, async {
+        while !bc
+            .list_tasks(false)
+            .await
+            .unwrap()
+            .iter()
+            .any(|info| info.id == task && info.project == Some(project.id))
+        {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let notice = match narrowing {
+        Narrowing::MoveOutOfProject => {
+            bc.move_task(task, None).await.unwrap();
+            "Claude stopped because the Task moved out of its Project."
+        }
+        Narrowing::ConnectorOff => {
+            bc.set_connectors(
+                ConnectorScope::Task { task },
+                false,
+                vec![ConnectorChangeSpec {
+                    connector: Some("ensemblr".into()),
+                    setting: Some(ConnectorSetting::Off),
+                }],
+            )
+            .await
+            .unwrap();
+            "Claude stopped because the Task's Connectors changed."
+        }
+    };
+
+    let updates = updates_until(&mut subscription, turn_finished).await;
+    assert_eq!(
+        updates.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Interrupted
+        })
+    );
+    timeout(PATIENCE, async {
+        while !ac
+            .history(task, None, 100)
+            .await
+            .unwrap()
+            .entries
+            .iter()
+            .any(|entry| matches!(&entry.kind, EntryKind::Notice { text, .. } if text == notice))
+        {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn remote_task_link_removal_stops_the_turn_and_replaces_its_token() {
     remote_link_removal(false).await;

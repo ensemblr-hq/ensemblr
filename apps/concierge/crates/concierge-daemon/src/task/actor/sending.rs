@@ -256,7 +256,11 @@ impl Actor {
 
 /// Refuses a message that starts a turn while `task` has Folders this
 /// Machine hasn't mapped, unless it says to go without them.
-async fn refuse_unmapped(shared: &Shared, task: &Task, message: &Outgoing) -> Result<(), Failure> {
+pub(super) async fn refuse_unmapped(
+    shared: &Shared,
+    task: &Task,
+    message: &Outgoing,
+) -> Result<(), Failure> {
     let unmapped = files::unmapped_folders(shared, task).await?;
     if unmapped.is_empty() || message.without_unmapped {
         return Ok(());
