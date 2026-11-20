@@ -20,7 +20,6 @@ use ensemblr_sandbox::{Config, Places, Reach, RootKind};
 
 use crate::registry::{Registry, Shared, internal, unknown_task};
 use crate::task::launch;
-use crate::task::outputs::Roots;
 use search::{Budget, Root, Search};
 
 /// The most matches one request gets.
@@ -140,17 +139,14 @@ impl Reached {
             None => Config::default(),
         };
         // Work files aren't Outputs, and the walk skips the hidden folders
-        // they are in (ADR 0057).
-        let roots = Roots::of(&shared.layout, &task, project.as_ref());
-        // One only on another Machine says nothing of what is at its path
-        // here (ADR 0076).
+        // they are in (ADR 0057). One only on another Machine says nothing
+        // of what is at its path here (ADR 0076).
         let outputs = shared
             .outputs(task.id())
             .await?
             .into_iter()
-            .filter(|output| output.elsewhere.is_none())
+            .filter(|output| output.elsewhere.is_none() && !output.work_file)
             .map(|output| output.path)
-            .filter(|path| !roots.is_work_file(path))
             .collect();
         Ok(Self {
             level: task.access().level(),

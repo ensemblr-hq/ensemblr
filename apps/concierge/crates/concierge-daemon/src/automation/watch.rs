@@ -463,8 +463,15 @@ fn backoff(base: Duration, attempts: u32) -> Duration {
 }
 
 /// Watches `folder` recursively. When that fails part-way, what it already
-/// watched is dropped.
+/// watched is dropped. A file at its path is no Folder, as [`Watching::lost`]
+/// judges too (ADR 0021).
 fn establish(watcher: &mut RecommendedWatcher, folder: &Path) -> Result<(), String> {
+    if folder.exists() && !folder.is_dir() {
+        return Err(format!(
+            "The watched Folder {} is a file, not a folder.",
+            folder.display()
+        ));
+    }
     match watcher.watch(folder, RecursiveMode::Recursive) {
         Ok(()) => Ok(()),
         Err(error) => {
@@ -628,6 +635,21 @@ mod tests {
         assert!(watching.retry(Instant::now() + Duration::from_secs(1)));
         settle(&mut watching, &mut outcomes).await;
         assert_eq!(watching.problem(id), None);
+    }
+
+    #[tokio::test]
+    async fn a_folder_whose_path_is_a_file_is_a_problem_not_a_watch() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("receipts");
+        std::fs::write(&file, "").unwrap();
+        let (mut watching, mut outcomes) = watching(&directory.path().join("data"));
+        let id = automation();
+
+        watching.set(HashMap::from([(id, file)]));
+        settle(&mut watching, &mut outcomes).await;
+
+        let problem = watching.problem(id).unwrap();
+        assert!(problem.contains("is a file"), "{problem}");
     }
 
     #[tokio::test]
