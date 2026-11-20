@@ -207,8 +207,9 @@ impl Actor {
             .await;
     }
 
-    /// Another Machine made a Folder read only or removed an Ensemblr
-    /// link in `recorded` (or a rebuild). That narrows what Claude can do,
+    /// Another Machine made a Folder read only, lowered the Access level,
+    /// switched a Grant off or removed an Ensemblr link in `recorded` (or a
+    /// rebuild). That narrows what Claude can do,
     /// so it can't wait for the turn: Claude stops at once and the Task is
     /// read again now, as for a change made here (ADR 0083, 0093). Returns
     /// whether it was. One that widens waits for the turn like any other
@@ -235,7 +236,10 @@ impl Actor {
                     Event::Task(TaskEvent::EnsemblrProjectsSet { .. })
                 )
             });
-        if !links && (folders.is_empty() || !self.is_working()) {
+        let access = recorded
+            .iter()
+            .any(|recorded| matches!(recorded.event, Event::Task(TaskEvent::AccessChanged { .. })));
+        if !links && ((folders.is_empty() && !access) || !self.is_working()) {
             return false;
         }
         let Some(fresh) = read_task(&self.shared, self.task.id()).await else {
@@ -254,8 +258,17 @@ impl Actor {
                     .chain(shared)
                     .any(|now| now.id() == old.id())
             });
+        let (was, now) = (self.task.access(), fresh.task.access());
         let reason = if links_narrowed {
             "the Task's linked Ensemblr Projects changed".to_owned()
+        } else if access
+            && (now.level() < was.level()
+                || was
+                    .grants()
+                    .iter()
+                    .any(|grant| !now.grants().contains(grant)))
+        {
+            "the Task's Access level or Grants went down".to_owned()
         } else if let Some(folder) = folders.iter().find(|folder| {
             fresh.task.folder_mode(folder, project.as_ref())
                 > self.task.folder_mode(folder, project.as_ref())

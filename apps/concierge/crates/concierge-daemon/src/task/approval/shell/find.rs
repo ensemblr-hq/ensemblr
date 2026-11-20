@@ -87,6 +87,10 @@ impl Reader {
         let Some((program, args)) = command.split_first() else {
             return;
         };
+        if self.depth >= super::MAX_DEPTH {
+            self.unreadable(call.src);
+            return;
+        }
         let mut words = vec![program.clone()];
         for word in args {
             if word.text == "{}" {

@@ -126,6 +126,57 @@ async fn a_folder_another_machine_makes_read_only_for_a_task_stops_its_turn_here
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_access_level_another_machine_lowers_stops_the_turn_here_at_once() {
+    let server = Server::start(open()).await;
+    let a = harness(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
+    let b = harness("");
+    let (ac, bc) = (a.client().await, b.client().await);
+    server.sign_in(&ac, ADA).await;
+    server.sign_in(&bc, ADA).await;
+    let task = ac
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            None,
+            Vec::new(),
+        )
+        .await
+        .unwrap()
+        .id;
+    let mut subscription = ac.subscribe_task(task).await.unwrap();
+    ac.send_message(task, "start", Vec::new()).await.unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
+    timeout(PATIENCE, async {
+        while !bc
+            .list_tasks(false)
+            .await
+            .unwrap()
+            .iter()
+            .any(|info| info.id == task)
+        {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    bc.set_access_level(task, AccessLevel::HomeAccess)
+        .await
+        .unwrap();
+
+    let updates = updates_until(&mut subscription, turn_finished).await;
+    assert_eq!(
+        updates.last(),
+        Some(&Update::TurnFinished {
+            outcome: TurnOutcome::Interrupted
+        })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn remote_task_link_removal_stops_the_turn_and_replaces_its_token() {
     remote_link_removal(false).await;
 }

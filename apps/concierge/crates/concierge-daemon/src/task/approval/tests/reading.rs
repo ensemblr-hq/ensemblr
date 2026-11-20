@@ -130,6 +130,13 @@ fn scripts_nested_too_deep_count_as_deletes() {
 }
 
 #[test]
+fn find_execs_nested_too_deep_count_as_deletes() {
+    let command = format!("{}echo x", "find . -exec ".repeat(12));
+
+    assert_eq!(bash(&command), ActionKind::PermanentDelete);
+}
+
+#[test]
 fn a_delete_in_the_scratch_through_a_known_runner_is_a_shell_command() {
     let task = Task::new();
     for command in [

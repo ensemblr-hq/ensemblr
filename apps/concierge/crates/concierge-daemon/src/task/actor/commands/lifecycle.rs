@@ -8,6 +8,9 @@ use std::sync::atomic::Ordering;
 impl Actor {
     pub(in super::super) async fn archive(&mut self) -> Result<(), Failure> {
         if self.mark_archived(true).await? {
+            // A turn still being prepared never starts.
+            self.cancel_preparing(super::super::sending::archived())
+                .await;
             // What Claude says while it stops lands after the archive.
             self.stop_session().await;
             self.drop_held_bridge().await;

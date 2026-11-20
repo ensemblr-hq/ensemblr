@@ -1004,6 +1004,31 @@ async fn a_stop_while_a_turn_is_prepared_is_answered_at_once_and_drops_the_messa
     assert_eq!(harness.started().len(), 1, "only the first turn ran");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn archiving_while_a_turn_is_prepared_refuses_the_message() {
+    let server = Server::start(open()).await;
+    let network = Network::to(&server).await;
+    let harness = Harness::start(&quick());
+    let client = harness.client().await;
+    server.sign_in_at(&client, network.address(), ADA).await;
+    let task = client.create_task(ApprovalMode::Auto).await.unwrap().id;
+    say(&client, task, "the first message").await;
+    network.stall();
+
+    let (sent, archived) = tokio::join!(
+        client.send_message(task, "written while the server hangs", Vec::new()),
+        async {
+            sleep(Duration::from_millis(500)).await;
+            client.archive(task).await
+        }
+    );
+
+    archived.unwrap();
+    let refused = sent.unwrap_err();
+    assert!(refused.to_string().contains("archived"), "{refused}");
+    assert_eq!(harness.started().len(), 1, "only the first turn ran");
+}
+
 /// The Automation `id` as B lists it, once it has come down.
 async fn on_b(pair: &Pair, id: AutomationId) -> AutomationInfo {
     until("the Automation on B", || async {
