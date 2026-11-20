@@ -121,7 +121,7 @@ pub fn mask(command: &str) -> String {
     let mut in_secret = None;
     for piece in command.split_inclusive(char::is_whitespace) {
         if let Some(quote) = in_secret {
-            if let Some(at) = piece.find(quote) {
+            if let Some(at) = closing(piece, quote) {
                 masked.push_str(&piece[at..]);
                 in_secret = None;
                 before = piece.trim_end();
@@ -150,7 +150,9 @@ pub fn mask(command: &str) -> String {
         masked.push_str(&hidden);
         masked.push_str(trail);
         // A quoted value the word doesn't close runs on to its quote.
-        in_secret = opened.filter(|quote| QUOTES.contains(quote) && !trail.contains(*quote));
+        in_secret = opened.filter(|quote| {
+            QUOTES.contains(quote) && (!trail.contains(*quote) || (*quote == '"' && escaped(core)))
+        });
         if in_secret.is_none() {
             masked.push_str(space);
         }
@@ -159,6 +161,19 @@ pub fn mask(command: &str) -> String {
         }
     }
     masked
+}
+
+/// Where `text` closes a value `quote` opened: its first `quote` no
+/// backslash escapes. Only a double quote can be escaped, as in a shell.
+fn closing(text: &str, quote: char) -> Option<usize> {
+    text.char_indices()
+        .find(|&(at, c)| c == quote && (quote != '"' || !escaped(&text[..at])))
+        .map(|(at, _)| at)
+}
+
+/// Whether `text` ends in a backslash that escapes what follows it.
+fn escaped(text: &str) -> bool {
+    text.chars().rev().take_while(|&c| c == '\\').count() % 2 == 1
 }
 
 /// The last command of `command`'s first line, the first of its pipe:

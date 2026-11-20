@@ -282,7 +282,8 @@ pub fn fits(bytes: &[u8]) -> bool {
     let Ok((width, height)) = reader.into_dimensions() else {
         return true;
     };
-    let frame = u64::from(width) * u64::from(height) * 4;
+    // Saturating: a TIFF header's two u32 sides times four bytes pass u64.
+    let frame = (u64::from(width) * u64::from(height)).saturating_mul(4);
     if frame > MAX_DECODED {
         return false;
     }
