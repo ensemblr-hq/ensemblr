@@ -23,16 +23,48 @@ const STYLED: Flags = Flags::BOLD
 
 impl Emulator {
     /// The primary screen and its history as ANSI text, oldest line first,
-    /// cut to the newest whole lines that fit in `max_bytes`. A program on
-    /// the alternate screen is taken off it first: the terminal is saved
-    /// only as it stops.
+    /// cut to the newest whole lines that fit in `max_bytes`. Written from
+    /// the newest line back, it stops at the first that doesn't fit, so it
+    /// never holds more than `max_bytes` and one row. A program on the
+    /// alternate screen is taken off it first: the terminal is saved only
+    /// as it stops.
     pub(crate) fn history_ansi(&mut self, max_bytes: usize) -> Vec<u8> {
         if self.modes().alt_screen {
             self.term.swap_alt();
         }
         let grid = self.term.grid();
-        let (top, bottom) = (grid.topmost_line().0, grid.bottommost_line().0);
-        newest_lines(self.lines(top, bottom, true).into_bytes(), max_bytes)
+        let columns = grid.columns();
+        let top = grid.topmost_line().0;
+        let Some(last) = (top..=grid.bottommost_line().0)
+            .rev()
+            .find(|&line| end_of(&grid[Line(line)], columns) > 0)
+        else {
+            return Vec::new();
+        };
+        let wraps = |line: i32| {
+            grid[Line(line)][Column(columns - 1)]
+                .flags
+                .contains(Flags::WRAPLINE)
+        };
+        let mut newest_first = Vec::new();
+        let mut room = max_bytes;
+        let mut end = last;
+        while end >= top {
+            // A line runs from the row after one that didn't wrap.
+            let mut start = end;
+            while start > top && wraps(start - 1) {
+                start -= 1;
+            }
+            let mut out = Writer::new(true);
+            if !self.write_rows(&mut out, start, end, room) {
+                break;
+            }
+            room -= out.out.len();
+            newest_first.push(out.out);
+            end = start - 1;
+        }
+        newest_first.reverse();
+        newest_first.concat().into_bytes()
     }
 
     /// The last `max_lines` lines with something in them, as plain text
@@ -58,15 +90,19 @@ impl Emulator {
         let last = (from..=to)
             .rev()
             .find(|&line| end_of(&grid[Line(line)], columns) > 0);
-        let mut out = Writer {
-            out: String::new(),
-            ansi,
-            style: DEFAULT,
-        };
-        let Some(last) = last else {
-            return out.out;
-        };
-        for line in from..=last {
+        let mut out = Writer::new(ansi);
+        if let Some(last) = last {
+            self.write_rows(&mut out, from, last, usize::MAX);
+        }
+        out.out
+    }
+
+    /// Writes rows `from` to `to` into `out`, each line ended and the style
+    /// reset after; false, and stopped, once it holds more than `limit`.
+    fn write_rows(&self, out: &mut Writer, from: i32, to: i32, limit: usize) -> bool {
+        let grid = self.term.grid();
+        let columns = grid.columns();
+        for line in from..=to {
             let row = &grid[Line(line)];
             let wrapped = row[Column(columns - 1)].flags.contains(Flags::WRAPLINE);
             let end = if wrapped {
@@ -80,26 +116,13 @@ impl Emulator {
             if !wrapped {
                 out.newline();
             }
+            if out.out.len() > limit {
+                return false;
+            }
         }
         out.reset();
-        out.out
+        out.out.len() <= limit
     }
-}
-
-/// The end of `text` that fits in `max_bytes`, from the start of a line:
-/// each line of [`Emulator::lines`] ends in CR LF with its style reset, and
-/// no cell holds either, so what is kept starts clean.
-fn newest_lines(mut text: Vec<u8>, max_bytes: usize) -> Vec<u8> {
-    let Some(over) = text.len().checked_sub(max_bytes).filter(|&over| over > 0) else {
-        return text;
-    };
-    let from = over.saturating_sub(2);
-    let start = text[from..]
-        .windows(2)
-        .position(|pair| pair == b"\r\n")
-        .map_or(text.len(), |at| from + at + 2);
-    text.drain(..start);
-    text
 }
 
 /// The column after `row`'s last cell with something in it.
@@ -124,6 +147,14 @@ struct Writer {
 }
 
 impl Writer {
+    const fn new(ansi: bool) -> Self {
+        Self {
+            out: String::new(),
+            ansi,
+            style: DEFAULT,
+        }
+    }
+
     fn cell(&mut self, cell: &Cell) {
         if cell
             .flags

@@ -26,8 +26,9 @@ use ensemblr_core::terminal::{
 };
 
 use crate::frames::Slot;
+use crate::handler::CappedTerm;
 use crate::lock;
-use crate::zero_width::ZeroWidthCap;
+use crate::strings::StringCap;
 
 /// The most text a copy returns; a bigger selection copies nothing.
 const MAX_COPY: usize = 8 * 1024 * 1024;
@@ -132,10 +133,12 @@ pub(crate) struct Emulator {
     pub(crate) writer: Option<SyncSender<Vec<u8>>>,
     /// Bytes sent to the writer and not yet written: input and answers.
     pub(crate) queued: Arc<AtomicUsize>,
-    /// Caps the zero-width characters one cell collects.
-    zero_width: ZeroWidthCap,
+    /// Caps the strings the parser buffers.
+    strings: StringCap,
     /// Scratch for what the cap copies.
     capped: Vec<u8>,
+    /// The parser ran a line feed since the last step.
+    line_fed: bool,
     pub(crate) slots: Vec<Slot>,
     pub(crate) next_slot: u64,
     /// The synchronized update's end the timer was last told of.
@@ -177,8 +180,9 @@ impl Emulator {
             answered: None,
             writer: None,
             queued: Arc::default(),
-            zero_width: ZeroWidthCap::new(),
+            strings: StringCap::new(),
             capped: Vec::new(),
+            line_fed: false,
             slots: Vec::new(),
             next_slot: 0,
             armed: None,
@@ -192,8 +196,9 @@ impl Emulator {
     /// with nothing answered and nothing detected.
     pub(crate) fn preload(&mut self, history: &[u8]) {
         self.advance(history);
-        self.parser.stop_sync(&mut self.term);
+        self.stop_sync();
         lock(&self.events.0).clear();
+        self.line_fed = false;
     }
 
     /// Feeds what the program wrote: redacted, then [`Self::parse`]d. With
@@ -220,26 +225,32 @@ impl Emulator {
             changed.port = Some(found);
             self.port = None;
         }
-        // A line feed the parser ran moved past the answered prompt's line:
-        // the same prompt on the cursor line now is a new one, as a retry
-        // printed in the same read is. One inside a title moves nothing.
-        if self.advance(input) {
-            self.answered = None;
-        }
+        self.advance(input);
         // A synchronized update shows nothing until it ends.
         let parsed = self.parser.sync_timeout().sync_timeout().is_none();
         self.after_parse(parsed, &mut changed);
         changed
     }
 
-    /// Every byte the parser sees passes the zero-width cap first. Whether
-    /// the parser ran a line feed.
-    fn advance(&mut self, input: &[u8]) -> bool {
+    /// Every byte the parser sees passes the string cap first, and it
+    /// writes through [`CappedTerm`].
+    fn advance(&mut self, input: &[u8]) {
         let mut capped = mem::take(&mut self.capped);
+        let mut term = CappedTerm {
+            term: &mut self.term,
+            line_fed: &mut self.line_fed,
+        };
         self.parser
-            .advance(&mut self.term, self.zero_width.apply(input, &mut capped));
+            .advance(&mut term, self.strings.apply(input, &mut capped));
         self.capped = capped;
-        self.zero_width.take_line_feed()
+    }
+
+    /// Runs what a synchronized update holds back.
+    fn stop_sync(&mut self) {
+        self.parser.stop_sync(&mut CappedTerm {
+            term: &mut self.term,
+            line_fed: &mut self.line_fed,
+        });
     }
 
     /// The output has ended: what the redactor held back goes in.
@@ -250,7 +261,7 @@ impl Emulator {
             self.redactor.flush(&mut held);
             self.advance(&held);
         }
-        self.parser.stop_sync(&mut self.term);
+        self.stop_sync();
         self.after_parse(true, &mut changed);
         changed
     }
@@ -264,13 +275,20 @@ impl Emulator {
             .sync_timeout()
             .is_some_and(|deadline| deadline <= now)
         {
-            self.parser.stop_sync(&mut self.term);
+            self.stop_sync();
             self.after_parse(true, &mut changed);
         }
         changed
     }
 
     fn after_parse(&mut self, parsed: bool, changed: &mut Changed) {
+        // A line feed the parser ran moved past the answered prompt's line:
+        // the same prompt on the cursor line now is a new one, as a retry
+        // printed in the same read is. One a synchronized update still
+        // holds, or one inside a title, moves nothing yet.
+        if mem::take(&mut self.line_fed) {
+            self.answered = None;
+        }
         self.drain_events(changed);
         if self.prompts {
             changed.prompt = self.detect_prompt();

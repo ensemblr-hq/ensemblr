@@ -496,6 +496,83 @@ fn a_newline_inside_a_title_leaves_the_answered_prompt_answered() {
 }
 
 #[test]
+fn a_newline_a_synchronized_update_holds_leaves_the_answered_prompt_answered() {
+    let mut emu = Emulator::new(GridSize::DEFAULT, 1_000_000, Redactor::none(), true, false);
+    let (writer, _written) = mpsc::sync_channel(4);
+    emu.writer = Some(writer);
+    emu.feed(b"Passphrase: ");
+    assert!(emu.answer(&Secret::new("pw".to_owned())));
+    emu.feed(b"\x1b[?2026h");
+
+    let changed = emu.feed(b"\r\n");
+
+    assert_eq!(changed.prompt, None);
+    assert_eq!(
+        emu.feed(b"\x1b[?2026lPassphrase: ").prompt,
+        Some(Some("Passphrase:".to_owned()))
+    );
+}
+
+#[test]
+fn saved_scrollback_over_its_limit_drops_a_wrapped_line_whole() {
+    let mut emu = emulator(20, 4);
+    emu.parse(format!("{}\r\n{}\r\n", "a".repeat(30), "b".repeat(30)).as_bytes());
+    let whole = emu.history_ansi(usize::MAX);
+
+    let cut = emu.history_ansi(whole.len() - 1);
+
+    assert_eq!(cut, format!("{}\r\n", "b".repeat(30)).as_bytes());
+}
+
+/// The most zero-width characters any cell of the screen holds.
+fn most_marks(emu: &Emulator) -> usize {
+    use alacritty_terminal::grid::Dimensions;
+    use alacritty_terminal::index::{Column, Line, Point};
+
+    let grid = emu.term.grid();
+    (0..grid.screen_lines())
+        .flat_map(|line| (0..grid.columns()).map(move |column| (line, column)))
+        .map(|(line, column)| {
+            let cell = &grid[Point::new(Line(i32::try_from(line).unwrap()), Column(column))];
+            cell.zerowidth().map_or(0, <[char]>::len)
+        })
+        .max()
+        .unwrap_or_default()
+}
+
+#[test]
+fn marks_the_parser_repeats_are_capped_in_the_cell() {
+    let mut emu = emulator(20, 5);
+
+    emu.feed("e\u{301}\x1b[65535b".repeat(4).as_bytes());
+
+    assert_eq!(most_marks(&emu), crate::handler::MAX_ZERO_WIDTH);
+}
+
+#[test]
+fn marks_after_wide_glyphs_dropped_at_the_margin_are_capped_in_the_cell() {
+    let mut emu = emulator(20, 5);
+    emu.feed(b"\x1b[?7l\x1b[1;20H");
+
+    emu.feed(
+        format!("\u{5b57}{}", "\u{301}".repeat(32))
+            .repeat(100)
+            .as_bytes(),
+    );
+
+    assert!(most_marks(&emu) <= crate::handler::MAX_ZERO_WIDTH);
+}
+
+#[test]
+fn a_title_keeps_its_combining_marks() {
+    let mut emu = emulator(20, 3);
+
+    let changed = emu.parse("\x1b]0;Cafe\u{301}\x07".as_bytes());
+
+    assert_eq!(changed.title, Some(Some("Cafe\u{301}".to_owned())));
+}
+
+#[test]
 fn an_answer_over_the_paste_limit_is_refused_unsent() {
     let mut emu = Emulator::new(GridSize::DEFAULT, 1_000_000, Redactor::none(), true, false);
     let (writer, _written) = mpsc::sync_channel(4);

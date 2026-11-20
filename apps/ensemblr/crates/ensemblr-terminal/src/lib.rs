@@ -28,10 +28,11 @@
 
 mod emulator;
 mod frames;
+mod handler;
 mod pty;
 mod serialize;
+mod strings;
 mod sync;
-mod zero_width;
 
 use std::ffi::OsString;
 use std::fmt;
