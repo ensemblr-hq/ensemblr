@@ -578,7 +578,8 @@ impl SessionTimeline {
     }
 
     /// The prompt that started `turn`, as the user sent it, if the window
-    /// holds it: what Retry sends again and Edit prompt puts back.
+    /// holds it: what Retry sends again and Edit prompt puts back. A
+    /// message steered into the turn never stands in for it.
     pub(crate) fn prompt(&self, turn: u32) -> Option<Message> {
         self.rows.iter().find_map(|row| {
             let Row::Entry(entry) = row else {
@@ -586,7 +587,11 @@ impl SessionTimeline {
             };
             match &entry.entry.kind {
                 EntryKind::UserPrompt {
-                    text, tokens, tray, ..
+                    text,
+                    steered: false,
+                    tokens,
+                    tray,
+                    ..
                 } if entry.entry.turn == turn => Some(Message {
                     text: text.clone(),
                     tokens: tokens.clone(),

@@ -162,8 +162,7 @@ impl ComposerState {
     /// edit. Waits while an attachment is stored, as Send does: the field
     /// is rebuilt from what is stored, which would drop it.
     pub(crate) fn edit_queued(&mut self, row: QueuedRow, cx: &mut Context<'_, Self>) {
-        if self.any_storing() {
-            self.say(words::STILL_STORING, cx);
+        if self.waits_for_storing(cx) {
             return;
         }
         let Some(index) = self.place(row, cx) else {

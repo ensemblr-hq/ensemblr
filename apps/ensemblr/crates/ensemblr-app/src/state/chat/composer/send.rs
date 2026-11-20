@@ -170,7 +170,8 @@ impl ComposerState {
             (Recovery::Retry, TabKey::Session(session)) if !self.sending => {
                 self.send_to(session, echo.message, (SendHow::Auto, Some(id)), cx);
             }
-            (Recovery::EditPrompt, _) => {
+            // Before the echo is taken: it stays, to edit once stored.
+            (Recovery::EditPrompt, _) if !self.waits_for_storing(cx) => {
                 self.app.update(cx, |app, cx| {
                     app.chat_mut().take_echo(id);
                     cx.notify();
@@ -203,17 +204,20 @@ impl ComposerState {
             .as_ref()
             .and_then(|timeline| timeline.read(cx).prompt(turn));
         match (recovery, prompt) {
-            (Recovery::Continue, _) => {
+            (Recovery::Continue, _) if !self.sending => {
                 let carry_on = Message::text(words::CONTINUE);
                 self.send_to(session, carry_on, (SendHow::Auto, None), cx);
             }
-            (Recovery::Retry, Some(prompt)) => {
+            (Recovery::Retry, Some(prompt)) if !self.sending => {
                 self.send_to(session, prompt, (SendHow::Auto, None), cx);
             }
-            (Recovery::EditPrompt, Some(prompt)) => cx.emit(ComposerEvent::GiveBack(prompt)),
+            (Recovery::EditPrompt, Some(prompt)) if !self.waits_for_storing(cx) => {
+                cx.emit(ComposerEvent::GiveBack(prompt));
+            }
             (Recovery::Retry | Recovery::EditPrompt, None) => self.say(words::PROMPT_GONE, cx),
-            // The row opens the Permission mode menu itself.
-            (Recovery::ChangePermissionMode, _) => {}
+            // A send on its way, as Send's guard, or an attachment being
+            // stored; the row opens the Permission mode menu itself.
+            _ => {}
         }
     }
 

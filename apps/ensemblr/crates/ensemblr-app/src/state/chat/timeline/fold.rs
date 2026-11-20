@@ -209,6 +209,11 @@ impl SessionTimeline {
 
     /// Starts the list over from `window`.
     fn start_over(&mut self, window: Window) {
+        // A page asked for next to the old window would land in the new one.
+        if matches!(self.asked, Some(Asked::Older | Asked::Newer)) {
+            self.asked = None;
+            self.reading = None;
+        }
         self.window = window;
         self.shown = self.wanted();
         self.list.reset(self.shown.total());

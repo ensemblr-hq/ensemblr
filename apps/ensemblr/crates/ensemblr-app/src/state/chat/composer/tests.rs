@@ -246,7 +246,7 @@ fn a_plan_is_not_approved_while_an_attachment_is_stored(cx: &mut TestAppContext)
         .unwrap();
     composer.update(cx, |state, cx| state.edited(&content, 11, cx));
 
-    let waits = composer.update(cx, ComposerState::approval_waits);
+    let waits = composer.update(cx, ComposerState::waits_for_storing);
 
     assert!(waits, "approval waits, as Send does");
     composer.read_with(cx, |state, _| {
@@ -412,4 +412,64 @@ fn a_queued_message_is_not_taken_back_while_an_attachment_is_stored(cx: &mut Tes
             Some(words::STILL_STORING.to_owned())
         );
     });
+}
+
+#[gpui::test]
+fn a_failed_prompt_is_not_taken_back_while_an_attachment_is_stored(cx: &mut TestAppContext) {
+    use crate::model::chat::echo::EchoState;
+    use crate::model::chat::failure::Recovery;
+    let composer = composer(cx);
+    let token: InlineToken = composer.update(cx, |state, _| state.storing_token("big.bin"));
+    let content = InputContent::new("see big.bin".to_owned())
+        .with_token(4..11, token)
+        .unwrap();
+    composer.update(cx, |state, cx| state.edited(&content, 11, cx));
+    let id = composer.update(cx, |state, cx| {
+        let tab = state.tab();
+        state.app().clone().update(cx, |app, _| {
+            let prompt_id = ensemblr_core::message::PromptId::from_uuid(uuid::Uuid::from_u128(1));
+            app.chat_mut().echo(
+                tab,
+                ensemblr_core::message::Message::text("fix it"),
+                (prompt_id, EchoState::Failed("Not connected".into())),
+            )
+        })
+    });
+
+    composer.update(cx, |state, cx| {
+        state.recover_echo(Recovery::EditPrompt, id, cx);
+    });
+
+    composer.read_with(cx, |state, cx| {
+        assert_eq!(
+            state.problem().map(ToString::to_string),
+            Some(words::STILL_STORING.to_owned())
+        );
+        let echoes = state.app().read(cx).chat().echoes_of(state.tab());
+        assert_eq!(echoes.len(), 1, "the failed prompt stays, to edit later");
+    });
+}
+
+#[gpui::test]
+fn a_failure_rows_continue_waits_for_the_send_on_its_way(cx: &mut TestAppContext) {
+    use crate::model::chat::failure::Recovery;
+    let mut app = AppState::offline();
+    app.fold(Feed::Event(WorkspacesEvent::Resubscribed {
+        projects: vec![project(1, "ensemblr")],
+        workspaces: vec![workspace(1, 1, "One")],
+        sessions: Vec::new(),
+        harnesses: Vec::new(),
+    }));
+    let app = cx.new(|_| app);
+    let session = ensemblr_core::SessionId::from_uuid(uuid::Uuid::from_u128(0x5e));
+    let composer =
+        cx.new(|cx| ComposerState::new(app, workspace_id(1), TabKey::Session(session), None, cx));
+
+    composer.update(cx, |state, cx| {
+        state.sending = true;
+        state.recover(Recovery::Continue, 1, cx);
+    });
+
+    // Offline, a send that went would say it isn't connected.
+    composer.read_with(cx, |state, _| assert_eq!(state.problem(), None));
 }

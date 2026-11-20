@@ -175,7 +175,7 @@ pub(crate) fn answer(
     let approves = matches!(answer, PlanAnswer::Approve { .. });
     if approves
         && let Some(composer) = &composer
-        && composer.update(cx, ComposerState::approval_waits)
+        && composer.update(cx, ComposerState::waits_for_storing)
     {
         return;
     }

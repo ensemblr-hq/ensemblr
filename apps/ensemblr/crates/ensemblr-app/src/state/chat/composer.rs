@@ -358,9 +358,10 @@ impl ComposerState {
         cx.notify();
     }
 
-    /// Whether an attachment is still being stored, the strip saying so: a
-    /// plan's approval carries the draft, so it waits as Send does.
-    pub(crate) fn approval_waits(&mut self, cx: &mut Context<'_, Self>) -> bool {
+    /// Whether an attachment is still being stored, the strip saying so:
+    /// what carries the draft (a plan's approval) or rebuilds the field
+    /// from what is stored (an Edit prompt) waits as Send does.
+    pub(crate) fn waits_for_storing(&mut self, cx: &mut Context<'_, Self>) -> bool {
         let waits = self.any_storing();
         if waits {
             self.say(crate::strings::chat::composer::STILL_STORING, cx);
