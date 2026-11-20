@@ -4,7 +4,10 @@
 
 use concierge_client::{Question, QuestionOption, QuestionPrompt, TaskInfo, TaskState, TaskStatus};
 use concierge_core::{AccessLevel, ApprovalMode, TaskId};
-use gpui::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
+use gpui::{
+    AppContext as _, Entity, Focusable as _, KeyDownEvent, Keystroke, TestAppContext,
+    VisualTestContext,
+};
 use tokio::runtime::Runtime;
 
 use super::{Placement, QuestionCard};
@@ -195,6 +198,15 @@ fn esc_leaves_the_field_then_asks_and_a_second_esc_declines(cx: &mut TestAppCont
     assert!(!armed(cx));
 
     cx.simulate_keystrokes("escape");
+    assert!(armed(cx));
+    assert!(!failed(cx));
+
+    // The first Esc held down repeats: that is no second press.
+    cx.simulate_event(KeyDownEvent {
+        keystroke: Keystroke::parse("escape").unwrap(),
+        is_held: true,
+        prefer_character_input: false,
+    });
     assert!(armed(cx));
     assert!(!failed(cx));
 

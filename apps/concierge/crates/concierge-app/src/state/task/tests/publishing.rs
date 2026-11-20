@@ -154,3 +154,28 @@ fn a_good_read_clears_an_error_an_earlier_request_left(cx: &mut TestAppContext) 
         model.read_with(cx, |m, _| m.publishing_error().is_none())
     });
 }
+
+#[gpui::test]
+fn a_read_begun_before_a_publish_doesnt_undo_it(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start_concurrent(|request| match request["type"].as_str() {
+        Some("accounts") => account(true),
+        Some("published_copies") => {
+            // Answers after the publish has.
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            copies(&[copy("old", 1)])
+        }
+        Some("publish") => copies(&[copy("new", 2), copy("old", 1)]),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (model, _runtime) = connected(&fake, cx);
+    model.update(cx, TaskModel::refresh_publishing);
+    model.update(cx, TaskModel::publish);
+    settle(&model, cx);
+    assert_eq!(ids(&model, cx), ["new", "old"]);
+
+    let published = std::time::Instant::now();
+    wait_until(cx, |_| {
+        published.elapsed() > std::time::Duration::from_millis(600)
+    });
+    assert_eq!(ids(&model, cx), ["new", "old"]);
+}

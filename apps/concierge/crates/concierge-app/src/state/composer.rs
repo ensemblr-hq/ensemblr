@@ -395,9 +395,21 @@ impl ComposerState {
         cx.notify();
     }
 
-    /// Picks the selected item; see [`ComposerState::pick`].
+    /// Picks the selected item; see [`ComposerState::pick`]. Nothing while
+    /// a search runs: the files listed are still those of what was typed
+    /// before.
     pub(crate) fn pick_selected(&mut self, cx: &mut Context<'_, Self>) -> Option<Edit> {
-        let selected = self.popup.as_ref()?.selected;
+        let popup = self.popup.as_ref()?;
+        if matches!(
+            popup.suggestions,
+            Suggestions::Files {
+                searching: true,
+                ..
+            }
+        ) {
+            return None;
+        }
+        let selected = popup.selected;
         self.pick(selected, cx)
     }
 
@@ -424,6 +436,8 @@ impl ComposerState {
         self.stop_search();
         self.text.clone_from(&edit.text);
         self.cursor = edit.cursor;
+        // The field's echo of this edit finds nothing new, so it saves here.
+        self.save(cx);
         self.check_reach(cx);
         cx.notify();
         Some(edit)
@@ -581,14 +595,15 @@ impl ComposerState {
     }
 
     /// Whether Send would send something now: not while another Task is
-    /// using the computer.
+    /// using the computer, nor while the Task's setup is changing.
     pub(crate) fn can_send(&self, cx: &App) -> bool {
         let task = self.task.read(cx);
         can_send(
             &self.text,
             self.attachments.files().len(),
             task.is_sending(),
-        ) && task.can_write()
+        ) && !task.is_changing_setup()
+            && task.can_write()
             && !task.outside_session(cx)
     }
 

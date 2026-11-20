@@ -212,6 +212,19 @@ fn the_answers_go_to_the_daemon_once_after_the_review(cx: &mut TestAppContext) {
         model.confirm_answers(cx);
     });
     model.read_with(cx, |model, _| assert!(model.is_sending_answers()));
+    // On their way, the answers shown stay those that went.
+    let sent = model.read_with(cx, |model, _| model.question_form().unwrap().answer());
+    model.update(cx, |model, cx| {
+        model.edit_answers(
+            |form| {
+                form.step_by(-1);
+                form.press_number(1);
+            },
+            cx,
+        );
+    });
+    let shown = model.read_with(cx, |model, _| model.question_form().unwrap().answer());
+    assert_eq!(shown, sent);
     wait_until(cx, |_| !fake.requests("answer_question").is_empty());
     cx.run_until_parked();
 

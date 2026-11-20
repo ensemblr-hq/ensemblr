@@ -22,6 +22,9 @@ pub(super) struct Publishing {
     signed_in: Option<bool>,
     /// Whether a publish or an unpublish is on its way.
     busy: bool,
+    /// How many publishes and unpublishes have started: a read begun before
+    /// the last one answers with copies older than its.
+    started: u64,
     /// Why the last request failed, until the next one.
     error: Option<String>,
 }
@@ -72,6 +75,7 @@ impl TaskModel {
             return;
         };
         let task = self.id;
+        let begun = self.publishing.started;
         let read = self.app.read(cx).io().run(async move {
             let signed_in = !client.accounts().await?.accounts.is_empty();
             let copies = if signed_in {
@@ -86,18 +90,22 @@ impl TaskModel {
                 return;
             };
             let _gone = this.update(cx, |this, cx| {
+                // A publish's or unpublish's answer, or one on its way, is
+                // newer than this read, and its error stays.
+                let outdated = this.publishing.busy || this.publishing.started != begun;
                 match read {
                     Ok((signed_in, copies)) => {
                         this.publishing.signed_in = Some(signed_in);
-                        this.publishing.error = None;
-                        // An answer to a request in flight is newer.
-                        if !this.publishing.busy {
+                        if !outdated {
+                            this.publishing.error = None;
                             this.publishing.copies = copies;
                         }
                     }
                     Err(error) => {
                         tracing::warn!(%error, "couldn't read the Task's Published copies");
-                        this.publishing.error = Some(error.to_string());
+                        if !outdated {
+                            this.publishing.error = Some(error.to_string());
+                        }
                     }
                 }
                 cx.notify();

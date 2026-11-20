@@ -114,7 +114,7 @@ impl TaskModel {
     /// when it shows Outputs. Reading the history is following the Task
     /// afresh, as after a reconnect.
     pub(super) fn refresh_files(&mut self, history: bool, cx: &mut Context<'_, Self>) {
-        if history && self.timeline.has_outputs() {
+        if history && self.timeline.has_files() {
             if self.history_read.ask() {
                 self.reattach(cx);
             }

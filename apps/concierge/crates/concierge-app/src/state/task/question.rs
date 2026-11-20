@@ -14,12 +14,16 @@ impl TaskModel {
         self.form.as_ref()
     }
 
-    /// Changes the answers in the prompt with `change`.
+    /// Changes the answers in the prompt with `change`. Not while they are
+    /// on their way: the prompt shows what went.
     pub(crate) fn edit_answers(
         &mut self,
         change: impl FnOnce(&mut QuestionForm),
         cx: &mut Context<'_, Self>,
     ) {
+        if self.is_sending_answers() {
+            return;
+        }
         if let Some(form) = &mut self.form {
             change(form);
             cx.notify();

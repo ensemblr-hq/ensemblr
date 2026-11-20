@@ -619,6 +619,30 @@ fn an_at_sign_searches_once_typing_pauses_and_a_pick_inserts_the_mention(cx: &mu
         Some("read @abc.md ".to_owned())
     );
     assert_eq!(listed(&composer, cx), None);
+    // The draft has the pick, for a Task left at once.
+    let app = composer.read_with(cx, |composer, cx| composer.task().read(cx).app().clone());
+    assert_eq!(draft_text(&app, cx).as_deref(), Some("read @abc.md "));
+}
+
+#[gpui::test]
+fn enter_picks_nothing_while_the_files_listed_are_for_what_was_typed_before(
+    cx: &mut TestAppContext,
+) {
+    let fake = finder("");
+    let (composer, _runtime) = connected(&fake, cx);
+    type_text(&composer, "@rep", cx);
+    cx.executor().advance_clock(SEARCH_DELAY);
+    wait_until(cx, |cx| !searching(&composer, cx));
+
+    type_text(&composer, "@report", cx);
+    assert!(searching(&composer, cx));
+    let picked = composer.update(cx, ComposerState::pick_selected);
+    assert_eq!(picked, None);
+
+    cx.executor().advance_clock(SEARCH_DELAY);
+    wait_until(cx, |cx| !searching(&composer, cx));
+    let picked = composer.update(cx, ComposerState::pick_selected);
+    assert_eq!(picked.map(|edit| edit.text), Some("@report.md ".to_owned()));
 }
 
 #[gpui::test]

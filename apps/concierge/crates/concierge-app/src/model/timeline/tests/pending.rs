@@ -100,6 +100,27 @@ fn only_a_copy_written_after_the_message_went_with_the_same_text_takes_its_place
 }
 
 #[test]
+fn a_collaborators_message_with_the_same_words_never_takes_a_pending_ones_place() {
+    let mut timeline = Timeline::default();
+    timeline.post("Yes", Vec::new(), 10);
+
+    timeline.apply(Update::Entry {
+        entry: entry(
+            12,
+            EntryKind::Message {
+                author: Author::User,
+                text: "Yes".to_owned(),
+                attachments: Vec::new(),
+                mentions: Vec::new(),
+                sender: Some("grace@example.com".to_owned()),
+            },
+        ),
+    });
+
+    assert_eq!(pending_texts(&timeline), ["Yes"]);
+}
+
+#[test]
 fn a_copy_must_carry_as_many_files_as_the_message_did() {
     let mut timeline = Timeline::default();
     timeline.post("The report", vec![PathBuf::from("/home/me/report.pdf")], 10);

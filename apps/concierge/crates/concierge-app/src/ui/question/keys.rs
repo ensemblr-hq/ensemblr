@@ -68,7 +68,8 @@ impl QuestionCard {
             return;
         };
         let taken = if key == CardKey::Escape {
-            self.escape(cx)
+            // A held Esc repeats: only a second press declines.
+            event.is_held || self.escape(cx)
         } else {
             self.armed = None;
             self.press(key, window, cx)
