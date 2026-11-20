@@ -194,8 +194,9 @@ const OWN_STATE: [&str; 7] = [
 ];
 /// Tools that write the file their input names.
 const WRITES: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
-/// Tools besides `Bash` that start or stop processes.
-const PROCESSES: [&str; 3] = ["Monitor", "KillShell", "EnterWorktree"];
+/// Tools besides `Bash` and `Monitor`, which run a command, that start or
+/// stop processes.
+const PROCESSES: [&str; 2] = ["KillShell", "EnterWorktree"];
 /// The input keys a write names its file under: Claude Code's, Codex's
 /// and Pi's as their drivers report them, then a notebook's.
 const PATH_KEYS: [&str; 3] = ["file_path", "notebook_path", "path"];
@@ -213,7 +214,7 @@ pub fn classify(tool: &str, input: &Value) -> ToolClass {
         ToolClass::Write {
             paths: paths.into_iter().collect(),
         }
-    } else if tool == "Bash" {
+    } else if matches!(tool, "Bash" | "Monitor") {
         let command = input.get("command").and_then(Value::as_str);
         ToolClass::Shell {
             program: command.and_then(program),
@@ -238,19 +239,18 @@ pub fn classify(tool: &str, input: &Value) -> ToolClass {
     }
 }
 
-/// The program a simple shell command runs: its first word after any
-/// `NAME=value` assignments. `None` for a command with none, one that
-/// names it by a path, and one that could run more than one program
+/// The program a simple shell command runs: its first word. `None` for a
+/// command with none, one that names it by a path, one that sets a
+/// variable first (`PATH=./bin ls` or `LD_PRELOAD=… ls` runs another
+/// program by that name), and one that could run more than one program
 /// (a `;`, `&`, `|`, newline, backtick, `$(`, `<` or `>`): an allowance
-/// for the program must not cover what such a command runs after it.
+/// for the program must not cover what such a command runs instead.
 fn program(command: &str) -> Option<String> {
     if command.contains([';', '&', '|', '\n', '\r', '`', '<', '>']) || command.contains("$(") {
         return None;
     }
-    let word = command
-        .split_whitespace()
-        .find(|word| !is_assignment(word))?;
-    (!word.contains('/')).then(|| word.to_owned())
+    let word = command.split_whitespace().next()?;
+    (!word.contains('/') && !is_assignment(word)).then(|| word.to_owned())
 }
 
 /// Whether `word` sets a variable for the command after it.
@@ -344,9 +344,9 @@ impl Place<'_> {
 }
 
 /// What "Allow for this session" remembers for a call of `tool` with
-/// `input`: the tool; for `Bash` the tool and its program (`Bash:git`,
-/// phase 6 Q11), or the whole command (`Bash=<command>`) when it has no
-/// one program; for a write that leaves `place`, the tool and `:outside`,
+/// `input`: the tool; for `Bash` and `Monitor` the tool and its program
+/// (`Bash:git`, phase 6 Q11), or the whole command (`Bash=<command>`)
+/// when it has no one program; for a write that leaves `place`, the tool and `:outside`,
 /// so allowing a write inside never allows one outside. An MCP tool is its
 /// full name, `mcp__<server>__<tool>`.
 #[must_use]
@@ -355,7 +355,7 @@ pub fn allowance_key(tool: &str, input: &Value, class: &ToolClass, place: &Place
         ToolClass::Shell {
             program: Some(program),
         } => format!("{tool}:{program}"),
-        ToolClass::Shell { program: None } if tool == "Bash" => {
+        ToolClass::Shell { program: None } if matches!(tool, "Bash" | "Monitor") => {
             let command = input.get("command").and_then(Value::as_str);
             format!("{tool}={}", command.unwrap_or_default())
         }

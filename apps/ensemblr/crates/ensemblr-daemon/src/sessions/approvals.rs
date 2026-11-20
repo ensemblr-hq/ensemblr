@@ -750,8 +750,9 @@ fn problem(error: &ReplyError) -> Failure {
 }
 
 /// `path` as the disk has it: `~` is the home directory, a relative path
-/// is under `cwd`, and the longest part that exists is canonical, so a
-/// symlink out of the worktree counts as outside it.
+/// is under `cwd`, and the longest part that exists is canonical, `..`
+/// included, so a symlink out of the worktree counts as outside it, also
+/// when a `..` after it climbs from where the link points.
 fn resolve(path: &Path, cwd: &Path) -> PathBuf {
     let path = match (path.strip_prefix("~"), std::env::var_os("HOME")) {
         (Ok(rest), Some(home)) => PathBuf::from(home).join(rest),
@@ -760,33 +761,28 @@ fn resolve(path: &Path, cwd: &Path) -> PathBuf {
     if path.starts_with("~") {
         return path;
     }
-    let mut normal = PathBuf::new();
-    for component in cwd.join(path).components() {
-        match component {
+    let full = cwd.join(path);
+    let parts: Vec<Component<'_>> = full.components().collect();
+    let (base, rest) = (1..=parts.len())
+        .rev()
+        .find_map(|split| {
+            let head: PathBuf = parts[..split].iter().collect();
+            std::fs::canonicalize(head)
+                .ok()
+                .map(|canonical| (canonical, &parts[split..]))
+        })
+        .unwrap_or_else(|| (PathBuf::new(), &parts[..]));
+    // What doesn't exist holds no symlink, so its `..` is lexical.
+    rest.iter().fold(base, |mut path, part| {
+        match part {
             Component::CurDir => {}
             Component::ParentDir => {
-                normal.pop();
+                path.pop();
             }
-            other => normal.push(other),
+            other => path.push(other),
         }
-    }
-    let mut rest = Vec::new();
-    let mut existing = normal.as_path();
-    loop {
-        if let Ok(canonical) = std::fs::canonicalize(existing) {
-            return rest
-                .iter()
-                .rev()
-                .fold(canonical, |path, part| path.join(part));
-        }
-        match (existing.parent(), existing.file_name()) {
-            (Some(parent), Some(name)) => {
-                rest.push(name.to_owned());
-                existing = parent;
-            }
-            _ => return normal,
-        }
-    }
+        path
+    })
 }
 
 #[cfg(test)]
@@ -931,6 +927,10 @@ mod tests {
         );
         assert_eq!(resolve("../x".as_ref(), &worktree), root.join("x"));
         assert_eq!(resolve("out/y".as_ref(), &worktree), root.join("y"));
+        // `..` climbs from where the link points, as the kernel does.
+        fs::create_dir_all(root.join("a/b")).unwrap();
+        std::os::unix::fs::symlink(root.join("a/b"), worktree.join("deep")).unwrap();
+        assert_eq!(resolve("deep/../x".as_ref(), &worktree), root.join("a/x"));
         assert_eq!(
             resolve("/etc/hosts".as_ref(), &worktree),
             fs::canonicalize("/etc/hosts").unwrap_or_else(|_| "/etc/hosts".into())

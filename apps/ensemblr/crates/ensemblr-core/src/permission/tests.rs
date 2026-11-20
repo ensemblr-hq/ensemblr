@@ -251,6 +251,15 @@ fn an_allowance_is_the_tool_or_bash_and_its_program() {
     assert_eq!(key("Edit", json!({"file_path": "src/a.rs"})), "Edit");
     assert_eq!(key("mcp__s__t", json!({})), "mcp__s__t");
     assert_eq!(key("KillShell", json!({})), "KillShell");
+    // Monitor runs a shell command, so it is keyed like Bash.
+    assert_eq!(
+        key("Monitor", json!({"command": "tail -f log"})),
+        "Monitor:tail"
+    );
+    assert_eq!(
+        key("Monitor", json!({"command": "tail -f log | sh"})),
+        "Monitor=tail -f log | sh"
+    );
 }
 
 #[test]
@@ -263,6 +272,8 @@ fn a_program_allowance_never_covers_a_compound_or_path_qualified_command() {
         "git log > ~/.zshrc",
         "git status\nrm -rf ~",
         "/tmp/evil/git push --force",
+        "PATH=./bin:$PATH git status",
+        "LD_PRELOAD=./x.so git status",
     ] {
         let input = json!({ "command": command });
         let class = classify("Bash", &input);

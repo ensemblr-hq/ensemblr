@@ -83,15 +83,15 @@ impl Redactor {
         // The echo is masked only before the first newline.
         let newline = text.iter().position(|byte| *byte == b'\n');
         let mut at = 0;
-        let mut keep = None;
+        // A value may start at `hold` and end in the next chunk; a match
+        // from there on could be part of it, so it waits too.
+        let hold = if final_chunk {
+            text.len()
+        } else {
+            self.hold(&text, 0)
+        };
         while let Some((start, length, mask)) = self.earliest(&text, at, newline) {
-            // A longer value may start here and end in the next chunk.
-            if !final_chunk
-                && text
-                    .get(start..)
-                    .is_some_and(|rest| self.could_start(rest, length + 1))
-            {
-                keep = Some(start);
+            if start >= hold {
                 break;
             }
             out.extend_from_slice(text.get(at..start).unwrap_or_default());
@@ -106,18 +106,13 @@ impl Redactor {
             }
             at = start + length;
         }
-        let keep = keep.unwrap_or_else(|| {
-            if final_chunk {
-                text.len()
-            } else {
-                (at..text.len())
-                    .find(|start| {
-                        text.get(*start..)
-                            .is_some_and(|rest| self.could_start(rest, 1))
-                    })
-                    .unwrap_or(text.len())
-            }
-        });
+        // A match that ran past `hold` used up the value that might have
+        // started there; look again after it.
+        let keep = if at > hold {
+            self.hold(&text, at)
+        } else {
+            hold
+        };
         out.extend_from_slice(text.get(at..keep).unwrap_or_default());
         if newline.is_some_and(|newline| newline < keep) {
             self.echo = None;
@@ -182,13 +177,26 @@ impl Redactor {
             .min_by_key(|(start, length, _)| (*start, std::cmp::Reverse(*length)))
     }
 
-    /// Whether `rest`, the end of the output so far, could be the start of
-    /// a value at least `shortest` bytes long that the next chunk finishes.
-    fn could_start(&self, rest: &[u8], shortest: usize) -> bool {
-        let values = self.values.iter().map(|(_, value)| value.as_slice());
-        values
-            .chain(self.echo.as_deref())
-            .any(|value| value.len() >= shortest.max(rest.len() + 1) && value.starts_with(rest))
+    /// The first position from `from` where the rest of `text` could be the
+    /// start of a value (or the echo) that the next chunk finishes, else
+    /// `text.len()`. Only the last `longest - 1` bytes can be one, so only
+    /// they are tried.
+    fn hold(&self, text: &[u8], from: usize) -> usize {
+        let values = || {
+            self.values
+                .iter()
+                .map(|(_, value)| value.as_slice())
+                .chain(self.echo.as_deref())
+        };
+        let longest = values().map(<[u8]>::len).max().unwrap_or(0);
+        let first = from.max(text.len().saturating_sub(longest.saturating_sub(1)));
+        (first..text.len())
+            .find(|start| {
+                text.get(*start..).is_some_and(|rest| {
+                    values().any(|value| value.len() > rest.len() && value.starts_with(rest))
+                })
+            })
+            .unwrap_or(text.len())
     }
 }
 
@@ -264,6 +272,25 @@ mod tests {
             redactor.flush(&mut out);
             assert_eq!(out, case.expected);
         }
+    }
+
+    #[test]
+    fn a_value_inside_a_longer_one_never_leaks_the_longer_one_across_a_split() {
+        let redact = |chunks: &[&[u8]]| {
+            let mut redactor = Redactor::with(vec![
+                ("LONG".to_owned(), b"ABCDWXYZEFGH".to_vec()),
+                ("SHORT".to_owned(), b"WXYZ".to_vec()),
+            ]);
+            let mut out = Vec::new();
+            for chunk in chunks {
+                redactor.apply(chunk, &mut out);
+            }
+            redactor.flush(&mut out);
+            out
+        };
+        assert_eq!(redact(&[b"x ABCDWXYZEFGH y"]), b"x [redacted:LONG] y");
+        assert_eq!(redact(&[b"x ABCDWXYZ", b"EFGH y"]), b"x [redacted:LONG] y");
+        assert_eq!(redact(&[b"x ABCDWXYZ", b" y"]), b"x ABCD[redacted:SHORT] y");
     }
 
     #[test]

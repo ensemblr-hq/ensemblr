@@ -352,6 +352,35 @@ fn a_managed_lock_reaches_the_gate_the_queue_and_the_terminal_too() {
 }
 
 #[test]
+fn a_managed_lock_reaches_a_guardrail_no_setting_names() {
+    let loaded = parse(
+        r#"{
+            "app": { "agentControl": { "spawnsPerMinute": 60, "maxDepth": 3 } },
+            "managed": {
+                "locked": { "agentControl": { "spawnsPerMinute": true } },
+                "values": { "agentControl": { "spawnsPerMinute": 1, "maxDepth": 9 } }
+            }
+        }"#,
+    )
+    .unwrap();
+
+    assert_eq!(loaded.config.control.spawns_per_minute, 1);
+    // Only what is locked comes from `managed.values`.
+    assert_eq!(loaded.config.control.max_depth, 3);
+}
+
+#[test]
+fn a_trust_list_the_resolver_refuses_reaches_the_gate_refused_too() {
+    let loaded =
+        parse(r#"{ "app": { "providers": { "claudeReadOnlyTools": ["Skill", 3] } } }"#).unwrap();
+
+    assert_eq!(
+        loaded.config.policy.claude_read_only_tools,
+        parse("{}").unwrap().config.policy.claude_read_only_tools
+    );
+}
+
+#[test]
 fn an_unsupported_schema_version_leaves_every_reader_at_its_default() {
     let loaded = parse(
         r#"{

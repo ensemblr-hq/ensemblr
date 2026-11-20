@@ -73,19 +73,71 @@ fn readable(raw: &Value) -> bool {
 }
 
 /// `raw` as the daemon acts on it, for the readers that take the file's
-/// JSON: nothing from a file this version can't read, and each setting
-/// `managed.locked` locks at its `resolved` value, so they agree with what
-/// Settings shows (ADR 0107).
+/// JSON: nothing from a file this version can't read; `managed.values`
+/// laid over `app` wherever `managed.locked` locks a key, also one no
+/// [`SettingId`] names (`app.agentControl`, whose reader checks each field);
+/// and each setting that is locked, or whose value the resolver refused, at
+/// its `resolved` value, so they agree with what Settings shows (ADR 0107).
 pub(super) fn effective(raw: &Value, resolved: &[Resolved]) -> Value {
-    let mut effective = if readable(raw) {
-        raw.clone()
-    } else {
-        Value::Object(serde_json::Map::new())
-    };
-    for setting in resolved.iter().filter(|setting| setting.locked) {
-        set(&mut effective, setting.id, setting.value.clone());
+    if !readable(raw) {
+        return Value::Object(serde_json::Map::new());
+    }
+    let mut effective = raw.clone();
+    if let (Some(locked), Some(values), Some(root)) = (
+        raw.pointer("/managed/locked"),
+        raw.pointer("/managed/values"),
+        effective.as_object_mut(),
+    ) {
+        let app = root
+            .entry("app")
+            .or_insert_with(|| Value::Object(serde_json::Map::new()));
+        lay(app, locked, values);
+    }
+    for setting in resolved {
+        let refused = at(raw, setting.id.segments()).is_some_and(|value| *value != setting.value);
+        if setting.locked || refused {
+            set(&mut effective, setting.id, setting.value.clone());
+        }
     }
     effective
+}
+
+/// `values` over `node` wherever `locked`, a tree of the same shape, is
+/// `true`.
+fn lay(node: &mut Value, locked: &Value, values: &Value) {
+    match locked {
+        Value::Bool(true) => merge(node, values),
+        Value::Object(keys) => {
+            for (key, locked) in keys {
+                let Some(values) = values.get(key) else {
+                    continue;
+                };
+                if !node.is_object() {
+                    *node = Value::Object(serde_json::Map::new());
+                }
+                if let Some(object) = node.as_object_mut() {
+                    lay(
+                        object.entry(key.as_str()).or_insert(Value::Null),
+                        locked,
+                        values,
+                    );
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// `values` over `node`, key by key where both are objects.
+fn merge(node: &mut Value, values: &Value) {
+    match (node.as_object_mut(), values.as_object()) {
+        (Some(node), Some(values)) => {
+            for (key, value) in values {
+                merge(node.entry(key.as_str()).or_insert(Value::Null), value);
+            }
+        }
+        _ => *node = values.clone(),
+    }
 }
 
 fn one(raw: &Value, spec: &Spec) -> Resolved {
