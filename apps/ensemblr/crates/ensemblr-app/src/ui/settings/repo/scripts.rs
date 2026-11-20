@@ -192,8 +192,18 @@ impl ScriptsPane {
         let Some(scripts) = self.scripts(cx) else {
             return;
         };
-        let field = if setup { &self.setup } else { &self.archive };
-        let typed = text_value(&field.read(cx).value());
+        let (field, current) = if setup {
+            (&self.setup, &scripts.setup)
+        } else {
+            (&self.archive, &scripts.archive)
+        };
+        let text = field.read(cx).value().to_string();
+        // Leaving a field untouched writes nothing: an explicit blank shows
+        // as empty too, and `None` would remove it.
+        if text.trim() == current.as_deref().unwrap_or_default().trim() {
+            return;
+        }
+        let typed = text_value(&text);
         let mut next = scripts.clone();
         if setup {
             next.setup = typed;

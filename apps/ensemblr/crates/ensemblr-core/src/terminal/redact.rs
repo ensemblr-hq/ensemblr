@@ -6,14 +6,16 @@
 //! by an escape sequence isn't found. Phase 9, Builder B.
 
 use std::fmt;
+use std::sync::Arc;
 
 use aho_corasick::{AhoCorasick, Input, MatchKind};
 
 /// A streaming search and replace over a terminal's output.
 #[derive(Clone, Default)]
 pub struct Redactor {
-    /// Each value, by the name `[redacted:NAME]` shows.
-    values: Vec<(String, Vec<u8>)>,
+    /// Each value, by the name `[redacted:NAME]` shows; shared by every
+    /// clone, so a redactor per string costs no copy of the table.
+    values: Arc<[(String, Vec<u8>)]>,
     /// One automaton over `values`, in order, so a chunk is searched once
     /// however many there are. `None` when there are no values, or when the
     /// builder refused them: `earliest` then searches each by itself.
@@ -45,7 +47,7 @@ impl Redactor {
             .build(values.iter().map(|(_, value)| value))
             .ok();
         Self {
-            values,
+            values: values.into(),
             automaton,
             ..Self::default()
         }
@@ -76,19 +78,20 @@ impl Redactor {
         self.process(text, out, false);
     }
 
-    /// Replaces the matches in `text`. A non-final chunk retains a suffix
-    /// that a later chunk could complete; a final one resolves every complete
-    /// match before emitting the remainder.
+    /// Replaces the matches in `text`, the held bytes and the new chunk, in
+    /// one leftmost-longest pass. Everything before `hold` is decided: no
+    /// value the next chunk finishes can start there, so a match starting
+    /// there is the stream's own and plain bytes there are plain. From `hold`
+    /// on (or from the end of a match past it) nothing goes out; those bytes
+    /// are searched again with the next chunk. A final chunk holds nothing.
     fn process(&mut self, mut text: Vec<u8>, out: &mut Vec<u8>, final_chunk: bool) {
         // The echo is masked only before the first newline.
         let newline = text.iter().position(|byte| *byte == b'\n');
         let mut at = 0;
-        // A value may start at `hold` and end in the next chunk; a match
-        // from there on could be part of it, so it waits too.
         let hold = if final_chunk {
             text.len()
         } else {
-            self.hold(&text, 0)
+            self.hold(&text)
         };
         while let Some((start, length, mask)) = self.earliest(&text, at, newline) {
             if start >= hold {
@@ -106,13 +109,9 @@ impl Redactor {
             }
             at = start + length;
         }
-        // A match that ran past `hold` used up the value that might have
-        // started there; look again after it.
-        let keep = if at > hold {
-            self.hold(&text, at)
-        } else {
-            hold
-        };
+        // Never past `hold` unscanned: a match that ran past it keeps the
+        // rest, which the next pass searches with the next chunk.
+        let keep = at.max(hold);
         out.extend_from_slice(text.get(at..keep).unwrap_or_default());
         if newline.is_some_and(|newline| newline < keep) {
             self.echo = None;
@@ -177,11 +176,10 @@ impl Redactor {
             .min_by_key(|(start, length, _)| (*start, std::cmp::Reverse(*length)))
     }
 
-    /// The first position from `from` where the rest of `text` could be the
-    /// start of a value (or the echo) that the next chunk finishes, else
-    /// `text.len()`. Only the last `longest - 1` bytes can be one, so only
-    /// they are tried.
-    fn hold(&self, text: &[u8], from: usize) -> usize {
+    /// The first position where the rest of `text` could be the start of a
+    /// value (or the echo) that the next chunk finishes, else `text.len()`.
+    /// Only the last `longest - 1` bytes can be one, so only they are tried.
+    fn hold(&self, text: &[u8]) -> usize {
         let values = || {
             self.values
                 .iter()
@@ -189,7 +187,7 @@ impl Redactor {
                 .chain(self.echo.as_deref())
         };
         let longest = values().map(<[u8]>::len).max().unwrap_or(0);
-        let first = from.max(text.len().saturating_sub(longest.saturating_sub(1)));
+        let first = text.len().saturating_sub(longest.saturating_sub(1));
         (first..text.len())
             .find(|start| {
                 text.get(*start..).is_some_and(|rest| {
@@ -291,6 +289,58 @@ mod tests {
         assert_eq!(redact(&[b"x ABCDWXYZEFGH y"]), b"x [redacted:LONG] y");
         assert_eq!(redact(&[b"x ABCDWXYZ", b"EFGH y"]), b"x [redacted:LONG] y");
         assert_eq!(redact(&[b"x ABCDWXYZ", b" y"]), b"x ABCD[redacted:SHORT] y");
+    }
+
+    #[test]
+    fn every_split_of_the_output_redacts_as_one_chunk_does() {
+        // Values inside, before and around each other, a repeating one, and
+        // the echo, which only counts before the first newline.
+        let values: &[(&str, &[u8])] = &[
+            ("LONG", b"ABCDWXYZEFGH"),
+            ("SHORT", b"WXYZ"),
+            ("M1", b"QA"),
+            ("PRE", b"abc"),
+            ("PREFIXED", b"abcdef"),
+            ("REP", b"aaaa"),
+        ];
+        let run = |chunks: &[&[u8]]| {
+            let mut redactor = Redactor::with(
+                values
+                    .iter()
+                    .map(|(name, value)| ((*name).to_owned(), value.to_vec()))
+                    .collect(),
+            );
+            redactor.mask_echo(b"PASSWD".to_vec());
+            let mut out = Vec::new();
+            for chunk in chunks {
+                redactor.apply(chunk, &mut out);
+            }
+            redactor.flush(&mut out);
+            out
+        };
+        let mixed: &[u8] = b"x QABCDWXYZ y abcabcdef ABCDWXYZEFGH aaaaa PASSWD\nPASSWD WXYZQA";
+        assert_eq!(
+            String::from_utf8_lossy(&run(&[mixed])),
+            "x [redacted:M1]BCD[redacted:SHORT] y [redacted:PRE][redacted:PREFIXED] \
+             [redacted:LONG] [redacted:REP]a ••••••••\nPASSWD [redacted:SHORT][redacted:M1]"
+        );
+        let mut inputs: Vec<Vec<u8>> = values
+            .iter()
+            .map(|(_, value)| [b"x ".as_slice(), value, b" y"].concat())
+            .collect();
+        inputs.push(mixed.to_vec());
+        for input in &inputs {
+            let whole = run(&[input]);
+            for (name, value) in values {
+                assert!(super::find(&whole, value).is_none(), "{name} leaked");
+            }
+            for first in 0..=input.len() {
+                for second in first..=input.len() {
+                    let chunks = [&input[..first], &input[first..second], &input[second..]];
+                    assert_eq!(run(&chunks), whole, "split at {first} and {second}");
+                }
+            }
+        }
     }
 
     #[test]

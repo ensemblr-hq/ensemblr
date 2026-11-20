@@ -749,11 +749,14 @@ fn problem(error: &ReplyError) -> Failure {
     Failure::InvalidReply { problem }
 }
 
-/// `path` as the disk has it: `~` is the home directory, a relative path
-/// is under `cwd`, and the longest part that exists is canonical, `..`
-/// included, so a symlink out of the worktree counts as outside it, also
-/// when a `..` after it climbs from where the link points.
+/// `path` as the kernel would walk it: `~` is the home directory, a
+/// relative path is under `cwd`, every symlink on the way is followed (a
+/// dangling one too, since a create follows it) and each `..` climbs from
+/// where the walk has got to, so a link out of the worktree counts as
+/// outside it wherever it sits, also after a `..` past a missing directory.
 fn resolve(path: &Path, cwd: &Path) -> PathBuf {
+    /// The kernel's own limit; past it the call fails with `ELOOP`.
+    const MAX_LINKS: usize = 40;
     let path = match (path.strip_prefix("~"), std::env::var_os("HOME")) {
         (Ok(rest), Some(home)) => PathBuf::from(home).join(rest),
         _ => path.to_owned(),
@@ -761,28 +764,37 @@ fn resolve(path: &Path, cwd: &Path) -> PathBuf {
     if path.starts_with("~") {
         return path;
     }
-    let full = cwd.join(path);
-    let parts: Vec<Component<'_>> = full.components().collect();
-    let (base, rest) = (1..=parts.len())
-        .rev()
-        .find_map(|split| {
-            let head: PathBuf = parts[..split].iter().collect();
-            std::fs::canonicalize(head)
-                .ok()
-                .map(|canonical| (canonical, &parts[split..]))
-        })
-        .unwrap_or_else(|| (PathBuf::new(), &parts[..]));
-    // What doesn't exist holds no symlink, so its `..` is lexical.
-    rest.iter().fold(base, |mut path, part| {
-        match part {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                path.pop();
+    // Still to walk, last part first.
+    let reversed = |path: &Path| -> Vec<PathBuf> {
+        path.components()
+            .rev()
+            .map(|part| PathBuf::from(part.as_os_str()))
+            .collect()
+    };
+    let mut pending = reversed(&cwd.join(path));
+    let mut walked = PathBuf::new();
+    let mut links = 0;
+    while let Some(part) = pending.pop() {
+        match part.components().next() {
+            Some(Component::ParentDir) => {
+                walked.pop();
             }
-            other => path.push(other),
+            Some(Component::CurDir) | None => {}
+            Some(_) => {
+                let next = walked.join(&part);
+                match std::fs::read_link(&next) {
+                    // A relative target is under the link's directory, which
+                    // `walked` still is; an absolute one starts at the root.
+                    Ok(target) if links < MAX_LINKS => {
+                        links += 1;
+                        pending.extend(reversed(&target));
+                    }
+                    _ => walked = next,
+                }
+            }
         }
-        path
-    })
+    }
+    walked
 }
 
 #[cfg(test)]
@@ -931,6 +943,17 @@ mod tests {
         fs::create_dir_all(root.join("a/b")).unwrap();
         std::os::unix::fs::symlink(root.join("a/b"), worktree.join("deep")).unwrap();
         assert_eq!(resolve("deep/../x".as_ref(), &worktree), root.join("a/x"));
+        // A `..` past a missing directory still meets the link after it.
+        assert_eq!(
+            resolve("nope/../deep/authorized_keys".as_ref(), &worktree),
+            root.join("a/b/authorized_keys")
+        );
+        // A create through a dangling link writes where it points.
+        std::os::unix::fs::symlink(root.join("a/missing"), worktree.join("dangle")).unwrap();
+        assert_eq!(
+            resolve("dangle".as_ref(), &worktree),
+            root.join("a/missing")
+        );
         assert_eq!(
             resolve("/etc/hosts".as_ref(), &worktree),
             fs::canonicalize("/etc/hosts").unwrap_or_else(|_| "/etc/hosts".into())
