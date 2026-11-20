@@ -123,9 +123,16 @@ pub fn mask(command: &str) -> String {
         if let Some(mut quoting) = in_secret {
             if let Some(at) = quoting.end(piece) {
                 // Only the closing quotes show of the argument's last word.
-                let last = &piece[..at];
-                masked.push_str(&last[last.trim_end_matches(QUOTES).len()..]);
-                masked.push_str(&piece[at..]);
+                let (Some(last), Some(after)) = (piece.get(..at), piece.get(at..)) else {
+                    // Not a char boundary: show nothing and keep hiding.
+                    in_secret = Some(quoting);
+                    continue;
+                };
+                masked.push_str(
+                    last.get(last.trim_end_matches(QUOTES).len()..)
+                        .unwrap_or_default(),
+                );
+                masked.push_str(after);
                 in_secret = None;
                 before = last;
             } else {
@@ -161,7 +168,7 @@ pub fn mask(command: &str) -> String {
         // A value that opens with a quote is hidden to the end of its shell
         // argument, which may run past this word.
         in_secret = value_at
-            .map(|at| &piece[at..])
+            .and_then(|at| piece.get(at..))
             .filter(|value| value.starts_with(QUOTES))
             .and_then(|value| {
                 let mut quoting = Quoting::default();

@@ -428,40 +428,9 @@ pub(super) fn remove(
         &format!("(task = ?1 OR scope = ?1) AND account IN ({members})"),
         &values,
     )?;
-    let mut recorded = false;
-    for account in &accounts {
-        transaction.execute(
-            "INSERT OR IGNORE INTO removed_tasks (task, account, removed, remover)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![text, account, now, *account == remover.to_string()],
-        )?;
-        let new_row = record_removal(transaction, account, &text)?;
-        recorded |= new_row && *account == remover.to_string();
-    }
-    let shared = transaction.execute(
-        "DELETE FROM shared_tasks WHERE task = ?1 AND owner = ?2",
-        params![text, remover.to_string()],
-    )?;
-    if shared > 0 {
-        transaction.execute("DELETE FROM share_cursors WHERE task = ?1", [&text])?;
-    }
-    for account in &accounts {
-        transaction.execute(
-            "DELETE FROM turns WHERE task = ?1 AND account = ?2",
-            params![text, account],
-        )?;
-    }
-    // Only the Accounts the Task concerns lose their copies of it.
-    for account in &accounts {
-        hashes
-            .entry(account.clone())
-            .or_default()
-            .extend(published_hashes(transaction, account, &text)?);
-        emptied += transaction.execute(
-            "DELETE FROM published_copies WHERE task = ?1 AND account = ?2",
-            params![text, account],
-        )?;
-    }
+    let recorded = record_removals(transaction, remover, &accounts, &text, now)?;
+    delete_shares_and_turns(transaction, remover, &accounts, &text)?;
+    emptied += delete_copies(transaction, &accounts, &text, &mut hashes)?;
     let mut freed = Vec::new();
     for (account, held) in hashes {
         freed.extend(drop_unnamed_blobs(transaction, &account, held)?);
@@ -474,6 +443,74 @@ pub(super) fn remove(
         Removal::Removed { freed, accounts },
         recorded && emptied == 0,
     ))
+}
+
+/// Writes each concerned Account's removal row; whether `remover`'s own was
+/// new.
+fn record_removals(
+    transaction: &Transaction<'_>,
+    remover: AccountId,
+    accounts: &BTreeSet<String>,
+    text: &str,
+    now: i64,
+) -> Result<bool, StoreError> {
+    let mut recorded = false;
+    for account in accounts {
+        transaction.execute(
+            "INSERT OR IGNORE INTO removed_tasks (task, account, removed, remover)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![text, account, now, *account == remover.to_string()],
+        )?;
+        let new_row = record_removal(transaction, account, text)?;
+        recorded |= new_row && *account == remover.to_string();
+    }
+    Ok(recorded)
+}
+
+/// Drops `remover`'s sharing row of the Task and every concerned Account's
+/// turns of it.
+fn delete_shares_and_turns(
+    transaction: &Transaction<'_>,
+    remover: AccountId,
+    accounts: &BTreeSet<String>,
+    text: &str,
+) -> Result<(), StoreError> {
+    let shared = transaction.execute(
+        "DELETE FROM shared_tasks WHERE task = ?1 AND owner = ?2",
+        params![text, remover.to_string()],
+    )?;
+    if shared > 0 {
+        transaction.execute("DELETE FROM share_cursors WHERE task = ?1", [text])?;
+    }
+    for account in accounts {
+        transaction.execute(
+            "DELETE FROM turns WHERE task = ?1 AND account = ?2",
+            params![text, account],
+        )?;
+    }
+    Ok(())
+}
+
+/// Only the Accounts the Task concerns lose their copies of it: adds the
+/// copies' blobs to `hashes`, returns how many copies went.
+fn delete_copies(
+    transaction: &Transaction<'_>,
+    accounts: &BTreeSet<String>,
+    text: &str,
+    hashes: &mut BTreeMap<String, BTreeSet<String>>,
+) -> Result<usize, StoreError> {
+    let mut emptied = 0;
+    for account in accounts {
+        hashes
+            .entry(account.clone())
+            .or_default()
+            .extend(published_hashes(transaction, account, text)?);
+        emptied += transaction.execute(
+            "DELETE FROM published_copies WHERE task = ?1 AND account = ?2",
+            params![text, account],
+        )?;
+    }
+    Ok(emptied)
 }
 
 /// The Accounts a removal of `task` by `remover` concerns, which hear of it

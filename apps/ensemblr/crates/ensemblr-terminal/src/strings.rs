@@ -98,7 +98,7 @@ impl StringCap {
         if !copying {
             return input;
         }
-        out.extend_from_slice(&input[kept..]);
+        out.extend_from_slice(input.get(kept..).unwrap_or_default());
         out
     }
 
@@ -196,7 +196,7 @@ fn skip(src: &[u8], out: &mut Vec<u8>, kept: &mut usize, copying: &mut bool, at:
         out.clear();
         *copying = true;
     }
-    out.extend_from_slice(&src[*kept..at]);
+    out.extend_from_slice(src.get(*kept..at).unwrap_or_default());
     *kept = at + 1;
 }
 
