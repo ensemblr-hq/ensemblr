@@ -733,32 +733,39 @@ mod tests {
 
     #[tokio::test]
     async fn an_aborted_connections_writer_stops_mid_write() {
-        // A peer that reads nothing: the writer waits on a full pipe.
-        let (writer, _client) = tokio::io::duplex(8);
-        let (frames, outgoing) = mpsc::channel(1);
-        let outbox = Outbox::new(ConnectionId(1), frames);
-        let (_closing, closed) = oneshot::channel();
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
         let (shared, _top) = shared();
-        let handle = tokio::spawn(send_frames(
-            writer,
-            outgoing,
-            closed,
+        let (stop, stopping) = watch::channel(false);
+        let server = Server {
             shared,
-            outbox.backlog(),
-        ));
-        let task = handle.abort_handle();
-        outbox
-            .respond(RequestId(1), Outcome::Ok(Response::Done))
-            .await;
-        tokio::task::yield_now().await;
-
-        drop(Owned(handle));
-
-        let ended = async {
-            while !task.is_finished() {
-                tokio::task::yield_now().await;
-            }
+            stop: Arc::new(stop),
+            stopping,
         };
-        assert!(timeout(Duration::from_secs(5), ended).await.is_ok());
+        let (reader, mut requests) = tokio::io::duplex(1 << 16);
+        // A peer that reads only what it asks for: the writer waits on a full pipe.
+        let (writer, mut answers) = tokio::io::duplex(8);
+        let serving = tokio::spawn(serve(reader, writer, server, ConnectionId(1), Peer::Local));
+        let hello = Hello {
+            protocol: PROTOCOL_VERSION,
+            client: "test".to_owned(),
+        };
+        write_message(&mut requests, &hello).await.unwrap();
+        let _welcome: HelloReply = read_message(&mut answers).await.unwrap().unwrap();
+        let status = ClientFrame {
+            id: RequestId(1),
+            request: Request::Status,
+        };
+        write_message(&mut requests, &status).await.unwrap();
+        // The answer's length is out and its body isn't: the writer is mid-frame.
+        let mut length = [0; 4];
+        answers.read_exact(&mut length).await.unwrap();
+
+        serving.abort();
+
+        // A writer left running would hold its half forever; aborted, the
+        // half is dropped and a write to it fails.
+        let gone = async { while answers.write_all(&[0]).await.is_ok() {} };
+        assert!(timeout(Duration::from_secs(5), gone).await.is_ok());
     }
 }

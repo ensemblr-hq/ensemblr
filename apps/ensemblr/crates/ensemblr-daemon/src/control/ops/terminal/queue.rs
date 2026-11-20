@@ -37,10 +37,11 @@ const TAIL_CHARS: usize = 8_000;
 /// What a report's other fields take of the payload.
 const REPORT_OVERHEAD: usize = 2_000;
 
-/// The longest command a job takes, in characters. A job's row stays in
-/// every queue snapshot until it is pruned, and a snapshot must fit in one
-/// frame (ADR 0108), so neither its command nor its label grows unbounded.
-const MAX_COMMAND_CHARS: usize = 8_000;
+/// The longest command a job takes, in bytes of its JSON form, which a
+/// control character takes six of. A job's row stays in every queue
+/// snapshot until it is pruned, and a snapshot must fit in one frame
+/// (ADR 0108), so neither its command nor its label grows unbounded.
+const MAX_COMMAND_BYTES: usize = 8_000;
 
 /// The most of a label a job's row keeps, in characters.
 const MAX_LABEL_CHARS: usize = 200;
@@ -62,12 +63,13 @@ enum Ended {
 /// tree's queue budget, and waits for it unless `wait: false`.
 pub(super) async fn run_queued(shared: &Arc<Shared>, origin: &Origin, args: RunQueued) -> Reply {
     let workspace = own_workspace(origin)?;
-    if args.command.chars().count() > MAX_COMMAND_CHARS {
+    let encoded = serde_json::to_string(&args.command).map_or(usize::MAX, |json| json.len());
+    if encoded > MAX_COMMAND_BYTES {
         return Err(Envelope::new(
             Code::InvalidArgs,
             format!(
-                "`command` is longer than {MAX_COMMAND_CHARS} characters: put it in a script and \
-                 queue the script."
+                "`command` is too long for a queue row (over {MAX_COMMAND_BYTES} bytes encoded): \
+                 put it in a script and queue the script."
             ),
         ));
     }

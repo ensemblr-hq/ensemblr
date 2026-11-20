@@ -176,8 +176,16 @@ async fn a_command_too_long_for_a_queue_row_is_refused() {
         timeout_ms: None,
     };
 
+    // Few characters, but six bytes each once the snapshot encodes them.
+    let escaped = ensemblr_control::args::terminal::RunQueued {
+        command: "\u{1}".repeat(2_000),
+        ..args.clone()
+    };
+
     let refused = super::queue::run_queued(&shared, &root, args).await;
+    let escaped = super::queue::run_queued(&shared, &root, escaped).await;
 
     assert_eq!(refused.unwrap_err().code, Code::InvalidArgs);
+    assert_eq!(escaped.unwrap_err().code, Code::InvalidArgs);
     shared.close();
 }
