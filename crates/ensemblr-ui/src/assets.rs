@@ -542,7 +542,7 @@ mod tests {
                 missing_under(&path, missing);
             } else if path.extension().is_some_and(|ext| ext == "rs") {
                 let source = std::fs::read_to_string(&path).unwrap();
-                let code = source.split("#[cfg(test)]").next().unwrap_or(&source);
+                let code = crate::source_scan::code_of(&source);
                 for icon in named_icons(code) {
                     if Assets.load(&icon).unwrap().is_none() {
                         missing.push(format!("{}: {icon}", path.display()));

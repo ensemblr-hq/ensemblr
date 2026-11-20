@@ -208,20 +208,39 @@ fn drawn_svg(bytes: &[u8], svg: &SvgRenderer) -> Result<(Picture, (u32, u32)), &
     let natural = svg
         .render_parsed(&parsed, gpui::SvgSize::ScaleFactor(1.))
         .map_err(|_| UNREADABLE)?;
+    // GPUI rasterises a scale factor at twice it, for smooth edges: the
+    // SVG's own size is half the raster's.
     let size = natural.size(0);
-    let own = (side(size.width), side(size.height));
+    let own = (smoothed(size.width), smoothed(size.height));
     if own.0 <= DRAWN.0 && own.1 <= DRAWN.1 {
         return Ok((natural, own));
     }
-    let width = i32::try_from(DRAWN.0).unwrap_or(i32::MAX);
-    let height = i32::try_from(DRAWN.1).unwrap_or(i32::MAX);
+    let (width, height) = fitted_within(own, DRAWN);
     let fitted = svg
         .render_parsed(
             &parsed,
-            gpui::SvgSize::Size(gpui::size(DevicePixels(width), DevicePixels(height))),
+            gpui::SvgSize::ExactSize(gpui::size(DevicePixels(width), DevicePixels(height))),
         )
         .map_err(|_| UNREADABLE)?;
     Ok((fitted, own))
+}
+
+/// A side of a raster GPUI smoothed, as the picture's own side.
+fn smoothed(pixels: DevicePixels) -> u32 {
+    side(pixels) / 2
+}
+
+/// `own` scaled down to fit `within` on both axes, its shape kept, each
+/// side at least one pixel.
+fn fitted_within(own: (u32, u32), within: (u32, u32)) -> (i32, i32) {
+    let scale = (f64::from(within.0) / f64::from(own.0.max(1)))
+        .min(f64::from(within.1) / f64::from(own.1.max(1)));
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a fitted side is at most `within`'s, far inside i32"
+    )]
+    let fit = |side: u32| (f64::from(side) * scale).round().max(1.) as i32;
+    (fit(own.0), fit(own.1))
 }
 
 /// A side in device pixels, as a count.

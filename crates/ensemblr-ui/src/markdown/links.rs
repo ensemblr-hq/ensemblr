@@ -59,9 +59,15 @@ fn link_at(text: &str, at: usize) -> Option<Found> {
         .take(8)
         .collect::<String>()
         .to_ascii_lowercase();
+    let scheme = SCHEMES.iter().find(|scheme| lower.starts_with(**scheme));
+    // Scanned to the run's end only where a link starts: at every word
+    // start it would make a long unbroken line quadratic.
+    if scheme.is_none() && !lower.starts_with("www.") {
+        return email_at(text, at);
+    }
     let end = at + trimmed(part(rest, 0..run(rest)));
     let link = part(text, at..end);
-    if let Some(scheme) = SCHEMES.iter().find(|scheme| lower.starts_with(**scheme)) {
+    if let Some(scheme) = scheme {
         let body = from(link, scheme.len());
         let valid = if *scheme == "mailto:" {
             is_email(body)
@@ -73,15 +79,12 @@ fn link_at(text: &str, at: usize) -> Option<Found> {
             href: link.to_owned(),
         });
     }
-    if lower.starts_with("www.") {
-        let host = link.split(['/', '?', '#']).next().unwrap_or_default();
-        // A web host has a name under its `www.`: `www.localhost` isn't one.
-        return (is_domain(host) && host.split('.').count() >= 3).then(|| Found {
-            range: at..end,
-            href: format!("https://{link}"),
-        });
-    }
-    email_at(text, at)
+    let host = link.split(['/', '?', '#']).next().unwrap_or_default();
+    // A web host has a name under its `www.`: `www.localhost` isn't one.
+    (is_domain(host) && host.split('.').count() >= 3).then(|| Found {
+        range: at..end,
+        href: format!("https://{link}"),
+    })
 }
 
 /// A bare e-mail address starting at byte `at` of `text`.
@@ -129,16 +132,27 @@ fn run(rest: &str) -> usize {
 /// How many bytes of `link` are the link, without the punctuation of the
 /// sentence around it.
 fn trimmed(link: &str) -> usize {
+    // Counted once and kept as characters drop: recounting at each one
+    // makes a long run of closing brackets quadratic.
+    let count = |c: char| link.matches(c).count();
+    let mut parens = (count('('), count(')'));
+    let mut brackets = (count('['), count(']'));
     let mut shown = link;
     while let Some(last) = shown.chars().next_back() {
-        let unclosed = |open: char, close: char| {
-            last == close && shown.matches(close).count() > shown.matches(open).count()
+        let drops = match last {
+            ')' => parens.1 > parens.0,
+            ']' => brackets.1 > brackets.0,
+            _ => ".,;:!?'".contains(last),
         };
-        if ".,;:!?'".contains(last) || unclosed('(', ')') || unclosed('[', ']') {
-            shown = part(shown, 0..shown.len() - last.len_utf8());
-        } else {
+        if !drops {
             break;
         }
+        match last {
+            ')' => parens.1 -= 1,
+            ']' => brackets.1 -= 1,
+            _ => {}
+        }
+        shown = part(shown, 0..shown.len() - last.len_utf8());
     }
     shown.len()
 }
@@ -264,5 +278,19 @@ mod tests {
             links("HTTPS://Example.com"),
             [("HTTPS://Example.com", "HTTPS://Example.com".to_owned())]
         );
+    }
+
+    #[test]
+    fn a_long_unbroken_line_is_scanned_in_linear_time() {
+        let csv = "1,".repeat(500_000);
+        let brackets = format!("https://example.com/a{}", ")".repeat(500_000));
+        let started = std::time::Instant::now();
+        assert_eq!(links(&csv), []);
+        assert_eq!(
+            links(&brackets),
+            [("https://example.com/a", "https://example.com/a".to_owned())]
+        );
+        // Quadratic, either takes minutes; linear, milliseconds.
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
     }
 }

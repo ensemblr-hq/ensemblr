@@ -27,12 +27,13 @@ use std::sync::LazyLock;
 use gpui::{Refineable as _, StyleRefinement, Styled as _};
 use gpui_component::text::{MarkdownExtensions, TextView, TextViewPlugin, TextViewStyle};
 
+pub(crate) use self::rich::openable;
 pub use self::rich::{
     Answers, LOAD_IMAGE, Media, NOT_SHOWN, NoMedia, Opened, Resolver, Resolving, Shown, UNDRAWN,
     forget_answers, is_web, name_of,
 };
 use self::table::Surface;
-pub use self::target::{LinkTarget, link_target, opens_link};
+pub use self::target::{LinkTarget, link_target, open_address, opens_link};
 pub use self::verbatim::{fenced, verbatim};
 use crate::theme::{Density, code_features, code_look};
 use crate::type_ramp::{BODY, READING, SECTION, Step};
@@ -253,8 +254,10 @@ pub(crate) fn tables() -> MarkdownExtensions {
 /// a pane that is its own box does.
 #[must_use]
 pub fn pane_tables() -> MarkdownExtensions {
+    // Guarded as an answer is: a picture in the pane loads only through a
+    // resolver, and a pane has none.
     static TABLES: LazyLock<MarkdownExtensions> =
-        LazyLock::new(|| table::extensions(Surface::Pane));
+        LazyLock::new(|| rich::guard(table::extensions(Surface::Pane)));
     TABLES.clone()
 }
 

@@ -34,28 +34,6 @@ fn answer(key: &str) -> Line {
     )
 }
 
-fn turn(lines: Vec<Line>, state: TurnState) -> Turn {
-    Turn {
-        lines,
-        state,
-        worked: Some(Duration::from_secs(9)),
-    }
-}
-
-fn keys(lines: &[Line]) -> Vec<String> {
-    lines
-        .iter()
-        .map(|line| {
-            let kind = match &line.entry {
-                Entry::Work(_) => "work:",
-                _ if line.step => "step:",
-                _ => "",
-            };
-            format!("{kind}{}", line.id.key)
-        })
-        .collect()
-}
-
 #[test]
 fn durations_read_as_the_ledger_does() {
     assert_eq!(words::duration(Duration::from_millis(40)), "<0.1s");
@@ -182,144 +160,66 @@ fn the_presets_differ_only_where_the_spec_says() {
 }
 
 #[test]
-fn a_running_turn_keeps_every_line() {
-    let lines = vec![prompt("p"), call("a", CallState::Running)];
-    let running = turn(lines.clone(), TurnState::Running);
-    assert_eq!(settle(&running, false), lines);
-}
-
-#[test]
 fn a_settled_turn_folds_its_work_behind_one_line() {
-    let done = turn(
-        vec![
-            prompt("p"),
-            call("a", CallState::Done),
-            call("b", CallState::Done),
-            answer("x"),
-        ],
-        TurnState::Done,
-    );
-    let settled = settle(&done, false);
-    assert_eq!(keys(&settled), ["p", "work:p", "x"]);
-    let Some(Entry::Work(work)) = settled.get(1).map(|line| &line.entry) else {
-        panic!("no work line");
-    };
-    assert_eq!((work.calls, work.failed_calls), (2, 0));
-    assert_eq!(work.worked, Some(Duration::from_secs(9)));
-}
-
-#[test]
-fn an_opened_work_line_shows_its_steps_in_place() {
-    let done = turn(
-        vec![
-            prompt("p"),
-            call("a", CallState::Done),
-            call("b", CallState::Done),
-            answer("x"),
-        ],
-        TurnState::Done,
-    );
-    assert_eq!(
-        keys(&settle(&done, true)),
-        ["p", "work:p", "step:a", "step:b", "x"]
-    );
+    let folded = fold(&[
+        Part::Call { failed: false },
+        Part::Call { failed: false },
+        Part::said("Done."),
+    ]);
+    assert_eq!(folded.work, [0, 1]);
+    assert_eq!(folded.shown, [2]);
+    assert_eq!(folded.answer, Some(2));
+    assert_eq!((folded.calls, folded.failed_calls), (2, 0));
 }
 
 #[test]
 fn a_failed_call_the_agent_got_past_folds_and_is_counted() {
-    let done = turn(
-        vec![
-            prompt("p"),
-            call("a", CallState::Done),
-            call("b", CallState::Failed { reason: None }),
-            answer("x"),
-        ],
-        TurnState::Done,
-    );
-    let settled = settle(&done, false);
-    assert_eq!(keys(&settled), ["p", "work:p", "x"]);
-    let Some(Entry::Work(work)) = settled.get(1).map(|line| &line.entry) else {
-        panic!("no work line");
-    };
-    assert_eq!((work.failed_calls, work.failure.clone()), (1, None));
+    let folded = fold(&[
+        Part::Call { failed: false },
+        Part::Call { failed: true },
+        Part::said("Done."),
+    ]);
+    assert_eq!(folded.work, [0, 1]);
+    assert_eq!(folded.shown, [2]);
+    assert_eq!((folded.calls, folded.failed_calls), (2, 1));
+    assert_eq!(folded.failed_last, None);
 }
 
 #[test]
 fn a_last_call_that_failed_with_nothing_said_after_names_the_failure() {
-    let done = turn(
-        vec![
-            prompt("p"),
-            answer("x"),
-            call(
-                "a",
-                CallState::Failed {
-                    reason: Some("Exit code 1".into()),
-                },
-            ),
-        ],
-        TurnState::Done,
-    );
-    let settled = settle(&done, false);
-    assert_eq!(keys(&settled), ["p", "work:p", "x"]);
-    let Some(Entry::Work(work)) = settled.get(1).map(|line| &line.entry) else {
-        panic!("no work line");
-    };
-    assert_eq!(work.failure.as_deref(), Some("Exit code 1"));
+    let folded = fold(&[Part::said("Done."), Part::Call { failed: true }]);
+    assert_eq!(folded.work, [1]);
+    assert_eq!(folded.shown, [0]);
+    assert_eq!(folded.answer, Some(0));
+    assert_eq!((folded.calls, folded.failed_calls), (1, 1));
+    assert_eq!(folded.failed_last, Some(1));
 }
 
 #[test]
 fn the_answer_stays_in_view_when_a_call_came_after_it() {
-    let done = turn(
-        vec![
-            prompt("p"),
-            answer("early"),
-            call("a", CallState::Done),
-            answer("x"),
-            call("b", CallState::Done),
-        ],
-        TurnState::Done,
-    );
-    assert_eq!(keys(&settle(&done, false)), ["p", "work:p", "x"]);
-    assert_eq!(
-        keys(&settle(&done, true)),
-        ["p", "work:p", "step:early", "step:a", "step:b", "x"]
-    );
+    let folded = fold(&[
+        Part::said("Early note."),
+        Part::Call { failed: false },
+        Part::said("Done."),
+        Part::Call { failed: false },
+    ]);
+    assert_eq!(folded.work, [0, 1, 3]);
+    assert_eq!(folded.shown, [2]);
+    assert_eq!(folded.answer, Some(2));
+    assert_eq!(folded.calls, 2);
 }
 
 #[test]
 fn sub_agent_cards_and_answered_questions_stay_in_view() {
-    let card = line(
-        "s",
-        Entry::SubAgent(SubAgent {
-            asked: "Sort the invoices".into(),
-            kind: None,
-            steps: 3,
-            took: None,
-            state: CallState::Done,
-            open: false,
-            stacked: false,
-        }),
-    );
-    let answered = line(
-        "q",
-        Entry::Questions(Questions::Answered(Answered {
-            asked: Vec::new(),
-            declined: true,
-            declined_line: "You declined to answer Claude's question".into(),
-        })),
-    );
-    let done = turn(
-        vec![
-            prompt("p"),
-            answered,
-            call("a", CallState::Done),
-            card,
-            call("b", CallState::Done),
-            answer("x"),
-        ],
-        TurnState::Done,
-    );
-    assert_eq!(keys(&settle(&done, false)), ["p", "work:p", "q", "s", "x"]);
+    let folded = fold(&[
+        Part::Kept,
+        Part::Call { failed: false },
+        Part::Kept,
+        Part::Call { failed: false },
+        Part::said("Done."),
+    ]);
+    assert_eq!(folded.work, [1, 3]);
+    assert_eq!(folded.shown, [0, 2, 4]);
 }
 
 #[test]
@@ -383,35 +283,21 @@ fn a_turn_without_calls_folds_nothing_and_answers_with_its_last_words() {
 
 #[test]
 fn what_needs_the_user_never_folds() {
-    let waiting = line(
-        "q",
-        Entry::Questions(Questions::Waiting("Waiting for your answer".into())),
-    );
-    let done = turn(
-        vec![
-            prompt("p"),
-            call("a", CallState::Done),
-            waiting,
-            answer("x"),
-        ],
-        TurnState::Done,
-    );
-    assert_eq!(keys(&settle(&done, false)), ["p", "work:p", "q", "x"]);
+    let folded = fold(&[
+        Part::Call { failed: false },
+        Part::Kept,
+        Part::said("Done."),
+    ]);
+    assert_eq!(folded.work, [0]);
+    assert_eq!(folded.shown, [1, 2]);
 }
 
 #[test]
-fn a_failed_turn_folds_as_any_other() {
-    let failed = turn(
-        vec![prompt("p"), call("a", CallState::Done), answer("x")],
-        TurnState::Failed,
-    );
-    assert_eq!(keys(&settle(&failed, false)), ["p", "work:p", "x"]);
-}
-
-#[test]
-fn a_turn_with_no_work_settles_as_it_was() {
-    let lines = vec![prompt("p"), answer("x")];
-    assert_eq!(settle(&turn(lines.clone(), TurnState::Done), false), lines);
+fn a_turn_with_no_calls_folds_nothing() {
+    let folded = fold(&[Part::said("Done.")]);
+    assert_eq!(folded.work, [] as [usize; 0]);
+    assert_eq!(folded.shown, [0]);
+    assert_eq!((folded.calls, folded.failed_calls), (0, 0));
 }
 
 #[test]

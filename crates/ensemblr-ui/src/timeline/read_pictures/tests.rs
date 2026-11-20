@@ -150,3 +150,28 @@ fn a_read_the_resolver_refused_shows_its_reason(cx: &mut TestAppContext) {
 
     assert_eq!(reason(&shown), "It's outside this Task's Folders.");
 }
+
+#[gpui::test]
+fn a_tall_svg_keeps_its_own_size_and_fits_both_sides(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let small = dir.path().join("small.svg");
+    std::fs::write(
+        &small,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"/>"#,
+    )
+    .unwrap();
+    let tall = dir.path().join("tall.svg");
+    std::fs::write(
+        &tall,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="900"/>"#,
+    )
+    .unwrap();
+    for (path, own) in [(small, (400, 300)), (tall, (400, 900))] {
+        let ImageShown::Picture { picture, size, .. } = read_in(&path, cx) else {
+            panic!("{} didn't show", path.display());
+        };
+        assert_eq!(size, own, "{}", path.display());
+        let drawn = picture.size(0);
+        assert!(drawn.height.0 <= 2 * 640, "{}: {drawn:?}", path.display());
+    }
+}

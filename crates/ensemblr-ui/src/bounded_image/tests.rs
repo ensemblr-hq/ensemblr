@@ -5,7 +5,10 @@ use image::codecs::gif::GifEncoder;
 use image::codecs::webp::WebPEncoder;
 use image::{Delay, ExtendedColorType, Frame, RgbaImage};
 
-use super::{MAX_DECODED, decode, fits, reason};
+use std::path::Path;
+use std::sync::Arc;
+
+use super::{Kept, MAX_DECODED, decode, fits, reason};
 use crate::timeline::read_pictures::TOO_LARGE;
 
 /// A 16² GIF whose canvas then claims 65535²: 16 GiB a frame.
@@ -202,4 +205,32 @@ fn a_named_pipe_is_refused_without_waiting_for_a_writer(cx: &mut TestAppContext)
     assert!(made.success());
     let svg = cx.update(|cx| cx.svg_renderer());
     assert!(decode(&pipe, svg).is_err());
+}
+
+#[test]
+fn an_svg_naming_any_outside_file_does_not_fit() {
+    for href in ["/dev/zero", "other.png"] {
+        let svg = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg'><image width='1' height='1' href='{href}'/></svg>"
+        );
+        assert!(!fits(svg.as_bytes()), "{href}");
+    }
+}
+
+#[test]
+fn keeping_past_the_budget_frees_the_oldest_never_the_path_just_kept() {
+    let path = |name: &str| -> Arc<Path> { Arc::from(Path::new(name)) };
+    let (a, b, c) = (path("a"), path("b"), path("c"));
+    let mut kept = Kept::new();
+    assert_eq!(kept.keep(&a, 1, 40, "a", 100).len(), 0);
+    assert_eq!(kept.keep(&b, 2, 40, "b", 100).len(), 0);
+    // Touching `a` makes `b` the oldest.
+    assert_eq!(kept.keep(&a, 1, 40, "a", 100).len(), 0);
+    let freed = kept.keep(&c, 3, 40, "c", 100);
+    assert_eq!(freed.len(), 1);
+    assert_eq!(freed[0].0, b);
+    // A picture past the budget alone stays: it is the one just kept.
+    let freed = kept.keep(&c, 4, 500, "c2", 100);
+    assert_eq!(freed.len(), 1);
+    assert!(freed.iter().all(|(freed, _)| *freed != c));
 }

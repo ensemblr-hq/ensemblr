@@ -4,7 +4,7 @@
 //! tile with a play button; a link as a card. What the resolver didn't
 //! show is a placeholder that names it and says why.
 
-use crate::bounded_image::{self, Bounded};
+use crate::bounded_image;
 use crate::tooltip::{Tip, Tipped as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,7 +20,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::text::{MarkdownNode, TextView};
 use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 
-use super::media::{Media, Opened, Resolver, is_web, name_of};
+use super::media::{Media, Opened, Resolver, is_web, name_of, openable};
 use super::parse::{self, Kind, Reference};
 use super::store;
 use crate::parts::Dense as _;
@@ -152,6 +152,7 @@ fn plain(at: &Place, source: &str) -> AnyElement {
     )
     .selectable(true)
     .plugin(crate::markdown::Answer)
+    .on_link_click(crate::markdown::open_address)
     .into_any_element()
 }
 
@@ -199,9 +200,13 @@ fn picture(at: &Place, path: &Path, alt: &str, window: &mut Window, cx: &mut App
                     let key = at.key.clone();
                     move || format!("picture-{key}")
                 })
-                .cursor_pointer()
-                .tip(OPEN_PICTURE)
-                .on_click(move |_, _, cx| resolver.open(Opened::Picture(&opened), cx))
+                // An SVG never goes to the system's app: it offers no open.
+                .when(openable(&opened), |preview| {
+                    preview
+                        .cursor_pointer()
+                        .tip(OPEN_PICTURE)
+                        .on_click(move |_, _, cx| resolver.open(Opened::Picture(&opened), cx))
+                })
                 .child(
                     img(image)
                         .w(px(width))
@@ -251,7 +256,7 @@ pub(crate) fn load(
 ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
     #[cfg(test)]
     super::tests::DRAWN.with(|drawn| drawn.borrow_mut().push(path.to_path_buf()));
-    window.use_asset::<Bounded>(&Arc::from(path), cx)
+    bounded_image::use_picture(&Arc::from(path), window, cx)
 }
 
 /// `image`'s size in px.

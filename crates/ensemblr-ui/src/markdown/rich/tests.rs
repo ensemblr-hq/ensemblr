@@ -517,3 +517,17 @@ fn a_video_swapped_for_a_link_to_a_script_never_opens() {
         None
     );
 }
+
+#[test]
+fn a_reference_style_picture_is_its_alt_text_never_a_picture() {
+    use gpui_component::text::markdown_ast::{ImageReference, Node, ReferenceKind};
+    let node = Node::ImageReference(ImageReference {
+        position: None,
+        alt: "chart".to_owned(),
+        reference_kind: ReferenceKind::Full,
+        identifier: "x".to_owned(),
+        label: Some("x".to_owned()),
+    });
+    let words = super::parse::inline(&node).expect("a reference picture is guarded");
+    assert_eq!(words.as_text(), "chart");
+}

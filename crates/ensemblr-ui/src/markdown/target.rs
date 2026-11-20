@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use gpui::{ClickEvent, MouseButton};
+use gpui::{App, ClickEvent, MouseButton, SharedString, Window};
 use percent_encoding::percent_decode_str;
 
 /// What a link's address points at.
@@ -62,6 +62,21 @@ pub fn opens_link(event: &ClickEvent) -> bool {
         ClickEvent::Keyboard(_) => true,
         ClickEvent::Touch(click) => !click.long_press,
     }
+}
+
+/// The link handler of every `TextView` this crate draws inside another
+/// view, where the app's own handler doesn't reach: it opens only an
+/// [`LinkTarget::Address`]. Without one, gpui-base hands any link, a
+/// `file://` script's included, to the system's URL handler.
+pub fn open_address(url: &SharedString, event: &ClickEvent, _: &mut Window, cx: &mut App) {
+    if opens_address(url, event) {
+        cx.open_url(url);
+    }
+}
+
+/// Whether [`open_address`] opens `url` on `event`.
+fn opens_address(url: &str, event: &ClickEvent) -> bool {
+    opens_link(event) && link_target(url) == LinkTarget::Address
 }
 
 /// The scheme of a file address, lowercase.
@@ -168,5 +183,18 @@ mod tests {
         assert_eq!(link_target("/w/src/lib.rs:9"), file("/w/src/lib.rs"));
         assert_eq!(link_target("file:///w/a.md#top"), file("/w/a.md"));
         assert_eq!(link_target("notes.md?raw"), relative("notes.md"));
+    }
+
+    #[test]
+    fn a_nested_view_opens_an_address_and_never_a_file() {
+        let key = ClickEvent::Keyboard(gpui::KeyboardClickEvent::default());
+        assert!(opens_address("https://example.com", &key));
+        for url in [
+            "file:///Users/me/work/run.command",
+            "/Users/me/work/run.command",
+            "run.desktop",
+        ] {
+            assert!(!opens_address(url, &key), "{url}");
+        }
     }
 }

@@ -23,6 +23,7 @@ use gpui_component::text::{
 };
 
 pub use self::chart::UNDRAWN;
+pub(crate) use self::media::openable;
 pub use self::media::{Media, NOT_SHOWN, NoMedia, Opened, Resolver, Resolving, is_web, name_of};
 pub use self::picture::LOAD_IMAGE;
 pub use self::store::forget_answers;

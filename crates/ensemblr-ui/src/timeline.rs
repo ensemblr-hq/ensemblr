@@ -35,7 +35,7 @@ pub use self::preset::{
     ChangesShown, Durations, InputShown, Preset, RichResults, Sending, SubAgents, Target, ToolLine,
 };
 pub use self::read_pictures::ReadPictures;
-pub use self::settle::{Folded, Part, fold, settle};
+pub use self::settle::{Folded, Part, fold};
 
 #[cfg(test)]
 mod tests;

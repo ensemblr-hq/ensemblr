@@ -10,10 +10,10 @@ use std::future::Future;
 use std::io::{self, Cursor, Read as _};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use gpui::{App, Asset, Image, ImageCacheError, ImageSource, RenderImage, SvgRenderer};
+use gpui::{App, Asset, Image, ImageCacheError, ImageSource, RenderImage, SvgRenderer, Window};
 use image::codecs::gif::GifDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::{AnimationDecoder, ImageDecoder as _, ImageFormat, ImageReader, Limits};
@@ -42,9 +42,118 @@ impl Asset for Bounded {
 #[must_use]
 pub fn source(path: impl Into<Arc<Path>>) -> ImageSource {
     let path = path.into();
-    ImageSource::Custom(Arc::new(move |window, cx| {
-        window.use_asset::<Bounded>(&path, cx)
-    }))
+    ImageSource::Custom(Arc::new(move |window, cx| use_picture(&path, window, cx)))
+}
+
+/// What decoded pictures may take together before the least recently used
+/// ones are dropped from GPUI's app-wide asset cache, which never evicts.
+const KEPT: u64 = 1024 * 1024 * 1024;
+
+static PICTURES: Mutex<Kept<Arc<RenderImage>>> = Mutex::new(Kept::new());
+
+/// The picture at `path` through [`Bounded`], noted in a byte-budgeted LRU:
+/// past [`KEPT`] the least recently used pictures leave the asset cache and
+/// the atlas. A plain static, not a GPUI global: writing a global redraws
+/// every view that read it.
+// shortcut: pictures on screen together past the budget reload each frame;
+// upgrade to a per-window budget if that shows.
+pub fn use_picture(
+    path: &Arc<Path>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
+    let loaded = window.use_asset::<Bounded>(path, cx)?;
+    if let Ok(image) = &loaded {
+        let bytes = (0..image.frame_count())
+            .map(|frame| {
+                let size = image.size(frame);
+                u64::from(size.width.0.unsigned_abs()) * u64::from(size.height.0.unsigned_abs()) * 4
+            })
+            .sum();
+        let evicted = PICTURES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .keep(path, image.id.0, bytes, image.clone(), KEPT);
+        for (old_path, old_image) in evicted {
+            cx.remove_asset::<Bounded>(&old_path);
+            cx.drop_image(old_image, Some(window));
+        }
+    }
+    Some(loaded)
+}
+
+/// One kept picture: where it came from, which decode, how big, when last used.
+struct Entry<T> {
+    path: Arc<Path>,
+    id: usize,
+    bytes: u64,
+    used: u64,
+    payload: T,
+}
+
+/// The pictures kept, least recently used first to go. Pure bookkeeping:
+/// `T` is what the caller needs back to free one.
+struct Kept<T> {
+    entries: Vec<Entry<T>>,
+    tick: u64,
+}
+
+impl<T> Kept<T> {
+    const fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+            tick: 0,
+        }
+    }
+
+    /// Notes a use of `path`'s picture, decode `id`, `bytes` big. Returns
+    /// the least recently used others to free until the total fits in
+    /// `budget`; `path` itself is never among them.
+    fn keep(
+        &mut self,
+        path: &Arc<Path>,
+        id: usize,
+        bytes: u64,
+        payload: T,
+        budget: u64,
+    ) -> Vec<(Arc<Path>, T)> {
+        self.tick += 1;
+        match self.entries.iter_mut().find(|entry| entry.path == *path) {
+            Some(entry) if entry.id == id => entry.used = self.tick,
+            Some(entry) => {
+                *entry = Entry {
+                    path: path.clone(),
+                    id,
+                    bytes,
+                    used: self.tick,
+                    payload,
+                };
+            }
+            None => self.entries.push(Entry {
+                path: path.clone(),
+                id,
+                bytes,
+                used: self.tick,
+                payload,
+            }),
+        }
+        let mut evicted = Vec::new();
+        while self.entries.iter().map(|entry| entry.bytes).sum::<u64>() > budget {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| entry.path != *path)
+                .min_by_key(|(_, entry)| entry.used)
+                .map(|(at, _)| at)
+            else {
+                break;
+            };
+            let entry = self.entries.swap_remove(oldest);
+            evicted.push((entry.path, entry.payload));
+        }
+        evicted
+    }
 }
 
 /// Why a [`Bounded`] load failed, as a placeholder says it.
@@ -125,8 +234,8 @@ fn gpui_format(bytes: &[u8]) -> Option<gpui::ImageFormat> {
 /// Whether the picture in `bytes` fits in [`MAX_DECODED`] once decoded,
 /// every frame of an animation counted. A gzip stream, a compressed SVG,
 /// doesn't: usvg would expand it with no limit. An SVG fits unless a
-/// picture it embeds doesn't ([`svg_fits`]). Another file `image` can't
-/// read fits: GPUI's decoder refuses it.
+/// picture it embeds doesn't or it names an outside file ([`svg_fits`]).
+/// Another file `image` can't read fits: GPUI's decoder refuses it.
 #[must_use]
 pub fn fits(bytes: &[u8]) -> bool {
     if gzipped(bytes) {
@@ -169,11 +278,13 @@ pub fn fits(bytes: &[u8]) -> bool {
     frames.is_some_and(|frames| frames.saturating_mul(frame) <= MAX_DECODED)
 }
 
-/// Whether every picture the SVG in `bytes` embeds, in a `data:` URL or a
-/// file it names, nested SVGs' included, [`fits`]. usvg 0.46 expands a
-/// compressed SVG embedded in a plain one with no limit, and GPUI's
-/// renderer keeps its default resolvers, so the embedded pictures are
-/// checked here with the same parser. A file that isn't an SVG fits.
+/// Whether every picture the SVG in `bytes` embeds in a `data:` URL, nested
+/// SVGs' included, [`fits`]. usvg 0.46 expands a compressed SVG embedded in
+/// a plain one with no limit, and GPUI's renderer keeps its default
+/// resolvers, so the embedded pictures are checked here with the same
+/// parser. An SVG that names any outside file doesn't fit: usvg's default
+/// resolver would read it unbounded (`/dev/zero`) and unchecked if swapped.
+/// A file that isn't an SVG fits.
 fn svg_fits(bytes: &[u8]) -> bool {
     let refused = AtomicBool::new(false);
     let check = |data: &[u8], options: &usvg::Options<'_>| {
@@ -190,11 +301,8 @@ fn svg_fits(bytes: &[u8]) -> bool {
                 check(&data, options);
                 None
             }),
-            resolve_string: Box::new(|href: &str, options: &usvg::Options<'_>| {
-                let path = options.get_abs_path(Path::new(href));
-                if let Ok(data) = read_file(&path) {
-                    check(&data, options);
-                }
+            resolve_string: Box::new(|_: &str, _: &usvg::Options<'_>| {
+                refused.store(true, Ordering::Relaxed);
                 None
             }),
         },
