@@ -22,6 +22,7 @@ pub(crate) async fn resolve(places: &Places, base: &Path, path: &Path) -> Media 
                 Refused::Missing => BlockReason::Failed(MediaProblem::Missing),
                 Refused::NotAPicture => BlockReason::Failed(MediaProblem::NotAnImage),
                 Refused::Outside => BlockReason::OutsideFolders,
+                Refused::TooLarge => BlockReason::Failed(MediaProblem::TooLarge),
             },
         },
     }

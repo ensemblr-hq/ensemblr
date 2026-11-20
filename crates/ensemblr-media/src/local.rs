@@ -1,7 +1,10 @@
 //! A local file an answer names: shown only inside the places its chat
 //! reaches, read as the file it leads to, links and `..` resolved.
 
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
+
+use crate::decoded;
 
 /// What a chat reaches, as it was recorded: nothing here is canonical yet.
 #[derive(Debug, Clone, Default)]
@@ -21,6 +24,8 @@ pub enum Refused {
     NotAPicture,
     /// It is outside the places.
     Outside,
+    /// It takes more than [`decoded::MAX_DECODED`] once decoded.
+    TooLarge,
 }
 
 /// The name a placeholder gives `path`: its file name.
@@ -33,7 +38,8 @@ pub fn name(path: &Path) -> String {
 }
 
 /// The file `path` shows as, relative to `base` when it isn't absolute:
-/// canonical, a picture or a video, inside `places`.
+/// canonical, a picture or a video, inside `places`, and at most
+/// [`decoded::MAX_DECODED`] once decoded.
 ///
 /// # Errors
 ///
@@ -59,10 +65,20 @@ pub async fn resolve(places: &Places, base: &Path, path: &Path) -> Result<PathBu
     if !is_picture_or_video(&file) {
         return Err(Refused::NotAPicture);
     }
-    if reaches(places, &file).await {
-        Ok(file)
-    } else {
-        Err(Refused::Outside)
+    if !reaches(places, &file).await {
+        return Err(Refused::Outside);
+    }
+    // Opened only once it is known to be inside: the UI keeps every frame
+    // of an animation decoded, so a few megabytes of GIF can take gigabytes.
+    let opened = file.clone();
+    let fits = tokio::task::spawn_blocking(move || {
+        std::fs::File::open(opened).map(|opened| decoded::fits(BufReader::new(opened)))
+    })
+    .await;
+    match fits {
+        Ok(Ok(true)) => Ok(file),
+        Ok(Ok(false)) => Err(Refused::TooLarge),
+        Ok(Err(_)) | Err(_) => Err(Refused::Missing),
     }
 }
 
@@ -107,4 +123,29 @@ fn is_picture_or_video(file: &Path) -> bool {
                 .iter()
                 .any(|shown| shown.eq_ignore_ascii_case(extension))
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::{Places, Refused, resolve};
+    use crate::decoded::tests::{gif, huge_canvas};
+
+    #[tokio::test]
+    async fn a_local_picture_too_large_decoded_is_refused_and_a_small_one_shows() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("bomb.gif"), huge_canvas()).unwrap();
+        std::fs::write(folder.path().join("small.gif"), gif(16, 2)).unwrap();
+        let places = Places {
+            directories: vec![folder.path().to_owned()],
+            files: Vec::new(),
+        };
+        let base = folder.path();
+        assert_eq!(
+            resolve(&places, base, Path::new("bomb.gif")).await,
+            Err(Refused::TooLarge)
+        );
+        assert!(resolve(&places, base, Path::new("small.gif")).await.is_ok());
+    }
 }

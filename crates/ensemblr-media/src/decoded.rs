@@ -6,7 +6,7 @@ use std::io::{BufRead, Seek};
 
 use image::codecs::gif::GifDecoder;
 use image::codecs::webp::WebPDecoder;
-use image::{AnimationDecoder, ImageDecoder as _, ImageFormat, ImageReader, Limits};
+use image::{AnimationDecoder, ImageDecoder as _, ImageError, ImageFormat, ImageReader, Limits};
 
 /// The most a picture's frames may take decoded, all of them together.
 pub const MAX_DECODED: u64 = 256 * 1024 * 1024;
@@ -56,31 +56,99 @@ fn limits() -> Limits {
 }
 
 /// How many frames `decoder` holds, `frame` bytes each, counting only to
-/// one past what fits; `None` when one doesn't decode, as the UI would
-/// skip it and decode the rest unbounded.
+/// one past what fits. A frame that doesn't decode isn't counted, as the
+/// UI skips it too (a cut-off last frame, say); `None` when one passes
+/// [`limits`], which the UI decodes with none, or when as many fail as
+/// could fit, a stream that may never end.
 fn frames<'a>(decoder: impl AnimationDecoder<'a>, frame: u64) -> Option<u64> {
     let most = MAX_DECODED / frame.max(1) + 1;
-    let mut counted = 0;
-    for decoded in decoder
-        .into_frames()
-        .take(usize::try_from(most).unwrap_or(usize::MAX))
-    {
-        decoded.ok()?;
-        counted += 1;
+    let (mut counted, mut failed) = (0, 0);
+    for decoded in decoder.into_frames() {
+        match decoded {
+            Ok(_) => counted += 1,
+            Err(ImageError::Limits(_)) => return None,
+            Err(_) => failed += 1,
+        }
+        if counted == most || failed == most {
+            break;
+        }
     }
-    Some(counted)
+    (failed < most).then_some(counted)
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::Cursor;
 
     use image::codecs::gif::GifEncoder;
-    use image::{Delay, Frame, RgbaImage};
+    use image::codecs::webp::WebPEncoder;
+    use image::{Delay, ExtendedColorType, Frame, RgbaImage};
 
     use super::{MAX_DECODED, fits};
 
-    fn gif(side: u32, count: usize) -> Vec<u8> {
+    /// A 16² GIF whose canvas then claims 65535²: 16 GiB a frame.
+    pub(crate) fn huge_canvas() -> Vec<u8> {
+        let mut bytes = gif(16, 1);
+        bytes[6..10].copy_from_slice(&[0xFF; 4]);
+        bytes
+    }
+
+    /// Where the image descriptor of `gif`'s first frame starts.
+    fn first_frame(gif: &[u8]) -> usize {
+        let flags = gif[10];
+        let mut at = 13
+            + if flags & 0x80 == 0 {
+                0
+            } else {
+                3 << ((flags & 7) + 1)
+            };
+        while gif[at] == 0x21 {
+            at += 2;
+            while gif[at] != 0 {
+                at += usize::from(gif[at]) + 1;
+            }
+            at += 1;
+        }
+        assert_eq!(gif[at], 0x2C);
+        at
+    }
+
+    /// An animated WebP of `count` 1×1 frames on a `side`² canvas, each
+    /// decoded as the whole canvas.
+    fn webp(side: u32, count: usize) -> Vec<u8> {
+        fn chunk(name: [u8; 4], body: &[u8]) -> Vec<u8> {
+            let mut chunk = name.to_vec();
+            chunk.extend(u32::try_from(body.len()).unwrap().to_le_bytes());
+            chunk.extend(body);
+            if body.len() % 2 == 1 {
+                chunk.push(0);
+            }
+            chunk
+        }
+        let u24 = |value: u32| value.to_le_bytes()[..3].to_vec();
+        let mut still = Vec::new();
+        WebPEncoder::new_lossless(&mut still)
+            .encode(&[0; 4], 1, 1, ExtendedColorType::Rgba8)
+            .unwrap();
+        // Past `RIFF`, its size and `WEBP`: the one `VP8L` chunk.
+        let picture = &still[12..];
+        // Alpha and animation.
+        let mut header = vec![0b0001_0010, 0, 0, 0];
+        header.extend(u24(side - 1));
+        header.extend(u24(side - 1));
+        let mut body = b"WEBP".to_vec();
+        body.extend(chunk(*b"VP8X", &header));
+        body.extend(chunk(*b"ANIM", &[0; 6]));
+        for _ in 0..count {
+            let mut frame = [u24(0), u24(0), u24(0), u24(0), u24(100)].concat();
+            frame.push(0);
+            frame.extend(picture);
+            body.extend(chunk(*b"ANMF", &frame));
+        }
+        chunk(*b"RIFF", &body)
+    }
+
+    pub(crate) fn gif(side: u32, count: usize) -> Vec<u8> {
         let mut bytes = Vec::new();
         {
             let mut encoder = GifEncoder::new_with_speed(&mut bytes, 30);
@@ -103,6 +171,31 @@ mod tests {
         let fitting = usize::try_from(MAX_DECODED / (2048 * 2048 * 4)).unwrap();
         assert!(fits(Cursor::new(gif(2048, fitting))));
         assert!(!fits(Cursor::new(gif(2048, fitting + 1))));
+    }
+
+    #[test]
+    fn an_animated_webp_whose_frames_together_pass_the_budget_does_not_fit() {
+        let fitting = usize::try_from(MAX_DECODED / (2048 * 2048 * 4)).unwrap();
+        assert!(fits(Cursor::new(webp(2048, fitting))));
+        assert!(!fits(Cursor::new(webp(2048, fitting + 1))));
+    }
+
+    #[test]
+    fn a_gif_whose_last_frame_is_cut_off_fits_as_the_ui_shows_the_rest() {
+        let mut bytes = gif(16, 3);
+        // The trailer, the last block's end and two bytes of its pixels.
+        bytes.truncate(bytes.len() - 4);
+        assert!(fits(Cursor::new(bytes)));
+    }
+
+    #[test]
+    fn a_frame_claiming_more_than_its_canvas_does_not_fit() {
+        let mut bytes = gif(16, 1);
+        let at = first_frame(&bytes);
+        // Its width and height, past the descriptor's mark, left and top.
+        bytes[at + 5..at + 9].copy_from_slice(&[0xFF; 4]);
+        assert!(!fits(Cursor::new(bytes)));
+        assert!(!fits(Cursor::new(huge_canvas())));
     }
 
     #[test]
