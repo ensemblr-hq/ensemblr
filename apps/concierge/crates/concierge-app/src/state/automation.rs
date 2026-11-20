@@ -466,7 +466,10 @@ impl AutomationModel {
         })
         .detach();
     }
+}
 
+/// The requests the editor makes of the daemon about the saved Automation.
+impl AutomationModel {
     /// Deletes the open Automation, once the user said yes to the question
     /// before it. The app closes it once the daemon has.
     pub(crate) fn delete(&mut self, cx: &mut Context<'_, Self>) {

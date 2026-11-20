@@ -210,7 +210,12 @@ fn pieces(body: &str) -> Vec<(&str, bool)> {
             pieces.push((line, true));
             // A closing fence holds nothing after its mark but spaces.
             if fence.is_some_and(|(close, run)| {
-                close == mark && run >= length && line.trim_start()[run..].trim().is_empty()
+                close == mark
+                    && run >= length
+                    && line
+                        .trim_start()
+                        .get(run..)
+                        .is_some_and(|after| after.trim().is_empty())
             }) {
                 open = None;
             }
@@ -235,17 +240,22 @@ fn fence_of(line: &str) -> Option<(u8, usize)> {
 fn spans<'a>(line: &'a str, pieces: &mut Vec<(&'a str, bool)>) {
     let mut rest = line;
     while let Some(open) = rest.find('`') {
-        let ticks = rest[open..]
-            .bytes()
-            .take_while(|byte| *byte == b'`')
-            .count();
-        let Some(close) = rest[open + ticks..].find(&rest[open..open + ticks]) else {
+        let Some((before, code)) = rest.split_at_checked(open) else {
             break;
         };
-        let end = open + ticks + close + ticks;
-        pieces.push((&rest[..open], false));
-        pieces.push((&rest[open..end], true));
-        rest = &rest[end..];
+        let ticks = code.bytes().take_while(|byte| *byte == b'`').count();
+        let Some((run, after)) = code.split_at_checked(ticks) else {
+            break;
+        };
+        let Some(close) = after.find(run) else {
+            break;
+        };
+        let Some((span, tail)) = code.split_at_checked(ticks + close + ticks) else {
+            break;
+        };
+        pieces.push((before, false));
+        pieces.push((span, true));
+        rest = tail;
     }
     pieces.push((rest, false));
 }

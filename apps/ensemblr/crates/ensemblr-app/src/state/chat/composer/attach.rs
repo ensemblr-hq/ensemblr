@@ -248,47 +248,7 @@ impl ComposerState {
                 Some(Ok(attachment)) => Some((id.clone(), attachment.clone())),
                 _ => None,
             };
-            let gone = this.update(cx, |this, cx| match stored {
-                Some(Ok(attachment)) => {
-                    match into {
-                        Goes::Field => {
-                            this.summaries_storing.remove(&id);
-                            this.attached.insert(id, Some(attachment));
-                        }
-                        Goes::Tray => {
-                            if let Some(item) = this.tray.iter_mut().find(|item| item.id == id) {
-                                item.name = attachment.name.clone().into();
-                                item.preview =
-                                    attachment.preview.clone().unwrap_or_default().into();
-                                item.attachment = Some(attachment);
-                            }
-                            this.save_tray(cx);
-                        }
-                    }
-                    cx.emit(ComposerEvent::Stored);
-                    cx.notify();
-                }
-                Some(Err(Unsent::Unkept)) => {
-                    this.failed(&id, into, words::PICTURE_UNKEPT.into(), cx);
-                }
-                Some(Err(Unsent::Unreadable(folder))) => {
-                    let why = if folder {
-                        words::FOLDER_REMOTE
-                    } else {
-                        words::UNREADABLE
-                    };
-                    this.failed(&id, into, why.into(), cx);
-                }
-                Some(Err(Unsent::Client(error))) => {
-                    if let Some(folder) = outside_folder(&error).map(Path::to_path_buf) {
-                        // Deferred: offering re-enters this composer's update.
-                        let composer = cx.entity();
-                        cx.defer(move |cx| offer_link(&composer, folder, cx));
-                    }
-                    this.failed(&id, into, failures::of(&error).into(), cx);
-                }
-                None => this.failed(&id, into, words::NOT_CONNECTED.into(), cx),
-            });
+            let gone = this.update(cx, |this, cx| this.settle(id, into, stored, cx));
             if gone.is_err()
                 && let Some((id, attachment)) = rescue
                 && !unwanted.borrow().contains(&id)
@@ -297,6 +257,57 @@ impl ComposerState {
             }
         })
         .detach();
+    }
+
+    /// Takes the daemon's answer for the token or tray item `id`: the
+    /// stored attachment, or why there is none.
+    fn settle(
+        &mut self,
+        id: SharedString,
+        into: Goes,
+        stored: Option<Result<Attachment, Unsent>>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        match stored {
+            Some(Ok(attachment)) => {
+                match into {
+                    Goes::Field => {
+                        self.summaries_storing.remove(&id);
+                        self.attached.insert(id, Some(attachment));
+                    }
+                    Goes::Tray => {
+                        if let Some(item) = self.tray.iter_mut().find(|item| item.id == id) {
+                            item.name = attachment.name.clone().into();
+                            item.preview = attachment.preview.clone().unwrap_or_default().into();
+                            item.attachment = Some(attachment);
+                        }
+                        self.save_tray(cx);
+                    }
+                }
+                cx.emit(ComposerEvent::Stored);
+                cx.notify();
+            }
+            Some(Err(Unsent::Unkept)) => {
+                self.failed(&id, into, words::PICTURE_UNKEPT.into(), cx);
+            }
+            Some(Err(Unsent::Unreadable(folder))) => {
+                let why = if folder {
+                    words::FOLDER_REMOTE
+                } else {
+                    words::UNREADABLE
+                };
+                self.failed(&id, into, why.into(), cx);
+            }
+            Some(Err(Unsent::Client(error))) => {
+                if let Some(folder) = outside_folder(&error).map(Path::to_path_buf) {
+                    // Deferred: offering re-enters this composer's update.
+                    let composer = cx.entity();
+                    cx.defer(move |cx| offer_link(&composer, folder, cx));
+                }
+                self.failed(&id, into, failures::of(&error).into(), cx);
+            }
+            None => self.failed(&id, into, words::NOT_CONNECTED.into(), cx),
+        }
     }
 
     /// The token or tray item `id` couldn't be stored: it goes, and the

@@ -181,10 +181,15 @@ fn same_bytes(one: &Path, two: &Path) -> bool {
     loop {
         match first.read(&mut ours) {
             Ok(0) => return true,
-            Ok(read)
-                if second.read_exact(&mut theirs[..read]).is_ok()
-                    && ours[..read] == theirs[..read] => {}
-            _ => return false,
+            Ok(read) => {
+                let (Some(mine), Some(there)) = (ours.get(..read), theirs.get_mut(..read)) else {
+                    return false;
+                };
+                if second.read_exact(there).is_err() || mine != &*there {
+                    return false;
+                }
+            }
+            Err(_) => return false,
         }
     }
 }

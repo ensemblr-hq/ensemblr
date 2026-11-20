@@ -192,7 +192,10 @@ impl SecretsPane {
         self.value
             .update(cx, |field, cx| field.set_value("", window, cx));
     }
+}
 
+/// The pane's views: the link, its pickers and the rows.
+impl SecretsPane {
     fn link_picker(&self, cx: &mut Context<'_, Self>) -> AnyElement {
         let state = self.state.read(cx);
         let chosen = self.project_index(state);

@@ -218,16 +218,7 @@ impl<'repo> Reader<'repo> {
         let Some(full) = self.root.as_ref().map(|root| root.join(path)) else {
             return Ok(None);
         };
-        let meta = match fs::symlink_metadata(&full) {
-            Ok(meta) => meta,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(gix::Error::from_error(error)),
-        };
-        let mode = if meta.is_symlink() {
-            EntryKind::Link
-        } else if meta.is_file() {
-            EntryKind::Blob
-        } else {
+        let Some((meta, mode)) = file_kind(&full)? else {
             return Ok(None);
         };
         if mode == EntryKind::Blob && meta.len() > LARGEST {
@@ -247,25 +238,34 @@ impl<'repo> Reader<'repo> {
         let side = match self.data(ResourceKind::NewOrDestination) {
             Some(Data::Buffer { buf, .. }) => Some(Side::new(blob_hash(buf)?, buf.to_vec())),
             Some(Data::Binary { size }) => {
-                // The cache keeps no bytes of a binary file: run it through
-                // git's conversion (a clean filter can change it), and hash
-                // it as it is when nothing converts.
-                let converted = if mode == EntryKind::Blob {
-                    self.converted_side(&full, path)?
-                } else {
-                    None
-                };
-                if converted.is_some() {
-                    converted
-                } else {
-                    let raw = fs::read(&full).map_err(gix::Error::from_error)?;
-                    Some(Side::binary(blob_hash(&raw)?, size))
-                }
+                Some(self.binary_worktree_side(&full, path, mode, size)?)
             }
             Some(Data::Missing) | None => None,
         };
         self.platform.clear_resource_cache_keep_allocation();
         Ok(side)
+    }
+
+    /// A binary worktree file's side. The cache keeps no bytes of a binary
+    /// file: run it through git's conversion (a clean filter can change it),
+    /// and hash it as it is when nothing converts.
+    fn binary_worktree_side(
+        &mut self,
+        full: &Path,
+        path: &str,
+        mode: EntryKind,
+        size: u64,
+    ) -> gix::Result<Side> {
+        let converted = if mode == EntryKind::Blob {
+            self.converted_side(full, path)?
+        } else {
+            None
+        };
+        if let Some(converted) = converted {
+            return Ok(converted);
+        }
+        let raw = fs::read(full).map_err(gix::Error::from_error)?;
+        Ok(Side::binary(blob_hash(&raw)?, size))
     }
 
     fn filters(
@@ -323,6 +323,24 @@ impl<'repo> Reader<'repo> {
     fn data(&self, kind: ResourceKind) -> Option<Data<'_>> {
         self.platform.resource(kind).map(|resource| resource.data)
     }
+}
+
+/// What is at `full` as git would track it, with its metadata; `None` when
+/// nothing, or a directory or other special file, is there.
+fn file_kind(full: &Path) -> gix::Result<Option<(fs::Metadata, EntryKind)>> {
+    let meta = match fs::symlink_metadata(full) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(gix::Error::from_error(error)),
+    };
+    let mode = if meta.is_symlink() {
+        EntryKind::Link
+    } else if meta.is_file() {
+        EntryKind::Blob
+    } else {
+        return Ok(None);
+    };
+    Ok(Some((meta, mode)))
 }
 
 /// A file as it is on disk, with no conversion: one outside the worktree.

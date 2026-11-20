@@ -162,26 +162,7 @@ pub(crate) fn render_all() {
     } else {
         vec![Some(first.clone()), None]
     };
-    // Which renderer wrote each first-pass file: `UI_SNAPSHOTS_ONLY` picks
-    // renderers, so a file that differs is reported under its renderer.
-    let mut writers: Vec<(String, &str)> = Vec::new();
-    for pass in passes {
-        let first_pass = pass.is_some();
-        *FIRST_PASS.lock().unwrap() = pass;
-        for (position, (name, scene)) in SCENES.into_iter().enumerate() {
-            if wanted(name) && runner::wanted(position, name) {
-                runner::attempt(name, scene);
-                if first_pass {
-                    for file in fs::read_dir(&first).unwrap() {
-                        let file = file.unwrap().file_name().to_string_lossy().into_owned();
-                        if !writers.iter().any(|(written, _)| *written == file) {
-                            writers.push((file, name));
-                        }
-                    }
-                }
-            }
-        }
-    }
+    let writers = render_passes(passes, &first, &wanted);
     if wanted("ensemblr-connector") {
         runner::attempt(
             "ensemblr-connector",
@@ -197,22 +178,64 @@ pub(crate) fn render_all() {
             );
         }
     } else {
-        let taken = writers.len();
-        for (file, renderer) in &writers {
-            if fs::read(first.join(file)).ok() != fs::read(root.join(file)).ok() {
-                runner::fail(
-                    renderer,
-                    format!("{file}: two renders differ, so something in this scene isn't fixed"),
-                );
-            }
-        }
-        fs::remove_dir_all(&first).unwrap();
-        println!(
-            "{taken} Concierge snapshots, each rendered twice, in {}",
-            root.display()
-        );
+        compare_passes(&first, &root, &writers);
     }
     runner::finish();
+}
+
+/// Renders every wanted scene once per entry of `passes`, the first pass's
+/// files going to `first`. Returns which renderer wrote each first-pass
+/// file: `UI_SNAPSHOTS_ONLY` picks renderers, so a file that differs is
+/// reported under its renderer.
+fn render_passes(
+    passes: Vec<Option<PathBuf>>,
+    first: &Path,
+    wanted: &impl Fn(&str) -> bool,
+) -> Vec<(String, &'static str)> {
+    let mut writers: Vec<(String, &'static str)> = Vec::new();
+    for pass in passes {
+        let first_pass = pass.is_some();
+        *FIRST_PASS.lock().unwrap() = pass;
+        for (position, (name, scene)) in SCENES.into_iter().enumerate() {
+            if wanted(name) && runner::wanted(position, name) {
+                runner::attempt(name, scene);
+                if first_pass {
+                    note_writers(first, name, &mut writers);
+                }
+            }
+        }
+    }
+    writers
+}
+
+/// Records `name` as the writer of each file in `first` no renderer has
+/// claimed yet.
+fn note_writers(first: &Path, name: &'static str, writers: &mut Vec<(String, &'static str)>) {
+    for file in fs::read_dir(first).unwrap() {
+        let file = file.unwrap().file_name().to_string_lossy().into_owned();
+        if !writers.iter().any(|(written, _)| *written == file) {
+            writers.push((file, name));
+        }
+    }
+}
+
+/// Fails the renderer of each file whose first render differs from the
+/// second, in `root`, then removes the first pass.
+fn compare_passes(first: &Path, root: &Path, writers: &[(String, &str)]) {
+    for (file, renderer) in writers {
+        if fs::read(first.join(file)).ok() != fs::read(root.join(file)).ok() {
+            runner::fail(
+                renderer,
+                format!("{file}: two renders differ, so something in this scene isn't fixed"),
+            );
+        }
+    }
+    fs::remove_dir_all(first).unwrap();
+    println!(
+        "{} Concierge snapshots, each rendered twice, in {}",
+        writers.len(),
+        root.display()
+    );
 }
 
 /// Saves a scene's PNG at `path`. Outside the first pass it goes in the

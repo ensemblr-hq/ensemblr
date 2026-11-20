@@ -573,33 +573,47 @@ fn history_page(
             });
         }
         read += 1;
-        let id = event_id(&row.get::<_, Vec<u8>>(0)?, row.get(1)?)?;
-        let at = hlc(row.get(2)?)?;
-        last = Some(Cursor { at, id });
-        // An event this version can't read, such as one from a newer
-        // Concierge, still takes its place in the paging, but there is
-        // nothing to show for it (ADR 0011).
-        let stored = from_json(&row.get::<_, String>(3)?).unwrap_or(StoredEvent::Unknown);
-        // What another Account sets for itself in a shared Task is its
-        // own, and isn't this Account's history (ADR 0086).
-        let decoded = stored.to_event();
-        // Nor is an event it stored under this Task that is about another,
-        // which replay and ingest leave out too.
-        if others.contains(&id.machine)
-            && (!crate::sharing::belongs_to_the_task(&stored)
-                || matches!(&decoded, Ok(Some(event))
-                    if crate::projection::strays(event, Some(page_task))))
-        {
-            continue;
-        }
-        if let Ok(Some(event)) = decoded {
-            entries.push(Recorded { id, at, event });
-        }
+        let (cursor, entry) = history_row(row, &others, page_task)?;
+        last = Some(cursor);
+        entries.extend(entry);
     }
     Ok(HistoryPage {
         entries,
         older: None,
     })
+}
+
+/// The cursor of one `history_page` row, and what it shows in the page:
+/// `None` for an event the page leaves out.
+fn history_row(
+    row: &Row<'_>,
+    others: &std::collections::HashSet<MachineId>,
+    page_task: Uuid,
+) -> Result<(Cursor, Option<Recorded>), StoreError> {
+    let id = event_id(&row.get::<_, Vec<u8>>(0)?, row.get(1)?)?;
+    let at = hlc(row.get(2)?)?;
+    let cursor = Cursor { at, id };
+    // An event this version can't read, such as one from a newer
+    // Concierge, still takes its place in the paging, but there is
+    // nothing to show for it (ADR 0011).
+    let stored = from_json(&row.get::<_, String>(3)?).unwrap_or(StoredEvent::Unknown);
+    // What another Account sets for itself in a shared Task is its
+    // own, and isn't this Account's history (ADR 0086).
+    let decoded = stored.to_event();
+    // Nor is an event it stored under this Task that is about another,
+    // which replay and ingest leave out too.
+    if others.contains(&id.machine)
+        && (!crate::sharing::belongs_to_the_task(&stored)
+            || matches!(&decoded, Ok(Some(event))
+                if crate::projection::strays(event, Some(page_task))))
+    {
+        return Ok((cursor, None));
+    }
+    let entry = match decoded {
+        Ok(Some(event)) => Some(Recorded { id, at, event }),
+        _ => None,
+    };
+    Ok((cursor, entry))
 }
 
 pub(crate) fn access_before(

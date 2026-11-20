@@ -42,7 +42,7 @@ impl AutomationModel {
 
     /// Picks the Account a new Automation goes in, and reads its Machines.
     pub(crate) fn set_account(&mut self, account: AccountChoice, cx: &mut Context<'_, Self>) {
-        self.account = Some(account);
+        let _previous = self.account.replace(account);
         self.account_may_have_changed(cx);
         cx.notify();
     }

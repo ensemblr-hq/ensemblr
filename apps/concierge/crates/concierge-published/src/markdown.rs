@@ -58,7 +58,7 @@ pub(crate) fn render(source: &str, pictures: &Pictures<'_>) -> String {
         } else {
             linked &= !tag.starts_with("</a>");
             out.push('<');
-            rest = &tag[1..];
+            rest = tag.get(1..).unwrap_or_default();
         }
     }
     out.push_str(rest);

@@ -66,36 +66,12 @@ impl Store {
         held: u64,
         note: &[(String, String)],
     ) -> Result<TakenOver, StoreError> {
-        if self.streams.of(AccountChoice::Account(account)) != Some(old) {
-            return Err(StoreError::Unwritable {
-                reason: format!("{old} isn't the live stream of the Account {account}"),
-            });
-        }
-        if streams::known(&self.connection, new)? != Known::Unknown {
-            return Err(StoreError::Unwritable {
-                reason: format!("the Machine id {new} is in the log already"),
-            });
-        }
+        self.check_takeover(old, new, account)?;
         let held = i64::try_from(held).unwrap_or(i64::MAX);
         let mut streams = self.streams.clone();
         let transaction = self.connection.transaction()?;
-        transaction.execute(
-            "UPDATE streams SET retired = 1 WHERE machine = ?1",
-            params![key(old.uuid())],
-        )?;
-        streams::insert(&transaction, new, Some(account))?;
-        transaction.execute(
-            "INSERT OR IGNORE INTO sources (machine, account) VALUES (?1, ?2)",
-            params![key(old.uuid()), key(account.uuid())],
-        )?;
-        let positions: BTreeSet<i64> = transaction
-            .prepare("SELECT position FROM events WHERE machine = ?1 AND sequence > ?2")?
-            .query_map(params![key(old.uuid()), held], |row| row.get(0))?
-            .collect::<Result<_, _>>()?;
-        let unsent: Vec<Original> = copy::originals(&transaction, &positions)?
-            .into_iter()
-            .filter(Original::is_live)
-            .collect();
+        retire_old(&transaction, old, new, account)?;
+        let unsent = unsent_above(&transaction, old, held)?;
         // The new stream starts at 1 and `copy_into` numbers in order: the
         // i-th of `unsent` becomes sequence i + 1 of `new`.
         streams.next.insert(new, 1);
@@ -117,15 +93,77 @@ impl Store {
         self.streams = streams::load(&self.connection)?;
         Ok(TakenOver {
             carried: unsent.len(),
-            tasks: touched
-                .iter()
-                .filter_map(|scope| match scope {
-                    Scope::Task(task) => Some(TaskId::from_uuid(*task)),
-                    _ => None,
-                })
-                .collect(),
+            tasks: tasks_in(&touched),
         })
     }
+
+    /// Refuses a take-over when `old` isn't the live stream of `account` or
+    /// the log knows `new` already.
+    fn check_takeover(
+        &self,
+        old: MachineId,
+        new: MachineId,
+        account: AccountId,
+    ) -> Result<(), StoreError> {
+        if self.streams.of(AccountChoice::Account(account)) != Some(old) {
+            return Err(StoreError::Unwritable {
+                reason: format!("{old} isn't the live stream of the Account {account}"),
+            });
+        }
+        if streams::known(&self.connection, new)? != Known::Unknown {
+            return Err(StoreError::Unwritable {
+                reason: format!("the Machine id {new} is in the log already"),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Retires `old`, opens `new` as the stream of `account` and records `old`
+/// as one of the Account's sources.
+fn retire_old(
+    transaction: &rusqlite::Transaction<'_>,
+    old: MachineId,
+    new: MachineId,
+    account: AccountId,
+) -> Result<(), StoreError> {
+    transaction.execute(
+        "UPDATE streams SET retired = 1 WHERE machine = ?1",
+        params![key(old.uuid())],
+    )?;
+    streams::insert(transaction, new, Some(account))?;
+    transaction.execute(
+        "INSERT OR IGNORE INTO sources (machine, account) VALUES (?1, ?2)",
+        params![key(old.uuid()), key(account.uuid())],
+    )?;
+    Ok(())
+}
+
+/// The live events of `old` above sequence `held`.
+fn unsent_above(
+    transaction: &rusqlite::Transaction<'_>,
+    old: MachineId,
+    held: i64,
+) -> Result<Vec<Original>, StoreError> {
+    let positions: BTreeSet<i64> = transaction
+        .prepare("SELECT position FROM events WHERE machine = ?1 AND sequence > ?2")?
+        .query_map(params![key(old.uuid()), held], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(copy::originals(transaction, &positions)?
+        .into_iter()
+        .filter(Original::is_live)
+        .collect())
+}
+
+/// The Tasks among `touched`.
+fn tasks_in(touched: &BTreeSet<Scope>) -> Vec<TaskId> {
+    touched
+        .iter()
+        .filter_map(|scope| match scope {
+            Scope::Task(task) => Some(TaskId::from_uuid(*task)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The sequence each of `unsent` has in its stream, in order.

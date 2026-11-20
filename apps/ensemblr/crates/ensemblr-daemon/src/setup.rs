@@ -329,19 +329,8 @@ fn changed(shared: &Arc<Shared>, inner: &mut Inner) {
 /// Plans one flush [`COALESCE`] from now, unless one is planned or nobody
 /// waits for one.
 fn plan(shared: Weak<Shared>, inner: &mut Inner) {
-    if inner.planned || !inner.followers.iter().any(|follower| follower.dirty) {
-        return;
-    }
-    let Ok(runtime) = Handle::try_current() else {
-        return;
-    };
-    inner.planned = true;
-    runtime.spawn(async move {
-        tokio::time::sleep(COALESCE).await;
-        if let Some(shared) = shared.upgrade() {
-            flush(&shared);
-        }
-    });
+    let waiting = inner.followers.iter().any(|follower| follower.dirty);
+    crate::outbox::plan_once(shared, COALESCE, (&mut inner.planned, waiting), flush);
 }
 
 /// Sends every subscriber that hasn't heard it the report as it is now; a

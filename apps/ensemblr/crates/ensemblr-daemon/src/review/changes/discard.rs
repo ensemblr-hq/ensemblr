@@ -119,13 +119,13 @@ fn pieces(paths: &[RepoPath], budget: usize) -> Vec<&[RepoPath]> {
     for (index, path) in paths.iter().enumerate() {
         let len = path.as_str().len() + 1;
         if index > start && used + len > budget {
-            out.push(&paths[start..index]);
+            out.push(paths.get(start..index).unwrap_or_default());
             (start, used) = (index, 0);
         }
         used += len;
     }
     if start < paths.len() {
-        out.push(&paths[start..]);
+        out.push(paths.get(start..).unwrap_or_default());
     }
     out
 }

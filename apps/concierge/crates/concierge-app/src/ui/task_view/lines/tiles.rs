@@ -55,13 +55,17 @@ pub(super) fn outputs(
         folded_row(&tiles)
     };
     for index in read {
-        let (file, machine) = (&files[index], machines[index].as_deref());
+        let (Some(file), Some(machine)) = (files.get(index), machines.get(index)) else {
+            continue;
+        };
         // A file only another Machine has has nothing to read here.
         if machine.is_none() {
             let preview = previews.update(cx, |previews, cx| {
                 previews.get(&file.path, file.revision, cx)
             });
-            tiles[index] = tile(file, preview.as_ref(), machine);
+            if let Some(slot) = tiles.get_mut(index) {
+                *slot = tile(file, preview.as_ref(), None);
+            }
         }
     }
     Line::new(

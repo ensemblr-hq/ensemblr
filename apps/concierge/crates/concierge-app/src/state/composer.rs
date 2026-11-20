@@ -240,7 +240,11 @@ impl ComposerState {
         let (owner, app) = (DraftFor::Task(task.id()), task.app().clone());
         app.update(cx, |app, _| app.save_composer_draft(owner, draft));
     }
+}
 
+/// The popup of slash commands and files, the search behind it, and what the
+/// user does to the draft from there.
+impl ComposerState {
     /// Opens, refreshes or closes the popup for the text and cursor.
     fn update_popup(&mut self, cx: &mut Context<'_, Self>) {
         let trigger = trigger_at(&self.text, self.cursor);

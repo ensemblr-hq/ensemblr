@@ -310,25 +310,7 @@ async fn run_apply(shared: &Arc<Shared>, row: &InRow) -> Result<PathBuf, MoveFai
             .await?
         }
     };
-    // `check` vets the manifest's branch and the checkout takes the record's:
-    // a package naming two branches could reset one `check` never saw.
-    if record.branch != manifest.branch || workspace.branch != manifest.branch {
-        return Err(failed("the package names more than one branch"));
-    }
-    // Before `refs_new` is journaled: a Discard deletes every ref it names.
-    if record
-        .refs
-        .iter()
-        .any(|bundled| !workspace_bundle::allowed(manifest.workspace, &bundled.name))
-    {
-        return Err(failed("the package names a ref it may not make"));
-    }
-    // Commit replaces the rows of every Session and comment it names.
-    if super::state::names_foreign_rows(shared, manifest.workspace, &workspace, &opened.state)? {
-        return Err(failed(
-            "the package names another Workspace's Session or comment",
-        ));
-    }
+    vet_package(shared, manifest, &workspace, &record, &opened.state)?;
     let allocated = choose_place(shared, project, manifest, &workspace, &mut created)?;
     created.branch = Some(manifest.branch.clone());
     // Before anything can fail: a discard deletes the branch only if this
@@ -373,6 +355,36 @@ async fn run_apply(shared: &Arc<Shared>, row: &InRow) -> Result<PathBuf, MoveFai
     .map_err(|error| bundle_failed(error, manifest))?;
     place_files(shared, row, &workspace, created, &staging).await?;
     Ok(allocated.path)
+}
+
+/// The refusals that come before anything is made, in order.
+fn vet_package(
+    shared: &Shared,
+    manifest: &MoveManifest,
+    workspace: &Workspace,
+    record: &ensemblr_core::bundle::BundleRecord,
+    state: &super::state::MovedState,
+) -> Result<(), MoveFailure> {
+    // `check` vets the manifest's branch and the checkout takes the record's:
+    // a package naming two branches could reset one `check` never saw.
+    if record.branch != manifest.branch || workspace.branch != manifest.branch {
+        return Err(failed("the package names more than one branch"));
+    }
+    // Before `refs_new` is journaled: a Discard deletes every ref it names.
+    if record
+        .refs
+        .iter()
+        .any(|bundled| !workspace_bundle::allowed(manifest.workspace, &bundled.name))
+    {
+        return Err(failed("the package names a ref it may not make"));
+    }
+    // Commit replaces the rows of every Session and comment it names.
+    if super::state::names_foreign_rows(shared, manifest.workspace, workspace, state)? {
+        return Err(failed(
+            "the package names another Workspace's Session or comment",
+        ));
+    }
+    Ok(())
 }
 
 /// Opens the package (`apply` has checked it) and keeps its `state.json` beside it.

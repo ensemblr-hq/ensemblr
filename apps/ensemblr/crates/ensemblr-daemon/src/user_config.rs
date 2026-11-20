@@ -31,7 +31,6 @@ use ensemblr_protocol::settings::{
 };
 use ensemblr_protocol::{Failure, RequestId, Response, Update};
 use serde_json::Value;
-use tokio::runtime::Handle;
 
 use crate::config::Config;
 use crate::outbox::{ConnectionId, Delivery, Subscriber};
@@ -396,19 +395,8 @@ fn send_dirty(path: &Path, now: &mut Now) {
 /// Plans one retry [`RETRY`] from now, unless one is planned or nobody
 /// waits for one.
 fn plan(shared: Weak<Shared>, now: &mut Now) {
-    if now.planned || !now.subscribers.iter().any(|follower| follower.dirty) {
-        return;
-    }
-    let Ok(runtime) = Handle::try_current() else {
-        return;
-    };
-    now.planned = true;
-    runtime.spawn(async move {
-        tokio::time::sleep(RETRY).await;
-        if let Some(shared) = shared.upgrade() {
-            retry(&shared);
-        }
-    });
+    let waiting = now.subscribers.iter().any(|follower| follower.dirty);
+    crate::outbox::plan_once(shared, RETRY, (&mut now.planned, waiting), retry);
 }
 
 /// The planned retry: the snapshot as it is now, same revision.
