@@ -419,13 +419,28 @@ fn read_capped(path: &Path, remove: bool, max: u64) -> Result<Vec<u8>, Unsent> {
     read
 }
 
+/// The platform's `O_NONBLOCK`, which std doesn't name: a regular file
+/// reads as ever under it.
+#[cfg(target_os = "linux")]
+const NONBLOCK: i32 = 0o4000;
+#[cfg(target_os = "macos")]
+const NONBLOCK: i32 = 0x0004;
+
 /// Reads at most `max` bytes of the regular file at `path`.
 fn read_within(path: &Path, max: u64) -> Result<Vec<u8>, Unsent> {
     let unreadable = |error: io::Error| {
         tracing::warn!(%error, "couldn't read a file to upload");
         Unsent::Unreadable(false)
     };
-    let kind = fs::metadata(path).map_err(unreadable)?;
+    // Non-blocking, so a FIFO with no writer can't hang the open, and judged
+    // by the descriptor, which can't be swapped after the check, as the
+    // daemon's store does.
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(NONBLOCK)
+        .open(path)
+        .map_err(unreadable)?;
+    let kind = file.metadata().map_err(unreadable)?;
     if kind.is_dir() {
         return Err(Unsent::Unreadable(true));
     }
@@ -433,8 +448,8 @@ fn read_within(path: &Path, max: u64) -> Result<Vec<u8>, Unsent> {
         return Err(Unsent::Unreadable(false));
     }
     let mut bytes = Vec::new();
-    fs::File::open(path)
-        .and_then(|file| file.take(max.saturating_add(1)).read_to_end(&mut bytes))
+    file.take(max.saturating_add(1))
+        .read_to_end(&mut bytes)
         .map_err(unreadable)?;
     if bytes.len() as u64 > max {
         return Err(Unsent::Client(ClientError::Daemon(Failure::Upload(
@@ -510,6 +525,22 @@ mod tests {
         ));
         assert!(matches!(
             read_file(&directory.join("gone"), false),
+            Err(Unsent::Unreadable(false))
+        ));
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_fifo_with_no_writer_is_refused_without_hanging() {
+        let directory = scratch("fifo");
+        let fifo = directory.join("pipe");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        assert!(matches!(
+            read_file(&fifo, false),
             Err(Unsent::Unreadable(false))
         ));
         fs::remove_dir_all(directory).unwrap();

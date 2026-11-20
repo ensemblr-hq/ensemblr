@@ -281,6 +281,42 @@ fn a_tray_item_taken_out_while_stored_is_never_handed_on(cx: &mut TestAppContext
     });
 }
 
+#[gpui::test]
+fn a_field_token_deleted_while_stored_is_never_handed_on(cx: &mut TestAppContext) {
+    let composer = composer(cx);
+    let (kept, deleted): (InlineToken, InlineToken) = composer.update(cx, |state, _| {
+        (state.storing_token("a.log"), state.storing_token("b.log"))
+    });
+    let content = InputContent::new("a.log b.log".to_owned())
+        .with_token(0..5, kept.clone())
+        .and_then(|content| content.with_token(6..11, deleted.clone()))
+        .unwrap();
+    composer.update(cx, |state, cx| state.edited(&content, 11, cx));
+    // The user deletes the second chip; the first stays.
+    let content = InputContent::new("a.log ".to_owned())
+        .with_token(0..5, kept.clone())
+        .unwrap();
+    composer.update(cx, |state, cx| state.edited(&content, 6, cx));
+
+    let unwanted = |token: &InlineToken, cx: &mut TestAppContext| {
+        composer.read_with(cx, |state, _| {
+            state
+                .unwanted
+                .borrow()
+                .contains(token.id().to_string().as_str())
+        })
+    };
+    assert!(unwanted(&deleted, cx));
+    assert!(!unwanted(&kept, cx));
+    // An undo brings it back, wanted again.
+    let content = InputContent::new("a.log b.log".to_owned())
+        .with_token(0..5, kept.clone())
+        .and_then(|content| content.with_token(6..11, deleted.clone()))
+        .unwrap();
+    composer.update(cx, |state, cx| state.edited(&content, 11, cx));
+    assert!(!unwanted(&deleted, cx));
+}
+
 fn stored(name: &str) -> ensemblr_core::attachment::Attachment {
     ensemblr_core::attachment::Attachment {
         kind: AttachmentKind::Diff,

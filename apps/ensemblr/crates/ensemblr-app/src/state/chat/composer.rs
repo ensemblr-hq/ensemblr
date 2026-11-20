@@ -53,6 +53,7 @@ use crate::state::app::AppState;
 use crate::state::chat::timeline::SessionTimeline;
 
 pub(crate) use popup::{Popup, PopupItem, label as popup_label};
+pub(crate) use queue::QueuedRow;
 
 /// What the composer asks of its field.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -307,12 +308,6 @@ impl ComposerState {
         self.problem.as_ref()
     }
 
-    /// Whether a message is on its way.
-    #[cfg(test)]
-    pub(crate) const fn sending(&self) -> bool {
-        self.sending
-    }
-
     /// A message is on its way.
     pub(crate) const fn is_sending(&self) -> bool {
         self.sending
@@ -424,6 +419,7 @@ impl ComposerState {
         cx: &mut Context<'_, Self>,
     ) {
         let message = self.message(content);
+        self.disown_deleted(content);
         let tab = self.tab;
         self.app.update(cx, |app, _| {
             let draft = app.chat_mut().drafts.entry(tab).or_default();
@@ -436,6 +432,25 @@ impl ComposerState {
             .map(gpui_component::input::InlineTokenSpan::range)
             .collect();
         self.follow_caret(content.text(), cursor, &tokens, cx);
+    }
+
+    /// Each field token still being stored that `content` no longer holds
+    /// is unwanted, so its store, which outlives this composer, hands
+    /// nothing on; one it holds again (an undo) is wanted again.
+    fn disown_deleted(&self, content: &InputContent) {
+        let held: HashSet<String> = content
+            .tokens()
+            .iter()
+            .map(|span| span.token().id().to_string())
+            .collect();
+        let mut unwanted = self.unwanted.borrow_mut();
+        unwanted.retain(|id| !held.contains(id.as_ref()));
+        let deleted = self
+            .attached
+            .iter()
+            .filter(|(id, stored)| stored.is_none() && !held.contains(id.as_ref()))
+            .map(|(id, _)| id.clone());
+        unwanted.extend(deleted);
     }
 
     /// The message `content` and the tray make: what is still being stored

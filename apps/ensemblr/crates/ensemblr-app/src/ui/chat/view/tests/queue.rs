@@ -77,6 +77,16 @@ fn second_waiting(
     state
 }
 
+/// Sends the second queued message now, and waits for the daemon's
+/// answer to reach the composer: the fake logs a request before it
+/// answers, so its log alone says nothing of the reply.
+fn send_second_now(state: &Entity<ComposerState>, cx: &mut VisualTestContext) {
+    let second = (1, Some(prompt_id(2)));
+    cx.update(|_, cx| state.update(cx, |state, cx| state.send_queued_now(second, cx)));
+    assert!(cx.update(|_, cx| state.read(cx).is_sending()));
+    settle(cx, |cx| cx.update(|_, cx| !state.read(cx).is_sending()));
+}
+
 /// Session 5's tab.
 fn key() -> TabKey {
     TabKey::Session(session_id(5))
@@ -105,9 +115,7 @@ fn send_now_sends_a_queued_message_in_one_step_by_its_prompt_id(cx: &mut TestApp
     let (chat, cx) = window(&app, cx);
     let state = second_waiting(&app, &chat, cx);
 
-    cx.update(|_, cx| state.update(cx, |state, cx| state.send_queued_now(1, cx)));
-    settle(cx, |_| fake.requests("send_queued").len() == 1);
-    cx.run_until_parked();
+    send_second_now(&state, cx);
 
     // No queue edit and no second send that could race the turn's end.
     assert_eq!(fake.requests("edit_queue").len(), 0);
@@ -128,10 +136,9 @@ fn send_now_of_a_message_that_already_started_drops_its_echo(cx: &mut TestAppCon
     let (chat, cx) = window(&app, cx);
     let state = second_waiting(&app, &chat, cx);
 
-    cx.update(|_, cx| state.update(cx, |state, cx| state.send_queued_now(1, cx)));
-    settle(cx, |_| fake.requests("send_queued").len() == 1);
-    cx.run_until_parked();
+    send_second_now(&state, cx);
 
+    assert_eq!(fake.requests("send_queued").len(), 1);
     assert_eq!(echo_states(&app, cx), []);
 }
 

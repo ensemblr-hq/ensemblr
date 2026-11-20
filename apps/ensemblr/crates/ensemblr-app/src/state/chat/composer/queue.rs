@@ -14,23 +14,31 @@ use crate::model::chat::echo::EchoState;
 use crate::strings::chat::composer as words;
 use crate::strings::failures;
 
-/// Where a dragged queued message is now, found by its prompt id: `None`
-/// when it left the queue, or it has no id (a row stored before every
-/// queued message had one), since an index may name another by now.
-fn resolve_dragged(ids: &[Option<PromptId>], id: Option<PromptId>) -> Option<usize> {
-    let id = id?;
-    ids.iter().position(|queued| *queued == Some(id))
+/// A queued message's row as the strip drew it: its place then, and the
+/// prompt id it was queued under.
+pub(crate) type QueuedRow = (usize, Option<PromptId>);
+
+/// Where the message drawn as `row` is in the queue now, which may have
+/// moved on since: found by its prompt id, or, for a row stored before
+/// every queued message had one, at its place while that row has none
+/// either. `None` when it left.
+fn now_at(ids: &[Option<PromptId>], (index, id): QueuedRow) -> Option<usize> {
+    match id {
+        Some(_) => ids.iter().position(|queued| *queued == id),
+        None => matches!(ids.get(index), Some(None)).then_some(index),
+    }
 }
 
 impl ComposerState {
-    /// Takes queued message `index` out of the queue.
-    pub(crate) fn remove_queued(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+    /// Takes the queued message drawn as `row` out of the queue.
+    pub(crate) fn remove_queued(&mut self, row: QueuedRow, cx: &mut Context<'_, Self>) {
+        let Some(index) = self.place(row, cx) else {
+            return;
+        };
         let mut queue = self.queue(cx);
-        if index < queue.len() {
-            queue.remove(index);
-            self.unqueue(index, cx);
-            self.edit_queue(queue, cx);
-        }
+        queue.remove(index);
+        self.unqueue(index, cx);
+        self.edit_queue(queue, cx);
     }
 
     /// Moves queued message `from` to place `to`: the one dragged onto a
@@ -45,33 +53,37 @@ impl ComposerState {
         self.edit_queue(queue, cx);
     }
 
-    /// Moves the queued message a drag picked up: found again in the queue
-    /// as it is now by `id`, since the turn may have taken one meanwhile.
-    /// Nothing when it left.
+    /// Moves the queued message a drag picked up, drawn as `from`, onto
+    /// the row drawn as `to`: both found again in the queue as it is now,
+    /// since the turn may have taken one meanwhile. Nothing when either
+    /// left.
     pub(crate) fn move_dragged_queued(
         &mut self,
-        id: Option<PromptId>,
-        to: usize,
+        from: QueuedRow,
+        to: QueuedRow,
         cx: &mut Context<'_, Self>,
     ) {
-        let ids: Vec<_> = self.queue(cx).into_iter().map(|(_, id)| id).collect();
-        if let Some(from) = resolve_dragged(&ids, id) {
+        let ids = self.ids(cx);
+        if let (Some(from), Some(to)) = (now_at(&ids, from), now_at(&ids, to)) {
             self.move_queued(from, to, cx);
         }
     }
 
-    /// Sends queued message `index` now, out of the queue and into the
-    /// turn that runs, or a new one, in one daemon step keyed by its prompt
-    /// id, so it can't also start as the next turn. Its echo stays out of
-    /// the timeline until the daemon records it, and goes when the message
-    /// had already left the queue; a refused one stays queued.
-    pub(crate) fn send_queued_now(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+    /// Sends the queued message drawn as `row` now, out of the queue and
+    /// into the turn that runs, or a new one, in one daemon step keyed by
+    /// its prompt id, so it can't also start as the next turn. Its echo
+    /// stays out of the timeline until the daemon records it, and goes when
+    /// the message had already left the queue; a refused one stays queued.
+    pub(crate) fn send_queued_now(&mut self, row: QueuedRow, cx: &mut Context<'_, Self>) {
         let TabKey::Session(session) = self.tab else {
             return;
         };
-        if self.sending || index >= self.queue(cx).len() {
+        if self.sending {
             return;
         }
+        let Some(index) = self.place(row, cx) else {
+            return;
+        };
         let Some(prompt_id) = self.queued_prompt_id(index, cx) else {
             self.send_unkeyed_now(session, index, cx);
             return;
@@ -86,21 +98,32 @@ impl ComposerState {
         let first = self.first_state(cx);
         self.restate(echo, first, cx);
         self.sending = true;
+        let app = self.app.clone();
         cx.spawn(async move |this, cx| {
             let sent = sending.await;
+            // Settled through the app, so it holds after a switch to
+            // another tab dropped this composer.
+            cx.update(|cx| {
+                app.update(cx, |app, cx| {
+                    let chat = app.chat_mut();
+                    match (&sent, echo) {
+                        (Ok(Some(disposition)), Some(echo)) => {
+                            chat.set_echo(echo, landed(*disposition));
+                        }
+                        // It had started already: the timeline holds it now.
+                        (Ok(None), _) => chat.unqueue(prompt_id),
+                        (Err(_), Some(echo)) => {
+                            chat.set_echo(echo, EchoState::Queued);
+                        }
+                        (_, None) => {}
+                    }
+                    cx.notify();
+                });
+            });
             let _closed = this.update(cx, |this, cx| {
                 this.sending = false;
-                match sent {
-                    Ok(Some(disposition)) => this.restate(echo, landed(disposition), cx),
-                    // It had started already: the timeline holds it now.
-                    Ok(None) => this.app.update(cx, |app, cx| {
-                        app.chat_mut().unqueue(prompt_id);
-                        cx.notify();
-                    }),
-                    Err(error) => {
-                        this.restate(echo, EchoState::Queued, cx);
-                        this.say(failures::of(&error), cx);
-                    }
+                if let Err(error) = &sent {
+                    this.say(failures::of(error), cx);
                 }
                 cx.notify();
             });
@@ -135,15 +158,31 @@ impl ComposerState {
         .detach();
     }
 
-    /// Takes queued message `index` back into the draft, to edit.
-    pub(crate) fn edit_queued(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+    /// Takes the queued message drawn as `row` back into the draft, to
+    /// edit.
+    pub(crate) fn edit_queued(&mut self, row: QueuedRow, cx: &mut Context<'_, Self>) {
+        let Some(index) = self.place(row, cx) else {
+            return;
+        };
         let mut queue = self.queue(cx);
-        if index < queue.len() {
-            let (message, _) = queue.remove(index);
-            self.unqueue(index, cx);
-            self.edit_queue(queue, cx);
-            cx.emit(ComposerEvent::GiveBack(message));
-        }
+        let (message, _) = queue.remove(index);
+        self.unqueue(index, cx);
+        self.edit_queue(queue, cx);
+        cx.emit(ComposerEvent::GiveBack(message));
+    }
+
+    /// Where the message drawn as `row` is in the queue now.
+    fn place(&self, row: QueuedRow, cx: &gpui::App) -> Option<usize> {
+        now_at(&self.ids(cx), row)
+    }
+
+    /// The prompt ids of the Session's queue as it is now, in order.
+    fn ids(&self, cx: &gpui::App) -> Vec<Option<PromptId>> {
+        self.timeline
+            .as_ref()
+            .and_then(|timeline| timeline.read(cx).detail())
+            .map(|detail| detail.queue.iter().map(|queued| queued.prompt_id).collect())
+            .unwrap_or_default()
     }
 
     /// Lets a held queue go again.
@@ -194,10 +233,7 @@ impl ComposerState {
     /// The prompt ids of the Session's queue as this app read it, the
     /// base of an edit: a message queued since, under another id, stays.
     fn base(&self, cx: &gpui::App) -> Vec<PromptId> {
-        self.queue(cx)
-            .into_iter()
-            .filter_map(|(_, id)| id)
-            .collect()
+        self.ids(cx).into_iter().flatten().collect()
     }
 
     /// Replaces the Session's queue, as this app read it, with `queue`.
@@ -215,16 +251,21 @@ impl ComposerState {
 
 #[cfg(test)]
 mod tests {
-    use super::{PromptId, resolve_dragged};
+    use super::{PromptId, now_at};
 
     #[test]
-    fn a_dragged_message_is_found_by_its_id_and_never_by_a_stale_index() {
+    fn a_drawn_row_is_found_by_its_id_and_never_by_a_stale_index() {
         let (a, b) = (
             PromptId::from_uuid(uuid::Uuid::from_u128(1)),
             PromptId::from_uuid(uuid::Uuid::from_u128(2)),
         );
-        assert_eq!(resolve_dragged(&[Some(b), Some(a)], Some(a)), Some(1));
-        assert_eq!(resolve_dragged(&[Some(b)], Some(a)), None);
-        assert_eq!(resolve_dragged(&[None, None], None), None);
+        // Drawn as [A, B]; A has left, so B's old place names nothing.
+        assert_eq!(now_at(&[Some(b), Some(a)], (0, Some(a))), Some(1));
+        assert_eq!(now_at(&[Some(b)], (0, Some(a))), None);
+        assert_eq!(now_at(&[Some(b)], (1, Some(b))), Some(0));
+        // A row without an id holds its place only while that one has none.
+        assert_eq!(now_at(&[None, None], (1, None)), Some(1));
+        assert_eq!(now_at(&[Some(b)], (0, None)), None);
+        assert_eq!(now_at(&[None], (1, None)), None);
     }
 }
