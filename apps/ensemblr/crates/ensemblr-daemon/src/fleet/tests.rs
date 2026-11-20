@@ -159,6 +159,24 @@ async fn a_changed_list_is_passed_on_once_and_an_unchanged_one_is_not() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_member_that_couldnt_be_told_stays_pending_for_another_try() {
+    let (a, b) = (node().await, node().await);
+    pair(&a, &b).await;
+    quiet(&a, &b).await;
+    b.daemon.shutdown().await;
+
+    a.client
+        .fleet_set_hostnames(vec!["a.example.test".to_owned()])
+        .await
+        .unwrap();
+
+    // The pass fails to reach B, which is put back instead of forgotten.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(a.daemon.shared().fleet.gossip.pending_len(), 1);
+    a.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn revocation_survives_its_own_connection_closing_while_the_keyring_is_blocked() {
     let (a, b) = (node().await, node().await);
     pair(&a, &b).await;

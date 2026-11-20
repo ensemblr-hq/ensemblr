@@ -9,8 +9,7 @@
 
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::Write as _;
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::{DirBuilderExt as _, FileExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
@@ -203,10 +202,15 @@ fn chunk(id: UploadId, offset: u64, bytes: String) -> Result<(), Failure> {
             field: "bytes".to_owned(),
         });
     }
+    // Not append: a write that failed partway left a fragment past `received`,
+    // and the retry must overwrite it.
     let written = File::options()
-        .append(true)
+        .write(true)
         .open(&upload.file)
-        .and_then(|mut file| file.write_all(&data));
+        .and_then(|file| {
+            file.set_len(upload.received)?;
+            file.write_all_at(&data, upload.received)
+        });
     if let Err(error) = written {
         tracing::warn!(%error, "couldn't write an upload's chunk");
         return Err(refuse(UploadFailure::Disk));
@@ -365,6 +369,28 @@ mod tests {
         ));
         discard(&file);
         assert!(!file.exists());
+    }
+
+    #[test]
+    fn a_retry_overwrites_a_fragment_a_failed_write_left() {
+        use std::io::Write as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let ws = workspace();
+        let id = started(dir.path(), ws, 5);
+        chunk(id, 0, base64(b"hel")).unwrap();
+        let file = super::registry().as_ref().unwrap()[&id].file.clone();
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&file)
+            .unwrap()
+            .write_all(b"junk")
+            .unwrap();
+
+        chunk(id, 3, base64(b"lo")).unwrap();
+        finish(id, &hash(b"hello")).unwrap();
+
+        assert_eq!(std::fs::read(take(id, ws).unwrap()).unwrap(), b"hello");
     }
 
     #[test]

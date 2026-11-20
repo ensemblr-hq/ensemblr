@@ -122,6 +122,10 @@ async fn join(shared: &Arc<Shared>) -> Result<FleetMember, Failure> {
 async fn resume_held(shared: &Arc<Shared>) {
     let fleet = &shared.fleet;
     match key::load(shared).await {
+        Ok(Some(secret)) if fleet.list().removed.contains_key(&secret.public()) => {
+            // Removed while the daemon was down or leaving: finish leaving.
+            leave(shared).await;
+        }
         Ok(Some(secret)) => {
             *lock(&fleet.secret) = Some(Arc::new(secret));
             listen::rebind(shared).await;
@@ -290,6 +294,11 @@ fn reconcile(shared: &Shared, list: &mut FleetList, me: MachineKey) {
 async fn commit(shared: &Arc<Shared>, mut next: FleetList) -> Result<(), Failure> {
     let me = own_key(shared).ok_or_else(not_joined)?;
     if next.removed.contains_key(&me) {
+        // Stored first: a daemon that dies while leaving must not wake up
+        // with its old list and key and rejoin.
+        if let Err(error) = store::write_list(&shared.state, &next) {
+            tracing::warn!(%error, "couldn't store the list that removes this Machine");
+        }
         leave(shared).await;
         return Ok(());
     }

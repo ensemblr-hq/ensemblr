@@ -77,8 +77,9 @@ pub(crate) async fn read(
 
 /// The settings file in `dir`, where it stands, and its `.worktreeinclude`.
 fn read_file(dir: &Path) -> (Parsed, RepoFile, Option<String>) {
-    let include = std::fs::read_to_string(dir.join(WORKTREE_INCLUDE)).ok();
-    let Ok(text) = std::fs::read_to_string(dir.join(settings::FILE)) else {
+    let include = files::read_small_text(&dir.join(WORKTREE_INCLUDE), files::SMALL_FILE_MAX);
+    let Some(text) = files::read_small_text(&dir.join(settings::FILE), files::SMALL_FILE_MAX)
+    else {
         return (Parsed::default(), RepoFile::Missing, include);
     };
     let parsed = settings::parse(&text);
@@ -158,11 +159,7 @@ pub(crate) async fn publish(shared: &Arc<Shared>, token: MergeToken) -> Result<R
         inputs.ours(),
     )?;
     let path = dir.join(settings::FILE);
-    let written = path
-        .parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| files::write_atomic(&path, &text));
-    if let Err(error) = written {
+    if let Err(error) = layer::write_file(&dir, &text) {
         tracing::warn!(%error, path = %path.display(), "couldn't publish the settings");
         return Err(Failure::Internal);
     }

@@ -12,8 +12,8 @@
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
 
-use ensemblr_core::settings::{FILE, SCHEMA_LINE};
-use ensemblr_core::{ProjectId, WorkspaceId};
+use ensemblr_core::settings::{self, FILE, SCHEMA_LINE};
+use ensemblr_core::{DiagnosticCode, ProjectId, WorkspaceId};
 use ensemblr_protocol::settings::{DiffLine, DiffLineKind, MergeToken};
 use ensemblr_protocol::{Failure, GitCommand};
 
@@ -148,6 +148,15 @@ pub(super) async fn merge(
     match status {
         Some(0) => {
             let text = keep_schema_line(inputs.ours(), text);
+            // A clean textual merge can still be broken TOML (two disjoint
+            // `[scripts]` tables): treat it as a conflict.
+            let broken = settings::parse(&String::from_utf8_lossy(&text))
+                .diagnostics
+                .iter()
+                .any(|diagnostic| matches!(diagnostic.code, DiagnosticCode::Unparseable { .. }));
+            if broken {
+                return Ok(Merged::Conflicted(1));
+            }
             Ok(if text == inputs.ours() {
                 Merged::Nothing
             } else {
@@ -226,8 +235,23 @@ fn read_file(path: &Path) -> Result<Option<Vec<u8>>, Failure> {
     }
 }
 
-/// Restores the checkout's file to `HEAD`'s.
+/// Restores the checkout's file to `HEAD`'s; when `HEAD` has none, removes
+/// the file (already gone is success).
 pub(super) async fn restore(config: &Config, root: &Path) -> Result<(), Failure> {
+    let tracked = format!("HEAD:{FILE}");
+    if run(config, root, &["cat-file", "-e", &tracked])
+        .await?
+        .is_none()
+    {
+        return match std::fs::remove_file(root.join(FILE)) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => {
+                tracing::warn!(%error, "couldn't remove the untracked settings file");
+                Err(Failure::Internal)
+            }
+        };
+    }
     let mut command = git(config, root, &[]);
     command.args(["restore", "--source=HEAD", "--worktree", "--", FILE]);
     let output = command.output().await.map_err(|error| {

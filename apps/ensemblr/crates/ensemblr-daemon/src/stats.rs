@@ -16,7 +16,7 @@
 
 pub(crate) mod side;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -232,19 +232,21 @@ impl Stats {
     /// The files by path, a deleted one and an added one with the same
     /// content paired into a rename.
     fn listed(&self) -> Vec<Listed<'_>> {
-        let mut deleted: HashMap<ContentHash, &str> = self
-            .files
-            .iter()
-            .filter(|(_, entry)| entry.status == FileStatus::Deleted)
-            .filter_map(|(path, entry)| Some((entry.old?, path.as_str())))
-            .collect();
+        // Every deleted path per hash, in path order, so identical files
+        // moved together pair one to one.
+        let mut deleted: HashMap<ContentHash, VecDeque<&str>> = HashMap::new();
+        for (path, entry) in &self.files {
+            if let (FileStatus::Deleted, Some(old)) = (&entry.status, entry.old) {
+                deleted.entry(old).or_default().push_back(path);
+            }
+        }
         let mut renamed: BTreeSet<&str> = BTreeSet::new();
         let mut listed: Vec<Listed<'_>> = Vec::with_capacity(self.files.len());
         for (path, entry) in &self.files {
             let from = (entry.status == FileStatus::Added)
                 .then_some(entry.new)
                 .flatten()
-                .and_then(|new| deleted.remove(&new));
+                .and_then(|new| deleted.get_mut(&new)?.pop_front());
             let Some(from) = from else {
                 listed.push(Listed {
                     path,
@@ -556,6 +558,34 @@ pub(crate) mod tests {
             )]
         );
         assert_eq!(stats.totals().files, 1);
+    }
+
+    #[test]
+    fn two_identical_files_moved_together_are_two_renames() {
+        let repo = repo("bach");
+        let worktree = &repo.git.worktree;
+        fs::write(worktree.join("p.txt"), "same\n").unwrap();
+        fs::write(worktree.join("q.txt"), "same\n").unwrap();
+        git(worktree, &["add", "p.txt", "q.txt"]);
+        git(worktree, &["commit", "--quiet", "--message", "twins"]);
+        git(worktree, &["mv", "p.txt", "r.txt"]);
+        git(worktree, &["mv", "q.txt", "s.txt"]);
+
+        let stats = Stats::uncommitted(&repo.git).unwrap();
+
+        let rename = |path: &str, from: &str| {
+            change(
+                path,
+                FileStatus::Renamed {
+                    from: from.to_owned(),
+                },
+                Some((0, 0)),
+            )
+        };
+        assert_eq!(
+            stats.files(),
+            [rename("r.txt", "p.txt"), rename("s.txt", "q.txt")]
+        );
     }
 
     #[test]

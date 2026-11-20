@@ -31,6 +31,7 @@ use ensemblr_protocol::settings::{
 };
 use ensemblr_protocol::{Failure, RequestId, Response, Update};
 use serde_json::Value;
+use tokio::runtime::Handle;
 
 use crate::config::Config;
 use crate::outbox::{ConnectionId, Delivery, Subscriber};
@@ -40,6 +41,9 @@ use crate::state::lock;
 /// How long the file must be quiet after a tick before it is read: an
 /// editor's save is several events.
 const DEBOUNCE: Duration = Duration::from_millis(150);
+
+/// How long a subscriber whose queue was full waits for its next try.
+const RETRY: Duration = Duration::from_millis(150);
 
 /// The config service's state: the last good config with its raw value,
 /// the file's state and hash, the revision, the root, the subscribers, and
@@ -63,7 +67,16 @@ struct Now {
     revision: u64,
     last_good_at_ms: Option<u64>,
     root: RootInfo,
-    subscribers: Vec<Subscriber>,
+    subscribers: Vec<Follower>,
+    /// A retry flush is on its way.
+    planned: bool,
+}
+
+/// A subscription and whether it still has the latest snapshot to hear.
+#[derive(Debug)]
+struct Follower {
+    subscriber: Subscriber,
+    dirty: bool,
 }
 
 /// The file's bytes, as far as noticing a change goes.
@@ -90,6 +103,7 @@ impl Service {
                     source: ensemblr_core::root::RootSource::Default,
                 },
                 subscribers: Vec::new(),
+                planned: false,
             }),
             writing: tokio::sync::Mutex::new(()),
         }
@@ -124,7 +138,10 @@ fn defaults() -> Loaded {
 pub(crate) fn subscribe(shared: &Arc<Shared>, subscriber: Subscriber) -> Result<Response, Failure> {
     let service = &shared.settings.config;
     let mut now = lock(&service.now);
-    now.subscribers.push(subscriber);
+    now.subscribers.push(Follower {
+        subscriber,
+        dirty: false,
+    });
     Ok(Response::Settings(SettingsResponse::ConfigSubscribed {
         snapshot: Box::new(snapshot(&service.path, &now)),
     }))
@@ -140,7 +157,7 @@ pub(crate) fn unsubscribe(
     let mut now = lock(&shared.settings.config.now);
     let before = now.subscribers.len();
     now.subscribers
-        .retain(|subscriber| !subscriber.is(connection, subscription));
+        .retain(|follower| !follower.subscriber.is(connection, subscription));
     now.subscribers.len() != before
 }
 
@@ -148,7 +165,7 @@ pub(crate) fn unsubscribe(
 pub(crate) fn disconnected(shared: &Arc<Shared>, connection: ConnectionId) {
     lock(&shared.settings.config.now)
         .subscribers
-        .retain(|subscriber| subscriber.connection() != connection);
+        .retain(|follower| follower.subscriber.connection() != connection);
 }
 
 /// Applies `changes` from the user, all or none: the new revision.
@@ -317,7 +334,7 @@ fn take(shared: &Arc<Shared>, bytes: Option<&[u8]>) -> u64 {
     }
     shared.state.set_user_config(now.good.config.clone());
     crate::terminals::config_changed(shared);
-    publish(&service.path, &mut now)
+    publish(shared, &mut now)
 }
 
 /// The root changed: subscribers hear of it with the config.
@@ -326,20 +343,72 @@ pub(crate) fn set_root(shared: &Arc<Shared>, root: RootInfo) {
     let mut now = lock(&service.now);
     if now.root != root {
         now.root = root;
-        publish(&service.path, &mut now);
+        publish(shared, &mut now);
     }
 }
 
 /// A new revision, sent to every subscriber. A client whose queue is full
-/// misses this one and gets a later one: each carries everything.
-fn publish(path: &Path, now: &mut Now) -> u64 {
+/// keeps the latest state to hear and gets it
+/// from a retry [`RETRY`] later, the outbox's contract.
+fn publish(shared: &Arc<Shared>, now: &mut Now) -> u64 {
     now.revision += 1;
+    for follower in &mut now.subscribers {
+        follower.dirty = true;
+    }
+    send_dirty(&shared.settings.config.path, now);
+    plan(Arc::downgrade(shared), now);
+    now.revision
+}
+
+/// Sends the snapshot as it is to every subscriber that hasn't heard it; a
+/// full queue stays dirty and a gone client is forgotten.
+fn send_dirty(path: &Path, now: &mut Now) {
+    if !now.subscribers.iter().any(|follower| follower.dirty) {
+        return;
+    }
     let update = Update::Settings(SettingsUpdate::ConfigChanged {
         snapshot: Box::new(snapshot(path, now)),
     });
-    now.subscribers
-        .retain(|subscriber| subscriber.send(update.clone()) != Delivery::Closed);
-    now.revision
+    now.subscribers.retain_mut(|follower| {
+        if !follower.dirty {
+            return true;
+        }
+        match follower.subscriber.send(update.clone()) {
+            Delivery::Sent => {
+                follower.dirty = false;
+                true
+            }
+            Delivery::Full => true,
+            Delivery::Closed => false,
+        }
+    });
+}
+
+/// Plans one retry [`RETRY`] from now, unless one is planned or nobody
+/// waits for one.
+fn plan(shared: Weak<Shared>, now: &mut Now) {
+    if now.planned || !now.subscribers.iter().any(|follower| follower.dirty) {
+        return;
+    }
+    let Ok(runtime) = Handle::try_current() else {
+        return;
+    };
+    now.planned = true;
+    runtime.spawn(async move {
+        tokio::time::sleep(RETRY).await;
+        if let Some(shared) = shared.upgrade() {
+            retry(&shared);
+        }
+    });
+}
+
+/// The planned retry: the snapshot as it is now, same revision.
+fn retry(shared: &Arc<Shared>) {
+    let service = &shared.settings.config;
+    let mut now = lock(&service.now);
+    now.planned = false;
+    send_dirty(&service.path, &mut now);
+    plan(Arc::downgrade(shared), &mut now);
 }
 
 /// What a subscriber gets.

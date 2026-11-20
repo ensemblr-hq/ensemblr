@@ -16,29 +16,30 @@ use crate::state::lock;
 /// How long a login shell gets to say its `PATH`.
 const LIMIT: Duration = Duration::from_secs(3);
 
-/// The `PATH`s found, by worktree; `None` where the shell wouldn't say.
+/// The `PATH`s found, by worktree. A miss (the shell wouldn't say, or was
+/// too slow) is not kept, so the next terminal asks again.
 #[derive(Debug, Default)]
 pub(super) struct LoginPaths {
-    found: Mutex<HashMap<PathBuf, Arc<OnceCell<Option<OsString>>>>>,
+    found: Mutex<HashMap<PathBuf, Arc<OnceCell<OsString>>>>,
 }
 
 impl LoginPaths {
-    /// `worktree`'s `PATH` as `shell` sets it up, asked the first time and
-    /// remembered; callers that come meanwhile wait for the same answer.
+    /// `worktree`'s `PATH` as `shell` sets it up, asked until one is found
+    /// and then remembered; callers that come meanwhile share the attempt.
     pub(super) async fn get(&self, shell: &Path, worktree: &Path) -> Option<OsString> {
         let cell = Arc::clone(lock(&self.found).entry(worktree.to_owned()).or_default());
-        cell.get_or_init(|| async {
+        cell.get_or_try_init(|| async {
             let path = ensemblr_harness::login_path(shell, worktree, LIMIT).await;
-            if path.is_none() {
+            path.ok_or_else(|| {
                 tracing::warn!(
                     worktree = %worktree.display(),
                     "the login shell gave no PATH; the worktree's terminals get the daemon's"
                 );
-            }
-            path
+            })
         })
         .await
-        .clone()
+        .ok()
+        .cloned()
     }
 
     /// Drops `worktree`'s answer once its Workspace is archived or deleted,

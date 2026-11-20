@@ -159,7 +159,8 @@ fn one(address: SocketAddr) -> io::Result<TcpListener> {
 pub(super) fn reach(shared: &Shared) -> (Vec<IpAddr>, u16) {
     let fleet = &shared.fleet;
     let setting = fleet.setting();
-    let port = lock(&fleet.listeners).bound.first().map_or_else(
+    let bound = lock(&fleet.listeners).bound.clone();
+    let port = bound.first().map_or_else(
         || {
             setting
                 .port
@@ -169,7 +170,7 @@ pub(super) fn reach(shared: &Shared) -> (Vec<IpAddr>, u16) {
     );
     let mut addresses = match setting.mode {
         Listen::Off => Vec::new(),
-        Listen::Addresses(chosen) => chosen,
+        Listen::Addresses(chosen) => bound_only(chosen, &bound),
         Listen::All => crate::environment::facts(shared)
             .addresses
             .into_iter()
@@ -179,6 +180,15 @@ pub(super) fn reach(shared: &Shared) -> (Vec<IpAddr>, u16) {
     addresses.sort();
     addresses.dedup();
     (addresses, port)
+}
+
+/// The chosen addresses some listener is bound to: one that failed to bind
+/// isn't advertised.
+fn bound_only(chosen: Vec<IpAddr>, bound: &[SocketAddr]) -> Vec<IpAddr> {
+    chosen
+        .into_iter()
+        .filter(|address| bound.iter().any(|socket| socket.ip() == *address))
+        .collect()
 }
 
 /// Whether an interface address stays out of the list: loopback and IPv6
@@ -216,7 +226,15 @@ mod tests {
 
     use ensemblr_core::fleet::{Listen, ListenSetting};
 
-    use super::{bind, listed_out};
+    use super::{bind, bound_only, listed_out};
+
+    #[test]
+    fn only_chosen_addresses_that_are_bound_are_advertised() {
+        let a: IpAddr = "10.0.0.1".parse().unwrap();
+        let b: IpAddr = "10.0.0.2".parse().unwrap();
+        let bound = [SocketAddr::new(a, 4000)];
+        assert_eq!(bound_only(vec![a, b], &bound), vec![a]);
+    }
 
     #[tokio::test]
     async fn off_binds_nothing_and_a_chosen_address_binds_at_port_zero() {

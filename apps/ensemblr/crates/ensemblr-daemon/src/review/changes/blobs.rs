@@ -6,8 +6,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ensemblr_core::WorkspaceId;
+use ensemblr_core::attachment::STORE_MAX;
 use ensemblr_core::review::ContentHash;
-use ensemblr_protocol::{Failure, FileRef};
+use ensemblr_protocol::{BlobFailure, Failure, FileRef};
 
 use super::{blocking, files};
 use crate::git::read;
@@ -46,6 +47,14 @@ pub(crate) async fn git_blob(
         let id = side::object_id(hash);
         if !repo.has_object(id) {
             return Ok(None);
+        }
+        // The header alone: an object over the cap is never inflated or hashed.
+        let size = repo
+            .find_header(id)
+            .map_err(|_| Failure::Blob(BlobFailure::NotFound))?
+            .size();
+        if size > STORE_MAX {
+            return Err(Failure::Blob(BlobFailure::TooLarge).into());
         }
         Ok(Some(read::blob(repo, id)?))
     })

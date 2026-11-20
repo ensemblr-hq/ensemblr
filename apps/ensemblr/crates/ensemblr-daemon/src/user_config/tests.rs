@@ -94,3 +94,41 @@ async fn checking_the_setup_again_reads_a_mended_config_file() {
     assert_eq!(state(), ensemblr_protocol::settings::FileState::Parsed);
     shared.close();
 }
+
+#[tokio::test]
+async fn a_subscriber_whose_queue_was_full_hears_the_latest_snapshot_later() {
+    use ensemblr_protocol::settings::SettingsUpdate;
+    use ensemblr_protocol::{RequestId, ServerFrame, Update};
+
+    use crate::outbox::{ConnectionId, Outbox, Subscriber};
+
+    let temp = tempfile::tempdir().unwrap();
+    let shared = Shared::open(Config {
+        harnesses: false,
+        ..Config::new(Places::under(temp.path()))
+    })
+    .unwrap();
+    let (frames, mut received) = tokio::sync::mpsc::channel(1);
+    let subscriber = Subscriber::new(RequestId(7), Outbox::new(ConnectionId(1), frames));
+    super::subscribe(&shared, subscriber).unwrap();
+
+    // The first change fills the one-frame queue; the second finds it full.
+    patch_as_agent(&shared, vec![change(SettingId::Theme, json!("dark"))])
+        .await
+        .unwrap();
+    let revision = patch_as_agent(&shared, vec![change(SettingId::Theme, json!("light"))])
+        .await
+        .unwrap();
+    assert!(received.try_recv().is_ok());
+    tokio::time::sleep(super::RETRY * 3).await;
+
+    let Ok(ServerFrame::Update {
+        update: Update::Settings(SettingsUpdate::ConfigChanged { snapshot }),
+        ..
+    }) = received.try_recv()
+    else {
+        panic!("the retry sent nothing");
+    };
+    assert_eq!(snapshot.revision, revision);
+    shared.close();
+}

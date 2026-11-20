@@ -165,16 +165,24 @@ async fn write(
     };
     let edited = edit(original.as_deref())
         .map_err(|_refused: EditRefused| Failure::SettingsUnparseable { path: path.clone() })?;
-    let written = path
-        .parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| files::write_atomic(&path, edited.as_bytes()));
-    if let Err(error) = written {
+    if let Err(error) = write_file(&worktree, edited.as_bytes()) {
         tracing::warn!(%error, path = %path.display(), "couldn't write the settings");
         return Err(Failure::Internal);
     }
     workspaces::reread_settings(shared, workspace);
     workspaces::answer(shared, workspace, Vec::new())
+}
+
+/// Writes `bytes` as `worktree`'s settings file, atomically. Its folder is
+/// made with `dir_inside`, which refuses a link at any component, so a
+/// `.ensemblr` that points out of the worktree is never written through.
+pub(crate) fn write_file(worktree: &Path, bytes: &[u8]) -> io::Result<()> {
+    let file = Path::new(settings::FILE);
+    let (Some(folder), Some(name)) = (file.parent(), file.file_name()) else {
+        return Err(io::Error::other("the settings file has no folder"));
+    };
+    let dir = crate::context_files::dir_inside(worktree, folder, 0o777)?;
+    files::write_atomic(&dir.join(name), bytes)
 }
 
 #[cfg(test)]
@@ -212,5 +220,15 @@ mod tests {
 
         assert_eq!(read(big.path()), Parsed::default());
         assert_eq!(read(device.path()), Parsed::default());
+    }
+
+    #[test]
+    fn writing_through_a_linked_settings_folder_is_refused() {
+        let worktree = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(outside.path(), worktree.path().join(".ensemblr")).unwrap();
+
+        assert!(super::write_file(worktree.path(), b"[scripts]\n").is_err());
+        assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
     }
 }
