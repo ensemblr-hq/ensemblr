@@ -277,7 +277,11 @@ async fn copy_back(path: &Path, archive: &ArchiveRow) -> Result<(), Failure> {
         files::copy_tree(&directory.join(".context"), &path, Path::new(".context"))?;
         match files_dir {
             Some(files_dir)
-                if !copy_files::copy_all(&files_dir, &path, &files::files_under(&files_dir)?) =>
+                if !copy_files::copy_back_all(
+                    &files_dir,
+                    &path,
+                    &files::files_under(&files_dir)?,
+                ) =>
             {
                 Err(std::io::Error::other("a kept file wasn't copied back"))
             }

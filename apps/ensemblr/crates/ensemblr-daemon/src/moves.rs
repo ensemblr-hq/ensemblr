@@ -27,7 +27,12 @@ use std::time::Duration;
 
 use ensemblr_protocol::{Failure, MoveFailure, MoveRequest, MoveResponse, Response};
 
-pub(crate) use arrive::recover;
+/// At start: sweeps the source's leftover packages, then rolls back
+/// half-applied arrivals.
+pub(crate) fn recover(shared: &Arc<Shared>) {
+    depart::sweep_leftovers(shared);
+    arrive::recover(shared);
+}
 
 use crate::shared::Shared;
 

@@ -251,6 +251,15 @@ async fn begin(
     Ok((source, origin))
 }
 
+/// At start, before any Move: deletes the packages a daemon that stopped in
+/// the middle of one left. Never later, when it could take another
+/// Prepare's package as one.
+pub(super) fn sweep_leftovers(shared: &Shared) {
+    if let Err(error) = package::tidy(shared) {
+        tracing::warn!(%error, "couldn't sweep the old Move packages");
+    }
+}
+
 /// Writes the package of a held Workspace and answers its manifest.
 async fn pack_up(
     shared: &Arc<Shared>,
@@ -259,13 +268,8 @@ async fn pack_up(
     source: &Source,
     (facts, (origin, origin_url)): (&environment::EnvironmentFacts, (String, String)),
 ) -> Result<MovePrepared, MoveFailure> {
-    let kept: Vec<PathBuf> = shared
-        .state
-        .holds()
-        .values()
-        .filter_map(|held| held.package.clone())
-        .collect();
-    package::tidy(shared, &kept).map_err(|error| disk(&error))?;
+    workspace_bundle::private_directory(&package::directory(shared))
+        .map_err(|error| disk(&error))?;
     let bundle = workspace_bundle::write_for_move(shared, workspace)
         .await
         .map_err(bundle_failure)?;

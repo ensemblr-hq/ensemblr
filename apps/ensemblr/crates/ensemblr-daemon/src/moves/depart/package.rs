@@ -80,10 +80,10 @@ pub(super) fn directory(shared: &Shared) -> PathBuf {
     shared.config.places.data_dir.join("moves").join("out")
 }
 
-/// Makes the directory, readable by the user alone, and deletes the
-/// packages in it that none of `keep` names: leftovers of a daemon that
-/// stopped in the middle of a Move.
-pub(super) fn tidy(shared: &Shared, keep: &[PathBuf]) -> io::Result<()> {
+/// Makes the directory, readable by the user alone, and deletes every
+/// package in it: leftovers of a daemon that stopped in the middle of a
+/// Move, so only before any Move starts.
+pub(super) fn tidy(shared: &Shared) -> io::Result<()> {
     let directory = directory(shared);
     workspace_bundle::private_directory(&directory)?;
     for entry in std::fs::read_dir(&directory)?.flatten() {
@@ -91,7 +91,6 @@ pub(super) fn tidy(shared: &Shared, keep: &[PathBuf]) -> io::Result<()> {
         if path
             .extension()
             .is_some_and(|extension| extension == "pack")
-            && !keep.contains(&path)
             && let Err(error) = std::fs::remove_file(&path)
         {
             tracing::warn!(%error, path = %path.display(), "couldn't delete an old Move package");

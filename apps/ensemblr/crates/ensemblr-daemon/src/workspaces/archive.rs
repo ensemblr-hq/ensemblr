@@ -255,7 +255,8 @@ async fn run_script(
 
 /// `child`'s exit status once it ends; `None` when a signal ended it, it
 /// was lost, or it ran past `patience`, when its whole process group is
-/// stopped.
+/// killed (`SIGKILL`: a writer that ignores `SIGTERM` mustn't outlive it)
+/// and the leader reaped before the archive goes on.
 pub(super) async fn wait_or_stop(
     mut child: tokio::process::Child,
     patience: std::time::Duration,
@@ -273,8 +274,9 @@ pub(super) async fn wait_or_stop(
                 "the archive script ran out of time; stopping it"
             );
             if let Some(leader) = leader {
-                spawn::kill_group(leader);
+                spawn::signal_group(leader, rustix::process::Signal::KILL);
             }
+            let _reaped = child.wait().await;
             None
         }
     }
@@ -599,10 +601,21 @@ pub(crate) async fn delete_untouched(
     })
     .await
     .map_err(|error| blocking_failed(&error))??;
-    if totals.files != 0 || totals.ahead != 0 {
+    if totals.files != 0 || totals.ahead != 0 || has_staged(shared, &entry.place.path).await {
         return Err(touched());
     }
     delete_locked(shared, workspace).await
+}
+
+/// Whether the index at `worktree` differs from `HEAD`: a staged edit whose
+/// working copy went back to `HEAD` shows in no total. Unknown counts as yes.
+async fn has_staged(shared: &Shared, worktree: &Path) -> bool {
+    let mut command = cli::git(&shared.config, worktree, &[]);
+    command.args(["diff", "--cached", "--quiet", "--no-ext-diff"]);
+    !matches!(
+        command.status().await.map(|status| status.code()),
+        Ok(Some(0))
+    )
 }
 
 async fn delete_locked(shared: &Arc<Shared>, workspace: WorkspaceId) -> Result<Response, Failure> {

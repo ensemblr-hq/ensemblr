@@ -355,3 +355,18 @@ fn a_file_is_never_placed_through_a_link_or_out_of_its_root() {
     assert_eq!(placed, root.join("deep/ok.md"));
     assert!(root.join("deep").is_dir());
 }
+
+#[test]
+fn a_context_that_is_itself_a_link_is_skipped_not_walked() {
+    let temp = tempfile::tempdir().unwrap();
+    let (worktree, outside) = (temp.path().join("worktree"), temp.path().join("outside"));
+    fs::create_dir_all(&worktree).unwrap();
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("id_ed25519"), "private").unwrap();
+    symlink(&outside, worktree.join(".context")).unwrap();
+
+    let walked = super::walk(&worktree.join(".context"), "").unwrap();
+
+    assert_eq!(walked.files.len(), 0);
+    assert_eq!(walked.skipped, [".context"]);
+}

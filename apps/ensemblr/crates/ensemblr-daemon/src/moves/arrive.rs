@@ -310,6 +310,11 @@ async fn run_apply(shared: &Arc<Shared>, row: &InRow) -> Result<PathBuf, MoveFai
             .await?
         }
     };
+    // `check` vets the manifest's branch and the checkout takes the record's:
+    // a package naming two branches could reset one `check` never saw.
+    if record.branch != manifest.branch || workspace.branch != manifest.branch {
+        return Err(failed("the package names more than one branch"));
+    }
     let allocated = choose_place(shared, project, manifest, &workspace, &mut created)?;
     created.branch = Some(manifest.branch.clone());
     // Before anything can fail: a discard deletes the branch only if this
@@ -529,7 +534,17 @@ async fn discard_row(shared: &Shared, row: &InRow) -> Result<(), MoveFailure> {
     match row.state {
         InState::Committed => return Err(MoveFailure::Committed),
         InState::Discarded => return Ok(()),
-        InState::Receiving | InState::Applying | InState::Applied => {}
+        InState::Receiving | InState::Applying => {}
+        // Not committable while the undo runs: a failed one leaves the
+        // arrival `applying`, which `recover` and another Discard retry.
+        InState::Applied => {
+            ledger::in_advance(
+                shared,
+                row.manifest.mv,
+                &[InState::Applied],
+                InState::Applying,
+            )?;
+        }
     }
     if !undo(shared, &Created::from_json(&row.created)).await {
         // The backup stays and the row stays retryable.

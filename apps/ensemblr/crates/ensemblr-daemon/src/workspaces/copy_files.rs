@@ -13,6 +13,10 @@ use crate::git::cli;
 use crate::settings::LayerData;
 use crate::shared::Shared;
 
+/// Where under `.context/` Restore puts a kept file whose path the restored
+/// branch now holds with other bytes.
+const SET_ASIDE: &str = "kept-at-archive";
+
 /// The legacy list of patterns, which outranks every layer.
 const WORKTREE_INCLUDE: &str = ".worktreeinclude";
 
@@ -75,4 +79,86 @@ pub(super) fn copy_all(from: &Path, to: &Path, relative: &[PathBuf]) -> bool {
         }
     }
     all
+}
+
+/// Copies the files an archive kept back into `to`, as [`copy_all`] does,
+/// except that one whose path the restored branch now holds with other
+/// bytes goes to `.context/kept-at-archive/<path>` rather than being
+/// dropped: the archive's copy is the only one, and the next archive keeps
+/// `.context/`. Whether every file landed somewhere.
+// shortcut: a set-aside file is only logged, no Notice; add one if users miss it.
+pub(super) fn copy_back_all(from: &Path, to: &Path, relative: &[PathBuf]) -> bool {
+    let mut all = true;
+    for path in relative {
+        let source = from.join(path);
+        let target = match to.join(path).symlink_metadata() {
+            Err(_) => path.clone(),
+            Ok(_) if same_bytes(&source, &to.join(path)) => continue,
+            Ok(_) => Path::new(".context").join(SET_ASIDE).join(path),
+        };
+        match files::copy_file(&source, to, &target) {
+            Err(error) => {
+                tracing::warn!(%error, path = %path.display(), "couldn't copy a kept file back");
+                all = false;
+            }
+            Ok(()) if target != *path => {
+                tracing::warn!(path = %path.display(), aside = %target.display(), "the branch holds this path now; the kept file was set aside");
+            }
+            Ok(()) => {}
+        }
+    }
+    all
+}
+
+/// Whether the regular files `one` and `two` hold the same bytes; a link,
+/// a pipe or anything unreadable isn't.
+fn same_bytes(one: &Path, two: &Path) -> bool {
+    let len = |path: &Path| {
+        Some(
+            path.symlink_metadata()
+                .ok()
+                .filter(std::fs::Metadata::is_file)?
+                .len(),
+        )
+    };
+    let (Some(len), Some(other)) = (len(one), len(two)) else {
+        return false;
+    };
+    let read = |path: &Path| crate::context_files::read_capped(path, len).ok();
+    len == other && matches!((read(one), read(two)), (Some(a), Some(b)) if a == b)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use super::copy_back_all;
+
+    #[test]
+    fn a_kept_file_the_branch_now_tracks_is_set_aside_not_dropped() {
+        let temp = tempfile::tempdir().unwrap();
+        let (kept, worktree) = (temp.path().join("kept"), temp.path().join("worktree"));
+        fs::create_dir_all(&kept).unwrap();
+        fs::create_dir_all(&worktree).unwrap();
+        for (name, saved, there) in [
+            ("local.env", "SECRET=1", Some("placeholder")),
+            ("same.env", "A=1", Some("A=1")),
+            ("new.env", "B=2", None),
+        ] {
+            fs::write(kept.join(name), saved).unwrap();
+            if let Some(there) = there {
+                fs::write(worktree.join(name), there).unwrap();
+            }
+        }
+        let names = ["local.env", "same.env", "new.env"].map(PathBuf::from);
+
+        assert!(copy_back_all(&kept, &worktree, &names));
+
+        let read = |path: &str| fs::read_to_string(worktree.join(path)).unwrap();
+        assert_eq!(read("local.env"), "placeholder");
+        assert_eq!(read(".context/kept-at-archive/local.env"), "SECRET=1");
+        assert_eq!(read("new.env"), "B=2");
+        assert!(!Path::new(&worktree.join(".context/kept-at-archive/same.env")).exists());
+    }
 }

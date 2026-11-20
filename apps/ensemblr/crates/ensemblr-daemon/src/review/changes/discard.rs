@@ -64,9 +64,10 @@ pub(super) fn plan(git: &WorkspaceGit, scope: &DiscardScope) -> gix::Result<Plan
     Ok(plan)
 }
 
-/// Discards what `plan` names. `all` restores every tracked path (as `.`,
-/// not a list) and cleans every untracked file of the worktree, not only those
-/// listed. Paths are literal, after `--`.
+/// Discards what `plan` names. Its tracked paths go to `git restore` on
+/// standard input, never a wildcard: a path the preview didn't show (an
+/// index-only change, say) keeps what it holds. `all` cleans every
+/// untracked file of the worktree, not only those listed. Paths are literal.
 pub(super) async fn run(
     config: &Config,
     git: &WorkspaceGit,
@@ -75,22 +76,24 @@ pub(super) async fn run(
 ) -> Result<(), Failure> {
     let dir = &git.worktree;
     if !plan.tracked.is_empty() {
-        let mut args = vec![
+        let args = [
             "--literal-pathspecs",
             "restore",
             "--source=HEAD",
             "--staged",
             "--worktree",
-            "--",
+            "--pathspec-from-file=-",
+            "--pathspec-file-nul",
         ];
-        if all {
-            // Every tracked path on argv would pass the OS limit in a big tree.
-            args.push(".");
-        } else {
-            args.extend(plan.tracked.iter().map(RepoPath::as_str));
-        }
         check(
-            &run::git(config, dir, args, ReviewGit::Restore).await?,
+            &run::git_fed(
+                config,
+                dir,
+                args,
+                nul_list(&plan.tracked),
+                ReviewGit::Restore,
+            )
+            .await?,
             ReviewGit::Restore,
         )?;
     }
@@ -108,6 +111,16 @@ pub(super) async fn run(
         )?;
     }
     Ok(())
+}
+
+/// `paths`, each ended by a NUL, as `--pathspec-file-nul` reads them.
+fn nul_list(paths: &[RepoPath]) -> Vec<u8> {
+    let mut list = Vec::new();
+    for path in paths {
+        list.extend_from_slice(path.as_str().as_bytes());
+        list.push(0);
+    }
+    list
 }
 
 fn check(ran: &run::Ran, command: ReviewGit) -> Result<(), Failure> {

@@ -151,14 +151,16 @@ pub(crate) fn copy_file(from: &Path, root: &Path, relative: &Path) -> io::Result
     if metadata.file_type().is_symlink() {
         return std::os::unix::fs::symlink(fs::read_link(from)?, to);
     }
+    // `open_plain` refuses a pipe or a device rather than waiting on it.
+    let mut source = crate::context_files::open_plain(from)?;
     let mut out = crate::context_files::create_nofollow(&to)?;
-    io::copy(&mut File::open(from)?, &mut out)?;
+    io::copy(&mut source, &mut out)?;
     out.set_permissions(metadata.permissions())
 }
 
 /// Copies the tree at `from` into `relative` under `root`, which it makes,
 /// file by file as [`copy_file`] does, never entering a link. A missing
-/// `from` copies nothing.
+/// `from` copies nothing; a pipe, a socket or a device is skipped.
 pub(crate) fn copy_tree(from: &Path, root: &Path, relative: &Path) -> io::Result<()> {
     let mut pending = vec![from.to_owned()];
     while let Some(next) = pending.pop() {
@@ -173,8 +175,10 @@ pub(crate) fn copy_tree(from: &Path, root: &Path, relative: &Path) -> io::Result
             for entry in fs::read_dir(&next)? {
                 pending.push(entry?.path());
             }
-        } else {
+        } else if metadata.is_file() || metadata.is_symlink() {
             copy_file(&next, root, &target)?;
+        } else {
+            tracing::info!(path = %next.display(), "not a file, a folder or a link; not copied");
         }
     }
     Ok(())
@@ -271,6 +275,28 @@ mod tests {
             fs::read_link(temp.path().join("to/link")).unwrap(),
             std::path::Path::new("g")
         );
+    }
+
+    #[test]
+    fn a_pipe_or_a_socket_in_the_tree_is_skipped_rather_than_waited_on() {
+        let temp = tempfile::tempdir().unwrap();
+        let from = temp.path().join("from");
+        fs::create_dir_all(&from).unwrap();
+        fs::write(from.join("note.md"), "kept").unwrap();
+        let made = std::process::Command::new("mkfifo")
+            .arg(from.join("pipe"))
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let _socket = std::os::unix::net::UnixListener::bind(from.join("socket")).unwrap();
+
+        copy_tree(&from, temp.path(), std::path::Path::new("to")).unwrap();
+
+        assert_eq!(
+            files_under(&temp.path().join("to")).unwrap(),
+            [std::path::PathBuf::from("note.md")]
+        );
+        assert!(copy_file(&from.join("pipe"), temp.path(), std::path::Path::new("p")).is_err());
     }
 
     #[test]

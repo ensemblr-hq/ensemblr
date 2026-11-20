@@ -257,6 +257,38 @@ async fn untouched_deletion_reads_git_even_when_the_watcher_still_says_clean() {
 }
 
 #[tokio::test]
+async fn untouched_deletion_refuses_a_workspace_holding_only_a_staged_change() {
+    let fixture = crate::control::ops::workspace::tests::fixture::Fixture::new().await;
+    let file = fixture.worktree.join("staged.txt");
+    fs::write(&file, "staged work").unwrap();
+    let added = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&fixture.worktree)
+        .args(["add", "staged.txt"])
+        .status()
+        .unwrap();
+    assert!(added.success());
+    // Gone from the working copy, so HEAD against the worktree shows nothing.
+    fs::remove_file(&file).unwrap();
+
+    let refused = ops::answer(
+        &fixture.shared,
+        Request::DeleteUntouchedWorkspace {
+            workspace: fixture.workspace,
+        },
+    )
+    .await;
+
+    assert_eq!(
+        refused,
+        Err(ensemblr_protocol::Failure::WorkspaceTouched {
+            workspace: fixture.workspace
+        })
+    );
+    assert!(fixture.worktree.exists());
+}
+
+#[tokio::test]
 async fn untouched_deletion_refuses_an_unresolved_base() {
     let fixture = crate::control::ops::workspace::tests::fixture::Fixture::new().await;
     fixture
@@ -314,8 +346,12 @@ async fn an_archive_script_past_its_patience_is_stopped_with_what_it_started() {
     let temp = tempfile::tempdir().unwrap();
     let config = config(temp.path());
     let marker = temp.path().join("still-running");
-    // The child of the script outlives a kill of the shell alone.
-    let script = format!("(sleep 2; touch '{}') & wait", marker.display());
+    // The child of the script outlives a kill of the shell alone, and both
+    // ignore `SIGTERM`.
+    let script = format!(
+        "trap '' TERM; (sleep 2; touch '{}') & wait",
+        marker.display()
+    );
     let child = spawn::script(&config, &script).spawn().unwrap();
 
     let started = Instant::now();
