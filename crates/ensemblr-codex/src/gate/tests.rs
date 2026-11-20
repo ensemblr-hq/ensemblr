@@ -8,7 +8,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, Command};
 use tokio::time::timeout;
 
-use super::{HOOK_KEY, Relay, is_trusted, trust_hash};
+use super::{HOOK_KEY, MAX_REQUEST, REQUEST, Relay, is_trusted, read_request, trust_hash};
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -210,6 +210,15 @@ async fn an_unreadable_hook_call_is_refused_without_reaching_the_caller() {
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn a_hook_input_over_the_limit_is_refused() {
+    let call = tempfile::tempdir().unwrap();
+    let size = usize::try_from(MAX_REQUEST).unwrap() + 1;
+    std::fs::write(call.path().join(REQUEST), vec![b' '; size]).unwrap();
+    let error = read_request(call.path()).await.unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
 }
 
 #[tokio::test]

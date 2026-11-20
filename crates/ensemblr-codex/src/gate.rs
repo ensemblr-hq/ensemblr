@@ -42,13 +42,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ensemblr_harness::{
-    Event, PermissionDecision, PermissionRequest, PermissionRequestId, TOOL_GATE_TIMEOUT,
+    Event, Lines, PermissionDecision, PermissionRequest, PermissionRequestId, TOOL_GATE_TIMEOUT,
 };
 use nix::errno::Errno;
 use nix::sys::stat::Mode;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::unix::pipe;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -279,16 +279,9 @@ async fn read_queue(
     directory: PathBuf,
     calls: mpsc::UnboundedSender<Call>,
 ) {
-    let mut lines = BufReader::new(receiver).lines();
-    loop {
-        let line = match lines.next_line().await {
-            Ok(Some(line)) => line,
-            Ok(None) => break,
-            Err(error) => {
-                tracing::warn!(%error, "couldn't read Codex's gate hook; its calls fail");
-                break;
-            }
-        };
+    // Bounded: the agent's commands can write to the queue too.
+    let mut lines = Lines::new(receiver);
+    while let Some(line) = lines.next_line().await {
         let Some((call, token)) = call_line(&directory, &line) else {
             tracing::warn!("skipping a gate call from outside its directory");
             continue;
@@ -332,14 +325,19 @@ fn call_line(directory: &Path, line: &str) -> Option<(PathBuf, String)> {
 }
 
 async fn read_request(call: &Path) -> io::Result<Value> {
-    let path = call.join(REQUEST);
-    if tokio::fs::metadata(&path).await?.len() > MAX_REQUEST {
+    // Read through a limit, not sized first: the file can grow after a check.
+    let mut bytes = Vec::new();
+    tokio::fs::File::open(call.join(REQUEST))
+        .await?
+        .take(MAX_REQUEST + 1)
+        .read_to_end(&mut bytes)
+        .await?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_REQUEST {
         return Err(io::Error::new(
             ErrorKind::InvalidData,
             "the hook's input is too big",
         ));
     }
-    let bytes = tokio::fs::read(&path).await?;
     serde_json::from_slice(&bytes).map_err(io::Error::from)
 }
 
