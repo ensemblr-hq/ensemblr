@@ -319,7 +319,7 @@ impl RepoSettings {
 
     /// Runs `work` on the client on the I/O runtime; on its answer, `done`,
     /// then, with `reread`, a fresh read. A refusal is kept, in words, for
-    /// the pane to say. Nothing runs while disconnected.
+    /// the pane to say. Nothing runs while disconnected, and the pane says so.
     fn run<T, F>(
         &mut self,
         work: impl FnOnce(Client) -> F,
@@ -332,6 +332,8 @@ impl RepoSettings {
     {
         let app = self.app.read(cx);
         let (Some(client), Some(io)) = (self.client(app), app.io().cloned()) else {
+            self.failure = Some(crate::strings::repo_settings::NOT_CONNECTED.to_owned());
+            cx.notify();
             return;
         };
         let running = io.run(work(client));

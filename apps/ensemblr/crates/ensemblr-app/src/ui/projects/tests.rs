@@ -460,3 +460,26 @@ fn escape_on_an_idle_dialog_closes_it_and_says_nothing(cx: &mut TestAppContext) 
     }
     assert_eq!(fake.requests("create_workspace"), Vec::<Value>::new());
 }
+
+#[gpui::test]
+fn owners_answered_for_an_environment_no_longer_picked_are_dropped(cx: &mut TestAppContext) {
+    let (started, _seen) = channel();
+    let (_release, wait) = channel();
+    let fake = daemon(started, wait);
+    let (app, cx, _runtime) = connected(&fake, cx);
+    let dialog = cx.update(|window, cx| show_quick_start(&app, window, cx));
+    cx.run_until_parked();
+    let before = dialog.read_with(cx, |dialog, _| dialog.choice());
+
+    // A slow lookup of an Environment the user has since left answers.
+    let left = ensemblr_core::EnvironmentId::from_uuid(uuid::Uuid::from_u128(9));
+    dialog.update(cx, |dialog, cx| {
+        dialog.answered(left, Ok(super::testing_owners()), cx);
+    });
+
+    assert_eq!(
+        dialog.read_with(cx, |dialog, _| dialog.choice()),
+        before,
+        "another Environment's owners would pick where the Project is published"
+    );
+}

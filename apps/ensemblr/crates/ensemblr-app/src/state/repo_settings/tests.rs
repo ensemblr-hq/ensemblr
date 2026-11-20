@@ -127,3 +127,21 @@ fn an_edit_of_an_unchanged_file_is_written(cx: &mut TestAppContext) {
     assert_eq!(write["scripts"], to_json(edited));
     settings.read_with(cx, |settings, _| assert_eq!(settings.failure(), None));
 }
+
+#[gpui::test]
+fn a_pane_with_no_client_to_ask_says_its_computer_is_not_connected(cx: &mut TestAppContext) {
+    let app = cx.new(|_| AppState::offline());
+    let settings =
+        cx.new(|_| RepoSettings::shown(app, Some(project_id(1)), Some(view(scripts(&["check"])))));
+
+    settings.update(cx, RepoSettings::restore);
+
+    settings.read_with(cx, |settings, _| {
+        assert!(!settings.pending());
+        assert_eq!(
+            settings.failure(),
+            Some(crate::strings::repo_settings::NOT_CONNECTED),
+            "a request that never left isn't dropped without a word"
+        );
+    });
+}

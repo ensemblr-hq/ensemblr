@@ -402,6 +402,9 @@ pub(crate) const REMOVE: &str = "Remove";
 pub(crate) const NEEDS_NAME: &str = "Give the script a name.";
 pub(crate) const NEEDS_COMMAND: &str = "Give the script a command to run.";
 pub(crate) const NAME_TAKEN: &str = "A Run script already has that name.";
+/// A request made while the computer that holds the Project isn't connected.
+pub(crate) const NOT_CONNECTED: &str =
+    "The computer that holds this Project isn't connected, so nothing was read or saved.";
 /// A scripts edit made from a read the file no longer matches.
 pub(crate) const SCRIPTS_CHANGED: &str =
     "The file changed since it was read, so nothing was saved. Make the change again.";
