@@ -71,24 +71,27 @@ rm -rf "$fake_app"
 # key file or the keychain, and keeps the keychain's name for `cleanup`.
 eval "$(sed -n '/^lock() {/,/^}/p' "$macos/release.sh")"
 lock_status() {
-    local scratch keychain status=0
+    local scratch keychain status=0 key_left=""
     scratch=$(mktemp -d)
     keychain="$scratch/signing.keychain-db"
     : >"$scratch/notary.p8"
     : >"$keychain"
     lock 2>/dev/null || status=$?
+    if [ -e "$scratch/notary.p8" ]; then
+        key_left=1
+    fi
     command rm -rf "$scratch"
-    echo "$status ${keychain:+kept}"
+    echo "$status${key_left:+ key}${keychain:+ kept}"
 }
 # A failing rm is stubbed, not made with file modes: root unlinks anyway.
 rm() { return 1; }
 security() { return 0; }
-[ "$(lock_status)" = "1 " ] || fail "lock succeeded with the key file still there"
+[ "$(lock_status)" = "1 key" ] || fail "lock succeeded with the key file still there"
 unset -f rm
 security() { return 1; }
 [ "$(lock_status)" = "1 kept" ] || fail "lock forgot a keychain it couldn't delete"
 security() { return 0; }
-[ "$(lock_status)" = "0 " ] || fail "lock failed with both secrets gone"
+[ "$(lock_status)" = "0" ] || fail "lock left a secret behind or failed with both gone"
 unset -f security
 
 echo "concierge macOS packaging: contract passed"
