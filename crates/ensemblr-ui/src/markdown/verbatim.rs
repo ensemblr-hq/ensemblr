@@ -12,6 +12,7 @@
 //! and the header reads the block's bounds from the content mask that sets:
 //! where the pointer is over it, and how wide it is.
 
+use crate::probe::Probe as _;
 use crate::tooltip::Tipped as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -215,8 +216,16 @@ pub(super) fn header(
                 .text_color(muted)
                 .child(lang)
         });
+    // Probed by language, so a snapshot scene finds one block among several;
+    // `cfg!` keeps the name unbuilt where probes do nothing.
+    let probed = block
+        .lang()
+        .filter(|lang| cfg!(feature = "test-support") && !lang.is_empty());
     // Out from gpui-base's corner to the block's own edges, less `TIGHT`.
     div()
+        .when_some(probed.clone(), |row, lang| {
+            row.probe(format!("code-block-{lang}"))
+        })
         .debug_selector(move || format!("code-header-{key}"))
         .absolute()
         .top(px(TIGHT - CORNER))
@@ -228,7 +237,13 @@ pub(super) fn header(
         .justify_between()
         .child(watch(&state))
         .child(language.unwrap_or_else(div))
-        .child(copy_code(&state, &focus, block.code(), (copied, shown)))
+        .child(copy_code(
+            &state,
+            &focus,
+            block.code(),
+            (copied, shown),
+            probed,
+        ))
         .into_any_element()
 }
 
@@ -275,17 +290,23 @@ fn watch(state: &Entity<CodeState>) -> impl IntoElement {
 
 /// "Copy code": copies `code` as written, without its fence or language.
 /// See-through while `shown` is false, but still in the tab order, where
-/// the keyboard reaching it shows it.
+/// the keyboard reaching it shows it. Probed as `copy-code-<lang>` only
+/// while shown, so a scene can tell which block's button the pointer
+/// revealed.
 fn copy_code(
     state: &Entity<CodeState>,
     focus: &FocusHandle,
     code: SharedString,
     (copied, shown): (bool, bool),
+    probed: Option<SharedString>,
 ) -> impl IntoElement {
     let state = state.clone();
     div()
         .track_focus(focus)
         .when(!shown, |corner| corner.opacity(0.))
+        .when_some(probed.filter(|_| shown), |corner, lang| {
+            corner.probe(format!("copy-code-{lang}"))
+        })
         .child(
             Button::new("copy-code")
                 .ghost()

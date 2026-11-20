@@ -1,8 +1,8 @@
 //! The composer's Connectors panel (ADR 0145): closed with its count,
 //! open with mixed statuses and settings, open with servers that failed,
-//! a Codex Session's, read-only, and before the Harness reports: no list
-//! yet, then the repository's alone. At the minimum, 1440x900 and
-//! 2560x1440.
+//! a Codex Session's, read-only, a Pi Session's listed with none, and
+//! before the Harness reports: no list yet, then the repository's alone.
+//! At every size.
 
 use ensemblr_client::{McpServerInfo, SessionState, SessionSummary, WorkspacesEvent};
 use ensemblr_core::HarnessId;
@@ -19,14 +19,12 @@ use super::super::{Chromes, Scene};
 use super::modes::{app, planning, shown_then};
 use crate::state::app::Feed;
 
-/// The minimum, 1440x900 and 2560x1440.
-static PANEL_SIZES: [(&str, f32, f32); 3] = [SIZES[0], SIZES[2], SIZES[4]];
-
-/// Every Connectors scene.
+/// Every Connectors scene, at every size: the panel's list scrolls in the
+/// room above the composer, which each window height changes (ADR 0116).
 pub(super) fn scenes() -> Vec<Scene> {
     let scene = |name, build| Scene {
         name,
-        sizes: &PANEL_SIZES,
+        sizes: &SIZES,
         chromes: Chromes::Both,
         build,
     };
@@ -37,6 +35,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("connectors-read-only", read_only),
         scene("connectors-unlisted-closed", unlisted_closed),
         scene("connectors-unlisted", unlisted),
+        scene("connectors-empty", empty),
         scene("connectors-repository", repository),
     ]
 }
@@ -212,6 +211,12 @@ fn unlisted_closed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView
 /// Before the daemon lists them, the panel open: they show once it starts.
 fn unlisted(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     with(None, HarnessId::ClaudeCode, true, chrome, window, cx)
+}
+
+/// A Pi Session the daemon listed with none: the panel open on the empty
+/// list, not on the wait for the Session to start.
+fn empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    with(Some(Vec::new()), HarnessId::Pi, true, chrome, window, cx)
 }
 
 /// The repository's `.mcp.json` alone, before the Harness reports: status

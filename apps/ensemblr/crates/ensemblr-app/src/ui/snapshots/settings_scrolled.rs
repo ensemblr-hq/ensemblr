@@ -15,7 +15,8 @@ const AT_1440: [(&str, f32, f32); 1] = [("1440x900", 1440., 900.)];
 /// The smallest window, alone.
 const MIN: [(&str, f32, f32); 1] = [SIZES[0]];
 
-/// Both scenes, each turning the wheel over the pane once it has drawn.
+/// Both scenes, each turning the wheel over the pane once it has drawn
+/// until its group lies wholly in view, wherever the groups above put it.
 pub(super) fn surfaces() -> Vec<Surface> {
     vec![
         Surface {
@@ -23,16 +24,14 @@ pub(super) fn surfaces() -> Vec<Surface> {
             sizes: &AT_1440,
             chromes: Chromes::Both,
             build: super::settings::appearance,
-            // Past Theme, Colour and Motion, so Code and Timeline show.
-            act: Some(|d| d.scroll("settings-pane", 1300.)),
+            act: Some(|d| d.scroll_into_view("settings-timeline", "settings-pane")),
         },
         Surface {
             name: "settings-models-text-generation-scrolled",
             sizes: &MIN,
             chromes: Chromes::Both,
             build: super::settings::models_text_generation,
-            // Past New Sessions and Review.
-            act: Some(|d| d.scroll("settings-pane", 430.)),
+            act: Some(|d| d.scroll_into_view("settings-text-generation", "settings-pane")),
         },
     ]
 }
