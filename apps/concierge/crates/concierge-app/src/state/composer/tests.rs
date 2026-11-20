@@ -355,6 +355,39 @@ fn a_message_with_only_attachments_goes_out_and_they_leave_the_composer_with_it(
 }
 
 #[gpui::test]
+fn nothing_sends_until_a_dropped_file_is_in_the_composer(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|request| match request["type"].as_str() {
+        Some("send_message") => done(),
+        _ => refused("unsupported", "not in this test"),
+    });
+    let (composer, _runtime) = connected(&fake, cx);
+    let directory = tempfile::tempdir().unwrap();
+    let report = directory.path().join("report.pdf");
+    std::fs::write(&report, "pdf").unwrap();
+    type_text(&composer, "Summarize the attached report", cx);
+
+    // The drop is still being looked at off the UI thread.
+    composer.update(cx, |composer, cx| {
+        composer.add_attachments([report.clone()], cx);
+        assert!(!composer.can_send(cx));
+        composer.send("Summarize the attached report".to_owned(), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(fake.requests("send_message").len(), 0);
+
+    composer.update(cx, |composer, cx| {
+        assert!(composer.can_send(cx));
+        composer.send("Summarize the attached report".to_owned(), cx);
+    });
+    wait_until(cx, |cx| {
+        composer.read_with(cx, |composer, cx| !composer.task().read(cx).is_sending())
+    });
+    let sent = fake.requests("send_message");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["attachments"], json!([report]));
+}
+
+#[gpui::test]
 fn an_attachment_added_while_a_message_is_on_its_way_stays_for_the_next(cx: &mut TestAppContext) {
     // The daemon holds its answer to the message until the test lets it go.
     let (release, held) = std::sync::mpsc::channel::<()>();

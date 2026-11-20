@@ -23,18 +23,21 @@ pub(super) fn outputs(
     (files, all): (&[OutputFile], bool),
     cx: &mut App,
 ) -> Line {
-    let (previews, elsewhere) = {
+    // The Machine each file is only on, if any: just this row's names.
+    let (previews, machines) = {
         let this = view.read(cx);
-        (
-            this.previews.clone(),
-            this.model.read(cx).elsewhere_files().clone(),
-        )
+        let elsewhere = this.model.read(cx).elsewhere_files();
+        let machines: Vec<Option<String>> = files
+            .iter()
+            .map(|file| elsewhere.get(&file.path).cloned())
+            .collect();
+        (this.previews.clone(), machines)
     };
     let tiles = files
         .iter()
-        .map(|file| {
+        .zip(machines)
+        .map(|(file, machine)| {
             // A file only another Machine has has nothing to read here.
-            let machine = elsewhere.get(&file.path).cloned();
             let preview = if machine.is_none() {
                 previews.update(cx, |previews, cx| {
                     previews.get(&file.path, file.revision, cx)

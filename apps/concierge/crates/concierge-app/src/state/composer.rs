@@ -153,6 +153,8 @@ pub(crate) struct ComposerState {
     /// What the daemon was last asked about them.
     reach_asked: reach::Asked,
     reach_check: Option<Task<()>>,
+    /// How many file drops, pastes or choices are still being looked at.
+    looking_up: usize,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -183,6 +185,7 @@ impl ComposerState {
             reach: None,
             reach_asked: reach::Asked::default(),
             reach_check: None,
+            looking_up: 0,
             _subscriptions: subscriptions,
         }
     }
@@ -462,20 +465,19 @@ impl ComposerState {
     }
 
     /// Adds files to go with the next message: each once, no directories,
-    /// and no more than the daemon takes.
-    #[expect(
-        clippy::unused_self,
-        reason = "runs through `Entity::update`, which hands it the state"
-    )]
+    /// and no more than the daemon takes. Nothing sends until they are in.
     pub(crate) fn add_attachments(
         &mut self,
         paths: impl IntoIterator<Item = PathBuf>,
         cx: &mut Context<'_, Self>,
     ) {
         let looked_up = look_up(paths.into_iter().collect(), cx);
+        self.looking_up += 1;
+        cx.notify();
         cx.spawn(async move |this, cx| {
             let looked_up = looked_up.await;
             let _gone = this.update(cx, |this, cx| {
+                this.looking_up -= 1;
                 this.attachments.add(looked_up);
                 this.save(cx);
                 this.check_reach(cx);
@@ -529,6 +531,9 @@ impl ComposerState {
     /// history at once and leaves the composer; one the daemon refuses
     /// stays there to send again or take back (ADR 0052).
     pub(crate) fn send(&mut self, text: String, cx: &mut Context<'_, Self>) {
+        if self.looking_up > 0 {
+            return;
+        }
         let attachments = self.attachments.files().to_vec();
         let sending = attachments.clone();
         if self.task.update(cx, |task, cx| {
@@ -543,6 +548,9 @@ impl ComposerState {
     /// With nothing in the box, the message the daemon refused for them goes
     /// again instead.
     pub(crate) fn send_without_unmapped(&mut self, text: String, cx: &mut Context<'_, Self>) {
+        if self.looking_up > 0 {
+            return;
+        }
         let attachments = self.attachments.files().to_vec();
         if text.trim().is_empty() && attachments.is_empty() {
             self.task
@@ -601,14 +609,17 @@ impl ComposerState {
     }
 
     /// Whether Send would send something now: not while another Task is
-    /// using the computer, nor while the Task's setup is changing.
+    /// using the computer, nor while the Task's setup is changing or files
+    /// dropped are still being looked at.
     pub(crate) fn can_send(&self, cx: &App) -> bool {
         let task = self.task.read(cx);
-        can_send(
-            &self.text,
-            self.attachments.files().len(),
-            task.is_sending(),
-        ) && !task.is_changing_setup()
+        self.looking_up == 0
+            && can_send(
+                &self.text,
+                self.attachments.files().len(),
+                task.is_sending(),
+            )
+            && !task.is_changing_setup()
             && task.can_write()
             && !task.outside_session(cx)
     }

@@ -75,7 +75,8 @@ impl TaskModel {
             return;
         };
         let task = self.id;
-        let begun = self.publishing.started;
+        // A read begun during a publish or unpublish may miss what it does.
+        let (begun, begun_busy) = (self.publishing.started, self.publishing.busy);
         let read = self.app.read(cx).io().run(async move {
             let signed_in = !client.accounts().await?.accounts.is_empty();
             let copies = if signed_in {
@@ -92,7 +93,8 @@ impl TaskModel {
             let _gone = this.update(cx, |this, cx| {
                 // A publish's or unpublish's answer, or one on its way, is
                 // newer than this read, and its error stays.
-                let outdated = this.publishing.busy || this.publishing.started != begun;
+                let outdated =
+                    begun_busy || this.publishing.busy || this.publishing.started != begun;
                 match read {
                     Ok((signed_in, copies)) => {
                         this.publishing.signed_in = Some(signed_in);
