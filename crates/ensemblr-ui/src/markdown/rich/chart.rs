@@ -290,10 +290,16 @@ fn legend(spec: &ChartSpec, cx: &App) -> Option<impl IntoElement> {
     )
 }
 
+/// `text` as one table cell: its pipes escaped, and every line break,
+/// which would end the row and let the rest read as Markdown of its own, a
+/// space.
+fn cell(text: &str) -> String {
+    text.replace('|', "\\|").replace(['\r', '\n'], " ")
+}
+
 /// The chart's data as a table, drawn by the shared table renderer.
 fn table(spec: &ChartSpec, key: usize) -> AnyElement {
     let table = spec.table();
-    let cell = |text: &str| text.replace('|', "\\|").replace('\n', " ");
     let row = |cells: &[String]| {
         format!(
             "| {} |",
@@ -324,7 +330,19 @@ fn table(spec: &ChartSpec, key: usize) -> AnyElement {
                 markdown.join("\n"),
             )
             .selectable(true)
-            .plugin(super::Plain),
+            .plugin(super::Plain)
+            .on_link_click(crate::markdown::open_address),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_label_stays_inside_its_cell_whatever_breaks_its_lines() {
+        assert_eq!(
+            super::cell("a|b\r\r[x](file:///run.command)\nc"),
+            "a\\|b  [x](file:///run.command) c"
+        );
+    }
 }

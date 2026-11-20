@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use gpui::{App, AppContext as _, SharedString, TestAppContext};
 use image::{ImageBuffer, Rgba};
 
-use super::{LARGEST, NO_FILE, ReadPictures, TOO_LARGE, UNREADABLE, read};
+use super::{LARGEST, NO_FILE, ReadPictures, TOO_LARGE, UNREADABLE, read, shown_when_open};
 use crate::markdown::{Media, Resolver, Resolving};
 use crate::timeline::ImageShown;
 
@@ -166,12 +166,50 @@ fn a_tall_svg_keeps_its_own_size_and_fits_both_sides(cx: &mut TestAppContext) {
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="900"/>"#,
     )
     .unwrap();
-    for (path, own) in [(small, (400, 300)), (tall, (400, 900))] {
+    // Past GPUI's 8,192-pixel raster cap: its own size still shows.
+    let huge = dir.path().join("huge.svg");
+    std::fs::write(
+        &huge,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="10000" height="5000"/>"#,
+    )
+    .unwrap();
+    for (path, own) in [
+        (small, (400, 300)),
+        (tall, (400, 900)),
+        (huge, (10_000, 5_000)),
+    ] {
         let ImageShown::Picture { picture, size, .. } = read_in(&path, cx) else {
             panic!("{} didn't show", path.display());
         };
         assert_eq!(size, own, "{}", path.display());
         let drawn = picture.size(0);
-        assert!(drawn.height.0 <= 2 * 640, "{}: {drawn:?}", path.display());
+        assert!(
+            drawn.width.0 <= 1_440 && drawn.height.0 <= 640,
+            "{}: {drawn:?}",
+            path.display()
+        );
     }
+}
+
+#[gpui::test]
+fn a_folded_read_lets_its_picture_go_and_reads_it_again_when_opened(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = png(dir.path(), "seen.png", (12, 8));
+    let fixed = Arc::new(Fixed {
+        media: Media::file(&file),
+        asked: Mutex::default(),
+    });
+    let pictures = cx.new(|cx| ReadPictures::new(fixed.clone(), cx));
+    let path = PathBuf::from("/w/a.png");
+    let shown = |open: bool, cx: &mut TestAppContext| {
+        cx.update(|cx| shown_when_open(&pictures, ("toolu_1", &path), open, cx))
+    };
+
+    shown(true, cx);
+    cx.run_until_parked();
+    assert!(matches!(shown(true, cx), ImageShown::Picture { .. }));
+    assert_eq!(shown(false, cx), ImageShown::Loading);
+    pictures.read_with(cx, |pictures, _| assert!(pictures.slots.is_empty()));
+    shown(true, cx);
+    assert_eq!(fixed.asked.lock().unwrap().len(), 2);
 }

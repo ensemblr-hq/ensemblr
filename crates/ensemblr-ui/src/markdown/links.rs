@@ -54,16 +54,16 @@ fn link_at(text: &str, at: usize) -> Option<Found> {
         return None;
     }
     let rest = from(text, at);
-    let lower = rest
-        .chars()
-        .take(8)
-        .collect::<String>()
-        .to_ascii_lowercase();
+    let lower = opening(rest);
     let scheme = SCHEMES.iter().find(|scheme| lower.starts_with(**scheme));
-    // Scanned to the run's end only where a link starts: at every word
-    // start it would make a long unbroken line quadratic.
+    // Scanned to the run's end only where a link starts and can hold: at
+    // every word start, or at every candidate that fails, it would make a
+    // long unbroken line quadratic.
     if scheme.is_none() && !lower.starts_with("www.") {
         return email_at(text, at);
+    }
+    if !may_hold(text, at, scheme.copied()) {
+        return None;
     }
     let end = at + trimmed(part(rest, 0..run(rest)));
     let link = part(text, at..end);
@@ -85,6 +85,73 @@ fn link_at(text: &str, at: usize) -> Option<Found> {
         range: at..end,
         href: format!("https://{link}"),
     })
+}
+
+/// The first characters of `rest`, lowercase: enough to hold a scheme.
+fn opening(rest: &str) -> String {
+    rest.chars()
+        .take(8)
+        .collect::<String>()
+        .to_ascii_lowercase()
+}
+
+/// Whether a link opens at byte `at` of `text`: a scheme or `www.` at a
+/// word start.
+fn link_opens_at(text: &str, at: usize) -> bool {
+    starts_word(text, at) && {
+        let lower = opening(from(text, at));
+        lower.starts_with("www.") || SCHEMES.iter().any(|scheme| lower.starts_with(scheme))
+    }
+}
+
+/// Whether the candidate at byte `at`, opening with `scheme` or a bare
+/// `www.`, can pass `link_at`'s checks. It reads no further than the next
+/// candidate, so a run of failing ones costs its length once; it refuses
+/// only what those checks refuse, except a `mailto:` whose name holds
+/// another link's start.
+fn may_hold(text: &str, at: usize, scheme: Option<&str>) -> bool {
+    let rest = from(text, at);
+    match scheme {
+        None => ends_a_host(rest, &['/', '?', '#'], 3),
+        Some("mailto:") => {
+            let body_at = at + "mailto:".len();
+            let body = from(text, body_at);
+            for (i, c) in body.char_indices() {
+                if c == '@' {
+                    return i > 0 && ends_a_host(from(body, i + 1), &['?'], 2);
+                }
+                if c == '?' || ends_run(c) || link_opens_at(text, body_at + i) {
+                    return false;
+                }
+            }
+            false
+        }
+        Some(scheme) => from(rest, scheme.len())
+            .chars()
+            .next()
+            .is_some_and(char::is_alphanumeric),
+    }
+}
+
+/// Whether `rest` opens with a domain of `labels` labels or more that
+/// either ends the link, once its sentence's punctuation is dropped, or
+/// is followed by one of `after`.
+fn ends_a_host(rest: &str, after: &[char], labels: usize) -> bool {
+    let named = rest
+        .find(|c: char| !(c.is_alphanumeric() || c == '.' || c == '-'))
+        .unwrap_or(rest.len());
+    let tail = from(rest, named);
+    // A domain holds no bracket, so every `)` or `]` after it drops.
+    let marks = tail
+        .find(|c: char| !".,;:!?')]".contains(c))
+        .unwrap_or(tail.len());
+    let ends = from(tail, marks).chars().next().is_none_or(ends_run);
+    let host = match tail.chars().next() {
+        _ if ends => part(rest, 0..named).trim_end_matches('.'),
+        Some(c) if after.contains(&c) => part(rest, 0..named),
+        _ => return false,
+    };
+    is_domain(host) && host.split('.').count() >= labels
 }
 
 /// A bare e-mail address starting at byte `at` of `text`.
@@ -125,8 +192,13 @@ fn starts_word(text: &str, at: usize) -> bool {
 /// How many bytes of `rest` could be a link: up to whitespace, or a
 /// character no address holds as typed.
 fn run(rest: &str) -> usize {
-    rest.find(|c: char| c.is_whitespace() || "<>\"`".contains(c))
-        .unwrap_or(rest.len())
+    rest.find(ends_run).unwrap_or(rest.len())
+}
+
+/// Whether `c` ends a run: whitespace, or a character no address holds as
+/// typed.
+fn ends_run(c: char) -> bool {
+    c.is_whitespace() || "<>\"`".contains(c)
 }
 
 /// How many bytes of `link` are the link, without the punctuation of the
@@ -284,12 +356,25 @@ mod tests {
     fn a_long_unbroken_line_is_scanned_in_linear_time() {
         let csv = "1,".repeat(500_000);
         let brackets = format!("https://example.com/a{}", ")".repeat(500_000));
+        // Candidates that each fail, as in minified code.
+        let failing = [
+            "a='http://'+b;".repeat(70_000),
+            "(https://-".repeat(100_000),
+            "www.,".repeat(200_000),
+            "(www.ab.cd(".repeat(100_000),
+            "(www.a/".repeat(140_000),
+            "(mailto:a(".repeat(100_000),
+            "'mailto:a@b(".repeat(80_000),
+        ];
         let started = std::time::Instant::now();
         assert_eq!(links(&csv), []);
         assert_eq!(
             links(&brackets),
             [("https://example.com/a", "https://example.com/a".to_owned())]
         );
+        for line in &failing {
+            assert_eq!(links(line), [], "{}", &line[..12]);
+        }
         // Quadratic, either takes minutes; linear, milliseconds.
         assert!(started.elapsed() < std::time::Duration::from_secs(5));
     }

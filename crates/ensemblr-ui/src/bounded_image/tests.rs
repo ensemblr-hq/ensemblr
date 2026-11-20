@@ -8,7 +8,7 @@ use image::{Delay, ExtendedColorType, Frame, RgbaImage};
 use std::path::Path;
 use std::sync::Arc;
 
-use super::{Kept, MAX_DECODED, decode, fits, reason};
+use super::{Bounded, Kept, MAX_DECODED, PICTURES, decode, fits, reason};
 use crate::timeline::read_pictures::TOO_LARGE;
 
 /// A 16² GIF whose canvas then claims 65535²: 16 GiB a frame.
@@ -222,15 +222,27 @@ fn keeping_past_the_budget_frees_the_oldest_never_the_path_just_kept() {
     let path = |name: &str| -> Arc<Path> { Arc::from(Path::new(name)) };
     let (a, b, c) = (path("a"), path("b"), path("c"));
     let mut kept = Kept::new();
-    assert_eq!(kept.keep(&a, 1, 40, "a", 100).len(), 0);
-    assert_eq!(kept.keep(&b, 2, 40, "b", 100).len(), 0);
+    assert_eq!(kept.keep(&a, 1, 40, "a", 100), (vec![], None));
+    assert_eq!(kept.keep(&b, 2, 40, "b", 100), (vec![], None));
     // Touching `a` makes `b` the oldest.
-    assert_eq!(kept.keep(&a, 1, 40, "a", 100).len(), 0);
-    let freed = kept.keep(&c, 3, 40, "c", 100);
-    assert_eq!(freed.len(), 1);
-    assert_eq!(freed[0].0, b);
-    // A picture past the budget alone stays: it is the one just kept.
-    let freed = kept.keep(&c, 4, 500, "c2", 100);
-    assert_eq!(freed.len(), 1);
-    assert!(freed.iter().all(|(freed, _)| *freed != c));
+    assert_eq!(kept.keep(&a, 1, 40, "a", 100), (vec![], None));
+    let (freed, replaced) = kept.keep(&c, 3, 40, "c", 100);
+    assert_eq!(freed, [(b, "b")]);
+    assert_eq!(replaced, None);
+    // A picture past the budget alone stays: it is the one just kept. The
+    // decode it replaced comes back, so its texture can go too.
+    let (freed, replaced) = kept.keep(&c, 4, 500, "c2", 100);
+    assert_eq!(freed, [(a, "a")]);
+    assert_eq!(replaced, Some("c"));
+}
+
+#[gpui::test]
+fn a_load_is_counted_when_it_lands_though_no_view_asks_again(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let path: Arc<Path> = Arc::from(dir.path().join("left.gif"));
+    std::fs::write(&path, gif(16, 1)).unwrap();
+    cx.update(|cx| cx.fetch_asset::<Bounded>(&path));
+    cx.run_until_parked();
+    let kept = PICTURES.lock().unwrap();
+    assert!(kept.entries.iter().any(|entry| entry.path == path));
 }

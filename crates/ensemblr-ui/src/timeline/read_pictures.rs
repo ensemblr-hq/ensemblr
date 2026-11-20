@@ -66,9 +66,7 @@ impl ReadPictures {
         // GPUI keeps a picture it drew until it's told to drop it.
         cx.on_release(|pictures, cx| {
             for (_, slot) in pictures.slots.drain() {
-                if let ImageShown::Picture { picture, .. } = slot.shown {
-                    cx.drop_image(picture, None);
-                }
+                free(slot, cx);
             }
         })
         .detach();
@@ -94,6 +92,15 @@ impl ReadPictures {
             },
         );
         ImageShown::Loading
+    }
+
+    /// Lets the read `call`'s picture go, as its line folds: kept for every
+    /// line ever opened, a long chat's pictures would add up to gigabytes.
+    /// Opening the line again reads it again.
+    pub fn forget(&mut self, call: &str, cx: &mut gpui::App) {
+        if let Some(slot) = self.slots.remove(call) {
+            free(slot, cx);
+        }
     }
 
     fn make(&self, call: SharedString, path: String, cx: &mut Context<'_, Self>) -> Task<()> {
@@ -131,6 +138,14 @@ impl ReadPictures {
                 }
             });
         })
+    }
+}
+
+/// Drops `slot`'s picture from every window's atlas: GPUI keeps a picture
+/// it drew until it's told to.
+fn free(slot: Slot, cx: &mut gpui::App) {
+    if let ImageShown::Picture { picture, .. } = slot.shown {
+        cx.drop_image(picture, None);
     }
 }
 
@@ -202,50 +217,48 @@ fn decode(path: &Path, svg: &SvgRenderer) -> Result<(Picture, (u32, u32)), &'sta
     Ok((picture, (width, height)))
 }
 
-/// An SVG drawn at its own size, or [`DRAWN`] at most.
+/// An SVG drawn at twice its own size for a dense screen, fitted within
+/// [`DRAWN`]. Its own size comes from the parse, never from a raster:
+/// GPUI caps a raster at 8,192 pixels a side, and a raster made only to be
+/// measured would cost its whole size for a small preview.
 fn drawn_svg(bytes: &[u8], svg: &SvgRenderer) -> Result<(Picture, (u32, u32)), &'static str> {
+    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default()).map_err(|_| UNREADABLE)?;
+    let own = (whole(tree.size().width()), whole(tree.size().height()));
+    let sharp = (own.0.saturating_mul(2), own.1.saturating_mul(2));
+    let (width, height) = fitted_within(sharp, DRAWN);
     let parsed = svg.parse_svg(bytes).map_err(|_| UNREADABLE)?;
-    let natural = svg
-        .render_parsed(&parsed, gpui::SvgSize::ScaleFactor(1.))
-        .map_err(|_| UNREADABLE)?;
-    // GPUI rasterises a scale factor at twice it, for smooth edges: the
-    // SVG's own size is half the raster's.
-    let size = natural.size(0);
-    let own = (smoothed(size.width), smoothed(size.height));
-    if own.0 <= DRAWN.0 && own.1 <= DRAWN.1 {
-        return Ok((natural, own));
-    }
-    let (width, height) = fitted_within(own, DRAWN);
-    let fitted = svg
+    let drawn = svg
         .render_parsed(
             &parsed,
             gpui::SvgSize::ExactSize(gpui::size(DevicePixels(width), DevicePixels(height))),
         )
         .map_err(|_| UNREADABLE)?;
-    Ok((fitted, own))
+    Ok((drawn, own))
 }
 
-/// A side of a raster GPUI smoothed, as the picture's own side.
-fn smoothed(pixels: DevicePixels) -> u32 {
-    side(pixels) / 2
+/// An SVG's side in whole pixels, at least one.
+fn whole(side: f32) -> u32 {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "usvg's sides are positive and finite; `as` saturates past u32"
+    )]
+    let pixels = side.round().max(1.) as u32;
+    pixels
 }
 
 /// `own` scaled down to fit `within` on both axes, its shape kept, each
-/// side at least one pixel.
+/// side at least one pixel; `own` itself when it fits.
 fn fitted_within(own: (u32, u32), within: (u32, u32)) -> (i32, i32) {
     let scale = (f64::from(within.0) / f64::from(own.0.max(1)))
-        .min(f64::from(within.1) / f64::from(own.1.max(1)));
+        .min(f64::from(within.1) / f64::from(own.1.max(1)))
+        .min(1.);
     #[expect(
         clippy::cast_possible_truncation,
         reason = "a fitted side is at most `within`'s, far inside i32"
     )]
     let fit = |side: u32| (f64::from(side) * scale).round().max(1.) as i32;
     (fit(own.0), fit(own.1))
-}
-
-/// A side in device pixels, as a count.
-fn side(pixels: DevicePixels) -> u32 {
-    u32::try_from(pixels.0).unwrap_or(0)
 }
 
 /// Why `error` stopped a picture: past a cap, or not readable.
@@ -269,8 +282,9 @@ pub fn file_name(path: &str) -> SharedString {
 }
 
 /// What a read whose call is `call` and file `path` shows through
-/// `pictures`, for the app's mapping: `None` for a read the line doesn't
-/// open, so nothing is read until it does.
+/// `pictures`, for the app's mapping: [`ImageShown::Loading`] for a read
+/// the line doesn't open, so nothing is read until it does, and a folded
+/// line's picture is let go.
 pub fn shown_when_open(
     pictures: &gpui::Entity<ReadPictures>,
     (call, path): (&str, &PathBuf),
@@ -278,6 +292,9 @@ pub fn shown_when_open(
     cx: &mut gpui::App,
 ) -> ImageShown {
     if !open {
+        if pictures.read(cx).slots.contains_key(call) {
+            pictures.update(cx, |pictures, cx| pictures.forget(call, cx));
+        }
         return ImageShown::Loading;
     }
     let path = path.to_string_lossy().into_owned();

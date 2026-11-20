@@ -34,7 +34,15 @@ impl Asset for Bounded {
 
     fn load(path: Arc<Path>, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
         let svg = cx.svg_renderer();
-        async move { decode(&path, svg) }
+        async move {
+            let loaded = decode(&path, svg);
+            // Counted as it lands: a load whose view left before it ended
+            // is never asked for again, yet the asset cache keeps it.
+            if let Ok(image) = &loaded {
+                note(&path, image);
+            }
+            loaded
+        }
     }
 }
 
@@ -51,6 +59,13 @@ const KEPT: u64 = 1024 * 1024 * 1024;
 
 static PICTURES: Mutex<Kept<Arc<RenderImage>>> = Mutex::new(Kept::new());
 
+/// What [`note`] pushed out, for the next draw to free: the path whose
+/// asset goes too, or none for a decode a newer one of its path replaced.
+static FREED: Mutex<Vec<Freed>> = Mutex::new(Vec::new());
+
+/// A picture to free: its path when its asset goes too.
+type Freed = (Option<Arc<Path>>, Arc<RenderImage>);
+
 /// The picture at `path` through [`Bounded`], noted in a byte-budgeted LRU:
 /// past [`KEPT`] the least recently used pictures leave the asset cache and
 /// the atlas. A plain static, not a GPUI global: writing a global redraws
@@ -64,22 +79,35 @@ pub fn use_picture(
 ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
     let loaded = window.use_asset::<Bounded>(path, cx)?;
     if let Ok(image) = &loaded {
-        let bytes = (0..image.frame_count())
-            .map(|frame| {
-                let size = image.size(frame);
-                u64::from(size.width.0.unsigned_abs()) * u64::from(size.height.0.unsigned_abs()) * 4
-            })
-            .sum();
-        let evicted = PICTURES
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .keep(path, image.id.0, bytes, image.clone(), KEPT);
-        for (old_path, old_image) in evicted {
+        note(path, image);
+    }
+    let freed = std::mem::take(&mut *FREED.lock().unwrap_or_else(PoisonError::into_inner));
+    for (old_path, old_image) in freed {
+        // A replaced decode's path already holds the new one.
+        if let Some(old_path) = old_path {
             cx.remove_asset::<Bounded>(&old_path);
-            cx.drop_image(old_image, Some(window));
         }
+        cx.drop_image(old_image, Some(window));
     }
     Some(loaded)
+}
+
+/// Notes a use of `image`, decoded from `path`, and queues in [`FREED`]
+/// what that pushes out.
+fn note(path: &Arc<Path>, image: &Arc<RenderImage>) {
+    let bytes = (0..image.frame_count())
+        .map(|frame| {
+            let size = image.size(frame);
+            u64::from(size.width.0.unsigned_abs()) * u64::from(size.height.0.unsigned_abs()) * 4
+        })
+        .sum();
+    let (evicted, replaced) = PICTURES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .keep(path, image.id.0, bytes, image.clone(), KEPT);
+    let mut freed = FREED.lock().unwrap_or_else(PoisonError::into_inner);
+    freed.extend(evicted.into_iter().map(|(path, image)| (Some(path), image)));
+    freed.extend(replaced.map(|image| (None, image)));
 }
 
 /// One kept picture: where it came from, which decode, how big, when last used.
@@ -108,7 +136,8 @@ impl<T> Kept<T> {
 
     /// Notes a use of `path`'s picture, decode `id`, `bytes` big. Returns
     /// the least recently used others to free until the total fits in
-    /// `budget`; `path` itself is never among them.
+    /// `budget`, `path` itself never among them, and the payload of an
+    /// older decode of `path` this one replaced.
     fn keep(
         &mut self,
         path: &Arc<Path>,
@@ -116,18 +145,20 @@ impl<T> Kept<T> {
         bytes: u64,
         payload: T,
         budget: u64,
-    ) -> Vec<(Arc<Path>, T)> {
+    ) -> (Vec<(Arc<Path>, T)>, Option<T>) {
         self.tick += 1;
+        let mut replaced = None;
         match self.entries.iter_mut().find(|entry| entry.path == *path) {
             Some(entry) if entry.id == id => entry.used = self.tick,
             Some(entry) => {
-                *entry = Entry {
+                let new = Entry {
                     path: path.clone(),
                     id,
                     bytes,
                     used: self.tick,
                     payload,
                 };
+                replaced = Some(std::mem::replace(entry, new).payload);
             }
             None => self.entries.push(Entry {
                 path: path.clone(),
@@ -152,7 +183,7 @@ impl<T> Kept<T> {
             let entry = self.entries.swap_remove(oldest);
             evicted.push((entry.path, entry.payload));
         }
-        evicted
+        (evicted, replaced)
     }
 }
 

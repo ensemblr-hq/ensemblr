@@ -6,6 +6,9 @@ use gpui_component::text::{MarkdownNode, MarkdownParseContext};
 use super::NAME;
 use crate::model::table::{Align, Cell, Look, Run, Table};
 
+/// The most cells a table draws as one; a larger one shows as its source.
+const MOST_CELLS: usize = 10_000;
+
 /// The table `node` is, as a node of its own that `super::render` draws, or
 /// `None` when it isn't a table.
 pub(super) fn table(node: &Node, cx: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
@@ -27,7 +30,17 @@ pub(super) fn table(node: &Node, cx: &MarkdownParseContext<'_>) -> Option<Markdo
             ),
             _ => None,
         })
-        .collect();
+        .collect::<Vec<Vec<Cell>>>();
+    // Every row draws as wide as the longest: a long header over short rows
+    // would make far more cells than the source holds.
+    let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+    if columns.saturating_mul(rows.len()) > MOST_CELLS {
+        let source = node
+            .position()
+            .and_then(|at| cx.source().get(at.start.offset..at.end.offset))
+            .unwrap_or_default();
+        return Some(MarkdownNode::new(NAME, ()).text(source).markdown(source));
+    }
     let align = table
         .align
         .iter()
