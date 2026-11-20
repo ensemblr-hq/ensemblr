@@ -59,6 +59,8 @@ pub(super) fn scenes() -> Vec<Surface> {
                 open_row_menu(d);
                 d.click_item("open-menu", 4, 1);
             });
+            // Any dialog passes `dialog`: a moved row would open another.
+            d.find("rename-dialog");
         }),
         surface("surface-sidebar-archive", crowded, |d| {
             dialog(d, |d| {
@@ -68,6 +70,7 @@ pub(super) fn scenes() -> Vec<Surface> {
                 // pitch).
                 d.click_last_item("open-menu");
             });
+            d.find("archive-dialog");
         }),
         surface("surface-sidebar-delete-repository", crowded, |d| {
             dialog(d, |d| {
@@ -76,6 +79,7 @@ pub(super) fn scenes() -> Vec<Surface> {
                 // settings | Delete repository….
                 d.click_item("open-menu", 4, 1);
             });
+            d.find("delete-repository-dialog");
         }),
     ]
 }

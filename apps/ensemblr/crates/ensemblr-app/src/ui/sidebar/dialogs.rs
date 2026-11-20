@@ -7,6 +7,7 @@
 use ensemblr_client::WorkspaceSummary;
 use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, ParentElement as _, Styled as _, Task,
@@ -59,12 +60,16 @@ pub(crate) fn rename(
                     window.close_dialog(cx);
                 }
             });
-        let body = v_flex().gap_2().child(Input::new(&field)).child(
-            div()
-                .text_small()
-                .text_color(cx.theme().muted_foreground)
-                .child(words::RENAME_NOTE),
-        );
+        let body = v_flex()
+            .probe("rename-dialog")
+            .gap_2()
+            .child(Input::new(&field))
+            .child(
+                div()
+                    .text_small()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(words::RENAME_NOTE),
+            );
         (
             words::RENAME_TITLE.into(),
             dialog
@@ -91,6 +96,8 @@ struct Confirm {
     ok: &'static str,
     /// The button's look: red only when the work goes for good.
     variant: ButtonVariant,
+    /// Its probe, so a snapshot scene can tell it from the others.
+    probe: &'static str,
 }
 
 /// The request a confirmed dialog sends.
@@ -114,6 +121,7 @@ pub(crate) fn archive(
         ok: words::ARCHIVE,
         // The work is kept and History restores it, so nothing here is red.
         variant: ButtonVariant::Primary,
+        probe: "archive-dialog",
     };
     confirm(app, workspace, &asks, AppState::archive, window, cx);
 }
@@ -130,6 +138,7 @@ pub(crate) fn delete(
         body: words::DELETE_BODY,
         ok: words::DELETE,
         variant: ButtonVariant::Danger,
+        probe: "delete-dialog",
     };
     confirm(app, workspace, &asks, AppState::delete, window, cx);
 }
@@ -146,10 +155,11 @@ fn confirm(
 ) {
     let id = workspace.id;
     let title = (asks.title)(workspace.name.as_str());
-    let (body, ok, variant) = (asks.body, asks.ok, asks.variant);
+    let (body, ok, variant, probe) = (asks.body, asks.ok, asks.variant, asks.probe);
     dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
         let app = app.clone();
         alert
+            .probe(probe)
             .confirm()
             .title(title.clone())
             .description(body)
@@ -193,6 +203,7 @@ pub(crate) fn delete_project(
         let title = from::delete_blocked_title(info.name.as_str());
         dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
             alert
+                .probe("delete-repository-dialog")
                 .title(title.clone())
                 .description(from::delete_blocked(live))
                 .ok_text(from::CLOSE)
@@ -203,6 +214,7 @@ pub(crate) fn delete_project(
     dialog::open_alert(Size::Small, window, cx, move |alert, _, _| {
         let app = app.clone();
         alert
+            .probe("delete-repository-dialog")
             .confirm()
             .title(title.clone())
             .description(body.clone())
