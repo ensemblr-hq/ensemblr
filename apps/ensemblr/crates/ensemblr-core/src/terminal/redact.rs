@@ -122,7 +122,15 @@ impl Redactor {
 
     /// Appends what it holds back, as the output ends.
     pub fn flush(&mut self, out: &mut Vec<u8>) {
-        let text = std::mem::take(&mut self.carry);
+        self.finish(&[], out);
+    }
+
+    /// Appends `input`, the last of the output, to `out` with every value
+    /// replaced, then what it held back: [`Self::apply`] and [`Self::flush`]
+    /// in one pass, without looking for a value the next chunk could finish.
+    pub fn finish(&mut self, input: &[u8], out: &mut Vec<u8>) {
+        let mut text = std::mem::take(&mut self.carry);
+        text.extend_from_slice(input);
         self.process(text, out, true);
         self.echo = None;
     }
@@ -270,6 +278,17 @@ mod tests {
             redactor.flush(&mut out);
             assert_eq!(out, case.expected);
         }
+    }
+
+    #[test]
+    fn finishing_redacts_the_held_bytes_and_the_last_chunk_and_holds_nothing() {
+        let mut redactor = prefixes();
+        let mut out = Vec::new();
+        redactor.apply(b"x ab", &mut out);
+        redactor.finish(b"cdef abc ab", &mut out);
+        assert_eq!(out, b"x [redacted:LONG] [redacted:SHORT] ab");
+        redactor.flush(&mut out);
+        assert_eq!(out, b"x [redacted:LONG] [redacted:SHORT] ab");
     }
 
     #[test]

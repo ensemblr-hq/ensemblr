@@ -359,11 +359,11 @@ fn a_new_file_starts_with_the_schema_line_and_only_non_defaults() {
 }
 
 #[test]
-fn a_blank_setup_command_removes_its_key() {
+fn a_cleared_setup_command_removes_its_key() {
     let written = edit_scripts(
         Some("[scripts]\n# Installs.\nsetup = \"bun ci\"\narchive = \"x\"\n"),
         &Scripts {
-            setup: Some("  ".to_owned()),
+            setup: None,
             archive: Some("x".to_owned()),
             ..Scripts::default()
         },

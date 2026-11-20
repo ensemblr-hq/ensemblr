@@ -53,8 +53,7 @@ impl Redaction {
         } else {
             let mut redactor = ensemblr_core::terminal::Redactor::with(self.values.clone());
             let mut out = Vec::with_capacity(text.len());
-            redactor.apply(text.as_bytes(), &mut out);
-            redactor.flush(&mut out);
+            redactor.finish(text.as_bytes(), &mut out);
             String::from_utf8_lossy(&out).into_owned()
         };
         for secret in self.secrets.iter().filter(|secret| !secret.is_empty()) {

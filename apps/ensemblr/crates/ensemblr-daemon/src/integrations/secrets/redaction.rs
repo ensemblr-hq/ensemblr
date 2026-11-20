@@ -106,8 +106,7 @@ pub(crate) fn redact_with(redactor: &Redactor, text: &str) -> (String, bool) {
         return (text.to_owned(), false);
     }
     let mut out = Vec::with_capacity(text.len());
-    redactor.apply(text.as_bytes(), &mut out);
-    redactor.flush(&mut out);
+    redactor.finish(text.as_bytes(), &mut out);
     let redacted = String::from_utf8_lossy(&out).into_owned();
     let changed = redacted != text;
     (redacted, changed)

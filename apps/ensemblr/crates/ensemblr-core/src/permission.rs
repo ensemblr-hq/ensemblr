@@ -55,7 +55,7 @@ pub enum ToolClass {
     },
     /// Runs a command: `Bash`, and the tools that start or stop processes.
     Shell {
-        /// The command's first word, when it has one.
+        /// The program the command runs, when it can be named exactly.
         program: Option<String>,
     },
     /// An MCP server's tool, `mcp__<server>__<tool>`.
@@ -239,29 +239,68 @@ pub fn classify(tool: &str, input: &Value) -> ToolClass {
     }
 }
 
-/// The program a simple shell command runs: its first word. `None` for a
-/// command with none, one that names it by a path, one that sets a
-/// variable first (`PATH=./bin ls` or `LD_PRELOAD=… ls` runs another
-/// program by that name), and one that could run more than one program
-/// (a `;`, `&`, `|`, newline, backtick, `$(`, `<` or `>`): an allowance
-/// for the program must not cover what such a command runs instead.
+/// First words that run another command, which follows them as arguments:
+/// shell keywords, wrappers and the shells themselves. Build tools (`cargo`,
+/// `npm`) also run commands, but users allow those on purpose.
+/// shortcut: names the common wrappers only; add one here when it turns up.
+const RUNNERS: &[&str] = &[
+    ".",
+    "bash",
+    "builtin",
+    "caffeinate",
+    "chroot",
+    "command",
+    "coproc",
+    "dash",
+    "doas",
+    "env",
+    "eval",
+    "exec",
+    "fish",
+    "flock",
+    "ionice",
+    "ksh",
+    "nice",
+    "nohup",
+    "script",
+    "setsid",
+    "sh",
+    "source",
+    "stdbuf",
+    "strace",
+    "su",
+    "sudo",
+    "time",
+    "timeout",
+    "trap",
+    "unbuffer",
+    "watch",
+    "xargs",
+    "zsh",
+];
+
+/// The program a shell command runs, when it can be named exactly: the
+/// command holds only plain characters ([`plain`]), so it is one simple
+/// command, and its first word is a bare name (no path, no `NAME=value`,
+/// no quote) that is not one of the [`RUNNERS`]. `None` otherwise, so an
+/// allowance for a program never covers what another command runs.
 fn program(command: &str) -> Option<String> {
-    if command.contains([';', '&', '|', '\n', '\r', '`', '<', '>']) || command.contains("$(") {
+    if !command.chars().all(plain) {
         return None;
     }
     let word = command.split_whitespace().next()?;
-    (!word.contains('/') && !is_assignment(word)).then(|| word.to_owned())
+    let bare = word
+        .chars()
+        .all(|character| character.is_ascii_alphanumeric() || "_.+-".contains(character));
+    (bare && !RUNNERS.contains(&word)).then(|| word.to_owned())
 }
 
-/// Whether `word` sets a variable for the command after it.
-fn is_assignment(word: &str) -> bool {
-    word.split_once('=').is_some_and(|(name, _)| {
-        !name.is_empty()
-            && name
-                .chars()
-                .all(|character| character == '_' || character.is_ascii_alphanumeric())
-            && !name.starts_with(|character: char| character.is_ascii_digit())
-    })
+/// A character that can't start another command, expand into one, redirect
+/// or open shell syntax (`!`, `(`, `{`, `[[`, `$`, a backtick, `;`, `&`,
+/// `|`, `<`, `>`, a newline): letters, digits, spaces, quotes and
+/// `-_.,:=/@%+`.
+fn plain(character: char) -> bool {
+    character.is_ascii_alphanumeric() || " -_.,:=/@%+'\"".contains(character)
 }
 
 /// The answer to a call of `class` in a Workspace at `place` under `mode`.
