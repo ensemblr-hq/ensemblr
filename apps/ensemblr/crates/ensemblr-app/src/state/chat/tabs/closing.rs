@@ -1,5 +1,6 @@
 //! Closing a tab and bringing a closed one back: the tab goes at once and
-//! the daemon is told after (a refusal brings it back), and the Closed
+//! the daemon is told after (a refusal brings it back, its draft and
+//! echoes kept), and the Closed
 //! tabs list reopens a Session in front. A sub-agent's tab doesn't close
 //! while it works (`tabs::closable`): every way of closing one asks here.
 
@@ -8,7 +9,9 @@ use ensemblr_core::SessionId;
 use gpui::Context;
 
 use super::{TabsEvent, TabsModel};
+use crate::model::chat::echo::EchoState;
 use crate::model::chat::{TabKey, closed, tabs};
+use crate::state::agent::modes::composer_of;
 use crate::strings::chat::tabs as words;
 use crate::strings::failures;
 
@@ -30,7 +33,8 @@ impl TabsModel {
     }
 
     /// What closing `key`'s tab would lose: a running turn, its queue, or
-    /// text not sent.
+    /// what wasn't sent: the draft, an attachment still being stored, or a
+    /// failed send's echo.
     pub(crate) fn close_loss(&self, key: TabKey, cx: &gpui::App) -> Option<tabs::CloseLoss> {
         let app = self.app.read(cx);
         let session = match key {
@@ -38,10 +42,17 @@ impl TabsModel {
             TabKey::Draft(_) => None,
         };
         let draft = app.chat().drafts.get(&key).map(|draft| &draft.message);
+        let held = app
+            .chat()
+            .echoes_of(key)
+            .iter()
+            .any(|echo| matches!(echo.state, EchoState::Failed(_)))
+            || composer_of(key, cx).is_some_and(|composer| composer.read(cx).any_storing());
         tabs::close_loss(
             session.map(|summary| &summary.state),
             session.map_or(0, |summary| summary.queued),
             draft,
+            held,
         )
     }
 
@@ -59,11 +70,13 @@ impl TabsModel {
         let workspace = self.workspace;
         self.app.update(cx, |app, _| {
             let chat = app.chat_mut();
-            chat.drafts.remove(&key);
-            chat.echoes.remove(&key);
             match key {
+                // Its draft and echoes stay until the daemon closes it: a
+                // refusal brings the tab back with them.
                 TabKey::Session(session) => chat.closing(workspace, session),
                 TabKey::Draft(number) => {
+                    chat.drafts.remove(&key);
+                    chat.echoes.remove(&key);
                     if let Some(tabs) = chat.workspaces.get_mut(&workspace) {
                         tabs.drafts.retain(|draft| *draft != number);
                         tabs.opening.retain(|opening| opening.draft != number);
@@ -111,8 +124,12 @@ impl TabsModel {
                         );
                     }
                     let workspace = this.workspace;
-                    this.app
-                        .update(cx, |app, _| app.chat_mut().closed(workspace, session));
+                    this.app.update(cx, |app, _| {
+                        let chat = app.chat_mut();
+                        chat.drafts.remove(&TabKey::Session(session));
+                        chat.echoes.remove(&TabKey::Session(session));
+                        chat.closed(workspace, session);
+                    });
                     if dropped > 0 {
                         cx.emit(TabsEvent::Told(words::dropped(dropped).into()));
                     }

@@ -389,9 +389,19 @@ fn subagent(
         return vec![card];
     }
     let running = at_work.then_some(entry.turn);
+    // Each call's results, found once for the card, not once per call.
+    let mut results: HashMap<&str, Vec<TimelineEntry>> = HashMap::new();
+    for step in &row.steps {
+        if let EntryKind::ToolResult { call, .. } = &step.kind {
+            results
+                .entry(call.as_str())
+                .or_default()
+                .push(TimelineEntry::clone(step));
+        }
+    }
     let steps = calls
         .iter()
-        .filter_map(|step| step_line(step, &row.steps, running, facts));
+        .filter_map(|step| step_line(step, &results, running, facts));
     let result = match end
         .map(|(_, _, summary)| summary)
         .filter(|summary| !summary.is_empty())
@@ -413,23 +423,20 @@ fn subagent(
         .collect()
 }
 
-/// One of a Subagent's calls, as a step of its card.
+/// One of a Subagent's calls, as a step of its card, `results` holding
+/// the card's results by their call's id.
 fn step_line(
     step: &TimelineEntry,
-    steps: &[Arc<TimelineEntry>],
+    results: &HashMap<&str, Vec<TimelineEntry>>,
     running: Option<u32>,
     facts: &Facts<'_>,
 ) -> Option<Line> {
     let EntryKind::ToolCall { call, tool, input } = &step.kind else {
         return None;
     };
-    let results: Vec<TimelineEntry> = steps
-        .iter()
-        .filter(|other| matches!(&other.kind, EntryKind::ToolResult { call: of, .. } if of == call))
-        .map(|other| TimelineEntry::clone(other))
-        .collect();
-    let status = Status::of(step, &results, running);
-    let output = calls::result(&results).map(|(_, output)| output);
+    let results = results.get(call.as_str()).map_or(&[][..], Vec::as_slice);
+    let status = Status::of(step, results, running);
+    let output = calls::result(results).map(|(_, output)| output);
     let open = facts.open(step.seq, false);
     let line = calls::call((tool, input), status, output, open, facts.root);
     Some(

@@ -271,6 +271,26 @@ fn the_echoed_prompt_becomes_the_daemons_by_its_id_with_no_duplicate(cx: &mut Te
 }
 
 #[gpui::test]
+fn a_prompt_recorded_in_a_page_takes_its_echos_place(cx: &mut TestAppContext) {
+    let timeline = timeline(cx);
+    let recorded = heard(&timeline, cx);
+    feed(&timeline, view(vec![text(5, "hi")], Vec::new(), true), cx);
+    let sent = [echo(7, "fix it")];
+    timeline.update(cx, |timeline, cx| timeline.set_echoes(&sent, cx));
+    // Recorded before the view's first entry, so only a page brings it.
+    let SessionChange::Entry { entry, .. } = stored_prompt(2, "fix it", Some(7)) else {
+        unreachable!("stored_prompt is an entry");
+    };
+    let page = TimelinePage {
+        entries: vec![entry],
+        more: false,
+        more_after: true,
+    };
+    feed(&timeline, TimelineFeed::Page(page), cx);
+    assert_eq!(*recorded.borrow(), [7]);
+}
+
+#[gpui::test]
 fn a_prompt_stored_with_other_text_still_takes_its_echos_place(cx: &mut TestAppContext) {
     let timeline = timeline(cx);
     let recorded = heard(&timeline, cx);

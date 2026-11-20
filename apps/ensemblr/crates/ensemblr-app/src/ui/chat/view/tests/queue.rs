@@ -1,6 +1,7 @@
-//! The queue's strip against a fake daemon: Send now takes a queued
-//! message out of the queue before it steers it in, under the prompt id it
-//! was queued with, and a message dropped on another row takes its place.
+//! The queue's strip against a fake daemon: Send now sends a queued
+//! message in one step under the prompt id it was queued with, and a
+//! message dropped on another row takes its place, the edit naming the
+//! queue it read.
 
 use ensemblr_client::{QueuedMessage, SessionDetail, SessionState};
 use ensemblr_core::message::{Message, PromptId};
@@ -10,6 +11,7 @@ use serde_json::{Value, json};
 use super::{ChatTabsView, connected, fake, session, session_id, settle, tabs, window};
 use crate::model::chat::TabKey;
 use crate::model::chat::echo::EchoState;
+use crate::state::app::AppState;
 use crate::state::chat::composer::ComposerState;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::state::fake_daemon::FakeDaemon;
@@ -58,40 +60,79 @@ fn texts(request: &Value) -> Vec<&str> {
         .collect()
 }
 
+/// The open tab's composer over Session 5's queue of "first" and
+/// "second", with the tab's echo of the second waiting in the queue.
+fn second_waiting(
+    app: &Entity<AppState>,
+    chat: &Entity<ChatTabsView>,
+    cx: &mut VisualTestContext,
+) -> Entity<ComposerState> {
+    let state = composer_with(vec![queued("first", 1), queued("second", 2)], chat, cx);
+    cx.update(|_, cx| {
+        app.update(cx, |app, _| {
+            let second = (prompt_id(2), EchoState::Queued);
+            app.chat_mut().echo(key(), Message::text("second"), second);
+        });
+    });
+    state
+}
+
+/// Session 5's tab.
+fn key() -> TabKey {
+    TabKey::Session(session_id(5))
+}
+
+/// The states of the tab's echoes.
+fn echo_states(app: &Entity<AppState>, cx: &mut VisualTestContext) -> Vec<EchoState> {
+    cx.update(|_, cx| {
+        app.read(cx)
+            .chat()
+            .echoes_of(key())
+            .iter()
+            .map(|echo| echo.state.clone())
+            .collect()
+    })
+}
+
 #[gpui::test]
-fn send_now_takes_a_queued_message_out_of_the_queue_then_steers_it_in(cx: &mut TestAppContext) {
+fn send_now_sends_a_queued_message_in_one_step_by_its_prompt_id(cx: &mut TestAppContext) {
     FakeDaemon::allow(cx);
     let fake = fake(vec![session(5, SessionState::Running, 0)], |request| {
-        (request["type"] == "send_message")
+        (request["type"] == "send_queued")
             .then(|| json!({"ok": {"type": "sent", "disposition": "steer"}}))
     });
     let (app, _runtime) = connected(&fake, 1, cx);
     let (chat, cx) = window(&app, cx);
-    let state = composer_with(vec![queued("first", 1), queued("second", 2)], &chat, cx);
-    // The tab's echo of the second, waiting in the queue.
-    let key = TabKey::Session(session_id(5));
-    cx.update(|_, cx| {
-        app.update(cx, |app, _| {
-            let second = (prompt_id(2), EchoState::Queued);
-            app.chat_mut().echo(key, Message::text("second"), second);
-        });
-    });
+    let state = second_waiting(&app, &chat, cx);
 
     cx.update(|_, cx| state.update(cx, |state, cx| state.send_queued_now(1, cx)));
-    settle(cx, |_| fake.requests("send_message").len() == 1);
+    settle(cx, |_| fake.requests("send_queued").len() == 1);
+    cx.run_until_parked();
 
-    // Out of the queue first: it can't start as the next turn too.
-    let edits = fake.requests("edit_queue");
-    assert_eq!(edits.len(), 1);
-    assert_eq!(texts(&edits[0]), ["first"]);
-    let sent = &fake.requests("send_message")[0];
-    assert_eq!(sent["how"], "steer");
-    assert_eq!(sent["message"]["text"], "second");
+    // No queue edit and no second send that could race the turn's end.
+    assert_eq!(fake.requests("edit_queue").len(), 0);
+    assert_eq!(fake.requests("send_message").len(), 0);
     assert_eq!(
-        sent["prompt_id"],
+        fake.requests("send_queued")[0]["prompt_id"],
         serde_json::to_value(prompt_id(2)).unwrap(),
-        "under the id its echo waits for"
     );
+    assert_eq!(echo_states(&app, cx), [EchoState::Sending]);
+}
+
+#[gpui::test]
+fn send_now_of_a_message_that_already_started_drops_its_echo(cx: &mut TestAppContext) {
+    FakeDaemon::allow(cx);
+    // `done`: it had left the queue, so nothing was sent again.
+    let fake = fake(vec![session(5, SessionState::Running, 0)], |_| None);
+    let (app, _runtime) = connected(&fake, 1, cx);
+    let (chat, cx) = window(&app, cx);
+    let state = second_waiting(&app, &chat, cx);
+
+    cx.update(|_, cx| state.update(cx, |state, cx| state.send_queued_now(1, cx)));
+    settle(cx, |_| fake.requests("send_queued").len() == 1);
+    cx.run_until_parked();
+
+    assert_eq!(echo_states(&app, cx), []);
 }
 
 #[gpui::test]
@@ -116,4 +157,7 @@ fn a_queued_message_dropped_on_another_takes_its_place(cx: &mut TestAppContext) 
     assert_eq!(edits.len(), 2);
     assert_eq!(texts(&edits[0]), ["b", "c", "a"]);
     assert_eq!(texts(&edits[1]), ["c", "a", "b"]);
+    // Each names the queue it read, so a message queued since stays.
+    let base = serde_json::to_value([prompt_id(1), prompt_id(2), prompt_id(3)]).unwrap();
+    assert_eq!(edits[0]["base"], base);
 }

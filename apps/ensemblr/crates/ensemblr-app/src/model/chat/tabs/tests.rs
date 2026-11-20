@@ -124,23 +124,23 @@ fn closing_asks_first_only_when_it_would_lose_a_turn_a_queue_or_text() {
 
     let said = |text: &str| Message::text(text);
     assert_eq!(
-        close_loss(Some(&SessionState::Running), 0, None),
+        close_loss(Some(&SessionState::Running), 0, None, false),
         Some(CloseLoss::Turn)
     );
     assert_eq!(
-        close_loss(Some(&SessionState::Idle), 2, None),
+        close_loss(Some(&SessionState::Idle), 2, None, false),
         Some(CloseLoss::Queued(2))
     );
     assert_eq!(
-        close_loss(None, 0, Some(&said("half a thought"))),
+        close_loss(None, 0, Some(&said("half a thought")), false),
         Some(CloseLoss::Text)
     );
     assert_eq!(
-        close_loss(Some(&SessionState::Idle), 0, Some(&said("  \n"))),
+        close_loss(Some(&SessionState::Idle), 0, Some(&said("  \n")), false),
         None
     );
-    assert_eq!(close_loss(None, 0, Some(&said(""))), None);
-    assert_eq!(close_loss(None, 0, None), None);
+    assert_eq!(close_loss(None, 0, Some(&said("")), false), None);
+    assert_eq!(close_loss(None, 0, None, false), None);
     let mut pasted = said("");
     pasted.tray.push(Attachment {
         kind: AttachmentKind::File,
@@ -149,7 +149,15 @@ fn closing_asks_first_only_when_it_would_lose_a_turn_a_queue_or_text() {
         bytes: 3,
         preview: None,
     });
-    assert_eq!(close_loss(None, 0, Some(&pasted)), Some(CloseLoss::Text));
+    assert_eq!(
+        close_loss(None, 0, Some(&pasted), false),
+        Some(CloseLoss::Text)
+    );
+    // A failed send's echo, or a paste still being stored, is unsent too.
+    assert_eq!(
+        close_loss(Some(&SessionState::Idle), 0, None, true),
+        Some(CloseLoss::Text)
+    );
 }
 
 #[test]

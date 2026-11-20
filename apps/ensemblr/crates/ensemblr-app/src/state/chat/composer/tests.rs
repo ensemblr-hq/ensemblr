@@ -237,6 +237,50 @@ fn nothing_is_sent_while_an_attachment_is_stored(cx: &mut TestAppContext) {
     assert_eq!(saved.tokens, Vec::new());
 }
 
+#[gpui::test]
+fn a_plan_is_not_approved_while_an_attachment_is_stored(cx: &mut TestAppContext) {
+    let composer = composer(cx);
+    let token: InlineToken = composer.update(cx, |state, _| state.storing_token("log.txt"));
+    let content = InputContent::new("see log.txt".to_owned())
+        .with_token(4..11, token)
+        .unwrap();
+    composer.update(cx, |state, cx| state.edited(&content, 11, cx));
+
+    let waits = composer.update(cx, ComposerState::approval_waits);
+
+    assert!(waits, "approval waits, as Send does");
+    composer.read_with(cx, |state, _| {
+        assert_eq!(
+            state.problem().map(ToString::to_string),
+            Some(words::STILL_STORING.to_owned())
+        );
+    });
+}
+
+#[gpui::test]
+fn a_tray_item_taken_out_while_stored_is_never_handed_on(cx: &mut TestAppContext) {
+    let composer = composer(cx);
+    composer.update(cx, |state, cx| {
+        let pending = |id: &str| super::TrayItem {
+            id: id.to_owned().into(),
+            name: "a.log".into(),
+            preview: "".into(),
+            attachment: None,
+        };
+        state.tray.push(pending("t1"));
+        state.tray.push(super::TrayItem {
+            attachment: Some(stored("b.log")),
+            ..pending("t2")
+        });
+        state.remove_tray("t1", cx);
+        state.remove_tray("t2", cx);
+        // Only the one on its way: its store finds it unwanted.
+        let unwanted = state.unwanted.borrow();
+        assert!(unwanted.contains("t1"));
+        assert!(!unwanted.contains("t2"));
+    });
+}
+
 fn stored(name: &str) -> ensemblr_core::attachment::Attachment {
     ensemblr_core::attachment::Attachment {
         kind: AttachmentKind::Diff,

@@ -9,6 +9,7 @@ use std::io::{self, Read as _, Write as _};
 use std::ops::Range;
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use ensemblr_client::{
@@ -150,26 +151,12 @@ impl ComposerState {
             extension(image.format)
         ));
         let id = self.token(None, &file_name(&file), cx);
-        let written = cx
-            .background_executor()
-            .spawn(async move { write_private(&file, &image.bytes).map(|()| file) });
-        cx.spawn(async move |this, cx| {
-            let written = written.await;
-            let _closed = this.update(cx, |this, cx| match written {
-                Ok(path) => {
-                    let source = AttachmentSource::External {
-                        path,
-                        remove_after: true,
-                    };
-                    this.store(id, Goes::Field, source, cx);
-                }
-                Err(error) => {
-                    tracing::warn!(%error, "couldn't keep a pasted picture");
-                    this.failed(&id, Goes::Field, words::PICTURE_UNKEPT.into(), cx);
-                }
-            });
-        })
-        .detach();
+        // Written in the store's own task, which outlives this composer.
+        let source = Sourced::Picture {
+            path: file,
+            bytes: image.bytes,
+        };
+        self.store_sourced(id, Goes::Field, source, cx);
     }
 
     /// Takes what review's Add to chat sends (`ToChat`): documents into
@@ -251,14 +238,14 @@ impl ComposerState {
         };
         let workspace = self.workspace;
         let state = self.app.clone();
-        let tab = self.tab;
+        let (tab, unwanted) = (self.tab, Rc::clone(&self.unwanted));
         let stored = io.run(async move { send(&client, workspace, source).await });
         // Detached: an attachment on its way outlives its composer (a tab
         // switch builds a new one) and is handed on when the composer is gone.
         cx.spawn(async move |this, cx| {
             let stored = stored.await;
             let rescue = match &stored {
-                Some(Ok(attachment)) => Some(attachment.clone()),
+                Some(Ok(attachment)) => Some((id.clone(), attachment.clone())),
                 _ => None,
             };
             let gone = this.update(cx, |this, cx| match stored {
@@ -281,6 +268,9 @@ impl ComposerState {
                     cx.emit(ComposerEvent::Stored);
                     cx.notify();
                 }
+                Some(Err(Unsent::Unkept)) => {
+                    this.failed(&id, into, words::PICTURE_UNKEPT.into(), cx);
+                }
                 Some(Err(Unsent::Unreadable(folder))) => {
                     let why = if folder {
                         words::FOLDER_REMOTE
@@ -300,7 +290,8 @@ impl ComposerState {
                 None => this.failed(&id, into, words::NOT_CONNECTED.into(), cx),
             });
             if gone.is_err()
-                && let Some(attachment) = rescue
+                && let Some((id, attachment)) = rescue
+                && !unwanted.borrow().contains(&id)
             {
                 cx.update(|cx| hand_over(&state, tab, attachment, cx));
             }
@@ -349,7 +340,16 @@ fn hand_over(app: &Entity<AppState>, tab: TabKey, attachment: Attachment, cx: &m
 /// app holds that an Environment on another Machine gets by upload.
 enum Sourced {
     Source(AttachmentSource),
-    Bytes { name: String, bytes: Vec<u8> },
+    Bytes {
+        name: String,
+        bytes: Vec<u8>,
+    },
+    /// A pasted picture, written to `path` first for the daemon to store
+    /// and remove.
+    Picture {
+        path: PathBuf,
+        bytes: Vec<u8>,
+    },
 }
 
 /// Why nothing was stored.
@@ -359,6 +359,8 @@ enum Unsent {
     Client(ClientError),
     /// A file of this computer couldn't be read; `true` when it is a folder.
     Unreadable(bool),
+    /// A pasted picture couldn't be written for the daemon.
+    Unkept,
 }
 
 impl From<ClientError> for Unsent {
@@ -387,6 +389,16 @@ async fn send(
         Sourced::Bytes { name, bytes } => {
             let upload = client.upload(workspace, &name, &bytes).await?;
             AttachmentSource::Uploaded { upload, name }
+        }
+        Sourced::Picture { path, bytes } => {
+            write_private(&path, &bytes).map_err(|error| {
+                tracing::warn!(%error, "couldn't keep a pasted picture");
+                Unsent::Unkept
+            })?;
+            AttachmentSource::External {
+                path,
+                remove_after: true,
+            }
         }
     };
     Ok(client.store_attachment(workspace, source).await?)

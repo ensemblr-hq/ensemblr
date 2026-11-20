@@ -34,7 +34,7 @@ const GRIP_ICON: f32 = 14.;
 /// A queued message being dragged to another place.
 #[derive(Debug, Clone)]
 struct DraggedQueued {
-    /// Its place in the queue.
+    /// Its place in the queue as the drag began, for the landing's look.
     from: usize,
     /// The prompt id it was queued under, which finds it again at the drop.
     id: Option<PromptId>,
@@ -117,10 +117,8 @@ fn drop_on(
     state: Entity<ComposerState>,
 ) -> impl Fn(&DraggedQueued, &mut Window, &mut App) + 'static {
     move |dragged, _, cx| {
-        let (from, id) = (dragged.from, dragged.id);
-        state.update(cx, |state, cx| {
-            state.move_dragged_queued(from, id, index, cx);
-        });
+        let id = dragged.id;
+        state.update(cx, |state, cx| state.move_dragged_queued(id, index, cx));
     }
 }
 

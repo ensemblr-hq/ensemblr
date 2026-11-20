@@ -549,18 +549,20 @@ pub(crate) enum CloseLoss {
 }
 
 /// What closing a tab loses: its Session in `state` with `queued` messages
-/// waiting (`None` for a draft tab), and `draft` written, tray included.
+/// waiting (`None` for a draft tab), `draft` written, tray included, and
+/// what else it `held` unsent (a failed send, an attachment being stored).
 /// Nothing when it is idle, empty and has nothing queued.
 pub(crate) fn close_loss(
     state: Option<&SessionState>,
     queued: u32,
     draft: Option<&Message>,
+    held: bool,
 ) -> Option<CloseLoss> {
     if state.is_some_and(is_working) {
         Some(CloseLoss::Turn)
     } else if queued > 0 {
         Some(CloseLoss::Queued(queued))
-    } else if draft.is_some_and(|draft| !draft.is_blank()) {
+    } else if held || draft.is_some_and(|draft| !draft.is_blank()) {
         Some(CloseLoss::Text)
     } else {
         None

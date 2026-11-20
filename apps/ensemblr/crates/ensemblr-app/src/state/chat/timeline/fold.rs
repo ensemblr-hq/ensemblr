@@ -89,9 +89,11 @@ impl SessionTimeline {
         self.take_entries(entries);
     }
 
-    /// A page asked for.
+    /// A page asked for. A prompt recorded in it retires its echo, as one
+    /// the feed brings does: it may be older than the view that opened.
     pub(super) fn take_page(&mut self, page: TimelinePage) {
         self.stalled = false;
+        self.settle_prompts(&page.entries);
         let seen = self.window.seen();
         match self.asked.take() {
             Some(Asked::Older) => {

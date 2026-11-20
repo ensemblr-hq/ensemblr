@@ -32,9 +32,11 @@ mod queue;
 mod send;
 mod summaries;
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use ensemblr_client::SlashCommandInfo;
 use ensemblr_core::attachment::Attachment;
@@ -110,6 +112,10 @@ pub(crate) struct ComposerState {
     /// id: it counts as attached, so a second click adds no second token.
     summaries_storing: HashMap<SharedString, PathBuf>,
     tray: Vec<TrayItem>,
+    /// The tray items taken out while still being stored, shared with
+    /// their stores, which outlive this composer: one of these is never
+    /// handed to the tab's next composer.
+    unwanted: Rc<RefCell<HashSet<SharedString>>>,
     next: u32,
     popup: Option<Popup>,
     /// Where the word whose popup Escape closed starts.
@@ -183,6 +189,7 @@ impl ComposerState {
             attached: HashMap::new(),
             summaries_storing: HashMap::new(),
             tray: Vec::new(),
+            unwanted: Rc::default(),
             next: 0,
             popup: None,
             dismissed: None,
@@ -356,6 +363,16 @@ impl ComposerState {
         cx.notify();
     }
 
+    /// Whether an attachment is still being stored, the strip saying so: a
+    /// plan's approval carries the draft, so it waits as Send does.
+    pub(crate) fn approval_waits(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        let waits = self.any_storing();
+        if waits {
+            self.say(crate::strings::chat::composer::STILL_STORING, cx);
+        }
+        waits
+    }
+
     /// The plan's approval took `carried`, the draft it carried: when the
     /// draft still holds just that, it and the tray are emptied and the
     /// field told; a draft edited meanwhile is left alone.
@@ -438,6 +455,13 @@ impl ComposerState {
 
     /// Takes the tray's item `id` out.
     pub(crate) fn remove_tray(&mut self, id: &str, cx: &mut Context<'_, Self>) {
+        let pending = self
+            .tray
+            .iter()
+            .find(|item| item.id == id && item.attachment.is_none());
+        if let Some(item) = pending {
+            self.unwanted.borrow_mut().insert(item.id.clone());
+        }
         self.tray.retain(|item| item.id != id);
         self.save_tray(cx);
         cx.notify();

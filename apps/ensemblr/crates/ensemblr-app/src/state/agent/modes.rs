@@ -172,6 +172,13 @@ pub(crate) fn answer(
     cx: &mut App,
 ) {
     let composer = composer_of(TabKey::Session(session), cx);
+    let approves = matches!(answer, PlanAnswer::Approve { .. });
+    if approves
+        && let Some(composer) = &composer
+        && composer.update(cx, ComposerState::approval_waits)
+    {
+        return;
+    }
     let answer = match answer {
         PlanAnswer::Approve { .. } => PlanAnswer::Approve {
             message: composer
@@ -203,6 +210,8 @@ pub(crate) fn answer(
                     app.session_changed(summary, cx);
                 });
             }
+            // The tab's composer now: a tab switch meanwhile built another.
+            let composer = composer_of(TabKey::Session(session), cx).or(composer);
             if let (Some(composer), Some(carried)) = (composer, carried) {
                 composer.update(cx, |composer, cx| composer.settle_approved(&carried, cx));
             }

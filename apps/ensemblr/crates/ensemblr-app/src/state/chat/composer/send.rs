@@ -328,21 +328,16 @@ impl ComposerState {
         self.sending = true;
         cx.spawn(async move |this, cx| {
             let state = match sending.await {
-                // It shows until the daemon's prompt takes its place.
-                Ok(Disposition::Start | Disposition::Steer) => Some(EchoState::Sending),
-                Ok(Disposition::Queue) => Some(EchoState::Queued),
-                Ok(Disposition::Refuse) => Some(EchoState::Failed(words::BLOCKED.to_owned())),
-                Err(error) => Some(EchoState::Failed(failures::of(&error))),
+                Ok(disposition) => landed(disposition),
+                Err(error) => EchoState::Failed(failures::of(&error)),
             };
-            if let Some(state) = state {
-                cx.update(|cx| {
-                    app.update(cx, |app, cx| {
-                        if app.chat_mut().set_echo(echo, state) {
-                            cx.notify();
-                        }
-                    });
+            cx.update(|cx| {
+                app.update(cx, |app, cx| {
+                    if app.chat_mut().set_echo(echo, state) {
+                        cx.notify();
+                    }
                 });
-            }
+            });
             let _closed = this.update(cx, |this, cx| {
                 this.sending = false;
                 cx.notify();
@@ -427,6 +422,17 @@ impl ComposerState {
         let (client, io) = (app.client_of_workspace(self.workspace)?.clone(), app.io()?);
         let running = io.run(work(client));
         Some(async move { running.await.unwrap_or(Err(ClientError::Disconnected)) })
+    }
+}
+
+/// Where a sent message's echo stands after the daemon's `disposition`:
+/// on its way until the daemon's prompt takes its place, in the queue's
+/// strip, or failed when refused.
+pub(super) fn landed(disposition: Disposition) -> EchoState {
+    match disposition {
+        Disposition::Start | Disposition::Steer => EchoState::Sending,
+        Disposition::Queue => EchoState::Queued,
+        Disposition::Refuse => EchoState::Failed(words::BLOCKED.to_owned()),
     }
 }
 

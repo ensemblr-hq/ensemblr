@@ -251,10 +251,12 @@ fn refining(cx: &App) -> AnyElement {
 }
 
 /// The timeline's Plan card: the title, a path chip, the Markdown collapsed
-/// near twelve lines with Show more, the revision.
+/// near twelve lines with Show more, the revision. Its links open as an
+/// answer's do, `workspace`'s files in a preview tab.
 pub(crate) fn plan_card(
     entry: &EntryRow,
     timeline: &Entity<SessionTimeline>,
+    workspace: Option<ensemblr_core::WorkspaceId>,
     cx: &mut App,
 ) -> Option<AnyElement> {
     let EntryKind::Plan {
@@ -291,6 +293,7 @@ pub(crate) fn plan_card(
             .child(
                 TextView::new(&text)
                     .selectable(true)
+                    .on_link_click(crate::ui::chat::attachment::on_link(workspace))
                     .plugin(ensemblr_ui::markdown::Answer)
                     // The card's title outranks the plan's own headings.
                     .style(
