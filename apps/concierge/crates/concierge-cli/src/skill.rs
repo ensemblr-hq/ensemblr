@@ -81,7 +81,11 @@ pub(crate) async fn skill(
         SkillCommand::Save { replace, from } => {
             let text = input_text(from.as_deref(), "the SKILL.md")?;
             let name = front_matter_value(&text, "name");
-            client.save_skill_in(replace, text, account).await?;
+            // Without `--replace` it makes the Skill or changes the one
+            // already called so: the daemon refuses that only to a new one.
+            client
+                .save_skill_in(replace.or_else(|| name.clone()), text, account)
+                .await?;
             let name = name.as_deref().map_or_else(String::new, visible);
             // The name is for scripts, so it goes alone on stdout.
             out(&format!("{name}\n"));

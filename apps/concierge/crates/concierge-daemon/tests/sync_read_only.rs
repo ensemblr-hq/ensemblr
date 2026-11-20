@@ -212,6 +212,11 @@ async fn narrowed_elsewhere(narrowing: Narrowing) {
         .await
         .unwrap()
         .id;
+    // The `ensemblr` Connector is Off by default, so B's Off narrows only
+    // from Allowed.
+    if matches!(narrowing, Narrowing::ConnectorOff) {
+        set_ensemblr(&ac, task, ConnectorSetting::Allowed).await;
+    }
     let mut subscription = ac.subscribe_task(task).await.unwrap();
     ac.send_message(task, "start", Vec::new()).await.unwrap();
     updates_until(&mut subscription, |update| {
@@ -344,8 +349,69 @@ async fn a_connector_another_machine_opens_up_lets_the_turn_here_finish() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_move_into_a_project_on_another_machine_waits_for_the_turn_here() {
+    use concierge_client::WaitingChange;
+
+    let server = Server::start(open()).await;
+    let a = harness(&format!("{HANDSHAKE}{UNTIL_INTERRUPTED}"));
+    let b = harness("");
+    let (ac, bc) = (a.client().await, b.client().await);
+    server.sign_in(&ac, ADA).await;
+    server.sign_in(&bc, ADA).await;
+    let project = ac.create_project("Shop", Vec::new()).await.unwrap();
+    let task = ac
+        .create_task_at(
+            AccessLevel::FullAccess,
+            ApprovalMode::Auto,
+            None,
+            Vec::new(),
+        )
+        .await
+        .unwrap()
+        .id;
+    let mut subscription = ac.subscribe_task(task).await.unwrap();
+    ac.send_message(task, "start", Vec::new()).await.unwrap();
+    updates_until(&mut subscription, |update| {
+        matches!(update, Update::Text { .. })
+    })
+    .await;
+    timeout(PATIENCE, async {
+        while !bc
+            .list_tasks(false)
+            .await
+            .unwrap()
+            .iter()
+            .any(|info| info.id == task)
+            || !bc
+                .list_projects()
+                .await
+                .unwrap()
+                .iter()
+                .any(|info| info.id == project.id)
+        {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    bc.move_task(task, Some(project.id)).await.unwrap();
+
+    // A follow-up waits for the `claude` that runs in the Project, as it
+    // does when the move is made here (ADR 0083).
+    let updates = updates_until(&mut subscription, |update| {
+        matches!(update, Update::WaitingChanged { changes } if changes == &[WaitingChange::Project { project: project.id }])
+    })
+    .await;
+    assert!(
+        !updates.iter().any(turn_finished),
+        "the turn went on: {updates:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_connector_another_machine_turns_off_starts_an_idle_claude_here_again() {
-    use concierge_client::{ConnectorScope, NamedConnectorSetting};
+    use concierge_client::{ConnectorScope, NamedConnectorSetting, TaskListEvent};
     use concierge_core::ConnectorSetting;
 
     let server = Server::start(open()).await;
@@ -366,6 +432,8 @@ async fn a_connector_another_machine_turns_off_starts_an_idle_claude_here_again(
         .await
         .unwrap()
         .id;
+    // From Allowed, so B's Off narrows (the default is Off).
+    set_ensemblr(&ac, task, ConnectorSetting::Allowed).await;
     let mut subscription = ac.subscribe_task(task).await.unwrap();
     ac.send_message(task, "first", Vec::new()).await.unwrap();
     updates_until(&mut subscription, turn_finished).await;
@@ -383,6 +451,7 @@ async fn a_connector_another_machine_turns_off_starts_an_idle_claude_here_again(
     .await
     .unwrap();
 
+    let mut list = ac.subscribe_task_list().await.unwrap();
     set_ensemblr(&bc, task, ConnectorSetting::Off).await;
     let off = NamedConnectorSetting {
         name: "ensemblr".into(),
@@ -401,6 +470,12 @@ async fn a_connector_another_machine_turns_off_starts_an_idle_claude_here_again(
     })
     .await
     .unwrap();
+    // An open Connector report hears of it, as of a change made here.
+    timeout(PATIENCE, async {
+        while !matches!(list.next().await.unwrap(), TaskListEvent::ConnectorsChanged) {}
+    })
+    .await
+    .expect("the Task list to hear the Connectors changed");
     // The store has the change a moment before the Task's actor does.
     sleep(Duration::from_millis(500)).await;
 

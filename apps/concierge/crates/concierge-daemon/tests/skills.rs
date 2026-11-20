@@ -99,6 +99,25 @@ async fn renaming_a_skill_keeps_it_off_and_refuses_a_name_in_use() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_new_skill_never_takes_the_place_of_one_already_called_so() {
+    let harness = Harness::start("");
+    let client = harness.client().await;
+    client.save_skill(None, REPORT).await.unwrap();
+    let other = REPORT.replace("description:", "description: Another");
+
+    let taken = client.save_skill(None, other.clone()).await.unwrap_err();
+    assert!(refused(&taken), "{taken:?}");
+    assert_eq!(client.read_skill("weekly-report").await.unwrap(), REPORT);
+
+    // Saved again under its own name, it changes.
+    client
+        .save_skill(Some("weekly-report".to_owned()), other.clone())
+        .await
+        .unwrap();
+    assert_eq!(client.read_skill("weekly-report").await.unwrap(), other);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_text_that_isnt_a_skill_and_an_unknown_skill_are_refused() {
     let harness = Harness::start("");
     let client = harness.client().await;

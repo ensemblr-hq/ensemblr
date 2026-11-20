@@ -257,6 +257,11 @@ impl Registry {
         let skill = Skill::parse(text)
             .map_err(|error| Failure::new(FailureKind::InvalidRequest, error.to_string()))?;
         let previous = previous.as_deref().map(skill_name).transpose()?;
+        // Without `previous` it is a new Skill, which never takes the place
+        // of one already called so; saving one again names it there.
+        if previous.is_none() {
+            self.refuse_taken(skill.name()).await?;
+        }
         // A Skill saved again, or renamed, stays in its Account; a new one
         // goes in the one picked, or the Default Account (ADR 0097).
         let names: Vec<SkillName> = [Some(skill.name()), previous.as_ref()]
@@ -286,15 +291,7 @@ impl Registry {
             None => events.push(SkillEvent::Saved(skill)),
             Some(previous) => {
                 let renamed = self.skill(&previous).await?;
-                if self.find(skill.name()).await?.is_some() {
-                    return Err(Failure::new(
-                        FailureKind::InvalidRequest,
-                        format!(
-                            "There's already a Skill called {}. Pick another name.",
-                            skill.name()
-                        ),
-                    ));
-                }
+                self.refuse_taken(skill.name()).await?;
                 let name = skill.name().clone();
                 events.push(SkillEvent::Saved(skill));
                 if !renamed.enabled {
@@ -307,6 +304,18 @@ impl Registry {
             }
         }
         self.record_skills_in(Some(account), events).await
+    }
+
+    /// Refuses `name` for a new or renamed Skill when one is already called
+    /// so.
+    async fn refuse_taken(&self, name: &SkillName) -> Result<(), Failure> {
+        if self.find(name).await?.is_some() {
+            return Err(Failure::new(
+                FailureKind::InvalidRequest,
+                format!("There's already a Skill called {name}. Pick another name."),
+            ));
+        }
+        Ok(())
     }
 
     /// Turns the Skill `name` on or off for new Tasks.

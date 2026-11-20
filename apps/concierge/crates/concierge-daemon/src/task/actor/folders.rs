@@ -300,6 +300,17 @@ impl Actor {
         }) {
             format!("{} became read only", folder.path().display())
         } else {
+            // A widening one waits for the turn, and the messages written
+            // meanwhile wait for the `claude` that has it, as for a change
+            // made here (ADR 0083).
+            let widened = widenings(&self.task, &fresh.task, access, moved);
+            if !widened.is_empty() {
+                let reload = self.reload_due.take().unwrap_or_default();
+                self.take_fresh(fresh, reload).await;
+                for change in widened {
+                    self.widened(change).await;
+                }
+            }
             return false;
         };
         let stopped = self.stop_for_narrowing().await;
@@ -446,6 +457,35 @@ impl Actor {
     }
 }
 
+/// What another Machine's change from `was` to `now` widened, given that it
+/// narrowed nothing: a higher Access level, Grants switched on (when
+/// `access` changed) and a move into a Project from none (when `moved`).
+fn widenings(was: &Task, now: &Task, access: bool, moved: bool) -> Vec<WaitingChange> {
+    let mut widened = Vec::new();
+    let (before, after) = (was.access(), now.access());
+    if access && after.level() > before.level() {
+        widened.push(WaitingChange::AccessLevel {
+            level: after.level(),
+        });
+    }
+    if access {
+        widened.extend(
+            after
+                .grants()
+                .iter()
+                .filter(|grant| !before.grants().contains(*grant))
+                .map(|grant| WaitingChange::Grant { grant }),
+        );
+    }
+    if moved
+        && was.project().is_none()
+        && let Some(project) = now.project()
+    {
+        widened.push(WaitingChange::Project { project });
+    }
+    widened
+}
+
 /// Refuses to make `folder`, written `path`, read and write for a Task when
 /// its `project` keeps it read only: the stricter setting wins (ADR 0093).
 fn refuse_writing(
@@ -466,5 +506,56 @@ fn refuse_writing(
             ))
         }
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use concierge_core::{
+        Access, AccessLevel, AccessLevelChange, ApprovalMode, Grant, ProjectId, SessionId, Task,
+        TaskId,
+    };
+    use concierge_protocol::WaitingChange;
+    use uuid::Uuid;
+
+    use super::widenings;
+
+    fn task(level: AccessLevel) -> Task {
+        Task::new(
+            TaskId::from_uuid(Uuid::now_v7()),
+            SessionId::from_uuid(Uuid::new_v4()),
+            Access::new(level),
+            ApprovalMode::Auto,
+        )
+    }
+
+    #[test]
+    fn a_remote_raise_a_grant_and_a_move_into_a_project_each_wait_for_the_turn() {
+        let was = task(AccessLevel::HomeAccess);
+        let project = ProjectId::from_uuid(Uuid::now_v7());
+        let AccessLevelChange::Restart(raised) = was.change_access_level(AccessLevel::FullAccess)
+        else {
+            panic!("raising the level restarts claude");
+        };
+        let now = raised
+            .into_task()
+            .with_grant(Grant::BrowserControl)
+            .unwrap()
+            .in_project(project);
+
+        assert_eq!(
+            widenings(&was, &now, true, true),
+            vec![
+                WaitingChange::AccessLevel {
+                    level: AccessLevel::FullAccess
+                },
+                WaitingChange::Grant {
+                    grant: Grant::BrowserControl
+                },
+                WaitingChange::Project { project },
+            ]
+        );
+        // Only what the batch changed counts.
+        assert_eq!(widenings(&was, &now, false, false), Vec::new());
     }
 }
