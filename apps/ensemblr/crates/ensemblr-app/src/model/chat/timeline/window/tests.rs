@@ -359,3 +359,18 @@ fn a_feed_view_continues_the_window_or_not() {
     assert!(empty.continues(&[text(1)], false));
     assert!(!empty.continues(&[text(70)], true));
 }
+
+#[test]
+fn a_page_told_of_a_newer_entry_than_it_holds_asks_for_it() {
+    let (mut window, _) = Window::of_page(page((1..=10).map(text).collect(), false, false));
+    window.catch_up(Some(TimelineSeq(11)));
+    assert!(
+        !window.attached(),
+        "entry 11 came while the page was on its way"
+    );
+    assert_eq!(window.wants_newer(&(0..10)), Some(TimelineSeq(10)));
+
+    let (mut window, _) = Window::of_page(page((1..=10).map(text).collect(), false, false));
+    window.catch_up(Some(TimelineSeq(10)));
+    assert!(window.attached(), "the page holds the newest entry");
+}

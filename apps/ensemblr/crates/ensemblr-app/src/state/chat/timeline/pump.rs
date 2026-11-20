@@ -92,7 +92,7 @@ impl SessionTimeline {
                 timeline.read_for(started);
                 match read {
                     Some(Ok(page)) => timeline.receive(TimelineFeed::Page(page), cx),
-                    Some(Err(error)) => timeline.receive(TimelineFeed::Failed(error), cx),
+                    Some(Err(error)) => timeline.receive(TimelineFeed::PageFailed(error), cx),
                     None => timeline.asked = None,
                 }
             });

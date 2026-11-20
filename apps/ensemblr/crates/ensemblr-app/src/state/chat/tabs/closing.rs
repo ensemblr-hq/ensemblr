@@ -37,15 +37,11 @@ impl TabsModel {
             TabKey::Session(session) => app.store().sessions.get(&session),
             TabKey::Draft(_) => None,
         };
-        let text = app
-            .chat()
-            .drafts
-            .get(&key)
-            .map_or("", |draft| draft.message.text.as_str());
+        let draft = app.chat().drafts.get(&key).map(|draft| &draft.message);
         tabs::close_loss(
             session.map(|summary| &summary.state),
             session.map_or(0, |summary| summary.queued),
-            text,
+            draft,
         )
     }
 

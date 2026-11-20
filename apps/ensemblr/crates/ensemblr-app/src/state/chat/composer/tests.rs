@@ -236,3 +236,69 @@ fn nothing_is_sent_while_an_attachment_is_stored(cx: &mut TestAppContext) {
     assert_eq!(saved.text, "see ");
     assert_eq!(saved.tokens, Vec::new());
 }
+
+fn stored(name: &str) -> ensemblr_core::attachment::Attachment {
+    ensemblr_core::attachment::Attachment {
+        kind: AttachmentKind::Diff,
+        name: name.to_owned(),
+        path: format!(".ensemblr/{name}").into(),
+        bytes: 4,
+        preview: None,
+    }
+}
+
+#[gpui::test]
+fn a_given_back_messages_tray_joins_the_tray_once(cx: &mut TestAppContext) {
+    let composer = composer(cx);
+    let given = ensemblr_core::message::Message {
+        tray: vec![stored("a.diff")],
+        ..Default::default()
+    };
+    composer.update(cx, |state, _| {
+        state.content_of(&given);
+        state.content_of(&given);
+    });
+    composer.read_with(cx, |state, _| {
+        let held: Vec<_> = state.tray().iter().map(|i| i.attachment.clone()).collect();
+        assert_eq!(held, [Some(stored("a.diff"))]);
+    });
+}
+
+#[gpui::test]
+fn an_approved_plan_clears_the_carried_draft_and_its_tray_only_if_unchanged(
+    cx: &mut TestAppContext,
+) {
+    let composer = composer(cx);
+    let carried = ensemblr_core::message::Message {
+        text: "go".to_owned(),
+        tray: vec![stored("a.diff")],
+        ..Default::default()
+    };
+    composer.update(cx, |state, cx| {
+        state.content_of(&carried);
+        let tab = state.tab();
+        state.app().clone().update(cx, |app, _| {
+            app.chat_mut().drafts.entry(tab).or_default().message = carried.clone();
+        });
+        // Typed while the request was in flight: kept.
+        let edited = ensemblr_core::message::Message {
+            text: "go on".to_owned(),
+            ..carried.clone()
+        };
+        state.app().clone().update(cx, |app, _| {
+            app.chat_mut().drafts.entry(tab).or_default().message = edited;
+        });
+        state.settle_approved(&carried, cx);
+        assert_eq!(state.draft(cx).message.text, "go on");
+        assert_eq!(state.tray().len(), 1);
+        state.app().clone().update(cx, |app, _| {
+            app.chat_mut().drafts.entry(tab).or_default().message = carried.clone();
+        });
+        state.settle_approved(&carried, cx);
+        assert_eq!(
+            state.draft(cx).message,
+            ensemblr_core::message::Message::default()
+        );
+        assert_eq!(state.tray().len(), 0);
+    });
+}

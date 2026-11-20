@@ -33,7 +33,7 @@ pub(crate) mod timeline;
 
 use std::collections::HashMap;
 
-use ensemblr_client::{SessionDetail, SessionState};
+use ensemblr_client::SessionDetail;
 use ensemblr_core::config::spec::SettingId;
 use ensemblr_core::followup::FollowUp;
 use ensemblr_core::message::Message;
@@ -198,15 +198,10 @@ impl ChatCtx {
             .and_then(|workspace| tabs.workspaces.get(&workspace))
             .and_then(|tabs| tabs.active);
         let running = match active {
-            Some(TabKey::Session(session)) => store.sessions.get(&session).is_some_and(|session| {
-                matches!(
-                    session.state,
-                    SessionState::Starting
-                        | SessionState::Running
-                        | SessionState::AwaitingApproval
-                        | SessionState::AwaitingAnswer
-                )
-            }),
+            Some(TabKey::Session(session)) => store
+                .sessions
+                .get(&session)
+                .is_some_and(|session| crate::model::workspaces::in_turn(&session.state)),
             _ => false,
         };
         let closed =

@@ -226,8 +226,14 @@ impl ComposerState {
             return;
         };
         let draft = self.draft(cx);
-        // Named here, so the tab knows its Session's summary on arrival.
-        let id = SessionId::from_uuid(uuid::Uuid::now_v7());
+        // Named here, so the tab knows its Session's summary on arrival; a
+        // send again names the same one, which the daemon may already have.
+        let pending = self
+            .app
+            .read(cx)
+            .chat()
+            .pending_opening(self.workspace, number);
+        let id = pending.unwrap_or_else(|| SessionId::from_uuid(uuid::Uuid::now_v7()));
         let prompt_id = self.prompt_id_for(echo, cx);
         let new = NewSession {
             prompt_id: Some(prompt_id),

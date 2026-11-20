@@ -169,12 +169,35 @@ fn a_page_that_couldnt_be_read_isnt_asked_for_again_at_once(cx: &mut TestAppCont
     );
     feed(
         &timeline,
-        TimelineFeed::Failed(ensemblr_client::ClientError::Unexpected),
+        TimelineFeed::PageFailed(ensemblr_client::ClientError::Unexpected),
         cx,
     );
     timeline.read_with(cx, |timeline, _| {
         assert_eq!(timeline.asked, None, "it waits for the view to move");
         assert!(timeline.stalled);
+    });
+}
+
+#[gpui::test]
+fn a_subscription_that_dies_leaves_the_page_asked_for(cx: &mut TestAppContext) {
+    let timeline = timeline(cx);
+    feed(
+        &timeline,
+        view(
+            (90..=99).map(|seq| text(seq, "a")).collect(),
+            Vec::new(),
+            true,
+        ),
+        cx,
+    );
+    feed(
+        &timeline,
+        TimelineFeed::Failed(ensemblr_client::ClientError::Unexpected),
+        cx,
+    );
+    timeline.read_with(cx, |timeline, _| {
+        assert_eq!(timeline.asked, Some(Asked::Older), "the page is still due");
+        assert!(!timeline.stalled);
     });
 }
 

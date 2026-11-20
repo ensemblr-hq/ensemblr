@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::sync::Arc;
 
 use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::message::{Message, Token};
@@ -368,6 +369,7 @@ fn subagent(
     let calls: Vec<&TimelineEntry> = row
         .steps
         .iter()
+        .map(Arc::as_ref)
         .filter(|step| matches!(step.kind, EntryKind::ToolCall { .. }))
         .collect();
     let key = entry.seq.0.to_string();
@@ -414,7 +416,7 @@ fn subagent(
 /// One of a Subagent's calls, as a step of its card.
 fn step_line(
     step: &TimelineEntry,
-    steps: &[TimelineEntry],
+    steps: &[Arc<TimelineEntry>],
     running: Option<u32>,
     facts: &Facts<'_>,
 ) -> Option<Line> {
@@ -424,7 +426,7 @@ fn step_line(
     let results: Vec<TimelineEntry> = steps
         .iter()
         .filter(|other| matches!(&other.kind, EntryKind::ToolResult { call: of, .. } if of == call))
-        .cloned()
+        .map(|other| TimelineEntry::clone(other))
         .collect();
     let status = Status::of(step, &results, running);
     let output = calls::result(&results).map(|(_, output)| output);

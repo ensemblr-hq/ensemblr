@@ -83,8 +83,9 @@ impl Store {
 }
 
 /// Whether a Session in `state` is inside a turn: starting, running, or
-/// waiting for the user to answer.
-const fn in_turn(state: &SessionState) -> bool {
+/// waiting for the user to answer. The one rule the chat's Stop, its
+/// follow-up disposition and its under-way line read.
+pub(crate) const fn in_turn(state: &SessionState) -> bool {
     matches!(
         state,
         SessionState::Starting

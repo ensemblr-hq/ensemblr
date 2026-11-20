@@ -15,6 +15,7 @@ use std::collections::HashSet;
 
 use ensemblr_client::{SessionState, SessionSummary};
 use ensemblr_core::activity::{Mark, NeedsYou};
+use ensemblr_core::message::Message;
 use ensemblr_core::{SessionId, WorkspaceId};
 
 use super::draft::Draft;
@@ -115,6 +116,17 @@ impl ChatTabs {
             session,
             adopted: false,
         });
+    }
+
+    /// The Session `workspace`'s draft tab `draft` is opening and hasn't
+    /// adopted yet: a second send names it again, so the daemon, which may
+    /// already have recorded it, sees one Session.
+    pub(crate) fn pending_opening(&self, workspace: WorkspaceId, draft: u32) -> Option<SessionId> {
+        let tabs = self.workspaces.get(&workspace)?;
+        tabs.opening
+            .iter()
+            .find(|opening| opening.draft == draft && !opening.adopted)
+            .map(|opening| opening.session)
     }
 
     /// `workspace`'s open tab, when it is a draft tab free to open a
@@ -407,11 +419,8 @@ pub(crate) const fn slot_width(kind: Kind, active: bool, label: f32, divider: bo
 
 /// Whether `state` is a Session working or waiting on the user.
 pub(crate) const fn is_working(state: &SessionState) -> bool {
-    use SessionState as S;
-    matches!(
-        state,
-        S::Starting | S::Running | S::AwaitingApproval | S::AwaitingAnswer | S::AwaitingPlanReview
-    )
+    // A plan waiting for review still holds its turn for the tab strip.
+    crate::model::workspaces::in_turn(state) || matches!(state, SessionState::AwaitingPlanReview)
 }
 
 /// Whether `summary`'s tab can be closed: a root's always (it asks first
@@ -540,18 +549,18 @@ pub(crate) enum CloseLoss {
 }
 
 /// What closing a tab loses: its Session in `state` with `queued` messages
-/// waiting (`None` for a draft tab), and `text` typed. Nothing when it is
-/// idle, empty and has nothing queued.
+/// waiting (`None` for a draft tab), and `draft` written, tray included.
+/// Nothing when it is idle, empty and has nothing queued.
 pub(crate) fn close_loss(
     state: Option<&SessionState>,
     queued: u32,
-    text: &str,
+    draft: Option<&Message>,
 ) -> Option<CloseLoss> {
     if state.is_some_and(is_working) {
         Some(CloseLoss::Turn)
     } else if queued > 0 {
         Some(CloseLoss::Queued(queued))
-    } else if !text.trim().is_empty() {
+    } else if draft.is_some_and(|draft| !draft.is_blank()) {
         Some(CloseLoss::Text)
     } else {
         None

@@ -85,7 +85,7 @@ fn brings_prompts(feed: &TimelineFeed) -> bool {
                         && matches!(entry.kind, EntryKind::UserPrompt { .. })
             )
         }),
-        TimelineFeed::Page(_) | TimelineFeed::Failed(_) => false,
+        TimelineFeed::Page(_) | TimelineFeed::Failed(_) | TimelineFeed::PageFailed(_) => false,
     }
 }
 

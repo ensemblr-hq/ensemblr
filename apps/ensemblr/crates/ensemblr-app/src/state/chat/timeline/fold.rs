@@ -92,6 +92,7 @@ impl SessionTimeline {
     /// A page asked for.
     pub(super) fn take_page(&mut self, page: TimelinePage) {
         self.stalled = false;
+        let seen = self.window.seen();
         match self.asked.take() {
             Some(Asked::Older) => {
                 let ops = self.window.prepend(page);
@@ -102,13 +103,15 @@ impl SessionTimeline {
                 self.apply(ops);
             }
             Some(Asked::Latest) | None => {
-                let (window, _) = Window::of_page(page);
+                let (mut window, _) = Window::of_page(page);
+                window.catch_up(seen);
                 self.start_over(window);
                 self.following = true;
                 self.below = 0;
             }
             Some(Asked::At(prompt)) => {
-                let (window, _) = Window::of_page(page);
+                let (mut window, _) = Window::of_page(page);
+                window.catch_up(seen);
                 self.start_over(window);
                 self.landing = Some(prompt);
             }

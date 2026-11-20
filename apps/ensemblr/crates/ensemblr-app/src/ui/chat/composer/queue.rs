@@ -5,6 +5,7 @@
 //! held says so, with Resume.
 
 use ensemblr_client::QueuedMessage;
+use ensemblr_core::message::PromptId;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -35,6 +36,8 @@ const GRIP_ICON: f32 = 14.;
 struct DraggedQueued {
     /// Its place in the queue.
     from: usize,
+    /// The prompt id it was queued under, which finds it again at the drop.
+    id: Option<PromptId>,
     /// Its text on one line, as the preview shows it.
     text: SharedString,
 }
@@ -107,6 +110,20 @@ pub(super) fn queue_strip(
     )
 }
 
+/// What dropping a dragged queued message on row `index` does: the
+/// message, found again by its prompt id, takes that row's place.
+fn drop_on(
+    index: usize,
+    state: Entity<ComposerState>,
+) -> impl Fn(&DraggedQueued, &mut Window, &mut App) + 'static {
+    move |dragged, _, cx| {
+        let (from, id) = (dragged.from, dragged.id);
+        state.update(cx, |state, cx| {
+            state.move_dragged_queued(from, id, index, cx);
+        });
+    }
+}
+
 /// One queued message: its grip, its text, and Send now, Edit and Remove.
 /// The message dragged onto it by its grip takes its place.
 fn queue_row(
@@ -125,6 +142,7 @@ fn queue_row(
     };
     let dragged = DraggedQueued {
         from: index,
+        id: queued.prompt_id,
         text: text.clone(),
     };
     let (send, edit, remove, reorder) =
@@ -140,10 +158,7 @@ fn queue_row(
                 landing(style, dragged.from, index, cx)
             }
         })
-        .on_drop(move |dragged: &DraggedQueued, _, cx| {
-            let from = dragged.from;
-            reorder.update(cx, |state, cx| state.move_queued(from, index, cx));
-        })
+        .on_drop(drop_on(index, reorder))
         .child(
             div()
                 .id(("queued-grip", index))

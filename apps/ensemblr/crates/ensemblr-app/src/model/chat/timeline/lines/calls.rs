@@ -17,6 +17,7 @@ use gpui::SharedString;
 use serde_json::Value;
 
 use super::{edits, test_runs};
+use crate::model::chat::timeline::window::{SUBAGENT_TOOLS, TODO_WRITE};
 
 /// The most lines of an input [`input_text`] keeps.
 const INPUT_LINES: usize = 12;
@@ -96,7 +97,7 @@ pub(crate) fn is_shell(tool: &str) -> bool {
 /// Whether a call of `tool` shows as something else: a Subagent's launch
 /// is its card, a `TodoWrite` its task list.
 pub(crate) fn is_shown_elsewhere(tool: &str) -> bool {
-    matches!(tool, "Task" | "Agent" | "TodoWrite")
+    SUBAGENT_TOOLS.contains(&tool) || tool == TODO_WRITE
 }
 
 /// The line of a call of `tool` with `input` in `status`, its result

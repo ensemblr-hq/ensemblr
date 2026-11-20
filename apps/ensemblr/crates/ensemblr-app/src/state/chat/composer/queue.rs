@@ -12,6 +12,15 @@ use crate::model::chat::echo::EchoState;
 use crate::strings::chat::composer as words;
 use crate::strings::failures;
 
+/// Where a dragged queued message is now: by its prompt id when it has
+/// one (`None` when it left the queue), else at the index it was picked up.
+fn resolve_dragged(ids: &[Option<PromptId>], from: usize, id: Option<PromptId>) -> Option<usize> {
+    match id {
+        Some(id) => ids.iter().position(|queued| *queued == Some(id)),
+        None => Some(from),
+    }
+}
+
 impl ComposerState {
     /// Takes queued message `index` out of the queue.
     pub(crate) fn remove_queued(&mut self, index: usize, cx: &mut Context<'_, Self>) {
@@ -33,6 +42,22 @@ impl ComposerState {
         let message = queue.remove(from);
         queue.insert(to, message);
         self.edit_queue(queue, cx);
+    }
+
+    /// Moves the queued message a drag picked up: found again in the queue
+    /// as it is now (`dragged_from`, `id`), since the turn may have taken
+    /// one meanwhile. Nothing when it left.
+    pub(crate) fn move_dragged_queued(
+        &mut self,
+        dragged_from: usize,
+        id: Option<PromptId>,
+        to: usize,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let ids: Vec<_> = self.queue(cx).into_iter().map(|(_, id)| id).collect();
+        if let Some(from) = resolve_dragged(&ids, dragged_from, id) {
+            self.move_queued(from, to, cx);
+        }
     }
 
     /// Sends queued message `index` now: it leaves the queue first, so a
@@ -143,5 +168,21 @@ impl ComposerState {
         self.work(cx, move |client| async move {
             client.edit_queue(session, queue, ids).await
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PromptId, resolve_dragged};
+
+    #[test]
+    fn a_dragged_message_is_found_by_id_gone_or_by_index() {
+        let (a, b) = (
+            PromptId::from_uuid(uuid::Uuid::from_u128(1)),
+            PromptId::from_uuid(uuid::Uuid::from_u128(2)),
+        );
+        assert_eq!(resolve_dragged(&[Some(b), Some(a)], 0, Some(a)), Some(1));
+        assert_eq!(resolve_dragged(&[Some(b)], 1, Some(a)), None);
+        assert_eq!(resolve_dragged(&[None, None], 1, None), Some(1));
     }
 }
