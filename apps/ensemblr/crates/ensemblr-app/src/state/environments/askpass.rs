@@ -446,10 +446,17 @@ const REFUSED_WITHIN: Duration = Duration::from_secs(60);
 #[derive(Default)]
 pub(crate) struct Recalls(HashMap<(String, Option<u32>, Key), Instant>);
 
+/// How many fresh `ssh` logins of one dial get a remembered answer within
+/// `REFUSED_WITHIN`: an `ssh` that exits after one wrong password (sshd's
+/// tries spent on keys, `NumberOfPasswordPrompts 1`) never asks twice, so
+/// only this bound stops a stale answer going out on every redial.
+const FRESH_SENDS: usize = 2;
+
 impl Recalls {
     /// Whether `key`'s remembered answer may be sent to `token`'s dial, asked
     /// by `ssh`, at `now`. `false` when that same `ssh` was sent it within
-    /// `REFUSED_WITHIN`: it was refused, and the next one sent is the user's.
+    /// `REFUSED_WITHIN` (it was refused), or `FRESH_SENDS` other ones of the
+    /// dial were: the next one sent is the user's.
     pub(crate) fn may_send(
         &mut self,
         token: &str,
@@ -457,14 +464,21 @@ impl Recalls {
         key: &Key,
         now: Instant,
     ) -> bool {
+        // An older send tells nothing: keep only the last minute's.
+        self.0
+            .retain(|_, sent| now.saturating_duration_since(*sent) < REFUSED_WITHIN);
         let at = (token.to_owned(), ssh, key.clone());
-        match self.0.remove(&at) {
-            Some(sent) if now.saturating_duration_since(sent) < REFUSED_WITHIN => false,
-            _ => {
-                self.0.insert(at, now);
-                true
-            }
+        if self.0.remove(&at).is_some() {
+            return false;
         }
+        let fresh = (self.0.keys())
+            .filter(|(sent_to, _, sent)| sent_to == token && sent == key)
+            .count();
+        if fresh >= FRESH_SENDS {
+            return false;
+        }
+        self.0.insert(at, now);
+        true
     }
 }
 
@@ -547,6 +561,22 @@ mod tests {
         // An older askpass sends no pid: per dial, as before.
         assert!(recalls.may_send("a", None, &key, start));
         assert!(!recalls.may_send("a", None, &key, start + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn a_stale_answer_goes_to_two_fresh_logins_a_minute_then_the_user_is_asked() {
+        let key = password_key(env(5));
+        let start = Instant::now();
+        let mut recalls = Recalls::default();
+        // Each `ssh` exits after one wrong answer; the app redials.
+        assert!(recalls.may_send("a", Some(1), &key, start));
+        assert!(recalls.may_send("a", Some(2), &key, start + Duration::from_secs(2)));
+        assert!(!recalls.may_send("a", Some(3), &key, start + Duration::from_secs(6)));
+        // Another dial's logins count apart.
+        assert!(recalls.may_send("b", Some(4), &key, start + Duration::from_secs(6)));
+        // A minute on, the old sends are gone and a fresh login gets it.
+        assert!(recalls.may_send("a", Some(5), &key, start + Duration::from_secs(70)));
+        assert_eq!(recalls.0.len(), 1, "sends older than a minute are dropped");
     }
 
     #[test]

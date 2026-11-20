@@ -402,6 +402,9 @@ pub(crate) const REMOVE: &str = "Remove";
 pub(crate) const NEEDS_NAME: &str = "Give the script a name.";
 pub(crate) const NEEDS_COMMAND: &str = "Give the script a command to run.";
 pub(crate) const NAME_TAKEN: &str = "A Run script already has that name.";
+/// A scripts edit made from a read the file no longer matches.
+pub(crate) const SCRIPTS_CHANGED: &str =
+    "The file changed since it was read, so nothing was saved. Make the change again.";
 pub(crate) const REMOVE_SCRIPT_LINE: &str =
     "It goes from this Project's settings.toml. Add it again to bring it back.";
 

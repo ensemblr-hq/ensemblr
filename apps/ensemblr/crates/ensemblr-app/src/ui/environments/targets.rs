@@ -1,16 +1,11 @@
-//! A short list of Environments to pick one from, for the copy dialogs: a
-//! check beside the chosen one, the Machine's name, how it is reached.
+//! A short list of Environments to pick one from, for the copy dialogs: radios
+//! with the Machine's name and how it is reached, operable from the keyboard.
 
 use std::rc::Rc;
 
 use ensemblr_core::EnvironmentId;
-use ensemblr_ui::state::Fill;
-use ensemblr_ui::type_ramp::TypeRamp as _;
-use gpui::{
-    AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div,
-};
-use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
+use ensemblr_ui::settings_parts::choices::{self, RadioFocus, Radios};
+use gpui::{AnyElement, App, Entity, Window};
 
 use crate::state::app::AppState;
 use crate::state::environments::list::Choice;
@@ -18,49 +13,47 @@ use crate::state::environments::list::Choice;
 /// What picking a row does.
 pub(crate) type OnPick = Rc<dyn Fn(EnvironmentId, &mut App)>;
 
-/// `route`'s targets as rows, the selected one checked. `prefix` keeps the
-/// rows' ids apart from another list's.
-pub(crate) fn list(prefix: &'static str, route: &Route, on_pick: &OnPick, cx: &App) -> AnyElement {
+/// `route`'s targets as radios, the selected one checked: one Tab stop on
+/// `focus`, arrows move, Space or Enter pick. `prefix` keeps the list's id
+/// apart from another list's.
+pub(crate) fn list(
+    prefix: &'static str,
+    route: &Route,
+    focus: &RadioFocus,
+    on_pick: &OnPick,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
     let app = route.app.read(cx);
-    v_flex()
-        .gap_1()
-        .children(route.targets.iter().map(|choice| {
-            let (pick, id) = (Rc::clone(on_pick), choice.id);
-            let chosen = route.selected == Some(choice.id);
-            let reached = app.environment_route(choice.id).unwrap_or_default();
-            h_flex()
-                .id(ElementId::from(SharedString::from(format!(
-                    "{prefix}-{}",
-                    choice.id
-                ))))
-                .gap_2()
-                .px_3()
-                .py_2()
-                .rounded_lg()
-                .cursor_pointer()
-                .border_1()
-                .border_color(if chosen {
-                    cx.theme().primary
-                } else {
-                    cx.theme().border
-                })
-                .hover(|row| row.bg(Fill::Hover.color(cx)))
-                .child(div().w(gpui::px(16.)).children(
-                    chosen.then(|| Icon::new(IconName::Check).text_color(cx.theme().primary)),
-                ))
-                .child(
-                    v_flex()
-                        .child(div().text_body().child(choice.name.clone()))
-                        .child(
-                            div()
-                                .text_small()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(reached),
-                        ),
-                )
-                .on_click(move |_, _, cx| pick(id, cx))
-        }))
-        .into_any_element()
+    let rows = route
+        .targets
+        .iter()
+        .map(|choice| choices::Choice {
+            label: choice.name.clone().into(),
+            detail: app.environment_route(choice.id).unwrap_or_default().into(),
+            enabled: true,
+        })
+        .collect();
+    let ids: Vec<EnvironmentId> = route.targets.iter().map(|choice| choice.id).collect();
+    let pick = Rc::clone(on_pick);
+    choices::radios(
+        Radios {
+            id: prefix,
+            focus,
+            chosen: route
+                .selected
+                .and_then(|selected| ids.iter().position(|id| *id == selected)),
+            locked: route.busy,
+        },
+        rows,
+        move |index, _, cx| {
+            if let Some(id) = ids.get(index) {
+                pick(*id, cx);
+            }
+        },
+        window,
+        cx,
+    )
 }
 
 /// What a copy dialog holds about where the copy goes: the app, the

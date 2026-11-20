@@ -261,6 +261,12 @@ impl RepoSecrets {
         self.rows.get(&self.scope).map_or(&[], Vec::as_slice)
     }
 
+    /// Whether an answer about `scope`'s rows, asked while `asked` was the
+    /// picked Workspace, still belongs to the pane.
+    fn answers_for(&self, scope: RowScope, asked: Option<WorkspaceId>) -> bool {
+        scope != RowScope::Workspace || self.workspace == asked
+    }
+
     fn selected_scope(&self) -> Option<SecretScope> {
         self.scope.resolve(self.project, self.workspace)
     }
@@ -411,7 +417,7 @@ impl RepoSecrets {
         let state = cx.entity().downgrade();
         self.busy = true;
         self.failure = None;
-        let project = self.project;
+        let (project, workspace) = (self.project, self.workspace);
         let asked = ask_with(
             &self.app,
             move |app| pane_client(app, project),
@@ -420,11 +426,14 @@ impl RepoSecrets {
             move |answer, cx| {
                 let _gone = state.update(cx, |state, cx| {
                     state.busy = false;
-                    match answer {
-                        Ok(rows) => {
-                            state.rows.insert(scope, rows);
+                    // An answer about a Workspace no longer picked is nothing of this one's.
+                    if state.answers_for(scope, workspace) {
+                        match answer {
+                            Ok(rows) => {
+                                state.rows.insert(scope, rows);
+                            }
+                            Err(error) => state.failure = Some(said(&error)),
                         }
-                        Err(error) => state.failure = Some(said(&error)),
                     }
                     cx.notify();
                 });
@@ -539,6 +548,10 @@ mod tests {
             assert_eq!(state.workspace, Some(b));
             assert!(state.link.is_none(), "A's link can't be saved into B");
             assert!(!state.rows.contains_key(&RowScope::Workspace));
+            // A row saved in A answers late: A's rows aren't shown as B's.
+            assert!(!state.answers_for(RowScope::Workspace, Some(a)));
+            assert!(state.answers_for(RowScope::Workspace, Some(b)));
+            assert!(state.answers_for(RowScope::Repository, Some(a)));
         });
     }
 

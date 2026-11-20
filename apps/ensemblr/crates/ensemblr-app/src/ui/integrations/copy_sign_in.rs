@@ -8,19 +8,18 @@ use std::rc::Rc;
 
 use ensemblr_ui::dialog::{self, Kind, Size};
 use ensemblr_ui::parts::Dense as _;
+use ensemblr_ui::settings_parts::choices::{self, RadioFocus, Radios};
 use ensemblr_ui::settings_parts::{alert, note};
-use ensemblr_ui::state::Fill;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::notification::Notification;
 use gpui_component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, IconName, WindowExt as _, h_flex, v_flex,
 };
 
 use crate::state::app::AppState;
@@ -61,6 +60,8 @@ pub(crate) struct SignInView {
     /// Whether the chosen target keeps secrets in a file; `None` while the
     /// check is pending, when nothing may be copied yet.
     file_store: Option<bool>,
+    what_focus: RadioFocus,
+    to_focus: RadioFocus,
 }
 
 impl SignInView {
@@ -70,6 +71,8 @@ impl SignInView {
             what: vec![What::Gh, What::Linear],
             chosen: 0,
             file_store: None,
+            what_focus: RadioFocus::new(cx),
+            to_focus: RadioFocus::new(cx),
         };
         view.ask_sign_ins(cx);
         view.ask_store(cx);
@@ -229,39 +232,39 @@ impl SignInView {
         cx.notify();
     }
 
-    fn what_rows(&self, cx: &mut Context<'_, Self>) -> gpui::Div {
-        v_flex()
-            .gap_1()
-            .children(self.what.iter().enumerate().map(|(index, what)| {
-                let chosen = index == self.chosen;
-                h_flex()
-                    .id(SharedString::from(format!("copy-sign-in-what-{index}")))
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .rounded_lg()
-                    .cursor_pointer()
-                    .border_1()
-                    .border_color(if chosen {
-                        cx.theme().primary
-                    } else {
-                        cx.theme().border
-                    })
-                    .hover(|row| row.bg(Fill::Hover.color(cx)))
-                    .child(div().w(gpui::px(16.)).children(
-                        chosen.then(|| Icon::new(IconName::Check).text_color(cx.theme().primary)),
-                    ))
-                    .child(div().text_body().child(Self::what_name(what)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.chosen = index;
-                        cx.notify();
-                    }))
-            }))
+    fn what_rows(&self, window: &Window, cx: &mut Context<'_, Self>) -> AnyElement {
+        let this = cx.entity().downgrade();
+        let rows = self
+            .what
+            .iter()
+            .map(|what| choices::Choice {
+                label: Self::what_name(what).into(),
+                detail: SharedString::default(),
+                enabled: true,
+            })
+            .collect();
+        choices::radios(
+            Radios {
+                id: "copy-sign-in-what",
+                focus: &self.what_focus,
+                chosen: Some(self.chosen),
+                locked: self.route.busy,
+            },
+            rows,
+            move |index, _, cx| {
+                let _gone = this.update(cx, |this, cx| {
+                    this.chosen = index;
+                    cx.notify();
+                });
+            },
+            window,
+            cx,
+        )
     }
 }
 
 impl Render for SignInView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let this = cx.entity().downgrade();
         let pick: targets::OnPick = Rc::new(move |id, cx| {
             let _gone = this.update(cx, |this, cx| {
@@ -275,7 +278,7 @@ impl Render for SignInView {
         let warning = (self.file_store == Some(true))
             .then(|| self.target().map(|target| words::file_store(&target.name)))
             .flatten();
-        let what_rows = self.what_rows(cx);
+        let what_rows = self.what_rows(window, cx);
         let heading = |text: &'static str| {
             div()
                 .text_small()
@@ -302,7 +305,14 @@ impl Render for SignInView {
                 v_flex()
                     .gap_2()
                     .child(heading(words::COPY_TO))
-                    .child(targets::list("copy-sign-in-to", &self.route, &pick, cx)),
+                    .child(targets::list(
+                        "copy-sign-in-to",
+                        &self.route,
+                        &self.to_focus,
+                        &pick,
+                        window,
+                        cx,
+                    )),
             )
             .children(warning.map(|text| {
                 alert(

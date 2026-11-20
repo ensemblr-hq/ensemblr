@@ -124,14 +124,21 @@ fn editing_a_route_to_another_machine_follows_the_twin_it_had_demoted_again(
     cx: &mut TestAppContext,
 ) {
     FakeDaemon::allow(cx);
-    let answer = |request: &serde_json::Value| match request["type"].as_str() {
+    let own = FakeDaemon::start(|request| match request["type"].as_str() {
         Some("subscribe_workspaces") => subscribed(&json!([]), &json!([])),
         _ => done(),
+    });
+    // Both routes reach one Machine, `env(9)`: the second is the first's twin.
+    let machine = |request: &serde_json::Value| match request["type"].as_str() {
+        Some("subscribe_workspaces") => subscribed(&json!([]), &json!([])),
+        Some("status") => json!({"ok": {"type": "status", "status": status_of(env(9))}}),
+        _ => done(),
     };
-    let own = FakeDaemon::start(answer);
-    let first = FakeDaemon::start(answer);
-    let second = FakeDaemon::start(answer);
-    let dir = std::env::temp_dir().join("ensemblr-app-test-edit-twin");
+    let first = FakeDaemon::start(machine);
+    let second = FakeDaemon::start(machine);
+    // Its own folder each run: the edit below saves the Environments list.
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let dir = dir.path();
     let places = Places {
         root: dir.join("root"),
         config_dir: dir.join("config"),
@@ -141,7 +148,6 @@ fn editing_a_route_to_another_machine_follows_the_twin_it_had_demoted_again(
     let runtime = runtime::start().expect("the runtime starts");
     let io = Io::new(runtime.handle().clone());
     let app = cx.new(|cx| AppState::connect(&io, places, cx));
-    // Two routes to one Machine (`env(9)`); the second is the first's twin.
     app.update(cx, |app, cx| {
         for fake in [&first, &second] {
             let dial = Arc::new(SocketDial {
@@ -151,11 +157,11 @@ fn editing_a_route_to_another_machine_follows_the_twin_it_had_demoted_again(
         }
     });
     let subscriptions = |fake: &FakeDaemon| fake.requests("subscribe_workspaces").len();
-    wait_until(cx, |_| {
-        subscriptions(&first) == 1 && subscriptions(&second) == 1
-    });
-    app.update(cx, |app, _| {
-        app.environments.others[1].duplicate_of = Some(env(9));
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| {
+            app.environments.others[0].is_ready()
+                && app.environments.others[1].duplicate_of == Some(env(9))
+        })
     });
 
     // Edit the first into a route to another Machine, with nothing to dial.
@@ -165,9 +171,27 @@ fn editing_a_route_to_another_machine_follows_the_twin_it_had_demoted_again(
     };
     app.update(cx, |app, cx| app.edit_environment(0, &elsewhere, cx));
 
-    // The twin is followed again: a fresh pump subscribes on its daemon.
-    wait_until(cx, |_| subscriptions(&second) == 2);
+    // The twin is followed again: a fresh pump identifies it, and it folds.
+    wait_until(cx, |cx| {
+        app.read_with(cx, |app, _| app.environments.others[1].is_ready())
+    });
+    assert_eq!(subscriptions(&second), 2);
     assert_eq!(subscriptions(&first), 1, "the edited route isn't re-dialed");
+}
+
+/// What a daemon of Environment `id` says of itself.
+fn status_of(id: EnvironmentId) -> serde_json::Value {
+    serde_json::to_value(ensemblr_client::DaemonStatus {
+        product: ensemblr_core::product::Product::built(),
+        version: "0".to_owned(),
+        pid: 1,
+        places: Places::under(std::path::Path::new("/tmp/none")),
+        environment: id,
+        machine: "one machine".to_owned(),
+        home: "/home/x".into(),
+        addresses: Vec::new(),
+    })
+    .expect("a status serializes")
 }
 
 #[gpui::test]

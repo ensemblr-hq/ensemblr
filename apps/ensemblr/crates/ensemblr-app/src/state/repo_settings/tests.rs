@@ -102,6 +102,13 @@ fn an_edit_from_a_stale_read_writes_nothing_and_reads_again(cx: &mut TestAppCont
         fake.requests("write_scripts").is_empty(),
         "the stale edit would have dropped the agent's script"
     );
+    settings.read_with(cx, |settings, _| {
+        assert_eq!(
+            settings.failure(),
+            Some(crate::strings::repo_settings::SCRIPTS_CHANGED),
+            "the user's edit isn't dropped without a word"
+        );
+    });
 }
 
 #[gpui::test]
@@ -118,4 +125,5 @@ fn an_edit_of_an_unchanged_file_is_written(cx: &mut TestAppContext) {
     let write = &fake.requests("write_scripts")[0];
     assert_eq!(write["workspace"], to_json(workspace_id(1)));
     assert_eq!(write["scripts"], to_json(edited));
+    settings.read_with(cx, |settings, _| assert_eq!(settings.failure(), None));
 }
