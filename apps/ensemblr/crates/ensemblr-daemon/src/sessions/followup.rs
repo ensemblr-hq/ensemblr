@@ -3,14 +3,17 @@
 //! `queued_messages`, one row per message in order, so it outlives a
 //! restart; the actor starts one row per turn that ends. A stop, a failed
 //! send, a crash and a restart hold (park) the whole queue until
-//! `ResumeQueue`; `EditQueue` replaces it with what is still queued. A row keeps its message's
+//! `ResumeQueue`; `EditQueue` replaces it with what is still queued, and
+//! `SendQueued` sends one message of it now. A row keeps its message's
 //! text in `text` and the whole message, attachments included, as JSON in
-//! `message` (phase 8), with the prompt id its client picked (r12) beside
-//! the message's fields; a phase 6 row has only its text.
+//! `message` (phase 8), with the prompt id its client picked (r12), or the
+//! daemon did for a message sent without one, beside the message's
+//! fields; a phase 6 row has only its text.
 
 use std::sync::Arc;
 
 use ensemblr_core::SessionId;
+use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_protocol::{Failure, QueuedMessage, Response};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -83,6 +86,13 @@ pub(super) fn publish(shared: &Shared, feed: &SessionFeed) {
     feed.update_detail(|detail| detail.queue = queue);
 }
 
+/// A prompt id the daemon picks for a message queued without one, so a
+/// client can name every queued message (`EditQueue`'s `base`,
+/// `SendQueued`).
+fn named(prompt_id: Option<PromptId>) -> PromptId {
+    prompt_id.unwrap_or_else(|| PromptId::from_uuid(uuid::Uuid::now_v7()))
+}
+
 /// Puts `message`, sent as `prompt_id`, at the end of `session`'s queue,
 /// held if the queue is.
 pub(super) fn push(
@@ -91,7 +101,7 @@ pub(super) fn push(
     message: &Message,
     prompt_id: Option<PromptId>,
 ) -> Result<(), Failure> {
-    let json = json_of(message, prompt_id)?;
+    let json = json_of(message, Some(named(prompt_id)))?;
     shared
         .state
         .store()
@@ -185,13 +195,15 @@ pub(super) fn clear(shared: &Shared, session: SessionId) -> Result<u32, Failure>
 /// queued again; one it names and the queue has is an edit, which keeps the
 /// id. A message with no id is new, or the first one equal to it in order
 /// keeps its own, so a reordered queue still pairs with the prompts its
-/// client shows. It reads and replaces in one transaction, so a turn that
-/// ends meanwhile can't take a message the edit then puts back.
+/// client shows. With `base`, the ids of the queue the client edited, a
+/// message queued since under another id stays, after the client's. It
+/// reads and replaces in one transaction, so a turn that ends meanwhile
+/// can't take a message the edit then puts back.
 pub(super) fn edit(
     shared: &Arc<Shared>,
     session: SessionId,
-    queue: &[Message],
-    prompt_ids: &[Option<PromptId>],
+    (queue, prompt_ids): (&[Message], &[Option<PromptId>]),
+    base: Option<&[PromptId]>,
 ) -> Result<Response, Failure> {
     for message in queue {
         super::open::checked(message)?;
@@ -218,11 +230,11 @@ pub(super) fn edit(
                 "INSERT INTO queued_messages (session, position, text, message, parked)
                  VALUES (?1, ?2, ?3, ?4, ?5)",
             )?;
-            let kept = reconciled(&before, queue, prompt_ids);
+            let kept = edited(before, (queue, prompt_ids), base);
             for (position, (message, prompt_id)) in (1_i64..).zip(&kept) {
                 let json = serde_json::to_string(&Stored {
                     message: message.clone(),
-                    prompt_id: *prompt_id,
+                    prompt_id: Some(named(*prompt_id)),
                 })
                 .map_err(|error| StoreError::Encode(error.to_string()))?;
                 insert.execute(params![id, position, message.text, json, parked])?;
@@ -232,6 +244,27 @@ pub(super) fn edit(
         .map_err(|error| workspaces::internal(&error))?;
     publish(shared, &feed);
     Ok(Response::Done)
+}
+
+/// What the queue becomes: `queue` against the part of `before`, what is
+/// queued now, that the client saw (`base`; all of it without one), then
+/// the rest of `before`, queued since, in its order.
+fn edited(
+    before: Vec<QueuedMessage>,
+    (queue, prompt_ids): (&[Message], &[Option<PromptId>]),
+    base: Option<&[PromptId]>,
+) -> Vec<(Message, Option<PromptId>)> {
+    let (seen, since): (Vec<_>, Vec<_>) = before.into_iter().partition(|queued| {
+        base.is_none_or(|base| queued.prompt_id.is_none_or(|id| base.contains(&id)))
+    });
+    reconciled(&seen, queue, prompt_ids)
+        .into_iter()
+        .chain(
+            since
+                .into_iter()
+                .map(|queued| (queued.message, queued.prompt_id)),
+        )
+        .collect()
 }
 
 /// What `queue` becomes against `before`, what is queued now: each message
@@ -267,6 +300,97 @@ fn reconciled(
     kept.into_iter().flatten().collect()
 }
 
+/// `SendQueued`: takes the message queued as `prompt_id` out of the queue
+/// and sends it as a Steer, which starts a turn when none runs → `Sent`;
+/// `Done` when it isn't queued any more. A send that fails puts it back,
+/// so the message is never lost.
+pub(super) async fn send_now(
+    shared: &Arc<Shared>,
+    session: SessionId,
+    prompt_id: PromptId,
+) -> Result<Response, Failure> {
+    let feed = super::open_feed(shared, session)?;
+    let Some((position, message)) = take(shared, session, prompt_id)? else {
+        return Ok(Response::Done);
+    };
+    publish(shared, &feed);
+    let how = (SendHow::Steer, Some(prompt_id));
+    let sent = super::open::send(shared, session, message.clone(), how).await;
+    if sent.is_err() {
+        put_back(shared, session, position, &message, prompt_id)?;
+        publish(shared, &feed);
+    }
+    sent
+}
+
+/// Takes the message queued as `prompt_id` out of `session`'s queue, and
+/// where it stood.
+fn take(
+    shared: &Shared,
+    session: SessionId,
+    prompt_id: PromptId,
+) -> Result<Option<(i64, Message)>, Failure> {
+    let mut taken = None;
+    shared
+        .state
+        .store()
+        .local(|sql| {
+            let mut select = sql.prepare_cached(
+                "SELECT position, text, message FROM queued_messages
+                 WHERE session = ?1 ORDER BY position",
+            )?;
+            let rows = select
+                .query_map([session.to_string()], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })?
+                .collect::<rusqlite::Result<Vec<(i64, String, Option<String>)>>>()?;
+            let found = rows.into_iter().find_map(|(position, text, json)| {
+                let (message, id) = message_of(text, json);
+                (id == Some(prompt_id)).then_some((position, message))
+            });
+            if let Some((position, _)) = &found {
+                sql.execute(
+                    "DELETE FROM queued_messages WHERE session = ?1 AND position = ?2",
+                    params![session.to_string(), position],
+                )?;
+            }
+            taken = found;
+            Ok(())
+        })
+        .map_err(|error| workspaces::internal(&error))?;
+    Ok(taken)
+}
+
+/// Puts a message [`take`] took back at `position`, or at the end when
+/// another took that place meanwhile.
+fn put_back(
+    shared: &Shared,
+    session: SessionId,
+    position: i64,
+    message: &Message,
+    prompt_id: PromptId,
+) -> Result<(), Failure> {
+    let json = json_of(message, Some(prompt_id))?;
+    let mut placed = 0;
+    shared
+        .state
+        .store()
+        .local(|sql| {
+            placed = sql.execute(
+                "INSERT OR IGNORE INTO queued_messages (session, position, text, message, parked)
+                 SELECT ?1, ?2, ?3, ?4, COALESCE(MAX(parked), 0)
+                 FROM queued_messages WHERE session = ?1",
+                params![session.to_string(), position, message.text, json],
+            )?;
+            Ok(())
+        })
+        .map_err(|error| workspaces::internal(&error))?;
+    if placed == 0 {
+        push(shared, session, message, Some(prompt_id))?;
+    }
+    Ok(())
+}
+
 /// `ResumeQueue`: lets the queue go, and starts its first message if no
 /// turn runs, starting the Session's Harness again if it must.
 pub(super) async fn resume(shared: &Arc<Shared>, session: SessionId) -> Result<Response, Failure> {
@@ -287,7 +411,7 @@ mod tests {
     use ensemblr_core::message::{Message, PromptId};
     use ensemblr_protocol::QueuedMessage;
 
-    use super::reconciled;
+    use super::{edited, reconciled};
 
     fn queued(text: &str, n: u128) -> QueuedMessage {
         QueuedMessage {
@@ -326,5 +450,25 @@ mod tests {
         let kept = reconciled(&before, &stale, &[Some(id(2)), Some(id(1))]);
 
         assert_eq!(kept, [(Message::text("B'"), Some(id(2)))]);
+    }
+
+    #[test]
+    fn an_edit_keeps_a_message_queued_after_the_client_saw_the_queue() {
+        // The client saw [A] and edits it; B was queued meanwhile.
+        let before = vec![queued("A", 1), queued("B", 2)];
+
+        let kept = edited(
+            before,
+            (&[Message::text("A'")][..], &[Some(id(1))][..]),
+            Some(&[id(1)][..]),
+        );
+
+        assert_eq!(
+            kept,
+            [
+                (Message::text("A'"), Some(id(1))),
+                (Message::text("B"), Some(id(2)))
+            ]
+        );
     }
 }

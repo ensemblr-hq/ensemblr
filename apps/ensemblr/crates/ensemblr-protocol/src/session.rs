@@ -309,7 +309,10 @@ pub struct QueuedMessage {
     /// The message, with its attachments (phase 8).
     pub message: Message,
     /// The id the client that sent it picked, which its `UserPrompt`
-    /// carries once it is sent (r12).
+    /// carries once it is sent (r12); for a message sent without one, the
+    /// id the daemon picked as it queued it, so `Request::SendQueued` and
+    /// `EditQueue`'s `base` can name it. Only a row from before that has
+    /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt_id: Option<PromptId>,
     /// The queue is held: a stop, a failed send or a restart parked it,

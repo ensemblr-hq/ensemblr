@@ -173,9 +173,12 @@ async fn a_queued_message_keeps_its_attachments() {
     follow
         .until(|view| view.summary.queued == 1 && view.detail.queue.len() == 1)
         .await;
+    // Sent without an id, it is queued under one the daemon picked.
+    let prompt_id = follow.view.detail.queue[0].prompt_id;
+    assert!(prompt_id.is_some());
     let queued = |parked| {
         vec![QueuedMessage {
-            prompt_id: None,
+            prompt_id,
             message: message.clone(),
             parked,
         }]

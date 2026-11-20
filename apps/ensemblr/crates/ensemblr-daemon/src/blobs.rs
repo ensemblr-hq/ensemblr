@@ -17,7 +17,7 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read as _, Seek as _, SeekFrom};
-use std::os::unix::fs::MetadataExt as _;
+use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
@@ -190,13 +190,15 @@ fn hash_file(path: &Path) -> Result<(BlobHash, u64), Failure> {
     hash_open(&open(path)?)
 }
 
-/// `path` opened, when it is a regular file: a FIFO is never opened.
+/// `path` opened to read. `O_NONBLOCK`: a FIFO, even one swapped in for
+/// the file, never holds the open waiting for a writer; [`hash_open`],
+/// which every opened file goes through, refuses what isn't regular.
 fn open(path: &Path) -> Result<File, Failure> {
-    let metadata = std::fs::metadata(path).map_err(|_| refuse(BlobFailure::NotFound))?;
-    if !metadata.is_file() {
-        return Err(refuse(BlobFailure::NotFound));
-    }
-    File::open(path).map_err(|_| refuse(BlobFailure::NotFound))
+    File::options()
+        .read(true)
+        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits().cast_signed())
+        .open(path)
+        .map_err(|_| refuse(BlobFailure::NotFound))
 }
 
 /// The hash and size of what `file` holds, measured on the descriptor
@@ -320,7 +322,7 @@ fn sniff(bytes: &[u8]) -> Option<&'static str> {
 mod tests {
     use ensemblr_protocol::{BlobFailure, BlobHash, Failure};
 
-    use super::{Source, hash_file, hash_of, media_type, read, sniff};
+    use super::{Source, hash_file, hash_of, hash_open, media_type, read, sniff};
 
     #[test]
     fn a_file_is_read_in_pieces_that_join_to_it() {
@@ -398,6 +400,25 @@ mod tests {
         ));
         assert!(matches!(
             hash_file(dir.path()),
+            Err(Failure::Blob(BlobFailure::NotFound))
+        ));
+    }
+
+    #[test]
+    fn a_pipe_is_opened_without_waiting_for_a_writer_and_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let pipe = dir.path().join("p.png");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap();
+        assert!(made.success());
+
+        // A blocking open would wait here for a writer that never comes.
+        let opened = super::open(&pipe).unwrap();
+
+        assert!(matches!(
+            hash_open(&opened),
             Err(Failure::Blob(BlobFailure::NotFound))
         ));
     }

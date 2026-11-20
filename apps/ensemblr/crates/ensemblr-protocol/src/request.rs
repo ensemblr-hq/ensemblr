@@ -311,11 +311,26 @@ pub enum Request {
         /// with none is new, or matched by its text.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         prompt_ids: Vec<Option<PromptId>>,
+        /// The prompt ids of the queue the client edited, as it saw it: a
+        /// message queued since, under an id not here (another client's,
+        /// an agent's follow-up), stays, after the client's. `None`, from
+        /// an older client, replaces the queue as before.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<Vec<PromptId>>,
     },
     /// Let a held queue go again → `Done`.
     ResumeQueue {
         /// The Session.
         session: SessionId,
+    },
+    /// Send the queued message `prompt_id` now, out of the queue and into
+    /// the turn that runs, or a new one → `Sent`. `Done` when it isn't
+    /// queued any more (it already started): nothing is sent again.
+    SendQueued {
+        /// The Session.
+        session: SessionId,
+        /// The id the message was queued under.
+        prompt_id: PromptId,
     },
     /// A page of a Session's timeline, newest last: the `limit` entries
     /// before `before`, the `limit` after `after` (phase 8: a window

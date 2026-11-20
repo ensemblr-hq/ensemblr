@@ -187,7 +187,7 @@ pub(crate) fn refuses(shared: &Shared, request: &Request) -> Option<Failure> {
 /// or a change that touches no file, and passes.
 fn target(shared: &Shared, request: &Request) -> Option<WorkspaceId> {
     match request {
-        Request::SendMessage { session, .. } => shared
+        Request::SendMessage { session, .. } | Request::SendQueued { session, .. } => shared
             .state
             .records()
             .workspaces

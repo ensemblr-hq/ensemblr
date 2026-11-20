@@ -37,6 +37,10 @@ const CHUNK: u32 = BLOB_CHUNK_MAX / 2;
 /// attachments at the store's limit. Abandoned ones count until swept.
 const RESERVED_MAX: u64 = 20 * STORE_MAX;
 
+/// The most uploads not yet attached at once, whatever their size: an
+/// empty one still holds a folder, a file and a place in the registry.
+const WAITING_MAX: usize = 256;
+
 /// The longest file name kept, in bytes.
 const NAME_MAX: usize = 200;
 
@@ -55,7 +59,8 @@ struct Upload {
 }
 
 /// The uploads of every daemon in this process, by id: an id is a v7 UUID,
-/// so two daemons never share one.
+/// so two daemons never share one. Each daemon's limits and sweep count
+/// only its own, those under its uploads folder.
 static UPLOADS: Mutex<Option<HashMap<UploadId, Upload>>> = Mutex::new(None);
 
 fn registry() -> MutexGuard<'static, Option<HashMap<UploadId, Upload>>> {
@@ -165,11 +170,17 @@ fn start(
         return Err(refuse(UploadFailure::Disk));
     }
     let mut guard = registry();
-    let uploads = guard.get_or_insert_with(HashMap::new);
-    let reserved: u64 = uploads.values().map(|upload| upload.size).sum();
-    if reserved.saturating_add(size) > RESERVED_MAX {
+    let known = guard.get_or_insert_with(HashMap::new);
+    let (waiting, reserved) = known
+        .values()
+        .filter(|upload| upload.folder.starts_with(uploads))
+        .fold((0_usize, 0_u64), |(count, bytes), upload| {
+            (count + 1, bytes.saturating_add(upload.size))
+        });
+    if waiting >= WAITING_MAX || reserved.saturating_add(size) > RESERVED_MAX {
         drop(guard);
         tracing::warn!(
+            waiting,
             reserved,
             size,
             "refused an upload: too much is waiting already"
@@ -177,7 +188,7 @@ fn start(
         let _gone = fs::remove_dir_all(&folder);
         return Err(refuse(UploadFailure::Disk));
     }
-    uploads.insert(
+    known.insert(
         id,
         Upload {
             workspace,
@@ -305,7 +316,9 @@ fn sweep(uploads: &Path, after: Duration) {
         let map = guard.get_or_insert_with(HashMap::new);
         let ids: Vec<UploadId> = map
             .iter()
-            .filter(|(_, upload)| upload.touched.elapsed() > after)
+            .filter(|(_, upload)| {
+                upload.folder.starts_with(uploads) && upload.touched.elapsed() > after
+            })
             .map(|(id, _)| *id)
             .collect();
         ids.iter()
@@ -485,6 +498,28 @@ mod tests {
 
         assert!(matches!(refused, Err(Failure::Upload(UploadFailure::Disk))));
         assert!(after.is_ok());
+    }
+
+    #[test]
+    fn many_empty_uploads_waiting_are_refused_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = workspace();
+        let ids: Vec<_> = (0..super::WAITING_MAX)
+            .map(|_| started(dir.path(), ws, 0))
+            .collect();
+
+        let refused = start(dir.path(), ws, "one.png", 0);
+        let elsewhere = tempfile::tempdir().unwrap();
+        let other_daemon = start(elsewhere.path(), ws, "one.png", 0);
+        for id in ids {
+            super::abort(id);
+        }
+
+        assert!(matches!(refused, Err(Failure::Upload(UploadFailure::Disk))));
+        let Ok(Response::UploadStarted(other)) = other_daemon else {
+            panic!("another uploads folder has its own limit: {other_daemon:?}");
+        };
+        super::abort(other.upload);
     }
 
     #[test]

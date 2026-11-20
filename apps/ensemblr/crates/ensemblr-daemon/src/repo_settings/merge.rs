@@ -280,6 +280,30 @@ async fn run(config: &Config, dir: &Path, args: &[&str]) -> Result<Option<Vec<u8
     Ok(output.status.success().then_some(output.stdout))
 }
 
+/// Removes `root`'s untracked settings file (already gone is success),
+/// never through a link: its folder is opened without following one, and
+/// the file unlinked inside that descriptor. `.ensemblr` is the one
+/// component below the checkout, so no link anywhere is followed.
+fn remove_untracked(root: &Path) -> std::io::Result<()> {
+    use rustix::fs::{AtFlags, Mode, OFlags};
+    use rustix::io::Errno;
+
+    let file = Path::new(FILE);
+    let (Some(folder), Some(name)) = (file.parent(), file.file_name()) else {
+        return Err(std::io::Error::other("the settings file has no folder"));
+    };
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let dir = match rustix::fs::open(root.join(folder), flags, Mode::empty()) {
+        Ok(dir) => dir,
+        Err(Errno::NOENT) => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    match rustix::fs::unlinkat(&dir, name, AtFlags::empty()) {
+        Ok(()) | Err(Errno::NOENT) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
 fn text(bytes: Option<Vec<u8>>) -> String {
     String::from_utf8_lossy(&bytes.unwrap_or_default()).into_owned()
 }
@@ -312,14 +336,10 @@ pub(super) async fn restore(config: &Config, root: &Path) -> Result<(), Failure>
         status: None,
     })?;
     if listed.trim_ascii().is_empty() {
-        return match std::fs::remove_file(root.join(FILE)) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => {
-                tracing::warn!(%error, "couldn't remove the untracked settings file");
-                Err(Failure::Internal)
-            }
-        };
+        return remove_untracked(root).map_err(|error| {
+            tracing::warn!(%error, "couldn't remove the untracked settings file");
+            Failure::Internal
+        });
     }
     let mut command = git(config, root, &[]);
     command.args(["restore", "--source=HEAD", "--worktree", "--", FILE]);
@@ -398,7 +418,7 @@ pub(super) fn diff(before: &[u8], after: &[u8]) -> Vec<DiffLine> {
 mod tests {
     use ensemblr_protocol::settings::DiffLineKind;
 
-    use super::{diff, keep_schema_line};
+    use super::{diff, keep_schema_line, remove_untracked};
 
     #[test]
     fn a_diff_marks_what_was_added_and_removed() {
@@ -452,5 +472,23 @@ mod tests {
         std::fs::write(&ours_path, b"[scripts]\nsetup = \"a\"\n").unwrap();
 
         assert!(!inputs.ours_unchanged().unwrap());
+    }
+
+    #[test]
+    fn an_untracked_settings_file_is_removed_but_never_through_a_linked_folder() {
+        let (root, outside) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let shared = outside.path().join("settings.toml");
+        std::fs::write(&shared, "kept").unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.path().join(".ensemblr")).unwrap();
+
+        assert!(remove_untracked(root.path()).is_err());
+        assert!(shared.exists());
+
+        let plain = tempfile::tempdir().unwrap();
+        assert!(remove_untracked(plain.path()).is_ok(), "no folder, no file");
+        std::fs::create_dir(plain.path().join(".ensemblr")).unwrap();
+        std::fs::write(plain.path().join(super::FILE), "gone").unwrap();
+        remove_untracked(plain.path()).unwrap();
+        assert!(!plain.path().join(super::FILE).exists());
     }
 }

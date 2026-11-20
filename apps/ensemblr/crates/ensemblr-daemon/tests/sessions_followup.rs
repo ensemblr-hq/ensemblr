@@ -19,13 +19,21 @@ use support::sessions::{World, fake, follow_up, prompts};
 /// Slow enough that a message sent at once arrives while the turn runs.
 const RATE: f64 = 2.0;
 
-fn queued(texts: &[&str], parked: bool) -> Vec<QueuedMessage> {
+fn queued(texts: &[&str], parked: bool) -> Vec<(Message, bool)> {
     texts
         .iter()
-        .map(|text| QueuedMessage {
-            prompt_id: None,
-            message: Message::text(*text),
-            parked,
+        .map(|text| (Message::text(*text), parked))
+        .collect()
+}
+
+/// `queue` without its prompt ids, which the daemon picks for a message
+/// sent without one; each must have one.
+fn plain(queue: &[QueuedMessage]) -> Vec<(Message, bool)> {
+    queue
+        .iter()
+        .map(|queued| {
+            assert!(queued.prompt_id.is_some(), "{queued:?} has no prompt id");
+            (queued.message.clone(), queued.parked)
         })
         .collect()
 }
@@ -71,7 +79,7 @@ async fn queued_messages_wait_and_go_one_per_turn() {
         .until(|view| view.summary.queued == 2 && view.detail.queue.len() == 2)
         .await;
     assert_eq!(
-        follow.view.detail.queue,
+        plain(&follow.view.detail.queue),
         queued(&["second", "third"], false)
     );
     follow
@@ -122,7 +130,7 @@ async fn a_queue_outlives_a_restart_held_and_goes_once_resumed() {
     let summary = support::sessions::session_in(summaries.sessions(), session).unwrap();
     assert_eq!((summary.state, summary.queued), (SessionState::Idle, 1));
     let mut follow = world.follow(session).await;
-    assert_eq!(follow.view.detail.queue, queued(&["later"], true));
+    assert_eq!(plain(&follow.view.detail.queue), queued(&["later"], true));
     world.client.resume_queue(session).await.unwrap();
     follow
         .until(|view| !prompts(&view.entries).is_empty() && view.summary.queued == 0)
@@ -153,7 +161,7 @@ async fn a_stop_holds_the_queue() {
         "{:#?}",
         follow.view.entries
     );
-    assert_eq!(follow.view.detail.queue, queued(&["later"], true));
+    assert_eq!(plain(&follow.view.detail.queue), queued(&["later"], true));
     assert_eq!(prompts(&follow.view.entries).len(), 1);
     world
         .client
@@ -167,7 +175,10 @@ async fn a_stop_holds_the_queue() {
     follow
         .until(|view| view.summary.queued == 2 && view.detail.queue.len() == 2)
         .await;
-    assert_eq!(follow.view.detail.queue, queued(&["sooner", "later"], true));
+    assert_eq!(
+        plain(&follow.view.detail.queue),
+        queued(&["sooner", "later"], true)
+    );
     world.shutdown().await;
 }
 
@@ -244,5 +255,62 @@ async fn a_prompt_sent_under_an_id_is_recorded_with_it_through_the_queue() {
         .collect();
     // The opener's prompt went without an id; the queued one keeps its own.
     assert_eq!(recorded, [("go", None), ("second", Some(id))]);
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn send_now_sends_a_queued_message_once_and_an_edit_keeps_one_queued_since() {
+    let world = World::new(fake(RATE), Some(&follow_up("queue"))).await;
+    let session = world.open("long", "go").await.id;
+    let mut follow = world.follow(session).await;
+    follow
+        .until(|view| view.summary.state == SessionState::Running)
+        .await;
+    let (a, b) = (
+        PromptId::from_uuid(uuid::Uuid::from_u128(1)),
+        PromptId::from_uuid(uuid::Uuid::from_u128(2)),
+    );
+    for (text, id) in [("a", a), ("b", b)] {
+        world
+            .client
+            .send_as(session, Message::text(text), (SendHow::Auto, Some(id)))
+            .await
+            .unwrap();
+    }
+
+    // This client saw only `a` and edits it: `b`, queued since, stays.
+    world
+        .client
+        .edit_queue_from(session, vec![Message::text("a2")], vec![Some(a)], vec![a])
+        .await
+        .unwrap();
+    follow
+        .until(|view| {
+            let queue = &view.detail.queue;
+            queue.len() == 2 && queue[0].message == Message::text("a2")
+        })
+        .await;
+    let ids: Vec<_> = follow
+        .view
+        .detail
+        .queue
+        .iter()
+        .map(|q| q.prompt_id)
+        .collect();
+    assert_eq!(ids, [Some(a), Some(b)]);
+
+    let sent = world.client.send_queued(session, b).await.unwrap();
+    let again = world.client.send_queued(session, b).await.unwrap();
+
+    assert_eq!(sent, Some(Disposition::Steer));
+    // It had left the queue already: nothing is sent twice.
+    assert_eq!(again, None);
+    follow
+        .until(|view| view.detail.queue.len() == 1 && prompts(&view.entries).len() == 2)
+        .await;
+    assert_eq!(
+        prompts(&follow.view.entries),
+        [("go", false, 1), ("b", true, 1)]
+    );
     world.shutdown().await;
 }
