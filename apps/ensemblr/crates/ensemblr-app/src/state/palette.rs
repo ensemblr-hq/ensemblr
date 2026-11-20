@@ -101,7 +101,9 @@ impl Palette {
         if let Some((seq, asked)) = self.requests.ask(&query) {
             self.send(seq, asked, cx);
         }
-        if query.trim().is_empty() {
+        // Another query's matches would stay selectable until this one's
+        // answer, or for good when it fails.
+        if query != self.query || query.trim().is_empty() {
             self.results = None;
         }
         self.query = query;
@@ -241,6 +243,36 @@ mod tests {
             let ctx = Ctx::for_model_test(&AppState::offline(), &SavedLayout::default(), true);
             palette.set_query("foo".to_owned(), &ctx, cx);
             assert!(palette.requests.ask("food").is_some());
+        });
+    }
+
+    #[gpui::test]
+    fn a_changed_query_drops_the_last_query_s_matches(cx: &mut TestAppContext) {
+        use ensemblr_client::settings::{FilesIndex, PaletteResults};
+
+        let app = cx.new(|_| AppState::offline());
+        let palette = cx.new(|cx| Palette::new(app, None, cx));
+        palette.update(cx, |palette, cx| {
+            let ctx = Ctx::for_model_test(&AppState::offline(), &SavedLayout::default(), true);
+            palette.set_query("payments".to_owned(), &ctx, cx);
+            palette.receive(
+                PaletteResults {
+                    seq: 0,
+                    workspaces: Vec::new(),
+                    projects: Vec::new(),
+                    sessions: Vec::new(),
+                    files: Vec::new(),
+                    files_index: FilesIndex::NoWorkspace,
+                },
+                cx,
+            );
+            palette.set_query("payments".to_owned(), &ctx, cx);
+            assert!(palette.results.is_some(), "the same query keeps its answer");
+            palette.set_query("billing".to_owned(), &ctx, cx);
+            assert!(
+                palette.results.is_none(),
+                "payments' matches aren't billing's"
+            );
         });
     }
 }
