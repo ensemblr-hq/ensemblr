@@ -277,11 +277,10 @@ pub(crate) fn create_issue(
 ) -> Task<Result<WorkspaceId, ClientError>> {
     // The Project's clone may be on another Environment: it makes the
     // Workspace, and its own feed brings it.
-    let (client, io, here) = {
+    let (client, io, env) = {
         let state = app.read(cx);
         let env = state.project_key(project).env;
-        let here = env == state.environments.own_key();
-        (state.client_for(env).cloned(), state.io().cloned(), here)
+        (state.client_for(env).cloned(), state.io().cloned(), env)
     };
     let (Some(client), Some(io)) = (client, io) else {
         return Task::ready(Err(ClientError::Disconnected));
@@ -320,10 +319,7 @@ pub(crate) fn create_issue(
             let (created, seed) = answer?;
             let workspace = created.summary.id;
             app.update(cx, |app, cx| {
-                if here {
-                    let event = WorkspacesEvent::WorkspaceChanged(created.summary);
-                    app.receive(Feed::Event(event), cx);
-                }
+                fold_created(app, env, created.summary, cx);
                 if let Ok(seed) = &seed {
                     seed_draft(app, workspace, seed);
                 }
@@ -337,6 +333,21 @@ pub(crate) fn create_issue(
             Ok(workspace)
         })
     })
+}
+
+/// Folds the Workspace an answer made into the Store of the Environment
+/// that made it, as its feed would, so `select` keys it there even when
+/// the answer lands before the feed does.
+fn fold_created(
+    app: &mut AppState,
+    env: ensemblr_core::EnvironmentId,
+    summary: ensemblr_client::WorkspaceSummary,
+    cx: &mut Context<'_, AppState>,
+) {
+    if let Some(slot) = app.environments.slot_of(env) {
+        let event = WorkspacesEvent::WorkspaceChanged(summary);
+        app.receive_from(slot, Feed::Event(event), cx);
+    }
 }
 
 /// Puts `seed` in a new draft tab of `workspace`, the one it opens on, in
@@ -380,7 +391,52 @@ mod tests {
     use ensemblr_client::SourceRequest;
     use ensemblr_core::integrations::{IssueState, TrackerIssue, TrackerKey};
 
-    use super::source_of;
+    use ensemblr_client::WorkspacesEvent;
+    use ensemblr_core::EnvironmentId;
+    use gpui::AppContext as _;
+
+    use super::{fold_created, source_of};
+
+    fn env(n: u128) -> EnvironmentId {
+        EnvironmentId::from_uuid(uuid::Uuid::from_u128(n))
+    }
+
+    use crate::model::workspaces::Everything;
+    use crate::model::workspaces::testing::{project, workspace, workspace_id};
+    use crate::state::app::{AppState, Feed};
+
+    #[gpui::test]
+    fn a_created_workspace_of_another_environment_is_selected_under_that_environment(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (mine, theirs) = (env(1), env(2));
+        let mut state = AppState::offline();
+        state.fold(Feed::Event(WorkspacesEvent::Resubscribed {
+            projects: vec![project(1, "mine")],
+            workspaces: Vec::new(),
+            sessions: Vec::new(),
+            harnesses: Vec::new(),
+        }));
+        let state = state.with_own_environment(mine).with_ready_environment(
+            theirs,
+            "Studio",
+            Everything {
+                projects: vec![project(101, "remote")],
+                ..Everything::default()
+            },
+        );
+        let app = cx.new(|_| state);
+        app.update(cx, |app, cx| {
+            // The answer lands before the remote Environment's feed.
+            fold_created(app, theirs, workspace(201, 101, "made"), cx);
+            app.select(workspace_id(201), cx);
+            assert_eq!(app.key(workspace_id(201)).env, theirs);
+            assert!(
+                app.store_for(mine)
+                    .is_some_and(|s| s.workspace(workspace_id(201)).is_none())
+            );
+        });
+    }
 
     #[test]
     fn a_github_issue_source_keeps_its_repository() {

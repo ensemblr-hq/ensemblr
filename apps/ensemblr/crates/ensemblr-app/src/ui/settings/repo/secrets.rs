@@ -295,16 +295,26 @@ impl SecretsPane {
             .find(|(id, _)| state.workspace == Some(*id))
             .map_or_else(|| words::WORKSPACE.into(), |(_, name)| name.clone().into());
         let ids: Vec<_> = targets.iter().map(|(id, _)| *id).collect();
-        let state = self.state.clone();
+        let pane = cx.entity().downgrade();
         picker(
             "secrets-link-workspace",
             shown,
             ids.is_empty(),
             picks,
-            move |index, _, cx| {
-                if let Some(workspace) = ids.get(index) {
-                    state.update(cx, |state, cx| state.set_workspace(*workspace, cx));
-                }
+            move |index, window, cx| {
+                let Some(workspace) = ids.get(index).copied() else {
+                    return;
+                };
+                // What was picked or typed for the last Workspace isn't this one's.
+                let _gone = pane.update(cx, |pane, cx| {
+                    pane.project = None;
+                    pane.environment = None;
+                    pane.path
+                        .update(cx, |field, cx| field.set_value("", window, cx));
+                    pane.path_shown = Some(String::new());
+                    pane.state
+                        .update(cx, |state, cx| state.set_workspace(workspace, cx));
+                });
             },
         )
         .into_any_element()

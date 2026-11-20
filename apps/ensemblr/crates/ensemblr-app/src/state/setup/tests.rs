@@ -141,6 +141,21 @@ fn the_details_of_a_run_open_and_close(cx: &mut TestAppContext) {
     });
 }
 
+#[gpui::test]
+fn checking_again_restarts_a_setup_feed_that_ended(cx: &mut TestAppContext) {
+    let (_runtime, fake, _app, setup) = connected(cx);
+    // The fake answers the subscription with "done": the feed ends at once.
+    wait_until(cx, |cx| {
+        !fake.requests("subscribe_setup").is_empty()
+            && setup.read_with(cx, |setup, _| setup.pump.is_none())
+    });
+    let before = fake.requests("subscribe_setup").len();
+
+    setup.update(cx, |setup, cx| setup.recheck(None, cx));
+
+    wait_until(cx, |_| fake.requests("subscribe_setup").len() > before);
+}
+
 /// How many times git's check was asked for again.
 fn git_asks(fake: &FakeDaemon) -> usize {
     fake.requests("recheck_setup")

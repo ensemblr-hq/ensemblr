@@ -2,10 +2,14 @@
 //! replace, remove, reconnect, where a Workspace is for Open in, and what the
 //! keyring answers to `ssh`.
 
-use ensemblr_client::{SshTarget, WorkspacesEvent};
+use std::sync::Arc;
+
+use ensemblr_client::{SocketDial, SshTarget, WorkspacesEvent};
 use ensemblr_core::EnvironmentId;
+use ensemblr_core::paths::Places;
 use ensemblr_secrets::Store;
 use gpui::{AppContext as _, TestAppContext};
+use serde_json::json;
 
 use super::askpass::{PromptKind, key_for, recalled, remember};
 use super::{EnvironmentConn, Slot};
@@ -13,7 +17,9 @@ use crate::model::Connection;
 use crate::model::environment::{Reach, SavedEnvironment};
 use crate::model::open_remote::Remote;
 use crate::model::workspaces::testing::{project, workspace, workspace_id};
+use crate::runtime::{self, Io};
 use crate::state::app::AppState;
+use crate::state::fake_daemon::{FakeDaemon, done, subscribed, wait_until};
 
 fn env(n: u128) -> EnvironmentId {
     EnvironmentId::from_uuid(uuid::Uuid::from_u128(n))
@@ -111,6 +117,57 @@ fn a_route_the_fleet_removed_is_not_shown_connecting_on_retry(cx: &mut TestAppCo
             Connection::Unreachable
         );
     });
+}
+
+#[gpui::test]
+fn editing_a_route_to_another_machine_follows_the_twin_it_had_demoted_again(
+    cx: &mut TestAppContext,
+) {
+    FakeDaemon::allow(cx);
+    let answer = |request: &serde_json::Value| match request["type"].as_str() {
+        Some("subscribe_workspaces") => subscribed(&json!([]), &json!([])),
+        _ => done(),
+    };
+    let own = FakeDaemon::start(answer);
+    let first = FakeDaemon::start(answer);
+    let second = FakeDaemon::start(answer);
+    let dir = std::env::temp_dir().join("ensemblr-app-test-edit-twin");
+    let places = Places {
+        root: dir.join("root"),
+        config_dir: dir.join("config"),
+        data_dir: dir.join("data"),
+        socket: own.socket().to_path_buf(),
+    };
+    let runtime = runtime::start().expect("the runtime starts");
+    let io = Io::new(runtime.handle().clone());
+    let app = cx.new(|cx| AppState::connect(&io, places, cx));
+    // Two routes to one Machine (`env(9)`); the second is the first's twin.
+    app.update(cx, |app, cx| {
+        for fake in [&first, &second] {
+            let dial = Arc::new(SocketDial {
+                socket: fake.socket().to_path_buf(),
+            });
+            app.add_dialed(env(9), "one machine", dial, cx);
+        }
+    });
+    let subscriptions = |fake: &FakeDaemon| fake.requests("subscribe_workspaces").len();
+    wait_until(cx, |_| {
+        subscriptions(&first) == 1 && subscriptions(&second) == 1
+    });
+    app.update(cx, |app, _| {
+        app.environments.others[1].duplicate_of = Some(env(9));
+    });
+
+    // Edit the first into a route to another Machine, with nothing to dial.
+    let elsewhere = SavedEnvironment {
+        ssh: None,
+        ..saved(7, "elsewhere")
+    };
+    app.update(cx, |app, cx| app.edit_environment(0, &elsewhere, cx));
+
+    // The twin is followed again: a fresh pump subscribes on its daemon.
+    wait_until(cx, |_| subscriptions(&second) == 2);
+    assert_eq!(subscriptions(&first), 1, "the edited route isn't re-dialed");
 }
 
 #[gpui::test]

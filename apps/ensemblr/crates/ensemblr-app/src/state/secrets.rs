@@ -238,8 +238,12 @@ impl RepoSecrets {
         state
     }
 
+    /// Reads `workspace`'s link instead. The last one's link and rows go at
+    /// once: until its own answer, nothing of it can be saved into this one.
     pub(crate) fn set_workspace(&mut self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
         self.workspace = Some(workspace);
+        self.link = None;
+        self.rows.remove(&RowScope::Workspace);
         self.load(cx);
     }
 
@@ -302,6 +306,10 @@ impl RepoSecrets {
             cx,
             move |answer, cx| {
                 let _gone = state.update(cx, |state, cx| {
+                    // Another Workspace was picked meanwhile: its own read answers.
+                    if state.workspace != workspace {
+                        return;
+                    }
                     state.busy = false;
                     match answer {
                         Ok(answer) => {
@@ -476,5 +484,54 @@ fn pane_client(app: &AppState, project: Option<ProjectId>) -> Option<&ensemblr_c
     match project {
         Some(project) => app.client_of_project(project),
         None => app.client(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use ensemblr_client::integrations::{AccountMatch, InfisicalLinkStatus};
+    use ensemblr_core::{ProjectId, WorkspaceId};
+    use gpui::{AppContext as _, TestAppContext};
+    use uuid::Uuid;
+
+    use super::RepoSecrets;
+    use crate::model::secrets::RowScope;
+    use crate::state::app::AppState;
+
+    #[gpui::test]
+    fn picking_another_workspace_drops_the_last_ones_link_and_rows(cx: &mut TestAppContext) {
+        let app = cx.new(|_| AppState::offline());
+        let (a, b) = (
+            WorkspaceId::from_uuid(Uuid::from_u128(1)),
+            WorkspaceId::from_uuid(Uuid::from_u128(2)),
+        );
+        let state = cx.new(|_| RepoSecrets {
+            app,
+            project: Some(ProjectId::from_uuid(Uuid::from_u128(9))),
+            workspace: Some(a),
+            projects: Vec::new(),
+            accounts: Vec::new(),
+            narrowed: Vec::new(),
+            link: Some(InfisicalLinkStatus {
+                link: None,
+                origin: None,
+                account: AccountMatch::None,
+                names: Vec::new(),
+            }),
+            rows: BTreeMap::from([(RowScope::Workspace, Vec::new())]),
+            scope: RowScope::Repository,
+            busy: false,
+            failure: None,
+        });
+
+        state.update(cx, |state, cx| state.set_workspace(b, cx));
+
+        state.read_with(cx, |state, _| {
+            assert_eq!(state.workspace, Some(b));
+            assert!(state.link.is_none(), "A's link can't be saved into B");
+            assert!(!state.rows.contains_key(&RowScope::Workspace));
+        });
     }
 }

@@ -184,11 +184,12 @@ impl ScriptsPane {
         }
     }
 
-    /// Writes `next` onto the Workspace read, when it changed anything.
+    /// Writes `next`, made from the read shown, onto the Workspace read,
+    /// when it changed anything.
     fn write(&self, next: Option<Scripts>, cx: &mut Context<'_, Self>) {
-        if let Some(next) = next {
+        if let (Some(next), Some(base)) = (next, self.scripts(cx)) {
             self.state
-                .update(cx, |state, cx| state.write_scripts(next, cx));
+                .update(cx, |state, cx| state.write_scripts(base, next, cx));
         }
     }
 
@@ -461,9 +462,12 @@ impl Render for ScriptsPane {
         if state.project().is_some() && targets.is_empty() {
             return column(vec![self.no_workspace(cx)]);
         }
+        // Loading or failed, Writes to stays: the way back to another Workspace.
         let view = match loaded(state, cx) {
             Ok(view) => view.clone(),
-            Err(empty) => return column(vec![empty]),
+            Err(empty) => {
+                return column(vec![self.writes_to(&targets, state.pending(), cx), empty]);
+            }
         };
         let locked = matches!(view.file, RepoFile::Unparseable { .. });
         let workspace = workspace_branch(state, view.workspace, cx);

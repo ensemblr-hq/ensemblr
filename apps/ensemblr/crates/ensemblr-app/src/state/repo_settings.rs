@@ -236,14 +236,28 @@ impl RepoSettings {
         );
     }
 
-    /// Writes `scripts` onto the Workspace read from, then reads again.
-    pub(crate) fn write_scripts(&mut self, scripts: Scripts, cx: &mut Context<'_, Self>) {
-        let Some(workspace) = self.workspace else {
+    /// Writes `scripts`, an edit of `base`, onto the Workspace read from,
+    /// then reads again. The daemon replaces the whole `[scripts]`: when the
+    /// file's no longer `base` (an agent added a script meanwhile), nothing
+    /// is written and the read shows the file's.
+    pub(crate) fn write_scripts(
+        &mut self,
+        base: Scripts,
+        scripts: Scripts,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let (Some(project), Some(workspace)) = (self.project, self.workspace) else {
             return;
         };
         self.run(
-            move |client| async move { client.write_scripts(workspace, scripts).await },
-            |_, _| {},
+            move |client| async move {
+                let now = client.read_repo_settings(project, Some(workspace)).await?;
+                if now.scripts == base {
+                    client.write_scripts(workspace, scripts).await?;
+                }
+                Ok(())
+            },
+            |_, ()| {},
             true,
             cx,
         );
@@ -341,3 +355,6 @@ impl RepoSettings {
         .detach();
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -54,7 +54,7 @@ impl AppState {
 
     /// Applies one feed of another Environment: its Store is kept current
     /// and merged into the one the views read.
-    pub(super) fn receive_from(&mut self, slot: Slot, feed: Feed, cx: &mut Context<'_, Self>) {
+    pub(crate) fn receive_from(&mut self, slot: Slot, feed: Feed, cx: &mut Context<'_, Self>) {
         if slot == Slot::Own {
             self.receive(feed, cx);
             return;

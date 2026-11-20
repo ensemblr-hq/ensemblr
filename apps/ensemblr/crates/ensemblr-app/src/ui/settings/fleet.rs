@@ -65,6 +65,11 @@ pub(super) struct FleetSection {
     _subscriptions: Vec<Subscription>,
 }
 
+/// How the port field shows `port`: empty for the default.
+fn port_text(port: Option<u16>) -> String {
+    port.map(|port| port.to_string()).unwrap_or_default()
+}
+
 /// A hostname the user may not add, in words.
 fn hostname_problem(problem: HostnameProblem) -> &'static str {
     match problem {
@@ -89,7 +94,7 @@ impl FleetSection {
             .view
             .as_ref()
             .and_then(|view| view.setting.port);
-        let port_now = port_shown.map(|port| port.to_string()).unwrap_or_default();
+        let port_now = port_text(port_shown);
         let hostname =
             cx.new(|cx| InputState::new(window, cx).placeholder(words::HOSTNAME_PLACEHOLDER));
         let port = cx.new(|cx| {
@@ -174,6 +179,13 @@ impl FleetSection {
     fn sync_port(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if !self.port.read(cx).focus_handle(cx).is_focused(window) {
             self.show_port(window, cx);
+            return;
+        }
+        // Typing: a port the daemon confirmed is the field's baseline now; a
+        // refused one stays the user's text, so Enter sends it again.
+        let setting = self.setting(cx).port;
+        if self.port.read(cx).value().trim() == port_text(setting) {
+            self.port_shown = setting;
         }
     }
 
@@ -183,7 +195,7 @@ impl FleetSection {
         if setting == self.port_shown {
             return;
         }
-        let text = setting.map(|port| port.to_string()).unwrap_or_default();
+        let text = port_text(setting);
         self.port
             .update(cx, |field, cx| field.set_value(&text, window, cx));
         self.port_shown = setting;
@@ -211,11 +223,13 @@ impl FleetSection {
             self.show_port(window, cx);
             return;
         }
+        // `port_shown` moves once the daemon confirms (`sync_port`).
         let now = self.setting(cx);
-        if now.port != port {
+        if now.port == port {
+            self.port_shown = port;
+        } else {
             self.listen(ListenSetting { port, ..now }, cx);
         }
-        self.port_shown = port;
     }
 
     fn hostnames(&self, cx: &App) -> Vec<String> {
