@@ -42,27 +42,24 @@ impl AutomationModel {
 
     /// Picks the Account a new Automation goes in, and reads its Machines.
     pub(crate) fn set_account(&mut self, account: AccountChoice, cx: &mut Context<'_, Self>) {
-        let before = self.machines_account(cx);
         self.account = Some(account);
-        self.account_may_have_changed(before, cx);
+        self.account_may_have_changed(cx);
         cx.notify();
     }
 
-    /// After a change that may move a new Automation to another Account:
-    /// the old roster, and the Machines picked from it, go, and the new
-    /// Account's Machines are read.
-    pub(super) fn account_may_have_changed(
-        &mut self,
-        before: AccountChoice,
-        cx: &mut Context<'_, Self>,
-    ) {
-        if self.machines_account(cx) == before {
+    /// After a change that may move the Automation to another Account: the
+    /// old roster, and the Machines picked from it, go, and the new
+    /// Account's Machines are read. A saved one keeps the Machines the
+    /// daemon gave it with the move; a new one has none.
+    pub(super) fn account_may_have_changed(&mut self, cx: &mut Context<'_, Self>) {
+        if self.machines_account(cx) == self.roster {
             return;
         }
         self.machines.clear();
-        self.draft.machines = None;
+        self.draft.machines = self.baseline.machines.clone();
         self.sync_unsaved(cx);
         self.read_machines(cx);
+        cx.notify();
     }
 
     /// Takes in the Machines read for `account`, unless the form has moved
@@ -99,7 +96,9 @@ pub(super) fn machines_of(
 
 #[cfg(test)]
 mod tests {
-    use concierge_client::{AccountEntry, AccountMachine, ProjectInfo, RunMachinesSpec};
+    use concierge_client::{
+        AccountEntry, AccountMachine, AutomationInfo, ProjectInfo, RunMachinesSpec,
+    };
     use concierge_core::{AccountChoice, ProjectId};
     use gpui::{AppContext as _, TestAppContext};
 
@@ -107,6 +106,7 @@ mod tests {
     use crate::runtime::{self, Io};
     use crate::state::app::AppState;
     use crate::state::automation::AutomationModel;
+    use crate::state::automation::tests::{automation_id, receipts};
 
     fn entry(id: &str, machine: &str) -> AccountEntry {
         AccountEntry {
@@ -196,6 +196,51 @@ mod tests {
             assert_eq!(editor.machines_account(cx), AccountChoice::ThisMachineOnly);
             assert_eq!(editor.account_machines(), []);
             assert_eq!(editor.draft().machines, None);
+        });
+    }
+
+    #[gpui::test]
+    fn a_saved_automation_moved_to_another_account_drops_the_old_accounts_machines(
+        cx: &mut TestAppContext,
+    ) {
+        let home = "0190f0e2-6c1e-7b1a-9f00-0000000000a1";
+        let work = "0190f0e2-6c1e-7b1a-9f00-0000000000a2";
+        let laptop = "0190f0e2-6c1e-7b1a-9f00-000000000001";
+        let in_home = AccountChoice::Account(home.parse().unwrap());
+        let in_work = AccountChoice::Account(work.parse().unwrap());
+        let runtime = runtime::start().unwrap();
+        let app = cx.new(|_| AppState::new(Io::new(runtime.handle().clone())));
+        let saved = |account| AutomationInfo {
+            account,
+            ..receipts()
+        };
+        app.update(cx, |app, cx| {
+            app.automations_loaded(vec![saved(in_home)], cx);
+        });
+        let editor = cx.new(|cx| AutomationModel::new(app.clone(), Some(automation_id()), cx));
+        editor.update(cx, |editor, cx| {
+            editor.take_machines(in_home, vec![entry(home, laptop)], cx);
+            // This Machine alone, by its Home Machine id.
+            editor.switch_every_machine(false, cx);
+        });
+
+        // The sidebar moves it to Work; the daemon keeps its Machines unset.
+        app.update(cx, |app, cx| {
+            app.automations_loaded(vec![saved(in_work)], cx);
+        });
+
+        editor.update(cx, |editor, cx| {
+            assert_eq!(editor.account_machines(), []);
+            assert_eq!(editor.draft().machines, None);
+            // A late Home reply is dropped; Work's roster comes in.
+            editor.take_machines(in_home, vec![entry(home, laptop)], cx);
+            assert_eq!(editor.account_machines(), []);
+            editor.take_machines(
+                in_work,
+                vec![entry(work, "0190f0e2-6c1e-7b1a-9f00-000000000002")],
+                cx,
+            );
+            assert_eq!(editor.account_machines().len(), 1);
         });
     }
 }

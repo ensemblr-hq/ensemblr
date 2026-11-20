@@ -75,6 +75,9 @@ pub(crate) struct AutomationModel {
     /// The Account's Machines, to pick where Runs happen. Empty until read,
     /// and while this Machine isn't signed in to an Account.
     machines: Vec<AccountMachine>,
+    /// The Account `machines` was last asked for. Machine ids are an
+    /// Account's own (ADR 0097), so another one needs another roster.
+    roster: AccountChoice,
     /// The Account a new Automation outside a Project goes in, once the user
     /// picked one; the Default Account until then (ADR 0097).
     account: Option<AccountChoice>,
@@ -129,7 +132,7 @@ impl AutomationModel {
             |automation| Target::Scope(ConnectorScope::Automation { automation }),
         );
         let connectors = cx.new(|cx| ConnectorsModel::new(app.clone(), target, cx));
-        let this = Self {
+        let mut this = Self {
             _following: [
                 cx.observe(&app, |this, _, cx| this.follow_daemon(cx)),
                 cx.observe(&connectors, |this, connectors, cx| {
@@ -153,6 +156,8 @@ impl AutomationModel {
             connector_choices: false,
             prompt_file: None,
             machines: Vec::new(),
+            // Set by the read below.
+            roster: AccountChoice::ThisMachineOnly,
             account: None,
         };
         this.read_machines(cx);
@@ -163,8 +168,9 @@ impl AutomationModel {
     /// that pick where Runs happen; This Machine only has none. A Machine that isn't signed in has none to pick
     /// from, so the switches stay hidden; so do they when the read fails, and
     /// the Automation keeps the Machines it has.
-    fn read_machines(&self, cx: &mut Context<'_, Self>) {
+    fn read_machines(&mut self, cx: &mut Context<'_, Self>) {
         let account = self.machines_account(cx);
+        self.roster = account;
         let app = self.app.read(cx);
         let Some(client) = app.client().cloned() else {
             return;
@@ -230,6 +236,8 @@ impl AutomationModel {
             self.baseline = known;
             cx.notify();
         }
+        // Moved to another Account, from the sidebar or another client.
+        self.account_may_have_changed(cx);
     }
 
     pub(crate) const fn id(&self) -> Option<AutomationId> {
@@ -348,14 +356,13 @@ impl AutomationModel {
             return;
         }
         let project = self.draft.project;
-        let account = self.machines_account(cx);
         change(&mut self.draft);
         if self.id.is_none() && self.draft.project != project {
             let project = self.draft.project;
             self.connectors.update(cx, |connectors, cx| {
                 connectors.set_unsaved_project(project, cx);
             });
-            self.account_may_have_changed(account, cx);
+            self.account_may_have_changed(cx);
         }
         self.note = None;
         if self.shown.shows_all() {

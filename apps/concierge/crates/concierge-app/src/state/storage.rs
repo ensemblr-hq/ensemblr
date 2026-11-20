@@ -105,10 +105,7 @@ impl StorageModel {
                     return;
                 }
                 match read {
-                    Ok(report) => {
-                        this.set_report(report);
-                        this.load_failed = None;
-                    }
+                    Ok(report) => this.set_report(report),
                     Err(error) => {
                         tracing::warn!(%error, "couldn't measure what Concierge keeps on disk");
                         this.load_failed = Some(error.to_string());
@@ -211,8 +208,6 @@ impl StorageModel {
                     refused: outcome.refused,
                 });
                 self.trash_reports += 1;
-                // The answer brings a fresh report: a failed Refresh before it is over.
-                self.load_failed = None;
                 self.set_report(outcome.report);
             }
             Err(error) => {
@@ -225,8 +220,10 @@ impl StorageModel {
     }
 
     /// Shows `report`, dropping a Project filter none of its Tasks is in,
-    /// and the picked Tasks it no longer lists.
+    /// and the picked Tasks it no longer lists. A fresh report ends a
+    /// failed Refresh before it.
     fn set_report(&mut self, report: StorageReport) {
+        self.load_failed = None;
         let project = self.listing.project;
         if project != ProjectFilter::Any
             && project_choices(&report.tasks)
