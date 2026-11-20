@@ -488,7 +488,6 @@ async fn wind_down(
     mut printers: Printers,
     scenario: &Scenario,
 ) -> Result<(Quiet, terminals::Seen), BenchError> {
-    load.ensure_no_crashes()?;
     load.stop_streams().await?;
     printers.hide().await;
     sleep(scenario.settle).await;

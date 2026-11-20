@@ -243,6 +243,14 @@ async fn diff(
             visible(diff.path.as_str())
         )));
     }
+    // The daemon sends text decoded lossily: a side that wasn't UTF-8 holds
+    // U+FFFD where its bytes were, and a patch of it wouldn't apply.
+    if diff.texts.iter().any(|text| text.text.contains('\u{FFFD}')) {
+        return Err(CliError::Usage(format!(
+            "{}: the file isn't UTF-8 text; `git diff` writes its patch",
+            visible(diff.path.as_str())
+        )));
+    }
     let text_of = |hash: Option<&ensemblr_core::review::ContentHash>| {
         hash.and_then(|hash| diff.texts.iter().find(|text| &text.hash == hash))
             .map_or("", |text| text.text.as_str())

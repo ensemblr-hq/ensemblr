@@ -95,7 +95,7 @@ impl SessionRef {
 
 /// The one id among `candidates` that is `typed` in full, or else whose name
 /// is `typed`, ignoring case, or else whose id starts with it.
-fn pick<'a, Id>(
+pub(crate) fn pick<'a, Id>(
     typed: &str,
     candidates: impl Iterator<Item = (Id, &'a str)> + Clone,
     kind: &str,

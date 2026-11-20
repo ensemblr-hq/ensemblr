@@ -259,7 +259,9 @@ async fn send(
     let disposition = client.send(id, message, how).await?;
     eprintln!("{}", disposition_text(disposition));
     match subscription.as_mut() {
-        Some(subscription) if disposition != Disposition::Queue => print_turn(subscription).await,
+        Some(subscription) if disposition != Disposition::Queue => {
+            print_turn(client, id, subscription).await
+        }
         _ => Ok(()),
     }
 }
@@ -302,7 +304,11 @@ async fn attached(
 
 /// Prints what the Session says until its turn ends, or it waits for an
 /// answer.
-async fn print_turn(subscription: &mut SessionSubscription) -> Result<(), CliError> {
+async fn print_turn(
+    client: &Client,
+    id: SessionId,
+    subscription: &mut SessionSubscription,
+) -> Result<(), CliError> {
     let mut turn = Turn {
         printed: subscription.view().entries.last().map(|entry| entry.seq),
         ..Turn::default()
@@ -317,8 +323,11 @@ async fn print_turn(subscription: &mut SessionSubscription) -> Result<(), CliErr
                 }
             }
             // A feed that fell behind lost its changes; the view holds the
-            // entries they carried.
+            // newest entries they carried, the store the ones before.
             SessionEvent::Resync(view) | SessionEvent::Resubscribed(view) => {
+                if view.earlier {
+                    catch_up(client, id, &mut turn).await?;
+                }
                 for entry in view.entries {
                     turn.entry(&entry)?;
                 }
@@ -330,6 +339,25 @@ async fn print_turn(subscription: &mut SessionSubscription) -> Result<(), CliErr
         }
     }
 }
+
+/// Prints the entries after the last one printed, from the store: a
+/// resync's view keeps only the newest.
+async fn catch_up(client: &Client, id: SessionId, turn: &mut Turn) -> Result<(), CliError> {
+    loop {
+        // Seqs start at 1: nothing printed reads from the first.
+        let after = turn.printed.unwrap_or(TimelineSeq(0));
+        let page = client.read_timeline_after(id, after, CATCH_UP_PAGE).await?;
+        for entry in &page.entries {
+            turn.entry(entry)?;
+        }
+        if !page.more_after || turn.printed <= Some(after) {
+            return Ok(());
+        }
+    }
+}
+
+/// The entries one page of [`catch_up`] asks for.
+const CATCH_UP_PAGE: u32 = 256;
 
 /// What `--wait` has seen of the turn.
 #[derive(Debug, Default)]
@@ -373,10 +401,10 @@ impl Turn {
         }
     }
 
-    /// How `--wait` ended: a failed or stopped turn is a failed command,
-    /// exit 1.
+    /// How `--wait` ended: a failed or stopped turn, or a Session closed
+    /// under it, is a failed command, exit 1.
     fn result(&self, state: SessionState) -> Result<(), CliError> {
-        if self.failed || matches!(state, SessionState::Failed { .. }) {
+        if self.failed || matches!(state, SessionState::Failed { .. } | SessionState::Closed) {
             Err(CliError::Failed(
                 "the Session's turn failed or was stopped".to_owned(),
             ))
@@ -562,6 +590,7 @@ mod tests {
             failure: ensemblr_core::timeline::TurnFailure::Billing,
         };
         assert!(Turn::default().result(failed).is_err());
+        assert!(Turn::default().result(SessionState::Closed).is_err());
         assert!(Turn::default().result(SessionState::Idle).is_ok());
     }
 

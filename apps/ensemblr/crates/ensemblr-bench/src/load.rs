@@ -381,14 +381,16 @@ impl Load {
         Ok((detail, sessions))
     }
 
-    /// Stops driving, interrupts every Session, and waits until each one
-    /// has stopped.
+    /// Stops driving, fails if a Session crashed or a `continue` was
+    /// refused (the last ones in flight counted too), interrupts every
+    /// Session, and waits until each one has stopped.
     pub(crate) async fn stop_streams(&self) -> Result<(), BenchError> {
         self.shared.driving.store(false, Ordering::SeqCst);
         wait_until("the last `continue` answered", || {
             self.shared.in_flight.load(Ordering::SeqCst) == 0
         })
         .await?;
+        self.ensure_no_crashes()?;
         for (_, session) in &self.sessions {
             if self.client.interrupt_session(*session).await.is_err() {
                 self.shared.refused.fetch_add(1, Ordering::Relaxed);
@@ -411,7 +413,7 @@ impl Load {
     /// Fails when a Session crashed, or the daemon refused one its
     /// `continue`: it stopped streaming, and a lighter load could pass the
     /// budgets.
-    pub(crate) fn ensure_no_crashes(&self) -> Result<(), BenchError> {
+    fn ensure_no_crashes(&self) -> Result<(), BenchError> {
         let crashes = lock(&self.shared.states)
             .values()
             .filter(|state| crashed(**state))
