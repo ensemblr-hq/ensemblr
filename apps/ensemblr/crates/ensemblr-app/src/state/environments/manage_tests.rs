@@ -98,6 +98,22 @@ fn reconnecting_dials_the_ones_that_are_not_ready_and_only_those(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn a_route_the_fleet_removed_is_not_shown_connecting_on_retry(cx: &mut TestAppContext) {
+    let app = cx.new(|_| {
+        let mut removed = EnvironmentConn::saved(env(2), "gone".to_owned(), Reach::Removed);
+        removed.connection = Connection::Unreachable;
+        AppState::offline().with_environments(None, vec![removed])
+    });
+    app.update(cx, |app, cx| app.reconnect_environment(Slot::Other(0), cx));
+    app.read_with(cx, |app, _| {
+        assert_eq!(
+            app.environments.others[0].connection,
+            Connection::Unreachable
+        );
+    });
+}
+
+#[gpui::test]
 fn a_workspace_is_here_or_on_a_computer_with_ssh_details(cx: &mut TestAppContext) {
     let app = cx.new(|_| {
         let mut remote = EnvironmentConn::saved(

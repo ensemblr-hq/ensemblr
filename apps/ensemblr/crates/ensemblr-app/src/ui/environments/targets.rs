@@ -18,24 +18,20 @@ use crate::state::environments::list::Choice;
 /// What picking a row does.
 pub(crate) type OnPick = Rc<dyn Fn(EnvironmentId, &mut App)>;
 
-/// `choices` as rows, `selected` checked. `prefix` keeps the rows' ids
-/// apart from another list's.
-pub(crate) fn list(
-    prefix: &'static str,
-    choices: &[Choice],
-    selected: Option<EnvironmentId>,
-    on_pick: &OnPick,
-    cx: &App,
-) -> AnyElement {
+/// `route`'s targets as rows, the selected one checked. `prefix` keeps the
+/// rows' ids apart from another list's.
+pub(crate) fn list(prefix: &'static str, route: &Route, on_pick: &OnPick, cx: &App) -> AnyElement {
+    let app = route.app.read(cx);
     v_flex()
         .gap_1()
-        .children(choices.iter().map(|choice| {
+        .children(route.targets.iter().map(|choice| {
             let (pick, id) = (Rc::clone(on_pick), choice.id);
-            let chosen = selected == Some(choice.id);
+            let chosen = route.selected == Some(choice.id);
+            let reached = app.environment_route(choice.id).unwrap_or_default();
             h_flex()
                 .id(ElementId::from(SharedString::from(format!(
                     "{prefix}-{}",
-                    choice.name
+                    choice.id
                 ))))
                 .gap_2()
                 .px_3()
@@ -52,7 +48,16 @@ pub(crate) fn list(
                 .child(div().w(gpui::px(16.)).children(
                     chosen.then(|| Icon::new(IconName::Check).text_color(cx.theme().primary)),
                 ))
-                .child(div().text_body().child(choice.name.clone()))
+                .child(
+                    v_flex()
+                        .child(div().text_body().child(choice.name.clone()))
+                        .child(
+                            div()
+                                .text_small()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(reached),
+                        ),
+                )
                 .on_click(move |_, _, cx| pick(id, cx))
         }))
         .into_any_element()

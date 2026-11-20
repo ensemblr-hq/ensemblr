@@ -129,11 +129,15 @@ impl ScriptsPane {
         }
     }
 
-    /// The file read, when it is a Workspace's.
+    /// The file read, when it is the picked Workspace's: another's, left
+    /// from before a pick whose read failed, is never shown or written over.
     fn scripts(&self, cx: &gpui::App) -> Option<Scripts> {
         let state = self.state.read(cx);
-        state.workspace()?;
-        state.view().map(|view| view.scripts.clone())
+        let workspace = state.workspace()?;
+        state
+            .view()
+            .filter(|view| view.workspace == Some(workspace))
+            .map(|view| view.scripts.clone())
     }
 
     /// Puts the file's commands in the fields the user isn't typing in, and

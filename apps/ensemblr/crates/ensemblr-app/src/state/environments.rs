@@ -209,6 +209,14 @@ impl Environments {
         }
     }
 
+    /// The saved entries after `index` demoted as twins of `id`.
+    pub(crate) fn twins_after(&self, index: usize, id: EnvironmentId) -> Vec<Slot> {
+        (self.others.iter().enumerate())
+            .filter(|(at, conn)| *at > index && conn.duplicate_of == Some(id))
+            .map(|(at, _)| Slot::Other(at))
+            .collect()
+    }
+
     /// The Environment whose Store holds `workspace`: ids are UUID v7, so
     /// one does, except after a Move, when the Environment it left holds
     /// an archived copy: the live one is the Workspace's.
@@ -315,6 +323,21 @@ mod tests {
         all.identify(Slot::Other(0), status(env(9), "box"));
         assert!(all.others[0].duplicate_of.is_none());
         assert_eq!(all.others[1].duplicate_of, Some(env(9)));
+    }
+
+    #[test]
+    fn a_twin_demoted_for_an_entry_edited_away_is_found_and_keeps_the_id_when_it_answers_again() {
+        let mut all = two();
+        all.identify(Slot::Other(0), status(env(9), "box"));
+        all.identify(Slot::Other(1), status(env(9), "box again"));
+        // The first entry is edited into a route to another Machine.
+        all.others[0] = saved(4);
+        assert_eq!(all.twins_after(0, env(9)), [Slot::Other(1)]);
+        assert_eq!(all.twins_after(1, env(9)), []);
+        // Its fresh pump answers: it is no one's twin now.
+        all.identify(Slot::Other(1), status(env(9), "box again"));
+        assert!(all.others[1].duplicate_of.is_none());
+        assert_eq!(all.slot_of(env(9)), Some(Slot::Other(1)));
     }
 
     #[test]

@@ -77,7 +77,13 @@ fn loaded<'a>(state: &'a RepoSettings, cx: &App) -> Result<&'a RepoSettingsView,
     if state.project().is_none() {
         return Err(empty(words::NO_PROJECT, cx));
     }
-    match (state.view(), state.failure()) {
+    // A view of another Workspace, kept from before the pick, is not this one's.
+    let view = state.view().filter(|view| {
+        state
+            .workspace()
+            .is_none_or(|picked| view.workspace == Some(picked))
+    });
+    match (view, state.failure()) {
         (Some(view), _) => Ok(view),
         (None, Some(failure)) => Err(refused(failure, cx)),
         (None, None) => Err(empty(words::LOADING, cx)),

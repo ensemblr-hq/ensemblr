@@ -117,6 +117,8 @@ pub(crate) struct Incoming {
     pub(crate) prompt: String,
     /// What it is.
     pub(crate) kind: PromptKind,
+    /// The dial's token: tells two dials of one Environment apart.
+    pub(crate) token: String,
     reply: Sender<Option<String>>,
 }
 
@@ -129,6 +131,7 @@ impl Incoming {
             kind: PromptKind::of(prompt, None),
             prompt: prompt.to_owned(),
             context,
+            token: String::new(),
             reply,
         }
     }
@@ -221,6 +224,14 @@ impl Broker {
         }
     }
 
+    /// Whether `token`'s dial still asks: a revoked one (an Add stopped or
+    /// finished) keeps nothing the user answers late.
+    pub(crate) fn is_live(&self, token: &str) -> bool {
+        self.tokens
+            .lock()
+            .is_ok_and(|tokens| tokens.keys().any(|live| same(live, token)))
+    }
+
     /// Lets `env`'s questions reach the user again. A refused question
     /// (Cancel, a closed dialog, "no" to a host key) silences its Environment,
     /// or the app's redial would ask again every 2 to 30 s for good; the
@@ -309,11 +320,11 @@ fn serve(
         tokens
             .iter()
             .find(|(token, _)| same(token, &request.token))
-            .map(|(_, context)| context.clone())
+            .map(|(token, context)| (token.clone(), context.clone()))
     });
     let answer = match context {
         None => None,
-        Some(context) => {
+        Some((token, context)) => {
             let env = context.env;
             let kind = PromptKind::of(&request.prompt, request.kind.as_deref());
             let silenced = env.is_some_and(|env| {
@@ -330,6 +341,7 @@ fn serve(
                     kind,
                     prompt: request.prompt,
                     context,
+                    token,
                     reply,
                 };
                 if sender.send(incoming).is_err() {
@@ -420,19 +432,21 @@ pub(crate) async fn forget(store: &Store, key: &Key) {
 /// redials come within 30 s.
 const REFUSED_WITHIN: Duration = Duration::from_secs(60);
 
-/// When each remembered answer was last sent.
+/// When each remembered answer was last sent, per dial: two routes to one
+/// Machine share its keys but log in apart.
 #[derive(Default)]
-pub(crate) struct Recalls(HashMap<Key, Instant>);
+pub(crate) struct Recalls(HashMap<(String, Key), Instant>);
 
 impl Recalls {
-    /// Whether `key`'s remembered answer may be sent at `now`. `false` when
-    /// it was sent within `REFUSED_WITHIN`: it was refused, and the next one
-    /// sent is the user's.
-    pub(crate) fn may_send(&mut self, key: &Key, now: Instant) -> bool {
-        match self.0.remove(key) {
+    /// Whether `key`'s remembered answer may be sent to `token`'s dial at
+    /// `now`. `false` when that dial was sent it within `REFUSED_WITHIN`: it
+    /// was refused, and the next one sent is the user's.
+    pub(crate) fn may_send(&mut self, token: &str, key: &Key, now: Instant) -> bool {
+        let at = (token.to_owned(), key.clone());
+        match self.0.remove(&at) {
             Some(sent) if now.saturating_duration_since(sent) < REFUSED_WITHIN => false,
             _ => {
-                self.0.insert(key.clone(), now);
+                self.0.insert(at, now);
                 true
             }
         }
@@ -499,12 +513,43 @@ mod tests {
         let key = password_key(env(5));
         let start = Instant::now();
         let mut recalls = Recalls::default();
-        assert!(recalls.may_send(&key, start));
-        assert!(!recalls.may_send(&key, start + Duration::from_secs(5)));
+        assert!(recalls.may_send("a", &key, start));
+        assert!(!recalls.may_send("a", &key, start + Duration::from_secs(5)));
         // After the refusal, the next one is the user's.
-        assert!(recalls.may_send(&key, start + Duration::from_secs(6)));
+        assert!(recalls.may_send("a", &key, start + Duration::from_secs(6)));
         // One long after is fine.
-        assert!(recalls.may_send(&key, start + Duration::from_secs(600)));
+        assert!(recalls.may_send("a", &key, start + Duration::from_secs(600)));
+    }
+
+    #[test]
+    fn two_routes_to_one_machine_each_get_the_remembered_answer() {
+        let key = password_key(env(5));
+        let start = Instant::now();
+        let mut recalls = Recalls::default();
+        assert!(recalls.may_send("lan", &key, start));
+        assert!(recalls.may_send("tailscale", &key, start + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn a_revoked_dial_is_no_longer_live() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let broker = Broker::start(dir.path()).expect("starts");
+        let askpass = broker
+            .issue(Context {
+                label: "build".to_owned(),
+                env: None,
+            })
+            .expect("a token");
+        let token = askpass
+            .variable
+            .1
+            .split_once('\t')
+            .expect("a token")
+            .1
+            .to_owned();
+        assert!(broker.is_live(&token));
+        broker.revoke(&askpass);
+        assert!(!broker.is_live(&token));
     }
 
     #[test]

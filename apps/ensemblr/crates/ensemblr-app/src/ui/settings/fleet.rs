@@ -111,9 +111,9 @@ impl FleetSection {
                     }
                 },
             ),
-            cx.subscribe_in(&port, window, |this, _, event: &InputEvent, _, cx| {
+            cx.subscribe_in(&port, window, |this, _, event: &InputEvent, window, cx| {
                 if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                    this.save_port(cx);
+                    this.save_port(window, cx);
                 }
             }),
         ];
@@ -172,8 +172,15 @@ impl FleetSection {
     /// Shows the configured port in the field once the Fleet view has
     /// loaded or the setting changed, unless the user is typing in it.
     fn sync_port(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if !self.port.read(cx).focus_handle(cx).is_focused(window) {
+            self.show_port(window, cx);
+        }
+    }
+
+    /// Shows the configured port in the field, when it isn't shown already.
+    fn show_port(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let setting = self.setting(cx).port;
-        if setting == self.port_shown || self.port.read(cx).focus_handle(cx).is_focused(window) {
+        if setting == self.port_shown {
             return;
         }
         let text = setting.map(|port| port.to_string()).unwrap_or_default();
@@ -182,7 +189,7 @@ impl FleetSection {
         self.port_shown = setting;
     }
 
-    fn save_port(&mut self, cx: &mut Context<'_, Self>) {
+    fn save_port(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         if self.app.read(cx).fleet().view.is_none() {
             return;
         }
@@ -198,10 +205,17 @@ impl FleetSection {
                 }
             },
         };
+        // Left as it was shown: nothing to save, and a change made meanwhile
+        // (the CLI, another window) shows instead of being overwritten.
+        if port == self.port_shown {
+            self.show_port(window, cx);
+            return;
+        }
         let now = self.setting(cx);
         if now.port != port {
             self.listen(ListenSetting { port, ..now }, cx);
         }
+        self.port_shown = port;
     }
 
     fn hostnames(&self, cx: &App) -> Vec<String> {

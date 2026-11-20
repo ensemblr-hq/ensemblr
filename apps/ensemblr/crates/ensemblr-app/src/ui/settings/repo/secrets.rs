@@ -36,6 +36,8 @@ struct SecretsPane {
     project: Option<usize>,
     environment: Option<usize>,
     path: Entity<InputState>,
+    /// The path the pane last put in `path`; `None` before the answer.
+    path_shown: Option<String>,
     name: Entity<InputState>,
     value: Entity<InputState>,
     _state: Subscription,
@@ -61,6 +63,7 @@ impl SecretsPane {
             project: None,
             environment: None,
             path,
+            path_shown: None,
             name,
             value,
             _state: followed,
@@ -69,24 +72,39 @@ impl SecretsPane {
         pane
     }
 
+    /// The path the loaded link holds, once the link's answer came.
+    fn loaded_path(&self, cx: &App) -> Option<String> {
+        let status = self.state.read(cx).link.as_ref()?;
+        Some(
+            status
+                .link
+                .as_ref()
+                .and_then(|link| link.path.as_deref())
+                .unwrap_or("/")
+                .to_owned(),
+        )
+    }
+
+    /// Whether the user left the path field as the pane last filled it.
+    fn path_untouched(&self, cx: &App) -> bool {
+        untouched(&self.path.read(cx).value(), self.path_shown.as_deref())
+    }
+
+    /// Fills an untouched path field with the loaded path: before the
+    /// answer, "/" would be saved over the real path, and another
+    /// Workspace's answer replaces the last one's.
     fn sync_path(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if self.path.read(cx).focus_handle(cx).is_focused(window)
-            || !self.path.read(cx).value().is_empty()
-        {
+        if self.path.read(cx).focus_handle(cx).is_focused(window) || !self.path_untouched(cx) {
             return;
         }
-        // Nothing loaded yet: "/" would be saved over the real path.
-        let Some(status) = self.state.read(cx).link.as_ref() else {
+        let Some(path) = self.loaded_path(cx) else {
             return;
         };
-        let path = status
-            .link
-            .as_ref()
-            .and_then(|link| link.path.as_deref())
-            .unwrap_or("/")
-            .to_owned();
-        self.path
-            .update(cx, |field, cx| field.set_value(&path, window, cx));
+        if self.path.read(cx).value().as_ref() != path {
+            self.path
+                .update(cx, |field, cx| field.set_value(&path, window, cx));
+        }
+        self.path_shown = Some(path);
     }
 
     fn project_index(&self, state: &RepoSecrets) -> Option<usize> {
@@ -132,7 +150,16 @@ impl SecretsPane {
         else {
             return;
         };
-        let raw_path = self.path.read(cx).value().trim().to_owned();
+        // Untouched, the field may not show the answer yet: the answer's
+        // path is saved, never a blank field's root.
+        let raw_path = if self.path_untouched(cx) {
+            let Some(loaded) = self.loaded_path(cx) else {
+                return;
+            };
+            loaded
+        } else {
+            self.path.read(cx).value().trim().to_owned()
+        };
         let path = (!raw_path.is_empty() && raw_path != "/").then_some(raw_path);
         let recursive = state
             .link
@@ -147,6 +174,8 @@ impl SecretsPane {
             site_url: Some(account.site_url.clone()),
             project_name: Some(project.name.clone()),
         };
+        // What is saved is the pane's now: the next answer may replace it.
+        self.path_shown = Some(self.path.read(cx).value().to_string());
         self.state.update(cx, |state, cx| state.save_link(link, cx));
     }
 
@@ -663,5 +692,24 @@ impl SecretsPane {
                         .any(|account| account.id == chosen.account)
                 })
         })
+    }
+}
+
+/// Whether a field holding `value` is as the pane last filled it with
+/// `shown`; before any fill, only an empty one is.
+fn untouched(value: &str, shown: Option<&str>) -> bool {
+    shown.map_or(value.is_empty(), |shown| value == shown)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::untouched;
+
+    #[test]
+    fn a_path_field_is_untouched_only_as_the_pane_filled_it() {
+        assert!(untouched("", None), "blank before the answer");
+        assert!(!untouched("/payments", None), "typed before the answer");
+        assert!(untouched("/payments", Some("/payments")));
+        assert!(!untouched("/support", Some("/payments")));
     }
 }

@@ -161,11 +161,16 @@ impl AppState {
                 let account = self.linear.info.as_ref().and_then(|info| {
                     info.linear
                         .iter()
-                        .find(|account| account.organization == issue.organization)
+                        .find(|account| {
+                            account.organization == issue.organization
+                                && account.state
+                                    == ensemblr_client::integrations::LinearAccountState::Connected
+                        })
                         .map(|account| account.id)
                 });
                 // No connected account for this organization: an unqualified
-                // lookup would search another one, so open the web page.
+                // lookup would search another one, and one to sign in again
+                // to is refused, so open the web page.
                 let Some(account) = account else {
                     return Some(LinkedIssue::Web {
                         label: issue.identifier.clone(),

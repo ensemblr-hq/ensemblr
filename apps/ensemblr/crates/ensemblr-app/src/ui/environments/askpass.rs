@@ -92,7 +92,7 @@ async fn recall(
         })
         .await
         .flatten()?;
-    if recalls.may_send(&key, std::time::Instant::now()) {
+    if recalls.may_send(&incoming.token, &key, std::time::Instant::now()) {
         return Some(held);
     }
     let running = io.run(async move {
@@ -209,7 +209,13 @@ impl PromptView {
 
     fn keep(&self, value: String, cx: &mut Context<'_, Self>) {
         let Some(env) = self.env else {
-            askpass::park(self.kind.clone(), value);
+            // A dialog left open past its Add's end answers no Add.
+            let live = self.waiting.borrow().0.as_ref().is_some_and(|incoming| {
+                Broker::running().is_some_and(|broker| broker.is_live(&incoming.token))
+            });
+            if live {
+                askpass::park(self.kind.clone(), value);
+            }
             return;
         };
         let (Some(key), Some(ssh)) = (

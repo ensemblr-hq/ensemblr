@@ -302,13 +302,7 @@ impl Render for SignInView {
                 v_flex()
                     .gap_2()
                     .child(heading(words::COPY_TO))
-                    .child(targets::list(
-                        "copy-sign-in-to",
-                        &self.route.targets,
-                        self.route.selected,
-                        &pick,
-                        cx,
-                    )),
+                    .child(targets::list("copy-sign-in-to", &self.route, &pick, cx)),
             )
             .children(warning.map(|text| {
                 alert(

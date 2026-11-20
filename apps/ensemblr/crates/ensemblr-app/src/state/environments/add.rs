@@ -449,9 +449,17 @@ impl AppState {
         let Some(entry) = self.environments.others.get_mut(index) else {
             return;
         };
-        *entry = conn;
+        let old = std::mem::replace(entry, conn).id;
         self.persist_environments();
         self.follow_slot(Slot::Other(index), cx);
+        if let Some(old) = old.filter(|old| *old != saved.id) {
+            self.forget_orphaned_secrets(old, cx);
+            // A later route demoted as this one's twin keeps `old` now: a
+            // fresh pump identifies it again and it folds.
+            for slot in self.environments.twins_after(index, old) {
+                self.follow_slot(slot, cx);
+            }
+        }
         cx.notify();
     }
 
@@ -462,14 +470,8 @@ impl AppState {
             return;
         }
         let removed = self.environments.others.remove(index);
-        if let Some(id) = removed.id
-            && !self
-                .environments
-                .others
-                .iter()
-                .any(|other| other.id == Some(id))
-        {
-            self.forget_secrets(id, cx);
+        if let Some(id) = removed.id {
+            self.forget_orphaned_secrets(id, cx);
         }
         self.environments_changed();
         self.persist_environments();
@@ -480,9 +482,15 @@ impl AppState {
         cx.notify();
     }
 
-    /// Deletes every ssh secret the keyring holds for `env`.
-    fn forget_secrets(&self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
-        let Some(ssh) = self.ssh_places() else {
+    /// Deletes every ssh secret the keyring holds for `env`, once no saved
+    /// entry is `env`.
+    fn forget_orphaned_secrets(&self, env: EnvironmentId, cx: &mut Context<'_, Self>) {
+        let held = self
+            .environments
+            .others
+            .iter()
+            .any(|other| other.id == Some(env));
+        let Some(ssh) = self.ssh_places().filter(|_| !held) else {
             return;
         };
         let running = ssh.io.run(async move {
@@ -504,7 +512,12 @@ impl AppState {
             self.retry(cx);
             return;
         }
-        let Some(conn) = self.environments.slot_mut(slot) else {
+        // A route the Fleet removed has nothing to dial: it stays down.
+        let Some(conn) = self
+            .environments
+            .slot_mut(slot)
+            .filter(|conn| !matches!(conn.reach, Reach::Removed))
+        else {
             return;
         };
         if let Some(id) = conn.id {
@@ -542,6 +555,11 @@ impl AppState {
     /// The Ready Environments but `from`, where a copy can go.
     pub(crate) fn copy_targets(&self, from: EnvironmentId) -> Vec<super::list::Choice> {
         super::list::targets(&self.environments, from)
+    }
+
+    /// How `env` is reached, as a copy's destination row says it.
+    pub(crate) fn environment_route(&self, env: EnvironmentId) -> Option<String> {
+        super::list::route_named(&self.environments, env)
     }
 
     /// The client of the connection in `slot`, once it is connected.

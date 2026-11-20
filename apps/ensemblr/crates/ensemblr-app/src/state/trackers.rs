@@ -135,6 +135,8 @@ pub(crate) fn refresh(app: &Entity<AppState>, window: Option<AnyWindowHandle>, c
     }
     app.update(cx, |app, cx| {
         app.trackers.backlog.refreshing = true;
+        // A feed whose first subscription failed starts again here.
+        follow(app, cx);
         cx.notify();
     });
     let asked = io.run(async move { client.refresh_trackers(true).await });
@@ -273,7 +275,15 @@ pub(crate) fn create_issue(
     window: Option<AnyWindowHandle>,
     cx: &mut App,
 ) -> Task<Result<WorkspaceId, ClientError>> {
-    let Some((client, io)) = connected(app, cx) else {
+    // The Project's clone may be on another Environment: it makes the
+    // Workspace, and its own feed brings it.
+    let (client, io, here) = {
+        let state = app.read(cx);
+        let env = state.project_key(project).env;
+        let here = env == state.environments.own_key();
+        (state.client_for(env).cloned(), state.io().cloned(), here)
+    };
+    let (Some(client), Some(io)) = (client, io) else {
         return Task::ready(Err(ClientError::Disconnected));
     };
     let Some(source) = source_of(issue) else {
@@ -310,8 +320,10 @@ pub(crate) fn create_issue(
             let (created, seed) = answer?;
             let workspace = created.summary.id;
             app.update(cx, |app, cx| {
-                let event = WorkspacesEvent::WorkspaceChanged(created.summary);
-                app.receive(Feed::Event(event), cx);
+                if here {
+                    let event = WorkspacesEvent::WorkspaceChanged(created.summary);
+                    app.receive(Feed::Event(event), cx);
+                }
                 if let Ok(seed) = &seed {
                     seed_draft(app, workspace, seed);
                 }

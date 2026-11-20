@@ -301,6 +301,7 @@ impl LinearModel {
         };
         self.assignee = AssigneeFilter::All;
         self.state = None;
+        self.drop_search_hits();
     }
 
     /// Whether any filter is narrowed from its default.
@@ -870,6 +871,9 @@ mod tests {
         model.set_found("billing", vec![titled("OPS-9", "Invoice export")]);
         model.set_team(None);
         assert!(model.found.is_none());
+        model.set_found("billing", vec![titled("OPS-9", "Invoice export")]);
+        model.reset_filter();
+        assert!(model.found.is_none(), "and so does Reset");
     }
 
     fn named(identifier: &str, state: IssueState, name: &str) -> TrackerIssue {

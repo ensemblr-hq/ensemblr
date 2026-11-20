@@ -6,7 +6,9 @@
 //! here and left to the pane.
 
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use ensemblr_core::config::spec::{Kind, SettingId};
 use ensemblr_ui::parts::Dense as _;
@@ -127,19 +129,41 @@ impl Form {
         let mut fields = BTreeMap::new();
         let mut radios = BTreeMap::new();
         let mut subscriptions = Vec::new();
+        // The text each field last showed, so a field the user focused but
+        // never edited doesn't commit its old text over a newer change.
+        let shown: Rc<RefCell<BTreeMap<SettingId, String>>> = Rc::default();
         let settings = panes::groups(pane).iter().flat_map(|group| group.settings);
         for &id in settings {
             match control_of(id) {
                 Control::Field => {
                     let text = current_text(&config, id, cx);
+                    shown.borrow_mut().insert(id, text.clone());
                     let field = cx.new(|cx| InputState::new(window, cx).default_value(text));
                     let config = config.clone();
-                    subscriptions.push(cx.subscribe(&field, move |_, field, event, cx| {
-                        if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                            let text = field.read(cx).value().to_string();
-                            commit_text(&config, id, &text, cx);
-                        }
-                    }));
+                    let shown = Rc::clone(&shown);
+                    subscriptions.push(cx.subscribe_in(
+                        &field,
+                        window,
+                        move |_, field, event, window, cx| {
+                            if !matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                                return;
+                            }
+                            let value = field.read(cx).value().to_string();
+                            let last = shown.borrow().get(&id).cloned().unwrap_or_default();
+                            let current = current_text(&config, id, cx);
+                            match blur_action(&value, &last, &current) {
+                                BlurAction::Commit => {
+                                    commit_text(&config, id, &value, cx);
+                                    shown.borrow_mut().insert(id, value);
+                                }
+                                BlurAction::Show(text) => {
+                                    shown.borrow_mut().insert(id, text.clone());
+                                    field.update(cx, |field, cx| field.set_value(text, window, cx));
+                                }
+                                BlurAction::Nothing => {}
+                            }
+                        },
+                    ));
                     fields.insert(id, field);
                 }
                 Control::Radios | Control::Segmented => {
@@ -157,6 +181,7 @@ impl Form {
                     let text = current_text(&config, *id, cx);
                     let focused = field.read(cx).focus_handle(cx).is_focused(window);
                     if !focused && field.read(cx).value().as_ref() != text {
+                        shown.borrow_mut().insert(*id, text.clone());
                         field.update(cx, |field, cx| field.set_value(text, window, cx));
                     }
                 }
@@ -572,6 +597,29 @@ fn list(row: &RowModel, cx: &App) -> AnyElement {
     chips(&items, cx).into_any_element()
 }
 
+/// What a field does when it loses the keyboard or gets ↵.
+#[derive(Debug, PartialEq, Eq)]
+enum BlurAction {
+    /// The user edited it: save the text.
+    Commit,
+    /// Untouched, but the setting changed meanwhile: show the new text.
+    Show(String),
+    /// Untouched and still current.
+    Nothing,
+}
+
+/// `value` is the field's text, `shown` what the form last showed in it and
+/// `current` what the setting has now.
+fn blur_action(value: &str, shown: &str, current: &str) -> BlurAction {
+    if value != shown {
+        BlurAction::Commit
+    } else if current != value {
+        BlurAction::Show(current.to_owned())
+    } else {
+        BlurAction::Nothing
+    }
+}
+
 /// `id`'s value as a field shows it.
 fn current_text(config: &Entity<ConfigModel>, id: SettingId, cx: &App) -> String {
     let config = config.read(cx);
@@ -685,4 +733,27 @@ fn chosen(row: &RowModel, cx: &App) -> AnyElement {
         .text_color(cx.theme().muted_foreground)
         .child(name)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod blur_tests {
+    use super::{BlurAction, blur_action};
+
+    #[test]
+    fn untouched_field_shows_a_change_made_meanwhile_instead_of_committing() {
+        assert_eq!(
+            blur_action("old", "old", "new"),
+            BlurAction::Show("new".into())
+        );
+    }
+
+    #[test]
+    fn edited_field_commits() {
+        assert_eq!(blur_action("typed", "old", "new"), BlurAction::Commit);
+    }
+
+    #[test]
+    fn untouched_current_field_does_nothing() {
+        assert_eq!(blur_action("same", "same", "same"), BlurAction::Nothing);
+    }
 }

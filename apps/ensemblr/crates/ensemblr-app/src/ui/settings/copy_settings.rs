@@ -210,13 +210,7 @@ impl Render for CopyView {
                             .text_color(cx.theme().muted_foreground)
                             .child(words::COPY_TO),
                     )
-                    .child(targets::list(
-                        "copy-settings-to",
-                        &self.route.targets,
-                        self.route.selected,
-                        &pick,
-                        cx,
-                    )),
+                    .child(targets::list("copy-settings-to", &self.route, &pick, cx)),
             )
             .child(summary)
             .children(self.route.error.as_ref().map(|error| {
