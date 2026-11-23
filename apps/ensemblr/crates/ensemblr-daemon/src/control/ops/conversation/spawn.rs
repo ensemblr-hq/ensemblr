@@ -9,7 +9,9 @@
 use std::sync::Arc;
 
 use ensemblr_base::ThinkingLevel;
-use ensemblr_control::args::conversation::{SpawnChatTab, StartConversation, StartReview};
+use ensemblr_control::args::conversation::{
+    NEW_WORKTREE, SpawnChatTab, StartConversation, StartReview,
+};
 use ensemblr_control::frontier::is_frontier;
 use ensemblr_control::{Envelope, Origin, OriginKind, Reply};
 use ensemblr_core::config::UserConfig;
@@ -19,9 +21,10 @@ use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::Message;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::review::prompts::PromptAction;
-use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
+use ensemblr_core::worktree::WorktreeName;
+use ensemblr_core::{HarnessId, SessionId, WorkspaceId, WorktreeId};
 use ensemblr_policy::Role;
-use ensemblr_protocol::{Request, ReviewRequest};
+use ensemblr_protocol::{Failure, Request, ReviewRequest};
 use serde_json::{Value, json};
 
 use super::scope::{self, Caller, denied, failed, invalid, tool};
@@ -29,6 +32,7 @@ use super::wait;
 use crate::control::bridge::{self, StartedBy};
 use crate::sessions::{self, Opened};
 use crate::shared::Shared;
+use crate::workspaces::children;
 
 /// A review tab's name when the caller gives none.
 const REVIEW: &str = "Review";
@@ -47,7 +51,7 @@ pub(super) async fn chat_tab(shared: &Arc<Shared>, origin: &Origin, args: SpawnC
         thinking: caller.thinking,
         modes: caller.modes,
         linked: Vec::new(),
-        worktree: None,
+        worktree: caller.worktree,
         lineage: caller.spawns(workspace, SpawnKind::Child),
         name: name.clone(),
         prompt: None,
@@ -78,6 +82,7 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
         args.thinking_level.as_deref(),
     )?;
     let modes = modes(origin, &caller, &args)?;
+    let placed = place(shared, origin, &caller, workspace, &args).await?;
     let started_by = started_by(origin);
     let prompt = if peer {
         format!("{}\n\n{}", peer_brief(origin, caller.session), args.prompt)
@@ -109,17 +114,29 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
             thinking: picked.thinking,
             modes,
             linked: Vec::new(),
-            worktree: None,
+            worktree: placed.worktree,
             lineage: caller.spawns(workspace, kind),
             name: title.clone(),
             prompt: Some(Message::text(prompt)),
             prompt_id: None,
             start: true,
         };
-        sessions::open(shared, opened)
-            .await
-            .map_err(|failure| failed(origin, &failure))?
-            .id()
+        match sessions::open(shared, opened).await {
+            Ok(feed) => feed.id(),
+            Err(failure) => {
+                if let Some(cut) = &placed.cut {
+                    // A child no agent works in is not left behind.
+                    if let Err(failure) = children::discard(shared, workspace, cut.summary.id).await
+                    {
+                        tracing::warn!(
+                            ?failure,
+                            "couldn't discard a child cut for a sub-agent that didn't open"
+                        );
+                    }
+                }
+                return Err(failed(origin, &failure));
+            }
+        }
     };
     if let Some(title) = &title {
         super::named(shared, session, title);
@@ -131,6 +148,14 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
         "chatTabId": scope::id(session),
         "agentSessionId": scope::id(session),
     });
+    if let Some(worktree) = placed.worktree {
+        for (key, value) in super::super::worktree::placement(shared, workspace, worktree) {
+            scope::put(&mut answer, key, value);
+        }
+    }
+    if let Some(cut) = &placed.cut {
+        scope::put(&mut answer, "rootUncommitted", json!(cut.root_uncommitted));
+    }
     if args.wait == Some(true) {
         let turn = shared.control.conversations.started(session).max(1);
         wait::merge(
@@ -139,6 +164,90 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
         );
     }
     Ok(answer)
+}
+
+/// Where a `start_conversation` opens its sub-agent: the worktree it
+/// names, a new one it cuts, or the caller's own.
+pub(super) struct Placed {
+    pub(super) worktree: Option<WorktreeId>,
+    /// What the cut made, when `worktree` was `"new"`.
+    pub(super) cut: Option<children::Cut>,
+}
+
+/// Resolves `worktree` and `worktreeName` (ADR 0206): only an Orchestrator
+/// at depth 0 names one; a sub-agent opens where its caller works.
+pub(super) async fn place(
+    shared: &Shared,
+    origin: &Origin,
+    caller: &Caller,
+    workspace: WorkspaceId,
+    args: &StartConversation,
+) -> Result<Placed, Envelope> {
+    let Some(asked) = args.worktree.as_deref().map(str::trim) else {
+        if args.worktree_name.is_some() {
+            return Err(invalid(
+                "`worktreeName` goes with `worktree: \"new\"`. Leave it out, or pass both.",
+            ));
+        }
+        return Ok(Placed {
+            worktree: caller.worktree,
+            cut: None,
+        });
+    };
+    if origin.lineage.depth > 0 {
+        return Err(denied(
+            "Only the orchestrator at the top of the tree cuts or picks a worktree. Leave out \
+             `worktree` and `worktreeName`: what you start opens in your own worktree.",
+        ));
+    }
+    if args.chat_tab_id.is_some() {
+        return Err(invalid(
+            "A tab already has its worktree. Leave out `worktree` with `chatTabId`.",
+        ));
+    }
+    if asked == NEW_WORKTREE {
+        let name = args
+            .worktree_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .ok_or_else(|| {
+                invalid("`worktree: \"new\"` needs a `worktreeName`, such as `parser`.")
+            })?;
+        let name = WorktreeName::new(name)
+            .map_err(|problem| failed(origin, &Failure::InvalidName { problem }))?;
+        let cut = children::cut(shared, workspace, name, caller.session)
+            .await
+            .map_err(|failure| failed(origin, &failure))?;
+        return Ok(Placed {
+            worktree: Some(cut.summary.id),
+            cut: Some(cut),
+        });
+    }
+    if args.worktree_name.is_some() {
+        return Err(invalid(
+            "`worktreeName` names a new worktree, so it goes with `worktree: \"new\"` only.",
+        ));
+    }
+    let id = asked.parse::<WorktreeId>().map_err(|_| {
+        invalid(format!(
+            "`{asked}` isn't a worktree id. Pass `\"new\"` or an id from {}.",
+            tool(origin, "list_worktrees")
+        ))
+    })?;
+    let live = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .is_some_and(|entry| entry.workspace.live_children().any(|child| child.id == id));
+    if !live {
+        return Err(failed(origin, &Failure::WorktreeNotFound));
+    }
+    Ok(Placed {
+        worktree: Some(id),
+        cut: None,
+    })
 }
 
 /// `start_review`: the Workspace's Review conversation over the caller's
@@ -179,7 +288,7 @@ pub(super) async fn review(shared: &Arc<Shared>, origin: &Origin, args: StartRev
         thinking,
         modes: caller.modes,
         linked: Vec::new(),
-        worktree: None,
+        worktree: caller.worktree,
         lineage: review_lineage(&caller, workspace),
         name: Some(name.clone()),
         prompt: None,

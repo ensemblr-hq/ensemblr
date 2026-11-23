@@ -11,8 +11,8 @@ use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
 use ensemblr_base::ThinkingLevel;
-use ensemblr_core::WorkspaceId;
-use ensemblr_core::env::{WorkspaceVars, is_inherited_ensemblr, workspace_env};
+use ensemblr_core::env::{ROOT_WORKTREE, WorkspaceVars, is_inherited_ensemblr, workspace_env};
+use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_harness::{PermissionMode, SettingSource, SpawnSettings};
 use ensemblr_protocol::{Failure, WorkState};
 
@@ -25,7 +25,7 @@ use crate::shared::Shared;
 pub(crate) const ASK_RULES: &str = r#"{"permissions":{"ask":["Bash","Edit","Write","MultiEdit","NotebookEdit","Monitor","KillShell","EnterWorktree"]}}"#;
 
 /// The reserved variables a Workspace's processes get.
-type Vars = Vec<(&'static str, OsString)>;
+pub(crate) type Vars = Vec<(&'static str, OsString)>;
 
 /// The control layer's variables (phase 12), which the daemon sets last.
 const CONTROL_PREFIX: &str = "ENSEMBLR_CONTROL_";
@@ -43,6 +43,9 @@ pub(crate) struct Launch {
     /// The Session whose Harness it starts, as the control layer mints
     /// its token (phase 12).
     pub(crate) control: Option<crate::control::launch::Caller>,
+    /// The Child worktree it runs in; `None` is the root worktree
+    /// (ADR 0205).
+    pub(crate) worktree: Option<WorktreeId>,
 }
 
 /// Claude Code's own checkpoints stay off: Ensemblr's are the daemon's
@@ -86,7 +89,7 @@ pub(crate) fn settings(
     workspace: WorkspaceId,
     launch: Launch,
 ) -> Result<SpawnSettings, Failure> {
-    let (worktree, own) = workspace_vars(shared, workspace)?;
+    let (worktree, own) = workspace_vars(shared, workspace, launch.worktree)?;
     let caller = launch.control;
     let layers = settings::workspace_layers(shared, workspace)?;
     let variables = plain_variables(&layers);
@@ -151,36 +154,69 @@ const fn setting_sources(workspace: WorkspaceId) -> Option<Vec<SettingSource>> {
     None
 }
 
-/// The live Workspace's worktree, and the variables its processes get.
-fn workspace_vars(shared: &Shared, workspace: WorkspaceId) -> Result<(PathBuf, Vars), Failure> {
+/// The live Workspace's worktree, or its live Child worktree `worktree`
+/// names, and the variables its processes get. In a child the path
+/// variables name the child and [`ROOT_WORKTREE`] names the root.
+///
+/// # Errors
+///
+/// `unknown_workspace`, `no_live_workspace`, `workspace_busy`, or
+/// `worktree_not_found` for a child that isn't live (merged, discarded, or
+/// its folder gone).
+pub(crate) fn workspace_vars(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
+) -> Result<(PathBuf, Vars), Failure> {
     let root = crate::root::current(shared);
-    let records = shared.state.records();
-    let entry = records
-        .workspaces
-        .get(&workspace)
-        .ok_or(Failure::UnknownWorkspace { workspace })?;
-    if entry.workspace.lifecycle != ensemblr_core::Lifecycle::Live
-        || entry.work == WorkState::Missing
-    {
-        return Err(Failure::NoLiveWorkspace);
-    }
-    // Archiving stops its Harnesses; none may start again in a worktree
-    // that is going (ADR 0154).
-    if matches!(entry.work, WorkState::Archiving | WorkState::Deleting) {
-        return Err(Failure::WorkspaceBusy { workspace });
-    }
-    let vars = WorkspaceVars {
-        name: entry.workspace.name.as_str(),
-        path: &entry.place.path,
-        root: &root,
-        default_branch: entry
-            .workspace
-            .base
-            .as_ref()
-            .map(ensemblr_core::BaseBranch::as_str),
-        port: entry.place.port,
+    let (name, base, port, folder, live_child) = {
+        let records = shared.state.records();
+        let entry = records
+            .workspaces
+            .get(&workspace)
+            .ok_or(Failure::UnknownWorkspace { workspace })?;
+        if entry.workspace.lifecycle != ensemblr_core::Lifecycle::Live
+            || entry.work == WorkState::Missing
+        {
+            return Err(Failure::NoLiveWorkspace);
+        }
+        // Archiving stops its Harnesses; none may start again in a worktree
+        // that is going (ADR 0154).
+        if matches!(entry.work, WorkState::Archiving | WorkState::Deleting) {
+            return Err(Failure::WorkspaceBusy { workspace });
+        }
+        let live_child =
+            worktree.is_none_or(|id| entry.workspace.live_children().any(|child| child.id == id));
+        (
+            entry.workspace.name.as_str().to_owned(),
+            entry
+                .workspace
+                .base
+                .as_ref()
+                .map(|base| base.as_str().to_owned()),
+            entry.place.port,
+            entry.place.path.clone(),
+            live_child,
+        )
     };
-    Ok((entry.place.path.clone(), workspace_env(&vars)))
+    let path = match worktree {
+        None => folder.clone(),
+        Some(_) if !live_child => return Err(Failure::WorktreeNotFound),
+        Some(id) => crate::workspaces::children::path(shared, workspace, id)
+            .ok_or(Failure::WorktreeNotFound)?,
+    };
+    let vars = WorkspaceVars {
+        name: &name,
+        path: &path,
+        root: &root,
+        default_branch: base.as_deref(),
+        port,
+    };
+    let mut env = workspace_env(&vars);
+    if worktree.is_some() {
+        env.push((ROOT_WORKTREE, folder.into_os_string()));
+    }
+    Ok((path, env))
 }
 
 /// The environment entries a Harness gets, applied in order: every

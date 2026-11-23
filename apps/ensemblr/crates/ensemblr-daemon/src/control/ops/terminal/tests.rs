@@ -14,6 +14,8 @@ use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_policy::Spelling;
 use ensemblr_protocol::{Failure, TerminalFailure};
 
+mod worktree;
+
 use super::{heavy_refusal, lines, may_type, redact, refused, submitted};
 use crate::config::Config;
 use crate::control::server;

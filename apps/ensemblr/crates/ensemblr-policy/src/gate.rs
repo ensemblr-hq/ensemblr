@@ -346,7 +346,11 @@ fn classify(moment: &Moment<'_>, call: &Call<'_>, kind: ToolKind<'_>) -> Option<
             moment,
             call,
             code,
-            format!("`{tool}` moves the session to another worktree."),
+            format!(
+                "`{tool}` moves the session to another worktree. To work in a worktree of its own, \
+                 start a sub-agent with `{}` and `worktree: \"new\"`.",
+                moment.spelling.tool("start_conversation")
+            ),
         )),
         ToolKind::Mcp { name } | ToolKind::Unknown { name } => (!trusted(moment, name)).then(|| {
             held(
@@ -584,5 +588,28 @@ mod tests {
         for name in ["mcp__github__merge_branch", "mcp__github__get_pull_request"] {
             assert!(!merge_named(name), "{name}");
         }
+    }
+
+    #[test]
+    fn entering_a_worktree_is_refused_with_the_way_to_get_one() {
+        let input = json!({});
+        let call = Call {
+            tool: "EnterWorktree",
+            input: &input,
+            sub_agent: false,
+        };
+
+        let Gate::Refuse(refusal) = gate(&moment(true, PermissionMode::WorkspaceTrusted), &call)
+        else {
+            panic!("EnterWorktree passed while planning");
+        };
+
+        assert!(
+            refusal
+                .message
+                .starts_with("`EnterWorktree` moves the session")
+        );
+        assert!(refusal.message.contains("ensemblr_start_conversation`"));
+        assert!(refusal.message.contains("`worktree: \"new\"`"));
     }
 }

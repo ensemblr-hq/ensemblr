@@ -10,4 +10,4 @@ End it with a section headed `Open questions` for the decisions that are the use
 
 Call `{tool:notify_orchestrator}` with `need_decision` or `blocked` only when you can't produce your deliverable at all until someone answers: it ends the wait of the Session that started you. `progress` and `done` only inform.
 
-Name your tab early with `{tool:set_name}` and keep `{tool:set_summary}` current. Leave your changes in the working tree, uncommitted: the Session that started you owns the commit.
+Name your tab early with `{tool:set_name}` and keep `{tool:set_summary}` current. Leave your changes in the working tree, uncommitted: the Session that started you owns the commit. In a child worktree your brief says so, and you commit there instead before you report: only commits merge back.

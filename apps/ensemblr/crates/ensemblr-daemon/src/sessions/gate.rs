@@ -302,4 +302,51 @@ mod tests {
             Gate::Refuse(_)
         ));
     }
+
+    /// What the gate's snapshot of a Session in `worktree` decides about a
+    /// write to `file` (the Session's cwd is its worktree, ADR 0206).
+    fn writes(worktree: &str, file: &str) -> ensemblr_core::permission::Decision {
+        use ensemblr_core::permission::{Place, ToolClass, decide};
+        let context = Path::new(worktree).join(".context");
+        let place = Place {
+            worktree: Path::new(worktree),
+            context: &context,
+            claude_projects: None,
+        };
+        let class = ToolClass::Write {
+            paths: vec![file.into()],
+        };
+        decide(
+            PermissionMode::WorkspaceTrusted,
+            &class,
+            &place,
+            &std::collections::BTreeSet::new(),
+        )
+    }
+
+    #[test]
+    fn a_session_in_a_child_writes_there_and_asks_to_write_in_the_root() {
+        use ensemblr_core::permission::{AskReason, Decision};
+        let child = "/ensemblr/worktrees/repo/ws/parser";
+        let root = "/ensemblr/workspaces/repo/ws";
+
+        assert_eq!(writes(child, "src/lib.rs"), Decision::Allow);
+        assert_eq!(
+            writes(child, &format!("{root}/src/lib.rs")),
+            Decision::Ask(AskReason::OutsideWorkspace)
+        );
+    }
+
+    #[test]
+    fn a_session_in_the_root_asks_to_write_in_a_childs_folder() {
+        use ensemblr_core::permission::{AskReason, Decision};
+        let child = "/ensemblr/worktrees/repo/ws/parser";
+        let root = "/ensemblr/workspaces/repo/ws";
+
+        assert_eq!(writes(root, "src/lib.rs"), Decision::Allow);
+        assert_eq!(
+            writes(root, &format!("{child}/src/lib.rs")),
+            Decision::Ask(AskReason::OutsideWorkspace)
+        );
+    }
 }

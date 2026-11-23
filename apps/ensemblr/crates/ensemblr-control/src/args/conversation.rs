@@ -18,6 +18,9 @@ pub struct SpawnChatTab {
     pub title: Option<String>,
 }
 
+/// `StartConversation.worktree`'s word for cutting a new Child worktree.
+pub const NEW_WORKTREE: &str = "new";
+
 /// `ensemblr_start_conversation`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]

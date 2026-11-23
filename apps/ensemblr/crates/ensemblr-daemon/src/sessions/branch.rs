@@ -223,6 +223,8 @@ pub(super) async fn branch(
             harness,
             lineage: Lineage::ROOT,
         }),
+        // A branch runs where its parent does.
+        worktree: fork.parent.worktree,
     };
     let settings = launch::settings(shared, fork.workspace, launch)?;
     // Held until the actor runs: a send to the branch waits here.

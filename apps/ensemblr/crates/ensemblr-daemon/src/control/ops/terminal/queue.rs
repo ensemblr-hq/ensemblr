@@ -75,9 +75,21 @@ pub(super) async fn run_queued(shared: &Arc<Shared>, origin: &Origin, args: RunQ
     }
     let worktree = crate::workspaces::live_worktree(shared, workspace)
         .map_err(|failure| refused(&failure, origin.spelling))?;
+    // A job a Session in a Child worktree queues runs in that child's
+    // folder, and its `cwd` is relative to it (ADR 0205).
+    let child = super::super::worktree::callers_worktree(shared, origin);
+    let folder = match child {
+        None => worktree,
+        Some(id) => crate::workspaces::children::path(shared, workspace, id).ok_or_else(|| {
+            refused(
+                &ensemblr_protocol::Failure::WorktreeNotFound,
+                origin.spelling,
+            )
+        })?,
+    };
     let cwd = match args.cwd.as_deref() {
-        Some(cwd) => Some(inside(&worktree, cwd)?),
-        None => None,
+        Some(cwd) => Some(inside(&folder, cwd)?),
+        None => child.map(|_| folder.clone()),
     };
     let settings = shared.state.user_config().policy.compute_queue;
     let label = args

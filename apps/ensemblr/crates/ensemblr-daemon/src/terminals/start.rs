@@ -13,12 +13,13 @@ use ensemblr_core::settings::{RunMode, Scripts};
 use ensemblr_core::terminal::{
     GridSize, Input, Redactor, TerminalId, TerminalKind, TerminalState, offered_locally,
 };
-use ensemblr_core::{Lifecycle, WorkspaceId, layers};
+use ensemblr_core::{Lifecycle, WorkspaceId, WorktreeId, layers};
 use ensemblr_protocol::{
     Failure, StartTerminal, TerminalFailure, TerminalInfo, TerminalOp, WorkState,
 };
 use ensemblr_terminal::{Program, SpawnSpec, StopHow, Terminal};
 
+use super::env::environment_in;
 use super::registry::{self, Entry};
 use super::{environment, persist, settle};
 use crate::settings;
@@ -51,11 +52,14 @@ pub(crate) async fn start(
     workspace: WorkspaceId,
     start: StartTerminal,
 ) -> Result<TerminalInfo, Failure> {
-    start_as(shared, workspace, start, true).await
+    start_as(shared, workspace, None, start, true).await
 }
 
 /// [`start`], whose shell holds the Workspace's control token only when
-/// `control` is set: a sub-agent's gets none.
+/// `control` is set: a sub-agent's gets none. A shell or command a Session
+/// in a Child worktree starts runs in that child's folder (`worktree`); the
+/// Dock's Run slot and the setup script stay in the root, whoever starts
+/// them (ADR 0177, 0205).
 ///
 /// # Errors
 ///
@@ -63,6 +67,7 @@ pub(crate) async fn start(
 pub(crate) async fn start_as(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
     start: StartTerminal,
     control: bool,
 ) -> Result<TerminalInfo, Failure> {
@@ -71,9 +76,11 @@ pub(crate) async fn start_as(
     shared.state.refuse_if_held(workspace)?;
     live(shared, workspace)?;
     let typed = typed(&start)?;
-    let (worktree, env) = environment(shared, workspace)
-        .await
-        .ok_or(Failure::UnknownWorkspace { workspace })?;
+    let worktree = match start {
+        StartTerminal::Shell | StartTerminal::Command { .. } => worktree,
+        StartTerminal::Setup | StartTerminal::Run { .. } => None,
+    };
+    let (folder, env) = environment_in(shared, workspace, worktree).await?;
     let (kind, program, nonconcurrent) = what(shared, workspace, start).await?;
     let plan = Plan {
         id: TerminalId::from_uuid(uuid::Uuid::now_v7()),
@@ -101,7 +108,7 @@ pub(crate) async fn start_as(
             tracing::warn!(%error, %workspace, "waiting for the sibling run scripts to stop failed");
         }
     }
-    let info = spawn(shared, workspace, plan, worktree, env, control).await?;
+    let info = spawn(shared, workspace, plan, (folder, worktree), env, control).await?;
     drop(turn);
     if let Some(text) = typed {
         // The user's own line, as their keyboard would type it: no heavy
@@ -222,7 +229,7 @@ pub(super) async fn restore(
         history,
         restored: true,
     };
-    spawn(shared, workspace, plan, worktree, env, true).await
+    spawn(shared, workspace, plan, (worktree, None), env, true).await
 }
 
 /// Refuses a Workspace that has no live worktree, or one being changed.
@@ -289,7 +296,7 @@ async fn spawn(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     plan: Plan,
-    worktree: PathBuf,
+    (cwd, child): (PathBuf, Option<WorktreeId>),
     mut env: Vec<(OsString, Option<OsString>)>,
     control: bool,
 ) -> Result<TerminalInfo, Failure> {
@@ -310,7 +317,7 @@ async fn spawn(
     let spec = SpawnSpec {
         id: plan.id,
         program: plan.program,
-        cwd: worktree,
+        cwd,
         env,
         size: GridSize::DEFAULT,
         scrollback_bytes,
@@ -336,7 +343,8 @@ async fn spawn(
     let info = entry.info();
     registry.insert(plan.id, entry);
     drop(registry);
-    if !plan.restored {
+    // A shell in a Child worktree isn't kept: it would come back in the root.
+    if !plan.restored && child.is_none() {
         persist::remember(shared, plan.id, workspace, &info.kind);
         // A shell that exited at once may be gone and forgotten already:
         // don't leave its row for the next start to restore.

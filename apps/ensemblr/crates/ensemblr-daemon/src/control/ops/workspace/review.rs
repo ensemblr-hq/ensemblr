@@ -68,6 +68,10 @@ fn path(text: &str) -> Result<RepoPath, Envelope> {
 /// patch (`filePath`), or every file's, cut on whole files.
 pub(super) async fn diff(shared: &Arc<Shared>, origin: &Origin, args: &GetWorkspaceDiff) -> Reply {
     let workspace = target(shared, origin, args.workspace_id.as_deref())?;
+    if let Some(text) = args.worktree_id.as_deref() {
+        let (_, worktree) = super::super::worktree::named(shared, origin, text)?;
+        return child_diff(shared, origin, workspace, worktree, args);
+    }
     let source = DiffSource::AllChanges;
     if args.stat == Some(true) {
         let list = changes::change_list(shared, workspace, source)
@@ -129,6 +133,22 @@ pub(super) async fn diff(shared: &Arc<Shared>, origin: &Origin, args: &GetWorksp
         origin.spelling.tool("get_workspace_diff")
     );
     Ok(with(with(answer, "omitted", omitted), "note", note))
+}
+
+/// `get_workspace_diff` with `worktreeId`: the child's change against its
+/// merge base with the root branch.
+fn child_diff(
+    shared: &Arc<Shared>,
+    origin: &Origin,
+    workspace: WorkspaceId,
+    worktree: ensemblr_core::WorktreeId,
+    args: &GetWorkspaceDiff,
+) -> Reply {
+    let _ = (shared, origin, workspace, worktree, args);
+    Err(Envelope::new(
+        Code::NotFound,
+        "Reading a child worktree's diff isn't available in this build yet.",
+    ))
 }
 
 /// The Base branch the diff is against, as the Workspace records it.

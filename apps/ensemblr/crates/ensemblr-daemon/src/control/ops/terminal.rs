@@ -155,7 +155,9 @@ async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTermin
     // A sub-agent's shell holds no control token: one typed into it from
     // the tree would act as the Workspace's Root (ADR 0177).
     let tokenless = origin.role() != Role::Root;
-    let info = match terminals::start_as(shared, workspace, start, !tokenless).await {
+    // A shell opens where the Session that asks works (ADR 0205).
+    let worktree = super::worktree::callers_worktree(shared, origin);
+    let info = match terminals::start_as(shared, workspace, worktree, start, !tokenless).await {
         Ok(info) => info,
         Err(Failure::Terminal(TerminalFailure::UnknownRunScript { name })) => {
             return Err(unknown_script(shared, workspace, &name));
@@ -620,6 +622,10 @@ fn refused(failure: &Failure, spelling: Spelling) -> Envelope {
         Failure::WorkspaceBusy { .. } => (
             Code::Conflict,
             "The Workspace is being archived or deleted. Wait, then check it.".to_owned(),
+        ),
+        Failure::WorktreeNotFound => (
+            Code::NotFound,
+            "Your worktree is gone (merged or discarded), so nothing can run there.".to_owned(),
         ),
         other => {
             tracing::warn!(?other, "a control terminal op failed");

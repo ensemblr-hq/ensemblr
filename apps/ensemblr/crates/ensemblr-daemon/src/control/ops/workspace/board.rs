@@ -34,19 +34,8 @@ pub(super) async fn route(shared: &Arc<Shared>, origin: &Origin, args: &Args) ->
         Args::GetWorkspaceStatus(args) => status(shared, origin, args),
         Args::ListProjects(_) => Ok(projects(shared, origin)),
         Args::ListWorkspaces(_) => Ok(workspaces(shared, origin)),
-        Args::ListWorktrees(_) | Args::MergeWorktree(_) | Args::DiscardWorktree(_) => {
-            Err(not_built_yet())
-        }
         _ => return None,
     })
-}
-
-/// What the three Child worktree ops answer until phase 21 builds them.
-fn not_built_yet() -> Envelope {
-    Envelope::new(
-        Code::NotFound,
-        "Child worktrees aren't built into this Ensemblr yet.",
-    )
 }
 
 /// A column as the tools write it.

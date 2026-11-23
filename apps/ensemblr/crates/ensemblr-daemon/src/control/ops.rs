@@ -7,6 +7,7 @@
 pub(crate) mod conversation;
 pub(crate) mod terminal;
 pub(crate) mod workspace;
+pub(crate) mod worktree;
 
 use std::sync::Arc;
 

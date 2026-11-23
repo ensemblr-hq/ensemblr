@@ -169,6 +169,15 @@ fn plan_mode_refuses_by_role_and_by_what_the_op_asks() {
         code("startConversation", Role::Root, &peer),
         Some(RefuseReason::PlanMode)
     );
+    let cutting = OpFacts {
+        new_worktree: true,
+        ..facts
+    };
+    assert_eq!(
+        code("startConversation", Role::Root, &cutting),
+        Some(RefuseReason::PlanMode)
+    );
+    assert_eq!(code("startConversation", Role::Root, &facts), None);
     let planning = OpFacts {
         target_planning: true,
         ..facts
@@ -202,6 +211,15 @@ fn plan_mode_refuses_by_role_and_by_what_the_op_asks() {
 fn afk_refuses_questions_merges_peers_frontier_models_and_waiting() {
     let facts = OpFacts::default();
     let code = |op: &str, facts: &OpFacts| afk_denial(op, facts).map(|refusal| refusal.code);
+
+    // AFK may cut, merge and discard worktrees (ADR 0205).
+    let cutting = OpFacts {
+        new_worktree: true,
+        ..facts
+    };
+    for op in ["startConversation", "mergeWorktree", "discardWorktree"] {
+        assert_eq!(code(op, &cutting), None, "{op}");
+    }
 
     assert_eq!(code("askUserQuestion", &facts), Some(RefuseReason::Afk));
     assert_eq!(

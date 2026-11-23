@@ -50,6 +50,8 @@ use ensemblr_protocol::{Failure, Response, TerminalRequest, TerminalResponse};
 use ensemblr_terminal::{Program, STOP_GRACE, StopHow, Terminal};
 
 pub(crate) use env::environment;
+#[cfg(test)]
+pub(crate) use env::environment_in;
 pub(crate) use start::{start, start_as};
 pub(crate) use subscribe::{disconnected, subscribe, unsubscribe};
 

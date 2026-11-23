@@ -52,6 +52,9 @@ pub(crate) fn run<'a>(
         if let Some(reply) = focus::route(shared, origin, &args).await {
             return reply;
         }
+        if let Some(reply) = super::worktree::route(shared, origin, &args).await {
+            return reply;
+        }
         if let Some(reply) = board::route(shared, origin, &args).await {
             return reply;
         }

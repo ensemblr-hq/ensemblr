@@ -8,11 +8,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ensemblr_control::{Origin, OriginKind};
+use ensemblr_core::bundle::GitOid;
 use ensemblr_core::control::Lineage;
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::paths::Places;
-use ensemblr_core::{HarnessId, PermissionMode, SessionId, WorkspaceId};
+use ensemblr_core::worktree::{WorktreeEvent, WorktreeName};
+use ensemblr_core::{BranchName, HarnessId, PermissionMode, SessionId, WorkspaceId, WorktreeId};
 use ensemblr_policy::Spelling;
 use ensemblr_protocol::{
     NewWorkspace, Request, RequestId, Response, ServerFrame, SourceRequest, Update,
@@ -120,6 +122,32 @@ impl Fixture {
 
     /// Records a Session of the Workspace with `lineage` and `modes`.
     pub(crate) fn session(&self, lineage: Lineage, modes: SessionModes) -> SessionId {
+        self.session_in(lineage, modes, None)
+    }
+
+    /// Records a live Child worktree `name` of the Workspace, in the log
+    /// only: there is no folder or branch behind it (ADR 0205).
+    pub(crate) fn child(&self, name: &str) -> WorktreeId {
+        let worktree = WorktreeId::from_uuid(uuid::Uuid::now_v7());
+        let event = WorkspaceEvent::Worktree(WorktreeEvent::Cut {
+            worktree,
+            name: WorktreeName::new(name).unwrap(),
+            slug: name.to_owned(),
+            branch: BranchName::new(format!("control-tests--{name}")).unwrap(),
+            fork: GitOid::parse(&"a".repeat(40)).unwrap(),
+            cut_by: None,
+        });
+        crate::workspaces::record(&self.shared, self.workspace, &event, |_| Ok(())).unwrap();
+        worktree
+    }
+
+    /// [`Fixture::session`] in the Child worktree `worktree`.
+    pub(crate) fn session_in(
+        &self,
+        lineage: Lineage,
+        modes: SessionModes,
+        worktree: Option<WorktreeId>,
+    ) -> SessionId {
         let session = SessionId::from_uuid(uuid::Uuid::now_v7());
         crate::workspaces::record(
             &self.shared,
@@ -133,7 +161,7 @@ impl Fixture {
                 branch_of: None,
                 modes,
                 lineage,
-                worktree: None,
+                worktree,
             },
             |_| Ok(()),
         )

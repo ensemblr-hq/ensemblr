@@ -34,6 +34,7 @@ use crate::{ops, sessions, spawn, workspaces};
 
 mod delegation;
 mod wait_redaction;
+mod worktree;
 
 const PATIENCE: Duration = Duration::from_secs(30);
 

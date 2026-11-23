@@ -17,7 +17,7 @@ use ensemblr_core::modes::SessionModes;
 use ensemblr_core::review::merge::{IssueCloseOut, LinkedIssue};
 use ensemblr_core::workspace::Source;
 use ensemblr_linear::fake::{FakeLinear, Issue, Organization, Team};
-use ensemblr_policy::brief::{BriefFacts, Mechanism};
+use ensemblr_policy::brief::{BriefFacts, Mechanism, WorktreeBrief};
 use ensemblr_policy::{Role, Spelling};
 use ensemblr_protocol::{
     Failure, IntegrationsFailure, IntegrationsNotice, IntegrationsRequest as R,
@@ -415,6 +415,7 @@ fn facts(role: Role, plan: bool) -> BriefFacts<'static> {
         approved: None,
         linked: &[],
         restored: None,
+        worktree: WorktreeBrief::default(),
     }
 }
 

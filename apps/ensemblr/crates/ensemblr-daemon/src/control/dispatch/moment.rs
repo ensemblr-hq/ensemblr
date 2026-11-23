@@ -2,7 +2,7 @@
 //! phase 11's snapshot, its Workspace's Permission mode as it is now); and
 //! the [`OpFacts`] its arguments and the records say.
 
-use ensemblr_control::args::conversation;
+use ensemblr_control::args::conversation::{self, NEW_WORKTREE};
 use ensemblr_control::audience::OpFacts;
 use ensemblr_control::frontier::is_frontier;
 use ensemblr_control::{Moment, OpArgs, Origin, OriginKind};
@@ -70,6 +70,7 @@ pub(super) fn facts(shared: &Shared, workspace: Option<WorkspaceId>, args: &OpAr
                 .is_some_and(|model| frontier_unapproved(shared, workspace, model)),
             afk_wait: start.afk_mode == Some(true) && start.wait == Some(true),
             target_planning: false,
+            new_worktree: start.worktree.as_deref() == Some(NEW_WORKTREE),
         },
         OpArgs::Conversation(conversation::Args::SendFollowUp(follow)) => OpFacts {
             target_planning: follow
