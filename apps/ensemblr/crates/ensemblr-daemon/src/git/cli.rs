@@ -281,6 +281,173 @@ pub(crate) async fn worktree_prune(config: &Config, repo: &Path) -> Result<(), F
     .map(|_| ())
 }
 
+/// `git worktree add --no-track -b <branch> <path> <start>` for a Child
+/// worktree (ADR 0205). A refusal answers with git's own message, which the
+/// app shows.
+pub(crate) async fn worktree_add_child(
+    config: &Config,
+    repo: &Path,
+    path: &Path,
+    branch: &BranchName,
+    start: &str,
+) -> Result<(), Failure> {
+    let mut command = git(config, repo, &[]);
+    command
+        .args(["worktree", "add", "--quiet", "--no-track", "-b"])
+        .arg(branch.as_str())
+        .arg(path)
+        .arg(start);
+    let ran = output(command, GitCommand::WorktreeAdd).await?;
+    if ran.status == Some(0) {
+        return Ok(());
+    }
+    tracing::warn!(status = ?ran.status, stderr = %ran.stderr.trim(), "git refused to cut a Child worktree");
+    Err(Failure::WorktreeCutRefused {
+        message: ran.stderr.trim().to_owned(),
+    })
+}
+
+/// What `git merge-tree --write-tree` made of two commits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Merging {
+    /// They merge cleanly into this tree.
+    Clean(String),
+    /// They conflict in these files; nothing was changed.
+    Conflicts(Vec<String>),
+}
+
+/// `git merge-tree --write-tree --name-only -z <ours> <theirs>`: the merge
+/// of two commits as a tree, or the files that conflict. It writes objects
+/// only, never a ref or a checkout.
+pub(crate) async fn merge_tree(
+    config: &Config,
+    repo: &Path,
+    ours: &str,
+    theirs: &str,
+) -> Result<Merging, Failure> {
+    let what = GitCommand::Read;
+    let mut command = git(config, repo, &[]);
+    command.args([
+        "merge-tree",
+        "--write-tree",
+        "--name-only",
+        "--no-messages",
+        "-z",
+        ours,
+        theirs,
+    ]);
+    let ran = output(command, what).await?;
+    match ran.status {
+        Some(0 | 1) => Ok(parse_merge_tree(&ran.stdout, ran.status == Some(1))),
+        status => {
+            tracing::warn!(?status, stderr = %ran.stderr.trim(), "git merge-tree failed");
+            Err(Failure::GitFailed {
+                command: what,
+                status,
+            })
+        }
+    }
+}
+
+/// The tree and the conflicted files of `git merge-tree -z --name-only`'s
+/// output: `<tree> NUL <file> NUL ... NUL`.
+fn parse_merge_tree(stdout: &[u8], conflicted: bool) -> Merging {
+    let text = String::from_utf8_lossy(stdout);
+    let mut parts = text.split('\0');
+    let tree = parts.next().unwrap_or_default().trim().to_owned();
+    if !conflicted {
+        return Merging::Clean(tree);
+    }
+    let mut files: Vec<String> = Vec::new();
+    for file in parts.take_while(|part| !part.is_empty()) {
+        if !files.iter().any(|seen| seen == file) {
+            files.push(file.to_owned());
+        }
+    }
+    Merging::Conflicts(files)
+}
+
+/// `git commit-tree <tree> -p <parent>...` with `message`, unsigned and by
+/// Ensemblr: the commit's id. Writes an object, never a ref.
+pub(crate) async fn commit_tree(
+    config: &Config,
+    repo: &Path,
+    tree: &str,
+    parents: &[&str],
+    message: &str,
+) -> Result<String, Failure> {
+    let what = GitCommand::Snapshot;
+    let mut command = git(config, repo, &IDENTITY);
+    command.args(["commit-tree", "--no-gpg-sign"]);
+    for parent in parents {
+        command.args(["-p", parent]);
+    }
+    command.args(["-m", message, tree]);
+    let made = succeeded(output(command, what).await?, what)?;
+    Ok(String::from_utf8_lossy(&made).trim().to_owned())
+}
+
+/// How a fast-forward of the root worktree ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum FastForward {
+    /// The branch and the files moved.
+    Done,
+    /// git refused, with nothing changed, because the files it names would
+    /// be overwritten: uncommitted changes, or untracked files in the way.
+    Blocked(Vec<String>),
+}
+
+/// `git merge --ff-only <commit>` in `worktree`.
+pub(crate) async fn fast_forward(
+    config: &Config,
+    worktree: &Path,
+    commit: &str,
+) -> Result<FastForward, Failure> {
+    let what = GitCommand::UpdateRef;
+    let mut command = git(config, worktree, &[]);
+    command.args(["merge", "--ff-only", "--quiet", commit]);
+    let ran = output(command, what).await?;
+    if ran.status == Some(0) {
+        return Ok(FastForward::Done);
+    }
+    let files = overwritten(&ran.stderr);
+    if files.is_empty() {
+        tracing::warn!(status = ?ran.status, stderr = %ran.stderr.trim(), "git couldn't fast-forward the root");
+        return Err(Failure::GitFailed {
+            command: what,
+            status: ran.status,
+        });
+    }
+    Ok(FastForward::Blocked(files))
+}
+
+/// The files under a "would be overwritten" heading of git's message: the
+/// tab-indented lines that follow it.
+fn overwritten(stderr: &str) -> Vec<String> {
+    let mut files = Vec::new();
+    let mut listing = false;
+    for line in stderr.lines() {
+        if line.contains("would be overwritten") {
+            listing = true;
+        } else if listing && let Some(file) = line.strip_prefix('\t') {
+            files.push(file.trim().to_owned());
+        } else {
+            listing = false;
+        }
+    }
+    files
+}
+
+/// The first line `git --version` prints.
+pub(crate) async fn version(config: &Config) -> Option<String> {
+    let mut command = git(config, Path::new("."), &[]);
+    command.arg("--version");
+    let ran = output(command, GitCommand::Read).await.ok()?;
+    (ran.status == Some(0))
+        .then(|| String::from_utf8_lossy(&ran.stdout).lines().next().map(str::to_owned))
+        .flatten()
+}
+
 /// `git branch -m <old> <new>`, which moves every worktree on it too.
 pub(crate) async fn branch_rename(
     config: &Config,
@@ -694,7 +861,7 @@ mod tests {
 
     use ensemblr_core::paths::Places;
 
-    use super::{fetch_command, parse_worktrees};
+    use super::{Merging, fetch_command, overwritten, parse_merge_tree, parse_worktrees};
     use crate::config::Config;
 
     #[test]
@@ -719,5 +886,33 @@ mod tests {
         assert_eq!(entries[0].path, PathBuf::from("/nowhere/root"));
         assert_eq!(entries[0].branch.as_deref(), Some("work"));
         assert_eq!(entries[1].branch, None);
+    }
+
+    #[test]
+    fn a_clean_merge_tree_is_just_its_tree() {
+        let merged = parse_merge_tree(b"abc123\0", false);
+
+        assert_eq!(merged, Merging::Clean("abc123".to_owned()));
+    }
+
+    #[test]
+    fn a_conflicted_merge_tree_names_each_file_once() {
+        let merged = parse_merge_tree(b"abc123\0src/a.rs\0b.txt\0src/a.rs\0\0", true);
+
+        assert_eq!(
+            merged,
+            Merging::Conflicts(vec!["src/a.rs".to_owned(), "b.txt".to_owned()])
+        );
+    }
+
+    #[test]
+    fn the_files_a_merge_would_overwrite_are_read_from_gits_message() {
+        let stderr = "error: Your local changes to the following files would be overwritten by merge:\n\ta.txt\n\tdir/b.txt\nPlease commit your changes or stash them before you merge.\nAborting\n";
+
+        assert_eq!(overwritten(stderr), vec!["a.txt", "dir/b.txt"]);
+        assert_eq!(
+            overwritten("fatal: Not possible to fast-forward, aborting.\n"),
+            Vec::<String>::new()
+        );
     }
 }

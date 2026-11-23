@@ -183,3 +183,15 @@ fn a_refusal_is_written_as_a_code() {
     let back: MergeRefusal = serde_json::from_value(json).unwrap();
     assert!(matches!(back, MergeRefusal::Conflicts { .. }));
 }
+
+#[test]
+fn a_worktree_event_survives_the_workspace_event_around_it_through_json() {
+    use crate::events::WorkspaceEvent;
+
+    let event = WorkspaceEvent::Worktree(cut(wid(1), "Parser"));
+
+    let json = serde_json::to_string(&event).unwrap();
+    let back: WorkspaceEvent = serde_json::from_str(&json).unwrap();
+
+    assert_eq!(back, event);
+}

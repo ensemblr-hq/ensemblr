@@ -1,0 +1,470 @@
+//! Child worktrees (phase 21, ADR 0205), against real git in a temporary
+//! origin and root clone: cutting one, merging it back, refusing a merge
+//! that would change anything it shouldn't, discarding, archiving a
+//! Workspace that holds one, refusing a Move, and finishing at start what a
+//! crash left half done.
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
+
+#[allow(
+    dead_code,
+    reason = "each test binary uses a different part of the support module"
+)]
+mod support;
+
+use std::fs;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use ensemblr_core::worktree::{MergeRefusal, WorktreeState};
+use ensemblr_core::{WorkspaceId, WorktreeId};
+use ensemblr_daemon::testing::InProcess;
+use ensemblr_protocol::{
+    Failure, MoveFailure, MoveRequest, Request, Response, SourceRequest, WorkspaceSummary,
+    WorktreeSummary,
+};
+use support::{Fixture, add_project, archive, create, git, git_out, new_workspace, setup_done};
+
+/// A Workspace and a daemon on it.
+struct World {
+    fixture: Fixture,
+    daemon: InProcess,
+    workspace: WorkspaceSummary,
+    root: PathBuf,
+}
+
+async fn world() -> World {
+    let fixture = Fixture::new();
+    let daemon = fixture.open();
+    let project = add_project(&daemon, &fixture.root).await;
+    let (workspace, _) = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::DefaultBranch),
+    )
+    .await
+    .unwrap();
+    setup_done(&daemon, workspace.id).await;
+    let root = fixture.worktree(&workspace);
+    World {
+        fixture,
+        daemon,
+        workspace,
+        root,
+    }
+}
+
+impl World {
+    async fn cut(&self, name: &str) -> (WorktreeSummary, PathBuf) {
+        let Response::WorktreeCut { summary, .. } = self
+            .daemon
+            .request(Request::CutWorktree {
+                workspace: self.workspace.id,
+                name: name.to_owned(),
+            })
+            .await
+            .unwrap()
+        else {
+            panic!("CutWorktree answered something else");
+        };
+        let slug = summary.branch.as_str().rsplit("--").next().unwrap();
+        let folder = self
+            .fixture
+            .places
+            .worktrees()
+            .join("demo")
+            .join(self.root.file_name().unwrap())
+            .join(slug);
+        (summary, folder)
+    }
+
+    async fn merge(&self, worktree: WorktreeId) -> Result<Response, Failure> {
+        self.daemon
+            .request(Request::MergeWorktree {
+                workspace: self.workspace.id,
+                worktree,
+            })
+            .await
+    }
+
+    async fn discard(&self, worktree: WorktreeId) -> Result<Response, Failure> {
+        self.daemon
+            .request(Request::DiscardWorktree {
+                workspace: self.workspace.id,
+                worktree,
+            })
+            .await
+    }
+
+    async fn state_of(&self, worktree: WorktreeId) -> Option<WorktreeState> {
+        child_state(&self.daemon, self.workspace.id, worktree).await
+    }
+}
+
+async fn child_state(
+    daemon: &InProcess,
+    workspace: WorkspaceId,
+    worktree: WorktreeId,
+) -> Option<WorktreeState> {
+    support::summary(daemon, workspace)
+        .await?
+        .children
+        .into_iter()
+        .find(|child| child.id == worktree)
+        .map(|child| child.state)
+}
+
+fn commit(folder: &std::path::Path, file: &str, text: &str) {
+    fs::write(folder.join(file), text).unwrap();
+    git(folder, &["add", "."]);
+    git(folder, &["commit", "--quiet", "--message", file]);
+}
+
+fn refusal(result: Result<Response, Failure>) -> MergeRefusal {
+    match result {
+        Err(Failure::MergeRefused { refusal }) => refusal,
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+fn head(folder: &std::path::Path) -> String {
+    git_out(folder, &["rev-parse", "HEAD"])
+}
+
+fn branch_exists(root: &std::path::Path, branch: &str) -> bool {
+    support::git_ok(root, &["rev-parse", "--verify", &format!("refs/heads/{branch}")])
+}
+
+#[tokio::test]
+async fn a_cut_child_has_its_own_folder_and_branch_at_the_roots_head() {
+    let world = world().await;
+    fs::write(world.root.join("dirty.txt"), "not committed\n").unwrap();
+
+    let (summary, folder) = world.cut("Try it").await;
+
+    assert!(folder.join(".git").exists());
+    assert_eq!(
+        summary.branch.as_str(),
+        format!("{}--try-it", world.workspace.branch)
+    );
+    assert_eq!(head(&folder), head(&world.root));
+    assert!(!folder.join("dirty.txt").exists(), "the child starts clean");
+    assert_eq!(summary.state, WorktreeState::Live);
+    let listed = support::summary(&world.daemon, world.workspace.id)
+        .await
+        .unwrap();
+    assert_eq!(listed.children.len(), 1);
+}
+
+#[tokio::test]
+async fn merging_back_makes_a_merge_commit_and_removes_the_child() {
+    let world = world().await;
+    let (summary, folder) = world.cut("feature").await;
+    commit(&folder, "child.txt", "from the child\n");
+    let child_tip = head(&folder);
+    let root_before = head(&world.root);
+
+    let merged = world.merge(summary.id).await.unwrap();
+
+    let Response::WorktreeMerged {
+        commit,
+        files_changed,
+    } = merged
+    else {
+        panic!("MergeWorktree answered something else");
+    };
+    assert_eq!(files_changed, 1);
+    assert_eq!(head(&world.root), commit.as_str());
+    assert_eq!(
+        git_out(&world.root, &["rev-parse", "HEAD^1"]),
+        root_before
+    );
+    assert_eq!(git_out(&world.root, &["rev-parse", "HEAD^2"]), child_tip);
+    assert_eq!(
+        fs::read_to_string(world.root.join("child.txt")).unwrap(),
+        "from the child\n"
+    );
+    assert!(!folder.exists());
+    assert!(!branch_exists(&world.root, summary.branch.as_str()));
+    assert!(matches!(
+        world.state_of(summary.id).await,
+        Some(WorktreeState::Merged { .. })
+    ));
+}
+
+#[tokio::test]
+async fn a_second_child_that_conflicts_is_refused_and_nothing_changes() {
+    let world = world().await;
+    let (first, first_folder) = world.cut("first").await;
+    let (second, second_folder) = world.cut("second").await;
+    commit(&first_folder, "README.md", "first\n");
+    commit(&second_folder, "README.md", "second\n");
+    world.merge(first.id).await.unwrap();
+    let (root_head, child_head) = (head(&world.root), head(&second_folder));
+    let readme = fs::read_to_string(world.root.join("README.md")).unwrap();
+
+    let refused = refusal(world.merge(second.id).await);
+
+    assert_eq!(
+        refused,
+        MergeRefusal::Conflicts {
+            files: vec!["README.md".to_owned()]
+        }
+    );
+    assert_eq!(head(&world.root), root_head);
+    assert_eq!(head(&second_folder), child_head);
+    assert_eq!(
+        fs::read_to_string(world.root.join("README.md")).unwrap(),
+        readme
+    );
+    assert!(second_folder.exists());
+    assert_eq!(world.state_of(second.id).await, Some(WorktreeState::Live));
+}
+
+#[tokio::test]
+async fn a_root_file_the_merge_touches_refuses_it_and_nothing_changes() {
+    let world = world().await;
+    let (summary, folder) = world.cut("feature").await;
+    commit(&folder, "README.md", "child\n");
+    fs::write(world.root.join("README.md"), "root, uncommitted\n").unwrap();
+    let (root_head, child_head) = (head(&world.root), head(&folder));
+
+    let refused = refusal(world.merge(summary.id).await);
+
+    assert_eq!(
+        refused,
+        MergeRefusal::RootDirty {
+            files: vec!["README.md".to_owned()]
+        }
+    );
+    assert_eq!(head(&world.root), root_head);
+    assert_eq!(head(&folder), child_head);
+    assert_eq!(
+        fs::read_to_string(world.root.join("README.md")).unwrap(),
+        "root, uncommitted\n"
+    );
+}
+
+#[tokio::test]
+async fn a_child_with_uncommitted_files_or_nothing_new_is_refused() {
+    let world = world().await;
+    let (summary, folder) = world.cut("feature").await;
+
+    assert_eq!(
+        refusal(world.merge(summary.id).await),
+        MergeRefusal::NothingToMerge
+    );
+
+    commit(&folder, "child.txt", "committed\n");
+    fs::write(folder.join("loose.txt"), "not committed\n").unwrap();
+
+    assert_eq!(
+        refusal(world.merge(summary.id).await),
+        MergeRefusal::ChildDirty {
+            files: vec!["loose.txt".to_owned()]
+        }
+    );
+    assert!(folder.exists());
+}
+
+#[tokio::test]
+async fn discarding_keeps_the_work_under_a_ref_and_removes_the_child() {
+    let world = world().await;
+    let (summary, folder) = world.cut("feature").await;
+    commit(&folder, "child.txt", "committed\n");
+    fs::write(folder.join("loose.txt"), "not committed\n").unwrap();
+
+    let Response::WorktreeDiscarded { snapshot_ref } = world.discard(summary.id).await.unwrap()
+    else {
+        panic!("DiscardWorktree answered something else");
+    };
+
+    assert_eq!(
+        snapshot_ref,
+        format!("refs/ensemblr/worktrees/{}", summary.id)
+    );
+    let files = git_out(
+        &world.root,
+        &["ls-tree", "-r", "--name-only", &snapshot_ref],
+    );
+    assert!(files.lines().any(|file| file == "loose.txt"), "{files}");
+    assert!(files.lines().any(|file| file == "child.txt"), "{files}");
+    assert!(!folder.exists());
+    assert!(!branch_exists(&world.root, summary.branch.as_str()));
+    assert_eq!(
+        world.state_of(summary.id).await,
+        Some(WorktreeState::Discarded)
+    );
+}
+
+#[tokio::test]
+async fn archiving_a_workspace_discards_its_live_children_first() {
+    let world = world().await;
+    let (summary, folder) = world.cut("feature").await;
+    fs::write(folder.join("loose.txt"), "not committed\n").unwrap();
+
+    archive(&world.daemon, world.workspace.id).await.unwrap();
+
+    assert!(!folder.exists());
+    assert!(support::git_ok(
+        &world.fixture.root,
+        &[
+            "rev-parse",
+            "--verify",
+            &format!("refs/ensemblr/worktrees/{}", summary.id)
+        ]
+    ));
+    assert_eq!(
+        child_state(&world.daemon, world.workspace.id, summary.id).await,
+        Some(WorktreeState::Discarded)
+    );
+}
+
+#[tokio::test]
+async fn a_workspace_with_a_live_child_cannot_move() {
+    let world = world().await;
+    world.cut("feature").await;
+
+    let answer = world
+        .daemon
+        .request(Request::Move(MoveRequest::Check {
+            workspace: world.workspace.id,
+        }))
+        .await;
+
+    assert!(
+        matches!(
+            &answer,
+            Err(Failure::Move(MoveFailure::Failed { reason })) if reason == "has-child-worktrees"
+        ),
+        "{answer:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_merge_done_before_a_crash_is_recorded_and_cleaned_at_start() {
+    let world = world().await;
+    let (summary, folder) = world.cut("feature").await;
+    commit(&folder, "child.txt", "from the child\n");
+    // The merge happened, the record didn't.
+    git(&world.root, &["merge", "--quiet", "--no-edit", summary.branch.as_str()]);
+    let World {
+        fixture,
+        daemon,
+        workspace,
+        ..
+    } = world;
+    daemon.close();
+
+    let daemon = fixture.open();
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let state = child_state(&daemon, workspace.id, summary.id).await;
+        let cleaned = !folder.exists() && !branch_exists(&fixture.root, summary.branch.as_str());
+        if matches!(state, Some(WorktreeState::Merged { .. })) && cleaned {
+            break;
+        }
+        assert!(Instant::now() < deadline, "still {state:?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_new_child_is_not_taken_for_a_merged_one_at_start() {
+    let world = world().await;
+    let (summary, folder) = world.cut("feature").await;
+    let World {
+        fixture,
+        daemon,
+        workspace,
+        ..
+    } = world;
+    daemon.close();
+
+    let daemon = fixture.open();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    assert!(folder.exists());
+    assert_eq!(
+        child_state(&daemon, workspace.id, summary.id).await,
+        Some(WorktreeState::Live)
+    );
+}
+
+#[tokio::test]
+async fn merging_back_closes_the_childs_sessions() {
+    let fixture = Fixture::new();
+    let config = ensemblr_daemon::Config {
+        fake: Some(support::sessions::fake(1000.0)),
+        ..fixture.config()
+    };
+    let daemon = InProcess::open(config).unwrap();
+    let project = add_project(&daemon, &fixture.root).await;
+    let (workspace, _) = create(
+        &daemon,
+        new_workspace(project.id, SourceRequest::DefaultBranch),
+    )
+    .await
+    .unwrap();
+    setup_done(&daemon, workspace.id).await;
+    let root = fixture.worktree(&workspace);
+    let world = World {
+        fixture,
+        daemon,
+        workspace,
+        root,
+    };
+    let (summary, folder) = world.cut("feature").await;
+    commit(&folder, "child.txt", "from the child\n");
+    let mut new = ensemblr_protocol::NewSession {
+        id: None,
+        workspace: world.workspace.id,
+        model: Some("fake/hello".to_owned()),
+        thinking: None,
+        prompt: Some(ensemblr_core::message::Message::text("hi")),
+        prompt_id: None,
+        modes: None,
+        linked: Vec::new(),
+        worktree: Some(summary.id),
+    };
+    new.id = None;
+    let Response::SessionStarted { summary: session } = world
+        .daemon
+        .request(Request::StartSession(new))
+        .await
+        .unwrap()
+    else {
+        panic!("StartSession answered something else");
+    };
+    assert_eq!(session.worktree, Some(summary.id));
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        match world.merge(summary.id).await {
+            Ok(_) => break,
+            Err(Failure::MergeRefused {
+                refusal: MergeRefusal::ChildBusy { .. },
+            }) if Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            other => panic!("the merge answered {other:?}"),
+        }
+    }
+
+    let sent = world
+        .daemon
+        .request(Request::SendMessage {
+            session: session.id,
+            message: ensemblr_core::message::Message::text("again"),
+            how: ensemblr_core::followup::SendHow::default(),
+            prompt_id: None,
+        })
+        .await;
+    assert!(
+        matches!(sent, Err(Failure::SessionClosed { .. })),
+        "{sent:?}"
+    );
+}

@@ -28,6 +28,7 @@ use std::time::Duration;
 use ensemblr_protocol::{Failure, MoveFailure, MoveRequest, MoveResponse, Response};
 
 pub(crate) use self::arrive::arriving_in;
+pub(crate) use self::busy::turn_runs;
 
 /// At start: sweeps the source's leftover packages, then rolls back
 /// half-applied arrivals.

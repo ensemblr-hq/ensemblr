@@ -1,0 +1,216 @@
+//! Where a child worktree shows outside the Agents panel (phase 21, part
+//! C2): `title-band-child` (the chat tab's glyph, a sub-agent's header
+//! line and the title band's branch chip), `sidebar-worktrees` and
+//! `board-worktrees` (the count on a row and a card) and
+//! `timeline-worktree-cards` (the cut, the merge, a refused merge and the
+//! discard as ledger lines).
+
+use ensemblr_client::{
+    SessionDetail, SessionState, SessionSummary, WorkspaceSummary, WorkspacesEvent, WorktreeSummary,
+};
+use ensemblr_core::timeline::{EntryKind, TimelineEntry};
+use ensemblr_core::{
+    BranchName, HarnessId, SessionId, ThinkingLevel, WorktreeId, WorktreeName, WorktreeState,
+};
+use ensemblr_ui::snapshots::SIZES;
+use ensemblr_ui::title_bar::Chrome;
+use gpui::{AnyView, App, AppContext as _, Window};
+use serde_json::json;
+
+use super::chat::composer::{app_with, chat_window};
+use super::chat::fixtures::{entry, prompt, text, tool_call};
+use super::chat::timeline::idle_with;
+use super::fixtures::{SELECTED, crowded};
+use super::{Chromes, Scene};
+use crate::model::chat::TabKey;
+use crate::model::workspaces::testing::workspace_id;
+use crate::state::app::{AppState, Feed};
+use crate::state::layout::Layout;
+use crate::ui::main_window::MainWindow;
+
+/// Every scene of this part.
+pub(super) fn scenes() -> Vec<Scene> {
+    let scene = |name, build| Scene {
+        name,
+        sizes: &SIZES,
+        chromes: Chromes::Both,
+        build,
+    };
+    vec![
+        scene("title-band-child", title_band_child),
+        scene("sidebar-worktrees", sidebar_worktrees),
+        scene("board-worktrees", board_worktrees),
+        scene("timeline-worktree-cards", timeline_cards),
+    ]
+}
+
+/// A live child worktree of the selected Workspace's root branch
+/// `you/fix-the-login-redirect`.
+fn child(n: u128, name: &str, working: u32) -> WorktreeSummary {
+    WorktreeSummary {
+        id: WorktreeId::from_uuid(uuid::Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0000 + n)),
+        name: WorktreeName::new(name).unwrap_or_else(|_| unreachable!("fixture names are valid")),
+        branch: BranchName::new(format!("you/fix-the-login-redirect--{}", name.to_lowercase()))
+            .unwrap_or_else(|_| unreachable!("fixture branches are valid")),
+        state: WorktreeState::Live,
+        ahead: Some(2),
+        behind: Some(0),
+        dirty: Some(1),
+        sessions: working.max(1),
+        working,
+    }
+}
+
+/// `app` with `children` on Workspace `n`.
+fn with_children(app: &mut AppState, n: u128, children: Vec<WorktreeSummary>) {
+    let Some(summary) = app.store().workspace(workspace_id(n)).cloned() else {
+        return;
+    };
+    app.fold(Feed::Event(WorkspacesEvent::WorkspaceChanged(
+        WorkspaceSummary { children, ..summary },
+    )));
+}
+
+/// The crowded fixtures with children on three Workspaces: the selected
+/// one has three, one with a Session at work; the second has one; the third
+/// two, both idle.
+fn crowded_with_children() -> AppState {
+    let mut app = crowded();
+    with_children(
+        &mut app,
+        SELECTED,
+        vec![child(1, "Auth", 1), child(2, "Docs", 0), child(3, "Cache", 0)],
+    );
+    with_children(&mut app, 2, vec![child(4, "Spike", 0)]);
+    with_children(&mut app, 3, vec![child(5, "Redirects", 0), child(6, "Tests", 0)]);
+    app
+}
+
+/// The Main window on `app`.
+fn window_on(app: AppState, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let app = cx.new(|_| app);
+    let layout = cx.new(|_| Layout::in_memory());
+    cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx)).into()
+}
+
+/// The sidebar's rows with the count of live children.
+fn sidebar_worktrees(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    window_on(crowded_with_children(), chrome, window, cx)
+}
+
+/// The Board's cards with the count of live children.
+fn board_worktrees(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    super::board::on_board(crowded_with_children(), |_, _| {}, chrome, window, cx)
+}
+
+/// Session `n` of the selected Workspace.
+fn session(n: u128) -> SessionId {
+    SessionId::from_uuid(uuid::Uuid::from_u128(0x0196_0000_0000_7000_8000_0000_0000_0000 + n))
+}
+
+/// A Session named `name`, `depth` deep under `parent`, in `worktree`.
+fn session_in(
+    n: u128,
+    name: &str,
+    (depth, parent): (u8, Option<u128>),
+    worktree: Option<WorktreeId>,
+) -> SessionSummary {
+    SessionSummary {
+        name: Some(name.to_owned()),
+        rank: format!("{n:0>4}"),
+        depth,
+        parent: parent.map(session),
+        worktree,
+        thinking: Some(ThinkingLevel::High),
+        ..SessionSummary::new(
+            session(n),
+            workspace_id(SELECTED),
+            HarnessId::ClaudeCode,
+            Some("claude-opus-4-1".to_owned()),
+            SessionState::Running,
+        )
+    }
+}
+
+/// A root chat, a chat and a Leaf in the Auth child; the Leaf's tab open:
+/// the fork glyph on the child's tab, the Leaf's header line and the title
+/// band's chip.
+fn title_band_child(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let auth = child(1, "Auth", 2);
+    let sessions = vec![
+        session_in(1, "Plan the redirect fix", (0, None), None),
+        session_in(2, "Rewrite the login handler", (0, None), Some(auth.id)),
+        session_in(3, "Read the session store", (2, Some(2)), Some(auth.id)),
+    ];
+    let mut app = app_with(sessions, TabKey::Session(session(3)), None);
+    with_children(&mut app, SELECTED, vec![auth, child(2, "Docs", 0)]);
+    chat_window(
+        app,
+        Some(SessionDetail::default()),
+        chrome,
+        window,
+        cx,
+        |_, _, _, _| {},
+    )
+}
+
+/// The four ledger lines: a cut, a merge back, a refused merge and a
+/// discard.
+fn timeline_cards(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    idle_with(card_rows(), chrome, window, cx)
+}
+
+/// A call's result as a follower of its line.
+fn result(output: &serde_json::Value, failed: bool) -> TimelineEntry {
+    entry(
+        0,
+        0,
+        EntryKind::ToolResult {
+            call: String::new(),
+            output: output.to_string(),
+            is_error: failed,
+            truncated: false,
+        },
+    )
+}
+
+/// A turn's rows: the prompt, then the four worktree calls.
+fn card_rows() -> Vec<crate::model::chat::timeline::Row> {
+    let merge = |seq, output: serde_json::Value, failed| {
+        tool_call(
+            seq,
+            1,
+            "mcp__ensemblr__ensemblr_merge_worktree",
+            json!({"worktreeId": "auth"}),
+            &[result(&output, failed)],
+        )
+    };
+    vec![
+        prompt(1, 1, "Split the login rewrite into two worktrees, then bring them back."),
+        text(2, 1, "Cutting one worktree for the handler and one for the docs."),
+        tool_call(
+            3,
+            1,
+            "mcp__ensemblr__ensemblr_start_conversation",
+            json!({"title": "Rewrite the login handler", "worktreeName": "Auth"}),
+            &[result(&json!({"worktree": "Auth", "rootBranch": "you/fix-the-login-redirect"}), false)],
+        ),
+        merge(
+            4,
+            json!({"worktree": "Auth", "rootBranch": "you/fix-the-login-redirect", "filesChanged": 4}),
+            false,
+        ),
+        merge(
+            5,
+            json!({"worktree": "Docs", "code": "conflicts", "files": ["docs/login.md", "docs/index.md"]}),
+            true,
+        ),
+        tool_call(
+            6,
+            1,
+            "mcp__ensemblr__ensemblr_discard_worktree",
+            json!({"worktreeId": "docs"}),
+            &[result(&json!({"worktree": "Docs", "snapshotRef": "refs/ensemblr/discarded/docs"}), false)],
+        ),
+    ]
+}

@@ -482,6 +482,7 @@ fn every_review_response_reads_back_as_it_was_written() {
             archive: false,
         },
         methods: vec![MergeMethod::Squash, MergeMethod::Merge],
+        unmerged_worktrees: 1,
     };
     check_all(
         vec![

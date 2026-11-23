@@ -65,6 +65,12 @@ pub(super) async fn preview(
         base_sync: base_sync::predict(shared, &facts).await,
         archive: settings::archive_after_merge(&facts.layers.layers()),
     };
+    let unmerged_worktrees = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .map_or(0, |entry| count(entry.workspace.live_children().count()));
     Ok(MergePreview {
         blockers: blockers(&snapshot.state, &snapshot.checks, conflicting),
         pr: snapshot.pr,
@@ -78,5 +84,6 @@ pub(super) async fn preview(
         conflicts,
         after,
         methods: repo.methods,
+        unmerged_worktrees,
     })
 }

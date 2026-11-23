@@ -1,0 +1,182 @@
+//! `start_conversation`'s `worktree` and `worktreeName` (ADR 0206): what an
+//! Orchestrator may pass, what a sub-agent may not, and where what a
+//! sub-agent starts opens. The cut's git work is `workspaces::children`'s.
+
+use ensemblr_control::{Code, Op, OpArgs};
+use ensemblr_core::bundle::GitOid;
+use ensemblr_core::control::{Delegation, Lineage, SpawnKind};
+use ensemblr_core::events::WorkspaceEvent;
+use ensemblr_core::modes::SessionModes;
+use ensemblr_core::worktree::{WorktreeEvent, WorktreeName};
+use ensemblr_core::{BranchName, HarnessId, SessionId, WorktreeId};
+use serde_json::{Value, json};
+
+use super::{World, code, world};
+use crate::control::ops::conversation::scope::Caller;
+use crate::control::ops::conversation::spawn::place;
+
+/// A live child recorded in the log only: no folder or branch behind it.
+fn child(world: &World, name: &str) -> WorktreeId {
+    let worktree = WorktreeId::from_uuid(uuid::Uuid::now_v7());
+    let event = WorkspaceEvent::Worktree(WorktreeEvent::Cut {
+        worktree,
+        name: WorktreeName::new(name).unwrap(),
+        slug: name.to_owned(),
+        branch: BranchName::new(format!("ws--{name}")).unwrap(),
+        fork: GitOid::parse(&"b".repeat(40)).unwrap(),
+        cut_by: None,
+    });
+    crate::workspaces::record(&world.shared, world.workspace, &event, |_| Ok(())).unwrap();
+    worktree
+}
+
+/// A Manager of `root` recorded as working in `worktree`.
+fn manager_in(world: &World, root: SessionId, worktree: WorktreeId) -> SessionId {
+    let session = SessionId::from_uuid(uuid::Uuid::now_v7());
+    let lineage = Lineage {
+        parent: Some(root),
+        root: Some(root),
+        depth: 1,
+        delegation: Delegation::Ensemblr,
+        spawn: Some(SpawnKind::Child),
+    };
+    let event = WorkspaceEvent::SessionOpened {
+        session,
+        harness: HarnessId::Fake,
+        model: None,
+        thinking: None,
+        harness_session: None,
+        branch_of: None,
+        modes: SessionModes::default(),
+        lineage,
+        worktree: Some(worktree),
+    };
+    crate::workspaces::record(&world.shared, world.workspace, &event, |_| Ok(())).unwrap();
+    session
+}
+
+async fn start(world: &World, caller: SessionId, extra: Value) -> ensemblr_control::Reply {
+    let mut args = json!({ "prompt": "Work on it.", "model": "fake/hello" });
+    args.as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    world
+        .call(&world.origin(caller), Op::StartConversation, args)
+        .await
+}
+
+#[tokio::test]
+async fn a_new_worktree_needs_a_name() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+
+    for extra in [
+        json!({ "worktree": "new" }),
+        json!({ "worktree": "new", "worktreeName": "  " }),
+        json!({ "worktreeName": "parser" }),
+        json!({ "worktree": "not-an-id" }),
+    ] {
+        let reply = start(&world, root, extra.clone()).await;
+
+        assert_eq!(code(&reply), Some(Code::InvalidArgs), "{extra}: {reply:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_worktree_that_isnt_live_is_not_found() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let unknown = WorktreeId::from_uuid(uuid::Uuid::now_v7());
+
+    let reply = start(&world, root, json!({ "worktree": unknown.to_string() })).await;
+
+    assert_eq!(code(&reply), Some(Code::NotFound), "{reply:?}");
+}
+
+#[tokio::test]
+async fn a_sub_agent_may_not_pass_a_worktree() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let manager = world.child(root, "fake/hello").await;
+    let parser = child(&world, "parser");
+
+    for extra in [
+        json!({ "worktree": "new", "worktreeName": "docs" }),
+        json!({ "worktree": parser.to_string() }),
+    ] {
+        let reply = start(&world, manager, extra.clone()).await;
+
+        assert_eq!(code(&reply), Some(Code::DeniedScope), "{extra}: {reply:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_leaf_opens_where_its_manager_works() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let parser = child(&world, "parser");
+    let manager = manager_in(&world, root, parser);
+    let origin = world.origin(manager);
+    let caller = Caller::of(&world.shared, &origin).unwrap();
+    let OpArgs::Conversation(ensemblr_control::args::conversation::Args::StartConversation(args)) =
+        ensemblr_control::args::parse(
+            Op::StartConversation,
+            json!({ "prompt": "Check it.", "model": "fake/hello" }),
+        )
+        .unwrap()
+    else {
+        panic!("start_conversation's arguments don't parse");
+    };
+
+    let placed = place(&world.shared, &origin, &caller, world.workspace, &args)
+        .await
+        .unwrap();
+
+    assert_eq!(placed.worktree, Some(parser));
+    assert!(placed.cut.is_none());
+}
+
+#[tokio::test]
+async fn an_empty_tab_opens_where_its_opener_works() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let parser = child(&world, "parser");
+    let manager = manager_in(&world, root, parser);
+
+    let tab = world
+        .call(
+            &world.origin(manager),
+            Op::SpawnChatTab,
+            json!({ "title": "Notes" }),
+        )
+        .await
+        .unwrap();
+
+    let opened: SessionId = tab["chatTabId"].as_str().unwrap().parse().unwrap();
+    assert_eq!(world.record(opened).worktree, Some(parser));
+}
+
+#[tokio::test]
+async fn a_session_opens_in_no_child_that_isnt_live() {
+    let world = world().await;
+    let unknown = WorktreeId::from_uuid(uuid::Uuid::now_v7());
+    let new = ensemblr_protocol::NewSession {
+        prompt_id: None,
+        id: None,
+        workspace: world.workspace,
+        model: Some("fake/hello".to_owned()),
+        thinking: None,
+        prompt: None,
+        modes: None,
+        linked: Vec::new(),
+        worktree: Some(unknown),
+    };
+
+    let started =
+        crate::ops::handle(&world.shared, ensemblr_protocol::Request::StartSession(new)).await;
+
+    assert!(
+        matches!(started, Err(ensemblr_protocol::Failure::WorktreeNotFound)),
+        "{started:?}"
+    );
+}

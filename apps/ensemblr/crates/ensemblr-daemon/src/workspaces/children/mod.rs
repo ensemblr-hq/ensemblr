@@ -3,18 +3,34 @@
 //! each one's folder is. The pure rules are `ensemblr_core::worktree`'s;
 //! this module runs git and records the events.
 //!
-//! The functions below are the contract the phase's parts fill in. Until
-//! they do, the three that change something answer
-//! [`Failure::Unsupported`].
+//! - `cut`: `git worktree add` from the root's HEAD, the copied files, the
+//!   setup script, the `Cut` record.
+//! - `merge`: the five steps of ADR 0205 under the Workspace's lock.
+//! - `discard`: the snapshot under a ref, then the same teardown.
+//! - `watch`: each live child's `ahead`, `behind` and `dirty`.
+//! - `recover`: at start, finishes what a crash left half done.
+
+mod cut;
+mod discard;
+mod merge;
+mod recover;
+mod teardown;
+mod watch;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use ensemblr_core::bundle::GitOid;
-use ensemblr_core::worktree::WorktreeName;
-use ensemblr_core::{SessionId, Workspace, WorkspaceId, WorktreeId};
+use ensemblr_core::worktree::{ChildWorktree, WorktreeName, WorktreeState};
+use ensemblr_core::{ProjectId, SessionId, Workspace, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{Failure, Request, Response, WorktreeSummary};
 
+use super::create;
 use crate::shared::Shared;
+
+pub(crate) use discard::discard_all;
+pub(crate) use recover::recover;
+pub(crate) use watch::refresh;
 
 /// A Child worktree that was cut.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,17 +99,13 @@ pub(crate) async fn handle(shared: &Shared, request: Request) -> Result<Response
 ///
 /// [`Failure::WorktreeCutRefused`] when git refuses; the Workspace's own
 /// failures when it isn't live.
-#[expect(
-    clippy::unused_async,
-    reason = "a stub: the part that fills it in awaits git"
-)]
 pub(crate) async fn cut(
-    _shared: &Shared,
-    _workspace: WorkspaceId,
-    _name: WorktreeName,
-    _cut_by: Option<SessionId>,
+    shared: &Shared,
+    workspace: WorkspaceId,
+    name: WorktreeName,
+    cut_by: Option<SessionId>,
 ) -> Result<Cut, Failure> {
-    Err(Failure::Unsupported)
+    cut::cut(&owner(shared)?, workspace, name, cut_by).await
 }
 
 /// Merges `worktree` back into `workspace`'s root worktree, then closes its
@@ -104,16 +116,12 @@ pub(crate) async fn cut(
 ///
 /// [`Failure::MergeRefused`], or [`Failure::WorktreeNotFound`] for a child
 /// the Workspace doesn't hold.
-#[expect(
-    clippy::unused_async,
-    reason = "a stub: the part that fills it in awaits git"
-)]
 pub(crate) async fn merge_back(
-    _shared: &Shared,
-    _workspace: WorkspaceId,
-    _worktree: WorktreeId,
+    shared: &Shared,
+    workspace: WorkspaceId,
+    worktree: WorktreeId,
 ) -> Result<Merged, Failure> {
-    Err(Failure::Unsupported)
+    merge::merge_back(&owner(shared)?, workspace, worktree).await
 }
 
 /// Throws `worktree` away: snapshots its work under a ref, then closes its
@@ -123,34 +131,30 @@ pub(crate) async fn merge_back(
 /// # Errors
 ///
 /// [`Failure::WorktreeNotFound`] for a child the Workspace doesn't hold.
-#[expect(
-    clippy::unused_async,
-    reason = "a stub: the part that fills it in awaits git"
-)]
 pub(crate) async fn discard(
-    _shared: &Shared,
-    _workspace: WorkspaceId,
-    _worktree: WorktreeId,
+    shared: &Shared,
+    workspace: WorkspaceId,
+    worktree: WorktreeId,
 ) -> Result<String, Failure> {
-    Err(Failure::Unsupported)
+    discard::discard(&owner(shared)?, workspace, worktree).await
 }
 
 /// Where a live child's folder is on this Machine,
 /// `<root>/worktrees/<repo-slug>/<workspace-slug>/<child-slug>`; `None` for
 /// a child that isn't live or a Workspace that isn't here.
-#[expect(dead_code, reason = "phase 21's session and terminal parts call it")]
-pub(crate) const fn path(
-    _shared: &Shared,
-    _workspace: WorkspaceId,
-    _worktree: WorktreeId,
+pub(crate) fn path(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    worktree: WorktreeId,
 ) -> Option<PathBuf> {
-    None
+    let located = locate(shared, workspace, worktree).ok()?;
+    (located.child.state == WorktreeState::Live).then_some(located.folder)
 }
 
 /// `workspace`'s Child worktrees as every list shows them, in every state.
-/// `ahead`, `behind` and `dirty` are `None` until a part that reads git
-/// fills them in; the Session counts come from the record.
-pub(crate) fn summaries(_shared: &Shared, workspace: &Workspace) -> Vec<WorktreeSummary> {
+/// `ahead`, `behind` and `dirty` are the last [`refresh`]'s; the Session
+/// counts come from the record.
+pub(crate) fn summaries(shared: &Shared, workspace: &Workspace) -> Vec<WorktreeSummary> {
     workspace
         .children
         .values()
@@ -160,17 +164,100 @@ pub(crate) fn summaries(_shared: &Shared, workspace: &Workspace) -> Vec<Worktree
                 .values()
                 .filter(|session| !session.closed && session.worktree == Some(child.id))
                 .count();
+            let stats = watch::stats_of(child.id);
             WorktreeSummary {
                 id: child.id,
                 name: child.name.clone(),
                 branch: child.branch.clone(),
                 state: child.state.clone(),
-                ahead: None,
-                behind: None,
-                dirty: None,
+                ahead: stats.map(|stats| stats.ahead),
+                behind: stats.map(|stats| stats.behind),
+                dirty: stats.map(|stats| stats.dirty),
                 sessions: u32::try_from(open).unwrap_or(u32::MAX),
-                working: 0,
+                working: watch::working(shared, workspace, child.id),
             }
         })
         .collect()
+}
+
+/// The daemon's shared state as an `Arc`, which closing a Session and
+/// starting a script need.
+fn owner(shared: &Shared) -> Result<Arc<Shared>, Failure> {
+    shared.live.owner().ok_or(Failure::Internal)
+}
+
+/// A child, with what every operation on it needs, read from the records.
+#[derive(Debug, Clone)]
+struct Located {
+    project: ProjectId,
+    /// The root worktree's folder.
+    root: PathBuf,
+    child: ChildWorktree,
+    /// The child's folder, whether or not it still exists.
+    folder: PathBuf,
+}
+
+impl Located {
+    /// What [`teardown::remove`] takes of it.
+    fn gone(&self) -> teardown::Gone<'_> {
+        teardown::Gone {
+            project: self.project,
+            root: &self.root,
+            folder: &self.folder,
+            branch: &self.child.branch,
+        }
+    }
+}
+
+/// Finds `worktree` of `workspace`, live or not.
+///
+/// # Errors
+///
+/// [`Failure::UnknownWorkspace`], [`Failure::WorktreeNotFound`].
+fn locate(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    worktree: WorktreeId,
+) -> Result<Located, Failure> {
+    let (project, root, slug, child) = {
+        let records = shared.state.records();
+        let entry = records
+            .workspaces
+            .get(&workspace)
+            .ok_or(Failure::UnknownWorkspace { workspace })?;
+        let child = entry
+            .workspace
+            .children
+            .get(&worktree)
+            .cloned()
+            .ok_or(Failure::WorktreeNotFound)?;
+        (
+            entry.workspace.project,
+            entry.place.path.clone(),
+            entry.place.slug.clone(),
+            child,
+        )
+    };
+    let folder = folder_of(shared, project, &slug, &child.slug)?;
+    Ok(Located {
+        project,
+        root,
+        child,
+        folder,
+    })
+}
+
+/// `<root>/worktrees/<repo-slug>/<workspace-slug>/<child-slug>`.
+fn folder_of(
+    shared: &Shared,
+    project: ProjectId,
+    workspace_slug: &str,
+    child_slug: &str,
+) -> Result<PathBuf, Failure> {
+    let (_, repo_slug, _) = create::project_place(shared, project)?;
+    Ok(crate::root::places(shared)
+        .worktrees()
+        .join(repo_slug)
+        .join(workspace_slug)
+        .join(child_slug))
 }

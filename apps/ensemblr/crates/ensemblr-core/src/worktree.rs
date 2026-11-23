@@ -104,7 +104,9 @@ pub struct ChildWorktree {
 /// Something that happened to a Child worktree, recorded in its Workspace's
 /// events as [`crate::events::WorkspaceEvent::Worktree`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+// Not `type`, which the `WorkspaceEvent` around it is tagged with, nor
+// `worktree`, which its variants have as a field.
+#[serde(tag = "change", rename_all = "snake_case")]
 pub enum WorktreeEvent {
     /// A Child worktree was cut.
     Cut {

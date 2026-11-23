@@ -196,6 +196,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     review::started(shared);
     workspaces::sweep_archived(shared);
     crate::moves::recover(shared);
+    workspaces::children::recover(shared);
     log_strays(shared);
     user_config::follow(shared);
     settings_ops::started(shared);
