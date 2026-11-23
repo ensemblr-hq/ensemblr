@@ -218,9 +218,13 @@ fn may_type(shared: &Shared, origin: &Origin, terminal: TerminalId) -> Result<()
         return Ok(());
     }
     let tree = origin.tree();
-    let own = lock(&shared.control.server.started)
-        .get(&terminal)
-        .is_some_and(|(_, held, tokenless)| *tokenless && *held == tree);
+    // And only in its own worktree: a sibling in another child is no peer.
+    let here = terminals::worktree_of(shared, terminal)
+        == super::worktree::callers_worktree(shared, origin);
+    let own = here
+        && lock(&shared.control.server.started)
+            .get(&terminal)
+            .is_some_and(|(_, held, tokenless)| *tokenless && *held == tree);
     if own {
         return Ok(());
     }

@@ -179,6 +179,7 @@ fn a_conflict_tells_the_orchestrator_to_have_the_child_merge_the_root_branch() {
 fn every_other_refusal_says_what_to_do_next() {
     let cases = [
         (MergeRefusal::GitTooOld, Code::Conflict, "git 2.38"),
+        (MergeRefusal::RootDetached, Code::Conflict, "detached"),
         (
             MergeRefusal::ChildBusy {
                 sessions: Vec::new(),

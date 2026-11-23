@@ -15,9 +15,9 @@
 
 use std::sync::Arc;
 
+use ensemblr_core::review::ContentHash;
 use ensemblr_core::review::{ChangedFile, DiffSource};
 use ensemblr_core::{BaseBranch, RepoPath, WorkspaceId, WorktreeId};
-use ensemblr_core::review::ContentHash;
 use ensemblr_protocol::{
     ChangeList, ChangeTotals, ChangesProblem, CommitInfo, Failure, FileDiff, ReviewResponse,
     ReviewUpdate,
@@ -80,13 +80,20 @@ async fn files(
     child: &Child,
     source: DiffSource,
 ) -> Result<Listing, Failure> {
-    blocking_in(shared, child.workspace, child.git.clone(), move |repo, git, caches| {
-        Ok(match source {
-            DiffSource::AllChanges => lists::from_stats(repo, &Stats::compute(git)?, true)?,
-            DiffSource::Uncommitted => lists::from_stats(repo, &Stats::uncommitted(git)?, false)?,
-            DiffSource::Commit { commit } => lists::commit(repo, caches, commit)?,
-        })
-    })
+    blocking_in(
+        shared,
+        child.workspace,
+        child.git.clone(),
+        move |repo, git, caches| {
+            Ok(match source {
+                DiffSource::AllChanges => lists::from_stats(repo, &Stats::compute(git)?, true)?,
+                DiffSource::Uncommitted => {
+                    lists::from_stats(repo, &Stats::uncommitted(git)?, false)?
+                }
+                DiffSource::Commit { commit } => lists::commit(repo, caches, commit)?,
+            })
+        },
+    )
     .await
 }
 
@@ -187,9 +194,12 @@ pub(crate) async fn commits(
     child: &Child,
     limit: u32,
 ) -> Result<Vec<CommitInfo>, Failure> {
-    blocking_in(shared, child.workspace, child.git.clone(), move |repo, git, _| {
-        lists::commits(repo, git, limit)
-    })
+    blocking_in(
+        shared,
+        child.workspace,
+        child.git.clone(),
+        move |repo, git, _| lists::commits(repo, git, limit),
+    )
     .await
 }
 
@@ -202,18 +212,29 @@ pub(crate) async fn file_diff(
     have: Vec<ContentHash>,
 ) -> Result<FileDiff, Failure> {
     let known = files(shared, child, source).await?;
-    blocking_in(shared, child.workspace, child.git.clone(), move |repo, git, caches| {
-        let entry = known.find(&path);
-        let base = old_base(repo, git, source)?;
-        let resolved = resolve(repo, caches, (source, base), &path, entry.map(|(file, _)| file))?;
-        engine::file_diff(
-            repo,
-            caches,
-            resolved,
-            entry.map(|(_, computed)| computed),
-            &have,
-        )
-    })
+    blocking_in(
+        shared,
+        child.workspace,
+        child.git.clone(),
+        move |repo, git, caches| {
+            let entry = known.find(&path);
+            let base = old_base(repo, git, source)?;
+            let resolved = resolve(
+                repo,
+                caches,
+                (source, base),
+                &path,
+                entry.map(|(file, _)| file),
+            )?;
+            engine::file_diff(
+                repo,
+                caches,
+                resolved,
+                entry.map(|(_, computed)| computed),
+                &have,
+            )
+        },
+    )
     .await
 }
 
@@ -228,12 +249,17 @@ pub(crate) async fn file_patch(
 ) -> Result<ensemblr_core::review::patch::FilePatch, Failure> {
     let known = files(shared, child, source).await?;
     let path = path.clone();
-    blocking_in(shared, child.workspace, child.git.clone(), move |repo, git, caches| {
-        let listed: Option<&ChangedFile> = known.find(&path).map(|(file, _)| file);
-        let base = old_base(repo, git, source)?;
-        let resolved = resolve(repo, caches, (source, base), &path, listed)?;
-        engine::file_patch(repo, &resolved, budget)
-    })
+    blocking_in(
+        shared,
+        child.workspace,
+        child.git.clone(),
+        move |repo, git, caches| {
+            let listed: Option<&ChangedFile> = known.find(&path).map(|(file, _)| file);
+            let base = old_base(repo, git, source)?;
+            let resolved = resolve(repo, caches, (source, base), &path, listed)?;
+            engine::file_patch(repo, &resolved, budget)
+        },
+    )
     .await
 }
 
@@ -246,16 +272,21 @@ pub(crate) async fn patch(
     budget: usize,
 ) -> Result<PatchText, Failure> {
     let listing = files(shared, child, source).await?;
-    blocking_in(shared, child.workspace, child.git.clone(), move |repo, git, caches| {
-        let base = old_base(repo, git, source)?;
-        let mut whole = WholeFiles::new(budget);
-        for (file, _) in &listing.files {
-            whole.offer(&file.path, || {
-                let resolved = resolve(repo, caches, (source, base), &file.path, Some(file))?;
-                Ok(engine::file_patch(repo, &resolved, usize::MAX)?.text)
-            })?;
-        }
-        Ok(whole.patch)
-    })
+    blocking_in(
+        shared,
+        child.workspace,
+        child.git.clone(),
+        move |repo, git, caches| {
+            let base = old_base(repo, git, source)?;
+            let mut whole = WholeFiles::new(budget);
+            for (file, _) in &listing.files {
+                whole.offer(&file.path, || {
+                    let resolved = resolve(repo, caches, (source, base), &file.path, Some(file))?;
+                    Ok(engine::file_patch(repo, &resolved, usize::MAX)?.text)
+                })?;
+            }
+            Ok(whole.patch)
+        },
+    )
     .await
 }

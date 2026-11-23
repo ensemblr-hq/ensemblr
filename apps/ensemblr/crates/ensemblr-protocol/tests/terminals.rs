@@ -7,13 +7,13 @@
     reason = "the helpers outside #[test] functions fail the test on a broken sample"
 )]
 
-use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_core::terminal::{
     CellPx, CursorShape, CursorView, Frame, GridSize, Input, Key, LinkSpan, Modes, Mods,
     MouseButton, MouseFormat, MouseInput, MouseKind, MouseReport, Palette, Row, Run, ScrollOp,
     ScrollView, Secret, SelectKind, SelectOp, SelectionView, Side, SpawnFailure, Style, TermColor,
     TerminalFont, TerminalId, TerminalKind, TerminalState, Underline,
 };
+use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_protocol::frame::MAX_FRAME;
 use ensemblr_protocol::{
     Dock, Failure, Request, RequestId, Response, ServerFrame, StartTerminal, TerminalFailure,
@@ -35,7 +35,9 @@ fn workspace() -> WorkspaceId {
 }
 
 fn worktree() -> WorktreeId {
-    "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d90".parse().expect("a sample id")
+    "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d90"
+        .parse()
+        .expect("a sample id")
 }
 
 /// `value` as JSON, which reads back as itself.

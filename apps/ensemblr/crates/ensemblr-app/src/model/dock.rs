@@ -8,11 +8,11 @@
 use std::net::Ipv6Addr;
 
 use ensemblr_client::{Dock, TerminalInfo};
-use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::settings::{RunIcon, RunScript, Scripts};
 use ensemblr_core::terminal::{TerminalId, TerminalKind, TerminalState, offered_locally};
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_core::{WorkspaceId, WorktreeId};
 use serde::{Deserialize, Serialize};
 
 use crate::model::open_remote::Remote;

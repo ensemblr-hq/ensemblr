@@ -9,8 +9,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_core::review::DiffSource;
+use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_protocol::{RequestId, ReviewUpdate, Update};
 use tokio::runtime::Handle;
 

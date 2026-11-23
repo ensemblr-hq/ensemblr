@@ -26,10 +26,10 @@ use crate::project::{Project, ProjectName};
 use crate::review::ReviewEvent;
 use crate::session::{BranchOrigin, HarnessId, SessionRecord};
 use crate::timeline::TimelineSeq;
-use crate::worktree::WorktreeEvent;
 use crate::workspace::{
     BoardColumn, Lifecycle, MovedTo, NameState, Ownership, Source, Workspace, WorkspaceName,
 };
+use crate::worktree::WorktreeEvent;
 
 /// The Subject kind of a Project's events.
 pub const PROJECT: SubjectKind = SubjectKind::new("ensemblr/project");
@@ -892,7 +892,10 @@ mod tests {
         assert_eq!(workspace.live_children().count(), 1);
         let workspace = fold(&[created(), cut, discarded]).unwrap();
         assert_eq!(workspace.live_children().count(), 0);
-        assert_eq!(workspace.children[&worktree].state, WorktreeState::Discarded);
+        assert_eq!(
+            workspace.children[&worktree].state,
+            WorktreeState::Discarded
+        );
 
         let session = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap();
         let old: WorkspaceEvent = serde_json::from_value(serde_json::json!({

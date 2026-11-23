@@ -13,8 +13,8 @@
 use std::collections::HashMap;
 
 use ensemblr_client::{Client, ClientError, StartTerminal, TerminalInfo, WorkspaceSummary};
-use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_core::terminal::{TerminalId, TerminalKind};
+use ensemblr_core::{WorkspaceId, WorktreeId};
 use gpui::{AnyWindowHandle, App, AppContext as _, Context, Entity, Subscription};
 use gpui_component::WindowExt as _;
 use gpui_component::notification::Notification;

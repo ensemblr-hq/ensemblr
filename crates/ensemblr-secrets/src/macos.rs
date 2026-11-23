@@ -57,20 +57,20 @@ impl Service {
         let account = key.as_str().to_owned();
         let label = label.to_owned();
         let value = value.clone();
-        blocking(move || set_exact(service, &account, &label, value.as_bytes()).map_err(failed))
+        unbounded(move || set_exact(service, &account, &label, value.as_bytes()).map_err(failed))
             .await
     }
 
     pub(crate) async fn delete(&self, key: &Key) -> Result<(), StoreError> {
         let service = self.service;
         let account = key.as_str().to_owned();
-        blocking(move || delete_exact(service, &account).map(drop)).await
+        unbounded(move || delete_exact(service, &account).map(drop)).await
     }
 
     pub(crate) async fn delete_prefix(&self, prefix: &Key) -> Result<u32, StoreError> {
         let service = self.service;
         let prefix = prefix.as_str().to_owned();
-        blocking(move || {
+        unbounded(move || {
             let mut deleted = 0_u32;
             for account in accounts(service)?
                 .into_iter()
@@ -191,7 +191,7 @@ fn delete_exact(service: &str, account: &str) -> Result<bool, StoreError> {
 /// token refresh behind a control call's deadline) would wait for hours.
 const KEYCHAIN_WAIT: Duration = Duration::from_secs(20);
 
-/// Keychain work may wait for macOS or for the user's unlock response, for
+/// Keychain reads may wait for macOS or for the user's unlock response, for
 /// [`KEYCHAIN_WAIT`].
 async fn blocking<T>(
     work: impl FnOnce() -> Result<T, StoreError> + Send + 'static,
@@ -200,6 +200,20 @@ where
     T: Send + 'static,
 {
     within(KEYCHAIN_WAIT, work).await
+}
+
+/// A write or a delete: never cut short. Dropping the caller's wait would
+/// leave the user not knowing whether the change landed, so it waits as long
+/// as macOS does.
+async fn unbounded<T>(
+    work: impl FnOnce() -> Result<T, StoreError> + Send + 'static,
+) -> Result<T, StoreError>
+where
+    T: Send + 'static,
+{
+    tokio::task::spawn_blocking(work)
+        .await
+        .unwrap_or(Err(StoreError::Io(ErrorKind::Other)))
 }
 
 /// `work` on a blocking thread, [`StoreError::Locked`] if it hasn't ended

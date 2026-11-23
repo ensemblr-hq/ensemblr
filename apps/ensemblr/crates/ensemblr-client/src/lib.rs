@@ -68,7 +68,6 @@ mod worktree;
 pub use agent::{Linked, QueueFeed, Restored};
 pub use chat_tab::FileMatches;
 pub use client::{Archived, Changed, Client};
-pub use worktree::{WorktreeCut, WorktreeMerged};
 pub use control::{ControlEvent, ControlFeed};
 pub use dial::{
     Askpass, Dial, DialError, Dialing, FallbackDial, FleetDial, PipeFailure, Reader, SocketDial,
@@ -134,3 +133,4 @@ pub use subscription::{
     WorkspacesSubscription,
 };
 pub use terminals::{TerminalEvent, TerminalSubscription};
+pub use worktree::{WorktreeCut, WorktreeMerged};

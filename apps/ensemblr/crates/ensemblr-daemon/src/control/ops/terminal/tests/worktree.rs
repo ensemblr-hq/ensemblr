@@ -101,3 +101,61 @@ async fn a_job_queued_in_a_child_runs_in_its_folder_and_cwd_is_relative_to_it() 
     assert_eq!(printed(&here), folder.to_string_lossy());
     assert_eq!(printed(&below), folder.join("sub").to_string_lossy());
 }
+
+#[tokio::test]
+async fn a_job_queued_in_a_child_gets_the_childs_environment() {
+    let fixture = Fixture::new().await;
+    let parser = fixture.child("parser");
+    let folder = children::path(&fixture.shared, fixture.workspace, parser).unwrap();
+    std::fs::create_dir_all(&folder).unwrap();
+    let session = fixture.session_in(Lineage::ROOT, SessionModes::default(), Some(parser));
+    let origin = fixture.origin(session, Lineage::ROOT);
+    let args = RunQueued {
+        command: "printenv ENSEMBLR_WORKSPACE_PATH ENSEMBLR_ROOT_WORKTREE".to_owned(),
+        cwd: None,
+        label: None,
+        wait: None,
+        timeout_ms: Some(60_000),
+    };
+
+    let answer = super::super::queue::run_queued(&fixture.shared, &origin, args)
+        .await
+        .unwrap();
+
+    let tail = answer["jobs"][0]["tail"].as_str().unwrap().to_owned();
+    let lines: Vec<&str> = tail.lines().map(str::trim).collect();
+    assert_eq!(
+        lines.first().copied(),
+        Some(&*folder.to_string_lossy()),
+        "{tail}"
+    );
+    assert_eq!(
+        lines.get(1).copied(),
+        Some(&*fixture.worktree.to_string_lossy()),
+        "{tail}"
+    );
+}
+
+#[tokio::test]
+async fn a_sibling_in_another_worktree_may_not_type_into_a_tokenless_shell() {
+    let fixture = Fixture::new().await;
+    let other = fixture.child("other");
+    let manager = fixture.session(Lineage::ROOT, SessionModes::default());
+    let leaf = Lineage {
+        parent: Some(manager),
+        root: Some(manager),
+        depth: 2,
+        ..Lineage::ROOT
+    };
+    let here = fixture.session_in(leaf, SessionModes::default(), None);
+    let there = fixture.session_in(leaf, SessionModes::default(), Some(other));
+    let (here, there) = (fixture.origin(here, leaf), fixture.origin(there, leaf));
+    let terminal = ensemblr_core::terminal::TerminalId::from_uuid(uuid::Uuid::now_v7());
+    crate::state::lock(&fixture.shared.control.server.started)
+        .insert(terminal, (fixture.workspace, here.tree(), true));
+
+    assert!(super::super::may_type(&fixture.shared, &here, terminal).is_ok());
+    let denied = super::super::may_type(&fixture.shared, &there, terminal).unwrap_err();
+
+    assert_eq!(denied.code, ensemblr_control::Code::DeniedScope);
+}

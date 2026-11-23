@@ -163,7 +163,11 @@ async fn discard(shared: &Shared, origin: &Origin, text: &str) -> Reply {
 /// The display name of `worktree` and the root's branch, which the tool
 /// answers and the timeline's cards say; the record keeps a child after it
 /// ends.
-fn names(shared: &Shared, workspace: WorkspaceId, worktree: WorktreeId) -> (Option<String>, Option<String>) {
+fn names(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    worktree: WorktreeId,
+) -> (Option<String>, Option<String>) {
     let records = shared.state.records();
     let Some(entry) = records.workspaces.get(&workspace) else {
         return (None, None);
@@ -253,6 +257,11 @@ fn refused(origin: &Origin, refusal: &MergeRefusal) -> Envelope {
         MergeRefusal::GitTooOld => conflict(
             "Merging a worktree needs git 2.38 or newer on this machine, and the installed git \
              is older. Tell the user; nothing changed."
+                .to_owned(),
+        ),
+        MergeRefusal::RootDetached => conflict(
+            "The root worktree's HEAD is detached, so there is no branch to merge into. Ask the \
+             user to check a branch out there, then merge again. Nothing changed."
                 .to_owned(),
         ),
         MergeRefusal::ChildBusy { sessions } => conflict(format!(

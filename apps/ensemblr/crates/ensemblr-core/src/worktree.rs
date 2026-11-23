@@ -241,6 +241,9 @@ pub struct MergeFacts {
     pub child_dirty: Vec<String>,
     /// Whether git is new enough ([`supports_merge_tree`]).
     pub merge_tree_supported: bool,
+    /// Whether the root worktree's HEAD is detached, so there is no branch
+    /// for the merge to move.
+    pub root_detached: bool,
     /// How many commits the child's branch holds that the root's doesn't.
     pub child_ahead: u32,
 }
@@ -252,6 +255,8 @@ pub struct MergeFacts {
 pub enum MergeRefusal {
     /// git is older than [`MIN_GIT_MERGE_TREE`].
     GitTooOld,
+    /// The root worktree's HEAD is detached: no branch to merge into.
+    RootDetached,
     /// A Session of the child is still working.
     ChildBusy {
         /// Those Sessions.
@@ -279,7 +284,7 @@ pub enum MergeRefusal {
 }
 
 /// Whether `facts` allow a merge back to go on, in the order the user would
-/// fix them: [`MergeRefusal::GitTooOld`], `ChildBusy`, `ChildDirty`, then
+/// fix them: [`MergeRefusal::GitTooOld`], `RootDetached`, `ChildBusy`, `ChildDirty`, then
 /// `NothingToMerge`. The conflict and root checks need git and come after.
 ///
 /// # Errors
@@ -288,6 +293,9 @@ pub enum MergeRefusal {
 pub fn precheck(facts: &MergeFacts) -> Result<(), MergeRefusal> {
     if !facts.merge_tree_supported {
         return Err(MergeRefusal::GitTooOld);
+    }
+    if facts.root_detached {
+        return Err(MergeRefusal::RootDetached);
     }
     if !facts.busy.is_empty() {
         return Err(MergeRefusal::ChildBusy {

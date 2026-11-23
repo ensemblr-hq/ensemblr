@@ -106,6 +106,7 @@ pub(super) async fn run_queued(shared: &Arc<Shared>, origin: &Origin, args: RunQ
         label,
         command: args.command,
         cwd,
+        worktree: child,
         tree: Some(origin.tree()),
     };
     let job = compute_queue::submit(shared, submit)

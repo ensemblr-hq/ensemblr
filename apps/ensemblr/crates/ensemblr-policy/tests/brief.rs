@@ -426,6 +426,10 @@ fn a_session_in_a_child_is_told_where_it_works_and_what_not_to_do() {
             "{said}"
         );
         assert!(
+            said.contains("Your `.context/` moves to the root's `.context/worktrees/"),
+            "{said}"
+        );
+        assert!(
             said.contains("only when you are asked to resolve a conflict"),
             "{said}"
         );

@@ -9,15 +9,15 @@
 
 #[allow(
     dead_code,
-    reason = "each test binary uses a different part of the support module"
-)]
-mod support;
-#[allow(
-    dead_code,
     reason = "each test binary uses a different part of the control helpers"
 )]
 #[path = "control_transport/support.rs"]
 mod control;
+#[allow(
+    dead_code,
+    reason = "each test binary uses a different part of the support module"
+)]
+mod support;
 #[path = "support/terminals.rs"]
 #[allow(
     dead_code,
@@ -165,7 +165,11 @@ async fn a_childs_diff_lists_its_commit_and_its_uncommitted_file() {
         .subscribe_changes(world.workspace, DiffSource::Uncommitted)
         .await
         .unwrap();
-    assert!(root_list.start().files.is_empty(), "{:?}", root_list.start());
+    assert!(
+        root_list.start().files.is_empty(),
+        "{:?}",
+        root_list.start()
+    );
     world.daemon.shutdown().await;
 }
 
@@ -196,7 +200,11 @@ async fn a_shell_started_in_a_child_runs_there_and_is_gone_after_merge_back() {
         in_child.contains(&&TerminalKind::Setup),
         "the child's setup runs in a terminal of its own: {listed:?}"
     );
-    assert!(in_child.iter().any(|kind| matches!(kind, TerminalKind::Shell { .. })));
+    assert!(
+        in_child
+            .iter()
+            .any(|kind| matches!(kind, TerminalKind::Shell { .. }))
+    );
 
     world
         .client

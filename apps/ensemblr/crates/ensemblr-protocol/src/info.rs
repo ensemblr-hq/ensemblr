@@ -10,8 +10,8 @@ use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::{
     BaseBranch, BoardColumn, BranchName, Diagnostic, EnvironmentId, Lifecycle, MovedTo, NameState,
-    Ownership, ProjectId, ProjectName, Source, WorkspaceId, WorkspaceName, WorktreeId, WorktreeName,
-    WorktreeState,
+    Ownership, ProjectId, ProjectName, Source, WorkspaceId, WorkspaceName, WorktreeId,
+    WorktreeName, WorktreeState,
 };
 use serde::{Deserialize, Serialize};
 

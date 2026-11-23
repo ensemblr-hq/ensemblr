@@ -180,3 +180,25 @@ async fn a_session_opens_in_no_child_that_isnt_live() {
         "{started:?}"
     );
 }
+
+#[tokio::test]
+async fn a_summary_saved_from_a_child_answers_an_absolute_path() {
+    let world = world().await;
+    let root = world.root("fake/hello", None, None).await;
+    let parser = child(&world, "parser");
+    let manager = manager_in(&world, root, parser);
+    let args = json!({ "title": "Parser", "summary": "Done." });
+
+    let in_child = world
+        .call(&world.origin(manager), Op::SetSummary, args.clone())
+        .await
+        .unwrap();
+    let in_root = world
+        .call(&world.origin(root), Op::SetSummary, args)
+        .await
+        .unwrap();
+
+    let path = |answer: &Value| std::path::PathBuf::from(answer["path"].as_str().unwrap());
+    assert!(path(&in_child).is_absolute(), "{in_child}");
+    assert!(!path(&in_root).is_absolute(), "{in_root}");
+}

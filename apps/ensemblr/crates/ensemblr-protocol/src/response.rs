@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use ensemblr_core::catalogue::Catalogue;
 use ensemblr_core::bundle::GitOid;
+use ensemblr_core::catalogue::Catalogue;
 use ensemblr_core::followup::Disposition;
 
 use crate::agent::AgentResponse;

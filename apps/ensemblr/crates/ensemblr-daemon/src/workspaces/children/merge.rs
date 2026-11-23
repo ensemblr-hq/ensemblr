@@ -79,12 +79,11 @@ async fn merge(
     let before = oid_of(shared, &located.root).await?;
     let facts = facts(shared, workspace, located, &before, &child_head).await?;
     precheck(&facts).map_err(refused)?;
-    let tree = match cli::merge_tree(config, &located.root, before.as_str(), child_head.as_str())
-        .await?
-    {
-        Merging::Clean(tree) => tree,
-        Merging::Conflicts(files) => return Err(refused(MergeRefusal::Conflicts { files })),
-    };
+    let tree =
+        match cli::merge_tree(config, &located.root, before.as_str(), child_head.as_str()).await? {
+            Merging::Clean(tree) => tree,
+            Merging::Conflicts(files) => return Err(refused(MergeRefusal::Conflicts { files })),
+        };
     let message = format!("Merge worktree {}", located.child.name);
     let parents = [before.as_str(), child_head.as_str()];
     let commit = cli::commit_tree(config, &located.root, &tree, &parents, &message).await?;
@@ -110,16 +109,22 @@ async fn facts(
     child_head: &GitOid,
 ) -> Result<MergeFacts, Failure> {
     let version = cli::version(&shared.config).await;
-    let folder = located.folder.clone();
+    let (folder, root_folder) = (located.folder.clone(), located.root.clone());
     let (root, child) = (root_head.clone(), child_head.clone());
-    let joined = tokio::task::spawn_blocking(move || -> Result<(Vec<String>, u32), String> {
-        let repo = read::open(&folder).map_err(|error| error.to_string())?;
-        let dirty = read::status_paths(&repo).map_err(|error| error.to_string())?;
-        let ahead = ahead(&repo, &child, &root).map_err(|error| error.to_string())?;
-        Ok((dirty, ahead))
-    })
-    .await;
-    let (dirty_files, ahead_by) = match joined {
+    let joined =
+        tokio::task::spawn_blocking(move || -> Result<(Vec<String>, u32, bool), String> {
+            let detached = read::open(&root_folder)
+                .and_then(|repo| read::head(&repo))
+                .map_err(|error| error.to_string())?
+                .1
+                .is_none();
+            let repo = read::open(&folder).map_err(|error| error.to_string())?;
+            let dirty = read::status_paths(&repo).map_err(|error| error.to_string())?;
+            let ahead = ahead(&repo, &child, &root).map_err(|error| error.to_string())?;
+            Ok((dirty, ahead, detached))
+        })
+        .await;
+    let (dirty_files, ahead_by, root_detached) = match joined {
         Ok(Ok(found)) => found,
         Ok(Err(error)) => {
             tracing::warn!(%error, "couldn't read a Child worktree's state");
@@ -134,6 +139,7 @@ async fn facts(
         busy: busy_sessions(shared, workspace, located.child.id),
         child_dirty: dirty_files,
         merge_tree_supported: version.as_deref().is_some_and(supports_merge_tree),
+        root_detached,
         child_ahead: ahead_by,
     })
 }
@@ -211,9 +217,19 @@ async fn changed(root: &Path, old: &GitOid, new: &GitOid) -> (u32, Vec<String>) 
 /// Step 5 after the record: closes the child's Sessions, stops its
 /// terminals, removes its folder, and deletes its branch once the root's
 /// branch holds its tip.
-async fn end_child(shared: &Arc<Shared>, workspace: WorkspaceId, located: &Located, merged: &GitOid) {
+async fn end_child(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    located: &Located,
+    merged: &GitOid,
+) {
     teardown::close_sessions(shared, workspace, located.child.id).await;
     teardown::stop_terminals(shared, workspace, located.child.id).await;
+    if !teardown::preserve(shared, located).await {
+        super::refresh(shared, workspace).await;
+        workspaces::publish(shared, workspace);
+        return;
+    }
     let contained = holds_tip(shared, located, merged).await;
     teardown::remove(shared, located.gone(), contained).await;
     super::refresh(shared, workspace).await;
@@ -237,7 +253,10 @@ async fn holds_tip(shared: &Shared, located: &Located, merged: &GitOid) -> bool 
         let repo = read::open(&root).ok()?;
         let tip = read::resolve(&repo, &tip).ok()?;
         let merged = read::resolve(&repo, merged.as_str()).ok()?;
-        read::merge_base(&repo, tip, merged).ok().flatten().map(|base| base == tip)
+        read::merge_base(&repo, tip, merged)
+            .ok()
+            .flatten()
+            .map(|base| base == tip)
     })
     .await
     .ok()

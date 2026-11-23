@@ -142,7 +142,7 @@ impl Fixture {
                     sessions,
                     permission_mode: None,
                     moved_to: None,
-children: BTreeMap::new(),
+                    children: BTreeMap::new(),
                 },
                 place: WorkspacePlace {
                     path: worktree.clone(),

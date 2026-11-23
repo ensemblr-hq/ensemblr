@@ -46,6 +46,7 @@ pub(crate) fn recover(shared: &Arc<Shared>) {
 
 async fn recover_workspace(shared: &Arc<Shared>, workspace: WorkspaceId) {
     let Ok(_held) = shared.state.workspace_lock(workspace) else {
+        tracing::warn!(%workspace, "a Workspace's Child worktrees weren't checked at start: it is busy");
         return;
     };
     let children: Vec<(WorktreeId, bool)> = shared
@@ -72,6 +73,17 @@ async fn recover_workspace(shared: &Arc<Shared>, workspace: WorkspaceId) {
             let merged = matches!(located.child.state, WorktreeState::Merged { .. });
             let delete = !merged || holds_tip(shared, &located).await.is_some();
             finish(shared, workspace, &located, delete).await;
+        } else if matches!(located.child.state, WorktreeState::Merged { .. })
+            && workspaces::base::exists(
+                &located.root,
+                &format!("refs/heads/{}", located.child.branch),
+            )
+            .unwrap_or(false)
+            && holds_tip(shared, &located).await.is_some()
+        {
+            // The folder went, the daemon stopped before the branch did. A
+            // discarded child's branch may stay on purpose.
+            finish(shared, workspace, &located, true).await;
         }
     }
 }
@@ -96,6 +108,9 @@ async fn recover_live(shared: &Arc<Shared>, workspace: WorkspaceId, located: &Lo
 async fn finish(shared: &Arc<Shared>, workspace: WorkspaceId, located: &Located, delete: bool) {
     teardown::close_sessions(shared, workspace, located.child.id).await;
     teardown::stop_terminals(shared, workspace, located.child.id).await;
+    if !teardown::preserve(shared, located).await {
+        return;
+    }
     teardown::remove(shared, located.gone(), delete).await;
     workspaces::publish(shared, workspace);
 }

@@ -70,7 +70,8 @@ pub(crate) const MERGED_PATHS_KEPT: usize = 200;
 pub(crate) async fn handle(shared: &Shared, request: Request) -> Result<Response, Failure> {
     match request {
         Request::CutWorktree { workspace, name } => {
-            let name = WorktreeName::new(name).map_err(|problem| Failure::InvalidName { problem })?;
+            let name =
+                WorktreeName::new(name).map_err(|problem| Failure::InvalidName { problem })?;
             let cut = cut(shared, workspace, name, None).await?;
             Ok(Response::WorktreeCut {
                 summary: cut.summary,
@@ -177,7 +178,8 @@ pub(crate) fn git(
         return Err(Failure::WorktreeNotFound);
     }
     let root = super::git(shared, workspace)?;
-    let (git_dir, common_dir) = super::git_dirs(&located.folder).ok_or(Failure::WorktreeNotFound)?;
+    let (git_dir, common_dir) =
+        super::git_dirs(&located.folder).ok_or(Failure::WorktreeNotFound)?;
     let branch = shared
         .state
         .records()

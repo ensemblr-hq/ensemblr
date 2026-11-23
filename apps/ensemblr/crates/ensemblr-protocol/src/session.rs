@@ -13,9 +13,7 @@ use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::{AskReason, PermissionMode};
 use ensemblr_core::plan::PlanRecord;
 use ensemblr_core::timeline::{QuestionItem, TimelineEntry, TimelineSeq, TurnFailure};
-use ensemblr_core::{
-    BranchOrigin, HarnessId, SessionId, ThinkingLevel, WorkspaceId, WorktreeId,
-};
+use ensemblr_core::{BranchOrigin, HarnessId, SessionId, ThinkingLevel, WorkspaceId, WorktreeId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

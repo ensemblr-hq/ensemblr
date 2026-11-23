@@ -131,7 +131,9 @@ impl AppState {
         branch: &str,
         cx: &gpui::App,
     ) -> Option<(PathBuf, bool)> {
-        let path = self.child_on(workspace, cx, |child| child.branch.as_str() == branch)?.1;
+        let path = self
+            .child_on(workspace, cx, |child| child.branch.as_str() == branch)?
+            .1;
         let local = self.key(workspace).env == self.environments.own_key();
         Some((path, local))
     }
@@ -162,9 +164,9 @@ impl AppState {
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
-        let Some((worktree, _)) = self.child_on(workspace, cx, |child| {
-            child.path.as_deref() == Some(folder)
-        }) else {
+        let Some((worktree, _)) =
+            self.child_on(workspace, cx, |child| child.path.as_deref() == Some(folder))
+        else {
             return Task::ready(false);
         };
         let call = self.worktree_call(

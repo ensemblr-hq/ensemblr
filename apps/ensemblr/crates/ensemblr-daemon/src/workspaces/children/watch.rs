@@ -11,7 +11,7 @@
 //! timer per child, so an edit a user makes by hand in a child shows at the
 //! next of these.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use ensemblr_core::{Workspace, WorkspaceId, WorktreeId};
@@ -89,8 +89,12 @@ pub(crate) async fn refresh(shared: &Arc<Shared>, workspace: WorkspaceId) {
         let read = tokio::task::spawn_blocking(move || compute(&root, &folder)).await;
         match read {
             Ok(Ok(stats)) => moved |= lock(&KNOWN).insert(child, stats) != Some(stats),
-            Ok(Err(error)) => tracing::warn!(%error, %child, "couldn't read a Child worktree's state"),
-            Err(error) => tracing::error!(%error, %child, "reading a Child worktree's state panicked"),
+            Ok(Err(error)) => {
+                tracing::warn!(%error, %child, "couldn't read a Child worktree's state")
+            }
+            Err(error) => {
+                tracing::error!(%error, %child, "reading a Child worktree's state panicked")
+            }
         }
     }
     if moved {
@@ -114,8 +118,46 @@ pub(crate) fn refresh_soon(shared: &Arc<Shared>, workspace: WorkspaceId) {
     if !live {
         return;
     }
+    if !claim(&mut running(), workspace) {
+        return;
+    }
     let shared = Arc::clone(shared);
-    tokio::spawn(async move { refresh(&shared, workspace).await });
+    tokio::spawn(async move {
+        loop {
+            refresh(&shared, workspace).await;
+            if !again(&mut running(), workspace) {
+                break;
+            }
+        }
+    });
+}
+
+/// The Workspaces being refreshed in the background, each with whether a
+/// call came in meanwhile: a burst of turns and ref moves runs one refresh
+/// and, at most, one more.
+static RUNNING: LazyLock<Mutex<HashMap<WorkspaceId, bool>>> = LazyLock::new(Mutex::default);
+
+fn running() -> std::sync::MutexGuard<'static, HashMap<WorkspaceId, bool>> {
+    lock(&RUNNING)
+}
+
+/// Whether the caller starts the refresh; if one runs, it is asked to go again.
+fn claim(map: &mut HashMap<WorkspaceId, bool>, workspace: WorkspaceId) -> bool {
+    if let Some(again) = map.get_mut(&workspace) {
+        *again = true;
+        return false;
+    }
+    map.insert(workspace, false);
+    true
+}
+
+/// Whether the running refresh goes round once more; if not, it is done.
+fn again(map: &mut HashMap<WorkspaceId, bool>, workspace: WorkspaceId) -> bool {
+    if map.get_mut(&workspace).is_some_and(std::mem::take) {
+        return true;
+    }
+    map.remove(&workspace);
+    false
 }
 
 fn compute(root: &std::path::Path, folder: &std::path::Path) -> gix::Result<Stats> {
@@ -130,4 +172,27 @@ fn compute(root: &std::path::Path, folder: &std::path::Path) -> gix::Result<Stat
         behind,
         dirty: u32::try_from(dirty).unwrap_or(u32::MAX),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use ensemblr_core::WorkspaceId;
+
+    use super::{again, claim};
+
+    #[test]
+    fn a_burst_of_calls_runs_one_refresh_and_one_more() {
+        let workspace = WorkspaceId::from_uuid(uuid::Uuid::now_v7());
+        let mut map = HashMap::new();
+
+        assert!(claim(&mut map, workspace), "the first call starts it");
+        let started: Vec<bool> = (0..5).map(|_| claim(&mut map, workspace)).collect();
+
+        assert!(started.iter().all(|started| !started));
+        assert!(again(&mut map, workspace), "the burst asks for one more");
+        assert!(!again(&mut map, workspace), "and then it is done");
+        assert!(claim(&mut map, workspace), "the next call starts afresh");
+    }
 }

@@ -3,8 +3,8 @@
 
 use std::fmt;
 
-use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_core::terminal::{CellPx, Frame, GridSize, Palette, Secret, TerminalId};
+use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_protocol::{
     Request, Response, StartTerminal, TerminalInfo, TerminalOp, TerminalRequest, TerminalResponse,
     Update,

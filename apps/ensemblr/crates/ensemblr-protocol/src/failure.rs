@@ -5,11 +5,11 @@
 use std::path::PathBuf;
 
 use ensemblr_core::timeline::TimelineSeq;
+use ensemblr_core::worktree::MergeRefusal;
 use ensemblr_core::{
     BranchName, HarnessId, Holder, NameProblem, ProjectId, Refusal, RepoPath, SessionId,
     WorkspaceId,
 };
-use ensemblr_core::worktree::MergeRefusal;
 use serde::{Deserialize, Serialize};
 
 use crate::agent::AgentFailure;

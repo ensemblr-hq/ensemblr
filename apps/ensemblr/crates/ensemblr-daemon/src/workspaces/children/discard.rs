@@ -47,7 +47,13 @@ pub(crate) async fn discard_all(
         .records()
         .workspaces
         .get(&workspace)
-        .map(|entry| entry.workspace.live_children().map(|child| child.id).collect())
+        .map(|entry| {
+            entry
+                .workspace
+                .live_children()
+                .map(|child| child.id)
+                .collect()
+        })
         .unwrap_or_default();
     for worktree in live {
         discard_locked(shared, workspace, worktree).await?;
@@ -64,20 +70,55 @@ async fn discard_locked(
     if located.child.state != WorktreeState::Live {
         return Err(Failure::WorktreeNotFound);
     }
+    teardown::close_sessions(shared, workspace, worktree).await;
+    teardown::stop_terminals(shared, workspace, worktree).await;
+    teardown::move_context(&located);
     let name = keep(shared, &located).await?;
     let event = WorkspaceEvent::Worktree(WorktreeEvent::Discarded { worktree });
     workspaces::record(shared, workspace, &event, |_| Ok(()))?;
-    teardown::close_sessions(shared, workspace, worktree).await;
-    teardown::stop_terminals(shared, workspace, worktree).await;
-    teardown::remove(shared, located.gone(), true).await;
+    let delete_branch = snapshot_holds_branch(shared, &located, &name).await;
+    if !delete_branch {
+        tracing::warn!(branch = %located.child.branch, "the branch has commits the snapshot lacks; it stays");
+    }
+    teardown::remove(shared, located.gone(), delete_branch).await;
     super::refresh(shared, workspace).await;
     workspaces::publish(shared, workspace);
     Ok(name)
 }
 
+/// Whether the snapshot at `name` holds the branch's tip, so deleting the
+/// branch loses no commit. An empty `name` (nothing was kept) holds it.
+async fn snapshot_holds_branch(shared: &Shared, located: &Located, name: &str) -> bool {
+    if name.is_empty() {
+        return true;
+    }
+    let config = &shared.config;
+    let branch = format!("refs/heads/{}", located.child.branch);
+    let Ok(Some(tip)) = cli::rev_parse(config, &located.root, &branch).await else {
+        return true;
+    };
+    let Ok(Some(snapshot)) = cli::rev_parse(config, &located.root, name).await else {
+        return false;
+    };
+    let root = located.root.clone();
+    tokio::task::spawn_blocking(move || {
+        let repo = crate::git::read::open(&root).ok()?;
+        let tip = crate::git::read::resolve(&repo, &tip).ok()?;
+        let snapshot = crate::git::read::resolve(&repo, &snapshot).ok()?;
+        crate::git::read::merge_base(&repo, tip, snapshot)
+            .ok()
+            .flatten()
+            .map(|base| base == tip)
+    })
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or(false)
+}
+
 /// Commits the child's work and pins it at its ref; the ref's name, empty
 /// when the child has neither a folder nor a branch left to keep.
-async fn keep(shared: &Shared, located: &Located) -> Result<String, Failure> {
+pub(super) async fn keep(shared: &Shared, located: &Located) -> Result<String, Failure> {
     let failed = || Failure::CaptureFailed {
         what: Capture::Snapshot,
     };

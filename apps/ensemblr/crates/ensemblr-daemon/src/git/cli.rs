@@ -326,7 +326,8 @@ pub(crate) async fn merge_tree(
     theirs: &str,
 ) -> Result<Merging, Failure> {
     let what = GitCommand::Read;
-    let mut command = git(config, repo, &[]);
+    // `C`: the conflict listing is read as git writes it in English.
+    let mut command = git(config, repo, &[("LC_ALL", "C")]);
     command.args([
         "merge-tree",
         "--write-tree",
@@ -404,8 +405,16 @@ pub(crate) async fn fast_forward(
     commit: &str,
 ) -> Result<FastForward, Failure> {
     let what = GitCommand::UpdateRef;
-    let mut command = git(config, worktree, &[]);
-    command.args(["merge", "--ff-only", "--quiet", commit]);
+    // `C`: `overwritten` reads git's English message. Ignored files in the
+    // way block the merge too, as untracked ones do.
+    let mut command = git(config, worktree, &[("LC_ALL", "C")]);
+    command.args([
+        "merge",
+        "--ff-only",
+        "--no-overwrite-ignore",
+        "--quiet",
+        commit,
+    ]);
     let ran = output(command, what).await?;
     if ran.status == Some(0) {
         return Ok(FastForward::Done);
@@ -444,7 +453,12 @@ pub(crate) async fn version(config: &Config) -> Option<String> {
     command.arg("--version");
     let ran = output(command, GitCommand::Read).await.ok()?;
     (ran.status == Some(0))
-        .then(|| String::from_utf8_lossy(&ran.stdout).lines().next().map(str::to_owned))
+        .then(|| {
+            String::from_utf8_lossy(&ran.stdout)
+                .lines()
+                .next()
+                .map(str::to_owned)
+        })
         .flatten()
 }
 

@@ -41,7 +41,10 @@ impl Client {
         workspace: WorkspaceId,
         name: String,
     ) -> Result<WorktreeCut, ClientError> {
-        match self.request(Request::CutWorktree { workspace, name }).await? {
+        match self
+            .request(Request::CutWorktree { workspace, name })
+            .await?
+        {
             Response::WorktreeCut {
                 summary,
                 root_uncommitted,

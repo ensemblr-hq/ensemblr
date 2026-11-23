@@ -36,7 +36,10 @@ pub(super) async fn cut(
     shared.state.refuse_if_held(workspace)?;
     workspaces::live_worktree(shared, workspace)?;
     let root = read_root(shared, workspace)?;
-    let slug = child_slug(&name, &root.taken.iter().map(String::as_str).collect::<Vec<_>>());
+    let slug = child_slug(
+        &name,
+        &root.taken.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
     let branch = child_branch(&root.branch, &slug).map_err(|_| Failure::InvalidBranchName {
         branch: format!("{}--{slug}", root.branch),
     })?;
@@ -45,11 +48,16 @@ pub(super) async fn cut(
         return Err(Failure::DestinationExists { path: folder });
     }
     let fork = head_of(shared, &root.folder).await?;
-    {
+    let added = {
         let git_lock = shared.state.project_lock(root.project);
         let _git = git_lock.lock().await;
-        add(shared, &root, &folder, &branch, &fork).await?;
+        add(shared, &root, &folder, &branch, &fork).await
+    };
+    if added.is_err() {
+        // Outside the lock: `remove` takes the Project's git lock itself.
+        teardown::remove(shared, gone(&root, &folder, &branch), true).await;
     }
+    added?;
     if let Err(error) = create::write_context_ignore(&folder) {
         tracing::warn!(%error, "couldn't keep .context/ out of git");
     }
@@ -128,11 +136,7 @@ async fn add(
             Failure::Internal
         })?;
     }
-    let added = cli::worktree_add_child(config, &root.folder, folder, branch, fork.as_str()).await;
-    if added.is_err() {
-        teardown::remove(shared, gone(root, folder, branch), true).await;
-    }
-    added
+    cli::worktree_add_child(config, &root.folder, folder, branch, fork.as_str()).await
 }
 
 fn gone<'a>(root: &'a Root, folder: &'a Path, branch: &'a BranchName) -> teardown::Gone<'a> {
@@ -153,7 +157,10 @@ async fn copy_in(shared: &Shared, root: &Root, folder: &Path) {
     let committed = settings::read(folder).settings;
     match settings::layer_data(shared, root.project, settings::read(&checkout).settings) {
         Ok(layers) => {
-            let copy_layers = LayerData { committed, ..layers };
+            let copy_layers = LayerData {
+                committed,
+                ..layers
+            };
             copy_files::copy_in(shared, &checkout, folder, &copy_layers).await;
         }
         Err(failure) => tracing::warn!(%failure, "couldn't read the layers for a Child worktree"),
@@ -188,8 +195,14 @@ async fn uncommitted(root: &Path) -> u32 {
 fn setup_in(shared: &Arc<Shared>, workspace: WorkspaceId, worktree: WorktreeId) {
     let shared = Arc::clone(shared);
     tokio::spawn(async move {
-        match crate::terminals::start_as(&shared, workspace, Some(worktree), StartTerminal::Setup, true)
-            .await
+        match crate::terminals::start_as(
+            &shared,
+            workspace,
+            Some(worktree),
+            StartTerminal::Setup,
+            true,
+        )
+        .await
         {
             Ok(_) | Err(Failure::Terminal(TerminalFailure::NoSetupScript)) => {}
             Err(failure) => {

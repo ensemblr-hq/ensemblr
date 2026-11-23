@@ -14,8 +14,8 @@ use ensemblr_client::{
     Client, ClientError, NewSession, NewWorkspace, SessionEvent, SessionState, SessionSubscription,
     SourceRequest, WorkspaceSubscription, WorkspacesEvent, WorkspacesSubscription,
 };
-use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::message::Message;
+use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::{SessionId, WorkspaceId, WorktreeId};
 use ensemblr_fake_harness::monotonic_nanos;
 use tokio::task::JoinSet;
@@ -515,10 +515,7 @@ mod tests {
     fn five_sessions_over_two_children_put_one_or_more_in_each_child() {
         let children = [10_u32, 20];
         let spread: Vec<_> = (0..5).map(|index| worktree_of(index, &children)).collect();
-        assert_eq!(
-            spread,
-[None, Some(10), Some(20), None, Some(10)]
-        );
+        assert_eq!(spread, [None, Some(10), Some(20), None, Some(10)]);
     }
 
     #[test]

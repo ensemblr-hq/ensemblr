@@ -387,3 +387,37 @@ async fn nothing_outside_the_worktree_and_git_changes_under_a_watched_home() {
     );
     daemon.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_in_a_child_worktree_takes_no_checkpoint() {
+    let world = World::new(fake(1000.0), None).await;
+    let child = world
+        .client
+        .cut_worktree(world.workspace, "feature".to_owned())
+        .await
+        .unwrap()
+        .summary;
+    let session = world
+        .client
+        .open_session(NewSession {
+            id: None,
+            workspace: world.workspace,
+            model: Some("fake/hello".to_owned()),
+            thinking: None,
+            prompt: Some(Message::text("hi")),
+            prompt_id: None,
+            modes: None,
+            linked: Vec::new(),
+            worktree: Some(child.id),
+        })
+        .await
+        .unwrap()
+        .id;
+    let mut follow = world.follow(session).await;
+
+    follow
+        .until(|view| answers(view) == 1 && ended(view.summary.state))
+        .await;
+
+    assert_eq!(taken(&follow.view), vec![None]);
+}

@@ -227,12 +227,8 @@ pub(crate) async fn handle(
             limit,
             worktree: Some(worktree),
         } => ReviewResponse::Commits {
-            commits: child::commits(
-                shared,
-                &Child::open(shared, workspace, worktree)?,
-                limit,
-            )
-            .await?,
+            commits: child::commits(shared, &Child::open(shared, workspace, worktree)?, limit)
+                .await?,
         },
         ReviewRequest::ListCommits {
             workspace, limit, ..

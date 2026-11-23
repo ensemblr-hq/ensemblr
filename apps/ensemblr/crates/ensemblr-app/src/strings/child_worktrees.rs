@@ -109,6 +109,10 @@ pub(crate) fn refusal(refusal: &MergeRefusal) -> RefusalText {
                 .to_owned(),
             &[],
         ),
+        MergeRefusal::RootDetached => (
+            "The root worktree isn't on a branch. Check a branch out there, then merge.".to_owned(),
+            &[],
+        ),
         MergeRefusal::ChildBusy { sessions } => (
             match sessions.len() {
                 1 => "An agent still works in this worktree. Stop it, then merge.".to_owned(),
@@ -212,7 +216,10 @@ mod tests {
         );
         assert_eq!(drift(Some(2), None).as_deref(), Some("2 ahead"));
         assert_eq!(drift(Some(2), Some(0)).as_deref(), Some("2 ahead"));
-        assert_eq!(drift(Some(0), Some(0)).as_deref(), Some("Level with the root"));
+        assert_eq!(
+            drift(Some(0), Some(0)).as_deref(),
+            Some("Level with the root")
+        );
     }
 
     #[test]

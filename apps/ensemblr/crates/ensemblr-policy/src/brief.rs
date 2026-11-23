@@ -304,12 +304,17 @@ fn child_block(child: &ChildBrief<'_>) -> String {
     format!(
         "You work in the child worktree `{name}` at `{folder}`, on branch `{branch}`. Your work \
          merges into `{root}` when your orchestrator merges it. Never push, open a pull request \
-         or touch the Base branch. Commit your work before you report. Merge `{root}` into your \
+         or touch the Base branch. Commit your work before you report. Your `.context/` moves to \
+         the root's `.context/worktrees/{slug}/` when the worktree ends. Merge `{root}` into your \
          branch only when you are asked to resolve a conflict.",
         name = child.name,
         folder = child.folder.display(),
         branch = child.branch,
         root = child.root_branch,
+        slug = child
+            .folder
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
     )
 }
 

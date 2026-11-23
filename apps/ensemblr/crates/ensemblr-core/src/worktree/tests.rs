@@ -9,11 +9,15 @@ use crate::id::{SessionId, WorktreeId};
 use crate::{BranchName, NameProblem};
 
 fn wid(n: u8) -> WorktreeId {
-    format!("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d{n:02x}").parse().unwrap()
+    format!("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d{n:02x}")
+        .parse()
+        .unwrap()
 }
 
 fn sid(n: u8) -> SessionId {
-    format!("0192f2a0-7c1e-7d3a-9b4e-2f2a3b4c5d{n:02x}").parse().unwrap()
+    format!("0192f2a0-7c1e-7d3a-9b4e-2f2a3b4c5d{n:02x}")
+        .parse()
+        .unwrap()
 }
 
 fn oid(c: char) -> GitOid {
@@ -136,7 +140,12 @@ fn a_branch_is_the_root_branch_and_the_slug() {
 #[test]
 fn git_2_38_is_the_first_with_merge_tree() {
     assert_eq!(MIN_GIT_MERGE_TREE, (2, 38));
-    for ok in ["2.38.0", "2.47.1", "3.0.0", "git version 2.39.3 (Apple Git-146)"] {
+    for ok in [
+        "2.38.0",
+        "2.47.1",
+        "3.0.0",
+        "git version 2.39.3 (Apple Git-146)",
+    ] {
         assert!(supports_merge_tree(ok), "{ok}");
     }
     for old in ["2.37.9", "1.99.0", "", "git", "2", "x.y.z"] {
@@ -149,6 +158,7 @@ fn facts() -> MergeFacts {
         busy: vec![sid(1)],
         child_dirty: vec!["a.rs".to_owned()],
         merge_tree_supported: false,
+        root_detached: true,
         child_ahead: 0,
     }
 }
@@ -158,6 +168,8 @@ fn precheck_refuses_in_order() {
     let mut facts = facts();
     assert_eq!(precheck(&facts), Err(MergeRefusal::GitTooOld));
     facts.merge_tree_supported = true;
+    assert_eq!(precheck(&facts), Err(MergeRefusal::RootDetached));
+    facts.root_detached = false;
     assert!(matches!(
         precheck(&facts),
         Err(MergeRefusal::ChildBusy { .. })
@@ -179,7 +191,10 @@ fn a_refusal_is_written_as_a_code() {
         files: vec!["a.rs".to_owned()],
     })
     .unwrap();
-    assert_eq!(json, serde_json::json!({"code": "conflicts", "files": ["a.rs"]}));
+    assert_eq!(
+        json,
+        serde_json::json!({"code": "conflicts", "files": ["a.rs"]})
+    );
     let back: MergeRefusal = serde_json::from_value(json).unwrap();
     assert!(matches!(back, MergeRefusal::Conflicts { .. }));
 }

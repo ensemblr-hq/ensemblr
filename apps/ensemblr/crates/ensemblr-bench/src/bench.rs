@@ -429,7 +429,8 @@ async fn start(
     }
     let mut load = Load::open(client, visible).await?;
     let children = load::cut_children(client, &workspaces, scenario.children_per_workspace).await?;
-    load.start_sessions(&workspaces, &children, scenario).await?;
+    load.start_sessions(&workspaces, &children, scenario)
+        .await?;
     let printers_started = Instant::now();
     let printing = if options.printer.is_some() {
         &workspaces[..]

@@ -162,6 +162,8 @@ pub(crate) struct Submit {
     pub(crate) command: String,
     /// Where it runs; the worktree when `None`.
     pub(crate) cwd: Option<PathBuf>,
+    /// The Child worktree it runs in, whose variables it gets; `None` for the root.
+    pub(crate) worktree: Option<ensemblr_core::WorktreeId>,
     /// The delegation tree whose budget it spends; `None` for the user's.
     pub(crate) tree: Option<Tree>,
 }
@@ -189,11 +191,7 @@ pub(crate) async fn submit(shared: &Arc<Shared>, submit: Submit) -> Result<JobVi
     // only jobs admitted before it, and a Move waits for those.
     shared.state.refuse_if_held(submit.workspace)?;
     let worktree = workspaces::live_worktree(shared, submit.workspace)?;
-    let (_, env) = terminals::environment(shared, submit.workspace)
-        .await
-        .ok_or(Failure::UnknownWorkspace {
-            workspace: submit.workspace,
-        })?;
+    let (_, env) = terminals::environment_in(shared, submit.workspace, submit.worktree).await?;
     let redactor = crate::integrations::secrets::redactor(shared, submit.workspace);
     let id = JobId::from_uuid(uuid::Uuid::now_v7());
     let view = JobView {

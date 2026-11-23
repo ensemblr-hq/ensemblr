@@ -13,11 +13,11 @@
 //! at most one per frame, until it unsubscribes. A terminal it doesn't show
 //! costs it one [`TerminalInfo`] in the detail.
 
-use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_core::terminal::{
     CellPx, Frame, GridSize, Input, Mods, Palette, ScrollOp, Secret, SelectOp, SpawnFailure,
     TerminalFont, TerminalId, TerminalKind, TerminalState,
 };
+use ensemblr_core::{WorkspaceId, WorktreeId};
 use serde::{Deserialize, Serialize};
 
 /// A request about terminals. The comment on each names the answer.

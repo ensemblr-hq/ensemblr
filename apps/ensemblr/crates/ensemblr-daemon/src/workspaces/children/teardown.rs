@@ -11,7 +11,8 @@ use ensemblr_protocol::Request;
 
 use ensemblr_core::{BranchName, ProjectId};
 
-use crate::git::cli;
+use super::{Located, discard};
+use crate::git::{cli, read};
 use crate::shared::Shared;
 use crate::{sessions, workspaces};
 
@@ -45,8 +46,90 @@ pub(super) async fn close_sessions(
 }
 
 /// Stops the terminals started in `worktree`, and closes their tabs.
-pub(super) async fn stop_terminals(shared: &Arc<Shared>, workspace: WorkspaceId, worktree: WorktreeId) {
+pub(super) async fn stop_terminals(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    worktree: WorktreeId,
+) {
     crate::terminals::stop_in_worktree(shared, workspace, worktree).await;
+}
+
+/// Keeps what a child that ends may hold, before its folder goes: its
+/// `.context/` moves to the root's `.context/worktrees/<slug>/`, and uncommitted
+/// or untracked files are committed under `refs/ensemblr/worktrees/<id>`.
+/// Answers `false` when that snapshot failed: the caller then leaves the
+/// folder and branch in place.
+pub(super) async fn preserve(shared: &Shared, located: &Located) -> bool {
+    move_context(located);
+    if !workspaces::is_worktree(&located.folder) {
+        return true;
+    }
+    let folder = located.folder.clone();
+    let dirty = tokio::task::spawn_blocking(move || {
+        read::open(&folder)
+            .ok()
+            .and_then(|repo| read::status_paths(&repo).ok())
+            .is_none_or(|paths| !paths.is_empty())
+    })
+    .await
+    .unwrap_or(true);
+    if !dirty {
+        return true;
+    }
+    match discard::keep(shared, located).await {
+        Ok(name) => {
+            tracing::info!(%name, "kept the files of an ended Child worktree");
+            true
+        }
+        Err(failure) => {
+            tracing::warn!(%failure, folder = %located.folder.display(), "couldn't keep a Child worktree's files; its folder stays");
+            false
+        }
+    }
+}
+
+/// Moves the child's `.context/` (a real directory) under the root's.
+pub(super) fn move_context(located: &Located) {
+    let from = located.folder.join(".context");
+    let is_dir = std::fs::symlink_metadata(&from).is_ok_and(|meta| meta.is_dir());
+    if !is_dir {
+        return;
+    }
+    let context = located.root.join(".context");
+    if !context.exists()
+        && let Err(error) = super::super::create::write_context_ignore(&located.root)
+    {
+        tracing::warn!(%error, "couldn't keep .context/ out of git");
+    }
+    let parent = context.join("worktrees");
+    let mut to = parent.join(&located.child.slug);
+    if to.exists() {
+        to = parent.join(format!("{}-{}", located.child.slug, located.child.id));
+    }
+    let moved = std::fs::create_dir_all(&parent).and_then(|()| {
+        std::fs::rename(&from, &to).or_else(|_| {
+            copy_dir(&from, &to)?;
+            std::fs::remove_dir_all(&from)
+        })
+    });
+    if let Err(error) = moved {
+        tracing::warn!(%error, from = %from.display(), "couldn't move a Child worktree's .context/");
+    }
+}
+
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
 }
 
 /// What goes when a child does: its folder, in `root`'s repository, and its
@@ -77,8 +160,7 @@ pub(super) async fn remove(shared: &Shared, gone: Gone<'_>, delete_branch: bool)
     }
     let branch = gone.branch;
     if delete_branch
-        && workspaces::base::exists(gone.root, &format!("refs/heads/{branch}"))
-            .unwrap_or(false)
+        && workspaces::base::exists(gone.root, &format!("refs/heads/{branch}")).unwrap_or(false)
         && let Err(failure) = cli::branch_delete(config, gone.root, branch).await
     {
         tracing::warn!(%failure, %branch, "couldn't delete a Child worktree's branch");
