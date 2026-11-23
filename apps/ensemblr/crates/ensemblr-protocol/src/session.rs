@@ -13,7 +13,9 @@ use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::{AskReason, PermissionMode};
 use ensemblr_core::plan::PlanRecord;
 use ensemblr_core::timeline::{QuestionItem, TimelineEntry, TimelineSeq, TurnFailure};
-use ensemblr_core::{BranchOrigin, HarnessId, SessionId, ThinkingLevel, WorkspaceId};
+use ensemblr_core::{
+    BranchOrigin, HarnessId, SessionId, ThinkingLevel, WorkspaceId, WorktreeId,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -75,6 +77,9 @@ pub struct SessionSummary {
     /// parent's group, and the Agents panel nests it under its parent.
     #[serde(default)]
     pub parent: Option<SessionId>,
+    /// The Child worktree it runs in; `None` is the root worktree.
+    #[serde(default)]
+    pub worktree: Option<WorktreeId>,
 }
 
 impl SessionSummary {
@@ -104,6 +109,7 @@ impl SessionSummary {
             closed_at: None,
             depth: 0,
             parent: None,
+            worktree: None,
         }
     }
 
@@ -416,6 +422,10 @@ pub struct NewSession {
     /// Its linked directories from the start (phase 11).
     #[serde(default)]
     pub linked: Vec<PathBuf>,
+    /// The Child worktree it runs in for its whole life; `None` is the
+    /// root worktree. It must be live and the Workspace's own (ADR 0205).
+    #[serde(default)]
+    pub worktree: Option<WorktreeId>,
 }
 
 /// One page of a Session's timeline (`Request::ReadTimeline`).

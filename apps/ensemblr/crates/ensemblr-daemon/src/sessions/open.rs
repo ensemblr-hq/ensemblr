@@ -16,7 +16,9 @@ use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::resume::{Opening, opening};
 use ensemblr_core::session::resolve;
-use ensemblr_core::{HarnessId, HarnessSessionId, SessionId, SessionRecord, WorkspaceId};
+use ensemblr_core::{
+    HarnessId, HarnessSessionId, SessionId, SessionRecord, WorkspaceId, WorktreeId,
+};
 use ensemblr_harness::{Session, SessionStart, SpawnSettings, StartError};
 use ensemblr_protocol::{Failure, NewSession, Response, ResumeProblem, SessionState};
 use tokio::sync::mpsc;
@@ -48,6 +50,9 @@ pub(crate) struct Opened {
     pub(crate) modes: SessionModes,
     /// Its linked directories from the start.
     pub(crate) linked: Vec<PathBuf>,
+    /// The Child worktree it runs in for its whole life; `None` is the
+    /// root worktree (ADR 0205).
+    pub(crate) worktree: Option<WorktreeId>,
     /// Where it sits in its delegation tree; [`open`] pins its delegation.
     pub(crate) lineage: Lineage,
     /// Its tab's name, if it has one before its first message.
@@ -73,6 +78,7 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
         prompt_id,
         modes,
         linked,
+        worktree,
     } = new;
     let opened = Opened {
         id,
@@ -81,6 +87,7 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
         thinking,
         modes: modes.unwrap_or_default().normalized(),
         linked,
+        worktree,
         lineage: Lineage::ROOT,
         name: None,
         prompt,
@@ -198,6 +205,7 @@ fn record_opened(
         harness_session: (!picks).then_some(own),
         modes: opened.modes.normalized(),
         lineage,
+        worktree: opened.worktree,
         name: opened.name.clone(),
         ..SessionRecord::opened(choice.harness, choice.model)
     };
@@ -210,6 +218,7 @@ fn record_opened(
         branch_of: None,
         modes: record.modes,
         lineage: record.lineage,
+        worktree: record.worktree,
     };
     workspaces::record(shared, opened.workspace, &event, |_| Ok(()))?;
     if let Some(name) = &opened.name {

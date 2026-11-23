@@ -10,7 +10,7 @@ use ensemblr_core::review::comment::Document;
 use ensemblr_core::review::merge::{MergeMethod, MergeOutcome, MergePreview};
 use ensemblr_core::review::prompts::PromptAction;
 use ensemblr_core::review::{CommentId, CommitId, ContentHash, DiffSource, ReplyId, TodoId};
-use ensemblr_core::{RepoPath, SessionId, WorkspaceId};
+use ensemblr_core::{RepoPath, SessionId, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{
     CommitInfo, ConflictDiff, ConflictList, DiffKey, DirListing, DiscardPreview, DiscardScope,
     DiscardToken, DocumentSelection, FileDiff, HunkWords, NewComment, Request, Response,
@@ -69,9 +69,28 @@ impl Client {
         workspace: WorkspaceId,
         source: DiffSource,
     ) -> Result<ChangesFeed, ClientError> {
+        self.subscribe_changes_in(workspace, None, source).await
+    }
+
+    /// Follows the change list of `worktree`, a Child worktree of
+    /// `workspace`, or of its root worktree for `None`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn subscribe_changes_in(
+        &self,
+        workspace: WorkspaceId,
+        worktree: Option<WorktreeId>,
+        source: DiffSource,
+    ) -> Result<ChangesFeed, ClientError> {
         Feed::open(
             self,
-            ReviewRequest::SubscribeChanges { workspace, source },
+            ReviewRequest::SubscribeChanges {
+                workspace,
+                source,
+                worktree,
+            },
             |response| match response {
                 ReviewResponse::ChangesSubscribed { list } => Some(list),
                 _ => None,
@@ -158,8 +177,27 @@ impl Client {
         workspace: WorkspaceId,
         limit: u32,
     ) -> Result<Vec<CommitInfo>, ClientError> {
+        self.list_commits_in(workspace, None, limit).await
+    }
+
+    /// The commits of `worktree`, a Child worktree of `workspace`, or of
+    /// its root worktree for `None`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn list_commits_in(
+        &self,
+        workspace: WorkspaceId,
+        worktree: Option<WorktreeId>,
+        limit: u32,
+    ) -> Result<Vec<CommitInfo>, ClientError> {
         match self
-            .review(ReviewRequest::ListCommits { workspace, limit })
+            .review(ReviewRequest::ListCommits {
+                workspace,
+                limit,
+                worktree,
+            })
             .await?
         {
             ReviewResponse::Commits { commits } => Ok(commits),
@@ -179,11 +217,30 @@ impl Client {
         path: RepoPath,
         have: Vec<ContentHash>,
     ) -> Result<Box<FileDiff>, ClientError> {
+        self.read_file_diff_in(workspace, None, source, path, have)
+            .await
+    }
+
+    /// One file's diff in `worktree`, a Child worktree of `workspace`, or
+    /// in its root worktree for `None`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn read_file_diff_in(
+        &self,
+        workspace: WorkspaceId,
+        worktree: Option<WorktreeId>,
+        source: DiffSource,
+        path: RepoPath,
+        have: Vec<ContentHash>,
+    ) -> Result<Box<FileDiff>, ClientError> {
         let request = ReviewRequest::ReadFileDiff {
             workspace,
             source,
             path,
             have,
+            worktree,
         };
         match self.review(request).await? {
             ReviewResponse::FileDiff { diff } => Ok(diff),

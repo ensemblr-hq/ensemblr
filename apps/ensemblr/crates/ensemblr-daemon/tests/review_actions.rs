@@ -53,6 +53,7 @@ async fn session(daemon: &InProcess, workspace: WorkspaceId) -> SessionId {
         prompt: None,
         modes: None,
         linked: Vec::new(),
+        worktree: None,
     };
     match daemon.request(Request::StartSession(new)).await {
         Ok(Response::SessionStarted { summary }) => summary.id,

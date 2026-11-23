@@ -98,6 +98,7 @@ pub(super) async fn plan(
             branch_of: None,
             modes: SessionModes::OFF,
             lineage: Lineage::ROOT,
+            worktree: None,
         };
         workspaces::record(shared, workspace, &event, |_| Ok(()))
             .map_err(|error| apply_error(CutoverApplyProblem::HarnessSession, &error))?;

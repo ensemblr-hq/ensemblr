@@ -214,6 +214,7 @@ async fn open_implementer(
         prompt: Some(message),
         modes: Some(SessionModes::OFF),
         linked: Vec::new(),
+        worktree: None,
     };
     match modes::open(shared, new).await? {
         Response::SessionStarted { summary } => Ok(summary),

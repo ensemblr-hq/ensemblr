@@ -321,6 +321,7 @@ fn record_branch(
         branch_of: record.branch_of,
         modes: record.modes,
         lineage: record.lineage,
+        worktree: record.worktree,
     };
     let tail = fork.point.clone().map(|point| (TAIL, point));
     workspaces::record(shared, workspace, &opened, |sql| {

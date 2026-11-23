@@ -143,6 +143,7 @@ async fn what_was_stored_survives_a_restart_and_reaches_the_harness_in_order() {
             prompt: Some(message.clone()),
             modes: None,
             linked: Vec::new(),
+            worktree: None,
         })
         .await
         .unwrap()

@@ -9,6 +9,7 @@ use ensemblr_core::{
     BranchName, HarnessId, Holder, NameProblem, ProjectId, Refusal, RepoPath, SessionId,
     WorkspaceId,
 };
+use ensemblr_core::worktree::MergeRefusal;
 use serde::{Deserialize, Serialize};
 
 use crate::agent::AgentFailure;
@@ -208,6 +209,21 @@ pub enum Failure {
         /// Its exit status, if it exited.
         status: Option<i32>,
     },
+    /// A merge back was refused and nothing changed (ADR 0205).
+    #[error("the Child worktree can't merge back ({refusal:?})")]
+    MergeRefused {
+        /// Why.
+        refusal: MergeRefusal,
+    },
+    /// git refused to cut a Child worktree.
+    #[error("git refused to cut the Child worktree: {message}")]
+    WorktreeCutRefused {
+        /// What git said.
+        message: String,
+    },
+    /// There is no such Child worktree in the Workspace.
+    #[error("there is no such Child worktree")]
+    WorktreeNotFound,
     /// The branch exists neither locally nor on the remote.
     #[error("there is no branch {branch}")]
     BranchNotFound {

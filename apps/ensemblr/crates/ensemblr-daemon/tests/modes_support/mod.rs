@@ -82,6 +82,7 @@ pub(crate) async fn open(
             prompt: Some(Message::text(prompt)),
             modes: Some(modes),
             linked: Vec::new(),
+            worktree: None,
         })
         .await
         .unwrap()

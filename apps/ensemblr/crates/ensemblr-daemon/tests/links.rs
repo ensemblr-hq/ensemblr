@@ -128,6 +128,7 @@ async fn a_new_chat_opens_with_its_links_and_keeps_them_across_a_restart() {
         prompt: Some(Message::text("read the sibling")),
         modes: None,
         linked: vec![sibling.clone()],
+        worktree: None,
     };
     let session = world.client.open_session(new).await.unwrap().id;
     let mut follow = world.follow(session).await;
@@ -154,6 +155,7 @@ async fn a_new_chat_opens_with_its_links_and_keeps_them_across_a_restart() {
             prompt: None,
             modes: None,
             linked: vec![PathBuf::from("nope")],
+            worktree: None,
         })
         .await;
     assert!(
@@ -284,6 +286,7 @@ async fn refusal(world: &World, name: &str, sibling: &Path) -> RefuseReason {
         prompt: Some(Message::text("write it")),
         modes: None,
         linked: vec![sibling.to_owned()],
+        worktree: None,
     };
     let session = world.client.open_session(new).await.unwrap().id;
     let mut follow = world.follow(session).await;

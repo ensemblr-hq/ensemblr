@@ -6,6 +6,8 @@
 //! and the `workspaceId` phase 13's linked Projects added to the six tools
 //! they opened to the Concierge, which has no Workspace of its own
 //! (`ADDED`).
+//! Phase 21's three Child worktree tools are Ensemblr's own (ADR 0206), as are
+//! the arguments it added to two of 0.2's (`ADDED`).
 //! ADR 0141 removed three of 0.2's tools, `launch_harness` and the
 //! architecture diagram's two, and their rows went from the fixture with them.
 
@@ -61,7 +63,10 @@ fn arguments(op: Op) -> BTreeMap<String, bool> {
 
 /// The arguments Ensemblr added to 0.2's tools: each optional, so 0.2's
 /// calls still parse.
-const ADDED: [(&str, &str); 6] = [
+const ADDED: [(&str, &str); 9] = [
+    ("ensemblr_start_conversation", "worktree"),
+    ("ensemblr_start_conversation", "worktreeName"),
+    ("ensemblr_get_workspace_diff", "worktreeId"),
     ("ensemblr_start_terminal", "workspaceId"),
     ("ensemblr_list_run_scripts", "workspaceId"),
     ("ensemblr_stop_terminal", "workspaceId"),
@@ -69,6 +74,9 @@ const ADDED: [(&str, &str); 6] = [
     ("ensemblr_set_branch_name", "workspaceId"),
     ("ensemblr_start_review", "workspaceId"),
 ];
+
+/// The tools phase 21 added (ADR 0206): not in Ensemblr 0.2's reference.
+const PHASE_21: [Op; 3] = [Op::ListWorktrees, Op::MergeWorktree, Op::DiscardWorktree];
 
 fn expected(row: &Row) -> BTreeMap<String, bool> {
     let added = ADDED
@@ -104,10 +112,10 @@ fn every_tool_and_argument_matches_ensemblr_0_2() {
     // The Ensemblr Bridge's six ops are phase 13's, not 0.2's.
     let ours: Vec<Op> = Op::ALL
         .into_iter()
-        .filter(|op| !op.def().withheld.has(Withheld::BRIDGE))
+        .filter(|op| !op.def().withheld.has(Withheld::BRIDGE) && !PHASE_21.contains(op))
         .collect();
     assert_eq!(seen, ours, "the table has ops the fixture lacks");
-    assert_eq!(Op::ALL.len() - ours.len(), 6);
+    assert_eq!(Op::ALL.len() - ours.len(), 6 + PHASE_21.len());
     assert_eq!(fixture.tools.len(), 51);
     assert_eq!(fixture.invoke.len(), 5);
 }

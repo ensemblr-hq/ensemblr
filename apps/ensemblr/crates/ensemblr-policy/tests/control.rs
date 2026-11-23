@@ -9,8 +9,9 @@ use ensemblr_policy::control::{
 use ensemblr_policy::{Role, Spelling};
 
 /// Phase 12's 54 MCP ops less ADR 0141's three, its 5 served only over
-/// `/invoke`, and the Ensemblr Bridge's 6 (phase 13).
-const CATALOGUE: [&str; 62] = [
+/// `/invoke`, the Ensemblr Bridge's 6 (phase 13) and phase 21's three
+/// Child worktree tools.
+const CATALOGUE: [&str; 65] = [
     "spawnChatTab",
     "startConversation",
     "sendFollowUp",
@@ -38,6 +39,9 @@ const CATALOGUE: [&str; 62] = [
     "getWorkspaceStatus",
     "listProjects",
     "listWorkspaces",
+    "listWorktrees",
+    "mergeWorktree",
+    "discardWorktree",
     "listTabs",
     "listTerminals",
     "setName",
@@ -91,6 +95,8 @@ fn the_control_lists_are_the_plans() {
             "resolveDiffComments",
             "runQueued",
             "mergePullRequest",
+            "mergeWorktree",
+            "discardWorktree",
             "linearCreateIssue",
             "linearUpdateIssue",
             "startReview",

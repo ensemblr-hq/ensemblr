@@ -133,6 +133,7 @@ impl Fixture {
                 branch_of: None,
                 modes,
                 lineage,
+                worktree: None,
             },
             |_| Ok(()),
         )

@@ -99,7 +99,7 @@ pub use harness::{HarnessInfo, Readiness};
 pub use info::{
     BranchInfo, ChangeTotals, DaemonStatus, FileChange, FileStatus, IssueInfo, LineCounts,
     ProjectInfo, PullRequestInfo, PullRequestState, SetupState, WatchProblem, WatchState,
-    WorkState, WorkspaceDetail, WorkspaceSummary,
+    WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary,
 };
 pub use integrations::{
     AccountFailure, AccountMatch, Assignee, InfisicalAccountInfo, InfisicalEnvironment,

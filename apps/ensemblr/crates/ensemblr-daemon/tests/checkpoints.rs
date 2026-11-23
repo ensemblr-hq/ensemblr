@@ -355,6 +355,7 @@ async fn nothing_outside_the_worktree_and_git_changes_under_a_watched_home() {
         prompt: Some(Message::text("one")),
         modes: None,
         linked: Vec::new(),
+        worktree: None,
     };
     let session = client.open_session(new).await.unwrap().id;
     let subscription = client.subscribe_session(session).await.unwrap();

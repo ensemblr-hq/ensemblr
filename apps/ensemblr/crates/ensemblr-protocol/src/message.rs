@@ -43,6 +43,10 @@ pub struct ClientFrame {
 /// What the daemon sends.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "frame", rename_all = "snake_case")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a frame lives only while it is encoded or decoded, never in a collection; its Response is the large one, as in Outcome"
+)]
 pub enum ServerFrame {
     /// The answer to a request.
     Response {
@@ -93,7 +97,7 @@ pub enum Update {
     /// A Workspace was created or changed. Summaries subscriptions get it.
     WorkspaceChanged {
         /// The Workspace as it is now.
-        summary: WorkspaceSummary,
+        summary: Box<WorkspaceSummary>,
     },
     /// A Workspace was deleted. Both kinds of subscription get it; a detail
     /// subscription ends with it.

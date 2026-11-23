@@ -14,6 +14,12 @@ ensemblr_base::id! {
 }
 
 ensemblr_base::id! {
+    /// Identifies a Child worktree of a Workspace (ADR 0205). Unique across
+    /// Workspaces, so a Session record and a request name it alone.
+    WorktreeId
+}
+
+ensemblr_base::id! {
     /// Identifies a Session: Ensemblr's own id, which outlives any one
     /// Harness process. The Harness's id for the conversation is
     /// `ensemblr_base::SessionId`; for the fake, Claude Code and Pi it is
@@ -93,6 +99,7 @@ pub(crate) use as_string;
 as_string!(
     ProjectId,
     WorkspaceId,
+    WorktreeId,
     SessionId,
     HarnessSessionId,
     EnvironmentId,

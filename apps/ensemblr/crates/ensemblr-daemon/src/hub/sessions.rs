@@ -129,6 +129,7 @@ impl Altered {
             closed_at,
             depth,
             parent,
+            worktree,
         } = after;
         if (
             id, workspace, harness, model, thinking, name, state, unread, queued,
@@ -147,6 +148,7 @@ impl Altered {
             || closed_at != &before.closed_at
             || depth != &before.depth
             || parent != &before.parent
+            || worktree != &before.worktree
         {
             Self::Loudly
         } else if (last_line, context) != (&before.last_line, &before.context) {
@@ -192,6 +194,7 @@ impl SessionFeed {
             closed_at: record.closed_at.filter(|_| record.closed),
             depth: record.lineage.depth,
             parent: record.lineage.parent.filter(|_| record.lineage.depth > 0),
+            worktree: record.worktree,
             ..SessionSummary::new(id, workspace, record.harness, record.model, state)
         };
         let detail = SessionDetail {

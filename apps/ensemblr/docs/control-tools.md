@@ -36,7 +36,7 @@ Opens an empty chat tab in your Workspace, with `title` if you pass one, and ans
 
 Op `startConversation`. Gate: write, spawn. Withheld from Leaves; roots that delegate through their Harness. Blocks.
 
-Starts a Session in a new chat tab and sends it `prompt`: a sub-agent of yours, one level down, unless you pass `peer: true`. Answers `{chatTabId, agentSessionId}`; keep both, for `ensemblr_wait_for_agents`, `ensemblr_send_follow_up` and `ensemblr_close_tab`. Give it a short `title`. Consult `ensemblr_list_models` first, prefer the model tagged for the task's role, and pass `model` and a supported `thinkingLevel` explicitly. Role tags are preferences: a task-specific reason may justify another model or higher thinking. Omitting both values retains the caller's model and thinking for compatibility, not role-based selection; naming a model without `thinkingLevel` uses its default. With `wait: true` it blocks until the sub-agent's first turn ends and adds `result` (`completed`, `timeout` or `interrupted`), `report` (its last message) and `reportTruncated`; without it, collect the report with `ensemblr_wait_for_agents`. `peer: true` opens a second Orchestrator in your Workspace: it needs a `title`, refuses `wait`, and always asks the user first. A model of the frontier tier asks the user first too. Every start counts toward your tree's spawns a minute, and `denied-rate` means wait a minute; `denied-quota` means you are at the deepest level, or past a lifetime cap the user set.
+Starts a Session in a new chat tab and sends it `prompt`: a sub-agent of yours, one level down, unless you pass `peer: true`. Answers `{chatTabId, agentSessionId}`; keep both, for `ensemblr_wait_for_agents`, `ensemblr_send_follow_up` and `ensemblr_close_tab`. Give it a short `title`. Consult `ensemblr_list_models` first, prefer the model tagged for the task's role, and pass `model` and a supported `thinkingLevel` explicitly. Role tags are preferences: a task-specific reason may justify another model or higher thinking. Omitting both values retains the caller's model and thinking for compatibility, not role-based selection; naming a model without `thinkingLevel` uses its default. With `wait: true` it blocks until the sub-agent's first turn ends and adds `result` (`completed`, `timeout` or `interrupted`), `report` (its last message) and `reportTruncated`; without it, collect the report with `ensemblr_wait_for_agents`. `worktree: "new"` with a `worktreeName` first cuts a Child worktree from your Workspace's HEAD and opens the Session there, and the answer adds `{worktreeId, branch, path, rootUncommitted}`; the id of a live child opens it in that child; left out, it opens in your own worktree. Only an Orchestrator may pass `worktree`. `peer: true` opens a second Orchestrator in your Workspace: it needs a `title`, refuses `wait`, and always asks the user first. A model of the frontier tier asks the user first too. Every start counts toward your tree's spawns a minute, and `denied-rate` means wait a minute; `denied-quota` means you are at the deepest level, or past a lifetime cap the user set.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -50,6 +50,8 @@ Starts a Session in a new chat tab and sends it `prompt`: a sub-agent of yours, 
 | `title` | string | no | The chat tab's title. |
 | `wait` | boolean | no | Wait for its first report before answering. |
 | `workspaceId` | string | no | The Workspace to start it in (the Concierge only). |
+| `worktree` | string | no | The worktree to start it in (ADR 0206): `"new"`, with `worktreeName`, cuts a Child worktree from the Workspace's HEAD; the id of a live child opens it there. Left out, it opens in your own worktree. Only an Orchestrator (depth 0) may pass it; a sub-agent that does is refused with `denied-scope`. |
+| `worktreeName` | string | no | The new Child worktree's name; with `worktree: "new"` only. |
 
 ### `ensemblr_send_follow_up`
 
@@ -327,6 +329,34 @@ Lists the open Workspaces: `{workspaces}`, each `{workspaceId, projectId, name, 
 
 No arguments.
 
+### `ensemblr_list_worktrees`
+
+Op `listWorktrees`. Gate: read. Withheld from the Concierge.
+
+Lists your Workspace's Child worktrees, in every state: `{worktrees}`, each `{worktreeId, name, branch, path, ahead, behind, dirty, sessions, state}`. `ahead` and `behind` count commits against the root worktree's branch, `dirty` its uncommitted files, and `state` is `live`, `merged` or `discarded`. A root Session cuts one by starting a conversation with `worktree: "new"`.
+
+No arguments.
+
+### `ensemblr_merge_worktree`
+
+Op `mergeWorktree`. Gate: write. Withheld from sub-agents; the Concierge.
+
+Merges the Child worktree `worktreeId` back into your Workspace's root worktree, then closes its Sessions, stops its terminals and removes its folder and branch. Answers `{commit, filesChanged}`. It changes nothing and answers a refusal when the child's Sessions are still working, its folder has uncommitted changes, it holds nothing the root lacks, the merge conflicts, or the root worktree has uncommitted changes the merge would touch. Only an Orchestrator may call it.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `worktreeId` | string | yes | The Child worktree to merge back into the root worktree, from `list_worktrees`. |
+
+### `ensemblr_discard_worktree`
+
+Op `discardWorktree`. Gate: write. Withheld from sub-agents; the Concierge.
+
+Throws the Child worktree `worktreeId` away: closes its Sessions, stops its terminals, removes its folder and branch, and keeps its work under a snapshot ref that the answer names as `{snapshotRef}`. Only an Orchestrator may call it.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `worktreeId` | string | yes | The Child worktree to throw away, from `list_worktrees`; its work stays under a snapshot ref. |
+
 ### `ensemblr_list_tabs`
 
 Op `listTabs`. Gate: read. Withheld from nobody.
@@ -417,13 +447,14 @@ Reads a Session's record, its tool calls with their arguments and results includ
 
 Op `getWorkspaceDiff`. Gate: read. Withheld from nobody.
 
-Reads your Workspace's change against its base branch: from where it left the base to the working tree, untracked files included. Call it with `stat: true` first: `{baseRef, files, summary}`, with no patch. Then read the whole diff, cut at 32000 characters on whole files with the rest named in `omittedFiles`, or one file with `filePath`, cut on its hunks. `filePath` and `stat` don't go together; `filePath` is relative to the Workspace's root.
+Reads your Workspace's change against its base branch: from where it left the base to the working tree, untracked files included. Call it with `stat: true` first: `{baseRef, files, summary}`, with no patch. Then read the whole diff, cut at 32000 characters on whole files with the rest named in `omittedFiles`, or one file with `filePath`, cut on its hunks. `filePath` and `stat` don't go together; `filePath` is relative to the Workspace's root. With `worktreeId` it reads that Child worktree's change against its merge base with the root branch instead.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `filePath` | string | no | One file's diff, relative to the Workspace's root; not with `stat`. |
 | `stat` | boolean | no | Only the files and their counts; read this first. |
 | `workspaceId` | string | no | Another Workspace; your own when left out. |
+| `worktreeId` | string | no | A Child worktree of the Workspace, diffed against its merge base with the root branch (ADR 0206); the root worktree when left out. |
 
 ### `ensemblr_get_diff_comments`
 

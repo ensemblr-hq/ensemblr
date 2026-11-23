@@ -205,7 +205,9 @@ pub(crate) async fn handle(
     request: ReviewRequest,
 ) -> Result<Response, Failure> {
     let answer = match request {
-        ReviewRequest::ListCommits { workspace, limit } => ReviewResponse::Commits {
+        ReviewRequest::ListCommits {
+            workspace, limit, ..
+        } => ReviewResponse::Commits {
             commits: blocking(shared, workspace, move |repo, git, _| {
                 lists::commits(repo, git, limit)
             })
@@ -216,6 +218,7 @@ pub(crate) async fn handle(
             source,
             path,
             have,
+            ..
         } => ReviewResponse::FileDiff {
             diff: Box::new(read_file_diff(shared, workspace, source, path, have).await?),
         },

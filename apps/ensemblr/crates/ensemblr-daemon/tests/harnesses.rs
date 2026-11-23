@@ -53,6 +53,7 @@ fn start(model: &str) -> Request {
         prompt: None,
         modes: None,
         linked: Vec::new(),
+        worktree: None,
     })
 }
 

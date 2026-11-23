@@ -36,6 +36,8 @@
 //!   `.desktop` files Open in reads ([`desktop_entry`]).
 //! - Phase 19: a Machine's key and the list of a Fleet's Machines ([`fleet`],
 //!   ADR 0190, 0192).
+//! - Phase 21: a Workspace's Child worktrees and how they merge back
+//!   ([`worktree`], ADR 0205, 0206).
 //!
 //! Pure: no I/O, no async runtime, no platform `cfg`. The types carry serde
 //! derives, because the log's events and the daemon's wire both hold them.
@@ -85,13 +87,14 @@ pub mod terminal;
 pub mod text_generation;
 pub mod timeline;
 pub mod workspace;
+pub mod worktree;
 
 pub use branch::{BaseBranch, BranchName, Holder, InvalidBranchName, Refusal};
 pub use diagnostics::{Diagnostic, DiagnosticCode, Format, Severity, ValueKind};
 pub use ensemblr_base::{AccountId, EmailAddress, MachineId, ThinkingLevel};
 pub use id::{
     CallbackId, EnvironmentId, HarnessSessionId, MoveId, ProjectId, SessionId, UploadId,
-    WorkspaceId,
+    WorkspaceId, WorktreeId,
 };
 pub use name::NameProblem;
 pub use permission::PermissionMode;
@@ -102,3 +105,4 @@ pub use workspace::{
     BoardColumn, Lifecycle, MovedTo, NameState, Ownership, Source, Tracker, Workspace,
     WorkspaceName,
 };
+pub use worktree::{ChildWorktree, WorktreeName, WorktreeState};

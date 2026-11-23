@@ -75,6 +75,10 @@ where
 
 /// What a [`WorkspacesSubscription`] reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "an event lives only until the app folds it into its model, never in a collection"
+)]
 pub enum WorkspacesEvent {
     /// A Project was added or changed.
     ProjectChanged(ProjectInfo),
@@ -185,7 +189,7 @@ impl WorkspacesSubscription {
                         return Ok(WorkspacesEvent::ProjectRemoved(project));
                     }
                     Update::WorkspaceChanged { summary } => {
-                        return Ok(WorkspacesEvent::WorkspaceChanged(summary));
+                        return Ok(WorkspacesEvent::WorkspaceChanged(*summary));
                     }
                     Update::WorkspaceRemoved { workspace } => {
                         return Ok(WorkspacesEvent::WorkspaceRemoved(workspace));

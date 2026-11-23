@@ -159,6 +159,7 @@ impl World {
             prompt: prompt.map(Message::text),
             modes: toggles,
             linked: Vec::new(),
+            worktree: None,
         };
         let started = ops::handle(&self.shared, Request::StartSession(new)).await;
         let Ok(Response::SessionStarted { summary }) = started else {
@@ -511,6 +512,7 @@ async fn a_spawn_from_an_unproven_parent_is_a_rootless_leaf() {
         branch_of: None,
         modes: SessionModes::default(),
         lineage,
+        worktree: None,
     };
     workspaces::record(&world.shared, world.workspace, &opened, |_| Ok(())).unwrap();
 

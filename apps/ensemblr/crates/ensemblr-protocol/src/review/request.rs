@@ -6,7 +6,7 @@ use std::ops::Range;
 use ensemblr_core::review::merge::MergeMethod;
 use ensemblr_core::review::prompts::PromptAction;
 use ensemblr_core::review::{CommentId, CommitId, ContentHash, DiffSource, TodoId};
-use ensemblr_core::{RepoPath, SessionId, WorkspaceId};
+use ensemblr_core::{RepoPath, SessionId, WorkspaceId, WorktreeId};
 use serde::{Deserialize, Serialize};
 
 use super::changes::{DiffKey, DiscardScope, DiscardToken, TextRef};
@@ -25,6 +25,9 @@ pub enum ReviewRequest {
         workspace: WorkspaceId,
         /// The source.
         source: DiffSource,
+        /// The Child worktree to read instead of the root (ADR 0205).
+        #[serde(default)]
+        worktree: Option<WorktreeId>,
     },
     /// The commits on the branch since the merge base, newest first, for
     /// the source menu → `commits`.
@@ -33,6 +36,9 @@ pub enum ReviewRequest {
         workspace: WorkspaceId,
         /// The most to list.
         limit: u32,
+        /// The Child worktree to read instead of the root (ADR 0205).
+        #[serde(default)]
+        worktree: Option<WorktreeId>,
     },
     /// One file's diff → `file_diff`.
     ReadFileDiff {
@@ -46,6 +52,9 @@ pub enum ReviewRequest {
         /// out.
         #[serde(default)]
         have: Vec<ContentHash>,
+        /// The Child worktree to read instead of the root (ADR 0205).
+        #[serde(default)]
+        worktree: Option<WorktreeId>,
     },
     /// The word diffs of some hunks of a diff, those near the viewport →
     /// `words`.

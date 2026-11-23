@@ -179,6 +179,7 @@ fn moved_state(ids: (WorkspaceId, SessionId, HarnessSessionId), transcript: bool
                 branch_of: None,
                 modes: SessionModes::default(),
                 lineage: Lineage::default(),
+                worktree: None,
             })
             .unwrap(),
         );

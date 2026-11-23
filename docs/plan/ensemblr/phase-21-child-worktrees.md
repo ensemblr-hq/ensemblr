@@ -1,6 +1,6 @@
 # Phase 21: Child worktrees inside a Workspace
 
-- Linear: TSC-xxx
+- Linear: [TSC-411](https://linear.app/theswisscheese/issue/TSC-411)
 - Milestone: M4 Agents and control
 - Depends on: [phase 10](phase-10-review-and-prs.md), [phase 11](phase-11-agent-modes.md), [phase 12](phase-12-control-layer.md) and [phase 19](phase-19-environments-and-the-fleet.md)
 - ADRs: 0205 and 0206, with 0105, 0111, 0121, 0156, 0160, 0177, 0194

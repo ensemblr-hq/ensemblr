@@ -670,7 +670,9 @@ fn send_summaries(
                 .get(&workspace)
                 .and_then(Facts::summary)
                 .map_or(Update::WorkspaceRemoved { workspace }, |summary| {
-                    Update::WorkspaceChanged { summary }
+                    Update::WorkspaceChanged {
+                        summary: Box::new(summary),
+                    }
                 }),
         };
         match subscriber.subscriber.send(update) {

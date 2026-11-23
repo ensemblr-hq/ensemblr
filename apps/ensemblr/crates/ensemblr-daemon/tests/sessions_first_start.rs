@@ -52,6 +52,7 @@ async fn a_message_sent_while_a_new_session_starts_waits_for_that_start() {
                     prompt: Some(Message::text("first")),
                     modes: None,
                     linked: Vec::new(),
+                    worktree: None,
                 })
                 .await
         })

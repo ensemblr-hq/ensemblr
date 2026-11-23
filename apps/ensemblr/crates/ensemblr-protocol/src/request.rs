@@ -9,7 +9,7 @@ use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::settings::{Infisical, Scripts};
 use ensemblr_core::timeline::TimelineSeq;
-use ensemblr_core::{BoardColumn, ProjectId, SessionId, ThinkingLevel, WorkspaceId};
+use ensemblr_core::{BoardColumn, ProjectId, SessionId, ThinkingLevel, WorkspaceId, WorktreeId};
 use serde::{Deserialize, Serialize};
 
 use crate::agent::AgentRequest;
@@ -448,6 +448,32 @@ pub enum Request {
         workspace: WorkspaceId,
         /// The branch: `main`, or `origin/main`.
         base: String,
+    },
+    /// Cut a Child worktree from the Workspace's HEAD (ADR 0205). Refused
+    /// with `invalid_name` for a name a Workspace's rule refuses, and with
+    /// `worktree_cut_refused` when git did → `WorktreeCut`.
+    CutWorktree {
+        /// The Workspace, which must be live.
+        workspace: WorkspaceId,
+        /// The child's display name.
+        name: String,
+    },
+    /// Merge a Child worktree back into the Workspace's root worktree, then
+    /// remove it. Refused with `merge_refused` and nothing changed →
+    /// `WorktreeMerged`.
+    MergeWorktree {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// The Child worktree.
+        worktree: WorktreeId,
+    },
+    /// Throw a Child worktree away, keeping its work under a snapshot ref →
+    /// `WorktreeDiscarded`.
+    DiscardWorktree {
+        /// The Workspace.
+        workspace: WorkspaceId,
+        /// The Child worktree.
+        worktree: WorktreeId,
     },
     /// Bytes of something on this Environment's disk, for an app on another
     /// Machine (ADR 0193): `BlobRequest` says which answer each gets.

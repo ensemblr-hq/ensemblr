@@ -69,6 +69,9 @@ tag_fn! {
         // Round-tripped in `src/dictation.rs`.
         Request::Dictation(_) => "dictation",
         Request::SetBase { .. } => "set_base",
+        Request::CutWorktree { .. } => "cut_worktree",
+        Request::MergeWorktree { .. } => "merge_worktree",
+        Request::DiscardWorktree { .. } => "discard_worktree",
         // Round-tripped in `tests/environments.rs`.
         Request::Blob(_) => "blob",
         Request::Upload(_) => "upload",
@@ -289,6 +292,18 @@ fn every_phase_6_request_reads_back_as_it_was_written() {
             Request::SetBase {
                 workspace: workspace(),
                 base: "origin/develop".to_owned(),
+            },
+            Request::CutWorktree {
+                workspace: workspace(),
+                name: "Parser".to_owned(),
+            },
+            Request::MergeWorktree {
+                workspace: workspace(),
+                worktree: worktree(),
+            },
+            Request::DiscardWorktree {
+                workspace: workspace(),
+                worktree: worktree(),
             },
         ],
         "type",

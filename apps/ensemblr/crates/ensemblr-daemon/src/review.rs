@@ -165,7 +165,9 @@ pub(crate) async fn subscribe(
     subscriber: Subscriber,
 ) -> Result<Response, Failure> {
     let opened = match request {
-        ReviewRequest::SubscribeChanges { workspace, source } => {
+        ReviewRequest::SubscribeChanges {
+            workspace, source, ..
+        } => {
             changes::subscribe(shared, workspace, source, subscriber).await?
         }
         ReviewRequest::SubscribeFiles { workspace } => {

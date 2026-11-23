@@ -16,6 +16,9 @@ tag_fn! {
         Response::WorkspacesSubscribed { .. } => "workspaces_subscribed",
         Response::WorkspaceSubscribed { .. } => "workspace_subscribed",
         Response::SessionStarted { .. } => "session_started",
+        Response::WorktreeCut { .. } => "worktree_cut",
+        Response::WorktreeMerged { .. } => "worktree_merged",
+        Response::WorktreeDiscarded { .. } => "worktree_discarded",
         Response::Session { .. } => "session",
         Response::Sent { .. } => "sent",
         Response::Closed { .. } => "closed",
@@ -61,6 +64,27 @@ fn status() -> DaemonStatus {
         home: path(),
         addresses: vec!["192.168.1.20".parse().unwrap(), "fe80::1".parse().unwrap()],
     }
+}
+
+#[test]
+fn every_worktree_response_reads_back_as_it_was_written() {
+    check_all(
+        &[
+            Response::WorktreeCut {
+                summary: worktree_summary(),
+                root_uncommitted: 3,
+            },
+            Response::WorktreeMerged {
+                commit: ensemblr_core::bundle::GitOid::parse(&"b".repeat(40)).unwrap(),
+                files_changed: 4,
+            },
+            Response::WorktreeDiscarded {
+                snapshot_ref: "refs/ensemblr/discarded/parser".to_owned(),
+            },
+        ],
+        "type",
+        response_tag,
+    );
 }
 
 #[test]
@@ -248,7 +272,9 @@ fn every_update_reads_back_as_it_was_written() {
                 project: project_info(),
             },
             Update::ProjectRemoved { project: project() },
-            Update::WorkspaceChanged { summary: summary() },
+            Update::WorkspaceChanged {
+                summary: Box::new(summary()),
+            },
             Update::WorkspaceRemoved {
                 workspace: workspace(),
             },
@@ -313,6 +339,9 @@ tag_fn! {
         Failure::AlreadyArchived => "already_archived",
         Failure::NotArchived => "not_archived",
         Failure::NotMerged => "not_merged",
+        Failure::MergeRefused { .. } => "merge_refused",
+        Failure::WorktreeCutRefused { .. } => "worktree_cut_refused",
+        Failure::WorktreeNotFound => "worktree_not_found",
         Failure::UncommittedWouldBeOverwritten { .. } => "uncommitted_would_be_overwritten",
         Failure::CaptureFailed { .. } => "capture_failed",
         Failure::NoLiveWorkspace => "no_live_workspace",
@@ -457,6 +486,15 @@ fn every_failure_reads_back_as_it_was_written() {
             },
             Failure::NotNameable,
             Failure::NotMerged,
+            Failure::MergeRefused {
+                refusal: ensemblr_core::worktree::MergeRefusal::Conflicts {
+                    files: vec!["src/lib.rs".to_owned()],
+                },
+            },
+            Failure::WorktreeCutRefused {
+                message: "fatal: a branch named 'x' already exists".to_owned(),
+            },
+            Failure::WorktreeNotFound,
             Failure::UncommittedWouldBeOverwritten {
                 files: vec![ensemblr_core::RepoPath::parse("src/lib.rs").unwrap()],
             },

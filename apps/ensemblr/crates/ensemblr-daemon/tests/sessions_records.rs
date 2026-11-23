@@ -148,6 +148,7 @@ async fn a_session_takes_the_id_its_opener_names_once() {
         prompt: Some(ensemblr_core::message::Message::text("go")),
         modes: None,
         linked: Vec::new(),
+        worktree: None,
     };
 
     let opened = world.client.open_session(new.clone()).await.unwrap();

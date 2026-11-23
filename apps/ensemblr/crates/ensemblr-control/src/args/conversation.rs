@@ -42,6 +42,14 @@ pub struct StartConversation {
     pub wait: Option<bool>,
     /// The Workspace to start it in (the Concierge only).
     pub workspace_id: Option<String>,
+    /// The worktree to start it in (ADR 0206): `"new"`, with
+    /// `worktreeName`, cuts a Child worktree from the Workspace's HEAD; the
+    /// id of a live child opens it there. Left out, it opens in your own
+    /// worktree. Only an Orchestrator (depth 0) may pass it; a sub-agent
+    /// that does is refused with `denied-scope`.
+    pub worktree: Option<String>,
+    /// The new Child worktree's name; with `worktree: "new"` only.
+    pub worktree_name: Option<String>,
 }
 
 /// `ensemblr_send_follow_up`.

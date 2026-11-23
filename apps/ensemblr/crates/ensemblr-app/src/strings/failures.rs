@@ -124,6 +124,10 @@ fn refused(failure: &Failure) -> String {
         Failure::Move(failure) => failure.to_string(),
         // The code's own English until part D6 words each one.
         Failure::Fleet(failure) => failure.to_string(),
+        // The code's own English until phase 21's app part words each one.
+        Failure::MergeRefused { .. }
+        | Failure::WorktreeCutRefused { .. }
+        | Failure::WorktreeNotFound => failure.to_string(),
     }
 }
 

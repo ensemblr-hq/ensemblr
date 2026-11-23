@@ -7,11 +7,12 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::branch::{BaseBranch, BranchName};
-use crate::id::{EnvironmentId, MoveId, ProjectId, SessionId, WorkspaceId};
+use crate::id::{EnvironmentId, MoveId, ProjectId, SessionId, WorkspaceId, WorktreeId};
 use crate::integrations::LinearIssueRef;
 use crate::name::NameProblem;
 use crate::permission::PermissionMode;
 use crate::session::SessionRecord;
+use crate::worktree::{ChildWorktree, WorktreeState};
 
 /// The longest [`WorkspaceName`], in characters.
 pub const WORKSPACE_NAME_MAX: usize = 64;
@@ -24,6 +25,28 @@ pub const WORKSPACE_NAME_MAX: usize = 64;
 #[serde(try_from = "String", into = "String")]
 pub struct WorkspaceName(String);
 
+/// The rule of [`WorkspaceName`], which a Child worktree's name follows too.
+///
+/// # Errors
+///
+/// The [`NameProblem`] `name` breaks.
+pub(crate) fn check_name(name: &str) -> Result<(), NameProblem> {
+    if name.trim().is_empty() {
+        return Err(NameProblem::Empty);
+    }
+    if name.chars().count() > WORKSPACE_NAME_MAX {
+        return Err(NameProblem::TooLong);
+    }
+    if name.starts_with('.') {
+        return Err(NameProblem::LeadingDot);
+    }
+    let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-');
+    if !name.chars().all(allowed) {
+        return Err(NameProblem::Disallowed);
+    }
+    Ok(())
+}
+
 impl WorkspaceName {
     /// `name`, if it follows the rule above.
     ///
@@ -32,19 +55,7 @@ impl WorkspaceName {
     /// The [`NameProblem`] it breaks.
     pub fn new(name: impl Into<String>) -> Result<Self, NameProblem> {
         let name = name.into();
-        if name.trim().is_empty() {
-            return Err(NameProblem::Empty);
-        }
-        if name.chars().count() > WORKSPACE_NAME_MAX {
-            return Err(NameProblem::TooLong);
-        }
-        if name.starts_with('.') {
-            return Err(NameProblem::LeadingDot);
-        }
-        let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '_' | '-');
-        if !name.chars().all(allowed) {
-            return Err(NameProblem::Disallowed);
-        }
+        check_name(&name)?;
         Ok(Self(name))
     }
 
@@ -223,6 +234,19 @@ pub struct Workspace {
     /// `Restored` and by `Arrived` (ADR 0194).
     #[serde(default)]
     pub moved_to: Option<MovedTo>,
+    /// Its Child worktrees, by id, in every state: a Merged or Discarded
+    /// one stays as a record (ADR 0205).
+    #[serde(default)]
+    pub children: BTreeMap<WorktreeId, ChildWorktree>,
+}
+
+impl Workspace {
+    /// Its Child worktrees that still have a folder.
+    pub fn live_children(&self) -> impl Iterator<Item = &ChildWorktree> {
+        self.children
+            .values()
+            .filter(|child| child.state == WorktreeState::Live)
+    }
 }
 
 /// Where a Workspace went in a Move: the Environment, the name of its

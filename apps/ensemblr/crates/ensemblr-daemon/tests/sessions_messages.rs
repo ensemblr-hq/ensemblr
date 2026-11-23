@@ -86,6 +86,7 @@ async fn the_harness_gets_the_composed_prompt() {
             prompt: Some(message.clone()),
             modes: None,
             linked: Vec::new(),
+            worktree: None,
         })
         .await
         .unwrap()

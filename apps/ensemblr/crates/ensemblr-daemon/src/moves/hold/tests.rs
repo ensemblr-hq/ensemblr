@@ -55,6 +55,7 @@ async fn a_change_to_a_held_workspace_is_refused_and_a_read_is_not() {
             prompt_id: None,
             modes: None,
             linked: Vec::new(),
+            worktree: None,
         }),
         Request::Terminal(TerminalRequest::Start {
             workspace,

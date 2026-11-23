@@ -159,6 +159,7 @@ async fn a_pictures_name_never_names_the_workspace() {
             prompt: Some(message),
             modes: None,
             linked: Vec::new(),
+            worktree: None,
         })
         .await
         .unwrap()

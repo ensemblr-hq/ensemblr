@@ -48,6 +48,7 @@ fn start(model: &str) -> Request {
         prompt: Some(ensemblr_core::message::Message::text("go")),
         modes: None,
         linked: Vec::new(),
+        worktree: None,
     })
 }
 

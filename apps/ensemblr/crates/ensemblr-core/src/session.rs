@@ -6,7 +6,7 @@ use ensemblr_base::ThinkingLevel;
 use serde::{Deserialize, Serialize};
 
 use crate::control::Lineage;
-use crate::id::{HarnessSessionId, SessionId};
+use crate::id::{HarnessSessionId, SessionId, WorktreeId};
 use crate::modes::SessionModes;
 use crate::plan::PlanRecord;
 use crate::timeline::TimelineSeq;
@@ -108,6 +108,10 @@ pub struct SessionRecord {
     /// Where it sits in its delegation tree (phase 12).
     #[serde(default)]
     pub lineage: Lineage,
+    /// The Child worktree it runs in for its whole life; `None` is the
+    /// Workspace's root worktree (ADR 0205).
+    #[serde(default)]
+    pub worktree: Option<WorktreeId>,
 }
 
 impl SessionRecord {
@@ -129,6 +133,7 @@ impl SessionRecord {
             modes: SessionModes::OFF,
             plan: None,
             lineage: Lineage::ROOT,
+            worktree: None,
         }
     }
 }

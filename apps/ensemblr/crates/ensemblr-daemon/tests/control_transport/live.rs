@@ -57,6 +57,7 @@ pub(crate) async fn control(harness: HarnessId, model: Option<String>) {
             prompt: Some(Message::text(PROMPT)),
             modes: None,
             linked: Vec::new(),
+            worktree: None,
         })
         .await
         .unwrap()

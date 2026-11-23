@@ -248,6 +248,7 @@ impl ComposerState {
             prompt: Some(message.clone()),
             modes: Some(draft.modes),
             linked: draft.linked,
+            worktree: None,
         };
         let Some(opening) =
             self.client_run(
