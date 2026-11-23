@@ -159,3 +159,53 @@ async fn a_sibling_in_another_worktree_may_not_type_into_a_tokenless_shell() {
 
     assert_eq!(denied.code, ensemblr_control::Code::DeniedScope);
 }
+
+#[tokio::test]
+async fn a_restart_from_a_child_stops_only_the_childs_setup() {
+    use ensemblr_core::settings::Scripts;
+    use ensemblr_core::terminal::{TerminalKind, TerminalState};
+    use ensemblr_protocol::{Response, StartTerminal, TerminalRequest, TerminalResponse};
+
+    let fixture = Fixture::new().await;
+    let parser = fixture.child("parser");
+    let folder = children::path(&fixture.shared, fixture.workspace, parser).unwrap();
+    std::fs::create_dir_all(&folder).unwrap();
+    let scripts = Scripts {
+        setup: Some("sleep 60".to_owned()),
+        ..Scripts::default()
+    };
+    crate::settings::write_scripts(&fixture.shared, fixture.workspace, &scripts)
+        .await
+        .unwrap();
+    let start = |worktree| {
+        terminals::start_as(
+            &fixture.shared,
+            fixture.workspace,
+            worktree,
+            StartTerminal::Setup,
+            true,
+        )
+    };
+    let root_setup = start(None).await.unwrap();
+    let child_setup = start(Some(parser)).await.unwrap();
+
+    super::super::stop_running_setup(&fixture.shared, fixture.workspace, Some(parser))
+        .await
+        .unwrap();
+
+    let Ok(Response::Terminal(TerminalResponse::List { terminals: all })) = terminals::handle(
+        &fixture.shared,
+        TerminalRequest::List {
+            workspace: fixture.workspace,
+        },
+    )
+    .await
+    else {
+        panic!("List answered something else");
+    };
+    let state_of = |id| all.iter().find(|info| info.id == id).unwrap();
+    let (root_now, child_now) = (state_of(root_setup.id), state_of(child_setup.id));
+    assert_eq!(root_now.kind, TerminalKind::Setup);
+    assert_eq!(root_now.state, TerminalState::Running);
+    assert_ne!(child_now.state, TerminalState::Running);
+}

@@ -51,7 +51,16 @@ pub(super) async fn cut(
     let added = {
         let git_lock = shared.state.project_lock(root.project);
         let _git = git_lock.lock().await;
-        add(shared, &root, &folder, &branch, &fork).await
+        // Refusals before git adds anything leave nothing of ours to clean.
+        prepare(&root, &folder, &branch)?;
+        cli::worktree_add_child(
+            &shared.config,
+            &root.folder,
+            &folder,
+            &branch,
+            fork.as_str(),
+        )
+        .await
     };
     if added.is_err() {
         // Outside the lock: `remove` takes the Project's git lock itself.
@@ -116,15 +125,9 @@ async fn head_of(shared: &Shared, root: &Path) -> Result<GitOid, Failure> {
         })
 }
 
-/// `git worktree add`, rolled back if it leaves anything behind.
-async fn add(
-    shared: &Shared,
-    root: &Root,
-    folder: &Path,
-    branch: &BranchName,
-    fork: &GitOid,
-) -> Result<(), Failure> {
-    let config = &shared.config;
+/// What `git worktree add` needs first: a free branch name and a parent
+/// folder. A refusal here changes nothing.
+fn prepare(root: &Root, folder: &Path, branch: &BranchName) -> Result<(), Failure> {
     if base::exists(&root.folder, &format!("refs/heads/{branch}"))? {
         return Err(Failure::WorktreeCutRefused {
             message: format!("the branch {branch} exists already"),
@@ -136,7 +139,7 @@ async fn add(
             Failure::Internal
         })?;
     }
-    cli::worktree_add_child(config, &root.folder, folder, branch, fork.as_str()).await
+    Ok(())
 }
 
 fn gone<'a>(root: &'a Root, folder: &'a Path, branch: &'a BranchName) -> teardown::Gone<'a> {

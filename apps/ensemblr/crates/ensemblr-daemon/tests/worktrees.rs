@@ -652,3 +652,128 @@ async fn a_merged_childs_branch_that_outlived_its_folder_is_deleted_at_start() {
         Some(WorktreeState::Merged { .. })
     ));
 }
+
+#[tokio::test]
+async fn a_cut_of_an_existing_branch_is_refused_and_leaves_the_branch() {
+    let world = world().await;
+    let existing = format!("{}--taken", world.workspace.branch);
+    git(&world.root, &["branch", &existing]);
+    let tip = git_out(&world.root, &["rev-parse", &existing]);
+
+    let answer = world
+        .daemon
+        .request(Request::CutWorktree {
+            workspace: world.workspace.id,
+            name: "taken".to_owned(),
+        })
+        .await;
+
+    assert!(answer.is_err(), "{answer:?}");
+    assert_eq!(git_out(&world.root, &["rev-parse", &existing]), tip);
+}
+
+#[tokio::test]
+async fn a_context_that_cannot_move_keeps_the_child_folder_after_a_merge() {
+    let world = world().await;
+    let (summary, folder) = world.cut("feature").await;
+    commit(&folder, "child.txt", "committed\n");
+    fs::create_dir_all(folder.join(".context")).unwrap();
+    fs::write(folder.join(".context/report.md"), "findings\n").unwrap();
+    fs::create_dir_all(world.root.join(".context")).unwrap();
+    fs::write(world.root.join(".context/worktrees"), "in the way\n").unwrap();
+
+    world.merge(summary.id).await.unwrap();
+
+    assert!(folder.join(".context/report.md").exists());
+}
+
+#[tokio::test]
+async fn a_linked_root_context_is_never_written_through() {
+    let world = world().await;
+    let (summary, folder) = world.cut("feature").await;
+    commit(&folder, "child.txt", "committed\n");
+    fs::create_dir_all(folder.join(".context")).unwrap();
+    fs::write(folder.join(".context/report.md"), "findings\n").unwrap();
+    let outside = world.fixture.root.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    let context = world.root.join(".context");
+    let _gone = fs::remove_dir_all(&context);
+    std::os::unix::fs::symlink(&outside, &context).unwrap();
+
+    world.merge(summary.id).await.unwrap();
+
+    assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+    assert!(folder.join(".context/report.md").exists());
+}
+
+#[tokio::test]
+async fn a_discarded_childs_branch_that_the_snapshot_lacks_survives_a_restart() {
+    let world = world().await;
+    let (summary, folder) = world.cut("feature").await;
+    commit(&folder, "child.txt", "committed\n");
+    git(&folder, &["checkout", "--quiet", "--detach", "HEAD~1"]);
+    world.discard(summary.id).await.unwrap();
+    // The teardown "stopped" with the folder back and the branch ahead.
+    git(
+        &world.root,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            folder.to_str().unwrap(),
+            summary.branch.as_str(),
+        ],
+    );
+    let World {
+        fixture, daemon, ..
+    } = world;
+    daemon.close();
+
+    let daemon = fixture.open();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+
+    assert!(branch_exists(&fixture.root, summary.branch.as_str()));
+    drop(daemon);
+}
+
+#[tokio::test]
+async fn commits_on_a_detached_head_are_pinned_when_the_child_is_recovered_as_merged() {
+    let world = world().await;
+    let (summary, folder) = world.cut("feature").await;
+    commit(&folder, "child.txt", "on the branch\n");
+    git(&folder, &["checkout", "--quiet", "--detach"]);
+    commit(&folder, "detached.txt", "on no branch\n");
+    git(
+        &world.root,
+        &["merge", "--quiet", "--no-edit", summary.branch.as_str()],
+    );
+    let World {
+        fixture,
+        daemon,
+        workspace,
+        ..
+    } = world;
+    daemon.close();
+
+    let daemon = fixture.open();
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while folder.exists()
+        || child_state(&daemon, workspace.id, summary.id)
+            .await
+            .is_none()
+    {
+        assert!(Instant::now() < deadline, "the child is still there");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let files = git_out(
+        &fixture.root,
+        &[
+            "ls-tree",
+            "-r",
+            "--name-only",
+            &format!("refs/ensemblr/worktrees/{}", summary.id),
+        ],
+    );
+    assert!(files.lines().any(|file| file == "detached.txt"), "{files}");
+}

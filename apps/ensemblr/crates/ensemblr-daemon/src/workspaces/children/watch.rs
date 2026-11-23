@@ -90,10 +90,10 @@ pub(crate) async fn refresh(shared: &Arc<Shared>, workspace: WorkspaceId) {
         match read {
             Ok(Ok(stats)) => moved |= lock(&KNOWN).insert(child, stats) != Some(stats),
             Ok(Err(error)) => {
-                tracing::warn!(%error, %child, "couldn't read a Child worktree's state")
+                tracing::warn!(%error, %child, "couldn't read a Child worktree's state");
             }
             Err(error) => {
-                tracing::error!(%error, %child, "reading a Child worktree's state panicked")
+                tracing::error!(%error, %child, "reading a Child worktree's state panicked");
             }
         }
     }

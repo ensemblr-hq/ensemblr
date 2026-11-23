@@ -16,7 +16,7 @@ use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::worktree::{WorktreeEvent, WorktreeState};
 use ensemblr_core::{WorkspaceId, WorktreeId};
 
-use super::{Located, locate, teardown};
+use super::{Located, discard, locate, teardown};
 use crate::git::{cli, read};
 use crate::shared::Shared;
 use crate::workspaces;
@@ -69,23 +69,33 @@ async fn recover_workspace(shared: &Arc<Shared>, workspace: WorkspaceId) {
         };
         if live {
             recover_live(shared, workspace, &located).await;
-        } else if located.folder.exists() {
+        } else if located.folder.exists() || branch_left(&located) {
+            // The teardown stopped part way: run it again, deleting the
+            // branch only where its work is held elsewhere.
             let merged = matches!(located.child.state, WorktreeState::Merged { .. });
-            let delete = !merged || holds_tip(shared, &located).await.is_some();
-            finish(shared, workspace, &located, delete).await;
-        } else if matches!(located.child.state, WorktreeState::Merged { .. })
-            && workspaces::base::exists(
-                &located.root,
-                &format!("refs/heads/{}", located.child.branch),
-            )
-            .unwrap_or(false)
-            && holds_tip(shared, &located).await.is_some()
-        {
-            // The folder went, the daemon stopped before the branch did. A
-            // discarded child's branch may stay on purpose.
-            finish(shared, workspace, &located, true).await;
+            let delete = if merged {
+                holds_tip(shared, &located).await.is_some()
+            } else {
+                // A discarded child's branch may stay on purpose.
+                let name = discard::snapshot_ref(located.child.id);
+                discard::snapshot_holds_branch(shared, &located, &name).await
+            };
+            if located.folder.exists() {
+                finish(shared, workspace, &located, delete).await;
+            } else if delete {
+                finish(shared, workspace, &located, true).await;
+            }
         }
     }
+}
+
+/// Whether the child's branch is still in the root's repository.
+fn branch_left(located: &Located) -> bool {
+    workspaces::base::exists(
+        &located.root,
+        &format!("refs/heads/{}", located.child.branch),
+    )
+    .unwrap_or(false)
 }
 
 /// A live child the root already holds the work of is recorded merged.

@@ -17,7 +17,7 @@ use crate::shared::Shared;
 use crate::workspaces;
 
 /// The ref a discarded child's work stays under.
-fn snapshot_ref(worktree: WorktreeId) -> String {
+pub(super) fn snapshot_ref(worktree: WorktreeId) -> String {
     format!("{REF_ROOT}worktrees/{worktree}")
 }
 
@@ -72,8 +72,12 @@ async fn discard_locked(
     }
     teardown::close_sessions(shared, workspace, worktree).await;
     teardown::stop_terminals(shared, workspace, worktree).await;
-    teardown::move_context(&located);
     let name = keep(shared, &located).await?;
+    if !teardown::move_context(&located).await {
+        return Err(Failure::CaptureFailed {
+            what: Capture::Snapshot,
+        });
+    }
     let event = WorkspaceEvent::Worktree(WorktreeEvent::Discarded { worktree });
     workspaces::record(shared, workspace, &event, |_| Ok(()))?;
     let delete_branch = snapshot_holds_branch(shared, &located, &name).await;
@@ -88,7 +92,7 @@ async fn discard_locked(
 
 /// Whether the snapshot at `name` holds the branch's tip, so deleting the
 /// branch loses no commit. An empty `name` (nothing was kept) holds it.
-async fn snapshot_holds_branch(shared: &Shared, located: &Located, name: &str) -> bool {
+pub(super) async fn snapshot_holds_branch(shared: &Shared, located: &Located, name: &str) -> bool {
     if name.is_empty() {
         return true;
     }

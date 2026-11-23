@@ -56,24 +56,33 @@ pub(super) async fn stop_terminals(
 
 /// Keeps what a child that ends may hold, before its folder goes: its
 /// `.context/` moves to the root's `.context/worktrees/<slug>/`, and uncommitted
-/// or untracked files are committed under `refs/ensemblr/worktrees/<id>`.
-/// Answers `false` when that snapshot failed: the caller then leaves the
-/// folder and branch in place.
+/// or untracked files, or commits a detached HEAD holds, are committed under
+/// `refs/ensemblr/worktrees/<id>`. Answers `false` when either failed: the
+/// caller then leaves the folder and branch in place.
 pub(super) async fn preserve(shared: &Shared, located: &Located) -> bool {
-    move_context(located);
+    if !move_context(located).await {
+        return false;
+    }
     if !workspaces::is_worktree(&located.folder) {
         return true;
     }
-    let folder = located.folder.clone();
-    let dirty = tokio::task::spawn_blocking(move || {
-        read::open(&folder)
-            .ok()
-            .and_then(|repo| read::status_paths(&repo).ok())
-            .is_none_or(|paths| !paths.is_empty())
+    let (folder, branch) = (
+        located.folder.clone(),
+        format!("refs/heads/{}", located.child.branch),
+    );
+    let unsaved = tokio::task::spawn_blocking(move || {
+        let Ok(repo) = read::open(&folder) else {
+            return true;
+        };
+        let dirty = read::status_paths(&repo).map_or(true, |paths| !paths.is_empty());
+        // Commits on a detached HEAD are on no branch.
+        let off_branch = read::head(&repo)
+            .is_ok_and(|(head, _)| read::resolve(&repo, &branch).map_or(true, |tip| tip != head));
+        dirty || off_branch
     })
     .await
     .unwrap_or(true);
-    if !dirty {
+    if !unsaved {
         return true;
     }
     match discard::keep(shared, located).await {
@@ -88,33 +97,50 @@ pub(super) async fn preserve(shared: &Shared, located: &Located) -> bool {
     }
 }
 
-/// Moves the child's `.context/` (a real directory) under the root's.
-pub(super) fn move_context(located: &Located) {
+/// [`move_context_now`] off the async runtime's threads; `false`, logged,
+/// when it failed.
+pub(super) async fn move_context(located: &Located) -> bool {
+    let located = located.clone();
+    match tokio::task::spawn_blocking(move || move_context_now(&located)).await {
+        Ok(Ok(())) => true,
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "couldn't move a Child worktree's .context/");
+            false
+        }
+        Err(error) => {
+            tracing::error!(%error, "moving a Child worktree's .context/ panicked");
+            false
+        }
+    }
+}
+
+/// Moves the child's `.context/` (a real directory) under the root's,
+/// never through a link of the root's.
+fn move_context_now(located: &Located) -> std::io::Result<()> {
     let from = located.folder.join(".context");
-    let is_dir = std::fs::symlink_metadata(&from).is_ok_and(|meta| meta.is_dir());
-    if !is_dir {
-        return;
+    if !std::fs::symlink_metadata(&from).is_ok_and(|meta| meta.is_dir()) {
+        return Ok(());
     }
     let context = located.root.join(".context");
-    if !context.exists()
+    if std::fs::symlink_metadata(&context).is_err()
         && let Err(error) = super::super::create::write_context_ignore(&located.root)
     {
         tracing::warn!(%error, "couldn't keep .context/ out of git");
     }
-    let parent = context.join("worktrees");
+    let parent =
+        crate::context_files::dir_inside(&located.root, Path::new(".context/worktrees"), 0o755)?;
     let mut to = parent.join(&located.child.slug);
-    if to.exists() {
+    if to.symlink_metadata().is_ok() {
         to = parent.join(format!("{}-{}", located.child.slug, located.child.id));
     }
-    let moved = std::fs::create_dir_all(&parent).and_then(|()| {
-        std::fs::rename(&from, &to).or_else(|_| {
-            copy_dir(&from, &to)?;
-            std::fs::remove_dir_all(&from)
-        })
-    });
-    if let Err(error) = moved {
-        tracing::warn!(%error, from = %from.display(), "couldn't move a Child worktree's .context/");
-    }
+    std::fs::rename(&from, &to).or_else(|_| {
+        let copied = copy_dir(&from, &to);
+        if copied.is_err() {
+            let _partial = std::fs::remove_dir_all(&to);
+        }
+        copied?;
+        std::fs::remove_dir_all(&from)
+    })
 }
 
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -125,7 +151,9 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
         let kind = entry.file_type()?;
         if kind.is_dir() {
             copy_dir(&entry.path(), &target)?;
-        } else if kind.is_file() {
+        } else if kind.is_symlink() {
+            std::os::unix::fs::symlink(std::fs::read_link(entry.path())?, &target)?;
+        } else {
             std::fs::copy(entry.path(), &target)?;
         }
     }
