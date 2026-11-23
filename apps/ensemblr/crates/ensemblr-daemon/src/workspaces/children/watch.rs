@@ -4,13 +4,15 @@
 //! worktrees ([`refresh`]), not on a timer per child, and kept in a small
 //! table the summaries read.
 //!
-//! shortcut: the file watcher (`live`) watches one worktree per Workspace,
-//! so a commit or an edit inside a child shows at the next [`refresh`] (a
-//! cut, a merge back, a discard, a start of the daemon), not at once; give
-//! the watcher a list of paths per Workspace to make it live.
+//! The rule: [`refresh`] runs when a child is cut, merged back or discarded,
+//! when the daemon starts, when a turn of a Session ends (a child's commits
+//! and edits come from its Sessions) and when the root's `HEAD` or a branch
+//! moves (the root's watcher sees that). There is no watched path and no
+//! timer per child, so an edit a user makes by hand in a child shows at the
+//! next of these.
 
 use std::collections::BTreeMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use ensemblr_core::{Workspace, WorkspaceId, WorktreeId};
 
@@ -55,7 +57,7 @@ pub(super) fn working(shared: &Shared, workspace: &Workspace, child: WorktreeId)
 
 /// Works out the numbers of every live child of `workspace` again, forgets
 /// those of children that ended, and tells the hub if anything moved.
-pub(crate) async fn refresh(shared: &Shared, workspace: WorkspaceId) {
+pub(crate) async fn refresh(shared: &Arc<Shared>, workspace: WorkspaceId) {
     let (root, children, ended) = {
         let records = shared.state.records();
         let Some(entry) = records.workspaces.get(&workspace) else {
@@ -79,7 +81,7 @@ pub(crate) async fn refresh(shared: &Shared, workspace: WorkspaceId) {
     for id in ended {
         moved |= lock(&KNOWN).remove(&id).is_some();
     }
-    for child in children {
+    for &child in &children {
         let Some(folder) = super::path(shared, workspace, child) else {
             continue;
         };
@@ -94,6 +96,26 @@ pub(crate) async fn refresh(shared: &Shared, workspace: WorkspaceId) {
     if moved {
         workspaces::publish(shared, workspace);
     }
+    // A Changes view of a child follows the same moments.
+    for child in children {
+        crate::review::changes::child::refresh(shared, workspace, child).await;
+    }
+}
+
+/// [`refresh`] in the background, for a hook that has an `Arc` and
+/// mustn't wait: the end of a turn, a move of the root's refs.
+pub(crate) fn refresh_soon(shared: &Arc<Shared>, workspace: WorkspaceId) {
+    let live = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .is_some_and(|entry| entry.workspace.live_children().next().is_some());
+    if !live {
+        return;
+    }
+    let shared = Arc::clone(shared);
+    tokio::spawn(async move { refresh(&shared, workspace).await });
 }
 
 fn compute(root: &std::path::Path, folder: &std::path::Path) -> gix::Result<Stats> {

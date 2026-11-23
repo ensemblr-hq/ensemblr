@@ -205,6 +205,7 @@ mod tests {
             port: None,
             command: None,
             restored: false,
+            worktree: None,
         }
     }
 

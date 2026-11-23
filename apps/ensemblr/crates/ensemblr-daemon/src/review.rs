@@ -166,10 +166,13 @@ pub(crate) async fn subscribe(
 ) -> Result<Response, Failure> {
     let opened = match request {
         ReviewRequest::SubscribeChanges {
+            workspace,
+            source,
+            worktree: Some(worktree),
+        } => changes::child::subscribe(shared, workspace, worktree, source, subscriber).await?,
+        ReviewRequest::SubscribeChanges {
             workspace, source, ..
-        } => {
-            changes::subscribe(shared, workspace, source, subscriber).await?
-        }
+        } => changes::subscribe(shared, workspace, source, subscriber).await?,
         ReviewRequest::SubscribeFiles { workspace } => {
             workspaces::git(shared, workspace)?;
             shared
@@ -235,6 +238,11 @@ pub(crate) fn worktree_changed(
     comments::observe(shared, workspace, batch);
     github::observe(shared, workspace, batch);
     github::worktree_changed(shared, workspace);
+    // The root's `HEAD` or a branch moved: each child is ahead and behind
+    // it by another count.
+    if batch.refs {
+        workspaces::children::refresh_soon(shared, workspace);
+    }
 }
 
 /// A Session of `workspace` recorded `entry`. A tool call that runs one

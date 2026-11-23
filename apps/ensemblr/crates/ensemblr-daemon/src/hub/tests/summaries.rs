@@ -363,6 +363,7 @@ fn a_dev_server_starting_reaches_summaries_but_its_title_changing_doesnt() {
             port: Some(3000),
             restored: false,
             command: None,
+            worktree: None,
         }],
         ..Dock::default()
     };

@@ -21,7 +21,7 @@ use ensemblr_core::worktree::{
 use ensemblr_core::{SessionId, WorkspaceId, WorktreeId};
 use ensemblr_protocol::Failure;
 
-use super::{Located, Merged, locate, teardown};
+use super::{Located, MERGED_PATHS_KEPT, Merged, locate, teardown};
 use crate::git::cli::{self, FastForward, Merging};
 use crate::git::read;
 use crate::shared::Shared;
@@ -31,6 +31,7 @@ use crate::workspaces;
 struct Done {
     commit: GitOid,
     files_changed: u32,
+    files: Vec<String>,
 }
 
 pub(super) async fn merge_back(
@@ -57,10 +58,13 @@ pub(super) async fn merge_back(
     workspaces::record(shared, workspace, &event, |_| Ok(())).inspect_err(|failure| {
         tracing::error!(%failure, "a Child worktree merged but its record failed; the next start records it");
     })?;
+    // The note every root hears of this merge, the app's included.
+    crate::sessions::child_notes::merged_files(shared, worktree, done.files.clone());
     end_child(shared, workspace, &located, &done.commit).await;
     Ok(Merged {
         commit: done.commit,
         files_changed: done.files_changed,
+        files: done.files,
     })
 }
 
@@ -89,10 +93,11 @@ async fn merge(
         FastForward::Blocked(files) => return Err(refused(MergeRefusal::RootDirty { files })),
     }
     let commit = GitOid::parse(&commit).map_err(|_| Failure::Internal)?;
-    let files_changed = changed(&located.root, &before, &commit).await;
+    let (files_changed, files) = changed(&located.root, &before, &commit).await;
     Ok(Done {
         commit,
         files_changed,
+        files,
     })
 }
 
@@ -176,25 +181,29 @@ async fn oid_of(shared: &Shared, folder: &Path) -> Result<GitOid, Failure> {
         .ok_or(Failure::Internal)
 }
 
-/// How many files differ between two commits; 0 if they can't be read.
-async fn changed(root: &Path, old: &GitOid, new: &GitOid) -> u32 {
+/// How many files differ between two commits, and the first
+/// [`MERGED_PATHS_KEPT`] of them; none if they can't be read.
+async fn changed(root: &Path, old: &GitOid, new: &GitOid) -> (u32, Vec<String>) {
     let (root, old, new) = (root.to_owned(), old.clone(), new.clone());
-    let counted = tokio::task::spawn_blocking(move || {
+    let listed = tokio::task::spawn_blocking(move || {
         let repo = read::open(&root)?;
         let old = read::resolve(&repo, old.as_str())?;
         let new = read::resolve(&repo, new.as_str())?;
-        read::changed_between(&repo, old, new).map(|files| files.len())
+        read::changed_between(&repo, old, new)
     })
     .await;
-    match counted {
-        Ok(Ok(count)) => u32::try_from(count).unwrap_or(u32::MAX),
+    match listed {
+        Ok(Ok(files)) => (
+            u32::try_from(files.len()).unwrap_or(u32::MAX),
+            files.into_iter().take(MERGED_PATHS_KEPT).collect(),
+        ),
         Ok(Err(error)) => {
-            tracing::warn!(%error, "couldn't count the files a merge changed");
-            0
+            tracing::warn!(%error, "couldn't list the files a merge changed");
+            (0, Vec::new())
         }
         Err(error) => {
-            tracing::error!(%error, "counting the files a merge changed panicked");
-            0
+            tracing::error!(%error, "listing the files a merge changed panicked");
+            (0, Vec::new())
         }
     }
 }

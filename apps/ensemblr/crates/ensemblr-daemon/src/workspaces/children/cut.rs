@@ -8,8 +8,8 @@ use std::sync::Arc;
 use ensemblr_core::bundle::GitOid;
 use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::worktree::{WorktreeEvent, WorktreeName, child_branch, child_slug};
-use ensemblr_core::{BranchName, SessionId, WorkspaceId, WorktreeId, layers};
-use ensemblr_protocol::{Failure, WorktreeSummary};
+use ensemblr_core::{BranchName, SessionId, WorkspaceId, WorktreeId};
+use ensemblr_protocol::{Failure, StartTerminal, TerminalFailure, WorktreeSummary};
 
 use super::{Cut, folder_of, teardown};
 use crate::git::{cli, read};
@@ -68,7 +68,7 @@ pub(super) async fn cut(
         teardown::remove(shared, gone(&root, &folder, &branch), true).await;
         return Err(failure);
     }
-    setup_in(shared, workspace, &folder);
+    setup_in(shared, workspace, worktree);
     super::refresh(shared, workspace).await;
     workspaces::publish(shared, workspace);
     let summary = summary_of(shared, workspace, worktree)?;
@@ -182,37 +182,19 @@ async fn uncommitted(root: &Path) -> u32 {
     }
 }
 
-/// Starts the child's setup script: the Workspace's own command, in the
-/// child's folder, with the Workspace's variables and the folder as its path.
-///
-/// shortcut: no setup terminal or state of its own (the setup runner and the
-/// terminals are Workspace-wide), so the script's output isn't shown; swap
-/// to a terminal started in the worktree once the terminal part has one.
-fn setup_in(shared: &Arc<Shared>, workspace: WorkspaceId, folder: &Path) {
-    let Ok(layers) = settings::workspace_layers(shared, workspace) else {
-        return;
-    };
-    let Some(command) = layers::setup_command(&layers.layers()) else {
-        return;
-    };
-    let Some((_, env)) = workspaces::environment(shared, workspace) else {
-        return;
-    };
-    let config = shared.config.clone();
-    let folder = folder.to_owned();
+/// Starts the child's setup script as a Setup terminal in its folder, which
+/// the Dock shows with the child's name. A Workspace without a setup script
+/// starts nothing.
+fn setup_in(shared: &Arc<Shared>, workspace: WorkspaceId, worktree: WorktreeId) {
+    let shared = Arc::clone(shared);
     tokio::spawn(async move {
-        let mut script = crate::spawn::script(&config, &command);
-        script
-            .current_dir(&folder)
-            .envs(env)
-            .env(ensemblr_core::env::WORKSPACE_PATH, &folder)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null());
-        match script.status().await {
-            Ok(status) if status.success() => {}
-            Ok(status) => tracing::warn!(%status, folder = %folder.display(), "a Child worktree's setup script failed"),
-            Err(error) => tracing::warn!(%error, folder = %folder.display(), "couldn't start a Child worktree's setup script"),
+        match crate::terminals::start_as(&shared, workspace, Some(worktree), StartTerminal::Setup, true)
+            .await
+        {
+            Ok(_) | Err(Failure::Terminal(TerminalFailure::NoSetupScript)) => {}
+            Err(failure) => {
+                tracing::warn!(%failure, %worktree, "couldn't start a Child worktree's setup script");
+            }
         }
     });
 }
@@ -227,7 +209,7 @@ fn summary_of(
         .workspaces
         .get(&workspace)
         .ok_or(Failure::UnknownWorkspace { workspace })?;
-    super::summaries(shared, &entry.workspace)
+    super::summaries(shared, &records, entry)
         .into_iter()
         .find(|summary| summary.id == worktree)
         .ok_or(Failure::Internal)

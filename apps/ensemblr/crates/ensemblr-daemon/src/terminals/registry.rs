@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use ensemblr_core::terminal::{TerminalId, TerminalKind, TerminalState};
-use ensemblr_core::{Lifecycle, WorkspaceId};
+use ensemblr_core::{Lifecycle, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{Dock, Failure, TerminalFailure, TerminalInfo};
 use ensemblr_terminal::{OnStatus, StopHow, Terminal};
 
@@ -16,6 +16,8 @@ use crate::state::lock;
 #[derive(Debug)]
 pub(super) struct Entry {
     pub(super) workspace: WorkspaceId,
+    /// The Child worktree it runs in; `None` for the root worktree.
+    pub(super) worktree: Option<WorktreeId>,
     pub(super) kind: TerminalKind,
     pub(super) terminal: Terminal,
     /// It came back after a daemon restart, its old scrollback above.
@@ -36,6 +38,7 @@ impl Entry {
             port: status.port,
             restored: self.restored,
             command: status.command,
+            worktree: self.worktree,
         }
     }
 }
@@ -180,6 +183,35 @@ pub(super) fn drain(shared: &Shared, workspace: Option<WorkspaceId>) -> Vec<Entr
         .map(|(id, _)| *id)
         .collect();
     ids.iter().filter_map(|id| registry.remove(id)).collect()
+}
+
+/// Takes out of the registry every terminal that runs in `worktree`, a
+/// Child worktree of `workspace`, and stops them: a hangup, as closing
+/// their tabs does. Their handles come back to wait on.
+pub(super) fn take_worktree(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    worktree: WorktreeId,
+) -> Vec<Terminal> {
+    let mut registry = lock(&shared.terminals.registry);
+    let ids: Vec<TerminalId> = registry
+        .iter()
+        .filter(|(_, entry)| entry.workspace == workspace && entry.worktree == Some(worktree))
+        .map(|(id, _)| *id)
+        .collect();
+    let taken: Vec<Terminal> = ids
+        .iter()
+        .filter_map(|id| registry.remove(id))
+        .map(|entry| {
+            entry.terminal.stop(StopHow::Hangup);
+            entry.terminal
+        })
+        .collect();
+    drop(registry);
+    if !taken.is_empty() {
+        publish(shared, workspace);
+    }
+    taken
 }
 
 /// `workspace`'s run script while anything of it runs: its process, or

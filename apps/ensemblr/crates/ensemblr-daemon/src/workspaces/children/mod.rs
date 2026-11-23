@@ -22,15 +22,17 @@ use std::sync::Arc;
 
 use ensemblr_core::bundle::GitOid;
 use ensemblr_core::worktree::{ChildWorktree, WorktreeName, WorktreeState};
-use ensemblr_core::{ProjectId, SessionId, Workspace, WorkspaceId, WorktreeId};
+use ensemblr_core::{BaseBranch, ProjectId, SessionId, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{Failure, Request, Response, WorktreeSummary};
 
 use super::create;
+use crate::git::WorkspaceGit;
 use crate::shared::Shared;
+use crate::state::{Records, WorkspaceEntry};
 
 pub(crate) use discard::discard_all;
 pub(crate) use recover::recover;
-pub(crate) use watch::refresh;
+pub(crate) use watch::{refresh, refresh_soon};
 
 /// A Child worktree that was cut.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,7 +53,12 @@ pub(crate) struct Merged {
     pub(crate) commit: GitOid,
     /// How many files the merge changed in the root.
     pub(crate) files_changed: u32,
+    /// The files it changed, the first [`MERGED_PATHS_KEPT`] of them.
+    pub(crate) files: Vec<String>,
 }
+
+/// The most files a [`Merged`] names.
+pub(crate) const MERGED_PATHS_KEPT: usize = 200;
 
 /// The answer to `CutWorktree`, `MergeWorktree` and `DiscardWorktree`;
 /// anything else is [`Failure::Unsupported`].
@@ -78,6 +85,7 @@ pub(crate) async fn handle(shared: &Shared, request: Request) -> Result<Response
             Ok(Response::WorktreeMerged {
                 commit: merged.commit,
                 files_changed: merged.files_changed,
+                files: merged.files,
             })
         }
         Request::DiscardWorktree {
@@ -151,10 +159,58 @@ pub(crate) fn path(
     (located.child.state == WorktreeState::Live).then_some(located.folder)
 }
 
+/// Git's view of the live child `worktree`: its folder and git directory,
+/// with the root's branch as its base, so its changes are what it holds
+/// beyond the root (the merge base's diff).
+///
+/// # Errors
+///
+/// [`Failure::WorktreeNotFound`] for a child that isn't live,
+/// [`Failure::UnknownWorkspace`] and the Workspace's own failures.
+pub(crate) fn git(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    worktree: WorktreeId,
+) -> Result<WorkspaceGit, Failure> {
+    let located = locate(shared, workspace, worktree)?;
+    if located.child.state != WorktreeState::Live {
+        return Err(Failure::WorktreeNotFound);
+    }
+    let root = super::git(shared, workspace)?;
+    let (git_dir, common_dir) = super::git_dirs(&located.folder).ok_or(Failure::WorktreeNotFound)?;
+    let branch = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .map(|entry| entry.workspace.branch.clone())
+        .ok_or(Failure::UnknownWorkspace { workspace })?;
+    // The full ref name: a remote-tracking copy of the root's branch must
+    // not stand in for the root's own tip.
+    let base = BaseBranch::new(format!("refs/heads/{branch}")).map_err(|_| Failure::Internal)?;
+    Ok(WorkspaceGit {
+        worktree: located.folder,
+        git_dir,
+        common_dir,
+        remote: root.remote,
+        base: Some(base),
+    })
+}
+
 /// `workspace`'s Child worktrees as every list shows them, in every state.
 /// `ahead`, `behind` and `dirty` are the last [`refresh`]'s; the Session
 /// counts come from the record.
-pub(crate) fn summaries(shared: &Shared, workspace: &Workspace) -> Vec<WorktreeSummary> {
+pub(crate) fn summaries(
+    shared: &Shared,
+    records: &Records,
+    entry: &WorkspaceEntry,
+) -> Vec<WorktreeSummary> {
+    let workspace = &entry.workspace;
+    let repo_slug = records
+        .projects
+        .get(&workspace.project)
+        .map(|project| project.place.slug.as_str());
+    let worktrees = crate::root::places(shared).worktrees();
     workspace
         .children
         .values()
@@ -169,6 +225,16 @@ pub(crate) fn summaries(shared: &Shared, workspace: &Workspace) -> Vec<WorktreeS
                 id: child.id,
                 name: child.name.clone(),
                 branch: child.branch.clone(),
+                path: (child.state == WorktreeState::Live)
+                    .then(|| {
+                        repo_slug.map(|repo| {
+                            worktrees
+                                .join(repo)
+                                .join(&entry.place.slug)
+                                .join(&child.slug)
+                        })
+                    })
+                    .flatten(),
                 state: child.state.clone(),
                 ahead: stats.map(|stats| stats.ahead),
                 behind: stats.map(|stats| stats.behind),

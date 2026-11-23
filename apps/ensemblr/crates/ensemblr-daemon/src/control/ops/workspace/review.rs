@@ -51,6 +51,10 @@ fn diff_failed(failure: &Failure) -> Envelope {
             Code::NotFound,
             "The workspace has no worktree on this machine, so there is no diff to read.",
         ),
+        Failure::WorktreeNotFound => Envelope::new(
+            Code::NotFound,
+            "That worktree is gone (merged or discarded), so there is no diff to read.",
+        ),
         failure => failed("Reading the diff", failure),
     }
 }
@@ -65,18 +69,28 @@ fn path(text: &str) -> Result<RepoPath, Envelope> {
 }
 
 /// `get_workspace_diff`: the files and their counts (`stat`), one file's
-/// patch (`filePath`), or every file's, cut on whole files.
+/// patch (`filePath`), or every file's, cut on whole files. With
+/// `worktreeId` it reads that Child worktree against its merge base with
+/// the root's branch.
 pub(super) async fn diff(shared: &Arc<Shared>, origin: &Origin, args: &GetWorkspaceDiff) -> Reply {
     let workspace = target(shared, origin, args.workspace_id.as_deref())?;
-    if let Some(text) = args.worktree_id.as_deref() {
-        let (_, worktree) = super::super::worktree::named(shared, origin, text)?;
-        return child_diff(shared, origin, workspace, worktree, args);
-    }
+    let child = match args.worktree_id.as_deref() {
+        Some(text) => {
+            let (_, worktree) = super::super::worktree::named(shared, origin, text)?;
+            Some(
+                changes::Child::open(shared, workspace, worktree)
+                    .map_err(|failure| diff_failed(&failure))?,
+            )
+        }
+        None => None,
+    };
     let source = DiffSource::AllChanges;
     if args.stat == Some(true) {
-        let list = changes::change_list(shared, workspace, source)
-            .await
-            .map_err(|failure| diff_failed(&failure))?;
+        let list = match &child {
+            Some(child) => changes::child::change_list(shared, child, source).await,
+            None => changes::change_list(shared, workspace, source).await,
+        }
+        .map_err(|failure| diff_failed(&failure))?;
         let (files, omitted) = fit_list(list.files.iter().map(file_row).collect());
         return Ok(json!({
             "baseRef": list.base.as_ref().map_or("HEAD", |base| base.as_str()),
@@ -90,16 +104,21 @@ pub(super) async fn diff(shared: &Arc<Shared>, origin: &Origin, args: &GetWorksp
             "omittedFiles": omitted,
         }));
     }
-    let base = base_ref(shared, workspace);
+    let base = match &child {
+        Some(child) => child.root_branch().to_owned(),
+        None => base_ref(shared, workspace),
+    };
     if let Some(file) = &args.file_path {
-        let patch = changes::file_patch(
-            shared,
-            workspace,
-            source,
-            &path(file)?,
-            MAX_AGENT_PAYLOAD_CHARS,
-        )
-        .await
+        let at = path(file)?;
+        let patch = match &child {
+            Some(child) => {
+                changes::child::file_patch(shared, child, source, &at, MAX_AGENT_PAYLOAD_CHARS)
+                    .await
+            }
+            None => {
+                changes::file_patch(shared, workspace, source, &at, MAX_AGENT_PAYLOAD_CHARS).await
+            }
+        }
         .map_err(|failure| diff_failed(&failure))?;
         return Ok(json!({
             "baseRef": base,
@@ -108,9 +127,11 @@ pub(super) async fn diff(shared: &Arc<Shared>, origin: &Origin, args: &GetWorksp
             "omittedFiles": 0,
         }));
     }
-    let patch = changes::patch(shared, workspace, source, MAX_AGENT_PAYLOAD_CHARS)
-        .await
-        .map_err(|failure| diff_failed(&failure))?;
+    let patch = match &child {
+        Some(child) => changes::child::patch(shared, child, source, MAX_AGENT_PAYLOAD_CHARS).await,
+        None => changes::patch(shared, workspace, source, MAX_AGENT_PAYLOAD_CHARS).await,
+    }
+    .map_err(|failure| diff_failed(&failure))?;
     let answer = json!({
         "baseRef": base,
         "diff": patch.text,
@@ -133,22 +154,6 @@ pub(super) async fn diff(shared: &Arc<Shared>, origin: &Origin, args: &GetWorksp
         origin.spelling.tool("get_workspace_diff")
     );
     Ok(with(with(answer, "omitted", omitted), "note", note))
-}
-
-/// `get_workspace_diff` with `worktreeId`: the child's change against its
-/// merge base with the root branch.
-fn child_diff(
-    shared: &Arc<Shared>,
-    origin: &Origin,
-    workspace: WorkspaceId,
-    worktree: ensemblr_core::WorktreeId,
-    args: &GetWorkspaceDiff,
-) -> Reply {
-    let _ = (shared, origin, workspace, worktree, args);
-    Err(Envelope::new(
-        Code::NotFound,
-        "Reading a child worktree's diff isn't available in this build yet.",
-    ))
 }
 
 /// The Base branch the diff is against, as the Workspace records it.

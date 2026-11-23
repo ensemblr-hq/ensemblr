@@ -5,7 +5,6 @@
 //! crash left half done.
 #![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
 )]
 
@@ -171,11 +170,13 @@ async fn merging_back_makes_a_merge_commit_and_removes_the_child() {
     let Response::WorktreeMerged {
         commit,
         files_changed,
+        files,
     } = merged
     else {
         panic!("MergeWorktree answered something else");
     };
     assert_eq!(files_changed, 1);
+    assert_eq!(files, ["child.txt"]);
     assert_eq!(head(&world.root), commit.as_str());
     assert_eq!(
         git_out(&world.root, &["rev-parse", "HEAD^1"]),
@@ -337,7 +338,7 @@ async fn a_workspace_with_a_live_child_cannot_move() {
     assert!(
         matches!(
             &answer,
-            Err(Failure::Move(MoveFailure::Failed { reason })) if reason == "has-child-worktrees"
+            Err(Failure::Move(MoveFailure::HasChildWorktrees))
         ),
         "{answer:?}"
     );

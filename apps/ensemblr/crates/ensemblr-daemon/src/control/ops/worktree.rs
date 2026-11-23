@@ -85,29 +85,26 @@ pub(crate) fn named(
 /// every state.
 fn list(shared: &Shared, origin: &Origin) -> Reply {
     let workspace = crate::control::dispatch::scope::target(shared, origin, None)?;
-    let record = shared
-        .state
-        .records()
-        .workspaces
-        .get(&workspace)
-        .map(|entry| entry.workspace.clone())
-        .ok_or_else(|| Envelope::new(Code::NotFound, "That workspace isn't here."))?;
-    let worktrees: Vec<Value> = children::summaries(shared, &record)
-        .iter()
-        .map(|summary| summary_json(shared, workspace, summary))
-        .collect();
+    let summaries = {
+        let records = shared.state.records();
+        let entry = records
+            .workspaces
+            .get(&workspace)
+            .ok_or_else(|| Envelope::new(Code::NotFound, "That workspace isn't here."))?;
+        children::summaries(shared, &records, entry)
+    };
+    let worktrees: Vec<Value> = summaries.iter().map(summary_json).collect();
     Ok(json!({ "worktrees": worktrees }))
 }
 
 /// A child as `list_worktrees` shows it.
-fn summary_json(shared: &Shared, workspace: WorkspaceId, summary: &WorktreeSummary) -> Value {
-    let live = summary.state == WorktreeState::Live;
+fn summary_json(summary: &WorktreeSummary) -> Value {
     json!({
         "worktreeId": summary.id.to_string(),
         "name": summary.name.as_str(),
         "branch": summary.branch.as_str(),
         "state": state_word(&summary.state),
-        "path": live.then(|| children::path(shared, workspace, summary.id)).flatten(),
+        "path": summary.path,
         "ahead": summary.ahead,
         "behind": summary.behind,
         "dirty": summary.dirty,
@@ -131,39 +128,18 @@ async fn merge(shared: &Shared, origin: &Origin, text: &str) -> Reply {
     let merged = children::merge_back(shared, workspace, worktree)
         .await
         .map_err(|failure| envelope(origin, &failure))?;
-    let files = merged_paths(shared, workspace, merged.commit.as_str()).await;
-    crate::sessions::child_notes::merged_files(shared, worktree, files);
+    let (name, root_branch) = names(shared, workspace, worktree);
     Ok(json!({
         "merged": true,
         "worktreeId": worktree.to_string(),
+        "name": name,
+        "rootBranch": root_branch,
         "commit": merged.commit.as_str(),
         "filesChanged": merged.files_changed,
         "message": "Merged into the root branch. The child's conversations are closed and its \
                     folder and branch are gone. Re-run the checks on the root before you merge \
                     the next one.",
     }))
-}
-
-/// The most files a merge's note remembers.
-const MERGED_PATHS_KEPT: usize = 200;
-
-/// The files the merge `commit` changed in the root, against the root's tip
-/// before it (the commit's first parent): the note the other roots get.
-/// Empty when git can't say; the note then names the child alone.
-async fn merged_paths(shared: &Shared, workspace: WorkspaceId, commit: &str) -> Vec<String> {
-    let Ok(root) = crate::workspaces::live_worktree(shared, workspace) else {
-        return Vec::new();
-    };
-    let mut command = crate::git::cli::git(&shared.config, &root, &[]);
-    command.args(["diff", "--name-only", &format!("{commit}^1"), commit]);
-    match command.output().await {
-        Ok(ran) if ran.status.success() => String::from_utf8_lossy(&ran.stdout)
-            .lines()
-            .take(MERGED_PATHS_KEPT)
-            .map(str::to_owned)
-            .collect(),
-        _ => Vec::new(),
-    }
 }
 
 /// `discard_worktree`: the child's folder, branch and conversations, kept
@@ -173,16 +149,38 @@ async fn discard(shared: &Shared, origin: &Origin, text: &str) -> Reply {
     let snapshot = children::discard(shared, workspace, worktree)
         .await
         .map_err(|failure| envelope(origin, &failure))?;
+    let (name, root_branch) = names(shared, workspace, worktree);
     Ok(json!({
         "discarded": true,
         "worktreeId": worktree.to_string(),
+        "name": name,
+        "rootBranch": root_branch,
         "snapshotRef": snapshot,
         "message": "Discarded. Its work is kept under `snapshotRef` in git if you need it back.",
     }))
 }
 
+/// The display name of `worktree` and the root's branch, which the tool
+/// answers and the timeline's cards say; the record keeps a child after it
+/// ends.
+fn names(shared: &Shared, workspace: WorkspaceId, worktree: WorktreeId) -> (Option<String>, Option<String>) {
+    let records = shared.state.records();
+    let Some(entry) = records.workspaces.get(&workspace) else {
+        return (None, None);
+    };
+    (
+        entry
+            .workspace
+            .children
+            .get(&worktree)
+            .map(|child| child.name.as_str().to_owned()),
+        Some(entry.workspace.branch.as_str().to_owned()),
+    )
+}
+
 /// What a child's cut adds to `start_conversation`'s answer, or what a
-/// Session opened in a live child adds: `worktreeId`, `branch`, `path`.
+/// Session opened in a live child adds: `worktreeId`, `name`, `rootBranch`,
+/// `branch`, `path`.
 pub(crate) fn placement(
     shared: &Shared,
     workspace: WorkspaceId,
@@ -195,8 +193,11 @@ pub(crate) fn placement(
         .get(&workspace)
         .and_then(|entry| entry.workspace.children.get(&worktree))
         .map(|child| child.branch.as_str().to_owned());
+    let (name, root_branch) = names(shared, workspace, worktree);
     vec![
         ("worktreeId", json!(worktree.to_string())),
+        ("name", json!(name)),
+        ("rootBranch", json!(root_branch)),
         ("branch", json!(branch)),
         ("path", json!(children::path(shared, workspace, worktree))),
     ]

@@ -18,6 +18,7 @@
 )]
 
 mod blobs;
+pub(crate) mod child;
 mod conflicts;
 mod discard;
 mod engine;
@@ -28,6 +29,7 @@ mod requests;
 mod sources;
 
 pub(crate) use blobs::{file_path, git_blob};
+pub(crate) use child::Child;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -174,6 +176,21 @@ where
     F: FnOnce(&Repository, &WorkspaceGit, &Caches) -> Result<T, Fault> + Send + 'static,
 {
     let git = workspaces::git(shared, workspace)?;
+    blocking_in(shared, workspace, git, job).await
+}
+
+/// [`blocking`] on the repository `git` names, in `workspace`'s turn: a
+/// Child worktree's, whose reads share its Workspace's turn and slots.
+async fn blocking_in<T, F>(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    git: WorkspaceGit,
+    job: F,
+) -> Result<T, Failure>
+where
+    T: Send + 'static,
+    F: FnOnce(&Repository, &WorkspaceGit, &Caches) -> Result<T, Fault> + Send + 'static,
+{
     let changes = &shared.review.changes;
     let _turn = changes.turn(workspace).acquire_owned().await;
     let _slot = Arc::clone(&changes.slots).acquire_owned().await;
@@ -206,12 +223,42 @@ pub(crate) async fn handle(
 ) -> Result<Response, Failure> {
     let answer = match request {
         ReviewRequest::ListCommits {
+            workspace,
+            limit,
+            worktree: Some(worktree),
+        } => ReviewResponse::Commits {
+            commits: child::commits(
+                shared,
+                &Child::open(shared, workspace, worktree)?,
+                limit,
+            )
+            .await?,
+        },
+        ReviewRequest::ListCommits {
             workspace, limit, ..
         } => ReviewResponse::Commits {
             commits: blocking(shared, workspace, move |repo, git, _| {
                 lists::commits(repo, git, limit)
             })
             .await?,
+        },
+        ReviewRequest::ReadFileDiff {
+            workspace,
+            source,
+            path,
+            have,
+            worktree: Some(worktree),
+        } => ReviewResponse::FileDiff {
+            diff: Box::new(
+                child::file_diff(
+                    shared,
+                    &Child::open(shared, workspace, worktree)?,
+                    source,
+                    path,
+                    have,
+                )
+                .await?,
+            ),
         },
         ReviewRequest::ReadFileDiff {
             workspace,
@@ -368,7 +415,7 @@ pub(crate) fn observe(
         .into_iter()
         .filter_map(|topic| match topic {
             Topic::Changes(_, source) => Some(source),
-            Topic::Files(_) | Topic::Review(_) | Topic::Checks(_) => None,
+            Topic::ChildChanges(..) | Topic::Files(_) | Topic::Review(_) | Topic::Checks(_) => None,
         })
         .collect();
     {

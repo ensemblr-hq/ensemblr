@@ -44,21 +44,9 @@ pub(super) async fn close_sessions(
     }
 }
 
-/// Stops the terminals started in `worktree`.
-///
-/// A seam: the terminal registry keeps a Workspace per terminal, not a
-/// worktree, so nothing here can tell a child's terminals from the
-/// root's yet. Phase 21's terminal part fills it in; until it does, a shell
-/// left in a removed folder ends with its own `cd` failing.
-#[expect(
-    clippy::unused_async,
-    reason = "the terminal part awaits the terminals' end here"
-)]
-pub(super) async fn stop_terminals(
-    _shared: &Arc<Shared>,
-    _workspace: WorkspaceId,
-    _worktree: WorktreeId,
-) {
+/// Stops the terminals started in `worktree`, and closes their tabs.
+pub(super) async fn stop_terminals(shared: &Arc<Shared>, workspace: WorkspaceId, worktree: WorktreeId) {
+    crate::terminals::stop_in_worktree(shared, workspace, worktree).await;
 }
 
 /// What goes when a child does: its folder, in `root`'s repository, and its

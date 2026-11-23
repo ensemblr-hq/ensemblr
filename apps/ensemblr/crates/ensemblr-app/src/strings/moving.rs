@@ -205,6 +205,9 @@ pub(crate) fn refused(failure: &MoveFailure, workspace: &str, machine: &str) -> 
         MoveFailure::OutOfOrder { .. } | MoveFailure::Unknown | MoveFailure::Committed => {
             "The two computers disagreed about the Move. Nothing moved; try again.".to_owned()
         }
+        MoveFailure::HasChildWorktrees => format!(
+            "{workspace} has child worktrees. Merge them back or discard them, then move it."
+        ),
         MoveFailure::Failed { reason } => format!("The Move failed: {reason}. Nothing moved."),
     }
 }

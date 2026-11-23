@@ -238,6 +238,7 @@ fn worktree_summary() -> WorktreeSummary {
         id: worktree(),
         name: WorktreeName::new("parser").unwrap(),
         branch: BranchName::new("octocat/bach--parser").unwrap(),
+        path: Some("/work/bach/parser".into()),
         state: WorktreeState::Live,
         ahead: Some(2),
         behind: None,

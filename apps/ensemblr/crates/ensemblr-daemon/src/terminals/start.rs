@@ -57,9 +57,9 @@ pub(crate) async fn start(
 
 /// [`start`], whose shell holds the Workspace's control token only when
 /// `control` is set: a sub-agent's gets none. A shell or command a Session
-/// in a Child worktree starts runs in that child's folder (`worktree`); the
-/// Dock's Run slot and the setup script stay in the root, whoever starts
-/// them (ADR 0177, 0205).
+/// in a Child worktree starts runs in that child's folder (`worktree`), as
+/// does a Setup started for one; the Dock's Run slot stays in the root,
+/// whoever starts it (ADR 0177, 0205).
 ///
 /// # Errors
 ///
@@ -77,8 +77,8 @@ pub(crate) async fn start_as(
     live(shared, workspace)?;
     let typed = typed(&start)?;
     let worktree = match start {
-        StartTerminal::Shell | StartTerminal::Command { .. } => worktree,
-        StartTerminal::Setup | StartTerminal::Run { .. } => None,
+        StartTerminal::Shell | StartTerminal::Command { .. } | StartTerminal::Setup => worktree,
+        StartTerminal::Run { .. } => None,
     };
     let (folder, env) = environment_in(shared, workspace, worktree).await?;
     let (kind, program, nonconcurrent) = what(shared, workspace, start).await?;
@@ -313,7 +313,7 @@ async fn spawn(
     // Again, under the lock a closing Workspace drains with: it may have
     // started closing while this start waited.
     live(shared, workspace)?;
-    let kind = claim(&mut registry, workspace, plan.kind, plan.restored)?;
+    let kind = claim(&mut registry, (workspace, child), plan.kind, plan.restored)?;
     let spec = SpawnSpec {
         id: plan.id,
         program: plan.program,
@@ -335,6 +335,7 @@ async fn spawn(
         })?;
     let entry = Entry {
         workspace,
+        worktree: child,
         kind,
         terminal,
         restored: plan.restored,
@@ -375,13 +376,18 @@ fn controlled(
 /// numbered after the others.
 fn claim(
     registry: &mut HashMap<TerminalId, Entry>,
-    workspace: WorkspaceId,
+    (workspace, worktree): (WorkspaceId, Option<WorktreeId>),
     kind: TerminalKind,
     restored: bool,
 ) -> Result<TerminalKind, Failure> {
     let slot = std::mem::discriminant(&kind);
-    let same =
-        |entry: &Entry| entry.workspace == workspace && std::mem::discriminant(&entry.kind) == slot;
+    // A script's slot is its worktree's: a child's Setup never holds the
+    // root's.
+    let same = |entry: &Entry| {
+        entry.workspace == workspace
+            && entry.worktree == worktree
+            && std::mem::discriminant(&entry.kind) == slot
+    };
     if kind.is_script() {
         let holder = registry.iter().find(|(_, entry)| {
             same(entry) && entry.terminal.status().state == TerminalState::Running

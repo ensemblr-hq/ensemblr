@@ -13,7 +13,7 @@
 //! at most one per frame, until it unsubscribes. A terminal it doesn't show
 //! costs it one [`TerminalInfo`] in the detail.
 
-use ensemblr_core::WorkspaceId;
+use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_core::terminal::{
     CellPx, Frame, GridSize, Input, Mods, Palette, ScrollOp, Secret, SelectOp, SpawnFailure,
     TerminalFont, TerminalId, TerminalKind, TerminalState,
@@ -31,6 +31,11 @@ pub enum TerminalRequest {
         workspace: WorkspaceId,
         /// What to start.
         start: StartTerminal,
+        /// The Child worktree a Shell, a command or the setup script runs
+        /// in; `None` for the root worktree. The Run slot stays in the
+        /// root.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worktree: Option<WorktreeId>,
     },
     /// Stop a terminal; with `close`, also take its tab away →
     /// `Done`. Script tabs stay: closing one only stops it.
@@ -273,6 +278,9 @@ pub struct TerminalInfo {
     /// it isn't the Shell itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
+    /// The Child worktree it runs in; `None` for the root worktree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<WorktreeId>,
 }
 
 /// A program that runs in a Workspace's dock, as its summary carries it

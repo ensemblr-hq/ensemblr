@@ -77,6 +77,7 @@ fn every_worktree_response_reads_back_as_it_was_written() {
             Response::WorktreeMerged {
                 commit: ensemblr_core::bundle::GitOid::parse(&"b".repeat(40)).unwrap(),
                 files_changed: 4,
+                files: vec!["src/parser.rs".to_owned()],
             },
             Response::WorktreeDiscarded {
                 snapshot_ref: "refs/ensemblr/discarded/parser".to_owned(),

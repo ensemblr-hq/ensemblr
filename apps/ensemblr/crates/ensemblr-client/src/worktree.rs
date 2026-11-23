@@ -25,6 +25,8 @@ pub struct WorktreeMerged {
     pub commit: GitOid,
     /// How many files the merge changed.
     pub files_changed: u32,
+    /// The files it changed, the first few hundred.
+    pub files: Vec<String>,
 }
 
 impl Client {
@@ -73,9 +75,11 @@ impl Client {
             Response::WorktreeMerged {
                 commit,
                 files_changed,
+                files,
             } => Ok(WorktreeMerged {
                 commit,
                 files_changed,
+                files,
             }),
             _ => Err(ClientError::Unexpected),
         }

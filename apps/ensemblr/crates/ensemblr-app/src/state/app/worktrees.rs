@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use ensemblr_client::{Failure, StartTerminal, WorktreeCut};
 use ensemblr_core::WorktreeId;
-use ensemblr_core::worktree::MergeRefusal;
+use ensemblr_core::worktree::{MergeRefusal, WorktreeState};
 
 use super::*;
 
@@ -122,25 +122,39 @@ impl AppState {
         })
     }
 
-    /// The folder of the child on `branch` in `workspace`, and whether it
-    /// is on this computer, which only a local folder can be revealed in.
+    /// The folder of the live child on `branch` in `workspace`, as the
+    /// daemon reports it, and whether it is on this computer, which only a
+    /// local folder can be revealed in.
     pub(crate) fn worktree_folder(
         &self,
         workspace: WorkspaceId,
         branch: &str,
         cx: &gpui::App,
     ) -> Option<(PathBuf, bool)> {
-        let path = self
-            .model(workspace)?
-            .read(cx)
-            .detail()
-            .map(|detail| detail.path.clone())?;
+        let path = self.child_on(workspace, cx, |child| child.branch.as_str() == branch)?.1;
         let local = self.key(workspace).env == self.environments.own_key();
-        crate::model::agents::worktrees::folder(&path, branch).map(|folder| (folder, local))
+        Some((path, local))
     }
 
-    /// Opens a Shell in the dock of `workspace` and moves it into `folder`,
-    /// a child's: the terminal's own folder is the root's.
+    /// The live child of `workspace` that `matches`, and its folder.
+    fn child_on(
+        &self,
+        workspace: WorkspaceId,
+        cx: &gpui::App,
+        matches: impl Fn(&ensemblr_client::WorktreeSummary) -> bool,
+    ) -> Option<(WorktreeId, PathBuf)> {
+        let model = self.model(workspace)?;
+        let detail = model.read(cx).detail()?;
+        detail
+            .summary
+            .children
+            .iter()
+            .filter(|child| child.state == WorktreeState::Live && matches(child))
+            .find_map(|child| Some((child.id, child.path.clone()?)))
+    }
+
+    /// Opens a Shell in the dock of `workspace` that runs in the child whose
+    /// folder is `folder`.
     pub(crate) fn open_terminal_in(
         &self,
         workspace: WorkspaceId,
@@ -148,12 +162,16 @@ impl AppState {
         window: Option<AnyWindowHandle>,
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
-        let line = format!("cd {}", shell_quoted(&folder.to_string_lossy()));
+        let Some((worktree, _)) = self.child_on(workspace, cx, |child| {
+            child.path.as_deref() == Some(folder)
+        }) else {
+            return Task::ready(false);
+        };
         let call = self.worktree_call(
             workspace,
             move |client| async move {
                 client
-                    .start_terminal(workspace, StartTerminal::Command { line })
+                    .start_terminal_in(workspace, Some(worktree), StartTerminal::Shell)
                     .await
             },
             cx,
@@ -168,22 +186,5 @@ impl AppState {
                 false
             }
         })
-    }
-}
-
-/// `text` as one word for a POSIX shell: in single quotes, each one inside
-/// it closed, escaped and opened again.
-fn shell_quoted(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "'\\''"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::shell_quoted;
-
-    #[test]
-    fn a_path_with_a_quote_or_a_space_is_one_shell_word() {
-        assert_eq!(shell_quoted("/a b/c"), "'/a b/c'");
-        assert_eq!(shell_quoted("/it's"), "'/it'\\''s'");
     }
 }

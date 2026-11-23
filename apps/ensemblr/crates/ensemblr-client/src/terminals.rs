@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use ensemblr_core::WorkspaceId;
+use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_core::terminal::{CellPx, Frame, GridSize, Palette, Secret, TerminalId};
 use ensemblr_protocol::{
     Request, Response, StartTerminal, TerminalInfo, TerminalOp, TerminalRequest, TerminalResponse,
@@ -28,8 +28,29 @@ impl Client {
         workspace: WorkspaceId,
         start: StartTerminal,
     ) -> Result<TerminalInfo, ClientError> {
+        self.start_terminal_in(workspace, None, start).await
+    }
+
+    /// [`Client::start_terminal`] in the Child worktree `worktree` names
+    /// (`None`: the root worktree): a Shell, a command or the setup script
+    /// that runs in that child's folder.
+    ///
+    /// # Errors
+    ///
+    /// As [`Client::start_terminal`], and `worktree_not_found` for a child
+    /// that isn't live.
+    pub async fn start_terminal_in(
+        &self,
+        workspace: WorkspaceId,
+        worktree: Option<WorktreeId>,
+        start: StartTerminal,
+    ) -> Result<TerminalInfo, ClientError> {
         match self
-            .terminal(TerminalRequest::Start { workspace, start })
+            .terminal(TerminalRequest::Start {
+                workspace,
+                start,
+                worktree,
+            })
             .await?
         {
             TerminalResponse::Started { info } => Ok(info),

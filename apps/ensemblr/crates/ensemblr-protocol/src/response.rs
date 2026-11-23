@@ -119,6 +119,10 @@ pub enum Response {
         commit: GitOid,
         /// How many files the merge changed in the root.
         files_changed: u32,
+        /// The files it changed, the first few hundred, as paths in the
+        /// root.
+        #[serde(default)]
+        files: Vec<String>,
     },
     /// A Child worktree was discarded.
     WorktreeDiscarded {

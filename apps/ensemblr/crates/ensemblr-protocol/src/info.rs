@@ -216,6 +216,9 @@ pub struct WorktreeSummary {
     pub name: WorktreeName,
     /// Its branch.
     pub branch: BranchName,
+    /// Its folder on the daemon's Machine; `None` once it ended.
+    #[serde(default)]
+    pub path: Option<PathBuf>,
     /// Where it stands.
     pub state: WorktreeState,
     /// Commits it holds that the root's branch doesn't; `None` until known.

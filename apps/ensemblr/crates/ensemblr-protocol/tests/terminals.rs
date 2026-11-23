@@ -7,7 +7,7 @@
     reason = "the helpers outside #[test] functions fail the test on a broken sample"
 )]
 
-use ensemblr_core::WorkspaceId;
+use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_core::terminal::{
     CellPx, CursorShape, CursorView, Frame, GridSize, Input, Key, LinkSpan, Modes, Mods,
     MouseButton, MouseFormat, MouseInput, MouseKind, MouseReport, Palette, Row, Run, ScrollOp,
@@ -34,6 +34,10 @@ fn workspace() -> WorkspaceId {
     WORKSPACE.parse().expect("a sample id")
 }
 
+fn worktree() -> WorktreeId {
+    "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d90".parse().expect("a sample id")
+}
+
 /// `value` as JSON, which reads back as itself.
 fn round_trip<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(value: &T) -> Value {
     let written = serde_json::to_value(value).expect("it serializes");
@@ -54,6 +58,7 @@ fn a_terminal_request_nests_under_its_own_tag() {
             script: Some("dev".into()),
             restart: false,
         },
+        worktree: None,
     });
     let typed = Request::Terminal(TerminalRequest::Op {
         terminal: terminal(),
@@ -181,6 +186,7 @@ fn a_frame_update_and_a_terminals_info_read_back() {
             port: None,
             command: None,
             restored: true,
+            worktree: Some(worktree()),
         },
     });
 
@@ -205,6 +211,7 @@ fn every_start_reads_back() {
         round_trip(&Request::Terminal(TerminalRequest::Start {
             workspace: workspace(),
             start,
+            worktree: Some(worktree()),
         }));
     }
 }
@@ -597,6 +604,7 @@ fn info(kind: TerminalKind) -> TerminalInfo {
         port: None,
         command: None,
         restored: false,
+        worktree: None,
     }
 }
 

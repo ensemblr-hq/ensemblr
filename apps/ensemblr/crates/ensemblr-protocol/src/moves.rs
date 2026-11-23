@@ -338,6 +338,10 @@ pub enum MoveFailure {
         /// The commit.
         commit: String,
     },
+    /// The Workspace has live Child worktrees, which a Move doesn't carry:
+    /// merge them back or discard them first (ADR 0205).
+    #[error("the Workspace has Child worktrees")]
+    HasChildWorktrees,
     /// A `Write` didn't start where the last one ended.
     #[error("the bytes should start at {expected}")]
     OutOfOrder {

@@ -1,0 +1,300 @@
+//! What a live Child worktree shows and runs (phase 21, ADR 0205), through
+//! the daemon's socket: its diff against the root's branch, its terminals
+//! and their end with it, and the numbers its row shows after a turn.
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "the helpers outside #[test] functions fail the test on a broken fixture"
+)]
+
+#[allow(
+    dead_code,
+    reason = "each test binary uses a different part of the support module"
+)]
+mod support;
+#[allow(
+    dead_code,
+    reason = "each test binary uses a different part of the control helpers"
+)]
+#[path = "control_transport/support.rs"]
+mod control;
+#[path = "support/terminals.rs"]
+#[allow(
+    dead_code,
+    reason = "each test binary uses a different part of the support module"
+)]
+mod terminal_support;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use ensemblr_client::{Client, NewWorkspace, SourceRequest};
+use ensemblr_core::review::DiffSource;
+use ensemblr_core::terminal::TerminalKind;
+use ensemblr_core::{RepoPath, WorkspaceId};
+use ensemblr_daemon::Daemon;
+use ensemblr_protocol::{NewSession, WorktreeSummary};
+use serde_json::json;
+use support::sessions::World as SessionWorld;
+use support::{Fixture, git};
+
+/// A daemon, a client and a Workspace.
+struct World {
+    /// Keeps the temporary folder.
+    _fixture: Fixture,
+    daemon: Daemon,
+    client: Client,
+    workspace: WorkspaceId,
+}
+
+async fn world(fixture: Fixture, fake: bool) -> World {
+    let mut config = fixture.config();
+    if fake {
+        config.fake = Some(support::sessions::fake(1000.0));
+    }
+    let daemon = Daemon::start(config).await.unwrap();
+    let client = Client::connect(daemon.socket(), "worktree test")
+        .await
+        .unwrap();
+    let project = client.add_project(&fixture.root).await.unwrap();
+    let workspace = client
+        .create_workspace(NewWorkspace {
+            id: None,
+            project: project.id,
+            source: SourceRequest::DefaultBranch,
+            base: None,
+            name: None,
+            prompt: None,
+        })
+        .await
+        .unwrap()
+        .summary
+        .id;
+    World {
+        _fixture: fixture,
+        daemon,
+        client,
+        workspace,
+    }
+}
+
+impl World {
+    async fn cut(&self, name: &str) -> (WorktreeSummary, PathBuf) {
+        let cut = self
+            .client
+            .cut_worktree(self.workspace, name.to_owned())
+            .await
+            .unwrap();
+        let folder = cut.summary.path.clone().expect("a live child has a folder");
+        (cut.summary, folder)
+    }
+
+    async fn child(&self, summary: &WorktreeSummary) -> Option<WorktreeSummary> {
+        let all = self.client.list_workspaces(None, false).await.unwrap();
+        all.into_iter()
+            .find(|workspace| workspace.id == self.workspace)?
+            .children
+            .into_iter()
+            .find(|child| child.id == summary.id)
+    }
+}
+
+fn commit(folder: &Path, file: &str, text: &str) {
+    fs::write(folder.join(file), text).unwrap();
+    git(folder, &["add", "."]);
+    git(folder, &["commit", "--quiet", "--message", file]);
+}
+
+fn path(text: &str) -> RepoPath {
+    RepoPath::parse(text).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_childs_diff_lists_its_commit_and_its_uncommitted_file() {
+    let world = world(Fixture::new(), false).await;
+    let (child, folder) = world.cut("feature").await;
+    commit(&folder, "committed.txt", "from the child\n");
+    fs::write(folder.join("loose.txt"), "not committed\n").unwrap();
+
+    let commits = world
+        .client
+        .list_commits_in(world.workspace, Some(child.id), 10)
+        .await
+        .unwrap();
+    let all = world
+        .client
+        .subscribe_changes_in(world.workspace, Some(child.id), DiffSource::AllChanges)
+        .await
+        .unwrap();
+    let uncommitted = world
+        .client
+        .subscribe_changes_in(world.workspace, Some(child.id), DiffSource::Uncommitted)
+        .await
+        .unwrap();
+    let diff = world
+        .client
+        .read_file_diff_in(
+            world.workspace,
+            Some(child.id),
+            DiffSource::AllChanges,
+            path("committed.txt"),
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(commits.len(), 1, "{commits:?}");
+    assert_eq!(commits[0].subject, "committed.txt");
+    let named = |files: &ensemblr_protocol::ChangeList| {
+        let mut names: Vec<String> = files
+            .files
+            .iter()
+            .map(|file| file.path.as_str().to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(named(all.start()), ["committed.txt", "loose.txt"]);
+    assert_eq!(named(uncommitted.start()), ["loose.txt"]);
+    assert!(all.start().viewed.is_empty(), "a child has no Viewed marks");
+    assert_eq!(all.start().totals.ahead, 1);
+    assert_eq!(diff.path.as_str(), "committed.txt");
+    // The root's own list shows none of it.
+    let root_list = world
+        .client
+        .subscribe_changes(world.workspace, DiffSource::Uncommitted)
+        .await
+        .unwrap();
+    assert!(root_list.start().files.is_empty(), "{:?}", root_list.start());
+    world.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shell_started_in_a_child_runs_there_and_is_gone_after_merge_back() {
+    let (fixture, _) = terminal_support::fixture("");
+    let world = world(fixture, false).await;
+    let (child, folder) = world.cut("feature").await;
+    commit(&folder, "child.txt", "from the child\n");
+
+    let shell = world
+        .client
+        .start_terminal_in(
+            world.workspace,
+            Some(child.id),
+            ensemblr_protocol::StartTerminal::Shell,
+        )
+        .await
+        .unwrap();
+    let listed = world.client.list_terminals(world.workspace).await.unwrap();
+    let in_child: Vec<_> = listed
+        .iter()
+        .filter(|info| info.worktree == Some(child.id))
+        .map(|info| &info.kind)
+        .collect();
+    assert_eq!(shell.worktree, Some(child.id));
+    assert!(
+        in_child.contains(&&TerminalKind::Setup),
+        "the child's setup runs in a terminal of its own: {listed:?}"
+    );
+    assert!(in_child.iter().any(|kind| matches!(kind, TerminalKind::Shell { .. })));
+
+    world
+        .client
+        .merge_worktree(world.workspace, child.id)
+        .await
+        .unwrap();
+
+    let after = world.client.list_terminals(world.workspace).await.unwrap();
+    assert!(
+        after.iter().all(|info| info.worktree.is_none()),
+        "no terminal of the merged child is left: {after:?}"
+    );
+    assert!(
+        after.iter().all(|info| info.id != shell.id),
+        "the shell is gone: {after:?}"
+    );
+    world.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_made_in_a_child_shows_in_its_row_after_a_turn_ends() {
+    let world = world(Fixture::new(), true).await;
+    let (child, folder) = world.cut("feature").await;
+    assert_eq!(world.child(&child).await.unwrap().ahead, Some(0));
+    commit(&folder, "child.txt", "from the child\n");
+
+    world
+        .client
+        .open_session(NewSession {
+            id: None,
+            workspace: world.workspace,
+            model: Some("fake/hello".to_owned()),
+            thinking: None,
+            prompt: Some(ensemblr_core::message::Message::text("hi")),
+            prompt_id: None,
+            modes: None,
+            linked: Vec::new(),
+            worktree: Some(child.id),
+        })
+        .await
+        .unwrap();
+
+    let row = support::sessions::eventually(async || {
+        let row = world.child(&child).await?;
+        (row.ahead == Some(1)).then_some(row)
+    })
+    .await;
+    assert_eq!(row.ahead, Some(1));
+    assert_eq!(row.dirty, Some(0));
+    world.daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_diff_tool_reads_a_child_by_its_id_and_the_merge_tool_names_it() {
+    let world = SessionWorld::new(control::control_fake(), None).await;
+    let found = control::endpoint(&world).await;
+    let cut = world
+        .client
+        .cut_worktree(world.workspace, "feature".to_owned())
+        .await
+        .unwrap();
+    let folder = cut.summary.path.clone().unwrap();
+    let id = cut.summary.id.to_string();
+    commit(&folder, "committed.txt", "from the child\n");
+    fs::write(folder.join("loose.txt"), "not committed\n").unwrap();
+
+    let stat = control::ok(
+        &found,
+        "getWorkspaceDiff",
+        &json!({"worktreeId": id, "stat": true}),
+    )
+    .await;
+    let patch = control::ok(
+        &found,
+        "getWorkspaceDiff",
+        &json!({"worktreeId": id, "filePath": "committed.txt"}),
+    )
+    .await;
+    let listed = control::ok(&found, "listWorktrees", &json!({})).await;
+
+    let mut names: Vec<&str> = stat["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|file| file["filePath"].as_str())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["committed.txt", "loose.txt"], "{stat}");
+    assert!(
+        patch["diff"].as_str().unwrap().contains("+from the child"),
+        "{patch}"
+    );
+    assert_eq!(listed["worktrees"][0]["path"], folder.to_str().unwrap());
+
+    fs::remove_file(folder.join("loose.txt")).unwrap();
+    let merged = control::ok(&found, "mergeWorktree", &json!({"worktreeId": id})).await;
+    assert_eq!(merged["name"], "feature", "{merged}");
+    assert!(merged["rootBranch"].as_str().is_some(), "{merged}");
+    assert_eq!(merged["filesChanged"], 1);
+    world.shutdown().await;
+}

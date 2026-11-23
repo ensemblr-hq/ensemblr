@@ -90,7 +90,7 @@ fn source_of(shared: &Shared, workspace: WorkspaceId) -> Result<Source, MoveFail
         .ok_or(MoveFailure::NotLive)?;
     // A child's folder and branch aren't in the package (ADR 0205).
     if entry.workspace.live_children().next().is_some() {
-        return Err(failed(HAS_CHILD_WORKTREES));
+        return Err(MoveFailure::HasChildWorktrees);
     }
     Ok(Source {
         project: entry.workspace.project,
@@ -125,10 +125,6 @@ fn origin_of(shared: &Shared, project: ProjectId) -> Option<(String, String)> {
 }
 
 /// `reason` as the failure a Move answers for what git or the disk did.
-/// What a Move of a Workspace with live Child worktrees answers, as
-/// `MoveFailure::Failed`'s reason.
-const HAS_CHILD_WORKTREES: &str = "has-child-worktrees";
-
 fn failed(reason: impl Into<String>) -> MoveFailure {
     MoveFailure::Failed {
         reason: reason.into(),
