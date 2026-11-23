@@ -63,6 +63,7 @@ fn child(n: u128, name: &str, working: u32) -> WorktreeSummary {
         dirty: Some(1),
         sessions: working.max(1),
         working,
+        path: None,
     }
 }
 

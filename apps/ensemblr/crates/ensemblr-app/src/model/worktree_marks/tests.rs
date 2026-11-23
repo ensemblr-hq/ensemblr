@@ -19,6 +19,7 @@ fn child(n: u128, name: &str, state: WorktreeState, working: u32) -> WorktreeSum
         id: WorktreeId::from_uuid(uuid::Uuid::from_u128(n)),
         name: WorktreeName::new(name).unwrap(),
         branch: BranchName::new(format!("you/main--{}", name.to_lowercase())).unwrap(),
+        path: None,
         state,
         ahead: None,
         behind: None,

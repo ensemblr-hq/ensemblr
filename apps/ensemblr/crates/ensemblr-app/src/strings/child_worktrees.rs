@@ -53,14 +53,23 @@ pub(crate) const DISCARD_BODY: &str = "Its Sessions close and its worktree is re
 /// The confirm's cancel button.
 pub(crate) const CANCEL: &str = "Cancel";
 
-/// "3 ahead · 1 behind": nothing while neither count is known.
+/// "3 ahead · 1 behind": nothing while neither count is known, a side at
+/// zero left out, and "Level with the root" when both are zero.
 pub(crate) fn drift(ahead: Option<u32>, behind: Option<u32>) -> Option<String> {
+    if ahead.is_none() && behind.is_none() {
+        return None;
+    }
     let parts: Vec<String> = ahead
+        .filter(|&n| n > 0)
         .map(|n| format!("{n} ahead"))
         .into_iter()
-        .chain(behind.map(|n| format!("{n} behind")))
+        .chain(behind.filter(|&n| n > 0).map(|n| format!("{n} behind")))
         .collect();
-    (!parts.is_empty()).then(|| parts.join(" · "))
+    Some(if parts.is_empty() {
+        "Level with the root".to_owned()
+    } else {
+        parts.join(" · ")
+    })
 }
 
 /// A header's uncommitted files.
@@ -202,6 +211,8 @@ mod tests {
             Some("3 ahead · 1 behind")
         );
         assert_eq!(drift(Some(2), None).as_deref(), Some("2 ahead"));
+        assert_eq!(drift(Some(2), Some(0)).as_deref(), Some("2 ahead"));
+        assert_eq!(drift(Some(0), Some(0)).as_deref(), Some("Level with the root"));
     }
 
     #[test]

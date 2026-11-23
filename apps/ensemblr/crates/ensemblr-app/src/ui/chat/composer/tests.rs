@@ -167,6 +167,7 @@ fn shell_started() -> serde_json::Value {
         port: None,
         restored: false,
         command: None,
+        worktree: None,
     })
     .unwrap();
     json!({"ok": {"type": "terminal", "answer": "started", "info": info}})

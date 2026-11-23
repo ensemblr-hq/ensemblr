@@ -87,6 +87,14 @@ const fn spawn(failure: SpawnFailure) -> &'static str {
     }
 }
 
+/// A dock tab's name, with the Child worktree its Shell runs in after it.
+pub(crate) fn tab_in(label: &Label, worktree: Option<&str>) -> String {
+    match worktree {
+        Some(name) => format!("{} · {name}", tab(label)),
+        None => tab(label),
+    }
+}
+
 /// A dock tab's name.
 pub(crate) fn tab(label: &Label) -> String {
     let [setup, run, terminal] = DOCK_TABS;
@@ -289,5 +297,16 @@ mod tests {
             run_unavailable("e2e", true, Some("serve")).as_deref(),
             Some("Stop Serve first")
         );
+    }
+}
+
+#[cfg(test)]
+mod worktree_tab_tests {
+    use super::*;
+
+    #[test]
+    fn a_child_worktrees_shell_names_the_child_after_its_label() {
+        assert_eq!(tab_in(&Label::Shell(2), Some("auth")), "Terminal 2 · auth");
+        assert_eq!(tab_in(&Label::Shell(2), None), "Terminal 2");
     }
 }

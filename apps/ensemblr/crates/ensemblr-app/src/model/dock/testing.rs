@@ -26,6 +26,7 @@ pub(crate) fn terminal(n: u128, kind: TerminalKind) -> TerminalInfo {
         port: None,
         command: None,
         restored: false,
+        worktree: None,
     }
 }
 
@@ -79,5 +80,6 @@ pub(crate) fn facts(workspace: WorkspaceId, terminals: Vec<TerminalInfo>) -> Doc
             font: TerminalFont::default(),
         },
         scripts: scripts(),
+        worktrees: Vec::new(),
     }
 }

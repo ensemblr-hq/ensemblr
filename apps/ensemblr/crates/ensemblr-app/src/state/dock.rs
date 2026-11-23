@@ -12,8 +12,8 @@
 #[cfg(any(test, feature = "ui-snapshots"))]
 use std::collections::HashMap;
 
-use ensemblr_client::{Client, ClientError, StartTerminal, TerminalInfo};
-use ensemblr_core::WorkspaceId;
+use ensemblr_client::{Client, ClientError, StartTerminal, TerminalInfo, WorkspaceSummary};
+use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_core::terminal::{TerminalId, TerminalKind};
 use gpui::{AnyWindowHandle, App, AppContext as _, Context, Entity, Subscription};
 use gpui_component::WindowExt as _;
@@ -307,6 +307,7 @@ impl DockState {
             facts.workspace == detail.summary.id
                 && facts.dock == detail.dock
                 && facts.scripts == detail.settings.scripts
+                && facts.worktrees == worktree_names(&detail.summary)
         });
         if kept {
             return;
@@ -315,6 +316,7 @@ impl DockState {
             workspace: detail.summary.id,
             dock: detail.dock.clone(),
             scripts: detail.settings.scripts.clone(),
+            worktrees: worktree_names(&detail.summary),
         };
         let names = facts
             .scripts
@@ -325,6 +327,15 @@ impl DockState {
         crate::command::menus::set_run_scripts(names, cx);
         self.app.update(cx, |app, cx| app.set_dock(Some(facts), cx));
     }
+}
+
+/// A Workspace's Child worktrees by id and name.
+fn worktree_names(workspace: &WorkspaceSummary) -> Vec<(WorktreeId, String)> {
+    workspace
+        .children
+        .iter()
+        .map(|child| (child.id, child.name.to_string()))
+        .collect()
 }
 
 /// The tab that shows `info`.

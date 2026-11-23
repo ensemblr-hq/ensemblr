@@ -8,7 +8,6 @@
 //! together). No GPUI.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
 
 use ensemblr_client::WorktreeSummary;
 use ensemblr_core::worktree::MergeRefusal;
@@ -145,31 +144,6 @@ pub(crate) fn groups(
         });
     }
     groups
-}
-
-/// Where a child lives, from its Workspace's folder
-/// (`<root>/workspaces/<repo-slug>/<workspace-slug>`) and its branch
-/// (`<root branch>--<child slug>`): `<root>/worktrees/<repo-slug>/
-/// <workspace-slug>/<child-slug>` (ADR 0205). `None` for a folder or a
-/// branch that doesn't follow those shapes.
-pub(crate) fn folder(workspace: &Path, branch: &str) -> Option<PathBuf> {
-    let slug = branch.rsplit_once("--").map(|(_, slug)| slug)?;
-    if slug.is_empty() {
-        return None;
-    }
-    let repo = workspace.parent()?;
-    let workspaces = repo.parent()?;
-    if workspaces.file_name()? != "workspaces" {
-        return None;
-    }
-    Some(
-        workspaces
-            .parent()?
-            .join("worktrees")
-            .join(repo.file_name()?)
-            .join(workspace.file_name()?)
-            .join(slug),
-    )
 }
 
 /// One group with no header: a Workspace without children.

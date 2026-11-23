@@ -775,6 +775,7 @@ fn child_worktrees() -> Vec<ensemblr_client::WorktreeSummary> {
         dirty: None,
         sessions: 0,
         working: 0,
+        path: None,
     };
     vec![
         ensemblr_client::WorktreeSummary {

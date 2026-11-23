@@ -31,6 +31,7 @@ fn child(n: u128, name: &str, state: WorktreeState) -> WorktreeSummary {
         dirty: None,
         sessions: 0,
         working: 0,
+        path: None,
     }
 }
 
@@ -261,21 +262,4 @@ fn a_session_in_a_worktree_the_summary_lacks_stands_in_the_root() {
     );
     let groups = grouped(&store, &none());
     assert_eq!(ids(&groups[0]), [1]);
-}
-
-#[test]
-fn a_childs_folder_follows_its_workspaces_and_its_branch() {
-    use std::path::Path;
-    let workspace = Path::new("/home/you/.ensemblr/workspaces/concierge/caccini");
-    assert_eq!(
-        super::folder(workspace, "you/alpha--api"),
-        Some(Path::new("/home/you/.ensemblr/worktrees/concierge/caccini/api").to_path_buf())
-    );
-    assert_eq!(super::folder(workspace, "you/alpha"), None, "no child slug");
-    assert_eq!(super::folder(workspace, "a--"), None);
-    assert_eq!(
-        super::folder(Path::new("/elsewhere/caccini"), "a--b"),
-        None,
-        "not under workspaces"
-    );
 }
