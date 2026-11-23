@@ -51,6 +51,7 @@ pub(crate) mod tray;
 pub(crate) mod work_state;
 pub(crate) mod workspace_mark;
 pub(crate) mod workspaces;
+pub(crate) mod worktree_marks;
 
 /// The item one place from `from` in `order`, forward or back, wrapping
 /// round the ends; the first (or last, going back) when `from` isn't in it:

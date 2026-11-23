@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use ensemblr_client::{Client, ClientError, Feed, FeedEvent};
 use ensemblr_core::review::DiffSource;
-use ensemblr_core::{RepoPath, WorkspaceId};
+use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId};
 use gpui::{Context, Task};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -51,13 +51,14 @@ impl ReviewState {
         &mut self,
         workspace: WorkspaceId,
         source: DiffSource,
+        worktree: Option<WorktreeId>,
         cx: &mut Context<'_, Self>,
     ) {
         if self
             .follows
             .changes
             .as_ref()
-            .is_some_and(|(followed, _)| *followed == source)
+            .is_some_and(|(followed, _)| *followed == (source, worktree))
         {
             return;
         }
@@ -67,23 +68,33 @@ impl ReviewState {
         let task = follow(
             &io,
             client.clone(),
-            move |client| async move { client.subscribe_changes(workspace, source).await },
+            move |client| async move {
+                client
+                    .subscribe_changes_in(workspace, worktree, source)
+                    .await
+            },
             ReviewState::receive_changes,
             cx,
         );
         // The last source's rows would open its paths under the new one.
-        if self.follows.changes.replace((source, task)).is_some() {
+        if self
+            .follows
+            .changes
+            .replace(((source, worktree), task))
+            .is_some()
+        {
             self.shown.changes = None;
             self.shown.revision += 1;
             cx.notify();
         }
-        Self::list_commits(workspace, client, &io, cx);
+        Self::list_commits(workspace, worktree, client, &io, cx);
     }
 
     /// Lists `workspace`'s commits again, for the source menu.
     pub(super) fn relist_commits(&self, workspace: WorkspaceId, cx: &mut Context<'_, Self>) {
         if let Some((client, io)) = self.wire(workspace, cx) {
-            Self::list_commits(workspace, client, &io, cx);
+            let worktree = self.views.get(&workspace).and_then(|view| view.worktree);
+            Self::list_commits(workspace, worktree, client, &io, cx);
         }
     }
 
@@ -176,8 +187,15 @@ impl ReviewState {
     }
 
     /// The branch's commits, for the source menu.
-    fn list_commits(workspace: WorkspaceId, client: Client, io: &Io, cx: &mut Context<'_, Self>) {
-        let listed = io.run(async move { client.list_commits(workspace, COMMITS).await });
+    fn list_commits(
+        workspace: WorkspaceId,
+        worktree: Option<WorktreeId>,
+        client: Client,
+        io: &Io,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let listed =
+            io.run(async move { client.list_commits_in(workspace, worktree, COMMITS).await });
         cx.spawn(async move |this, cx| match listed.await {
             Some(Ok(commits)) => {
                 let _gone = this.update(cx, |state, cx| {

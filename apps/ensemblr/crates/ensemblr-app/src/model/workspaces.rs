@@ -402,7 +402,7 @@ pub(crate) mod testing {
             pr: None,
             pr_number: None,
             moved_to: None,
-children: Vec::new(),
+            children: Vec::new(),
             asked_from_another_machine: false,
             running: Vec::new(),
         }

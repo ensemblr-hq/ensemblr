@@ -46,3 +46,4 @@ pub(crate) mod snapshots;
 mod source_scan;
 pub(crate) mod status_mark;
 pub(crate) mod terminal;
+pub(crate) mod worktree_marks;

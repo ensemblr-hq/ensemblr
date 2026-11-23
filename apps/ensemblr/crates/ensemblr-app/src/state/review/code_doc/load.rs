@@ -11,7 +11,7 @@ use ensemblr_client::{
 };
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::{ChangedFile, ContentHash, DiffSource};
-use ensemblr_core::{RepoPath, WorkspaceId};
+use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId};
 use gpui::{AppContext as _, Context};
 
 use super::{CodeDoc, Content, SideDoc, slot_mut};
@@ -35,12 +35,15 @@ impl CodeDoc {
             _ => Vec::new(),
         };
         let blobs = Blobs::get(cx);
+        // A child worktree's diff is read where Changes shows it.
+        let worktree = self.review.read(cx).view().worktree;
+        self.read_only = worktree.is_some();
         // A read again that fails keeps what shows.
         let again = matches!(self.content, Content::Diff { .. } | Content::File { .. });
         let read = self.review.update(cx, |review, cx| {
             review.call_in(
                 workspace,
-                move |client, workspace| read(client, workspace, preview, have, blobs),
+                move |client, workspace| read(client, workspace, worktree, preview, have, blobs),
                 cx,
             )
         });
@@ -328,17 +331,19 @@ enum Read {
     },
 }
 
-/// Reads `preview` in `workspace`, leaving out the texts in `have`.
+/// Reads `preview` in `workspace`, or in its Child worktree `worktree`,
+/// leaving out the texts in `have`.
 async fn read(
     client: ensemblr_client::Client,
     workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
     preview: Preview,
     have: Vec<ContentHash>,
     blobs: Blobs,
 ) -> Result<Read, ClientError> {
     match preview {
         Preview::Diff { source, path, .. } => {
-            read_diff(&client, workspace, source, path, have, &blobs).await
+            read_diff(&client, workspace, worktree, source, path, have, &blobs).await
         }
         Preview::Conflict { path, .. } => {
             let conflict = client.read_conflict(workspace, path, have).await?;
@@ -357,17 +362,19 @@ async fn read(
 async fn read_diff(
     client: &ensemblr_client::Client,
     workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
     source: DiffSource,
     path: RepoPath,
     have: Vec<ContentHash>,
     blobs: &Blobs,
 ) -> Result<Read, ClientError> {
-    // Only the worktree's side is a file to draw; a commit's is a blob.
-    let worktree = !matches!(source, DiffSource::Commit { .. });
+    // Only the worktree's side is a file to draw; a commit's is a blob. A
+    // child worktree's folder isn't the one the picture is resolved in.
+    let on_disk = worktree.is_none() && !matches!(source, DiffSource::Commit { .. });
     let diff = client
-        .read_file_diff(workspace, source, path.clone(), have)
+        .read_file_diff_in(workspace, worktree, source, path.clone(), have)
         .await?;
-    let picture = if worktree && pictured(&path, &diff.new) {
+    let picture = if on_disk && pictured(&path, &diff.new) {
         match resolved(client, workspace, &path).await {
             Some(own) => {
                 localised(

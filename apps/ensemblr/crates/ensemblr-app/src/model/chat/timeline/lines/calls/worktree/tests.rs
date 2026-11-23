@@ -38,7 +38,8 @@ fn a_conversation_without_a_new_worktree_is_left_alone() {
 
 #[test]
 fn a_merge_says_where_it_went_and_how_many_files() {
-    let output = json!({"worktree": "Auth", "rootBranch": "you/main", "filesChanged": 4}).to_string();
+    let output =
+        json!({"worktree": "Auth", "rootBranch": "you/main", "filesChanged": 4}).to_string();
     assert_eq!(
         line(
             "mcp__ensemblr__ensemblr_merge_worktree",
@@ -52,7 +53,8 @@ fn a_merge_says_where_it_went_and_how_many_files() {
 
 #[test]
 fn a_refused_merge_names_why_and_its_files() {
-    let output = json!({"worktree": "Auth", "code": "conflicts", "files": ["a.rs", "b.rs"]}).to_string();
+    let output =
+        json!({"worktree": "Auth", "code": "conflicts", "files": ["a.rs", "b.rs"]}).to_string();
     let state = CallState::Failed { reason: None };
     assert_eq!(
         line(

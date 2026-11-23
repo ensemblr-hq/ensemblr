@@ -505,6 +505,8 @@ impl Render for MainWindow {
         let root = cutover_handlers::attach(root, &ctx, &self.app);
         let root = environment_handlers::attach(root, &ctx, &self.app);
         let root = crate::command::fixes::attach(root, &ctx);
+        let root =
+            crate::command::worktrees::attach(root, &ctx, &self.app, &self.review, &self.chat);
         let root = handlers::on(
             root,
             CommandId::NextRegion,

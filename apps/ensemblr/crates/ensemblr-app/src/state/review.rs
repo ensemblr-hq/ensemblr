@@ -28,14 +28,16 @@ pub(crate) mod code_doc;
 pub(crate) mod follow;
 pub(crate) mod highlight;
 pub(crate) mod text_cache;
+pub(crate) mod worktrees;
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use ensemblr_client::{ChangeList, ChecksView, CommitInfo, FileRef, ReviewView};
 use ensemblr_core::review::DiffSource;
 use ensemblr_core::review::anchor::Side;
 use ensemblr_core::review::comment::Document;
-use ensemblr_core::{Lifecycle, RepoPath, SessionId, WorkspaceId};
+use ensemblr_core::worktree::MergeRefusal;
+use ensemblr_core::{Lifecycle, RepoPath, SessionId, WorkspaceId, WorktreeId};
 use gpui::{App, Context, Entity, EventEmitter, Subscription, Task, WeakEntity};
 
 use crate::model::review::PanelTab;
@@ -165,6 +167,9 @@ pub(crate) struct PanelView {
     pub(crate) tab: PanelTab,
     /// What Changes compares.
     pub(crate) source: DiffSource,
+    /// The Child worktree Changes shows; `None` is the root. A child's
+    /// diff is read-only (phase 21).
+    pub(crate) worktree: Option<WorktreeId>,
     /// Flat or by folder.
     pub(crate) grouping: Grouping,
     /// The Agents tab lists the Sessions closed lately too; off, it hides
@@ -233,10 +238,14 @@ pub(crate) struct Shown {
     pub(crate) review_revision: u64,
 }
 
+/// What the change list feed follows: a source in a worktree, `None` the
+/// root.
+type Followed = (DiffSource, Option<WorktreeId>);
+
 /// The feeds that run for the shown Workspace.
 #[derive(Default)]
 struct Follows {
-    changes: Option<(DiffSource, Task<()>)>,
+    changes: Option<(Followed, Task<()>)>,
     files: Option<Task<()>>,
     review: Option<Task<()>>,
     checks: Option<Task<()>>,
@@ -279,6 +288,9 @@ pub(crate) struct ReviewState {
     /// Why the last merge couldn't be prepared: Checks says it under
     /// Merge… until the next try.
     merge_failure: Option<MergeFailure>,
+    /// The last refused merge back of each Child worktree, until it is
+    /// asked again (`worktrees`).
+    merge_refusals: BTreeMap<WorktreeId, MergeRefusal>,
     subscriptions: Vec<Subscription>,
 }
 
@@ -318,6 +330,7 @@ impl ReviewState {
             in_flight: 0,
             refreshing: HashSet::new(),
             merge_failure: None,
+            merge_refusals: BTreeMap::new(),
             subscriptions,
         };
         state.reconcile(cx);
@@ -550,7 +563,7 @@ impl ReviewState {
                 .follows
                 .changes
                 .as_ref()
-                .is_some_and(|(followed, _)| *followed == view.source)
+                .is_some_and(|(followed, _)| *followed == (view.source, view.worktree))
                 || self.follows.review.is_none()
                 || self.follows.checks.is_none()
                 || (view.tab == PanelTab::AllFiles) != self.follows.files.is_some()
@@ -584,11 +597,19 @@ impl ReviewState {
         let Some(workspace) = workspace else {
             return;
         };
-        let (source, tab) = self
+        // A child merged or discarded elsewhere leaves Changes on the root.
+        if self.picked_worktree_gone(workspace, cx)
+            && let Some(view) = self.views.get_mut(&workspace)
+        {
+            view.worktree = None;
+        }
+        let (source, worktree, tab) = self
             .views
             .get(&workspace)
-            .map_or_else(Default::default, |view| (view.source, view.tab));
-        self.follow_changes(workspace, source, cx);
+            .map_or_else(Default::default, |view| {
+                (view.source, view.worktree, view.tab)
+            });
+        self.follow_changes(workspace, source, worktree, cx);
         self.follow_review(workspace, cx);
         // The status band sits over every tab, and at the chat tab strip's
         // end while the panel is closed: Checks follows while a Workspace

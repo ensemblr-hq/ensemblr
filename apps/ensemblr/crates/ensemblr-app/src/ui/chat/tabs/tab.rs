@@ -285,9 +285,9 @@ pub(super) fn tab(
         // none over a sub-agent's icon alone, where a click opens it.
         .when(!editing && facts.closable && !icon_only, |tab| tab.child(close))
         .when(active, |tab| tab.child(tab_strip::underline(cx)))
-        .when(icon_only, |tab| tab.tip(Tip::new(facts.label.clone())))
+        .when(icon_only, |tab| tab.tip(Tip::new(tip_text(facts, &facts.label))))
         .when_some(facts.tooltip.clone().filter(|_| !icon_only), |tab, tooltip| {
-            tab.tip(tooltip)
+            tab.tip(Tip::new(tip_text(facts, &tooltip)))
         })
         .on_click({
             let (tabs, strip) = (tabs.clone(), strip.clone());
@@ -440,6 +440,15 @@ fn ink(active: bool, cx: &App) -> gpui::Hsla {
     }
 }
 
+/// `first`, then the child worktree's line when the tab's Session runs in
+/// one.
+fn tip_text(facts: &TabFacts, first: &str) -> String {
+    match &facts.worktree {
+        Some(worktree) => format!("{first}\n{worktree}"),
+        None => first.to_owned(),
+    }
+}
+
 /// The label: the strip's, one weight in every state, the accent's dot
 /// after it while unread.
 fn label(facts: &TabFacts, active: bool, cx: &App) -> AnyElement {
@@ -448,6 +457,9 @@ fn label(facts: &TabFacts, active: bool, cx: &App) -> AnyElement {
         .min_w_0()
         .gap_1()
         .child(tab_strip::label(facts.label.clone(), active, cx))
+        .when(facts.worktree.is_some(), |label| {
+            label.child(crate::ui::worktree_marks::glyph(cx))
+        })
         .when(facts.unread, |label| label.child(tab_strip::unread_dot(cx)))
         .into_any_element()
 }

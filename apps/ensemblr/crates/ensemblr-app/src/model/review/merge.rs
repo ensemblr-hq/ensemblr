@@ -128,6 +128,7 @@ pub(crate) mod testing {
                 archive: false,
             },
             methods: vec![MergeMethod::Squash, MergeMethod::Merge, MergeMethod::Rebase],
+            unmerged_worktrees: 0,
         }
     }
 }

@@ -145,6 +145,23 @@ pub(in crate::ui::snapshots) fn idle_with(
     scene(SessionState::Idle, chrome, window, cx, make, as_made)
 }
 
+/// The Main window on an idle Session whose timeline is `rows`, the
+/// ledger of turn `turn` open.
+pub(in crate::ui::snapshots) fn idle_with_ledger(
+    rows: Vec<Row>,
+    turn: u32,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let make = move |cx: &mut App| {
+        let timeline = timeline(rows, Vec::new(), fixtures::idle_detail(), &[], cx);
+        timeline.update(cx, |timeline, cx| timeline.toggle_turn(turn, cx));
+        timeline
+    };
+    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+}
+
 /// The moment Send was pressed: the prompt and its file chip in the
 /// timeline, "Sending…" under it, before the daemon recorded it.
 pub(in crate::ui::snapshots) fn echo_sending(

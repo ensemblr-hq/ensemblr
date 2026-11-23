@@ -218,7 +218,7 @@ pub(crate) fn act(
             let handle = Some(window.window_handle());
             let id = child.id;
             review.update(cx, |review, cx| {
-                review.merge_worktree(workspace, id, handle, cx)
+                review.merge_worktree(workspace, id, handle, cx);
             });
         }
         Choice::Discard => confirm_discard(review.clone(), workspace, child, window, cx),

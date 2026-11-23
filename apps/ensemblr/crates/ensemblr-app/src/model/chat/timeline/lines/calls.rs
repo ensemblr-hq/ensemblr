@@ -17,6 +17,8 @@ use gpui::SharedString;
 use serde_json::Value;
 
 use super::{edits, test_runs};
+
+mod worktree;
 use crate::model::chat::timeline::window::{SUBAGENT_TOOLS, TODO_WRITE};
 
 /// The most lines of an input [`input_text`] keeps.
@@ -138,6 +140,13 @@ pub(crate) fn call(
         let (head, cut) = cut(output.text, OUTPUT_HEAD);
         (SharedString::from(head.to_owned()), cut || output.truncated)
     });
+    let call_line = worktree::refine(
+        said.call,
+        tool,
+        input,
+        &state,
+        output.map(|output| output.text),
+    );
     ToolCall {
         counts: said.diff.as_deref().map(edits::counts),
         rich: tests
@@ -149,7 +158,7 @@ pub(crate) fn call(
         state,
         duration,
         image,
-        ..said.call
+        ..call_line
     }
 }
 

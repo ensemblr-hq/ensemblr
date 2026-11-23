@@ -9,9 +9,9 @@ use ensemblr_ui::icon_size;
 use ensemblr_ui::probe::Probe as _;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, div, px,
+    App, ElementId, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, div, px,
 };
 use gpui_component::{ActiveTheme as _, Icon, h_flex};
 
@@ -50,29 +50,16 @@ pub(crate) fn count_mark(
             .text_small()
             .text_color(ensemblr_ui::ink::meta(cx))
             .tip(words::count_tip(&children))
-            .aria_label(words::count_name(count.live))
             .child(glyph(cx))
             .child(div().child(count.live.to_string()))
-            .when_dot(count.working, cx),
+            .when(count.working, |row| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .size(px(DOT))
+                        .rounded_full()
+                        .bg(cx.theme().foreground),
+                )
+            }),
     )
-}
-
-/// A row's dot, drawn after its count while a Session works.
-trait WhenDot: Sized {
-    fn when_dot(self, working: bool, cx: &App) -> Self;
-}
-
-impl WhenDot for gpui::Stateful<gpui::Div> {
-    fn when_dot(self, working: bool, cx: &App) -> Self {
-        if !working {
-            return self;
-        }
-        self.child(
-            div()
-                .flex_none()
-                .size(px(DOT))
-                .rounded_full()
-                .bg(cx.theme().foreground),
-        )
-    }
 }

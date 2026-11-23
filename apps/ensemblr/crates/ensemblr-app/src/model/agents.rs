@@ -6,12 +6,13 @@
 //! (`hue`). Closed ones are listed only when the tab shows them. No GPUI.
 
 mod hue;
+pub(crate) mod worktrees;
 
 use std::collections::HashMap;
 
 use ensemblr_client::{SessionState, SessionSummary};
 use ensemblr_core::activity::Mark;
-use ensemblr_core::{HarnessId, SessionId, ThinkingLevel, WorkspaceId};
+use ensemblr_core::{HarnessId, SessionId, ThinkingLevel, WorkspaceId, WorktreeId};
 
 use crate::model::chat::closed::closed as recently_closed;
 use crate::model::chat::composer::fullness;
@@ -53,6 +54,10 @@ pub(crate) struct AgentRow {
     /// Its delegation tree's hue, one of [`hue::HUES`]; `None` for a chat
     /// with no sub-agent.
     pub(crate) hue: Option<u8>,
+    /// The Child worktree it runs in; `None` is the root worktree.
+    pub(crate) worktree: Option<WorktreeId>,
+    /// Its parent Session, when it is a sub-agent.
+    pub(crate) parent: Option<SessionId>,
 }
 
 /// `workspace`'s rows: its open Sessions and, with `show_closed`, those it
@@ -97,6 +102,8 @@ pub(crate) fn rows(
                 closed,
                 open_tab: open_tab == Some(TabKey::Session(summary.id)),
                 hue: hues.get(&summary.id).copied(),
+                worktree: summary.worktree,
+                parent: summary.parent,
             }
         })
         .collect()

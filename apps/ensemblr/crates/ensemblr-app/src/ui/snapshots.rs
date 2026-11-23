@@ -36,6 +36,7 @@ mod surfaces;
 mod terminals;
 mod tooltips;
 mod tray;
+mod worktrees;
 
 use std::path::Path;
 
@@ -124,6 +125,7 @@ fn scenes() -> Vec<Scene> {
         integrations_trackers::scenes(),
         questions::scenes(),
         dictation::scenes(),
+        worktrees::scenes(),
         states_sheet::scenes(),
         environments::scenes(),
         move_scenes::scenes(),

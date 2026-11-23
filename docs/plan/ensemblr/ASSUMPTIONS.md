@@ -3323,3 +3323,25 @@ The user asked for an audit of Appearance because the Code theme didn't seem to 
 - Each Linear row's tag now adds its state as its team names it ("Acme · In Progress"), and a closed GitHub issue's tag reads "Closed GitHub issue", as a closed pull request's reads "Closed pull request", so done work can be told apart from open work. A closed issue keeps GitHub's open-issue mark.
 - The popup still shows at most 50 rows (`POPUP_MAX`), so with nothing typed a long Backlog can fill it before the pull requests. Typing narrows the list to what matches. The popup draws every row it holds, not only the visible ones, so a higher cap would cost frame time while typing.
 - **How to undo:** `references`, `each_once` and `standing` in `apps/ensemblr/crates/ensemblr-app/src/model/chat/composer/references.rs`, `listed` and `searched` in `apps/ensemblr/crates/ensemblr-app/src/state/chat/composer/issues.rs`, `pull_requests` and `issues` in `apps/ensemblr/crates/ensemblr-daemon/src/workspaces/sources.rs`, and `pr_list` and `issue_list` in `apps/ensemblr/crates/ensemblr-daemon/src/gh.rs`.
+
+## Phase 21: child worktrees inside a Workspace (2026-11-23)
+
+The user asked for "software factories": a Workspace whose agents each work in a child worktree and merge back into the Workspace's own branch, never into `master`, with marks that show which agent works where. They chose merge commits, removing a child once it has merged, cutting and merging by Orchestrators and the user only, and an Agents panel grouped by worktree. The rest was decided without them:
+
+- A child is cut from the root's committed HEAD. Uncommitted files in the root stay out, and the cut's answer counts them, so the Orchestrator can commit first.
+- AFK may merge a child back. The delivery loop's "never merges" is about pull requests into the Base branch, which merging back never touches.
+- Plan Mode refuses cutting, merging and discarding, because each one writes. Approval required asks first. Read only refuses.
+- A child's merge target is the root's branch as it is when the merge runs. It isn't stored, so a renamed root branch or a successor branch (ADR 0156) needs nothing more.
+- A Workspace with live children can't Move. Archiving one discards its children first, each with a snapshot ref, and restoring brings back the root only.
+- The pull request's merge preview warns when children haven't merged back. It never blocks the merge.
+- Children live in `<root>/worktrees/<repo-slug>/<workspace-slug>/<child-slug>`, outside the root's folder, so the root's watcher, file index and builds don't see them. A child's branch is `<root branch>--<child slug>`, because git can't hold both `a/b` and `a/b/c`.
+- A worktree has no colour of its own. It is the `git-fork` glyph and its name, and delegation trees keep their hues.
+- The three new tools stay available to roots that delegate through their Harness's own sub-agents, because ADR 0206 withholds them only from sub-agents.
+- **How to undo:** the decisions are ADR 0205 and 0206. The rules are in `apps/ensemblr/crates/ensemblr-core/src/worktree.rs`, the daemon's side in `apps/ensemblr/crates/ensemblr-daemon/src/workspaces/children/`, and the tools' rows in `apps/ensemblr/crates/ensemblr-control/src/table.rs`.
+
+## A Keychain call gives up after 20 seconds (2026-11-23)
+
+- Reported by the user: Ensemblr's Linear tools timed out. The daemon's macOS Keychain read had no time limit. While the display was off, a Keychain prompt held each token refresh until someone answered, so every Linear call outlasted the control layer's 120 second deadline.
+- A Keychain call now answers `StoreError::Locked` after 20 seconds. The blocking thread can't be cancelled. It ends when the prompt is answered, and its result is dropped. Two Linear accounts cost at most 40 seconds, inside the deadline.
+- The agent still reads "Linear couldn't be reached" for a locked Keychain, because the token path maps every store error to `Problem::Unreachable`. That was left for later.
+- **How to undo:** `KEYCHAIN_WAIT` and `within` in `crates/ensemblr-secrets/src/macos.rs`.

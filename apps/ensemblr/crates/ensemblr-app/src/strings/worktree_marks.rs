@@ -44,14 +44,6 @@ pub(crate) fn count_tip(children: &[&WorktreeSummary]) -> String {
     tip
 }
 
-/// The accessible name of a worktree count.
-pub(crate) fn count_name(count: usize) -> String {
-    match count {
-        1 => "1 child worktree".to_owned(),
-        count => format!("{count} child worktrees"),
-    }
-}
-
 /// A timeline card's line: `start_conversation` cut a worktree.
 pub(crate) fn cut(running: bool, name: &str, root_branch: Option<&str>) -> String {
     let verb = if running { "Cutting" } else { "Cut" };
@@ -105,9 +97,4 @@ pub(crate) fn discarded(name: &str, snapshot: Option<&str>) -> String {
 /// The same card while the call runs.
 pub(crate) fn discarding(name: &str) -> String {
     format!("Discarding {name}")
-}
-
-/// A Dock terminal tab's label in a child: the child's name before it.
-pub(crate) fn terminal_label(name: &str, label: &str) -> String {
-    format!("{name} \u{b7} {label}")
 }

@@ -8,6 +8,7 @@ pub(crate) mod appearance;
 pub(crate) mod base_picker;
 pub(crate) mod board;
 pub(crate) mod chat;
+pub(crate) mod child_worktrees;
 pub(crate) mod commands;
 pub(crate) mod config_diag;
 pub(crate) mod control;
@@ -38,6 +39,7 @@ pub(crate) mod sidebar;
 pub(crate) mod terminals;
 pub(crate) mod tray;
 pub(crate) mod work_state;
+pub(crate) mod worktree_marks;
 
 #[cfg(test)]
 mod case;

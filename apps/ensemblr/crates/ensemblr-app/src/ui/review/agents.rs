@@ -20,6 +20,9 @@
 //! Sessions and the Workspace shown, and notifies only when its rows
 //! changed, which is also what the panel's tab count follows.
 
+pub(crate) mod dialogs;
+mod header;
+
 use ensemblr_core::WorkspaceId;
 use ensemblr_ui::focus::Reach as _;
 use ensemblr_ui::parts::Dense as _;
@@ -38,9 +41,11 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, IconName, Selectable as _, h_flex, v_flex};
 
 use super::parts;
+use crate::model::agents::worktrees::{self, Group};
 use crate::model::agents::{self, AgentRow};
 use crate::model::chat::TabKey;
 use crate::model::chat::composer::find_model;
+use crate::state::app::AppState;
 use crate::state::config::ConfigModel;
 use crate::state::prefs::Prefs;
 use crate::state::review::ReviewState;
@@ -109,12 +114,14 @@ pub(crate) fn tools(tab: &Entity<AgentsTab>, cx: &App) -> Option<AnyElement> {
 /// The Agents tab.
 pub(crate) struct AgentsTab {
     review: Entity<ReviewState>,
+    app: Entity<AppState>,
     /// Where a click opens a Session's tab: the chat tabs of the Workspace
     /// shown.
     chat: Entity<ChatTabsView>,
     /// The Workspace the rows are of.
     workspace: Option<WorkspaceId>,
-    rows: Vec<AgentRow>,
+    /// The Sessions, grouped by the worktree they run in (phase 21).
+    groups: Vec<Group>,
     /// There are no rows only because the closed ones are hidden.
     all_hidden: bool,
     scroll: ScrollHandle,
@@ -140,9 +147,10 @@ impl AgentsTab {
         }
         let mut tab = Self {
             review,
+            app,
             chat,
             workspace: None,
-            rows: Vec::new(),
+            groups: Vec::new(),
             all_hidden: false,
             scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
@@ -154,7 +162,15 @@ impl AgentsTab {
 
     /// How many of its Sessions are open: the panel's tab count.
     pub(crate) fn open_count(&self) -> usize {
-        agents::open_count(&self.rows)
+        self.groups
+            .iter()
+            .map(|group| agents::open_count(&group.rows))
+            .sum()
+    }
+
+    /// How many rows the groups hold.
+    fn row_count(&self) -> usize {
+        self.groups.iter().map(|group| group.rows.len()).sum()
     }
 
     /// Takes in what changed, and redraws only if it changed the rows.
@@ -169,7 +185,7 @@ impl AgentsTab {
     /// there are rows and it hasn't come; the config's observer draws
     /// again when it arrives. `load_catalogue` asks once at a time.
     fn want_catalogue(&self, cx: &mut Context<'_, Self>) {
-        if self.rows.is_empty() {
+        if self.groups.is_empty() {
             return;
         }
         let Some(config) = Prefs::get(cx).map(|prefs| prefs.config.clone()) else {
@@ -187,19 +203,22 @@ impl AgentsTab {
         let workspace = state.shown().workspace;
         let show_closed = state.view().show_closed_agents;
         let app = state.app().read(cx);
-        let rows_of = |show_closed| {
+        let refusals = state.merge_refusals();
+        let groups_of = |show_closed| {
             workspace
-                .map(|workspace| agents::rows(app.store(), app.chat(), workspace, show_closed))
+                .map(|workspace| {
+                    worktrees::groups(app.store(), app.chat(), workspace, show_closed, refusals)
+                })
                 .unwrap_or_default()
         };
-        let rows = rows_of(show_closed);
+        let groups = groups_of(show_closed);
         // Only an empty tab asks, to say why it is empty.
-        let all_hidden = rows.is_empty() && !show_closed && !rows_of(true).is_empty();
-        if self.workspace == workspace && self.rows == rows && self.all_hidden == all_hidden {
+        let all_hidden = groups.is_empty() && !show_closed && !groups_of(true).is_empty();
+        if self.workspace == workspace && self.groups == groups && self.all_hidden == all_hidden {
             return false;
         }
         self.workspace = workspace;
-        self.rows = rows;
+        self.groups = groups;
         self.all_hidden = all_hidden;
         true
     }
@@ -208,8 +227,9 @@ impl AgentsTab {
     /// it has loaded, so a raw model id never shows in place of its name.
     fn model_lines(&self, cx: &App) -> Vec<String> {
         let catalogue = Prefs::get(cx).and_then(|prefs| prefs.config.read(cx).catalogue());
-        self.rows
+        self.groups
             .iter()
+            .flat_map(|group| &group.rows)
             .map(|row| {
                 catalogue.map_or_else(String::new, |catalogue| {
                     let model = row.model.as_deref();
@@ -356,7 +376,7 @@ impl Render for AgentsTab {
         // A no-op unless a change came since the rows were worked out: a
         // view drawn before its observer ran still shows the latest.
         self.relayout(cx);
-        let Some(workspace) = self.workspace.filter(|_| !self.rows.is_empty()) else {
+        let Some(workspace) = self.workspace.filter(|_| !self.groups.is_empty()) else {
             let empty = if self.all_hidden {
                 words::ALL_CLOSED_HIDDEN
             } else {
@@ -364,10 +384,18 @@ impl Render for AgentsTab {
             };
             return parts::quiet(empty, cx).pt_3().into_any_element();
         };
-        let models = self.model_lines(cx);
-        let mut rows = Vec::with_capacity(self.rows.len());
-        for (row, model) in self.rows.iter().zip(models) {
-            rows.push(self.row(row, model, workspace, cx));
+        let mut models = self.model_lines(cx).into_iter();
+        let reach = header::Reach {
+            workspace,
+            review: &self.review,
+            app: &self.app,
+        };
+        let mut rows = Vec::with_capacity(self.row_count() + self.groups.len());
+        for group in &self.groups {
+            rows.extend(header::header(group, &reach, cx));
+            for row in &group.rows {
+                rows.push(self.row(row, models.next().unwrap_or_default(), workspace, cx));
+            }
         }
         div()
             .relative()

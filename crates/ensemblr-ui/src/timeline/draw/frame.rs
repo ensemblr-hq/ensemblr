@@ -98,6 +98,7 @@ pub(super) fn kind_icon(kind: &ToolKind) -> Icon {
         ToolKind::Web => Icon::new(IconName::Globe),
         ToolKind::Mcp { .. } => Drawn::Plug.into(),
         ToolKind::SubAgent => Icon::new(IconName::Bot),
+        ToolKind::Worktree => Icon::default().path("icons/git-fork.svg"),
         ToolKind::Tasks => Icon::new(IconName::CircleCheck),
         ToolKind::Other => Icon::new(IconName::Asterisk),
     }

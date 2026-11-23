@@ -743,3 +743,4 @@ mod switching;
 #[cfg(test)]
 pub(crate) mod tests;
 mod views;
+pub(crate) mod worktrees;

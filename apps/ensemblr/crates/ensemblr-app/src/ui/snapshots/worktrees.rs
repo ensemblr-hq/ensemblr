@@ -19,7 +19,7 @@ use serde_json::json;
 
 use super::chat::composer::{app_with, chat_window};
 use super::chat::fixtures::{entry, prompt, text, tool_call};
-use super::chat::timeline::idle_with;
+use super::chat::timeline::idle_with_ledger;
 use super::fixtures::{SELECTED, crowded};
 use super::{Chromes, Scene};
 use crate::model::chat::TabKey;
@@ -48,10 +48,15 @@ pub(super) fn scenes() -> Vec<Scene> {
 /// `you/fix-the-login-redirect`.
 fn child(n: u128, name: &str, working: u32) -> WorktreeSummary {
     WorktreeSummary {
-        id: WorktreeId::from_uuid(uuid::Uuid::from_u128(0x0195_0000_0000_7000_8000_0000_0000_0000 + n)),
+        id: WorktreeId::from_uuid(uuid::Uuid::from_u128(
+            0x0195_0000_0000_7000_8000_0000_0000_0000 + n,
+        )),
         name: WorktreeName::new(name).unwrap_or_else(|_| unreachable!("fixture names are valid")),
-        branch: BranchName::new(format!("you/fix-the-login-redirect--{}", name.to_lowercase()))
-            .unwrap_or_else(|_| unreachable!("fixture branches are valid")),
+        branch: BranchName::new(format!(
+            "you/fix-the-login-redirect--{}",
+            name.to_lowercase()
+        ))
+        .unwrap_or_else(|_| unreachable!("fixture branches are valid")),
         state: WorktreeState::Live,
         ahead: Some(2),
         behind: Some(0),
@@ -66,8 +71,20 @@ fn with_children(app: &mut AppState, n: u128, children: Vec<WorktreeSummary>) {
     let Some(summary) = app.store().workspace(workspace_id(n)).cloned() else {
         return;
     };
+    // Each child's branch hangs off the Workspace's own, as a real cut's does.
+    let children = children
+        .into_iter()
+        .filter_map(|child| {
+            let tail = child.name.as_str().to_lowercase();
+            let branch = ensemblr_core::worktree::child_branch(&summary.branch, &tail).ok()?;
+            Some(WorktreeSummary { branch, ..child })
+        })
+        .collect();
     app.fold(Feed::Event(WorkspacesEvent::WorkspaceChanged(
-        WorkspaceSummary { children, ..summary },
+        WorkspaceSummary {
+            children,
+            ..summary
+        },
     )));
 }
 
@@ -79,10 +96,18 @@ fn crowded_with_children() -> AppState {
     with_children(
         &mut app,
         SELECTED,
-        vec![child(1, "Auth", 1), child(2, "Docs", 0), child(3, "Cache", 0)],
+        vec![
+            child(1, "Auth", 1),
+            child(2, "Docs", 0),
+            child(3, "Cache", 0),
+        ],
     );
     with_children(&mut app, 2, vec![child(4, "Spike", 0)]);
-    with_children(&mut app, 3, vec![child(5, "Redirects", 0), child(6, "Tests", 0)]);
+    with_children(
+        &mut app,
+        3,
+        vec![child(5, "Redirects", 0), child(6, "Tests", 0)],
+    );
     app
 }
 
@@ -90,7 +115,8 @@ fn crowded_with_children() -> AppState {
 fn window_on(app: AppState, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let app = cx.new(|_| app);
     let layout = cx.new(|_| Layout::in_memory());
-    cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx)).into()
+    cx.new(|cx| MainWindow::new(app, layout, chrome, window, cx))
+        .into()
 }
 
 /// The sidebar's rows with the count of live children.
@@ -105,7 +131,9 @@ fn board_worktrees(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView
 
 /// Session `n` of the selected Workspace.
 fn session(n: u128) -> SessionId {
-    SessionId::from_uuid(uuid::Uuid::from_u128(0x0196_0000_0000_7000_8000_0000_0000_0000 + n))
+    SessionId::from_uuid(uuid::Uuid::from_u128(
+        0x0196_0000_0000_7000_8000_0000_0000_0000 + n,
+    ))
 }
 
 /// A Session named `name`, `depth` deep under `parent`, in `worktree`.
@@ -157,7 +185,7 @@ fn title_band_child(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVie
 /// The four ledger lines: a cut, a merge back, a refused merge and a
 /// discard.
 fn timeline_cards(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    idle_with(card_rows(), chrome, window, cx)
+    idle_with_ledger(card_rows(), 1, chrome, window, cx)
 }
 
 /// A call's result as a follower of its line.
@@ -186,14 +214,25 @@ fn card_rows() -> Vec<crate::model::chat::timeline::Row> {
         )
     };
     vec![
-        prompt(1, 1, "Split the login rewrite into two worktrees, then bring them back."),
-        text(2, 1, "Cutting one worktree for the handler and one for the docs."),
+        prompt(
+            1,
+            1,
+            "Split the login rewrite into two worktrees, then bring them back.",
+        ),
+        text(
+            2,
+            1,
+            "Cutting one worktree for the handler and one for the docs.",
+        ),
         tool_call(
             3,
             1,
             "mcp__ensemblr__ensemblr_start_conversation",
             json!({"title": "Rewrite the login handler", "worktreeName": "Auth"}),
-            &[result(&json!({"worktree": "Auth", "rootBranch": "you/fix-the-login-redirect"}), false)],
+            &[result(
+                &json!({"worktree": "Auth", "rootBranch": "you/fix-the-login-redirect"}),
+                false,
+            )],
         ),
         merge(
             4,
@@ -210,7 +249,10 @@ fn card_rows() -> Vec<crate::model::chat::timeline::Row> {
             1,
             "mcp__ensemblr__ensemblr_discard_worktree",
             json!({"worktreeId": "docs"}),
-            &[result(&json!({"worktree": "Docs", "snapshotRef": "refs/ensemblr/discarded/docs"}), false)],
+            &[result(
+                &json!({"worktree": "Docs", "snapshotRef": "refs/ensemblr/discarded/docs"}),
+                false,
+            )],
         ),
     ]
 }

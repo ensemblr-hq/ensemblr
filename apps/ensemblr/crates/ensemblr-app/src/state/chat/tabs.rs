@@ -271,6 +271,26 @@ impl TabsModel {
         self.activate(TabKey::Draft(number), cx);
     }
 
+    /// Opens a new draft tab whose Session will run in Child worktree
+    /// `worktree` for its whole life (phase 21).
+    pub(crate) fn new_tab_in_worktree(
+        &mut self,
+        worktree: ensemblr_core::WorktreeId,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.new_tab(cx);
+        let Some(TabKey::Draft(number)) = self.active() else {
+            return;
+        };
+        self.app.update(cx, |app, _| {
+            app.chat_mut()
+                .drafts
+                .entry(TabKey::Draft(number))
+                .or_default()
+                .worktree = Some(worktree);
+        });
+    }
+
     /// The tab `close_front` would close, when it is a chat tab and not a
     /// preview.
     pub(crate) fn front_chat_tab(&self) -> Option<TabKey> {
