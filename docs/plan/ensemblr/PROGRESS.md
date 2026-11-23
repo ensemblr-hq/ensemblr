@@ -1,6 +1,6 @@
 # Progress
 
-**Resume here (2026-11-15 19:20):** Phase 19 (TSC-408) is In Review in PR #185 (https://github.com/psoldunov/concierge/pull/185). Every part is built; the Workspace review's 11 findings are fixed (5a05ec28); `just check` green on macOS (8388 tests) and `just check (macOS)` posted by `just signoff`. Open: the Linux `just check` and `just mac-signoff` need a Linux machine; `just bench` misses six app budgets on this M1 Pro, as master does here (`bench/phase-19.md`), so it needs a run on the Mac mini that passed phase 18; the Linux headless package build is unverified. Never merge: the user does.
+**Resume here (2026-11-23 23:30):** Phase 21 (TSC-411), child worktrees, is built on branch `psoldunov/child-worktrees` (briefs and reports in that Workspace's `.context/p21/`); a council review loop runs, then `just check`, `just ui-snapshots`, `just bench`, the signoffs and the PR. Earlier: Phase 19 (TSC-408) is In Review in PR #185 (https://github.com/psoldunov/concierge/pull/185). Every part is built; the Workspace review's 11 findings are fixed (5a05ec28); `just check` green on macOS (8388 tests) and `just check (macOS)` posted by `just signoff`. Open: the Linux `just check` and `just mac-signoff` need a Linux machine; `just bench` misses six app budgets on this M1 Pro, as master does here (`bench/phase-19.md`), so it needs a run on the Mac mini that passed phase 18; the Linux headless package build is unverified. Never merge: the user does.
 
 This file is the source of truth for where the work stands. Read it first after any interruption or context compaction. Update it after every step: rewrite the "Resume here" line, change the phase's status line, and add a log entry.
 
@@ -67,6 +67,7 @@ Status is one of: Todo, In progress, Blocked, In Review. Done is the user's call
 | 17 | Linux packaging and cutover | TSC-329 | In Review | final-tree Nix package, Home Manager check, cutover tests and isolated package smoke green |
 | 18 | macOS | TSC-330 | In progress | arm64/x64 packaging, normal bench and focused Mac snapshots green; final Mac gate running; future soaks and full visual QA in TSC-335 and TSC-336 |
 | 19 | Environments and the Fleet | TSC-408 | In Review | PR #185; ADRs 0189 to 0195; macOS check green; Linux check and bench on the Mac mini open |
+| 21 | Child worktrees inside a Workspace | TSC-411 | In progress | ADR 0205, 0206; parts 0 to E built and committed; council review, `just check`, snapshots and bench open |
 | 20 | Install and Sign-in from the Setup wizard | TSC-409 | In Review | PR #192, built 2026-11-17 with Concierge's phase 22 (TSC-410); macOS check green but for 3 daemon timing tests that fail under the suite's load and pass alone; Linux check, `just bench`, the live recipes and the pass on a fresh Mac account open |
 
 ## Blockers
@@ -97,6 +98,8 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 ## Log
 
 Newest first. One entry per meaningful step: the date and time, the phase, what changed, the commit hash, and the result of `just check` and, from phase 5 on, `just bench`.
+
+- 2026-11-23 23:30 · Phase 21 (TSC-411) · docs and ADR 0205, 0206 (2f233720); contracts (951aa4f2); daemon worktrees (d3c5cd1f); sessions, control and gate (448ddf0d); app (a76856dc); gaps closed (c39dd6d3); bench children (6856d8b4); Dock labels (0c78dd75, fb81992d). Each part's crate tests and clippy green; full `just check` and `just bench` not yet run. Also the Keychain limit that made Linear tools time out (61406624). Council review loop running.
 
 - 2026-11-15 19:20 · Phase 19 (TSC-408) · review: 8 HIGH and 3 MEDIUM findings fixed with tests (5a05ec28, protocol 31); `just check` green, 8388 tests, no flaky; `just signoff` posted `just check (macOS)`; bench: daemon budgets pass, six app budgets miss on this M1 Pro and on master here (ada273e2); PR #185 opened.
 - 2026-11-15 15:40 · Phase 19 (TSC-408) · part C done (79deb1ca), part D done (883c081b, 2ee4d34a, b2552c28, b3ee804a, e0fd1ee8, 9d283142, afefee63), rust-doctor cleanup (ca83af4f), `just check` green: 8373 tests, no flaky. Design pass (00a8c10d). Bench: daemon budgets pass; 9 app budgets miss, under diagnosis.
