@@ -428,7 +428,8 @@ async fn start(
         diff_fixture(client, visible, root).await?;
     }
     let mut load = Load::open(client, visible).await?;
-    load.start_sessions(&workspaces, scenario).await?;
+    let children = load::cut_children(client, &workspaces, scenario.children_per_workspace).await?;
+    load.start_sessions(&workspaces, &children, scenario).await?;
     let printers_started = Instant::now();
     let printing = if options.printer.is_some() {
         &workspaces[..]
@@ -548,6 +549,7 @@ fn scenario_info(options: &Options, scenario: &Scenario) -> ScenarioInfo {
         sessions: workspaces * scenario.sessions_per_workspace,
         workspaces,
         projects: scenario.projects,
+        children_per_workspace: scenario.children_per_workspace,
         visible_sessions: scenario.sessions_per_workspace,
         scripts: scenario.scripts.iter().map(ToString::to_string).collect(),
         rate: options.rate,

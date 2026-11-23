@@ -57,6 +57,9 @@ pub struct ScenarioInfo {
     pub workspaces: u32,
     /// Projects.
     pub projects: u32,
+    /// Child worktrees in each Workspace (phase 21).
+    #[serde(default)]
+    pub children_per_workspace: u32,
     /// Sessions of the Workspace on screen, followed in full.
     pub visible_sessions: u32,
     /// The scripts, round-robin.
@@ -221,7 +224,7 @@ impl Report {
         }
         format!(
             "- Machine: {} ({} threads), {:.0} GiB RAM, {}, {} {} ({}, kernel {}), {}.\n\
-             - Scenario: {} Sessions in {} Workspaces of {} Projects, {} on screen; \
+             - Scenario: {} Sessions in {} Workspaces of {} Projects, {} on screen, {} Child worktrees in each Workspace; \
              scripts {}; rate {}, seed {}; {} terminals at {} lines/s in all; \
              warm-up {} s, load {} s, hidden {} s, idle {} s{modes}.\n\
              - Run: {}{}, {} build, {}, started {}.",
@@ -238,6 +241,7 @@ impl Report {
             scenario.workspaces,
             scenario.projects,
             scenario.visible_sessions,
+            scenario.children_per_workspace,
             scenario.scripts.join(", "),
             scenario.rate,
             scenario.seed,
@@ -451,6 +455,7 @@ pub(crate) mod tests {
                 sessions: 50,
                 workspaces: 10,
                 projects: 2,
+                children_per_workspace: 2,
                 visible_sessions: 5,
                 scripts: vec!["mix-a".to_owned(), "mix-b".to_owned()],
                 rate: 1.0,
@@ -488,7 +493,7 @@ pub(crate) mod tests {
         );
         assert!(
             md.contains(
-                "50 Sessions in 10 Workspaces of 2 Projects, 5 on screen; scripts mix-a, mix-b"
+                "50 Sessions in 10 Workspaces of 2 Projects, 5 on screen, 2 Child worktrees in each Workspace; scripts mix-a, mix-b"
             ),
             "{md}"
         );

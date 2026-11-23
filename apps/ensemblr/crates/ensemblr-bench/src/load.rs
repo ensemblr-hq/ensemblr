@@ -11,11 +11,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use ensemblr_client::{
-    Client, ClientError, NewWorkspace, SessionEvent, SessionState, SessionSubscription,
+    Client, ClientError, NewSession, NewWorkspace, SessionEvent, SessionState, SessionSubscription,
     SourceRequest, WorkspaceSubscription, WorkspacesEvent, WorkspacesSubscription,
 };
 use ensemblr_core::timeline::TurnFailure;
-use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_core::message::Message;
+use ensemblr_core::{SessionId, WorkspaceId, WorktreeId};
 use ensemblr_fake_harness::monotonic_nanos;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, sleep_until};
@@ -107,6 +108,38 @@ pub(crate) async fn workspaces(
         }
     }
     Ok(workspaces)
+}
+
+/// Cuts `per_workspace` Child worktrees, `child-<n>`, in each of
+/// `workspaces`. Answers each Workspace's children, in the order of
+/// `workspaces`.
+pub(crate) async fn cut_children(
+    client: &Client,
+    workspaces: &[WorkspaceId],
+    per_workspace: u32,
+) -> Result<Vec<Vec<WorktreeId>>, BenchError> {
+    let mut all = Vec::with_capacity(workspaces.len());
+    for workspace in workspaces {
+        let mut children = Vec::new();
+        for n in 1..=per_workspace {
+            let cut = client
+                .cut_worktree(*workspace, format!("child-{n}"))
+                .await
+                .map_err(failed("cutting a Child worktree"))?;
+            children.push(cut.summary.id);
+        }
+        all.push(children);
+    }
+    Ok(all)
+}
+
+/// The worktree the `index`th Session of a Workspace runs in: the root
+/// (`None`) and then each of `children`, round-robin.
+fn worktree_of<T: Copy>(index: usize, children: &[T]) -> Option<T> {
+    match index % (children.len() + 1) {
+        0 => None,
+        slot => children.get(slot - 1).copied(),
+    }
 }
 
 /// The name of the bench's `index`th Workspace: `bench-<index>`.
@@ -289,24 +322,38 @@ impl Load {
 
     /// Starts `scenario`'s Sessions in `workspaces`, one every
     /// `start_every`, the scripts round-robin, and follows those of the
-    /// first Workspace in full.
+    /// first Workspace in full. Each Workspace's Sessions spread round-robin
+    /// over its root worktree and its `children` (phase 21), which are
+    /// those `cut_children` answered, in the order of `workspaces`.
     pub(crate) async fn start_sessions(
         &mut self,
         workspaces: &[WorkspaceId],
+        children: &[Vec<WorktreeId>],
         scenario: &Scenario,
     ) -> Result<(), BenchError> {
         let per_workspace = usize::try_from(scenario.sessions_per_workspace).unwrap_or(0);
-        let all = workspaces
-            .iter()
-            .flat_map(|workspace| std::iter::repeat_n(*workspace, per_workspace));
+        let all = workspaces.iter().enumerate().flat_map(|(at, workspace)| {
+            let own = children.get(at).map_or(&[][..], Vec::as_slice);
+            (0..per_workspace).map(move |index| (*workspace, worktree_of(index, own)))
+        });
         let scripts = scenario.scripts.iter().cycle();
         let mut next = Instant::now();
-        for (workspace, script) in all.zip(scripts) {
+        for ((workspace, worktree), script) in all.zip(scripts) {
             sleep_until(next).await;
             next += scenario.start_every;
             let summary = self
                 .client
-                .start_session(workspace, format!("fake/{script}"), "go")
+                .open_session(NewSession {
+                    prompt_id: None,
+                    id: None,
+                    workspace,
+                    model: Some(format!("fake/{script}")),
+                    thinking: None,
+                    prompt: Some(Message::text("go")),
+                    modes: None,
+                    linked: Vec::new(),
+                    worktree,
+                })
                 .await
                 .map_err(failed("starting a Session"))?;
             lock(&self.shared.ours).insert(summary.id);
@@ -462,7 +509,22 @@ mod tests {
     use ensemblr_client::SessionState;
     use ensemblr_core::timeline::TurnFailure;
 
-    use super::{crashed, settled, takes_message};
+    use super::{crashed, settled, takes_message, worktree_of};
+
+    #[test]
+    fn five_sessions_over_two_children_put_one_or_more_in_each_child() {
+        let children = [10_u32, 20];
+        let spread: Vec<_> = (0..5).map(|index| worktree_of(index, &children)).collect();
+        assert_eq!(
+            spread,
+[None, Some(10), Some(20), None, Some(10)]
+        );
+    }
+
+    #[test]
+    fn a_workspace_without_children_keeps_every_session_in_the_root() {
+        assert!((0..5).all(|index| worktree_of::<u32>(index, &[]).is_none()));
+    }
 
     #[test]
     fn idle_and_rate_limited_sessions_are_sent_continue_and_crashed_ones_not() {
