@@ -3,6 +3,7 @@
 
 use std::fmt;
 use std::io::ErrorKind;
+use std::time::Duration;
 
 use core_foundation::data::CFData;
 use security_framework::base::Error;
@@ -184,16 +185,37 @@ fn delete_exact(service: &str, account: &str) -> Result<bool, StoreError> {
     }
 }
 
-/// Keychain work may wait for macOS or for the user's unlock response.
+/// How long a caller waits for the Keychain. An item the app may not read
+/// silently, or a locked Keychain, puts up a prompt and holds the call until
+/// a person answers; with the display off nobody does, and a caller (a
+/// token refresh behind a control call's deadline) would wait for hours.
+const KEYCHAIN_WAIT: Duration = Duration::from_secs(20);
+
+/// Keychain work may wait for macOS or for the user's unlock response, for
+/// [`KEYCHAIN_WAIT`].
 async fn blocking<T>(
     work: impl FnOnce() -> Result<T, StoreError> + Send + 'static,
 ) -> Result<T, StoreError>
 where
     T: Send + 'static,
 {
-    tokio::task::spawn_blocking(work)
-        .await
-        .unwrap_or(Err(StoreError::Io(ErrorKind::Other)))
+    within(KEYCHAIN_WAIT, work).await
+}
+
+/// `work` on a blocking thread, [`StoreError::Locked`] if it hasn't ended
+/// within `wait`. The thread isn't cancelled (Security.framework can't be):
+/// it ends when the prompt is answered, and its result is dropped.
+pub(crate) async fn within<T>(
+    wait: Duration,
+    work: impl FnOnce() -> Result<T, StoreError> + Send + 'static,
+) -> Result<T, StoreError>
+where
+    T: Send + 'static,
+{
+    match tokio::time::timeout(wait, tokio::task::spawn_blocking(work)).await {
+        Ok(ended) => ended.unwrap_or(Err(StoreError::Io(ErrorKind::Other))),
+        Err(_) => Err(StoreError::Locked),
+    }
 }
 
 /// Reduces Security.framework's error to a public kind. It never carries

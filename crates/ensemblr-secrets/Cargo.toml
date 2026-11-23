@@ -23,7 +23,7 @@ rustix = { workspace = true, features = ["fs"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation.workspace = true
 security-framework.workspace = true
-tokio = { workspace = true, features = ["rt"] }
+tokio = { workspace = true, features = ["rt", "time"] }
 
 [dev-dependencies]
 tempfile.workspace = true
