@@ -26,7 +26,7 @@ use ensemblr_core::WorkspaceId;
 use ensemblr_core::settings::RunIcon;
 use ensemblr_core::terminal::TerminalFont;
 use gpui::{
-    App, AppContext as _, Context, Div, Entity, IntoElement, ParentElement as _, Render,
+    App, AppContext as _, Context, Div, Entity, IntoElement, ParentElement as _, Pixels, Render,
     ScrollHandle, SharedString, Styled as _, Subscription, Window,
 };
 use gpui_component::{ActiveTheme as _, v_flex};
@@ -77,8 +77,9 @@ pub(crate) struct DockView {
     warmed: Option<(String, String)>,
     /// Where the bar's tabs are scrolled to, when they don't all fit.
     tabs_scroll: ScrollHandle,
-    /// The open tab last scrolled into view, its Workspace and its place.
-    revealed: Option<(WorkspaceId, Shown, usize)>,
+    /// The open tab last scrolled into view, and the tabs' view it was
+    /// placed against.
+    revealed: Option<(OpenTab, (Pixels, Pixels))>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -230,31 +231,40 @@ impl DockView {
         });
     }
 
-    /// Scrolls the open tab into the bar's view when it, its place or its
-    /// Workspace changes; a status that changes leaves the scroll be.
-    fn reveal(
-        &mut self,
-        open_tab: Option<(WorkspaceId, Shown, usize)>,
-        window: &mut Window,
-        cx: &Context<'_, Self>,
-    ) {
-        if open_tab == self.revealed {
-            return;
-        }
-        self.revealed = open_tab;
-        let Some((_, _, at)) = open_tab else {
-            return;
-        };
-        // GPUI places the tab against the bar as it was last drawn, which a
-        // run button that comes or goes changes, so it places it again
-        // against this frame once it is drawn.
-        self.tabs_scroll.scroll_to_item(at);
+    /// Scrolls the open tab into the bar's view when it, its place, its
+    /// Workspace or the tabs' room changes (a run button or Open :PORT that
+    /// comes or goes, a resize). A status that changes, or a scroll of the
+    /// user's own, leaves the scroll be.
+    fn reveal(&mut self, open_tab: Option<OpenTab>, window: &mut Window, cx: &Context<'_, Self>) {
+        // GPUI places a tab against the tabs' view as it was last drawn: once
+        // this frame is drawn, a view that moved or changed width draws
+        // again, and the tab is placed against it.
+        let span = span_of(&self.tabs_scroll);
         let (scroll, view) = (self.tabs_scroll.clone(), cx.entity_id());
         window.on_next_frame(move |_, cx| {
-            scroll.scroll_to_item(at);
-            cx.notify(view);
+            if span_of(&scroll) != span {
+                cx.notify(view);
+            }
         });
+        let wanted = open_tab.map(|tab| (tab, span));
+        if wanted == self.revealed {
+            return;
+        }
+        self.revealed = wanted;
+        if let Some(((_, _, at), _)) = wanted {
+            self.tabs_scroll.scroll_to_item(at);
+        }
     }
+}
+
+/// The open tab: its Workspace, what it shows and its place in the bar.
+type OpenTab = (WorkspaceId, Shown, usize);
+
+/// Where the tabs' view lay across the bar when last drawn: its left edge
+/// and its width.
+fn span_of(scroll: &ScrollHandle) -> (Pixels, Pixels) {
+    let bounds = scroll.bounds();
+    (bounds.left(), bounds.size.width)
 }
 
 impl Render for DockView {

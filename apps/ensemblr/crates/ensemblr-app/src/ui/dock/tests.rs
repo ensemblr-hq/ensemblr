@@ -310,31 +310,11 @@ fn a_far_tab_shows_whole_when_the_run_button_comes_back(cx: &mut TestAppContext)
     let mut bare = facts(workspace_id(1), forty_shells().collect());
     bare.scripts.setup = None;
     bare.scripts.run = Vec::new();
-    cx.update(ensemblr_ui::theme::init);
-    let app = cx.new(|_| crowded());
-    let layout = cx.new(|_| Layout::in_memory());
-    let pick = |tab: DockTab, cx: &mut gpui::VisualTestContext| {
-        layout.update(cx, |layout, cx| {
-            layout.update(
-                |saved| {
-                    saved.set_dock_open(workspace_id(1), true);
-                    saved.dock_tabs.insert(workspace_id(1), tab);
-                },
-                cx,
-            );
-        });
-        cx.run_until_parked();
-        cx.update(|window, cx| {
-            let _drawn = window.draw(cx);
-        });
-    };
-    let (dock, window) =
-        cx.add_window_view(|window, cx| DockView::new(app.clone(), layout.clone(), window, cx));
-    let state = window.update(|_, cx| dock.read(cx).state().clone());
+    let (layout, state, window) = empty_dock(cx);
     state.update(window, |state, cx| {
         state.show_offline(bare.clone(), Vec::new(), cx);
     });
-    pick(DockTab::Setup, window);
+    pick(&layout, DockTab::Setup, window);
     let set_up = "dock-set-up-scripts";
     assert!(
         window.debug_bounds(set_up).is_none(),
@@ -342,18 +322,90 @@ fn a_far_tab_shows_whole_when_the_run_button_comes_back(cx: &mut TestAppContext)
     );
 
     let far = terminal_id(40);
-    pick(DockTab::Terminal { terminal: far }, window);
-    // The frame after the switch places the tab against the bar just drawn.
-    window.update(gpui::Window::simulate_next_frame);
-    window.run_until_parked();
-    window.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
+    pick(&layout, DockTab::Terminal { terminal: far }, window);
     assert!(
         window.debug_bounds(set_up).is_some(),
         "a Shell's pane doesn't"
     );
     assert_in_view(window, &bare, far);
+}
+
+/// A run script that starts listening adds Open :PORT to the bar, which
+/// narrows the tabs' view: the open tab at its end stays whole.
+#[gpui::test]
+fn the_open_tab_stays_whole_when_open_port_narrows_the_tabs(cx: &mut TestAppContext) {
+    let run = TerminalKind::Run {
+        script: "dev-server".to_owned(),
+    };
+    let mut dock = facts(
+        workspace_id(1),
+        std::iter::once(terminal(2, run))
+            .chain(forty_shells())
+            .collect(),
+    );
+    let (layout, state, window) = empty_dock(cx);
+    state.update(window, |state, cx| {
+        state.show_offline(dock.clone(), Vec::new(), cx);
+    });
+    let last = terminal_id(50);
+    pick(&layout, DockTab::Terminal { terminal: last }, window);
+    assert!(window.debug_bounds("dock-open-port").is_none());
+    assert_in_view(window, &dock, last);
+
+    dock.dock.terminals[0].port = Some(3000);
+    state.update(window, |state, cx| {
+        state.show_offline(dock.clone(), Vec::new(), cx);
+    });
+    settle(window);
+    assert!(window.debug_bounds("dock-open-port").is_some());
+    assert_in_view(window, &dock, last);
+}
+
+/// A dock with no terminals yet, its layout and its state.
+fn empty_dock(
+    cx: &mut TestAppContext,
+) -> (
+    gpui::Entity<Layout>,
+    gpui::Entity<crate::state::dock::DockState>,
+    &mut gpui::VisualTestContext,
+) {
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|_| crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    let (dock, window) =
+        cx.add_window_view(|window, cx| DockView::new(app.clone(), layout.clone(), window, cx));
+    let state = window.update(|_, cx| dock.read(cx).state().clone());
+    (layout, state, window)
+}
+
+/// Opens Workspace 1's dock on `tab`, and lets it settle.
+fn pick(layout: &gpui::Entity<Layout>, tab: DockTab, window: &mut gpui::VisualTestContext) {
+    layout.update(window, |layout, cx| {
+        layout.update(
+            |saved| {
+                saved.set_dock_open(workspace_id(1), true);
+                saved.dock_tabs.insert(workspace_id(1), tab);
+            },
+            cx,
+        );
+    });
+    settle(window);
+}
+
+/// Draws, and runs the frames each draw asks for, as the app's frame loop
+/// would, so what the dock does once a frame is drawn happens too.
+fn settle(window: &mut gpui::VisualTestContext) {
+    for _ in 0..3 {
+        window.run_until_parked();
+        window.update(|window, cx| {
+            let _drawn = window.draw(cx);
+        });
+        window.update(gpui::Window::simulate_next_frame);
+    }
+    window.run_until_parked();
+    window.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
 }
 
 /// Forty Shells, more than the bar holds.
