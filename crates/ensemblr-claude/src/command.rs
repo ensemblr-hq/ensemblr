@@ -130,6 +130,13 @@ pub(crate) fn arguments(
     if let Some(effort) = settings.effort {
         arguments.push(flag("--effort", effort.word().as_ref()));
     }
+    // Without it Claude Code 2.1.329's print mode asks the API to omit the
+    // thinking's text; `showThinkingSummaries` only counts interactively.
+    // Hidden from `--help`, so no probe sees it, but it came in 2.1.112,
+    // long before `OLDEST_SUPPORTED`.
+    if settings.thinking_text {
+        arguments.push(flag("--thinking-display", "summarized".as_ref()));
+    }
     // Only when the caller narrows on purpose (ADR 0104); Concierge never
     // does, so its sessions load what an interactive `claude` loads.
     if let Some(sources) = &settings.setting_sources {
@@ -230,6 +237,7 @@ mod tests {
             permission_mode: Some(PermissionMode::AcceptEdits),
             model: Some("opus".to_owned()),
             effort: Some(ThinkingLevel::Xhigh),
+            thinking_text: true,
             wrapper: None,
             chrome: true,
             mcp_configs: vec![r#"{"mcpServers":{}}"#.to_owned()],
@@ -339,6 +347,7 @@ mod tests {
                 "--permission-mode=acceptEdits",
                 "--model=opus",
                 "--effort=xhigh",
+                "--thinking-display=summarized",
                 "--append-system-prompt=You are Concierge.",
                 r#"--settings={"permissions":{"deny":["Bash"]}}"#,
                 "--add-dir=/home/user/a",

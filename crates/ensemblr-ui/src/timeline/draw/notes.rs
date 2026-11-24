@@ -33,28 +33,30 @@ const NOTICE_RULE: f32 = 24.;
 
 /// Thinking: one line, "Thought for 12s", that opens to its text in
 /// secondary, indented to the label. While it streams, its last
-/// sentence.
+/// sentence. One with no text to open to ([`Thinking::opens`]) is the line
+/// alone.
 pub(super) fn thinking(column: &Column, id: &Id, thinking: &Thinking, cx: &mut App) -> AnyElement {
     let label: SharedString = if thinking.streaming {
         last_sentence(&thinking.text).into()
     } else {
         words::thought_for(thinking.took).into()
     };
+    let opens = thinking.opens();
+    let key = id.key.clone();
     let line = frame::line("thinking", id, cx)
+        .debug_selector(move || format!("thinking-{key}"))
         .child(frame::icon(frame::Drawn::Brain, cx))
         .child(div().flex_1().min_w_0().truncate().child(label))
         // No spinner of its own: the working row below says Thinking. The
         // chevron's place is kept, so the line ends where the others do.
-        .when(thinking.streaming, |line| line.child(frame::chevron_slot()))
-        .when(!thinking.streaming, |line| {
-            line.child(frame::chevron(thinking.open, cx))
-        });
-    let line = if thinking.streaming {
-        line.into_any_element()
-    } else {
+        .when(!opens, |line| line.child(frame::chevron_slot()))
+        .when(opens, |line| line.child(frame::chevron(thinking.open, cx)));
+    let line = if opens {
         frame::toggles(line, column, id, cx).into_any_element()
+    } else {
+        line.into_any_element()
     };
-    if !thinking.open || thinking.streaming {
+    if !thinking.open || !opens {
         return line;
     }
     let body = text::text(column, id, TextPart::Thinking, &thinking.text, cx);

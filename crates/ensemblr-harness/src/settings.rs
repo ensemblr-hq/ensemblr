@@ -14,6 +14,10 @@ use uuid::Uuid;
 /// Task whose settings are equal to the ones it was started with
 /// (`ensemblr-claude`'s `WarmSpare` keys by them).
 #[derive(Clone, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is one independent switch a caller sets and a driver reads"
+)]
 pub struct SpawnSettings {
     /// The working directory: a Project's directory, a Scratch or the home
     /// directory (ADR 0004, ADR 0006).
@@ -34,6 +38,12 @@ pub struct SpawnSettings {
     /// How long Claude thinks, passed as `--effort`. `None` keeps Claude
     /// Code's default.
     pub effort: Option<ThinkingLevel>,
+    /// Whether the caller shows what the model thought. Claude Code's
+    /// print mode asks the API to leave the text out of every thinking
+    /// block unless told otherwise; leaving it out starts the answer
+    /// sooner, so `false`, the default, keeps that. Only Claude Code reads
+    /// it.
+    pub thinking_text: bool,
     /// What starts `claude`: the OS sandbox of a Task below Full access
     /// (ADR 0004). `None` starts it directly.
     pub wrapper: Option<Wrapper>,
@@ -109,6 +119,7 @@ impl fmt::Debug for SpawnSettings {
             .field("permission_mode", &self.permission_mode)
             .field("model", &self.model)
             .field("effort", &self.effort)
+            .field("thinking_text", &self.thinking_text)
             .field("wrapper", &wrapper)
             .field("chrome", &self.chrome)
             .field("mcp_configs", &self.mcp_configs.len())
@@ -191,6 +202,7 @@ impl SpawnSettings {
             permission_mode: None,
             model: None,
             effort: None,
+            thinking_text: false,
             wrapper: None,
             chrome: false,
             mcp_configs: Vec::new(),

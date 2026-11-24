@@ -126,10 +126,10 @@ impl Entry {
     /// one-line entry: tool calls, thinking, resolved approvals and
     /// Questions, a settled turn's work line, the task list's title.
     #[must_use]
-    pub const fn is_one_line(&self) -> bool {
+    pub fn is_one_line(&self) -> bool {
         match self {
             Self::Tool(call) => !call.open,
-            Self::Thinking(thinking) => !thinking.open,
+            Self::Thinking(thinking) => !(thinking.open && thinking.opens()),
             Self::Approval(Approval::Resolved { .. })
             | Self::Questions(Questions::Answered(_))
             | Self::Work(_)
@@ -341,6 +341,15 @@ pub struct Thinking {
     pub streaming: bool,
     /// Whether the user opened it.
     pub open: bool,
+}
+
+impl Thinking {
+    /// Whether it has text to open to: done, and with some. A Harness may
+    /// withhold the text, which leaves the line alone.
+    #[must_use]
+    pub fn opens(&self) -> bool {
+        !self.streaming && !self.text.trim().is_empty()
+    }
 }
 
 /// A sub-agent's card.
