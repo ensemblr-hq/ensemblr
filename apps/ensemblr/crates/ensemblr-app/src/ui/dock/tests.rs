@@ -414,6 +414,33 @@ fn the_wheel_scrolls_the_tabs_away_from_the_open_one(cx: &mut TestAppContext) {
     );
 }
 
+/// The tabs scrolled away from the open one, a dock closed and opened again
+/// shows the open tab.
+#[gpui::test]
+fn a_dock_opened_again_shows_its_open_tab(cx: &mut TestAppContext) {
+    let dock = facts(workspace_id(1), forty_shells().collect());
+    let (layout, state, window) = empty_dock(cx);
+    state.update(window, |state, cx| {
+        state.show_offline(dock.clone(), Vec::new(), cx);
+    });
+    let last = terminal_id(50);
+    pick(&layout, DockTab::Terminal { terminal: last }, window);
+    let tabs = window.debug_bounds("dock-tabs").expect("the tabs scroll");
+    window.simulate_event(gpui::ScrollEvent {
+        position: tabs.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(10_000.))),
+        ..Default::default()
+    });
+    settle(window);
+
+    layout.update(window, |layout, cx| {
+        layout.update(|saved| saved.set_dock_open(workspace_id(1), false), cx);
+    });
+    settle(window);
+    pick(&layout, DockTab::Terminal { terminal: last }, window);
+    assert_in_view(window, &dock, last);
+}
+
 /// A dock with no terminals yet, its layout and its state.
 fn empty_dock(
     cx: &mut TestAppContext,

@@ -21,6 +21,9 @@ mod run_button;
 #[cfg(test)]
 mod tests;
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use ensemblr_client::StartTerminal;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::settings::RunIcon;
@@ -80,6 +83,9 @@ pub(crate) struct DockView {
     /// The open tab last scrolled into view, and where it and the tabs'
     /// view lay when it was.
     revealed: Option<(OpenTab, [Pixels; 4])>,
+    /// Where the open tab and the tabs' view lay after the last frame drawn
+    /// (`placement`).
+    placed: Rc<Cell<[Pixels; 4]>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -113,6 +119,7 @@ impl DockView {
             warmed: None,
             tabs_scroll: ScrollHandle::new(),
             revealed: None,
+            placed: Rc::default(),
             _subscriptions: subscriptions,
         };
         view.refresh(window, cx);
@@ -231,11 +238,11 @@ impl DockView {
         });
     }
 
-    /// Scrolls the open tab into the bar's view when it, its place or its
-    /// Workspace changes, or the layout moves it or the tabs' view: a run
-    /// button or Open :PORT that comes or goes, a tab before it that widens,
-    /// a resize. A status that changes, or a scroll of the user's own,
-    /// leaves the scroll be.
+    /// Scrolls the open tab into the bar's view when the dock opens, when the
+    /// tab, its place or its Workspace changes, or when the layout moves it
+    /// or the tabs' view: a run button or Open :PORT that comes or goes, a
+    /// tab before it that widens, a resize. A status that changes, or a
+    /// scroll of the user's own, leaves the scroll be.
     fn reveal(&mut self, open_tab: Option<OpenTab>, window: &mut Window, cx: &Context<'_, Self>) {
         let Some(tab @ (_, _, at)) = open_tab else {
             self.revealed = None;
@@ -243,11 +250,18 @@ impl DockView {
         };
         // GPUI places a tab against the tabs' view as it was last drawn: once
         // this frame is drawn, a view or a tab that moved draws again, and
-        // the tab is placed against where they are now.
-        let placed = placement(&self.tabs_scroll, at);
-        let (scroll, view) = (self.tabs_scroll.clone(), cx.entity_id());
+        // the tab is placed against where they are now. They're measured
+        // only then: a read of a tab's bounds in `render` would tie the
+        // dock's render to the tabs' scroll, and redraw it on every wheel tick.
+        let placed = self.placed.get();
+        let (scroll, measured, view) = (
+            self.tabs_scroll.clone(),
+            self.placed.clone(),
+            cx.entity_id(),
+        );
         window.on_next_frame(move |_, cx| {
-            if placement(&scroll, at) != placed {
+            let now = placement(&scroll, at);
+            if measured.replace(now) != now {
                 cx.notify(view);
             }
         });
@@ -282,7 +296,8 @@ impl Render for DockView {
         let tabs = shown
             .as_ref()
             .map_or_else(dock::idle_tabs, |(facts, _)| dock::tabs(facts));
-        let open_tab = shown.as_ref().and_then(|(facts, now)| {
+        // Only an open dock reveals its tab, so opening it again does.
+        let open_tab = shown.as_ref().filter(|_| open).and_then(|(facts, now)| {
             let at = tabs.iter().position(|tab| tab.shown == *now)?;
             Some((facts.workspace, *now, at))
         });
