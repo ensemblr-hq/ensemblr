@@ -225,7 +225,7 @@ async fn a_workspace_with_nothing_to_push_moves_to_a_clone_behind_origin() {
         .read_timeline(session.id, None, 500)
         .await
         .unwrap();
-    assert!(!said.entries.is_empty());
+    assert_ne!(said.entries, Vec::new(), "the Session said something");
 
     let moved = move_workspace(
         &source.client,
