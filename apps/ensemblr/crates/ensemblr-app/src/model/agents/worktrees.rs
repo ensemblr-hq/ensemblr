@@ -7,6 +7,7 @@
 //! here and Reveal. A Session in the root carries nothing. No GPUI.
 
 use std::collections::{BTreeMap, HashSet};
+use std::path::PathBuf;
 
 use ensemblr_client::WorktreeSummary;
 use ensemblr_core::activity::Mark;
@@ -134,10 +135,30 @@ impl Child {
         if let Some(refusal) = &self.refusal {
             let text = words::refusal(refusal);
             lines.push(text.headline.clone());
-            lines.extend(text.files.iter().cloned());
-            lines.extend(text.more_line());
+            // One line for the files keeps the worst case at six lines, under
+            // the tooltip's eight.
+            if !text.files.is_empty() {
+                let more = text.more_line().map(|more| format!(" {more}"));
+                lines.push(format!(
+                    "{}{}",
+                    text.files.join(", "),
+                    more.unwrap_or_default()
+                ));
+            }
         }
         lines.join("\n")
+    }
+}
+
+/// Why `act` can't run now, given the child's folder as the app knows it
+/// (its path, and whether it is on this computer): a terminal and a reveal
+/// need the folder, a reveal needs it local. One rule for the row's menu and
+/// the palette's pickers.
+pub(crate) fn unavailable(act: Act, folder: Option<&(PathBuf, bool)>) -> Option<&'static str> {
+    match (act, folder) {
+        (Act::Terminal | Act::Reveal, None) => Some(words::NO_FOLDER),
+        (Act::Reveal, Some((_, false))) => Some(words::FOLDER_ELSEWHERE),
+        _ => None,
     }
 }
 
