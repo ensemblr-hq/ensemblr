@@ -261,7 +261,7 @@ fn every_control_in_the_bar_is_the_tabs_height_on_one_centre_line(cx: &mut TestA
 
 /// More tabs than the bar holds scroll under the bar's own controls: New
 /// Terminal, Open :PORT and the run button stay inside it, and the tab on
-/// screen, the last one, scrolls into view.
+/// screen, one in the middle, scrolls into view in a dock just opened.
 #[gpui::test]
 fn many_terminals_leave_the_bars_controls_in_reach(cx: &mut TestAppContext) {
     let mut serving = terminal(
@@ -275,15 +275,13 @@ fn many_terminals_leave_the_bars_controls_in_reach(cx: &mut TestAppContext) {
         workspace_id(1),
         std::iter::once(serving).chain(forty_shells()).collect(),
     );
-    let last = terminal_id(50);
+    let middle = terminal_id(30);
     let window = dock_on(
-        DockTab::Terminal { terminal: last },
+        DockTab::Terminal { terminal: middle },
         crowded_dock.clone(),
         cx,
     );
-    window.update(|window, cx| {
-        let _drawn = window.draw(cx);
-    });
+    settle(window);
     let bar = window.debug_bounds("dock-bar").expect("the bar draws");
     for name in [
         "dock-new-terminal",
@@ -299,7 +297,7 @@ fn many_terminals_leave_the_bars_controls_in_reach(cx: &mut TestAppContext) {
     let tabs = window.debug_bounds("dock-tabs").expect("the tabs scroll");
     let new = window.debug_bounds("dock-new-terminal").unwrap();
     assert!(tabs.right() <= new.left(), "New Terminal follows the tabs");
-    assert_in_view(window, &crowded_dock, last);
+    assert_in_view(window, &crowded_dock, middle);
 }
 
 /// The open tab scrolls into view against the bar as it is drawn, not as
