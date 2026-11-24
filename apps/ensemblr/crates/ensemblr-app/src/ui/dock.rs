@@ -77,6 +77,8 @@ pub(crate) struct DockView {
     warmed: Option<(String, String)>,
     /// Where the bar's tabs are scrolled to, when they don't all fit.
     tabs_scroll: ScrollHandle,
+    /// The open tab last scrolled into view, its Workspace and its place.
+    revealed: Option<(WorkspaceId, Shown, usize)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -109,6 +111,7 @@ impl DockView {
             seen_workspace: None,
             warmed: None,
             tabs_scroll: ScrollHandle::new(),
+            revealed: None,
             _subscriptions: subscriptions,
         };
         view.refresh(window, cx);
@@ -215,15 +218,6 @@ impl DockView {
                 .flatten()
         });
         prompt::follow(self, waiting, window, cx);
-        // A tab that comes on screen, or a Workspace switched to, scrolls its
-        // tab into the bar's view; a status that changes leaves it be.
-        if let Some((facts, now)) = &shown
-            && self.seen.as_ref().map(|(was, tab)| (was.workspace, *tab))
-                != Some((facts.workspace, *now))
-            && let Some(at) = dock::tabs(facts).iter().position(|tab| tab.shown == *now)
-        {
-            self.tabs_scroll.scroll_to_item(at);
-        }
         self.seen = shown;
         cx.notify();
     }
@@ -233,6 +227,32 @@ impl DockView {
     fn new_shell(&self, workspace: WorkspaceId, cx: &mut App) {
         self.state.update(cx, |state, cx| {
             state.open(workspace, StartTerminal::Shell, cx);
+        });
+    }
+
+    /// Scrolls the open tab into the bar's view when it, its place or its
+    /// Workspace changes; a status that changes leaves the scroll be.
+    fn reveal(
+        &mut self,
+        open_tab: Option<(WorkspaceId, Shown, usize)>,
+        window: &mut Window,
+        cx: &Context<'_, Self>,
+    ) {
+        if open_tab == self.revealed {
+            return;
+        }
+        self.revealed = open_tab;
+        let Some((_, _, at)) = open_tab else {
+            return;
+        };
+        // GPUI places the tab against the bar as it was last drawn, which a
+        // run button that comes or goes changes, so it places it again
+        // against this frame once it is drawn.
+        self.tabs_scroll.scroll_to_item(at);
+        let (scroll, view) = (self.tabs_scroll.clone(), cx.entity_id());
+        window.on_next_frame(move |_, cx| {
+            scroll.scroll_to_item(at);
+            cx.notify(view);
         });
     }
 }
@@ -245,11 +265,19 @@ impl Render for DockView {
             .selected()
             .is_some_and(|workspace| self.layout.read(cx).saved().dock_open(workspace));
         let shown = self.shown(cx);
+        let tabs = shown
+            .as_ref()
+            .map_or_else(dock::idle_tabs, |(facts, _)| dock::tabs(facts));
+        let open_tab = shown.as_ref().and_then(|(facts, now)| {
+            let at = tabs.iter().position(|tab| tab.shown == *now)?;
+            Some((facts.workspace, *now, at))
+        });
+        self.reveal(open_tab, window, cx);
         let root = v_flex()
             .size_full()
             .key_context(DOCK_CONTEXT)
             .text_color(cx.theme().foreground)
-            .child(bar::bar(self, shown.as_ref(), open, cx));
+            .child(bar::bar(self, shown.as_ref(), tabs, open, cx));
         if !open {
             return root;
         }

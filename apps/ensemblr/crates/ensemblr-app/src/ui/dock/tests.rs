@@ -271,16 +271,14 @@ fn many_terminals_leave_the_bars_controls_in_reach(cx: &mut TestAppContext) {
         },
     );
     serving.port = Some(3000);
-    let shells = (1..=40).map(|n| terminal(10 + u128::from(n), TerminalKind::Shell { ordinal: n }));
-    let last = DockTab::Terminal {
-        terminal: terminal_id(50),
-    };
+    let crowded_dock = facts(
+        workspace_id(1),
+        std::iter::once(serving).chain(forty_shells()).collect(),
+    );
+    let last = terminal_id(50);
     let window = dock_on(
-        last,
-        facts(
-            workspace_id(1),
-            std::iter::once(serving).chain(shells).collect(),
-        ),
+        DockTab::Terminal { terminal: last },
+        crowded_dock.clone(),
         cx,
     );
     window.update(|window, cx| {
@@ -301,16 +299,84 @@ fn many_terminals_leave_the_bars_controls_in_reach(cx: &mut TestAppContext) {
     let tabs = window.debug_bounds("dock-tabs").expect("the tabs scroll");
     let new = window.debug_bounds("dock-new-terminal").unwrap();
     assert!(tabs.right() <= new.left(), "New Terminal follows the tabs");
-    let on_screen = (0..50)
-        .filter_map(|at| {
-            let name: &'static str = format!("dock-pill-{at}").leak();
-            window.debug_bounds(name)
-        })
-        .max_by(|a, b| a.left().partial_cmp(&b.left()).unwrap())
-        .expect("the tabs draw");
+    assert_in_view(window, &crowded_dock, last);
+}
+
+/// The open tab scrolls into view against the bar as it is drawn, not as
+/// it was last drawn: with no scripts set up, Setup's pane hides the run
+/// button, and a Shell far to the right brings it back yet shows whole.
+#[gpui::test]
+fn a_far_tab_shows_whole_when_the_run_button_comes_back(cx: &mut TestAppContext) {
+    let mut bare = facts(workspace_id(1), forty_shells().collect());
+    bare.scripts.setup = None;
+    bare.scripts.run = Vec::new();
+    cx.update(ensemblr_ui::theme::init);
+    let app = cx.new(|_| crowded());
+    let layout = cx.new(|_| Layout::in_memory());
+    let pick = |tab: DockTab, cx: &mut gpui::VisualTestContext| {
+        layout.update(cx, |layout, cx| {
+            layout.update(
+                |saved| {
+                    saved.set_dock_open(workspace_id(1), true);
+                    saved.dock_tabs.insert(workspace_id(1), tab);
+                },
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let _drawn = window.draw(cx);
+        });
+    };
+    let (dock, window) =
+        cx.add_window_view(|window, cx| DockView::new(app.clone(), layout.clone(), window, cx));
+    let state = window.update(|_, cx| dock.read(cx).state().clone());
+    state.update(window, |state, cx| {
+        state.show_offline(bare.clone(), Vec::new(), cx);
+    });
+    pick(DockTab::Setup, window);
+    let set_up = "dock-set-up-scripts";
     assert!(
-        on_screen.left() >= tabs.left() && on_screen.right() <= tabs.right(),
-        "the tab on screen scrolled into view"
+        window.debug_bounds(set_up).is_none(),
+        "Setup's pane offers it"
+    );
+
+    let far = terminal_id(40);
+    pick(DockTab::Terminal { terminal: far }, window);
+    // The frame after the switch places the tab against the bar just drawn.
+    window.update(gpui::Window::simulate_next_frame);
+    window.run_until_parked();
+    window.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    assert!(
+        window.debug_bounds(set_up).is_some(),
+        "a Shell's pane doesn't"
+    );
+    assert_in_view(window, &bare, far);
+}
+
+/// Forty Shells, more than the bar holds.
+fn forty_shells() -> impl Iterator<Item = ensemblr_client::TerminalInfo> {
+    (1..=40).map(|n| terminal(10 + u128::from(n), TerminalKind::Shell { ordinal: n }))
+}
+
+/// Asserts `terminal`'s tab lies whole inside the tabs' scrolled view.
+fn assert_in_view(
+    window: &mut gpui::VisualTestContext,
+    facts: &crate::model::dock::DockFacts,
+    terminal: ensemblr_core::terminal::TerminalId,
+) {
+    let at = crate::model::dock::tabs(facts)
+        .iter()
+        .position(|tab| tab.shown == crate::model::dock::Shown::Terminal(terminal))
+        .expect("the Shell has a tab");
+    let name: &'static str = format!("dock-pill-{at}").leak();
+    let pill = window.debug_bounds(name).expect("its tab draws");
+    let tabs = window.debug_bounds("dock-tabs").expect("the tabs scroll");
+    assert!(
+        pill.left() >= tabs.left() && pill.right() <= tabs.right(),
+        "{name} is scrolled out of view"
     );
 }
 

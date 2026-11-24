@@ -55,14 +55,14 @@ fn with_chord(label: &str, id: CommandId) -> Tip {
     }
 }
 
-/// The bar, for the dock on screen and its tab.
+/// The bar, for the dock on screen, its tab and its `tabs`.
 pub(super) fn bar(
     view: &DockView,
     shown: Option<&(DockFacts, Shown)>,
+    tabs: Vec<Tab>,
     open: bool,
     cx: &Context<'_, DockView>,
 ) -> impl IntoElement {
-    let tabs = shown.map_or_else(dock::idle_tabs, |(facts, _)| dock::tabs(facts));
     let workspace = shown.map(|(facts, _)| facts.workspace);
     let selected = shown.map(|(_, shown)| *shown);
     let theme = cx.theme();

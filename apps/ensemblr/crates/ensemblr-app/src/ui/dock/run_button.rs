@@ -75,7 +75,8 @@ pub(super) fn run_button(
                     .ghost()
                     .in_bar()
                     .icon(IconName::Settings)
-                    .label(words::SET_UP_SCRIPTS),
+                    .label(words::SET_UP_SCRIPTS)
+                    .debug_selector(|| "dock-set-up-scripts".to_owned()),
             )
             .into_any_element();
         }
