@@ -21,13 +21,16 @@ mod run_button;
 #[cfg(test)]
 mod tests;
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use ensemblr_client::StartTerminal;
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::settings::RunIcon;
 use ensemblr_core::terminal::TerminalFont;
 use gpui::{
-    App, AppContext as _, Context, Div, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window,
+    App, AppContext as _, Context, Div, Entity, IntoElement, ParentElement as _, Pixels, Render,
+    ScrollHandle, SharedString, Styled as _, Subscription, Window,
 };
 use gpui_component::{ActiveTheme as _, v_flex};
 
@@ -75,6 +78,14 @@ pub(crate) struct DockView {
     /// The terminal font family the text system was readied for, and the
     /// family it resolved to, so the fonts are listed once per change.
     warmed: Option<(String, String)>,
+    /// Where the bar's tabs are scrolled to, when they don't all fit.
+    tabs_scroll: ScrollHandle,
+    /// The open tab last scrolled into view, and where it and the tabs'
+    /// view lay when it was.
+    revealed: Option<(OpenTab, [Pixels; 4])>,
+    /// Where the open tab and the tabs' view lay after the last frame drawn
+    /// (`placement`).
+    placed: Rc<Cell<[Pixels; 4]>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -106,6 +117,9 @@ impl DockView {
             seen: None,
             seen_workspace: None,
             warmed: None,
+            tabs_scroll: ScrollHandle::new(),
+            revealed: None,
+            placed: Rc::default(),
             _subscriptions: subscriptions,
         };
         view.refresh(window, cx);
@@ -223,6 +237,52 @@ impl DockView {
             state.open(workspace, StartTerminal::Shell, cx);
         });
     }
+
+    /// Scrolls the open tab into the bar's view when the dock opens, when the
+    /// tab, its place or its Workspace changes, or when the layout moves it
+    /// or the tabs' view: a run button or Open :PORT that comes or goes, a
+    /// tab before it that widens, a resize. A status that changes, or a
+    /// scroll of the user's own, leaves the scroll be.
+    fn reveal(&mut self, open_tab: Option<OpenTab>, window: &mut Window, cx: &Context<'_, Self>) {
+        let Some(tab @ (_, _, at)) = open_tab else {
+            self.revealed = None;
+            return;
+        };
+        // GPUI places a tab against the tabs' view as it was last drawn: once
+        // this frame is drawn, a view or a tab that moved draws again, and
+        // the tab is placed against where they are now. They're measured
+        // only then: a read of a tab's bounds in `render` would tie the
+        // dock's render to the tabs' scroll, and redraw it on every wheel tick.
+        let placed = self.placed.get();
+        let (scroll, measured, view) = (
+            self.tabs_scroll.clone(),
+            self.placed.clone(),
+            cx.entity_id(),
+        );
+        window.on_next_frame(move |_, cx| {
+            let now = placement(&scroll, at);
+            if measured.replace(now) != now {
+                cx.notify(view);
+            }
+        });
+        if self.revealed == Some((tab, placed)) {
+            return;
+        }
+        self.revealed = Some((tab, placed));
+        // A tab in view already stays where it is.
+        self.tabs_scroll.scroll_to_item(at);
+    }
+}
+
+/// The open tab: its Workspace, what it shows and its place in the bar.
+type OpenTab = (WorkspaceId, Shown, usize);
+
+/// Where the tabs' view and the tab at `at`, unscrolled, lay across the bar
+/// when last drawn: each one's left edge and width.
+fn placement(scroll: &ScrollHandle, at: usize) -> [Pixels; 4] {
+    let view = scroll.bounds();
+    let tab = scroll.bounds_for_item(at).unwrap_or_default();
+    [view.left(), view.size.width, tab.left(), tab.size.width]
 }
 
 impl Render for DockView {
@@ -233,11 +293,20 @@ impl Render for DockView {
             .selected()
             .is_some_and(|workspace| self.layout.read(cx).saved().dock_open(workspace));
         let shown = self.shown(cx);
+        let tabs = shown
+            .as_ref()
+            .map_or_else(dock::idle_tabs, |(facts, _)| dock::tabs(facts));
+        // Only an open dock reveals its tab, so opening it again does.
+        let open_tab = shown.as_ref().filter(|_| open).and_then(|(facts, now)| {
+            let at = tabs.iter().position(|tab| tab.shown == *now)?;
+            Some((facts.workspace, *now, at))
+        });
+        self.reveal(open_tab, window, cx);
         let root = v_flex()
             .size_full()
             .key_context(DOCK_CONTEXT)
             .text_color(cx.theme().foreground)
-            .child(bar::bar(self, shown.as_ref(), open, cx));
+            .child(bar::bar(self, shown.as_ref(), tabs, open, cx));
         if !open {
             return root;
         }
