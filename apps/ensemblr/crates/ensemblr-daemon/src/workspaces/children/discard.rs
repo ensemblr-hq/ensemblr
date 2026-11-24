@@ -145,7 +145,17 @@ pub(super) async fn keep(shared: &Shared, located: &Located) -> Result<String, F
             None => return Ok(String::new()),
         }
     };
-    let name = snapshot_ref(located.child.id);
+    // The discard's own snapshot is never replaced: a later keep (a restart's
+    // recovery) writes beside it.
+    let mut name = snapshot_ref(located.child.id);
+    let mut n = 0_u32;
+    while cli::rev_parse(config, &located.root, &name)
+        .await?
+        .is_some()
+    {
+        n += 1;
+        name = format!("{}-{n}", snapshot_ref(located.child.id));
+    }
     cli::update_ref(config, &located.root, &name, &commit, None)
         .await
         .map_err(|_| failed())?;

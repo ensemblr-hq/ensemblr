@@ -101,7 +101,15 @@ pub(super) async fn preserve(shared: &Shared, located: &Located) -> bool {
 /// when it failed.
 pub(super) async fn move_context(shared: &Shared, located: &Located) -> bool {
     let located = located.clone();
-    let archive = crate::root::places(shared).archived_contexts();
+    let archive = match super::super::create::project_place(shared, located.project) {
+        Ok((_, repo_slug, _)) => crate::root::places(shared)
+            .archived_contexts()
+            .join(repo_slug),
+        Err(failure) => {
+            tracing::warn!(%failure, "couldn't place a Child worktree's .context/ archive");
+            crate::root::places(shared).archived_contexts()
+        }
+    };
     match tokio::task::spawn_blocking(move || move_context_now(&located, &archive)).await {
         Ok(Ok(())) => true,
         Ok(Err(error)) => {
@@ -128,23 +136,27 @@ fn move_context_now(located: &Located, archive: &Path) -> std::io::Result<()> {
     {
         tracing::warn!(%error, "couldn't keep .context/ out of git");
     }
+    let mut created: Option<PathBuf> = None;
     let to = match crate::context_files::dir_inside(
         &located.root,
         Path::new(".context/worktrees"),
         0o755,
     ) {
-        Ok(parent) => free_name(&parent, located),
+        Ok(parent) => free_name(&parent, &located.child.slug, located.child.id),
         // A link in the way: the root's `.context/` isn't ours to write
-        // through, so the child's goes where an archive's does.
+        // through, so the child's goes where an archive's does, in a
+        // folder of its own.
         Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => {
             let workspace = located
                 .root
                 .file_name()
                 .unwrap_or_default()
                 .to_string_lossy();
-            let name = format!("{workspace}--{}-{}", located.child.slug, located.child.id);
-            let kept = archive.join(name);
-            std::fs::create_dir_all(&kept)?;
+            std::fs::create_dir_all(archive)?;
+            let base = format!("{workspace}--{}", located.child.slug);
+            let kept = free_name(archive, &base, located.child.id);
+            std::fs::create_dir(&kept)?;
+            created = Some(kept.clone());
             tracing::warn!(to = %kept.display(), "the root's .context/ is a link: kept a Child worktree's .context/ in the archive instead");
             kept.join(".context")
         }
@@ -154,25 +166,24 @@ fn move_context_now(located: &Located, archive: &Path) -> std::io::Result<()> {
         let copied = copy_dir(&from, &to);
         if copied.is_err() {
             // `to` was free before the copy: only what it made goes.
-            let _partial = std::fs::remove_dir_all(&to);
+            let _partial = std::fs::remove_dir_all(created.as_ref().unwrap_or(&to));
         }
         copied?;
         std::fs::remove_dir_all(&from)
     })
 }
 
-/// A name under `parent` nothing occupies: the child's slug, then with its
-/// id, then with a counter.
-fn free_name(parent: &Path, located: &Located) -> PathBuf {
-    let slug = &located.child.slug;
+/// A name under `parent` nothing occupies: `base`, then with `id`, then
+/// with a counter.
+fn free_name(parent: &Path, base: &str, id: impl std::fmt::Display) -> PathBuf {
     let taken = |path: &Path| path.symlink_metadata().is_ok();
-    let mut to = parent.join(slug);
+    let mut to = parent.join(base);
     if taken(&to) {
-        to = parent.join(format!("{slug}-{}", located.child.id));
+        to = parent.join(format!("{base}-{id}"));
     }
     let mut n = 2_u32;
     while taken(&to) {
-        to = parent.join(format!("{slug}-{}-{n}", located.child.id));
+        to = parent.join(format!("{base}-{id}-{n}"));
         n += 1;
     }
     to

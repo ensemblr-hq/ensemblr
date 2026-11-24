@@ -791,6 +791,7 @@ async fn a_discarded_childs_leftover_checkout_at_its_fork_keeps_the_branch_at_st
     let fork = head(&folder);
     commit(&folder, "child.txt", "committed\n");
     let tip = head(&folder);
+    fs::write(folder.join("notes.txt"), "kept in the snapshot\n").unwrap();
     world.discard(summary.id).await.unwrap();
     // The teardown "stopped": the branch is back at its tip, the folder is a
     // detached checkout at the fork.
@@ -814,7 +815,26 @@ async fn a_discarded_childs_leftover_checkout_at_its_fork_keeps_the_branch_at_st
     let daemon = fixture.open();
     tokio::time::sleep(Duration::from_secs(2)).await;
 
-    assert!(branch_exists(&fixture.root, summary.branch.as_str()));
+    // The branch may go: the discard's own snapshot holds its tip.
+    assert!(support::git_ok(
+        &fixture.root,
+        &[
+            "merge-base",
+            "--is-ancestor",
+            &tip,
+            &format!("refs/ensemblr/worktrees/{}", summary.id),
+        ],
+    ));
+    let files = git_out(
+        &fixture.root,
+        &[
+            "ls-tree",
+            "-r",
+            "--name-only",
+            &format!("refs/ensemblr/worktrees/{}", summary.id),
+        ],
+    );
+    assert!(files.lines().any(|file| file == "notes.txt"), "{files}");
     drop(daemon);
 }
 
@@ -865,16 +885,52 @@ async fn a_linked_root_context_gets_the_childs_context_in_the_archive_folder() {
 
     assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
     let name = format!(
-        "{}--feature-{}",
-        world.root.file_name().unwrap().to_string_lossy(),
-        summary.id
+        "{}--feature",
+        world.root.file_name().unwrap().to_string_lossy()
     );
     let kept = world
         .fixture
         .places
         .archived_contexts()
+        .join("demo")
         .join(name)
         .join(".context/report.md");
     assert_eq!(fs::read_to_string(kept).unwrap(), "findings\n");
     assert!(!folder.exists());
+}
+
+#[tokio::test]
+async fn an_occupied_archive_fallback_name_is_left_alone() {
+    let world = world().await;
+    let (summary, folder) = world.cut("feature").await;
+    commit(&folder, "child.txt", "committed\n");
+    fs::create_dir_all(folder.join(".context")).unwrap();
+    fs::write(folder.join(".context/report.md"), "findings\n").unwrap();
+    let outside = world.fixture.root.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    let context = world.root.join(".context");
+    let _gone = fs::remove_dir_all(&context);
+    std::os::unix::fs::symlink(&outside, &context).unwrap();
+    let workspace = world
+        .root
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let archive = world.fixture.places.archived_contexts().join("demo");
+    let occupied = archive.join(format!("{workspace}--feature"));
+    fs::create_dir_all(&occupied).unwrap();
+    fs::write(occupied.join("old.txt"), "mine\n").unwrap();
+
+    world.merge(summary.id).await.unwrap();
+
+    assert_eq!(
+        fs::read_to_string(occupied.join("old.txt")).unwrap(),
+        "mine\n"
+    );
+    assert!(!occupied.join(".context").exists());
+    let landed = archive
+        .join(format!("{workspace}--feature-{}", summary.id))
+        .join(".context/report.md");
+    assert_eq!(fs::read_to_string(landed).unwrap(), "findings\n");
 }
