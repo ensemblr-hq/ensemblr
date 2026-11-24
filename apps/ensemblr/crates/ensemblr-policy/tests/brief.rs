@@ -426,6 +426,13 @@ fn a_session_in_a_child_is_told_where_it_works_and_what_not_to_do() {
             "{said}"
         );
         assert!(
+            said.contains(
+                "You write only here and under the root's `.context/`; a write anywhere else in \
+                 the root or in another child is refused"
+            ),
+            "{said}"
+        );
+        assert!(
             said.contains("Your `.context/` moves to the root's `.context/worktrees/"),
             "{said}"
         );

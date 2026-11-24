@@ -244,6 +244,7 @@ pub(super) fn check_plan_mode_tool(
                     queue: shared.agent.queue.ops_served().then_some(&facts.queue),
                     linked: &facts.linked,
                     worktree: &worktree,
+                    root: None,
                     connectors: &facts.connectors,
                 };
                 ensemblr_policy::gate(&moment, &call)
@@ -298,6 +299,7 @@ fn unattended(shared: &Shared, origin: &Origin, call: &Call<'_>, worktree: &Path
         queue: shared.agent.queue.ops_served().then_some(&queue),
         linked: &[],
         worktree,
+        root: None,
         connectors: &[],
     };
     ensemblr_policy::gate(&moment, call)

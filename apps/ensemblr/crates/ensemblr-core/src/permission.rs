@@ -137,6 +137,9 @@ pub enum RefuseReason {
     ComputeQueue,
     /// A write under a linked directory, which is read-only in every mode.
     LinkedDirectory,
+    /// A write from a Session in a Child worktree into the root worktree,
+    /// outside its `.context/`, or into another child (ADR 0207).
+    OtherWorktree,
     /// `ExitPlanMode` outside Plan Mode.
     NotPlanning,
     /// `EnterPlanMode`: Plan Mode is the user's toggle.

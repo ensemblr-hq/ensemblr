@@ -79,6 +79,7 @@ fn moment(plan: bool, afk: bool, mode: PermissionMode) -> Moment<'static> {
         queue: None,
         linked: &[],
         worktree: Path::new("/work"),
+        root: None,
         connectors: &[],
     }
 }

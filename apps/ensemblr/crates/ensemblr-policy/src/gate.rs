@@ -9,7 +9,9 @@
 //!    and only for an op those lists place.
 //!    Then a tool of a Connector the user turned Off is refused (ADR 0145).
 //! 2. A write under a linked directory is refused in every mode (ADR 0109:
-//!    read-only without a sandbox).
+//!    read-only without a sandbox), and so is a write from a Session in a
+//!    Child worktree into the root, outside its `.context/`, or into another
+//!    child (ADR 0207).
 //! 3. `EnterPlanMode` is refused in every mode: Plan Mode is the user's
 //!    toggle. `ExitPlanMode` from a planning root is the plan's
 //!    submission; from a descendant, or outside Plan Mode, it is refused.
@@ -122,7 +124,14 @@ pub struct Moment<'a> {
     /// The Session's linked directories, as the user picked them.
     pub linked: &'a [PathBuf],
     /// The Workspace's worktree, canonical: the cwd relative paths are in.
+    /// A Session in a Child worktree has the child's.
     pub worktree: &'a Path,
+    /// The root worktree, canonical, when the Session works in a Child
+    /// worktree; `None` in the root. Such a Session writes only its own
+    /// worktree and the root's `.context/`: the rest of the root and its
+    /// sibling children, the other folders beside its own, are refused
+    /// (ADR 0207).
+    pub root: Option<&'a Path>,
     /// The Session's Connectors set to Ask first or Off (ADR 0145).
     pub connectors: &'a [ConnectorRule],
 }
@@ -208,6 +217,23 @@ impl Refusal {
         )
     }
 
+    /// `tool` writes `target`, outside the Child worktree `worktree` the
+    /// Session works in, where only the root's `context` is open to it.
+    #[must_use]
+    pub fn other_worktree(tool: &str, target: &Path, worktree: &Path, context: &Path) -> Self {
+        Self::new(
+            RefuseReason::OtherWorktree,
+            format!(
+                "`{tool}` writes `{}`, outside your child worktree `{}`. You write only there, \
+                 and scratch files may also go under the root's `{}/`. Report what should change \
+                 elsewhere, and your orchestrator makes the change.",
+                target.display(),
+                worktree.display(),
+                context.display()
+            ),
+        )
+    }
+
     fn new(code: RefuseReason, message: impl Into<String>) -> Self {
         Self {
             code,
@@ -223,7 +249,8 @@ const NEVER_TRUSTED: &[&str] = &["bash", "edit", "write", "powershell", "mcp", "
 /// Judges `call` in `moment`. Total: what it can't classify while
 /// classifying is refused. Under 1 µs typical. It allocates only to read
 /// what it must: a shell command it classifies, or a write's path while
-/// the Session has linked directories; a pass of anything else allocates
+/// the Session has linked directories or works in a Child worktree; a pass
+/// of anything else allocates
 /// nothing.
 #[must_use]
 pub fn gate(moment: &Moment<'_>, call: &Call<'_>) -> Gate {
@@ -240,6 +267,7 @@ pub fn gate(moment: &Moment<'_>, call: &Call<'_>) -> Gate {
     }
     if let ToolKind::Write { path, from } = kind
         && let Some(refusal) = linked(moment, call.tool, [path, from])
+            .or_else(|| other_worktree(moment, call.tool, [path, from]))
     {
         return Gate::Refuse(refusal);
     }
@@ -467,6 +495,21 @@ fn linked(moment: &Moment<'_>, tool: &str, paths: [Option<&str>; 2]) -> Option<R
     })
 }
 
+/// The refusal of a write from a Session in a Child worktree into the root,
+/// outside its `.context/`, or into a sibling child: a folder beside its
+/// own, `<root>/worktrees/<repo>/<workspace>/<child>` (ADR 0205, 0207).
+fn other_worktree(moment: &Moment<'_>, tool: &str, paths: [Option<&str>; 2]) -> Option<Refusal> {
+    let root = moment.root?;
+    let siblings = moment.worktree.parent()?;
+    let context = root.join(".context");
+    paths.into_iter().flatten().find_map(|path| {
+        let target = lexical(&moment.worktree.join(path));
+        let foreign = (target.starts_with(root) && !target.starts_with(&context))
+            || (target.starts_with(siblings) && !target.starts_with(moment.worktree));
+        foreign.then(|| Refusal::other_worktree(tool, &target, moment.worktree, &context))
+    })
+}
+
 /// The caller is a planning descendant: a native sub-agent, or a Session
 /// below the root.
 fn descends(moment: &Moment<'_>, call: &Call<'_>) -> bool {
@@ -528,6 +571,7 @@ mod tests {
             queue: None,
             linked: &[],
             worktree: Path::new("/work"),
+            root: None,
             connectors: &[],
         }
     }
