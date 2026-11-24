@@ -349,7 +349,7 @@ async fn run_apply(shared: &Arc<Shared>, row: &InRow) -> Result<PathBuf, MoveFai
 
     workspace_bundle::apply_for_move(
         shared,
-        project,
+        (project, &branch::remote(shared, &root, project)),
         manifest.workspace,
         &record,
         &opened.bundle,

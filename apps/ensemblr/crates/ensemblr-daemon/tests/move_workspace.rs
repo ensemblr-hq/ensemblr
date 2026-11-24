@@ -33,8 +33,8 @@ use ensemblr_fake_harness::harness::SessionStart;
 use ensemblr_protocol::{
     MoveBusy, MoveFailure, SessionState, StartTerminal, WorkState, WorkspaceSummary,
 };
-use support::{git, git_ok, git_out};
 use support::sessions::{ended, eventually};
+use support::{git, git_ok, git_out};
 use world::{Env, Pair, Snapshot};
 
 /// A Move nobody cancels.
@@ -216,7 +216,10 @@ async fn a_workspace_with_nothing_to_push_moves_to_a_clone_behind_origin() {
     assert_eq!(before.head, base, "the Workspace sits on origin's tip");
     let commit = format!("{base}^{{commit}}");
     let root = &target.fixture.root;
-    assert!(!git_ok(root, &["cat-file", "-e", &commit]), "the target lacks it");
+    assert!(
+        !git_ok(root, &["cat-file", "-e", &commit]),
+        "the target lacks it"
+    );
     let said = source
         .client
         .read_timeline(session.id, None, 500)

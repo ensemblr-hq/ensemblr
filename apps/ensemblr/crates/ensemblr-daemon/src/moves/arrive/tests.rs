@@ -773,7 +773,10 @@ async fn a_package_without_a_record_fetches_the_base_branch_its_bundle_builds_on
         .envs(GIT_ENV)
         .status()
         .unwrap();
-    assert!(!lacks.success(), "the clone lacks what the bundle builds on");
+    assert!(
+        !lacks.success(),
+        "the clone lacks what the bundle builds on"
+    );
     world.send(8192).await;
 
     let worktree = apply(&world.shared, world.mv).await.unwrap();

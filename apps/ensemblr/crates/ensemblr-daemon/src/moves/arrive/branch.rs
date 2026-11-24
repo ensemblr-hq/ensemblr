@@ -112,9 +112,14 @@ pub(super) async fn check(
 
 /// Takes the bundle's commits into the clone so the branch can be compared
 /// to its head. When what the bundle builds on is missing, it is fetched
-/// from origin first: the branch, then `base`, then each commit by its id,
-/// so a branch that was never pushed still arrives. Adds objects only; no
-/// ref moves.
+/// from the Project's remote first: the branch, then `base`, then each
+/// commit by its id, so a branch that was never pushed still arrives. Adds
+/// objects only; no ref moves.
+///
+/// # Errors
+///
+/// `BaseMissing` naming a commit the remote didn't give, `Failed` when the
+/// bundle still doesn't apply with everything it needs here.
 async fn objects(
     shared: &Shared,
     (root, project): (&Path, ProjectId),
@@ -137,23 +142,28 @@ async fn objects(
     if unbundle().await? {
         return Ok(());
     }
-    let remote = settings::layer_data(shared, project, settings::read(root).settings).map_or_else(
-        |_| "origin".to_owned(),
-        |data| layers::remote(&data.layers()),
-    );
+    let remote = remote(shared, root, project);
     let mut branches = vec![branch.as_str()];
     branches.extend(base.map(|base| base.bare(&remote)));
-    if let Err(BundleError::BaseMissing(commit)) =
-        workspace_bundle::fetch_needed(shared, root, (&remote, &branches), needed).await
-    {
-        return Err(MoveFailure::BaseMissing { commit });
+    match workspace_bundle::fetch_needed(shared, root, (&remote, &branches), needed).await {
+        Ok(()) => {}
+        Err(BundleError::BaseMissing(commit)) => return Err(MoveFailure::BaseMissing { commit }),
+        Err(error) => return Err(failed(error.to_string())),
     }
     if unbundle().await? {
-        return Ok(());
+        Ok(())
+    } else {
+        Err(failed("the bundle doesn't apply"))
     }
-    Err(MoveFailure::BaseMissing {
-        commit: needed.first().map(ToString::to_string).unwrap_or_default(),
-    })
+}
+
+/// The remote the Project at `root` fetches from: `origin` unless its
+/// settings name another.
+pub(super) fn remote(shared: &Shared, root: &Path, project: ProjectId) -> String {
+    settings::layer_data(shared, project, settings::read(root).settings).map_or_else(
+        |_| layers::DEFAULT_REMOTE.to_owned(),
+        |data| layers::remote(&data.layers()),
+    )
 }
 
 /// The refs under `refs/ensemblr/` the clone at `root` holds.
