@@ -7,6 +7,9 @@ Tools are written bare here; Claude Code and Codex prefix each with `mcp__ensemb
 | To | Use |
 | --- | --- |
 | Start a sub-agent in a chat tab of its own | `ensemblr_start_conversation`, with a short `title`; keep its `agentSessionId` and `chatTabId` |
+| Start one in a Child worktree of its own (an Orchestrator only) | `ensemblr_start_conversation` with `worktree: "new"` and a `worktreeName`, or a live child's `worktreeId` as `worktree`; the answer adds `worktreeId`, `branch`, `path` and `rootUncommitted` |
+| See the Child worktrees: branch, ahead and behind, uncommitted files, Sessions, state | `ensemblr_list_worktrees` |
+| Merge a child back into the root, or throw it away (an Orchestrator only) | `ensemblr_merge_worktree`, `ensemblr_discard_worktree` |
 | Open an empty chat tab first | `ensemblr_spawn_chat_tab`, then `ensemblr_start_conversation` with its `chatTabId` |
 | Pick a model and thinking level for it | `ensemblr_list_models` |
 | Wait for sub-agents to finish | `ensemblr_wait_for_agents`, never a polling loop |
@@ -22,7 +25,7 @@ Tools are written bare here; Claude Code and Codex prefix each with `mcp__ensemb
 | Run a heavy command | `ensemblr_run_queued`, then `ensemblr_wait_for_job`; `ensemblr_cancel_job` drops one |
 | Start, type into, read and stop terminals | `ensemblr_start_terminal`, `ensemblr_write_terminal`, `ensemblr_read_terminal_output`, `ensemblr_stop_terminal` |
 | Find a run script or a terminal | `ensemblr_list_run_scripts`, `ensemblr_list_terminals` |
-| Read the change | `ensemblr_get_workspace_diff` (`stat: true` first, then whole or one `filePath`) |
+| Read the change | `ensemblr_get_workspace_diff` (`stat: true` first, then whole or one `filePath`); `worktreeId` reads a child's change against the root's branch |
 | Read, leave and resolve review comments | `ensemblr_get_diff_comments`, `ensemblr_add_diff_comments`, `ensemblr_resolve_diff_comments` |
 | Have the change reviewed, when the user asks | `ensemblr_start_review` |
 | Merge the pull request, when the user asks | `ensemblr_merge_pull_request` |
@@ -41,6 +44,7 @@ The Concierge alone holds `ensemblr_list_projects`, `ensemblr_create_workspace`,
 - `applied: false` from a naming tool means the name stays as it is, by design. Don't retry.
 - Linear answers carry a `status`. `not-connected` means the user hasn't linked Linear, which is not an empty result; `refused` means Ensemblr's rules stopped the write and nothing changed.
 - A merge that fails answers `failed` with the reason, as its result.
+- `ensemblr_merge_worktree` refused with `conflict` changed nothing, on either side. Its message names the next step: usually, have the child's agent merge the root's branch into its own and resolve the files it names, then merge again.
 
 ## Failure codes
 
@@ -49,7 +53,7 @@ A refused or failed call answers `{ok: false, code, error}`; `error` says what t
 | Code | Means |
 | --- | --- |
 | `invalid-args` | The arguments don't fit the tool: an unknown or missing key, a wrong type, a rule between fields. The message names the keys it takes. |
-| `denied-scope` | You may not use this tool, or not on that target: your role withholds it, the mode does (Plan Mode, AFK), or the target is outside what you may reach. |
+| `denied-scope` | You may not use this tool, or not on that target: your role withholds it, the mode does (Plan Mode, AFK), or the target is outside what you may reach. A sub-agent that passes `worktree` gets it too. |
 | `denied-permission` | The Workspace's Permission mode refused it, or the user declined. |
 | `denied-quota` | A limit of your tree is reached: its depth, terminals open, jobs unfinished, or a lifetime spawn cap the user set in config.json. |
 | `denied-rate` | Too many in the last minute. Wait, then try once more. |

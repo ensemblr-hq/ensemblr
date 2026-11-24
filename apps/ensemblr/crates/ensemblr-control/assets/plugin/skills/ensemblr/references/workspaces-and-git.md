@@ -4,7 +4,30 @@
 
 A Project is a repository the user added. Each of its Workspaces is a linked git worktree under Ensemblr's root, on a branch of its own cut from the Project's base branch (`git.branch_from`, else the repository's default). The Workspace owns that branch. All of a Project's worktrees share one object store, which is why the rules below matter: a git command aimed at the wrong worktree changes someone else's work.
 
-Before any git command that writes, check where you are: `git rev-parse --show-toplevel` must be your Workspace's root and `git branch --show-current` its branch. Never write to another Workspace's worktree, to the Project's main checkout, or to a branch your Workspace doesn't own, and never point git elsewhere with `GIT_DIR`, `GIT_WORK_TREE` or `-C`.
+That worktree is the Workspace's root worktree. A Workspace may also hold Child worktrees, below.
+
+Before any git command that writes, check where you are: `git rev-parse --show-toplevel` must be your own worktree (the root, or the child you work in) and `git branch --show-current` its branch. Never write to another Workspace's worktree, to the Project's main checkout, or to a branch your Workspace doesn't own, and never point git elsewhere with `GIT_DIR`, `GIT_WORK_TREE` or `-C`.
+
+## Child worktrees
+
+A Child worktree is a second worktree of the same Workspace, cut from the root worktree's HEAD for one stream of agent work, on a branch of its own (`<root branch>--<name>`) in a folder outside the root. Its work merges back into the root's branch, never into the Base branch. The user can cut one, and so can an Orchestrator: `ensemblr_start_conversation` with `worktree: "new"` and a `worktreeName` cuts it and starts a sub-agent there in one call. Managers and Leaves can't cut, merge or discard; a Manager's Leaves open in the Manager's worktree.
+
+For the Orchestrator:
+
+- A child starts from your last commit, not your working tree. Commit first; `rootUncommitted` in the answer counts the files the child didn't get.
+- Only commits merge. Tell each child's agent to commit before it reports.
+- Merge children back one at a time with `ensemblr_merge_worktree`, and run the checks on your branch after each. A merge back that conflicts changes nothing; have the child's agent merge your branch into its own, resolve the files named, then merge again.
+- `ensemblr_discard_worktree` throws a child away and keeps its work under a snapshot ref. Merging or discarding closes the child's Sessions, stops its terminals and removes its folder and branch.
+- In Plan Mode, cutting, merging and discarding are refused; under Approval required they ask; in Read only they are refused. AFK may do all three.
+
+For an agent in a child:
+
+- `ENSEMBLR_WORKSPACE_PATH` is the child's folder and `ENSEMBLR_ROOT_WORKTREE` the root's. Your opening brief names the child, its folder and its branch.
+- You write in your own worktree, and scratch files may also go under the root's `.context/`. A file tool's write anywhere else in the root, or in another child, is refused: report what should change there, and the Orchestrator makes it.
+- Never push, open a pull request or touch the Base branch. Merge the root's branch into yours only when asked to resolve a conflict.
+- Your own `.context/` moves to the root's `.context/worktrees/<child>/` when the child ends.
+
+Don't use Claude Code's own `EnterWorktree`: a Session that moves itself leaves Ensemblr judging its paths against the worktree it started in, and Plan Mode and Read only refuse it. Start a sub-agent with `worktree: "new"` instead.
 
 ## What needs the user's say-so
 
