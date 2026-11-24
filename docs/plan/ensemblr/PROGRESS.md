@@ -94,6 +94,12 @@ Found while planning or building, to fix in a later phase. Remove a line when it
 - Run the Linux benchmark soak during user QA. TSC-334.
 - Run future macOS benchmark soaks during user QA, including Intel-native QA when hardware is available. TSC-335.
 - Run the full Mac snapshot matrix and manual visual checks during user QA. TSC-336.
+- Phase 21, deferred from its council review (`.context/p21/review/` in the phase's Workspace):
+  - A cut that crashed halfway leaves its name taken (`DestinationExists`). It needs a pending-cut record.
+  - Merge back, discard and archive hold their locks through the slow folder delete. Measure with the bench, then rename to a trash folder and delete outside the lock.
+  - A writer admitted just before a child's teardown (a terminal start, a queued job) can still write after its last snapshot. It needs an "ending" child state checked where writers are admitted.
+  - Merge back says the child is gone even when teardown kept its folder.
+- Phase 21, left by its Builders: a child's Changes refreshes on turns and root ref moves, not on a hand edit in the child. The child header's five actions have no overflow menu at the narrowest Agents width. `getSessionBrief` has no worktree block. The `design-taste-frontend` pass was replaced by the GPUI Kit design guides, because the skill builds web pages.
 
 ## Log
 
