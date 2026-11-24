@@ -106,6 +106,8 @@ pub(crate) fn settings(
         settings: Some(ASK_RULES.to_owned()),
         model: launch.model,
         effort: launch.thinking,
+        // The timeline's thinking lines open to it.
+        thinking_text: true,
         environment,
         setting_sources: setting_sources(workspace),
         additional_directories: launch.linked,

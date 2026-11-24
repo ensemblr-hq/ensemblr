@@ -224,6 +224,56 @@ fn a_click_on_a_line_hands_its_id_to_the_app(cx: &mut TestAppContext) {
     assert_eq!(*toggled.borrow(), [Id::new(SharedString::from("w"), 7)]);
 }
 
+#[gpui::test]
+fn a_thought_whose_text_never_came_has_nothing_to_open(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let toggled: Rc<RefCell<Vec<Id>>> = Rc::default();
+    let seen = Rc::clone(&toggled);
+    let actions = Actions {
+        toggle: Some(Rc::new(move |id, _, _| seen.borrow_mut().push(id.clone()))),
+        ..Actions::default()
+    };
+    let thought = |key: &str, text: &str, open: bool| {
+        line(
+            key,
+            Entry::Thinking(Thinking {
+                text: text.to_owned().into(),
+                took: Some(Duration::from_secs(13)),
+                streaming: false,
+                open,
+            }),
+        )
+    };
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|_| Rows {
+            column: Column::new(Preset::ensemblr(), actions),
+            lines: vec![
+                thought("first", "Sum the rows.", false),
+                thought("second", "Check.", false),
+                thought("blank", " \n", true),
+                thought("last", "Done.", false),
+            ],
+        });
+        Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+    let [first, second, blank, last] = ["first", "second", "blank", "last"].map(|key| {
+        cx.debug_bounds(selector(format!("thinking-{key}")))
+            .unwrap()
+    });
+    // Open, yet it stacks with its neighbours as two shut lines do.
+    let shut = second.top() - first.bottom();
+    assert_eq!(blank.top() - second.bottom(), shut);
+    assert_eq!(last.top() - blank.bottom(), shut);
+    for bounds in [first, second, blank, last] {
+        cx.simulate_click(bounds.center(), Modifiers::default());
+    }
+    assert_eq!(
+        *toggled.borrow(),
+        ["first", "second", "last"].map(|key| Id::new(SharedString::from(key), 7))
+    );
+}
+
 /// One picture's tile, at `size`.
 struct Tile {
     column: Column,
