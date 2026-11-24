@@ -3,7 +3,7 @@
 //! is best effort and logged: by the time these run the child's end is
 //! recorded, so a failure here leaves residue, never a wrong record.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ensemblr_core::{SessionId, WorkspaceId, WorktreeId};
@@ -60,7 +60,7 @@ pub(super) async fn stop_terminals(
 /// `refs/ensemblr/worktrees/<id>`. Answers `false` when either failed: the
 /// caller then leaves the folder and branch in place.
 pub(super) async fn preserve(shared: &Shared, located: &Located) -> bool {
-    if !move_context(located).await {
+    if !move_context(shared, located).await {
         return false;
     }
     if !workspaces::is_worktree(&located.folder) {
@@ -99,9 +99,10 @@ pub(super) async fn preserve(shared: &Shared, located: &Located) -> bool {
 
 /// [`move_context_now`] off the async runtime's threads; `false`, logged,
 /// when it failed.
-pub(super) async fn move_context(located: &Located) -> bool {
+pub(super) async fn move_context(shared: &Shared, located: &Located) -> bool {
     let located = located.clone();
-    match tokio::task::spawn_blocking(move || move_context_now(&located)).await {
+    let archive = crate::root::places(shared).archived_contexts();
+    match tokio::task::spawn_blocking(move || move_context_now(&located, &archive)).await {
         Ok(Ok(())) => true,
         Ok(Err(error)) => {
             tracing::warn!(%error, "couldn't move a Child worktree's .context/");
@@ -116,7 +117,7 @@ pub(super) async fn move_context(located: &Located) -> bool {
 
 /// Moves the child's `.context/` (a real directory) under the root's,
 /// never through a link of the root's.
-fn move_context_now(located: &Located) -> std::io::Result<()> {
+fn move_context_now(located: &Located, archive: &Path) -> std::io::Result<()> {
     let from = located.folder.join(".context");
     if !std::fs::symlink_metadata(&from).is_ok_and(|meta| meta.is_dir()) {
         return Ok(());
@@ -127,20 +128,54 @@ fn move_context_now(located: &Located) -> std::io::Result<()> {
     {
         tracing::warn!(%error, "couldn't keep .context/ out of git");
     }
-    let parent =
-        crate::context_files::dir_inside(&located.root, Path::new(".context/worktrees"), 0o755)?;
-    let mut to = parent.join(&located.child.slug);
-    if to.symlink_metadata().is_ok() {
-        to = parent.join(format!("{}-{}", located.child.slug, located.child.id));
-    }
+    let to = match crate::context_files::dir_inside(
+        &located.root,
+        Path::new(".context/worktrees"),
+        0o755,
+    ) {
+        Ok(parent) => free_name(&parent, located),
+        // A link in the way: the root's `.context/` isn't ours to write
+        // through, so the child's goes where an archive's does.
+        Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => {
+            let workspace = located
+                .root
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy();
+            let name = format!("{workspace}--{}-{}", located.child.slug, located.child.id);
+            let kept = archive.join(name);
+            std::fs::create_dir_all(&kept)?;
+            tracing::warn!(to = %kept.display(), "the root's .context/ is a link: kept a Child worktree's .context/ in the archive instead");
+            kept.join(".context")
+        }
+        Err(error) => return Err(error),
+    };
     std::fs::rename(&from, &to).or_else(|_| {
         let copied = copy_dir(&from, &to);
         if copied.is_err() {
+            // `to` was free before the copy: only what it made goes.
             let _partial = std::fs::remove_dir_all(&to);
         }
         copied?;
         std::fs::remove_dir_all(&from)
     })
+}
+
+/// A name under `parent` nothing occupies: the child's slug, then with its
+/// id, then with a counter.
+fn free_name(parent: &Path, located: &Located) -> PathBuf {
+    let slug = &located.child.slug;
+    let taken = |path: &Path| path.symlink_metadata().is_ok();
+    let mut to = parent.join(slug);
+    if taken(&to) {
+        to = parent.join(format!("{slug}-{}", located.child.id));
+    }
+    let mut n = 2_u32;
+    while taken(&to) {
+        to = parent.join(format!("{slug}-{}-{n}", located.child.id));
+        n += 1;
+    }
+    to
 }
 
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -153,8 +188,11 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
             copy_dir(&entry.path(), &target)?;
         } else if kind.is_symlink() {
             std::os::unix::fs::symlink(std::fs::read_link(entry.path())?, &target)?;
-        } else {
+        } else if kind.is_file() {
             std::fs::copy(entry.path(), &target)?;
+        } else {
+            // A pipe, socket or device: copying one would block or mean nothing.
+            tracing::debug!(path = %entry.path().display(), "skipped a special file in a Child worktree's .context/");
         }
     }
     Ok(())
@@ -213,5 +251,42 @@ fn sweep(shared: &Shared, folder: &Path) {
         if parent.starts_with(&worktrees) && parent != worktrees {
             let _empty = std::fs::remove_dir(parent);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+    use std::time::Duration;
+
+    use super::copy_dir;
+
+    #[test]
+    fn copying_a_context_skips_a_pipe_instead_of_blocking() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("from"), dir.path().join("to"));
+        std::fs::create_dir_all(&from).unwrap();
+        std::fs::write(from.join("report.md"), "kept\n").unwrap();
+        assert!(
+            Command::new("mkfifo")
+                .arg(from.join("pipe"))
+                .status()
+                .unwrap()
+                .success()
+        );
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let (source, target) = (from.clone(), to.clone());
+        std::thread::spawn(move || sender.send(copy_dir(&source, &target)));
+
+        let copied = receiver
+            .recv_timeout(Duration::from_secs(10))
+            .expect("copy_dir must not block on a pipe");
+
+        copied.unwrap();
+        assert_eq!(
+            std::fs::read_to_string(to.join("report.md")).unwrap(),
+            "kept\n"
+        );
+        assert!(!to.join("pipe").exists());
     }
 }

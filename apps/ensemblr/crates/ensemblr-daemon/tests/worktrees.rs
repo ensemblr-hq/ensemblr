@@ -674,16 +674,21 @@ async fn a_cut_of_an_existing_branch_is_refused_and_leaves_the_branch() {
 
 #[tokio::test]
 async fn a_context_that_cannot_move_keeps_the_child_folder_after_a_merge() {
+    use std::os::unix::fs::PermissionsExt as _;
+
     let world = world().await;
     let (summary, folder) = world.cut("feature").await;
     commit(&folder, "child.txt", "committed\n");
     fs::create_dir_all(folder.join(".context")).unwrap();
     fs::write(folder.join(".context/report.md"), "findings\n").unwrap();
-    fs::create_dir_all(world.root.join(".context")).unwrap();
-    fs::write(world.root.join(".context/worktrees"), "in the way\n").unwrap();
+    // A real I/O failure, not a link: the folder can't be written to.
+    let parent = world.root.join(".context/worktrees");
+    fs::create_dir_all(&parent).unwrap();
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o500)).unwrap();
 
     world.merge(summary.id).await.unwrap();
 
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o755)).unwrap();
     assert!(folder.join(".context/report.md").exists());
 }
 
@@ -703,7 +708,8 @@ async fn a_linked_root_context_is_never_written_through() {
     world.merge(summary.id).await.unwrap();
 
     assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
-    assert!(folder.join(".context/report.md").exists());
+    // The child's `.context/` went to the archive folder instead (next test).
+    assert!(!folder.exists());
 }
 
 #[tokio::test]
@@ -776,4 +782,99 @@ async fn commits_on_a_detached_head_are_pinned_when_the_child_is_recovered_as_me
         ],
     );
     assert!(files.lines().any(|file| file == "detached.txt"), "{files}");
+}
+
+#[tokio::test]
+async fn a_discarded_childs_leftover_checkout_at_its_fork_keeps_the_branch_at_start() {
+    let world = world().await;
+    let (summary, folder) = world.cut("feature").await;
+    let fork = head(&folder);
+    commit(&folder, "child.txt", "committed\n");
+    let tip = head(&folder);
+    world.discard(summary.id).await.unwrap();
+    // The teardown "stopped": the branch is back at its tip, the folder is a
+    // detached checkout at the fork.
+    git(&world.root, &["branch", summary.branch.as_str(), &tip]);
+    git(
+        &world.root,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            folder.to_str().unwrap(),
+            &fork,
+        ],
+    );
+    let World {
+        fixture, daemon, ..
+    } = world;
+    daemon.close();
+
+    let daemon = fixture.open();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+
+    assert!(branch_exists(&fixture.root, summary.branch.as_str()));
+    drop(daemon);
+}
+
+#[tokio::test]
+async fn a_context_never_lands_on_a_name_something_occupies() {
+    let world = world().await;
+    let (summary, folder) = world.cut("feature").await;
+    commit(&folder, "child.txt", "committed\n");
+    fs::create_dir_all(folder.join(".context")).unwrap();
+    fs::write(folder.join(".context/report.md"), "findings\n").unwrap();
+    let parent = world.root.join(".context/worktrees");
+    let (first, second) = (
+        parent.join("feature"),
+        parent.join(format!("feature-{}", summary.id)),
+    );
+    for (dir, text) in [(&first, "one\n"), (&second, "two\n")] {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join("old.txt"), text).unwrap();
+    }
+
+    world.merge(summary.id).await.unwrap();
+
+    assert_eq!(fs::read_to_string(first.join("old.txt")).unwrap(), "one\n");
+    assert_eq!(fs::read_to_string(second.join("old.txt")).unwrap(), "two\n");
+    assert!(!first.join("report.md").exists() && !second.join("report.md").exists());
+    let landed = fs::read_dir(&parent)
+        .unwrap()
+        .filter_map(Result::ok)
+        .any(|entry| entry.path().join("report.md").exists());
+    assert!(landed, "the report landed under a free name");
+    assert!(!folder.exists());
+}
+
+#[tokio::test]
+async fn a_linked_root_context_gets_the_childs_context_in_the_archive_folder() {
+    let world = world().await;
+    let (summary, folder) = world.cut("feature").await;
+    commit(&folder, "child.txt", "committed\n");
+    fs::create_dir_all(folder.join(".context")).unwrap();
+    fs::write(folder.join(".context/report.md"), "findings\n").unwrap();
+    let outside = world.fixture.root.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    let context = world.root.join(".context");
+    let _gone = fs::remove_dir_all(&context);
+    std::os::unix::fs::symlink(&outside, &context).unwrap();
+
+    world.merge(summary.id).await.unwrap();
+
+    assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+    let name = format!(
+        "{}--feature-{}",
+        world.root.file_name().unwrap().to_string_lossy(),
+        summary.id
+    );
+    let kept = world
+        .fixture
+        .places
+        .archived_contexts()
+        .join(name)
+        .join(".context/report.md");
+    assert_eq!(fs::read_to_string(kept).unwrap(), "findings\n");
+    assert!(!folder.exists());
 }

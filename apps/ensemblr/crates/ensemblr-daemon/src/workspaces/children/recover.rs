@@ -70,22 +70,36 @@ async fn recover_workspace(shared: &Arc<Shared>, workspace: WorkspaceId) {
         if live {
             recover_live(shared, workspace, &located).await;
         } else if located.folder.exists() || branch_left(&located) {
-            // The teardown stopped part way: run it again, deleting the
-            // branch only where its work is held elsewhere.
-            let merged = matches!(located.child.state, WorktreeState::Merged { .. });
-            let delete = if merged {
-                holds_tip(shared, &located).await.is_some()
+            // The teardown stopped part way: run it again.
+            if matches!(located.child.state, WorktreeState::Merged { .. }) {
+                let delete = holds_tip(shared, &located).await.is_some();
+                if located.folder.exists() || delete {
+                    finish(shared, workspace, &located, delete).await;
+                }
             } else {
-                // A discarded child's branch may stay on purpose.
-                let name = discard::snapshot_ref(located.child.id);
-                discard::snapshot_holds_branch(shared, &located, &name).await
-            };
-            if located.folder.exists() {
-                finish(shared, workspace, &located, delete).await;
-            } else if delete {
-                finish(shared, workspace, &located, true).await;
+                finish_discarded(shared, workspace, &located).await;
             }
         }
+    }
+}
+
+/// A discarded child's leftovers. Its work is kept first, and its branch
+/// goes only when the snapshot ref that now holds the work holds its tip: the
+/// branch may have stayed on purpose.
+async fn finish_discarded(shared: &Arc<Shared>, workspace: WorkspaceId, located: &Located) {
+    let present = located.folder.exists();
+    if present {
+        teardown::close_sessions(shared, workspace, located.child.id).await;
+        teardown::stop_terminals(shared, workspace, located.child.id).await;
+        if !teardown::preserve(shared, located).await {
+            return;
+        }
+    }
+    let name = discard::snapshot_ref(located.child.id);
+    let delete = discard::snapshot_holds_branch(shared, located, &name).await;
+    if present || delete {
+        teardown::remove(shared, located.gone(), delete).await;
+        workspaces::publish(shared, workspace);
     }
 }
 

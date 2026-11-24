@@ -73,7 +73,7 @@ async fn discard_locked(
     teardown::close_sessions(shared, workspace, worktree).await;
     teardown::stop_terminals(shared, workspace, worktree).await;
     let name = keep(shared, &located).await?;
-    if !teardown::move_context(&located).await {
+    if !teardown::move_context(shared, &located).await {
         return Err(Failure::CaptureFailed {
             what: Capture::Snapshot,
         });
