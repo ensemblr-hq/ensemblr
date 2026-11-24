@@ -25,7 +25,7 @@ use std::io;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
-use ensemblr_core::bundle::BundleRecord;
+use ensemblr_core::bundle::{BundleRecord, GitOid};
 use ensemblr_core::session::HarnessId;
 use ensemblr_core::{ProjectId, WorkspaceId};
 
@@ -209,6 +209,26 @@ pub(crate) async fn apply_for_move(
         undo(git, &created, &branch_ref, worktree).await;
     }
     built.map(|()| created)
+}
+
+/// Fetches from `remote` into the clone at `root` the commits among `needed`
+/// it lacks: `branches` first, then each commit still missing by its id.
+/// A Move's target runs it before it can take a bundle in.
+///
+/// # Errors
+///
+/// [`BundleError::BaseMissing`] naming a commit that is still missing.
+pub(crate) async fn fetch_needed(
+    shared: &Shared,
+    root: &Path,
+    (remote, branches): (&str, &[&str]),
+    needed: &[GitOid],
+) -> Result<(), BundleError> {
+    let git = Git {
+        config: &shared.config,
+        dir: root,
+    };
+    bundle::fetch_needed(git, remote, branches, needed).await
 }
 
 /// The remote a Move's target fetches from: a Project needs an `origin` to

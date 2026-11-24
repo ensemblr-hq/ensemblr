@@ -193,8 +193,10 @@ pub(crate) fn refused(failure: &MoveFailure, workspace: &str, machine: &str) -> 
             "{branch} is checked out at {} on {machine}. Nothing moved.",
             at.display()
         ),
+        // Origin had the commit when the source last fetched, so pushing
+        // wouldn't help: the target couldn't reach it.
         MoveFailure::BaseMissing { .. } => format!(
-            "{machine} can't fetch a commit this Workspace builds on. Push it first, then try again."
+            "{machine} couldn't fetch a commit this Workspace builds on from origin. Nothing moved. Check that {machine} can reach origin, then try again."
         ),
         MoveFailure::Expired => {
             "The Move took too long and was given up. Nothing moved.".to_owned()

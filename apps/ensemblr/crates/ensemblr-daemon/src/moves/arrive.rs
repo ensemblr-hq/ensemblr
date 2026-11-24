@@ -304,7 +304,11 @@ async fn run_apply(shared: &Arc<Shared>, row: &InRow) -> Result<PathBuf, MoveFai
             branch::derive(
                 shared,
                 (&root, project),
-                (manifest.workspace, &manifest.branch),
+                (
+                    manifest.workspace,
+                    &manifest.branch,
+                    workspace.base.as_ref(),
+                ),
                 &opened.bundle,
             )
             .await?

@@ -362,13 +362,28 @@ pub(super) async fn fetch_missing(
     remote: &str,
     part: &BundleRecord,
 ) -> Result<(), BundleError> {
-    let lacking = missing(git, &part.prerequisites).await;
+    let mut branches = vec![part.branch.as_str()];
+    branches.extend(part.base.as_ref().map(|base| base.branch.bare(remote)));
+    fetch_needed(git, remote, &branches, &part.prerequisites).await
+}
+
+/// Fetches from `remote` the commits among `needed` the clone lacks:
+/// `branches` first, then each commit still missing by its id.
+///
+/// # Errors
+///
+/// [`BundleError::BaseMissing`] naming a commit that is still missing.
+pub(super) async fn fetch_needed(
+    git: Git<'_>,
+    remote: &str,
+    branches: &[&str],
+    needed: &[GitOid],
+) -> Result<(), BundleError> {
+    let lacking = missing(git, needed).await;
     if lacking.is_empty() {
         return Ok(());
     }
-    let mut branches = vec![part.branch.as_str()];
-    branches.extend(part.base.as_ref().map(|base| base.branch.bare(remote)));
-    for branch in branches {
+    for &branch in branches {
         if let Err(failed) = cli::fetch(git.config, git.dir, remote, branch, FETCH_PATIENCE).await {
             tracing::debug!(?failed, branch, "couldn't fetch what a part needs");
         }

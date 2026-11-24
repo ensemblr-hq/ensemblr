@@ -725,6 +725,63 @@ async fn a_branch_the_clone_holds_behind_the_bundles_head_is_taken_forward() {
     assert_eq!(git(&world.root, &["rev-parse", "feature"]), before);
 }
 
+/// A package with no bundle record, as an older source writes, arrives at a
+/// clone that lacks what its bundle builds on, on a branch origin never had:
+/// the Workspace's Base branch is fetched first.
+#[tokio::test]
+async fn a_package_without_a_record_fetches_the_base_branch_its_bundle_builds_on() {
+    let directory = tempfile::tempdir().unwrap();
+    let top = fs::canonicalize(directory.path()).unwrap();
+    let (shared, project, root, homes) = target(&top).await;
+    let origin = top.join("origin.git");
+    let (root_at, origin_at) = (root.to_str().unwrap(), origin.to_str().unwrap());
+    git(&top, &["clone", "--quiet", "--bare", root_at, "origin.git"]);
+    git(&root, &["remote", "add", "origin", origin_at]);
+    let ahead = top.join("ahead");
+    git(&top, &["clone", "--quiet", origin_at, "ahead"]);
+    fs::write(ahead.join("newer.txt"), "newer\n").unwrap();
+    git(&ahead, &["add", "."]);
+    git(&ahead, &["commit", "--quiet", "--message", "newer"]);
+    git(&ahead, &["push", "--quiet", "origin", "main"]);
+    let newer = git(&ahead, &["rev-parse", "HEAD"]);
+    let ids = (
+        WorkspaceId::from_uuid(uuid::Uuid::now_v7()),
+        SessionId::from_uuid(uuid::Uuid::now_v7()),
+        HarnessSessionId::from_uuid(uuid::Uuid::now_v7()),
+    );
+    let (bundle, bundle_head) = bundle_of(&top, &origin, ids.0);
+    let mut state = moved_state(ids, false);
+    let mut created: serde_json::Value = serde_json::from_str(&state.events[0].payload).unwrap();
+    created["base"] = "main".into();
+    state.events[0].payload = created.to_string();
+    let world = World {
+        package: package_of(&bundle, &state, (ids.1, ids.2), false),
+        directory,
+        shared,
+        project,
+        root,
+        homes,
+        workspace: ids.0,
+        session: ids.1,
+        conversation: ids.2,
+        mv: MoveId::from_uuid(uuid::Uuid::now_v7()),
+        bundle_head,
+    };
+    let lacks = Command::new("git")
+        .args(["cat-file", "-e", &format!("{newer}^{{commit}}")])
+        .current_dir(&world.root)
+        .envs(GIT_ENV)
+        .status()
+        .unwrap();
+    assert!(!lacks.success(), "the clone lacks what the bundle builds on");
+    world.send(8192).await;
+
+    let worktree = apply(&world.shared, world.mv).await.unwrap();
+
+    assert_eq!(git(&worktree, &["rev-parse", "HEAD"]), world.bundle_head);
+    assert_eq!(git(&worktree, &["rev-parse", "HEAD~1"]), newer);
+}
+
 #[tokio::test]
 async fn discard_after_apply_leaves_no_worktree_no_ref_no_branch_and_puts_a_transcript_back() {
     let world = world(true).await;

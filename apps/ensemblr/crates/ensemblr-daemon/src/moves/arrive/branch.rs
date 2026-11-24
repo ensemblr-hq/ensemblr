@@ -5,19 +5,16 @@
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::Path;
-use std::time::Duration;
 
 use ensemblr_core::bundle::{BundleRecord, GitOid};
-use ensemblr_core::{BranchName, ProjectId, WorkspaceId, layers};
+use ensemblr_core::{BaseBranch, BranchName, ProjectId, WorkspaceId, layers};
 use ensemblr_protocol::MoveFailure;
 
 use super::record;
 use crate::git::cli;
 use crate::settings;
 use crate::shared::Shared;
-
-/// How long fetching the branch from origin may take.
-const FETCH_PATIENCE: Duration = Duration::from_secs(30);
+use crate::workspace_bundle::{self, BundleError};
 
 fn failed(reason: impl Into<String>) -> MoveFailure {
     MoveFailure::Failed {
@@ -84,8 +81,8 @@ pub(super) async fn check(
     objects(
         shared,
         (root, project),
-        branch,
-        (record.prerequisites.first(), bundle),
+        (branch, record.base.as_ref().map(|base| &base.branch)),
+        (&record.prerequisites, bundle),
     )
     .await?;
     let head = record.head.as_str();
@@ -114,13 +111,15 @@ pub(super) async fn check(
 }
 
 /// Takes the bundle's commits into the clone so the branch can be compared
-/// to its head, fetching the branch from origin once when what the bundle
-/// builds on is missing. Adds objects only; no ref moves.
+/// to its head. When what the bundle builds on is missing, it is fetched
+/// from origin first: the branch, then `base`, then each commit by its id,
+/// so a branch that was never pushed still arrives. Adds objects only; no
+/// ref moves.
 async fn objects(
     shared: &Shared,
     (root, project): (&Path, ProjectId),
-    branch: &BranchName,
-    (needed, bundle): (Option<&GitOid>, &Path),
+    (branch, base): (&BranchName, Option<&BaseBranch>),
+    (needed, bundle): (&[GitOid], &Path),
 ) -> Result<(), MoveFailure> {
     let unbundle = || async {
         git(
@@ -142,22 +141,18 @@ async fn objects(
         |_| "origin".to_owned(),
         |data| layers::remote(&data.layers()),
     );
-    if let Err(failed) = cli::fetch(
-        &shared.config,
-        root,
-        &remote,
-        branch.as_str(),
-        FETCH_PATIENCE,
-    )
-    .await
+    let mut branches = vec![branch.as_str()];
+    branches.extend(base.map(|base| base.bare(&remote)));
+    if let Err(BundleError::BaseMissing(commit)) =
+        workspace_bundle::fetch_needed(shared, root, (&remote, &branches), needed).await
     {
-        tracing::debug!(?failed, "couldn't fetch the branch before a Move's check");
+        return Err(MoveFailure::BaseMissing { commit });
     }
     if unbundle().await? {
         return Ok(());
     }
     Err(MoveFailure::BaseMissing {
-        commit: needed.map(ToString::to_string).unwrap_or_default(),
+        commit: needed.first().map(ToString::to_string).unwrap_or_default(),
     })
 }
 
@@ -183,8 +178,10 @@ pub(super) async fn ensemblr_refs(
 }
 
 /// The record of the bundle at `bundle`, for a package whose `state.json`
-/// carries none: read from the bundle's header, with `head` as the WIP
-/// commit's parent once its objects are in the clone at `root`.
+/// carries none, as an older source's does: read from the bundle's header,
+/// with `head` as the WIP commit's parent once its objects are in the clone
+/// at `root`. `base` is the Workspace's Base branch, fetched when the clone
+/// lacks what the bundle builds on.
 ///
 /// # Errors
 ///
@@ -193,7 +190,7 @@ pub(super) async fn ensemblr_refs(
 pub(super) async fn derive(
     shared: &Shared,
     (root, project): (&Path, ProjectId),
-    (workspace, branch): (WorkspaceId, &BranchName),
+    (workspace, branch, base): (WorkspaceId, &BranchName, Option<&BaseBranch>),
     bundle: &Path,
 ) -> Result<BundleRecord, MoveFailure> {
     let path = bundle.to_owned();
@@ -206,8 +203,8 @@ pub(super) async fn derive(
     objects(
         shared,
         (root, project),
-        branch,
-        (header.prerequisites.first(), bundle),
+        (branch, base),
+        (&header.prerequisites, bundle),
     )
     .await?;
     let wip = header
