@@ -1,24 +1,24 @@
-//! The Agents tab's groups (phase 21, ADR 0206): a Workspace's rows split by
-//! the worktree each Session runs in. The root comes first with its branch,
-//! then each live Child worktree in the order it was cut, and a merged or
-//! discarded one only while closed Sessions of it are listed. A group's
-//! header carries the child's numbers and its state mark; a delegation tree
-//! whose members sit in different worktrees shows each member in its own
-//! group, indented from that group's top (the hue still ties the tree
-//! together). No GPUI.
+//! The worktree mark of an Agents row (phase 21, ADR 0206, 0208): a Session
+//! that works in a Child worktree carries what the worktree says, in its own
+//! row, where the Agents tab once drew a header per worktree. The mark's
+//! tooltip holds what the header showed: the child's state, its branch, how
+//! far it is from the root, its uncommitted files and the last merge back's
+//! refusal. The row's menu offers a live child's Merge, Discard, Open terminal
+//! here and Reveal. A Session in the root carries nothing. No GPUI.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashSet};
 
 use ensemblr_client::WorktreeSummary;
+use ensemblr_core::activity::Mark;
 use ensemblr_core::worktree::MergeRefusal;
-use ensemblr_core::{SessionId, WorkspaceId, WorktreeId, WorktreeState};
-use ensemblr_ui::status_mark::{Shape, Tone};
+use ensemblr_core::{WorkspaceId, WorktreeId, WorktreeState};
 
-use super::{AgentRow, rows};
+use super::AgentRow;
 use crate::model::chat::ChatTabs;
 use crate::model::workspaces::Store;
+use crate::strings::child_worktrees as words;
 
-/// What a group's header marks (ADR 0138's shared set).
+/// What a child's mark says it is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WorktreeMark {
     /// Nothing runs and nothing waits to merge.
@@ -36,135 +36,149 @@ pub(crate) enum WorktreeMark {
 }
 
 impl WorktreeMark {
-    /// The mark's shape and tone, from the shared set.
-    pub(crate) const fn look(self) -> (Shape, Tone) {
+    /// The tooltip's first line.
+    const fn said(self) -> &'static str {
         match self {
-            Self::Idle => (Shape::Branch, Tone::Idle),
-            Self::Working => (Shape::Working, Tone::Ink),
-            Self::Ready => (Shape::PullRequestReady, Tone::Finished),
-            Self::Conflicts => (Shape::Conflict, Tone::Failed),
-            Self::Merged => (Shape::Merged, Tone::Merged),
-            Self::Discarded => (Shape::Stopped, Tone::Idle),
+            Self::Idle => words::MARK_IDLE,
+            Self::Working => words::MARK_WORKING,
+            Self::Ready => words::MARK_READY,
+            Self::Conflicts => words::MARK_CONFLICTS,
+            Self::Merged => words::MARK_MERGED,
+            Self::Discarded => words::MARK_DISCARDED,
         }
     }
 }
 
-/// A group's header.
+/// What a row's menu can do to its child's worktree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Act {
+    /// Merge it back into the root.
+    Merge,
+    /// Discard it, after asking.
+    Discard,
+    /// Open a terminal in its folder.
+    Terminal,
+    /// Show its folder.
+    Reveal,
+}
+
+impl Act {
+    /// The menu item's label.
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Merge => words::ROW_MERGE,
+            Self::Discard => words::ROW_DISCARD,
+            Self::Terminal => words::ROW_TERMINAL,
+            Self::Reveal => words::ROW_REVEAL,
+        }
+    }
+}
+
+/// The child worktree a row's Session runs in, as the row's mark and menu
+/// need it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Header {
-    /// The child; `None` for the root.
-    pub(crate) worktree: Option<WorktreeId>,
-    /// The child's name, or the root's.
+pub(crate) struct Child {
+    /// Its id.
+    pub(crate) id: WorktreeId,
+    /// Its name.
     pub(crate) name: String,
     /// Its branch.
     pub(crate) branch: String,
-    /// Its state, `None` for the root.
-    pub(crate) state: Option<WorktreeState>,
-    /// What it marks; `None` for the root, which only names a place.
-    pub(crate) mark: Option<WorktreeMark>,
+    /// Its state.
+    pub(crate) state: WorktreeState,
+    /// What it is doing.
+    pub(crate) mark: WorktreeMark,
     /// Commits it holds that the root lacks.
     pub(crate) ahead: Option<u32>,
     /// Commits the root holds that it lacks.
     pub(crate) behind: Option<u32>,
     /// Its uncommitted files.
     pub(crate) dirty: Option<u32>,
+    /// The last merge back's refusal, while it is live.
+    pub(crate) refusal: Option<MergeRefusal>,
 }
 
-impl Header {
-    /// Whether the child is live: its actions show.
+impl Child {
+    /// Whether it is live: its menu has items.
     pub(crate) fn live(&self) -> bool {
-        self.state == Some(WorktreeState::Live)
+        self.state == WorktreeState::Live
+    }
+
+    /// What the row's menu offers, Discard last: all four for a live child,
+    /// none for one merged or discarded.
+    pub(crate) fn acts(&self) -> &'static [Act] {
+        if self.live() {
+            &[Act::Merge, Act::Terminal, Act::Reveal, Act::Discard]
+        } else {
+            &[]
+        }
+    }
+
+    /// What the mark's tooltip says: the name and state, the branch, the
+    /// distance from the root, the uncommitted files, and a refused merge
+    /// back with its first files.
+    pub(crate) fn tip(&self) -> String {
+        let mut lines = vec![format!("{} \u{b7} {}", self.name, self.mark.said())];
+        lines.push(self.branch.clone());
+        let numbers: Vec<String> = words::drift(self.ahead, self.behind)
+            .into_iter()
+            .chain(
+                self.dirty
+                    .filter(|files| *files > 0)
+                    .map(words::uncommitted),
+            )
+            .collect();
+        if !numbers.is_empty() {
+            lines.push(numbers.join(" \u{b7} "));
+        }
+        if let Some(refusal) = &self.refusal {
+            let text = words::refusal(refusal);
+            lines.push(text.headline.clone());
+            lines.extend(text.files.iter().cloned());
+            lines.extend(text.more_line());
+        }
+        lines.join("\n")
     }
 }
 
-/// One worktree's rows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Group {
-    /// Its header; `None` while the Workspace has no child, so a plain
-    /// Workspace's tab looks as it always did.
-    pub(crate) header: Option<Header>,
-    /// The last merge back's refusal, shown under the header.
-    pub(crate) refusal: Option<MergeRefusal>,
-    /// Its Sessions in their trees' order.
-    pub(crate) rows: Vec<AgentRow>,
-}
-
-/// `workspace`'s groups. `refusals` are the last refused merge backs, by
-/// child: a conflict marks its child until another merge back is asked.
-pub(crate) fn groups(
+/// `workspace`'s rows with each Session's child worktree mark worked out.
+/// `refusals` are the last refused merge backs, by child: a conflict marks
+/// its child until another merge back is asked.
+pub(crate) fn rows(
     store: &Store,
     tabs: &ChatTabs,
     workspace: WorkspaceId,
     show_closed: bool,
     refusals: &BTreeMap<WorktreeId, MergeRefusal>,
-) -> Vec<Group> {
-    let everyone = rows(store, tabs, workspace, show_closed);
-    let Some(summary) = store.workspace(workspace) else {
-        return plain(everyone);
+) -> Vec<AgentRow> {
+    let mut rows = super::rows(store, tabs, workspace, show_closed);
+    let Some(summary) = store
+        .workspace(workspace)
+        .filter(|s| !s.children.is_empty())
+    else {
+        return rows;
     };
-    if summary.children.is_empty() {
-        return plain(everyone);
+    // A child with a Session at work shows it before its count arrives.
+    let busy: HashSet<WorktreeId> = rows
+        .iter()
+        .filter(|row| !row.closed && row.mark == Mark::Working)
+        .filter_map(|row| row.worktree)
+        .collect();
+    for row in &mut rows {
+        row.child = row
+            .worktree
+            .and_then(|id| summary.children.iter().find(|child| child.id == id))
+            .map(|child| child_of(child, busy.contains(&child.id), refusals.get(&child.id)));
     }
-    let known: Vec<WorktreeId> = summary.children.iter().map(|child| child.id).collect();
-    let mut per_child: HashMap<WorktreeId, Vec<AgentRow>> = HashMap::new();
-    let mut root = Vec::new();
-    for row in everyone {
-        match row.worktree.filter(|id| known.contains(id)) {
-            Some(id) => per_child.entry(id).or_default().push(row),
-            None => root.push(row),
-        }
-    }
-    let root_header = Header {
-        worktree: None,
-        name: crate::strings::child_worktrees::ROOT.to_owned(),
-        branch: summary.branch.as_str().to_owned(),
-        state: None,
-        mark: None,
-        ahead: None,
-        behind: None,
-        dirty: None,
-    };
-    let mut groups = vec![Group {
-        header: Some(root_header),
-        refusal: None,
-        rows: reindented(root),
-    }];
-    for child in &summary.children {
-        let rows = per_child.remove(&child.id).unwrap_or_default();
-        let live = child.state == WorktreeState::Live;
-        // A merged or discarded child shows only for the Sessions it closed.
-        if !live && rows.is_empty() {
-            continue;
-        }
-        let refusal = refusals.get(&child.id).filter(|_| live).cloned();
-        groups.push(Group {
-            header: Some(header_of(child, &rows, refusal.as_ref())),
-            refusal,
-            rows: reindented(rows),
-        });
-    }
-    groups
+    rows
 }
 
-/// One group with no header: a Workspace without children.
-fn plain(rows: Vec<AgentRow>) -> Vec<Group> {
-    if rows.is_empty() {
-        return Vec::new();
-    }
-    vec![Group {
-        header: None,
-        refusal: None,
-        rows,
-    }]
-}
-
-/// `child`'s header: its numbers, and its mark worked out from its state,
-/// its Sessions and the last refusal.
-fn header_of(child: &WorktreeSummary, rows: &[AgentRow], refusal: Option<&MergeRefusal>) -> Header {
-    let working = child.working > 0
-        || rows
-            .iter()
-            .any(|row| !row.closed && row.mark == ensemblr_core::activity::Mark::Working);
+/// `child`'s mark data, from its state, whether a Session works in it and
+/// the last refusal.
+fn child_of(child: &WorktreeSummary, busy: bool, refusal: Option<&MergeRefusal>) -> Child {
+    let live = child.state == WorktreeState::Live;
+    let refusal = refusal.filter(|_| live).cloned();
+    let working = child.working > 0 || busy;
     let mark = match &child.state {
         WorktreeState::Merged { .. } => WorktreeMark::Merged,
         WorktreeState::Discarded => WorktreeMark::Discarded,
@@ -175,32 +189,17 @@ fn header_of(child: &WorktreeSummary, rows: &[AgentRow], refusal: Option<&MergeR
         WorktreeState::Live if child.ahead.is_some_and(|ahead| ahead > 0) => WorktreeMark::Ready,
         WorktreeState::Live => WorktreeMark::Idle,
     };
-    Header {
-        worktree: Some(child.id),
+    Child {
+        id: child.id,
         name: child.name.to_string(),
         branch: child.branch.as_str().to_owned(),
-        state: Some(child.state.clone()),
-        mark: Some(mark),
+        state: child.state.clone(),
+        mark,
         ahead: child.ahead,
         behind: child.behind,
         dirty: child.dirty,
+        refusal,
     }
-}
-
-/// `rows` with each depth worked out again inside the group: a Session
-/// whose parent sits in another worktree stands at the group's top, and its
-/// own sub-agents indent from it.
-fn reindented(mut rows: Vec<AgentRow>) -> Vec<AgentRow> {
-    let mut depths: HashMap<SessionId, u8> = HashMap::new();
-    for row in &mut rows {
-        let depth = row
-            .parent
-            .and_then(|parent| depths.get(&parent))
-            .map_or(0, |parent| parent.saturating_add(1));
-        row.depth = depth;
-        depths.insert(row.session, depth);
-    }
-    rows
 }
 
 #[cfg(test)]

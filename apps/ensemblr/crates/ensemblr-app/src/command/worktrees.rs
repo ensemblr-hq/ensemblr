@@ -1,8 +1,10 @@
 //! Phase 21's command table: cutting a Child worktree with a chat in it,
-//! merging one back and discarding one (ADR 0205, 0206). They sit in the
-//! File menu, the palette and the shortcut reference through
-//! `command::all()`, like every command; each acts on the selected
-//! Workspace and asks which child where it needs one.
+//! merging one back, discarding one, opening a terminal in one and
+//! revealing its folder (ADR 0205, 0206, 0208). They sit in the File menu,
+//! the palette and the shortcut reference through `command::all()`, like
+//! every command; each acts on the selected Workspace and asks which child
+//! where it needs one, so a child with no Session in the Agents panel is
+//! still reachable.
 
 use gpui::{Action, Div, Entity};
 
@@ -20,7 +22,11 @@ gpui::actions!(
         /// Asks which Child worktree to merge back into the root.
         MergeChildWorktree,
         /// Asks which Child worktree to discard.
-        DiscardChildWorktree
+        DiscardChildWorktree,
+        /// Asks which Child worktree to open a terminal in.
+        OpenTerminalInChildWorktree,
+        /// Asks which Child worktree's folder to reveal.
+        RevealChildWorktree
     ]
 );
 
@@ -33,16 +39,26 @@ pub(crate) enum WorktreeCommand {
     Merge,
     /// "Discard Worktree…".
     Discard,
+    /// "Open Terminal in Child Worktree…".
+    OpenTerminal,
+    /// "Reveal Child Worktree Folder…".
+    Reveal,
 }
 
 impl WorktreeCommand {
     /// Every command in table order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 3] = [Self::NewChat, Self::Merge, Self::Discard];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::NewChat,
+        Self::Merge,
+        Self::Discard,
+        Self::OpenTerminal,
+        Self::Reveal,
+    ];
 }
 
-/// Phase 21's table: File, with no keys; merging and discarding in a group
-/// of their own.
+/// Phase 21's table: File, with no keys; the four commands that act on a
+/// child in a group of their own.
 pub(crate) const COMMANDS: &[Command] = &[
     Command {
         id: CommandId::Worktree(WorktreeCommand::NewChat),
@@ -62,10 +78,22 @@ pub(crate) const COMMANDS: &[Command] = &[
         keys: Keys::None,
         scope: Scope::Window,
     },
+    Command {
+        id: CommandId::Worktree(WorktreeCommand::OpenTerminal),
+        places: &[(MenuPlace::File, 3)],
+        keys: Keys::None,
+        scope: Scope::Window,
+    },
+    Command {
+        id: CommandId::Worktree(WorktreeCommand::Reveal),
+        places: &[(MenuPlace::File, 3)],
+        keys: Keys::None,
+        scope: Scope::Window,
+    },
 ];
 
 /// Whether `command` can run now: a connected window with a Workspace
-/// selected; merging and discarding also need a live child to pick.
+/// selected; every command but a new chat also needs a live child to pick.
 pub(crate) const fn availability(command: WorktreeCommand, ctx: &Ctx) -> Availability {
     if !ctx.window_open {
         return Availability::Disabled(DisabledReason::NoWindow);
@@ -77,9 +105,8 @@ pub(crate) const fn availability(command: WorktreeCommand, ctx: &Ctx) -> Availab
         return Availability::Disabled(DisabledReason::NothingSelected);
     }
     match command {
-        WorktreeCommand::Merge | WorktreeCommand::Discard if ctx.live_children == 0 => {
-            Availability::Disabled(DisabledReason::NoChildWorktree)
-        }
+        WorktreeCommand::NewChat => Availability::Live,
+        _ if ctx.live_children == 0 => Availability::Disabled(DisabledReason::NoChildWorktree),
         _ => Availability::Live,
     }
 }
@@ -90,6 +117,8 @@ pub(crate) fn action(command: WorktreeCommand) -> Box<dyn Action> {
         WorktreeCommand::NewChat => Box::new(NewChatInChildWorktree),
         WorktreeCommand::Merge => Box::new(MergeChildWorktree),
         WorktreeCommand::Discard => Box::new(DiscardChildWorktree),
+        WorktreeCommand::OpenTerminal => Box::new(OpenTerminalInChildWorktree),
+        WorktreeCommand::Reveal => Box::new(RevealChildWorktree),
     }
 }
 
@@ -99,6 +128,8 @@ pub(crate) const fn label(command: WorktreeCommand) -> &'static str {
         WorktreeCommand::NewChat => "New Chat in Child Worktree…",
         WorktreeCommand::Merge => "Merge Worktree…",
         WorktreeCommand::Discard => "Discard Worktree…",
+        WorktreeCommand::OpenTerminal => "Open Terminal in Child Worktree…",
+        WorktreeCommand::Reveal => "Reveal Child Worktree Folder…",
     }
 }
 
@@ -128,12 +159,30 @@ pub(crate) fn attach(
         move |_: &MergeChildWorktree, window, cx| dialogs::pick(Choice::Merge, &a, &r, window, cx),
     );
     let (a, r) = (app.clone(), review.clone());
-    on(
+    let root = on(
         root,
         CommandId::Worktree(WorktreeCommand::Discard),
         ctx,
         move |_: &DiscardChildWorktree, window, cx| {
             dialogs::pick(Choice::Discard, &a, &r, window, cx);
+        },
+    );
+    let (a, r) = (app.clone(), review.clone());
+    let root = on(
+        root,
+        CommandId::Worktree(WorktreeCommand::OpenTerminal),
+        ctx,
+        move |_: &OpenTerminalInChildWorktree, window, cx| {
+            dialogs::pick(Choice::Terminal, &a, &r, window, cx);
+        },
+    );
+    let (a, r) = (app.clone(), review.clone());
+    on(
+        root,
+        CommandId::Worktree(WorktreeCommand::Reveal),
+        ctx,
+        move |_: &RevealChildWorktree, window, cx| {
+            dialogs::pick(Choice::Reveal, &a, &r, window, cx);
         },
     )
 }
@@ -145,7 +194,7 @@ mod tests {
     use crate::command::{Availability, CommandId, DisabledReason};
 
     #[test]
-    fn the_table_holds_the_three_commands_with_labels_and_actions() {
+    fn the_table_holds_the_five_commands_with_labels_and_actions() {
         let ids: Vec<_> = COMMANDS.iter().map(|command| command.id).collect();
         let all = WorktreeCommand::ALL.map(CommandId::Worktree);
         assert_eq!(ids, all);
@@ -157,7 +206,7 @@ mod tests {
     }
 
     #[test]
-    fn merge_and_discard_need_a_live_child_and_a_new_chat_does_not() {
+    fn every_command_on_a_child_needs_a_live_child_and_a_new_chat_does_not() {
         let contexts = contexts();
         let (_, selected) = contexts
             .iter()
@@ -167,7 +216,12 @@ mod tests {
         without.live_children = 0;
         let mut with = selected.clone();
         with.live_children = 2;
-        for command in [WorktreeCommand::Merge, WorktreeCommand::Discard] {
+        for command in [
+            WorktreeCommand::Merge,
+            WorktreeCommand::Discard,
+            WorktreeCommand::OpenTerminal,
+            WorktreeCommand::Reveal,
+        ] {
             assert_eq!(
                 availability(command, &without),
                 Availability::Disabled(DisabledReason::NoChildWorktree)

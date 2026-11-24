@@ -5,7 +5,8 @@ use ensemblr_core::bundle::GitOid;
 use ensemblr_core::worktree::MergeRefusal;
 use ensemblr_core::{BranchName, HarnessId, SessionId, WorktreeId, WorktreeName, WorktreeState};
 
-use super::{Group, WorktreeMark, groups};
+use super::{Act, WorktreeMark, rows};
+use crate::model::agents::AgentRow;
 use crate::model::chat::ChatTabs;
 use crate::model::workspaces::Store;
 use crate::model::workspaces::testing::{workspace, workspace_id};
@@ -60,37 +61,34 @@ fn store(children: Vec<WorktreeSummary>, sessions: Vec<SessionSummary>) -> Store
     store
 }
 
-fn grouped(store: &Store, refusals: &BTreeMap<WorktreeId, MergeRefusal>) -> Vec<Group> {
-    groups(store, &ChatTabs::default(), workspace_id(1), true, refusals)
-}
-
-fn ids(group: &Group) -> Vec<u128> {
-    group
-        .rows
-        .iter()
-        .map(|row| row.session.uuid().as_u128())
-        .collect()
+fn placed(store: &Store, refusals: &BTreeMap<WorktreeId, MergeRefusal>) -> Vec<AgentRow> {
+    rows(store, &ChatTabs::default(), workspace_id(1), true, refusals)
 }
 
 fn none() -> BTreeMap<WorktreeId, MergeRefusal> {
     BTreeMap::new()
 }
 
-#[test]
-fn a_workspace_without_children_keeps_its_one_plain_list() {
-    let store = store(
-        Vec::new(),
-        vec![session(1, 0, None, None, SessionState::Idle)],
-    );
-    let groups = grouped(&store, &none());
-    assert_eq!(groups.len(), 1);
-    assert_eq!(groups[0].header, None);
-    assert_eq!(ids(&groups[0]), [1]);
-    assert_eq!(grouped(&Store::default(), &none()), Vec::new());
+fn child_of(row: &AgentRow) -> &super::Child {
+    row.child.as_ref().expect("the row carries a mark")
 }
 
 #[test]
-fn the_root_comes_first_with_its_branch_then_each_live_child_in_cut_order() {
+fn a_session_in_the_root_carries_no_mark() {
+    let with_child = store(
+        vec![child(1, "api", WorktreeState::Live)],
+        vec![session(1, 0, None, None, SessionState::Idle)],
+    );
+    assert_eq!(placed(&with_child, &none())[0].child, None);
+    let plain = store(
+        Vec::new(),
+        vec![session(1, 0, None, Some(1), SessionState::Idle)],
+    );
+    assert_eq!(placed(&plain, &none())[0].child, None);
+}
+
+#[test]
+fn a_session_in_a_child_carries_that_childs_name_and_branch() {
     let store = store(
         vec![
             child(1, "alpha-api", WorktreeState::Live),
@@ -101,24 +99,26 @@ fn the_root_comes_first_with_its_branch_then_each_live_child_in_cut_order() {
             session(2, 0, None, Some(2), SessionState::Idle),
         ],
     );
-    let groups = grouped(&store, &none());
-    let names: Vec<_> = groups
-        .iter()
-        .map(|group| group.header.as_ref().unwrap().name.as_str())
-        .collect();
-    assert_eq!(names, ["Root", "alpha-api", "alpha-ui"]);
+    let rows = placed(&store, &none());
+    assert_eq!(rows.len(), 2, "no header rows");
+    let mark = child_of(&rows[1]);
     assert_eq!(
-        groups[0].header.as_ref().unwrap().branch,
-        "you/alpha",
-        "the root's branch"
+        (mark.name.as_str(), mark.branch.as_str()),
+        ("alpha-ui", "you/alpha--alpha-ui")
     );
-    assert_eq!(ids(&groups[0]), [1]);
-    assert!(groups[1].rows.is_empty(), "a live child with no Session");
-    assert_eq!(ids(&groups[2]), [2]);
 }
 
 #[test]
-fn a_merged_or_discarded_child_shows_only_while_its_closed_sessions_are_listed() {
+fn a_session_in_a_worktree_the_summary_lacks_carries_no_mark() {
+    let store = store(
+        vec![child(1, "api", WorktreeState::Live)],
+        vec![session(1, 0, None, Some(9), SessionState::Idle)],
+    );
+    assert_eq!(placed(&store, &none())[0].child, None);
+}
+
+#[test]
+fn a_merged_or_discarded_child_marks_only_the_closed_sessions_that_are_listed() {
     let merged = WorktreeState::Merged {
         commit: GitOid::parse(&"a".repeat(40)).unwrap(),
     };
@@ -131,30 +131,28 @@ fn a_merged_or_discarded_child_shows_only_while_its_closed_sessions_are_listed()
         ],
         vec![session(1, 0, None, None, SessionState::Idle), closed],
     );
-    let groups = grouped(&store, &none());
-    let marks: Vec<_> = groups
-        .iter()
-        .map(|group| group.header.as_ref().unwrap().mark)
-        .collect();
-    assert_eq!(marks, [None, Some(WorktreeMark::Discarded)]);
-    // Hidden closed Sessions leave the discarded child out too.
-    let hidden = groups_hidden(&store);
-    assert_eq!(hidden.len(), 1);
+    let rows = placed(&store, &none());
+    assert_eq!(rows.len(), 2);
+    assert_eq!(child_of(&rows[1]).mark, WorktreeMark::Discarded);
+    let hidden = rows_hidden(&store);
+    assert_eq!(
+        hidden.len(),
+        1,
+        "hidden closed Sessions leave their mark out too"
+    );
 }
 
-fn groups_hidden(store: &Store) -> Vec<Group> {
-    groups(store, &ChatTabs::default(), workspace_id(1), false, &none())
+fn rows_hidden(store: &Store) -> Vec<AgentRow> {
+    rows(store, &ChatTabs::default(), workspace_id(1), false, &none())
 }
 
 #[test]
-fn a_header_marks_working_ready_conflicts_or_idle() {
+fn a_mark_says_working_ready_conflicts_or_idle() {
     let mut busy = child(1, "busy", WorktreeState::Live);
     busy.working = 1;
     busy.ahead = Some(2);
     let mut ready = child(2, "ready", WorktreeState::Live);
     ready.ahead = Some(3);
-    ready.behind = Some(1);
-    ready.dirty = Some(4);
     let idle = child(3, "idle", WorktreeState::Live);
     let mut conflicted = child(4, "conflicted", WorktreeState::Live);
     conflicted.ahead = Some(1);
@@ -164,11 +162,13 @@ fn a_header_marks_working_ready_conflicts_or_idle() {
             files: vec!["a.rs".to_owned()],
         },
     )]);
-    let store = store(vec![busy, ready, idle, conflicted], Vec::new());
-    let groups = grouped(&store, &refusals);
-    let marks: Vec<_> = groups[1..]
+    let sessions = (1..=4)
+        .map(|n| session(n, 0, None, Some(n), SessionState::Idle))
+        .collect();
+    let store = store(vec![busy, ready, idle, conflicted], sessions);
+    let marks: Vec<_> = placed(&store, &refusals)
         .iter()
-        .map(|group| group.header.as_ref().unwrap().mark.unwrap())
+        .map(|row| child_of(row).mark)
         .collect();
     assert_eq!(
         marks,
@@ -179,13 +179,6 @@ fn a_header_marks_working_ready_conflicts_or_idle() {
             WorktreeMark::Conflicts
         ]
     );
-    let numbers = groups[2].header.as_ref().unwrap();
-    assert_eq!(
-        (numbers.ahead, numbers.behind, numbers.dirty),
-        (Some(3), Some(1), Some(4))
-    );
-    assert!(groups[4].refusal.is_some());
-    assert!(groups[1].refusal.is_none());
 }
 
 #[test]
@@ -194,25 +187,96 @@ fn a_running_session_marks_its_child_working_before_the_count_arrives() {
         vec![child(1, "api", WorktreeState::Live)],
         vec![session(1, 0, None, Some(1), SessionState::Running)],
     );
-    let groups = grouped(&store, &none());
     assert_eq!(
-        groups[1].header.as_ref().unwrap().mark,
-        Some(WorktreeMark::Working)
+        child_of(&placed(&store, &none())[0]).mark,
+        WorktreeMark::Working
     );
 }
 
 #[test]
-fn a_refusal_of_a_child_no_longer_live_is_not_shown() {
+fn a_refusal_of_a_child_no_longer_live_is_not_kept() {
+    let mut closed = session(1, 0, None, Some(1), SessionState::Closed);
+    closed.closed_at = Some(500);
     let store = store(
         vec![child(1, "dropped", WorktreeState::Discarded)],
-        Vec::new(),
+        vec![closed],
     );
     let refusals = BTreeMap::from([(wid(1), MergeRefusal::NotLive)]);
-    assert_eq!(grouped(&store, &refusals).len(), 1);
+    assert_eq!(child_of(&placed(&store, &refusals)[0]).refusal, None);
 }
 
 #[test]
-fn a_tree_split_across_worktrees_shows_each_session_in_its_own_group() {
+fn the_tooltip_holds_what_the_header_showed() {
+    let mut api = child(1, "api", WorktreeState::Live);
+    api.ahead = Some(3);
+    api.behind = Some(1);
+    api.dirty = Some(2);
+    let store = store(
+        vec![api],
+        vec![session(1, 0, None, Some(1), SessionState::Idle)],
+    );
+    let refusals = BTreeMap::from([(
+        wid(1),
+        MergeRefusal::Conflicts {
+            files: (1..=7).map(|n| format!("f{n}.rs")).collect(),
+        },
+    )]);
+    let rows = placed(&store, &refusals);
+    let tip = child_of(&rows[0]).tip();
+    let lines: Vec<_> = tip.lines().collect();
+    assert_eq!(lines[0], "api \u{b7} The last merge back conflicted");
+    assert_eq!(lines[1], "you/alpha--api");
+    assert_eq!(
+        lines[2],
+        "3 ahead \u{b7} 1 behind \u{b7} 2 uncommitted files"
+    );
+    assert!(lines[3].starts_with("Merging would conflict"));
+    assert_eq!(&lines[4..9], ["f1.rs", "f2.rs", "f3.rs", "f4.rs", "f5.rs"]);
+    assert_eq!(lines[9], "and 2 more");
+}
+
+#[test]
+fn a_clean_tooltip_names_only_the_state_and_the_branch() {
+    let store = store(
+        vec![child(1, "api", WorktreeState::Live)],
+        vec![session(1, 0, None, Some(1), SessionState::Idle)],
+    );
+    let rows = placed(&store, &none());
+    let tip = child_of(&rows[0]).tip();
+    assert_eq!(tip.lines().count(), 2, "{tip}");
+}
+
+#[test]
+fn a_live_childs_menu_offers_four_acts_and_an_ended_childs_none() {
+    let merged = WorktreeState::Merged {
+        commit: GitOid::parse(&"a".repeat(40)).unwrap(),
+    };
+    let mut closed = session(2, 0, None, Some(2), SessionState::Closed);
+    closed.closed_at = Some(500);
+    let store = store(
+        vec![
+            child(1, "live", WorktreeState::Live),
+            child(2, "gone", merged),
+        ],
+        vec![session(1, 0, None, Some(1), SessionState::Idle), closed],
+    );
+    let rows = placed(&store, &none());
+    assert_eq!(
+        child_of(&rows[0]).acts(),
+        [Act::Merge, Act::Terminal, Act::Reveal, Act::Discard]
+    );
+    assert_eq!(child_of(&rows[1]).acts(), []);
+    for act in rows_acts() {
+        assert!(
+            ensemblr_ui::menu::is_title_case(act.label()),
+            "{}",
+            act.label()
+        );
+    }
+}
+
+#[test]
+fn a_tree_split_across_worktrees_stays_one_tree_with_each_row_marked() {
     // An Orchestrator (1) in the root with a Manager (2) in a child, whose
     // Leaf (3) works in the root again.
     let store = store(
@@ -223,43 +287,17 @@ fn a_tree_split_across_worktrees_shows_each_session_in_its_own_group() {
             session(3, 2, Some(2), None, SessionState::Running),
         ],
     );
-    let groups = grouped(&store, &none());
-    assert_eq!(ids(&groups[0]), [1, 3]);
-    assert_eq!(ids(&groups[1]), [2]);
-    let depths = |group: &Group| group.rows.iter().map(|row| row.depth).collect::<Vec<_>>();
-    assert_eq!(
-        depths(&groups[0]),
-        [0, 0],
-        "the Leaf stands at its group's top"
+    let rows = placed(&store, &none());
+    let depths: Vec<_> = rows.iter().map(|row| row.depth).collect();
+    assert_eq!(depths, [0, 1, 2], "the tree keeps its nesting");
+    let marked: Vec<_> = rows.iter().map(|row| row.child.is_some()).collect();
+    assert_eq!(marked, [false, true, false]);
+    assert!(
+        rows.iter()
+            .all(|row| row.hue == rows[0].hue && row.hue.is_some())
     );
-    assert_eq!(depths(&groups[1]), [0]);
-    let hues: Vec<_> = groups
-        .iter()
-        .flat_map(|group| group.rows.iter().map(|row| row.hue))
-        .collect();
-    assert!(hues.iter().all(|hue| hue.is_some() && *hue == hues[0]));
 }
 
-#[test]
-fn a_tree_inside_one_worktree_keeps_its_indent() {
-    let store = store(
-        vec![child(1, "api", WorktreeState::Live)],
-        vec![
-            session(1, 0, None, Some(1), SessionState::Idle),
-            session(2, 1, Some(1), Some(1), SessionState::Idle),
-        ],
-    );
-    let groups = grouped(&store, &none());
-    let depths: Vec<_> = groups[1].rows.iter().map(|row| row.depth).collect();
-    assert_eq!(depths, [0, 1]);
-}
-
-#[test]
-fn a_session_in_a_worktree_the_summary_lacks_stands_in_the_root() {
-    let store = store(
-        vec![child(1, "api", WorktreeState::Live)],
-        vec![session(1, 0, None, Some(9), SessionState::Idle)],
-    );
-    let groups = grouped(&store, &none());
-    assert_eq!(ids(&groups[0]), [1]);
+fn rows_acts() -> [Act; 4] {
+    [Act::Merge, Act::Discard, Act::Terminal, Act::Reveal]
 }
