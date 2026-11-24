@@ -11,7 +11,6 @@ use ensemblr_core::{WorkspaceId, WorktreeId, WorktreeState};
 use ensemblr_ui::dialog::{self, Kind, Size};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
-use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     App, AppContext as _, Entity, IntoElement as _, ParentElement as _, SharedString, Styled as _,
@@ -202,8 +201,19 @@ pub(crate) fn pick(
                         window.close_dialog(cx);
                         act(choice, (&app, &review), workspace, &child, window, cx);
                     });
+                // The reason is written out, not only a tip, so the keyboard
+                // reaches it too.
                 match reason {
-                    Some(reason) => button.disabled(true).tip(reason).into_any_element(),
+                    Some(reason) => v_flex()
+                        .child(button.disabled(true))
+                        .child(
+                            div()
+                                .px_2()
+                                .text_small()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(reason),
+                        )
+                        .into_any_element(),
                     None => button.into_any_element(),
                 }
             })

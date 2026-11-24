@@ -1,7 +1,8 @@
 //! The review side of Child worktrees (phase 21, ADR 0205, 0206): which
 //! worktree Changes shows, merging one back and discarding one from the
 //! Agents panel or a command, and the last refusal of each merge back,
-//! which its header says in place until the merge back is asked again.
+//! which its rows' worktree mark says in its tooltip until the merge back
+//! is asked again (ADR 0208).
 
 use std::collections::BTreeMap;
 
@@ -69,9 +70,9 @@ impl ReviewState {
             })
     }
 
-    /// Merges `worktree` back into `workspace`'s root. A refusal is kept for
-    /// the header to say; a merge that went through takes the child off
-    /// Changes if it showed it.
+    /// Merges `worktree` back into `workspace`'s root. A refusal shows as an
+    /// error toast and is kept for the worktree mark's tooltip; a merge that
+    /// went through takes the child off Changes if it showed it.
     pub(crate) fn merge_worktree(
         &mut self,
         workspace: WorkspaceId,
@@ -91,7 +92,7 @@ impl ReviewState {
                     // A merge asked from the palette may have no row to show it.
                     if let Some(window) = window {
                         let text = crate::strings::child_worktrees::refusal(&refusal);
-                        crate::state::toast::info(window, text.headline, cx);
+                        crate::state::toast::error(window, text.headline, cx);
                     }
                     this.merge_refusals.insert(worktree, refusal);
                     cx.notify();
