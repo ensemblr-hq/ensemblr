@@ -104,10 +104,6 @@ pub(super) async fn now(
     branch: &BranchName,
     (archived, staging): (bool, &Path),
 ) -> Result<Now, BundleError> {
-    let head = git
-        .resolve("HEAD")
-        .await
-        .ok_or_else(|| BundleError::Failed("the worktree has no HEAD".to_owned()))?;
     let mut staged = Staged::default();
     let index = staged.add(files::temporary_in(staging, PREFIX));
     let mut lock = index.clone().into_os_string();
@@ -125,6 +121,12 @@ pub(super) async fn now(
     .map_err(|failure| BundleError::Failed(failure.to_string()))?;
     let wip =
         GitOid::parse(&wip).map_err(|_| BundleError::Failed("git printed no commit".to_owned()))?;
+    // The WIP's own parent: a `HEAD` read before it could miss a commit made
+    // in a shell in between, which would then arrive as uncommitted changes.
+    let head = git
+        .resolve(&format!("{wip}^"))
+        .await
+        .ok_or_else(|| BundleError::Failed("the WIP commit has no parent".to_owned()))?;
     let tree = git.tree(&wip).await?;
     let refs = git.refs(&prefixes(workspace, archived)).await?;
     let digest = digest(&head, &tree, branch, &refs);
@@ -362,13 +364,28 @@ pub(super) async fn fetch_missing(
     remote: &str,
     part: &BundleRecord,
 ) -> Result<(), BundleError> {
-    let lacking = missing(git, &part.prerequisites).await;
+    let mut branches = vec![part.branch.as_str()];
+    branches.extend(part.base.as_ref().map(|base| base.branch.bare(remote)));
+    fetch_needed(git, remote, &branches, &part.prerequisites).await
+}
+
+/// Fetches from `remote` the commits among `needed` the clone lacks:
+/// `branches` first, then each commit still missing by its id.
+///
+/// # Errors
+///
+/// [`BundleError::BaseMissing`] naming a commit that is still missing.
+pub(super) async fn fetch_needed(
+    git: Git<'_>,
+    remote: &str,
+    branches: &[&str],
+    needed: &[GitOid],
+) -> Result<(), BundleError> {
+    let lacking = missing(git, needed).await;
     if lacking.is_empty() {
         return Ok(());
     }
-    let mut branches = vec![part.branch.as_str()];
-    branches.extend(part.base.as_ref().map(|base| base.branch.bare(remote)));
-    for branch in branches {
+    for &branch in branches {
         if let Err(failed) = cli::fetch(git.config, git.dir, remote, branch, FETCH_PATIENCE).await {
             tracing::debug!(?failed, branch, "couldn't fetch what a part needs");
         }

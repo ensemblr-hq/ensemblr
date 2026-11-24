@@ -289,6 +289,28 @@ impl Pair {
         );
     }
 
+    /// Lets the target's git fetch from the shared address without reaching
+    /// GitHub: its clone's `ssh` is a stand-in that serves the source's
+    /// origin, whatever host it is asked for.
+    pub(crate) fn serve_origin_to_target(&self) {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let stand_in = self.target.fixture.temp.path().join("serve-origin");
+        let origin = crate::support::path(&self.source.fixture.origin);
+        fs::write(
+            &stand_in,
+            format!("#!/bin/sh\nexec git upload-pack '{origin}'\n"),
+        )
+        .unwrap();
+        fs::set_permissions(&stand_in, fs::Permissions::from_mode(0o755)).unwrap();
+        let root = &self.target.fixture.root;
+        git(root, &["config", "ssh.variant", "simple"]);
+        git(
+            root,
+            &["config", "core.sshCommand", crate::support::path(&stand_in)],
+        );
+    }
+
     /// A Workspace on the source whose Session ran the fake's turn, and
     /// that Session. With `big`, `.context/` holds a file of 20 MiB, so the
     /// package takes three chunks.
@@ -316,6 +338,11 @@ fn fake_config(journal: &FakeJournal) -> FakeConfig {
     scripts.insert(
         "move-work".to_owned(),
         Script::parse(Path::new("move-work.jsonl"), &step.to_string()).unwrap(),
+    );
+    let said = serde_json::json!({ "step": "text", "literal": "Nothing to change yet." });
+    scripts.insert(
+        "move-talk".to_owned(),
+        Script::parse(Path::new("move-talk.jsonl"), &said.to_string()).unwrap(),
     );
     FakeConfig {
         scripts: Arc::new(scripts),

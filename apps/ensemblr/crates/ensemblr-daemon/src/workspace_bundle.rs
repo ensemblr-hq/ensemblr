@@ -25,7 +25,7 @@ use std::io;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
-use ensemblr_core::bundle::BundleRecord;
+use ensemblr_core::bundle::{BundleRecord, GitOid};
 use ensemblr_core::session::HarnessId;
 use ensemblr_core::{ProjectId, WorkspaceId};
 
@@ -162,19 +162,20 @@ pub(crate) struct Created {
 
 /// Takes `record`'s part, at `file`, into `project`'s clone and builds the
 /// Workspace's worktree at `worktree` from it: the branch checked out at the
-/// part's head, the WIP as unstaged changes, new files untracked. What
-/// origin has is fetched first. A failure removes whatever this made.
+/// part's head, the WIP as unstaged changes, new files untracked. What the
+/// clone lacks is fetched from `remote`, the Project's, first. A failure
+/// removes whatever this made.
 ///
 /// The caller holds the Project lock and has checked that the branch isn't checked out elsewhere and
 /// doesn't hold commits the bundle lacks: `check_out` moves a branch.
 ///
 /// # Errors
 ///
-/// [`BundleError::BaseMissing`] when origin lacks what the part builds on,
-/// [`BundleError::Failed`] when git or the disk fails.
+/// [`BundleError::BaseMissing`] when the remote lacks what the part builds
+/// on, [`BundleError::Failed`] when git or the disk fails.
 pub(crate) async fn apply_for_move(
     shared: &Shared,
-    project: ProjectId,
+    (project, remote): (ProjectId, &str),
     workspace: WorkspaceId,
     record: &BundleRecord,
     file: &Path,
@@ -191,7 +192,7 @@ pub(crate) async fn apply_for_move(
         config: &shared.config,
         dir: &root,
     };
-    bundle::fetch_missing(git, REMOTE, record).await?;
+    bundle::fetch_missing(git, remote, record).await?;
     let mut lacking = Vec::new();
     for bundled in &record.refs {
         if git.resolve(&bundled.name).await.is_none() {
@@ -211,9 +212,25 @@ pub(crate) async fn apply_for_move(
     built.map(|()| created)
 }
 
-/// The remote a Move's target fetches from: a Project needs an `origin` to
-/// move at all.
-const REMOTE: &str = "origin";
+/// Fetches from `remote` into the clone at `root` the commits among `needed`
+/// it lacks: `branches` first, then each commit still missing by its id.
+/// A Move's target runs it before it can take a bundle in.
+///
+/// # Errors
+///
+/// [`BundleError::BaseMissing`] naming a commit that is still missing.
+pub(crate) async fn fetch_needed(
+    shared: &Shared,
+    root: &Path,
+    (remote, branches): (&str, &[&str]),
+    needed: &[GitOid],
+) -> Result<(), BundleError> {
+    let git = Git {
+        config: &shared.config,
+        dir: root,
+    };
+    bundle::fetch_needed(git, remote, branches, needed).await
+}
 
 /// Takes the part in and makes the worktree.
 async fn build(

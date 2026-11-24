@@ -290,7 +290,12 @@ async fn pack_up(
     })
     .await?
     .map_err(|error| disk(&error))?;
-    let moved = state::export(shared, workspace)?;
+    // The record tells the target which Base branch to fetch when its clone
+    // lacks what the bundle builds on, as when the branch was never pushed.
+    let moved = state::MovedState {
+        bundle: Some(bundle.record.clone()),
+        ..state::export(shared, workspace)?
+    };
     let state = serde_json::to_vec(&moved).map_err(|error| {
         tracing::error!(%error, %workspace, "a Move couldn't write the Workspace's state");
         failed("couldn't write the Workspace's state")

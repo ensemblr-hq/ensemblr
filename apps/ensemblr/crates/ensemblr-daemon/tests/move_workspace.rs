@@ -33,8 +33,8 @@ use ensemblr_fake_harness::harness::SessionStart;
 use ensemblr_protocol::{
     MoveBusy, MoveFailure, SessionState, StartTerminal, WorkState, WorkspaceSummary,
 };
-use support::git_out;
 use support::sessions::{ended, eventually};
+use support::{git, git_ok, git_out};
 use world::{Env, Pair, Snapshot};
 
 /// A Move nobody cancels.
@@ -190,6 +190,63 @@ async fn a_moved_workspace_arrives_whole_and_its_session_resumes() {
         Some(target.environment)
     );
     drop(listed);
+    pair.source.shutdown().await;
+    pair.target.shutdown().await;
+}
+
+/// A Workspace with nothing to push, only a conversation on a branch origin
+/// has never seen, moves to a clone that is behind origin: the target
+/// fetches the Base branch the Workspace sits on, and the conversation
+/// arrives whole.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workspace_with_nothing_to_push_moves_to_a_clone_behind_origin() {
+    let pair = Pair::new("").await;
+    let (source, target) = (&pair.source, &pair.target);
+    std::fs::write(source.fixture.seed.join("newer.txt"), "newer\n").unwrap();
+    source.fixture.push_main("Newer than the target's clone");
+    git(&source.fixture.root, &["pull", "--quiet", "origin", "main"]);
+    let made = source.create().await;
+    let (session, _follow) = source.play(made.id, "move-talk").await;
+    let summary = source.ready(made.id).await;
+    pair.share_origin();
+    pair.serve_origin_to_target();
+    let before = Snapshot::of(&source.fixture.worktree(&summary));
+    assert_eq!(before.status, "", "the Workspace has no changes");
+    let base = git_out(&source.fixture.root, &["rev-parse", "origin/main"]);
+    assert_eq!(before.head, base, "the Workspace sits on origin's tip");
+    let commit = format!("{base}^{{commit}}");
+    let root = &target.fixture.root;
+    assert!(
+        !git_ok(root, &["cat-file", "-e", &commit]),
+        "the target lacks it"
+    );
+    let said = source
+        .client
+        .read_timeline(session.id, None, 500)
+        .await
+        .unwrap();
+    assert_ne!(said.entries, Vec::new(), "the Session said something");
+
+    let moved = move_workspace(
+        &source.client,
+        summary.id,
+        &target.client,
+        target.environment,
+        &KEEP_GOING,
+        |_| {},
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(moved.lifecycle, Lifecycle::Live);
+    let after = Snapshot::of(&target.fixture.worktree(&moved));
+    assert_same(&before, &after);
+    let there = target
+        .client
+        .read_timeline(session.id, None, 500)
+        .await
+        .unwrap();
+    assert!(there.entries == said.entries, "the timeline differs");
     pair.source.shutdown().await;
     pair.target.shutdown().await;
 }
@@ -359,7 +416,7 @@ async fn a_diverged_branch_on_the_target_fails_the_move_and_changes_nothing() {
         root,
         &["commit-tree", &tree, "-p", &head, "-m", "target's own work"],
     );
-    support::git(root, &["branch", summary.branch.as_str(), &own]);
+    git(root, &["branch", summary.branch.as_str(), &own]);
 
     let failed = move_workspace(
         &source.client,
