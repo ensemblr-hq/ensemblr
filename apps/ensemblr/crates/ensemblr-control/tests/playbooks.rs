@@ -143,6 +143,23 @@ fn every_tool_a_text_names_is_in_the_table() {
 }
 
 #[test]
+fn the_skills_tool_reference_names_every_tool_someone_holds() {
+    let reference = FILES
+        .iter()
+        .find(|(path, _)| *path == "skills/ensemblr/references/control-tools.md")
+        .map_or("", |(_, text)| *text);
+    let named = named(reference);
+    for audience in audiences() {
+        for tool in held(audience) {
+            assert!(
+                named.contains(tool),
+                "control-tools.md never names {tool}, which {audience:?} holds"
+            );
+        }
+    }
+}
+
+#[test]
 fn no_playbook_names_a_tool_its_audience_is_withheld() {
     for audience in audiences() {
         let held = held(audience);

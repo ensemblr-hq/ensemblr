@@ -68,7 +68,8 @@ impl Actor {
         let shared = &self.out.shared;
         let facts = shared.agent.modes.facts(self.out.id);
         let served = shared.agent.queue.ops_served();
-        verdict(facts.as_deref(), served, &self.gate.worktree, request, mode)
+        let place = (self.gate.worktree.as_path(), self.gate.root.as_deref());
+        verdict(facts.as_deref(), served, place, request, mode)
     }
 
     /// The call that launched the Subagent `request` comes from, if any.
@@ -191,13 +192,14 @@ impl Actor {
     }
 }
 
-/// The gate's verdict on `request` from a Session with `facts`, with the
-/// compute queue `served` or not. A Session the snapshot doesn't hold is
+/// The gate's verdict on `request` from a Session with `facts` working in
+/// `worktree` (with the `root` worktree when that is a Child worktree), with
+/// the compute queue `served` or not. A Session the snapshot doesn't hold is
 /// refused: the gate couldn't judge it.
 fn verdict(
     facts: Option<&Facts>,
     served: bool,
-    worktree: &Path,
+    (worktree, root): (&Path, Option<&Path>),
     request: &PermissionRequest,
     mode: Option<PermissionMode>,
 ) -> Gate {
@@ -215,6 +217,7 @@ fn verdict(
         queue: served.then_some(&facts.queue),
         linked: &facts.linked,
         worktree,
+        root,
         connectors: &facts.connectors,
     };
     let call = Call {
@@ -241,10 +244,14 @@ mod tests {
     use crate::sessions::modes::Facts;
 
     fn write() -> PermissionRequest {
+        write_to("a.rs")
+    }
+
+    fn write_to(file: &str) -> PermissionRequest {
         PermissionRequest {
             id: PermissionRequestId::new("gate-1".to_owned()),
             tool_name: "Write".to_owned(),
-            input: json!({"file_path": "a.rs", "content": ""}),
+            input: json!({"file_path": file, "content": ""}),
             tool_use_id: Some("call-1".to_owned()),
             display_name: None,
             description: None,
@@ -275,7 +282,7 @@ mod tests {
     fn an_unreachable_classifier_blocks_the_call() {
         let worktree = Path::new("/work");
 
-        let unknown = verdict(None, false, worktree, &write(), None);
+        let unknown = verdict(None, false, (worktree, None), &write(), None);
 
         let Gate::Refuse(refusal) = unknown else {
             panic!("a Session the gate can't read passed: {unknown:?}");
@@ -289,25 +296,38 @@ mod tests {
         let trusting = facts(false);
 
         assert_eq!(
-            verdict(Some(&trusting), false, worktree, &write(), None),
+            verdict(Some(&trusting), false, (worktree, None), &write(), None),
             Gate::Pass
         );
         let read_only = Some(PermissionMode::ReadOnly);
         assert!(matches!(
-            verdict(Some(&trusting), false, worktree, &write(), read_only),
+            verdict(
+                Some(&trusting),
+                false,
+                (worktree, None),
+                &write(),
+                read_only
+            ),
             Gate::Refuse(_)
         ));
         assert!(matches!(
-            verdict(Some(&facts(true)), false, worktree, &write(), None),
+            verdict(Some(&facts(true)), false, (worktree, None), &write(), None),
             Gate::Refuse(_)
         ));
     }
 
-    /// What the gate's snapshot of a Session in `worktree` decides about a
-    /// write to `file` (the Session's cwd is its worktree, ADR 0206).
-    fn writes(worktree: &str, file: &str) -> ensemblr_core::permission::Decision {
+    /// What the Permission mode decides about a write to `file` from a
+    /// Session in `worktree`, with the `root` worktree when that is a child,
+    /// placed as the Session's gate places it (the cwd is its worktree, ADR
+    /// 0206).
+    fn writes(
+        worktree: &str,
+        root: Option<&str>,
+        file: &str,
+    ) -> ensemblr_core::permission::Decision {
         use ensemblr_core::permission::{Place, ToolClass, decide};
-        let context = Path::new(worktree).join(".context");
+        let context =
+            crate::sessions::approvals::context_of(Path::new(worktree), root.map(Path::new));
         let place = Place {
             worktree: Path::new(worktree),
             context: &context,
@@ -325,16 +345,23 @@ mod tests {
     }
 
     #[test]
-    fn a_session_in_a_child_writes_there_and_asks_to_write_in_the_root() {
-        use ensemblr_core::permission::{AskReason, Decision};
+    fn a_session_in_a_child_writes_the_roots_context_and_nothing_else_of_the_root() {
+        use ensemblr_core::permission::Decision;
         let child = "/ensemblr/worktrees/repo/ws/parser";
         let root = "/ensemblr/workspaces/repo/ws";
+        let place = (Path::new(child), Some(Path::new(root)));
+        let trusting = facts(false);
+        let judged = |file: &str| verdict(Some(&trusting), false, place, &write_to(file), None);
 
-        assert_eq!(writes(child, "src/lib.rs"), Decision::Allow);
-        assert_eq!(
-            writes(child, &format!("{root}/src/lib.rs")),
-            Decision::Ask(AskReason::OutsideWorkspace)
-        );
+        assert_eq!(judged("src/lib.rs"), Gate::Pass);
+        assert_eq!(writes(child, Some(root), "src/lib.rs"), Decision::Allow);
+        let notes = format!("{root}/.context/notes.md");
+        assert_eq!(judged(&notes), Gate::Pass);
+        assert_eq!(writes(child, Some(root), &notes), Decision::Allow);
+        let Gate::Refuse(refusal) = judged(&format!("{root}/src/lib.rs")) else {
+            panic!("a child wrote in the root");
+        };
+        assert_eq!(refusal.code, RefuseReason::OtherWorktree);
     }
 
     #[test]
@@ -343,9 +370,9 @@ mod tests {
         let child = "/ensemblr/worktrees/repo/ws/parser";
         let root = "/ensemblr/workspaces/repo/ws";
 
-        assert_eq!(writes(root, "src/lib.rs"), Decision::Allow);
+        assert_eq!(writes(root, None, "src/lib.rs"), Decision::Allow);
         assert_eq!(
-            writes(root, &format!("{child}/src/lib.rs")),
+            writes(root, None, &format!("{child}/src/lib.rs")),
             Decision::Ask(AskReason::OutsideWorkspace)
         );
     }

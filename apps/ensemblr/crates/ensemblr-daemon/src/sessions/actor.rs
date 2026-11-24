@@ -144,7 +144,13 @@ pub(crate) fn spawn(
     feed: Arc<SessionFeed>,
 ) -> mpsc::Sender<Command> {
     let (commands, received) = mpsc::channel(COMMANDS);
-    let gate = Gate::load(shared, spawn.id, spawn.harness, &spawn.worktree);
+    let gate = Gate::load(
+        shared,
+        spawn.id,
+        spawn.workspace,
+        spawn.harness,
+        &spawn.worktree,
+    );
     let state = feed.summary().state;
     let out = Publisher {
         shared: Arc::clone(shared),

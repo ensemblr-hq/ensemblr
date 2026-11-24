@@ -34,6 +34,7 @@ fn base() -> Moment<'static> {
         queue: None,
         linked: &[],
         worktree: Path::new("/home/u/proj"),
+        root: None,
         connectors: &[],
     }
 }
@@ -557,6 +558,113 @@ fn a_write_under_a_linked_directory_is_refused_in_every_mode() {
             "{tool} {input}"
         );
     }
+}
+
+#[test]
+fn a_session_in_a_child_writes_only_its_worktree_and_the_roots_context() {
+    let child = Moment {
+        worktree: Path::new("/ens/worktrees/repo/ws/parser"),
+        root: Some(Path::new("/ens/workspaces/repo/ws")),
+        ..base()
+    };
+    let afk = Moment { afk: true, ..child };
+    let other = Refuse(RefuseReason::OtherWorktree);
+    let cases = [
+        (&child, "Write", json!({"file_path": "src/a.rs"}), Pass),
+        (
+            &child,
+            "Write",
+            json!({"file_path": "/ens/workspaces/repo/ws/.context/notes.md"}),
+            Pass,
+        ),
+        (
+            &child,
+            "Edit",
+            json!({"file_path": "/ens/workspaces/repo/ws/src/a.rs"}),
+            other,
+        ),
+        (
+            &child,
+            "Write",
+            json!({"file_path": "../../../../workspaces/repo/ws/a.rs"}),
+            other,
+        ),
+        (
+            &child,
+            "Write",
+            json!({"file_path": "/ens/workspaces/repo/ws/.contextual/a.md"}),
+            other,
+        ),
+        (
+            &child,
+            "Edit",
+            json!({"file_path": "x.rs", "moved_from": "/ens/workspaces/repo/ws/old.rs"}),
+            other,
+        ),
+        (
+            &afk,
+            "MultiEdit",
+            json!({"file_path": "/ens/worktrees/repo/ws/lexer/a.rs"}),
+            other,
+        ),
+        (
+            &child,
+            "Write",
+            json!({"file_path": "/ens/workspaces/repo/ws-two/a.rs"}),
+            Pass,
+        ),
+        (
+            &child,
+            "Read",
+            json!({"file_path": "/ens/workspaces/repo/ws/src/a.rs"}),
+            Pass,
+        ),
+    ];
+    for (moment, tool, input, expected) in cases {
+        assert_eq!(
+            outcome(&judge(moment, tool, &input, false)),
+            expected,
+            "{tool} {input}"
+        );
+    }
+}
+
+#[test]
+fn a_child_refused_a_write_in_the_root_is_told_to_report_it() {
+    let child = Moment {
+        worktree: Path::new("/ens/worktrees/repo/ws/parser"),
+        root: Some(Path::new("/ens/workspaces/repo/ws")),
+        ..base()
+    };
+
+    let Gate::Refuse(refusal) = judge(
+        &child,
+        "Edit",
+        &json!({"file_path": "/ens/workspaces/repo/ws/src/a.rs"}),
+        false,
+    ) else {
+        panic!("a child wrote in the root");
+    };
+
+    assert!(
+        refusal
+            .message
+            .starts_with("`Edit` writes `/ens/workspaces/repo/ws/src/a.rs`, outside your child"),
+        "{}",
+        refusal.message
+    );
+    assert!(
+        refusal
+            .message
+            .contains("`/ens/workspaces/repo/ws/.context/`"),
+        "{}",
+        refusal.message
+    );
+    assert!(
+        refusal.message.contains("orchestrator"),
+        "{}",
+        refusal.message
+    );
 }
 
 #[test]

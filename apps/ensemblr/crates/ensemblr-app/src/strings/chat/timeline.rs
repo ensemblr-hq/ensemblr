@@ -204,6 +204,7 @@ pub(crate) fn refused(tool: &str, reason: RefuseReason) -> String {
         RefuseReason::AfkHistory => "AFK is on, and this merges or rewrites history",
         RefuseReason::ComputeQueue => "heavy commands run through the Compute queue",
         RefuseReason::LinkedDirectory => "linked directories are read only",
+        RefuseReason::OtherWorktree => "a child worktree's agent writes only in its own worktree",
         RefuseReason::NotPlanning => "Plan Mode is off",
         RefuseReason::PlanEnter => "only you turn Plan Mode on",
         RefuseReason::Descendant => "only the main agent submits plans or asks you",

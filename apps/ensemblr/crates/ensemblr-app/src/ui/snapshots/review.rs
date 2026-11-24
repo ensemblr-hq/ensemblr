@@ -58,6 +58,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("review-agents-closed", agents_closed),
         scene("review-agents-empty", agents_empty),
         scene("agents-worktrees", agents_worktrees),
+        scene("agents-worktree-one", agents_worktree_one),
         scene("changes-worktree-picker", changes_worktree_picker),
         scene("review-files", files),
         scene("review-files-icons", files_icons),
@@ -811,20 +812,26 @@ fn child_worktrees() -> Vec<ensemblr_client::WorktreeSummary> {
 /// Manager back in the root, another chat in the second child and a closed
 /// one in the merged child.
 fn agents_worktrees_app() -> AppState {
+    agents_worktrees_placed(child_worktrees(), &[(2, 1), (3, 1), (6, 2), (5, 3)])
+}
+
+/// The Agents scene with `children` on the Workspace and each `(session,
+/// child)` of `places` running in its child.
+fn agents_worktrees_placed(
+    children: Vec<ensemblr_client::WorktreeSummary>,
+    places: &[(u128, u128)],
+) -> AppState {
     let mut app = agents_app();
     let id = workspace_id(fixtures::SELECTED);
     if let Some(mut summary) = app.store().workspace(id).cloned() {
-        summary.children = child_worktrees();
+        summary.children = children;
         app.fold(Feed::Event(WorkspacesEvent::WorkspaceChanged(summary)));
     }
-    let place = |n: u128, child: Option<u128>| (agent_id(n), child.map(child_id));
     let mut sessions: Vec<SessionSummary> = app.store().sessions_of(id).cloned().collect();
-    for (session, worktree) in [
-        place(2, Some(1)),
-        place(3, Some(1)),
-        place(6, Some(2)),
-        place(5, Some(3)),
-    ] {
+    for (session, worktree) in places
+        .iter()
+        .map(|(session, child)| (agent_id(*session), Some(child_id(*child))))
+    {
         if let Some(found) = sessions.iter_mut().find(|found| found.id == session) {
             found.worktree = worktree;
         }
@@ -833,18 +840,37 @@ fn agents_worktrees_app() -> AppState {
     app
 }
 
-/// The Agents tab grouped by worktree: the root with its branch, three
-/// children with their numbers and marks, and the last merge back of the
-/// second one refused for conflicts, its files listed.
+/// The Agents tab with its rows marked by worktree: two live children and
+/// a merged one, a delegation tree running across the root and the first
+/// child, and the last merge back of the second child refused for
+/// conflicts, its mark in the failed ink.
 fn agents_worktrees(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
-    let (main, review) = window_of(
-        agents_worktrees_app(),
+    agents_worktrees_window(agents_worktrees_app(), true, chrome, w, cx)
+}
+
+/// The Agents tab with one child: the Manager and a Leaf of its tree work
+/// in it, the rest in the root.
+fn agents_worktree_one(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    let one = child_worktrees().into_iter().take(1).collect();
+    agents_worktrees_window(
+        agents_worktrees_placed(one, &[(2, 1), (3, 1)]),
+        false,
         chrome,
-        true,
-        PanelTab::Agents,
         w,
         cx,
-    );
+    )
+}
+
+/// The Agents tab over `app`, the models named, a refused merge back on the
+/// second child and the closed agents shown as `show_closed` says.
+fn agents_worktrees_window(
+    app: AppState,
+    show_closed: bool,
+    chrome: Chrome,
+    w: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let (main, review) = window_of(app, chrome, true, PanelTab::Agents, w, cx);
     let app = review.read(cx).app().clone();
     Prefs::offline(&app, cx);
     if let Some(config) = Prefs::get(cx).map(|prefs| prefs.config.clone()) {
@@ -863,7 +889,7 @@ fn agents_worktrees(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
         );
         review.update_view(
             workspace_id(fixtures::SELECTED),
-            |view| view.show_closed_agents = true,
+            |view| view.show_closed_agents = show_closed,
             cx,
         );
     });

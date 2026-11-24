@@ -56,6 +56,9 @@ pub(crate) struct AgentRow {
     pub(crate) hue: Option<u8>,
     /// The Child worktree it runs in; `None` is the root worktree.
     pub(crate) worktree: Option<WorktreeId>,
+    /// What its row's worktree mark says, when it runs in a child the
+    /// Workspace lists; set by [`worktrees::rows`], `None` here.
+    pub(crate) child: Option<worktrees::Child>,
     /// Its parent Session, when it is a sub-agent.
     pub(crate) parent: Option<SessionId>,
 }
@@ -103,6 +106,7 @@ pub(crate) fn rows(
                 open_tab: open_tab == Some(TabKey::Session(summary.id)),
                 hue: hues.get(&summary.id).copied(),
                 worktree: summary.worktree,
+                child: None,
                 parent: summary.parent,
             }
         })

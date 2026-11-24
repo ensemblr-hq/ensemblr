@@ -1,8 +1,9 @@
-//! The dialogs of the Child worktree commands (phase 21, ADR 0206): New
+//! The dialogs of the Child worktree commands (phase 21, ADR 0206, 0208): New
 //! Chat in Child Worktree… asks a name, cuts, and opens a chat there; Merge
-//! Worktree… and Discard Worktree… ask which live child; a discard asks
-//! once more, saying its work is kept as a snapshot ref. Cancel, Escape or
-//! a click outside does nothing.
+//! Worktree…, Discard Worktree…, Open Terminal in Child Worktree… and Reveal
+//! Child Worktree Folder… ask which live child, a row's menu naming it
+//! already; a discard asks once more, saying its work is kept as a snapshot
+//! ref. Cancel, Escape or a click outside does nothing.
 
 use std::rc::Rc;
 
@@ -17,8 +18,9 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
-use gpui_component::{ActiveTheme as _, WindowExt as _, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, WindowExt as _, v_flex};
 
+use crate::model::agents::worktrees::{Act, unavailable};
 use crate::state::app::AppState;
 use crate::state::review::ReviewState;
 use crate::strings::child_worktrees as words;
@@ -150,6 +152,10 @@ pub(crate) enum Choice {
     Merge,
     /// Discard it, after asking.
     Discard,
+    /// Open a terminal in its folder.
+    Terminal,
+    /// Show its folder.
+    Reveal,
 }
 
 /// Asks which live child of the selected Workspace `choice` is for; a
@@ -168,15 +174,24 @@ pub(crate) fn pick(
     let title = match choice {
         Choice::Merge => words::MERGE_TITLE,
         Choice::Discard => words::DISCARD_PICK_TITLE,
+        Choice::Terminal => words::TERMINAL_PICK_TITLE,
+        Choice::Reveal => words::REVEAL_PICK_TITLE,
     };
+    let app = app.clone();
     let review = review.clone();
     dialog::open(Kind::Info, Size::Small, window, cx, move |dialog, _, cx| {
         let rows: Vec<_> = children
             .iter()
             .map(|child| {
-                let (review, child) = (review.clone(), child.clone());
+                let (app, review, child) = (app.clone(), review.clone(), child.clone());
                 let label: SharedString = format!("{} · {}", child.name, child.branch).into();
-                Button::new(SharedString::from(format!("pick-worktree-{}", child.id)))
+                let folder = app.read(cx).worktree_folder(workspace, &child.branch);
+                let reason = match choice {
+                    Choice::Terminal => unavailable(Act::Terminal, folder.as_ref()),
+                    Choice::Reveal => unavailable(Act::Reveal, folder.as_ref()),
+                    Choice::Merge | Choice::Discard => None,
+                };
+                let button = Button::new(SharedString::from(format!("pick-worktree-{}", child.id)))
                     .probe("pick-worktree")
                     .ghost()
                     .dense()
@@ -184,9 +199,23 @@ pub(crate) fn pick(
                     .label(label)
                     .on_click(move |_, window, cx| {
                         window.close_dialog(cx);
-                        act(choice, &review, workspace, &child, window, cx);
-                    })
-                    .into_any_element()
+                        act(choice, (&app, &review), workspace, &child, window, cx);
+                    });
+                // The reason is written out, not only a tip, so the keyboard
+                // reaches it too.
+                match reason {
+                    Some(reason) => v_flex()
+                        .child(button.disabled(true))
+                        .child(
+                            div()
+                                .px_2()
+                                .text_small()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(reason),
+                        )
+                        .into_any_element(),
+                    None => button.into_any_element(),
+                }
             })
             .collect();
         let body = if rows.is_empty() {
@@ -204,10 +233,11 @@ pub(crate) fn pick(
     });
 }
 
-/// Does `choice` to `child`: a merge at once, a discard after its confirm.
+/// Does `choice` to `child`: a merge at once, a discard after its confirm, a
+/// terminal or a reveal where the daemon says its folder is.
 pub(crate) fn act(
     choice: Choice,
-    review: &Entity<ReviewState>,
+    (app, review): (&Entity<AppState>, &Entity<ReviewState>),
     workspace: WorkspaceId,
     child: &Pick,
     window: &mut Window,
@@ -222,6 +252,34 @@ pub(crate) fn act(
             });
         }
         Choice::Discard => confirm_discard(review.clone(), workspace, child, window, cx),
+        Choice::Terminal => open_terminal(app, workspace, &child.branch, window, cx),
+        Choice::Reveal => reveal(app, workspace, &child.branch, cx),
+    }
+}
+
+/// Types `cd` into a new Shell of `workspace` in the child on `branch`;
+/// nothing while its folder isn't known.
+fn open_terminal(
+    app: &Entity<AppState>,
+    workspace: WorkspaceId,
+    branch: &str,
+    window: &Window,
+    cx: &mut App,
+) {
+    let Some((folder, _)) = app.read(cx).worktree_folder(workspace, branch) else {
+        return;
+    };
+    let handle = Some(window.window_handle());
+    app.update(cx, |app, cx| {
+        app.open_terminal_in(workspace, &folder, handle, cx)
+            .detach();
+    });
+}
+
+/// Shows the folder of the child on `branch`, when it is on this computer.
+fn reveal(app: &Entity<AppState>, workspace: WorkspaceId, branch: &str, cx: &mut App) {
+    if let Some((folder, true)) = app.read(cx).worktree_folder(workspace, branch) {
+        cx.reveal_path(&folder);
     }
 }
 

@@ -32,7 +32,7 @@ use ensemblr_core::permission::{
     allowance_key, classify, decide,
 };
 use ensemblr_core::timeline::{EntryKind, QuestionChoice, QuestionItem};
-use ensemblr_core::{HarnessId, SessionId};
+use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_harness::{
     BackgroundStarted, PermissionDecision, PermissionRequest, PermissionRequestId, QuestionRequest,
     Reply, ReplyError, Session, SessionError,
@@ -89,7 +89,11 @@ pub(super) struct Gate {
     pub(super) subagents: HashMap<String, String>,
     /// The worktree, canonical.
     pub(super) worktree: PathBuf,
-    /// Its `.context/`.
+    /// The root worktree, canonical, when the Session works in a Child
+    /// worktree (ADR 0207).
+    pub(super) root: Option<PathBuf>,
+    /// The `.context/` it writes without asking: the root's, which a
+    /// Session in a child shares (its own lies inside its worktree).
     context: PathBuf,
     /// Claude Code's `projects` folder, as the disk has it, on a Claude
     /// Code Session: its `<project>/memory/` files are written without
@@ -178,6 +182,7 @@ impl Gate {
     pub(super) fn load(
         shared: &Arc<Shared>,
         session: SessionId,
+        workspace: WorkspaceId,
         harness: HarnessId,
         worktree: &Path,
     ) -> Self {
@@ -202,6 +207,7 @@ impl Gate {
                 BTreeSet::new()
             });
         let worktree = std::fs::canonicalize(worktree).unwrap_or_else(|_| worktree.to_owned());
+        let root = root_worktree(shared, workspace, session);
         // Resolved as a write's path is, so the two compare.
         let claude_projects =
             matches!(harness, HarnessId::ClaudeCode | HarnessId::Fake).then(|| {
@@ -214,9 +220,10 @@ impl Gate {
             allowances,
             pending: Vec::new(),
             subagents: HashMap::new(),
-            context: worktree.join(".context"),
+            context: context_of(&worktree, root.as_deref()),
             claude_projects,
             worktree,
+            root,
             closing: false,
             approved_first: BTreeSet::new(),
         }
@@ -304,6 +311,22 @@ impl Gate {
     }
 }
 
+/// The `.context/` a Session in `worktree` writes without asking: the
+/// `root` worktree's when it works in a child, which shares it (ADR 0207).
+pub(super) fn context_of(worktree: &Path, root: Option<&Path>) -> PathBuf {
+    root.unwrap_or(worktree).join(".context")
+}
+
+/// The root worktree of `workspace`, canonical, when `session` works in one
+/// of its Child worktrees; `None` when it works in the root.
+fn root_worktree(shared: &Shared, workspace: WorkspaceId, session: SessionId) -> Option<PathBuf> {
+    let records = shared.state.records();
+    let entry = records.workspaces.get(&workspace)?;
+    entry.workspace.sessions.get(&session)?.worktree?;
+    let root = &entry.place.path;
+    Some(std::fs::canonicalize(root).unwrap_or_else(|_| root.clone()))
+}
+
 impl Actor {
     /// A permission request: the gate first, then answered at once,
     /// refused, or held for the user, as the Workspace's mode says.
@@ -335,7 +358,10 @@ impl Actor {
             self.gate
                 .resolved(classify(&request.tool_name, &request.input))
         };
-        if let Some(refusal) = self.linked_write(&request.tool_name, &class) {
+        if let Some(refusal) = self
+            .linked_write(&request.tool_name, &class)
+            .or_else(|| self.other_worktree_write(&request.tool_name, &class))
+        {
             return self.refuse(request, refusal, parent_call).await;
         }
         let key = allowance_key(
@@ -402,6 +428,22 @@ impl Actor {
             let dir = dirs.iter().find(|dir| path.starts_with(dir))?;
             Some(Refusal::linked(tool, path, dir))
         })
+    }
+
+    /// The refusal of a write, its path resolved as the disk has it, from a
+    /// Session in a Child worktree into the root outside its `.context/`, or
+    /// into a sibling child: the gate compares spellings, and a symlink or
+    /// `~` slips past it (ADR 0207).
+    fn other_worktree_write(&self, tool: &str, class: &ToolClass) -> Option<Refusal> {
+        let ToolClass::Write { paths } = class else {
+            return None;
+        };
+        let root = self.gate.root.as_deref()?;
+        let worktree = &self.gate.worktree;
+        paths
+            .iter()
+            .find(|path| ensemblr_policy::in_other_worktree(worktree, root, path))
+            .map(|path| Refusal::other_worktree(tool, path, worktree, &self.gate.context))
     }
 
     pub(super) async fn ask_approval(

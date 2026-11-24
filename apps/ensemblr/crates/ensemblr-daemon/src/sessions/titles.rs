@@ -253,6 +253,7 @@ fn refusal(harness: HarnessId, folder: &Path, request: &PermissionRequest) -> St
         queue: None,
         linked: &[],
         worktree: folder,
+        root: None,
         connectors: &[],
     };
     let call = Call {
