@@ -1,7 +1,8 @@
 //! The setup checks through the socket (phase 15 plan §5 B1, B4): with
 //! only Codex installed Ensemblr reads as ready and the other Harnesses as
 //! optional; a signed-out `gh` offers the copy fix and nothing runs it; a
-//! recheck of one check runs that one again. Every program is a fake under
+//! recheck of one check runs that one again; a root change checks the new
+//! root, Child worktrees included. Every program is a fake under
 //! the test's directory, so no test runs the user's own `claude`, `codex`,
 //! `pi` or `gh`.
 #![expect(
@@ -18,8 +19,9 @@ use ensemblr_client::Client;
 use ensemblr_client::settings::{Followed, SetupSubscription};
 use ensemblr_core::HarnessId;
 use ensemblr_core::paths::Places;
+use ensemblr_core::root::ManagedDir;
 use ensemblr_core::setup::{
-    CheckId, CheckProblem, CheckState, Fix, HarnessProblem, Program, Role, SetupReport,
+    CheckId, CheckProblem, CheckState, Fact, Fix, HarnessProblem, Program, Role, SetupReport,
 };
 use ensemblr_daemon::{Config, Daemon};
 
@@ -334,5 +336,55 @@ async fn git_missing_warns_even_with_a_usable_harness() {
     assert_eq!(git.state, CheckState::Failed(CheckProblem::GitMissing));
     assert_eq!(git.role, Role::Needed);
     assert!(!quiet(&report));
+    daemon.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_root_change_checks_the_new_root_and_counts_its_child_worktrees_as_ensemblrs() {
+    let directory = tempfile::tempdir().unwrap();
+    let bin = directory.path().join("bin");
+    let nothing = bin.join("nothing");
+    let gh = fake_gh(&bin);
+    let daemon = daemon(directory.path(), [&nothing; 3], gh, false).await;
+    let client = Client::connect(daemon.socket(), "setup test")
+        .await
+        .unwrap();
+    let mut subscription = client.subscribe_setup().await.unwrap();
+    until(&mut subscription, &[CheckId::Root]).await;
+    // A Child worktree where the daemon cuts one.
+    let chosen = directory.path().join("chosen");
+    let child = Places {
+        root: chosen.clone(),
+        ..Places::under(directory.path())
+    }
+    .worktrees()
+    .join("demo/mozart/bach");
+    fs::create_dir_all(&child).unwrap();
+
+    client.set_root(chosen.clone()).await.unwrap();
+    let judged = |report: &SetupReport| {
+        let root = check(report, CheckId::Root);
+        root.facts.contains(&Fact::Path(chosen.clone()))
+            && !matches!(root.state, CheckState::Pending | CheckState::Running)
+    };
+    let mut report = subscription.current().clone();
+    tokio::time::timeout(PATIENCE, async {
+        while !judged(&report) {
+            if let Followed::Changed(now) | Followed::Resubscribed(now) =
+                subscription.next().await.unwrap()
+            {
+                report = now;
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the chosen root was never judged: {report:#?}"));
+
+    assert_eq!(
+        check(&report, CheckId::Root).state,
+        CheckState::Warning(CheckProblem::RootShared {
+            dirs: vec![ManagedDir::Worktrees]
+        })
+    );
     daemon.shutdown().await;
 }

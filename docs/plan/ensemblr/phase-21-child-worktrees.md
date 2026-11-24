@@ -33,7 +33,7 @@ The parts run in this order. Each ends with `just check` green for both apps.
 - **A. The daemon's worktrees** (`ensemblr-daemon`'s `workspaces/children/`).
   - Cut: `git worktree add -b`, the copied files and the Setup script, then `WorktreeCut`.
   - Merge back: the five steps of ADR 0205, its refusals, and the recovery at start.
-  - Discard with its snapshot ref; archive discards children first; a Move is refused while children live; the merge preview warns; the git Setup check warns below 2.38.
+  - Discard with its snapshot ref; archive discards children first; a Move is refused while children live; the merge preview warns; the git Setup check warns below 2.38; the Root folder check counts the root's `worktrees/` as one of Ensemblr's folders (`ManagedDir::Worktrees`) and judges the root in use, the one the user chose if they did, again each time it changes.
   - Watching each child: ahead and behind the root, and its uncommitted files.
 - **B. Sessions, control and the gate.**
   - A Session's Harness, its gate `Moment`, its terminals and its compute-queue jobs run in its worktree. In a child, `terminals/env.rs` sets the path variables to the child and adds `ENSEMBLR_ROOT_WORKTREE`.

@@ -96,17 +96,25 @@ fn each_problem_refuses_in_its_order() {
 #[test]
 fn a_root_used_before_is_usable_and_says_what_it_holds() {
     let used = RootListing {
-        entries: ["repos", "workspaces", "archived-contexts"]
+        entries: ["repos", "workspaces", "worktrees", "archived-contexts"]
             .map(str::to_owned)
             .to_vec(),
-        nonempty: vec![ManagedDir::Workspaces, ManagedDir::Repos],
+        nonempty: vec![
+            ManagedDir::Worktrees,
+            ManagedDir::Workspaces,
+            ManagedDir::Repos,
+        ],
         ..empty("/home/u/Old-root")
     };
 
     assert_eq!(
         judged(&used),
         RootVerdict::Shared {
-            dirs: vec![ManagedDir::Repos, ManagedDir::Workspaces]
+            dirs: vec![
+                ManagedDir::Repos,
+                ManagedDir::Workspaces,
+                ManagedDir::Worktrees
+            ]
         }
     );
 }

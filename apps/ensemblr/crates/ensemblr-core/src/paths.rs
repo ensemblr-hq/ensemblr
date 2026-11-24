@@ -14,6 +14,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::product::Channel;
+use crate::root::ManagedDir;
 
 /// Moves every place under one directory, for tests and `just bench`.
 pub const DIRS: &str = "ENSEMBLR_NEXT_DIRS";
@@ -114,7 +115,7 @@ const fn runtime_dir_fallback() -> Option<OsString> {
 /// Where everything is. Every path is absolute.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Places {
-    /// The root: `repos/`, `workspaces/`, `worktrees/` and `archived-contexts/`.
+    /// The root: one folder per [`ManagedDir`].
     pub root: PathBuf,
     /// Where `config.json` is.
     pub config_dir: PathBuf,
@@ -141,27 +142,27 @@ impl Places {
     /// Where cloned Projects go: `<root>/repos/<repo-slug>`.
     #[must_use]
     pub fn repos(&self) -> PathBuf {
-        self.root.join("repos")
+        self.root.join(ManagedDir::Repos.name())
     }
 
     /// Where worktrees go: `<root>/workspaces/<repo-slug>/<workspace-slug>`.
     #[must_use]
     pub fn workspaces(&self) -> PathBuf {
-        self.root.join("workspaces")
+        self.root.join(ManagedDir::Workspaces.name())
     }
 
     /// Where Child worktrees go (ADR 0205):
     /// `<root>/worktrees/<repo-slug>/<workspace-slug>/<child-slug>`.
     #[must_use]
     pub fn worktrees(&self) -> PathBuf {
-        self.root.join("worktrees")
+        self.root.join(ManagedDir::Worktrees.name())
     }
 
     /// Where archived `.context/` folders go:
     /// `<root>/archived-contexts/<repo-slug>/<workspace-slug>-<timestamp>`.
     #[must_use]
     pub fn archived_contexts(&self) -> PathBuf {
-        self.root.join("archived-contexts")
+        self.root.join(ManagedDir::ArchivedContexts.name())
     }
 
     /// `config.json`.
