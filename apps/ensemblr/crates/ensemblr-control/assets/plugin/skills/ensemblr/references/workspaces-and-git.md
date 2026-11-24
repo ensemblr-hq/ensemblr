@@ -17,7 +17,7 @@ For the Orchestrator:
 - A child starts from your last commit, not your working tree. Commit first; `rootUncommitted` in the answer counts the files the child didn't get.
 - Only commits merge. Tell each child's agent to commit before it reports.
 - Merge children back one at a time with `ensemblr_merge_worktree`, and run the checks on your branch after each. A merge back that conflicts changes nothing; have the child's agent merge your branch into its own, resolve the files named, then merge again.
-- `ensemblr_discard_worktree` throws a child away and keeps its work under a snapshot ref. Merging or discarding closes the child's Sessions, stops its terminals and removes its folder and branch.
+- `ensemblr_discard_worktree` throws a child away and keeps its work under a snapshot ref. Merging or discarding closes the child's Sessions, stops its terminals and removes its folder; its branch goes once its commits are kept, in the root's branch or the snapshot.
 - In Plan Mode, cutting, merging and discarding are refused; under Approval required they ask; in Read only they are refused. AFK may do all three.
 
 For an agent in a child:

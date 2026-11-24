@@ -358,7 +358,10 @@ impl Actor {
             self.gate
                 .resolved(classify(&request.tool_name, &request.input))
         };
-        if let Some(refusal) = self.linked_write(&request.tool_name, &class) {
+        if let Some(refusal) = self
+            .linked_write(&request.tool_name, &class)
+            .or_else(|| self.other_worktree_write(&request.tool_name, &class))
+        {
             return self.refuse(request, refusal, parent_call).await;
         }
         let key = allowance_key(
@@ -425,6 +428,22 @@ impl Actor {
             let dir = dirs.iter().find(|dir| path.starts_with(dir))?;
             Some(Refusal::linked(tool, path, dir))
         })
+    }
+
+    /// The refusal of a write, its path resolved as the disk has it, from a
+    /// Session in a Child worktree into the root outside its `.context/`, or
+    /// into a sibling child: the gate compares spellings, and a symlink or
+    /// `~` slips past it (ADR 0207).
+    fn other_worktree_write(&self, tool: &str, class: &ToolClass) -> Option<Refusal> {
+        let ToolClass::Write { paths } = class else {
+            return None;
+        };
+        let root = self.gate.root.as_deref()?;
+        let worktree = &self.gate.worktree;
+        paths
+            .iter()
+            .find(|path| ensemblr_policy::in_other_worktree(worktree, root, path))
+            .map(|path| Refusal::other_worktree(tool, path, worktree, &self.gate.context))
     }
 
     pub(super) async fn ask_approval(

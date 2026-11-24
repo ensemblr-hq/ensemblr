@@ -7,7 +7,7 @@ Tools are written bare here; Claude Code and Codex prefix each with `mcp__ensemb
 | To | Use |
 | --- | --- |
 | Start a sub-agent in a chat tab of its own | `ensemblr_start_conversation`, with a short `title`; keep its `agentSessionId` and `chatTabId` |
-| Start one in a Child worktree of its own (an Orchestrator only) | `ensemblr_start_conversation` with `worktree: "new"` and a `worktreeName`, or a live child's `worktreeId` as `worktree`; the answer adds `worktreeId`, `branch`, `path` and `rootUncommitted` |
+| Start one in a Child worktree of its own (an Orchestrator only) | `ensemblr_start_conversation` with `worktree: "new"` and a `worktreeName`, or a live child's `worktreeId` as `worktree`; the answer adds `worktreeId`, `name`, `branch`, `rootBranch` and `path`, and for a new child `rootUncommitted` |
 | See the Child worktrees: branch, ahead and behind, uncommitted files, Sessions, state | `ensemblr_list_worktrees` |
 | Merge a child back into the root, or throw it away (an Orchestrator only) | `ensemblr_merge_worktree`, `ensemblr_discard_worktree` |
 | Open an empty chat tab first | `ensemblr_spawn_chat_tab`, then `ensemblr_start_conversation` with its `chatTabId` |

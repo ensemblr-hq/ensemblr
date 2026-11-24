@@ -500,14 +500,26 @@ fn linked(moment: &Moment<'_>, tool: &str, paths: [Option<&str>; 2]) -> Option<R
 /// own, `<root>/worktrees/<repo>/<workspace>/<child>` (ADR 0205, 0207).
 fn other_worktree(moment: &Moment<'_>, tool: &str, paths: [Option<&str>; 2]) -> Option<Refusal> {
     let root = moment.root?;
-    let siblings = moment.worktree.parent()?;
-    let context = root.join(".context");
     paths.into_iter().flatten().find_map(|path| {
         let target = lexical(&moment.worktree.join(path));
-        let foreign = (target.starts_with(root) && !target.starts_with(&context))
-            || (target.starts_with(siblings) && !target.starts_with(moment.worktree));
-        foreign.then(|| Refusal::other_worktree(tool, &target, moment.worktree, &context))
+        in_other_worktree(moment.worktree, root, &target).then(|| {
+            Refusal::other_worktree(tool, &target, moment.worktree, &root.join(".context"))
+        })
     })
+}
+
+/// Whether `target`, an absolute path, is one a Session in the Child
+/// worktree `worktree` of the root worktree `root` may not write: in the
+/// root outside its `.context/`, or in a sibling child, a folder beside
+/// `worktree` (ADR 0207). The daemon asks it again of the path as the disk
+/// resolves it, which a symlink or `~` would hide from the gate.
+#[must_use]
+pub fn in_other_worktree(worktree: &Path, root: &Path, target: &Path) -> bool {
+    let in_root = target.starts_with(root) && !target.starts_with(root.join(".context"));
+    let in_sibling = worktree
+        .parent()
+        .is_some_and(|siblings| target.starts_with(siblings) && !target.starts_with(worktree));
+    in_root || in_sibling
 }
 
 /// The caller is a planning descendant: a native sub-agent, or a Session
