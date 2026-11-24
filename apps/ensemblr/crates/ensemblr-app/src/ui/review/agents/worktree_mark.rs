@@ -1,6 +1,6 @@
 //! A row's worktree mark and menu in the Agents tab (phase 21, ADR 0206,
 //! 0208): a Session that works in a Child worktree shows the fork glyph and
-//! the child's name on its meta line, and what a header once showed in the
+//! the child's name at the end of its last line, and what a header once showed in the
 //! mark's tooltip. A right click on the row opens a menu with the child's
 //! Merge, Open terminal here, Reveal and Discard. A worktree has no colour
 //! of its own: the mark takes the line's quiet ink, and only a conflict
@@ -19,10 +19,9 @@ use gpui_component::menu::PopupMenu;
 use gpui_component::{Icon, IconName, h_flex};
 
 use super::dialogs::{self, Choice, Pick};
-use crate::model::agents::worktrees::{Act, Child, WorktreeMark};
+use crate::model::agents::worktrees::{Act, Child, WorktreeMark, unavailable};
 use crate::state::app::AppState;
 use crate::state::review::ReviewState;
-use crate::strings::child_worktrees as words;
 use crate::ui::worktree_marks::glyph;
 
 /// The most of a row's line its worktree name may take before it loses its
@@ -84,16 +83,13 @@ pub(super) fn menu(
     let folder = reach
         .app
         .read(cx)
-        .worktree_folder(reach.workspace, &child.branch, cx);
+        .worktree_folder(reach.workspace, &child.branch);
     let mut rows = Menu::new();
     for act in child.acts() {
         let row = Row::new(act.label()).icon(icon(*act));
-        let row = match act {
-            Act::Terminal | Act::Reveal if folder.is_none() => row.unavailable(words::NO_FOLDER),
-            Act::Reveal if folder.as_ref().is_some_and(|(_, local)| !local) => {
-                row.unavailable(words::FOLDER_ELSEWHERE)
-            }
-            Act::Discard => row.danger(),
+        let row = match (unavailable(*act, folder.as_ref()), act) {
+            (Some(reason), _) => row.unavailable(reason),
+            (None, Act::Discard) => row.danger(),
             _ => row,
         };
         if *act == Act::Discard {

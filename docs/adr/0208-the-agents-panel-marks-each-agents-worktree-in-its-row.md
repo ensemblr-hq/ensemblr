@@ -24,7 +24,7 @@ ADR 0206 grouped the Agents panel under a large header for the Root worktree and
 
 ## Consequences
 
-- A child with no Session shows nowhere in the panel. Its numbers and actions are in the palette and the File menu, and the count on its Workspace's sidebar row and Board card still counts it.
+- A child with no Session shows nowhere in the panel. Its actions, but not its numbers, are in the palette and the File menu, which name only it and its branch, and the count on its Workspace's sidebar row and Board card still counts it.
 - A merged or discarded child shows only on its closed Sessions' rows, while closed agents are shown, as before.
 - The last refused merge back no longer has a block of its own under a header. Its words and files are in the tooltip, and the merge's own toast still says it when it happens.
 - The keyboard has no way to open a row's menu yet. The palette commands cover the same actions.

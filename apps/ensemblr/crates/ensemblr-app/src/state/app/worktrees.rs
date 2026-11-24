@@ -129,10 +129,9 @@ impl AppState {
         &self,
         workspace: WorkspaceId,
         branch: &str,
-        cx: &gpui::App,
     ) -> Option<(PathBuf, bool)> {
         let path = self
-            .child_on(workspace, cx, |child| child.branch.as_str() == branch)?
+            .child_on(workspace, |child| child.branch.as_str() == branch)?
             .1;
         let local = self.key(workspace).env == self.environments.own_key();
         Some((path, local))
@@ -142,13 +141,12 @@ impl AppState {
     fn child_on(
         &self,
         workspace: WorkspaceId,
-        cx: &gpui::App,
         matches: impl Fn(&ensemblr_client::WorktreeSummary) -> bool,
     ) -> Option<(WorktreeId, PathBuf)> {
-        let model = self.model(workspace)?;
-        let detail = model.read(cx).detail()?;
-        detail
-            .summary
+        // The Workspace's summary, which the store has for every Workspace,
+        // opened or not; the detail is only cached once it was opened.
+        self.store()
+            .workspace(workspace)?
             .children
             .iter()
             .filter(|child| child.state == WorktreeState::Live && matches(child))
@@ -165,7 +163,7 @@ impl AppState {
         cx: &mut Context<'_, Self>,
     ) -> Task<bool> {
         let Some((worktree, _)) =
-            self.child_on(workspace, cx, |child| child.path.as_deref() == Some(folder))
+            self.child_on(workspace, |child| child.path.as_deref() == Some(folder))
         else {
             return Task::ready(false);
         };

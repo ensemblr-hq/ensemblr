@@ -1,15 +1,17 @@
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use ensemblr_client::{SessionState, SessionSummary, WorkspacesEvent, WorktreeSummary};
 use ensemblr_core::bundle::GitOid;
 use ensemblr_core::worktree::MergeRefusal;
 use ensemblr_core::{BranchName, HarnessId, SessionId, WorktreeId, WorktreeName, WorktreeState};
 
-use super::{Act, WorktreeMark, rows};
+use super::{Act, Child, WorktreeMark, rows, unavailable};
 use crate::model::agents::AgentRow;
 use crate::model::chat::ChatTabs;
 use crate::model::workspaces::Store;
 use crate::model::workspaces::testing::{workspace, workspace_id};
+use crate::strings::child_worktrees as words;
 
 fn sid(n: u128) -> SessionId {
     SessionId::from_uuid(uuid::Uuid::from_u128(n))
@@ -69,7 +71,7 @@ fn none() -> BTreeMap<WorktreeId, MergeRefusal> {
     BTreeMap::new()
 }
 
-fn child_of(row: &AgentRow) -> &super::Child {
+fn child_of(row: &AgentRow) -> &Child {
     row.child.as_ref().expect("the row carries a mark")
 }
 
@@ -231,8 +233,42 @@ fn the_tooltip_holds_what_the_header_showed() {
         "3 ahead \u{b7} 1 behind \u{b7} 2 uncommitted files"
     );
     assert!(lines[3].starts_with("Merging would conflict"));
-    assert_eq!(&lines[4..9], ["f1.rs", "f2.rs", "f3.rs", "f4.rs", "f5.rs"]);
-    assert_eq!(lines[9], "and 2 more");
+    assert_eq!(lines[4], "f1.rs, f2.rs, f3.rs, f4.rs, f5.rs and 2 more");
+    assert_eq!(lines.len(), 5);
+}
+
+#[test]
+fn the_worst_tooltip_fits_the_eight_lines_a_tooltip_shows() {
+    let child = Child {
+        id: wid(1),
+        name: "api".to_owned(),
+        branch: "you/alpha--api".to_owned(),
+        state: WorktreeState::Live,
+        mark: WorktreeMark::Conflicts,
+        ahead: Some(3),
+        behind: Some(1),
+        dirty: Some(2),
+        refusal: Some(MergeRefusal::Conflicts {
+            files: (1..=40).map(|n| format!("f{n}.rs")).collect(),
+        }),
+    };
+    assert!(child.tip().lines().count() <= 8, "{}", child.tip());
+}
+
+#[test]
+fn a_terminal_needs_a_folder_and_a_reveal_a_local_one() {
+    let local = (PathBuf::from("/w"), true);
+    let remote = (PathBuf::from("/w"), false);
+    assert_eq!(unavailable(Act::Terminal, None), Some(words::NO_FOLDER));
+    assert_eq!(unavailable(Act::Reveal, None), Some(words::NO_FOLDER));
+    assert_eq!(
+        unavailable(Act::Reveal, Some(&remote)),
+        Some(words::FOLDER_ELSEWHERE)
+    );
+    assert_eq!(unavailable(Act::Terminal, Some(&remote)), None);
+    assert_eq!(unavailable(Act::Reveal, Some(&local)), None);
+    assert_eq!(unavailable(Act::Merge, None), None);
+    assert_eq!(unavailable(Act::Discard, None), None);
 }
 
 #[test]

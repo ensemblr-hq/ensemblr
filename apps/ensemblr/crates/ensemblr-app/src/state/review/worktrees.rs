@@ -88,6 +88,11 @@ impl ReviewState {
             let outcome = asked.await;
             let _gone = this.update(cx, |this, cx| match outcome {
                 MergeOutcome::Refused(refusal) => {
+                    // A merge asked from the palette may have no row to show it.
+                    if let Some(window) = window {
+                        let text = crate::strings::child_worktrees::refusal(&refusal);
+                        crate::state::toast::info(window, text.headline, cx);
+                    }
                     this.merge_refusals.insert(worktree, refusal);
                     cx.notify();
                 }

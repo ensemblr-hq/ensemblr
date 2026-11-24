@@ -11,6 +11,7 @@ use ensemblr_core::{WorkspaceId, WorktreeId, WorktreeState};
 use ensemblr_ui::dialog::{self, Kind, Size};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::probe::Probe as _;
+use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
     App, AppContext as _, Entity, IntoElement as _, ParentElement as _, SharedString, Styled as _,
@@ -18,8 +19,9 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
-use gpui_component::{ActiveTheme as _, WindowExt as _, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, WindowExt as _, v_flex};
 
+use crate::model::agents::worktrees::{Act, unavailable};
 use crate::state::app::AppState;
 use crate::state::review::ReviewState;
 use crate::strings::child_worktrees as words;
@@ -184,7 +186,13 @@ pub(crate) fn pick(
             .map(|child| {
                 let (app, review, child) = (app.clone(), review.clone(), child.clone());
                 let label: SharedString = format!("{} · {}", child.name, child.branch).into();
-                Button::new(SharedString::from(format!("pick-worktree-{}", child.id)))
+                let folder = app.read(cx).worktree_folder(workspace, &child.branch);
+                let reason = match choice {
+                    Choice::Terminal => unavailable(Act::Terminal, folder.as_ref()),
+                    Choice::Reveal => unavailable(Act::Reveal, folder.as_ref()),
+                    Choice::Merge | Choice::Discard => None,
+                };
+                let button = Button::new(SharedString::from(format!("pick-worktree-{}", child.id)))
                     .probe("pick-worktree")
                     .ghost()
                     .dense()
@@ -193,8 +201,11 @@ pub(crate) fn pick(
                     .on_click(move |_, window, cx| {
                         window.close_dialog(cx);
                         act(choice, (&app, &review), workspace, &child, window, cx);
-                    })
-                    .into_any_element()
+                    });
+                match reason {
+                    Some(reason) => button.disabled(true).tip(reason).into_any_element(),
+                    None => button.into_any_element(),
+                }
             })
             .collect();
         let body = if rows.is_empty() {
@@ -245,7 +256,7 @@ fn open_terminal(
     window: &Window,
     cx: &mut App,
 ) {
-    let Some((folder, _)) = app.read(cx).worktree_folder(workspace, branch, cx) else {
+    let Some((folder, _)) = app.read(cx).worktree_folder(workspace, branch) else {
         return;
     };
     let handle = Some(window.window_handle());
@@ -257,7 +268,7 @@ fn open_terminal(
 
 /// Shows the folder of the child on `branch`, when it is on this computer.
 fn reveal(app: &Entity<AppState>, workspace: WorkspaceId, branch: &str, cx: &mut App) {
-    if let Some((folder, true)) = app.read(cx).worktree_folder(workspace, branch, cx) {
+    if let Some((folder, true)) = app.read(cx).worktree_folder(workspace, branch) {
         cx.reveal_path(&folder);
     }
 }
