@@ -21,13 +21,23 @@ pub(super) fn snapshot_ref(worktree: WorktreeId) -> String {
     format!("{REF_ROOT}worktrees/{worktree}")
 }
 
+/// `workspace`'s operation lock, unless another operation or a held
+/// Workspace refuses it.
+fn lock_unheld(
+    shared: &Shared,
+    workspace: WorkspaceId,
+) -> Result<tokio::sync::OwnedMutexGuard<()>, Failure> {
+    let held = shared.state.workspace_lock(workspace)?;
+    shared.state.refuse_if_held(workspace)?;
+    Ok(held)
+}
+
 pub(super) async fn discard(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
     worktree: WorktreeId,
 ) -> Result<String, Failure> {
-    let _held = shared.state.workspace_lock(workspace)?;
-    shared.state.refuse_if_held(workspace)?;
+    let _held = lock_unheld(shared, workspace)?;
     discard_locked(shared, workspace, worktree).await
 }
 

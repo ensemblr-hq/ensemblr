@@ -84,14 +84,14 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
     let modes = modes(origin, &caller, &args)?;
     let placed = place(shared, origin, &caller, workspace, &args).await?;
     let started_by = started_by(origin);
-    let prompt = if peer {
-        format!("{}\n\n{}", peer_brief(origin, caller.session), args.prompt)
-    } else if let Some(by) = &started_by {
-        let spelling = ensemblr_policy::Spelling::of(picked.harness);
-        format!("{}\n\n{}", bridge::brief(&by.title, spelling), args.prompt)
-    } else {
-        args.prompt
-    };
+    let prompt = briefed(
+        origin,
+        &caller,
+        peer,
+        started_by.as_ref(),
+        &picked,
+        args.prompt,
+    );
     let title = scope::title(args.title.as_deref());
     let session = if let Some(tab) = args.chat_tab_id.as_deref() {
         let into = Tab {
@@ -124,16 +124,7 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
         match sessions::open(shared, opened).await {
             Ok(feed) => feed.id(),
             Err(failure) => {
-                if let Some(cut) = &placed.cut {
-                    // A child no agent works in is not left behind.
-                    if let Err(failure) = children::discard(shared, workspace, cut.summary.id).await
-                    {
-                        tracing::warn!(
-                            ?failure,
-                            "couldn't discard a child cut for a sub-agent that didn't open"
-                        );
-                    }
-                }
+                discard_cut(shared, workspace, placed.cut.as_ref()).await;
                 return Err(failed(origin, &failure));
             }
         }
@@ -148,14 +139,7 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
         "chatTabId": scope::id(session),
         "agentSessionId": scope::id(session),
     });
-    if let Some(worktree) = placed.worktree {
-        for (key, value) in super::super::worktree::placement(shared, workspace, worktree) {
-            scope::put(&mut answer, key, value);
-        }
-    }
-    if let Some(cut) = &placed.cut {
-        scope::put(&mut answer, "rootUncommitted", json!(cut.root_uncommitted));
-    }
+    put_placement(shared, workspace, &placed, &mut answer);
     if args.wait == Some(true) {
         let turn = shared.control.conversations.started(session).max(1);
         wait::merge(
@@ -164,6 +148,49 @@ pub(super) async fn start(shared: &Arc<Shared>, origin: &Origin, args: StartConv
         );
     }
     Ok(answer)
+}
+
+/// What a sub-agent's first message says: the peer brief, the Concierge
+/// Task's, or `prompt` alone.
+fn briefed(
+    origin: &Origin,
+    caller: &Caller,
+    peer: bool,
+    started_by: Option<&StartedBy>,
+    picked: &Picked,
+    prompt: String,
+) -> String {
+    if peer {
+        format!("{}\n\n{prompt}", peer_brief(origin, caller.session))
+    } else if let Some(by) = started_by {
+        let spelling = ensemblr_policy::Spelling::of(picked.harness);
+        format!("{}\n\n{prompt}", bridge::brief(&by.title, spelling))
+    } else {
+        prompt
+    }
+}
+
+/// A child no agent works in is not left behind.
+async fn discard_cut(shared: &Arc<Shared>, workspace: WorkspaceId, cut: Option<&children::Cut>) {
+    let Some(cut) = cut else { return };
+    if let Err(failure) = children::discard(shared, workspace, cut.summary.id).await {
+        tracing::warn!(
+            ?failure,
+            "couldn't discard a child cut for a sub-agent that didn't open"
+        );
+    }
+}
+
+/// Adds where the sub-agent works, and what the cut left behind, to `answer`.
+fn put_placement(shared: &Shared, workspace: WorkspaceId, placed: &Placed, answer: &mut Value) {
+    if let Some(worktree) = placed.worktree {
+        for (key, value) in super::super::worktree::placement(shared, workspace, worktree) {
+            scope::put(answer, key, value);
+        }
+    }
+    if let Some(cut) = &placed.cut {
+        scope::put(answer, "rootUncommitted", json!(cut.root_uncommitted));
+    }
 }
 
 /// Where a `start_conversation` opens its sub-agent: the worktree it

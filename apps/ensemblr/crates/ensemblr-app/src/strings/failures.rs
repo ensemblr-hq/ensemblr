@@ -109,6 +109,28 @@ fn refused(failure: &Failure) -> String {
         | Failure::TurnRunning
         | Failure::UnknownPrompt { .. }
         | Failure::InvalidReply { .. } => session(failure),
+        Failure::Terminal(_)
+        | Failure::Review(_)
+        | Failure::Settings(_)
+        | Failure::Attachment { .. }
+        | Failure::Agent(_)
+        | Failure::Control(_)
+        | Failure::Integrations(_) => feature(failure),
+        Failure::Cutover(_)
+        | Failure::Blob(_)
+        | Failure::Upload(_)
+        | Failure::Folder(_)
+        | Failure::Move(_)
+        | Failure::Fleet(_) => environment(failure),
+        Failure::MergeRefused { .. }
+        | Failure::WorktreeCutRefused { .. }
+        | Failure::WorktreeNotFound => super::child_worktrees::failure(failure),
+    }
+}
+
+/// A refusal a feature's own strings word.
+fn feature(failure: &Failure) -> String {
+    match failure {
         Failure::Terminal(failure) => super::terminals::failure(failure),
         Failure::Review(failure) => super::review::failure(failure),
         Failure::Settings(failure) => super::settings::failure(failure),
@@ -116,6 +138,13 @@ fn refused(failure: &Failure) -> String {
         Failure::Agent(failure) => super::agent::failure(failure),
         Failure::Control(failure) => super::control::failure(failure),
         Failure::Integrations(failure) => super::integrations::failure(failure),
+        _ => ANY.to_owned(),
+    }
+}
+
+/// A refusal about another Environment, or the one-time cutover.
+fn environment(failure: &Failure) -> String {
+    match failure {
         Failure::Cutover(failure) => cutover(failure).to_owned(),
         Failure::Blob(failure) => blob(*failure).to_owned(),
         Failure::Upload(failure) => upload(*failure),
@@ -124,9 +153,7 @@ fn refused(failure: &Failure) -> String {
         Failure::Move(failure) => failure.to_string(),
         // The code's own English until part D6 words each one.
         Failure::Fleet(failure) => failure.to_string(),
-        Failure::MergeRefused { .. }
-        | Failure::WorktreeCutRefused { .. }
-        | Failure::WorktreeNotFound => super::child_worktrees::failure(failure),
+        _ => ANY.to_owned(),
     }
 }
 

@@ -25,12 +25,13 @@ pub const WORKSPACE_NAME_MAX: usize = 64;
 #[serde(try_from = "String", into = "String")]
 pub struct WorkspaceName(String);
 
-/// The rule of [`WorkspaceName`], which a Child worktree's name follows too.
+/// The rule of [`WorkspaceName`], which a Child worktree's name follows too
+/// through [`WorkspaceName::new`].
 ///
 /// # Errors
 ///
 /// The [`NameProblem`] `name` breaks.
-pub(crate) fn check_name(name: &str) -> Result<(), NameProblem> {
+fn check_name(name: &str) -> Result<(), NameProblem> {
     if name.trim().is_empty() {
         return Err(NameProblem::Empty);
     }

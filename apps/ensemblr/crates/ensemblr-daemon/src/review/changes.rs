@@ -38,10 +38,10 @@ use std::sync::{Arc, Mutex};
 use ensemblr_core::review::hunks::LineMap;
 use ensemblr_core::review::patch::FilePatch;
 use ensemblr_core::review::{ContentHash, DiffSource};
-use ensemblr_core::{RepoPath, WorkspaceId};
+use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{
-    ChangeList, ConflictList, Failure, GitCommand, Response, ReviewFailure, ReviewRequest,
-    ReviewResponse, ReviewUpdate,
+    ChangeList, CommitInfo, ConflictList, Failure, FileDiff, GitCommand, Response, ReviewFailure,
+    ReviewRequest, ReviewResponse, ReviewUpdate,
 };
 use gix::{ObjectId, Repository};
 use tokio::sync::Semaphore;
@@ -225,45 +225,18 @@ pub(crate) async fn handle(
         ReviewRequest::ListCommits {
             workspace,
             limit,
-            worktree: Some(worktree),
+            worktree,
         } => ReviewResponse::Commits {
-            commits: child::commits(shared, &Child::open(shared, workspace, worktree)?, limit)
-                .await?,
-        },
-        ReviewRequest::ListCommits {
-            workspace, limit, ..
-        } => ReviewResponse::Commits {
-            commits: blocking(shared, workspace, move |repo, git, _| {
-                lists::commits(repo, git, limit)
-            })
-            .await?,
+            commits: commits_in(shared, workspace, worktree, limit).await?,
         },
         ReviewRequest::ReadFileDiff {
             workspace,
             source,
             path,
             have,
-            worktree: Some(worktree),
+            worktree,
         } => ReviewResponse::FileDiff {
-            diff: Box::new(
-                child::file_diff(
-                    shared,
-                    &Child::open(shared, workspace, worktree)?,
-                    source,
-                    path,
-                    have,
-                )
-                .await?,
-            ),
-        },
-        ReviewRequest::ReadFileDiff {
-            workspace,
-            source,
-            path,
-            have,
-            ..
-        } => ReviewResponse::FileDiff {
-            diff: Box::new(read_file_diff(shared, workspace, source, path, have).await?),
+            diff: Box::new(file_diff_in(shared, workspace, worktree, source, path, have).await?),
         },
         ReviewRequest::ReadWords {
             workspace,
@@ -300,6 +273,46 @@ pub(crate) async fn handle(
         other => return directories_and_conflicts(shared, other).await,
     };
     Ok(Response::Review(answer))
+}
+
+/// The commits of `worktree`, a Child worktree of `workspace`, or of its
+/// root worktree for `None`.
+async fn commits_in(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
+    limit: u32,
+) -> Result<Vec<CommitInfo>, Failure> {
+    match worktree {
+        Some(worktree) => {
+            child::commits(shared, &Child::open(shared, workspace, worktree)?, limit).await
+        }
+        None => {
+            blocking(shared, workspace, move |repo, git, _| {
+                lists::commits(repo, git, limit)
+            })
+            .await
+        }
+    }
+}
+
+/// One file's diff in `worktree`, a Child worktree of `workspace`, or in its
+/// root worktree for `None`.
+async fn file_diff_in(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
+    source: DiffSource,
+    path: RepoPath,
+    have: Vec<ContentHash>,
+) -> Result<FileDiff, Failure> {
+    match worktree {
+        Some(worktree) => {
+            let child = Child::open(shared, workspace, worktree)?;
+            child::file_diff(shared, &child, source, path, have).await
+        }
+        None => read_file_diff(shared, workspace, source, path, have).await,
+    }
 }
 
 /// The most paths one `IgnoredPaths` asks about.

@@ -14,7 +14,7 @@ use crate::bundle::GitOid;
 use crate::id::{SessionId, WorktreeId};
 use crate::name::NameProblem;
 use crate::naming;
-use crate::workspace::check_name;
+use crate::workspace::WorkspaceName;
 
 /// The slug a name with nothing usable in it gets, as in `ws--worktree`.
 const FALLBACK_SLUG: &str = "worktree";
@@ -32,9 +32,7 @@ impl WorktreeName {
     ///
     /// The [`NameProblem`] it breaks.
     pub fn new(name: impl Into<String>) -> Result<Self, NameProblem> {
-        let name = name.into();
-        check_name(&name)?;
-        Ok(Self(name))
+        WorkspaceName::new(name).map(|name| Self(name.into()))
     }
 
     /// The name.
