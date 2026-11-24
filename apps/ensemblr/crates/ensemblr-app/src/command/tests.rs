@@ -332,6 +332,8 @@ fn every_command_is_live_somewhere_or_says_why() {
                 | CommandId::Worktree(
                     super::worktrees::WorktreeCommand::Merge
                         | super::worktrees::WorktreeCommand::Discard
+                        | super::worktrees::WorktreeCommand::OpenTerminal
+                        | super::worktrees::WorktreeCommand::Reveal
                 )
         );
         assert!(live || later, "{:?} is never live", command.id);

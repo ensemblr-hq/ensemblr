@@ -1,44 +1,49 @@
-//! Child worktrees' words (phase 21, ADR 0205, 0206): the Agents panel's
-//! groups and headers, what a refused merge back says, the three commands'
-//! dialogs, the Changes picker, and the failures the daemon answers with.
+//! Child worktrees' words (phase 21, ADR 0205, 0206, 0208): what the mark in
+//! an Agents row says, its menu's items, what a refused merge back says, the
+//! commands' dialogs, the Changes picker, and the failures the daemon answers
+//! with.
 
 use ensemblr_client::Failure;
 use ensemblr_core::worktree::MergeRefusal;
 
-/// The root worktree's group title.
-pub(crate) const ROOT: &str = "Root";
-
-/// A header action's label: throws the child away, keeping a snapshot.
+/// A button's label: throws the child away, keeping a snapshot.
 pub(crate) const DISCARD: &str = "Discard";
 
-/// A header action's tooltip.
-pub(crate) const MERGE_TIP: &str = "Merge this worktree back into the root";
+/// A row menu's item: merges the row's worktree back into the root.
+pub(crate) const ROW_MERGE: &str = "Merge Back";
 
-/// A header action's tooltip.
-pub(crate) const DISCARD_TIP: &str = "Discard this worktree and its Sessions";
+/// A row menu's item: throws the row's worktree away, after asking.
+pub(crate) const ROW_DISCARD: &str = "Discard Worktree…";
 
-/// A header action's tooltip.
-pub(crate) const TERMINAL_TIP: &str = "Open a terminal in this worktree";
+/// A row menu's item: a terminal in the row's worktree.
+pub(crate) const ROW_TERMINAL: &str = "Open Terminal Here";
 
-/// A header action's tooltip.
-pub(crate) const REVEAL_TIP: &str = "Reveal this worktree's folder";
+/// A row menu's item: shows the row's worktree folder.
+pub(crate) const ROW_REVEAL: &str = "Reveal Folder";
 
-/// A header's tooltip over the state mark of a child that is cut and idle.
+/// Why a row menu's terminal can't open: the daemon hasn't said where the
+/// worktree is.
+pub(crate) const NO_FOLDER: &str = "This worktree's folder isn't known yet";
+
+/// Why a row menu's Reveal can't run: the folder is on another computer.
+pub(crate) const FOLDER_ELSEWHERE: &str = "This worktree's folder is on another computer";
+
+/// A mark's tooltip, its state line: the child that is cut and idle.
 pub(crate) const MARK_IDLE: &str = "Nothing runs here and nothing is ahead of the root";
 
-/// A header's state mark: a Session works in the child.
+/// A mark's state line: a Session works in the child.
 pub(crate) const MARK_WORKING: &str = "An agent works here";
 
-/// A header's state mark: commits wait to merge, nothing runs.
+/// A mark's state line: commits wait to merge, nothing runs.
 pub(crate) const MARK_READY: &str = "Ready to merge";
 
-/// A header's state mark: the last merge back was refused for conflicts.
+/// A mark's state line: the last merge back was refused for conflicts.
 pub(crate) const MARK_CONFLICTS: &str = "The last merge back conflicted";
 
-/// A header's state mark: merged back into the root.
+/// A mark's state line: merged back into the root.
 pub(crate) const MARK_MERGED: &str = "Merged into the root";
 
-/// A header's state mark: discarded.
+/// A mark's state line: discarded.
 pub(crate) const MARK_DISCARDED: &str = "Discarded";
 
 /// The confirm before a discard: its title.
@@ -72,7 +77,7 @@ pub(crate) fn drift(ahead: Option<u32>, behind: Option<u32>) -> Option<String> {
     })
 }
 
-/// A header's uncommitted files.
+/// A mark's uncommitted files.
 pub(crate) fn uncommitted(files: u32) -> String {
     match files {
         1 => "1 uncommitted file".to_owned(),
@@ -83,7 +88,7 @@ pub(crate) fn uncommitted(files: u32) -> String {
 /// The most files a refusal lists before it says how many more there are.
 pub(crate) const FILES_SHOWN: usize = 5;
 
-/// What a refused merge back says, shown under the child's header.
+/// What a refused merge back says, shown in its child's mark tooltip.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RefusalText {
     /// What went wrong and what to do, in a sentence or two.
@@ -174,6 +179,12 @@ pub(crate) const MERGE_TITLE: &str = "Merge a worktree";
 
 /// The discard picker's title.
 pub(crate) const DISCARD_PICK_TITLE: &str = "Discard a worktree";
+
+/// The terminal picker's title.
+pub(crate) const TERMINAL_PICK_TITLE: &str = "Open a terminal in a worktree";
+
+/// The reveal picker's title.
+pub(crate) const REVEAL_PICK_TITLE: &str = "Reveal a worktree's folder";
 
 /// The pickers' note when the Workspace has no live child.
 pub(crate) const NO_CHILDREN: &str = "This Workspace has no child worktrees.";
