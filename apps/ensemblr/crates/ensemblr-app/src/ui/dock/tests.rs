@@ -361,6 +361,61 @@ fn the_open_tab_stays_whole_when_open_port_narrows_the_tabs(cx: &mut TestAppCont
     assert_in_view(window, &dock, last);
 }
 
+/// A Shell before the open tab that starts a program takes its name, which
+/// widens its tab and pushes the open one along: it stays whole.
+#[gpui::test]
+fn the_open_tab_stays_whole_when_a_tab_before_it_widens(cx: &mut TestAppContext) {
+    let mut dock = facts(workspace_id(1), forty_shells().collect());
+    let (layout, state, window) = empty_dock(cx);
+    state.update(window, |state, cx| {
+        state.show_offline(dock.clone(), Vec::new(), cx);
+    });
+    let last = terminal_id(50);
+    pick(&layout, DockTab::Terminal { terminal: last }, window);
+    assert_in_view(window, &dock, last);
+
+    dock.dock.terminals[0].command = Some("bun run dev --filter for-agencies".to_owned());
+    state.update(window, |state, cx| {
+        state.show_offline(dock.clone(), Vec::new(), cx);
+    });
+    settle(window);
+    assert_in_view(window, &dock, last);
+}
+
+/// The wheel scrolls the tabs sideways, and the open tab doesn't pull them
+/// back.
+#[gpui::test]
+fn the_wheel_scrolls_the_tabs_away_from_the_open_one(cx: &mut TestAppContext) {
+    let dock = facts(workspace_id(1), forty_shells().collect());
+    let (layout, state, window) = empty_dock(cx);
+    state.update(window, |state, cx| {
+        state.show_offline(dock.clone(), Vec::new(), cx);
+    });
+    pick(
+        &layout,
+        DockTab::Terminal {
+            terminal: terminal_id(50),
+        },
+        window,
+    );
+    let tabs = window.debug_bounds("dock-tabs").expect("the tabs scroll");
+    let first = window.debug_bounds("dock-pill-0").expect("Setup's tab");
+    assert!(first.left() < tabs.left(), "the open tab is the last");
+
+    window.simulate_mouse_move(tabs.center(), None, Modifiers::none());
+    window.simulate_event(gpui::ScrollEvent {
+        position: tabs.center(),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(10_000.))),
+        ..Default::default()
+    });
+    settle(window);
+    let first = window.debug_bounds("dock-pill-0").expect("Setup's tab");
+    assert!(
+        first.left() >= tabs.left(),
+        "the tabs scrolled to their start"
+    );
+}
+
 /// A dock with no terminals yet, its layout and its state.
 fn empty_dock(
     cx: &mut TestAppContext,

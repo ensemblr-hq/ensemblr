@@ -77,9 +77,9 @@ pub(crate) struct DockView {
     warmed: Option<(String, String)>,
     /// Where the bar's tabs are scrolled to, when they don't all fit.
     tabs_scroll: ScrollHandle,
-    /// The open tab last scrolled into view, and the tabs' view it was
-    /// placed against.
-    revealed: Option<(OpenTab, (Pixels, Pixels))>,
+    /// The open tab last scrolled into view, and where it and the tabs'
+    /// view lay when it was.
+    revealed: Option<(OpenTab, [Pixels; 4])>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -231,40 +231,44 @@ impl DockView {
         });
     }
 
-    /// Scrolls the open tab into the bar's view when it, its place, its
-    /// Workspace or the tabs' room changes (a run button or Open :PORT that
-    /// comes or goes, a resize). A status that changes, or a scroll of the
-    /// user's own, leaves the scroll be.
+    /// Scrolls the open tab into the bar's view when it, its place or its
+    /// Workspace changes, or the layout moves it or the tabs' view: a run
+    /// button or Open :PORT that comes or goes, a tab before it that widens,
+    /// a resize. A status that changes, or a scroll of the user's own,
+    /// leaves the scroll be.
     fn reveal(&mut self, open_tab: Option<OpenTab>, window: &mut Window, cx: &Context<'_, Self>) {
+        let Some(tab @ (_, _, at)) = open_tab else {
+            self.revealed = None;
+            return;
+        };
         // GPUI places a tab against the tabs' view as it was last drawn: once
-        // this frame is drawn, a view that moved or changed width draws
-        // again, and the tab is placed against it.
-        let span = span_of(&self.tabs_scroll);
+        // this frame is drawn, a view or a tab that moved draws again, and
+        // the tab is placed against where they are now.
+        let placed = placement(&self.tabs_scroll, at);
         let (scroll, view) = (self.tabs_scroll.clone(), cx.entity_id());
         window.on_next_frame(move |_, cx| {
-            if span_of(&scroll) != span {
+            if placement(&scroll, at) != placed {
                 cx.notify(view);
             }
         });
-        let wanted = open_tab.map(|tab| (tab, span));
-        if wanted == self.revealed {
+        if self.revealed == Some((tab, placed)) {
             return;
         }
-        self.revealed = wanted;
-        if let Some(((_, _, at), _)) = wanted {
-            self.tabs_scroll.scroll_to_item(at);
-        }
+        self.revealed = Some((tab, placed));
+        // A tab in view already stays where it is.
+        self.tabs_scroll.scroll_to_item(at);
     }
 }
 
 /// The open tab: its Workspace, what it shows and its place in the bar.
 type OpenTab = (WorkspaceId, Shown, usize);
 
-/// Where the tabs' view lay across the bar when last drawn: its left edge
-/// and its width.
-fn span_of(scroll: &ScrollHandle) -> (Pixels, Pixels) {
-    let bounds = scroll.bounds();
-    (bounds.left(), bounds.size.width)
+/// Where the tabs' view and the tab at `at`, unscrolled, lay across the bar
+/// when last drawn: each one's left edge and width.
+fn placement(scroll: &ScrollHandle, at: usize) -> [Pixels; 4] {
+    let view = scroll.bounds();
+    let tab = scroll.bounds_for_item(at).unwrap_or_default();
+    [view.left(), view.size.width, tab.left(), tab.size.width]
 }
 
 impl Render for DockView {
