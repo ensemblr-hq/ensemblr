@@ -673,6 +673,8 @@ impl Actor {
         conversation::turn(&self.out.shared, self.out.id, false);
         conversation::delivered(&self.out.shared, self.out.id);
         self.out.feed.end_turn();
+        // What this turn committed in a Child worktree shows in its row.
+        crate::workspaces::children::refresh_soon(&self.out.shared, self.out.workspace);
         self.turn_over().await;
         // A Session whose tab closed while the turn ran stops now.
         if self.gate.closing {

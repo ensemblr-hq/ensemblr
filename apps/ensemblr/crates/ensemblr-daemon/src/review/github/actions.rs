@@ -130,6 +130,7 @@ async fn open(
         prompt: None,
         modes: None,
         linked: Vec::new(),
+        worktree: None,
     };
     let started = sessions::handle(shared, Request::StartSession(new)).await?;
     let Response::SessionStarted { summary } = started else {

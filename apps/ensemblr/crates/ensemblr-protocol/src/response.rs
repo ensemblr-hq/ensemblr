@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use ensemblr_core::bundle::GitOid;
 use ensemblr_core::catalogue::Catalogue;
 use ensemblr_core::followup::Disposition;
 
@@ -16,7 +17,7 @@ use crate::folder::FolderListing;
 use crate::harness::HarnessInfo;
 use crate::info::{
     BranchInfo, DaemonStatus, IssueInfo, ProjectInfo, PullRequestInfo, WorkspaceDetail,
-    WorkspaceSummary,
+    WorkspaceSummary, WorktreeSummary,
 };
 use crate::integrations::IntegrationsResponse;
 use crate::media::Media;
@@ -103,6 +104,30 @@ pub enum Response {
     WorkspaceSubscribed {
         /// The Workspace.
         detail: Box<WorkspaceDetail>,
+    },
+    /// A Child worktree was cut.
+    WorktreeCut {
+        /// The new Child worktree.
+        summary: WorktreeSummary,
+        /// How many uncommitted paths the root worktree holds: the child
+        /// was cut from its HEAD, so none of them are in it.
+        root_uncommitted: u32,
+    },
+    /// A Child worktree was merged back and removed.
+    WorktreeMerged {
+        /// The commit the root's branch points at now.
+        commit: GitOid,
+        /// How many files the merge changed in the root.
+        files_changed: u32,
+        /// The files it changed, the first few hundred, as paths in the
+        /// root.
+        #[serde(default)]
+        files: Vec<String>,
+    },
+    /// A Child worktree was discarded.
+    WorktreeDiscarded {
+        /// The ref that keeps its work, `refs/ensemblr/...`.
+        snapshot_ref: String,
     },
     /// A Session was opened, or branched, and its first message sent.
     SessionStarted {

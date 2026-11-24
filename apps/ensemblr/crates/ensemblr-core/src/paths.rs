@@ -114,7 +114,7 @@ const fn runtime_dir_fallback() -> Option<OsString> {
 /// Where everything is. Every path is absolute.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Places {
-    /// The root: `repos/`, `workspaces/` and `archived-contexts/`.
+    /// The root: `repos/`, `workspaces/`, `worktrees/` and `archived-contexts/`.
     pub root: PathBuf,
     /// Where `config.json` is.
     pub config_dir: PathBuf,
@@ -148,6 +148,13 @@ impl Places {
     #[must_use]
     pub fn workspaces(&self) -> PathBuf {
         self.root.join("workspaces")
+    }
+
+    /// Where Child worktrees go (ADR 0205):
+    /// `<root>/worktrees/<repo-slug>/<workspace-slug>/<child-slug>`.
+    #[must_use]
+    pub fn worktrees(&self) -> PathBuf {
+        self.root.join("worktrees")
     }
 
     /// Where archived `.context/` folders go:

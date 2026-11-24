@@ -332,3 +332,16 @@ fn open_port_opens_the_machine_the_workspace_is_on() {
         "http://localhost:3000"
     );
 }
+
+#[test]
+fn a_shell_in_a_child_worktree_carries_the_childs_name() {
+    use ensemblr_core::WorktreeId;
+    let child = WorktreeId::from_uuid(uuid::Uuid::from_u128(9));
+    let mut inside = terminal(3, TerminalKind::Shell { ordinal: 1 });
+    inside.worktree = Some(child);
+    let root = terminal(4, TerminalKind::Shell { ordinal: 2 });
+    let mut dock = facts(workspace_id(1), vec![inside, root]);
+    dock.worktrees = vec![(child, "auth".to_owned())];
+    let named: Vec<_> = tabs(&dock).into_iter().map(|tab| tab.worktree).collect();
+    assert_eq!(named, [None, None, Some("auth".to_owned()), None]);
+}

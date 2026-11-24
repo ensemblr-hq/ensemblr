@@ -422,6 +422,7 @@ mod tests {
             sessions: std::collections::BTreeMap::new(),
             permission_mode: None,
             moved_to: None,
+            children: std::collections::BTreeMap::new(),
         }
     }
 

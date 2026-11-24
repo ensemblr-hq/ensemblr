@@ -69,6 +69,9 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         Request::SetBase { workspace, base } => {
             workspaces::set_base(shared, workspace, &base).await
         }
+        request @ (Request::CutWorktree { .. }
+        | Request::MergeWorktree { .. }
+        | Request::DiscardWorktree { .. }) => workspaces::children::handle(shared, request).await,
         Request::ArchiveWorkspace { workspace } => workspaces::archive(shared, workspace).await,
         Request::RestoreWorkspace { workspace } => workspaces::restore(shared, workspace).await,
         Request::ContinueWorkspace { workspace } => {
@@ -193,6 +196,7 @@ pub(crate) fn started(shared: &Arc<Shared>) {
     review::started(shared);
     workspaces::sweep_archived(shared);
     crate::moves::recover(shared);
+    workspaces::children::recover(shared);
     log_strays(shared);
     user_config::follow(shared);
     settings_ops::started(shared);

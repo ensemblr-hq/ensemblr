@@ -218,6 +218,8 @@ impl ChangesTab {
     /// mark; under the pointer the Viewed toggle over them, so nothing
     /// shifts.
     fn trailing(&self, file: &ChangedFile, viewed: bool, cx: &App) -> AnyElement {
+        // A child worktree's changes are read-only: no Viewed toggle.
+        let read_only = self.review.read(cx).read_only();
         let rest = h_flex()
             .gap_2()
             .group_hover(GROUP, |style| style.opacity(0.))
@@ -240,16 +242,18 @@ impl ChangesTab {
             .flex_none()
             .pl_2()
             .child(rest)
-            .child(
-                h_flex()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .right_0()
-                    .opacity(0.)
-                    .group_hover(GROUP, |style| style.opacity(1.))
-                    .child(self.viewed_toggle(&file.path, viewed)),
-            )
+            .when(!read_only, |end| {
+                end.child(
+                    h_flex()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .right_0()
+                        .opacity(0.)
+                        .group_hover(GROUP, |style| style.opacity(1.))
+                        .child(self.viewed_toggle(&file.path, viewed)),
+                )
+            })
             .into_any_element()
     }
 

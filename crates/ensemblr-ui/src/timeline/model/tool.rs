@@ -93,6 +93,8 @@ pub enum ToolKind {
     },
     /// Starts a sub-agent.
     SubAgent,
+    /// Cuts, merges back or discards a child worktree: the fork glyph.
+    Worktree,
     /// Keeps the agent's task list.
     Tasks,
     /// Anything else.

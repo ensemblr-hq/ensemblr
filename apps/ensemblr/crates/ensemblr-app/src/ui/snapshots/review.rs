@@ -57,6 +57,8 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("review-agents", agents),
         scene("review-agents-closed", agents_closed),
         scene("review-agents-empty", agents_empty),
+        scene("agents-worktrees", agents_worktrees),
+        scene("changes-worktree-picker", changes_worktree_picker),
         scene("review-files", files),
         scene("review-files-icons", files_icons),
         scene("review-changes", changes),
@@ -746,6 +748,141 @@ fn searching(
             search.receive(matches, IndexState::Ready, cx);
         });
         crate::ui::review::file_search::show(search, window, cx);
+    });
+    main.into()
+}
+
+/// Child worktree `n` of the selected Workspace in the worktree scenes.
+fn child_id(n: u128) -> ensemblr_core::WorktreeId {
+    ensemblr_core::WorktreeId::from_uuid(uuid::Uuid::from_u128(
+        0x0194_0000_0000_7000_8000_0000_0000_0b00 + n,
+    ))
+}
+
+/// The selected Workspace with three children: one working with commits
+/// ahead and files uncommitted, one that conflicted, and one merged whose
+/// closed Session is still listed.
+#[expect(clippy::unwrap_used, reason = "fixture names and ids are valid")]
+fn child_worktrees() -> Vec<ensemblr_client::WorktreeSummary> {
+    use ensemblr_core::{BranchName, WorktreeName, WorktreeState};
+    let child = |n: u128, name: &str, state| ensemblr_client::WorktreeSummary {
+        id: child_id(n),
+        name: WorktreeName::new(name).unwrap(),
+        branch: BranchName::new(format!("you/alpha--{name}")).unwrap(),
+        state,
+        ahead: None,
+        behind: None,
+        dirty: None,
+        sessions: 0,
+        working: 0,
+        path: None,
+    };
+    vec![
+        ensemblr_client::WorktreeSummary {
+            ahead: Some(3),
+            behind: Some(1),
+            dirty: Some(2),
+            sessions: 2,
+            working: 1,
+            ..child(1, "agents-panel", WorktreeState::Live)
+        },
+        ensemblr_client::WorktreeSummary {
+            ahead: Some(2),
+            behind: Some(0),
+            dirty: Some(0),
+            sessions: 1,
+            ..child(2, "model-tests", WorktreeState::Live)
+        },
+        ensemblr_client::WorktreeSummary {
+            ahead: Some(4),
+            ..child(
+                3,
+                "old-spike",
+                WorktreeState::Merged {
+                    commit: ensemblr_core::bundle::GitOid::parse(&"b".repeat(40)).unwrap(),
+                },
+            )
+        },
+    ]
+}
+
+/// The Agents scene's delegation spread over the root and the children:
+/// the Orchestrator in the root, its Manager in a child, a Leaf of that
+/// Manager back in the root, another chat in the second child and a closed
+/// one in the merged child.
+fn agents_worktrees_app() -> AppState {
+    let mut app = agents_app();
+    let id = workspace_id(fixtures::SELECTED);
+    if let Some(mut summary) = app.store().workspace(id).cloned() {
+        summary.children = child_worktrees();
+        app.fold(Feed::Event(WorkspacesEvent::WorkspaceChanged(summary)));
+    }
+    let place = |n: u128, child: Option<u128>| (agent_id(n), child.map(child_id));
+    let mut sessions: Vec<SessionSummary> = app.store().sessions_of(id).cloned().collect();
+    for (session, worktree) in [
+        place(2, Some(1)),
+        place(3, Some(1)),
+        place(6, Some(2)),
+        place(5, Some(3)),
+    ] {
+        if let Some(found) = sessions.iter_mut().find(|found| found.id == session) {
+            found.worktree = worktree;
+        }
+    }
+    app.fold(Feed::Event(WorkspacesEvent::SessionsChanged(sessions)));
+    app
+}
+
+/// The Agents tab grouped by worktree: the root with its branch, three
+/// children with their numbers and marks, and the last merge back of the
+/// second one refused for conflicts, its files listed.
+fn agents_worktrees(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    let (main, review) = window_of(
+        agents_worktrees_app(),
+        chrome,
+        true,
+        PanelTab::Agents,
+        w,
+        cx,
+    );
+    let app = review.read(cx).app().clone();
+    Prefs::offline(&app, cx);
+    if let Some(config) = Prefs::get(cx).map(|prefs| prefs.config.clone()) {
+        let catalogue = super::chat::composer::catalogue();
+        config.update(cx, |config, cx| config.set_catalogue(catalogue, cx));
+    }
+    review.update(cx, |review, cx| {
+        review.set_merge_refusal(
+            child_id(2),
+            ensemblr_core::worktree::MergeRefusal::Conflicts {
+                files: (1..=7)
+                    .map(|n| format!("crates/app/src/file{n}.rs"))
+                    .collect(),
+            },
+            cx,
+        );
+        review.update_view(
+            workspace_id(fixtures::SELECTED),
+            |view| view.show_closed_agents = true,
+            cx,
+        );
+    });
+    main.into()
+}
+
+/// Changes with a child worktree picked: the picker names it and the rows
+/// carry no Viewed marks.
+fn changes_worktree_picker(chrome: Chrome, w: &mut Window, cx: &mut App) -> AnyView {
+    let (main, review) = window_of(
+        agents_worktrees_app(),
+        chrome,
+        true,
+        PanelTab::Changes,
+        w,
+        cx,
+    );
+    review.update(cx, |review, cx| {
+        review.pick_worktree(workspace_id(fixtures::SELECTED), Some(child_id(1)), cx);
     });
     main.into()
 }

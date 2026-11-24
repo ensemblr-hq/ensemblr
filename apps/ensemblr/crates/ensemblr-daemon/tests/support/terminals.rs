@@ -71,7 +71,16 @@ pub(crate) async fn start(
     workspace: WorkspaceId,
     start: StartTerminal,
 ) -> Result<TerminalInfo, Failure> {
-    match terminal(daemon, TerminalRequest::Start { workspace, start }).await? {
+    match terminal(
+        daemon,
+        TerminalRequest::Start {
+            workspace,
+            start,
+            worktree: None,
+        },
+    )
+    .await?
+    {
         TerminalResponse::Started { info } => Ok(info),
         other => panic!("Start answered {other:?}"),
     }

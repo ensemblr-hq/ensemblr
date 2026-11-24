@@ -171,7 +171,7 @@ fn tab_pill(
 ) -> impl IntoElement + use<> {
     let theme = cx.theme();
     let group: SharedString = format!("dock-tab-{at}").into();
-    let label = words::tab(&tab.label);
+    let label = words::tab_in(&tab.label, tab.worktree.as_deref());
     let shown = tab.shown;
     let close = match (tab.closes, shown) {
         (true, Shown::Terminal(terminal)) => Some(terminal),

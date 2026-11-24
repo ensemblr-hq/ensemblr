@@ -6,6 +6,7 @@ use ensemblr_client::settings::OwnerBlock;
 use ensemblr_core::HarnessId;
 use ensemblr_core::root::ManagedDir;
 use ensemblr_core::setup::{CheckId, CheckProblem, CheckState, Fact, Fix, HarnessProblem};
+use ensemblr_core::worktree::MIN_GIT_MERGE_TREE;
 
 use crate::model::setup::Summary;
 use crate::strings::settings;
@@ -72,6 +73,7 @@ pub(crate) const fn problem_word(problem: &CheckProblem) -> &'static str {
         CheckProblem::KeyringUnavailable => "Not answering",
         CheckProblem::KeyringFallback => "Kept in a file",
         CheckProblem::GitMissing | CheckProblem::GhMissing => "Not installed",
+        CheckProblem::GitOld { .. } => "Too old for worktrees",
         CheckProblem::GhSignedOut => "Not signed in",
         CheckProblem::LinearNotConnected => "Not connected",
         CheckProblem::LinearReconnect { .. } => "Needs signing in again",
@@ -143,6 +145,10 @@ pub(crate) fn problem(problem: &CheckProblem) -> String {
         CheckProblem::KeyringFallback => {
             "Secrets are kept in Ensemblr's own file, as you chose.".to_owned()
         }
+        CheckProblem::GitOld { version } => format!(
+            "Git {version} is older than {}.{}, so a Child worktree can't merge back.",
+            MIN_GIT_MERGE_TREE.0, MIN_GIT_MERGE_TREE.1
+        ),
         CheckProblem::GitMissing => {
             "Git isn't installed. Ensemblr needs it for Workspaces.".to_owned()
         }

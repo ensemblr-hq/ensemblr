@@ -31,6 +31,17 @@ Name one in every brief. They describe the work, not what the sub-agent may do, 
 
 Follow the model-selection guidance below before starting any sub-agent.
 
+### Child worktrees
+
+Sub-agents that write run beside each other in one checkout and trip over each other's files. Give each one a worktree of its own: `{tool:start_conversation}` with `worktree: "new"` and a `worktreeName` cuts a child from your branch and starts the sub-agent in it. Its answer names the `worktreeId`, `branch` and `path`. Keep Explorers, Sages and reviews in your own worktree; they only read.
+
+- Commit your own work before you cut: a child starts from your last commit, and `rootUncommitted` says how many files it leaves behind.
+- Tell the sub-agent to commit in its child before it reports. Only commits merge.
+- Merge children back one at a time with `{tool:merge_worktree}`, and re-run the checks on your branch after each one.
+- A merge that conflicts changes nothing. Send the child's agent a follow-up with `{tool:send_follow_up}` to merge your branch into its own and resolve the files named, then merge again.
+- `{tool:list_worktrees}` shows each child's branch, how far it is ahead of and behind yours, and its uncommitted files. `{tool:discard_worktree}` drops one you no longer need; its work is kept as a snapshot ref.
+- To start more sub-agents in a child that is still live, pass its id as `worktree`.
+
 ### Your answer
 
 `{tool:ask_user_question}` puts up to four questions to the user, two to six options each, and waits for the answer with no time limit. Ask when the decision is the user's; otherwise decide, and say what you assumed.

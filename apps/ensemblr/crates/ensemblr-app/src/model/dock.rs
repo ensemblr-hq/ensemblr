@@ -8,11 +8,11 @@
 use std::net::Ipv6Addr;
 
 use ensemblr_client::{Dock, TerminalInfo};
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::activity::{Mark, NeedsYou};
 use ensemblr_core::settings::{RunIcon, RunScript, Scripts};
 use ensemblr_core::terminal::{TerminalId, TerminalKind, TerminalState, offered_locally};
 use ensemblr_core::timeline::TurnFailure;
+use ensemblr_core::{WorkspaceId, WorktreeId};
 use serde::{Deserialize, Serialize};
 
 use crate::model::open_remote::Remote;
@@ -42,6 +42,9 @@ pub(crate) struct DockFacts {
     pub(crate) dock: Dock,
     /// Its `[scripts]`.
     pub(crate) scripts: Scripts,
+    /// Its Child worktrees' names, which a Shell's tab shows when the
+    /// Shell runs in one.
+    pub(crate) worktrees: Vec<(WorktreeId, String)>,
 }
 
 /// The tab shown: one of [`DockTab`]'s, or the default Terminal tab
@@ -100,6 +103,8 @@ pub(crate) struct Tab {
     pub(crate) closes: bool,
     /// Its tooltip: the title a Shell's program set, when it set one.
     pub(crate) tip: Option<String>,
+    /// The Child worktree's name a Shell runs in; `None` for the root.
+    pub(crate) worktree: Option<String>,
 }
 
 /// What a tab's icon shows at rest: what the tab is.
@@ -232,6 +237,7 @@ pub(crate) fn idle_tabs() -> Vec<Tab> {
         icon,
         closes: false,
         tip: None,
+        worktree: None,
     };
     vec![
         tab(Shown::Setup, Label::Setup, TabIcon::Setup),
@@ -253,6 +259,7 @@ pub(crate) fn tabs(facts: &DockFacts) -> Vec<Tab> {
             icon: TabIcon::Setup,
             closes: false,
             tip: None,
+            worktree: None,
         },
         Tab {
             shown: Shown::Run,
@@ -261,6 +268,7 @@ pub(crate) fn tabs(facts: &DockFacts) -> Vec<Tab> {
             icon: TabIcon::Run(current_script(facts).map_or(RunIcon::Play, |script| script.icon)),
             closes: false,
             tip: None,
+            worktree: None,
         },
     ];
     let shells = dock
@@ -278,6 +286,13 @@ pub(crate) fn tabs(facts: &DockFacts) -> Vec<Tab> {
             icon: TabIcon::Shell,
             closes: true,
             tip: info.title.clone().filter(|title| !title.trim().is_empty()),
+            worktree: info.worktree.and_then(|id| {
+                facts
+                    .worktrees
+                    .iter()
+                    .find(|(child, _)| *child == id)
+                    .map(|(_, name)| name.clone())
+            }),
         }
     }));
     if !dock.terminals.iter().any(|info| info.kind.takes_input()) {
@@ -288,6 +303,7 @@ pub(crate) fn tabs(facts: &DockFacts) -> Vec<Tab> {
             icon: TabIcon::Shell,
             closes: false,
             tip: None,
+            worktree: None,
         });
     }
     tabs

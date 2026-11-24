@@ -37,8 +37,20 @@ A codebase Ensemblr tracks, which Workspaces are cut from. Each Environment that
 _Avoid_: Repo entry, App folder
 
 **Workspace**:
-One stream of work on a Project: a git worktree with its own branch, sessions, terminals and review path. It lives on one Environment.
+One stream of work on a Project: a root worktree with its own branch, any child worktrees, and its sessions, terminals and review path. It lives on one Environment.
 _Avoid_: Tab, Chat, Copy, Checkout
+
+**Root worktree**:
+A Workspace's own worktree. Its Owned branch is the one that merges into the Base branch (ADR 0205).
+_Avoid_: Main worktree (git's word for the Project's checkout), Parent
+
+**Child worktree**:
+A worktree a root Session or the user cuts from the root worktree's HEAD for one stream of agent work. Its Sessions work only there, and it merges back into the root worktree's branch, never into the Base branch (ADR 0205, 0206).
+_Avoid_: Sub-workspace, Child workspace, Lane
+
+**Merge back**:
+Moving a child worktree's work into the root worktree as a merge commit, then removing the child. A conflict refuses it and changes neither side.
+_Avoid_: Integrate, Land
 
 **Base branch**:
 The branch a Workspace merges into. It means the merge target and nothing else.

@@ -92,6 +92,10 @@ pub(crate) struct TabFacts {
     /// Where a chat tab dropped on it goes (`tabs::drop_targets`); none on
     /// a draft tab or a sub-agent's inside its group.
     pub(crate) drop: Option<tabs::DropTarget>,
+    /// The child worktree its Session runs in, worded for the tip ("Worktree
+    /// Auth on you/main--auth"): the fork glyph follows its label. `None`
+    /// for a root Session and a draft.
+    pub(crate) worktree: Option<SharedString>,
 }
 
 impl TabFacts {
@@ -244,9 +248,16 @@ impl TabStrip {
                 };
                 // Only a chat the user talks to, once its turn ended (ADR 0158).
                 let unread = summary.is_some_and(SessionSummary::shows_unread);
+                let worktree = summary.and_then(|summary| worktree_line(store, summary));
+                let glyph_room = if worktree.is_some() {
+                    ensemblr_ui::icon_size::META + ensemblr_ui::space::TIGHT
+                } else {
+                    0.
+                };
                 TabFacts {
                     key: *key,
-                    width: measured_width(&label, unread, cx),
+                    width: measured_width(&label, unread, cx) + glyph_room,
+                    worktree,
                     label: label.into(),
                     mark: if branching {
                         Mark::Working
@@ -693,6 +704,18 @@ impl TabStrip {
 /// never ends in an ellipsis it doesn't need: two pixels, not a word's room,
 /// which would leave more after the label than before its icon.
 const SHAPING_ROOM: f32 = 2.;
+
+/// The tip line of the child worktree `summary`'s Session runs in.
+fn worktree_line(
+    store: &crate::model::workspaces::Store,
+    summary: &SessionSummary,
+) -> Option<SharedString> {
+    let workspace = store.workspace(summary.workspace)?;
+    let child = crate::model::worktree_marks::of_session(workspace, summary)?;
+    Some(SharedString::from(
+        crate::strings::worktree_marks::works_in(child.name.as_str(), child.branch.as_str()),
+    ))
+}
 
 /// How wide a tab labelled `label` is, its label measured in the tab's
 /// own type: body size at the medium weight, with an `unread` dot's room

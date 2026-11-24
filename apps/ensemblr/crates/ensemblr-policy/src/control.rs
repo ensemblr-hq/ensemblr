@@ -20,6 +20,8 @@ pub const PLAN_BLOCKED: &[&str] = &[
     "resolveDiffComments",
     "runQueued",
     "mergePullRequest",
+    "mergeWorktree",
+    "discardWorktree",
     "linearCreateIssue",
     "linearUpdateIssue",
     "startReview",
@@ -59,6 +61,7 @@ pub const PLAN_ALLOWED: &[&str] = &[
     "getWorkspaceStatus",
     "listProjects",
     "listWorkspaces",
+    "listWorktrees",
     "listTabs",
     "listTerminals",
     "setName",
@@ -105,6 +108,9 @@ pub struct OpFacts {
     pub target_planning: bool,
     /// `wait` asked together with `afkMode`.
     pub afk_wait: bool,
+    /// `startConversation` with `worktree: "new"`, which cuts a Child
+    /// worktree: a write, where a spawn alone is not (ADR 0206).
+    pub new_worktree: bool,
 }
 
 /// The op `op` (camelCase) as the tool a caller holds:
@@ -170,6 +176,9 @@ pub fn plan_denial(op: &str, role: Role, facts: &OpFacts, spelling: Spelling) ->
     match op {
         "startConversation" if facts.peer => Some(planning(format!(
             "`{named}` with `peer` starts a conversation that isn't planning."
+        ))),
+        "startConversation" if facts.new_worktree => Some(planning(format!(
+            "`{named}` with `worktree: \"new\"` cuts a worktree, which changes the workspace."
         ))),
         "sendFollowUp" => plan_follow_up_denial(facts.target_planning),
         _ if !classified(op) => Some(planning(format!(

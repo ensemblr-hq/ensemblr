@@ -63,6 +63,7 @@ mod start;
 mod subscription;
 mod terminals;
 mod upload;
+mod worktree;
 
 pub use agent::{Linked, QueueFeed, Restored};
 pub use chat_tab::FileMatches;
@@ -87,7 +88,8 @@ pub use ensemblr_protocol::{
     PullRequestState, QuestionAnswer, QuestionReply, QueuedMessage, Readiness, RefreshSkip,
     ReplyProblem, ResumeProblem, SEARCH_MAX, SessionChange, SessionDetail, SessionState,
     SessionSummary, SessionView, SetupState, SlashCommandInfo, SourceRequest, TimelinePage,
-    TimelinePrompt, WatchProblem, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary, places,
+    TimelinePrompt, WatchProblem, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
+    WorktreeSummary, places,
 };
 pub use ensemblr_protocol::{
     BLOB_CHUNK_MAX, BlobChunk, BlobFailure, BlobHash, BlobPlace, BlobStat, FolderEntry,
@@ -131,3 +133,4 @@ pub use subscription::{
     WorkspacesSubscription,
 };
 pub use terminals::{TerminalEvent, TerminalSubscription};
+pub use worktree::{WorktreeCut, WorktreeMerged};

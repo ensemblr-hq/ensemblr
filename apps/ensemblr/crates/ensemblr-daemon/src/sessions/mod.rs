@@ -39,6 +39,7 @@
 mod actor;
 mod approvals;
 mod branch;
+pub(crate) mod child_notes;
 mod edit;
 mod followup;
 mod gate;
@@ -102,6 +103,8 @@ pub(crate) struct Sessions {
     /// Each Session's start lock, held while its Harness starts again;
     /// only the ones held or waited on stay.
     start_locks: Mutex<HashMap<SessionId, Arc<tokio::sync::Mutex<()>>>>,
+    /// What each root's brief said about Child worktrees (ADR 0206).
+    pub(crate) child_notes: child_notes::ChildNotes,
 }
 
 /// A Session whose actor runs.
@@ -130,6 +133,7 @@ impl Sessions {
             positions: Mutex::default(),
             projects: Mutex::default(),
             start_locks: Mutex::default(),
+            child_notes: child_notes::ChildNotes::default(),
         }
     }
 

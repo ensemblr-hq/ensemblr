@@ -16,7 +16,9 @@ use ensemblr_core::message::{Message, PromptId};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::resume::{Opening, opening};
 use ensemblr_core::session::resolve;
-use ensemblr_core::{HarnessId, HarnessSessionId, SessionId, SessionRecord, WorkspaceId};
+use ensemblr_core::{
+    HarnessId, HarnessSessionId, SessionId, SessionRecord, WorkspaceId, WorktreeId,
+};
 use ensemblr_harness::{Session, SessionStart, SpawnSettings, StartError};
 use ensemblr_protocol::{Failure, NewSession, Response, ResumeProblem, SessionState};
 use tokio::sync::mpsc;
@@ -48,6 +50,9 @@ pub(crate) struct Opened {
     pub(crate) modes: SessionModes,
     /// Its linked directories from the start.
     pub(crate) linked: Vec<PathBuf>,
+    /// The Child worktree it runs in for its whole life; `None` is the
+    /// root worktree (ADR 0205).
+    pub(crate) worktree: Option<WorktreeId>,
     /// Where it sits in its delegation tree; [`open`] pins its delegation.
     pub(crate) lineage: Lineage,
     /// Its tab's name, if it has one before its first message.
@@ -73,6 +78,7 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
         prompt_id,
         modes,
         linked,
+        worktree,
     } = new;
     let opened = Opened {
         id,
@@ -81,6 +87,7 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
         thinking,
         modes: modes.unwrap_or_default().normalized(),
         linked,
+        worktree,
         lineage: Lineage::ROOT,
         name: None,
         prompt,
@@ -110,6 +117,9 @@ pub(crate) async fn open(
     }
     // A Workspace held for a Move opens no Session (ADR 0194).
     shared.state.refuse_if_held(opened.workspace)?;
+    if let Some(child) = opened.worktree {
+        live_child(shared, opened.workspace, child)?;
+    }
     let harnesses = &shared.sessions.harnesses;
     let config = shared.state.user_config();
     let asked = opened.model.as_deref().or(config.default_model.as_deref());
@@ -142,6 +152,7 @@ pub(crate) async fn open(
                 harness,
                 lineage,
             }),
+            worktree: opened.worktree,
         };
         Some(launch::settings(shared, opened.workspace, launch)?)
     } else {
@@ -171,6 +182,21 @@ pub(crate) async fn open(
     Ok(feed)
 }
 
+/// Refuses a Child worktree that isn't one of `workspace`'s live ones: a
+/// Session opens in no other (ADR 0205).
+fn live_child(shared: &Shared, workspace: WorkspaceId, child: WorktreeId) -> Result<(), Failure> {
+    let records = shared.state.records();
+    let entry = records
+        .workspaces
+        .get(&workspace)
+        .ok_or(Failure::UnknownWorkspace { workspace })?;
+    if entry.workspace.live_children().any(|live| live.id == child) {
+        Ok(())
+    } else {
+        Err(Failure::WorktreeNotFound)
+    }
+}
+
 /// Whether a Session has `id` already, live or recorded.
 pub(super) fn taken(shared: &Shared, id: SessionId) -> bool {
     shared.live.hub.session(id).is_some()
@@ -198,6 +224,7 @@ fn record_opened(
         harness_session: (!picks).then_some(own),
         modes: opened.modes.normalized(),
         lineage,
+        worktree: opened.worktree,
         name: opened.name.clone(),
         ..SessionRecord::opened(choice.harness, choice.model)
     };
@@ -210,6 +237,7 @@ fn record_opened(
         branch_of: None,
         modes: record.modes,
         lineage: record.lineage,
+        worktree: record.worktree,
     };
     workspaces::record(shared, opened.workspace, &event, |_| Ok(()))?;
     if let Some(name) = &opened.name {
@@ -417,6 +445,7 @@ async fn reopen(
             harness,
             lineage: record.lineage,
         }),
+        worktree: record.worktree,
     };
     let settings = launch::settings(shared, workspace, launch)?;
     let feed = shared

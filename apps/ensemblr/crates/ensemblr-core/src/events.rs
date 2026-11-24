@@ -17,7 +17,9 @@ use ensemblr_base::ThinkingLevel;
 
 use crate::branch::{BaseBranch, BranchName};
 use crate::control::Lineage;
-use crate::id::{EnvironmentId, HarnessSessionId, MoveId, ProjectId, SessionId, WorkspaceId};
+use crate::id::{
+    EnvironmentId, HarnessSessionId, MoveId, ProjectId, SessionId, WorkspaceId, WorktreeId,
+};
 use crate::modes::{ModeEvent, SessionModes};
 use crate::permission::PermissionMode;
 use crate::project::{Project, ProjectName};
@@ -27,6 +29,7 @@ use crate::timeline::TimelineSeq;
 use crate::workspace::{
     BoardColumn, Lifecycle, MovedTo, NameState, Ownership, Source, Workspace, WorkspaceName,
 };
+use crate::worktree::WorktreeEvent;
 
 /// The Subject kind of a Project's events.
 pub const PROJECT: SubjectKind = SubjectKind::new("ensemblr/project");
@@ -170,6 +173,10 @@ pub enum WorkspaceEvent {
         /// the event predates it.
         #[serde(default)]
         lineage: Lineage,
+        /// The Child worktree it runs in for its whole life; `None` is the
+        /// root worktree (ADR 0205).
+        #[serde(default)]
+        worktree: Option<WorktreeId>,
     },
     /// The Harness picked its id for a Session's conversation: Codex's
     /// thread, recorded before the first message (Concierge ADR 0087).
@@ -255,6 +262,9 @@ pub enum WorkspaceEvent {
     Review(ReviewEvent),
     /// A Session's modes or plan changed (phase 11, [`crate::modes::fold`]).
     Mode(ModeEvent),
+    /// A Child worktree was cut, merged back or discarded (phase 21,
+    /// [`crate::worktree::fold`]).
+    Worktree(WorktreeEvent),
 }
 
 impl NamedBy {
@@ -346,6 +356,7 @@ fn created(id: WorkspaceId, event: &WorkspaceEvent) -> Option<Workspace> {
         sessions: BTreeMap::new(),
         permission_mode: None,
         moved_to: None,
+        children: BTreeMap::new(),
     })
 }
 
@@ -410,6 +421,7 @@ fn changed(workspace: Workspace, event: &WorkspaceEvent) -> Workspace {
             branch_of,
             modes,
             lineage,
+            worktree,
         } => {
             let mut sessions = workspace.sessions;
             // A second open of the same Session keeps the first record.
@@ -419,6 +431,7 @@ fn changed(workspace: Workspace, event: &WorkspaceEvent) -> Workspace {
                 branch_of: *branch_of,
                 modes: modes.normalized(),
                 lineage: *lineage,
+                worktree: *worktree,
                 ..SessionRecord::opened(*harness, model.clone())
             });
             Workspace {
@@ -428,6 +441,10 @@ fn changed(workspace: Workspace, event: &WorkspaceEvent) -> Workspace {
         }
         WorkspaceEvent::Mode(event) => Workspace {
             sessions: crate::modes::fold(workspace.sessions, event),
+            ..workspace
+        },
+        WorkspaceEvent::Worktree(event) => Workspace {
+            children: crate::worktree::fold(workspace.children, event),
             ..workspace
         },
         session_event => Workspace {
@@ -652,6 +669,7 @@ mod tests {
             branch_of: None,
             modes: SessionModes::OFF,
             lineage: Lineage::ROOT,
+            worktree: None,
         };
 
         let workspace = fold(&[created(), opened("fake/mix-a"), opened("fake/mix-b")]).unwrap();
@@ -691,6 +709,7 @@ mod tests {
             branch_of: None,
             modes: SessionModes::OFF,
             lineage: leaf,
+            worktree: None,
         };
 
         let workspace = fold(&[
@@ -720,6 +739,7 @@ mod tests {
                 afk: true,
             },
             lineage: Lineage::ROOT,
+            worktree: None,
         };
 
         let inherited = fold(&[created(), opened.clone()]).unwrap();
@@ -826,6 +846,7 @@ mod tests {
             branch_of: None,
             modes: SessionModes::OFF,
             lineage: Lineage::ROOT,
+            worktree: None,
         };
         // Written before the time was recorded.
         let old: WorkspaceEvent = serde_json::from_value(serde_json::json!({
@@ -850,5 +871,41 @@ mod tests {
         let record = &reopened.sessions[&session];
         assert!(!record.closed);
         assert_eq!(record.closed_at, None);
+    }
+
+    #[test]
+    fn a_worktree_event_folds_into_the_workspaces_children_and_an_old_open_is_in_the_root() {
+        use crate::bundle::GitOid;
+        use crate::worktree::{WorktreeEvent, WorktreeName, WorktreeState};
+
+        let worktree = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d80".parse().unwrap();
+        let cut = WorkspaceEvent::Worktree(WorktreeEvent::Cut {
+            worktree,
+            name: WorktreeName::new("Parser").unwrap(),
+            slug: "parser".to_owned(),
+            branch: BranchName::new("octocat/poulenc--parser").unwrap(),
+            fork: GitOid::parse(&"a".repeat(40)).unwrap(),
+            cut_by: None,
+        });
+        let discarded = WorkspaceEvent::Worktree(WorktreeEvent::Discarded { worktree });
+        let workspace = fold(&[created(), cut.clone()]).unwrap();
+        assert_eq!(workspace.live_children().count(), 1);
+        let workspace = fold(&[created(), cut, discarded]).unwrap();
+        assert_eq!(workspace.live_children().count(), 0);
+        assert_eq!(
+            workspace.children[&worktree].state,
+            WorktreeState::Discarded
+        );
+
+        let session = "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap();
+        let old: WorkspaceEvent = serde_json::from_value(serde_json::json!({
+            "type": "session_opened",
+            "session": session,
+            "harness": "fake",
+            "model": null,
+        }))
+        .unwrap();
+        let opened = fold(&[created(), old]).unwrap();
+        assert_eq!(opened.sessions[&session].worktree, None);
     }
 }

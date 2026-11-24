@@ -666,12 +666,14 @@ fn send_summaries(
                         }
                     })
             }
-            Key::Workspace(workspace) => workspaces
-                .get(&workspace)
-                .and_then(Facts::summary)
-                .map_or(Update::WorkspaceRemoved { workspace }, |summary| {
-                    Update::WorkspaceChanged { summary }
-                }),
+            Key::Workspace(workspace) => {
+                workspaces.get(&workspace).and_then(Facts::summary).map_or(
+                    Update::WorkspaceRemoved { workspace },
+                    |summary| Update::WorkspaceChanged {
+                        summary: Box::new(summary),
+                    },
+                )
+            }
         };
         match subscriber.subscriber.send(update) {
             Delivery::Sent => {

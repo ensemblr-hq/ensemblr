@@ -32,6 +32,7 @@ fn info() -> TerminalInfo {
         port: Some(5173),
         command: None,
         restored: false,
+        worktree: None,
     }
 }
 
@@ -124,6 +125,7 @@ async fn each_terminal_request_says_what_it_asks_and_reads_its_answer() {
                     script: Some("dev".into()),
                     restart: true,
                 },
+                worktree: None,
             }),
             terminal(TerminalRequest::List {
                 workspace: workspace_id()

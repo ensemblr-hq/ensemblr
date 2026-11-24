@@ -23,8 +23,9 @@ use std::ffi::{OsStr, OsString};
 use std::future::Future;
 use std::path::PathBuf;
 
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::env::{DEFAULT_BRANCH, is_inherited_ensemblr};
+use ensemblr_core::{WorkspaceId, WorktreeId};
+use ensemblr_protocol::Failure;
 
 use super::login_path;
 use crate::integrations::secrets::{self, Layers};
@@ -50,8 +51,27 @@ pub(crate) async fn environment(
     shared: &Shared,
     workspace: WorkspaceId,
 ) -> Option<(PathBuf, Vec<Var>)> {
-    let (worktree, reserved) = workspaces::environment(shared, workspace)?;
-    let layers = settings::workspace_layers(shared, workspace).ok()?;
+    environment_in(shared, workspace, None).await.ok()
+}
+
+/// [`environment`] for a process in the Child worktree `worktree` names
+/// (`None`: the root): its folder, with the path variables naming the
+/// child and `ENSEMBLR_ROOT_WORKTREE` the root (ADR 0205).
+///
+/// # Errors
+///
+/// `unknown_workspace`, or `worktree_not_found` for a child that isn't live.
+pub(crate) async fn environment_in(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
+) -> Result<(PathBuf, Vec<Var>), Failure> {
+    let unknown = || Failure::UnknownWorkspace { workspace };
+    let (worktree, reserved) = match worktree {
+        None => workspaces::environment(shared, workspace).ok_or_else(unknown)?,
+        Some(_) => crate::sessions::launch::workspace_vars(shared, workspace, worktree)?,
+    };
+    let layers = settings::workspace_layers(shared, workspace).map_err(|_| unknown())?;
     let secrets = secrets::for_process(shared, workspace).await;
     let variables = layered(secrets, crate::sessions::launch::plain_variables(&layers));
     // `~/.local/bin` last, so what the Installs put there is found whether or
@@ -63,7 +83,7 @@ pub(crate) async fn environment(
     let fallback = ensemblr_harness::with_local_bin(&shared.config.path, home);
     let agent = shared.config.ssh_agent.get().map_or(&[][..], Vec::as_slice);
     let env = build(&variables, login, &fallback, agent, reserved);
-    Some((worktree, env))
+    Ok((worktree, env))
 }
 
 /// What `ask` answers, asked only when no layer sets `PATH`, even empty:

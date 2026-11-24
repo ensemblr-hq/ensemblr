@@ -79,6 +79,8 @@ struct Face {
     project: SharedString,
     branch: SharedString,
     stats: Option<gpui::Div>,
+    /// The count of its live child worktrees, while it has any.
+    worktrees: Option<gpui::Stateful<gpui::Div>>,
     /// The Machine it runs on, while the app has more than one Environment.
     environment: Option<String>,
 }
@@ -104,6 +106,11 @@ fn face(app: &Entity<AppState>, id: WorkspaceId, cx: &App) -> Option<Face> {
             .unwrap_or_default()
             .into(),
         stats: crate::ui::review::parts::change_stats(summary.changes.as_ref(), cx),
+        worktrees: crate::ui::worktree_marks::count_mark(
+            format!("card-worktrees-{id}"),
+            summary,
+            cx,
+        ),
         environment: crate::ui::sidebar::environments::mark_text(state, id),
     })
 }
@@ -199,6 +206,7 @@ fn surface(face: Face, width: f32, cx: &App) -> gpui::Div {
                         .truncate()
                         .child(format!("{} · {}", face.project, face.branch)),
                 )
+                .children(face.worktrees)
                 .children(face.stats.map(gpui::Styled::flex_none)),
         )
 }

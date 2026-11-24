@@ -10,7 +10,7 @@ use ensemblr_base::ThinkingLevel;
 use ensemblr_control::{Code, Envelope, Origin};
 use ensemblr_core::control::{Lineage, MAX_DEPTH, SpawnKind};
 use ensemblr_core::modes::SessionModes;
-use ensemblr_core::{HarnessId, SessionId, SessionRecord, WorkspaceId};
+use ensemblr_core::{HarnessId, SessionId, SessionRecord, WorkspaceId, WorktreeId};
 use ensemblr_policy::Role;
 use ensemblr_protocol::{AgentFailure, Failure, Request};
 
@@ -126,6 +126,8 @@ pub(super) struct Caller {
     pub(super) model: Option<String>,
     pub(super) thinking: Option<ThinkingLevel>,
     pub(super) modes: SessionModes,
+    /// The Child worktree it works in; `None` is the root worktree.
+    pub(super) worktree: Option<WorktreeId>,
 }
 
 impl Caller {
@@ -140,6 +142,7 @@ impl Caller {
                 model: None,
                 thinking: None,
                 modes: SessionModes::default(),
+                worktree: None,
             });
         };
         let (workspace, record) = recorded(shared, origin, session)?;
@@ -151,6 +154,7 @@ impl Caller {
             model: record.model,
             thinking: record.thinking,
             modes: record.modes,
+            worktree: record.worktree,
         })
     }
 
@@ -242,6 +246,9 @@ pub(super) async fn reopen(
 
 /// What `failure` tells the model, with what to do instead.
 pub(super) fn failed(origin: &Origin, failure: &Failure) -> Envelope {
+    if let Some(envelope) = super::super::worktree::failure_envelope(origin, failure) {
+        return envelope;
+    }
     match failure {
         Failure::UnknownSession { session } | Failure::SessionClosed { session } => {
             not_found(format!(

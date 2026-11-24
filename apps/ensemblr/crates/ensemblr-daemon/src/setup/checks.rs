@@ -12,6 +12,7 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::config;
 use ensemblr_core::root::RootVerdict;
 use ensemblr_core::setup::{CheckId, CheckProblem, CheckState, Fact, Fix};
+use ensemblr_core::worktree::supports_merge_tree;
 use ensemblr_protocol::settings::SettingsResponse;
 use ensemblr_protocol::{
     HarnessInfo, Readiness, Request, RequestId, Response, ServerFrame, Update,
@@ -265,8 +266,14 @@ async fn git(config: &Config) -> Outcome {
     }
     match command(config, &config.git, ["--version"]).await {
         Ok(ran) if ran.status == Some(0) => {
-            let facts = version(&ran.text).map(Fact::Version).into_iter().collect();
-            Outcome::passed(facts).with_output(Some(ran.text))
+            let version = version(&ran.text);
+            let old = !supports_merge_tree(&ran.text);
+            let facts = version.clone().map(Fact::Version).into_iter().collect();
+            let mut outcome = Outcome::passed(facts);
+            if let (true, Some(version)) = (old, version) {
+                outcome.state = CheckState::Warning(CheckProblem::GitOld { version });
+            }
+            outcome.with_output(Some(ran.text))
         }
         Ok(ran) => Outcome::failed(CheckProblem::Exited { status: ran.status }, Vec::new())
             .with_output(Some(ran.text)),

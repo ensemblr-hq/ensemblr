@@ -73,6 +73,7 @@ fn every_id() -> Vec<CommandId> {
     ids.extend(super::cutover::CutoverCommand::ALL.map(CommandId::Cutover));
     ids.extend(super::environments::EnvironmentCommand::ALL.map(CommandId::Environment));
     ids.extend(super::fixes::FixCommand::ALL.map(CommandId::Fixes));
+    ids.extend(super::worktrees::WorktreeCommand::ALL.map(CommandId::Worktree));
     ids.iter().copied().for_each(exhaustive);
     ids
 }
@@ -140,7 +141,8 @@ const fn exhaustive(id: CommandId) {
         | CommandId::Integrations(_)
         | CommandId::Cutover(_)
         | CommandId::Environment(_)
-        | CommandId::Fixes(_) => {}
+        | CommandId::Fixes(_)
+        | CommandId::Worktree(_) => {}
     }
 }
 
@@ -163,6 +165,7 @@ pub(crate) fn contexts() -> Vec<(&'static str, Ctx)> {
         environments: super::environments::EnvironmentFacts::default(),
         busy: BTreeMap::new(),
         setup_runs: false,
+        live_children: 0,
     };
     vec![
         (
@@ -324,6 +327,12 @@ fn every_command_is_live_somewhere_or_says_why() {
                 | CommandId::Environment(_)
                 // Live only while an Install or a Sign-in runs.
                 | CommandId::Fixes(_)
+                // Live while a Workspace has a live child, which
+                // `command::worktrees`' own test sets up.
+                | CommandId::Worktree(
+                    super::worktrees::WorktreeCommand::Merge
+                        | super::worktrees::WorktreeCommand::Discard
+                )
         );
         assert!(live || later, "{:?} is never live", command.id);
     }

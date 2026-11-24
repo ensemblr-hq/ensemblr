@@ -6,6 +6,7 @@
 mod archive;
 mod base;
 mod board;
+pub(crate) mod children;
 mod copy_files;
 mod create;
 mod names;
@@ -184,6 +185,7 @@ fn summary_of(shared: &Shared, records: &Records, entry: &WorkspaceEntry) -> Wor
         pr: shared.live.hub.pr(workspace.id),
         pr_number: shared.live.hub.pr_number(workspace.id),
         moved_to: workspace.moved_to.clone(),
+        children: children::summaries(shared, records, entry),
         asked_from_another_machine: shared.state.was_asked_from_another_machine(workspace.id),
         running: shared.live.hub.running(workspace.id),
     }

@@ -9,8 +9,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::review::DiffSource;
+use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_protocol::{RequestId, ReviewUpdate, Update};
 use tokio::runtime::Handle;
 
@@ -23,6 +23,8 @@ use crate::state::lock;
 pub(crate) enum Topic {
     /// A Workspace's change list for one source.
     Changes(WorkspaceId, DiffSource),
+    /// A Child worktree's change list for one source (ADR 0205).
+    ChildChanges(WorkspaceId, WorktreeId, DiffSource),
     /// A Workspace's files and folders, for All files.
     Files(WorkspaceId),
     /// A Workspace's comments and todos.
@@ -36,6 +38,7 @@ impl Topic {
     pub(crate) const fn workspace(&self) -> WorkspaceId {
         match self {
             Self::Changes(workspace, _)
+            | Self::ChildChanges(workspace, ..)
             | Self::Files(workspace)
             | Self::Review(workspace)
             | Self::Checks(workspace) => *workspace,

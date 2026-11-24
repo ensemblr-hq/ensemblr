@@ -103,6 +103,13 @@ impl Live {
         })
     }
 
+    /// The daemon's shared state as an `Arc`, while the daemon lives: what a
+    /// call that starts a task or closes a Session from a plain `&Shared`
+    /// needs (phase 21's Child worktrees).
+    pub(crate) fn owner(&self) -> Option<Arc<Shared>> {
+        self.inner.shared()
+    }
+
     /// Stops the watcher.
     pub(crate) fn stop(&self) {
         self.inner.watch.stop();

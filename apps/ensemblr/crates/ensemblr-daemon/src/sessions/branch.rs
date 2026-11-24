@@ -223,6 +223,8 @@ pub(super) async fn branch(
             harness,
             lineage: Lineage::ROOT,
         }),
+        // A branch runs where its parent does.
+        worktree: fork.parent.worktree,
     };
     let settings = launch::settings(shared, fork.workspace, launch)?;
     // Held until the actor runs: a send to the branch waits here.
@@ -321,6 +323,7 @@ fn record_branch(
         branch_of: record.branch_of,
         modes: record.modes,
         lineage: record.lineage,
+        worktree: record.worktree,
     };
     let tail = fork.point.clone().map(|point| (TAIL, point));
     workspaces::record(shared, workspace, &opened, |sql| {

@@ -2,6 +2,7 @@
 //! method per `ReviewRequest`, and the four subscriptions as [`Feed`]s.
 
 mod feed;
+mod in_worktree;
 
 use std::ops::Range;
 
@@ -69,19 +70,7 @@ impl Client {
         workspace: WorkspaceId,
         source: DiffSource,
     ) -> Result<ChangesFeed, ClientError> {
-        Feed::open(
-            self,
-            ReviewRequest::SubscribeChanges { workspace, source },
-            |response| match response {
-                ReviewResponse::ChangesSubscribed { list } => Some(list),
-                _ => None,
-            },
-            |update| match update {
-                ReviewUpdate::Changes { list } => Some(list),
-                _ => None,
-            },
-        )
-        .await
+        self.subscribe_changes_in(workspace, None, source).await
     }
 
     /// Follows `workspace`'s files and folders appearing, going and being
@@ -158,13 +147,7 @@ impl Client {
         workspace: WorkspaceId,
         limit: u32,
     ) -> Result<Vec<CommitInfo>, ClientError> {
-        match self
-            .review(ReviewRequest::ListCommits { workspace, limit })
-            .await?
-        {
-            ReviewResponse::Commits { commits } => Ok(commits),
-            _ => Err(ClientError::Unexpected),
-        }
+        self.list_commits_in(workspace, None, limit).await
     }
 
     /// One file's diff, with the texts not in `have`.
@@ -179,16 +162,8 @@ impl Client {
         path: RepoPath,
         have: Vec<ContentHash>,
     ) -> Result<Box<FileDiff>, ClientError> {
-        let request = ReviewRequest::ReadFileDiff {
-            workspace,
-            source,
-            path,
-            have,
-        };
-        match self.review(request).await? {
-            ReviewResponse::FileDiff { diff } => Ok(diff),
-            _ => Err(ClientError::Unexpected),
-        }
+        self.read_file_diff_in(workspace, None, source, path, have)
+            .await
     }
 
     /// The word diffs of hunks `hunks` of the diff `key`.

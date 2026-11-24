@@ -63,6 +63,8 @@ pub(crate) enum DisabledReason {
     AllConnected,
     /// No Install or Sign-in goes on.
     NoSetupRun,
+    /// The Workspace has no live Child worktree (phase 21).
+    NoChildWorktree,
     /// No other Environment is connected to copy to.
     NoOtherEnvironment,
     /// The Workspace has a message or a changed file: it can't move.

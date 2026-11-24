@@ -66,8 +66,7 @@ impl CodeDoc {
     /// Where a comment on row `row` goes: its line and side; `None` on a
     /// side the daemon doesn't anchor comments to.
     pub(crate) fn line_of(&self, row: usize) -> Option<(Side, u32)> {
-        self.line_at(row)
-            .filter(|(side, _)| self.preview.anchors(*side))
+        self.line_at(row).filter(|(side, _)| self.anchors(*side))
     }
 
     /// Row `row`'s line and side.
@@ -103,7 +102,7 @@ impl CodeDoc {
     ) {
         if self.path().is_none()
             || matches!(self.content, Content::Loading | Content::Failed(_))
-            || at.is_some_and(|(side, _)| !self.preview.anchors(side))
+            || at.is_some_and(|(side, _)| !self.anchors(side))
         {
             return;
         }

@@ -44,13 +44,33 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ensemblr_core::WorkspaceId;
 use ensemblr_core::terminal::{TerminalConfig, TerminalId, TerminalKind, TerminalState};
+use ensemblr_core::{WorkspaceId, WorktreeId};
 use ensemblr_protocol::{Failure, Response, TerminalRequest, TerminalResponse};
 use ensemblr_terminal::{Program, STOP_GRACE, StopHow, Terminal};
 
 pub(crate) use env::environment;
+pub(crate) use env::environment_in;
 pub(crate) use start::{start, start_as};
+
+/// The Child worktree `terminal` runs in; `None` for the root's.
+pub(crate) fn worktree_of(shared: &Shared, terminal: TerminalId) -> Option<WorktreeId> {
+    registry::worktree_of(shared, terminal)
+}
+
+/// Stops the terminals that run in `worktree`, a Child worktree of
+/// `workspace`, takes their tabs away and waits for them to end: a merge
+/// back, a discard or a recovery of that child.
+pub(crate) async fn stop_in_worktree(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    worktree: WorktreeId,
+) {
+    let stopped = registry::take_worktree(shared, workspace, worktree);
+    if !stopped.is_empty() {
+        settle(stopped).await;
+    }
+}
 pub(crate) use subscribe::{disconnected, subscribe, unsubscribe};
 
 use crate::config::Config;
@@ -174,8 +194,12 @@ pub(crate) async fn handle(
     request: TerminalRequest,
 ) -> Result<Response, Failure> {
     let answer = match request {
-        TerminalRequest::Start { workspace, start } => TerminalResponse::Started {
-            info: start::start(shared, workspace, start).await?,
+        TerminalRequest::Start {
+            workspace,
+            start,
+            worktree,
+        } => TerminalResponse::Started {
+            info: start_as(shared, workspace, worktree, start, true).await?,
         },
         TerminalRequest::Stop { terminal, close } => {
             registry::stop(shared, terminal, close)?;

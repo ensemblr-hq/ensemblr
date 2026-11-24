@@ -290,6 +290,7 @@ fn sessions(workspaces: &[WorkspaceSummary]) -> Vec<SessionSummary> {
                 closed_at: None,
                 depth: 0,
                 parent: None,
+                worktree: None,
             })
         })
         .collect()

@@ -19,6 +19,9 @@
 //!   [`crate::Spelling`].
 //! - [`linked_block`]: read-only references, not copies, not a new
 //!   working directory, no permission to edit.
+//! - [`worktree_block`]: where a Session works among a Workspace's Child
+//!   worktrees (ADR 0205, 0206): a child's own block, and a root's line
+//!   when its children changed and note after a merge back.
 //! - [`restored_block`]: the user restored the workspace's files to
 //!   before turn N. Once.
 //!
@@ -33,7 +36,7 @@
 //! A brief that can't be built is sent empty: enforcement never depends on
 //! it (Ensemblr 0.2 ADR 0044 §2).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::plan::{PlanRecord, PlanState};
@@ -75,7 +78,46 @@ pub struct BriefFacts<'a> {
     /// The turn the user restored the files to before: once, on the next
     /// turn.
     pub restored: Option<u32>,
+    /// Where it works among the Workspace's worktrees.
+    pub worktree: WorktreeBrief<'a>,
 }
+
+/// The Child worktree a Session works in (ADR 0206).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChildBrief<'a> {
+    /// The child's name.
+    pub name: &'a str,
+    /// Its folder.
+    pub folder: &'a Path,
+    /// Its branch.
+    pub branch: &'a str,
+    /// The root's branch, which its work merges into.
+    pub root_branch: &'a str,
+}
+
+/// A child merged back since a root Session's last turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MergedBrief<'a> {
+    /// The child's name.
+    pub name: &'a str,
+    /// The files that changed under it; empty when not known.
+    pub files: &'a [String],
+}
+
+/// What a turn's preamble says about worktrees.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WorktreeBrief<'a> {
+    /// The child the Session works in; `None` is the root worktree.
+    pub child: Option<ChildBrief<'a>>,
+    /// A root's: the names of its live children, when they changed since
+    /// its last turn; `None` when they didn't.
+    pub live_children: Option<&'a [String]>,
+    /// A root's: the children merged back since its last turn.
+    pub merged: &'a [MergedBrief<'a>],
+}
+
+/// The most files a merge note names.
+const MERGED_FILES_SHOWN: usize = 20;
 
 const PLAN: &str = include_str!("brief/plan.md");
 const PLAN_INVESTIGATOR: &str = include_str!("brief/plan-investigator.md");
@@ -231,6 +273,79 @@ pub fn linked_block(facts: &BriefFacts<'_>) -> Option<String> {
     })
 }
 
+/// Where the Session works: a child's block (its name, folder and branch,
+/// where its work goes, and what it must not do), or for a root its line
+/// about the live children when they changed and a note per child merged
+/// back since its last turn.
+#[must_use]
+pub fn worktree_block(facts: &BriefFacts<'_>) -> Option<String> {
+    let brief = &facts.worktree;
+    if let Some(child) = &brief.child {
+        return Some(child_block(child));
+    }
+    if facts.role != Role::Root {
+        return None;
+    }
+    let mut lines = Vec::new();
+    if let Some(names) = brief.live_children {
+        lines.push(if names.is_empty() {
+            "You have no live child worktrees now.".to_owned()
+        } else {
+            let named: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
+            format!("Your live child worktrees now: {}.", named.join(", "))
+        });
+    }
+    lines.extend(brief.merged.iter().map(merged_note));
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// A child's block.
+fn child_block(child: &ChildBrief<'_>) -> String {
+    format!(
+        "You work in the child worktree `{name}` at `{folder}`, on branch `{branch}`. Your work \
+         merges into `{root}` when your orchestrator merges it. Never push, open a pull request \
+         or touch the Base branch. Commit your work before you report. Your `.context/` moves to \
+         the root's `.context/worktrees/{slug}/` when the worktree ends. Merge `{root}` into your \
+         branch only when you are asked to resolve a conflict.",
+        name = child.name,
+        folder = child.folder.display(),
+        branch = child.branch,
+        root = child.root_branch,
+        slug = child
+            .folder
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+    )
+}
+
+/// The note after `merged` went back into the root.
+fn merged_note(merged: &MergedBrief<'_>) -> String {
+    let name = merged.name;
+    if merged.files.is_empty() {
+        return format!(
+            "The child worktree `{name}` was merged back into your branch. Re-run your checks \
+             before you merge the next one."
+        );
+    }
+    let shown: Vec<String> = merged
+        .files
+        .iter()
+        .take(MERGED_FILES_SHOWN)
+        .map(|file| format!("`{file}`"))
+        .collect();
+    let more = merged.files.len().saturating_sub(MERGED_FILES_SHOWN);
+    let tail = if more > 0 {
+        format!(" and {more} more")
+    } else {
+        String::new()
+    };
+    format!(
+        "The child worktree `{name}` was merged back into your branch. Files that changed: \
+         {}{tail}. Re-run your checks before you merge the next one.",
+        shown.join(", ")
+    )
+}
+
 /// A restore's note, on the next turn.
 #[must_use]
 pub fn restored_block(facts: &BriefFacts<'_>) -> Option<String> {
@@ -247,13 +362,14 @@ pub fn restored_block(facts: &BriefFacts<'_>) -> Option<String> {
 /// say, in the order of this module's doc, or `None` when none has.
 #[must_use]
 pub fn preamble(facts: &BriefFacts<'_>) -> Option<String> {
-    let blocks: [fn(&BriefFacts<'_>) -> Option<String>; 7] = [
+    let blocks: [fn(&BriefFacts<'_>) -> Option<String>; 8] = [
         plan_block,
         approved_block,
         refinement_block,
         afk_block,
         delivery_block,
         linked_block,
+        worktree_block,
         restored_block,
     ];
     let said: Vec<String> = blocks.iter().filter_map(|block| block(facts)).collect();

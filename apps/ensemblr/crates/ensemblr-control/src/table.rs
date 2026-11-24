@@ -180,7 +180,7 @@ const NAT: Withheld = Withheld::NATIVE;
 const NONE: Withheld = Withheld::NONE;
 
 /// Every op's row, indexed by `Op as usize`.
-pub static TOOLS: [ToolDef; 62] = [
+pub static TOOLS: [ToolDef; 65] = [
     row(
         Op::SpawnChatTab,
         "spawnChatTab",
@@ -369,6 +369,27 @@ pub static TOOLS: [ToolDef; 62] = [
         "ensemblr_list_workspaces",
         Gate::R,
         NONE,
+    ),
+    row(
+        Op::ListWorktrees,
+        "listWorktrees",
+        "ensemblr_list_worktrees",
+        Gate::R,
+        CONC,
+    ),
+    row(
+        Op::MergeWorktree,
+        "mergeWorktree",
+        "ensemblr_merge_worktree",
+        Gate::W,
+        SUB.and(CONC),
+    ),
+    row(
+        Op::DiscardWorktree,
+        "discardWorktree",
+        "ensemblr_discard_worktree",
+        Gate::W,
+        SUB.and(CONC),
     ),
     row(
         Op::ListTabs,
@@ -597,7 +618,7 @@ mod tests {
                 Some(serde_json::Value::from(def.name))
             );
         }
-        assert_eq!(TOOLS.iter().filter(|def| def.tool.is_some()).count(), 51);
+        assert_eq!(TOOLS.iter().filter(|def| def.tool.is_some()).count(), 54);
     }
 
     #[test]
@@ -613,8 +634,8 @@ mod tests {
             .chain(withheld_by(Withheld::LEAF))
             .collect();
         // Sub-agents hold the terminal ops (ADR 0177).
-        assert_eq!(leaf.len(), 17);
-        assert_eq!(names(Withheld::SUB).len(), 12);
+        assert_eq!(leaf.len(), 19);
+        assert_eq!(names(Withheld::SUB).len(), 14);
         assert_eq!(
             names(Withheld::LEAF),
             [
@@ -697,7 +718,7 @@ mod tests {
     }
 
     #[test]
-    fn the_concierge_holds_back_eleven() {
+    fn the_concierge_holds_back_fourteen() {
         // Phase 13's linked Projects open the run and setup scripts, stopping
         // a terminal, naming a branch, a review and a merge to the Concierge.
         assert_eq!(
@@ -711,6 +732,9 @@ mod tests {
                 "waitForJob",
                 "cancelJob",
                 "openTab",
+                "listWorktrees",
+                "mergeWorktree",
+                "discardWorktree",
                 "setName",
                 "setSummary",
                 "exitPlanMode"

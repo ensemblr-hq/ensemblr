@@ -120,6 +120,7 @@ impl ChangesTab {
             return Vec::new();
         };
         let front = state.front_path().cloned();
+        let read_only = state.read_only();
         range
             .filter_map(|index| self.rows.get(index).cloned())
             .map(|row| match row {
@@ -135,6 +136,10 @@ impl ChangesTab {
                     depth,
                     viewed,
                 } => match list.files.get(index) {
+                    // A child worktree's changes carry no Viewed marks.
+                    Some(file) if read_only => {
+                        self.file(file, depth, false, front.as_ref() == Some(&file.path), cx)
+                    }
                     Some(file) => {
                         self.file(file, depth, viewed, front.as_ref() == Some(&file.path), cx)
                     }

@@ -107,6 +107,8 @@ async fn archive_with(
     if entry.workspace.lifecycle == Lifecycle::Archived {
         return Err(Failure::AlreadyArchived);
     }
+    // A child's work is kept under a ref before the Workspace goes (ADR 0205).
+    workspaces::children::discard_all(shared, workspace).await?;
     workspaces::set_work(shared, workspace, WorkState::Archiving);
     quiesce(shared, workspace).await;
     let archived = archive_live(shared, &entry, (&root, &project_slug), keep_branch).await;
@@ -624,6 +626,7 @@ async fn has_staged(shared: &Shared, worktree: &Path) -> bool {
 
 async fn delete_locked(shared: &Arc<Shared>, workspace: WorkspaceId) -> Result<Response, Failure> {
     let (entry, root, _) = current(shared, workspace)?;
+    workspaces::children::discard_all(shared, workspace).await?;
     workspaces::set_work(shared, workspace, WorkState::Deleting);
     shared.live.worktree_changed(workspace, None);
     quiesce(shared, workspace).await;

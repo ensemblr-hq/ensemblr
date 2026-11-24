@@ -39,6 +39,7 @@ impl Client {
             prompt: Some(Message::text(prompt)),
             modes: None,
             linked: Vec::new(),
+            worktree: None,
         })
         .await
     }

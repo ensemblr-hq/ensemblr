@@ -315,6 +315,38 @@ mod tests {
     }
 
     #[test]
+    fn cutting_a_worktree_is_refused_while_planning_where_a_plain_spawn_is_not() {
+        let spawn = Op::StartConversation;
+        let plain = OpFacts::default();
+        let cutting = OpFacts {
+            new_worktree: true,
+            ..plain
+        };
+        let trusted = moment(false, false, PermissionMode::WorkspaceTrusted);
+        let approval = moment(false, false, PermissionMode::ApprovalRequired);
+        let read_only = moment(false, false, PermissionMode::ReadOnly);
+        let planning = moment(true, false, PermissionMode::WorkspaceTrusted);
+
+        assert_eq!(
+            decide(&ROOT, Some(&planning), spawn, &plain),
+            Verdict::Allow
+        );
+        let refused = decide(&ROOT, Some(&planning), spawn, &cutting);
+        assert_eq!(code(&refused), Some(Code::DeniedScope));
+        // The Permission mode treats a cut as it treats any spawn.
+        assert_eq!(
+            decide(&ROOT, Some(&trusted), spawn, &cutting),
+            Verdict::Allow
+        );
+        assert_eq!(
+            decide(&ROOT, Some(&approval), spawn, &cutting),
+            Verdict::Confirm(ConfirmKind::ControlWrite)
+        );
+        let refused = decide(&ROOT, Some(&read_only), spawn, &cutting);
+        assert_eq!(code(&refused), Some(Code::DeniedPermission));
+    }
+
+    #[test]
     fn a_peer_and_a_frontier_model_always_ask_and_afk_refuses_them() {
         let trusted = moment(false, false, PermissionMode::WorkspaceTrusted);
         let afk = moment(false, true, PermissionMode::WorkspaceTrusted);

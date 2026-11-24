@@ -9,8 +9,9 @@ use ensemblr_policy::control::{
 use ensemblr_policy::{Role, Spelling};
 
 /// Phase 12's 54 MCP ops less ADR 0141's three, its 5 served only over
-/// `/invoke`, and the Ensemblr Bridge's 6 (phase 13).
-const CATALOGUE: [&str; 62] = [
+/// `/invoke`, the Ensemblr Bridge's 6 (phase 13) and phase 21's three
+/// Child worktree tools.
+const CATALOGUE: [&str; 65] = [
     "spawnChatTab",
     "startConversation",
     "sendFollowUp",
@@ -38,6 +39,9 @@ const CATALOGUE: [&str; 62] = [
     "getWorkspaceStatus",
     "listProjects",
     "listWorkspaces",
+    "listWorktrees",
+    "mergeWorktree",
+    "discardWorktree",
     "listTabs",
     "listTerminals",
     "setName",
@@ -91,6 +95,8 @@ fn the_control_lists_are_the_plans() {
             "resolveDiffComments",
             "runQueued",
             "mergePullRequest",
+            "mergeWorktree",
+            "discardWorktree",
             "linearCreateIssue",
             "linearUpdateIssue",
             "startReview",
@@ -163,6 +169,15 @@ fn plan_mode_refuses_by_role_and_by_what_the_op_asks() {
         code("startConversation", Role::Root, &peer),
         Some(RefuseReason::PlanMode)
     );
+    let cutting = OpFacts {
+        new_worktree: true,
+        ..facts
+    };
+    assert_eq!(
+        code("startConversation", Role::Root, &cutting),
+        Some(RefuseReason::PlanMode)
+    );
+    assert_eq!(code("startConversation", Role::Root, &facts), None);
     let planning = OpFacts {
         target_planning: true,
         ..facts
@@ -196,6 +211,15 @@ fn plan_mode_refuses_by_role_and_by_what_the_op_asks() {
 fn afk_refuses_questions_merges_peers_frontier_models_and_waiting() {
     let facts = OpFacts::default();
     let code = |op: &str, facts: &OpFacts| afk_denial(op, facts).map(|refusal| refusal.code);
+
+    // AFK may cut, merge and discard worktrees (ADR 0205).
+    let cutting = OpFacts {
+        new_worktree: true,
+        ..facts
+    };
+    for op in ["startConversation", "mergeWorktree", "discardWorktree"] {
+        assert_eq!(code(op, &cutting), None, "{op}");
+    }
 
     assert_eq!(code("askUserQuestion", &facts), Some(RefuseReason::Afk));
     assert_eq!(

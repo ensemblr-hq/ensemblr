@@ -10,7 +10,8 @@ use ensemblr_core::review::pr::PrPill;
 use ensemblr_core::settings::RepoSettings;
 use ensemblr_core::{
     BaseBranch, BoardColumn, BranchName, Diagnostic, EnvironmentId, Lifecycle, MovedTo, NameState,
-    Ownership, ProjectId, ProjectName, Source, WorkspaceId, WorkspaceName,
+    Ownership, ProjectId, ProjectName, Source, WorkspaceId, WorkspaceName, WorktreeId,
+    WorktreeName, WorktreeState,
 };
 use serde::{Deserialize, Serialize};
 
@@ -206,6 +207,37 @@ pub struct ChangeTotals {
     pub behind: u32,
 }
 
+/// One Child worktree of a Workspace, as every list shows it (ADR 0205).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeSummary {
+    /// Its id.
+    pub id: WorktreeId,
+    /// Its display name.
+    pub name: WorktreeName,
+    /// Its branch.
+    pub branch: BranchName,
+    /// Its folder on the daemon's Machine; `None` once it ended.
+    #[serde(default)]
+    pub path: Option<PathBuf>,
+    /// Where it stands.
+    pub state: WorktreeState,
+    /// Commits it holds that the root's branch doesn't; `None` until known.
+    #[serde(default)]
+    pub ahead: Option<u32>,
+    /// Commits the root's branch holds that it doesn't; `None` until known.
+    #[serde(default)]
+    pub behind: Option<u32>,
+    /// Its uncommitted paths; `None` until known.
+    #[serde(default)]
+    pub dirty: Option<u32>,
+    /// Its open Sessions.
+    #[serde(default)]
+    pub sessions: u32,
+    /// Those of them that are working.
+    #[serde(default)]
+    pub working: u32,
+}
+
 /// One Workspace, as every list shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceSummary {
@@ -255,6 +287,9 @@ pub struct WorkspaceSummary {
     /// otherwise, or from a daemon older than the field (ADR 0194).
     #[serde(default)]
     pub moved_to: Option<MovedTo>,
+    /// Its Child worktrees, in every state (ADR 0205).
+    #[serde(default)]
+    pub children: Vec<WorktreeSummary>,
     /// Whether another Machine of the Fleet asked this Environment for it,
     /// as the daemon saw the request come in over the Fleet's connection;
     /// `false` for anything asked on its own socket (the app, the CLI, an

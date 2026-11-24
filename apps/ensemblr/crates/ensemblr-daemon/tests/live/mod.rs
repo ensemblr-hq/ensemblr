@@ -148,6 +148,7 @@ async fn open(
             prompt: Some(ensemblr_core::message::Message::text(prompt)),
             modes: None,
             linked: Vec::new(),
+            worktree: None,
         })
         .await
         .unwrap();

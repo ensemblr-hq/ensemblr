@@ -66,6 +66,12 @@ pub enum Op {
     ListProjects,
     /// `ensemblr_list_workspaces`.
     ListWorkspaces,
+    /// `ensemblr_list_worktrees`.
+    ListWorktrees,
+    /// `ensemblr_merge_worktree`.
+    MergeWorktree,
+    /// `ensemblr_discard_worktree`.
+    DiscardWorktree,
     /// `ensemblr_list_tabs`.
     ListTabs,
     /// `ensemblr_list_terminals`.
@@ -142,7 +148,7 @@ pub enum Op {
 
 impl Op {
     /// Every op, in table order.
-    pub const ALL: [Self; 62] = [
+    pub const ALL: [Self; 65] = [
         Self::SpawnChatTab,
         Self::StartConversation,
         Self::SendFollowUp,
@@ -170,6 +176,9 @@ impl Op {
         Self::GetWorkspaceStatus,
         Self::ListProjects,
         Self::ListWorkspaces,
+        Self::ListWorktrees,
+        Self::MergeWorktree,
+        Self::DiscardWorktree,
         Self::ListTabs,
         Self::ListTerminals,
         Self::SetName,

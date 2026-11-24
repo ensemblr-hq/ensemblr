@@ -74,12 +74,30 @@ pub(super) fn strip_of(
         .get(&session)
         .filter(|summary| !takes_messages(summary))?;
     let always = app.chat().preferences.always_show_context;
-    Some(strip(tabs, summary, always, cx))
+    // Where it works, when that is a child worktree.
+    let worktree = app
+        .store()
+        .workspace(summary.workspace)
+        .and_then(|workspace| {
+            let child = crate::model::worktree_marks::of_session(workspace, summary)?;
+            Some(crate::strings::worktree_marks::header(
+                child.name.as_str(),
+                child.branch.as_str(),
+                workspace.branch.as_str(),
+            ))
+        });
+    Some(strip(tabs, summary, (always, worktree), cx))
 }
 
-/// `summary`'s strip: Promote at the left, what it runs on at the right;
+/// `summary`'s strip: Promote at the left, the child worktree it works in
+/// beside it, what it runs on at the right;
 /// the gauge shows as the composer's does, `always` or once mostly full.
-fn strip(tabs: &Entity<TabsModel>, summary: &SessionSummary, always: bool, cx: &App) -> AnyElement {
+fn strip(
+    tabs: &Entity<TabsModel>,
+    summary: &SessionSummary,
+    (always, worktree): (bool, Option<String>),
+    cx: &App,
+) -> AnyElement {
     let catalogue = Prefs::get(cx).and_then(|prefs| prefs.config.read(cx).catalogue());
     let entry = catalogue.and_then(|catalogue| find_model(catalogue, summary.model.as_deref()));
     let label = model_label(entry, summary.model.as_deref(), summary.thinking);
@@ -93,6 +111,20 @@ fn strip(tabs: &Entity<TabsModel>, summary: &SessionSummary, always: bool, cx: &
         .items_center()
         .gap(px(CONTROL_GAP))
         .child(promote(tabs, summary, cx))
+        .when_some(worktree, |line, worktree| {
+            line.child(
+                h_flex()
+                    .id("sub-agent-worktree")
+                    .min_w_0()
+                    .items_center()
+                    .gap_1()
+                    .text_small()
+                    .text_color(muted)
+                    .child(crate::ui::worktree_marks::glyph(cx))
+                    .child(div().min_w_0().truncate().child(worktree.clone()))
+                    .tip(Tip::new(worktree)),
+            )
+        })
         .child(
             h_flex()
                 .flex_none()

@@ -20,7 +20,9 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex};
 
 use super::MainWindow;
 use crate::command::{self, Availability, CommandId, Ctx};
-use crate::model::{Connection, View};
+use crate::model::chat::TabKey;
+use crate::model::{Connection, View, worktree_marks};
+use crate::strings::worktree_marks as words;
 use crate::strings::{base_picker, commands, shell};
 
 /// Below this window width the branch leaves the breadcrumb.
@@ -34,8 +36,14 @@ const BRANCH_CHARS: usize = 32;
 /// gives way first.
 const PROJECT_WIDEST: f32 = 200.;
 
-/// The Project, the place and the branch the band names.
-type Crumbs = (Option<SharedString>, SharedString, Option<SharedString>);
+/// The Project, the place and the branch the band names, and the tip of a
+/// child worktree's branch chip.
+type Crumbs = (
+    Option<SharedString>,
+    SharedString,
+    Option<SharedString>,
+    Option<String>,
+);
 
 /// The side of the band's buttons.
 const BUTTON: f32 = 30.;
@@ -122,19 +130,48 @@ impl MainWindow {
         match (app.connection(), app.view()) {
             (Connection::Ready, View::Workspace) => {
                 match app.selected().and_then(|id| store.workspace(id)) {
-                    Some(workspace) => (
-                        store
-                            .project(workspace.project)
-                            .map(|project| project.name.to_string().into()),
-                        workspace.name.to_string().into(),
-                        branch_crumb(workspace.name.as_str(), workspace.branch.as_str())
-                            .map(SharedString::from),
-                    ),
-                    None => (None, shell::PRODUCT.into(), None),
+                    Some(workspace) => {
+                        // The chip follows the open tab: a child's branch,
+                        // then the root's it merges into.
+                        let child = app
+                            .chat()
+                            .workspaces
+                            .get(&workspace.id)
+                            .and_then(|tabs| tabs.active)
+                            .and_then(|tab| match tab {
+                                TabKey::Session(session) => store.sessions.get(&session),
+                                TabKey::Draft(_) => None,
+                            })
+                            .and_then(|session| worktree_marks::of_session(workspace, session));
+                        let (branch, tip) = match child {
+                            Some(child) => (
+                                Some(SharedString::from(worktree_marks::chip(child, workspace))),
+                                Some(words::chip_tip(
+                                    child.name.as_str(),
+                                    child.branch.as_str(),
+                                    workspace.branch.as_str(),
+                                )),
+                            ),
+                            None => (
+                                branch_crumb(workspace.name.as_str(), workspace.branch.as_str())
+                                    .map(SharedString::from),
+                                None,
+                            ),
+                        };
+                        (
+                            store
+                                .project(workspace.project)
+                                .map(|project| project.name.to_string().into()),
+                            workspace.name.to_string().into(),
+                            branch,
+                            tip,
+                        )
+                    }
+                    None => (None, shell::PRODUCT.into(), None, None),
                 }
             }
-            (Connection::Ready, view) => (None, shell::view(view).into(), None),
-            (_, _) => (None, shell::PRODUCT.into(), None),
+            (Connection::Ready, view) => (None, shell::view(view).into(), None, None),
+            (_, _) => (None, shell::PRODUCT.into(), None, None),
         }
     }
 
@@ -184,7 +221,7 @@ impl MainWindow {
         width: f32,
         cx: &App,
     ) -> impl IntoElement {
-        let (project, name, branch) = crumbs;
+        let (project, name, branch, branch_tip) = crumbs;
         let muted = cx.theme().muted_foreground;
         h_flex()
             .min_w_0()
@@ -211,11 +248,13 @@ impl MainWindow {
             .when_some(branch.filter(|_| width >= BRANCH_FROM), |row, branch| {
                 row.child(
                     div()
+                        .id("title-branch")
                         .min_w_0()
                         .truncate()
                         .font_family(cx.theme().mono_font_family.clone())
                         .text_small()
                         .text_color(ensemblr_ui::ink::meta(cx))
+                        .when_some(branch_tip, ensemblr_ui::tooltip::Tipped::tip)
                         .child(branch),
                 )
             })
@@ -293,18 +332,7 @@ fn branch_crumb(name: &str, branch: &str) -> Option<String> {
     if repeats {
         return None;
     }
-    let chars: Vec<char> = branch.chars().collect();
-    if chars.len() <= BRANCH_CHARS {
-        return Some(branch.to_owned());
-    }
-    let head = (BRANCH_CHARS - 1) / 2;
-    let tail = BRANCH_CHARS - 1 - head;
-    let start: String = chars.iter().take(head).collect();
-    let end: String = chars
-        .iter()
-        .skip(chars.len().saturating_sub(tail))
-        .collect();
-    Some(format!("{start}\u{2026}{end}"))
+    Some(worktree_marks::cut_middle(branch, BRANCH_CHARS))
 }
 
 #[cfg(test)]

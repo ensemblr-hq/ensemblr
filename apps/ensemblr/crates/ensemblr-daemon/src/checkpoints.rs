@@ -73,6 +73,18 @@ pub(crate) async fn capture(
     let Ok(git) = workspaces::git(shared, workspace) else {
         return Ok(None);
     };
+    // A checkpoint restores the root's files; a Session in a Child worktree
+    // has none to offer (ADR 0205).
+    let in_child = shared
+        .state
+        .records()
+        .workspaces
+        .get(&workspace)
+        .and_then(|entry| entry.workspace.sessions.get(&session))
+        .is_some_and(|record| record.worktree.is_some());
+    if in_child {
+        return Ok(None);
+    }
     let repo = repo(shared, &git);
     let limit = Duration::from_millis(CAPTURE_LIMIT_MS);
     let message = subject(workspace, turn, Some(session));

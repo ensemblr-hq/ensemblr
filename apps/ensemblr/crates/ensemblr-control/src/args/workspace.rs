@@ -172,6 +172,29 @@ pub struct ListProjects {}
 #[serde(deny_unknown_fields)]
 pub struct ListWorkspaces {}
 
+/// `ensemblr_list_worktrees`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListWorktrees {}
+
+/// `ensemblr_merge_worktree`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct MergeWorktree {
+    /// The Child worktree to merge back into the root worktree, from
+    /// `list_worktrees`.
+    pub worktree_id: String,
+}
+
+/// `ensemblr_discard_worktree`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct DiscardWorktree {
+    /// The Child worktree to throw away, from `list_worktrees`; its work
+    /// stays under a snapshot ref.
+    pub worktree_id: String,
+}
+
 /// `ensemblr_get_workspace_diff`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -182,6 +205,9 @@ pub struct GetWorkspaceDiff {
     pub stat: Option<bool>,
     /// Another Workspace; your own when left out.
     pub workspace_id: Option<String>,
+    /// A Child worktree of the Workspace, diffed against its merge base
+    /// with the root branch (ADR 0206); the root worktree when left out.
+    pub worktree_id: Option<String>,
 }
 
 /// `ensemblr_get_diff_comments`.
@@ -383,6 +409,9 @@ pub enum Args {
     GetWorkspaceStatus(GetWorkspaceStatus),
     ListProjects(ListProjects),
     ListWorkspaces(ListWorkspaces),
+    ListWorktrees(ListWorktrees),
+    MergeWorktree(MergeWorktree),
+    DiscardWorktree(DiscardWorktree),
     GetWorkspaceDiff(GetWorkspaceDiff),
     GetDiffComments(GetDiffComments),
     AddDiffComments(AddDiffComments),

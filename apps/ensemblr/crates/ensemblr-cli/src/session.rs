@@ -153,6 +153,7 @@ pub(crate) async fn session(client: &Client, command: SessionCommand) -> Result<
                 prompt: message.map(Message::text),
                 modes: None,
                 linked: Vec::new(),
+                worktree: None,
             };
             let summary = client.open_session(new).await?;
             if json {

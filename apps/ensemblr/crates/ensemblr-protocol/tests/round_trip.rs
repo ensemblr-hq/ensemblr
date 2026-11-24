@@ -33,7 +33,8 @@ use ensemblr_core::timeline::{
 use ensemblr_core::{
     BaseBranch, BoardColumn, BranchName, BranchOrigin, Diagnostic, DiagnosticCode, HarnessId,
     Holder, Lifecycle, NameProblem, NameState, Ownership, ProjectId, ProjectName, SessionId,
-    Severity, Source, ThinkingLevel, WorkspaceId, WorkspaceName,
+    Severity, Source, ThinkingLevel, WorkspaceId, WorkspaceName, WorktreeId, WorktreeName,
+    WorktreeState,
 };
 use ensemblr_protocol::{
     AttachmentProblem, AttachmentSource, BranchInfo, Capture, ChangeTotals, ChatTabRequest,
@@ -46,7 +47,7 @@ use ensemblr_protocol::{
     ResumeProblem, ReviewFailure, ReviewRequest, ReviewResponse, ReviewUpdate, SavedSummary,
     ServerFrame, SessionChange, SessionDetail, SessionState, SessionSummary, SessionView,
     SetupState, SlashCommandInfo, SourceRequest, TimelinePage, TimelinePrompt, Update, WatchState,
-    WorkState, WorkspaceDetail, WorkspaceSummary,
+    WorkState, WorkspaceDetail, WorkspaceSummary, WorktreeSummary,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -92,6 +93,7 @@ fn session_summary(state: SessionState) -> SessionSummary {
         queued: 1,
         depth: 1,
         parent: Some("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d71".parse().unwrap()),
+        worktree: Some(worktree()),
         context: Some(ContextUsage {
             used: 12_000,
             window: 200_000,
@@ -227,6 +229,25 @@ fn project_info() -> ProjectInfo {
     }
 }
 
+fn worktree() -> WorktreeId {
+    "0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d90".parse().unwrap()
+}
+
+fn worktree_summary() -> WorktreeSummary {
+    WorktreeSummary {
+        id: worktree(),
+        name: WorktreeName::new("parser").unwrap(),
+        branch: BranchName::new("octocat/bach--parser").unwrap(),
+        path: Some("/work/bach/parser".into()),
+        state: WorktreeState::Live,
+        ahead: Some(2),
+        behind: None,
+        dirty: Some(1),
+        sessions: 1,
+        working: 0,
+    }
+}
+
 fn summary() -> WorkspaceSummary {
     WorkspaceSummary {
         id: workspace(),
@@ -266,6 +287,7 @@ fn summary() -> WorkspaceSummary {
         pr: Some(PrPill::Checking),
         pr_number: Some(93),
         moved_to: None,
+        children: vec![worktree_summary()],
         asked_from_another_machine: false,
         running: Vec::new(),
     }
@@ -367,6 +389,7 @@ fn new_session(thinking: Option<ThinkingLevel>) -> NewSession {
         prompt: Some(Message::text("go")),
         modes: None,
         linked: Vec::new(),
+        worktree: None,
     }
 }
 

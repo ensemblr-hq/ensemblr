@@ -88,6 +88,10 @@ fn source_of(shared: &Shared, workspace: WorkspaceId) -> Result<Source, MoveFail
         .filter(|entry| entry.workspace.lifecycle == Lifecycle::Live)
         .filter(|entry| entry.work == WorkState::Ready)
         .ok_or(MoveFailure::NotLive)?;
+    // A child's folder and branch aren't in the package (ADR 0205).
+    if entry.workspace.live_children().next().is_some() {
+        return Err(MoveFailure::HasChildWorktrees);
+    }
     Ok(Source {
         project: entry.workspace.project,
         name: entry.workspace.name.clone(),

@@ -775,6 +775,11 @@ fn second_line(app: &AppState, summary: &ensemblr_client::WorkspaceSummary, cx: 
         .pl(px(SLOT + 7.5))
         .gap_2()
         .child(div().flex_1().min_w_0().child(line))
+        .children(crate::ui::worktree_marks::count_mark(
+            format!("worktrees-{}", summary.id),
+            summary,
+            cx,
+        ))
         .children(super::running::glyph(summary.id, &summary.running, cx))
         .children(mark.map(|name| {
             super::environments::chip(

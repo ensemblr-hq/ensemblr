@@ -114,6 +114,10 @@ struct Laid {
 }
 
 /// One document.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags, each set by its own read"
+)]
 pub(crate) struct CodeDoc {
     review: Entity<ReviewState>,
     preview: Preview,
@@ -153,6 +157,8 @@ pub(crate) struct CodeDoc {
     reread: Option<load::Hashes>,
     /// The review revision a read again failed at: the next one tries again.
     reread_failed: Option<u64>,
+    /// It shows a Child worktree's file: no comments go on it (phase 21).
+    read_only: bool,
     /// A conflict's worktree file with its markers, once read.
     markers: Option<Lines>,
     /// File mode shows those markers in place of the diff.
@@ -209,6 +215,7 @@ impl CodeDoc {
             retried: false,
             reread: None,
             reread_failed: None,
+            read_only: false,
             markers: None,
             showing_markers: false,
             picture: None,
@@ -261,7 +268,7 @@ impl CodeDoc {
 
     /// Whether a comment on `side` can go on a line here.
     pub(crate) const fn anchors(&self, side: Side) -> bool {
-        self.preview.anchors(side)
+        !self.read_only && self.preview.anchors(side)
     }
 
     /// Its Workspace.

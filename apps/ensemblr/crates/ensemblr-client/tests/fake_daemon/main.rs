@@ -149,6 +149,7 @@ fn summary(name: &str) -> WorkspaceSummary {
         pr: None,
         pr_number: None,
         moved_to: None,
+        children: Vec::new(),
         asked_from_another_machine: false,
         running: Vec::new(),
     }
@@ -170,7 +171,7 @@ fn detail(name: &str) -> Box<WorkspaceDetail> {
 
 fn changed(name: &str) -> Update {
     Update::WorkspaceChanged {
-        summary: summary(name),
+        summary: Box::new(summary(name)),
     }
 }
 

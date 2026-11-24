@@ -2,7 +2,7 @@
 //! phase 11's snapshot, its Workspace's Permission mode as it is now); and
 //! the [`OpFacts`] its arguments and the records say.
 
-use ensemblr_control::args::conversation;
+use ensemblr_control::args::conversation::{self, NEW_WORKTREE};
 use ensemblr_control::audience::OpFacts;
 use ensemblr_control::frontier::is_frontier;
 use ensemblr_control::{Moment, OpArgs, Origin, OriginKind};
@@ -70,6 +70,7 @@ pub(super) fn facts(shared: &Shared, workspace: Option<WorkspaceId>, args: &OpAr
                 .is_some_and(|model| frontier_unapproved(shared, workspace, model)),
             afk_wait: start.afk_mode == Some(true) && start.wait == Some(true),
             target_planning: false,
+            new_worktree: asks_new_worktree(start.worktree.as_deref()),
         },
         OpArgs::Conversation(conversation::Args::SendFollowUp(follow)) => OpFacts {
             target_planning: follow
@@ -104,4 +105,22 @@ fn planning(shared: &Shared, session: SessionId) -> bool {
         .values()
         .find_map(|entry| entry.workspace.sessions.get(&session))
         .is_some_and(|record| record.modes.plan)
+}
+
+/// Whether `worktree` asks for a new one; trimmed, as the selector is.
+fn asks_new_worktree(worktree: Option<&str>) -> bool {
+    worktree.map(str::trim) == Some(NEW_WORKTREE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::asks_new_worktree;
+
+    #[test]
+    fn a_new_worktree_is_asked_for_however_it_is_padded() {
+        assert!(asks_new_worktree(Some("new")));
+        assert!(asks_new_worktree(Some(" new ")));
+        assert!(!asks_new_worktree(Some("other")));
+        assert!(!asks_new_worktree(None));
+    }
 }

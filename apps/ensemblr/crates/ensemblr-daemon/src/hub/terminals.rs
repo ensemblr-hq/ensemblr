@@ -77,6 +77,7 @@ mod tests {
             port: None,
             restored: false,
             command: None,
+            worktree: None,
         }
     }
 

@@ -191,9 +191,9 @@ fn the_sets_hold_their_counts() {
             .map_or_else(|| panic!("{name}"), |(_, audience)| *audience)
     };
     let root = by("root");
-    assert_eq!(refused_beyond(by("leaf"), root).len(), 17);
-    assert_eq!(refused_beyond(by("unproven-leaf"), root).len(), 17);
-    assert_eq!(refused_beyond(by("manager"), root).len(), 12);
+    assert_eq!(refused_beyond(by("leaf"), root).len(), 19);
+    assert_eq!(refused_beyond(by("unproven-leaf"), root).len(), 19);
+    assert_eq!(refused_beyond(by("manager"), root).len(), 14);
     assert_eq!(refused_beyond(by("root-native"), root).len(), 5);
     assert_eq!(
         refused_beyond(by("terminal"), root),
@@ -227,8 +227,8 @@ fn the_sets_hold_their_counts() {
     }
 }
 
-/// The Concierge's 38 tools (phase 13's §2.5): 51 (ADR 0141 took three of
-/// phase 12's 54), less the 11 withheld from it, `askUserQuestion` (no chat tab) and the retired
+/// The Concierge's 38 tools (phase 13's §2.5): 54 (ADR 0141 took three of
+/// phase 12's 54, phase 21 added three), less the 14 withheld from it, `askUserQuestion` (no chat tab) and the retired
 /// `recallMemory`. The linked Projects opened six of phase 13's first 17: the run and setup
 /// scripts, stopping a terminal, a merge, a branch's name and a review.
 const CONCIERGE_TOOLS: [&str; 38] = [
@@ -280,7 +280,7 @@ fn by(name: &str) -> Audience {
 }
 
 #[test]
-fn the_concierge_holds_its_38_tools_and_none_of_the_11() {
+fn the_concierge_holds_its_38_tools_and_none_of_the_14() {
     let concierge = by("concierge");
     let listed: Vec<_> = Op::ALL
         .into_iter()
@@ -289,7 +289,7 @@ fn the_concierge_holds_its_38_tools_and_none_of_the_11() {
         .collect();
     assert_eq!(listed, CONCIERGE_TOOLS);
     let withheld: Vec<_> = ensemblr_control::table::withheld_by(Withheld::CONCIERGE).collect();
-    assert_eq!(withheld.len(), 11);
+    assert_eq!(withheld.len(), 14);
     for op in withheld {
         let verdict = decide(&concierge, None, op, &OpFacts::default());
         assert!(
@@ -372,7 +372,7 @@ fn the_bridge_holds_its_six_ops_and_nothing_else() {
         }
         assert!(!listed(&bridge, op), "the Bridge lists no tools");
     }
-    assert_eq!(refused, 56);
+    assert_eq!(refused, 59);
     for (who, audience) in audiences().into_iter().filter(|(who, _)| *who != "bridge") {
         for op in bridge_ops {
             let verdict = decide(&audience, None, op, &OpFacts::default());

@@ -29,7 +29,7 @@ use ensemblr_control::args::terminal::{
 use ensemblr_control::fit::{self, MAX_AGENT_PAYLOAD_CHARS};
 use ensemblr_control::{Code, Envelope, Origin, OriginKind, Reply, Tree};
 use ensemblr_core::terminal::{Input, TerminalId, TerminalKind, TerminalState};
-use ensemblr_core::{Lifecycle, WorkspaceId};
+use ensemblr_core::{Lifecycle, WorkspaceId, WorktreeId};
 use ensemblr_policy::{Role, Spelling};
 use ensemblr_protocol::{
     Failure, Response, StartTerminal as Start, TerminalFailure, TerminalInfo, TerminalOp,
@@ -139,6 +139,8 @@ async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTermin
     }
     let workspace = acting(shared, origin, args.workspace_id.as_deref())?;
     let restart = args.restart.unwrap_or(false);
+    // A shell opens where the Session that asks works (ADR 0205).
+    let worktree = super::worktree::callers_worktree(shared, origin);
     let start = match args.kind {
         StartKind::Spawn => Start::Shell,
         StartKind::Run => Start::Run {
@@ -147,7 +149,7 @@ async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTermin
         },
         StartKind::Setup => {
             if restart {
-                stop_running_setup(shared, workspace).await?;
+                stop_running_setup(shared, workspace, worktree).await?;
             }
             Start::Setup
         }
@@ -155,7 +157,7 @@ async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTermin
     // A sub-agent's shell holds no control token: one typed into it from
     // the tree would act as the Workspace's Root (ADR 0177).
     let tokenless = origin.role() != Role::Root;
-    let info = match terminals::start_as(shared, workspace, start, !tokenless).await {
+    let info = match terminals::start_as(shared, workspace, worktree, start, !tokenless).await {
         Ok(info) => info,
         Err(Failure::Terminal(TerminalFailure::UnknownRunScript { name })) => {
             return Err(unknown_script(shared, workspace, &name));
@@ -166,13 +168,18 @@ async fn start_terminal(shared: &Arc<Shared>, origin: &Origin, args: StartTermin
     Ok(json!({"terminalId": info.id}))
 }
 
-/// Stops the setup script that runs in `workspace`, if one does, and
-/// waits for it.
-async fn stop_running_setup(shared: &Arc<Shared>, workspace: WorkspaceId) -> Result<(), Envelope> {
-    let running = listed(shared, workspace)
-        .await
-        .into_iter()
-        .find(|info| info.kind == TerminalKind::Setup && info.state == TerminalState::Running);
+/// Stops the setup script that runs in `worktree` of `workspace`, if one
+/// does, and waits for it. A sibling worktree's Setup is left alone.
+async fn stop_running_setup(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
+) -> Result<(), Envelope> {
+    let running = listed(shared, workspace).await.into_iter().find(|info| {
+        info.kind == TerminalKind::Setup
+            && info.state == TerminalState::Running
+            && info.worktree == worktree
+    });
     let Some(running) = running else {
         return Ok(());
     };
@@ -216,9 +223,13 @@ fn may_type(shared: &Shared, origin: &Origin, terminal: TerminalId) -> Result<()
         return Ok(());
     }
     let tree = origin.tree();
-    let own = lock(&shared.control.server.started)
-        .get(&terminal)
-        .is_some_and(|(_, held, tokenless)| *tokenless && *held == tree);
+    // And only in its own worktree: a sibling in another child is no peer.
+    let here = terminals::worktree_of(shared, terminal)
+        == super::worktree::callers_worktree(shared, origin);
+    let own = here
+        && lock(&shared.control.server.started)
+            .get(&terminal)
+            .is_some_and(|(_, held, tokenless)| *tokenless && *held == tree);
     if own {
         return Ok(());
     }
@@ -620,6 +631,10 @@ fn refused(failure: &Failure, spelling: Spelling) -> Envelope {
         Failure::WorkspaceBusy { .. } => (
             Code::Conflict,
             "The Workspace is being archived or deleted. Wait, then check it.".to_owned(),
+        ),
+        Failure::WorktreeNotFound => (
+            Code::NotFound,
+            "Your worktree is gone (merged or discarded), so nothing can run there.".to_owned(),
         ),
         other => {
             tracing::warn!(?other, "a control terminal op failed");

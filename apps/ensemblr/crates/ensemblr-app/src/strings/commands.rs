@@ -74,6 +74,7 @@ pub(crate) fn label(id: CommandId) -> &'static str {
         CommandId::Cutover(id) => crate::command::cutover::label(id),
         CommandId::Environment(id) => crate::command::environments::label(id),
         CommandId::Fixes(id) => crate::command::fixes::label(id),
+        CommandId::Worktree(id) => crate::command::worktrees::label(id),
         id => LABELS
             .iter()
             .find(|(listed, _)| *listed == id)
@@ -184,6 +185,7 @@ const fn plain_reason(plain: DisabledReason) -> &'static str {
         DisabledReason::WrongChannel => "Only a Release build can move Ensemblr 0.2.",
         DisabledReason::AllConnected => "Every Environment is connected.",
         DisabledReason::NoSetupRun => "No Install or Sign-in is running.",
+        DisabledReason::NoChildWorktree => "This Workspace has no child worktrees.",
         DisabledReason::NoOtherEnvironment => "No other Environment is connected.",
         DisabledReason::NotUntouched => "Only a Workspace with no message and no changes can move.",
         other => tab_reason(other),

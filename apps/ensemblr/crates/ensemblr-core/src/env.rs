@@ -16,6 +16,9 @@ pub const WORKSPACE_NAME: &str = "ENSEMBLR_WORKSPACE_NAME";
 pub const WORKSPACE_PATH: &str = "ENSEMBLR_WORKSPACE_PATH";
 /// The root.
 pub const ROOT_PATH: &str = "ENSEMBLR_ROOT_PATH";
+/// The root worktree's folder, set only for a process in a Child worktree,
+/// whose [`WORKSPACE_PATH`] then names the child (ADR 0205).
+pub const ROOT_WORKTREE: &str = "ENSEMBLR_ROOT_WORKTREE";
 /// The Workspace's Base branch. Unset when none is known.
 pub const DEFAULT_BRANCH: &str = "ENSEMBLR_DEFAULT_BRANCH";
 /// The Workspace's port.

@@ -90,6 +90,7 @@ async fn run(
             prompt: Some(Message::text(prompt)),
             modes: Some(wanted),
             linked: Vec::new(),
+            worktree: None,
         })
         .await
         .unwrap();

@@ -128,6 +128,10 @@ pub struct MergePreview {
     pub after: AfterMerge,
     /// The methods the repository allows, the default first.
     pub methods: Vec<MergeMethod>,
+    /// How many Child worktrees of the Workspace haven't merged back. The
+    /// dialog warns; it never blocks (ADR 0205).
+    #[serde(default)]
+    pub unmerged_worktrees: u32,
 }
 
 /// What became of the linked issue.

@@ -150,6 +150,11 @@ pub struct Scenario {
     pub workspaces_per_project: u32,
     /// Sessions per Workspace.
     pub sessions_per_workspace: u32,
+    /// Child worktrees cut in each Workspace before its Sessions start
+    /// (phase 21). The Sessions spread round-robin over the root worktree
+    /// and the children, so with 5 Sessions and 2 children each child
+    /// holds at least one.
+    pub children_per_workspace: u32,
     /// The scripts the Sessions play, round-robin.
     pub scripts: &'static [&'static str],
     /// Between two Session starts.
@@ -173,11 +178,13 @@ pub struct Scenario {
 
 impl Scenario {
     /// ADR 0108's: 2 Projects × 5 Workspaces × 5 Sessions, the first
-    /// Workspace on screen.
+    /// Workspace on screen, and since phase 21 2 Child worktrees in each
+    /// Workspace.
     pub const FULL: Self = Self {
         projects: 2,
         workspaces_per_project: 5,
         sessions_per_workspace: 5,
+        children_per_workspace: 2,
         scripts: &["mix-a", "mix-b", "mix-c"],
         start_every: Duration::from_millis(20),
         warm_up: Duration::from_secs(5),

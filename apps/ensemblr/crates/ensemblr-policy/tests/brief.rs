@@ -9,7 +9,8 @@ use std::path::PathBuf;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::plan::{PlanRecord, PlanState};
 use ensemblr_policy::brief::{
-    BriefFacts, Mechanism, compose_turn, delivery_block, on_request_block, preamble, switched_block,
+    BriefFacts, ChildBrief, Mechanism, MergedBrief, WorktreeBrief, compose_turn, delivery_block,
+    on_request_block, preamble, switched_block,
 };
 use ensemblr_policy::{Role, Spelling};
 
@@ -144,6 +145,7 @@ fn facts(modes: SessionModes, role: Role, mechanism: Mechanism) -> BriefFacts<'s
         approved: None,
         linked: &[],
         restored: None,
+        worktree: WorktreeBrief::default(),
     }
 }
 
@@ -378,5 +380,139 @@ fn only_a_root_that_isnt_afk_is_told_to_delegate_only_when_asked() {
             None,
             "{role:?}"
         );
+    }
+}
+
+fn in_worktree(role: Role, worktree: WorktreeBrief<'_>) -> String {
+    let facts = BriefFacts {
+        worktree,
+        ..facts(SessionModes::OFF, role, Mechanism::Ensemblr)
+    };
+    preamble(&facts).unwrap_or_default()
+}
+
+#[test]
+fn a_session_in_a_child_is_told_where_it_works_and_what_not_to_do() {
+    let child = ChildBrief {
+        name: "parser",
+        folder: std::path::Path::new("/ensemblr/worktrees/repo/ws/parser"),
+        branch: "me/ws--parser",
+        root_branch: "me/ws",
+    };
+    for role in [Role::Root, Role::Manager, Role::Leaf] {
+        let said = in_worktree(
+            role,
+            WorktreeBrief {
+                child: Some(child),
+                ..WorktreeBrief::default()
+            },
+        );
+
+        assert!(
+            said.contains("`parser` at `/ensemblr/worktrees/repo/ws/parser`"),
+            "{said}"
+        );
+        assert!(said.contains("on branch `me/ws--parser`"), "{said}");
+        assert!(
+            said.contains("merges into `me/ws` when your orchestrator merges it"),
+            "{said}"
+        );
+        assert!(
+            said.contains("Never push, open a pull request or touch the Base branch"),
+            "{said}"
+        );
+        assert!(
+            said.contains("Commit your work before you report"),
+            "{said}"
+        );
+        assert!(
+            said.contains("Your `.context/` moves to the root's `.context/worktrees/"),
+            "{said}"
+        );
+        assert!(
+            said.contains("only when you are asked to resolve a conflict"),
+            "{said}"
+        );
+    }
+}
+
+#[test]
+fn a_root_hears_of_its_children_only_when_they_changed() {
+    let names = ["parser".to_owned(), "docs".to_owned()];
+
+    let said = in_worktree(
+        Role::Root,
+        WorktreeBrief {
+            live_children: Some(&names),
+            ..WorktreeBrief::default()
+        },
+    );
+    let none = in_worktree(
+        Role::Root,
+        WorktreeBrief {
+            live_children: Some(&[]),
+            ..WorktreeBrief::default()
+        },
+    );
+
+    assert_eq!(said, "Your live child worktrees now: `parser`, `docs`.");
+    assert_eq!(none, "You have no live child worktrees now.");
+    assert_eq!(in_worktree(Role::Root, WorktreeBrief::default()), "");
+}
+
+#[test]
+fn a_root_is_told_which_files_a_merged_child_changed() {
+    let files = ["src/a.rs".to_owned(), "src/b.rs".to_owned()];
+    let many: Vec<String> = (0..23).map(|n| format!("f{n}.rs")).collect();
+
+    let said = in_worktree(
+        Role::Root,
+        WorktreeBrief {
+            merged: &[
+                MergedBrief {
+                    name: "parser",
+                    files: &files,
+                },
+                MergedBrief {
+                    name: "wide",
+                    files: &many,
+                },
+                MergedBrief {
+                    name: "bare",
+                    files: &[],
+                },
+            ],
+            ..WorktreeBrief::default()
+        },
+    );
+
+    assert!(
+        said.contains(
+            "`parser` was merged back into your branch. Files that changed: `src/a.rs`, `src/b.rs`."
+        ),
+        "{said}"
+    );
+    assert!(said.contains("`f19.rs` and 3 more."), "{said}");
+    assert!(!said.contains("`f20.rs`"), "{said}");
+    assert!(
+        said.contains("`bare` was merged back into your branch. Re-run"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_sub_agent_outside_a_child_hears_nothing_about_children() {
+    let names = ["parser".to_owned()];
+
+    for role in [Role::Manager, Role::Leaf] {
+        let said = in_worktree(
+            role,
+            WorktreeBrief {
+                live_children: Some(&names),
+                ..WorktreeBrief::default()
+            },
+        );
+
+        assert_eq!(said, "");
     }
 }

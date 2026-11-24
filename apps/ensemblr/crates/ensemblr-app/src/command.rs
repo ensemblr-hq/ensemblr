@@ -37,6 +37,7 @@ pub(crate) mod review;
 pub(crate) mod settings;
 mod shell;
 pub(crate) mod terminals;
+pub(crate) mod worktrees;
 
 pub(crate) use availability::{Availability, DisabledReason};
 
@@ -247,6 +248,8 @@ pub(crate) enum CommandId {
     Environment(environments::EnvironmentCommand),
     /// Phase 20's: ending an Install or a Sign-in.
     Fixes(fixes::FixCommand),
+    /// Phase 21's: Child worktrees (`command::worktrees`).
+    Worktree(worktrees::WorktreeCommand),
 }
 
 /// Where a command shows in a menu.
@@ -726,6 +729,7 @@ const TABLES: &[&[Command]] = &[
     cutover::COMMANDS,
     environments::COMMANDS,
     fixes::COMMANDS,
+    worktrees::COMMANDS,
 ];
 
 /// Every command of every table, in table order. Menus, keys, the palette
@@ -777,6 +781,8 @@ pub(crate) struct Ctx {
     pub(crate) environments: environments::EnvironmentFacts,
     /// An Install or a Sign-in goes on (phase 20).
     pub(crate) setup_runs: bool,
+    /// How many live Child worktrees the selected Workspace has (phase 21).
+    pub(crate) live_children: u32,
 }
 
 impl Ctx {
@@ -821,6 +827,16 @@ impl Ctx {
             busy: app.busy_workspaces(),
             environments: environments::EnvironmentFacts::of(app),
             setup_runs: false,
+            live_children: app
+                .target()
+                .and_then(|workspace| store.workspace(workspace))
+                .map_or(0, |summary| {
+                    let live = summary
+                        .children
+                        .iter()
+                        .filter(|child| child.state == ensemblr_core::WorktreeState::Live);
+                    u32::try_from(live.count()).unwrap_or(u32::MAX)
+                }),
         }
     }
 
@@ -853,6 +869,7 @@ pub(crate) fn availability(id: CommandId, ctx: &Ctx) -> Availability {
         CommandId::Cutover(id) => cutover::availability(id, ctx),
         CommandId::Environment(id) => environments::availability(id, ctx),
         CommandId::Fixes(id) => fixes::availability(id, ctx),
+        CommandId::Worktree(id) => worktrees::availability(id, ctx),
         id => shell::availability(id, ctx),
     }
 }
@@ -931,6 +948,7 @@ pub(crate) fn action(id: CommandId) -> Box<dyn Action> {
         CommandId::Cutover(id) => cutover::action(id),
         CommandId::Environment(id) => environments::action(id),
         CommandId::Fixes(id) => fixes::action(id),
+        CommandId::Worktree(id) => worktrees::action(id),
         id => UNIT_ACTIONS
             .iter()
             .find(|(listed, _)| *listed == id)

@@ -29,8 +29,8 @@ use ensemblr_core::queue::QueueSettings;
 use ensemblr_core::timeline::{EntryKind, SessionNotice};
 use ensemblr_core::{HarnessId, SessionId};
 use ensemblr_policy::brief::{
-    BriefFacts, Mechanism, afk_block, delivery_block, linked_block, plan_block, refinement_block,
-    switched_block,
+    BriefFacts, Mechanism, WorktreeBrief, afk_block, delivery_block, linked_block, plan_block,
+    refinement_block, switched_block,
 };
 use ensemblr_policy::{Role, Spelling};
 use ensemblr_protocol::{AgentFailure, AgentResponse, Failure, NewSession, Response};
@@ -181,6 +181,7 @@ pub(crate) fn brief(shared: &Shared, session: SessionId) -> Option<Brief> {
         approved: None,
         linked: &facts.linked,
         restored: None,
+        worktree: WorktreeBrief::default(),
     };
     let joined = |blocks: [Option<String>; 2]| {
         let said: Vec<String> = blocks.into_iter().flatten().collect();
@@ -278,6 +279,7 @@ async fn tell_turn(shared: &Shared, session: SessionId) {
         approved: None,
         linked: &[],
         restored: None,
+        worktree: WorktreeBrief::default(),
     };
     let Some(text) = switched_block(&brief) else {
         return;
@@ -349,6 +351,8 @@ pub(crate) fn preamble(shared: &Shared, session: SessionId) -> Option<String> {
         .ok()
         .and_then(|(_, record)| record.plan);
     let approved = shared.agent.plans.take_approved(session);
+    let gathered = super::child_notes::gather(shared, session);
+    let merged = gathered.merged_briefs();
     let brief = BriefFacts {
         modes: facts.modes,
         role: facts.role,
@@ -358,6 +362,7 @@ pub(crate) fn preamble(shared: &Shared, session: SessionId) -> Option<String> {
         approved: approved.as_deref(),
         linked: &facts.linked,
         restored: crate::checkpoints::take_restored(shared, session),
+        worktree: gathered.brief(&merged),
     };
     let preamble = crate::integrations::linear::directive(
         shared,

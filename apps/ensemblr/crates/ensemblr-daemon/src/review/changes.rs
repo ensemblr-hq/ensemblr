@@ -18,6 +18,7 @@
 )]
 
 mod blobs;
+pub(crate) mod child;
 mod conflicts;
 mod discard;
 mod engine;
@@ -28,6 +29,7 @@ mod requests;
 mod sources;
 
 pub(crate) use blobs::{file_path, git_blob};
+pub(crate) use child::Child;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -36,10 +38,10 @@ use std::sync::{Arc, Mutex};
 use ensemblr_core::review::hunks::LineMap;
 use ensemblr_core::review::patch::FilePatch;
 use ensemblr_core::review::{ContentHash, DiffSource};
-use ensemblr_core::{RepoPath, WorkspaceId};
+use ensemblr_core::{RepoPath, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{
-    ChangeList, ConflictList, Failure, GitCommand, Response, ReviewFailure, ReviewRequest,
-    ReviewResponse, ReviewUpdate,
+    ChangeList, CommitInfo, ConflictList, Failure, FileDiff, GitCommand, Response, ReviewFailure,
+    ReviewRequest, ReviewResponse, ReviewUpdate,
 };
 use gix::{ObjectId, Repository};
 use tokio::sync::Semaphore;
@@ -174,6 +176,21 @@ where
     F: FnOnce(&Repository, &WorkspaceGit, &Caches) -> Result<T, Fault> + Send + 'static,
 {
     let git = workspaces::git(shared, workspace)?;
+    blocking_in(shared, workspace, git, job).await
+}
+
+/// [`blocking`] on the repository `git` names, in `workspace`'s turn: a
+/// Child worktree's, whose reads share its Workspace's turn and slots.
+async fn blocking_in<T, F>(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    git: WorkspaceGit,
+    job: F,
+) -> Result<T, Failure>
+where
+    T: Send + 'static,
+    F: FnOnce(&Repository, &WorkspaceGit, &Caches) -> Result<T, Fault> + Send + 'static,
+{
     let changes = &shared.review.changes;
     let _turn = changes.turn(workspace).acquire_owned().await;
     let _slot = Arc::clone(&changes.slots).acquire_owned().await;
@@ -205,19 +222,21 @@ pub(crate) async fn handle(
     request: ReviewRequest,
 ) -> Result<Response, Failure> {
     let answer = match request {
-        ReviewRequest::ListCommits { workspace, limit } => ReviewResponse::Commits {
-            commits: blocking(shared, workspace, move |repo, git, _| {
-                lists::commits(repo, git, limit)
-            })
-            .await?,
+        ReviewRequest::ListCommits {
+            workspace,
+            limit,
+            worktree,
+        } => ReviewResponse::Commits {
+            commits: commits_in(shared, workspace, worktree, limit).await?,
         },
         ReviewRequest::ReadFileDiff {
             workspace,
             source,
             path,
             have,
+            worktree,
         } => ReviewResponse::FileDiff {
-            diff: Box::new(read_file_diff(shared, workspace, source, path, have).await?),
+            diff: Box::new(file_diff_in(shared, workspace, worktree, source, path, have).await?),
         },
         ReviewRequest::ReadWords {
             workspace,
@@ -254,6 +273,46 @@ pub(crate) async fn handle(
         other => return directories_and_conflicts(shared, other).await,
     };
     Ok(Response::Review(answer))
+}
+
+/// The commits of `worktree`, a Child worktree of `workspace`, or of its
+/// root worktree for `None`.
+async fn commits_in(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
+    limit: u32,
+) -> Result<Vec<CommitInfo>, Failure> {
+    match worktree {
+        Some(worktree) => {
+            child::commits(shared, &Child::open(shared, workspace, worktree)?, limit).await
+        }
+        None => {
+            blocking(shared, workspace, move |repo, git, _| {
+                lists::commits(repo, git, limit)
+            })
+            .await
+        }
+    }
+}
+
+/// One file's diff in `worktree`, a Child worktree of `workspace`, or in its
+/// root worktree for `None`.
+async fn file_diff_in(
+    shared: &Arc<Shared>,
+    workspace: WorkspaceId,
+    worktree: Option<WorktreeId>,
+    source: DiffSource,
+    path: RepoPath,
+    have: Vec<ContentHash>,
+) -> Result<FileDiff, Failure> {
+    match worktree {
+        Some(worktree) => {
+            let child = Child::open(shared, workspace, worktree)?;
+            child::file_diff(shared, &child, source, path, have).await
+        }
+        None => read_file_diff(shared, workspace, source, path, have).await,
+    }
 }
 
 /// The most paths one `IgnoredPaths` asks about.
@@ -365,7 +424,7 @@ pub(crate) fn observe(
         .into_iter()
         .filter_map(|topic| match topic {
             Topic::Changes(_, source) => Some(source),
-            Topic::Files(_) | Topic::Review(_) | Topic::Checks(_) => None,
+            Topic::ChildChanges(..) | Topic::Files(_) | Topic::Review(_) | Topic::Checks(_) => None,
         })
         .collect();
     {

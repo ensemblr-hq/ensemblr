@@ -55,10 +55,12 @@ async fn a_change_to_a_held_workspace_is_refused_and_a_read_is_not() {
             prompt_id: None,
             modes: None,
             linked: Vec::new(),
+            worktree: None,
         }),
         Request::Terminal(TerminalRequest::Start {
             workspace,
             start: StartTerminal::Shell,
+            worktree: None,
         }),
         Request::Agent(AgentRequest::RestoreCheckpoint {
             workspace,
@@ -119,6 +121,7 @@ async fn the_choke_points_refuse_what_the_control_layer_starts_itself() {
             label: "cargo test".to_owned(),
             command: "cargo test".to_owned(),
             cwd: None,
+            worktree: None,
             tree: None,
         },
     )
@@ -128,6 +131,7 @@ async fn the_choke_points_refuse_what_the_control_layer_starts_itself() {
         TerminalRequest::Start {
             workspace,
             start: StartTerminal::Shell,
+            worktree: None,
         },
     )
     .await;

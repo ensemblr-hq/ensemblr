@@ -144,6 +144,12 @@ pub enum CheckProblem {
     KeyringFallback,
     /// `git` isn't installed.
     GitMissing,
+    /// `git` is older than 2.38, which Child worktrees need to merge back
+    /// (`git merge-tree --write-tree`): a warning.
+    GitOld {
+        /// Its version.
+        version: String,
+    },
     /// `gh` isn't installed.
     GhMissing,
     /// `gh` isn't signed in to github.com.

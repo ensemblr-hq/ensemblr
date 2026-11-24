@@ -30,7 +30,7 @@ struct SessionFacts {
 }
 
 /// Whether a Session in `state` runs a turn.
-const fn turn_runs(state: &SessionState) -> bool {
+pub(crate) const fn turn_runs(state: &SessionState) -> bool {
     matches!(
         state,
         SessionState::Starting
@@ -205,6 +205,7 @@ mod tests {
             port: None,
             command: None,
             restored: false,
+            worktree: None,
         }
     }
 

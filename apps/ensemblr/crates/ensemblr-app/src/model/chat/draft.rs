@@ -6,9 +6,9 @@
 
 use std::path::PathBuf;
 
-use ensemblr_core::ThinkingLevel;
 use ensemblr_core::message::Message;
 use ensemblr_core::modes::SessionModes;
+use ensemblr_core::{ThinkingLevel, WorktreeId};
 
 /// One tab's draft.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -28,4 +28,7 @@ pub(crate) struct Draft {
     /// A draft tab's linked directories, which its first message opens
     /// the Session with (phase 11).
     pub(crate) linked: Vec<PathBuf>,
+    /// The Child worktree a draft tab's Session opens in (phase 21); `None`
+    /// is the root worktree.
+    pub(crate) worktree: Option<WorktreeId>,
 }

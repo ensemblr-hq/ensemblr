@@ -282,6 +282,11 @@ async fn save(
         "the Workspace has no live worktree".to_owned()
     })?;
     let session = summary.session;
+    // The path is relative to the root worktree; a Session in a Child
+    // worktree works elsewhere, so it gets the absolute one (ADR 0205).
+    let in_child =
+        sessions::recorded(shared, session).is_ok_and(|(_, record)| record.worktree.is_some());
+    let root = worktree.clone();
     let written = tokio::task::spawn_blocking(move || {
         summaries::save(
             &worktree,
@@ -296,6 +301,7 @@ async fn save(
     })
     .await;
     match written {
+        Ok(Ok(path)) if in_child => Ok(root.join(path)),
         Ok(Ok(path)) => Ok(path),
         Ok(Err(error)) => {
             tracing::warn!(%session, %error, "couldn't save a summary in its Workspace");

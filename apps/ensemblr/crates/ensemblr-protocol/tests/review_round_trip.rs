@@ -263,16 +263,19 @@ fn every_review_request_reads_back_as_it_was_written() {
             ReviewRequest::SubscribeChanges {
                 workspace,
                 source: DiffSource::AllChanges,
+                worktree: Some("0192f2a0-7c1e-7d3a-9b4e-1f2a3b4c5d90".parse().unwrap()),
             },
             ReviewRequest::ListCommits {
                 workspace,
                 limit: 50,
+                worktree: None,
             },
             ReviewRequest::ReadFileDiff {
                 workspace,
                 source: DiffSource::Uncommitted,
                 path: path(),
                 have: vec![hash(1)],
+                worktree: None,
             },
             ReviewRequest::ReadWords {
                 workspace,
@@ -479,6 +482,7 @@ fn every_review_response_reads_back_as_it_was_written() {
             archive: false,
         },
         methods: vec![MergeMethod::Squash, MergeMethod::Merge],
+        unmerged_worktrees: 1,
     };
     check_all(
         vec![
