@@ -228,16 +228,15 @@ fn store(database: &Path) -> Outcome {
     }
 }
 
-/// The root, judged as a new one would be by Builder A's `root::check`. A
-/// root that holds Ensemblr's own Projects is in use, not shared. Until
-/// that check answers, it stays pending.
+/// The root in use, the one the user chose if they did, judged as a new one
+/// would be by Builder A's `root::check`. A root that holds Ensemblr's own
+/// Projects is in use, not shared. Until that check answers, it stays
+/// pending.
 async fn root(shared: &Arc<Shared>) -> Outcome {
+    let path = crate::root::current(shared);
     let checking = Arc::clone(shared);
-    let verdict = tokio::task::spawn_blocking(move || {
-        crate::root::check(&checking, &checking.config.places.root)
-    })
-    .await;
-    let path = shared.config.places.root.clone();
+    let judged = path.clone();
+    let verdict = tokio::task::spawn_blocking(move || crate::root::check(&checking, &judged)).await;
     let Ok(Ok(Response::Settings(SettingsResponse::RootVerdict { verdict }))) = verdict else {
         return Outcome::pending();
     };

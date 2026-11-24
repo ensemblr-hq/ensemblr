@@ -18,6 +18,7 @@ use ensemblr_core::Lifecycle;
 use ensemblr_core::paths::Places;
 use ensemblr_core::product::Channel;
 use ensemblr_core::root::{ManagedDir, RootInfo, RootListing, RootSource, RootVerdict, verdict};
+use ensemblr_core::setup::CheckId;
 use ensemblr_protocol::settings::{SettingsFailure, SettingsNotice, SettingsResponse};
 use ensemblr_protocol::{Failure, Notice, Response, WorkState};
 
@@ -101,7 +102,7 @@ pub(crate) fn check(shared: &Arc<Shared>, path: &Path) -> Result<Response, Failu
 }
 
 /// Makes `path` the root → `RootChanged`, with a notice for clones under
-/// its `repos/` no Project names.
+/// its `repos/` no Project names, and checks it again for Diagnostics.
 ///
 /// # Errors
 ///
@@ -135,6 +136,9 @@ pub(crate) async fn set(shared: &Arc<Shared>, path: PathBuf) -> Result<Response,
     };
     user_config::set_root(shared, root.clone());
     recheck_missing(shared);
+    if let Err(failure) = crate::setup::recheck(shared, Some(vec![CheckId::Root])) {
+        tracing::debug!(%failure, "couldn't check the new root");
+    }
     let notices = if unregistered == 0 {
         Vec::new()
     } else {

@@ -22,13 +22,20 @@ pub enum ManagedDir {
     Repos,
     /// `workspaces/`, the worktrees.
     Workspaces,
+    /// `worktrees/`, the Child worktrees (ADR 0205).
+    Worktrees,
     /// `archived-contexts/`, archived Workspaces' `.context/`.
     ArchivedContexts,
 }
 
 impl ManagedDir {
     /// Every one.
-    pub const ALL: [Self; 3] = [Self::Repos, Self::Workspaces, Self::ArchivedContexts];
+    pub const ALL: [Self; 4] = [
+        Self::Repos,
+        Self::Workspaces,
+        Self::Worktrees,
+        Self::ArchivedContexts,
+    ];
 
     /// Its folder's name.
     #[must_use]
@@ -36,6 +43,7 @@ impl ManagedDir {
         match self {
             Self::Repos => "repos",
             Self::Workspaces => "workspaces",
+            Self::Worktrees => "worktrees",
             Self::ArchivedContexts => "archived-contexts",
         }
     }
@@ -68,8 +76,8 @@ pub enum RootProblem {
     NotADirectory,
     /// The daemon can't write there.
     NotWritable,
-    /// It holds things the daemon doesn't manage: anything but `repos/`,
-    /// `workspaces/`, `archived-contexts/` and `.DS_Store`.
+    /// It holds things the daemon doesn't manage: anything but a
+    /// [`ManagedDir`] and `.DS_Store`.
     UnmanagedContent {
         /// How many.
         entries: u32,
