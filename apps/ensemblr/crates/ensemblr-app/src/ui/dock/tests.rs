@@ -259,6 +259,61 @@ fn every_control_in_the_bar_is_the_tabs_height_on_one_centre_line(cx: &mut TestA
     }
 }
 
+/// More tabs than the bar holds scroll under the bar's own controls: New
+/// Terminal, Open :PORT and the run button stay inside it, and the tab on
+/// screen, the last one, scrolls into view.
+#[gpui::test]
+fn many_terminals_leave_the_bars_controls_in_reach(cx: &mut TestAppContext) {
+    let mut serving = terminal(
+        2,
+        TerminalKind::Run {
+            script: "dev-server".to_owned(),
+        },
+    );
+    serving.port = Some(3000);
+    let shells = (1..=40).map(|n| terminal(10 + u128::from(n), TerminalKind::Shell { ordinal: n }));
+    let last = DockTab::Terminal {
+        terminal: terminal_id(50),
+    };
+    let window = dock_on(
+        last,
+        facts(
+            workspace_id(1),
+            std::iter::once(serving).chain(shells).collect(),
+        ),
+        cx,
+    );
+    window.update(|window, cx| {
+        let _drawn = window.draw(cx);
+    });
+    let bar = window.debug_bounds("dock-bar").expect("the bar draws");
+    for name in [
+        "dock-new-terminal",
+        "dock-open-port",
+        "dock-run",
+        "dock-run-more",
+    ] {
+        let control = window
+            .debug_bounds(name)
+            .unwrap_or_else(|| panic!("{name} isn't drawn"));
+        assert!(control.right() <= bar.right(), "{name} runs off the bar");
+    }
+    let tabs = window.debug_bounds("dock-tabs").expect("the tabs scroll");
+    let new = window.debug_bounds("dock-new-terminal").unwrap();
+    assert!(tabs.right() <= new.left(), "New Terminal follows the tabs");
+    let on_screen = (0..50)
+        .filter_map(|at| {
+            let name: &'static str = format!("dock-pill-{at}").leak();
+            window.debug_bounds(name)
+        })
+        .max_by(|a, b| a.left().partial_cmp(&b.left()).unwrap())
+        .expect("the tabs draw");
+    assert!(
+        on_screen.left() >= tabs.left() && on_screen.right() <= tabs.right(),
+        "the tab on screen scrolled into view"
+    );
+}
+
 /// A Shell's tab: its × lies over the pill's end, inside it with one inset
 /// above, below and after it (its width is `tab_strip`'s test's).
 #[gpui::test]

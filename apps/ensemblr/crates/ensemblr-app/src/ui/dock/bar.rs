@@ -6,9 +6,10 @@
 //! works and a glyph in the needs or failed hue when it waits or failed,
 //! and a Shell's × laid over its end under the pointer, its label's tail
 //! fading under it as a chat tab's does; the open tab's label in ink over
-//! the shared strip's 2 px accent underline. New Terminal right after the
-//! last tab; at the bar's end Open :PORT while the run script listens, and
-//! the run button, both outlined at the bar's height.
+//! the shared strip's 2 px accent underline. More tabs than the bar holds
+//! scroll sideways, the open one scrolled into view. New Terminal right
+//! after the last tab; at the bar's end Open :PORT while the run script
+//! listens, and the run button, both outlined at the bar's height.
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_ui::focus::Reach as _;
@@ -96,10 +97,22 @@ pub(super) fn bar(
                 });
             })),
         )
-        .children(tabs.into_iter().enumerate().map(|(at, tab)| {
-            let current = Some(tab.shown) == selected;
-            tab_pill(view, workspace, at, &tab, current, open, cx)
-        }))
+        .child(
+            // Tabs the bar can't hold scroll here, under the wheel too, so
+            // New Terminal and the run button never leave the bar.
+            h_flex()
+                .id("dock-tabs")
+                .debug_selector(|| "dock-tabs".to_owned())
+                .h_full()
+                .min_w_0()
+                .gap_1()
+                .overflow_x_scroll()
+                .track_scroll(&view.tabs_scroll)
+                .children(tabs.into_iter().enumerate().map(|(at, tab)| {
+                    let current = Some(tab.shown) == selected;
+                    tab_pill(view, workspace, at, &tab, current, open, cx)
+                })),
+        )
         .when_some(workspace, |row, workspace| {
             row.child(
                 Inner::icon("dock-new-terminal", IconName::Plus, TAB)

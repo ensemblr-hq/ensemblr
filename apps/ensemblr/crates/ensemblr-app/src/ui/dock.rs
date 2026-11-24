@@ -27,7 +27,7 @@ use ensemblr_core::settings::RunIcon;
 use ensemblr_core::terminal::TerminalFont;
 use gpui::{
     App, AppContext as _, Context, Div, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window,
+    ScrollHandle, SharedString, Styled as _, Subscription, Window,
 };
 use gpui_component::{ActiveTheme as _, v_flex};
 
@@ -75,6 +75,8 @@ pub(crate) struct DockView {
     /// The terminal font family the text system was readied for, and the
     /// family it resolved to, so the fonts are listed once per change.
     warmed: Option<(String, String)>,
+    /// Where the bar's tabs are scrolled to, when they don't all fit.
+    tabs_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -106,6 +108,7 @@ impl DockView {
             seen: None,
             seen_workspace: None,
             warmed: None,
+            tabs_scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
         };
         view.refresh(window, cx);
@@ -212,6 +215,15 @@ impl DockView {
                 .flatten()
         });
         prompt::follow(self, waiting, window, cx);
+        // A tab that comes on screen, or a Workspace switched to, scrolls its
+        // tab into the bar's view; a status that changes leaves it be.
+        if let Some((facts, now)) = &shown
+            && self.seen.as_ref().map(|(was, tab)| (was.workspace, *tab))
+                != Some((facts.workspace, *now))
+            && let Some(at) = dock::tabs(facts).iter().position(|tab| tab.shown == *now)
+        {
+            self.tabs_scroll.scroll_to_item(at);
+        }
         self.seen = shown;
         cx.notify();
     }
