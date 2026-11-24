@@ -398,8 +398,8 @@ oo7 = { version = "0.6.0", default-features = false, features = ["async-std", "n
 core-foundation = "0.10.1"
 security-framework = "3.7.0"
 # Phase 14: Linear's and Infisical's addresses, and the uploads Linear's
-# images come from.
-url = "2.5.8"
+# images come from. 2.5.9 at least: RUSTSEC-2026-0592.
+url = "2.5.9"
 
 # gpui-fast's renderers with a dithered shadow shader, so soft shadows don't
 # band on the 8-bit surface (ADR 0167). Each is the crates.io release
