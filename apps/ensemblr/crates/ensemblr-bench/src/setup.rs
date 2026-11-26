@@ -321,16 +321,14 @@ pub(crate) struct Daemon {
 }
 
 impl Daemon {
-    /// Starts the daemon on `root`, and waits until it answers `Status`.
-    /// Its output goes to `root/daemon.out`; it logs to
-    /// `root/data/daemon.log`.
-    #[cfg(target_os = "linux")]
-    pub(crate) async fn start(options: &Options, root: &Path) -> Result<Self, BenchError> {
-        Self::start_with(options, root, &[]).await
-    }
-
-    /// Starts the daemon with `extra` variables, after preparing the long
-    /// transcript as [`Self::start`] does.
+    /// Starts the daemon on `root` with `extra` variables, as
+    /// [`Self::spawn`] does. When `options` measure the app and the long
+    /// transcript the app opens isn't there yet, it seeds that first.
+    ///
+    /// # Errors
+    ///
+    /// What seeding or [`Self::spawn`] fails with, and
+    /// [`BenchError::Setup`] when seeding takes over 5 minutes.
     pub(crate) async fn start_with(
         options: &Options,
         root: &Path,
@@ -347,7 +345,14 @@ impl Daemon {
     }
 
     /// Starts the daemon on `root` with `extra` variables, and waits until
-    /// it answers `Status`.
+    /// it answers `Status`. Its output goes to `root/daemon.out`; it logs
+    /// to `root/data/daemon.log`. `options` name the daemon's binary.
+    ///
+    /// # Errors
+    ///
+    /// [`BenchError::Setup`] when `daemon.out` can't be opened, the daemon
+    /// can't be spawned, it exits before it answers, or it doesn't answer
+    /// in 20 s.
     pub(crate) async fn spawn(
         options: &Options,
         root: &Path,
