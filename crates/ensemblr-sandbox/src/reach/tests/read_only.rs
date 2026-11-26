@@ -396,7 +396,7 @@ fn an_ensemblr_root_attached_as_a_folder_still_beats_writable_child_folders() {
         assert!(
             crate::linux::mounts(&reach, false).iter().all(
                 |mount| !matches!(mount, crate::linux::Mount::Bind { path, writable: true }
-                if path.starts_with(&folder))
+                if path != &root && path.starts_with(&root))
             ),
             "{level}"
         );

@@ -1,3 +1,7 @@
+//! The Install pipeline's tests. The ones that run it run on macOS alone,
+//! where Installs run (ADR 0199): it leans on `/bin/bash`, and the fakes on
+//! the tools a `PATH` of `/usr/bin:/bin` finds, which NixOS doesn't have.
+
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -24,6 +28,13 @@ fn executable(path: &Path, script: &str) -> PathBuf {
 /// records what it was asked.
 struct Rig {
     _directory: tempfile::TempDir,
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(
+            dead_code,
+            reason = "only the macOS tests that run the pipeline read it"
+        )
+    )]
     home: PathBuf,
     context: InstallContext,
 }
@@ -46,12 +57,14 @@ fn rig(curl: &str, brew: &str) -> Rig {
 
 /// A `curl` that prints a script, which installs `fake` into the home it
 /// runs with.
+#[cfg(target_os = "macos")]
 const SERVES_AN_INSTALLER: &str = r#"
 echo 'mkdir -p "$HOME/.local/bin"'
 echo 'echo "non-interactive=$FAKE_NON_INTERACTIVE" > "$HOME/.local/bin/fake"'
 echo 'echo installed'
 "#;
 
+#[cfg(target_os = "macos")]
 #[tokio::test]
 async fn the_script_way_pipes_what_curl_serves_to_the_interpreter_in_the_given_home() {
     let rig = rig(SERVES_AN_INSTALLER, "exit 1");
@@ -67,6 +80,7 @@ async fn the_script_way_pipes_what_curl_serves_to_the_interpreter_in_the_given_h
     );
 }
 
+#[cfg(target_os = "macos")]
 #[tokio::test]
 async fn a_curl_that_fails_fails_the_install_instead_of_running_an_empty_script() {
     let rig = rig(
@@ -85,6 +99,7 @@ async fn a_curl_that_fails_fails_the_install_instead_of_running_an_empty_script(
     assert!(!rig.home.join(".local").exists());
 }
 
+#[cfg(target_os = "macos")]
 #[tokio::test]
 async fn the_homebrew_way_runs_brew_install_cask_with_the_plans_cask() {
     let rig = rig(
@@ -114,6 +129,7 @@ async fn homebrew_without_a_brew_is_refused_before_anything_starts() {
     assert!(matches!(error, InstallError::NoHomebrew));
 }
 
+#[cfg(target_os = "macos")]
 #[tokio::test]
 async fn an_install_that_is_stopped_leaves_nothing_running() {
     let rig = rig("echo 'sleep 30; touch \"$HOME/finished\"'", "exit 1");

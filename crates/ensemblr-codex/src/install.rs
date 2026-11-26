@@ -34,6 +34,9 @@ pub fn install(
     start_install(&INSTALL_PLAN, way, context, on_line)
 }
 
+/// Codex's Install. The script's run is tested on macOS alone, where
+/// Installs run (ADR 0199): the pipeline leans on its `/bin/bash`, which
+/// NixOS doesn't have.
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -61,6 +64,7 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "macos")]
     #[tokio::test]
     async fn the_script_runs_non_interactive_in_the_given_home() {
         let directory = tempfile::tempdir().unwrap();

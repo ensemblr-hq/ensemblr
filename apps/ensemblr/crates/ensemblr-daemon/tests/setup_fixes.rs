@@ -21,7 +21,7 @@ use ensemblr_core::paths::Places;
 use ensemblr_core::setup::{
     CheckId, CheckState, FixKind, FixRun, Program, RunState, SetupReport, Way,
 };
-use ensemblr_daemon::{Config, Daemon, Installs};
+use ensemblr_daemon::{Config, Daemon};
 use ensemblr_protocol::settings::AppFacts;
 
 const PATIENCE: Duration = Duration::from_secs(40);
@@ -632,6 +632,8 @@ async fn pi_and_a_way_a_program_hasnt_are_refused() {
 // The Installs run only on macOS: Linux keeps its links (ADR 0199).
 #[cfg(target_os = "macos")]
 mod installs {
+    use ensemblr_daemon::Installs;
+
     use super::*;
 
     /// A `curl` whose output, piped to a shell, writes `program` into place.

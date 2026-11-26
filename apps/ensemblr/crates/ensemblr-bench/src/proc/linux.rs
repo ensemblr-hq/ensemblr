@@ -122,7 +122,11 @@ mod tests {
         stop.send(()).unwrap();
         busy.join().unwrap();
         assert!(counted > 0, "{counted}");
-        assert_eq!(pty_cpu_ns(std::process::id()), Some(0));
+        let left = (0..200).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            pty_cpu_ns(std::process::id()) == Some(0)
+        });
+        assert!(left, "a joined PTY thread is still counted after 2 s");
         assert_eq!(pty_cpu_ns(u32::MAX), Some(0));
     }
 }
