@@ -424,6 +424,33 @@ fn an_ensemblr_root_attached_as_a_folder_still_beats_writable_child_folders() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn bubblewrap_binds_nothing_writable_between_an_ensemblr_root_and_its_writable_folder() {
+    let home = Fixture::new(&["Ensemblr/workspaces/repo/file.txt"]);
+    let root = home.home.join("Ensemblr");
+    let folder = root.join("workspaces/repo");
+    for level in [
+        AccessLevel::FolderAccess,
+        AccessLevel::HomeAccess,
+        AccessLevel::FullAccess,
+    ] {
+        let places = Places {
+            mandatory_read_only: vec![root.clone()],
+            ..home.read_only_places(vec![root.clone(), folder.clone()], Vec::new())
+        };
+        let reach = Reach::new(level, &places, &Config::default()).unwrap();
+        let mounts = crate::linux::mounts(&reach, false);
+        assert!(
+            mounts.iter().all(
+                |mount| !matches!(mount, crate::linux::Mount::Bind { path, writable: true }
+                if path != &root && path.starts_with(&root))
+            ),
+            "{level}: {mounts:?}"
+        );
+    }
+}
+
 #[test]
 fn a_mandatory_root_inside_writable_scratch_is_read_only_at_every_level() {
     let home = Fixture::new(&["scratch/Ensemblr/workspaces/repo/file.txt"]);

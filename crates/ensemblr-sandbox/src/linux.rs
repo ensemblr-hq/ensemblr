@@ -217,6 +217,10 @@ fn full_mounts(reach: &Reach) -> Vec<Mount> {
 /// Folder's layer, which would cover it, and one inside a layer after it.
 /// Then the seals, which go after everything else is mounted in the
 /// directories they seal.
+///
+/// A pin is bound as writable as `reach` shows its path, so one inside a
+/// read-only Folder's layer, such as a writable Folder or its parents under
+/// an Ensemblr root the Task can't write, stays read-only (ADR 0093).
 fn layered(reach: &Reach, around: &[Mount], overlays: bool) -> (Vec<Mount>, Vec<Mount>) {
     let layers = layers(reach, overlays);
     let made: Vec<Mount> = around
@@ -236,8 +240,8 @@ fn layered(reach: &Reach, around: &[Mount], overlays: bool) -> (Vec<Mount>, Vec<
         .collect();
     let pins = pins(&made, &bound).into_iter().map(|path| Layer {
         mounts: vec![Mount::Bind {
+            writable: reach.shown().get(&path) == Show::Write,
             path: path.clone(),
-            writable: true,
         }],
         folder: path,
         made: Vec::new(),
@@ -298,14 +302,25 @@ fn layers(reach: &Reach, overlays: bool) -> Vec<Layer> {
 /// `shown` with each of `folders` under `root`, but `root` itself, shown as
 /// the writable directory it was and nothing under it, so a walk leaves it
 /// whole to be built on its own.
+///
+/// One whose directory is read-only, such as a writable Folder inside an
+/// Ensemblr root the Task can't write, is shown read-only like it instead:
+/// the walk then binds the directory around it read-only whole, and never
+/// binds the Folder writable under its own read-only layer (ADR 0093).
 fn folded(shown: &Rules<Show>, root: &Path, folders: &[PathBuf]) -> Rules<Show> {
     let mut rules = shown.clone();
     for folder in folders
         .iter()
         .filter(|folder| *folder != root && folder.starts_with(root))
     {
+        let around = folder.parent().map(|parent| rules.get(parent));
         rules.clear_under(folder);
-        rules.set(folder.clone(), Show::Write);
+        let show = if around == Some(Show::Read) {
+            Show::Read
+        } else {
+            Show::Write
+        };
+        rules.set(folder.clone(), show);
     }
     rules
 }
@@ -342,7 +357,7 @@ fn mount(path: PathBuf, show: Show, kind: Entry, overlays: bool) -> Option<Mount
     }
 }
 
-/// The directories to bind over themselves, writable, before the read-only
+/// The directories to bind over themselves before the read-only
 /// Folders and the protected entries go read-only over them: every
 /// directory from the nearest one the sandbox made down to each entry's
 /// parent. A mount point can't be
