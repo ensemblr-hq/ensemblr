@@ -1,5 +1,9 @@
 //! What a shell can do to a read-only Folder, at every level that reaches
 //! Folders, Full access included (ADR 0093).
+//!
+//! At Sandboxed an attached Ensemblr root is out of reach, so a write there
+//! may land in the sandbox's own tmpfs and vanish with it (ADR 0018): only
+//! the host is checked to be unchanged.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -30,14 +34,17 @@ async fn an_attached_ensemblr_root_and_its_writable_folder_cannot_be_written_by_
             format!("rename:{}", root.display()),
             format!("rename:{}", root.join("workspaces").display()),
         ] {
-            assert!(
-                !world.tries_in(level, &places, &action).await,
+            let worked = world.tries_in(level, &places, &action).await;
+            assert!(!(worked && level.reaches_folders()), "{level}: {action}");
+            assert_eq!(
+                fs::read_to_string(&file).unwrap(),
+                "original\n",
                 "{level}: {action}"
             );
+            assert!(!folder.join("new.txt").exists(), "{level}: {action}");
+            assert!(root.join("workspaces").is_dir(), "{level}: {action}");
         }
     }
-    assert_eq!(fs::read_to_string(file).unwrap(), "original\n");
-    assert!(!folder.join("new.txt").exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]
