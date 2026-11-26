@@ -3,6 +3,11 @@
 //! prints the script a test wants run, a `brew`, a `sudo` that records being
 //! called, and a stand-in `codex`. Nothing here runs a real installer or
 //! signs in to a real account.
+//!
+//! The tests that run an Install run on macOS alone, where Installs run:
+//! the pipeline leans on its `/bin/bash`, and the fakes on the tools a `PATH`
+//! of `/usr/bin:/bin` finds, which NixOS doesn't have. The Sign-ins run on
+//! Linux too.
 #![expect(
     clippy::unwrap_used,
     reason = "the helpers outside #[test] functions fail the test on a broken fixture"
@@ -13,9 +18,11 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+#[cfg(target_os = "macos")]
+use concierge_client::{ClaudeStatus, InstallProgress};
 use concierge_client::{
-    ClaudeStatus, Client, FixAction, HarnessCheck, HarnessFix, HarnessStatus, InstallProgress,
-    InstallWay, SetupCheck, SignInMethod, SignInProgress,
+    Client, FixAction, HarnessCheck, HarnessFix, HarnessStatus, InstallWay, SetupCheck,
+    SignInMethod, SignInProgress,
 };
 use concierge_core::Harness;
 use concierge_daemon::{ClaudeSearch, Config, Daemon};
@@ -72,6 +79,8 @@ impl Rig {
         self.directory.path().join(name)
     }
 
+    /// The temp home an Install runs in.
+    #[cfg(target_os = "macos")]
     fn home(&self) -> PathBuf {
         self.path("home")
     }
@@ -132,6 +141,7 @@ impl Rig {
 
     /// Makes `curl` record its arguments and print `script`, which the
     /// installer runs.
+    #[cfg(target_os = "macos")]
     fn downloads(&self, script: &str) {
         let root = self.directory.path().display();
         executable(
@@ -190,6 +200,7 @@ async fn a_machine_without_homebrew_offers_the_vendors_installer_alone() {
     assert_eq!(pi.fixes.install_ways, []);
 }
 
+#[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread")]
 async fn claudes_install_fetches_anthropics_script_into_the_temp_home_and_is_found() {
     let rig = Rig::idle().await;
@@ -225,6 +236,7 @@ async fn claudes_install_fetches_anthropics_script_into_the_temp_home_and_is_fou
         .expect("the daemon restarts once it found claude");
 }
 
+#[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread")]
 async fn codexs_install_runs_non_interactive_and_the_daemon_restarts_to_use_it() {
     let rig = Rig::idle().await;
@@ -265,6 +277,7 @@ async fn codexs_install_runs_non_interactive_and_the_daemon_restarts_to_use_it()
 /// Makes `curl` print Claude Code's installer for its URL and Codex's for
 /// any other. Each copies its program into place, then waits for the file
 /// `release-<name>` before it ends, when `holds` names it.
+#[cfg(target_os = "macos")]
 fn installers(rig: &Rig, holds: &[&str]) {
     let root = rig.directory.path().display();
     let script = |name: &str, stub: &str| {
@@ -290,6 +303,7 @@ fn installers(rig: &Rig, holds: &[&str]) {
     fake_codex(&rig.path("codex-stub"), "exit 0");
 }
 
+#[cfg(target_os = "macos")]
 async fn install(rig: &Rig, harness: Harness) {
     rig.fix(
         harness,
@@ -300,6 +314,7 @@ async fn install(rig: &Rig, harness: Harness) {
     .await;
 }
 
+#[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restart_waits_for_an_install_still_running_when_another_ends() {
     let rig = Rig::idle().await;
@@ -328,6 +343,7 @@ async fn a_restart_waits_for_an_install_still_running_when_another_ends() {
     assert!(refused.is_err(), "a fix started after the restart closed");
 }
 
+#[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_program_found_before_its_installer_ends_doesnt_restart_the_daemon() {
     let rig = Rig::idle().await;
@@ -344,6 +360,7 @@ async fn a_program_found_before_its_installer_ends_doesnt_restart_the_daemon() {
         .expect("the restart comes once the installer ended");
 }
 
+#[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread")]
 async fn homebrew_is_a_second_way_and_runs_the_cask() {
     let rig = Rig::start("exit 0", true, None).await;
@@ -393,6 +410,7 @@ async fn homebrew_is_refused_when_it_isnt_found() {
     assert_eq!(rig.check().await.claude.fixes.install, None);
 }
 
+#[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_install_keeps_the_last_lines_and_the_command_to_copy() {
     let rig = Rig::start(
@@ -439,6 +457,7 @@ async fn a_failed_install_keeps_the_last_lines_and_the_command_to_copy() {
     assert_eq!(rig.check().await.claude.fixes.install, None);
 }
 
+#[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_install_runs_one_at_a_time_and_stop_ends_it() {
     let rig = Rig::idle().await;

@@ -34,7 +34,10 @@ pub fn install(
     start_install(&INSTALL_PLAN, way, context, on_line)
 }
 
+/// Codex's Install, on macOS, where Installs run (ADR 0199): the pipeline
+/// leans on its `/bin/bash`, which NixOS doesn't have.
 #[cfg(test)]
+#[cfg(target_os = "macos")]
 mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt as _;
