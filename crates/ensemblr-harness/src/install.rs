@@ -196,9 +196,5 @@ pub fn start_install(
     Ok(ChildRun::start(&mut command, options)?)
 }
 
-/// The pipeline's tests, on macOS, where Installs run (ADR 0199): they lean
-/// on its `/bin/bash` and on the tools a `PATH` of `/usr/bin:/bin` finds,
-/// which NixOS doesn't have.
 #[cfg(test)]
-#[cfg(target_os = "macos")]
 mod tests;

@@ -27,6 +27,11 @@ async fn an_attached_ensemblr_root_and_its_writable_folder_cannot_be_written_by_
         ..world.places()
     };
     for level in LEVELS {
+        let read = format!("read:{}", file.display());
+        assert!(
+            !level.reaches_folders() || world.tries_in(level, &places, &read).await,
+            "{level}: {read} was refused, so the refusals below prove nothing"
+        );
         for action in [
             format!("write:{}", file.display()),
             format!("make:{}", folder.join("new.txt").display()),

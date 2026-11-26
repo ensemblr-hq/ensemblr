@@ -220,7 +220,8 @@ fn full_mounts(reach: &Reach) -> Vec<Mount> {
 ///
 /// A pin is bound as writable as `reach` shows its path, so one inside a
 /// read-only Folder's layer, such as a writable Folder or its parents under
-/// an Ensemblr root the Task can't write, stays read-only (ADR 0093).
+/// an Ensemblr root the Task can't write, stays read-only (ADR 0093). The
+/// sort by path is stable, so a pin goes before a layer at the same path.
 fn layered(reach: &Reach, around: &[Mount], overlays: bool) -> (Vec<Mount>, Vec<Mount>) {
     let layers = layers(reach, overlays);
     let made: Vec<Mount> = around
@@ -246,7 +247,6 @@ fn layered(reach: &Reach, around: &[Mount], overlays: bool) -> (Vec<Mount>, Vec<
         folder: path,
         made: Vec::new(),
     });
-    // Stable, so a pin goes before a layer at the same path.
     let mut steps: Vec<Layer> = pins.chain(layers).collect();
     steps.sort_by(|one, other| one.folder.cmp(&other.folder));
     let mounts = steps.into_iter().flat_map(|step| step.mounts).collect();
