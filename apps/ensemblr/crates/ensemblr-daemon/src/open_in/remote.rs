@@ -123,7 +123,9 @@ pub(super) fn words(editor: Editor, address: String) -> Vec<String> {
     }
 }
 
-/// The bundle's own command line tool, for the VS Code family on macOS.
+/// The command line tool inside `editor`'s app bundle, for the VS Code
+/// family on macOS, as a path under the bundle; `None` for Zed.
+#[cfg(target_os = "macos")]
 pub(super) const fn bundle_cli(editor: Editor) -> Option<&'static str> {
     match editor {
         Editor::Code => Some("Contents/Resources/app/bin/code"),

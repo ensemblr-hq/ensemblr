@@ -19,6 +19,22 @@ Each entry gets these fields:
 
 Newest first.
 
+### 2026-11-26 · `Rules::iter` allows dead code off macOS
+
+- **Phase:** none; master failed `cargo clippy --workspace --all-targets -D warnings` on Linux, and the user asked for that to be fixed along with the Continue bug.
+- **Decision:** off macOS, `Rules::iter` in `ensemblr-sandbox`'s `tree.rs` carries `allow(dead_code)` with its reason, where it had `expect(dead_code)`. The other three Linux-only failures are fixed in the code: `checkpoint.rs` compares the `OsString` with a `&str`, `Daemon::start` in `ensemblr-bench` is gone because nothing called it, and `bundle_cli` in `open_in/remote.rs` is built only on macOS, where its one caller is.
+- **Why:** rustc 1.99 on Linux reported the expect as unfulfilled, yet reading the crate finds no caller of `iter` outside `macos.rs`. The fix was made on a Mac, which can't build the Linux side, so neither reading could be checked. An allow holds under both; an expect or a `cfg` gate would fail under one of them. The repository already allows `dead_code` with a reason where use differs between builds, in `ensemblr-daemon`'s test binaries.
+- **How to undo:** go back to `expect(dead_code)`, or gate `iter` with `#[cfg(target_os = "macos")]`, once a Linux clippy run shows which reading holds; a few minutes.
+- **ADR:** none.
+
+### 2026-11-26 · A PR draft goes empty when its pull request leaves the Workspace
+
+- **Phase:** none; a bug the user reported, on Continue (ADR 0156, TSC-312).
+- **Decision:** a draft seeded from a pull request remembers the Workspace's branch at that moment. The app empties the Workspace's title and description draft when the Checks tab arrives with no pull request, or when the Workspace's branch in the app's store is no longer the one the draft remembers. It seeds a draft only from a pull request whose head is that branch. A draft the user wrote before any pull request existed stays.
+- **Why:** after Continue, the draft kept the merged pull request's title and description, and Create PR put them in the agent's prompt. The Checks tab covers a Continue from the CLI or an agent, which the Continue button alone would miss. The branch covers the moments before that tab arrives: Continue's reply carries the new branch and can reach the app before the daemon's next Checks frame, and a Workspace continued from the CLI while another one showed keeps its old draft until its Checks subscription answers. The daemon finds a pull request by the Workspace's branch, so a Checks frame sent before Continue that lands after its reply names the merged branch and seeds nothing. The daemon keeps the last good snapshot when a refresh fails, so a Checks tab without a pull request means the Workspace has none, unless its stored snapshot couldn't be read; then the next refresh seeds the draft again. The daemon's Checks view now reads the pull request after the worktree's git reads, which narrows the window in which a view begun before Continue lands after the cleared one to the two statements between that read and the send.
+- **How to undo:** `seed_draft` and `drop_left_draft` in `ensemblr-app`'s `state/review/draft.rs` and their callers in `state/review.rs`, and the order in `checks_view` in `ensemblr-daemon`'s `review/github/view.rs`; about half an hour.
+- **ADR:** none.
+
 ### 2026-11-20 · A timeline window may hold more than its cap while one view spans it
 
 - **Phase:** none; a bug the user reported, on phase 8's timeline (TSC-320).

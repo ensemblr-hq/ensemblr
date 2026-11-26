@@ -176,7 +176,7 @@ pub(crate) fn command(dir: &Path) -> Command {
     let mut command = Command::new("git");
     for (name, _) in std::env::vars_os() {
         if name.as_encoded_bytes().starts_with(b"ENSEMBLR_")
-            || GIT_ELSEWHERE.iter().any(|elsewhere| name == elsewhere)
+            || GIT_ELSEWHERE.iter().any(|elsewhere| name == *elsewhere)
         {
             command.env_remove(name);
         }

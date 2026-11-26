@@ -56,11 +56,34 @@ fn git_status(facts: &Facts) -> GitStatusView {
 }
 
 /// `workspace`'s Checks tab as it is now.
+///
+/// The pull request is read after the worktree's, with no await between it
+/// and the send: a view begun before Continue cleared the merged one would
+/// otherwise land after the cleared view and bring it back.
 pub(in crate::review) async fn checks_view(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
 ) -> ChecksView {
     let facts = facts::of(shared, workspace).ok();
+    let mut view = ChecksView::default();
+    if let Some(facts) = facts.as_ref().filter(|facts| !facts.archived) {
+        let read = facts.clone();
+        view.git = tokio::task::spawn_blocking(move || git_status(&read))
+            .await
+            .unwrap_or_default();
+        view.git.uncommitted = changes::uncommitted(shared, workspace)
+            .await
+            .unwrap_or_else(|failure| {
+                tracing::debug!(%workspace, %failure, "couldn't count the uncommitted files");
+                0
+            });
+        view.conflicts = changes::conflicts(shared, workspace)
+            .await
+            .unwrap_or_else(|failure| {
+                tracing::debug!(%workspace, %failure, "couldn't list the conflicts");
+                ensemblr_protocol::ConflictList::default()
+            });
+    }
     let inner = &shared.review.github.inner;
     let github = facts.as_ref().is_some_and(|facts| {
         !matches!(
@@ -68,7 +91,7 @@ pub(in crate::review) async fn checks_view(
             Some(Known::NotGithub)
         )
     });
-    let mut view = inner.with(workspace, |watched| {
+    inner.with(workspace, |watched| {
         let checking = watched.checking(facts::now());
         ChecksView {
             github,
@@ -78,29 +101,9 @@ pub(in crate::review) async fn checks_view(
             deployment: watched.deployment.clone(),
             fetched_at: watched.stored.fetched_at,
             failure: watched.stored.failure,
-            ..ChecksView::default()
+            ..view
         }
-    });
-    let Some(facts) = facts.filter(|facts| !facts.archived) else {
-        return view;
-    };
-    let read = facts.clone();
-    view.git = tokio::task::spawn_blocking(move || git_status(&read))
-        .await
-        .unwrap_or_default();
-    view.git.uncommitted = changes::uncommitted(shared, workspace)
-        .await
-        .unwrap_or_else(|failure| {
-            tracing::debug!(%workspace, %failure, "couldn't count the uncommitted files");
-            0
-        });
-    view.conflicts = changes::conflicts(shared, workspace)
-        .await
-        .unwrap_or_else(|failure| {
-            tracing::debug!(%workspace, %failure, "couldn't list the conflicts");
-            ensemblr_protocol::ConflictList::default()
-        });
-    view
+    })
 }
 
 /// Sends `workspace`'s Checks tab to its followers, if it has any.

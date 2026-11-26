@@ -878,3 +878,102 @@ fn the_pr_editor_shows_each_workspaces_own_draft(cx: &mut TestAppContext) {
     window.run_until_parked();
     assert_eq!(title(window), "First's title");
 }
+
+/// The fixture's merged pull request as Checks shows it, its head on
+/// `branch`, the branch the daemon found it by.
+fn merged_on(branch: ensemblr_core::BranchName) -> ensemblr_client::ChecksView {
+    let view = crate::model::review::checks::testing::view(
+        PrState::Merged { at: 0 },
+        PrPill::Merged,
+        Vec::new(),
+    );
+    let pr = view
+        .pr
+        .map(|snapshot| ensemblr_core::review::pr::PrSnapshot {
+            pr: ensemblr_core::review::pr::PrRef {
+                head: branch,
+                ..snapshot.pr
+            },
+            ..snapshot
+        });
+    ensemblr_client::ChecksView { pr, ..view }
+}
+
+#[gpui::test]
+fn a_continued_workspace_drops_its_merged_prs_title_and_description(cx: &mut TestAppContext) {
+    let (_, review) = offline(cx);
+    cx.run_until_parked();
+    let merged = merged_on(workspace(1, 1, "Review the diff").branch);
+    review.update(cx, |review, cx| review.receive_checks(Box::new(merged), cx));
+    review.read_with(cx, |review, _| {
+        assert_eq!(
+            review.draft().title,
+            "Diff view: split, wrap and inline comments"
+        );
+    });
+    let continued = ensemblr_client::ChecksView {
+        github: true,
+        ..ensemblr_client::ChecksView::default()
+    };
+    review.update(cx, |review, cx| {
+        review.receive_checks(Box::new(continued), cx);
+    });
+    review.read_with(cx, |review, _| {
+        assert_eq!(review.draft(), crate::state::review::PrDraft::default());
+    });
+}
+
+#[gpui::test]
+fn a_draft_goes_empty_when_continues_reply_moves_the_branch_before_checks_clears(
+    cx: &mut TestAppContext,
+) {
+    let (app, review) = offline(cx);
+    cx.run_until_parked();
+    let merged_branch = workspace(1, 1, "Review the diff").branch;
+    let merged = merged_on(merged_branch.clone());
+    review.update(cx, |review, cx| review.receive_checks(Box::new(merged), cx));
+    review.read_with(cx, |review, _| {
+        assert_eq!(
+            review.draft().title,
+            "Diff view: split, wrap and inline comments"
+        );
+    });
+    let successor = ensemblr_client::WorkspaceSummary {
+        branch: ensemblr_core::BranchName::new("you/review-the-diff-v1").unwrap(),
+        ..workspace(1, 1, "Review the diff")
+    };
+    app.update(cx, |app, cx| {
+        app.receive(
+            Feed::Event(ensemblr_client::WorkspacesEvent::Resubscribed {
+                projects: vec![project(1, "ensemblr")],
+                workspaces: vec![successor],
+                sessions: Vec::new(),
+                harnesses: Vec::new(),
+            }),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    review.read_with(cx, |review, _| {
+        assert_eq!(review.shown().workspace, Some(workspace_id(1)));
+        assert_eq!(review.draft(), crate::state::review::PrDraft::default());
+    });
+    let late = merged_on(merged_branch);
+    review.update(cx, |review, cx| review.receive_checks(Box::new(late), cx));
+    review.read_with(cx, |review, _| {
+        assert_eq!(review.draft(), crate::state::review::PrDraft::default());
+    });
+}
+
+#[gpui::test]
+fn a_draft_written_before_any_pull_request_stays(cx: &mut TestAppContext) {
+    let (_, review) = offline(cx);
+    cx.run_until_parked();
+    review.update(cx, |review, _| {
+        review.set_draft(|draft| draft.title = "Mine".to_owned());
+    });
+    review.update(cx, |review, cx| {
+        review.receive_checks(Box::new(ensemblr_client::ChecksView::default()), cx);
+    });
+    review.read_with(cx, |review, _| assert_eq!(review.draft().title, "Mine"));
+}

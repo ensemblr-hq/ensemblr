@@ -25,6 +25,7 @@
 
 pub(crate) mod actions;
 pub(crate) mod code_doc;
+mod draft;
 pub(crate) mod follow;
 pub(crate) mod highlight;
 pub(crate) mod text_cache;
@@ -48,6 +49,7 @@ use crate::model::{Connection, View};
 use crate::state::app::AppState;
 use crate::state::layout::Layout;
 use code_doc::CodeDoc;
+pub(crate) use draft::PrDraft;
 
 /// Something for the chat in front to attach.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,21 +202,6 @@ pub(crate) struct Prefs {
     pub(crate) whole: bool,
     /// A Markdown file shows its source, not its preview.
     pub(crate) source: bool,
-}
-
-/// The pull request's title and description, as the user writes them.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct PrDraft {
-    /// The title.
-    pub(crate) title: String,
-    /// The description.
-    pub(crate) body: String,
-    /// The user changed the title since it was seeded.
-    pub(crate) title_touched: bool,
-    /// The user changed the description since it was seeded.
-    pub(crate) body_touched: bool,
-    /// The pull request it was seeded from, if any.
-    pub(crate) seeded: Option<u64>,
 }
 
 /// What the feeds last said about the shown Workspace.
@@ -499,23 +486,6 @@ impl ReviewState {
         cx.notify();
     }
 
-    /// The shown Workspace's pull request draft, seeded from its pull
-    /// request when that changed.
-    pub(crate) fn draft(&self) -> PrDraft {
-        self.shown
-            .workspace
-            .and_then(|workspace| self.drafts.get(&workspace))
-            .cloned()
-            .unwrap_or_default()
-    }
-
-    /// Changes the shown Workspace's pull request draft.
-    pub(crate) fn set_draft(&mut self, change: impl FnOnce(&mut PrDraft)) {
-        if let Some(workspace) = self.shown.workspace {
-            change(self.drafts.entry(workspace).or_default());
-        }
-    }
-
     /// The document the code surface's commands act on.
     pub(crate) fn active(&self) -> Option<Entity<CodeDoc>> {
         self.active.as_ref().and_then(WeakEntity::upgrade)
@@ -548,8 +518,9 @@ impl ReviewState {
             .is_some_and(|layout| layout.read(cx).saved().open.right_panel)
     }
 
-    /// Whether [`Self::reconcile`] would change anything: the Workspace
-    /// shown, or a feed to start or stop.
+    /// Whether [`Self::reconcile`] has work, as the app's state in `cx`
+    /// stands: the shown Workspace changed, its draft was left on another
+    /// branch, or a feed it needs isn't followed.
     fn wants_reconcile(&self, cx: &App) -> bool {
         let workspace = Self::shown_workspace(self.app.read(cx));
         if workspace != self.shown.workspace {
@@ -558,6 +529,9 @@ impl ReviewState {
         let Some(workspace) = workspace else {
             return false;
         };
+        if self.draft_left_behind(workspace, cx) {
+            return true;
+        }
         let wants = |view: &PanelView| {
             !self
                 .follows
@@ -575,7 +549,9 @@ impl ReviewState {
 
     /// Starts and stops the feeds for what shows now: Changes and Review
     /// and Checks while a Workspace shows: the status band shows on every
-    /// tab, and in the chat tab strip while the panel is closed.
+    /// tab, and in the chat tab strip while the panel is closed. It drops a
+    /// pull request draft the shown Workspace left on another branch. `cx`
+    /// reads the app's state and runs the feeds.
     fn reconcile(&mut self, cx: &mut Context<'_, Self>) {
         let workspace = Self::shown_workspace(self.app.read(cx));
         if workspace != self.shown.workspace {
@@ -597,6 +573,9 @@ impl ReviewState {
         let Some(workspace) = workspace else {
             return;
         };
+        if self.drop_left_draft(workspace, cx) {
+            cx.notify();
+        }
         // A child merged or discarded elsewhere leaves Changes on the root.
         if self.picked_worktree_gone(workspace, cx)
             && let Some(view) = self.views.get_mut(&workspace)
@@ -642,18 +621,10 @@ impl ReviewState {
     }
 
     /// Takes in the Checks tab, seeding the draft from a pull request it
-    /// hasn't seen.
+    /// hasn't seen, as [`Self::seed_draft`] does.
     pub(crate) fn receive_checks(&mut self, checks: Box<ChecksView>, cx: &mut Context<'_, Self>) {
-        if let (Some(workspace), Some(pr)) = (self.shown.workspace, &checks.pr) {
-            let draft = self.drafts.entry(workspace).or_default();
-            if draft.seeded != Some(pr.pr.number) {
-                *draft = PrDraft {
-                    title: pr.title.clone(),
-                    body: pr.body.clone(),
-                    seeded: Some(pr.pr.number),
-                    ..PrDraft::default()
-                };
-            }
+        if let Some(workspace) = self.shown.workspace {
+            self.seed_draft(workspace, &checks, cx);
         }
         self.shown.checks = Some(checks);
         self.shown.revision += 1;

@@ -103,7 +103,11 @@ impl<T: Copy + PartialEq> Rules<T> {
     /// hold a path, the last of them is the deepest and decides it.
     #[cfg_attr(
         not(target_os = "macos"),
-        expect(dead_code, reason = "only Seatbelt is built from the rules themselves")
+        allow(
+            dead_code,
+            reason = "only Seatbelt is built from the rules themselves, and rustc 1.99 on Linux \
+                      leaves an expect of it unfulfilled"
+        )
     )]
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&Path, T)> + '_ {
         self.by_path
