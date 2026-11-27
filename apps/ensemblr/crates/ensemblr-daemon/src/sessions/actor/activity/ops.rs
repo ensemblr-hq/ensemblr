@@ -5,8 +5,10 @@ use std::time::Duration;
 use ensemblr_core::HarnessId;
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, PromptId};
+use ensemblr_core::timeline::{BackgroundPhase, EntryKind};
 use ensemblr_harness::{
-    BackgroundOutput, BackgroundStop, GoalCapability, GoalChange, GoalStatus, Session, SessionError,
+    BackgroundOutcome, BackgroundOutput, BackgroundStop, GoalCapability, GoalChange, GoalStatus,
+    Session, SessionError,
 };
 use ensemblr_protocol::{Failure, SessionState, StopProblem};
 use tokio::time::Instant;
@@ -141,7 +143,8 @@ impl Actor {
     }
 
     /// Stops `id` once if the visible `run` still owns it. A missing task is already done, and an unknown
-    /// outcome remains visible until the Harness confirms a snapshot.
+    /// outcome remains visible until the Harness confirms a snapshot. Returns
+    /// success when the stop is accepted or the run has already gone.
     async fn stop_background(&mut self, id: &str, run: &str) -> Result<(), Failure> {
         let Some(row) = self.activity.live_run(id, run) else {
             return Ok(());
@@ -172,16 +175,40 @@ impl Actor {
             }
         } else {
             if matches!(result, Ok(BackgroundStop::RunGone)) {
-                self.activity
-                    .view
-                    .background
-                    .retain(|row| row.task.id != id || row.run != run);
+                self.retire_replaced_background(id, run).await;
             }
             Ok(())
         };
         self.activity.view.capabilities = caps;
         self.publish_activity();
         outcome
+    }
+
+    /// Retires the visible task with `id` and daemon run token `run` and records its replacement.
+    async fn retire_replaced_background(&mut self, id: &str, run: &str) {
+        let Some(index) = self
+            .activity
+            .view
+            .background
+            .iter()
+            .position(|row| row.task.id == id && row.run == run)
+        else {
+            return;
+        };
+        let row = self.activity.view.background.remove(index);
+        self.activity.uncertain_stops.remove(id);
+        let entry = EntryKind::Background {
+            id: row.task.id.clone(),
+            kind: row.task.kind.clone(),
+            description: row.task.title().unwrap_or_default().to_owned(),
+            run: Some(row.run.clone()),
+            phase: BackgroundPhase::Ended {
+                outcome: BackgroundOutcome::Other("was replaced".to_owned()),
+                summary: String::new(),
+            },
+        };
+        self.activity.remember_removed(row, true);
+        self.out.record(entry, None).await;
     }
 
     /// Translates an activity `error` and marks the registry stale on a

@@ -17,9 +17,10 @@ use std::path::Path;
 use std::time::Duration;
 
 use ensemblr_core::message::{Message, PromptId};
-use ensemblr_core::timeline::{EntryKind, TimelineEntry};
+use ensemblr_core::timeline::{BackgroundPhase, EntryKind, TimelineEntry};
 use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_daemon::testing::InProcess;
+use ensemblr_harness::BackgroundOutcome;
 use ensemblr_protocol::{
     Failure, GoalChange, NewSession, Request, Response, SessionState, SourceRequest,
 };
@@ -464,7 +465,7 @@ async fn an_old_click_cannot_reach_a_replacement_run() {
     daemon.close();
 }
 
-/// An undecodable replacement retires the stale row when its old Stop arrives.
+/// An undecodable replacement closes the old run's timeline when its Stop arrives.
 #[tokio::test]
 async fn stop_retires_the_old_run_after_an_undecodable_replacement() {
     let (fixture, daemon, workspace) = world("claude", CLAUDE).await;
@@ -502,7 +503,7 @@ async fn stop_retires_the_old_run_after_an_undecodable_replacement() {
             .request(Request::StopBackground {
                 session,
                 task: "shell".into(),
-                run,
+                run: run.clone(),
             })
             .await,
         Ok(Response::Done)
@@ -511,6 +512,29 @@ async fn stop_retires_the_old_run_after_an_undecodable_replacement() {
     let activity = daemon.session_activity(session).unwrap();
     assert_eq!(activity.background.len(), 1);
     assert_eq!(activity.background[0].task.id, "marker");
+    let recorded = entries(&daemon, session).await;
+    let phases: Vec<_> = recorded
+        .iter()
+        .filter_map(|entry| match &entry.kind {
+            EntryKind::Background {
+                id,
+                run: Some(token),
+                phase,
+                ..
+            } if id == "shell" && token == &run => Some(phase),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        phases,
+        [
+            &BackgroundPhase::Started,
+            &BackgroundPhase::Ended {
+                outcome: BackgroundOutcome::Other("was replaced".to_owned()),
+                summary: String::new(),
+            },
+        ]
+    );
     daemon.close();
 }
 
@@ -538,7 +562,7 @@ async fn background_history_starts_when_work_joins_background_membership() {
             let recorded = entries(&daemon, session).await;
             if recorded.iter().any(|entry| {
                 matches!(&entry.kind, EntryKind::Background {
-                id, phase: ensemblr_core::timeline::BackgroundPhase::Ended { .. }, ..
+                id, phase: BackgroundPhase::Ended { .. }, ..
             } if id == "moved")
             }) {
                 break recorded;
