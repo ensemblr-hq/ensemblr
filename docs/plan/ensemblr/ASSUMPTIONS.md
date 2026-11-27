@@ -3387,3 +3387,16 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - A new Session now opens after its siblings even when the user has ranked open Sessions in the Workspace. A Workspace with only empty ranks still opens Sessions in ID order.
 - When only the open root fits in the strip, dragging cannot put it before the roots hidden in "N more". A follow-up will reveal "N more" during a drag.
 - **How to undo:** ADR 0209, the drag modules in `apps/ensemblr/crates/ensemblr-app/src/model/chat/tabs/drag.rs` and `apps/ensemblr/crates/ensemblr-app/src/ui/chat/tabs/drag.rs`, and the opening rank in `apps/ensemblr/crates/ensemblr-daemon/src/sessions/tabs.rs`.
+
+## Harness activity: background work and the goal (2026-11-27)
+
+- The user asked for a way to display, monitor and cancel Claude Code's and Codex's background work and `/goal`. Everything below was decided without them.
+- **Scope cuts.** Out of the phase, each a follow-up: API retry, status and warning notices; Codex plans and Claude's `TaskCreate`/`TaskUpdate`; `/loop`, `ScheduleWakeup` and Cron; hook events; MCP reconnect, sign-in and elicitation; Stop all; move to background; the `ProposeGoal` card; a confirmation when closing a tab with work running; Codex's client-launched processes.
+- **Stop ends the turn only.** Background work keeps running until the user stops that task. Where a CLI can't spare it, the capability and the Stop tooltip say Stop ends it too. Claude's `perTaskStopAffordance` is declared only on a CLI version known to honour it.
+- **The strip above the composer.** The activity strip is one 28 px line above the composer, drawn like the queue strip, with popovers for the tasks and the goal, rather than a Dock tab or the Agents panel. It shows above a sub-agent's read-only strip too.
+- **Claude's Clear interrupts the turn.** Claude has no goal API, so Clear while a turn runs interrupts it, then sends `/goal clear` ahead of the queue, because the goal's Stop hook would keep the turn going.
+- **Codex `/goal` interception.** Codex has no slash commands, so the daemon turns a composer message that starts with `/goal` into the native call, and a bare `/goal` answers with the current goal as a command output entry.
+- **The mode rules.** Stopping a task and pausing or clearing a goal are user actions, allowed in every mode, AFK included. Setting or resuming a goal goes through the check a sent message goes through, so Plan Mode refuses it. None of the operations is on the agent control table.
+- **Live state, not logged.** The registry and the goal aren't written to the event log, so a daemon restart starts them empty and a recorded goal never shows as current until the Harness confirms it. Timeline entries stay as history.
+- **No Stop all.** A user with many tasks stops them one at a time in this phase.
+- **How to undo:** ADR 0210 and `docs/plan/ensemblr/phase-22-harness-activity.md`; the code parts are listed in that file's Parts table.
