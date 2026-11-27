@@ -3,7 +3,6 @@ use ensemblr_core::timeline::{EntryKind, QuestionChoice, QuestionItem, TimelineE
 use ensemblr_ui::timeline::{Answered, CallState, Entry, Questions};
 use serde_json::json;
 
-use super::picks;
 use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::lines::Source;
 use crate::model::chat::timeline::lines::tests::{kinds, lines_of, prompt, row};
@@ -82,34 +81,38 @@ fn answered(built: &ensemblr_ui::timeline::Line) -> &Answered {
     }
 }
 
+/// Native answers preserve recorded text even when it resembles multiple option labels.
 #[test]
-fn a_single_select_answer_is_one_pick_commas_and_all() {
-    let question = item("", "Which?", false, &["Yes, keep them", "No"]);
-    assert_eq!(picks("Yes, keep them", &question), ["Yes, keep them"]);
+fn a_native_answer_that_looks_like_two_picks_stays_whole() {
+    let rows = [
+        prompt(1, 1, false),
+        row(
+            entry_at(
+                2,
+                1,
+                1000,
+                EntryKind::QuestionAsked {
+                    request: "native".to_owned(),
+                    questions: vec![item("", "Which?", true, &["A", "B"])],
+                },
+            ),
+            vec![entry_at(
+                3,
+                1,
+                3000,
+                EntryKind::QuestionAnswered {
+                    request: "native".to_owned(),
+                    answers: vec![Some("A, B".to_owned())],
+                    declined: false,
+                },
+            )],
+        ),
+    ];
+    let built = lines_of(&rows, None, &idle_detail(), &[]);
+    assert_eq!(answered(&built.lines[1]).asked[0].picks, ["A, B"]);
 }
 
-/// Legacy multi-select answers split only into one complete sequence of known options.
-#[test]
-fn a_legacy_multi_select_keeps_partial_and_ambiguous_joins_whole() {
-    let question = item(
-        "",
-        "Which?",
-        true,
-        &["just check", "Clippy, strict", "Clippy"],
-    );
-    assert_eq!(
-        picks("just check, Clippy, strict, my own, words", &question),
-        ["just check, Clippy, strict, my own, words"],
-    );
-    assert_eq!(picks("Clippy", &question), ["Clippy"]);
-    assert_eq!(
-        picks("just check, Clippy, strict", &question),
-        ["just check", "Clippy, strict"]
-    );
-    let ambiguous = item("", "Which?", true, &["A", "B", "A, B"]);
-    assert_eq!(picks("A, B", &ambiguous), ["A, B"]);
-}
-
+/// An answered panel keeps the recorded headers, count, time and joined legacy answers.
 #[test]
 fn an_answered_set_is_one_panel_with_each_question_whole() {
     let questions = vec![
@@ -133,10 +136,10 @@ fn an_answered_set_is_one_panel_with_each_question_whole() {
     let built = lines_of(&rows, None, &idle_detail(), &[]);
     assert_eq!(
         built.lines.len(),
-        2,
-        "the call's line gives way to the panel"
+        3,
+        "the call stays visible while its result is missing"
     );
-    let panel = answered(&built.lines[1]);
+    let panel = answered(&built.lines[2]);
     assert_eq!(panel.title, "You answered 2 of 3 questions");
     assert_eq!(panel.took, Some(std::time::Duration::from_millis(12_400)));
     let headers: Vec<_> = panel
@@ -145,20 +148,23 @@ fn an_answered_set_is_one_panel_with_each_question_whole() {
         .map(|asked| asked.header.as_deref())
         .collect();
     assert_eq!(headers, [Some("Store"), Some("Checks"), None]);
-    assert_eq!(panel.asked[1].picks, ["a", "c"]);
+    assert_eq!(panel.asked[1].picks, ["a, c"]);
     assert_eq!(panel.asked[2].picks.len(), 0);
 }
 
+/// A legacy dismissal replaces the matching call with just the panel heading.
 #[test]
 fn a_dismissed_set_is_the_head_alone() {
     let rows = [
         prompt(1, 1, false),
+        repeated_call(2, ASK, Some(json!({"answers": [], "cancelled": true}))),
         asked_row(
             vec![item("", "Which?", false, &[])],
             vec![answered_at(4, 3_000, &[], true)],
         ),
     ];
     let built = lines_of(&rows, None, &idle_detail(), &[]);
+    assert_eq!(built.lines.len(), 2);
     let panel = answered(&built.lines[1]);
     assert!(panel.declined && panel.asked.is_empty());
     assert_eq!(panel.title, "You dismissed 1 question");
@@ -308,6 +314,31 @@ fn one_answered_set_does_not_hide_its_neighbours() {
     assert_eq!(refused.verb, "Didn't ask you");
 }
 
+/// Legacy pairing keeps both completed matches and unreadable calls visible.
+#[test]
+fn ambiguous_or_unreadable_legacy_calls_stay_visible() {
+    let reply = json!({
+        "answers": [{"question": "Which?", "picked": ["A"]}],
+        "cancelled": false
+    });
+    for (first, second) in [
+        (reply.clone(), reply),
+        (json!("unreadable"), json!({"summary": "unknown reply"})),
+    ] {
+        let rows = [
+            prompt(0, 1, false),
+            repeated_call(1, ASK, Some(first)),
+            repeated_call(2, ASK, Some(second)),
+            asked_row(
+                vec![item("", "Which?", false, &["A"])],
+                vec![answered_at(4, 3000, &[Some("A")], false)],
+            ),
+        ];
+        let built = lines_of(&rows, Some(1), &idle_detail(), &[]);
+        assert_eq!(built.lines.len(), 4);
+    }
+}
+
 /// A request ID selects the exact reply, even with a more recent identical call.
 #[test]
 fn the_paired_reply_disambiguates_multi_select_and_other_text() {
@@ -322,7 +353,14 @@ fn the_paired_reply_disambiguates_multi_select_and_other_text() {
                 "cancelled": false
             })),
         ),
-        repeated_call(3, ASK, None),
+        repeated_call(
+            3,
+            ASK,
+            Some(json!({
+                "answers": [{"question": "Which?", "picked": ["A, B"], "other": "my own, words"}],
+                "cancelled": false
+            })),
+        ),
         row(
             entry_at(
                 4,

@@ -99,7 +99,7 @@ fn block(question: &QuestionItem, answer: Option<&str>, structured: Option<&Valu
             .map(|answer| {
                 let picks = structured
                     .and_then(|reply| structured_picks(reply, question, answer))
-                    .unwrap_or_else(|| picks(answer, question));
+                    .unwrap_or_else(|| vec![answer]);
                 picks
                     .into_iter()
                     .map(|pick| pick.to_owned().into())
@@ -140,49 +140,6 @@ fn structured_picks<'a>(
     (picks.join(", ") == answer).then_some(picks)
 }
 
-/// Splits a joined multi-select answer only if whole labels in offered order give one parse.
-fn picks<'a>(answer: &'a str, question: &'a QuestionItem) -> Vec<&'a str> {
-    if !question.multi_select {
-        return vec![answer];
-    }
-    let mut prefixes = HashMap::from([(0, Some(Vec::new()))]);
-    for label in question
-        .options
-        .iter()
-        .map(|option| option.label.as_str())
-        .filter(|label| !label.is_empty())
-    {
-        let next: Vec<_> = prefixes
-            .iter()
-            .filter_map(|(&offset, picks)| {
-                let rest = answer.get(offset..)?.strip_prefix(label)?;
-                let rest = if rest.is_empty() {
-                    rest
-                } else {
-                    rest.strip_prefix(", ").filter(|rest| !rest.is_empty())?
-                };
-                let picks = picks.as_ref().map(|picks| {
-                    let mut picks = Vec::clone(picks);
-                    picks.push(label);
-                    picks
-                });
-                Some((answer.len() - rest.len(), picks))
-            })
-            .collect();
-        for (offset, picks) in next {
-            prefixes
-                .entry(offset)
-                .and_modify(|first| *first = None)
-                .or_insert(picks);
-        }
-    }
-    prefixes
-        .remove(&answer.len())
-        .flatten()
-        .filter(|picks| !picks.is_empty())
-        .unwrap_or_else(|| vec![answer])
-}
-
 /// A turn's answered panels and the exact Control call each one replaces.
 #[derive(Debug, Default)]
 pub(super) struct Pairings {
@@ -203,37 +160,49 @@ impl Pairings {
             let EntryKind::QuestionAsked { request, questions } = &row.entry.kind else {
                 continue;
             };
+            let Some((_, declined, _)) = answer_of(row) else {
+                continue;
+            };
             let selected = calls
                 .iter()
                 .position(|call| call.request() == Some(request.as_str()))
                 .or_else(|| {
-                    if request.starts_with("control-") {
-                        calls
-                            .iter()
-                            .rposition(|call| call.precedes(row.entry.seq, questions))
-                    } else {
-                        None
-                    }
+                    request
+                        .starts_with("control-")
+                        .then(|| unique_legacy(&calls, row.entry.seq, questions, declined))
+                        .flatten()
                 });
             if let Some(index) = selected {
                 let call = calls.remove(index);
-                if answer_of(row).is_some() {
-                    paired.hidden.insert(call.seq);
-                    if let Some(reply) = call.reply {
-                        paired.replies.insert(row.entry.seq, reply);
-                    }
-                }
+                paired.hidden.insert(call.seq);
+                paired.replies.insert(row.entry.seq, call.reply);
             }
         }
         paired
     }
 }
 
-/// A Control call eligible to own a question set, and its reply when one has arrived.
+/// Finds the sole legacy match in `calls` for the panel at `seq` with these
+/// `questions` and dismissal flag `declined`, returning its index.
+fn unique_legacy(
+    calls: &[AskCall<'_>],
+    seq: TimelineSeq,
+    questions: &[QuestionItem],
+    declined: bool,
+) -> Option<usize> {
+    let mut matching = calls
+        .iter()
+        .enumerate()
+        .filter(|(_, call)| call.matches_legacy(seq, questions, declined));
+    let (index, _) = matching.next()?;
+    matching.next().is_none().then_some(index)
+}
+
+/// A Control call and its readable reply, eligible to own a question set.
 struct AskCall<'a> {
     seq: TimelineSeq,
     input: &'a Value,
-    reply: Option<Value>,
+    reply: Value,
 }
 
 impl<'a> AskCall<'a> {
@@ -247,16 +216,11 @@ impl<'a> AskCall<'a> {
         }
         let reply = match calls::result(&row.followers) {
             Some((_, output)) if output.is_error => return None,
-            Some((_, output)) => control::payload(output.text),
-            None => None,
+            Some((_, output)) if !output.truncated => control::payload(output.text)?,
+            _ => return None,
         };
-        if let Some(reply) = &reply
-            && (reply.get("ok").and_then(Value::as_bool) == Some(false)
-                || (reply.get("cancelled").and_then(Value::as_bool) == Some(false)
-                    && reply
-                        .get("answers")
-                        .and_then(Value::as_array)
-                        .is_some_and(Vec::is_empty)))
+        if reply.get("ok").and_then(Value::as_bool) == Some(false)
+            || control::unanswered_questionnaire(&reply)
         {
             return None;
         }
@@ -269,17 +233,28 @@ impl<'a> AskCall<'a> {
 
     /// Returns the daemon request id if the reply identifies the question set.
     fn request(&self) -> Option<&str> {
-        self.reply.as_ref()?.get("requestId")?.as_str()
+        self.reply.get("requestId")?.as_str()
     }
 
-    /// Whether a legacy call could be the one that asked `questions` before `seq`.
-    fn precedes(&self, seq: TimelineSeq, questions: &[QuestionItem]) -> bool {
+    /// Whether this completed reply without an id matches the panel at `seq`.
+    fn matches_legacy(&self, seq: TimelineSeq, questions: &[QuestionItem], declined: bool) -> bool {
+        let Some(answers) = self.reply.get("answers").and_then(Value::as_array) else {
+            return false;
+        };
+        let texts = || questions.iter().map(|question| question.question.as_str());
         self.seq < seq
             && self.request().is_none()
+            && self.reply.get("cancelled").and_then(Value::as_bool) == Some(declined)
             && !questions.is_empty()
-            && asked_in(self.input)
-                .into_iter()
-                .eq(questions.iter().map(|question| question.question.as_str()))
+            && asked_in(self.input).into_iter().eq(texts())
+            && if declined {
+                answers.is_empty()
+            } else {
+                answers
+                    .iter()
+                    .map(|answer| answer.get("question").and_then(Value::as_str))
+                    .eq(texts().map(Some))
+            }
     }
 }
 
