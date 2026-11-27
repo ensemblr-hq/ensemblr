@@ -286,24 +286,27 @@ pub(crate) fn record(
     event: &WorkspaceEvent,
     local: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
 ) -> Result<(), Failure> {
-    let opening = matches!(event, WorkspaceEvent::SessionOpened { .. });
-    let _held = opening
-        .then(|| shared.state.workspace_lock(workspace))
-        .transpose()?;
-    if opening {
-        live_worktree(shared, workspace)?;
-    }
     record_events(shared, workspace, std::slice::from_ref(event), local)
 }
 
 /// Records `events` and `local` for `workspace` in one transaction, then
-/// folds them into the Workspace. An opener must hold its Workspace lock.
+/// folds them into the Workspace. A batch opening a Session takes the
+/// Workspace operation lock for this write, as a single opening event does.
 pub(crate) fn record_events(
     shared: &Shared,
     workspace: WorkspaceId,
     events: &[WorkspaceEvent],
     local: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
 ) -> Result<(), Failure> {
+    let opening = events
+        .iter()
+        .any(|event| matches!(event, WorkspaceEvent::SessionOpened { .. }));
+    let _held = opening
+        .then(|| shared.state.workspace_lock(workspace))
+        .transpose()?;
+    if opening {
+        live_worktree(shared, workspace)?;
+    }
     shared
         .state
         .store()

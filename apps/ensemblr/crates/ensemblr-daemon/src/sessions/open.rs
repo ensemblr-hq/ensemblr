@@ -158,7 +158,10 @@ pub(crate) async fn open(
     } else {
         None
     };
-    let feed = record_opened(shared, &opened, id, choice, lineage, backend.picks_id())?;
+    let feed = {
+        let _order = shared.sessions.tab_order(opened.workspace).await;
+        record_opened(shared, &opened, id, choice, lineage, backend.picks_id())?
+    };
     let Some(settings) = settings else {
         return Ok(feed);
     };
@@ -210,7 +213,6 @@ fn record_opened(
     lineage: Lineage,
     picks: bool,
 ) -> Result<Arc<SessionFeed>, Failure> {
-    let _held = shared.state.workspace_lock(opened.workspace)?;
     let own = HarnessSessionId::from_uuid(id.uuid());
     let record = SessionRecord {
         thinking: choice.thinking,

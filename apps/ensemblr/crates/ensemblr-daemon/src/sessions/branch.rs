@@ -189,7 +189,8 @@ fn fork(
 /// Harness starts, the slow step (about 2 s for Claude Code), so the app's
 /// tab for it fills in at once. A message sent to it meanwhile waits for
 /// the Harness, as a reopening Session's does; a Harness that doesn't
-/// start leaves the branch closed.
+/// start leaves the branch closed. The Session's start lock keeps sends
+/// waiting until its actor runs.
 pub(super) async fn branch(
     shared: &Arc<Shared>,
     session: SessionId,
@@ -227,10 +228,12 @@ pub(super) async fn branch(
         worktree: fork.parent.worktree,
     };
     let settings = launch::settings(shared, fork.workspace, launch)?;
-    // Held until the actor runs: a send to the branch waits here.
     let _one = shared.sessions.reopening(id).await;
     let origin = BranchOrigin { session, at };
-    let feed = record_branch(shared, &fork, origin, id, backend.picks_id())?;
+    let feed = {
+        let _order = shared.sessions.tab_order(fork.workspace).await;
+        record_branch(shared, &fork, origin, id, backend.picks_id())?
+    };
     let recorded = clock.elapsed();
     let own = HarnessSessionId::from_uuid(id.uuid()).to_base();
     let started = match (fork.parent.harness_session, fork.point.clone()) {
@@ -304,7 +307,6 @@ fn record_branch(
     picks: bool,
 ) -> Result<Arc<SessionFeed>, Failure> {
     let (workspace, harness) = (fork.workspace, fork.parent.harness);
-    let _held = shared.state.workspace_lock(workspace)?;
     let resumable = fork.point.is_some();
     let own = HarnessSessionId::from_uuid(id.uuid());
     let record = SessionRecord {

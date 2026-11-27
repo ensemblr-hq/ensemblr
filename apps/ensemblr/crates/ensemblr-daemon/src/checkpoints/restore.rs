@@ -23,7 +23,9 @@ use crate::shared::Shared;
 use crate::state::lock;
 use crate::workspaces;
 
-/// `RestoreCheckpoint` → `Agent(Restored)`.
+/// `RestoreCheckpoint` → `Agent(Restored)`. Restores `workspace` to
+/// `turn` and releases the Workspace operation lock before opening any
+/// requested `branch`, so the opening can take its tab-order lock first.
 pub(crate) async fn restore(
     shared: &Arc<Shared>,
     workspace: WorkspaceId,
@@ -34,7 +36,7 @@ pub(crate) async fn restore(
     if running > 0 {
         return Err(Failure::Agent(AgentFailure::TurnsRunning { running }));
     }
-    let _held = shared.state.workspace_lock(workspace)?;
+    let held = shared.state.workspace_lock(workspace)?;
     let git = workspaces::git(shared, workspace)?;
     let repo = super::repo(shared, &git);
     let commit = repo
@@ -49,6 +51,7 @@ pub(crate) async fn restore(
     tracing::info!(%workspace, %turn, %backup, files, "restored a checkpoint");
     tell(shared, workspace, turn).await;
     let branched = if branch {
+        drop(held);
         branch_at(shared, workspace, turn).await
     } else {
         None

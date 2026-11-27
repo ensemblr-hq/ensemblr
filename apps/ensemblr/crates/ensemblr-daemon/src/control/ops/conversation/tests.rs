@@ -496,13 +496,84 @@ async fn nobody_waits_on_an_ancestor_or_a_siblings_leaf() {
     world.close();
 }
 
+#[tokio::test]
+async fn a_tab_move_succeeds_while_the_workspace_operation_lock_is_held() {
+    let world = world().await;
+    let first = world.root("fake/hello", None, None).await;
+    let second = world.root("fake/hello", None, None).await;
+    let operation = world.shared.state.workspace_lock(world.workspace).unwrap();
+
+    let moved = sessions::tabs::move_session(&world.shared, first, None)
+        .await
+        .unwrap();
+
+    assert_eq!(moved.id, first);
+    assert!(moved.rank > world.record(second).rank);
+    drop(operation);
+    world.close();
+}
+
+/// Queues both requests behind the tab-order lock so their entry order
+/// is known even though either Harness can finish starting first.
+#[tokio::test]
+async fn concurrent_opens_wait_and_get_distinct_append_ranks() {
+    let world = world().await;
+    let front = world.root("fake/hello", None, None).await;
+    let back = world.root("fake/hello", None, None).await;
+    let ranked = sessions::tabs::move_session(&world.shared, front, None)
+        .await
+        .unwrap();
+    let earlier = SessionId::from_uuid(uuid::Uuid::from_u128(2));
+    let later = SessionId::from_uuid(uuid::Uuid::from_u128(1));
+    let request = |id| {
+        Request::StartSession(NewSession {
+            prompt_id: None,
+            id: Some(id),
+            workspace: world.workspace,
+            model: Some("fake/hello".to_owned()),
+            thinking: None,
+            prompt: None,
+            modes: None,
+            linked: Vec::new(),
+            worktree: None,
+        })
+    };
+    let held = world.shared.sessions.tab_order(world.workspace).await;
+    let mut first = Box::pin(ops::handle(&world.shared, request(earlier)));
+    let mut second = Box::pin(ops::handle(&world.shared, request(later)));
+    std::future::poll_fn(|cx| {
+        use std::future::Future as _;
+        assert!(first.as_mut().poll(cx).is_pending());
+        assert!(second.as_mut().poll(cx).is_pending());
+        std::task::Poll::Ready(())
+    })
+    .await;
+    drop(held);
+
+    let (
+        Ok(Response::SessionStarted { summary: first }),
+        Ok(Response::SessionStarted { summary: second }),
+    ) = tokio::join!(first, second)
+    else {
+        panic!("both opens must succeed");
+    };
+    assert_eq!((first.id, second.id), (earlier, later));
+    assert!(world.record(back).rank < ranked.rank && ranked.rank < first.rank);
+    assert!(first.rank < second.rank);
+    assert_eq!(world.record(earlier).rank, first.rank);
+    assert_eq!(world.record(later).rank, second.rank);
+    world.close();
+}
+
 /// Holds the start lock until both requests have reached the opening path.
 #[tokio::test]
 async fn duplicate_opens_keep_one_record_one_rank_and_the_first_feed() {
     let world = world().await;
     let first = world.root("fake/hello", None, None).await;
     let second = world.root("fake/hello", None, None).await;
-    sessions::tabs::move_session(&world.shared, second, Some(first)).unwrap();
+    sessions::tabs::move_session(&world.shared, second, Some(first))
+        .await
+        .unwrap();
 
     let id = SessionId::from_uuid(uuid::Uuid::now_v7());
     let new = NewSession {
