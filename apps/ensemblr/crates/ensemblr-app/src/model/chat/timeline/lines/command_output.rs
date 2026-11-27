@@ -10,17 +10,24 @@ const OUTPUT_LINES: usize = 8;
 
 /// `command`'s output as the timeline's printed card: headed by `/command`
 /// or `fallback`, `markdown` cut after [`OUTPUT_LINES`] lines unless
-/// `open`, when it shows whole.
+/// `open`, when it shows whole. `sent` is the prompt the user sent: when the prompt is that command, the user's bubble already
+/// shows it and the card carries no header.
 pub(super) fn printed(
-    command: Option<&str>,
+    (command, sent): (Option<&str>, Option<&str>),
     markdown: &str,
     fallback: &str,
     open: bool,
 ) -> Printed {
+    let repeats = command.is_some_and(|command| {
+        sent.is_some_and(|sent| sent.trim().strip_prefix('/') == Some(command))
+    });
     Printed {
-        label: command
-            .map_or_else(|| fallback.to_owned(), |command| format!("/{command}"))
-            .into(),
+        label: if repeats {
+            String::new()
+        } else {
+            command.map_or_else(|| fallback.to_owned(), |command| format!("/{command}"))
+        }
+        .into(),
         markdown: preview(markdown, open).into(),
     }
 }
@@ -80,9 +87,24 @@ mod tests {
     #[test]
     fn an_unnamed_command_takes_the_fallback_label() {
         assert_eq!(
-            printed(None, "x", "Command output", false).label,
+            printed((None, None), "x", "Command output", false).label,
             "Command output"
         );
-        assert_eq!(printed(Some("usage"), "x", "", false).label, "/usage");
+        assert_eq!(
+            printed((Some("usage"), None), "x", "", false).label,
+            "/usage"
+        );
+    }
+
+    #[test]
+    fn a_header_that_repeats_the_prompt_is_left_out() {
+        assert_eq!(
+            printed((Some("usage"), Some("/usage")), "x", "", false).label,
+            ""
+        );
+        assert_eq!(
+            printed((Some("usage"), Some("/changes")), "x", "", false).label,
+            "/usage"
+        );
     }
 }

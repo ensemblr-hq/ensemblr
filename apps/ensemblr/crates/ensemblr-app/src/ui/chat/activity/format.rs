@@ -244,13 +244,6 @@ pub(super) struct Tally {
     pub(super) paused: usize,
 }
 
-impl Tally {
-    /// Every task counted.
-    pub(super) const fn total(self) -> usize {
-        self.running + self.stopping + self.paused
-    }
-}
-
 /// The notes in the popover that take height of its output box: the
 /// one-line lost-contact banner and a stop's verdict. The cut tail's note
 /// is not one: it shares the footer's line. The plan keeps them whole.
@@ -320,7 +313,8 @@ mod tests {
                 paused: 1
             }
         );
-        assert_eq!(tally(&tasks, &stops).total(), 4);
+        let counted = tally(&tasks, &stops);
+        assert_eq!(counted.running + counted.stopping + counted.paused, 4);
     }
 
     #[test]

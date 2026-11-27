@@ -301,7 +301,7 @@ fn actions_for_none(
             row.child(
                 destructive(
                     "activity-goal-clear-unknown",
-                    words::CLEAR,
+                    words::CLEAR_GOAL,
                     words::CLEAR_UNKNOWN_TIP,
                     stale.then_some(words::STALE_OFF),
                     cx,

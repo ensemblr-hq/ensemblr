@@ -34,7 +34,11 @@ pub(crate) fn draw(seq: u64, notice: &SessionNotice, cx: &App) -> Option<AnyElem
         status_mark::mark(Shape::Finished, Tone::Finished, cx)
     } else {
         Icon::default()
-            .path("icons/circle-dot.svg")
+            .path(match notice {
+                SessionNotice::GoalPaused => "icons/pause.svg",
+                SessionNotice::GoalCleared => "icons/circle-x.svg",
+                _ => "icons/circle-dot.svg",
+            })
             .size(px(icon_size::INLINE))
             .text_color(ink)
             .into_any_element()

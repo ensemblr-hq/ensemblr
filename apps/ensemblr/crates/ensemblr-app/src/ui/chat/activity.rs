@@ -139,6 +139,29 @@ impl Facts {
         self.tasks() > 0 || self.stale || self.popover == Some(ActivityPopover::Background)
     }
 
+    /// The background trigger's line as drawn, or none when the right half
+    /// doesn't show. The strip's fit calculation reads the same text.
+    fn background_text(&self) -> Option<String> {
+        if !self.has_background() {
+            None
+        } else if self.stale {
+            Some(words::stale_label(
+                self.running,
+                self.stopping,
+                self.paused,
+                self.compact,
+            ))
+        } else if self.compact && self.tasks() > 0 {
+            Some(words::tasks_label(self.tasks()))
+        } else {
+            Some(words::background_label(
+                self.running,
+                self.stopping,
+                self.paused,
+            ))
+        }
+    }
+
     /// Whether the left half shows: a goal, or its popover open to set one.
     fn has_goal(&self) -> bool {
         self.goal.is_some()
@@ -318,17 +341,10 @@ impl ActivityStrip {
         let Some(usage) = format::goal_usage(goal) else {
             return false;
         };
-        let counted = format::tally(&activity.background, &self.seen.ui.stops);
-        let background = if activity.stale {
-            Some(fit::text_width(words::STATUS_UNKNOWN, cx))
-        } else if counted.total() > 0 {
-            Some(fit::text_width(
-                &words::background_label(counted.running, counted.stopping, counted.paused),
-                cx,
-            ))
-        } else {
-            None
-        };
+        let facts = Facts::of(&self.handles.timeline, self.compact, cx);
+        let background = facts
+            .background_text()
+            .map(|line| fit::text_width(&line, cx));
         fit::usage_fits(fit::Widths {
             strip: width,
             objective: fit::text_width(&goal::one_line(&goal.objective), cx),
@@ -426,6 +442,38 @@ mod tests {
             timeline,
             TimelineFeed::Changes(vec![SessionChange::Activity(activity)]),
             cx,
+        );
+    }
+
+    fn facts(tasks: usize, stale: bool, popover: Option<ActivityPopover>) -> Facts {
+        Facts {
+            goal: None,
+            running: tasks,
+            stopping: 0,
+            paused: 0,
+            stale,
+            popover,
+            compact: false,
+        }
+    }
+
+    #[test]
+    fn the_fit_counts_the_trigger_an_open_popover_keeps_after_the_last_task() {
+        let open = facts(0, false, Some(ActivityPopover::Background));
+        assert_eq!(open.background_text().as_deref(), Some(words::NONE_RUNNING));
+        assert_eq!(facts(0, false, None).background_text(), None);
+    }
+
+    #[test]
+    fn a_lost_contact_trigger_keeps_what_was_counted() {
+        let lost = facts(2, true, None);
+        assert_eq!(
+            lost.background_text().as_deref(),
+            Some("Last seen 2 running")
+        );
+        assert_eq!(
+            facts(0, true, None).background_text().as_deref(),
+            Some(words::STATUS_UNKNOWN)
         );
     }
 

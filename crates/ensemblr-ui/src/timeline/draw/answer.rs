@@ -99,7 +99,7 @@ fn actions(column: &Column, id: &Id, answer: &Answer) -> AnyElement {
 }
 
 /// What a local command printed: quieter than an answer, set off by a rule,
-/// under the command's name.
+/// under the command's name, unless the label is empty.
 pub(super) fn printed(column: &Column, id: &Id, printed: &Printed, cx: &mut App) -> AnyElement {
     let body = text::text(column, id, TextPart::Printed, &printed.markdown, cx);
     v_flex()
@@ -109,7 +109,7 @@ pub(super) fn printed(column: &Column, id: &Id, printed: &Printed, cx: &mut App)
         .border_color(cx.theme().border)
         .text_body()
         .text_color(cx.theme().muted_foreground)
-        .child(frame::mono(printed.label.clone(), cx))
+        .children((!printed.label.is_empty()).then(|| frame::mono(printed.label.clone(), cx)))
         .child(body)
         .into_any_element()
 }

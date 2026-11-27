@@ -52,16 +52,14 @@ pub(super) fn panel(handles: &Handles, window: &Window, cx: &App) -> AnyElement 
     let tail = ui.output.as_ref().map_or("", |output| output.text.as_str());
     let reserved = tasks.iter().any(|view| view.task.has_output);
     let wanted = detail::wanted_lines(chosen, ui.output_shown, tail);
-    let notes = notes_height(
-        activity.stale,
-        chosen.is_some_and(|view| stop_note(view, ui.stops.get(&view.task.id)).is_some()),
-    );
-    let plan = plan::Plan {
+    let stop_noted =
+        chosen.is_some_and(|view| stop_note(view, ui.stops.get(&view.task.id)).is_some());
+    let planned = |banner: bool| plan::Plan {
         reserved,
         ..plan::plan(
             room,
             tasks.len(),
-            notes,
+            notes_height(banner, stop_noted),
             chosen.is_some_and(|view| detail::command_of(view).is_some()),
             if reserved {
                 wanted.max(plan::LINES_FLOOR)
@@ -70,6 +68,16 @@ pub(super) fn panel(handles: &Handles, window: &Window, cx: &App) -> AnyElement 
             },
         )
     };
+    let with_banner = planned(activity.stale);
+    let banner_gives_way = activity.stale && with_banner.lines < wanted.min(plan::STALE_LINES);
+    let plan = if banner_gives_way {
+        plan::Plan {
+            lines: plan::lines_in(notes_height(true, false), with_banner.lines).min(wanted),
+            ..with_banner
+        }
+    } else {
+        with_banner
+    };
     scroll_to_selected(handles, selected, chosen_id, plan.list);
     let keys = keys_for(chosen, activity, ui);
     v_flex()
@@ -77,7 +85,9 @@ pub(super) fn panel(handles: &Handles, window: &Window, cx: &App) -> AnyElement 
         .max_h(px(room))
         .gap_2()
         .child(header(tasks.len(), keys, cx))
-        .when(activity.stale, |column| column.child(banner(cx)))
+        .when(activity.stale && !banner_gives_way, |column| {
+            column.child(banner(cx))
+        })
         .when(!tasks.is_empty(), |column| {
             column.child(list(
                 handles,

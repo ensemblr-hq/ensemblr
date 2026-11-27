@@ -34,6 +34,9 @@ pub(crate) fn draw(
     h_flex()
         .w_full()
         .justify_start()
+        .pl_3()
+        .border_l_2()
+        .border_color(cx.theme().border)
         .child(
             Button::new(SharedString::from(format!("more-lines-{}", seq.0)))
                 .ghost()

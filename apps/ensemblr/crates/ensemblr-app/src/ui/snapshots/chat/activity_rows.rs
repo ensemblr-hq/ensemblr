@@ -185,25 +185,31 @@ fn command_output(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView 
         .map(|n| format!("- `crates/app/src/file{n}.rs`: {n} lines changed"))
         .collect::<Vec<_>>()
         .join("\n");
-    let printed = |seq, command: Option<&str>, markdown: String| {
-        row(
-            seq,
-            EntryKind::CommandOutput {
-                command: command.map(str::to_owned),
-                markdown,
-            },
-        )
+    let printed = |seq, turn, command: Option<&str>, markdown: String| {
+        Row::Entry(Arc::new(EntryRow {
+            entry: fixtures::entry(
+                seq,
+                turn,
+                EntryKind::CommandOutput {
+                    command: command.map(str::to_owned),
+                    markdown,
+                },
+            ),
+            followers: Vec::new(),
+            steps: Vec::new(),
+        }))
     };
     let rows = vec![
         prompt(1, 1, "/usage"),
         printed(
             2,
+            1,
             Some("usage"),
             "**Session** 64,210 of 200,000 tokens\n\n| Window | Used |\n| --- | --- |\n| 5 hours | 41% |\n| Week | 12% |".to_owned(),
         ),
         prompt(3, 2, "/changes"),
-        printed(4, Some("changes"), long),
-        printed(5, None, "Nothing to report.".to_owned()),
+        printed(4, 2, Some("changes"), long),
+        printed(5, 2, None, "Nothing to report.".to_owned()),
     ];
     idle_with(rows, chrome, window, cx)
 }

@@ -269,8 +269,9 @@ impl AgentsTab {
             .into_any_element()
     }
 
-    /// A row's second line: its Harness's mark, its model and level, and how
-    /// full its context is.
+    /// A row's second line: its Harness's mark, its model and level, the
+    /// live work's marks and how full its context is. The marks share this
+    /// line with Context so the last activity line keeps its room.
     fn meta_line(row: &AgentRow, model: String, cx: &App) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         h_flex()
@@ -281,6 +282,11 @@ impl AgentsTab {
             .text_color(muted)
             .child(mark(row.harness).icon().size(px(icon_size::META)))
             .child(div().flex_1().min_w_0().truncate().child(model))
+            .children(crate::ui::activity_marks::mark(
+                format!("agent-activity-{}", row.session.uuid()),
+                row.activity,
+                cx,
+            ))
             .children(row.context.map(|percent| {
                 div()
                     .flex_none()
@@ -289,16 +295,15 @@ impl AgentsTab {
             }))
     }
 
-    /// A row's last line, its marks at its end: the live work's, then the
-    /// worktree's. The last line gives way to them, the model line keeps its
-    /// room, and a mark alone still gets a line.
+    /// A row's last line, the worktree's mark at its end. The last line
+    /// gives way to it, and the mark alone still gets a line.
     fn said_line(
         row: &AgentRow,
         last: Option<SharedString>,
         muted: gpui::Hsla,
         cx: &App,
     ) -> Option<gpui::Div> {
-        (last.is_some() || row.child.is_some() || row.activity.is_some()).then(|| {
+        (last.is_some() || row.child.is_some()).then(|| {
             h_flex()
                 .w_full()
                 .pl(px(TEXT_INDENT))
@@ -306,11 +311,6 @@ impl AgentsTab {
                 .text_small()
                 .text_color(muted)
                 .child(div().flex_1().min_w_0().truncate().children(last))
-                .children(crate::ui::activity_marks::mark(
-                    format!("agent-activity-{}", row.session.uuid()),
-                    row.activity,
-                    cx,
-                ))
                 .children(
                     row.child
                         .as_ref()

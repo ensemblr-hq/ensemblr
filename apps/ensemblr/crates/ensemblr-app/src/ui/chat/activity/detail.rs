@@ -4,6 +4,7 @@
 //! Stop.
 
 use ensemblr_client::{BackgroundKind, BackgroundTaskView, StopProblem};
+use ensemblr_ui::icon_size;
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
@@ -15,7 +16,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::scroll::Scrollbar;
-use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, h_flex, v_flex};
 
 use super::Handles;
 use super::format::{
@@ -181,10 +182,26 @@ fn meta(view: &BackgroundTaskView, now: u64, folded: Option<String>, cx: &App) -
                 .text_color(cx.theme().muted_foreground)
                 .child(facts),
         )
+        .children(folded.clone().map(folded_command))
         .tip(Tip::new(match folded {
             Some(command) => format!("{}\n{command}", task_title(task)),
             None => task_title(task),
         }))
+}
+
+/// The icon button that stands for a command the popover has no room to
+/// show: its tip is the whole command and a press copies it, so the user
+/// can read the invocation before pressing Stop, with the keyboard too.
+fn folded_command(command: String) -> impl IntoElement {
+    let tip = Tip::code(command.clone());
+    Button::new("activity-command-folded")
+        .dense()
+        .ghost()
+        .icon(Icon::default().path("icons/terminal.svg"))
+        .tip(tip)
+        .on_click(move |_, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(command.clone()));
+        })
 }
 
 /// The command in mono on the sunken fill, one line, whole in its tooltip.
@@ -229,7 +246,7 @@ fn output_area(
     }
     match output {
         OutputView::NoOutput(reason) => match show_call {
-            Some(call) => steady(div())
+            Some(call) => div()
                 .child(
                     h_flex()
                         .gap_2()
@@ -243,7 +260,7 @@ fn output_area(
                                 .text_color(muted)
                                 .child(words::SUBAGENT_OUTPUT_SHOWN),
                         )
-                        .child(show_in_conversation(handles, call)),
+                        .child(show_in_conversation(handles, call, cx)),
                 )
                 .into_any_element(),
             None => steady(div())
@@ -293,12 +310,23 @@ fn output_area(
 
 /// The ghost button beside a sub-agent's sentence that closes the popover
 /// and scrolls the conversation to the call that launched it.
-fn show_in_conversation(handles: &Handles, call: String) -> impl IntoElement {
+fn show_in_conversation(handles: &Handles, call: String, cx: &App) -> impl IntoElement {
     let timeline = handles.timeline.clone();
     Button::new("activity-show-call")
         .dense()
-        .ghost()
-        .label(words::SHOW_IN_CONVERSATION)
+        .outline()
+        .child(
+            h_flex()
+                .gap_1()
+                .items_center()
+                .child(words::SHOW_IN_CONVERSATION)
+                .child(
+                    Icon::default()
+                        .path("icons/arrow-up-right.svg")
+                        .size(px(icon_size::META))
+                        .text_color(cx.theme().foreground),
+                ),
+        )
         .tip(Tip::new(words::SHOW_IN_CONVERSATION_TIP))
         .on_click(move |_, _, cx| {
             timeline.update(cx, |timeline, cx| {

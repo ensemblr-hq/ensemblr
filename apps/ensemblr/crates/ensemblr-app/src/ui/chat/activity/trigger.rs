@@ -282,17 +282,13 @@ pub(super) fn background_half(handles: &Handles, facts: &Facts, cx: &App) -> imp
         (
             glyph_words(
                 Icon::default().path("icons/clock.svg"),
-                words::STATUS_UNKNOWN,
+                facts.background_text().unwrap_or_default(),
                 muted,
             ),
             words::STALE_TIP.to_owned(),
         )
     } else {
-        let label = if facts.compact && facts.tasks() > 0 {
-            words::tasks_label(facts.tasks())
-        } else {
-            words::background_label(facts.running, facts.stopping, facts.paused)
-        };
+        let label = facts.background_text().unwrap_or_default();
         (
             h_flex()
                 .gap_1()

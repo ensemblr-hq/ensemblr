@@ -7,6 +7,19 @@ use ensemblr_client::{BackgroundKind, BackgroundStatus, Failure, GoalStatus};
 /// are unknown.
 pub(crate) const STATUS_UNKNOWN: &str = "Status unknown";
 
+/// The background trigger's label when contact is lost: what the strip
+/// last counted, or [`STATUS_UNKNOWN`] when it counted nothing.
+pub(crate) fn stale_label(running: usize, stopping: usize, paused: usize, compact: bool) -> String {
+    let count = running + stopping + paused;
+    if count == 0 {
+        STATUS_UNKNOWN.to_owned()
+    } else if compact {
+        format!("Last seen {}", tasks_label(count))
+    } else {
+        format!("Last seen {}", background_label(running, stopping, paused))
+    }
+}
+
 /// Why the trigger says [`STATUS_UNKNOWN`].
 pub(crate) const STALE_TIP: &str = "Ensemblr lost contact with the Harness. What it lists is the \
     last it reported; the next report replaces it.";
@@ -189,7 +202,10 @@ pub(crate) const GOAL_PENDING: &str = "A goal change is on its way.";
 /// The goal popover with no goal.
 pub(crate) const NO_GOAL: &str = "No goal";
 /// The goal popover on a Harness that never reports a goal.
-pub(crate) const NO_GOAL_UNKNOWN: &str = "Ensemblr can't tell whether a goal is set.";
+pub(crate) const NO_GOAL_UNKNOWN: &str =
+    "Ensemblr can't tell whether a goal is set. Clear goal removes any goal set for this chat.";
+/// The label of Clear where the goal can't be seen: it names what it clears.
+pub(crate) const CLEAR_GOAL: &str = "Clear goal";
 /// Clear's tooltip where the goal can't be seen: it still sends the clear.
 pub(crate) const CLEAR_UNKNOWN_TIP: &str =
     "Ensemblr can't tell whether a goal is set. This sends the clear anyway.";

@@ -126,7 +126,7 @@ pub(super) fn lines(
     row: &EntryRow,
     facts: &Facts<'_>,
     times: &Times,
-    asks: &Asks,
+    (asks, sent): (&Asks, Option<&str>),
     running: bool,
 ) -> Vec<Line> {
     let entry = &row.entry;
@@ -180,7 +180,7 @@ pub(super) fn lines(
         | EntryKind::CommandOutput { .. }
         | EntryKind::Plan { .. }
         | EntryKind::PlanDecided { .. }
-        | EntryKind::Notice { .. } => activity_lines(entry, facts),
+        | EntryKind::Notice { .. } => activity_lines(entry, facts, sent),
         EntryKind::Failure {
             failure: TurnFailure::Interrupted,
         } => line(Entry::Notice(Notice {
@@ -198,7 +198,7 @@ pub(super) fn lines(
 
 /// Builds activity, notice, and plan rows or slots, using the entry's
 /// sequence for row ids and the timeline facts for expansion state.
-fn activity_lines(entry: &TimelineEntry, facts: &Facts<'_>) -> Vec<Line> {
+fn activity_lines(entry: &TimelineEntry, facts: &Facts<'_>, sent: Option<&str>) -> Vec<Line> {
     let seq = entry.seq;
     let key = seq.0.to_string();
     match &entry.kind {
@@ -213,7 +213,7 @@ fn activity_lines(entry: &TimelineEntry, facts: &Facts<'_>) -> Vec<Line> {
             let printed = Line::new(
                 Source::Entry(seq).id(key.clone()),
                 Entry::Printed(super::command_output::printed(
-                    command.as_deref(),
+                    (command.as_deref(), sent),
                     markdown,
                     words::COMMAND_OUTPUT,
                     facts.open(seq, false),
@@ -223,8 +223,9 @@ fn activity_lines(entry: &TimelineEntry, facts: &Facts<'_>) -> Vec<Line> {
                 vec![printed]
             } else {
                 vec![
-                    printed,
-                    Line::new(Source::Entry(seq).id(format!("more-{key}")), Entry::Slot),
+                    printed.as_compact(),
+                    Line::new(Source::Entry(seq).id(format!("more-{key}")), Entry::Slot)
+                        .as_compact(),
                 ]
             }
         }

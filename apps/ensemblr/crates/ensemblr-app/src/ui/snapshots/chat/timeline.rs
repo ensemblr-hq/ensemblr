@@ -157,14 +157,36 @@ pub(in crate::ui::snapshots) fn approval_with_activity(
     cx: &mut App,
 ) -> AnyView {
     let (rows, mut detail) = fixtures::approvals();
-    let app = composer::with_marks(
-        app(SessionState::AwaitingApproval),
+    let app = on_codex(
+        composer::with_marks(
+            app(SessionState::AwaitingApproval),
+            fixtures::session(),
+            &activity,
+        ),
         fixtures::session(),
-        &activity,
     );
     detail.activity = activity;
     let built: MakeTimeline = Box::new(move |_, cx| timeline(rows, Vec::new(), detail, &[], cx));
     timeline_window(app, Some(built), chrome, window, cx, |_, _, _, _| {})
+}
+
+/// `app` with `session` run by Codex, the Harness that reports a goal:
+/// Claude Code reports none, so its tab never carries a goal glyph.
+fn on_codex(mut app: AppState, session: ensemblr_core::SessionId) -> AppState {
+    let workspace = workspace_id(app_fixtures::SELECTED);
+    let sessions: Vec<SessionSummary> = app
+        .store()
+        .sessions_of(workspace)
+        .cloned()
+        .map(|mut summary| {
+            if summary.id == session {
+                summary.harness = HarnessId::Codex;
+            }
+            summary
+        })
+        .collect();
+    app.fold(Feed::Event(WorkspacesEvent::SessionsChanged(sessions)));
+    app
 }
 
 /// The Main window on an idle Session whose timeline is `rows`, the

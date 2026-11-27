@@ -96,9 +96,18 @@ pub(super) fn place(
     let turn = first.entry.turn;
     let running = facts.running == Some(turn);
     let asks = Asks::of(group, facts);
+    let mut sent: Option<&str> = None;
     let rows: Vec<(usize, Vec<Line>)> = group
         .iter()
-        .map(|(at, row)| (*at, entries::lines(row, facts, times, &asks, running)))
+        .map(|(at, row)| {
+            if let EntryKind::UserPrompt { text, .. } = &row.entry.kind {
+                sent = Some(text.as_str());
+            }
+            (
+                *at,
+                entries::lines(row, facts, times, (&asks, sent), running),
+            )
+        })
         .collect();
     if running {
         return rows
