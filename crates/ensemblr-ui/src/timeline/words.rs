@@ -308,3 +308,6 @@ fn inline_plain(text: &str) -> String {
 pub(crate) fn focus_tab(title: &str) -> String {
     format!("Go to {title}")
 }
+
+/// What a Question left unanswered says in an answered-questions panel.
+pub(crate) const NO_ANSWER: &str = "No answer";

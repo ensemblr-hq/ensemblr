@@ -105,44 +105,34 @@ pub(super) fn kind_icon(kind: &ToolKind) -> Icon {
     }
 }
 
-/// The shared icon assets used by Control layer rows.
-const CONTROL_ASSETS: &[(ControlIcon, &str)] = &[
-    (ControlIcon::Agent, "icons/bot.svg"),
-    (ControlIcon::FollowUp, "icons/message-square.svg"),
-    (ControlIcon::Wait, "icons/timer.svg"),
-    (ControlIcon::Tab, "icons/panel-left.svg"),
-    (ControlIcon::Terminal, "icons/terminal.svg"),
-    (ControlIcon::Queue, "icons/list.svg"),
-    (ControlIcon::Workspace, "icons/square-kanban.svg"),
-    (ControlIcon::Worktree, "icons/git-fork.svg"),
-    (ControlIcon::Diff, "icons/file-diff.svg"),
-    (ControlIcon::Review, "icons/message-square-plus.svg"),
-    (ControlIcon::PullRequest, "icons/git-pull-request.svg"),
-    (ControlIcon::Linear, "icons/linear.svg"),
-    (ControlIcon::Settings, "icons/wrench.svg"),
-    (ControlIcon::Memory, "icons/sticky-note.svg"),
-    (ControlIcon::Concierge, "icons/sparkles.svg"),
-    (
-        ControlIcon::Question,
-        "icons/message-circle-question-mark.svg",
-    ),
-    (ControlIcon::Plan, "icons/list-checks.svg"),
-];
-
-/// Returns the existing UI glyph for a Control layer operation family.
+/// Returns the glyph for a Control layer operation family. The match is
+/// exhaustive: a new `ControlIcon` variant must pick its glyph here, and
+/// none borrows another tool's meaning (no edit pen for naming, no file page
+/// for a report, no brain for models).
 fn control_icon(kind: ControlIcon) -> Icon {
-    match kind {
-        ControlIcon::Report => Icon::new(IconName::FileText),
-        ControlIcon::Naming => Drawn::FilePen.into(),
-        ControlIcon::Model => Drawn::Brain.into(),
-        _ => CONTROL_ASSETS
-            .iter()
-            .find(|(family, _)| *family == kind)
-            .map_or_else(
-                || Icon::new(IconName::Asterisk),
-                |(_, path)| Icon::default().path(*path),
-            ),
-    }
+    let path = match kind {
+        ControlIcon::Agent => "icons/bot.svg",
+        ControlIcon::FollowUp => "icons/message-square.svg",
+        ControlIcon::Wait => "icons/timer.svg",
+        ControlIcon::Report => "icons/message-square-text.svg",
+        ControlIcon::Tab => "icons/panel-left.svg",
+        ControlIcon::Naming => "icons/tag.svg",
+        ControlIcon::Terminal => "icons/terminal.svg",
+        ControlIcon::Queue => "icons/list-ordered.svg",
+        ControlIcon::Workspace => "icons/square-kanban.svg",
+        ControlIcon::Worktree => "icons/git-fork.svg",
+        ControlIcon::Diff => "icons/file-diff.svg",
+        ControlIcon::Review => "icons/message-square-plus.svg",
+        ControlIcon::PullRequest => "icons/git-pull-request.svg",
+        ControlIcon::Linear => "icons/linear-mark.svg",
+        ControlIcon::Settings => "icons/wrench.svg",
+        ControlIcon::Model => "icons/cpu.svg",
+        ControlIcon::Memory => "icons/sticky-note.svg",
+        ControlIcon::Concierge => "icons/sparkles.svg",
+        ControlIcon::Question => "icons/message-circle-question-mark.svg",
+        ControlIcon::Plan => "icons/list-checks.svg",
+    };
+    Icon::default().path(path)
 }
 
 /// The chevron a line that opens ends with: shown while it is open or the
