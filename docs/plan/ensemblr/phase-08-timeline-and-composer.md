@@ -31,7 +31,15 @@ The conversation view. The timeline stays smooth while agents stream, and a 10,0
    - Deltas arrive coalesced from the daemon (phase 5). The app doesn't re-coalesce them, and draws at most once per frame.
 4. **Paged transcripts.** The app asks the daemon for windows of entries around the viewport and keeps a bounded cache per open tab, evicting the rest. A hidden tab holds no rendered rows. Add the protocol request to `ensemblr-protocol` with a test.
 5. **The chat tab strip:**
-   - unlimited tabs, an overflow menu, unread and running marks, reorder by drag;
+   - unlimited tabs, an overflow menu, unread and running marks, reorder by drag (ADR 0209);
+     a root moves with its group. A Manager or Leaf moves among its displayed siblings with
+     its subtree, from either its icon or its expanded tab. Drafts stay after Sessions in
+     opening order, and previews move among previews.
+   - The pointer picks the nearest gap at a sibling block's outer edge. Past the last visible
+     sibling it picks the end, including tabs in "N more". A single 2 px line marks a move on
+     the tab edge. Dropping in either gap beside the dragged block leaves it in place.
+   - A new Session opens last among its siblings once any open Session in the Workspace has a
+     rank. Before the first reorder, new Sessions keep the empty rank.
    - new, close, next, previous and go-to-N as commands;
    - a session's Harness, model and thinking level picked when its tab opens.
 6. **The composer:**

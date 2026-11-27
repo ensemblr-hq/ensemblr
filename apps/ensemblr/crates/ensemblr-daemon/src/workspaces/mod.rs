@@ -26,7 +26,7 @@ use ensemblr_core::env::{WorkspaceVars, workspace_env};
 use ensemblr_core::events::{self, WorkspaceEvent, fold_workspace};
 use ensemblr_core::layers;
 use ensemblr_core::naming::Taken;
-use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
+use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{
     Failure, Notice, Response, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
 };
@@ -286,23 +286,50 @@ pub(crate) fn record(
     event: &WorkspaceEvent,
     local: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
 ) -> Result<(), Failure> {
-    let opening = matches!(event, WorkspaceEvent::SessionOpened { .. });
+    record_events(shared, workspace, std::slice::from_ref(event), local)
+}
+
+/// Records `events` and `local` for `workspace` in one transaction, then
+/// folds them into the Workspace. A batch opening a Session takes the
+/// Workspace operation lock for this write and checks that every opening
+/// still has a live worktree.
+pub(crate) fn record_events(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    events: &[WorkspaceEvent],
+    local: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
+) -> Result<(), Failure> {
+    let opening = events
+        .iter()
+        .any(|event| matches!(event, WorkspaceEvent::SessionOpened { .. }));
     let _held = opening
         .then(|| shared.state.workspace_lock(workspace))
         .transpose()?;
     if opening {
         live_worktree(shared, workspace)?;
+        for event in events {
+            if let WorkspaceEvent::SessionOpened {
+                worktree: Some(child),
+                ..
+            } = event
+            {
+                live_child(shared, workspace, *child)?;
+            }
+        }
     }
     shared
         .state
         .store()
-        .record(events::WORKSPACE, workspace.uuid(), event, local)
+        .record_events(events::WORKSPACE, workspace.uuid(), events, local)
         .map_err(|error| internal(&error))?;
     let mut records = shared.state.records();
-    let folded = records
+    let current = records
         .workspaces
         .get(&workspace)
-        .and_then(|entry| fold_workspace(Some(entry.workspace.clone()), workspace, event));
+        .map(|entry| entry.workspace.clone());
+    let folded = events.iter().fold(current, |record, event| {
+        record.and_then(|record| fold_workspace(Some(record), workspace, event))
+    });
     match folded {
         Some(folded) => {
             if let Some(entry) = records.workspaces.get_mut(&workspace) {
@@ -328,6 +355,25 @@ pub(crate) fn live_worktree(shared: &Shared, workspace: WorkspaceId) -> Result<P
         return Err(Failure::NoLiveWorkspace);
     }
     Ok(entry.place.path.clone())
+}
+
+/// Refuses a Child worktree that isn't one of `workspace`'s live ones: a
+/// Session opens in no other (ADR 0205).
+pub(crate) fn live_child(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    child: WorktreeId,
+) -> Result<(), Failure> {
+    let records = shared.state.records();
+    let entry = records
+        .workspaces
+        .get(&workspace)
+        .ok_or(Failure::UnknownWorkspace { workspace })?;
+    if entry.workspace.live_children().any(|live| live.id == child) {
+        Ok(())
+    } else {
+        Err(Failure::WorktreeNotFound)
+    }
 }
 
 /// Logs `error` and answers [`Failure::Internal`].

@@ -23,6 +23,31 @@ fn branching() -> FakeConfig {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_branch_opens_last_after_a_move() {
+    let world = World::new(branching(), None).await;
+    let parent = world.open("hello", "go").await.id;
+    world.follow(parent).await.until_idle().await;
+    let peer = world.open("hello", "another").await.id;
+    let moved = world.client.move_session(parent, None).await.unwrap();
+
+    let branch = world
+        .client
+        .branch_session(parent, TimelineSeq(1))
+        .await
+        .unwrap();
+    let summaries = world.client.subscribe_workspaces().await.unwrap();
+    let mut tabs = summaries.sessions().to_vec();
+    tabs.sort_by(|a, b| (&a.rank, a.id).cmp(&(&b.rank, b.id)));
+    assert_eq!(
+        tabs.iter().map(|tab| tab.id).collect::<Vec<_>>(),
+        [peer, parent, branch.id]
+    );
+    assert!(branch.rank > moved.rank);
+    drop(summaries);
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_harness_without_branches_answers_branch_unsupported() {
     let world = World::new(fake(50.0), None).await;
     let session = world.open("hello", "go").await.id;

@@ -9,11 +9,15 @@ use ensemblr_core::events::WorkspaceEvent;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::worktree::{WorktreeEvent, WorktreeName};
 use ensemblr_core::{BranchName, HarnessId, SessionId, WorktreeId};
+use ensemblr_event::Subject;
+use ensemblr_protocol::Failure;
 use serde_json::{Value, json};
 
 use super::{World, code, world};
 use crate::control::ops::conversation::scope::Caller;
 use crate::control::ops::conversation::spawn::place;
+use crate::sessions::{self, Opened};
+use crate::workspaces::children;
 
 /// A live child recorded in the log only: no folder or branch behind it.
 fn child(world: &World, name: &str) -> WorktreeId {
@@ -176,9 +180,80 @@ async fn a_session_opens_in_no_child_that_isnt_live() {
         crate::ops::handle(&world.shared, ensemblr_protocol::Request::StartSession(new)).await;
 
     assert!(
-        matches!(started, Err(ensemblr_protocol::Failure::WorktreeNotFound)),
+        matches!(started, Err(Failure::WorktreeNotFound)),
         "{started:?}"
     );
+}
+
+#[tokio::test]
+async fn a_deferred_open_waiting_for_tab_order_refuses_a_discarded_child() {
+    let world = world().await;
+    world.root("fake/hello", None, None).await;
+    let child = children::cut(
+        &world.shared,
+        world.workspace,
+        WorktreeName::new("parser").unwrap(),
+        None,
+    )
+    .await
+    .unwrap()
+    .summary
+    .id;
+    let session = SessionId::from_uuid(uuid::Uuid::now_v7());
+    let held = world.shared.sessions.tab_order(world.workspace).await;
+    let mut opening = Box::pin(sessions::open(
+        &world.shared,
+        Opened {
+            id: Some(session),
+            workspace: world.workspace,
+            model: Some("fake/hello".to_owned()),
+            thinking: None,
+            modes: SessionModes::OFF,
+            linked: Vec::new(),
+            worktree: Some(child),
+            lineage: Lineage::ROOT,
+            name: None,
+            prompt: None,
+            prompt_id: None,
+            start: false,
+        },
+    ));
+    std::future::poll_fn(|cx| {
+        use std::future::Future as _;
+        assert!(opening.as_mut().poll(cx).is_pending());
+        std::task::Poll::Ready(())
+    })
+    .await;
+    children::discard(&world.shared, world.workspace, child)
+        .await
+        .unwrap();
+    drop(held);
+
+    let refused = opening.await;
+    assert!(
+        matches!(refused, Err(Failure::WorktreeNotFound)),
+        "{refused:?}"
+    );
+    assert!(matches!(
+        sessions::recorded(&world.shared, session),
+        Err(Failure::UnknownSession { .. })
+    ));
+    assert!(world.shared.live.hub.session(session).is_none());
+    let events = world
+        .shared
+        .state
+        .store()
+        .subject_events(Subject {
+            kind: ensemblr_core::events::WORKSPACE,
+            id: world.workspace.uuid(),
+        })
+        .unwrap();
+    assert!(!events.iter().any(|event| matches!(
+        serde_json::from_str::<WorkspaceEvent>(&event.payload).unwrap(),
+        WorkspaceEvent::SessionOpened { session: opened, .. }
+        | WorkspaceEvent::SessionMoved { session: opened, .. } if opened == session
+    )));
+    world.close();
 }
 
 #[tokio::test]

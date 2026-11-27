@@ -1,18 +1,9 @@
-//! The chat tab strip (phase 8, Builder C; DL §4.1 Chat tab): 36 px; each
-//! tab 96 to 220 wide with its icon and label, the close × on hover
-//! and on the open tab; what doesn't fit in an "N more" menu that keeps
-//! the open tab in the strip; drag to reorder (`MoveSession`), rename in
-//! place, and the new tab button. Then the preview tabs (phase 10): a
-//! file's name, italic until kept, a double click keeping it, dragged to
-//! reorder among themselves. Its own private views go in `tabs/`.
-//!
-//! A root's tab is followed by its sub-agents' (`model::chat::tabs`), and a
-//! hairline divider sets a group that has sub-agents off from its
-//! neighbours. A sub-agent's tab is only its kind's icon (a Manager's bot, a
-//! Leaf's leaf) until it is the open tab, which also shows its name and,
-//! unless it works, the × on hover; it neither drags nor takes a drop. A
-//! group's icons are drawn in its tree's hue, the one its rows take in the
-//! Agents tab.
+//! The chat tab strip (phase 8, Builder C; DL §4.1 Chat tab). It groups
+//! each root with its sub-agents and keeps the open tab visible when
+//! others go into "N more". Session drags move sibling subtrees. The
+//! strip shows one landing line at the chosen gap, sends the move, and
+//! leaves drafts in opening order. Preview tabs follow the drafts and
+//! use their own per-tab drop targets.
 //!
 //! What it draws is worked out when the tabs or the summaries change, and
 //! it notifies only when that changed, so a summary that moves nothing
@@ -20,6 +11,7 @@
 
 mod close;
 mod closed;
+mod drag;
 pub(crate) use close::close_front;
 #[cfg(any(test, feature = "ui-snapshots"))]
 pub(crate) use close::question as close_question;
@@ -34,7 +26,7 @@ use ensemblr_ui::tab_strip;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, AnyElement, AppContext as _, Bounds, Context, DismissEvent, Entity, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, Render, SharedString,
+    InteractiveElement as _, IntoElement, ParentElement, Pixels, Point, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, canvas,
 };
 use gpui_component::input::{InputEvent, InputState};
@@ -89,9 +81,6 @@ pub(crate) struct TabFacts {
     /// Its group (`tabs::groups`): whether a divider goes before it among
     /// the tabs shown.
     pub(crate) group: tabs::Group,
-    /// Where a chat tab dropped on it goes (`tabs::drop_targets`); none on
-    /// a draft tab or a sub-agent's inside its group.
-    pub(crate) drop: Option<tabs::DropTarget>,
     /// The child worktree its Session runs in, worded for the tip ("Worktree
     /// Auth on you/main--auth"): the fork glyph follows its label. `None`
     /// for a root Session and a draft.
@@ -140,8 +129,12 @@ pub(crate) struct TabStrip {
     width: f32,
     /// A tab's menu, while open.
     menu: Option<OpenMenu>,
-    /// Where each chat tab in the strip drew last, for its menu's place.
+    /// The strip's last bounds and the chat tabs measured there.
+    bounds: Bounds<Pixels>,
+    /// Where each chat tab in the strip drew last, for menus and dragging.
     placed: Vec<(TabKey, Bounds<Pixels>)>,
+    /// The Workspace and Session of a drag over this strip.
+    dragging: Option<(ensemblr_core::WorkspaceId, SessionId)>,
     /// The "N more" menu, while open.
     more: Option<Entity<PopupMenu>>,
     /// The Workspace's closed tabs, newest first (`closed`).
@@ -173,6 +166,7 @@ fn expanded(key: TabKey, active: Option<TabKey>, renaming: Option<&Renaming>) ->
 
 impl TabStrip {
     /// The strip of `tabs`, its marks and names from `app`'s summaries.
+    /// Until its first measurement, it fits every tab.
     pub(crate) fn new(
         tabs: Entity<TabsModel>,
         app: Entity<AppState>,
@@ -189,10 +183,11 @@ impl TabStrip {
             active: None,
             previews: Vec::new(),
             preview: None,
-            // Every tab, until the strip has drawn once and knows its width.
             width: f32::MAX,
             menu: None,
+            bounds: Bounds::default(),
             placed: Vec::new(),
+            dragging: None,
             more: None,
             closed: Vec::new(),
             closed_menu: None,
@@ -215,7 +210,8 @@ impl TabStrip {
         self.preview_focus.keep(|at| *at < previews);
     }
 
-    /// What each tab shows, worked out again; a notify only if it changed.
+    /// Rebuilds each tab from the current summaries and notifies `cx` on
+    /// changes. A branch shows that it is working until its summary arrives.
     fn refresh(&mut self, cx: &mut Context<'_, Self>) {
         let tabs = self.tabs.read(cx);
         let app = self.app.read(cx);
@@ -232,13 +228,11 @@ impl TabStrip {
             .iter()
             .zip(tabs::dividers(&joined))
             .zip(tabs::groups(&joined))
-            .zip(tabs::drop_targets(order, &joined))
-            .map(|(((key, divider), group), drop)| {
+            .map(|((key, divider), group)| {
                 let summary = match key {
                     TabKey::Session(session) => store.sessions.get(session),
                     TabKey::Draft(_) => None,
                 };
-                // A branch's tab says so, working, until its summary lands.
                 let branching = matches!(key, TabKey::Draft(draft)
                     if app.chat().is_branching(tabs.workspace(), *draft));
                 let label = if branching {
@@ -246,7 +240,6 @@ impl TabStrip {
                 } else {
                     words::label(summary).to_owned()
                 };
-                // Only a chat the user talks to, once its turn ended (ADR 0158).
                 let unread = summary.is_some_and(SessionSummary::shows_unread);
                 let worktree = summary.and_then(|summary| worktree_line(store, summary));
                 let glyph_room = if worktree.is_some() {
@@ -281,7 +274,6 @@ impl TabStrip {
                     closable: summary.is_none_or(tabs::closable),
                     divider,
                     group,
-                    drop,
                 }
             })
             .collect();
@@ -509,18 +501,25 @@ impl TabStrip {
     }
 }
 
-/// Keeps where the strip's tabs were laid out, `at`. Written only when the
-/// tabs moved: gpui-fast draws every view that read the strip again after
-/// it is written.
+/// Keeps the strip's bounds and the tab positions `at` from prepaint.
+/// Changed geometry during an active drag redraws the landing line even
+/// if the pointer stays still.
 fn keep_placed(
     strip: &gpui::WeakEntity<TabStrip>,
+    bounds: Bounds<Pixels>,
     at: Vec<(TabKey, Bounds<Pixels>)>,
     cx: &mut gpui::App,
 ) {
     if let Some(strip) = strip.upgrade()
-        && strip.read(cx).placed != at
+        && (strip.read(cx).placed != at || strip.read(cx).bounds != bounds)
     {
-        strip.update(cx, |this, _| this.placed = at);
+        strip.update(cx, |this, cx| {
+            this.bounds = bounds;
+            this.placed = at;
+            if this.dragging.is_some() && cx.has_active_drag() {
+                cx.notify();
+            }
+        });
     }
 }
 
@@ -598,6 +597,8 @@ impl TabStrip {
 const NEW_TAB_ROOM: f32 = tab_strip::CONTROL_GAP + tab_strip::CONTROL + ensemblr_ui::space::INLINE;
 
 impl Render for TabStrip {
+    /// Draws the strip with a measuring canvas first, then tabs and controls.
+    /// Its first tab is flush with the panel and the controls keep right padding.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         #[cfg(test)]
         {
@@ -622,11 +623,14 @@ impl Render for TabStrip {
             .collect();
         let measured = cx.entity().downgrade();
         let placed = cx.entity().downgrade();
-        h_flex()
-            // The first child is the measuring canvas; the chat tabs follow.
+        let bar = self.drag_bar(window, cx);
+        let strip = h_flex()
             .on_children_prepainted(move |bounds, _, cx| {
-                let at = shown_keys.iter().copied().zip(bounds.into_iter().skip(1));
-                keep_placed(&placed, at.collect(), cx);
+                let mut bounds = bounds.into_iter();
+                if let Some(strip) = bounds.next() {
+                    let at = shown_keys.iter().copied().zip(bounds);
+                    keep_placed(&placed, strip, at.collect(), cx);
+                }
             })
             .id("chat-tab-strip")
             .key_context(crate::command::chat::CHAT_TABS_CONTEXT)
@@ -634,8 +638,6 @@ impl Render for TabStrip {
             .aria_label(words::STRIP)
             .size_full()
             .relative()
-            // The first tab is flush with the panel's edge; the buttons
-            // after the tabs keep clear of its right edge.
             .pr_2()
             .border_b_1()
             .border_color(cx.theme().border)
@@ -674,9 +676,13 @@ impl Render for TabStrip {
                         })),
                 ),
             )
-            .child(tab::end_drop(&self.tabs, cx))
-            .when(!self.closed.is_empty(), |strip| strip.child(self.closed_button(cx)))
+            .child(gpui::div().flex_1().min_w_0())
+            .when(!self.closed.is_empty(), |strip| {
+                strip.child(self.closed_button(cx))
+            })
             .when_some(self.menu.as_ref(), |strip, menu| strip.child(menu.render()))
+            .when_some(bar, ParentElement::child);
+        drag::wire(strip, cx)
     }
 }
 

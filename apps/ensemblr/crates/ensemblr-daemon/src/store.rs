@@ -615,10 +615,24 @@ impl Store {
         event: &impl serde::Serialize,
         local: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
     ) -> Result<(), StoreError> {
-        let payload =
-            ensemblr_event::to_json(event).map_err(|error| StoreError::Encode(error.0))?;
+        self.record_events(kind, id, std::slice::from_ref(event), local)
+    }
+
+    /// Appends `events` about the Subject `id` of `kind` and writes `local`
+    /// in one transaction, preserving their order.
+    pub(crate) fn record_events(
+        &mut self,
+        kind: SubjectKind,
+        id: uuid::Uuid,
+        events: &[impl serde::Serialize],
+        local: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
+    ) -> Result<(), StoreError> {
         self.log.write(|write| {
-            write.append(Some(Subject { kind, id }), &payload, None)?;
+            for event in events {
+                let payload =
+                    ensemblr_event::to_json(event).map_err(|error| StoreError::Encode(error.0))?;
+                write.append(Some(Subject { kind, id }), &payload, None)?;
+            }
             local(write.sql())
         })
     }

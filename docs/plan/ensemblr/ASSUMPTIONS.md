@@ -3379,3 +3379,11 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - A target still on an older version fetches only the Workspace's branch when its clone already holds that branch, as after a Move there and back, so that case needs the target updated.
 - Decided by the agent, at the user's request: when the target can't reach origin at all, a Workspace with no changes still doesn't move. Landing it on the target's own Base branch would put the conversation on code it never saw and drop its checkpoints, and the Workspace would no longer arrive whole (ADR 0194). The refusal loses nothing: the Workspace stays live on the source, and the Move goes through once the target can fetch, which is also the first moment the target could pull the code anyway.
 - **How to undo:** `pack_up` in `apps/ensemblr/crates/ensemblr-daemon/src/moves/depart.rs`; `objects` and `derive` in `apps/ensemblr/crates/ensemblr-daemon/src/moves/arrive/branch.rs`; `now` and `fetch_needed` in `apps/ensemblr/crates/ensemblr-daemon/src/workspace_bundle/bundle.rs`; `apply_for_move` in `apps/ensemblr/crates/ensemblr-daemon/src/workspace_bundle.rs`; the text in `apps/ensemblr/crates/ensemblr-app/src/strings/moving.rs`.
+
+## Chat tabs move among siblings (2026-11-27)
+
+- The owner chose to let Managers and Leaves drag among their displayed siblings, bringing their descendants along. A root still moves with its group. Drafts stay in opening order after Sessions, and previews drag among previews.
+- The owner chose the nearest gap between sibling blocks and one 2 px line where the move will land. Past the last visible sibling means after any siblings in "N more". A gap that leaves the dragged block in place has no line and sends no move.
+- A new Session now opens after its siblings even when the user has ranked open Sessions in the Workspace. A Workspace with only empty ranks still opens Sessions in ID order.
+- When only the open root fits in the strip, dragging cannot put it before the roots hidden in "N more". A follow-up will reveal "N more" during a drag.
+- **How to undo:** ADR 0209, the drag modules in `apps/ensemblr/crates/ensemblr-app/src/model/chat/tabs/drag.rs` and `apps/ensemblr/crates/ensemblr-app/src/ui/chat/tabs/drag.rs`, and the opening rank in `apps/ensemblr/crates/ensemblr-daemon/src/sessions/tabs.rs`.

@@ -19,9 +19,9 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, Hsla, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, RenderOnce, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px,
+    AnyElement, App, ClickEvent, Div, ElementId, Hsla, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, RenderOnce, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use gpui_component::{ActiveTheme as _, GlobalState, Icon, Selectable, Sizable as _};
 
@@ -72,7 +72,7 @@ impl InBar for gpui_component::button::Button {}
 /// too, and a gpui-component `Button` with no click of its own lets the
 /// press through to the zone.
 #[must_use]
-pub fn hit_zone(id: impl Into<ElementId>, visible: f32) -> gpui::Stateful<gpui::Div> {
+pub fn hit_zone(id: impl Into<ElementId>, visible: f32) -> Stateful<Div> {
     let pull = ((HIT - visible) / 2.).max(0.);
     div().id(id).flex_none().py(px(pull)).my(px(-pull))
 }
@@ -250,7 +250,22 @@ impl Selectable for Inner {
 }
 
 impl RenderOnce for Inner {
+    /// Renders the control with its usual hit target.
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.render_with_hit(cx, |hit| hit)
+    }
+}
+
+impl Inner {
+    /// Draws the control in `cx`, letting `configure` add behavior to its
+    /// enlarged hit target. Icon targets extend outside their layout box.
+    /// A control with a click owns its press, and every press suppresses
+    /// text selection.
+    pub(crate) fn render_with_hit(
+        self,
+        cx: &App,
+        configure: impl FnOnce(Stateful<Div>) -> Stateful<Div>,
+    ) -> AnyElement {
         let Self {
             id,
             face,
@@ -266,12 +281,9 @@ impl RenderOnce for Inner {
         let ink = ink.unwrap_or(cx.theme().muted_foreground);
         let hit_selector = selector.as_ref().map(|name| format!("{name}-hit"));
         let group = SharedString::from(format!("nested-{id}"));
-        // The hit target's room round the box, on each side.
         let pull = ((HIT - size) / 2.).max(0.);
         let is_icon = matches!(face, Face::Icon(_));
         let frame = frame(&group, size, ink, selected, selector, cx);
-        // An icon's box sits in its hit target, which lies over the room
-        // round it; a label's hit target pads it instead.
         let frame = if is_icon {
             frame.absolute().top(px(pull)).left(px(pull))
         } else {
@@ -279,10 +291,6 @@ impl RenderOnce for Inner {
         };
         let visible = faced(frame, face, size, ink, busy);
         let hit = div().id(id).group(group).flex_none();
-        // An icon's hit target is laid over its place, absolutely: an
-        // element measured at its content's width (a text field's inline
-        // chip) would otherwise count the target's padding against its
-        // margins and come out 1 px wide.
         let hit = if is_icon {
             hit.absolute()
                 .top(px(-pull))
@@ -298,13 +306,9 @@ impl RenderOnce for Inner {
         let hit = hit
             .when_some(hit_selector, |hit, name| hit.debug_selector(move || name))
             .cursor_pointer()
-            // No press on it starts a text selection.
             .on_mouse_down(MouseButton::Left, |_, _, cx| {
                 GlobalState::suppress_text_selection(cx);
             })
-            // With a click of its own, its press is its own too: the tab or
-            // row under it doesn't take it as a pick. Without one (a
-            // popover's trigger) the press goes on to what opens it.
             .when_some(on_click, |hit, on_click| {
                 hit.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(move |event, window, cx| {
@@ -313,8 +317,8 @@ impl RenderOnce for Inner {
                     })
             })
             .when_some(tip, Tipped::tip)
-            .child(visible)
-            .reachable();
+            .child(visible);
+        let hit = configure(hit).reachable();
         if is_icon {
             div()
                 .relative()
@@ -338,7 +342,7 @@ fn frame(
     selected: bool,
     selector: Option<SharedString>,
     cx: &App,
-) -> gpui::Stateful<gpui::Div> {
+) -> Stateful<Div> {
     let rest = selected.then(|| Fill::Selected.color(cx));
     let hover = if selected {
         Fill::SelectedHover.color(cx)
@@ -366,13 +370,7 @@ fn frame(
 
 /// `frame` showing `face`: an icon (a spinner while `busy`) in a square
 /// box, or a label and its trailing icon.
-fn faced(
-    frame: gpui::Stateful<gpui::Div>,
-    face: Face,
-    size: f32,
-    ink: Hsla,
-    busy: bool,
-) -> AnyElement {
+fn faced(frame: Stateful<Div>, face: Face, size: f32, ink: Hsla, busy: bool) -> AnyElement {
     let glyph = icon(size);
     match face {
         Face::Icon(_) if busy => frame

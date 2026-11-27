@@ -134,8 +134,10 @@ fn record_closed(
 /// # Errors
 ///
 /// `unknown_session`, or what recording fails with.
-pub(super) fn reopen(shared: &Arc<Shared>, session: SessionId) -> Result<Response, Failure> {
-    let (workspace, record) = super::recorded(shared, session)?;
+pub(super) async fn reopen(shared: &Arc<Shared>, session: SessionId) -> Result<Response, Failure> {
+    let (workspace, _) = super::recorded(shared, session)?;
+    let _order = shared.sessions.tab_order(workspace).await;
+    let (_, record) = super::recorded(shared, session)?;
     let hub = &shared.live.hub;
     let feed = hub
         .session(session)
@@ -151,7 +153,7 @@ pub(super) fn reopen(shared: &Arc<Shared>, session: SessionId) -> Result<Respons
         summary.state = SessionState::Idle;
         summary.closed_at = None;
     });
-    let summary = super::tabs::move_session(shared, session, None)?;
+    let summary = super::tabs::move_in_order(shared, session, None)?;
     Ok(Response::Session { summary })
 }
 

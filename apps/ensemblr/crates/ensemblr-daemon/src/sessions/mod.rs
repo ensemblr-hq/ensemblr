@@ -103,6 +103,8 @@ pub(crate) struct Sessions {
     /// Each Session's start lock, held while its Harness starts again;
     /// only the ones held or waited on stay.
     start_locks: Mutex<HashMap<SessionId, Arc<tokio::sync::Mutex<()>>>>,
+    /// Tab rank writes and feed publication, serialized per Workspace.
+    tab_order_locks: Mutex<HashMap<WorkspaceId, Arc<tokio::sync::Mutex<()>>>>,
     /// What each root's brief said about Child worktrees (ADR 0206).
     pub(crate) child_notes: child_notes::ChildNotes,
 }
@@ -133,8 +135,23 @@ impl Sessions {
             positions: Mutex::default(),
             projects: Mutex::default(),
             start_locks: Mutex::default(),
+            tab_order_locks: Mutex::default(),
             child_notes: child_notes::ChildNotes::default(),
         }
+    }
+
+    /// Waits for the tab-order lock of `workspace` before taking any
+    /// Workspace operation lock needed to record a new Session.
+    pub(crate) async fn tab_order(
+        &self,
+        workspace: WorkspaceId,
+    ) -> tokio::sync::OwnedMutexGuard<()> {
+        let order = {
+            let mut locks = lock(&self.tab_order_locks);
+            locks.retain(|_, order| Arc::strong_count(order) > 1);
+            Arc::clone(locks.entry(workspace).or_default())
+        };
+        order.lock_owned().await
     }
 
     /// Waits for `session`'s start lock: while it is held, no other start
@@ -320,7 +337,7 @@ async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Resp
         } => send(shared, session, message, (how, prompt_id)).await,
         Request::InterruptSession { session } => edit::interrupt(shared, session).await,
         Request::CloseSession { session } => edit::close(shared, session).await,
-        Request::ReopenSession { session } => edit::reopen(shared, session),
+        Request::ReopenSession { session } => edit::reopen(shared, session).await,
         Request::BranchSession { session, at, id } => branch::branch(shared, session, at, id).await,
         Request::SetSessionModel { session, model } => {
             edit::set_model(shared, session, model).await

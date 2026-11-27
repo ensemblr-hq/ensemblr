@@ -39,7 +39,7 @@ pub(crate) async fn handle(
             }))
         }
         ChatTabRequest::MoveSession { session, before } => {
-            let summary = sessions::tabs::move_session(shared, session, before)?;
+            let summary = sessions::tabs::move_session(shared, session, before).await?;
             Ok(Response::Session { summary })
         }
         ChatTabRequest::ListSummaries { workspace } => {

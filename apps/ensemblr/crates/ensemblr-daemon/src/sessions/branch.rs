@@ -189,7 +189,8 @@ fn fork(
 /// Harness starts, the slow step (about 2 s for Claude Code), so the app's
 /// tab for it fills in at once. A message sent to it meanwhile waits for
 /// the Harness, as a reopening Session's does; a Harness that doesn't
-/// start leaves the branch closed.
+/// start leaves the branch closed. The Session's start lock keeps sends
+/// waiting until its actor runs.
 pub(super) async fn branch(
     shared: &Arc<Shared>,
     session: SessionId,
@@ -227,10 +228,12 @@ pub(super) async fn branch(
         worktree: fork.parent.worktree,
     };
     let settings = launch::settings(shared, fork.workspace, launch)?;
-    // Held until the actor runs: a send to the branch waits here.
     let _one = shared.sessions.reopening(id).await;
     let origin = BranchOrigin { session, at };
-    let feed = record_branch(shared, &fork, origin, id, backend.picks_id())?;
+    let feed = {
+        let _order = shared.sessions.tab_order(fork.workspace).await;
+        record_branch(shared, &fork, origin, id, backend.picks_id())?
+    };
     let recorded = clock.elapsed();
     let own = HarnessSessionId::from_uuid(id.uuid()).to_base();
     let started = match (fork.parent.harness_session, fork.point.clone()) {
@@ -295,6 +298,7 @@ fn position(fork: &Fork, origin: BranchOrigin) -> Position {
 /// Records the branch `id` of `fork` at `origin`, with the parent's rows
 /// before it, and publishes its feed, `Starting` until its Harness runs.
 /// `picks`: its Harness names its conversation itself, once started.
+/// A fork with history resumes after a restart.
 fn record_branch(
     shared: &Arc<Shared>,
     fork: &Fork,
@@ -303,8 +307,6 @@ fn record_branch(
     picks: bool,
 ) -> Result<Arc<SessionFeed>, Failure> {
     let (workspace, harness) = (fork.workspace, fork.parent.harness);
-    // A fork holds its history, so a restart resumes it, never starts it
-    // new; a branch at the first prompt holds nothing yet.
     let resumable = fork.point.is_some();
     let own = HarnessSessionId::from_uuid(id.uuid());
     let record = SessionRecord {
@@ -314,19 +316,8 @@ fn record_branch(
         branch_of: Some(origin),
         ..SessionRecord::opened(harness, fork.parent.model.clone())
     };
-    let opened = WorkspaceEvent::SessionOpened {
-        session: id,
-        harness,
-        model: record.model.clone(),
-        thinking: record.thinking,
-        harness_session: record.harness_session,
-        branch_of: record.branch_of,
-        modes: record.modes,
-        lineage: record.lineage,
-        worktree: record.worktree,
-    };
     let tail = fork.point.clone().map(|point| (TAIL, point));
-    workspaces::record(shared, workspace, &opened, |sql| {
+    let rank = super::tabs::record_opened(shared, workspace, id, &record, |sql| {
         copy(sql, origin.session, id, origin.at)?;
         put_point(sql, id, tail.as_ref())
     })?;
@@ -339,6 +330,7 @@ fn record_branch(
         super::edit::read_through(shared, workspace, id, seq)?;
     }
     let state = SessionState::Starting;
+    let record = SessionRecord { rank, ..record };
     let feed = Arc::new(SessionFeed::new(id, workspace, record, state, true));
     shared.live.hub.put_session(Arc::clone(&feed));
     Ok(feed)

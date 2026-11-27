@@ -26,6 +26,7 @@ use ensemblr_core::followup::SendHow;
 use ensemblr_core::message::Message;
 use ensemblr_core::timeline::{EntryKind, SessionNotice};
 use ensemblr_daemon::Daemon;
+use ensemblr_fake_harness::FakeConfig;
 use support::sessions::{Follow, World, ended, eventually, fake};
 use support::{Fixture, git, git_ok, git_out, new_workspace};
 
@@ -167,6 +168,45 @@ async fn a_restore_puts_the_files_back_unstaged_after_a_backup() {
             })
         })
         .await;
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn restoring_a_checkpoint_with_branch_opens_a_session_last_after_a_move() {
+    let world = World::new(
+        FakeConfig {
+            branches: true,
+            ..fake(50.0)
+        },
+        None,
+    )
+    .await;
+    let (parent, follow) = first_turn(&world, "turn one").await;
+    let checkpoint = taken(&follow.view)[0].unwrap();
+    let (peer, _) = first_turn(&world, "another session").await;
+    let moved = world.client.move_session(parent, None).await.unwrap();
+
+    let restored = world
+        .client
+        .restore_checkpoint(world.workspace, checkpoint, true)
+        .await
+        .unwrap();
+    let branch = restored
+        .branched
+        .expect("restoring with a branch should open it");
+    let summaries = world.client.subscribe_workspaces().await.unwrap();
+    let mut tabs: Vec<_> = summaries
+        .sessions()
+        .iter()
+        .filter(|tab| tab.workspace == world.workspace)
+        .collect();
+    tabs.sort_by(|a, b| (&a.rank, a.id).cmp(&(&b.rank, b.id)));
+    assert_eq!(
+        tabs.iter().map(|tab| tab.id).collect::<Vec<_>>(),
+        [peer, parent, branch.id]
+    );
+    assert!(branch.rank > moved.rank);
+    drop(summaries);
     world.shutdown().await;
 }
 

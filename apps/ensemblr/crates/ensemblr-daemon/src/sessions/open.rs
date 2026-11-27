@@ -101,9 +101,10 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
 }
 
 /// Opens a Session on the Harness its model runs on and records it, with
-/// its lineage's delegation pinned (ADR 0111); unless `start` is off,
-/// starts the Harness new and sends it its first message. Answers its
-/// feed.
+/// its lineage's delegation pinned (ADR 0111). A Workspace held for a
+/// Move refuses the open (ADR 0194). Holds the Session's start lock from
+/// the duplicate check until its actor is running, or until the feed is
+/// published if its Harness is deferred. Returns the feed.
 ///
 /// # Errors
 ///
@@ -115,10 +116,9 @@ pub(crate) async fn open(
     if let Some(message) = &opened.prompt {
         checked(message)?;
     }
-    // A Workspace held for a Move opens no Session (ADR 0194).
     shared.state.refuse_if_held(opened.workspace)?;
     if let Some(child) = opened.worktree {
-        live_child(shared, opened.workspace, child)?;
+        workspaces::live_child(shared, opened.workspace, child)?;
     }
     let harnesses = &shared.sessions.harnesses;
     let config = shared.state.user_config();
@@ -131,15 +131,15 @@ pub(crate) async fn open(
     let backend = harnesses
         .backend(harness)
         .ok_or(Failure::HarnessUnavailable { harness })?;
-    let id = match opened.id {
-        Some(id) if taken(shared, id) => {
-            return Err(Failure::InvalidRequest {
-                field: "id".to_owned(),
-            });
-        }
-        Some(id) => id,
-        None => SessionId::from_uuid(uuid::Uuid::now_v7()),
-    };
+    let id = opened
+        .id
+        .unwrap_or_else(|| SessionId::from_uuid(uuid::Uuid::now_v7()));
+    let start_lock = shared.sessions.reopening(id).await;
+    if taken(shared, id) {
+        return Err(Failure::InvalidRequest {
+            field: "id".to_owned(),
+        });
+    }
     crate::links::opened(shared, id, opened.workspace, &opened.linked)?;
     let lineage = pinned(shared, harness, opened.lineage);
     let settings = if opened.start {
@@ -158,15 +158,10 @@ pub(crate) async fn open(
     } else {
         None
     };
-    // Held from before the feed is published until the actor runs, so a
-    // message or mode change that arrives while the Harness starts waits for
-    // it instead of starting a second one.
-    let start_lock = if opened.start {
-        Some(shared.sessions.reopening(id).await)
-    } else {
-        None
+    let feed = {
+        let _order = shared.sessions.tab_order(opened.workspace).await;
+        record_opened(shared, &opened, id, choice, lineage, backend.picks_id())?
     };
-    let feed = record_opened(shared, &opened, id, choice, lineage, backend.picks_id())?;
     let Some(settings) = settings else {
         return Ok(feed);
     };
@@ -180,21 +175,6 @@ pub(crate) async fn open(
     };
     begin(shared, first, &feed, start_lock).await?;
     Ok(feed)
-}
-
-/// Refuses a Child worktree that isn't one of `workspace`'s live ones: a
-/// Session opens in no other (ADR 0205).
-fn live_child(shared: &Shared, workspace: WorkspaceId, child: WorktreeId) -> Result<(), Failure> {
-    let records = shared.state.records();
-    let entry = records
-        .workspaces
-        .get(&workspace)
-        .ok_or(Failure::UnknownWorkspace { workspace })?;
-    if entry.workspace.live_children().any(|live| live.id == child) {
-        Ok(())
-    } else {
-        Err(Failure::WorktreeNotFound)
-    }
 }
 
 /// Whether a Session has `id` already, live or recorded.
@@ -228,18 +208,7 @@ fn record_opened(
         name: opened.name.clone(),
         ..SessionRecord::opened(choice.harness, choice.model)
     };
-    let event = WorkspaceEvent::SessionOpened {
-        session: id,
-        harness: choice.harness,
-        model: record.model.clone(),
-        thinking: record.thinking,
-        harness_session: record.harness_session,
-        branch_of: None,
-        modes: record.modes,
-        lineage: record.lineage,
-        worktree: record.worktree,
-    };
-    workspaces::record(shared, opened.workspace, &event, |_| Ok(()))?;
+    let rank = super::tabs::record_opened(shared, opened.workspace, id, &record, |_| Ok(()))?;
     if let Some(name) = &opened.name {
         let named = WorkspaceEvent::SessionRenamed {
             session: id,
@@ -252,6 +221,7 @@ fn record_opened(
     } else {
         SessionState::Idle
     };
+    let record = SessionRecord { rank, ..record };
     let feed = Arc::new(SessionFeed::new(id, opened.workspace, record, state, false));
     shared.live.hub.put_session(Arc::clone(&feed));
     Ok(feed)
@@ -273,7 +243,7 @@ async fn begin(
     shared: &Arc<Shared>,
     first: First,
     feed: &Arc<SessionFeed>,
-    start_lock: Option<tokio::sync::OwnedMutexGuard<()>>,
+    start_lock: tokio::sync::OwnedMutexGuard<()>,
 ) -> Result<(), Failure> {
     let First {
         workspace,
