@@ -46,28 +46,29 @@ pub(super) async fn read_stdout(
     stdin: mpsc::WeakUnboundedSender<String>,
 ) {
     let mut lines = Lines::new(stdout);
+    let mut runs = incoming::Runs::default();
     while let Some(line) = lines.next_line().await {
         let line = line.trim();
         if line.is_empty() {
             continue;
         }
-        let event = match incoming::parse_line(line) {
-            Ok(Incoming::Event(event)) => {
+        let event = match incoming::parse_current(line, &mut runs) {
+            Ok(Some(Incoming::Event(event))) => {
                 track_permissions(&pending, &event);
                 *event
             }
-            Ok(Incoming::ControlResponse(response)) => {
+            Ok(Some(Incoming::ControlResponse(response))) => {
                 deliver(&pending, response);
                 continue;
             }
-            Ok(Incoming::ControlRequest(request)) => turn_down(&stdin, request),
+            Ok(Some(Incoming::ControlRequest(request))) => turn_down(&stdin, request),
+            Ok(None) => continue,
             Err(error) => {
                 tracing::warn!(%error, "skipping a line from claude");
                 continue;
             }
         };
         if let Err(undelivered) = events.send(event) {
-            // The session is gone, and its process with it.
             refuse_undelivered(&stdin, &undelivered.0);
             break;
         }

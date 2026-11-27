@@ -53,6 +53,12 @@ impl Tracker {
         &self.current
     }
 
+    /// Whether the latest command catalog offers the non-interactive goal command.
+    pub(crate) fn offers_goal(&self) -> bool {
+        self.listed.iter().any(|command| command.name == "goal")
+            && !self.terminal.iter().any(|name| name == "goal")
+    }
+
     /// Takes in the answer to `get_settings` from a session left at Claude
     /// Code's own effort: its `applied` effort is then Claude Code's
     /// default for the `applied` model, and each listed model that stands
@@ -195,6 +201,26 @@ mod tests {
             .iter()
             .map(|command| command.name.as_str())
             .collect()
+    }
+
+    /// A command-catalog refresh removes goal support even after Init named it.
+    #[test]
+    fn goal_support_follows_the_latest_command_catalog() {
+        let mut tracker =
+            Tracker::from_handshake(&serde_json::json!({"commands": [{"name":"goal"}]}));
+        assert!(tracker.offers_goal());
+
+        for line in [
+            r#"{"type":"system","subtype":"init","session_id":"s","slash_commands":["goal"]}"#,
+            r#"{"type":"system","subtype":"commands_changed","commands":[]}"#,
+        ] {
+            let Incoming::Event(event) = incoming::parse_line(line).unwrap() else {
+                panic!("expected an event");
+            };
+            tracker.observe(&event);
+        }
+
+        assert!(!tracker.offers_goal());
     }
 
     #[test]

@@ -10,6 +10,8 @@
 //! a shape it doesn't expect, arrives as [`Event::Unknown`] with its JSON
 //! intact.
 
+mod activity;
+
 use ensemblr_harness::{
     AssistantMessage, Background, CommandOutput, ContentBlock, Event, Init, RateLimit,
 };
@@ -46,48 +48,64 @@ impl Incoming {
 #[error("claude wrote a line that isn't a JSON object")]
 pub(crate) struct NotJson(#[source] Option<serde_json::Error>);
 
-/// Sorts one line of `claude` stdout.
+pub(crate) use activity::Runs;
+
+/// Sorts a recorded line without Session state.
+#[cfg(test)]
 pub(crate) fn parse_line(line: &str) -> Result<Incoming, NotJson> {
+    read_object(line).map(message)
+}
+
+/// Parses a stdout line with the Session's run ids, dropping stale task frames.
+pub(crate) fn parse_current(line: &str, runs: &mut Runs) -> Result<Option<Incoming>, NotJson> {
+    let object = read_object(line)?;
+    Ok(runs.observe(&object).then(|| message(object)))
+}
+
+/// Reads the JSON object that represents a single stdout frame.
+fn read_object(line: &str) -> Result<Map<String, Value>, NotJson> {
     let value: Value = serde_json::from_str(line).map_err(|error| NotJson(Some(error)))?;
-    let Value::Object(mut object) = value else {
-        return Err(NotJson(None));
-    };
-    let kind = object
-        .get("type")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned();
-    Ok(match kind.as_str() {
-        "system" if object.get("subtype").and_then(Value::as_str) == Some("init") => {
-            // `subtype` names the variant here; it isn't a field of Init.
+    match value {
+        Value::Object(object) => Ok(object),
+        _ => Err(NotJson(None)),
+    }
+}
+
+/// Sorts a stdout object into an event or a control frame.
+fn message(object: Map<String, Value>) -> Incoming {
+    match object.get("type").and_then(Value::as_str) {
+        Some("system") => system(object),
+        Some("active_goal") => activity::goal(object),
+        Some("assistant") if object.get(LOCAL_COMMAND_RUN).is_some_and(Value::is_object) => {
+            typed_event(object, command_output_event, None)
+        }
+        Some("assistant") => typed_event(object, Event::Assistant, None),
+        Some("user") => typed_event(object, Event::User, None),
+        Some("stream_event") => typed_event(object, Event::Partial, None),
+        Some("result") => typed_event(object, Event::Result, None),
+        Some("rate_limit_event") => rate_limit(object),
+        Some("control_request") => control::parse_request(Value::Object(object)),
+        Some("control_response") => control::parse_response(Value::Object(object)),
+        Some("control_cancel_request") => control::parse_cancel(Value::Object(object)),
+        _ => Incoming::event(Event::Unknown(Value::Object(object))),
+    }
+}
+
+/// Routes a system frame by subtype, keeping unrecognized subtypes as system events.
+fn system(mut object: Map<String, Value>) -> Incoming {
+    match object.get("subtype").and_then(Value::as_str) {
+        Some("init") => {
             let subtype = object.remove("subtype");
             typed_event::<Init>(object, Event::Init, subtype)
         }
-        "system"
-            if object.get("subtype").and_then(Value::as_str) == Some("local_command_output") =>
-        {
-            local_command_output(object)
-        }
-        "system" if object.get("subtype").and_then(Value::as_str) == Some("task_started") => {
-            background(object, Background::Started)
-        }
-        "system" if object.get("subtype").and_then(Value::as_str) == Some("task_notification") => {
-            background(object, Background::Ended)
-        }
-        "system" => typed_event(object, Event::System, None),
-        "assistant" if object.get(LOCAL_COMMAND_RUN).is_some_and(Value::is_object) => {
-            typed_event(object, command_output_event, None)
-        }
-        "assistant" => typed_event(object, Event::Assistant, None),
-        "user" => typed_event(object, Event::User, None),
-        "stream_event" => typed_event(object, Event::Partial, None),
-        "result" => typed_event(object, Event::Result, None),
-        "rate_limit_event" => rate_limit(object),
-        "control_request" => control::parse_request(Value::Object(object)),
-        "control_response" => control::parse_response(Value::Object(object)),
-        "control_cancel_request" => control::parse_cancel(Value::Object(object)),
-        _ => Incoming::event(Event::Unknown(Value::Object(object))),
-    })
+        Some("local_command_output") => local_command_output(object),
+        Some("task_started") => background(object, Background::Started),
+        Some("task_notification") => background(object, Background::Ended),
+        Some("task_progress") => activity::progress(object),
+        Some("task_updated") => activity::updated(object),
+        Some("background_tasks_changed") => activity::snapshot(object),
+        _ => typed_event(object, Event::System, None),
+    }
 }
 
 /// A `task_started` or `task_notification` system message as
@@ -195,6 +213,8 @@ fn typed_event<T: DeserializeOwned>(
     })
 }
 
+#[cfg(test)]
+mod activity_tests;
 #[cfg(test)]
 mod context_window_tests;
 #[cfg(test)]

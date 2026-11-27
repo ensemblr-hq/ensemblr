@@ -1,5 +1,6 @@
 //! [`CliBackend`]: the [`Backend`] over the user's `claude` CLI.
 
+mod activity;
 mod chain;
 mod pipes;
 
@@ -11,8 +12,9 @@ use std::time::Duration;
 
 use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
-    Backend, BranchPoint, Event, Exit, GroupLedger, HarnessProcess, LoginStatus, PendingMcpStatus,
-    PendingTitle, PermissionDecision, PermissionMode, PermissionRequestId, Session, SessionError,
+    Backend, BackgroundOutput, BranchPoint, Event, Exit, GoalCapability, GroupLedger,
+    HarnessProcess, LoginStatus, PendingMcpStatus, PendingTitle, PermissionDecision,
+    PermissionMode, PermissionRequestId, Session, SessionCapabilities, SessionError,
     SessionOptions, SessionStart, SpawnSettings, StartError, apply_environment,
 };
 use serde_json::Value;
@@ -143,6 +145,15 @@ fn inherited_variable(settings: &SpawnSettings, name: &str) -> Option<String> {
     }
 }
 
+/// Starts the opening through this backend with the requested spawn settings.
+///
+/// The session has its own process group so it can stop descendants too.
+/// The handshake proceeds if the login probe fails. Claude reports any login
+/// failure again on the stream.
+///
+/// # Errors
+///
+/// Returns the startup problem if the directory, process, login or handshake fails.
 async fn start_session(
     backend: &CliBackend,
     settings: &SpawnSettings,
@@ -161,11 +172,14 @@ async fn start_session(
         source,
     })?;
 
-    // Asked once per `claude` binary, then remembered.
-    let flags = cli.optional_flags().await.unwrap_or_else(|error| {
+    let (flags, version) = tokio::join!(cli.optional_flags(), cli.version());
+    let flags = flags.unwrap_or_else(|error| {
         tracing::debug!(%error, "couldn't tell which optional flags claude has");
         OptionalFlags::default()
     });
+    let support = activity::support(
+        version.inspect_err(|error| tracing::debug!(%error, "couldn't detect Claude's version for activity controls")).ok()
+    );
     let mut command = cli.command_through(settings.wrapper.as_ref());
     let session_id = opening.session_id();
     command
@@ -175,13 +189,6 @@ async fn start_session(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        // A group of its own, so stopping a session also stops the MCP
-        // servers, hooks and commands Claude Code started. Run from a
-        // terminal, as in development, that makes it a background group: a
-        // tool that reads /dev/tty stops until its own timeout. A daemon
-        // under systemd or launchd has no terminal. A sandbox that starts
-        // `claude` in its own session ends what runs inside it when its
-        // own process dies.
         .process_group(0)
         .kill_on_drop(true);
     apply_environment(&mut command, &settings.environment);
@@ -193,22 +200,21 @@ async fn start_session(
     let (process, stdout, stdin) = HarnessProcess::attach(child, "claude", ledger)
         .await
         .ok_or_else(|| spawn_error(io::Error::other("claude's pipes weren't set up")))?;
-    let mut session = CliSession::attach(process, stdout, stdin, session_id);
+    let mut session = CliSession::attach(process, stdout, stdin, session_id, support);
 
     let (login, handshake) = tokio::join!(
         cli.login_status_with(&settings.environment, directory),
         session.control(
             Request::Initialize {
-                gate: settings.gate_tool_calls
+                gate: settings.gate_tool_calls,
+                per_task_stop: support.interrupt_spares_background
             },
             HANDSHAKE_TIMEOUT
         ),
     );
     match login {
         Ok(LoginStatus::LoggedIn) => {}
-        // Dropping the session kills the process.
         Ok(LoginStatus::LoggedOut) => return Err(StartError::NotLoggedIn),
-        // The in-stream error still reaches the user if the login is bad.
         Err(error) => tracing::warn!(%error, "couldn't check the Claude Code login; going ahead"),
     }
     match handshake {
@@ -241,6 +247,7 @@ pub struct CliSession {
     requests_sent: u64,
     /// The models and slash commands it offers.
     options: Tracker,
+    support: SessionCapabilities,
     /// The conversation's last entry, where a branch at the next prompt
     /// forks.
     chain: Chain,
@@ -249,20 +256,20 @@ pub struct CliSession {
 }
 
 impl CliSession {
-    /// Takes over a freshly attached process and reads its `stdout`.
+    /// Creates a Session for the attached process, its pipes, id and capabilities.
+    /// The stdout reader keeps a weak stdin sender so the Session controls its lifetime.
     fn attach(
         process: HarnessProcess,
         stdout: ChildStdout,
         stdin: mpsc::WeakUnboundedSender<String>,
         session_id: SessionId,
+        support: SessionCapabilities,
     ) -> Self {
         let pending = Arc::default();
         let (events, received) = mpsc::unbounded_channel();
         Self {
             session_id,
             process,
-            // The reader only holds on weakly, so stdin closes when the
-            // session lets go of it.
             stdout_reader: tokio::spawn(pipes::read_stdout(
                 stdout,
                 events,
@@ -273,6 +280,7 @@ impl CliSession {
             pending,
             requests_sent: 0,
             options: Tracker::default(),
+            support,
             chain: Chain::default(),
             compact_window: CompactWindow::default(),
         }
@@ -409,10 +417,41 @@ impl Session for CliSession {
             .map(drop)
     }
 
+    /// Stops the task identified by `id`. A task that already left is done.
+    ///
+    /// # Errors
+    ///
+    /// Returns other refusals and transport failures.
     async fn stop_background(&mut self, id: &str) -> Result<(), SessionError> {
-        self.control(Request::StopBackground(id.to_owned()), CONTROL_TIMEOUT)
-            .await
-            .map(drop)
+        activity::stop_result(
+            id,
+            self.control(Request::StopBackground(id.to_owned()), CONTROL_TIMEOUT)
+                .await,
+        )
+    }
+
+    /// Reads the available plain-text tail for task `id`, including after it ends.
+    ///
+    /// # Errors
+    ///
+    /// Returns a refusal for an unknown task or invalid reply, or a transport failure.
+    async fn background_output(&mut self, id: &str) -> Result<BackgroundOutput, SessionError> {
+        activity::output(
+            self.control(Request::BackgroundOutput(id.to_owned()), CONTROL_TIMEOUT)
+                .await,
+        )
+    }
+
+    /// Reports what the version supports and whether the Session offers /goal.
+    fn capabilities(&self) -> SessionCapabilities {
+        SessionCapabilities {
+            goal: if self.options.offers_goal() {
+                GoalCapability::SlashCommand
+            } else {
+                GoalCapability::None
+            },
+            ..self.support
+        }
     }
 
     async fn set_permission_mode(&mut self, mode: PermissionMode) -> Result<(), SessionError> {
