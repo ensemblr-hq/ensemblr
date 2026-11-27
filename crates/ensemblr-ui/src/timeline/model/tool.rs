@@ -91,6 +91,13 @@ pub enum ToolKind {
         /// The server, as the app names it.
         server: SharedString,
     },
+    /// An operation of the Ensemblr Control layer.
+    Control {
+        /// The operation family's glyph.
+        icon: ControlIcon,
+        /// The chat tab this operation can name.
+        tab: Option<Box<ChatTab>>,
+    },
     /// Starts a sub-agent.
     SubAgent,
     /// Cuts, merges back or discards a child worktree: the fork glyph.
@@ -99,6 +106,55 @@ pub enum ToolKind {
     Tasks,
     /// Anything else.
     Other,
+}
+
+/// A chat tab referred to by an Ensemblr call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ChatTab {
+    /// The identifier handed back when the title is pressed.
+    pub id: SharedString,
+    /// The title to show, if known.
+    pub title: Option<SharedString>,
+    /// Whether the user can focus the tab now.
+    pub open: bool,
+}
+
+impl ChatTab {
+    /// Makes a reference with the known `id` and possible `title`, before checking availability.
+    #[must_use]
+    pub fn new(id: impl Into<SharedString>, title: Option<SharedString>) -> Self {
+        Self {
+            id: id.into(),
+            title,
+            open: false,
+        }
+    }
+}
+
+/// The glyph associated with an Ensemblr Control operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ControlIcon {
+    Agent,
+    FollowUp,
+    Wait,
+    Report,
+    Tab,
+    Naming,
+    Terminal,
+    Queue,
+    Workspace,
+    Worktree,
+    Diff,
+    Review,
+    PullRequest,
+    Linear,
+    Settings,
+    Model,
+    Memory,
+    Concierge,
+    Question,
+    Plan,
 }
 
 /// Where a call is.

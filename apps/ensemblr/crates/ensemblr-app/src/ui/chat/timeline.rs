@@ -67,6 +67,9 @@ const TICK: Duration = Duration::from_secs(1);
 #[cfg(test)]
 type RowFn = fn(&Row, &Entity<SessionTimeline>, &mut Window, &mut App) -> AnyElement;
 
+/// Revisions of the timeline, clock, pictures, ignored files, code look and linked Session summaries.
+type BuildRevisions = (u64, Option<i64>, u64, u64, u64, Option<u64>);
+
 /// One on-screen tab's timeline.
 pub(crate) struct TimelineView {
     timeline: Entity<SessionTimeline>,
@@ -80,9 +83,10 @@ pub(crate) struct TimelineView {
     /// The rows' lines, and what they were laid out from: the timeline's
     /// revision, the second when a line reads the clock, and the
     /// pictures' and the ignored files' revisions, and the code look's: a
-    /// font or density change moves every line's height.
+    /// font or density change moves every line's height. Lines with tab
+    /// destinations also depend on the store's Session summaries.
     built: Rc<Built>,
-    built_from: Option<(u64, Option<i64>, u64, u64, u64)>,
+    built_from: Option<BuildRevisions>,
     /// The answer copied a moment ago, which shows its check.
     copied: Option<TimelineSeq>,
     uncopy: Option<Task<()>>,
@@ -90,12 +94,24 @@ pub(crate) struct TimelineView {
     #[cfg(test)]
     render_row: Option<RowFn>,
     _changed: Subscription,
+    _summaries: Option<Subscription>,
 }
 
 impl TimelineView {
     /// The view of `timeline`.
     pub(crate) fn new(timeline: Entity<SessionTimeline>, cx: &mut Context<'_, Self>) -> Self {
         let changed = cx.observe(&timeline, |_, _, cx| cx.notify());
+        let summaries = row::app(cx).map(|app| {
+            cx.observe(&app, |this, app, cx| {
+                if this.built.has_control_tabs()
+                    && this
+                        .built_from
+                        .is_some_and(|from| from.5 != Some(app.read(cx).store().revision()))
+                {
+                    cx.notify();
+                }
+            })
+        });
         let column = column::column(&timeline.downgrade(), &cx.weak_entity());
         let rail = {
             let timeline = timeline.downgrade();
@@ -126,6 +142,7 @@ impl TimelineView {
             #[cfg(test)]
             render_row: None,
             _changed: changed,
+            _summaries: summaries,
         }
     }
 
@@ -156,12 +173,16 @@ impl TimelineView {
         self.ask_ignored(cx);
         let now = i64::try_from(clock::now_ms(cx)).unwrap_or(i64::MAX);
         let timeline = self.timeline.read(cx);
+        let app = row::app(cx);
+        let store = app.as_ref().map(|app| app.read(cx).store());
+        let store_revision = store.map(crate::model::workspaces::Store::revision);
         let from = (
             timeline.revision(),
             self.built.timed.then_some(now / 1_000),
             self.pictures.revision,
             self.ignored.revision,
             ensemblr_ui::theme::code_look().revision,
+            store_revision.filter(|_| self.built.has_control_tabs()),
         );
         if self.built_from == Some(from) {
             return;
@@ -169,6 +190,7 @@ impl TimelineView {
         let state = row::state(timeline, cx);
         let root = row::root(timeline, cx);
         let facts = Facts {
+            store,
             running: row::running_turn(timeline, state),
             detail: timeline.detail(),
             agent: row::agent(timeline, cx),
@@ -200,6 +222,7 @@ impl TimelineView {
             from.2,
             from.3,
             from.4,
+            store_revision.filter(|_| built.has_control_tabs()),
         ));
         self.built = Rc::new(built);
         self.rail

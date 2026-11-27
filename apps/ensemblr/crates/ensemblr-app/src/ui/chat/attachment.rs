@@ -151,7 +151,7 @@ fn show_terminal(workspace: WorkspaceId, id: &str, window: AnyWindowHandle, cx: 
 
 /// Brings the tab of the Session whose id is `id` to the front, in its
 /// Workspace, while it is open; a closed one has no tab to show.
-fn show_chat(app: &Entity<AppState>, id: &str, cx: &mut App) {
+pub(super) fn show_chat(app: &Entity<AppState>, id: &str, cx: &mut App) {
     let Ok(session) = id.parse::<SessionId>() else {
         return;
     };
