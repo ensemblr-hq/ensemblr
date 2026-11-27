@@ -12,8 +12,8 @@ use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Anchor, AnyElement, App, Entity, Hsla, IntoElement, ParentElement as _, StyleRefinement,
-    Styled as _, div, px,
+    Anchor, AnyElement, App, BoxShadow, Entity, Hsla, IntoElement, ParentElement as _,
+    StyleRefinement, Styled as _, div, point, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
@@ -41,7 +41,7 @@ pub(super) fn goal_half(
     );
     let timeline = handles.timeline.clone();
     let content = handles.clone();
-    ensemblr_ui::chrome::overlay(Popover::new("activity-goal-popover"), cx)
+    raised(Popover::new("activity-goal-popover"), cx)
         .anchor(Anchor::BottomLeft)
         .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
         .trigger_style(StyleRefinement::default().min_w_0())
@@ -58,14 +58,53 @@ pub(super) fn goal_half(
         })
 }
 
+/// How far a light popover's shadow falls and spreads, in px.
+const LIGHT_LIFT: (f32, f32) = (6., 20.);
+
+/// A strip popover raised over the transcript: the shared overlay in dark,
+/// and in light a ring in the input's stronger edge with a soft lift under
+/// it, since gpui-component's 10% ring nearly merges with a table or a code
+/// block behind it. The ring sits outside the surface, so the geometry is
+/// the same in both themes.
+fn raised(popover: Popover, cx: &App) -> Popover {
+    let popover = ensemblr_ui::chrome::overlay(popover, cx);
+    if cx.theme().is_dark() {
+        return popover;
+    }
+    let ring = BoxShadow {
+        color: cx.theme().input,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(1.),
+        inset: false,
+    };
+    let lift = BoxShadow {
+        color: gpui::hsla(0., 0., 0., 0.14),
+        offset: point(px(0.), px(LIGHT_LIFT.0)),
+        blur_radius: px(LIGHT_LIFT.1),
+        spread_radius: px(0.),
+        inset: false,
+    };
+    popover.shadow(vec![ring, lift])
+}
+
 /// A ghost trigger around `line`: dense, with the hover fill, the held
-/// fill while `open`, and a chevron after the line.
-fn ghost(id: &'static str, open: bool, tip: Tip, line: AnyElement, cx: &App) -> Button {
+/// fill while `open`, and a chevron after the line. `tip` is its tooltip
+/// and `name` what a screen reader calls it, which says what the line's
+/// marks and counts mean.
+fn ghost(
+    id: &'static str,
+    open: bool,
+    (tip, name): (Tip, String),
+    line: AnyElement,
+    cx: &App,
+) -> Button {
     Button::new(id)
         .ghost()
         .dense()
         .selected(open)
         .when(open, |button| button.bg(selected_fill(cx)))
+        .accessibility_label(name)
         .tip(tip)
         .child(
             h_flex()
@@ -85,38 +124,58 @@ fn chevron(cx: &App) -> Icon {
 }
 
 /// The goal's one line: its mark, the objective cut to the room, the
-/// status, and the usage when the strip is wide; its mark alone while the
-/// strip is compact.
+/// status, and the usage when it fits after them; while the strip is
+/// compact, its mark and the word "Goal", the objective and status in the
+/// tooltip.
 fn goal_button(facts: &Facts, wide: bool, open: bool, cx: &App) -> Button {
     let muted = cx.theme().muted_foreground;
-    let line = match &facts.goal {
-        Some(goal) if facts.compact => {
-            let ink = if facts.stale {
-                muted
-            } else {
-                status_ink(&goal.status, cx)
-            };
-            mark(ink).into_any_element()
+    let ink = |goal: &GoalView| {
+        if facts.stale {
+            muted
+        } else {
+            status_ink(&goal.status, cx)
         }
-        None if facts.compact => mark(muted).into_any_element(),
+    };
+    let line = match &facts.goal {
+        Some(goal) if facts.compact => goal_word(ink(goal), muted),
+        None if facts.compact => goal_word(muted, muted),
         Some(goal) => goal_line(goal, facts.stale, wide, cx),
-        None => h_flex()
-            .gap_2()
-            .child(mark(muted))
-            .child(
-                div()
-                    .text_small()
-                    .text_color(muted)
-                    .child(words::GOAL_TRIGGER),
-            )
-            .into_any_element(),
+        None => goal_word(muted, muted),
     };
-    let tip = if facts.stale && facts.goal.is_some() {
-        words::GOAL_STALE_TIP
-    } else {
-        words::GOAL_TIP
+    let tip = match &facts.goal {
+        Some(goal) if facts.compact => words::goal_compact_tip(
+            &one_line(&goal.objective),
+            &words::goal_status(&goal.status),
+        ),
+        Some(_) if facts.stale => words::GOAL_STALE_TIP.to_owned(),
+        _ => words::GOAL_TIP.to_owned(),
     };
-    ghost("activity-goal-trigger", open, Tip::new(tip), line, cx)
+    let name = match &facts.goal {
+        Some(goal) => format!("{}: {}", words::GOAL, one_line(&goal.objective)),
+        None => words::GOAL.to_owned(),
+    };
+    ghost(
+        "activity-goal-trigger",
+        open,
+        (Tip::new(tip), name),
+        line,
+        cx,
+    )
+}
+
+/// The goal's mark in `ink` and the word "Goal" after it in `word`: what a
+/// trigger with no objective to show says.
+fn goal_word(ink: Hsla, word: Hsla) -> AnyElement {
+    h_flex()
+        .gap_2()
+        .child(mark(ink))
+        .child(
+            div()
+                .text_small()
+                .text_color(word)
+                .child(words::GOAL_TRIGGER),
+        )
+        .into_any_element()
 }
 
 /// The goal's mark: the target, in `ink`.
@@ -219,38 +278,7 @@ pub(super) fn background_half(handles: &Handles, facts: &Facts, cx: &App) -> imp
     let timeline = handles.timeline.clone();
     let content = handles.clone();
     let muted = cx.theme().muted_foreground;
-    let (running, paused) = (facts.running, facts.paused);
-    let (line, tip) = if facts.compact {
-        let count = if facts.stale {
-            None
-        } else {
-            Some((running + paused).to_string())
-        };
-        let glyph = if facts.stale {
-            "icons/clock.svg"
-        } else {
-            "icons/list-checks.svg"
-        };
-        (
-            h_flex()
-                .gap_1()
-                .text_small()
-                .text_color(muted)
-                .child(
-                    Icon::default()
-                        .path(glyph)
-                        .size(px(icon_size::META))
-                        .text_color(muted),
-                )
-                .children(count)
-                .into_any_element(),
-            if facts.stale {
-                words::STALE_TIP.to_owned()
-            } else {
-                words::background_tip(running, paused)
-            },
-        )
-    } else if facts.stale {
+    let (line, tip) = if facts.stale {
         (
             glyph_words(
                 Icon::default().path("icons/clock.svg"),
@@ -260,6 +288,11 @@ pub(super) fn background_half(handles: &Handles, facts: &Facts, cx: &App) -> imp
             words::STALE_TIP.to_owned(),
         )
     } else {
+        let label = if facts.compact && facts.tasks() > 0 {
+            words::tasks_label(facts.tasks())
+        } else {
+            words::background_label(facts.running, facts.stopping, facts.paused)
+        };
         (
             h_flex()
                 .gap_1()
@@ -269,17 +302,21 @@ pub(super) fn background_half(handles: &Handles, facts: &Facts, cx: &App) -> imp
                         .size(px(icon_size::META))
                         .text_color(muted),
                 )
-                .child(
-                    div()
-                        .text_small()
-                        .text_color(muted)
-                        .child(words::background_label(running, paused)),
-                )
+                .child(div().text_small().text_color(muted).child(label))
                 .into_any_element(),
-            words::background_tip(running, paused),
+            words::background_tip(facts.running + facts.stopping, facts.paused),
         )
     };
-    ensemblr_ui::chrome::overlay(Popover::new("activity-background-popover"), cx)
+    let name = if facts.stale {
+        words::STATUS_UNKNOWN.to_owned()
+    } else {
+        format!(
+            "{}: {}",
+            words::BACKGROUND,
+            words::background_label(facts.running, facts.stopping, facts.paused)
+        )
+    };
+    raised(Popover::new("activity-background-popover"), cx)
         .anchor(Anchor::BottomRight)
         .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
         .track_focus(&handles.list_focus)
@@ -291,7 +328,7 @@ pub(super) fn background_half(handles: &Handles, facts: &Facts, cx: &App) -> imp
         .trigger(ghost(
             "activity-background-trigger",
             open,
-            Tip::new(tip),
+            (Tip::new(tip), name),
             line,
             cx,
         ))

@@ -683,6 +683,26 @@ impl SessionTimeline {
         self.summary.is_some()
     }
 
+    /// The list row of the card of the call `call`, when the list holds it:
+    /// the row of its tool call or its Subagent start, where a Claude Code
+    /// Subagent's own messages sit under it.
+    pub(crate) fn row_of_call(&self, call: &str) -> Option<usize> {
+        self.rows.iter().position(|row| {
+            matches!(row, Row::Entry(entry)
+                if entry.entry.parent_call.is_none()
+                    && matches!(&entry.entry.kind,
+                        EntryKind::ToolCall { call: at, .. }
+                        | EntryKind::SubagentStarted { call: at, .. } if at == call))
+        })
+    }
+
+    /// Scrolls the list to the card of the call `call`, when it holds it.
+    pub(crate) fn show_call(&mut self, call: &str, cx: &mut Context<'_, Self>) {
+        if let Some(row) = self.row_of_call(call) {
+            self.scroll_to_row(row, cx);
+        }
+    }
+
     /// The index in the list of the row of `seq`.
     fn row_index(&self, seq: TimelineSeq) -> Option<usize> {
         self.window

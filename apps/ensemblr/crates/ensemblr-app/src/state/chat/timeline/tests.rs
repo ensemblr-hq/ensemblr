@@ -649,3 +649,15 @@ fn a_steered_message_never_stands_in_for_the_prompt_that_started_its_turn(cx: &m
     let found = timeline.read_with(cx, |timeline, _| timeline.prompt(1));
     assert!(found.is_none(), "the turn's own prompt is on an older page");
 }
+
+#[gpui::test]
+fn a_call_finds_the_card_it_launched_and_a_missing_one_finds_none(cx: &mut TestAppContext) {
+    let launch =
+        crate::ui::snapshots::chat::fixtures::tool_call(3, 1, "Agent", serde_json::json!({}), &[]);
+    let timeline =
+        cx.new(|_| SessionTimeline::with_rows(session(), vec![launch], Vec::new(), None));
+    timeline.read_with(cx, |timeline, _| {
+        assert_eq!(timeline.row_of_call("call-3"), Some(0));
+        assert_eq!(timeline.row_of_call("call-4"), None);
+    });
+}

@@ -1,6 +1,8 @@
 //! What the strip and its popovers say about the data, as plain values the
 //! views draw: no GPUI here, so each rule is tested on its own.
 
+use std::collections::BTreeMap;
+
 use ensemblr_client::{
     BackgroundKind, BackgroundStatus, BackgroundTask, BackgroundTaskView, GoalView,
     SessionCapabilities, StopProblem,
@@ -94,8 +96,10 @@ pub(super) fn task_line(task: &BackgroundTask) -> Option<String> {
         .or_else(|| command.cloned())
 }
 
-/// The icon of a kind of work, a path in the shared assets.
-pub(super) const fn kind_icon(kind: &BackgroundKind) -> &'static str {
+/// The icon of a kind of work, a path in the shared assets: the one table
+/// the popover's rows and detail and the timeline's notices all read, so a
+/// task looks the same wherever it appears.
+pub(crate) const fn kind_icon(kind: &BackgroundKind) -> &'static str {
     match kind {
         BackgroundKind::Subagent => "icons/bot.svg",
         BackgroundKind::Shell => "icons/terminal.svg",
@@ -213,14 +217,38 @@ pub(super) fn position(tasks: &[BackgroundTaskView], id: Option<&str>) -> Option
     tasks.iter().position(|view| view.task.id == id)
 }
 
-/// How many of `tasks` work (running or stopping) and how many wait
-/// paused, so the strip never calls a paused task running.
-pub(super) fn tally(tasks: &[BackgroundTaskView]) -> (usize, usize) {
-    let paused = tasks
-        .iter()
-        .filter(|view| view.task.status == BackgroundStatus::Paused)
-        .count();
-    (tasks.len() - paused, paused)
+/// How many of `tasks` run, how many are being stopped (as the daemon
+/// says, or as the user just asked) and how many wait paused, so the strip
+/// never calls a paused or a stopping task running.
+pub(super) fn tally(tasks: &[BackgroundTaskView], stops: &BTreeMap<String, StopRequest>) -> Tally {
+    tasks.iter().fold(Tally::default(), |mut tally, view| {
+        if is_stopping(view, stops.get(&view.task.id)) {
+            tally.stopping += 1;
+        } else if view.task.status == BackgroundStatus::Paused {
+            tally.paused += 1;
+        } else {
+            tally.running += 1;
+        }
+        tally
+    })
+}
+
+/// What the strip counts of the background work.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Tally {
+    /// Tasks that run.
+    pub(super) running: usize,
+    /// Tasks whose stop is on its way.
+    pub(super) stopping: usize,
+    /// Tasks that wait paused.
+    pub(super) paused: usize,
+}
+
+impl Tally {
+    /// Every task counted.
+    pub(super) const fn total(self) -> usize {
+        self.running + self.stopping + self.paused
+    }
 }
 
 /// The notes in the popover that take height of its output box: the
@@ -274,6 +302,26 @@ mod tests {
         read_output: true,
         interrupt_spares_background: true,
     };
+
+    #[test]
+    fn the_tally_keeps_stopping_and_paused_tasks_out_of_running() {
+        let mut stopping = task("a");
+        stopping.status = BackgroundStatus::Stopping;
+        let mut paused = task("b");
+        paused.status = BackgroundStatus::Paused;
+        let asked = task("c");
+        let tasks = [view(stopping), view(paused), view(asked), view(task("d"))];
+        let stops = BTreeMap::from([("c".to_owned(), StopRequest::Pending)]);
+        assert_eq!(
+            tally(&tasks, &stops),
+            Tally {
+                running: 1,
+                stopping: 2,
+                paused: 1
+            }
+        );
+        assert_eq!(tally(&tasks, &stops).total(), 4);
+    }
 
     #[test]
     fn a_goals_usage_joins_what_the_harness_reported() {

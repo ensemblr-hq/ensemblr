@@ -159,7 +159,11 @@ pub(crate) fn background_kind(kind: &BackgroundKind) -> String {
 
 /// The line of background work that started.
 pub(crate) fn background_started(kind: &BackgroundKind) -> String {
-    format!("Started a {}", background_kind(kind))
+    let article = match kind {
+        BackgroundKind::McpTask => "an",
+        _ => "a",
+    };
+    format!("Started {article} {}", background_kind(kind))
 }
 
 /// How background work ended, as one word.
@@ -426,7 +430,9 @@ mod tests {
     use ensemblr_core::modes::SessionModes;
     use ensemblr_core::timeline::SessionNotice;
 
-    use super::{failure, failure_next, notice};
+    use ensemblr_core::harness_activity::BackgroundKind;
+
+    use super::{background_started, failure, failure_next, notice};
 
     #[test]
     fn a_mode_divider_names_the_other_mode_only_when_the_change_turned_it_off() {
@@ -488,6 +494,22 @@ mod tests {
         assert_eq!(
             failure(TurnFailure::NotSignedIn, None),
             "The agent isn't signed in."
+        );
+    }
+
+    #[test]
+    fn a_started_task_takes_the_article_its_name_does() {
+        assert_eq!(
+            background_started(&BackgroundKind::McpTask),
+            "Started an MCP task"
+        );
+        assert_eq!(
+            background_started(&BackgroundKind::Shell),
+            "Started a shell command"
+        );
+        assert_eq!(
+            background_started(&BackgroundKind::Other("indexer".to_owned())),
+            "Started a task (indexer)"
         );
     }
 }

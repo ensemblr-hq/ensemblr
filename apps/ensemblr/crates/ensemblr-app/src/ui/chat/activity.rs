@@ -14,6 +14,7 @@
 mod background;
 mod detail;
 mod editor;
+mod fit;
 mod format;
 mod goal;
 mod plan;
@@ -31,7 +32,10 @@ use gpui::{
 };
 use gpui_component::{h_flex, v_flex};
 
+use crate::strings::chat::activity as words;
+
 use self::editor::GoalEditor;
+pub(crate) use self::format::kind_icon;
 use crate::model::chat::activity::{Activity, ActivityUi};
 use crate::state::chat::activity::ActivityPopover;
 use crate::state::chat::timeline::SessionTimeline;
@@ -50,8 +54,8 @@ const BACKGROUND_WIDTH: f32 = 460.;
 /// The goal popover's width.
 const GOAL_WIDTH: f32 = 380.;
 
-/// How wide the strip must be for the goal's usage to show beside it.
-const WIDE: f32 = 640.;
+/// What a status word's mark and its gap add to the word, in px.
+const MARK_ROOM: f32 = 16.;
 
 /// What the popovers' content needs from the strip.
 #[derive(Clone)]
@@ -92,8 +96,10 @@ impl Handles {
 /// What one draw of the strip reads.
 struct Facts {
     goal: Option<GoalView>,
-    /// Tasks that work (running or stopping).
+    /// Tasks that run.
     running: usize,
+    /// Tasks whose stop is on its way.
+    stopping: usize,
     /// Tasks that wait paused.
     paused: usize,
     stale: bool,
@@ -109,24 +115,28 @@ impl Facts {
     fn of(timeline: &Entity<SessionTimeline>, compact: bool, cx: &App) -> Self {
         let held = timeline.read(cx);
         let activity = held.activity();
-        let (running, paused) = format::tally(&activity.background);
+        let counted = format::tally(&activity.background, &held.activity_ui().stops);
         Self {
             goal: activity.goal.clone(),
-            running,
-            paused,
+            running: counted.running,
+            stopping: counted.stopping,
+            paused: counted.paused,
             stale: activity.stale,
             popover: held.activity_ui().popover,
             compact,
         }
     }
 
+    /// Every task counted.
+    const fn tasks(&self) -> usize {
+        self.running + self.stopping + self.paused
+    }
+
     /// Whether the right half shows: tasks, a lost contact, or its popover
     /// open, which stays after the last task ends so its final output and
     /// Copy stay until the user closes it.
     fn has_background(&self) -> bool {
-        self.running + self.paused > 0
-            || self.stale
-            || self.popover == Some(ActivityPopover::Background)
+        self.tasks() > 0 || self.stale || self.popover == Some(ActivityPopover::Background)
     }
 
     /// Whether the left half shows: a goal, or its popover open to set one.
@@ -298,10 +308,41 @@ impl ActivityStrip {
         }
     }
 
+    /// Whether the goal's usage fits in a strip `width` px wide after the
+    /// whole objective, the status and the background trigger.
+    fn usage_fits(&self, width: f32, cx: &App) -> bool {
+        let activity = &self.seen.activity;
+        let Some(goal) = activity.goal.as_ref() else {
+            return false;
+        };
+        let Some(usage) = format::goal_usage(goal) else {
+            return false;
+        };
+        let counted = format::tally(&activity.background, &self.seen.ui.stops);
+        let background = if activity.stale {
+            Some(fit::text_width(words::STATUS_UNKNOWN, cx))
+        } else if counted.total() > 0 {
+            Some(fit::text_width(
+                &words::background_label(counted.running, counted.stopping, counted.paused),
+                cx,
+            ))
+        } else {
+            None
+        };
+        fit::usage_fits(fit::Widths {
+            strip: width,
+            objective: fit::text_width(&goal::one_line(&goal.objective), cx),
+            status: fit::text_width(&format!("· {}", words::goal_status(&goal.status)), cx)
+                + MARK_ROOM,
+            usage: fit::text_width(&format!("· {usage}"), cx),
+            background,
+        })
+    }
+
     /// Says when the strip crossed the width that shows the usage, and
     /// where its top edge drew, which caps its popovers' height.
     fn measured(&mut self, bounds: Bounds<Pixels>, cx: &mut Context<'_, Self>) {
-        let wide = f32::from(bounds.size.width) >= WIDE;
+        let wide = self.usage_fits(f32::from(bounds.size.width), cx);
         let top = f32::from(bounds.origin.y);
         let moved = (self.handles.top.get() - top).abs() > 0.5;
         self.handles.top.set(top);
@@ -316,11 +357,11 @@ impl ActivityStrip {
         let strip = cx.entity().downgrade();
         canvas(
             move |bounds: Bounds<Pixels>, _, cx| {
-                let wide = f32::from(bounds.size.width) >= WIDE;
                 // Read before writing: gpui-fast draws a view that read the
                 // strip again after it is updated, changed or not.
                 if let Some(strip) = strip.upgrade() {
                     let held = strip.read(cx);
+                    let wide = held.usage_fits(f32::from(bounds.size.width), cx);
                     let moved = (held.handles.top.get() - f32::from(bounds.origin.y)).abs() > 0.5;
                     if held.wide != wide || moved {
                         strip.update(cx, |this, cx| this.measured(bounds, cx));
@@ -410,7 +451,7 @@ mod tests {
             cx,
         );
         let facts = cx.read(|cx| Facts::of(&timeline, false, cx));
-        assert_eq!(facts.running + facts.paused, 0);
+        assert_eq!(facts.tasks(), 0);
         assert!(
             facts.has_background(),
             "the open popover keeps its trigger, so the final output and Copy stay"

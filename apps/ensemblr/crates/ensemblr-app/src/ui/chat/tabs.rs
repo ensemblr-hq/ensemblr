@@ -514,6 +514,7 @@ impl TabStrip {
                         Some(Icon::new(IconName::ChevronDown)),
                         tab_strip::CONTROL,
                     )
+                    .accessibility_label(words::more_name(count, hidden))
                     .selector("chat-tabs-more-button");
                     match crate::ui::activity_marks::hidden("chat-tabs-more-activity", hidden, cx) {
                         Some(marks) => button.after_label(marks),

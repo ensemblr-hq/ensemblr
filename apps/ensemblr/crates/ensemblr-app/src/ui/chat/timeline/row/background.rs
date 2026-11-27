@@ -18,21 +18,10 @@ use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 use crate::state::chat::activity::ActivityPopover;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::chat::timeline as words;
+use crate::ui::chat::activity::kind_icon;
 
 /// The row's height: the dense row of the scale.
 const ROW_HEIGHT: f32 = ensemblr_ui::space::rows::DENSE;
-
-/// The icon of a kind of background work.
-const fn icon_path(kind: &BackgroundKind) -> &'static str {
-    match kind {
-        BackgroundKind::Subagent => "icons/bot.svg",
-        BackgroundKind::Shell => "icons/terminal.svg",
-        BackgroundKind::Monitor => "icons/monitor.svg",
-        BackgroundKind::Workflow => "icons/list-tree.svg",
-        BackgroundKind::McpTask => "icons/plug.svg",
-        BackgroundKind::Other(_) => "icons/activity.svg",
-    }
-}
 
 /// The row of the task `id`, of `kind`, at `phase`: its icon, the line
 /// naming what happened and the task from `description`, and an ended task's report after
@@ -131,7 +120,7 @@ pub(crate) fn draw(
                 .items_center()
                 .child(
                     Icon::default()
-                        .path(icon_path(kind))
+                        .path(kind_icon(kind))
                         .size(px(icon_size::INLINE))
                         .text_color(ink),
                 ),

@@ -49,6 +49,22 @@ pub(crate) fn more(count: usize) -> String {
     format!("{count} more")
 }
 
+/// What a screen reader calls the "N more" button: the count, and what the
+/// chats it hides carry, which its marks say with glyphs.
+pub(crate) fn more_name(
+    count: usize,
+    hidden: Option<crate::model::activity_marks::Marks>,
+) -> String {
+    match hidden {
+        Some(marks) => format!(
+            "{}. In the chats not shown: {}",
+            more(count),
+            crate::strings::activity_marks::tip(marks).replace('\n', ", ")
+        ),
+        None => more(count),
+    }
+}
+
 /// A Session's tab label.
 pub(crate) fn label(summary: Option<&SessionSummary>) -> &str {
     summary

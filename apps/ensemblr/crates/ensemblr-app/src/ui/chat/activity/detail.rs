@@ -3,16 +3,18 @@
 //! the tail of its output, and the footer: the reason Stop is off, Copy and
 //! Stop.
 
-use ensemblr_client::{BackgroundTaskView, StopProblem};
+use ensemblr_client::{BackgroundKind, BackgroundTaskView, StopProblem};
 use ensemblr_ui::parts::Dense as _;
 use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::base::ScrollbarMode;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClipboardItem, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, ScrollHandle, StatefulInteractiveElement as _, Styled as _, div, point, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::scroll::Scrollbar;
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
 
 use super::Handles;
@@ -22,10 +24,28 @@ use super::format::{
 };
 use super::plan::{LINE, Plan};
 use crate::model::chat::activity::StopRequest;
+use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::chat::activity as words;
 
 /// How far from the end still counts as following the tail.
 const AT_BOTTOM: f32 = 2.;
+
+/// What the output box keeps for its scrollbar while its lines scroll, in
+/// px: the bar has a gutter of its own, so it never covers a line's end.
+const SCROLLBAR_GUTTER: f32 = 12.;
+
+/// The call that launched `view`'s task, when it is a sub-agent whose
+/// call has a card in `timeline`: where Show in conversation scrolls to.
+/// A Claude Code Subagent has no chat of its own, so the call is the only
+/// place to point at.
+pub(super) fn launching_call(
+    view: &BackgroundTaskView,
+    timeline: &SessionTimeline,
+) -> Option<String> {
+    view.task.call.clone().filter(|call| {
+        view.task.kind == BackgroundKind::Subagent && timeline.row_of_call(call).is_some()
+    })
+}
 
 /// The detail of `view`, with the heights `plan` gives its output and
 /// command. `ended` is set when the task left the list while its output
@@ -59,17 +79,24 @@ pub(super) fn detail(
         OutputView::Text { text, .. } => Some(text.clone()),
         _ => None,
     };
+    let folded = command_of(view).filter(|_| !plan.command);
     v_flex()
-        .gap_2()
-        .pt_2()
+        .when(plan.tight, |column| column.gap_1().pt_1())
+        .when(!plan.tight, |column| column.gap_2().pt_2())
         .border_t_1()
         .border_color(cx.theme().border)
-        .child(meta(view, now, cx))
+        .child(meta(view, now, folded, cx))
         .when_some(
             command_of(view).filter(|_| plan.command),
             |column, command| column.child(command_box(command, cx)),
         )
-        .child(output_area(handles, output, plan, cx))
+        .child(output_area(
+            handles,
+            output,
+            plan,
+            launching_call(view, held),
+            cx,
+        ))
         .when_some(stop_note(view, request), |column, note| {
             column.child(
                 div()
@@ -115,8 +142,10 @@ pub(super) fn command_of(view: &BackgroundTaskView) -> Option<String> {
 
 /// What the selected task is, on one line under the divider: its title,
 /// cut to the room, then its kind, age and tokens. The list's row may be
-/// out of sight; this line says whose output and Stop these are.
-fn meta(view: &BackgroundTaskView, now: u64, cx: &App) -> impl IntoElement {
+/// out of sight; this line says whose output and Stop these are. Its
+/// tooltip is the whole title, and under it the `folded` command when the
+/// popover has no room for the command's own line.
+fn meta(view: &BackgroundTaskView, now: u64, folded: Option<String>, cx: &App) -> impl IntoElement {
     let task = &view.task;
     let facts = [
         Some(words::kind(&task.kind)),
@@ -152,7 +181,10 @@ fn meta(view: &BackgroundTaskView, now: u64, cx: &App) -> impl IntoElement {
                 .text_color(cx.theme().muted_foreground)
                 .child(facts),
         )
-        .tip(Tip::new(task_title(task)))
+        .tip(Tip::new(match folded {
+            Some(command) => format!("{}\n{command}", task_title(task)),
+            None => task_title(task),
+        }))
 }
 
 /// The command in mono on the sunken fill, one line, whole in its tooltip.
@@ -178,34 +210,73 @@ fn at_bottom(scroll: &ScrollHandle) -> bool {
 }
 
 /// What the output area shows.
-fn output_area(handles: &Handles, output: OutputView, plan: Plan, cx: &App) -> AnyElement {
+fn output_area(
+    handles: &Handles,
+    output: OutputView,
+    plan: Plan,
+    show_call: Option<String>,
+    cx: &App,
+) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let line = |text: String, ink| div().text_small().text_color(ink).child(text);
+    let steady = |area: gpui::Div| {
+        area.when(plan.reserved, |area| {
+            area.min_h(px(plan.output_height(plan.lines)))
+        })
+    };
     if !matches!(output, OutputView::Text { .. }) {
         handles.output_scroll.set_offset(point(px(0.), px(0.)));
     }
     match output {
-        OutputView::NoOutput(reason) | OutputView::Unsupported(reason) => {
-            line(reason.to_owned(), muted).into_any_element()
-        }
+        OutputView::NoOutput(reason) => match show_call {
+            Some(call) => steady(div())
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .truncate()
+                                .text_small()
+                                .text_color(muted)
+                                .child(words::SUBAGENT_OUTPUT_SHOWN),
+                        )
+                        .child(show_in_conversation(handles, call)),
+                )
+                .into_any_element(),
+            None => steady(div())
+                .child(line(reason.to_owned(), muted))
+                .into_any_element(),
+        },
+        OutputView::Unsupported(reason) => steady(div())
+            .child(line(reason.to_owned(), muted))
+            .into_any_element(),
         OutputView::Closed => {
             let timeline = handles.timeline.clone();
-            h_flex()
+            steady(div())
                 .child(
-                    Button::new("activity-show-output")
-                        .dense()
-                        .outline()
-                        .label(words::SHOW_OUTPUT)
-                        .on_click(move |_, _, cx| {
-                            timeline.update(cx, |timeline, cx| {
-                                timeline.show_background_output(true, cx);
-                            });
-                        }),
+                    h_flex().child(
+                        Button::new("activity-show-output")
+                            .dense()
+                            .outline()
+                            .label(words::SHOW_OUTPUT)
+                            .on_click(move |_, _, cx| {
+                                timeline.update(cx, |timeline, cx| {
+                                    timeline.show_background_output(true, cx);
+                                });
+                            }),
+                    ),
                 )
                 .into_any_element()
         }
-        OutputView::Loading => line(words::LOADING_OUTPUT.to_owned(), muted).into_any_element(),
-        OutputView::Failed(sentence) => line(sentence, cx.theme().danger).into_any_element(),
+        OutputView::Loading => steady(div())
+            .child(line(words::LOADING_OUTPUT.to_owned(), muted))
+            .into_any_element(),
+        OutputView::Failed(sentence) => steady(div())
+            .child(line(sentence, cx.theme().danger))
+            .into_any_element(),
         OutputView::Empty => sunken(cx, plan.output_height(1))
             .id("activity-output")
             .child(div().h(px(LINE)).child(words::NO_OUTPUT))
@@ -220,6 +291,23 @@ fn output_area(handles: &Handles, output: OutputView, plan: Plan, cx: &App) -> A
     }
 }
 
+/// The ghost button beside a sub-agent's sentence that closes the popover
+/// and scrolls the conversation to the call that launched it.
+fn show_in_conversation(handles: &Handles, call: String) -> impl IntoElement {
+    let timeline = handles.timeline.clone();
+    Button::new("activity-show-call")
+        .dense()
+        .ghost()
+        .label(words::SHOW_IN_CONVERSATION)
+        .tip(Tip::new(words::SHOW_IN_CONVERSATION_TIP))
+        .on_click(move |_, _, cx| {
+            timeline.update(cx, |timeline, cx| {
+                timeline.set_activity_popover(None, cx);
+                timeline.show_call(&call, cx);
+            });
+        })
+}
+
 /// The output tail: a box a whole number of lines tall, each line one line
 /// high and cut with an ellipsis, so the last complete line is the last
 /// one in view. It follows the end of the tail as lines arrive, and stops
@@ -231,13 +319,16 @@ fn tail_box(handles: &Handles, lines: &[&str], plan: Plan, cx: &App) -> AnyEleme
         let hidden = (lines_px(lines.len()) - height).max(0.);
         handles.output_scroll.set_offset(point(px(0.), px(-hidden)));
     }
+    let scrolls = lines.len() > shown;
     sunken(cx, plan.output_height(shown))
         .id("activity-output")
+        .relative()
         .child(
             div()
                 .id("activity-output-lines")
                 .h(px(height))
                 .overflow_y_scroll()
+                .when(scrolls, |area| area.pr(px(SCROLLBAR_GUTTER)))
                 .track_scroll(&handles.output_scroll)
                 .children(lines.iter().map(|line| {
                     div().h(px(LINE)).truncate().child(if line.is_empty() {
@@ -247,6 +338,15 @@ fn tail_box(handles: &Handles, lines: &[&str], plan: Plan, cx: &App) -> AnyEleme
                     })
                 })),
         )
+        .when(scrolls, |area| {
+            area.child(
+                div().absolute().inset_0().child(
+                    Scrollbar::vertical(&handles.output_scroll)
+                        .viewport_from_layout()
+                        .mode(ScrollbarMode::Always),
+                ),
+            )
+        })
         .into_any_element()
 }
 
@@ -348,6 +448,7 @@ fn footer(
                     button.text_color(ensemblr_ui::theme::hues(cx).failed_text)
                 })
                 .label(label)
+                .accessibility_label(words::stop_name(&task_title(&view.task)))
                 .disabled(off)
                 .tip(Tip::new(tip))
                 .on_click(move |_, _, cx| {

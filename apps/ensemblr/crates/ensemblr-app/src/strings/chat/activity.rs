@@ -21,6 +21,12 @@ pub(crate) const STALE_BANNER_SHORT: &str = "Last reported. Contact with the Har
 /// The goal trigger's tooltip.
 pub(crate) const GOAL_TIP: &str = "Show the goal";
 
+/// The compact goal trigger's tooltip: the objective and its status, which
+/// the compact trigger has no room to show.
+pub(crate) fn goal_compact_tip(objective: &str, status: &str) -> String {
+    format!("Show the goal. {status}: {objective}")
+}
+
 /// The goal trigger's tooltip while the status is the last one reported.
 pub(crate) const GOAL_STALE_TIP: &str = "Show the goal. The Harness hasn't confirmed this status \
     since contact was lost.";
@@ -31,14 +37,30 @@ pub(crate) const GOAL: &str = "Goal";
 /// The background popover's title.
 pub(crate) const BACKGROUND: &str = "Background work";
 
-/// The background trigger's label: how many tasks work, and how many wait
-/// paused.
-pub(crate) fn background_label(running: usize, paused: usize) -> String {
-    match (running, paused) {
-        (0, 0) => NONE_RUNNING.to_owned(),
-        (0, paused) => format!("{paused} paused"),
-        (running, 0) => format!("{running} running"),
-        (running, paused) => format!("{running} running · {paused} paused"),
+/// The background trigger's label: how many tasks run, how many are being
+/// stopped and how many wait paused, each only when there is one.
+pub(crate) fn background_label(running: usize, stopping: usize, paused: usize) -> String {
+    let parts: Vec<String> = [
+        (running, "running"),
+        (stopping, "stopping"),
+        (paused, "paused"),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, word)| format!("{count} {word}"))
+    .collect();
+    if parts.is_empty() {
+        NONE_RUNNING.to_owned()
+    } else {
+        parts.join(" · ")
+    }
+}
+
+/// The compact background trigger's label: how many tasks there are.
+pub(crate) fn tasks_label(count: usize) -> String {
+    match count {
+        1 => "1 task".to_owned(),
+        n => format!("{n} tasks"),
     }
 }
 
@@ -63,8 +85,26 @@ pub(crate) const GOAL_TRIGGER: &str = "Goal";
 /// The popover when no task runs and none is on show.
 pub(crate) const NO_TASKS: &str = "Nothing runs in the background.";
 
-/// The detail of a sub-agent: where its work is.
-pub(crate) const SUBAGENT_OUTPUT: &str = "Its work is in its own chat.";
+/// The detail of a sub-agent: where its work is. A Claude Code Subagent
+/// has no chat of its own; its messages sit in this conversation under the
+/// call that launched it.
+pub(crate) const SUBAGENT_OUTPUT: &str = "Its work shows in this conversation, under its call.";
+
+/// The detail of a sub-agent beside its Show in conversation button, which
+/// already says where.
+pub(crate) const SUBAGENT_OUTPUT_SHOWN: &str = "Its work shows under its call.";
+
+/// Scrolls the conversation to the call that launched a sub-agent.
+pub(crate) const SHOW_IN_CONVERSATION: &str = "Show in conversation";
+
+/// [`SHOW_IN_CONVERSATION`]'s tooltip.
+pub(crate) const SHOW_IN_CONVERSATION_TIP: &str =
+    "Close this and scroll the conversation to the call that started the sub-agent";
+
+/// The accessible name of the Stop button of the task called `name`.
+pub(crate) fn stop_name(name: &str) -> String {
+    format!("Stop {name}")
+}
 
 /// A long command output's expander: how many lines it adds.
 pub(crate) fn show_more_lines(count: usize) -> String {
@@ -364,5 +404,22 @@ mod keys_tests {
         );
         assert_eq!(keys_hint(false, false), "↑↓ select · Esc close");
         assert_eq!(keys_hint(true, false), "↑↓ select · ↵ output · Esc close");
+    }
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::{background_label, tasks_label};
+
+    #[test]
+    fn the_trigger_counts_running_stopping_and_paused_apart() {
+        assert_eq!(
+            background_label(2, 1, 1),
+            "2 running · 1 stopping · 1 paused"
+        );
+        assert_eq!(background_label(0, 1, 0), "1 stopping");
+        assert_eq!(background_label(0, 0, 0), "None running");
+        assert_eq!(tasks_label(1), "1 task");
+        assert_eq!(tasks_label(3), "3 tasks");
     }
 }

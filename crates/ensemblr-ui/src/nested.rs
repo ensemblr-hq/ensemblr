@@ -151,6 +151,7 @@ pub struct Inner {
     busy: bool,
     on_click: Option<OnClick>,
     after_label: Option<AnyElement>,
+    accessibility_label: Option<SharedString>,
 }
 
 impl Inner {
@@ -184,6 +185,7 @@ impl Inner {
             busy: false,
             on_click: None,
             after_label: None,
+            accessibility_label: None,
         }
     }
 
@@ -194,6 +196,16 @@ impl Inner {
     pub fn after_label(self, element: impl IntoElement) -> Self {
         Self {
             after_label: Some(element.into_any_element()),
+            ..self
+        }
+    }
+
+    /// What a screen reader calls it, in place of its label: a control whose
+    /// marks and counts carry meaning the label doesn't say.
+    #[must_use]
+    pub fn accessibility_label(self, label: impl Into<SharedString>) -> Self {
+        Self {
+            accessibility_label: Some(label.into()),
             ..self
         }
     }
@@ -290,6 +302,7 @@ impl Inner {
             busy,
             on_click,
             after_label,
+            accessibility_label,
         } = self;
         let on_click = on_click.filter(|_| !busy);
         let ink = ink.unwrap_or(cx.theme().muted_foreground);
@@ -330,6 +343,10 @@ impl Inner {
                         on_click(event, window, cx);
                     })
             })
+            .when_some(
+                accessibility_label,
+                gpui::StatefulInteractiveElement::aria_label,
+            )
             .when_some(tip, Tipped::tip)
             .child(visible);
         let hit = configure(hit).reachable();

@@ -16,14 +16,16 @@ use ensemblr_client::{
 };
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
-use gpui::{AnyView, App, Entity, Window};
+use gpui::{AnyView, App, AppContext as _, Entity, Window};
 
 use super::composer::{
-    app_with, chat_window, open_session, session, session_id, three_tabs, with_marks,
+    MakeTimeline, app_with, chat_window, open_session, session, session_id, three_tabs,
+    timeline_window, with_marks,
 };
-use super::fixtures::NOW;
+use super::fixtures::{NOW, kinds, tool_call};
 use super::timeline::approval_with_activity;
 use crate::model::chat::TabKey;
+use crate::model::chat::timeline::Row;
 use crate::state::chat::activity::ActivityPopover;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::ui::snapshots::{Chromes, Scene};
@@ -232,6 +234,18 @@ fn window_with(
     cx: &mut App,
     then: impl FnOnce(&Entity<SessionTimeline>, &mut App),
 ) -> AnyView {
+    window_with_rows(activity, Vec::new(), chrome, window, cx, then)
+}
+
+/// [`window_with`] over the crowded fixtures' rows and `extra` after them.
+fn window_with_rows(
+    activity: SessionActivity,
+    extra: Vec<Row>,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+    then: impl FnOnce(&Entity<SessionTimeline>, &mut App),
+) -> AnyView {
     let app = with_marks(
         app_with(three_tabs(), TabKey::Session(open_session()), None),
         open_session(),
@@ -241,7 +255,11 @@ fn window_with(
         activity,
         ..SessionDetail::default()
     };
-    chat_window(app, Some(detail), chrome, window, cx, |chat, _, _, cx| {
+    let build: MakeTimeline = Box::new(move |session, cx| {
+        let rows = kinds().into_iter().chain(extra).collect();
+        cx.new(|_| SessionTimeline::with_rows(session, rows, Vec::new(), Some(detail)))
+    });
+    timeline_window(app, Some(build), chrome, window, cx, |chat, _, _, cx| {
         let timeline = chat
             .read(cx)
             .current()
@@ -281,7 +299,19 @@ fn detailed(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
-    window_with(activity, chrome, window, cx, move |timeline, cx| {
+    detailed_over(activity, Vec::new(), task, output, (chrome, window), cx)
+}
+
+/// [`detailed`] over `extra` rows after the crowded fixtures'.
+fn detailed_over(
+    activity: SessionActivity,
+    extra: Vec<Row>,
+    task: &'static str,
+    output: Option<BackgroundOutput>,
+    (chrome, window): (Chrome, &mut Window),
+    cx: &mut App,
+) -> AnyView {
+    window_with_rows(activity, extra, chrome, window, cx, move |timeline, cx| {
         timeline.update(cx, |timeline, cx| {
             timeline.seed_background_detail(task, output, cx);
         });
@@ -372,10 +402,27 @@ fn popover_background_12(chrome: Chrome, window: &mut Window, cx: &mut App) -> A
     )
 }
 
-/// A Subagent: no output, and Stop says why it is off.
+/// A Subagent launched by an `Agent` call the conversation holds: no
+/// output, Stop says why it is off, and Show in conversation scrolls to the
+/// call.
 fn popover_subagent(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    detailed(tasks(3, CODEX), "task-1", None, chrome, window, cx)
+    let mut activity = tasks(3, CODEX);
+    activity.background[1].task.call = Some(LAUNCHING_CALL.to_owned());
+    let launch = tool_call(
+        LAUNCHING_SEQ,
+        2,
+        "Agent",
+        serde_json::json!({ "description": "Review the lexer changes for unicode handling" }),
+        &[],
+    );
+    detailed_over(activity, vec![launch], "task-1", None, (chrome, window), cx)
 }
+
+/// The entry number of the `Agent` call the sub-agent scene's task names.
+const LAUNCHING_SEQ: u64 = 9_001;
+
+/// The call id [`tool_call`] gives that entry.
+const LAUNCHING_CALL: &str = "call-9001";
 
 /// A shell whose stop is on its way.
 fn popover_stopping(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {

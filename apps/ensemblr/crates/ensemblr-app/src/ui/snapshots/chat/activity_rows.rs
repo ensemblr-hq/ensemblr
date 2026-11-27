@@ -106,8 +106,8 @@ fn background(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         started(2, "b1", BackgroundKind::Shell),
         started(3, "b2", BackgroundKind::Monitor),
         started(4, "b3", BackgroundKind::Workflow),
-        started(5, "b4", BackgroundKind::McpTask),
-        started(6, "b5", BackgroundKind::Other("indexer".to_owned())),
+        started(5, "b4", BackgroundKind::Other("remote".to_owned())),
+        started(6, "b5", BackgroundKind::McpTask),
         ended(
             7,
             "b1",
@@ -132,7 +132,7 @@ fn background(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         ended(
             10,
             "b4",
-            BackgroundKind::McpTask,
+            BackgroundKind::Other("remote".to_owned()),
             BackgroundOutcome::Other("ended".to_owned()),
             "",
         ),
