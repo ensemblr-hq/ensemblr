@@ -6,9 +6,10 @@ use ensemblr_core::{HarnessId, SessionId};
 
 use super::{
     DIVIDER_ROOM, Fit, ICON_TAB, MORE_WIDTH, TAB_MAX, TAB_MIN, after_close, closable, dividers,
-    divides, fit, go_to, groups, joins, order, shown_width, slot_width, step, tab_width,
+    divides, fit, go_to, groups, joins, more_room, order, shown_width, slot_width, step, tab_width,
     tab_width_for,
 };
+use crate::model::activity_marks::Marks;
 use crate::model::chat::sub_agent::Kind;
 use crate::model::chat::{ChatTabs, TabKey};
 use crate::model::workspaces::Store;
@@ -80,20 +81,48 @@ fn tabs_go_by_rank_then_id_without_the_closed_and_drafts_last() {
 fn fit_keeps_the_open_tab() {
     let widths = [100.; 10];
     assert_eq!(
-        fit(&widths, 1000., Some(9)),
+        fit(&widths, 1000., Some(9), MORE_WIDTH),
         Fit {
             shown: (0..10).collect(),
             more: Vec::new()
         }
     );
     // 500 wide: 416 for tabs once "N more" has its room, so four fit.
-    let narrow = fit(&widths, 500., Some(8));
+    let narrow = fit(&widths, 500., Some(8), MORE_WIDTH);
     assert_eq!(narrow.shown, vec![0, 1, 2, 8]);
     assert_eq!(narrow.more, vec![3, 4, 5, 6, 7, 9]);
-    assert_eq!(fit(&widths, 500., Some(1)).shown, vec![0, 1, 2, 3]);
+    assert_eq!(
+        fit(&widths, 500., Some(1), MORE_WIDTH).shown,
+        vec![0, 1, 2, 3]
+    );
     // Narrower than one tab and "N more": the open tab alone.
-    assert_eq!(fit(&widths, MORE_WIDTH + 50., Some(4)).shown, vec![4]);
-    assert_eq!(fit(&widths, 500., None).shown, vec![0, 1, 2, 3]);
+    assert_eq!(
+        fit(&widths, MORE_WIDTH + 50., Some(4), MORE_WIDTH).shown,
+        vec![4]
+    );
+    assert_eq!(fit(&widths, 500., None, MORE_WIDTH).shown, vec![0, 1, 2, 3]);
+}
+
+#[test]
+fn more_keeps_room_for_both_glyphs_and_a_two_digit_count() {
+    let marks = Marks {
+        tasks: 15,
+        goal: true,
+        stale: false,
+    };
+    let room = more_room(Some(marks));
+    assert!((room - MORE_WIDTH - marks.width()).abs() < f32::EPSILON);
+    assert!((more_room(None) - MORE_WIDTH).abs() < f32::EPSILON);
+    let widths = [100.; 10];
+    let plain = fit(&widths, 500., Some(0), more_room(None));
+    let marked = fit(&widths, 500., Some(0), room);
+    let strip = |fit: &Fit| fit.shown.iter().map(|index| widths[*index]).sum::<f32>();
+    assert!(strip(&plain) + more_room(None) <= 500.);
+    assert!(strip(&marked) + room <= 500., "{marked:?}");
+    assert!(
+        marked.shown.len() < plain.shown.len(),
+        "{plain:?} {marked:?}"
+    );
 }
 
 #[test]
@@ -373,15 +402,18 @@ fn icon_only_tabs_leave_room_for_more_of_them_in_the_strip() {
     // Four chat tabs of 100 and a Manager with two Leaves, icons only.
     let widths = [100., ICON_TAB, ICON_TAB, ICON_TAB, 100., 100., 100.];
     let total: f32 = widths.iter().sum();
-    assert_eq!(fit(&widths, total, Some(0)).more, Vec::<usize>::new());
+    assert_eq!(
+        fit(&widths, total, Some(0), MORE_WIDTH).more,
+        Vec::<usize>::new()
+    );
     // One short: "N more" takes its room, and the last tab goes in it.
-    let tight = fit(&widths, total - 1., Some(0));
+    let tight = fit(&widths, total - 1., Some(0), MORE_WIDTH);
     assert_eq!(tight.shown, vec![0, 1, 2, 3, 4, 5]);
     assert_eq!(tight.more, vec![6]);
     // Ten icons at 300 wide: five fit beside "N more", where labelled tabs
     // at their narrowest would fit three.
-    assert_eq!(fit(&[ICON_TAB; 10], 300., None).shown.len(), 5);
-    assert_eq!(fit(&[TAB_MIN; 10], 300., None).shown.len(), 3);
+    assert_eq!(fit(&[ICON_TAB; 10], 300., None, MORE_WIDTH).shown.len(), 5);
+    assert_eq!(fit(&[TAB_MIN; 10], 300., None, MORE_WIDTH).shown.len(), 3);
 }
 
 #[test]

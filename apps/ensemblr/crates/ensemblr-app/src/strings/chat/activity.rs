@@ -304,8 +304,11 @@ pub(crate) const TASK_ENDED: &str = "This task has ended.";
 pub(crate) const STOP: &str = "Stop";
 /// The Stop button, while the stop is on its way.
 pub(crate) const STOPPING: &str = "Stopping…";
-/// The Stop button's tooltip: the turn and the other tasks go on.
-pub(crate) const STOP_TIP: &str = "Stop this task. The turn and the other tasks carry on.";
+/// The Stop button's tooltip for the task called `name`: the turn and the
+/// other tasks go on.
+pub(crate) fn stop_tip(name: &str) -> String {
+    format!("Stop “{name}”. The turn and the other tasks carry on.")
+}
 /// Why Stop is off: the Harness stops no single task.
 pub(crate) const NO_STOP_SUPPORT: &str = "This Harness can't stop a single task.";
 /// Why Stop is off: the task has no stop of its own.

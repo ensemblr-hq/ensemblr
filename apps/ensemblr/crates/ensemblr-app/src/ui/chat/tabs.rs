@@ -38,7 +38,7 @@ use crate::model::activity_marks::Marks;
 use crate::model::chat::TabKey;
 use crate::model::chat::previews;
 use crate::model::chat::sub_agent::{self, Kind};
-use crate::model::chat::tabs::{self, Fit, fit, tab_width, tab_width_for};
+use crate::model::chat::tabs::{self, Fit, fit, more_room, tab_width, tab_width_for};
 use crate::state::app::AppState;
 use crate::state::chat::tabs::TabsModel;
 use crate::strings::chat::tabs as words;
@@ -357,6 +357,9 @@ impl TabStrip {
             &widths,
             self.width - NEW_TAB_ROOM - closed - previews,
             active,
+            more_room(Marks::sum(
+                self.facts.iter().filter_map(|facts| facts.activity),
+            )),
         )
     }
 

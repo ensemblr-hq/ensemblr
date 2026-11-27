@@ -301,9 +301,9 @@ fn footer(
     let timeline = handles.timeline.clone();
     let reason = visible_reason(stop).map(str::to_owned).or(cut_note);
     let (label, tip, off) = match stop {
-        StopControl::Available => (words::STOP, words::STOP_TIP, false),
-        StopControl::Stopping => (words::STOPPING, words::STOP_PENDING, true),
-        StopControl::Off(reason) => (words::STOP, reason, true),
+        StopControl::Available => (words::STOP, words::stop_tip(&task_title(&view.task)), false),
+        StopControl::Stopping => (words::STOPPING, words::STOP_PENDING.to_owned(), true),
+        StopControl::Off(reason) => (words::STOP, reason.to_owned(), true),
     };
     h_flex()
         .gap_2()
