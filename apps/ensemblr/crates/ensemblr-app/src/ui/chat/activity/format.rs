@@ -2,8 +2,8 @@
 //! views draw: no GPUI here, so each rule is tested on its own.
 
 use ensemblr_client::{
-    BackgroundKind, BackgroundStatus, BackgroundTask, BackgroundTaskView, GoalView, SessionCapabilities,
-    StopProblem,
+    BackgroundKind, BackgroundStatus, BackgroundTask, BackgroundTaskView, GoalView,
+    SessionCapabilities, StopProblem,
 };
 
 use crate::state::chat::activity::StopRequest;
@@ -170,9 +170,9 @@ pub(super) fn output_view(
         Some(output) if output.text.is_empty() => OutputView::Empty,
         Some(output) => OutputView::Text {
             text: output.text.clone(),
-            note: output.truncated.then(|| {
-                words::cut(output.text.len() as u64, output.total_bytes)
-            }),
+            note: output
+                .truncated
+                .then(|| words::cut(output.text.len() as u64, output.total_bytes)),
         },
     }
 }
@@ -287,10 +287,7 @@ mod tests {
 
     #[test]
     fn elapsed_time_counts_from_the_start_and_never_goes_negative() {
-        assert_eq!(
-            elapsed_since(Some(1_000), 33_000).as_deref(),
-            Some("32s")
-        );
+        assert_eq!(elapsed_since(Some(1_000), 33_000).as_deref(), Some("32s"));
         assert_eq!(elapsed_since(Some(5_000), 1_000).as_deref(), Some("0s"));
         assert_eq!(elapsed_since(None, 1_000), None);
         assert_eq!(elapsed_since(Some(-1), 1_000), None);
@@ -345,7 +342,10 @@ mod tests {
     fn stop_reads_stopping_from_the_daemon_or_from_the_users_own_request() {
         let mut stopping = view(task("a"));
         stopping.task.status = BackgroundStatus::Stopping;
-        assert_eq!(stop_control(&stopping, CAPS, None, false), StopControl::Stopping);
+        assert_eq!(
+            stop_control(&stopping, CAPS, None, false),
+            StopControl::Stopping
+        );
         assert_eq!(
             stop_control(&view(task("a")), CAPS, Some(&StopRequest::Pending), false),
             StopControl::Stopping

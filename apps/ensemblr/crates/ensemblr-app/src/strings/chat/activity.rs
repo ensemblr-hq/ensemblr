@@ -243,7 +243,8 @@ pub(crate) const COPY_TIP: &str = "Copy the output shown";
 pub(crate) const COPY_OFF: &str = "There is no output to copy yet.";
 
 /// Why a stop or a goal change is off: Ensemblr lost contact with the Harness.
-pub(crate) const STALE_OFF: &str = "Contact with the Harness was lost, so nothing can be sent until it is back.";
+pub(crate) const STALE_OFF: &str =
+    "Contact with the Harness was lost, so nothing can be sent until it is back.";
 
 /// Why Stop is off: the task already ended.
 pub(crate) const TASK_ENDED: &str = "This task has ended.";

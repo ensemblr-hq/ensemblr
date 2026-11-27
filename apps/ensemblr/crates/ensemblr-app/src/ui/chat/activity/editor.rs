@@ -7,8 +7,8 @@ use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AppContext as _, Context, Entity, FontWeight, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, px,
+    AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState};
@@ -89,7 +89,10 @@ impl GoalEditor {
         let objective = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(words::EDITOR_OBJECTIVE_PLACEHOLDER)
-                .default_value(goal.as_ref().map_or_else(String::new, |g| g.objective.clone()))
+                .default_value(
+                    goal.as_ref()
+                        .map_or_else(String::new, |g| g.objective.clone()),
+                )
         });
         let budget = native.then(|| {
             cx.new(|cx| {
@@ -246,7 +249,11 @@ impl Render for GoalEditor {
                     .text_body()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(cx.theme().foreground)
-                    .child(if has_goal { words::EDIT_TITLE } else { words::SET_GOAL }),
+                    .child(if has_goal {
+                        words::EDIT_TITLE
+                    } else {
+                        words::SET_GOAL
+                    }),
             )
             .child(
                 v_flex()
@@ -279,7 +286,9 @@ impl Render for GoalEditor {
                             .dense()
                             .outline()
                             .label(words::CANCEL)
-                            .on_click(move |_, _, cx| cancel.update(cx, |this, cx| this.cancel(cx))),
+                            .on_click(move |_, _, cx| {
+                                cancel.update(cx, |this, cx| this.cancel(cx))
+                            }),
                     )
                     .child(
                         Button::new("activity-goal-save")

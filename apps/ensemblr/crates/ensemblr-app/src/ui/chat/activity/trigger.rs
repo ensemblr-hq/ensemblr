@@ -8,8 +8,7 @@ use ensemblr_ui::tooltip::Tip;
 use ensemblr_ui::tooltip::Tipped as _;
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::{
-    Anchor, App, Entity, IntoElement, ParentElement as _,
-    StyleRefinement, Styled as _, div, px,
+    Anchor, App, Entity, IntoElement, ParentElement as _, StyleRefinement, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::popover::Popover;
@@ -114,17 +113,13 @@ fn goal_line(goal: &GoalView, stale: bool, wide: bool, cx: &App) -> gpui::AnyEle
                 .text_color(status_ink)
                 .child(format!("· {}", words::goal_status(&goal.status))),
         )
-        .children(
-            goal_usage(goal)
-                .filter(|_| wide)
-                .map(|usage| {
-                    div()
-                        .flex_none()
-                        .text_small()
-                        .text_color(muted)
-                        .child(format!("· {usage}"))
-                }),
-        )
+        .children(goal_usage(goal).filter(|_| wide).map(|usage| {
+            div()
+                .flex_none()
+                .text_small()
+                .text_color(muted)
+                .child(format!("· {usage}"))
+        }))
         .into_any_element()
 }
 

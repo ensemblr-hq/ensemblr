@@ -5,9 +5,9 @@
 //! 0115).
 
 use ensemblr_core::HarnessId;
+use ensemblr_core::harness_activity::{BackgroundKind, BackgroundOutcome};
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::{ApprovalAnswer, AskReason, RefuseReason};
-use ensemblr_core::harness_activity::{BackgroundKind, BackgroundOutcome};
 use ensemblr_core::timeline::{SessionNotice, TurnFailure};
 
 use crate::model::chat::failure::Recovery;

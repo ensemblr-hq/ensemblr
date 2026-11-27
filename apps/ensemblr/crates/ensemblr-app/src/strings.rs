@@ -3,6 +3,7 @@
 //! code, so a new code doesn't compile until it has its words. The tray,
 //! the menus, the palette and the notifications use the same functions.
 
+pub(crate) mod activity_marks;
 pub(crate) mod agent;
 pub(crate) mod appearance;
 pub(crate) mod base_picker;
@@ -40,7 +41,6 @@ pub(crate) mod sidebar;
 pub(crate) mod terminals;
 pub(crate) mod tray;
 pub(crate) mod work_state;
-pub(crate) mod activity_marks;
 pub(crate) mod worktree_marks;
 
 #[cfg(test)]

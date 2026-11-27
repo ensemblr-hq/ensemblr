@@ -175,11 +175,7 @@ fn tasks(count: usize, capabilities: SessionCapabilities) -> SessionActivity {
 }
 
 /// A goal in `status` with `count` tasks beside it.
-fn with_goal(
-    mut activity: SessionActivity,
-    status: GoalStatus,
-    claude: bool,
-) -> SessionActivity {
+fn with_goal(mut activity: SessionActivity, status: GoalStatus, claude: bool) -> SessionActivity {
     activity.goal = Some(goal(status, claude));
     activity.capabilities = if claude { CLAUDE } else { CODEX };
     activity
@@ -242,12 +238,7 @@ fn window_with(
 }
 
 /// The window with `activity` and nothing open.
-fn closed(
-    activity: SessionActivity,
-    chrome: Chrome,
-    window: &mut Window,
-    cx: &mut App,
-) -> AnyView {
+fn closed(activity: SessionActivity, chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     window_with(activity, chrome, window, cx, |_, _| {})
 }
 
@@ -304,7 +295,12 @@ fn goal_codex_paused(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyVi
 
 /// Codex's goal stopped on its token budget.
 fn goal_codex_budget(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    closed(goal_only(GoalStatus::BudgetLimited, false), chrome, window, cx)
+    closed(
+        goal_only(GoalStatus::BudgetLimited, false),
+        chrome,
+        window,
+        cx,
+    )
 }
 
 /// One task running.

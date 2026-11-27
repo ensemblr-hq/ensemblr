@@ -24,9 +24,9 @@ use std::rc::Rc;
 use ensemblr_client::{ActivityBrief, BackgroundTaskView, GoalView};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, RenderOnce, ScrollHandle, Styled as _,
-    Subscription, Window, canvas, div, px,
+    AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, RenderOnce,
+    ScrollHandle, Styled as _, Subscription, Window, canvas, div, px,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
@@ -183,7 +183,12 @@ impl ActivityStrip {
     /// Makes the editor when the popover turns to it, and drops it when
     /// the popover leaves it, so the next opening starts from the goal as
     /// it then stands.
-    fn sync_editor(&mut self, popover: Option<ActivityPopover>, window: &mut Window, cx: &mut Context<'_, Self>) {
+    fn sync_editor(
+        &mut self,
+        popover: Option<ActivityPopover>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
         let editing = popover == Some(ActivityPopover::GoalEditor);
         match (editing, self.editor.is_some()) {
             (true, false) => {
@@ -215,7 +220,9 @@ impl ActivityStrip {
                 if let Some(strip) = strip.upgrade()
                     && strip.read(cx).wide != wide
                 {
-                    strip.update(cx, |this, cx| this.measured(f32::from(bounds.size.width), cx));
+                    strip.update(cx, |this, cx| {
+                        this.measured(f32::from(bounds.size.width), cx)
+                    });
                 }
             },
             |_, (), _, _| {},

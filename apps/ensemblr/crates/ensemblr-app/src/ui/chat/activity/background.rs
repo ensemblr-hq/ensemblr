@@ -13,8 +13,8 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
 use super::format::{
-    Step, elapsed_since, kind_icon, position, stepped, stop_control, task_line, task_title,
-    StopControl,
+    Step, StopControl, elapsed_since, kind_icon, position, stepped, stop_control, task_line,
+    task_title,
 };
 use super::{BACKGROUND_WIDTH, Handles, detail};
 use crate::state::chat::timeline::SessionTimeline;
@@ -67,7 +67,13 @@ pub(super) fn panel(handles: &Handles, window: &Window, cx: &App) -> AnyElement 
         .child(header(tasks.len(), activity.stale, cx))
         .child(list(handles, tasks, selected, now, list_height, cx))
         .child(match chosen {
-            Some(view) => detail::detail(handles, view, room - list_height, (now, selected.is_none()), cx),
+            Some(view) => detail::detail(
+                handles,
+                view,
+                room - list_height,
+                (now, selected.is_none()),
+                cx,
+            ),
             None => div()
                 .px_2()
                 .text_small()
@@ -93,7 +99,9 @@ fn scroll_to_selected(
         (Some(at), Some(id)) if scrolled.as_deref() != Some(id) => {
             let foot = f32::from(u16::try_from(at + 1).unwrap_or(u16::MAX)) * ROW;
             let top = (foot - list_height).max(0.);
-            handles.list_scroll.set_offset(gpui::point(px(0.), px(-top)));
+            handles
+                .list_scroll
+                .set_offset(gpui::point(px(0.), px(-top)));
             *scrolled = Some(id.to_owned());
         }
         (None, None) => *scrolled = None,
@@ -263,11 +271,7 @@ fn row(
                     div()
                         .flex_none()
                         .text_small()
-                        .text_color(if stopping {
-                            cx.theme().warning
-                        } else {
-                            muted
-                        })
+                        .text_color(if stopping { cx.theme().warning } else { muted })
                         .child(state),
                 ),
         )

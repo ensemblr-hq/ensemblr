@@ -7,6 +7,7 @@
 //! B `setup`, `palette`, `shortcuts`, `open_in`; C `onboarding`,
 //! `appearance`. Phase 8: `chat`, the chat tabs).
 
+pub(crate) mod activity_marks;
 pub(crate) mod agent;
 pub(crate) mod agents;
 pub(crate) mod appearance;
@@ -51,7 +52,6 @@ pub(crate) mod tray;
 pub(crate) mod work_state;
 pub(crate) mod workspace_mark;
 pub(crate) mod workspaces;
-pub(crate) mod activity_marks;
 pub(crate) mod worktree_marks;
 
 /// The item one place from `from` in `order`, forward or back, wrapping

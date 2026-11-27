@@ -192,9 +192,7 @@ fn output_area(handles: &Handles, output: OutputView, max: f32, cx: &App) -> Any
                 .into_any_element()
         }
         OutputView::Loading => line(words::LOADING_OUTPUT.to_owned(), muted).into_any_element(),
-        OutputView::Failed(sentence) => {
-            line(sentence, cx.theme().danger).into_any_element()
-        }
+        OutputView::Failed(sentence) => line(sentence, cx.theme().danger).into_any_element(),
         OutputView::Empty => sunken(cx, max)
             .id("activity-output")
             .child(words::NO_OUTPUT)
@@ -214,7 +212,11 @@ fn output_area(handles: &Handles, output: OutputView, max: f32, cx: &App) -> Any
                         .track_scroll(&handles.output_scroll)
                         .overflow_y_scroll()
                         .children(lines.into_iter().map(|line| {
-                            div().child(if line.is_empty() { "\u{a0}".into() } else { line })
+                            div().child(if line.is_empty() {
+                                "\u{a0}".into()
+                            } else {
+                                line
+                            })
                         }))
                         .child(div().h(px(0.))),
                 )

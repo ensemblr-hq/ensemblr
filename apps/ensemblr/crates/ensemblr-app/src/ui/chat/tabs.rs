@@ -34,10 +34,10 @@ use gpui_component::menu::PopupMenu;
 use gpui_component::popover::Popover;
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 
+use crate::model::activity_marks::Marks;
 use crate::model::chat::TabKey;
 use crate::model::chat::previews;
 use crate::model::chat::sub_agent::{self, Kind};
-use crate::model::activity_marks::Marks;
 use crate::model::chat::tabs::{self, Fit, fit, tab_width, tab_width_for};
 use crate::state::app::AppState;
 use crate::state::chat::tabs::TabsModel;

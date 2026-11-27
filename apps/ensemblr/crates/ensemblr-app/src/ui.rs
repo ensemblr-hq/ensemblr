@@ -7,6 +7,7 @@
 //! phase 8: `chat`, the chat tabs; phase 11: A and C `agent`, as its module
 //! says), and a part's private views go in its own module's directory.
 
+pub(crate) mod activity_marks;
 pub(crate) mod agent;
 pub(crate) mod avatar;
 pub(crate) mod base_picker;
@@ -46,5 +47,4 @@ pub(crate) mod snapshots;
 mod source_scan;
 pub(crate) mod status_mark;
 pub(crate) mod terminal;
-pub(crate) mod activity_marks;
 pub(crate) mod worktree_marks;

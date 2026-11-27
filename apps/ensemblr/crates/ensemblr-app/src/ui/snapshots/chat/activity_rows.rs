@@ -110,7 +110,11 @@ fn background(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             BackgroundOutcome::Other("ended".to_owned()),
             "",
         ),
-        text(11, 1, "The suite passed; the workflow failed at the lint gate."),
+        text(
+            11,
+            1,
+            "The suite passed; the workflow failed at the lint gate.",
+        ),
     ];
     idle_with(rows, chrome, window, cx)
 }
@@ -192,7 +196,13 @@ fn busy(
 fn tabs(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     let active = Some(GoalStatus::Active);
     let sessions = vec![
-        busy(1, "Fix the dock height", SessionState::Idle, 2, active.clone()),
+        busy(
+            1,
+            "Fix the dock height",
+            SessionState::Idle,
+            2,
+            active.clone(),
+        ),
         busy(2, "Review the diff", SessionState::Running, 0, None),
         busy(3, "Bench the switch time", SessionState::Idle, 12, None),
         busy(4, "Release notes", SessionState::Idle, 0, active.clone()),

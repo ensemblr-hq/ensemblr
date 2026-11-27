@@ -8,8 +8,7 @@ use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    StatefulInteractiveElement as _,
-    ParentElement as _, SharedString, Styled as _, div, px,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
@@ -47,13 +46,20 @@ pub(super) fn panel(handles: &Handles, cx: &App) -> AnyElement {
                 div()
                     .text_small()
                     .text_color(cx.theme().muted_foreground)
-                    .child(if activity.capabilities.goal == GoalCapability::SlashCommand {
-                        words::NO_GOAL_UNKNOWN
-                    } else {
-                        words::NO_GOAL
-                    }),
+                    .child(
+                        if activity.capabilities.goal == GoalCapability::SlashCommand {
+                            words::NO_GOAL_UNKNOWN
+                        } else {
+                            words::NO_GOAL
+                        },
+                    ),
             )
-            .child(actions_for_none(&handles.timeline, activity.capabilities.goal, stale, cx))
+            .child(actions_for_none(
+                &handles.timeline,
+                activity.capabilities.goal,
+                stale,
+                cx,
+            ))
             .into_any_element();
     };
     body.child(title(cx))
@@ -164,19 +170,19 @@ fn actions(
     let off = off_reason(capability, pending, stale);
     let edit = {
         let timeline = timeline.clone();
-        action("activity-goal-edit", words::EDIT, words::EDIT_TIP, off).on_click(
-            move |_, _, cx| {
-                timeline.update(cx, |timeline, cx| {
-                    timeline.set_activity_popover(Some(ActivityPopover::GoalEditor), cx);
-                });
-            },
-        )
+        action("activity-goal-edit", words::EDIT, words::EDIT_TIP, off).on_click(move |_, _, cx| {
+            timeline.update(cx, |timeline, cx| {
+                timeline.set_activity_popover(Some(ActivityPopover::GoalEditor), cx);
+            });
+        })
     };
     let clear = {
         let timeline = timeline.clone();
         action("activity-goal-clear", words::CLEAR, words::CLEAR_TIP, off).on_click(
             move |_, _, cx| {
-                timeline.update(cx, |timeline, cx| timeline.change_goal(GoalChange::Clear, cx));
+                timeline.update(cx, |timeline, cx| {
+                    timeline.change_goal(GoalChange::Clear, cx)
+                });
             },
         )
     };
@@ -234,13 +240,17 @@ fn actions_for_none(
     let off = off_reason(capability, false, stale);
     let set = {
         let timeline = timeline.clone();
-        action("activity-goal-set", words::SET_GOAL, words::SET_GOAL_TIP, off).on_click(
-            move |_, _, cx| {
-                timeline.update(cx, |timeline, cx| {
-                    timeline.set_activity_popover(Some(ActivityPopover::GoalEditor), cx);
-                });
-            },
+        action(
+            "activity-goal-set",
+            words::SET_GOAL,
+            words::SET_GOAL_TIP,
+            off,
         )
+        .on_click(move |_, _, cx| {
+            timeline.update(cx, |timeline, cx| {
+                timeline.set_activity_popover(Some(ActivityPopover::GoalEditor), cx);
+            });
+        })
     };
     let timeline = timeline.clone();
     h_flex()
@@ -268,7 +278,11 @@ fn actions_for_none(
 /// The trigger's one line of text for a goal: the objective, collapsed to
 /// one line.
 pub(super) fn one_line(objective: &str) -> SharedString {
-    objective.split_whitespace().collect::<Vec<_>>().join(" ").into()
+    objective
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .into()
 }
 
 #[cfg(test)]
@@ -277,9 +291,18 @@ mod tests {
 
     #[test]
     fn a_goal_is_paused_or_resumed_and_a_complete_one_is_neither() {
-        assert_eq!(flip_of(&GoalStatus::Active).map(|f| f.2), Some(GoalChange::Pause));
-        assert_eq!(flip_of(&GoalStatus::Blocked).map(|f| f.2), Some(GoalChange::Pause));
-        assert_eq!(flip_of(&GoalStatus::Paused).map(|f| f.2), Some(GoalChange::Resume));
+        assert_eq!(
+            flip_of(&GoalStatus::Active).map(|f| f.2),
+            Some(GoalChange::Pause)
+        );
+        assert_eq!(
+            flip_of(&GoalStatus::Blocked).map(|f| f.2),
+            Some(GoalChange::Pause)
+        );
+        assert_eq!(
+            flip_of(&GoalStatus::Paused).map(|f| f.2),
+            Some(GoalChange::Resume)
+        );
         assert!(flip_of(&GoalStatus::Complete).is_none());
     }
 
@@ -302,6 +325,9 @@ mod tests {
 
     #[test]
     fn the_objective_shows_on_one_line() {
-        assert_eq!(one_line("Fix the\n  parser\tnow").as_ref(), "Fix the parser now");
+        assert_eq!(
+            one_line("Fix the\n  parser\tnow").as_ref(),
+            "Fix the parser now"
+        );
     }
 }
