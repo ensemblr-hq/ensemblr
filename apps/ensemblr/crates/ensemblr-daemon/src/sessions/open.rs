@@ -335,15 +335,36 @@ pub(crate) async fn send(
     how: (SendHow, Option<PromptId>),
 ) -> Result<Response, Failure> {
     checked(&message)?;
-    let (workspace, _) = super::recorded(shared, session)?;
+    let (workspace, record) = super::recorded(shared, session)?;
     // A Workspace held for a Move starts no turn (ADR 0194), whoever asks:
     // the control layer's follow-ups come through here too.
     shared.state.refuse_if_held(workspace)?;
-    super::modes::check_send(shared, session)?;
+    if !actor::activity::bypasses_send_check(record.harness, &message) {
+        super::modes::check_send(shared, session)?;
+    }
     crate::links::settle(shared, session).await?;
     let commands = running(shared, session).await?;
     let disposition = deliver(shared, (workspace, session), &commands, message, how).await?;
     Ok(Response::Sent { disposition })
+}
+
+/// Checks that an agent-authored prompt cannot trigger a user-only goal action.
+pub(crate) fn check_agent_message(message: &Message) -> Result<(), Failure> {
+    if actor::activity::goal_args(message).is_some() {
+        return Err(Failure::Unsupported);
+    }
+    Ok(())
+}
+
+/// Delivers an agent-authored prompt through the normal send checks.
+pub(crate) async fn send_agent(
+    shared: &Arc<Shared>,
+    session: SessionId,
+    message: Message,
+    how: SendHow,
+) -> Result<Response, Failure> {
+    check_agent_message(&message)?;
+    send(shared, session, message, (how, None)).await
 }
 
 /// Refuses a message whose tokens don't fit its text, before anything

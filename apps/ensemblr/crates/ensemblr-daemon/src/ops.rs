@@ -13,7 +13,12 @@ use crate::{
     agent, projects, review, sessions, settings, settings_ops, terminals, user_config, workspaces,
 };
 
-/// The answer to `request`; [`answer`] routes later phases' first.
+/// The answer to `request`. The connection and [`answer`] route the
+/// subscriptions and later phases' requests first.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one exhaustive match routes the protocol's top-level requests"
+)]
 pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Response, Failure> {
     match request {
         Request::Status
@@ -22,7 +27,6 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
         | Request::SubscribeWorkspace { .. }
         | Request::SubscribeSession { .. }
         | Request::Unsubscribe { .. }
-        // `answer` routes these.
         | Request::Terminal(_)
         | Request::Review(_)
         | Request::Agent(_)
@@ -78,7 +82,9 @@ pub(crate) async fn handle(shared: &Arc<Shared>, request: Request) -> Result<Res
             workspaces::continue_on(shared, workspace).await
         }
         Request::DeleteWorkspace { workspace } => workspaces::delete(shared, workspace).await,
-        Request::DeleteUntouchedWorkspace { workspace } => workspaces::delete_untouched(shared, workspace).await,
+        Request::DeleteUntouchedWorkspace { workspace } => {
+            workspaces::delete_untouched(shared, workspace).await
+        }
         Request::WriteScripts { workspace, scripts } => {
             settings::write_scripts(shared, workspace, &scripts).await
         }

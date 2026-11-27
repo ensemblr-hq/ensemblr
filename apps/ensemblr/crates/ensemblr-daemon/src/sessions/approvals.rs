@@ -547,12 +547,7 @@ impl Actor {
     /// Subagent's request outlives the turn, as Claude Code keeps it. The
     /// inhibitor hears that the turn is over.
     pub(super) async fn turn_over(&mut self) {
-        let shared = &self.out.shared;
-        shared
-            .agent
-            .modes
-            .change(self.out.id, |facts| facts.running = false);
-        crate::power::update(shared);
+        self.update_power();
         let gone: Vec<Pending> = self
             .gate
             .pending

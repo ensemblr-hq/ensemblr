@@ -31,11 +31,13 @@
 mod usage;
 
 use ensemblr_core::timeline::{
-    EntryKind, SessionNotice, SubagentOutcome, TOOL_OUTPUT_MAX, TaskItem, TaskStatus, TurnFailure,
+    BackgroundPhase, EntryKind, SessionNotice, SubagentOutcome, TOOL_OUTPUT_MAX, TaskItem,
+    TaskStatus, TurnFailure,
 };
 use ensemblr_harness::{
-    AssistantError, AssistantMessage, Background, BackgroundOutcome, ContentBlock, Delta, Event,
-    Init, RateLimit, StreamEvent, SystemMessage, TurnResult, UserMessage, starts_subagent,
+    AssistantError, AssistantMessage, Background, BackgroundEnded, BackgroundKind,
+    BackgroundOutcome, ContentBlock, Delta, Event, Init, RateLimit, StreamEvent, SystemMessage,
+    TurnResult, UserMessage, starts_subagent,
 };
 use ensemblr_protocol::{ContextUsage, LiveKind, McpServerInfo, SessionState};
 use serde::Deserialize;
@@ -154,14 +156,23 @@ impl Normalizer {
             }
             Event::Assistant(message) => self.assistant(message, out),
             Event::User(message) => user(message, out),
-            Event::Background(Background::Ended(ended)) => out.push(entry(
-                EntryKind::SubagentEnded {
-                    call: ended.call,
-                    outcome: outcome(&ended.outcome),
-                    summary: ended.summary,
-                },
-                None,
-            )),
+            Event::Background(Background::Started(started)) => {
+                let kind = background_kind(&started.kind);
+                if kind != BackgroundKind::Subagent {
+                    out.push(entry(
+                        EntryKind::Background {
+                            id: started.id,
+                            kind,
+                            phase: BackgroundPhase::Started,
+                        },
+                        None,
+                    ));
+                }
+            }
+            Event::Background(Background::Ended(ended)) => out.push(background_end(ended, None)),
+            Event::CommandOutput(output) => {
+                out.push(entry(command_output(output.command, output.text), None));
+            }
             Event::System(system) => self.system(&system, out),
             Event::RateLimit(report) => self.rate_limit(&report),
             Event::Result(result) => self.result(&result, out),
@@ -544,6 +555,59 @@ fn tasks(input: &Value) -> Option<Vec<TaskItem>> {
     Some(items.collect())
 }
 
+/// Maps a Harness's task type to the protocol's background kind.
+pub(super) fn background_kind(raw: &str) -> BackgroundKind {
+    match raw {
+        "local_agent" | "subagent" => BackgroundKind::Subagent,
+        "local_bash" | "shell" => BackgroundKind::Shell,
+        "local_monitor" | "monitor" => BackgroundKind::Monitor,
+        "local_workflow" | "workflow" => BackgroundKind::Workflow,
+        "mcp_task" => BackgroundKind::McpTask,
+        other => BackgroundKind::Other(other.to_owned()),
+    }
+}
+
+/// Creates the lifecycle entry for `ended`, using the registry's kind when known.
+pub(super) fn background_end(ended: BackgroundEnded, known: Option<BackgroundKind>) -> Change {
+    let kind = known.or_else(|| {
+        ended
+            .extra
+            .get("task_type")
+            .and_then(Value::as_str)
+            .map(background_kind)
+    });
+    let kind = match kind {
+        Some(BackgroundKind::Subagent) => None,
+        None if !ended.call.is_empty() => Some(BackgroundKind::Other("unknown".to_owned())),
+        Some(other) => Some(other),
+        None => Some(BackgroundKind::Shell),
+    };
+    let entry_kind = if let Some(kind) = kind {
+        EntryKind::Background {
+            id: ended.id,
+            kind,
+            phase: BackgroundPhase::Ended {
+                outcome: ended.outcome,
+                summary: ended.summary,
+            },
+        }
+    } else {
+        EntryKind::SubagentEnded {
+            call: ended.call,
+            outcome: outcome(&ended.outcome),
+            summary: ended.summary,
+        }
+    };
+    entry(entry_kind, None)
+}
+
+/// Makes an entry for `command` and its Markdown, with the same byte cap as tool output.
+pub(super) fn command_output(command: Option<String>, mut markdown: String) -> EntryKind {
+    cut_text(&mut markdown, TOOL_OUTPUT_MAX);
+    EntryKind::CommandOutput { command, markdown }
+}
+
+/// Maps the Harness's `outcome` to the legacy Subagent timeline values.
 const fn outcome(outcome: &BackgroundOutcome) -> SubagentOutcome {
     match outcome {
         BackgroundOutcome::Completed => SubagentOutcome::Completed,

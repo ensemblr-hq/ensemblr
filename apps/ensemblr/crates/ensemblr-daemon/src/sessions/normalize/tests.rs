@@ -467,7 +467,9 @@ fn a_subagent_starts_works_under_its_call_and_ends() {
                 call: "call-3".to_owned(),
                 outcome: BackgroundOutcome::Completed,
                 summary: "One caller.".to_owned(),
-                extra: Map::new(),
+                extra: [("task_type".to_owned(), json!("local_agent"))]
+                    .into_iter()
+                    .collect(),
             })),
         ],
     );
