@@ -120,7 +120,7 @@ impl Tail {
             })
             .ok()?;
         Some(Self {
-            bytes: VecDeque::with_capacity(TAIL_BYTES),
+            bytes: VecDeque::new(),
             total: 0,
             cut: false,
             process: process.map(str::to_owned),

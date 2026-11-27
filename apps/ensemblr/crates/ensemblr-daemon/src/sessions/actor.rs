@@ -281,7 +281,11 @@ impl Actor {
                     None => break Ending::Exited,
                 },
                 () = until(self.activity.deadline) => self.publish_activity(),
+                () = until(self.activity.stop_deadline()) => self.settle_background_stops(),
                 () = until(self.gate.next_deadline()) => self.refuse_unanswered().await,
+                Some(finished) = self.activity.output.jobs.join_next_with_id() => {
+                    self.output_finished(finished);
+                }
             }
             if self.gate.closing && !self.out.turn_open {
                 break Ending::Finished(None);
@@ -290,6 +294,7 @@ impl Actor {
                 break Ending::Dropped;
             }
         };
+        self.fail_pending_clear();
         if matches!(ending, Ending::Exited) {
             self.lost_activity();
         }
@@ -343,7 +348,12 @@ impl Actor {
                 prompt_id,
                 done,
             } => {
-                let _gone = done.send(self.message(message, how, prompt_id).await);
+                if activity::goal_args(&message) == Some("clear") && self.should_defer_clear() {
+                    self.defer_clear(activity::ClearReply::Prompt(prompt_id, done))
+                        .await;
+                } else {
+                    let _gone = done.send(self.message(message, how, prompt_id).await);
+                }
             }
             Command::Activity(command) => self.activity_command(command).await,
             Command::Interrupt { done } => {

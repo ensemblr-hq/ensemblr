@@ -82,6 +82,7 @@ struct Update {
 #[derive(Deserialize)]
 struct Patch {
     status: Option<String>,
+    is_backgrounded: Option<bool>,
     error: Option<String>,
 }
 
@@ -140,8 +141,8 @@ pub(super) fn progress(object: Map<String, Value>) -> Incoming {
     })
 }
 
-/// Translates patches that report a live status. The SDK's notification
-/// carries terminal outcomes, and membership comes from the snapshot.
+/// Translates a live status or background membership patch. The SDK's
+/// separate notification carries terminal outcomes.
 pub(super) fn updated(object: Map<String, Value>) -> Incoming {
     let wire = Update::deserialize(&Value::Object(object.clone()));
     if let Ok(wire) = wire {
@@ -150,10 +151,11 @@ pub(super) fn updated(object: Map<String, Value>) -> Incoming {
             Some("paused") => Some(BackgroundStatus::Paused),
             _ => None,
         };
-        if let Some(status) = status {
+        if status.is_some() || wire.patch.is_backgrounded.is_some() {
             return Incoming::event(Event::Background(Background::Updated {
                 id: wire.task_id,
                 status,
+                is_backgrounded: wire.patch.is_backgrounded,
                 error: wire.patch.error,
             }));
         }

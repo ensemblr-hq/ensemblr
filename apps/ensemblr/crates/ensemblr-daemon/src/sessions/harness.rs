@@ -14,7 +14,7 @@ use ensemblr_codex::{CodexBackend, CodexSession};
 use ensemblr_core::HarnessId;
 use ensemblr_fake_harness::{FakeBackend, FakeSession};
 use ensemblr_harness::{
-    Backend, BackgroundOutput, BranchPoint, Event, Exit, GoalChange, PendingMcpStatus,
+    Backend, BranchPoint, Event, Exit, GoalChange, PendingBackgroundOutput, PendingMcpStatus,
     PendingTitle, PermissionDecision, PermissionMode, PermissionRequestId, Session,
     SessionCapabilities, SessionError, SessionOptions, SessionStart, SpawnSettings, StartError,
 };
@@ -198,8 +198,11 @@ impl Session for HarnessSession {
     }
 
     /// Reads the retained background output for `id` from this Harness.
-    async fn background_output(&mut self, id: &str) -> Result<BackgroundOutput, SessionError> {
-        either!(self, session => session.background_output(id).await)
+    fn request_background_output(
+        &mut self,
+        id: &str,
+    ) -> Result<PendingBackgroundOutput, SessionError> {
+        either!(self, session => session.request_background_output(id))
     }
 
     /// Forwards the native goal mutation `change` to this Harness.

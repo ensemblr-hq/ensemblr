@@ -109,15 +109,27 @@ pub trait Session: Send + Sized {
     ) -> impl Future<Output = Result<(), SessionError>> + Send;
 
     /// Returns the retained output tail and its size for the task with `id`.
-    /// The default refuses the request.
     fn background_output(
         &mut self,
         id: &str,
     ) -> impl Future<Output = Result<BackgroundOutput, SessionError>> + Send {
+        let pending = self.request_background_output(id);
+        async move { pending?.await }
+    }
+
+    /// Requests a tail for `id`, returning a reply future independent of this Session.
+    ///
+    /// # Errors
+    ///
+    /// Returns a refusal if output is unsupported.
+    fn request_background_output(
+        &mut self,
+        id: &str,
+    ) -> Result<PendingBackgroundOutput, SessionError> {
         let _ = id;
-        std::future::ready(Err(SessionError::Refused(
+        Err(SessionError::Refused(
             "background output is unsupported".to_owned(),
-        )))
+        ))
     }
 
     /// Applies the user's native goal `change`, returning success once accepted.
@@ -214,6 +226,10 @@ pub trait Session: Send + Sized {
     /// its turn.
     fn terminate(self) -> impl Future<Output = Result<Exit, SessionError>> + Send;
 }
+
+/// The pending plain-text tail for one background task.
+pub type PendingBackgroundOutput =
+    Pin<Box<dyn Future<Output = Result<BackgroundOutput, SessionError>> + Send>>;
 
 /// The title Claude Code is making for a session: the title, or `None`
 /// when it made none, as for a slash command.

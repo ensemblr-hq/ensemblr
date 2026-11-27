@@ -231,8 +231,11 @@ impl Gate {
 
     /// A Subagent started: its requests name its launching call.
     pub(super) fn subagent(&mut self, started: &BackgroundStarted) {
-        self.subagents
-            .insert(started.id.clone(), started.call.clone());
+        if let Some(call) = &started.call {
+            self.subagents.insert(started.id.clone(), call.clone());
+        } else {
+            self.subagents.remove(&started.id);
+        }
     }
 
     /// The state for a Session the normalizer says is in `state`: waiting

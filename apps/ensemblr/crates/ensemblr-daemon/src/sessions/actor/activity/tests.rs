@@ -14,8 +14,9 @@ use super::{Activity, Update};
 fn started(id: &str) -> Background {
     Background::Started(BackgroundStarted {
         id: id.to_owned(),
-        call: String::new(),
+        call: None,
         kind: "shell".into(),
+        is_backgrounded: None,
         description: "Compile".into(),
         extra: Map::new(),
     })
@@ -25,7 +26,7 @@ fn started(id: &str) -> Background {
 fn ended(id: &str, outcome: BackgroundOutcome) -> Background {
     Background::Ended(BackgroundEnded {
         id: id.to_owned(),
-        call: String::new(),
+        call: None,
         outcome,
         summary: String::new(),
         extra: Map::new(),
@@ -78,6 +79,7 @@ fn stop_timeout_waits_for_the_next_snapshot_or_end() {
         "test",
         StopProblem::OutcomeUnknown,
         BackgroundStatus::Running,
+        now,
     );
     assert!(activity.begin_stop("test").unwrap().is_none());
     activity.observe(
@@ -147,4 +149,182 @@ fn claude_goal_notice_depends_on_clear_already_being_sent() {
     activity.clear_sent = true;
     assert_eq!(activity.goal(None), Some(SessionNotice::GoalCleared));
     assert_eq!(activity.goal(None), None);
+}
+
+/// A membership update retains earlier progress, timing, and paused status.
+#[test]
+fn snapshot_keeps_live_metadata_for_surviving_tasks() {
+    let mut activity = Activity::new(HarnessId::ClaudeCode, SessionCapabilities::default());
+    let now = Instant::now();
+    activity.observe(&Event::Background(started("test")), now);
+    let mut snapshot = activity.view.background[0].task.clone();
+    let started_at = snapshot.started_at.take();
+    let usage = TaskUsage {
+        tokens: 25,
+        tool_uses: 2,
+        duration_ms: 10,
+    };
+    activity.observe(
+        &Event::Background(Background::Progress {
+            id: "test".into(),
+            usage: Some(usage),
+            last_tool: Some("Read".into()),
+            summary: Some("Reading".into()),
+        }),
+        now,
+    );
+    activity.observe(
+        &Event::Background(Background::Updated {
+            id: "test".into(),
+            status: Some(BackgroundStatus::Paused),
+            is_backgrounded: None,
+            error: None,
+        }),
+        now,
+    );
+    activity.observe(
+        &Event::Background(Background::Snapshot(vec![snapshot])),
+        now,
+    );
+
+    let task = &activity.view.background[0].task;
+    assert_eq!(task.started_at, started_at);
+    assert_eq!(task.usage, Some(usage));
+    assert_eq!(task.last_tool.as_deref(), Some("Read"));
+    assert_eq!(task.summary.as_deref(), Some("Reading"));
+    assert_eq!(task.status, BackgroundStatus::Paused);
+}
+
+/// A foreground shell only becomes live background work on a move or snapshot.
+#[test]
+fn foreground_start_waits_for_background_membership() {
+    let caps = SessionCapabilities {
+        stop_background: true,
+        ..SessionCapabilities::default()
+    };
+    let now = Instant::now();
+    let Background::Started(mut foreground) = started("test") else {
+        unreachable!()
+    };
+    foreground.is_backgrounded = Some(false);
+    for use_snapshot in [false, true] {
+        let mut activity = Activity::new(HarnessId::ClaudeCode, caps);
+        activity.observe(
+            &Event::Background(Background::Started(foreground.clone())),
+            now,
+        );
+        assert!(!activity.keeps_awake());
+        assert_eq!(activity.begin_stop("test"), Ok(None));
+
+        let event = if use_snapshot {
+            Background::Snapshot(vec![super::started(
+                &foreground,
+                HarnessId::ClaudeCode,
+                caps,
+            )])
+        } else {
+            Background::Updated {
+                id: "test".into(),
+                status: None,
+                is_backgrounded: Some(true),
+                error: None,
+            }
+        };
+        activity.observe(&Event::Background(event), now);
+        assert!(activity.keeps_awake());
+        assert_eq!(
+            activity.begin_stop("test"),
+            Ok(Some(BackgroundStatus::Running))
+        );
+    }
+}
+
+/// A late shell result after snapshot removal retains the shell kind in history.
+#[test]
+fn a_late_end_after_snapshot_removal_keeps_its_shell_kind() {
+    use crate::sessions::normalize::{Change, background_end};
+    use ensemblr_core::timeline::{BackgroundPhase, EntryKind};
+    use ensemblr_harness::BackgroundKind;
+
+    let mut activity = Activity::new(HarnessId::ClaudeCode, SessionCapabilities::default());
+    let now = Instant::now();
+    activity.observe(&Event::Background(started("test")), now);
+    activity.observe(&Event::Background(Background::Snapshot(vec![])), now);
+    assert_eq!(activity.view.background, Vec::<BackgroundTaskView>::new());
+    let Background::Ended(end) = ended("test", BackgroundOutcome::Completed) else {
+        unreachable!()
+    };
+    assert!(matches!(
+        background_end(end.clone(), activity.task_kind("test")),
+        Change::Entry {
+            kind: EntryKind::Background {
+                kind: BackgroundKind::Shell,
+                phase: BackgroundPhase::Ended {
+                    outcome: BackgroundOutcome::Completed,
+                    ..
+                },
+                ..
+            },
+            ..
+        }
+    ));
+    activity.observe(&Event::Background(Background::Ended(end)), now);
+    assert_eq!(activity.task_kind("test"), None);
+}
+
+/// A timed-out stop leaves a retryable row with an unknown outcome after ten seconds.
+#[test]
+fn stop_timeout_allows_deliberate_retry_without_a_snapshot() {
+    let caps = SessionCapabilities {
+        stop_background: true,
+        ..SessionCapabilities::default()
+    };
+    let mut activity = Activity::new(HarnessId::ClaudeCode, caps);
+    let now = Instant::now();
+    activity.observe(&Event::Background(started("test")), now);
+    let previous = activity.begin_stop("test").unwrap().unwrap();
+    activity.stop_failed("test", StopProblem::OutcomeUnknown, previous, now);
+    activity.settle_stops(now + Duration::from_secs(9));
+    assert_eq!(activity.begin_stop("test"), Ok(None));
+    activity.settle_stops(now + Duration::from_secs(10));
+    assert_eq!(
+        activity.view.background[0].stop_problem,
+        Some(StopProblem::OutcomeUnknown)
+    );
+    assert_eq!(activity.stop_deadline(), None);
+    assert_eq!(
+        activity.begin_stop("test"),
+        Ok(Some(BackgroundStatus::Running))
+    );
+}
+
+/// Starts expose output for a shell or Monitor and hide it for other work.
+#[test]
+fn output_is_available_only_for_shells_and_monitors() {
+    let caps = SessionCapabilities {
+        read_output: true,
+        ..SessionCapabilities::default()
+    };
+    let mut activity = Activity::new(HarnessId::ClaudeCode, caps);
+    let Background::Started(start) = started("test") else {
+        unreachable!()
+    };
+    for (kind, has_output) in [
+        ("local_bash", true),
+        ("monitor_ws", true),
+        ("local_agent", false),
+    ] {
+        activity.observe(
+            &Event::Background(Background::Started(BackgroundStarted {
+                id: kind.into(),
+                kind: kind.into(),
+                ..start.clone()
+            })),
+            Instant::now(),
+        );
+        assert_eq!(
+            activity.view.background.last().unwrap().task.has_output,
+            has_output
+        );
+    }
 }

@@ -436,9 +436,10 @@ fn step(line: Line, inner: bool) -> Result<Step, String> {
             description,
         } => Step::Background(Background::Started(BackgroundStarted {
             id,
-            call: String::new(),
+            call: None,
             kind,
             description,
+            is_backgrounded: Some(true),
             extra: Map::new(),
         })),
         Line::BackgroundProgress {
@@ -458,7 +459,7 @@ fn step(line: Line, inner: bool) -> Result<Step, String> {
             summary,
         } => Step::Background(Background::Ended(BackgroundEnded {
             id,
-            call: String::new(),
+            call: None,
             outcome,
             summary,
             extra: Map::new(),

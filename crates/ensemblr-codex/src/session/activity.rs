@@ -78,8 +78,9 @@ impl Terminal {
     fn started(&self) -> Event {
         Event::Background(Background::Started(BackgroundStarted {
             id: self.process.clone(),
-            call: String::new(),
+            call: None,
             kind: "shell".to_owned(),
+            is_backgrounded: Some(true),
             description: self.command.clone(),
             extra: serde_json::Map::new(),
         }))
@@ -89,7 +90,7 @@ impl Terminal {
     fn ended(&self, outcome: BackgroundOutcome) -> Event {
         Event::Background(Background::Ended(BackgroundEnded {
             id: self.process.clone(),
-            call: String::new(),
+            call: None,
             outcome,
             summary: self.command.clone(),
             extra: serde_json::Map::new(),

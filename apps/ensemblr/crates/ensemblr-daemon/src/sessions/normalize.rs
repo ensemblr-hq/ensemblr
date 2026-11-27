@@ -560,7 +560,7 @@ pub(super) fn background_kind(raw: &str) -> BackgroundKind {
     match raw {
         "local_agent" | "subagent" => BackgroundKind::Subagent,
         "local_bash" | "shell" => BackgroundKind::Shell,
-        "local_monitor" | "monitor" => BackgroundKind::Monitor,
+        "local_monitor" | "monitor" | "monitor_mcp" | "monitor_ws" => BackgroundKind::Monitor,
         "local_workflow" | "workflow" => BackgroundKind::Workflow,
         "mcp_task" => BackgroundKind::McpTask,
         other => BackgroundKind::Other(other.to_owned()),
@@ -576,27 +576,20 @@ pub(super) fn background_end(ended: BackgroundEnded, known: Option<BackgroundKin
             .and_then(Value::as_str)
             .map(background_kind)
     });
-    let kind = match kind {
-        Some(BackgroundKind::Subagent) => None,
-        None if !ended.call.is_empty() => Some(BackgroundKind::Other("unknown".to_owned())),
-        Some(other) => Some(other),
-        None => Some(BackgroundKind::Shell),
-    };
-    let entry_kind = if let Some(kind) = kind {
-        EntryKind::Background {
+    let entry_kind = match (kind, ended.call) {
+        (Some(BackgroundKind::Subagent), Some(call)) => EntryKind::SubagentEnded {
+            call,
+            outcome: outcome(&ended.outcome),
+            summary: ended.summary,
+        },
+        (kind, _) => EntryKind::Background {
             id: ended.id,
-            kind,
+            kind: kind.unwrap_or_else(|| BackgroundKind::Other("unknown".to_owned())),
             phase: BackgroundPhase::Ended {
                 outcome: ended.outcome,
                 summary: ended.summary,
             },
-        }
-    } else {
-        EntryKind::SubagentEnded {
-            call: ended.call,
-            outcome: outcome(&ended.outcome),
-            summary: ended.summary,
-        }
+        },
     };
     entry(entry_kind, None)
 }

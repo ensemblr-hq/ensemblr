@@ -13,10 +13,10 @@ use crate::control::GATE_CALLBACK;
 /// A control request the session sends.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Request {
-    /// Starts the control protocol. Sent once, before anything else. With
-    /// `gate`, it registers the `PreToolUse` hook every tool call asks
-    /// first ([`crate::control::GATE_CALLBACK`]); without, it is exactly
-    /// the handshake Concierge always sent.
+    /// Starts the control protocol before anything else. With `gate`, it
+    /// registers the `PreToolUse` hook every tool call asks first
+    /// ([`crate::control::GATE_CALLBACK`]). Repeating the request can
+    /// refresh background membership on current CLI versions.
     Initialize {
         /// `SpawnSettings::gate_tool_calls`.
         gate: bool,
@@ -72,11 +72,25 @@ pub(crate) fn user_message(text: &str) -> String {
 
 /// Encodes the session's control `request` with its correlation id for stdin.
 ///
-/// The tool gate omits the matcher so it applies to every tool and sets
-/// `onFailure` to block when Claude cannot use the answer (ADR 0169).
-/// An absent model restores the CLI default. The effort request sends an
-/// explicit level because null sets medium. Title generation persists the
-/// title and joins any generation already in progress for this Session.
+/// The SDK's `PreToolUse` hook omits the matcher so it applies to every tool.
+/// Claude Code 2.1.310 accepts a string or an absent matcher. Its timeout
+/// is in seconds and exceeds the daemon's tool-gate hold. The gate sets
+/// `onFailure: "block"` so an unusable reply refuses the call (ADR 0169).
+/// Older CLIs ignore that field.
+///
+/// Claude Code 2.1.292 accepts an optional, nullable model. Omitting it
+/// restores the default, as the SDK's `setModel(undefined)` does.
+/// That version has no separate effort request. Remote Control uses
+/// `apply_flag_settings` and `effortLevel`, so this uses the same fields.
+/// The CLI silently ignores unknown levels and treats null as medium.
+/// Title generation uses `persist` to keep the title in the transcript
+/// and join any generation already in progress for the first message.
+///
+/// Claude Code 2.1.296 answers the SDK's `stopTask` with an empty success
+/// before reporting `stopped`. Its `mcpServerStatus` answers with
+/// `{"mcpServers": [...]}` (see `crate::mcp_status`). In 2.1.304,
+/// `getSettings` returns merged settings and the `applied` model and
+/// effort for the next request (see `crate::tracker`).
 pub(crate) fn control_request(request_id: &str, request: Request) -> String {
     let body = match request {
         Request::Initialize {

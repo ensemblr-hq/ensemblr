@@ -17,10 +17,10 @@ use std::time::Duration;
 
 use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
-    Backend, BackgroundOutput, BranchPoint, Event, Exit, GoalChange, GroupLedger, HarnessProcess,
-    McpServerStatus, Outbox, PendingMcpStatus, PendingTitle, PermissionDecision, PermissionMode,
-    PermissionRequestId, Session, SessionCapabilities, SessionError, SessionOptions, SessionStart,
-    SpawnSettings, StartError, Turns, apply_environment,
+    Backend, BranchPoint, Event, Exit, GoalChange, GroupLedger, HarnessProcess, McpServerStatus,
+    Outbox, PendingBackgroundOutput, PendingMcpStatus, PendingTitle, PermissionDecision,
+    PermissionMode, PermissionRequestId, Session, SessionCapabilities, SessionError,
+    SessionOptions, SessionStart, SpawnSettings, StartError, Turns, apply_environment,
 };
 use serde_json::{Value, json};
 use tokio::process::ChildStdout;
@@ -848,12 +848,12 @@ impl Session for CodexSession {
         self.stop_terminal(id).await
     }
 
-    /// Returns the retained plain-text output tail for background terminal `id`.
-    fn background_output(
+    /// Returns a ready reply with the retained plain-text tail for terminal `id`.
+    fn request_background_output(
         &mut self,
         id: &str,
-    ) -> impl Future<Output = Result<BackgroundOutput, SessionError>> + Send {
-        ready(self.activity.output(id))
+    ) -> Result<PendingBackgroundOutput, SessionError> {
+        Ok(Box::pin(ready(self.activity.output(id))))
     }
 
     /// Applies the user's native goal mutation for the attached thread.

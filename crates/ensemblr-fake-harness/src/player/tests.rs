@@ -71,6 +71,7 @@ fn shape(items: &[Item]) -> Vec<String> {
     lines
 }
 
+/// Describes the event or control represented by `item` for transcript assertions.
 fn describe(item: &Item) -> String {
     let event = match item {
         Item::Exit(_, exit) => return format!("exit {:?}", exit.code),
@@ -107,9 +108,17 @@ fn describe(item: &Item) -> String {
         Event::Question(request) => format!("questions {}", request.id),
         Event::PermissionCancelled(id) => format!("withdrawn {id}"),
         Event::Background(Background::Started(started)) => {
-            format!("started {} {}", started.id, started.call)
+            format!(
+                "started {} {}",
+                started.id,
+                started.call.as_deref().unwrap_or_default()
+            )
         }
-        Event::Background(Background::Ended(ended)) => format!("ended {} {}", ended.id, ended.call),
+        Event::Background(Background::Ended(ended)) => format!(
+            "ended {} {}",
+            ended.id,
+            ended.call.as_deref().unwrap_or_default()
+        ),
         other => format!("{other:?}"),
     }
 }

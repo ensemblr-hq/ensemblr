@@ -55,8 +55,10 @@ pub enum Background {
     Updated {
         /// The task's id.
         id: String,
-        /// Its latest status.
-        status: BackgroundStatus,
+        /// Its latest live status, when the patch carries one.
+        status: Option<BackgroundStatus>,
+        /// Whether the task moved to or from the background.
+        is_backgrounded: Option<bool>,
         /// A reported error, if any.
         error: Option<String>,
     },
@@ -64,7 +66,7 @@ pub enum Background {
     Snapshot(Vec<BackgroundTask>),
 }
 
-/// Work Claude Code started beside the conversation.
+/// Work the Harness started, even if it initially blocks its launching call.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct BackgroundStarted {
     /// Claude Code's id for it, which
@@ -74,11 +76,13 @@ pub struct BackgroundStarted {
     /// The tool call that started it: for a Subagent, the `Agent` call
     /// its messages name as their parent.
     #[serde(rename = "tool_use_id")]
-    pub call: String,
+    pub call: Option<String>,
     /// What kind of work it is, in Claude Code's words: `local_agent` for
     /// a Subagent, `local_bash` for a shell command.
     #[serde(default, rename = "task_type")]
     pub kind: String,
+    /// Whether the Harness started it in the background, when reported.
+    pub is_backgrounded: Option<bool>,
     /// What it does, in a few words.
     #[serde(default)]
     pub description: String,
@@ -103,7 +107,7 @@ pub struct BackgroundEnded {
     pub id: String,
     /// The tool call that started it, as [`BackgroundStarted::call`].
     #[serde(rename = "tool_use_id")]
-    pub call: String,
+    pub call: Option<String>,
     /// How it ended.
     #[serde(rename = "status")]
     pub outcome: BackgroundOutcome,

@@ -449,8 +449,9 @@ fn a_subagent_starts_works_under_its_call_and_ends() {
             tool_result("call-3", json!("launched"), None, Some(launched)),
             Event::Background(Background::Started(BackgroundStarted {
                 id: "a1".to_owned(),
-                call: "call-3".to_owned(),
+                call: Some("call-3".to_owned()),
                 kind: "local_agent".to_owned(),
+                is_backgrounded: Some(true),
                 description: "Find the callers".to_owned(),
                 extra: Map::new(),
             })),
@@ -464,7 +465,7 @@ fn a_subagent_starts_works_under_its_call_and_ends() {
             tool_result("call-9", json!("x"), Some("call-3"), None),
             Event::Background(Background::Ended(BackgroundEnded {
                 id: "a1".to_owned(),
-                call: "call-3".to_owned(),
+                call: Some("call-3".to_owned()),
                 outcome: BackgroundOutcome::Completed,
                 summary: "One caller.".to_owned(),
                 extra: [("task_type".to_owned(), json!("local_agent"))]

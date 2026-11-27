@@ -6,10 +6,13 @@ use ensemblr_core::message::{Message, PromptId};
 use ensemblr_harness::{
     BackgroundOutput, GoalCapability, GoalChange, GoalStatus, Session, SessionError,
 };
-use ensemblr_protocol::{Failure, StopProblem};
+use ensemblr_protocol::{Failure, SessionState, StopProblem};
 
-use super::{Actor, PendingClear, Reply};
+use super::{Actor, Reply};
 use crate::sessions::{modes, normalize};
+
+mod output;
+pub(in crate::sessions::actor) use output::OutputReads;
 
 /// Actor commands issued by the user's activity controls.
 #[derive(Debug)]
@@ -26,6 +29,34 @@ pub(crate) enum ActivityCommand {
         change: GoalChange,
         done: Reply<()>,
     },
+}
+
+/// A Clear waiting for the interrupted turn to end and the command to be sent.
+pub(in crate::sessions::actor) enum ClearReply {
+    Goal(Reply<()>),
+    Prompt(Option<PromptId>, Reply<Disposition>),
+}
+
+impl ClearReply {
+    /// Returns the prompt id for a composer request, when the client supplied one.
+    fn prompt_id(&self) -> Option<PromptId> {
+        match self {
+            Self::Prompt(id, _) => *id,
+            Self::Goal(_) => None,
+        }
+    }
+
+    /// Settles this Clear with the dispatch result.
+    fn finish(self, result: Result<(), Failure>) {
+        match self {
+            Self::Goal(done) => {
+                let _gone = done.send(result);
+            }
+            Self::Prompt(_, done) => {
+                let _gone = done.send(result.map(|()| Disposition::Start));
+            }
+        }
+    }
 }
 
 /// The goal actions that have the same mode check as a message.
@@ -88,8 +119,12 @@ impl Actor {
             ActivityCommand::Stop { task, done } => {
                 let _gone = done.send(self.stop_background(&task).await);
             }
-            ActivityCommand::Output { task, done } => {
-                let _gone = done.send(self.background_output(&task).await);
+            ActivityCommand::Output { task, done } => self.request_output(task, done),
+            ActivityCommand::Goal {
+                change: GoalChange::Clear,
+                done,
+            } if self.should_defer_clear() => {
+                self.defer_clear(ClearReply::Goal(done)).await;
             }
             ActivityCommand::Goal { change, done } => {
                 let _gone = done.send(self.change_goal(change, None).await.map(|_| ()));
@@ -112,7 +147,8 @@ impl Actor {
                 SessionError::Refused(_) => StopProblem::Refused,
                 _ => StopProblem::OutcomeUnknown,
             };
-            self.activity.stop_failed(id, problem, previous);
+            self.activity
+                .stop_failed(id, problem, previous, tokio::time::Instant::now());
             if matches!(error, SessionError::Timeout(_)) && caps.stop_background {
                 tracing::warn!(session = %self.out.id, task = id, %error, "background stop outcome is unknown");
                 Ok(())
@@ -125,32 +161,6 @@ impl Actor {
         self.activity.view.capabilities = caps;
         self.publish_activity();
         outcome
-    }
-
-    /// Reads the tail of `id`, allowing a final read after the task ends.
-    async fn background_output(&mut self, id: &str) -> Result<BackgroundOutput, Failure> {
-        if !self.session.capabilities().read_output
-            || self
-                .activity
-                .view
-                .background
-                .iter()
-                .any(|row| row.task.id == id && !row.task.has_output)
-        {
-            return Err(Failure::Unsupported);
-        }
-        let result = self.session.background_output(id).await;
-        let caps = self.session.capabilities();
-        let changed = self.activity.view.capabilities != caps;
-        self.activity.view.capabilities = caps;
-        let output = match result {
-            Ok(output) => Ok(output),
-            Err(error) => self.activity_failure(&error, caps.read_output),
-        };
-        if changed || self.activity.view.stale {
-            self.publish_activity();
-        }
-        output
     }
 
     /// Translates an activity `error` and marks the registry stale on a
@@ -247,35 +257,66 @@ impl Actor {
                 self.follow_up(message, SendHow::Queue, prompt_id).await
             }
             GoalChange::Clear => {
-                if self.turn_running() {
-                    if self.activity.clear_pending.is_none() {
-                        self.interrupt_turn().await?;
-                        self.activity.clear_pending = Some(PendingClear { prompt_id });
-                    }
-                    Ok(Disposition::Queue)
-                } else {
-                    self.start_turn(Message::text("/goal clear"), prompt_id)
-                        .await?;
-                    Ok(Disposition::Start)
-                }
+                self.start_turn(Message::text("/goal clear"), prompt_id)
+                    .await?;
+                Ok(Disposition::Start)
             }
             _ => Err(Failure::Unsupported),
         }
     }
 
-    /// Sends the admitted clear ahead of normal queued messages after the
-    /// interrupted turn ends. Returns true if a clear was pending.
-    pub(in crate::sessions) async fn start_pending_clear(&mut self) -> bool {
-        let Some(PendingClear { prompt_id }) = self.activity.clear_pending.take() else {
-            return false;
-        };
-        if let Err(error) = self
-            .start_turn(Message::text("/goal clear"), prompt_id)
-            .await
+    /// Whether a Claude Clear needs the active turn interrupted before dispatch.
+    pub(in crate::sessions::actor) fn should_defer_clear(&self) -> bool {
+        self.session.capabilities().goal == GoalCapability::SlashCommand && self.turn_running()
+    }
+
+    /// Holds a Clear's reply until dispatch, interrupting only for the first request.
+    pub(in crate::sessions::actor) async fn defer_clear(&mut self, reply: ClearReply) {
+        if self.activity.clear_pending.is_empty()
+            && let Err(error) = self.interrupt_turn().await
         {
-            tracing::warn!(session = %self.out.id, %error, "couldn't send the admitted goal clear");
+            reply.finish(Err(error));
+        } else {
+            self.activity.clear_pending.push(reply);
         }
-        true
+    }
+
+    /// Dispatches one Clear ahead of the queue and settles every waiting request.
+    /// Returns whether the Clear started successfully.
+    pub(in crate::sessions) async fn start_pending_clear(&mut self) -> bool {
+        let pending = std::mem::take(&mut self.activity.clear_pending);
+        if pending.is_empty() {
+            return false;
+        }
+        let prompt_id = pending.iter().find_map(ClearReply::prompt_id);
+        let message = Message::text("/goal clear");
+        let result = if self.session.capabilities().goal == GoalCapability::SlashCommand {
+            self.start_turn(message.clone(), prompt_id).await
+        } else {
+            Err(Failure::Unsupported)
+        };
+        if result.is_ok() {
+            let mut recorded: std::collections::HashSet<_> = prompt_id.into_iter().collect();
+            for id in pending.iter().filter_map(ClearReply::prompt_id) {
+                if recorded.insert(id) {
+                    self.out.command_prompt(message.clone(), Some(id)).await;
+                }
+            }
+        }
+        for reply in pending {
+            reply.finish(result.clone());
+        }
+        result.is_ok()
+    }
+
+    /// Fails any Clear still waiting when the actor releases its Harness.
+    pub(in crate::sessions::actor) fn fail_pending_clear(&mut self) {
+        let failure = Failure::SessionNotRunning {
+            session: self.out.id,
+        };
+        for reply in std::mem::take(&mut self.activity.clear_pending) {
+            reply.finish(Err(failure.clone()));
+        }
     }
 
     /// Intercepts a composer goal command. Other `message`s use normal follow-ups.
@@ -305,6 +346,10 @@ impl Actor {
                                 None,
                             )
                             .await;
+                        if self.out.state == SessionState::Starting && !self.turn_running() {
+                            self.apply(normalize::Change::State(SessionState::Idle))
+                                .await;
+                        }
                     }
                 }
                 Some(result)

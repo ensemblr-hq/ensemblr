@@ -12,10 +12,10 @@ use std::time::Duration;
 
 use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
-    Backend, BackgroundOutput, BranchPoint, Event, Exit, GoalCapability, GroupLedger,
-    HarnessProcess, LoginStatus, PendingMcpStatus, PendingTitle, PermissionDecision,
-    PermissionMode, PermissionRequestId, Session, SessionCapabilities, SessionError,
-    SessionOptions, SessionStart, SpawnSettings, StartError, apply_environment,
+    Backend, BranchPoint, Event, Exit, GoalCapability, GroupLedger, HarnessProcess, LoginStatus,
+    PendingBackgroundOutput, PendingMcpStatus, PendingTitle, PermissionDecision, PermissionMode,
+    PermissionRequestId, Session, SessionCapabilities, SessionError, SessionOptions, SessionStart,
+    SpawnSettings, StartError, apply_environment,
 };
 use serde_json::Value;
 use tokio::process::ChildStdout;
@@ -43,6 +43,9 @@ const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 /// starts. It answers at once; a `claude` that doesn't only costs the
 /// composer the name of its default effort, so the start waits no longer.
 const SETTINGS_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Maximum wait for a background activity control reply.
+const ACTIVITY_CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How long Claude Code gets to title a session. It asks a model, so this
 /// is a round trip to the API.
@@ -200,17 +203,15 @@ async fn start_session(
     let (process, stdout, stdin) = HarnessProcess::attach(child, "claude", ledger)
         .await
         .ok_or_else(|| spawn_error(io::Error::other("claude's pipes weren't set up")))?;
-    let mut session = CliSession::attach(process, stdout, stdin, session_id, support);
+    let initialize = Request::Initialize {
+        gate: settings.gate_tool_calls,
+        per_task_stop: support.interrupt_spares_background,
+    };
+    let mut session = CliSession::attach(process, stdout, stdin, session_id, support, initialize);
 
     let (login, handshake) = tokio::join!(
         cli.login_status_with(&settings.environment, directory),
-        session.control(
-            Request::Initialize {
-                gate: settings.gate_tool_calls,
-                per_task_stop: support.interrupt_spares_background
-            },
-            HANDSHAKE_TIMEOUT
-        ),
+        session.control(session.initialize.clone(), HANDSHAKE_TIMEOUT),
     );
     match login {
         Ok(LoginStatus::LoggedIn) => {}
@@ -248,6 +249,7 @@ pub struct CliSession {
     /// The models and slash commands it offers.
     options: Tracker,
     support: SessionCapabilities,
+    initialize: Request,
     /// The conversation's last entry, where a branch at the next prompt
     /// forks.
     chain: Chain,
@@ -256,14 +258,16 @@ pub struct CliSession {
 }
 
 impl CliSession {
-    /// Creates a Session for the attached process, its pipes, id and capabilities.
-    /// The stdout reader keeps a weak stdin sender so the Session controls its lifetime.
+    /// Creates a Session from the attached process, its pipes, id, capabilities,
+    /// and initialization request. The stdout reader keeps a weak stdin sender
+    /// so the Session controls its lifetime.
     fn attach(
         process: HarnessProcess,
         stdout: ChildStdout,
         stdin: mpsc::WeakUnboundedSender<String>,
         session_id: SessionId,
         support: SessionCapabilities,
+        initialize: Request,
     ) -> Self {
         let pending = Arc::default();
         let (events, received) = mpsc::unbounded_channel();
@@ -281,6 +285,7 @@ impl CliSession {
             requests_sent: 0,
             options: Tracker::default(),
             support,
+            initialize,
             chain: Chain::default(),
             compact_window: CompactWindow::default(),
         }
@@ -301,6 +306,23 @@ impl CliSession {
         timeout: Duration,
     ) -> Result<Value, SessionError> {
         self.send_control(request, timeout)?.await
+    }
+
+    /// Repeats the same initialization to request a fresh membership snapshot.
+    /// Current SDK hosts send the snapshot after the control reply. The normal
+    /// event stream receives it independently of this best-effort request.
+    fn refresh_background(&mut self) {
+        let answer = self.send_control(self.initialize.clone(), ACTIVITY_CONTROL_TIMEOUT);
+        match answer {
+            Ok(answer) => {
+                tokio::spawn(async move {
+                    if let Err(error) = answer.await {
+                        tracing::debug!(%error, "couldn't refresh Claude Code's background work");
+                    }
+                });
+            }
+            Err(error) => tracing::debug!(%error, "couldn't request Claude Code's background work"),
+        }
     }
 
     /// Asks Claude Code for its settings: the window it compacts at, and,
@@ -423,23 +445,32 @@ impl Session for CliSession {
     ///
     /// Returns other refusals and transport failures.
     async fn stop_background(&mut self, id: &str) -> Result<(), SessionError> {
-        activity::stop_result(
-            id,
-            self.control(Request::StopBackground(id.to_owned()), CONTROL_TIMEOUT)
-                .await,
-        )
+        let reply = self
+            .control(
+                Request::StopBackground(id.to_owned()),
+                ACTIVITY_CONTROL_TIMEOUT,
+            )
+            .await;
+        if matches!(reply, Err(SessionError::Timeout(_))) && self.support.read_output {
+            self.refresh_background();
+        }
+        activity::stop_result(id, reply)
     }
 
-    /// Reads the available plain-text tail for task `id`, including after it ends.
+    /// Requests the plain-text tail for task `id`, including after it ends.
     ///
     /// # Errors
     ///
-    /// Returns a refusal for an unknown task or invalid reply, or a transport failure.
-    async fn background_output(&mut self, id: &str) -> Result<BackgroundOutput, SessionError> {
-        activity::output(
-            self.control(Request::BackgroundOutput(id.to_owned()), CONTROL_TIMEOUT)
-                .await,
-        )
+    /// The request or its reply may fail if the task is unknown or the transport is gone.
+    fn request_background_output(
+        &mut self,
+        id: &str,
+    ) -> Result<PendingBackgroundOutput, SessionError> {
+        let answer = self.send_control(
+            Request::BackgroundOutput(id.to_owned()),
+            ACTIVITY_CONTROL_TIMEOUT,
+        )?;
+        Ok(Box::pin(async move { activity::output(answer.await) }))
     }
 
     /// Reports what the version supports and whether the Session offers /goal.

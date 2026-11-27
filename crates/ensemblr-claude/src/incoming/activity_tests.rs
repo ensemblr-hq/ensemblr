@@ -21,8 +21,23 @@ fn background_progress_and_updates_reach_the_session() {
         parse_line(r#"{"type":"system","subtype":"task_updated","task_id":"a","patch":{"status":"paused","error":"Waiting"}}"#).unwrap(),
         Incoming::event(Event::Background(Background::Updated {
             id: "a".into(),
-            status: ensemblr_harness::BackgroundStatus::Paused,
+            status: Some(ensemblr_harness::BackgroundStatus::Paused),
+            is_backgrounded: None,
             error: Some("Waiting".into()),
+        })),
+    );
+}
+
+/// A move to the background does not require a status in the same patch.
+#[test]
+fn background_move_without_a_status_is_kept() {
+    assert_eq!(
+        parse_line(r#"{"type":"system","subtype":"task_updated","task_id":"a","patch":{"is_backgrounded":true}}"#).unwrap(),
+        Incoming::event(Event::Background(Background::Updated {
+            id: "a".into(),
+            status: None,
+            is_backgrounded: Some(true),
+            error: None,
         })),
     );
 }
