@@ -5,6 +5,8 @@
 //! `TimelineView`, under it part C's composer or the card that takes its
 //! place.
 
+mod control_calls;
+
 use ensemblr_client::{ContextUsage, SessionDetail, SessionState, SessionSummary, WorkspacesEvent};
 use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{HarnessId, ThinkingLevel};
@@ -50,6 +52,7 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("timeline-ledger-open", ledger_open),
         scene("timeline-failed-call", failed_call),
         scene("timeline-chart", chart),
+        scene("timeline-control-calls", control_calls::scene),
         scene("timeline-tables", tables),
         scene("timeline-echo-sending", echo_sending),
         scene("timeline-echo-failed", echo_failed),

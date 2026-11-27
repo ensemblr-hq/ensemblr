@@ -67,6 +67,9 @@ const TICK: Duration = Duration::from_secs(1);
 #[cfg(test)]
 type RowFn = fn(&Row, &Entity<SessionTimeline>, &mut Window, &mut App) -> AnyElement;
 
+/// Revisions of the timeline, clock, pictures, ignored files, code look and linked Session summaries.
+type BuildRevisions = (u64, Option<i64>, u64, u64, u64, Option<u64>);
+
 /// One on-screen tab's timeline.
 pub(crate) struct TimelineView {
     timeline: Entity<SessionTimeline>,
@@ -80,9 +83,10 @@ pub(crate) struct TimelineView {
     /// The rows' lines, and what they were laid out from: the timeline's
     /// revision, the second when a line reads the clock, and the
     /// pictures' and the ignored files' revisions, and the code look's: a
-    /// font or density change moves every line's height.
+    /// font or density change moves every line's height. Lines with tab
+    /// destinations also depend on the store's Session summaries.
     built: Rc<Built>,
-    built_from: Option<(u64, Option<i64>, u64, u64, u64)>,
+    built_from: Option<BuildRevisions>,
     /// The answer copied a moment ago, which shows its check.
     copied: Option<TimelineSeq>,
     uncopy: Option<Task<()>>,
@@ -90,12 +94,22 @@ pub(crate) struct TimelineView {
     #[cfg(test)]
     render_row: Option<RowFn>,
     _changed: Subscription,
+    _summaries: Option<Subscription>,
 }
 
 impl TimelineView {
     /// The view of `timeline`.
     pub(crate) fn new(timeline: Entity<SessionTimeline>, cx: &mut Context<'_, Self>) -> Self {
         let changed = cx.observe(&timeline, |_, _, cx| cx.notify());
+        let summaries = row::app(cx).map(|app| {
+            cx.observe(&app, |this, app, cx| {
+                if this.built_from.is_some_and(|from| {
+                    from.5 != this.built.control_tabs_revision(Some(app.read(cx).store()))
+                }) {
+                    cx.notify();
+                }
+            })
+        });
         let column = column::column(&timeline.downgrade(), &cx.weak_entity());
         let rail = {
             let timeline = timeline.downgrade();
@@ -126,6 +140,7 @@ impl TimelineView {
             #[cfg(test)]
             render_row: None,
             _changed: changed,
+            _summaries: summaries,
         }
     }
 
@@ -156,12 +171,15 @@ impl TimelineView {
         self.ask_ignored(cx);
         let now = i64::try_from(clock::now_ms(cx)).unwrap_or(i64::MAX);
         let timeline = self.timeline.read(cx);
+        let app = row::app(cx);
+        let store = app.as_ref().map(|app| app.read(cx).store());
         let from = (
             timeline.revision(),
             self.built.timed.then_some(now / 1_000),
             self.pictures.revision,
             self.ignored.revision,
             ensemblr_ui::theme::code_look().revision,
+            self.built.control_tabs_revision(store),
         );
         if self.built_from == Some(from) {
             return;
@@ -169,6 +187,7 @@ impl TimelineView {
         let state = row::state(timeline, cx);
         let root = row::root(timeline, cx);
         let facts = Facts {
+            store,
             running: row::running_turn(timeline, state),
             detail: timeline.detail(),
             agent: row::agent(timeline, cx),
@@ -180,13 +199,11 @@ impl TimelineView {
             branch: timeline.branch(),
             ignored: self.ignored.files(),
         };
-        let built = lines::build(timeline.rows(), &facts);
+        let mut built = lines::build(timeline.rows(), &facts);
+        let tab_revision = built.control_tabs_revision(store);
         let prompts = rail_prompts(timeline.rows(), timeline.prompts());
         let list = timeline.list().clone();
-        let built = Built {
-            lines: self.pictures.show(built.lines, cx),
-            ..built
-        };
+        built.lines = self.pictures.show(built.lines, cx);
         let relook = self.built_from.is_some_and(|before| before.4 != from.4);
         for (index, range) in built.rows.iter().enumerate() {
             let old = self.built.lines.get(self.built.of_row(index));
@@ -200,6 +217,7 @@ impl TimelineView {
             from.2,
             from.3,
             from.4,
+            tab_revision,
         ));
         self.built = Rc::new(built);
         self.rail

@@ -1,11 +1,15 @@
-use ensemblr_ui::timeline::{CallState, ToolCall, ToolKind};
+use crate::strings::control_calls::Op;
+use ensemblr_ui::timeline::CallState;
 use serde_json::json;
 
-use super::refine;
+use super::verb;
 
-fn line(tool: &str, input: &serde_json::Value, state: &CallState, output: Option<&str>) -> String {
-    let call = ToolCall::new(ToolKind::Other, "x");
-    refine(call, tool, input, state, output).verb.to_string()
+/// Returns the worktree verb for the operation, input, state and optional result.
+fn line(tool: Op, input: &serde_json::Value, state: &CallState, output: Option<&str>) -> String {
+    let result = output
+        .and_then(super::super::control::payload)
+        .unwrap_or_default();
+    verb(tool, input, state, &result).expect("worktree sentence")
 }
 
 #[test]
@@ -14,7 +18,7 @@ fn a_cut_says_the_new_worktree_and_the_branch_it_came_from() {
     let output = json!({"rootBranch": "you/main"}).to_string();
     assert_eq!(
         line(
-            "mcp__ensemblr__ensemblr_start_conversation",
+            Op::StartConversation,
             &input,
             &CallState::Done,
             Some(&output)
@@ -25,15 +29,13 @@ fn a_cut_says_the_new_worktree_and_the_branch_it_came_from() {
 
 #[test]
 fn a_conversation_without_a_new_worktree_is_left_alone() {
-    let call = ToolCall::new(ToolKind::Other, "x");
-    let same = refine(
-        call.clone(),
-        "mcp__ensemblr__ensemblr_start_conversation",
+    let same = verb(
+        Op::StartConversation,
         &json!({"title": "t"}),
         &CallState::Done,
-        None,
+        &serde_json::Value::Null,
     );
-    assert_eq!(same, call);
+    assert_eq!(same, None);
 }
 
 #[test]
@@ -42,7 +44,7 @@ fn a_merge_says_where_it_went_and_how_many_files() {
         json!({"worktree": "Auth", "rootBranch": "you/main", "filesChanged": 4}).to_string();
     assert_eq!(
         line(
-            "mcp__ensemblr__ensemblr_merge_worktree",
+            Op::MergeWorktree,
             &json!({"worktreeId": "w"}),
             &CallState::Done,
             Some(&output)
@@ -57,12 +59,7 @@ fn a_refused_merge_names_why_and_its_files() {
         json!({"worktree": "Auth", "code": "conflicts", "files": ["a.rs", "b.rs"]}).to_string();
     let state = CallState::Failed { reason: None };
     assert_eq!(
-        line(
-            "mcp__ensemblr__ensemblr_merge_worktree",
-            &json!({}),
-            &state,
-            Some(&output)
-        ),
+        line(Op::MergeWorktree, &json!({}), &state, Some(&output)),
         "Merge of Auth refused: it conflicts with the root (a.rs, b.rs)"
     );
 }
@@ -72,7 +69,7 @@ fn a_discard_says_where_its_work_was_kept() {
     let output = json!({"worktree": "Auth", "snapshotRef": "refs/ensemblr/auth"}).to_string();
     assert_eq!(
         line(
-            "mcp__ensemblr__ensemblr_discard_worktree",
+            Op::DiscardWorktree,
             &json!({}),
             &CallState::Done,
             Some(&output)
@@ -85,7 +82,7 @@ fn a_discard_says_where_its_work_was_kept() {
 fn a_card_that_runs_has_no_result_to_name_and_uses_the_input() {
     assert_eq!(
         line(
-            "mcp__ensemblr__ensemblr_merge_worktree",
+            Op::MergeWorktree,
             &json!({"worktreeId": "Auth"}),
             &CallState::Running,
             None

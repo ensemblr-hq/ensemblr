@@ -65,8 +65,37 @@ pub(crate) const STOPPED_EARLY: &str = "Stopped before it reported anything.";
 pub(crate) const WAITING_ANSWER: &str = "Waiting for your answer";
 /// A permission request the Harness withdrew.
 pub(crate) const WITHDRAWN: &str = "Withdrawn";
-/// Questions the user declined.
-pub(crate) const DECLINED: &str = "Declined to answer";
+/// `n` and `noun`, plural unless there is one.
+fn counted(n: usize, noun: &str) -> String {
+    if n == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{n} {noun}s")
+    }
+}
+
+/// The head of a panel of `total` Questions of which `answered` got an
+/// answer: "You answered 3 questions", "You answered 2 of 3 questions", or
+/// "You left 2 questions unanswered".
+pub(crate) fn answered_questions(answered: usize, total: usize) -> String {
+    if answered == 0 {
+        format!("You left {} unanswered", counted(total, "question"))
+    } else if answered == total {
+        format!("You answered {}", counted(total, "question"))
+    } else {
+        format!("You answered {answered} of {}", counted(total, "question"))
+    }
+}
+
+/// The head of a panel of `total` Questions the user dismissed.
+pub(crate) fn dismissed_questions(total: usize) -> String {
+    format!("You dismissed {}", counted(total, "question"))
+}
+
+/// The head of a panel of `total` Questions the agent withdrew.
+pub(crate) fn withdrawn_questions(total: usize) -> String {
+    format!("{} withdrawn", counted(total, "question"))
+}
 /// A Question left unanswered.
 pub(crate) const NO_ANSWER: &str = "No answer";
 /// An interrupted turn, as a notice.

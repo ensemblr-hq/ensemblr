@@ -21,8 +21,8 @@ pub use self::changes::{
     Changes, DiffLine, DiffSide, FileDiff, FileLines, FileTile, TileChange, TileKind,
 };
 pub use self::tool::{
-    CallInput, CallState, ImageShown, OUTPUT_HEAD, ReadImage, RichResult, TestRun, ToolCall,
-    ToolKind,
+    CallInput, CallState, ChatTab, ControlIcon, ImageShown, OUTPUT_HEAD, ReadImage, RichResult,
+    TestRun, ToolCall, ToolKind,
 };
 
 /// Who a line is, to the app and to GPUI.
@@ -123,17 +123,14 @@ pub enum Entry {
 
 impl Entry {
     /// Whether the entry is one quiet line that stacks flush with the next
-    /// one-line entry: tool calls, thinking, resolved approvals and
-    /// Questions, a settled turn's work line, the task list's title.
+    /// one-line entry: tool calls, thinking, resolved approvals,
+    /// a settled turn's work line, the task list's title.
     #[must_use]
     pub fn is_one_line(&self) -> bool {
         match self {
             Self::Tool(call) => !call.open,
             Self::Thinking(thinking) => !(thinking.open && thinking.opens()),
-            Self::Approval(Approval::Resolved { .. })
-            | Self::Questions(Questions::Answered(_))
-            | Self::Work(_)
-            | Self::Working(_) => true,
+            Self::Approval(Approval::Resolved { .. }) | Self::Work(_) | Self::Working(_) => true,
             Self::Tasks(list) => !list.open,
             _ => false,
         }

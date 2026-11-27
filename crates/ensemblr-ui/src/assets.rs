@@ -427,6 +427,18 @@ const EXTRA: &[(&str, &[u8])] = &[
         "icons/circle-slash.svg",
         include_bytes!("../assets/icons/circle-slash.svg"),
     ),
+    // The Control layer's rows: naming, report, queue, models and Linear
+    // each with a glyph of their own (Lucide, ISC).
+    ("icons/tag.svg", include_bytes!("../assets/icons/tag.svg")),
+    (
+        "icons/message-square-text.svg",
+        include_bytes!("../assets/icons/message-square-text.svg"),
+    ),
+    (
+        "icons/list-ordered.svg",
+        include_bytes!("../assets/icons/list-ordered.svg"),
+    ),
+    ("icons/cpu.svg", include_bytes!("../assets/icons/cpu.svg")),
     // The dock's and chat tabs'.
     (
         "icons/message-square.svg",

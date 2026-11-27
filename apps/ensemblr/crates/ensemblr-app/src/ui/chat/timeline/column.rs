@@ -39,6 +39,11 @@ pub(super) fn column(
 ) -> Column {
     let actions = Actions {
         toggle: Some(on(timeline, toggle)),
+        focus_chat_tab: Some(Rc::new(|id, _, cx| {
+            if let Some(app) = row::app(cx) {
+                crate::ui::chat::attachment::show_chat(&app, id, cx);
+            }
+        })),
         details: Some(read_details(view)),
         copy: Some(copy(timeline, view, false)),
         copy_plain: Some(copy(timeline, view, true)),

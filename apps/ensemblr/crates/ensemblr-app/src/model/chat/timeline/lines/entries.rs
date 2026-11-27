@@ -10,19 +10,20 @@ use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::message::{Message, Token};
 use ensemblr_core::permission::{ApprovalAnswer, RefuseReason};
 use ensemblr_core::timeline::{
-    EntryKind, QuestionItem, SubagentOutcome, TaskStatus, TimelineEntry, TimelineSeq, TurnFailure,
+    EntryKind, SubagentOutcome, TaskStatus, TimelineEntry, TimelineSeq, TurnFailure,
 };
 use ensemblr_ui::file_icon::Glyph;
 use ensemblr_ui::timeline::{
-    Answer, Answered, Approval, ApprovalOutcome, Asked, Attachment, CallState, ChoiceStyle, Entry,
-    Failure, Line, MenuChoice, Notice, Prompt, PromptState, Questions, Recovery, Stored, SubAgent,
-    SubAgentResult, TaskItem, TaskList, TaskState, Thinking,
+    Answer, Approval, ApprovalOutcome, Attachment, CallState, ChoiceStyle, Entry, Failure, Line,
+    MenuChoice, Notice, Prompt, PromptState, Recovery, Stored, SubAgent, SubAgentResult, TaskItem,
+    TaskList, TaskState, Thinking,
 };
 use gpui::SharedString;
 use gpui::assets::IconName;
 use serde_json::Value;
 
 use super::calls::{self, Status};
+use super::questions;
 use super::turns::{Times, millis};
 use super::{Facts, Source};
 use crate::model::chat::composer;
@@ -39,6 +40,8 @@ pub(super) struct Asks {
     /// Each call's state, and when its request was made.
     calls: HashMap<TimelineSeq, (CallState, i64)>,
     hidden: HashSet<TimelineSeq>,
+    /// The answered question panels and the Control calls they replace.
+    questions: questions::Pairings,
     /// Each Subagent's kind, by the call that launched it.
     kinds: HashMap<String, String>,
 }
@@ -82,6 +85,12 @@ impl Asks {
                 asks.calls.insert(call.entry.seq, (state, row.entry.at));
             }
         }
+        asks.questions = questions::Pairings::of(group, |seq| {
+            matches!(
+                asks.calls.get(&seq),
+                Some((CallState::Refused | CallState::AwaitingApproval, _))
+            )
+        });
         asks
     }
 }
@@ -138,6 +147,7 @@ pub(super) fn lines(
             open: facts.open(seq, false),
         })),
         EntryKind::ToolCall { tool, .. } if calls::is_shown_elsewhere(tool) => Vec::new(),
+        EntryKind::ToolCall { .. } if asks.questions.hidden.contains(&seq) => Vec::new(),
         EntryKind::ToolCall { tool, input, .. } => line(Entry::Tool(tool_call(
             entry,
             &row.followers,
@@ -158,7 +168,13 @@ pub(super) fn lines(
         } => line(approval(row, (request, tool, input), facts)),
         EntryKind::ToolRefused { tool, reason, .. } => line(refused(tool, *reason, facts)),
         EntryKind::QuestionAsked { request, questions } => {
-            line(Entry::Questions(asked(row, request, questions, facts)))
+            line(Entry::Questions(questions::asked(
+                row,
+                request,
+                questions,
+                facts,
+                asks.questions.replies.get(&seq),
+            )))
         }
         EntryKind::Notice { notice } => line(Entry::Notice(Notice {
             text: words::notice(*notice).into(),
@@ -308,17 +324,18 @@ fn tool_call(
     facts: &Facts<'_>,
     asks: &Asks,
 ) -> ensemblr_ui::timeline::ToolCall {
-    let status = Status::of(entry, followers, facts.running);
+    let approval = asks.calls.get(&entry.seq);
+    let status = match approval {
+        Some((CallState::Refused, _)) => Status::Refused,
+        Some((CallState::AwaitingApproval, _)) => Status::Running,
+        _ => Status::of(entry, followers, facts.running),
+    };
     let output = calls::result(followers).map(|(_, output)| output);
     let open = facts.open(entry.seq, facts.calls_open);
     let line = calls::call(call, status, output, open, facts.root);
-    match asks.calls.get(&entry.seq) {
+    match approval {
         Some((CallState::AwaitingApproval, asked)) => waiting(line, *asked, facts),
-        Some((state, _)) => ensemblr_ui::timeline::ToolCall {
-            state: state.clone(),
-            ..line
-        },
-        None => line,
+        _ => line,
     }
 }
 
@@ -512,59 +529,6 @@ fn approval(
         trigger: call.target,
         lasting: None,
     })
-}
-
-/// Questions: waiting, answered one per line, declined, or withdrawn.
-fn asked(
-    row: &EntryRow,
-    request: &str,
-    questions: &[QuestionItem],
-    facts: &Facts<'_>,
-) -> Questions {
-    let first = questions
-        .first()
-        .map(|question| question.question.clone())
-        .unwrap_or_default();
-    let answered = row
-        .followers
-        .iter()
-        .find_map(|follower| match &follower.kind {
-            EntryKind::QuestionAnswered {
-                answers, declined, ..
-            } => Some((answers.as_slice(), *declined)),
-            _ => None,
-        });
-    let waiting = facts.detail.is_none_or(|detail| {
-        detail
-            .questions
-            .iter()
-            .any(|question| question.request == request)
-    });
-    let declined = |line: String| {
-        Questions::Answered(Answered {
-            asked: Vec::new(),
-            declined: true,
-            declined_line: line.into(),
-        })
-    };
-    match answered {
-        Some((answers, false)) => Questions::Answered(Answered {
-            asked: questions
-                .iter()
-                .enumerate()
-                .map(|(index, question)| Asked {
-                    question: question.question.clone().into(),
-                    answer: answers.get(index).cloned().flatten().map(Into::into),
-                    notes: None,
-                })
-                .collect(),
-            declined: false,
-            declined_line: SharedString::default(),
-        }),
-        Some((_, true)) => declined(format!("{} · {first}", words::DECLINED)),
-        None if waiting => Questions::Waiting(words::WAITING_ANSWER.into()),
-        None => declined(format!("{} · {first}", words::WITHDRAWN)),
-    }
 }
 
 /// A failed turn: what happened, what happens next, and only the

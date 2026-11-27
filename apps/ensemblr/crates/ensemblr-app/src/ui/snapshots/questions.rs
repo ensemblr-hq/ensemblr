@@ -14,6 +14,8 @@ use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, AppContext as _, Window};
 
+mod answered;
+
 use super::chat::{fixtures, timeline};
 use super::{Chromes, Scene};
 use crate::model::chat::timeline::Row;
@@ -35,13 +37,15 @@ pub(super) fn scenes() -> Vec<Scene> {
         chromes: Chromes::Both,
         build,
     };
-    vec![
+    let mut scenes = vec![
         scene("questionnaire-two", two),
         scene("questionnaire-paged", paged),
         scene("questionnaire-multi", multi),
         scene("questionnaire-review", review),
         scene("questionnaire-longest", longest),
-    ]
+    ];
+    scenes.extend(answered::scenes());
+    scenes
 }
 
 /// An option with what picking it means.

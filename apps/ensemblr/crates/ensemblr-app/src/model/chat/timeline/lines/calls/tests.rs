@@ -230,3 +230,24 @@ fn a_read_with_an_enormous_offset_names_its_lines_without_overflowing() {
     let range = lines_read(&json!({"offset": u64::MAX, "limit": 2}));
     assert_eq!(range, Some(format!(":{}–{}", u64::MAX, u64::MAX)));
 }
+
+/// An Ensemblr launch shows the authored title in both states.
+#[test]
+fn a_control_launch_reads_as_an_action_and_its_title() {
+    let input = json!({"title": "Inspect the cache"});
+    for (status, expected) in [
+        (Status::Running, "Starting sub-agent"),
+        (Status::Done(12), "Started sub-agent"),
+        (Status::Failed(12), "Couldn't start sub-agent"),
+    ] {
+        let line = call(
+            ("mcp__ensemblr__ensemblr_start_conversation", &input),
+            status,
+            None,
+            false,
+            None,
+        );
+        assert_eq!(line.verb.as_ref(), expected);
+        assert_eq!(line.target.as_deref(), Some("Inspect the cache"));
+    }
+}

@@ -17,7 +17,7 @@ use super::{Built, Facts, Row, Source, build};
 use crate::model::chat::timeline::rows::EntryRow;
 use crate::ui::snapshots::chat::fixtures::{entry, idle_detail};
 
-fn row(entry: TimelineEntry, followers: Vec<TimelineEntry>) -> Row {
+pub(super) fn row(entry: TimelineEntry, followers: Vec<TimelineEntry>) -> Row {
     Row::Entry(Arc::new(EntryRow {
         entry,
         followers,
@@ -25,7 +25,7 @@ fn row(entry: TimelineEntry, followers: Vec<TimelineEntry>) -> Row {
     }))
 }
 
-fn prompt(seq: u64, turn: u32, checkpoint: bool) -> Row {
+pub(super) fn prompt(seq: u64, turn: u32, checkpoint: bool) -> Row {
     row(
         entry(
             seq,
@@ -46,7 +46,13 @@ fn prompt(seq: u64, turn: u32, checkpoint: bool) -> Row {
     )
 }
 
-fn call(seq: u64, turn: u32, tool: &str, input: serde_json::Value, failed: Option<bool>) -> Row {
+pub(super) fn call(
+    seq: u64,
+    turn: u32,
+    tool: &str,
+    input: serde_json::Value,
+    failed: Option<bool>,
+) -> Row {
     let call = format!("c{seq}");
     let result = failed.map(|is_error| {
         entry(
@@ -79,7 +85,7 @@ fn call(seq: u64, turn: u32, tool: &str, input: serde_json::Value, failed: Optio
     )
 }
 
-fn said(seq: u64, turn: u32, text: &str) -> Row {
+pub(super) fn said(seq: u64, turn: u32, text: &str) -> Row {
     row(
         entry(
             seq,
@@ -95,7 +101,12 @@ fn said(seq: u64, turn: u32, text: &str) -> Row {
 
 /// The lines of `rows`, `running` the turn that runs, the turns in
 /// `opened` with their work line open.
-fn lines_of(rows: &[Row], running: Option<u32>, detail: &SessionDetail, opened: &[u32]) -> Built {
+pub(super) fn lines_of(
+    rows: &[Row],
+    running: Option<u32>,
+    detail: &SessionDetail,
+    opened: &[u32],
+) -> Built {
     let turns: HashSet<u32> = opened.iter().copied().collect();
     let ignored = HashSet::new();
     build(
@@ -109,10 +120,11 @@ fn lines_of(rows: &[Row], running: Option<u32>, detail: &SessionDetail, opened: 
 }
 
 /// The facts of a settled timeline, git leaving out `ignored`.
-fn facts<'a>(detail: &'a SessionDetail, ignored: &'a HashSet<PathBuf>) -> Facts<'a> {
+pub(super) fn facts<'a>(detail: &'a SessionDetail, ignored: &'a HashSet<PathBuf>) -> Facts<'a> {
     static NONE: std::sync::LazyLock<(HashSet<TimelineSeq>, HashSet<u32>)> =
         std::sync::LazyLock::new(Default::default);
     Facts {
+        store: None,
         running: None,
         detail: Some(detail),
         agent: None,
@@ -127,7 +139,7 @@ fn facts<'a>(detail: &'a SessionDetail, ignored: &'a HashSet<PathBuf>) -> Facts<
 }
 
 /// What each line is, in a word, and whether it is a step.
-fn kinds(built: &Built) -> Vec<String> {
+pub(super) fn kinds(built: &Built) -> Vec<String> {
     built.lines.iter().map(kind).collect()
 }
 
@@ -359,16 +371,18 @@ fn a_diff_summary_leaves_out_the_files_git_ignores() {
     );
 }
 
+/// A known pending approval takes precedence when the Session summary has not arrived.
 #[test]
 fn a_call_that_waits_for_approval_takes_the_diamond_and_its_request_draws_nothing() {
-    let input = json!({"command": "git push"});
+    let tool = "ensemblr_merge_pull_request";
+    let input = json!({"method": "squash"});
     let request = row(
         entry(
             4,
             1,
             EntryKind::ApprovalRequested {
                 request: "r1".to_owned(),
-                tool: "Bash".to_owned(),
+                tool: tool.to_owned(),
                 input: input.clone(),
                 reason: AskReason::default(),
             },
@@ -377,19 +391,19 @@ fn a_call_that_waits_for_approval_takes_the_diamond_and_its_request_draws_nothin
     );
     let rows = [
         prompt(1, 1, false),
-        call(2, 1, "Bash", input, None),
+        call(2, 1, tool, input.clone(), None),
         request,
     ];
     let mut detail = idle_detail();
     detail.approvals.push(PendingApproval {
         request: "r1".to_owned(),
-        tool: "Bash".to_owned(),
-        input: json!({"command": "git push"}),
+        tool: tool.to_owned(),
+        input,
         reason: AskReason::ApprovalRequired,
         parent_call: None,
     });
-    let built = lines_of(&rows, Some(1), &detail, &[]);
-    assert_eq!(kinds(&built), ["prompt", "tool:Bash"]);
+    let built = lines_of(&rows, None, &detail, &[]);
+    assert_eq!(kinds(&built), ["prompt", "tool:Merging pull request"]);
     let Entry::Tool(waiting) = &built.lines[1].entry else {
         unreachable!();
     };
@@ -724,4 +738,58 @@ fn a_session_chip_on_a_sent_prompt_says_its_name_not_its_id() {
     });
 
     assert_eq!(chip.label, Some("Review the diff".into()));
+}
+
+/// Follow-ups resolve to the app's title and link only while their tab is open.
+#[test]
+fn a_follow_up_uses_the_tab_title_even_when_the_tab_closes() {
+    use ensemblr_client::{SessionState, SessionSummary};
+    use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
+    use ensemblr_ui::timeline::ToolKind;
+
+    let id = SessionId::from_uuid(uuid::Uuid::from_u128(24));
+    let workspace = WorkspaceId::from_uuid(uuid::Uuid::from_u128(25));
+    let rows = [
+        prompt(1, 1, false),
+        call(
+            2,
+            1,
+            "ensemblr_send_follow_up",
+            json!({"agentSessionId": id.to_string(), "prompt": "Check the tests."}),
+            Some(false),
+        ),
+    ];
+    let ignored = HashSet::new();
+    let detail = idle_detail();
+    for state in [SessionState::Idle, SessionState::Closed] {
+        let session = SessionSummary {
+            name: Some("Find regressions".to_owned()),
+            ..SessionSummary::new(id, workspace, HarnessId::Codex, None, state)
+        };
+        let store = crate::model::workspaces::Store {
+            sessions: [(id, session)].into(),
+            ..Default::default()
+        };
+        let built = build(
+            &rows,
+            &Facts {
+                store: Some(&store),
+                running: Some(1),
+                ..facts(&detail, &ignored)
+            },
+        );
+        let tab = built
+            .lines
+            .iter()
+            .find_map(|line| match &line.entry {
+                Entry::Tool(call) => match &call.kind {
+                    ToolKind::Control { tab, .. } => tab.as_deref(),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .expect("the follow-up refers to its target");
+        assert_eq!(tab.title.as_deref(), Some("Find regressions"));
+        assert_eq!(tab.open, state == SessionState::Idle);
+    }
 }

@@ -78,6 +78,7 @@ objc2-foundation = { workspace = true, features = ["NSError", "NSObject", "NSStr
 objc2-user-notifications.workspace = true
 
 [dev-dependencies]
+ensemblr-control.workspace = true
 # `snapshots`, the deterministic headless runner `just ui-snapshots` uses.
 chrono.workspace = true
 image.workspace = true
