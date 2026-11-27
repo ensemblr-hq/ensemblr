@@ -21,22 +21,30 @@ pub(crate) struct Landing {
 /// The starts and full extents of `dragged`'s sibling blocks in the preorder `tree`.
 fn siblings(tree: &[(SessionId, u8)], dragged: SessionId) -> Option<Vec<Range<usize>>> {
     let source = tree.iter().position(|(session, _)| *session == dragged)?;
-    let depth = tree[source].1;
-    let first = tree[..source]
+    let (prefix, rest) = tree.split_at_checked(source)?;
+    let &(_, depth) = rest.first()?;
+    let first = prefix
         .iter()
         .rposition(|(_, level)| *level < depth)
         .map_or(0, |parent| parent + 1);
-    let end = tree[first..]
+    let end = tree
+        .get(first..)?
         .iter()
         .position(|(_, level)| *level < depth)
         .map_or(tree.len(), |offset| first + offset);
-    let starts: Vec<_> = tree[first..end]
+    let starts: Vec<_> = tree
+        .get(first..end)?
         .iter()
         .enumerate()
         .filter_map(|(offset, (_, level))| (*level == depth).then_some(first + offset))
         .chain(std::iter::once(end))
         .collect();
-    Some(starts.windows(2).map(|pair| pair[0]..pair[1]).collect())
+    Some(
+        starts
+            .array_windows()
+            .map(|&[start, end]| start..end)
+            .collect(),
+    )
 }
 
 /// The gap at `x` among `spans`, indexed in the full sibling order.
@@ -81,10 +89,11 @@ fn edge_at(spans: &[Option<Range<f32>>], gap: usize) -> Option<(f32, bool)> {
             .next_back()
             .map(|span| (span.end, true));
     }
-    spans[gap]
-        .as_ref()
+    spans
+        .get(gap)
+        .and_then(Option::as_ref)
         .map(|span| (span.start, false))
-        .or_else(|| spans[gap - 1].as_ref().map(|span| (span.end, true)))
+        .or_else(|| spans.get(gap - 1)?.as_ref().map(|span| (span.end, true)))
 }
 
 /// The move `dragged` would make at window coordinate `x` in `tree`.
@@ -97,13 +106,17 @@ pub(crate) fn landing(
     span: impl Fn(SessionId) -> Option<Range<f32>>,
 ) -> Option<Landing> {
     let blocks = siblings(tree, dragged)?;
-    let source = blocks
-        .iter()
-        .position(|block| tree[block.start].0 == dragged)?;
+    let source = blocks.iter().position(|block| {
+        tree.get(block.start)
+            .is_some_and(|(tab, _)| *tab == dragged)
+    })?;
     let spans: Vec<_> = blocks
         .iter()
         .map(|block| {
-            let mut shown = tree[block.clone()].iter().filter_map(|(tab, _)| span(*tab));
+            let mut shown = tree
+                .get(block.clone())?
+                .iter()
+                .filter_map(|(tab, _)| span(*tab));
             let first = shown.next()?;
             let end = shown.next_back().map_or(first.end, |last| last.end);
             Some(first.start..end)
@@ -114,7 +127,10 @@ pub(crate) fn landing(
         return None;
     }
     let (x, trailing) = edge_at(&spans, gap)?;
-    let before = blocks.get(gap).map(|block| tree[block.start].0);
+    let before = blocks
+        .get(gap)
+        .and_then(|block| tree.get(block.start))
+        .map(|&(tab, _)| tab);
     Some(Landing {
         before,
         x,
