@@ -247,6 +247,7 @@ async fn answer(
         }
     }
     let mut answer = json!({
+        "agentSummary": agent_summary(&completed, &pending),
         "completed": completed,
         "pending": pending,
         "timedOut": outcome == Outcome::TimedOut,
@@ -290,6 +291,21 @@ async fn answer(
         scope::put(&mut answer, "note", json!(notes.join(" ")));
     }
     answer
+}
+
+/// A wait's counts and single destination before the long reports in `completed` or `pending`.
+fn agent_summary(completed: &[Value], pending: &[Value]) -> Value {
+    let mut summary = json!({"settled": completed.len(), "pending": pending.len()});
+    if let ([agent], []) | ([], [agent]) = (completed, pending) {
+        if let Some(id) = agent.get("agentSessionId") {
+            scope::put(&mut summary, "agentSessionId", id.clone());
+        }
+        if let Some(title) = agent.get("title").and_then(Value::as_str) {
+            let title = fit::head(title, ensemblr_core::naming::TAB_TITLE_MAX).text;
+            scope::put(&mut summary, "title", json!(title));
+        }
+    }
+    summary
 }
 
 /// One target as a wait reports it; `report` is the budget of a settled
@@ -483,4 +499,21 @@ pub(super) fn notify(shared: &Shared, origin: &Origin, args: &NotifyOrchestrator
     );
     conversations.bump();
     Ok(json!({ "notified": true }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::agent_summary;
+    use ensemblr_core::timeline::TOOL_OUTPUT_MAX;
+    use serde_json::json;
+
+    /// A very long Session name still leaves a complete wait summary inside the transcript limit.
+    #[test]
+    fn the_wait_summary_stays_bounded_for_long_titles() {
+        let entry = json!({"agentSessionId": "child", "title": "x".repeat(TOOL_OUTPUT_MAX)});
+        let summary = agent_summary(&[entry], &[]);
+        assert!(summary.to_string().len() < TOOL_OUTPUT_MAX);
+        assert_eq!(summary["agentSessionId"], "child");
+        assert_eq!(summary["settled"], 1);
+    }
 }

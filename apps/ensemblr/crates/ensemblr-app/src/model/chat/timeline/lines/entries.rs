@@ -40,9 +40,8 @@ pub(super) struct Asks {
     /// Each call's state, and when its request was made.
     calls: HashMap<TimelineSeq, (CallState, i64)>,
     hidden: HashSet<TimelineSeq>,
-    /// The `ensemblr_ask_user_question` calls whose answered panel shows
-    /// in their place.
-    answered_calls: HashSet<TimelineSeq>,
+    /// The answered question panels and the Control calls they replace.
+    questions: questions::Pairings,
     /// Each Subagent's kind, by the call that launched it.
     kinds: HashMap<String, String>,
 }
@@ -50,10 +49,7 @@ pub(super) struct Asks {
 impl Asks {
     /// What `group`'s requests do to its calls.
     pub(super) fn of(group: &[(usize, &EntryRow)], facts: &Facts<'_>) -> Self {
-        let mut asks = Self {
-            answered_calls: questions::answered_calls(group),
-            ..Self::default()
-        };
+        let mut asks = Self::default();
         for (_, row) in group {
             if let EntryKind::ToolCall { call, input, .. } = &row.entry.kind
                 && let Some(kind) = input.get("subagent_type").and_then(Value::as_str)
@@ -89,6 +85,12 @@ impl Asks {
                 asks.calls.insert(call.entry.seq, (state, row.entry.at));
             }
         }
+        asks.questions = questions::Pairings::of(group, |seq| {
+            matches!(
+                asks.calls.get(&seq),
+                Some((CallState::Refused | CallState::AwaitingApproval, _))
+            )
+        });
         asks
     }
 }
@@ -145,7 +147,7 @@ pub(super) fn lines(
             open: facts.open(seq, false),
         })),
         EntryKind::ToolCall { tool, .. } if calls::is_shown_elsewhere(tool) => Vec::new(),
-        EntryKind::ToolCall { .. } if asks.answered_calls.contains(&seq) => Vec::new(),
+        EntryKind::ToolCall { .. } if asks.questions.hidden.contains(&seq) => Vec::new(),
         EntryKind::ToolCall { tool, input, .. } => line(Entry::Tool(tool_call(
             entry,
             &row.followers,
@@ -165,9 +167,15 @@ pub(super) fn lines(
             ..
         } => line(approval(row, (request, tool, input), facts)),
         EntryKind::ToolRefused { tool, reason, .. } => line(refused(tool, *reason, facts)),
-        EntryKind::QuestionAsked { request, questions } => line(Entry::Questions(
-            questions::asked(row, request, questions, facts),
-        )),
+        EntryKind::QuestionAsked { request, questions } => {
+            line(Entry::Questions(questions::asked(
+                row,
+                request,
+                questions,
+                facts,
+                asks.questions.replies.get(&seq),
+            )))
+        }
         EntryKind::Notice { notice } => line(Entry::Notice(Notice {
             text: words::notice(*notice).into(),
             action: None,
@@ -316,17 +324,18 @@ fn tool_call(
     facts: &Facts<'_>,
     asks: &Asks,
 ) -> ensemblr_ui::timeline::ToolCall {
-    let status = Status::of(entry, followers, facts.running);
+    let approval = asks.calls.get(&entry.seq);
+    let status = match approval {
+        Some((CallState::Refused, _)) => Status::Refused,
+        Some((CallState::AwaitingApproval, _)) => Status::Running,
+        _ => Status::of(entry, followers, facts.running),
+    };
     let output = calls::result(followers).map(|(_, output)| output);
     let open = facts.open(entry.seq, facts.calls_open);
     let line = calls::call(call, status, output, open, facts.root);
-    match asks.calls.get(&entry.seq) {
+    match approval {
         Some((CallState::AwaitingApproval, asked)) => waiting(line, *asked, facts),
-        Some((state, _)) => ensemblr_ui::timeline::ToolCall {
-            state: state.clone(),
-            ..line
-        },
-        None => line,
+        _ => line,
     }
 }
 

@@ -5,11 +5,11 @@
 //! facts come from the call's input and its JSON result; one the result
 //! lacks leaves its words out, so a card never names what it doesn't know.
 
-use ensemblr_control::Op;
 use ensemblr_ui::timeline::CallState;
 use serde_json::Value;
 
-use crate::strings::{control_calls, worktree_marks as words};
+use crate::strings::control_calls::{self, Op};
+use crate::strings::worktree_marks as words;
 
 /// Which of the three a call is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,12 +47,20 @@ pub(super) fn verb(op: Op, input: &Value, state: &CallState, result: &Value) -> 
         .or_else(|| text(input, &["worktreeName", "worktreeId", "worktree"]))
         .unwrap_or("worktree");
     let root = text(result, &["rootBranch", "root_branch"]);
-    let running = !matches!(state, CallState::Done | CallState::Failed { .. });
+    let running = matches!(state, CallState::Running | CallState::AwaitingApproval);
     Some(match (which, state) {
         (Which::Merge, CallState::Failed { reason }) => refusal(name, result, reason.as_deref()),
         (Which::Cut, CallState::Failed { .. }) => format!("{} {name}", control_calls::CUT_FAILED),
         (Which::Discard, CallState::Failed { .. }) => {
             format!("{} {name}", control_calls::DISCARD_FAILED)
+        }
+        (_, CallState::Stopped | CallState::Refused) => {
+            let verb = match which {
+                Which::Cut => control_calls::CUT_ATTEMPT,
+                Which::Merge => control_calls::MERGE_ATTEMPT,
+                Which::Discard => control_calls::DISCARD_ATTEMPT,
+            };
+            control_calls::interrupted(&words::attempt(verb, name), state)
         }
         (Which::Cut, _) => words::cut(running, name, root),
         (Which::Merge, _) if running => words::merging(name, root),

@@ -38,6 +38,7 @@ pub(crate) use self::turns::edited;
 
 use super::Row;
 use super::rows::EntryRow;
+use crate::model::workspaces::Store;
 
 /// What a line stands for, packed into its `Id::source` so a press finds
 /// it again whatever moved meanwhile.
@@ -94,7 +95,7 @@ impl Source {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Facts<'a> {
     /// Session titles and availability from the app, when supplied.
-    pub(crate) store: Option<&'a crate::model::workspaces::Store>,
+    pub(crate) store: Option<&'a Store>,
     /// The turn that runs now, if one does.
     pub(crate) running: Option<u32>,
     /// What the Session waits on and offers, once known: until then every
@@ -136,15 +137,23 @@ pub(crate) struct Built {
     /// Whether a line reads the clock: a Subagent at work, or a call
     /// waiting for the user.
     pub(crate) timed: bool,
+    /// Session destinations whose current labels can affect these lines.
+    control_tabs: std::collections::BTreeSet<ensemblr_core::SessionId>,
 }
 
 impl Built {
-    /// Whether any visible line refers to a tab whose title or availability can change.
-    pub(crate) fn has_control_tabs(&self) -> bool {
-        self.lines.iter().any(|line| matches!(
-            &line.entry,
-            Entry::Tool(call) if matches!(call.kind, ensemblr_ui::timeline::ToolKind::Control { tab: Some(_), .. })
-        ))
+    /// Hashes the current labels and open state of the Sessions referenced by these lines.
+    pub(crate) fn control_tabs_revision(&self, store: Option<&Store>) -> Option<u64> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+
+        if self.control_tabs.is_empty() {
+            return None;
+        }
+        let mut revision = DefaultHasher::new();
+        for &id in &self.control_tabs {
+            (id, control::tab_state(id, store)).hash(&mut revision);
+        }
+        Some(revision.finish())
     }
 
     /// The lines of row `row`.
@@ -199,7 +208,7 @@ pub(crate) fn build(rows: &[Row], facts: &Facts<'_>) -> Built {
         ..Built::default()
     };
     lay_out(&mut built, placed, rows.len());
-    control::complete(&mut built.lines, rows, facts.store);
+    built.control_tabs = control::complete(&mut built.lines, rows, facts.store);
     mark_latest(&mut built.lines);
     stack_subagents(&mut built.lines);
     built

@@ -1,4 +1,4 @@
-use ensemblr_control::Op;
+use crate::strings::control_calls::Op;
 use ensemblr_ui::timeline::CallState;
 use serde_json::json;
 

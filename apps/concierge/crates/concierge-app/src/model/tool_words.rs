@@ -307,6 +307,18 @@ fn edited(input: &Value) -> CallInput {
     }
 }
 
+/// The panel heading for `total` questions, of which the user `answered` some or all.
+pub(crate) fn answered_questions(answered: usize, total: usize) -> String {
+    let noun = if total == 1 { "question" } else { "questions" };
+    if answered == 0 {
+        format!("You left {total} {noun} unanswered")
+    } else if answered == total {
+        format!("You answered {total} {noun}")
+    } else {
+        format!("You answered {answered} of {total} {noun}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -37,6 +37,8 @@ pub(crate) enum Status {
     Done(i64),
     /// It failed or was refused, after `ms` milliseconds.
     Failed(i64),
+    /// The user refused approval before the call ran.
+    Refused,
     /// It never returned: its turn ended first.
     Stopped,
 }
@@ -152,7 +154,7 @@ pub(crate) fn call(
         image,
         ..said.call
     };
-    control::refine(line, tool, input, output.map(|output| output.text))
+    control::refine(line, tool, input, output)
 }
 
 /// A call's state and duration from its status and result.
@@ -167,6 +169,7 @@ fn state(status: Status, output: Option<Output<'_>>) -> (CallState, Option<Durat
             },
             took(ms),
         ),
+        Status::Refused => (CallState::Refused, None),
         Status::Stopped => (CallState::Stopped, None),
     }
 }

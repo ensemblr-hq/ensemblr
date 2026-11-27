@@ -1,9 +1,11 @@
+use ensemblr_core::permission::{ApprovalAnswer, AskReason};
 use ensemblr_core::timeline::{EntryKind, QuestionChoice, QuestionItem, TimelineEntry};
-use ensemblr_ui::timeline::{Answered, Entry, Questions};
+use ensemblr_ui::timeline::{Answered, CallState, Entry, Questions};
 use serde_json::json;
 
 use super::picks;
 use crate::model::chat::timeline::Row;
+use crate::model::chat::timeline::lines::Source;
 use crate::model::chat::timeline::lines::tests::{kinds, lines_of, prompt, row};
 use crate::ui::snapshots::chat::fixtures::{entry_at, idle_detail};
 
@@ -31,7 +33,7 @@ fn answered_at(seq: u64, at: i64, answers: &[Option<&str>], declined: bool) -> T
         1,
         at,
         EntryKind::QuestionAnswered {
-            request: "ask".to_owned(),
+            request: "control-ask".to_owned(),
             answers: answers.iter().map(|a| a.map(str::to_owned)).collect(),
             declined,
         },
@@ -45,7 +47,7 @@ fn asked_row(questions: Vec<QuestionItem>, followers: Vec<TimelineEntry>) -> Row
             1,
             1_000,
             EntryKind::QuestionAsked {
-                request: "ask".to_owned(),
+                request: "control-ask".to_owned(),
                 questions,
             },
         ),
@@ -86,8 +88,9 @@ fn a_single_select_answer_is_one_pick_commas_and_all() {
     assert_eq!(picks("Yes, keep them", &question), ["Yes, keep them"]);
 }
 
+/// Legacy multi-select answers split only into one complete sequence of known options.
 #[test]
-fn a_multi_select_answer_splits_into_each_option_and_the_users_own_words() {
+fn a_legacy_multi_select_keeps_partial_and_ambiguous_joins_whole() {
     let question = item(
         "",
         "Which?",
@@ -96,9 +99,15 @@ fn a_multi_select_answer_splits_into_each_option_and_the_users_own_words() {
     );
     assert_eq!(
         picks("just check, Clippy, strict, my own, words", &question),
-        ["just check", "Clippy, strict", "my own, words"],
+        ["just check, Clippy, strict, my own, words"],
     );
     assert_eq!(picks("Clippy", &question), ["Clippy"]);
+    assert_eq!(
+        picks("just check, Clippy, strict", &question),
+        ["just check", "Clippy, strict"]
+    );
+    let ambiguous = item("", "Which?", true, &["A", "B", "A, B"]);
+    assert_eq!(picks("A, B", &ambiguous), ["A, B"]);
 }
 
 #[test]
@@ -182,4 +191,153 @@ fn a_call_with_other_questions_keeps_its_line() {
     ];
     let built = lines_of(&rows, None, &idle_detail(), &[]);
     assert_eq!(built.lines.len(), 3);
+}
+
+/// Builds a named call with the same question text and an optional reply.
+fn repeated_call(seq: u64, tool: &str, reply: Option<serde_json::Value>) -> Row {
+    let call = format!("c{seq}");
+    row(
+        entry_at(
+            seq,
+            1,
+            900,
+            EntryKind::ToolCall {
+                call: call.clone(),
+                tool: tool.to_owned(),
+                input: json!({"questions": [{"question": "Which?"}]}),
+            },
+        ),
+        reply
+            .into_iter()
+            .map(|reply| {
+                entry_at(
+                    seq + 8,
+                    1,
+                    3200,
+                    EntryKind::ToolResult {
+                        call: call.clone(),
+                        output: reply.to_string(),
+                        is_error: false,
+                        truncated: false,
+                    },
+                )
+            })
+            .collect(),
+    )
+}
+
+/// Only the exact, earlier ask disappears. Identical later, foreign, busy and denied calls stay.
+#[test]
+fn one_answered_set_does_not_hide_its_neighbours() {
+    let rows = [
+        prompt(1, 1, false),
+        repeated_call(
+            2,
+            ASK,
+            Some(json!({
+                "answers": [{"question": "Which?", "picked": ["A"]}],
+                "cancelled": false
+            })),
+        ),
+        repeated_call(3, "mcp__other__ensemblr_ask_user_question", None),
+        repeated_call(
+            4,
+            ASK,
+            Some(json!({"answers": [], "cancelled": false, "summary": "Busy"})),
+        ),
+        repeated_call(5, ASK, None),
+        row(
+            entry_at(
+                6,
+                1,
+                1200,
+                EntryKind::ApprovalRequested {
+                    request: "approval".to_owned(),
+                    tool: ASK.to_owned(),
+                    input: json!({"questions": [{"question": "Which?"}]}),
+                    reason: AskReason::default(),
+                },
+            ),
+            vec![entry_at(
+                7,
+                1,
+                1500,
+                EntryKind::ApprovalAnswered {
+                    request: "approval".to_owned(),
+                    answer: ApprovalAnswer::Deny,
+                },
+            )],
+        ),
+        row(
+            entry_at(
+                8,
+                1,
+                1000,
+                EntryKind::QuestionAsked {
+                    request: "control-ask".to_owned(),
+                    questions: vec![item("", "Which?", false, &["A"])],
+                },
+            ),
+            vec![answered_at(9, 3000, &[Some("A")], false)],
+        ),
+        repeated_call(10, ASK, None),
+    ];
+    let built = lines_of(&rows, Some(1), &idle_detail(), &[]);
+    let calls: Vec<_> = built
+        .lines
+        .iter()
+        .filter_map(|line| {
+            if let Entry::Tool(_) = line.entry
+                && let Some(Source::Entry(seq)) = Source::of(&line.id)
+            {
+                Some(seq.0)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(calls, [3, 4, 5, 10]);
+    let refused = built
+        .lines
+        .iter()
+        .find_map(|line| match &line.entry {
+            Entry::Tool(call) if call.state == CallState::Refused => Some(call),
+            _ => None,
+        })
+        .expect("the denied ask remains visible");
+    assert_eq!(refused.verb, "Didn't ask you");
+}
+
+/// A request ID selects the exact reply, even with a more recent identical call.
+#[test]
+fn the_paired_reply_disambiguates_multi_select_and_other_text() {
+    let rows = [
+        prompt(1, 1, false),
+        repeated_call(
+            2,
+            ASK,
+            Some(json!({
+                "requestId": "control-ask",
+                "answers": [{"question": "Which?", "picked": ["A", "B"], "other": "my own, words"}],
+                "cancelled": false
+            })),
+        ),
+        repeated_call(3, ASK, None),
+        row(
+            entry_at(
+                4,
+                1,
+                1000,
+                EntryKind::QuestionAsked {
+                    request: "control-ask".to_owned(),
+                    questions: vec![item("", "Which?", true, &["A", "B", "A, B"])],
+                },
+            ),
+            vec![answered_at(5, 3000, &[Some("A, B, my own, words")], false)],
+        ),
+    ];
+    let built = lines_of(&rows, None, &idle_detail(), &[]);
+    assert_eq!(built.lines.len(), 3);
+    let panel = answered(built.lines.last().unwrap());
+    assert_eq!(panel.asked[0].picks, ["A", "B", "my own, words"]);
 }
