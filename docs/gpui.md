@@ -665,6 +665,21 @@ out shorter, and only once the list is long enough to scroll. So don't mix
 them in a scrolling menu. The model menu makes its models without levels
 element items, as tall as the submenu rows of the models with levels.
 
+Menus built with `ensemblr_ui::menu` can mix them. Every row that carries the
+leading slot (`menu::slot`: `Row`, submenus, headings and `Menu::item`) has a
+vertical margin that makes the slot and its margin 1.625 rem, one row's
+height, so no row's content is shorter than a row and nothing shrinks in a
+scrolling menu. `Menu::item_with_icon` and `Menu::tall_item` add no slot: they
+forward the caller's item as supplied, icon included. An element item passed
+through them holds through gpui-component's own `min_h`, and a one-line one
+takes no vertical padding of its own, or it draws taller than a row. Before
+that, the title-band menu's File
+submenu, which scrolls, drew its plain rows at 21 px (one line of text) next
+to a 24.4 px Pull Request row. Seen on gpui-component 0.9.1 at rem 15;
+`every_row_kind_keeps_a_rows_height_in_a_menu_that_scrolls` in
+`crates/ensemblr-ui/src/menu.rs` measures it. A `PopupMenuItem::new` used
+outside `Menu`, with no icon slot, still shrinks.
+
 `DropdownMenu` (`dropdown_menu`, `dropdown_menu_with_anchor`) is implemented
 for `Button` only, because it needs `Selectable` and a `div` doesn't have
 it. Any element takes `ContextMenuExt::context_menu`, but that opens on a

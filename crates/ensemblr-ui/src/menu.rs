@@ -20,8 +20,8 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Action, App, ClickEvent, FontWeight, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _, Transformation, Window, div, px, size,
+    Action, App, ClickEvent, FontWeight, IntoElement as _, ParentElement as _, Rems, SharedString,
+    Styled as _, Transformation, Window, div, px, rems, size,
 };
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
@@ -69,6 +69,13 @@ const ICON: f32 = icon_size::INLINE;
 /// The slot gpui-component gives a menu icon, which it sizes itself.
 const SLOT: f32 = 12.;
 
+/// The margin above and below a slot, so that it and the margin fill a
+/// row: gpui-component's row height is 1.625 rem and forces its icon to
+/// `size_3`, 0.75 rem. That is the height of gpui-component's default menu
+/// size; a small menu's rows are shorter, and this margin would hold them
+/// open past their height.
+const SLOT_MARGIN: Rems = rems((1.625 - 0.75) / 2.);
+
 /// How far a slot's glyph is shifted toward the menu's edge, so the label
 /// keeps clear room beside the larger glyph.
 const SHIFT: f32 = 2.;
@@ -77,13 +84,25 @@ const SHIFT: f32 = 2.;
 /// gpui-component forces the slot to [`SLOT`] after any size set here, so
 /// the glyph is scaled from the slot's centre (its stroke with it, as a
 /// 14 px Lucide icon's is) and shifted [`SHIFT`] toward the edge. Nothing
-/// moves in the layout: a row whose icon skips this lines up the same.
+/// moves sideways: a row whose icon skips this lines up the same.
+///
+/// The slot also holds a row open at gpui-component's 1.625 rem. A menu that
+/// scrolls lets its items shrink, and gpui-component sets a plain row's
+/// height as an ordinary flex item's, so the row shrinks to its content,
+/// a line of text, while a submenu, a heading or any other element item
+/// keeps the minimum it sets for itself. [`Row`], [`Menu::submenu`], a
+/// [`Menu::heading`] and [`Menu::item`] all add this slot, so its vertical
+/// margin ([`SLOT_MARGIN`]) makes their content as tall as a row and nothing
+/// shrinks them. [`Menu::item_with_icon`] and [`Menu::tall_item`] forward the
+/// caller's item as supplied, its icon included, and an element item holds
+/// through its own minimum.
 #[must_use]
 pub fn slot(icon: Icon) -> Icon {
     let scale = ICON / SLOT;
     icon.transform(
         Transformation::scale(size(scale, scale)).with_translation(gpui::point(px(-SHIFT), px(0.))),
     )
+    .my(SLOT_MARGIN)
 }
 
 /// What a row shows on its right besides its shortcut.
@@ -505,7 +524,10 @@ pub fn is_sentence_case(label: &str, proper: &[&str]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use gpui::AppContext as _;
+
     use super::*;
+    use crate::settings_parts::choices::{MENU_WIDTH, brief_choice, choice};
 
     fn kinds(menu: Menu) -> Vec<&'static str> {
         menu.laid_out()
@@ -518,6 +540,161 @@ mod tests {
                 Line::Item(..) => "item",
             })
             .collect()
+    }
+
+    gpui::actions!(menu_height_test, [Noop]);
+
+    /// The key the filler rows' action is bound to, so the menu draws a
+    /// shortcut beside each.
+    const NOOP_KEY: &str = "ctrl-shift-x";
+
+    /// What a case adds to its menu before the filler rows.
+    type Lines = Box<dyn FnOnce(Menu, &mut Window, &mut App) -> Menu>;
+
+    /// What both looks set rem to, in px ([`crate::type_ramp`]).
+    const REM: f32 = 15.;
+
+    /// A row's height in rem, gpui-component's `PopupMenu::render_item`.
+    const ROW_REMS: f32 = 1.625;
+
+    /// How many plain rows follow a case's own lines, enough that the
+    /// menu outgrows its cap and scrolls, which is when rows shrink.
+    const FILLER: usize = 30;
+
+    /// A custom element item of one line, as callers pass to
+    /// [`Menu::item`] and [`Menu::item_with_icon`]. `text` is the one line
+    /// it shows. Returns the item.
+    fn custom_item(text: &'static str) -> PopupMenuItem {
+        PopupMenuItem::element(move |_, _| div().child(text))
+    }
+
+    /// Lays out one scrolling menu in a test window and measures it.
+    ///
+    /// `lines` adds a case's own lines to a fresh [`Menu`]; [`FILLER`] plain
+    /// rows that show a shortcut ([`NOOP_KEY`]) follow them, so the menu
+    /// scrolls. `cx` is the test app the window opens in, with the
+    /// Ensemblr theme and the key bound.
+    ///
+    /// Returns the height in px of every menu item the window drew,
+    /// separators included, in no promised order.
+    fn scrolling_item_heights(
+        lines: impl FnOnce(Menu, &mut Window, &mut App) -> Menu + 'static,
+        cx: &mut gpui::TestAppContext,
+    ) -> Vec<f32> {
+        cx.update(|cx| {
+            crate::theme::init_with(crate::theme::Look::Ensemblr, cx);
+            cx.bind_keys([gpui::KeyBinding::new(NOOP_KEY, Noop, None)]);
+        });
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let menu = PopupMenu::build(window, cx, move |popup, window, cx| {
+                let lines = lines(Menu::new(), window, cx);
+                (0..FILLER)
+                    .fold(lines, |lines, at| {
+                        lines.row(Row::new(format!("Row {at}")).shortcut(Noop.boxed_clone()))
+                    })
+                    .build(popup, window, cx)
+            });
+            gpui_component::Root::new(cx.new(|_| Shown(menu)), window, cx)
+        });
+        cx.run_until_parked();
+        cx.update(|window, _| {
+            gpui::base::test_support::snapshots(window)
+                .iter()
+                .filter(|item| item.role() == Some(gpui::Role::MenuItem))
+                .map(|item| f32::from(item.bounds().size.height))
+                .collect()
+        })
+    }
+
+    /// A view that is just `menu`.
+    struct Shown(gpui::Entity<PopupMenu>);
+
+    impl gpui::Render for Shown {
+        /// Draws the menu alone.
+        fn render(
+            &mut self,
+            _: &mut Window,
+            _: &mut gpui::Context<'_, Self>,
+        ) -> impl gpui::IntoElement {
+            self.0.clone()
+        }
+    }
+
+    #[gpui::test]
+    fn every_row_kind_keeps_a_rows_height_in_a_menu_that_scrolls(cx: &mut gpui::TestAppContext) {
+        let row = ROW_REMS * REM;
+        let most = menu_fit::cap_for(f32::MAX);
+        let cases: [(&str, usize, Lines); 6] = [
+            (
+                "submenus",
+                2,
+                Box::new(|menu, window, cx| {
+                    menu.submenu("Pull Request", None, window, cx, |menu| {
+                        menu.row(Row::new("Open"))
+                    })
+                    .submenu(
+                        "Move To",
+                        Some(Icon::new(IconName::Folder)),
+                        window,
+                        cx,
+                        |menu| menu.row(Row::new("Open")),
+                    )
+                }),
+            ),
+            (
+                "checked, unavailable and running",
+                3,
+                Box::new(|menu, _, _| {
+                    menu.row(Row::new("Dark").checked(true))
+                        .row(Row::new("Merge").unavailable("Checks are running"))
+                        .row(Row::new("Run Script").mark(Mark::Running))
+                }),
+            ),
+            (
+                "a heading",
+                1,
+                Box::new(|menu, _, _| menu.heading("Sort By")),
+            ),
+            (
+                "a danger row",
+                1,
+                Box::new(|menu, _, _| menu.row(Row::new("Delete").icon(IconName::Delete).danger())),
+            ),
+            (
+                "an icon row",
+                1,
+                Box::new(|menu, _, _| menu.row(Row::new("Open").icon(IconName::Folder))),
+            ),
+            (
+                "custom and one-line choice items",
+                4,
+                Box::new(|menu, _, _| {
+                    menu.item(custom_item("Custom"))
+                        .item_with_icon(custom_item("Custom with its own icon"))
+                        .item_with_icon(brief_choice(MENU_WIDTH, "Medium", "default", true, false))
+                        .item_with_icon(choice(MENU_WIDTH, "One Line", "", false, false))
+                }),
+            ),
+        ];
+        let mut failures = Vec::new();
+        for (name, count, lines) in cases {
+            let heights = scrolling_item_heights(lines, cx);
+            let off: Vec<f32> = heights
+                .iter()
+                .copied()
+                .filter(|height| (height - row).abs() > 0.6)
+                .collect();
+            let drawn = heights.len() == count + FILLER;
+            let scrolls = heights.iter().sum::<f32>() > most;
+            if !drawn || !scrolls || !off.is_empty() {
+                failures.push(format!(
+                    "{name}: {} items for {} lines, scrolls {scrolls}, off a row: {off:?}",
+                    heights.len(),
+                    count + FILLER
+                ));
+            }
+        }
+        assert!(failures.is_empty(), "rows are not {row} px: {failures:#?}");
     }
 
     #[test]

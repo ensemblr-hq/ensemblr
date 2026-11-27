@@ -10,9 +10,12 @@
 use gpui::{Pixels, Window, px};
 use gpui_component::menu::PopupMenu;
 
-/// A default-size item's height: `PopupMenu::render_item`'s 26 px. A label
-/// has no height of its own and comes out shorter; counted as an item it
-/// errs toward scrolling, which a menu that fits never shows.
+/// A default-size item's height: `PopupMenu::render_item`'s 1.625 rem,
+/// 26 px at rem 16. Both apps set rem to 15, where an item is 24.4 px, so
+/// this, [`PADDING`], [`GAP`] and a separator's margins, which scale with
+/// rem and are taken at rem 16, run about 6% high.
+/// A label has no height of its own and comes out shorter; counted as an
+/// item it errs toward scrolling, which a menu that fits never shows.
 pub const ITEM: f32 = 26.;
 /// A separator: its 2 px bottom border and `my_0p5` above and below.
 const SEPARATOR: f32 = 2. + 2. * 2.;

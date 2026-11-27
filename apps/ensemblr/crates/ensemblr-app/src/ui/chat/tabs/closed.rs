@@ -152,12 +152,16 @@ fn closed_menu(
 /// A closed tab's row: its kind's icon, its name taking the free room and
 /// cut short, when it closed in a right-aligned column, and the restore icon
 /// in a slot of its own that shows only under the pointer.
+///
+/// `kind` picks the icon, `label` is the tab's name and `when` how long ago
+/// it closed, if known. `cx` reads the theme's muted ink. Returns the row,
+/// which takes no vertical padding, so the menu item's own minimum holds it
+/// at a row's height.
 fn row(kind: Kind, label: SharedString, when: Option<SharedString>, cx: &App) -> gpui::Div {
     let muted = cx.theme().muted_foreground;
     h_flex()
         .group(ROW_GROUP)
         .w(px(MENU_WIDTH - ROW_INSET))
-        .py_1()
         .gap_2()
         .child(
             kind_icon(kind)
