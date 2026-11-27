@@ -146,7 +146,8 @@ pub fn overlay<E: Styled>(popover: E, cx: &App) -> E {
     }
 }
 
-/// How tall the fade is where a list ends above what covers its foot.
+/// How tall the fade is where a list ends above what covers its foot, or
+/// starts below what covers its head.
 pub const OVERLAY_FADE: f32 = crate::space::CARD;
 
 /// A fade into `background` over the last [`OVERLAY_FADE`] of a list that
@@ -155,6 +156,21 @@ pub const OVERLAY_FADE: f32 = crate::space::CARD;
 /// dissolves instead of being sliced. It takes no clicks.
 #[must_use]
 pub fn fade_into(background: Hsla) -> gpui::Div {
+    fade(background.opacity(0.), background)
+}
+
+/// [`fade_into`] turned over: out of `background` across the first
+/// [`OVERLAY_FADE`] of a list scrolled under that surface, laid at the
+/// list's top edge, so a row scrolled up under what sits above dissolves
+/// instead of being sliced. It takes no clicks.
+#[must_use]
+pub fn fade_from(background: Hsla) -> gpui::Div {
+    fade(background, background.opacity(0.))
+}
+
+/// An [`OVERLAY_FADE`]-tall band across its parent, `top` at its top
+/// edge running to `bottom` at its bottom edge.
+fn fade(top: Hsla, bottom: Hsla) -> gpui::Div {
     div()
         .absolute()
         .left_0()
@@ -162,8 +178,8 @@ pub fn fade_into(background: Hsla) -> gpui::Div {
         .h(px(OVERLAY_FADE))
         .bg(gpui::linear_gradient(
             180.,
-            gpui::linear_color_stop(background.opacity(0.), 0.),
-            gpui::linear_color_stop(background, 1.),
+            gpui::linear_color_stop(top, 0.),
+            gpui::linear_color_stop(bottom, 1.),
         ))
 }
 
