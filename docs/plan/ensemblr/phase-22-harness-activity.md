@@ -16,6 +16,31 @@ The daemon holds all of it as live Session state. The app presents it.
 
 The user asked, on 2026-11-27, for a way to display, monitor and cancel Claude Code's and Codex's background work and `/goal`, with a native place for both in the UI. The rest were made without the user and are in ADR 0210 and logged in `ASSUMPTIONS.md`.
 
+## Revision 1: Claude Code reports no goal to an SDK host
+
+The first Claude probes (CLI 2.1.332) showed that `active_goal` arrives only on Claude Code's Remote Control path. A host that drives the CLI over stream-json gets no goal frame and no hook event, even with `--include-hook-events`. So on Claude:
+
+- Ensemblr shows no Claude goal. The daemon never builds goal state from what it sent. The strip's goal half appears for Claude only if an `active_goal` frame arrives, from Remote Control or from a later CLI, and the driver already parses that frame.
+- Set Goal… and Clear Goal still work, through `/goal <objective>` and `/goal clear` as user messages (capability: slash command). The command's own output appears as a `CommandOutput` timeline entry, and that is all the user sees of a Claude goal on 2.1.332.
+- With no goal shown, Set Goal… opens the editor from the strip, which appears for the editor and goes away when it closes, or from the palette. Clear Goal stays enabled on Claude because Ensemblr can't know whether a goal is set, and its tooltip says so.
+- Claude's goal fields (iterations, last reason) in the Scope below describe what a reported goal would show. Codex's goal is unchanged.
+
+## What review added
+
+Two council loops reviewed the code and the UI. They added these rules, which the Scope and Function below already include where they change a line:
+
+- Rows and requests carry their run. Claude Code resumes a task in the same process under the same task id with a new run id, so a task id isn't unique across runs. A row carries its run (Claude's `run_id`, Codex's process id), and `StopBackground` and `ReadBackgroundOutput` name it. The daemon's actor answers "gone" for a run that isn't current, and the Claude driver checks the expected run again when it dispatches a stop or an output read, so a request that lost the race sends nothing to Claude. A Claude request still names the raw task id, so a replacement between the driver's enqueue and Claude's handling remains possible.
+- Foreground tasks stay out of the registry and the timeline. A start with `is_backgrounded: false` adds no row and no Started or Ended entry. It already shows as a tool call, and a later move to the background, or a snapshot, adds the row.
+- A snapshot replaces membership only. A task that stays keeps its start time, usage, last tool, summary, command and Paused or Stopping state, unless the snapshot carries its own value. A new run is a new row.
+- A stop that times out can be retried. The row leaves Stopping after 10 s and says the outcome is unknown, and Stop is enabled again. Nothing retries on its own.
+- A deferred Claude Clear has a 30 s deadline. Clear while a turn runs waits for the interrupted turn's Result before `/goal clear` goes out. If the Result doesn't come in 30 s, the request fails with its typed failure.
+- Entries carry the task's description, filled by the daemon, so a Started or Ended row names its task after an app restart.
+- The background popover stays open after the last task ends, so its final output and Copy remain until the user closes it.
+- Reading a tail never blocks the Session actor: it has a 5 s deadline and at most one read in flight per task.
+- The tab strip reserves room for the overflow control's activity marks, and Stop's tooltip names its task.
+
+Two failures on `master` surfaced while running the gates, and the user asked to fix them in this phase: the bench's JSON fixture lacked `environments`, and the vendored `gpui-fast-apple` shader had an unused `stage` that failed `just doctor`. The fixture now writes `environments`, and `vendor/gpui-fast-apple.patch` makes `stage` compile only where it is used.
+
 ## Scope
 
 In:
@@ -26,9 +51,9 @@ In:
 4. **Live output tail** of one task, read only while the user looks at it: the last 8 KiB, polled at most once a second while that task's output is open, plus once when it ends. At most 16 tails per Session and 2 MiB across the daemon. Plain text with control sequences stripped.
 5. **The goal**, on both Harnesses: objective, status, and what the Harness reports (Claude's iterations and last reason; Codex's tokens used, token budget and elapsed time).
    - Set from the goal editor or with `/goal <objective>` typed in the composer. Clear is always offered while a goal exists. Pause and Resume exist on Codex only.
-   - Claude has no goal API, so the daemon sends `/goal <objective>` and `/goal clear` as user messages. A Clear while a turn runs interrupts the turn first.
+   - Claude has no goal API, so the daemon sends `/goal <objective>` and `/goal clear` as user messages. A Clear while a turn runs interrupts the turn first. Claude Code 2.1.332 reports no goal state to an SDK host (Revision 1), so Ensemblr shows a Claude goal only if a frame reports one.
    - Codex has no slash commands, so the daemon turns a composer message that starts with `/goal` into the native call.
-6. **Command output entry.** Claude's local command output becomes a bounded Markdown timeline entry, so `/goal`, `/usage`, `/context` and `/mcp` answer.
+6. **Command output entry.** Claude's local command output becomes a bounded Markdown timeline entry, so `/goal`, `/usage`, `/context` and `/mcp` answer. This is where a Claude goal's answer shows. A long output keeps its preview and a "Show N more lines" disclosure.
 7. **Timeline lifecycle.** Background work that isn't a Subagent gets its own Started and Ended entries, and a shell no longer ends as `SubagentEnded`. Goal set, cleared, reached, paused and resumed are notices.
 8. **Marks.** The chat tab and the Agents panel row show a background count and a goal glyph.
 9. **Power.** Running background work keeps the Machine awake like a running turn.
@@ -46,6 +71,13 @@ Out, each a follow-up:
 - A confirmation when closing a tab with work running.
 - Codex's client-launched processes (`command/exec`, `process/*`).
 
+Follow-ups that came out of the work, beside that list:
+
+- Claude's goal progress (iterations, last reason) once Claude Code reports `active_goal` to SDK hosts. The driver already parses the frame.
+- Set Goal on a Session whose Harness isn't running. Typing `/goal …` in the composer works.
+- An "Open chat" link from a background Subagent row where its chat is known. A Subagent's entries live in the parent's timeline under its call, so the popover has nothing to open, and the app has no action that reveals a call in the timeline.
+- A guarantee against a task replaced between the driver's enqueue and Claude's handling of a stop. It needs Claude's control protocol to accept and validate the expected run.
+
 ## Placement
 
 An **activity strip** sits just above the composer, inside the composer's reported height, drawn like the queue strip. It stays visible when an approval or a question replaces the composer, and it is absent when there is no goal and no background work. Sub-agent tabs show it above their read-only strip.
@@ -60,7 +92,7 @@ An **activity strip** sits just above the composer, inside the composer's report
 ## Function
 
 - Stop (the existing binding) ends the turn only, where the capability says so.
-- Stop one shows "Stopping…" until the task's end arrives or a snapshot drops it. A task that ended first shows its real outcome. A stop for an id already gone answers Done. A stop that times out isn't retried: the row says the outcome is unknown and the next snapshot settles it. The actor ignores a second stop for an id already stopping.
+- Stop one shows "Stopping…" until the task's end arrives or a snapshot drops it. A task that ended first shows its real outcome. A stop for an id already gone answers Done. A stop that times out leaves Stopping after 10 s: the row says the outcome is unknown and Stop is enabled for a deliberate retry. Nothing retries on its own, and the next snapshot settles the row. The actor ignores a second stop for a task already stopping. A stop or an output read names the run it acts on, and one for a run that isn't current answers "gone".
 - The registry and the goal are live state and aren't logged. A daemon restart ends the Harness's process group (ADR 0203), so the registry starts empty, and timeline entries remain as history. On resume Codex re-reads the goal and the terminal list, and Claude shows only what it reports again. A recorded goal never shows as current until the Harness confirms it.
 - The Codex driver lists terminals (all pages before removing absent ones) at turn end, on resume, after a stop, and every 5 s while any remain. A terminal that vanished without an outcome ends as "Ended".
 - Stopping work and pausing or clearing a goal are user actions, not agent tool calls, and are allowed in every mode, AFK included. Setting or resuming a goal goes through the check a sent message goes through, so Plan Mode's review refuses it the same way. None of the new operations go on the agent control table (ADR 0122).
@@ -102,7 +134,7 @@ Order: N0 and D1 first in the root worktree. Then N1, N2 and N3 in one child wor
 
 ## Done when
 
-- A user running a Claude Code Session with a background shell and a goal sees both in the strip, reads the shell's output, stops it, and clears the goal, without ending the turn.
+- A user running a Claude Code Session with a background shell and a goal sees the shell in the strip, reads its output, stops it, and sets and clears a goal with `/goal` and sees the command's answer in the timeline, without ending the turn. Claude's goal state shows in the strip only if Claude Code reports it (Revision 1).
 - The same works for a Codex Session with a background terminal and a goal, including `/goal` typed in the composer.
 - `just check` passes. `just mac-check` isn't run from this Mac, which ran `just check` itself; the Linux check is open for a Linux machine.
 - `just bench` stays within every budget, with the fake Harness's scenario gaining background work, written up in [`bench/phase-22.md`](bench/).

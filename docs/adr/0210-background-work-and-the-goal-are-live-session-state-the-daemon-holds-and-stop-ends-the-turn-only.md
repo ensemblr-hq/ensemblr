@@ -39,3 +39,9 @@ There is no Stop all in this phase. A user with many tasks stops them one by one
 Claude's Clear while a turn runs interrupts the turn before it sends `/goal clear` ahead of the queue, because the goal's Stop hook would keep the turn going otherwise.
 
 Pi and Claude Code versions without these events show no strip, and the controls that need them are absent or disabled with their reason.
+
+## Addendum: Claude's goal state, and runs
+
+Revision 1, 2026-11-27. Claude Code 2.1.332 sends `active_goal` only on its Remote Control path. A host that drives the CLI over stream-json gets no goal state. So Ensemblr shows no Claude goal on that version: the daemon never builds goal state from what it sent, and the strip's goal half appears for Claude only when an `active_goal` frame arrives. Set and Clear still work through `/goal` messages, and the command's output is a timeline entry. Showing Claude's goal progress once Claude Code reports it to SDK hosts is a follow-up. The Decision's "A recorded goal never shows as current until the Harness confirms it" holds with more force: for Claude nothing confirms it today.
+
+A task id isn't unique across runs. Claude Code resumes a task in the same process under the same task id with a new run id, and Codex's process id plays the same part. A row carries its run, and a stop or an output read names it. The daemon answers "gone" for a run that isn't current, and the Claude driver checks the expected run again at dispatch. A snapshot replaces membership only, keyed on the task id and the run, so a new run is a new row and doesn't inherit the old row's details. Claude's control requests still take the raw task id, so a replacement between the driver's enqueue and Claude's handling can't be ruled out without Claude validating the run.
