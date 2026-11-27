@@ -170,7 +170,7 @@ impl Column {
             Entry::SubAgentResult(result) => sub_agent::result(self, id, result, cx),
             Entry::Tasks(list) => lines::tasks(self, id, list, cx),
             Entry::Approval(approval) => approval::approval(self, id, approval, cx),
-            Entry::Questions(questions) => questions::questions(id, questions, cx),
+            Entry::Questions(questions) => questions::questions(self, id, questions, cx),
             Entry::Changes(changes) => changes::changes(self, id, changes, cx),
             Entry::Checkpoint(checkpoint) => notes::checkpoint(self, id, checkpoint, cx),
             Entry::Notice(notice) => notes::notice(self, id, notice, cx),

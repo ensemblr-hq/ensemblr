@@ -17,7 +17,7 @@ use super::{Built, Facts, Row, Source, build};
 use crate::model::chat::timeline::rows::EntryRow;
 use crate::ui::snapshots::chat::fixtures::{entry, idle_detail};
 
-fn row(entry: TimelineEntry, followers: Vec<TimelineEntry>) -> Row {
+pub(super) fn row(entry: TimelineEntry, followers: Vec<TimelineEntry>) -> Row {
     Row::Entry(Arc::new(EntryRow {
         entry,
         followers,
@@ -25,7 +25,7 @@ fn row(entry: TimelineEntry, followers: Vec<TimelineEntry>) -> Row {
     }))
 }
 
-fn prompt(seq: u64, turn: u32, checkpoint: bool) -> Row {
+pub(super) fn prompt(seq: u64, turn: u32, checkpoint: bool) -> Row {
     row(
         entry(
             seq,
@@ -46,7 +46,13 @@ fn prompt(seq: u64, turn: u32, checkpoint: bool) -> Row {
     )
 }
 
-fn call(seq: u64, turn: u32, tool: &str, input: serde_json::Value, failed: Option<bool>) -> Row {
+pub(super) fn call(
+    seq: u64,
+    turn: u32,
+    tool: &str,
+    input: serde_json::Value,
+    failed: Option<bool>,
+) -> Row {
     let call = format!("c{seq}");
     let result = failed.map(|is_error| {
         entry(
@@ -79,7 +85,7 @@ fn call(seq: u64, turn: u32, tool: &str, input: serde_json::Value, failed: Optio
     )
 }
 
-fn said(seq: u64, turn: u32, text: &str) -> Row {
+pub(super) fn said(seq: u64, turn: u32, text: &str) -> Row {
     row(
         entry(
             seq,
@@ -95,7 +101,12 @@ fn said(seq: u64, turn: u32, text: &str) -> Row {
 
 /// The lines of `rows`, `running` the turn that runs, the turns in
 /// `opened` with their work line open.
-fn lines_of(rows: &[Row], running: Option<u32>, detail: &SessionDetail, opened: &[u32]) -> Built {
+pub(super) fn lines_of(
+    rows: &[Row],
+    running: Option<u32>,
+    detail: &SessionDetail,
+    opened: &[u32],
+) -> Built {
     let turns: HashSet<u32> = opened.iter().copied().collect();
     let ignored = HashSet::new();
     build(
@@ -128,7 +139,7 @@ fn facts<'a>(detail: &'a SessionDetail, ignored: &'a HashSet<PathBuf>) -> Facts<
 }
 
 /// What each line is, in a word, and whether it is a step.
-fn kinds(built: &Built) -> Vec<String> {
+pub(super) fn kinds(built: &Built) -> Vec<String> {
     built.lines.iter().map(kind).collect()
 }
 

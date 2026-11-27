@@ -123,17 +123,14 @@ pub enum Entry {
 
 impl Entry {
     /// Whether the entry is one quiet line that stacks flush with the next
-    /// one-line entry: tool calls, thinking, resolved approvals and
-    /// Questions, a settled turn's work line, the task list's title.
+    /// one-line entry: tool calls, thinking, resolved approvals,
+    /// a settled turn's work line, the task list's title.
     #[must_use]
     pub fn is_one_line(&self) -> bool {
         match self {
             Self::Tool(call) => !call.open,
             Self::Thinking(thinking) => !(thinking.open && thinking.opens()),
-            Self::Approval(Approval::Resolved { .. })
-            | Self::Questions(Questions::Answered(_))
-            | Self::Work(_)
-            | Self::Working(_) => true,
+            Self::Approval(Approval::Resolved { .. }) | Self::Work(_) | Self::Working(_) => true,
             Self::Tasks(list) => !list.open,
             _ => false,
         }

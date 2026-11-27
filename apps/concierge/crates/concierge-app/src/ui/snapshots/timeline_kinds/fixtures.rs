@@ -448,14 +448,21 @@ fn choice(id: &str, label: &str, style: ChoiceStyle) -> Choice {
 /// Questions: waiting, answered with a note and with none, and declined.
 pub(super) fn questions() -> Vec<Line> {
     let asked = |question: &str, answer: Option<&str>, notes: Option<&str>| Asked {
+        header: None,
         question: question.to_owned().into(),
-        answer: answer.map(|answer| answer.to_owned().into()),
+        picks: answer
+            .into_iter()
+            .flat_map(|answer| answer.split(", "))
+            .map(|pick| pick.to_owned().into())
+            .collect(),
         notes: notes.map(|notes| notes.to_owned().into()),
     };
     vec![
         line(
             "answered",
             Entry::Questions(Questions::Answered(Answered {
+                title: "You answered 3 questions".into(),
+                took: None,
                 asked: vec![
                     asked(
                         "Which months?",
@@ -466,15 +473,15 @@ pub(super) fn questions() -> Vec<Line> {
                     asked("Round to whole euros?", None, None),
                 ],
                 declined: false,
-                declined_line: "You declined to answer Claude's questions".into(),
             })),
         ),
         line(
             "declined",
             Entry::Questions(Questions::Answered(Answered {
+                title: "You declined to answer Claude's question".into(),
+                took: None,
                 asked: vec![asked("Which months?", None, None)],
                 declined: true,
-                declined_line: "You declined to answer Claude's question".into(),
             })),
         ),
         line(

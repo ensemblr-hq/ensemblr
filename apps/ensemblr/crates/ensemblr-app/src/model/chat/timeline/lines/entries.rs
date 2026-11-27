@@ -10,19 +10,20 @@ use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::message::{Message, Token};
 use ensemblr_core::permission::{ApprovalAnswer, RefuseReason};
 use ensemblr_core::timeline::{
-    EntryKind, QuestionItem, SubagentOutcome, TaskStatus, TimelineEntry, TimelineSeq, TurnFailure,
+    EntryKind, SubagentOutcome, TaskStatus, TimelineEntry, TimelineSeq, TurnFailure,
 };
 use ensemblr_ui::file_icon::Glyph;
 use ensemblr_ui::timeline::{
-    Answer, Answered, Approval, ApprovalOutcome, Asked, Attachment, CallState, ChoiceStyle, Entry,
-    Failure, Line, MenuChoice, Notice, Prompt, PromptState, Questions, Recovery, Stored, SubAgent,
-    SubAgentResult, TaskItem, TaskList, TaskState, Thinking,
+    Answer, Approval, ApprovalOutcome, Attachment, CallState, ChoiceStyle, Entry, Failure, Line,
+    MenuChoice, Notice, Prompt, PromptState, Recovery, Stored, SubAgent, SubAgentResult, TaskItem,
+    TaskList, TaskState, Thinking,
 };
 use gpui::SharedString;
 use gpui::assets::IconName;
 use serde_json::Value;
 
 use super::calls::{self, Status};
+use super::questions;
 use super::turns::{Times, millis};
 use super::{Facts, Source};
 use crate::model::chat::composer;
@@ -39,6 +40,9 @@ pub(super) struct Asks {
     /// Each call's state, and when its request was made.
     calls: HashMap<TimelineSeq, (CallState, i64)>,
     hidden: HashSet<TimelineSeq>,
+    /// The `ensemblr_ask_user_question` calls whose answered panel shows
+    /// in their place.
+    answered_calls: HashSet<TimelineSeq>,
     /// Each Subagent's kind, by the call that launched it.
     kinds: HashMap<String, String>,
 }
@@ -46,7 +50,10 @@ pub(super) struct Asks {
 impl Asks {
     /// What `group`'s requests do to its calls.
     pub(super) fn of(group: &[(usize, &EntryRow)], facts: &Facts<'_>) -> Self {
-        let mut asks = Self::default();
+        let mut asks = Self {
+            answered_calls: questions::answered_calls(group),
+            ..Self::default()
+        };
         for (_, row) in group {
             if let EntryKind::ToolCall { call, input, .. } = &row.entry.kind
                 && let Some(kind) = input.get("subagent_type").and_then(Value::as_str)
@@ -138,6 +145,7 @@ pub(super) fn lines(
             open: facts.open(seq, false),
         })),
         EntryKind::ToolCall { tool, .. } if calls::is_shown_elsewhere(tool) => Vec::new(),
+        EntryKind::ToolCall { .. } if asks.answered_calls.contains(&seq) => Vec::new(),
         EntryKind::ToolCall { tool, input, .. } => line(Entry::Tool(tool_call(
             entry,
             &row.followers,
@@ -157,9 +165,9 @@ pub(super) fn lines(
             ..
         } => line(approval(row, (request, tool, input), facts)),
         EntryKind::ToolRefused { tool, reason, .. } => line(refused(tool, *reason, facts)),
-        EntryKind::QuestionAsked { request, questions } => {
-            line(Entry::Questions(asked(row, request, questions, facts)))
-        }
+        EntryKind::QuestionAsked { request, questions } => line(Entry::Questions(
+            questions::asked(row, request, questions, facts),
+        )),
         EntryKind::Notice { notice } => line(Entry::Notice(Notice {
             text: words::notice(*notice).into(),
             action: None,
@@ -512,59 +520,6 @@ fn approval(
         trigger: call.target,
         lasting: None,
     })
-}
-
-/// Questions: waiting, answered one per line, declined, or withdrawn.
-fn asked(
-    row: &EntryRow,
-    request: &str,
-    questions: &[QuestionItem],
-    facts: &Facts<'_>,
-) -> Questions {
-    let first = questions
-        .first()
-        .map(|question| question.question.clone())
-        .unwrap_or_default();
-    let answered = row
-        .followers
-        .iter()
-        .find_map(|follower| match &follower.kind {
-            EntryKind::QuestionAnswered {
-                answers, declined, ..
-            } => Some((answers.as_slice(), *declined)),
-            _ => None,
-        });
-    let waiting = facts.detail.is_none_or(|detail| {
-        detail
-            .questions
-            .iter()
-            .any(|question| question.request == request)
-    });
-    let declined = |line: String| {
-        Questions::Answered(Answered {
-            asked: Vec::new(),
-            declined: true,
-            declined_line: line.into(),
-        })
-    };
-    match answered {
-        Some((answers, false)) => Questions::Answered(Answered {
-            asked: questions
-                .iter()
-                .enumerate()
-                .map(|(index, question)| Asked {
-                    question: question.question.clone().into(),
-                    answer: answers.get(index).cloned().flatten().map(Into::into),
-                    notes: None,
-                })
-                .collect(),
-            declined: false,
-            declined_line: SharedString::default(),
-        }),
-        Some((_, true)) => declined(format!("{} · {first}", words::DECLINED)),
-        None if waiting => Questions::Waiting(words::WAITING_ANSWER.into()),
-        None => declined(format!("{} · {first}", words::WITHDRAWN)),
-    }
 }
 
 /// A failed turn: what happened, what happens next, and only the
