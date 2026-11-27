@@ -127,11 +127,15 @@ fn chip(header: SharedString, cx: &App) -> impl IntoElement {
 /// "No answer".
 fn answer(asked: &Asked, cx: &App) -> AnyElement {
     if asked.picks.is_empty() {
-        return div()
-            .italic()
-            .text_color(cx.theme().muted_foreground)
-            .child(words::NO_ANSWER)
-            .into_any_element();
+        return pick_row(
+            Icon::new(IconName::Check)
+                .xsmall()
+                .text_color(gpui::transparent_black()),
+            div()
+                .italic()
+                .text_color(cx.theme().muted_foreground)
+                .child(words::NO_ANSWER),
+        );
     }
     v_flex()
         .gap_1()

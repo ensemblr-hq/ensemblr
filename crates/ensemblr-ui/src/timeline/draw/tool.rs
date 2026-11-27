@@ -142,8 +142,10 @@ fn tab_title(column: &Column, id: &Id, tab: &ChatTab, cx: &App) -> Option<AnyEle
             .rounded_sm()
             .cursor_pointer()
             .text_color(cx.theme().link)
-            .hover(|style| style.underline())
+            .hover(gpui::Styled::underline)
             .debug_selector(move || key)
+            .role(gpui::Role::Link)
+            .aria_label(words::focus_tab(&title))
             .child(title.clone())
             .tip(Tip::new(words::focus_tab(&title)))
             .on_click(move |_, window, cx| {

@@ -105,18 +105,39 @@ pub(super) fn kind_icon(kind: &ToolKind) -> Icon {
     }
 }
 
-/// Returns the glyph for a Control layer operation family. The match is
-/// exhaustive: a new `ControlIcon` variant must pick its glyph here, and
-/// none borrows another tool's meaning (no edit pen for naming, no file page
-/// for a report, no brain for models).
+/// Returns the glyph for a Control layer operation family, none borrowing
+/// another tool's meaning (no edit pen for naming, no file page for a report,
+/// no brain for models). Split in two so each match stays small.
+///
+/// # Arguments
+/// * `kind` - The family to draw.
 fn control_icon(kind: ControlIcon) -> Icon {
-    let path = match kind {
+    let path = conversation_path(kind).unwrap_or_else(|| work_path(kind));
+    Icon::default().path(path)
+}
+
+/// The glyph path of a family about agents and conversation, or `None` for
+/// the work families `work_path` draws.
+fn conversation_path(kind: ControlIcon) -> Option<&'static str> {
+    Some(match kind {
         ControlIcon::Agent => "icons/bot.svg",
         ControlIcon::FollowUp => "icons/message-square.svg",
         ControlIcon::Wait => "icons/timer.svg",
         ControlIcon::Report => "icons/message-square-text.svg",
         ControlIcon::Tab => "icons/panel-left.svg",
         ControlIcon::Naming => "icons/tag.svg",
+        ControlIcon::Question => "icons/message-circle-question-mark.svg",
+        ControlIcon::Plan => "icons/list-checks.svg",
+        ControlIcon::Memory => "icons/sticky-note.svg",
+        ControlIcon::Concierge => "icons/sparkles.svg",
+        _ => return None,
+    })
+}
+
+/// The glyph path of a work family: terminals, queue, git, diff, Linear,
+/// settings and models.
+fn work_path(kind: ControlIcon) -> &'static str {
+    match kind {
         ControlIcon::Terminal => "icons/terminal.svg",
         ControlIcon::Queue => "icons/list-ordered.svg",
         ControlIcon::Workspace => "icons/square-kanban.svg",
@@ -124,15 +145,11 @@ fn control_icon(kind: ControlIcon) -> Icon {
         ControlIcon::Diff => "icons/file-diff.svg",
         ControlIcon::Review => "icons/message-square-plus.svg",
         ControlIcon::PullRequest => "icons/git-pull-request.svg",
-        ControlIcon::Linear => "icons/linear-mark.svg",
+        ControlIcon::Linear => "icons/circle-dot.svg",
         ControlIcon::Settings => "icons/wrench.svg",
         ControlIcon::Model => "icons/cpu.svg",
-        ControlIcon::Memory => "icons/sticky-note.svg",
-        ControlIcon::Concierge => "icons/sparkles.svg",
-        ControlIcon::Question => "icons/message-circle-question-mark.svg",
-        ControlIcon::Plan => "icons/list-checks.svg",
-    };
-    Icon::default().path(path)
+        _ => "icons/bot.svg",
+    }
 }
 
 /// The chevron a line that opens ends with: shown while it is open or the
