@@ -17,9 +17,6 @@ use gpui_component::{Icon, h_flex};
 use crate::model::activity_marks::Marks;
 use crate::strings::activity_marks as words;
 
-/// The glyph of a goal that is active.
-const GOAL_GLYPH: &str = "\u{25ce}";
-
 /// The mark of `marks`, named `id` in the tree; `None` when there is
 /// nothing to show.
 pub(crate) fn mark(
@@ -42,14 +39,19 @@ pub(crate) fn mark(
             .when(marks.tasks > 0, |row| {
                 row.child(
                     Icon::default()
-                        .path("icons/activity.svg")
+                        .path("icons/list-checks.svg")
                         .size(px(icon_size::META))
                         .text_color(ensemblr_ui::ink::meta(cx)),
                 )
                 .child(div().child(marks.tasks.to_string()))
             })
             .when(marks.goal, |row| {
-                row.child(div().w(px(icon_size::META)).child(GOAL_GLYPH))
+                row.child(
+                    Icon::default()
+                        .path("icons/circle-dot.svg")
+                        .size(px(icon_size::META))
+                        .text_color(ensemblr_ui::ink::meta(cx)),
+                )
             }),
     )
 }

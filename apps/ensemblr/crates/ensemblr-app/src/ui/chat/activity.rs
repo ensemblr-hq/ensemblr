@@ -16,26 +16,32 @@ mod detail;
 mod editor;
 mod format;
 mod goal;
+mod plan;
 mod trigger;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ensemblr_client::{ActivityBrief, BackgroundTaskView, GoalView};
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, RenderOnce,
-    ScrollHandle, Styled as _, Subscription, Window, canvas, div, px,
+    ScrollHandle, Styled as _, Subscription, Window, canvas, px,
 };
-use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_component::{h_flex, v_flex};
 
 use self::editor::GoalEditor;
+use crate::model::chat::activity::{Activity, ActivityUi};
 use crate::state::chat::activity::ActivityPopover;
 use crate::state::chat::timeline::SessionTimeline;
 
-/// The strip's height: a dense control and the strip's two edges.
-const HEIGHT: f32 = ensemblr_ui::parts::DENSE_CONTROL + 2.;
+/// The strip's height: one dense control. The strip has no box of its own.
+const HEIGHT: f32 = ensemblr_ui::parts::DENSE_CONTROL;
+
+/// What a popover leaves of the window above the strip: the title band,
+/// the chat tabs under it, and a margin. A popover opens upward from the
+/// strip and reaches no higher than this.
+const TOP_RESERVE: f32 = ensemblr_ui::title_bar::HEIGHT + ensemblr_ui::tab_strip::STRIP_HEIGHT + 8.;
 
 /// The background popover's width.
 const BACKGROUND_WIDTH: f32 = 460.;
@@ -62,12 +68,32 @@ struct Handles {
     last: Rc<RefCell<Option<BackgroundTaskView>>>,
     /// The task the list last scrolled to.
     scrolled: Rc<RefCell<Option<String>>>,
+    /// Where the strip's top edge last drew in the window, in px, which
+    /// caps how tall a popover may be; zero before the first draw.
+    top: Rc<Cell<f32>>,
+}
+
+impl Handles {
+    /// How tall a popover may be: the height between the chat tabs' bottom
+    /// edge and the strip's top edge, less the gap to the trigger. Before
+    /// the strip has drawn, a share of the window's height.
+    fn room(&self, window: &Window) -> f32 {
+        let top = self.top.get();
+        if top > 0. {
+            (top - TOP_RESERVE - ensemblr_ui::parts::POPOVER_OFFSET).max(0.)
+        } else {
+            (f32::from(window.viewport_size().height) - 180.).max(0.)
+        }
+    }
 }
 
 /// What one draw of the strip reads.
 struct Facts {
     goal: Option<GoalView>,
+    /// Tasks that work (running or stopping).
     running: usize,
+    /// Tasks that wait paused.
+    paused: usize,
     stale: bool,
     popover: Option<ActivityPopover>,
 }
@@ -77,17 +103,23 @@ impl Facts {
     fn of(timeline: &Entity<SessionTimeline>, cx: &App) -> Self {
         let held = timeline.read(cx);
         let activity = held.activity();
+        let (running, paused) = format::tally(&activity.background);
         Self {
             goal: activity.goal.clone(),
-            running: activity.background.len(),
+            running,
+            paused,
             stale: activity.stale,
             popover: held.activity_ui().popover,
         }
     }
 
-    /// Whether the right half shows.
+    /// Whether the right half shows: tasks, a lost contact, or its popover
+    /// open, which stays after the last task ends so its final output and
+    /// Copy stay until the user closes it.
     fn has_background(&self) -> bool {
-        self.running > 0 || self.stale
+        self.running + self.paused > 0
+            || self.stale
+            || self.popover == Some(ActivityPopover::Background)
     }
 
     /// Whether the left half shows: a goal, or its popover open to set one.
@@ -135,6 +167,25 @@ pub(crate) fn over(
     }
 }
 
+/// What the strip and its popovers draw from: the Session's activity and
+/// the popover's own state.
+#[derive(Clone, PartialEq)]
+struct Seen {
+    activity: Activity,
+    ui: ActivityUi,
+}
+
+impl Seen {
+    /// What `timeline` holds now.
+    fn of(timeline: &Entity<SessionTimeline>, cx: &App) -> Self {
+        let held = timeline.read(cx);
+        Self {
+            activity: held.activity().clone(),
+            ui: held.activity_ui().clone(),
+        }
+    }
+}
+
 /// The strip's place in a column: it finds or makes the view that keeps
 /// the strip's state.
 #[derive(IntoElement)]
@@ -154,6 +205,9 @@ impl RenderOnce for ActivityBar {
 /// The strip's view.
 pub(crate) struct ActivityStrip {
     handles: Handles,
+    /// What the strip last drew from, so a timeline notification that
+    /// changed none of it draws nothing.
+    seen: Seen,
     /// The goal editor, while its popover is in the form.
     editor: Option<Entity<GoalEditor>>,
     /// Whether it drew wide enough for the goal's usage.
@@ -164,8 +218,16 @@ pub(crate) struct ActivityStrip {
 impl ActivityStrip {
     /// The strip of `timeline`.
     fn new(timeline: Entity<SessionTimeline>, cx: &mut Context<'_, Self>) -> Self {
-        let watch = cx.observe(&timeline, |_, _, cx| cx.notify());
+        let seen = Seen::of(&timeline, cx);
+        let watch = cx.observe(&timeline, |this, timeline, cx| {
+            let now = Seen::of(&timeline, cx);
+            if now != this.seen {
+                this.seen = now;
+                cx.notify();
+            }
+        });
         Self {
+            seen,
             handles: Handles {
                 timeline,
                 list_focus: cx.focus_handle(),
@@ -173,6 +235,7 @@ impl ActivityStrip {
                 output_scroll: ScrollHandle::new(),
                 last: Rc::default(),
                 scrolled: Rc::default(),
+                top: Rc::default(),
             },
             editor: None,
             wide: false,
@@ -200,10 +263,14 @@ impl ActivityStrip {
         }
     }
 
-    /// Says when the strip crossed the width that shows the usage.
-    fn measured(&mut self, width: f32, cx: &mut Context<'_, Self>) {
-        let wide = width >= WIDE;
-        if wide != self.wide {
+    /// Says when the strip crossed the width that shows the usage, and
+    /// where its top edge drew, which caps its popovers' height.
+    fn measured(&mut self, bounds: Bounds<Pixels>, cx: &mut Context<'_, Self>) {
+        let wide = f32::from(bounds.size.width) >= WIDE;
+        let top = f32::from(bounds.origin.y);
+        let moved = (self.handles.top.get() - top).abs() > 0.5;
+        self.handles.top.set(top);
+        if wide != self.wide || (moved && self.seen.ui.popover.is_some()) {
             self.wide = wide;
             cx.notify();
         }
@@ -217,12 +284,12 @@ impl ActivityStrip {
                 let wide = f32::from(bounds.size.width) >= WIDE;
                 // Read before writing: gpui-fast draws a view that read the
                 // strip again after it is updated, changed or not.
-                if let Some(strip) = strip.upgrade()
-                    && strip.read(cx).wide != wide
-                {
-                    strip.update(cx, |this, cx| {
-                        this.measured(f32::from(bounds.size.width), cx)
-                    });
+                if let Some(strip) = strip.upgrade() {
+                    let held = strip.read(cx);
+                    let moved = (held.handles.top.get() - f32::from(bounds.origin.y)).abs() > 0.5;
+                    if held.wide != wide || moved {
+                        strip.update(cx, |this, cx| this.measured(bounds, cx));
+                    }
                 }
             },
             |_, (), _, _| {},
@@ -238,27 +305,13 @@ impl Render for ActivityStrip {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let facts = Facts::of(&self.handles.timeline, cx);
         self.sync_editor(facts.popover, window, cx);
-        let theme = cx.theme();
         let goal = facts.has_goal().then(|| {
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(trigger::goal_half(
-                    &self.handles,
-                    &facts,
-                    self.editor.clone(),
-                    self.wide,
-                    cx,
-                ))
+            trigger::goal_half(&self.handles, &facts, self.editor.clone(), self.wide, cx)
                 .into_any_element()
         });
-        let background = facts.has_background().then(|| {
-            div()
-                .flex_none()
-                .when(goal.is_none(), gpui::Styled::ml_auto)
-                .child(trigger::background_half(&self.handles, &facts, cx))
-                .into_any_element()
-        });
+        let background = facts
+            .has_background()
+            .then(|| trigger::background_half(&self.handles, &facts, cx).into_any_element());
         h_flex()
             .id("activity-strip")
             .debug_selector(|| "activity-strip".to_owned())
@@ -268,12 +321,98 @@ impl Render for ActivityStrip {
             .flex_none()
             .items_center()
             .gap_1()
-            .px_1()
-            .rounded_lg()
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.background)
             .children(goal.into_iter().chain(background))
             .child(Self::gauge(cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use ensemblr_client::{SessionActivity, SessionChange};
+    use gpui::{Entity, TestAppContext};
+
+    use super::*;
+    use crate::state::chat::timeline::TimelineFeed;
+    use crate::state::chat::timeline::tests::{feed, timeline};
+    use crate::state::fake_daemon::activity::tasks;
+
+    /// Delivers `activity` to `timeline` as the Session's live activity.
+    fn deliver(
+        timeline: &Entity<SessionTimeline>,
+        activity: SessionActivity,
+        cx: &mut TestAppContext,
+    ) {
+        feed(
+            timeline,
+            TimelineFeed::Changes(vec![SessionChange::Activity(activity)]),
+            cx,
+        );
+    }
+
+    #[gpui::test]
+    fn the_background_trigger_stays_for_an_open_popover_after_the_last_task_ends(
+        cx: &mut TestAppContext,
+    ) {
+        let timeline = timeline(cx);
+        deliver(&timeline, tasks(1), cx);
+        timeline.update(cx, |timeline, cx| {
+            timeline.set_activity_popover(Some(ActivityPopover::Background), cx);
+        });
+        let facts = cx.read(|cx| Facts::of(&timeline, cx));
+        assert!(facts.has_background());
+        assert_eq!(facts.running, 1);
+
+        deliver(
+            &timeline,
+            SessionActivity {
+                capabilities: tasks(1).capabilities,
+                ..SessionActivity::default()
+            },
+            cx,
+        );
+        let facts = cx.read(|cx| Facts::of(&timeline, cx));
+        assert_eq!(facts.running + facts.paused, 0);
+        assert!(
+            facts.has_background(),
+            "the open popover keeps its trigger, so the final output and Copy stay"
+        );
+        assert!(cx.read(|cx| shown(timeline.read(cx))));
+
+        timeline.update(cx, |timeline, cx| timeline.set_activity_popover(None, cx));
+        let facts = cx.read(|cx| Facts::of(&timeline, cx));
+        assert!(!facts.has_background(), "closed, the strip lets go of it");
+        assert!(!cx.read(|cx| shown(timeline.read(cx))));
+    }
+
+    #[gpui::test]
+    fn the_strip_draws_again_only_when_what_it_draws_from_changed(cx: &mut TestAppContext) {
+        let timeline = timeline(cx);
+        deliver(&timeline, tasks(2), cx);
+        let strip = cx.new(|cx| ActivityStrip::new(timeline.clone(), cx));
+        let drawn = Rc::new(Cell::new(0_usize));
+        let counter = drawn.clone();
+        let _watching =
+            cx.update(|cx| cx.observe(&strip, move |_, _| counter.set(counter.get() + 1)));
+
+        timeline.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert_eq!(drawn.get(), 0, "a streamed delta changes nothing it draws");
+
+        deliver(&timeline, tasks(3), cx);
+        cx.run_until_parked();
+        assert_eq!(drawn.get(), 1, "a task more is a change");
+
+        timeline.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert_eq!(drawn.get(), 1);
+
+        timeline.update(cx, |timeline, cx| {
+            timeline.set_activity_popover(Some(ActivityPopover::Goal), cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(drawn.get(), 2, "its popover opening is a change");
     }
 }

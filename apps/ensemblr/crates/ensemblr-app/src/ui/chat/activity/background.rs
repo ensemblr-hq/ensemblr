@@ -1,40 +1,30 @@
 //! The background popover: the task list, with the keyboard of design
-//! language §4.3, over the detail of the selected task (`detail`).
+//! language §4.3, over the detail of the selected task (`detail`). The
+//! popover opens upward from the strip and reaches no higher than the chat
+//! tabs: [`plan`] shares that height between the list and the output.
 
 use ensemblr_client::{BackgroundStatus, BackgroundTaskView};
 use ensemblr_ui::icon_size;
+use ensemblr_ui::status_mark::{self, Shape, Tone as MarkTone};
 use ensemblr_ui::theme::{hover_fill, selected_fill};
 use ensemblr_ui::type_ramp::TypeRamp as _;
+use gpui::base::ScrollbarMode;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
+use gpui_component::scroll::Scrollbar;
 use gpui_component::{ActiveTheme as _, Icon, h_flex, v_flex};
 
 use super::format::{
-    Step, StopControl, elapsed_since, kind_icon, position, stepped, stop_control, task_line,
-    task_title,
+    Step, StopControl, elapsed_since, kind_icon, notes_height, position, stepped, stop_control,
+    stop_note, task_line, task_title,
 };
+use super::plan::{self, ROW};
 use super::{BACKGROUND_WIDTH, Handles, detail};
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::chat::activity as words;
-
-/// A task's row: two lines, as tall as the lists of the app's two-line
-/// rows.
-const ROW: f32 = ensemblr_ui::space::rows::TWO_LINE;
-
-/// Rows the list shows before it scrolls.
-const LIST_ROWS: usize = 4;
-
-/// What the window leaves the popover of its height: the title bar, the
-/// composer under the strip and a margin.
-const WINDOW_RESERVE: f32 = 180.;
-
-/// How tall the popover may be, from the window's height.
-fn room(window: &Window) -> f32 {
-    (f32::from(window.viewport_size().height) - WINDOW_RESERVE).clamp(260., 560.)
-}
 
 /// The popover's body: the title, the list and the selected task's detail.
 pub(super) fn panel(handles: &Handles, window: &Window, cx: &App) -> AnyElement {
@@ -43,11 +33,9 @@ pub(super) fn panel(handles: &Handles, window: &Window, cx: &App) -> AnyElement 
     let ui = held.activity_ui();
     let tasks = &activity.background;
     let now = ensemblr_ui::clock::now_ms(cx);
-    let room = room(window);
-    let list_height = f32::from(u8::try_from(tasks.len().min(LIST_ROWS)).unwrap_or_default()) * ROW;
+    let room = handles.room(window);
     let selected = position(tasks, ui.selected.as_deref());
     let chosen_id = ui.selected.as_deref();
-    scroll_to_selected(handles, selected, chosen_id, list_height);
     if let Some(live) = selected.and_then(|at| tasks.get(at)) {
         *handles.last.borrow_mut() = Some(live.clone());
     }
@@ -60,25 +48,44 @@ pub(super) fn panel(handles: &Handles, window: &Window, cx: &App) -> AnyElement 
         _ => None,
     };
     let chosen = selected.and_then(|at| tasks.get(at)).or(gone.as_ref());
+    let notes = notes_height(
+        activity.stale,
+        chosen.is_some_and(|view| stop_note(view, ui.stops.get(&view.task.id)).is_some()),
+        ui.output.as_ref().is_some_and(|output| output.truncated),
+    );
+    let plan = plan::plan(
+        room,
+        tasks.len(),
+        notes,
+        chosen.is_some_and(|view| detail::command_of(view).is_some()),
+    );
+    scroll_to_selected(handles, selected, chosen_id, plan.list);
     v_flex()
         .w(px(BACKGROUND_WIDTH))
         .max_h(px(room))
         .gap_2()
-        .child(header(tasks.len(), activity.stale, cx))
-        .child(list(handles, tasks, selected, now, list_height, cx))
-        .child(match chosen {
-            Some(view) => detail::detail(
+        .child(header(tasks.len(), cx))
+        .when(activity.stale, |column| column.child(banner(cx)))
+        .when(!tasks.is_empty(), |column| {
+            column.child(list(
                 handles,
-                view,
-                room - list_height,
-                (now, selected.is_none()),
+                tasks,
+                (selected, activity.stale),
+                (now, plan.list),
                 cx,
-            ),
+            ))
+        })
+        .child(match chosen {
+            Some(view) => detail::detail(handles, view, plan, (now, selected.is_none()), cx),
             None => div()
                 .px_2()
                 .text_small()
                 .text_color(cx.theme().muted_foreground)
-                .child(words::SELECT_A_TASK)
+                .child(if tasks.is_empty() {
+                    words::NO_TASKS
+                } else {
+                    words::SELECT_A_TASK
+                })
                 .into_any_element(),
         })
         .into_any_element()
@@ -109,47 +116,56 @@ fn scroll_to_selected(
     }
 }
 
-/// The title and the keys under it.
-fn header(count: usize, stale: bool, cx: &App) -> impl IntoElement {
-    v_flex()
-        .gap_1()
+/// The title and the keys beside it: the title leads, the keys are meta.
+fn header(count: usize, cx: &App) -> impl IntoElement {
+    h_flex()
+        .items_baseline()
+        .justify_between()
+        .gap_3()
         .child(
-            h_flex()
-                .items_baseline()
-                .justify_between()
-                .gap_3()
-                .child(
-                    div()
-                        .text_body()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(cx.theme().foreground)
-                        .child(format!("{} · {count}", words::BACKGROUND)),
-                )
-                .child(
-                    div()
-                        .text_small()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(words::KEYS_HINT),
-                ),
+            div()
+                .text_body()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(cx.theme().foreground)
+                .child(format!("{} · {count}", words::BACKGROUND)),
         )
-        .when(stale, |column| {
-            column.child(
-                div()
-                    .text_small()
-                    .text_color(cx.theme().warning)
-                    .child(words::STALE_TIP),
-            )
-        })
+        .child(
+            div()
+                .text_small()
+                .text_color(cx.theme().muted_foreground)
+                .child(words::KEYS_HINT),
+        )
+}
+
+/// The lost-contact banner over the list: a neutral block with a clock,
+/// never a warning hue (design language §2.3).
+fn banner(cx: &App) -> impl IntoElement {
+    h_flex()
+        .items_start()
+        .gap_2()
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .bg(cx.theme().foreground.opacity(0.06))
+        .text_small()
+        .text_color(cx.theme().muted_foreground)
+        .child(
+            Icon::default()
+                .path("icons/clock.svg")
+                .size(px(icon_size::META))
+                .mt_1(),
+        )
+        .child(div().min_w_0().flex_1().child(words::STALE_BANNER))
 }
 
 /// The scrolling list, which takes the focus when the popover opens and
-/// answers ↑ ↓ ↵ ⌫.
+/// answers ↑ ↓ ↵ ⌫. Its bar is always shown, and a fade says there are
+/// rows under the last one in view.
 fn list(
     handles: &Handles,
     tasks: &[BackgroundTaskView],
-    selected: Option<usize>,
-    now: u64,
-    height: f32,
+    (selected, stale): (Option<usize>, bool),
+    (now, height): (u64, f32),
     cx: &App,
 ) -> impl IntoElement {
     let on_key = {
@@ -160,21 +176,49 @@ fn list(
             }
         }
     };
+    let more = tasks.len() > plan::LIST_ROWS
+        && handles.list_scroll.offset().y.abs() + px(height) + px(1.)
+            < px(ROW * rows_f32(tasks.len()));
     div()
-        .id("activity-list")
-        .track_focus(&handles.list_focus)
-        .key_context("ActivityList")
-        .on_key_down(on_key)
+        .relative()
         .flex_none()
-        .max_h(px(height))
-        .overflow_y_scroll()
-        .track_scroll(&handles.list_scroll)
-        .children(
-            tasks
-                .iter()
-                .enumerate()
-                .map(|(at, view)| row(handles, at, view, selected == Some(at), now, cx)),
+        .h(px(height))
+        .child(
+            div()
+                .id("activity-list")
+                .track_focus(&handles.list_focus)
+                .key_context("ActivityList")
+                .on_key_down(on_key)
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(&handles.list_scroll)
+                .children(tasks.iter().enumerate().map(|(at, view)| {
+                    row(handles, at, view, (selected == Some(at), stale), now, cx)
+                })),
         )
+        .when(more, |list| {
+            list.child(
+                ensemblr_ui::chrome::fade_into(cx.theme().popover)
+                    .bottom_0()
+                    .into_any_element(),
+            )
+        })
+        .child(
+            div().absolute().inset_0().child(
+                Scrollbar::vertical(&handles.list_scroll)
+                    .viewport_from_layout()
+                    .mode(ScrollbarMode::Always),
+            ),
+        )
+}
+
+/// `rows` as an `f32`.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a count of tasks, far under f32's integers"
+)]
+const fn rows_f32(rows: usize) -> f32 {
+    rows as f32
 }
 
 /// One task's row: its kind, title and age on the first line, what it is
@@ -184,7 +228,7 @@ fn row(
     handles: &Handles,
     at: usize,
     view: &BackgroundTaskView,
-    selected: bool,
+    (selected, stale): (bool, bool),
     now: u64,
     cx: &App,
 ) -> impl IntoElement {
@@ -199,15 +243,10 @@ fn row(
             view,
             handles.timeline.read(cx).activity().capabilities,
             request,
-            handles.timeline.read(cx).activity().stale,
+            stale,
         ),
         StopControl::Stopping
     );
-    let state = if stopping {
-        words::state(BackgroundStatus::Stopping)
-    } else {
-        words::state(task.status)
-    };
     div()
         .id(ElementId::from(("activity-task", at)))
         .h(px(ROW))
@@ -267,14 +306,61 @@ fn row(
                         .text_color(muted)
                         .child(task_line(task).unwrap_or_default()),
                 )
-                .child(
-                    div()
-                        .flex_none()
-                        .text_small()
-                        .text_color(if stopping { cx.theme().warning } else { muted })
-                        .child(state),
-                ),
+                .child(state_cell(task.status, stopping, stale, cx)),
         )
+}
+
+/// A task's state: a mark and a word, so the list reads at a glance. The
+/// synced working mark turns for Running and for Stopping… (a neutral
+/// pill); Paused has the pause glyph; after contact was lost every mark
+/// is still, a clock, and the word says what was last seen.
+fn state_cell(status: BackgroundStatus, stopping: bool, stale: bool, cx: &App) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let word = |text: &'static str| div().text_small().text_color(muted).child(text);
+    if stale {
+        return h_flex()
+            .flex_none()
+            .gap_1()
+            .child(
+                Icon::default()
+                    .path("icons/clock.svg")
+                    .size(px(icon_size::META))
+                    .text_color(muted),
+            )
+            .child(word(words::state_stale(status)))
+            .into_any_element();
+    }
+    if stopping {
+        return ensemblr_ui::pill::frame(ensemblr_ui::pill::Tone::Neutral, cx)
+            .child(status_mark::glyph(Shape::Working, status_mark::SIZE, muted))
+            .child(words::state(BackgroundStatus::Stopping))
+            .into_any_element();
+    }
+    match status {
+        BackgroundStatus::Paused => glyph_pill_free("icons/pause.svg", words::state(status), cx),
+        _ => h_flex()
+            .flex_none()
+            .gap_1()
+            .child(status_mark::mark(Shape::Working, MarkTone::Ink, cx))
+            .child(word(words::state(status)))
+            .into_any_element(),
+    }
+}
+
+/// The paused state: the pause glyph before its word, without a pill.
+fn glyph_pill_free(path: &'static str, text: &'static str, cx: &App) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    h_flex()
+        .flex_none()
+        .gap_1()
+        .child(
+            Icon::default()
+                .path(path)
+                .size(px(icon_size::META))
+                .text_color(muted),
+        )
+        .child(div().text_small().text_color(muted).child(text))
+        .into_any_element()
 }
 
 /// Handles a key in the list: ↑ and ↓ move the selection, ↵ shows the

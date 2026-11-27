@@ -11,6 +11,10 @@ pub(crate) const STATUS_UNKNOWN: &str = "Status unknown";
 pub(crate) const STALE_TIP: &str = "Ensemblr lost contact with the Harness. What it lists is the \
     last it reported; the next report replaces it.";
 
+/// The lost-contact banner over the popover's list.
+pub(crate) const STALE_BANNER: &str = "Last reported. Ensemblr lost contact with the Harness; the \
+    next report replaces these rows.";
+
 /// The goal trigger's tooltip.
 pub(crate) const GOAL_TIP: &str = "Show the goal";
 
@@ -24,18 +28,51 @@ pub(crate) const GOAL: &str = "Goal";
 /// The background popover's title.
 pub(crate) const BACKGROUND: &str = "Background work";
 
-/// The background trigger's label: `count` tasks run.
-pub(crate) fn running(count: usize) -> String {
-    format!("{count} running")
-}
-
-/// The background trigger's tooltip.
-pub(crate) fn background_tip(count: usize) -> String {
-    match count {
-        1 => "Show the 1 task running in the background".to_owned(),
-        n => format!("Show the {n} tasks running in the background"),
+/// The background trigger's label: how many tasks work, and how many wait
+/// paused.
+pub(crate) fn background_label(running: usize, paused: usize) -> String {
+    match (running, paused) {
+        (0, 0) => NONE_RUNNING.to_owned(),
+        (0, paused) => format!("{paused} paused"),
+        (running, 0) => format!("{running} running"),
+        (running, paused) => format!("{running} running · {paused} paused"),
     }
 }
+
+/// The background trigger's label when nothing runs but its popover is
+/// still open for the last output.
+pub(crate) const NONE_RUNNING: &str = "None running";
+
+/// The background trigger's tooltip.
+pub(crate) fn background_tip(running: usize, paused: usize) -> String {
+    let total = running + paused;
+    match total {
+        0 => "Show the last background work".to_owned(),
+        1 => "Show the 1 task in the background".to_owned(),
+        n => format!("Show the {n} tasks in the background"),
+    }
+}
+
+/// The goal trigger's label where no goal shows: the Harness may or may
+/// not have one, so it names no state.
+pub(crate) const GOAL_TRIGGER: &str = "Goal";
+
+/// The popover when no task runs and none is on show.
+pub(crate) const NO_TASKS: &str = "Nothing runs in the background.";
+
+/// The detail of a sub-agent: where its work is.
+pub(crate) const SUBAGENT_OUTPUT: &str = "Its work is in its own chat.";
+
+/// A long command output's expander: how many lines it adds.
+pub(crate) fn show_more_lines(count: usize) -> String {
+    match count {
+        1 => "Show 1 more line".to_owned(),
+        n => format!("Show {n} more lines"),
+    }
+}
+
+/// The expanded output's collapser.
+pub(crate) const SHOW_FEWER_LINES: &str = "Show fewer lines";
 
 /// A goal's status as the Harness reports it.
 pub(crate) fn goal_status(status: &GoalStatus) -> String {
@@ -126,6 +163,8 @@ pub(crate) const EDITOR_OBJECTIVE_PLACEHOLDER: &str = "What should the agent wor
 pub(crate) const BUDGET: &str = "Token budget";
 /// The budget field's placeholder.
 pub(crate) const BUDGET_PLACEHOLDER: &str = "No limit";
+/// The budget field's unit, after its digits.
+pub(crate) const TOKENS_UNIT: &str = "tokens";
 /// Save the goal.
 pub(crate) const SAVE: &str = "Save goal";
 /// Back out of the editor.
@@ -202,6 +241,15 @@ pub(crate) const fn state(status: BackgroundStatus) -> &'static str {
     }
 }
 
+/// A task's state after contact was lost: what it was last seen doing.
+pub(crate) const fn state_stale(status: BackgroundStatus) -> &'static str {
+    match status {
+        BackgroundStatus::Running => "Last seen running",
+        BackgroundStatus::Paused => "Last seen paused",
+        BackgroundStatus::Stopping => "Last seen stopping",
+    }
+}
+
 /// The tool a task ran last.
 pub(crate) fn last_tool(tool: &str) -> String {
     format!("Last tool: {tool}")
@@ -260,6 +308,9 @@ pub(crate) const NO_STOP_SUPPORT: &str = "This Harness can't stop a single task.
 /// Why Stop is off: the task has no stop of its own.
 pub(crate) const NO_STOP_TASK: &str =
     "This task has no stop of its own. It ends with its work or with the Session.";
+/// Why Stop is off: a sub-agent ends with its turn.
+pub(crate) const NO_STOP_SUBAGENT: &str =
+    "A sub-agent has no stop of its own. It ends when its turn ends.";
 /// Why Stop is off: it already runs.
 pub(crate) const STOP_PENDING: &str = "The stop is on its way.";
 

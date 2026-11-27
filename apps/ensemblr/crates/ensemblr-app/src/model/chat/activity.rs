@@ -23,7 +23,7 @@ pub(crate) enum StopRequest {
 }
 
 /// Interaction and request state that belongs to the current chat.
-#[derive(Default)]
+#[derive(Clone, Default, PartialEq)]
 pub(crate) struct ActivityUi {
     pub(crate) popover: Option<ActivityPopover>,
     pub(crate) selected: Option<String>,

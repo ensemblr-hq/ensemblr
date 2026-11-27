@@ -22,6 +22,9 @@ mod tests;
 mod scenes;
 
 const OUTPUT_INTERVAL: Duration = Duration::from_secs(1);
+
+/// How many task titles the timeline keeps for its Started and Ended rows.
+const TITLES_KEPT: usize = 256;
 static EMPTY: Activity = Activity {
     goal: None,
     background: Vec::new(),
@@ -41,6 +44,9 @@ pub(super) struct ActivityState {
     poll: Option<Task<()>>,
     output_generation: u64,
     final_read: bool,
+    /// What each task seen running was called, so the rows that say it
+    /// started or ended can name it after it left the list.
+    titles: std::collections::BTreeMap<String, String>,
 }
 
 impl SessionTimeline {
@@ -164,12 +170,15 @@ impl SessionTimeline {
     }
 
     /// Submits the requested goal action when the Session supports it.
-    pub(crate) fn change_goal(&mut self, change: GoalChange, cx: &mut Context<'_, Self>) {
+    /// Whether the request started: the strip's editor submits its form
+    /// only when it did, so a change the model declines (contact lost, no
+    /// goal support, one already on its way) is never waited for.
+    pub(crate) fn change_goal(&mut self, change: GoalChange, cx: &mut Context<'_, Self>) -> bool {
         if !self.can_change_goal(&change) {
-            return;
+            return false;
         }
         let (Some(client), Some(io)) = (self.client.clone(), self.io.as_ref()) else {
-            return;
+            return false;
         };
         let session = self.session;
         self.activity.ui.goal_pending = true;
@@ -185,6 +194,7 @@ impl SessionTimeline {
             });
         })
         .detach();
+        true
     }
 
     /// Whether `change` can be sent with the last confirmed goal and capabilities.
@@ -216,6 +226,7 @@ impl SessionTimeline {
 
     /// Accounts for tasks that ended or acquired a stop outcome in the incoming activity.
     pub(super) fn take_activity(&mut self, next: &Activity, cx: &mut Context<'_, Self>) {
+        self.remember_titles(next);
         if !next.stale {
             if self.activity.ui.output_shown
                 && let Some(task) = self.activity.ui.selected.as_deref()
@@ -231,6 +242,28 @@ impl SessionTimeline {
             });
         }
         self.poll_output(cx);
+    }
+
+    /// Keeps what each task of `next` is called, the oldest ids going once
+    /// more than [`TITLES_KEPT`] are held.
+    fn remember_titles(&mut self, next: &Activity) {
+        for row in &next.background {
+            if let Some(title) = title_of(&row.task) {
+                self.activity.titles.insert(row.task.id.clone(), title);
+            }
+        }
+        while self.activity.titles.len() > TITLES_KEPT {
+            self.activity.titles.pop_first();
+        }
+    }
+
+    /// What the task `id` is called, from the list while it runs and from
+    /// what was kept once it left; `None` when it was never seen.
+    pub(crate) fn background_title(&self, id: &str) -> Option<String> {
+        match self.background_task(id) {
+            Some(row) => title_of(&row.task),
+            None => self.activity.titles.get(id).cloned(),
+        }
     }
 
     /// Marks last reported activity unknown after losing its feed.
@@ -325,6 +358,17 @@ impl SessionTimeline {
         cx.notify();
         Some((client, io, task, self.activity.output_generation))
     }
+}
+
+/// What `task` is called: its description, else its command; `None` when
+/// it has neither.
+fn title_of(task: &ensemblr_client::BackgroundTask) -> Option<String> {
+    [Some(&task.description), task.command.as_ref()]
+        .into_iter()
+        .flatten()
+        .map(|text| text.trim())
+        .find(|text| !text.is_empty())
+        .map(str::to_owned)
 }
 
 /// Preserves a daemon refusal code and logs other failures before reducing them to a code.

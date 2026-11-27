@@ -665,7 +665,18 @@ impl Render for TabStrip {
             .children(tabs)
             .children(previews)
             .when(!more.is_empty(), |strip| {
-                strip.child(tab_strip::control_slot().child(self.more_button(more.len(), cx)))
+                strip.child(
+                    tab_strip::control_slot().child(
+                        h_flex()
+                            .gap_1()
+                            .children(crate::ui::activity_marks::mark(
+                                "chat-tabs-more-activity",
+                                Marks::sum(self.overflow().iter().filter_map(|tab| tab.activity)),
+                                cx,
+                            ))
+                            .child(self.more_button(more.len(), cx)),
+                    ),
+                )
             })
             .child(
                 tab_strip::control_slot().child(

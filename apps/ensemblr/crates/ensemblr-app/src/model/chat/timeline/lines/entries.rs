@@ -180,14 +180,30 @@ pub(super) fn lines(
             Source::Entry(seq).id(format!("background-{key}")),
             Entry::Slot,
         )],
-        EntryKind::CommandOutput { command, markdown } => line(Entry::Printed(
-            super::command_output::printed(command.as_deref(), markdown, words::COMMAND_OUTPUT),
-        )),
+        EntryKind::CommandOutput { command, markdown } => {
+            let printed = Line::new(
+                Source::Entry(seq).id(key.clone()),
+                Entry::Printed(super::command_output::printed(
+                    command.as_deref(),
+                    markdown,
+                    words::COMMAND_OUTPUT,
+                    facts.open(seq, false),
+                )),
+            );
+            if super::command_output::hidden_lines(markdown) == 0 {
+                vec![printed]
+            } else {
+                vec![
+                    printed,
+                    Line::new(Source::Entry(seq).id(format!("more-{key}")), Entry::Slot),
+                ]
+            }
+        }
         EntryKind::Notice { notice } if words::goal_notice(notice).is_some() => {
-            line(Entry::Notice(Notice {
-                text: words::goal_notice(notice).unwrap_or_default().into(),
-                action: None,
-            }))
+            vec![Line::new(
+                Source::Entry(seq).id(format!("goal-{key}")),
+                Entry::Slot,
+            )]
         }
         EntryKind::Notice { notice } => line(Entry::Notice(Notice {
             text: words::notice(notice).into(),

@@ -235,6 +235,42 @@ fn slash_goal_can_clear_without_a_confirmed_goal(cx: &mut TestAppContext) {
     assert_eq!(requests[0]["change"], json!({"type": "clear"}));
 }
 
+/// A goal change the model declines reports it didn't start, so the editor
+/// never waits for an answer that can't come.
+#[gpui::test]
+fn a_goal_change_reports_whether_it_started(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|_| done());
+    let runtime = runtime::start().unwrap();
+    let timeline = connected_timeline(&fake, &runtime, cx);
+    let set = || ensemblr_client::GoalChange::Set {
+        objective: "Ship it".to_owned(),
+        token_budget: None,
+    };
+    let mut native = SessionActivity::default();
+    native.capabilities.goal = GoalCapability::Native;
+    activity(&timeline, native.clone(), cx);
+    assert!(timeline.update(cx, |timeline, cx| timeline.change_goal(set(), cx)));
+    assert!(
+        !timeline.update(cx, |timeline, cx| timeline.change_goal(set(), cx)),
+        "one is already on its way"
+    );
+    wait_until(cx, |cx| {
+        timeline.read_with(cx, |timeline, _| !timeline.activity_ui().goal_pending)
+    });
+
+    native.stale = true;
+    activity(&timeline, native, cx);
+    assert!(
+        !timeline.update(cx, |timeline, cx| timeline.change_goal(set(), cx)),
+        "contact is lost"
+    );
+    activity(&timeline, SessionActivity::default(), cx);
+    assert!(
+        !timeline.update(cx, |timeline, cx| timeline.change_goal(set(), cx)),
+        "the Harness has no goal to set"
+    );
+}
+
 /// The palette hides goal commands absent from the focused Session's capabilities.
 #[gpui::test]
 fn capability_deltas_hide_and_reveal_goal_commands(cx: &mut TestAppContext) {

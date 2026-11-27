@@ -12,9 +12,10 @@ use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Window};
 
 use super::super::{Chromes, Scene};
+use super::activity_strip::{CLAUDE, tasks, with_goal};
 use super::composer::{app_with, chat_window, open_session, session};
 use super::fixtures::{self, prompt, text};
-use super::timeline::idle_with;
+use super::timeline::{idle_with, idle_with_titles};
 use crate::model::chat::TabKey;
 use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::rows::EntryRow;
@@ -116,8 +117,17 @@ fn background(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             "The suite passed; the workflow failed at the lint gate.",
         ),
     ];
-    idle_with(rows, chrome, window, cx)
+    idle_with_titles(rows, BACKGROUND_TITLES, chrome, window, cx)
 }
+
+/// What the background scene's tasks were called.
+const BACKGROUND_TITLES: &[(&str, &str)] = &[
+    ("b1", "Run the parser tests"),
+    ("b2", "Watch the build log"),
+    ("b3", "Deploy the preview"),
+    ("b4", "Sync the cache"),
+    ("b5", "Index the repository"),
+];
 
 /// A goal notice row.
 fn notice(seq: u64, notice: SessionNotice) -> Row {
@@ -222,9 +232,13 @@ fn tabs(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         ),
     ];
     let app = app_with(sessions, TabKey::Session(open_session()), None);
+    let activity = with_goal(tasks(2, CLAUDE), GoalStatus::Active, true);
     chat_window(
         app,
-        Some(SessionDetail::default()),
+        Some(SessionDetail {
+            activity,
+            ..SessionDetail::default()
+        }),
         chrome,
         window,
         cx,

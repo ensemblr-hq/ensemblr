@@ -148,6 +148,43 @@ pub(in crate::ui::snapshots) fn idle_with(
     scene(SessionState::Idle, chrome, window, cx, make, as_made)
 }
 
+/// The Main window on an idle Session whose timeline is `rows`, its
+/// background tasks `named` as the rows name them.
+pub(in crate::ui::snapshots) fn idle_with_titles(
+    rows: Vec<Row>,
+    named: &'static [(&'static str, &'static str)],
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let make = move |cx: &mut App| {
+        let timeline = timeline(rows, Vec::new(), fixtures::idle_detail(), &[], cx);
+        timeline.update(cx, |timeline, _| timeline.seed_background_titles(named));
+        timeline
+    };
+    scene(SessionState::Idle, chrome, window, cx, make, as_made)
+}
+
+/// The Main window over the first permission request, its Session's
+/// detail carrying `activity`: the strip over the approval card.
+pub(in crate::ui::snapshots) fn approval_with_activity(
+    activity: ensemblr_client::SessionActivity,
+    chrome: Chrome,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyView {
+    let (rows, mut detail) = fixtures::approvals();
+    detail.activity = activity;
+    card_scene(
+        (rows, detail),
+        SessionState::AwaitingApproval,
+        chrome,
+        window,
+        cx,
+        |_, _, _| {},
+    )
+}
+
 /// The Main window on an idle Session whose timeline is `rows`, the
 /// ledger of turn `turn` open.
 pub(in crate::ui::snapshots) fn idle_with_ledger(

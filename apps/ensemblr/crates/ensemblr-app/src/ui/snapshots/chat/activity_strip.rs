@@ -12,14 +12,15 @@ use std::fmt::Write as _;
 use ensemblr_client::{
     BackgroundKind, BackgroundOutput, BackgroundStatus, BackgroundTask, BackgroundTaskView,
     GoalCapability, GoalStatus, GoalView, SessionActivity, SessionCapabilities, SessionDetail,
-    TaskUsage,
+    SessionState, SessionSummary, TaskUsage,
 };
 use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Entity, Window};
 
-use super::composer::{app_with, chat_window, open_session, three_tabs};
+use super::composer::{app_with, chat_window, open_session, session, session_id, three_tabs};
 use super::fixtures::NOW;
+use super::timeline::approval_with_activity;
 use crate::model::chat::TabKey;
 use crate::state::chat::activity::ActivityPopover;
 use crate::state::chat::timeline::SessionTimeline;
@@ -27,7 +28,7 @@ use crate::ui::snapshots::{Chromes, Scene};
 
 /// What a Claude Code Session offers: a goal through its slash command, a
 /// stop and the output of one task.
-const CLAUDE: SessionCapabilities = SessionCapabilities {
+pub(super) const CLAUDE: SessionCapabilities = SessionCapabilities {
     goal: GoalCapability::SlashCommand,
     stop_background: true,
     read_output: true,
@@ -53,7 +54,7 @@ pub(super) fn scenes() -> Vec<Scene> {
     };
     vec![
         scene("activity-none", none),
-        scene("activity-goal-claude", goal_claude),
+        scene("activity-goal-claude-reported", goal_claude),
         scene("activity-goal-codex", goal_codex),
         scene("activity-goal-codex-paused", goal_codex_paused),
         scene("activity-goal-codex-budget", goal_codex_budget),
@@ -67,11 +68,13 @@ pub(super) fn scenes() -> Vec<Scene> {
         scene("activity-popover-background-subagent", popover_subagent),
         scene("activity-popover-stopping", popover_stopping),
         scene("activity-popover-stale", popover_stale),
-        scene("activity-popover-goal-claude", popover_goal_claude),
+        scene("activity-popover-goal-claude-reported", popover_goal_claude),
         scene("activity-popover-goal-codex", popover_goal_codex),
         scene("activity-popover-goal-none", popover_goal_none),
         scene("activity-editor-codex", editor_codex),
         scene("activity-editor-empty", editor_empty),
+        scene("activity-subagent-tab", subagent_tab),
+        scene("activity-over-approval", over_approval),
     ]
 }
 
@@ -166,7 +169,7 @@ fn task(at: usize) -> BackgroundTaskView {
 }
 
 /// `count` tasks cycling through the kinds, on a Harness with `capabilities`.
-fn tasks(count: usize, capabilities: SessionCapabilities) -> SessionActivity {
+pub(super) fn tasks(count: usize, capabilities: SessionCapabilities) -> SessionActivity {
     SessionActivity {
         background: (0..count).map(task).collect(),
         capabilities,
@@ -175,7 +178,11 @@ fn tasks(count: usize, capabilities: SessionCapabilities) -> SessionActivity {
 }
 
 /// A goal in `status` with `count` tasks beside it.
-fn with_goal(mut activity: SessionActivity, status: GoalStatus, claude: bool) -> SessionActivity {
+pub(super) fn with_goal(
+    mut activity: SessionActivity,
+    status: GoalStatus,
+    claude: bool,
+) -> SessionActivity {
     activity.goal = Some(goal(status, claude));
     activity.capabilities = if claude { CLAUDE } else { CODEX };
     activity
@@ -278,7 +285,9 @@ fn none(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     closed(SessionActivity::default(), chrome, window, cx)
 }
 
-/// Claude Code's goal: iterations, no tokens.
+/// A Claude goal as it would look if Claude Code reported one (Remote
+/// Control, or a later CLI): iterations, no tokens. Claude Code 2.1.332
+/// reports none to a local host, so a real Session shows no such goal yet.
 fn goal_claude(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     closed(goal_only(GoalStatus::Active, true), chrome, window, cx)
 }
@@ -374,7 +383,8 @@ fn popover_stale(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     detailed(activity, "task-0", Some(short_output()), chrome, window, cx)
 }
 
-/// Claude's goal: the status, iterations, last reason, no Pause.
+/// A Claude goal as it would look if Claude Code reported one: the status,
+/// iterations, last reason, no Pause.
 fn popover_goal_claude(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     opened(
         goal_only(GoalStatus::Active, true),
@@ -424,4 +434,28 @@ fn editor_empty(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
         ..SessionActivity::default()
     };
     opened(activity, ActivityPopover::GoalEditor, chrome, window, cx)
+}
+
+/// A sub-agent's tab: the strip over its read-only strip, with its own
+/// goal-less background work and the popover closed.
+fn subagent_tab(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let leaf = SessionSummary {
+        depth: 1,
+        ..session(4, "Read the renderer", SessionState::Running, 0)
+    };
+    let mut sessions = three_tabs();
+    sessions.push(leaf);
+    let app = app_with(sessions, TabKey::Session(session_id(4)), None);
+    let detail = SessionDetail {
+        activity: tasks(2, CODEX),
+        ..SessionDetail::default()
+    };
+    chat_window(app, Some(detail), chrome, window, cx, |_, _, _, _| {})
+}
+
+/// The first permission request in the composer's place, the strip
+/// staying over it with a goal and three tasks.
+fn over_approval(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
+    let activity = with_goal(tasks(3, CODEX), GoalStatus::Active, false);
+    approval_with_activity(activity, chrome, window, cx)
 }

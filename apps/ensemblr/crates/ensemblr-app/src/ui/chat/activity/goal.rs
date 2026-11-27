@@ -10,7 +10,7 @@ use gpui::{
     AnyElement, App, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use gpui_component::button::Button;
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 
 use super::format::goal_usage;
@@ -19,14 +19,13 @@ use crate::state::chat::activity::ActivityPopover;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::chat::activity as words;
 
-/// The ink a status is drawn in: quiet while it works or waits, warm
-/// where the Harness stopped short, green once it is reached.
+/// The ink a status is drawn in: quiet while it works, waits or stopped
+/// short (the design language never draws a warning hue), the finished
+/// green once it is reached.
 pub(super) fn status_ink(status: &GoalStatus, cx: &App) -> Hsla {
-    let theme = cx.theme();
     match status {
-        GoalStatus::Complete => theme.success,
-        GoalStatus::Blocked | GoalStatus::UsageLimited | GoalStatus::BudgetLimited => theme.warning,
-        GoalStatus::Active | GoalStatus::Paused | GoalStatus::Other(_) => theme.muted_foreground,
+        GoalStatus::Complete => ensemblr_ui::theme::hues(cx).finished_text,
+        _ => cx.theme().muted_foreground,
     }
 }
 
@@ -87,7 +86,7 @@ pub(super) fn panel(handles: &Handles, cx: &App) -> AnyElement {
 fn title(cx: &App) -> impl IntoElement {
     div()
         .text_body()
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(FontWeight::SEMIBOLD)
         .text_color(cx.theme().foreground)
         .child(words::GOAL)
 }
@@ -117,8 +116,15 @@ fn facts(goal: &GoalView, stale: bool, cx: &App) -> impl IntoElement {
             words::STATUS,
             div()
                 .id("activity-goal-status")
+                .flex()
                 .text_color(status_ink(&goal.status, cx))
-                .child(status)
+                .child(match goal.status {
+                    GoalStatus::Blocked | GoalStatus::UsageLimited | GoalStatus::BudgetLimited => {
+                        super::trigger::glyph_pill("icons/clock.svg", status, cx)
+                    }
+                    GoalStatus::Paused => super::trigger::glyph_pill("icons/pause.svg", status, cx),
+                    _ => div().child(status).into_any_element(),
+                })
                 .tip(Tip::new(tip)),
             cx,
         ))
@@ -178,13 +184,18 @@ fn actions(
     };
     let clear = {
         let timeline = timeline.clone();
-        action("activity-goal-clear", words::CLEAR, words::CLEAR_TIP, off).on_click(
-            move |_, _, cx| {
-                timeline.update(cx, |timeline, cx| {
-                    timeline.change_goal(GoalChange::Clear, cx)
-                });
-            },
+        destructive(
+            "activity-goal-clear",
+            words::CLEAR,
+            words::CLEAR_TIP,
+            off,
+            cx,
         )
+        .on_click(move |_, _, cx| {
+            timeline.update(cx, |timeline, cx| {
+                timeline.change_goal(GoalChange::Clear, cx)
+            });
+        })
     };
     let flip = flip_of(&goal.status).filter(|_| capability == GoalCapability::Native);
     h_flex()
@@ -214,6 +225,26 @@ fn action(
     Button::new(id)
         .dense()
         .outline()
+        .label(label)
+        .disabled(off.is_some())
+        .tip(Tip::new(off.unwrap_or(tip)))
+}
+
+/// A destructive button of the goal's row: a ghost in failed text while it
+/// is on, placed last.
+fn destructive(
+    id: &'static str,
+    label: &'static str,
+    tip: &'static str,
+    off: Option<&'static str>,
+    cx: &App,
+) -> Button {
+    Button::new(id)
+        .dense()
+        .ghost()
+        .when(off.is_none(), |button| {
+            button.text_color(ensemblr_ui::theme::hues(cx).failed_text)
+        })
         .label(label)
         .disabled(off.is_some())
         .tip(Tip::new(off.unwrap_or(tip)))
@@ -257,13 +288,15 @@ fn actions_for_none(
         .justify_end()
         .gap_2()
         .text_color(cx.theme().foreground)
+        .child(set)
         .when(capability == GoalCapability::SlashCommand, |row| {
             row.child(
-                action(
+                destructive(
                     "activity-goal-clear-unknown",
                     words::CLEAR,
                     words::CLEAR_UNKNOWN_TIP,
                     stale.then_some(words::STALE_OFF),
+                    cx,
                 )
                 .on_click(move |_, _, cx| {
                     timeline.update(cx, |timeline, cx| {
@@ -272,7 +305,6 @@ fn actions_for_none(
                 }),
             )
         })
-        .child(set)
 }
 
 /// The trigger's one line of text for a goal: the objective, collapsed to

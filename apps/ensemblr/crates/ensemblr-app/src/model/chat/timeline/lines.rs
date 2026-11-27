@@ -14,6 +14,7 @@
 
 mod calls;
 mod command_output;
+pub(crate) use command_output::hidden_lines;
 mod control;
 mod edits;
 mod entries;

@@ -33,6 +33,18 @@ impl Marks {
         (marks.tasks > 0 || marks.goal).then_some(marks)
     }
 
+    /// The marks of several Sessions together: their tasks added and a goal
+    /// if any has one; `None` when none shows anything. The overflow button
+    /// wears it for the tabs it hides.
+    pub(crate) fn sum(marks: impl IntoIterator<Item = Self>) -> Option<Self> {
+        let total = marks.into_iter().fold(Self::default(), |total, one| Self {
+            tasks: total.tasks.saturating_add(one.tasks),
+            goal: total.goal || one.goal,
+            stale: total.stale || one.stale,
+        });
+        (total.tasks > 0 || total.goal).then_some(total)
+    }
+
     /// The room the marks take beside a label, with the gap before them.
     pub(crate) fn width(self) -> f32 {
         let tasks = if self.tasks == 0 {
@@ -59,6 +71,21 @@ const fn digits(count: u16) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hidden_tabs_add_their_tasks_and_keep_any_goal() {
+        let some = |tasks, goal| Marks {
+            tasks,
+            goal,
+            stale: false,
+        };
+        assert_eq!(Marks::sum([]), None);
+        assert_eq!(Marks::sum([some(0, false)]), None);
+        assert_eq!(
+            Marks::sum([some(12, false), some(0, true), some(3, false)]),
+            Some(some(15, true))
+        );
+    }
 
     #[test]
     fn no_work_and_no_goal_draw_nothing() {

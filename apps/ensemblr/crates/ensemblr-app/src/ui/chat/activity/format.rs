@@ -126,7 +126,11 @@ pub(super) fn stop_control(
     } else if !capabilities.stop_background {
         StopControl::Off(words::NO_STOP_SUPPORT)
     } else if !view.task.can_stop {
-        StopControl::Off(words::NO_STOP_TASK)
+        StopControl::Off(if view.task.kind == BackgroundKind::Subagent {
+            words::NO_STOP_SUBAGENT
+        } else {
+            words::NO_STOP_TASK
+        })
     } else {
         StopControl::Available
     }
@@ -154,7 +158,11 @@ pub(super) fn output_view(
     read: &OutputRead<'_>,
 ) -> OutputView {
     if !view.task.has_output {
-        return OutputView::NoOutput(words::NO_OUTPUT_KIND);
+        return OutputView::NoOutput(if view.task.kind == BackgroundKind::Subagent {
+            words::SUBAGENT_OUTPUT
+        } else {
+            words::NO_OUTPUT_KIND
+        });
     }
     if !capabilities.read_output {
         return OutputView::Unsupported(words::NO_READ);
@@ -203,6 +211,26 @@ pub(super) fn stepped(selected: Option<usize>, len: usize, step: Step) -> Option
 pub(super) fn position(tasks: &[BackgroundTaskView], id: Option<&str>) -> Option<usize> {
     let id = id?;
     tasks.iter().position(|view| view.task.id == id)
+}
+
+/// How many of `tasks` work (running or stopping) and how many wait
+/// paused, so the strip never calls a paused task running.
+pub(super) fn tally(tasks: &[BackgroundTaskView]) -> (usize, usize) {
+    let paused = tasks
+        .iter()
+        .filter(|view| view.task.status == BackgroundStatus::Paused)
+        .count();
+    (tasks.len() - paused, paused)
+}
+
+/// The notes under the popover's list that take height of its output
+/// box: the lost-contact banner, a stop's verdict, and the cut tail's
+/// note. The plan keeps them whole.
+pub(super) fn notes_height(stale: bool, stop_note: bool, cut: bool) -> f32 {
+    let banner = if stale { 48. } else { 0. };
+    let stop = if stop_note { 26. } else { 0. };
+    let tail = if cut { 22. } else { 0. };
+    banner + stop + tail
 }
 
 #[cfg(test)]

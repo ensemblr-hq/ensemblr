@@ -22,4 +22,14 @@ impl SessionTimeline {
         ui.output = output;
         cx.notify();
     }
+
+    /// Keeps what the tasks `named` were called, as the Started and Ended
+    /// rows name them after the tasks left the list.
+    pub(crate) fn seed_background_titles(&mut self, named: &[(&str, &str)]) {
+        for (id, title) in named {
+            self.activity
+                .titles
+                .insert((*id).to_owned(), (*title).to_owned());
+        }
+    }
 }

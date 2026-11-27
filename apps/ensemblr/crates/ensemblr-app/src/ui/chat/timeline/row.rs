@@ -287,6 +287,8 @@ pub(super) fn app(cx: &App) -> Option<Entity<AppState>> {
 }
 
 pub(super) mod background;
+pub(super) mod goal;
+pub(super) mod more_lines;
 
 #[cfg(test)]
 mod tests;
