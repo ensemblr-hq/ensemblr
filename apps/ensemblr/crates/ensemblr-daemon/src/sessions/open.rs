@@ -118,7 +118,7 @@ pub(crate) async fn open(
     }
     shared.state.refuse_if_held(opened.workspace)?;
     if let Some(child) = opened.worktree {
-        live_child(shared, opened.workspace, child)?;
+        workspaces::live_child(shared, opened.workspace, child)?;
     }
     let harnesses = &shared.sessions.harnesses;
     let config = shared.state.user_config();
@@ -175,21 +175,6 @@ pub(crate) async fn open(
     };
     begin(shared, first, &feed, start_lock).await?;
     Ok(feed)
-}
-
-/// Refuses a Child worktree that isn't one of `workspace`'s live ones: a
-/// Session opens in no other (ADR 0205).
-fn live_child(shared: &Shared, workspace: WorkspaceId, child: WorktreeId) -> Result<(), Failure> {
-    let records = shared.state.records();
-    let entry = records
-        .workspaces
-        .get(&workspace)
-        .ok_or(Failure::UnknownWorkspace { workspace })?;
-    if entry.workspace.live_children().any(|live| live.id == child) {
-        Ok(())
-    } else {
-        Err(Failure::WorktreeNotFound)
-    }
 }
 
 /// Whether a Session has `id` already, live or recorded.

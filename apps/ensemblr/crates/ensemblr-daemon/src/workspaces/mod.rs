@@ -26,7 +26,7 @@ use ensemblr_core::env::{WorkspaceVars, workspace_env};
 use ensemblr_core::events::{self, WorkspaceEvent, fold_workspace};
 use ensemblr_core::layers;
 use ensemblr_core::naming::Taken;
-use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId};
+use ensemblr_core::{Lifecycle, ProjectId, WorkspaceId, WorktreeId};
 use ensemblr_protocol::{
     Failure, Notice, Response, WatchState, WorkState, WorkspaceDetail, WorkspaceSummary,
 };
@@ -291,7 +291,8 @@ pub(crate) fn record(
 
 /// Records `events` and `local` for `workspace` in one transaction, then
 /// folds them into the Workspace. A batch opening a Session takes the
-/// Workspace operation lock for this write, as a single opening event does.
+/// Workspace operation lock for this write and checks that every opening
+/// still has a live worktree.
 pub(crate) fn record_events(
     shared: &Shared,
     workspace: WorkspaceId,
@@ -306,6 +307,15 @@ pub(crate) fn record_events(
         .transpose()?;
     if opening {
         live_worktree(shared, workspace)?;
+        for event in events {
+            if let WorkspaceEvent::SessionOpened {
+                worktree: Some(child),
+                ..
+            } = event
+            {
+                live_child(shared, workspace, *child)?;
+            }
+        }
     }
     shared
         .state
@@ -345,6 +355,25 @@ pub(crate) fn live_worktree(shared: &Shared, workspace: WorkspaceId) -> Result<P
         return Err(Failure::NoLiveWorkspace);
     }
     Ok(entry.place.path.clone())
+}
+
+/// Refuses a Child worktree that isn't one of `workspace`'s live ones: a
+/// Session opens in no other (ADR 0205).
+pub(crate) fn live_child(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    child: WorktreeId,
+) -> Result<(), Failure> {
+    let records = shared.state.records();
+    let entry = records
+        .workspaces
+        .get(&workspace)
+        .ok_or(Failure::UnknownWorkspace { workspace })?;
+    if entry.workspace.live_children().any(|live| live.id == child) {
+        Ok(())
+    } else {
+        Err(Failure::WorktreeNotFound)
+    }
 }
 
 /// Logs `error` and answers [`Failure::Internal`].

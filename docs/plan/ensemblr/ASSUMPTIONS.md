@@ -3385,4 +3385,5 @@ The user asked for "software factories": a Workspace whose agents each work in a
 - The owner chose to let Managers and Leaves drag among their displayed siblings, bringing their descendants along. A root still moves with its group. Drafts stay in opening order after Sessions, and previews drag among previews.
 - The owner chose the nearest gap between sibling blocks and one 2 px line where the move will land. Past the last visible sibling means after any siblings in "N more". A gap that leaves the dragged block in place has no line and sends no move.
 - A new Session now opens after its siblings even when the user has ranked open Sessions in the Workspace. A Workspace with only empty ranks still opens Sessions in ID order.
+- When only the open root fits in the strip, dragging cannot put it before the roots hidden in "N more". A follow-up will reveal "N more" during a drag.
 - **How to undo:** ADR 0209, the drag modules in `apps/ensemblr/crates/ensemblr-app/src/model/chat/tabs/drag.rs` and `apps/ensemblr/crates/ensemblr-app/src/ui/chat/tabs/drag.rs`, and the opening rank in `apps/ensemblr/crates/ensemblr-daemon/src/sessions/tabs.rs`.
