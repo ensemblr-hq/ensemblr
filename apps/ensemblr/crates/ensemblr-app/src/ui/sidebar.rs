@@ -95,6 +95,9 @@ pub(crate) struct Sidebar {
     /// Rows run on past the list's foot, as the last frame laid it out:
     /// only then does the list end in a fade.
     below: Rc<Cell<bool>>,
+    /// The first row shown is cut at the list's head, as the last frame
+    /// laid it out: only then does the list start in a fade.
+    above: Rc<Cell<bool>>,
     /// The open health popover's top edge in the window, as it last
     /// painted: where the rows it covers are hidden from.
     popover_top: Option<Pixels>,
@@ -162,6 +165,7 @@ impl Sidebar {
             list_right: Rc::default(),
             bottom: Rc::default(),
             below: Rc::default(),
+            above: Rc::default(),
             popover_top: None,
             app,
             layout,
@@ -394,6 +398,48 @@ impl Sidebar {
         )
     }
 
+    /// What measures the list each frame, laid over the whole of it: its
+    /// right edge, where a row's menu opens, whether the first row shown is
+    /// cut at its head, and whether rows run on past its foot. A scroll or
+    /// a new layout that cuts or uncuts the first or the last row redraws
+    /// the sidebar (`cx`'s view), so its fades follow.
+    ///
+    /// The head asks for a cut row, not for rows above: a row the keyboard
+    /// reveals with ↑ lands flush with the head, and stays clear of the
+    /// fade.
+    ///
+    /// It goes after the list among the area's children: the list settles
+    /// a pending scroll, such as a row the keyboard reveals, while it lays
+    /// out, and a probe before it would read the offset of the frame
+    /// before.
+    fn list_probe(&self, cx: &Context<'_, Self>) -> impl IntoElement {
+        let right = self.list_right.clone();
+        let (above, below) = (self.above.clone(), self.below.clone());
+        let rows = self.list.clone();
+        let sidebar = cx.entity().downgrade();
+        canvas(
+            move |bounds, _, cx| {
+                right.set(Some(bounds.right()));
+                let scrolled = -rows.scroll_px_offset_for_scrollbar().y;
+                let past_head = rows.logical_scroll_top().offset_in_item > px(1.);
+                let past_foot = rows.max_offset_for_scrollbar().y - scrolled > px(1.);
+                let head_moved = above.replace(past_head) != past_head;
+                let foot_moved = below.replace(past_foot) != past_foot;
+                if head_moved || foot_moved {
+                    let sidebar = sidebar.clone();
+                    cx.defer(move |cx| {
+                        let _gone = sidebar.update(cx, |_, cx| cx.notify());
+                    });
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+
     /// Opens or closes the Environments popover; one popover is open at a time.
     pub(crate) fn set_environments_open(&mut self, open: bool, cx: &mut Context<'_, Self>) {
         if self.environments_open != open {
@@ -420,6 +466,15 @@ impl Sidebar {
 }
 
 impl Render for Sidebar {
+    /// The sidebar in `window`, with no background of its own: it is the
+    /// frame's chrome. Its list starts in a fade while a row sits cut under
+    /// the nav, and ends in one above the queue or the footer while
+    /// rows run on below, never on a row cut in half; with nothing cut, no
+    /// fade, which would only shade the chrome. The list's scrollbar lies
+    /// over the fades at the sidebar's edge and shows while the list
+    /// scrolls, as Concierge's does. Where the skeleton, the empty sidebar
+    /// or No matches stands in for the list, neither fade nor bar shows:
+    /// the list's offsets are the last ones it had.
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let filter = self.filter_field(window, cx);
         if std::mem::take(&mut self.focus_asked) {
@@ -430,7 +485,6 @@ impl Render for Sidebar {
         let listed = body.is_none();
         let chrome = ensemblr_ui::window_frame::see_through(cx.theme().sidebar, cx);
         let under_popover = self.under_popover(cx);
-        // No background of its own: the sidebar is the frame's chrome.
         ensemblr_ui::parts::no_text_selection(v_flex())
             .id("sidebar")
             .relative()
@@ -458,32 +512,6 @@ impl Render for Sidebar {
                     .min_h_0()
                     .px(px(ROW_INSET))
                     .probe("sidebar-list")
-                    .child({
-                        let right = self.list_right.clone();
-                        let (below, rows) = (self.below.clone(), self.list.clone());
-                        let sidebar = cx.entity().downgrade();
-                        canvas(
-                            move |bounds, _, cx| {
-                                right.set(Some(bounds.right()));
-                                // A scroll or a new layout that cuts or uncuts
-                                // the last row redraws the fade.
-                                let now = rows.max_offset_for_scrollbar().y
-                                    + rows.scroll_px_offset_for_scrollbar().y
-                                    > px(1.);
-                                if below.replace(now) != now {
-                                    let sidebar = sidebar.clone();
-                                    cx.defer(move |cx| {
-                                        let _gone = sidebar.update(cx, |_, cx| cx.notify());
-                                    });
-                                }
-                            },
-                            |_, (), _, _| {},
-                        )
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full()
-                    })
                     .on_key_down(cx.listener(Self::arrow))
                     .child(body.unwrap_or_else(|| {
                         let view = cx.processor(move |this: &mut Self, ix: usize, window, cx| {
@@ -491,16 +519,15 @@ impl Render for Sidebar {
                         });
                         list(self.list.clone(), view).size_full().into_any_element()
                     }))
-                    // The list ends above the queue or the footer in a
-                    // fade, never on a row cut in half; with nothing cut,
-                    // no fade, which would only shade the chrome.
-                    .when(self.below.get(), |area| {
-                        area.child(ensemblr_ui::chrome::fade_into(chrome).bottom_0())
-                    })
-                    // Over the fade, at the sidebar's edge; it shows while
-                    // the list scrolls, as Concierge's does.
+                    .child(self.list_probe(cx))
                     .when(listed, |area| {
-                        area.child(ensemblr_ui::scrollbars::pane_edge(&self.list))
+                        area.when(self.above.get(), |area| {
+                            area.child(ensemblr_ui::chrome::fade_from(chrome).top_0())
+                        })
+                        .when(self.below.get(), |area| {
+                            area.child(ensemblr_ui::chrome::fade_into(chrome).bottom_0())
+                        })
+                        .child(ensemblr_ui::scrollbars::pane_edge(&self.list))
                     }),
             )
             .child(self.queue.clone())
