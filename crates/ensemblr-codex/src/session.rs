@@ -1,5 +1,6 @@
 //! [`CodexBackend`]: the [`Backend`] over the user's `codex app-server`.
 
+mod activity;
 #[cfg(test)]
 mod fake_codex;
 mod pipes;
@@ -16,10 +17,10 @@ use std::time::Duration;
 
 use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
-    Backend, BranchPoint, Event, Exit, GroupLedger, HarnessProcess, McpServerStatus, Outbox,
-    PendingMcpStatus, PendingTitle, PermissionDecision, PermissionMode, PermissionRequestId,
-    Session, SessionError, SessionOptions, SessionStart, SpawnSettings, StartError, Turns,
-    apply_environment,
+    Backend, BackgroundOutput, BranchPoint, Event, Exit, GoalChange, GroupLedger, HarnessProcess,
+    McpServerStatus, Outbox, PendingMcpStatus, PendingTitle, PermissionDecision, PermissionMode,
+    PermissionRequestId, Session, SessionCapabilities, SessionError, SessionOptions, SessionStart,
+    SpawnSettings, StartError, Turns, apply_environment,
 };
 use serde_json::{Value, json};
 use tokio::process::ChildStdout;
@@ -32,7 +33,8 @@ use crate::gate::{self, Relay};
 use crate::translate::Translator;
 use crate::wire::{self, Incoming};
 use crate::{config, options};
-use pipes::{Waiting, lock};
+use activity::Activity;
+use pipes::{Waiter, Waiting, lock};
 
 /// How long a new process gets to answer `initialize`.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -297,7 +299,10 @@ async fn start_session(
         Err(step) => Err(step),
     };
     match started {
-        Ok(()) => Ok(session),
+        Ok(()) => {
+            session.open_activity(opening.reopens()).await;
+            Ok(session)
+        }
         // Dropping the session kills the process.
         Err(Step::Failed(error)) => Err(error),
         Err(Step::Exited(why)) => Err(exited(session, why).await),
@@ -599,6 +604,7 @@ pub struct CodexSession {
     waiting: Arc<Mutex<Waiting>>,
     stdout_reader: JoinHandle<()>,
     options: SessionOptions,
+    activity: Activity,
     /// The model Codex picks when none is, for going back to it.
     default_model: Option<String>,
     /// The gate's hook, when the caller gates tool calls (ADR 0169).
@@ -606,6 +612,7 @@ pub struct CodexSession {
 }
 
 impl CodexSession {
+    /// Attaches the Session id and translator to the spawned process and its stdout.
     fn attach(
         process: HarnessProcess,
         stdout: ChildStdout,
@@ -623,6 +630,7 @@ impl CodexSession {
             translator,
             waiting,
             options: SessionOptions::default(),
+            activity: Activity::new(),
             default_model: None,
             gate: None,
         }
@@ -641,6 +649,7 @@ impl CodexSession {
         self.send_request(id, &message, timeout)
     }
 
+    /// Sends the JSON request under `id`; the returned wait maps RPC refusals to Session errors.
     fn send_request(
         &mut self,
         id: u64,
@@ -648,11 +657,34 @@ impl CodexSession {
         timeout: Duration,
     ) -> Result<impl Future<Output = Result<Value, SessionError>> + Send + use<>, SessionError>
     {
+        let pending = self.send_rpc(id, message, timeout)?;
+        Ok(async move { pending.await.map_err(SessionError::from) })
+    }
+
+    /// Sends the JSON request under `id`, preserving the RPC error code in its timed wait.
+    fn send_rpc(
+        &mut self,
+        id: u64,
+        message: &Value,
+        timeout: Duration,
+    ) -> Result<impl Future<Output = Result<Value, CallError>> + Send + use<>, SessionError> {
         let (sender, answer) = oneshot::channel();
+        let goal_thread = message
+            .get("method")
+            .and_then(Value::as_str)
+            .filter(|method| *method == activity::GOAL_GET)
+            .and_then(|_| message.pointer("/params/threadId")?.as_str())
+            .map(str::to_owned);
         lock(&self.waiting)
             .as_mut()
             .ok_or(SessionError::Exited)?
-            .insert(id, sender);
+            .insert(
+                id,
+                Waiter {
+                    answer: sender,
+                    goal_thread,
+                },
+            );
         let forget = Forget {
             waiting: Arc::clone(&self.waiting),
             id,
@@ -662,9 +694,9 @@ impl CodexSession {
             let _forget = forget;
             match time::timeout(timeout, answer).await {
                 Ok(Ok(Ok(result))) => Ok(result),
-                Ok(Ok(Err(message))) => Err(SessionError::Refused(message)),
-                Ok(Err(_)) => Err(SessionError::Exited),
-                Err(_) => Err(SessionError::Timeout(timeout)),
+                Ok(Ok(Err(error))) => Err(CallError::Rpc(error)),
+                Ok(Err(_)) => Err(CallError::Session(SessionError::Exited)),
+                Err(_) => Err(CallError::Session(SessionError::Timeout(timeout))),
             }
         })
     }
@@ -676,6 +708,22 @@ impl CodexSession {
         timeout: Duration,
     ) -> Result<Value, SessionError> {
         self.request(method, params, timeout)?.await
+    }
+}
+
+/// A reply failure, preserving the server's code until capability detection.
+enum CallError {
+    Rpc(wire::RpcError),
+    Session(SessionError),
+}
+
+impl From<CallError> for SessionError {
+    /// Converts a coded RPC reply or local failure to the public Session error.
+    fn from(error: CallError) -> Self {
+        match error {
+            CallError::Rpc(error) => Self::Refused(error.message),
+            CallError::Session(error) => error,
+        }
     }
 }
 
@@ -723,24 +771,26 @@ impl Session for CodexSession {
         self.session_id
     }
 
+    /// Returns the next translated event, polling background terminals while the Session is live.
     async fn next_event(&mut self) -> Option<Event> {
         loop {
             if let Some(event) = self.ready.pop_front() {
                 return Some(event);
             }
-            // Cancel safe: nothing is taken until `recv` gives it, and the
-            // rest doesn't wait.
-            let received = match &mut self.gate {
-                Some(gate) => tokio::select! {
-                    event = gate.next_event() => return Some(event),
-                    received = self.incoming.recv() => received,
-                },
-                None => self.incoming.recv().await,
+            let received = tokio::select! {
+                event = activity::gate_event(&mut self.gate) => return Some(event),
+                received = self.incoming.recv() => received,
+                () = activity::wait_until(self.activity.deadline()) => {
+                    self.refresh_due();
+                    continue;
+                }
             };
             let outputs = if let Some(incoming) = received {
+                if self.observe_activity(&incoming) {
+                    continue;
+                }
                 self.translator.incoming(incoming)
             } else {
-                // Codex's output ended: what it said last goes on first.
                 let outputs = self.translator.ended();
                 if outputs.is_empty() {
                     return None;
@@ -782,24 +832,38 @@ impl Session for CodexSession {
         Ok(())
     }
 
+    /// Interrupts the current turn while leaving its background terminals running.
     async fn interrupt(&mut self) -> Result<(), SessionError> {
-        match self.translator.interrupt() {
-            Some((id, message)) => self
-                .send_request(id, &message, REQUEST_TIMEOUT)?
-                .await
-                .map(drop),
-            None => Ok(()),
-        }
+        let Some((id, message)) = self.translator.interrupt() else {
+            return Ok(());
+        };
+        let result = self.send_rpc(id, &message, REQUEST_TIMEOUT)?.await;
+        self.activity
+            .decode_reply("turn/interrupt", result)
+            .map(drop)
     }
 
-    /// Codex 0.163 has no way to stop one Subagent: only the whole turn.
-    fn stop_background(
+    /// Requests a stop for background terminal `id`; Codex cannot stop individual Subagents.
+    async fn stop_background(&mut self, id: &str) -> Result<(), SessionError> {
+        self.stop_terminal(id).await
+    }
+
+    /// Returns the retained plain-text output tail for background terminal `id`.
+    fn background_output(
         &mut self,
-        _id: &str,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
-        ready(Err(SessionError::Refused(
-            "Codex can't stop one Subagent; interrupt the turn instead".to_owned(),
-        )))
+        id: &str,
+    ) -> impl Future<Output = Result<BackgroundOutput, SessionError>> + Send {
+        ready(self.activity.output(id))
+    }
+
+    /// Applies the user's native goal mutation for the attached thread.
+    async fn change_goal(&mut self, change: GoalChange) -> Result<(), SessionError> {
+        self.mutate_goal(change).await
+    }
+
+    /// Reports the activity support still available on this Session.
+    fn capabilities(&self) -> SessionCapabilities {
+        self.activity.capabilities
     }
 
     /// Codex has no permission modes: every command and edit asks.

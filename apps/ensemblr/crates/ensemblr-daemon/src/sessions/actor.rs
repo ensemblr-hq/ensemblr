@@ -17,12 +17,12 @@ use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::timeline::{EntryKind, SessionNotice, TimelineEntry, TimelineSeq, TurnFailure};
 use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
 use ensemblr_harness::{Background, Event, QuestionRequest, Session, SessionError};
-use ensemblr_protocol::{Failure, QuestionAnswer, SessionState};
+use ensemblr_protocol::{Failure, QuestionAnswer, SessionActivity, SessionState};
 use tokio::sync::{mpsc, oneshot};
 
 use super::approvals::Gate;
 use super::harness::HarnessSession;
-use super::normalize::{Change, Normalizer};
+use super::normalize::{Change, Normalizer, background_end as normalize_background_end};
 use super::{Position, Running, followup};
 use crate::control::ops::conversation;
 use crate::hub::sessions::SessionFeed;
@@ -31,6 +31,7 @@ use crate::shared::Shared;
 use crate::state::lock;
 use crate::store::TimelineRow;
 
+pub(super) mod activity;
 mod points;
 mod usage;
 
@@ -53,6 +54,8 @@ pub(crate) enum Command {
         prompt_id: Option<PromptId>,
         done: Reply<Disposition>,
     },
+    /// An action on live background work or the goal.
+    Activity(activity::ActivityCommand),
     /// Stop the turn it runs, and hold its queue.
     Interrupt { done: Reply<()> },
     /// Stop its Harness for good.
@@ -167,7 +170,9 @@ pub(crate) fn spawn(
         resumable: spawn.resumable,
         unkept: Vec::new(),
     };
+    let activity = activity::Activity::new(spawn.harness, session.capabilities());
     let actor = Actor {
+        activity,
         session,
         out,
         gate,
@@ -192,6 +197,7 @@ pub(crate) fn spawn(
 
 /// The Session's Harness and everything the actor keeps.
 pub(super) struct Actor {
+    activity: activity::Activity,
     pub(super) session: HarnessSession,
     pub(super) out: Publisher,
     pub(super) gate: Gate,
@@ -257,6 +263,8 @@ enum Ending {
 }
 
 impl Actor {
+    /// Runs the Session until its commands or Harness end, then reaps the process.
+    /// The select can cancel a read safely: the Harness only yields an event when it is ready.
     async fn run(mut self, mut commands: mpsc::Receiver<Command>) {
         let ending = loop {
             tokio::select! {
@@ -268,12 +276,11 @@ impl Actor {
                     Some(command) => self.command(command).await,
                     None => break Ending::Dropped,
                 },
-                // Cancel safe: an event leaves the session only when it is
-                // returned.
                 event = self.session.next_event() => match event {
                     Some(event) => self.event(event).await,
                     None => break Ending::Exited,
                 },
+                () = until(self.activity.deadline) => self.publish_activity(),
                 () = until(self.gate.next_deadline()) => self.refuse_unanswered().await,
             }
             if self.gate.closing && !self.out.turn_open {
@@ -283,10 +290,18 @@ impl Actor {
                 break Ending::Dropped;
             }
         };
+        if matches!(ending, Ending::Exited) {
+            self.lost_activity();
+        }
         let Self {
-            session, mut out, ..
+            session,
+            mut out,
+            gate,
+            ..
         } = self;
         let stopped = session.stop().await;
+        out.feed
+            .update_activity(&out.shared.live.hub, SessionActivity::default());
         match ending {
             Ending::Exited => {
                 let exit = match stopped {
@@ -316,8 +331,10 @@ impl Actor {
                 }
             }
         }
+        drop(gate);
     }
 
+    /// Dispatches one daemon `command` while the Session is running.
     async fn command(&mut self, command: Command) {
         match command {
             Command::Send {
@@ -328,6 +345,7 @@ impl Actor {
             } => {
                 let _gone = done.send(self.message(message, how, prompt_id).await);
             }
+            Command::Activity(command) => self.activity_command(command).await,
             Command::Interrupt { done } => {
                 let _gone = done.send(self.interrupt().await);
             }
@@ -388,7 +406,6 @@ impl Actor {
                 self.withdrawn(&id).await;
             }
             Command::Confirming => self.publish_gate(),
-            // `run` takes it.
             Command::Close { done } => {
                 let _gone = done.send(());
             }
@@ -398,6 +415,24 @@ impl Actor {
     /// The user's message, as the follow-up behaviour says, unless `how`
     /// asks otherwise.
     async fn message(
+        &mut self,
+        message: Message,
+        how: SendHow,
+        prompt_id: Option<PromptId>,
+    ) -> Result<Disposition, Failure> {
+        if let Some(result) = self.composer_goal(&message, prompt_id).await {
+            return result;
+        }
+        let how = if self.slash_message(&message).is_some() {
+            SendHow::Queue
+        } else {
+            how
+        };
+        self.follow_up(message, how, prompt_id).await
+    }
+
+    /// Sends `message` with the existing follow-up queue and prompt id.
+    async fn follow_up(
         &mut self,
         message: Message,
         how: SendHow,
@@ -441,9 +476,25 @@ impl Actor {
             self.out.id,
         );
         let checkpoint = crate::checkpoints::capture(&shared, workspace, id, turn).await;
-        let preamble = super::modes::preamble(&shared, id);
-        let text = ensemblr_policy::brief::compose_turn(preamble.as_deref(), &message.compose());
+        let slash = self.slash_message(&message);
+        let preamble = if slash.is_some() {
+            let _ = super::modes::starting_turn(&shared, id);
+            None
+        } else {
+            super::modes::preamble(&shared, id)
+        };
+        let prompt = message.compose();
+        let text = if slash.is_some() {
+            prompt
+        } else {
+            ensemblr_policy::brief::compose_turn(preamble.as_deref(), &prompt)
+        };
         let sent = self.session.send_user_message(&text).await;
+        if sent.is_ok()
+            && let Some(clear) = slash
+        {
+            self.activity.clear_sent = clear;
+        }
         let started = Started {
             linked: crate::links::dirs(&shared, id),
             checkpoint: checkpoint.as_ref().ok().copied().flatten(),
@@ -455,10 +506,17 @@ impl Actor {
             self.out.record(EntryKind::Notice { notice }, None).await;
         }
         if let Err(error) = sent {
-            tracing::warn!(session = %self.out.id, %error, "couldn't send a Session a message");
             self.out.turn_open = false;
+            self.update_power();
             conversation::turn(&self.out.shared, self.out.id, false);
             self.out.park();
+            let failure = self.activity_failure::<()>(&error, true);
+            if self.activity.view.stale {
+                self.publish_activity();
+            }
+            if slash.is_some() {
+                return failure;
+            }
             return Err(Failure::SessionNotRunning {
                 session: self.out.id,
             });
@@ -519,16 +577,24 @@ impl Actor {
     /// Stops the turn that runs, if one does, and holds the queue.
     async fn interrupt(&mut self) -> Result<(), Failure> {
         self.out.park();
-        if !self.out.turn_open {
+        self.interrupt_turn().await
+    }
+
+    /// Whether a user turn or a Harness-started turn is active.
+    fn turn_running(&self) -> bool {
+        self.out.turn_open || self.out.state == SessionState::Running
+    }
+
+    /// Interrupts the current turn, leaving the follow-up queue alone.
+    async fn interrupt_turn(&mut self) -> Result<(), Failure> {
+        if !self.turn_running() {
             return Ok(());
         }
+        if let Err(error) = self.session.interrupt().await {
+            return self.interrupt_failed(&error);
+        }
         self.out.normalizer.interrupting();
-        self.session.interrupt().await.map_err(|error| {
-            tracing::warn!(session = %self.out.id, %error, "couldn't interrupt a Session");
-            Failure::SessionNotRunning {
-                session: self.out.id,
-            }
-        })
+        Ok(())
     }
 
     /// Starts the next queued message, if no turn runs, the queue isn't
@@ -560,6 +626,7 @@ impl Actor {
         }
     }
 
+    /// Folds a Harness `event` and publishes its live and timeline changes.
     async fn event(&mut self, event: Event) {
         let metrics = &self.out.shared.metrics;
         add(&metrics.events_in, 1);
@@ -572,12 +639,21 @@ impl Actor {
             Event::Question(question) => self.question(question).await,
             Event::PermissionCancelled(request) => self.withdrawn(&request).await,
             event => {
-                if let Event::Background(Background::Started(started)) = &event {
+                let kind = self.ending_kind(&event);
+                self.observe_activity(&event).await;
+                if let Event::Background(Background::Started(started)) = &event
+                    && started.is_subagent()
+                {
                     self.gate.subagent(started);
                 }
                 let ends_turn = matches!(event, Event::Result(_));
                 let mut changes = std::mem::take(&mut self.out.changes);
-                self.out.normalizer.normalize(event, &mut changes);
+                match event {
+                    Event::Background(Background::Ended(ended)) => {
+                        changes.push(normalize_background_end(ended, kind));
+                    }
+                    event => self.out.normalizer.normalize(event, &mut changes),
+                }
                 for change in changes.drain(..) {
                     self.apply(change).await;
                 }
@@ -673,17 +749,16 @@ impl Actor {
 
     /// The turn ended: requests that died with it go, and the queue's next
     /// message starts, unless the turn failed, which holds the queue.
+    /// Conversation waits and the Child worktree row see the finish before
+    /// the next queued turn. Closing or retiring stops before taking any work.
     async fn turn_ended(&mut self) {
         self.out.turn_open = false;
-        // Before the queue's next turn starts, so a wait sees this one end.
         conversation::turn(&self.out.shared, self.out.id, false);
         conversation::delivered(&self.out.shared, self.out.id);
         self.out.feed.end_turn();
-        // What this turn committed in a Child worktree shows in its row.
         crate::workspaces::children::refresh_soon(&self.out.shared, self.out.workspace);
         self.turn_over().await;
-        // A Session whose tab closed while the turn ran stops now.
-        if self.gate.closing {
+        if self.gate.closing || self.retiring || self.start_pending_clear().await {
             return;
         }
         if matches!(self.out.feed.summary().state, SessionState::Failed { .. }) {
@@ -696,6 +771,9 @@ impl Actor {
     /// The Session's detail as it starts: what its Harness offers, its
     /// Workspace's mode, its queue.
     fn detail(&self, can_branch: bool) {
+        self.out
+            .feed
+            .update_activity(&self.out.shared.live.hub, self.activity.view.clone());
         let mode = self.out.mode();
         let models = self.out.shared.sessions.harnesses.models(self.out.harness);
         self.out.feed.update_detail(|detail| {
@@ -738,6 +816,24 @@ impl Publisher {
         };
         self.record(kind, None).await;
         self.unkept.push(self.seq);
+    }
+
+    /// Records a locally handled composer command and its prompt id without
+    /// adding it to the Harness's branch points.
+    async fn command_prompt(&mut self, message: Message, prompt_id: Option<PromptId>) {
+        self.record(
+            EntryKind::UserPrompt {
+                text: message.text,
+                tokens: message.tokens,
+                tray: message.tray,
+                steered: false,
+                linked: Vec::new(),
+                checkpoint: None,
+                prompt_id,
+            },
+            None,
+        )
+        .await;
     }
 
     /// An entry of the turn that runs, ending live block `completes`.

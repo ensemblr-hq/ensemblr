@@ -38,8 +38,8 @@ use ensemblr_core::message::PromptId;
 use ensemblr_core::timeline::{EntryKind, TimelineEntry};
 use ensemblr_core::{SessionId, SessionRecord, WorkspaceId};
 use ensemblr_protocol::{
-    LAST_LINE_MAX, LiveBlock, LiveKind, SessionChange, SessionDetail, SessionState, SessionSummary,
-    SessionView, Update,
+    ActivityBrief, LAST_LINE_MAX, LiveBlock, LiveKind, SessionActivity, SessionChange,
+    SessionDetail, SessionState, SessionSummary, SessionView, Update,
 };
 use tokio::sync::Notify;
 use tokio::time::{Instant, sleep_until};
@@ -130,7 +130,7 @@ impl Altered {
             depth,
             parent,
             worktree,
-            activity: _,
+            activity,
         } = after;
         if (
             id, workspace, harness, model, thinking, name, state, unread, queued,
@@ -150,6 +150,7 @@ impl Altered {
             || depth != &before.depth
             || parent != &before.parent
             || worktree != &before.worktree
+            || activity != &before.activity
         {
             Self::Loudly
         } else if (last_line, context) != (&before.last_line, &before.context) {
@@ -355,16 +356,40 @@ impl SessionFeed {
             if altered == Altered::Nothing {
                 return altered;
             }
+            feed.publish_summary();
+            altered
+        });
+    }
+
+    /// Stores `activity` for full views and sends its own delta. Only changes
+    /// to the brief wake subscribers to Session summaries.
+    pub(crate) fn update_activity(&self, hub: &Hub, activity: SessionActivity) {
+        self.change(hub, |feed| {
+            if feed.detail.activity == activity {
+                return Altered::Nothing;
+            }
+            let brief = ActivityBrief {
+                background: u16::try_from(activity.background.len()).unwrap_or(u16::MAX),
+                goal: activity.goal.as_ref().map(|goal| goal.status.clone()),
+                stale: activity.stale,
+            };
+            let summary_changed = feed.summary.activity != brief;
+            feed.detail.activity = activity;
+            if summary_changed {
+                feed.summary.activity = brief;
+                feed.publish_summary();
+            }
             if !feed.watchers.is_empty() {
-                let bytes = CHANGE_BYTES + feed.summary.last_line.len();
+                let bytes = activity_bytes(&feed.detail.activity);
                 for watcher in &feed.watchers {
-                    let change = SessionChange::Summary {
-                        summary: feed.summary.clone(),
-                    };
-                    watcher.push(change, bytes);
+                    watcher.push(SessionChange::Activity(feed.detail.activity.clone()), bytes);
                 }
             }
-            altered
+            if summary_changed {
+                Altered::Loudly
+            } else {
+                Altered::Nothing
+            }
         });
     }
 
@@ -469,6 +494,19 @@ impl SessionFeed {
 }
 
 impl Feed {
+    /// Queues the current summary for every watcher of this Session.
+    fn publish_summary(&self) {
+        let bytes = CHANGE_BYTES + self.summary.last_line.len();
+        for watcher in &self.watchers {
+            watcher.push(
+                SessionChange::Summary {
+                    summary: self.summary.clone(),
+                },
+                bytes,
+            );
+        }
+    }
+
     fn view(&self) -> SessionView {
         SessionView {
             summary: self.summary.clone(),
@@ -492,6 +530,30 @@ impl Feed {
             }
         }
     }
+}
+
+/// Estimates the pending queue cost of the strings in an activity delta.
+fn activity_bytes(activity: &SessionActivity) -> usize {
+    let goal = activity.goal.as_ref().map_or(0, |goal| {
+        goal.objective.len() + goal.last_reason.as_ref().map_or(0, String::len)
+    });
+    CHANGE_BYTES
+        + goal
+        + activity
+            .background
+            .iter()
+            .map(|row| {
+                let task = &row.task;
+                CHANGE_BYTES
+                    + task.id.len()
+                    + task.description.len()
+                    + [&task.call, &task.command, &task.last_tool, &task.summary]
+                        .into_iter()
+                        .flatten()
+                        .map(String::len)
+                        .sum::<usize>()
+            })
+            .sum::<usize>()
 }
 
 /// The last line of `text` with something on it, trimmed and cut to
@@ -644,7 +706,11 @@ impl Watcher {
             Pending::Clean => {
                 let mut changes = Vec::new();
                 let bytes = add(&mut changes);
-                *pending = Pending::Changes { changes, bytes };
+                *pending = if bytes > PENDING_BYTES {
+                    Pending::Resync
+                } else {
+                    Pending::Changes { changes, bytes }
+                };
                 true
             }
             Pending::Changes {

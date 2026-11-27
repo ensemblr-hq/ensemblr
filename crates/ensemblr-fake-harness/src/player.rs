@@ -419,17 +419,19 @@ impl Player {
         }
     }
 
-    /// Plays `step`, inside the Subagent whose call is `parent` if any.
+    /// Enqueues the events or advances the clock for `step`, inside the
+    /// Subagent whose call is `parent` if any.
     fn play(&mut self, step: &Step, parent: Option<&str>) {
         match step {
             Step::Thinking(words) => self.block(words, true, parent),
             Step::Text(words) => self.block(words, false, parent),
             Step::Tool(tool) => self.tool(tool, parent),
             Step::Tasks(todos) => self.tool(&tools::todo_write(todos), parent),
+            Step::Background(background) => self.push(Event::Background(background.clone())),
+            Step::Goal(goal) => self.push(Event::Goal(goal.clone())),
             Step::Pause(pause) => self.at = self.at.saturating_add(nanos(*pause)),
             Step::RateLimit { resets_in } => self.rate_limit(*resets_in),
             Step::Crash { code, stderr } => self.crash(*code, stderr),
-            // `expand` plays a Subagent; a Subagent's own steps hold none.
             Step::Subagent(_) => {}
         }
     }

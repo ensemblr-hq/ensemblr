@@ -211,7 +211,7 @@ impl Folded {
             }
             SessionChange::Summary { summary } => self.view.summary = summary,
             SessionChange::Detail { detail } => self.view.detail = *detail,
-            SessionChange::Activity(_) => {}
+            SessionChange::Activity(activity) => self.view.detail.activity = activity,
         }
     }
 }

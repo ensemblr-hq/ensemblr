@@ -26,6 +26,7 @@
 
 mod asks;
 mod build;
+mod goal;
 #[cfg(test)]
 mod image_tests;
 mod items;
@@ -324,7 +325,8 @@ impl Translator {
         })
     }
 
-    fn is_main(&self, params: &Value) -> bool {
+    /// Whether the notification names this Session’s attached thread.
+    pub(crate) fn is_main(&self, params: &Value) -> bool {
         params.get("threadId").and_then(Value::as_str) == Some(self.thread.as_str())
     }
 
@@ -343,9 +345,16 @@ impl Translator {
         self.children.get(thread).cloned().map(Some)
     }
 
+    /// Translates a server notification and appends its events to `out`.
     fn notification(&mut self, method: &str, params: &Value, out: &mut Vec<Output>) {
         let main = self.is_main(params);
         match method {
+            "thread/goal/updated" if main => {
+                if let Some(goal) = params.get("goal").and_then(goal::read) {
+                    out.push(Output::Event(Event::Goal(Some(goal))));
+                }
+            }
+            "thread/goal/cleared" if main => out.push(Output::Event(Event::Goal(None))),
             "turn/started" if main => self.turn_started(params, out),
             "turn/completed" if main => self.turn_completed(params, out),
             "item/started" => self.item_started(params, out),
@@ -425,7 +434,13 @@ impl Translator {
         }
     }
 
-    fn response(&mut self, id: &Value, outcome: Result<Value, String>, out: &mut Vec<Output>) {
+    /// Folds the response for request `id` into the pending turn and appends recovery events.
+    fn response(
+        &mut self,
+        id: &Value,
+        outcome: Result<Value, wire::RpcError>,
+        out: &mut Vec<Output>,
+    ) {
         let Turn::Starting { request, .. } = &self.turn else {
             return;
         };
@@ -445,23 +460,18 @@ impl Translator {
                 let Turn::Starting { text, .. } = mem::take(&mut self.turn) else {
                     return;
                 };
-                // The replay says the message was taken, so it doesn't wait
-                // for a turn that never comes; Codex never kept it, so it
-                // proves no thread to resume.
                 out.push(Output::Event(build::untaken_replay(&self.thread, &text)));
                 out.push(Output::Event(build::result(
                     &self.thread,
                     build::Ending {
                         completed: false,
-                        error: Some(format!("Codex couldn't start the turn: {error}")),
+                        error: Some(format!("Codex couldn't start the turn: {}", error.message)),
                         text: None,
                         duration_ms: 0,
                         model: &self.model,
                         window: self.window,
                     },
                 )));
-                // A turn the user interrupted before it started ends as an
-                // interrupted one does.
                 self.interrupt_wanted = false;
                 self.after_turn(true, out);
             }

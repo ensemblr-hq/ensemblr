@@ -34,6 +34,7 @@ use crate::config::Config;
 use crate::shared::Shared;
 use crate::{ops, sessions, spawn, workspaces};
 
+mod activity;
 mod delegation;
 mod wait_redaction;
 mod worktree;
@@ -100,13 +101,22 @@ struct World {
     workspace: WorkspaceId,
 }
 
+/// Opens the conversation fixture on the stock fake Harness.
 async fn world() -> World {
+    world_with_fake(fake()).await
+}
+
+/// Opens the conversation fixture with a caller-selected fake Harness.
+async fn world_with_fake(fake: FakeConfig) -> World {
     let temp = tempfile::tempdir().unwrap();
     let top = temp.path().to_owned();
     let root = top.join("repo");
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("README.md"), "# repo\n").unwrap();
-    let config = config(&top);
+    let config = Config {
+        fake: Some(fake),
+        ..config(&top)
+    };
     let made = spawn::script(
         &config,
         "git init --quiet --initial-branch main && git add . && git commit --quiet --message first",

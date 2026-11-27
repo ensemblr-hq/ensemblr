@@ -20,6 +20,8 @@ pub(crate) enum Request {
     Initialize {
         /// `SpawnSettings::gate_tool_calls`.
         gate: bool,
+        /// The CLI honors a client-owned Stop control for each task.
+        per_task_stop: bool,
     },
     /// Stops the turn in progress.
     Interrupt,
@@ -37,6 +39,8 @@ pub(crate) enum Request {
     /// Stops work Claude Code runs beside the conversation, such as a
     /// Subagent, by the id it started under.
     StopBackground(String),
+    /// Reads the output tail for one background shell or Monitor.
+    BackgroundOutput(String),
     /// Asks which MCP servers the session loaded, how each is reached,
     /// whether it connected and which tools it offers.
     McpStatus,
@@ -66,63 +70,50 @@ pub(crate) fn user_message(text: &str) -> String {
     .to_string()
 }
 
-/// One of the session's own control requests.
+/// Encodes the session's control `request` with its correlation id for stdin.
+///
+/// The tool gate omits the matcher so it applies to every tool and sets
+/// `onFailure` to block when Claude cannot use the answer (ADR 0169).
+/// An absent model restores the CLI default. The effort request sends an
+/// explicit level because null sets medium. Title generation persists the
+/// title and joins any generation already in progress for this Session.
 pub(crate) fn control_request(request_id: &str, request: Request) -> String {
     let body = match request {
-        Request::Initialize { gate: false } => json!({"subtype": "initialize"}),
-        // The TypeScript Agent SDK's `hooks` option: one matcher with no
-        // `matcher` (2.1.310's schema takes a string or nothing, not
-        // null), so it matches every tool. `timeout` is in seconds: the
-        // daemon holds a call at most `TOOL_GATE_HOLD`, under it.
-        // `onFailure: "block"` refuses a call whose answer Claude Code can't
-        // use, which it would otherwise let through (ADR 0169); a CLI older
-        // than the field drops it.
-        Request::Initialize { gate: true } => json!({
-            "subtype": "initialize",
-            "hooks": {"PreToolUse": [{
-                "hookCallbackIds": [GATE_CALLBACK],
-                "timeout": TOOL_GATE_TIMEOUT.as_secs(),
-                "onFailure": "block",
-            }]},
-        }),
+        Request::Initialize {
+            gate,
+            per_task_stop,
+        } => {
+            let mut body = json!({"subtype": "initialize"});
+            if gate {
+                body["hooks"] = json!({"PreToolUse": [{
+                    "hookCallbackIds": [GATE_CALLBACK],
+                    "timeout": TOOL_GATE_TIMEOUT.as_secs(),
+                    "onFailure": "block",
+                }]});
+            }
+            if per_task_stop {
+                body["perTaskStopAffordance"] = json!(true);
+            }
+            body
+        }
         Request::Interrupt => json!({"subtype": "interrupt"}),
         Request::SetPermissionMode(mode) => {
             json!({"subtype": "set_permission_mode", "mode": mode.as_str()})
         }
-        // Claude Code 2.1.292 reads `model` as an optional, nullable
-        // string, and an absent one as "back to the default"; the
-        // TypeScript Agent SDK's `setModel(undefined)` leaves it out too.
         Request::SetModel(Some(model)) => json!({"subtype": "set_model", "model": model}),
         Request::SetModel(None) => json!({"subtype": "set_model"}),
-        // Claude Code 2.1.292 has no request of its own for the effort.
-        // `apply_flag_settings` sets the session's effort from
-        // `effortLevel`, the way its own remote control does. It answers a
-        // word it doesn't know with a success and ignores it, and a null
-        // sets `medium` rather than the effort the user's settings pick, so
-        // the default is never sent.
         Request::SetEffort(level) => json!({
             "subtype": "apply_flag_settings",
             "settings": {"effortLevel": level.word()},
         }),
-        // `persist` keeps the title in the session's transcript, as Claude
-        // Code does for its own sessions, and joins the title Claude Code
-        // is already making from the first message instead of making a
-        // second one.
         Request::GenerateTitle(description) => json!({
             "subtype": "generate_session_title",
             "description": description,
             "persist": true,
         }),
-        // The TypeScript Agent SDK's `stopTask`. Claude Code 2.1.296
-        // answers with an empty success, then reports the work ended with
-        // the status `stopped`.
+        Request::BackgroundOutput(id) => json!({"subtype": "get_task_output", "task_id": id}),
         Request::StopBackground(id) => json!({"subtype": "stop_task", "task_id": id}),
-        // The TypeScript Agent SDK's `mcpServerStatus`. Claude Code 2.1.296
-        // answers with `{"mcpServers": [...]}`; see `crate::mcp`.
         Request::McpStatus => json!({"subtype": "mcp_status"}),
-        // The TypeScript Agent SDK's `getSettings`. Claude Code 2.1.304
-        // answers with the merged settings and `applied`, the model and
-        // effort the next request is sent with; see `crate::tracker`.
         Request::GetSettings => json!({"subtype": "get_settings"}),
     };
     json!({"type": "control_request", "request_id": request_id, "request": body}).to_string()
@@ -231,7 +222,10 @@ mod tests {
             "control_request" => {
                 let request = &recorded["request"];
                 let request = match request["subtype"].as_str().unwrap() {
-                    "initialize" => Request::Initialize { gate: false },
+                    "initialize" => Request::Initialize {
+                        gate: false,
+                        per_task_stop: false,
+                    },
                     "interrupt" => Request::Interrupt,
                     "set_permission_mode" => {
                         Request::SetPermissionMode(mode(request["mode"].as_str().unwrap()))
@@ -403,16 +397,23 @@ mod tests {
         assert_eq!(answer["response"]["response"]["toolUseID"], "toolu_1");
     }
 
+    /// Only a tool-gated initialize includes the hook registration.
     #[test]
     fn a_gated_handshake_registers_the_hook_and_an_ungated_one_is_unchanged() {
         let plain: Value = serde_json::from_str(&control_request(
             "concierge-1",
-            Request::Initialize { gate: false },
+            Request::Initialize {
+                gate: false,
+                per_task_stop: false,
+            },
         ))
         .unwrap();
         let gated: Value = serde_json::from_str(&control_request(
             "concierge-1",
-            Request::Initialize { gate: true },
+            Request::Initialize {
+                gate: true,
+                per_task_stop: false,
+            },
         ))
         .unwrap();
 
@@ -431,6 +432,43 @@ mod tests {
                 }]},
             })
         );
+    }
+
+    /// A supported initialize advertises per-task Stop with or without the tool gate.
+    #[test]
+    fn initialize_advertises_per_task_stop_only_when_supported() {
+        for gate in [false, true] {
+            for per_task_stop in [false, true] {
+                let frame: Value = serde_json::from_str(&control_request(
+                    "init",
+                    Request::Initialize {
+                        gate,
+                        per_task_stop,
+                    },
+                ))
+                .unwrap();
+                assert_eq!(
+                    frame["request"].get("perTaskStopAffordance"),
+                    per_task_stop.then_some(&Value::Bool(true))
+                );
+                assert_eq!(frame["request"].get("hooks").is_some(), gate);
+            }
+        }
+    }
+
+    /// The read control names the requested background task on the wire.
+    #[test]
+    fn a_background_output_request_targets_one_task() {
+        let frame: Value = serde_json::from_str(&control_request(
+            "read",
+            Request::BackgroundOutput("b123".into()),
+        ))
+        .unwrap();
+        assert_eq!(
+            frame["request"],
+            serde_json::json!({"subtype":"get_task_output","task_id":"b123"})
+        );
+        assert_eq!(frame["request_id"], "read");
     }
 
     #[test]

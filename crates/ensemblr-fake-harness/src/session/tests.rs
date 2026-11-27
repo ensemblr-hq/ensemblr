@@ -4,9 +4,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use ensemblr_harness::{
-    Backend, BranchPoint, ContentBlock, Delta, Event, PartialMessage, PermissionDecision,
-    PermissionRequestId, Session, SessionError, SessionStart, SpawnSettings, StartError,
-    StreamEvent,
+    Backend, Background, BranchPoint, ContentBlock, Delta, Event, GoalCapability, GoalChange,
+    GoalStatus, PartialMessage, PermissionDecision, PermissionRequestId, Session, SessionError,
+    SessionStart, SpawnSettings, StartError, StreamEvent,
 };
 use tokio::time::{Instant, timeout};
 
@@ -103,6 +103,72 @@ fn said(events: &[Event]) -> Vec<&str> {
             _ => None,
         })
         .collect()
+}
+
+/// The benchmark turn reports a goal and the full lifecycle of one shell task.
+#[tokio::test(start_paused = true)]
+async fn benchmark_turn_reports_goal_and_background_lifecycle() {
+    let script = include_str!("../../../../apps/ensemblr/bench/scripts/mix-a.jsonl");
+    let mut session = session(script.split_once('\n').unwrap().1).await;
+    session.send_user_message("Run the tests").await.unwrap();
+    let events = until_result(&mut session).await;
+    let activity: Vec<_> = events
+        .iter()
+        .filter(|event| matches!(event, Event::Goal(_) | Event::Background(_)))
+        .filter(|event| match event {
+            Event::Background(Background::Started(task)) => task.id == "bench-tests",
+            Event::Background(Background::Ended(task)) => task.id == "bench-tests",
+            _ => true,
+        })
+        .collect();
+    assert!(matches!(
+        activity.as_slice(),
+        [
+            Event::Goal(Some(goal)),
+            Event::Background(Background::Started(started)),
+            Event::Background(Background::Progress { id, summary: Some(summary), .. }),
+            Event::Background(Background::Progress { id: latest_id, summary: Some(latest), .. }),
+            Event::Background(Background::Ended(ended)),
+            Event::Goal(None),
+        ] if goal.objective == "Run the parser tests"
+            && started.kind == "shell"
+            && id == &started.id
+            && summary == "Parser tests running"
+            && latest_id == id
+            && latest == "Parser test binaries ready"
+            && ended.id == started.id
+    ));
+}
+
+/// Native changes confirm their result through the same event stream as scripted goals.
+#[tokio::test(start_paused = true)]
+async fn native_goal_changes_emit_confirmations() {
+    let backend = backend(PROSE, |config| config.goal = GoalCapability::Native);
+    let mut session = start(&backend, SessionStart::new_session()).await;
+    assert_eq!(session.capabilities().goal, GoalCapability::Native);
+    session
+        .change_goal(GoalChange::Set {
+            objective: "Run the tests".to_owned(),
+            token_budget: Some(500),
+        })
+        .await
+        .unwrap();
+    assert!(
+        matches!(session.next_event().await, Some(Event::Goal(Some(goal)))
+        if goal.status == GoalStatus::Active && goal.token_budget == Some(500))
+    );
+    session.change_goal(GoalChange::Pause).await.unwrap();
+    assert!(
+        matches!(session.next_event().await, Some(Event::Goal(Some(goal)))
+        if goal.status == GoalStatus::Paused && goal.objective == "Run the tests")
+    );
+    session.change_goal(GoalChange::Resume).await.unwrap();
+    assert!(
+        matches!(session.next_event().await, Some(Event::Goal(Some(goal)))
+        if goal.status == GoalStatus::Active)
+    );
+    session.change_goal(GoalChange::Clear).await.unwrap();
+    assert_eq!(session.next_event().await, Some(Event::Goal(None)));
 }
 
 #[tokio::test(start_paused = true)]

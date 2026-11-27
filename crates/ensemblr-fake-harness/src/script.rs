@@ -14,6 +14,10 @@
 //! | `tool` | `name`, `input`, `result: "…"` or `{"lines": n}`, `took_ms?`, `is_error?`, `permission?: {wait_ms, on_timeout: "allow" or "deny"}` |
 //! | `tasks` | `todos: [{content, status: "pending", "in_progress" or "completed", active_form}]` |
 //! | `subagent` | `description`, `prompt?`, `steps` (`text`, `thinking` and `tool` only), `summary`, `outcome?` (`completed`, `stopped` or `failed`) |
+//! | `background_start` | `id`, `kind`, `description` |
+//! | `background_progress` | `id`, `usage?`, `last_tool?`, `summary?` |
+//! | `background_end` | `id`, `outcome`, `summary` |
+//! | `goal` | `goal: {objective, status, …}` or `goal: null` |
 //! | `pause` | `ms` |
 //! | `rate_limit` | `resets_in_s?`; ends the turn |
 //! | `crash` | `code`, `stderr`; the session exits |
@@ -24,8 +28,11 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use ensemblr_harness::{
+    Background, BackgroundEnded, BackgroundOutcome, BackgroundStarted, Goal, TaskUsage,
+};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// A script: its turns, in order.
 #[derive(Debug, Clone, PartialEq)]
@@ -51,6 +58,10 @@ pub enum Step {
     Tasks(Vec<Todo>),
     /// An `Agent` call that runs a Subagent in the background.
     Subagent(Subagent),
+    /// A background task's lifecycle or progress.
+    Background(Background),
+    /// A confirmed goal or its absence.
+    Goal(Option<Goal>),
     /// Nothing, for this long (scaled by the rate).
     Pause(Duration),
     /// The provider's rate limit ends the turn.
@@ -224,6 +235,25 @@ enum Line {
         #[serde(default)]
         outcome: SubagentOutcome,
     },
+    BackgroundStart {
+        id: String,
+        kind: String,
+        description: String,
+    },
+    BackgroundProgress {
+        id: String,
+        usage: Option<TaskUsage>,
+        last_tool: Option<String>,
+        summary: Option<String>,
+    },
+    BackgroundEnd {
+        id: String,
+        outcome: BackgroundOutcome,
+        summary: String,
+    },
+    Goal {
+        goal: Option<Goal>,
+    },
     Pause {
         ms: u64,
     },
@@ -355,7 +385,8 @@ impl Script {
     }
 }
 
-/// The step `line` stands for; `inner` inside a Subagent.
+/// Converts a script line to a step, or rejects it if it is invalid or
+/// unavailable inside a Subagent when `inner` is set.
 fn step(line: Line, inner: bool) -> Result<Step, String> {
     let step = match line {
         Line::Thinking { tokens, literal } => Step::Thinking(words(tokens, literal)?),
@@ -399,6 +430,40 @@ fn step(line: Line, inner: bool) -> Result<Step, String> {
             summary,
             outcome,
         }),
+        Line::BackgroundStart {
+            id,
+            kind,
+            description,
+        } => Step::Background(Background::Started(BackgroundStarted {
+            id,
+            call: String::new(),
+            kind,
+            description,
+            extra: Map::new(),
+        })),
+        Line::BackgroundProgress {
+            id,
+            usage,
+            last_tool,
+            summary,
+        } => Step::Background(Background::Progress {
+            id,
+            usage,
+            last_tool,
+            summary,
+        }),
+        Line::BackgroundEnd {
+            id,
+            outcome,
+            summary,
+        } => Step::Background(Background::Ended(BackgroundEnded {
+            id,
+            call: String::new(),
+            outcome,
+            summary,
+            extra: Map::new(),
+        })),
+        Line::Goal { goal } => Step::Goal(goal),
         Line::Pause { ms } => Step::Pause(Duration::from_millis(ms)),
         Line::RateLimit { resets_in_s } => Step::RateLimit {
             resets_in: resets_in_s.map(Duration::from_secs),

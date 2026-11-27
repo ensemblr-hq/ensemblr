@@ -5,16 +5,39 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ensemblr_harness::Lines;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::process::ChildStdout;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::wire::{self, Incoming};
+use crate::wire::{self, Incoming, RpcError};
 
 /// The session's own requests that wait for their answers, by id, shared
 /// with the stdout reader; `None` once stdout has ended and nothing gets
 /// answered any more.
-pub(super) type Waiting = Option<HashMap<u64, oneshot::Sender<Result<Value, String>>>>;
+pub(super) type Waiting = Option<HashMap<u64, Waiter>>;
+
+/// The request's reply channel and, for a goal lookup, its thread.
+#[derive(Debug)]
+pub(super) struct Waiter {
+    pub answer: oneshot::Sender<Result<Value, RpcError>>,
+    pub goal_thread: Option<String>,
+}
+
+/// Mirrors a successful goal lookup into stdout order with server notifications.
+fn goal_reply(thread: &str, result: &Value) -> Option<Incoming> {
+    let (method, params) = match result.get("goal") {
+        Some(goal) if !goal.is_null() => (
+            "thread/goal/updated",
+            json!({"threadId": thread, "goal": goal}),
+        ),
+        _ if result.is_object() => ("thread/goal/cleared", json!({"threadId": thread})),
+        _ => return None,
+    };
+    Some(Incoming::Notification {
+        method: method.to_owned(),
+        params,
+    })
+}
 
 /// Reads stdout to the end: an answer to a request the session waits on
 /// goes to it, everything else to the session's translator.
@@ -40,8 +63,13 @@ pub(super) async fn read_stdout(
                     .and_then(|id| lock(&waiting).as_mut()?.remove(&id));
                 match waiter {
                     Some(waiter) => {
-                        // The wait may have given up already.
-                        drop(waiter.send(outcome));
+                        if let (Some(thread), Ok(result)) = (&waiter.goal_thread, &outcome)
+                            && let Some(event) = goal_reply(thread, result)
+                            && incoming.send(event).is_err()
+                        {
+                            break;
+                        }
+                        drop(waiter.answer.send(outcome));
                         continue;
                     }
                     None => Incoming::Response { id, outcome },
