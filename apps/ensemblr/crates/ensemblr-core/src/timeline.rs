@@ -336,9 +336,9 @@ impl EntryKind {
             Self::ToolResult { .. } => "tool_result",
             Self::SubagentStarted { .. } => "subagent_started",
             Self::SubagentEnded { .. } => "subagent_ended",
-            Self::Background { .. } => "background",
-            Self::CommandOutput { .. } => "command_output",
-            Self::TaskList { .. } => "task_list",
+            Self::Background { .. } | Self::CommandOutput { .. } | Self::TaskList { .. } => {
+                self.activity_code()
+            }
             Self::ApprovalRequested { .. } => "approval_requested",
             Self::ApprovalWithdrawn { .. } => "approval_withdrawn",
             Self::ApprovalAnswered { .. } => "approval_answered",
@@ -349,6 +349,16 @@ impl EntryKind {
             Self::PlanDecided { .. } => "plan_decided",
             Self::Notice { .. } => "notice",
             Self::Failure { .. } => "failure",
+        }
+    }
+
+    /// Returns the storage tag for the background, command output, or task
+    /// list variant selected by `code`.
+    const fn activity_code(&self) -> &'static str {
+        match self {
+            Self::Background { .. } => "background",
+            Self::CommandOutput { .. } => "command_output",
+            _ => "task_list",
         }
     }
 }

@@ -337,30 +337,6 @@ async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Resp
             prompt_id,
         } => send(shared, session, message, (how, prompt_id)).await,
         Request::InterruptSession { session } => edit::interrupt(shared, session).await,
-        Request::StopBackground { session, task, run } => {
-            let commands = activity_target(shared, session)?;
-            command(session, &commands, |done| {
-                Command::Activity(actor::activity::ActivityCommand::Stop { task, run, done })
-            })
-            .await?;
-            Ok(Response::Done)
-        }
-        Request::ReadBackgroundOutput { session, task, run } => {
-            let commands = activity_target(shared, session)?;
-            command(session, &commands, |done| {
-                Command::Activity(actor::activity::ActivityCommand::Output { task, run, done })
-            })
-            .await
-            .map(Response::BackgroundOutput)
-        }
-        Request::ChangeGoal { session, change } => {
-            let commands = activity_target(shared, session)?;
-            command(session, &commands, |done| {
-                Command::Activity(actor::activity::ActivityCommand::Goal { change, done })
-            })
-            .await?;
-            Ok(Response::Done)
-        }
         Request::CloseSession { session } => edit::close(shared, session).await,
         Request::ReopenSession { session } => edit::reopen(shared, session).await,
         Request::BranchSession { session, at, id } => branch::branch(shared, session, at, id).await,
@@ -411,6 +387,37 @@ async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Resp
         Request::ResumeQueue { session } => followup::resume(shared, session).await,
         Request::SendQueued { session, prompt_id } => {
             followup::send_now(shared, session, prompt_id).await
+        }
+        request => activity_requests(shared, request).await,
+    }
+}
+
+/// Dispatches a background or goal request to its running Session.
+async fn activity_requests(shared: &Shared, request: Request) -> Result<Response, Failure> {
+    match request {
+        Request::StopBackground { session, task, run } => {
+            let commands = activity_target(shared, session)?;
+            command(session, &commands, |done| {
+                Command::Activity(actor::activity::ActivityCommand::Stop { task, run, done })
+            })
+            .await?;
+            Ok(Response::Done)
+        }
+        Request::ReadBackgroundOutput { session, task, run } => {
+            let commands = activity_target(shared, session)?;
+            command(session, &commands, |done| {
+                Command::Activity(actor::activity::ActivityCommand::Output { task, run, done })
+            })
+            .await
+            .map(Response::BackgroundOutput)
+        }
+        Request::ChangeGoal { session, change } => {
+            let commands = activity_target(shared, session)?;
+            command(session, &commands, |done| {
+                Command::Activity(actor::activity::ActivityCommand::Goal { change, done })
+            })
+            .await?;
+            Ok(Response::Done)
         }
         _ => Err(Failure::Unsupported),
     }

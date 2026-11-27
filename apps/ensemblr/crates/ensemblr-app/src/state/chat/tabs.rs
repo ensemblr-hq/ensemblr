@@ -195,8 +195,7 @@ impl TabsModel {
     /// one's going, in front of any preview tab.
     pub(crate) fn activate(&mut self, key: TabKey, cx: &mut Context<'_, Self>) {
         if self.previews.hide() {
-            self.notify_activity_context(cx);
-            cx.notify();
+            self.preview_changed(cx);
         }
         self.select(key, cx);
     }
@@ -223,10 +222,7 @@ impl TabsModel {
 
     /// Brings `preview` to the front in a preview tab.
     pub(crate) fn open_preview(&mut self, preview: Preview, cx: &mut Context<'_, Self>) {
-        self.close_activity(cx);
-        self.previews.open(preview);
-        self.notify_activity_context(cx);
-        cx.notify();
+        self.bring_preview_forward(cx, |previews| previews.open(preview));
     }
 
     /// Keeps the preview tab in front as a tab of its own (⌘⇧O).
@@ -238,10 +234,7 @@ impl TabsModel {
 
     /// Brings the `at`th preview tab to the front.
     pub(crate) fn show_preview(&mut self, at: usize, cx: &mut Context<'_, Self>) {
-        self.close_activity(cx);
-        self.previews.show(at);
-        self.notify_activity_context(cx);
-        cx.notify();
+        self.bring_preview_forward(cx, |previews| previews.show(at));
     }
 
     /// Moves the `from`th preview tab into the gap before the `to`th (`to`
@@ -264,7 +257,24 @@ impl TabsModel {
     /// Closes the `at`th preview tab.
     pub(crate) fn close_preview(&mut self, at: usize, cx: &mut Context<'_, Self>) {
         self.previews.close(at);
-        self.notify_activity_context(cx);
+        self.preview_changed(cx);
+    }
+
+    /// Closes the activity popover, changes which preview is shown through
+    /// `show`, and refreshes the tab and window commands.
+    fn bring_preview_forward(
+        &mut self,
+        cx: &mut Context<'_, Self>,
+        show: impl FnOnce(&mut Previews),
+    ) {
+        self.close_activity(cx);
+        show(&mut self.previews);
+        self.preview_changed(cx);
+    }
+
+    /// Refreshes the tabs and window commands after a preview change.
+    fn preview_changed(&self, cx: &mut Context<'_, Self>) {
+        self.app.update(cx, |_, cx| cx.notify());
         cx.notify();
     }
 
@@ -273,11 +283,6 @@ impl TabsModel {
         if let Some(timeline) = self.timeline().cloned() {
             timeline.update(cx, |timeline, cx| timeline.set_activity_popover(None, cx));
         }
-    }
-
-    /// Refreshes window command availability after the front tab changes.
-    fn notify_activity_context(&self, cx: &mut Context<'_, Self>) {
-        self.app.update(cx, |_, cx| cx.notify());
     }
 
     /// Opens a new draft tab: it has no Session until its first message.

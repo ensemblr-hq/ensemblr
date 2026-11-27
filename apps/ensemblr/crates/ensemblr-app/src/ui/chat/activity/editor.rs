@@ -18,6 +18,7 @@ use super::GOAL_WIDTH;
 use crate::state::chat::activity::ActivityPopover;
 use crate::state::chat::timeline::SessionTimeline;
 use crate::strings::chat::activity as words;
+use crate::strings::chat::composer::thousands;
 use crate::ui::review::parts::neutral_primary;
 
 /// The objective field's rows: it starts at the first and grows to the
@@ -60,19 +61,6 @@ const fn message(invalid: Invalid) -> &'static str {
         Invalid::Objective => words::OBJECTIVE_REQUIRED,
         Invalid::Budget => words::BUDGET_INVALID,
     }
-}
-
-/// `tokens` in groups of three digits: `50,000`.
-fn grouped(tokens: u64) -> String {
-    let digits = tokens.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (at, digit) in digits.chars().enumerate() {
-        if at > 0 && (digits.len() - at).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
 }
 
 /// The editor, one per opening: it starts from the goal as it stands.
@@ -122,7 +110,7 @@ impl GoalEditor {
                     .default_value(
                         goal.as_ref()
                             .and_then(|g| g.token_budget)
-                            .map_or_else(String::new, grouped),
+                            .map_or_else(String::new, thousands),
                     )
             })
         });
@@ -181,7 +169,7 @@ impl GoalEditor {
                 cx.notify();
                 let text = field.read(cx).value().replace([',', ' '], "");
                 if let Ok(tokens) = text.parse::<u64>() {
-                    let regrouped = grouped(tokens);
+                    let regrouped = thousands(tokens);
                     if regrouped != field.read(cx).value().as_ref() {
                         field.update(cx, |input, cx| input.set_value(regrouped, window, cx));
                     }
@@ -446,10 +434,10 @@ mod tests {
 
     #[test]
     fn a_budget_is_shown_in_groups_of_three_digits() {
-        assert_eq!(grouped(0), "0");
-        assert_eq!(grouped(999), "999");
-        assert_eq!(grouped(50_000), "50,000");
-        assert_eq!(grouped(1_234_567), "1,234,567");
+        assert_eq!(thousands(0), "0");
+        assert_eq!(thousands(999), "999");
+        assert_eq!(thousands(50_000), "50,000");
+        assert_eq!(thousands(1_234_567), "1,234,567");
     }
 
     #[test]

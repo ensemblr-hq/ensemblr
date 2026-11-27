@@ -176,6 +176,32 @@ pub(super) fn lines(
                 asks.questions.replies.get(&seq),
             )))
         }
+        EntryKind::Background { .. }
+        | EntryKind::CommandOutput { .. }
+        | EntryKind::Plan { .. }
+        | EntryKind::PlanDecided { .. }
+        | EntryKind::Notice { .. } => activity_lines(entry, facts),
+        EntryKind::Failure {
+            failure: TurnFailure::Interrupted,
+        } => line(Entry::Notice(Notice {
+            text: words::YOU_STOPPED.into(),
+            action: None,
+        })),
+        EntryKind::Failure { failure } => line(failed(*failure, facts)),
+        EntryKind::ToolResult { .. }
+        | EntryKind::SubagentEnded { .. }
+        | EntryKind::ApprovalWithdrawn { .. }
+        | EntryKind::ApprovalAnswered { .. }
+        | EntryKind::QuestionAnswered { .. } => Vec::new(),
+    }
+}
+
+/// Builds activity, notice, and plan rows or slots, using the entry's
+/// sequence for row ids and the timeline facts for expansion state.
+fn activity_lines(entry: &TimelineEntry, facts: &Facts<'_>) -> Vec<Line> {
+    let seq = entry.seq;
+    let key = seq.0.to_string();
+    match &entry.kind {
         EntryKind::Background { .. } => vec![
             Line::new(
                 Source::Entry(seq).id(format!("background-{key}")),
@@ -205,29 +231,18 @@ pub(super) fn lines(
         EntryKind::Notice { notice } if words::goal_notice(notice).is_some() => {
             vec![Line::new(Source::Entry(seq).id(format!("goal-{key}")), Entry::Slot).as_compact()]
         }
-        EntryKind::Notice { notice } => line(Entry::Notice(Notice {
-            text: words::notice(notice).into(),
-            action: None,
-        })),
-        EntryKind::Failure {
-            failure: TurnFailure::Interrupted,
-        } => line(Entry::Notice(Notice {
-            text: words::YOU_STOPPED.into(),
-            action: None,
-        })),
-        EntryKind::Failure { failure } => line(failed(*failure, facts)),
-        // Phase 11's plan card and its decision are the app's own.
+        EntryKind::Notice { notice } => vec![Line::new(
+            Source::Entry(seq).id(key),
+            Entry::Notice(Notice {
+                text: words::notice(notice).into(),
+                action: None,
+            }),
+        )],
         EntryKind::Plan { .. } | EntryKind::PlanDecided { .. } => vec![Line::new(
             Source::Entry(seq).id(format!("plan-{key}")),
             Entry::Slot,
         )],
-        // These complete another entry's row; alone, their start is outside
-        // the window.
-        EntryKind::ToolResult { .. }
-        | EntryKind::SubagentEnded { .. }
-        | EntryKind::ApprovalWithdrawn { .. }
-        | EntryKind::ApprovalAnswered { .. }
-        | EntryKind::QuestionAnswered { .. } => Vec::new(),
+        _ => Vec::new(),
     }
 }
 

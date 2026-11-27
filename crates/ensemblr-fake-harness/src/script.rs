@@ -430,6 +430,22 @@ fn step(line: Line, inner: bool) -> Result<Step, String> {
             summary,
             outcome,
         }),
+        Line::Pause { ms } => Step::Pause(Duration::from_millis(ms)),
+        Line::RateLimit { resets_in_s } => Step::RateLimit {
+            resets_in: resets_in_s.map(Duration::from_secs),
+        },
+        Line::Crash { code, stderr } => Step::Crash { code, stderr },
+        Line::Script { .. } | Line::End => {
+            return Err("`script` and `end` can't be a Subagent's steps".to_owned());
+        }
+        line => return activity_step(line),
+    };
+    Ok(step)
+}
+
+/// Converts an activity line into its script step.
+fn activity_step(line: Line) -> Result<Step, String> {
+    Ok(match line {
         Line::BackgroundStart {
             id,
             kind,
@@ -468,16 +484,8 @@ fn step(line: Line, inner: bool) -> Result<Step, String> {
             extra: Map::new(),
         })),
         Line::Goal { goal } => Step::Goal(goal),
-        Line::Pause { ms } => Step::Pause(Duration::from_millis(ms)),
-        Line::RateLimit { resets_in_s } => Step::RateLimit {
-            resets_in: resets_in_s.map(Duration::from_secs),
-        },
-        Line::Crash { code, stderr } => Step::Crash { code, stderr },
-        Line::Script { .. } | Line::End => {
-            return Err("`script` and `end` can't be a Subagent's steps".to_owned());
-        }
-    };
-    Ok(step)
+        _ => return Err("expected a background or goal step".to_owned()),
+    })
 }
 
 fn words(tokens: Option<u32>, literal: Option<String>) -> Result<Words, String> {

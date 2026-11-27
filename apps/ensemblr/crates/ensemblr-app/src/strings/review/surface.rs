@@ -4,6 +4,8 @@
 
 use ensemblr_client::ConflictKind;
 
+use crate::strings::chat::composer::thousands;
+
 /// The toolbar's toggles.
 pub(crate) const UNIFIED: &str = "Unified";
 /// Side by side.
@@ -40,7 +42,7 @@ pub(crate) const OUTSIDE: &str = "Outside Workspace";
 pub(crate) fn truncated(lines: u32) -> String {
     format!(
         "Showing the first 20,000 of {} lines; the rest is too big to show here.",
-        thousands(lines)
+        thousands(u64::from(lines))
     )
 }
 
@@ -54,19 +56,6 @@ pub(crate) fn binary(old: Option<String>, new: Option<String>) -> String {
     }
 }
 
-/// `count` with thousands separated: `12,000`.
-pub(crate) fn thousands(count: u32) -> String {
-    let digits = count.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
-}
-
 /// A gap's buttons.
 pub(crate) const GAP_UP: &str = "\u{2191} 20";
 /// From its bottom.
@@ -77,7 +66,7 @@ pub(crate) fn gap_all(lines: u32) -> String {
     if lines == 1 {
         "Show 1 hidden line".to_owned()
     } else {
-        format!("Show {} hidden lines", thousands(lines))
+        format!("Show {} hidden lines", thousands(u64::from(lines)))
     }
 }
 

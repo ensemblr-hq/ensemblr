@@ -3,8 +3,9 @@
 GPUI's two renderer crates, built from here instead of crates.io through
 `[patch.crates-io]` in the root `Cargo.toml` (ADR 0167). Each directory is
 the crates.io release at the version in its name, without its `Cargo.lock`,
-and with one change: its shadow fragment shader dithers soft shadows, so they
-don't band on the 8-bit surface.
+and with a patch to dither soft shadows so they don't band on the 8-bit
+surface. The Apple patch also compiles the shader staging helper only when
+the build script precompiles Metal shaders.
 
 | Directory | Shader | Patch |
 | --- | --- | --- |
@@ -26,8 +27,8 @@ Both crates are Apache-2.0, published by Longbridge from
    old one. `Cargo.lock` must list the crate with no `source` line. If cargo
    warns that a patch was not used, the version doesn't match what
    `gpui-kit` asks for.
-4. `diff -r` the directory against the registry copy: only the shader may
-   differ.
+4. `diff -r` the directory against the registry copy. Only the files in the
+   patch may differ.
 5. Check both shaders, below.
 
 ## Checking the shaders

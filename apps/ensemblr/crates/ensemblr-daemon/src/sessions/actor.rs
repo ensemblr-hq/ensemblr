@@ -350,14 +350,7 @@ impl Actor {
                 how,
                 prompt_id,
                 done,
-            } => {
-                if activity::goal_args(&message) == Some("clear") && self.should_defer_clear() {
-                    self.defer_clear(activity::ClearReply::Prompt(prompt_id, done))
-                        .await;
-                } else {
-                    let _gone = done.send(self.message(message, how, prompt_id).await);
-                }
-            }
+            } => self.send_command(message, how, prompt_id, done).await,
             Command::Activity(command) => self.activity_command(command).await,
             Command::Interrupt { done } => {
                 let _gone = done.send(self.interrupt().await);
@@ -422,6 +415,23 @@ impl Actor {
             Command::Close { done } => {
                 let _gone = done.send(());
             }
+        }
+    }
+
+    /// Handles a prompt command and replies to its sender, deferring a goal
+    /// clear with its prompt id while a turn is active.
+    async fn send_command(
+        &mut self,
+        message: Message,
+        how: SendHow,
+        prompt_id: Option<PromptId>,
+        done: Reply<Disposition>,
+    ) {
+        if activity::goal_args(&message) == Some("clear") && self.should_defer_clear() {
+            self.defer_clear(activity::ClearReply::Prompt(prompt_id, done))
+                .await;
+        } else {
+            let _gone = done.send(self.message(message, how, prompt_id).await);
         }
     }
 
