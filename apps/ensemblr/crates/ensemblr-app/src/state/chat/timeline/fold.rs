@@ -79,6 +79,7 @@ impl SessionTimeline {
                     self.summary = Some(summary);
                     self.revision += 1;
                 }
+                SessionChange::Activity(_) => {}
                 SessionChange::Detail { detail } => {
                     self.detail = Some(*detail);
                     self.note_queued();

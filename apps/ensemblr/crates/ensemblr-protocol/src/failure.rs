@@ -124,6 +124,9 @@ pub enum Failure {
     /// This daemon doesn't do that yet.
     #[error("not supported")]
     Unsupported,
+    /// The running Harness refused a supported request.
+    #[error("the Harness refused the request")]
+    Refused,
     /// Something went wrong inside the daemon; its log says what.
     #[error("internal error")]
     Internal,

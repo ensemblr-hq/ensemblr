@@ -8,6 +8,7 @@
 //! crate doesn't read land in `extra`.
 
 use ensemblr_base::ThinkingLevel;
+pub use ensemblr_base::harness_activity::{GoalCapability, SessionCapabilities};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 

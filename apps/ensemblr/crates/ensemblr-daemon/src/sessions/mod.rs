@@ -336,6 +336,9 @@ async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Resp
             prompt_id,
         } => send(shared, session, message, (how, prompt_id)).await,
         Request::InterruptSession { session } => edit::interrupt(shared, session).await,
+        Request::StopBackground { .. }
+        | Request::ReadBackgroundOutput { .. }
+        | Request::ChangeGoal { .. } => Err(Failure::Unsupported),
         Request::CloseSession { session } => edit::close(shared, session).await,
         Request::ReopenSession { session } => edit::reopen(shared, session).await,
         Request::BranchSession { session, at, id } => branch::branch(shared, session, at, id).await,

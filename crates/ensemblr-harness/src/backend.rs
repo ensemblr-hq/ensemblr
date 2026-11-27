@@ -10,9 +10,9 @@ use std::pin::Pin;
 use ensemblr_base::{SessionId, ThinkingLevel};
 
 use crate::error::{SessionError, StartError};
-use crate::event::Event;
+use crate::event::{BackgroundOutput, Event, GoalChange};
 use crate::mcp::McpServerStatus;
-use crate::options::SessionOptions;
+use crate::options::{SessionCapabilities, SessionOptions};
 use crate::permission::{PermissionDecision, PermissionRequestId};
 use crate::settings::{PermissionMode, SessionStart, SpawnSettings};
 
@@ -107,6 +107,35 @@ pub trait Session: Send + Sized {
         &mut self,
         id: &str,
     ) -> impl Future<Output = Result<(), SessionError>> + Send;
+
+    /// Returns the retained output tail and its size for the task with `id`.
+    /// The default refuses the request.
+    fn background_output(
+        &mut self,
+        id: &str,
+    ) -> impl Future<Output = Result<BackgroundOutput, SessionError>> + Send {
+        let _ = id;
+        std::future::ready(Err(SessionError::Refused(
+            "background output is unsupported".to_owned(),
+        )))
+    }
+
+    /// Applies the user's native goal `change`, returning success once accepted.
+    /// The default refuses the request.
+    fn change_goal(
+        &mut self,
+        change: GoalChange,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        let _ = change;
+        std::future::ready(Err(SessionError::Refused(
+            "native goal changes are unsupported".to_owned(),
+        )))
+    }
+
+    /// Returns the activity operations supported by this running session.
+    fn capabilities(&self) -> SessionCapabilities {
+        SessionCapabilities::default()
+    }
 
     /// Switches the permission mode for the rest of the session.
     fn set_permission_mode(

@@ -70,11 +70,12 @@ pub use discovery::{
 };
 pub use error::{CliError, LocateError, SessionError, StartError};
 pub use event::{
-    AssistantError, AssistantMessage, BRANCH_POINT, Background, BackgroundEnded, BackgroundOutcome,
-    BackgroundStarted, CommandOutput, ContentBlock, Delta, Event, IMAGE_NOTE, Init, McpServer,
-    Message, MessageDelta, PartialMessage, RateLimit, ResultSubtype, StreamEvent, SystemMessage,
-    TOOL_GATE_HOLD, TOOL_GATE_TIMEOUT, TurnResult, UserContent, UserMessage, image_note,
-    result_image, starts_subagent,
+    AssistantError, AssistantMessage, BRANCH_POINT, Background, BackgroundEnded, BackgroundKind,
+    BackgroundOutcome, BackgroundOutput, BackgroundStarted, BackgroundStatus, BackgroundTask,
+    CommandOutput, ContentBlock, Delta, Event, Goal, GoalChange, GoalStatus, IMAGE_NOTE, Init,
+    McpServer, Message, MessageDelta, PartialMessage, RateLimit, ResultSubtype, StreamEvent,
+    SystemMessage, TOOL_GATE_HOLD, TOOL_GATE_TIMEOUT, TaskUsage, TurnResult, UserContent,
+    UserMessage, image_note, result_image, starts_subagent,
 };
 pub use install::{
     INSTALL_TIMEOUT, InstallContext, InstallError, InstallPlan, InstallWay, install_command,
@@ -88,7 +89,10 @@ pub use locate::{
 pub use mcp::{
     McpServerConfig, McpServerState, McpServerStatus, McpTool, mcp_servers, mcp_tool_prefix,
 };
-pub use options::{DEFAULT_EFFORT_KEY, ModelOption, SessionOptions, SlashCommand, default_model};
+pub use options::{
+    DEFAULT_EFFORT_KEY, GoalCapability, ModelOption, SessionCapabilities, SessionOptions,
+    SlashCommand, default_model,
+};
 pub use permission::{PermissionDecision, PermissionRequest, PermissionRequestId};
 pub use probe::{LoginStatus, ask, check_version, probe};
 pub use process::{HarnessProcess, Lines};

@@ -291,6 +291,7 @@ fn sessions(workspaces: &[WorkspaceSummary]) -> Vec<SessionSummary> {
                 depth: 0,
                 parent: None,
                 worktree: None,
+                activity: Default::default(),
             })
         })
         .collect()

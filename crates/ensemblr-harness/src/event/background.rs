@@ -12,6 +12,10 @@
 //!
 //! [`UserMessage::launched_in_background`]: super::UserMessage::launched_in_background
 
+pub use ensemblr_base::harness_activity::{
+    BackgroundKind, BackgroundOutcome, BackgroundOutput, BackgroundStatus, BackgroundTask,
+    TaskUsage,
+};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -29,13 +33,35 @@ pub fn starts_subagent(tool: &str) -> bool {
     SUBAGENT_TOOLS.contains(&tool)
 }
 
-/// News about work Claude Code runs beside the conversation.
+/// News about work a Harness runs beside the conversation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Background {
     /// It started: the `system` message with subtype `task_started`.
     Started(BackgroundStarted),
     /// It ended: the `system` message with subtype `task_notification`.
     Ended(BackgroundEnded),
+    /// New progress for a task.
+    Progress {
+        /// The task's id.
+        id: String,
+        /// Its latest usage, when reported.
+        usage: Option<TaskUsage>,
+        /// Its latest tool, when reported.
+        last_tool: Option<String>,
+        /// Its latest summary, when reported.
+        summary: Option<String>,
+    },
+    /// The Harness changed a task's live status.
+    Updated {
+        /// The task's id.
+        id: String,
+        /// Its latest status.
+        status: BackgroundStatus,
+        /// A reported error, if any.
+        error: Option<String>,
+    },
+    /// The Harness's complete list of live background tasks.
+    Snapshot(Vec<BackgroundTask>),
 }
 
 /// Work Claude Code started beside the conversation.
@@ -88,31 +114,4 @@ pub struct BackgroundEnded {
     /// Everything else in the message, such as the tokens it used.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
-}
-
-/// How work beside the conversation ended.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(from = "String")]
-pub enum BackgroundOutcome {
-    /// It finished.
-    Completed,
-    /// Someone stopped it: the user, or Claude.
-    Stopped,
-    /// It failed.
-    Failed,
-    /// Anything else, under the name the CLI gave it.
-    Other(String),
-}
-
-impl From<String> for BackgroundOutcome {
-    fn from(name: String) -> Self {
-        match name.as_str() {
-            "completed" => Self::Completed,
-            // `task_updated` says `killed` where the notification says
-            // `stopped`; either means the same.
-            "stopped" | "killed" => Self::Stopped,
-            "failed" => Self::Failed,
-            _ => Self::Other(name),
-        }
-    }
 }

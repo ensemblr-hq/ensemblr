@@ -190,6 +190,7 @@ impl Folded {
         }
     }
 
+    /// Applies a Session update to the simulated subscriber's view.
     fn change(&mut self, change: SessionChange) {
         let live = &mut self.view.live;
         match change {
@@ -210,6 +211,7 @@ impl Folded {
             }
             SessionChange::Summary { summary } => self.view.summary = summary,
             SessionChange::Detail { detail } => self.view.detail = *detail,
+            SessionChange::Activity(_) => {}
         }
     }
 }

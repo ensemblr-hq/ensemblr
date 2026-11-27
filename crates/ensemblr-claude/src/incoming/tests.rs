@@ -59,6 +59,7 @@ fn kind(incoming: &Incoming) -> String {
     }
 }
 
+/// The label used to compare an incoming `event` against the test transcript.
 fn event_kind(event: &Event) -> String {
     match event {
         Event::Init(_) => "init".to_owned(),
@@ -71,6 +72,10 @@ fn event_kind(event: &Event) -> String {
         Event::Result(result) => format!("result:{:?}", result.subtype),
         Event::Background(Background::Started(_)) => "background:started".to_owned(),
         Event::Background(Background::Ended(_)) => "background:ended".to_owned(),
+        Event::Background(Background::Progress { .. }) => "background:progress".to_owned(),
+        Event::Background(Background::Updated { .. }) => "background:updated".to_owned(),
+        Event::Background(Background::Snapshot(_)) => "background:snapshot".to_owned(),
+        Event::Goal(_) => "goal".to_owned(),
         Event::CommandOutput(_) => "command_output".to_owned(),
         Event::PermissionRequest(_) => "permission_request".to_owned(),
         Event::ToolGate(_) => "tool_gate".to_owned(),

@@ -48,7 +48,8 @@ impl Latency {
                 }
                 SessionChange::Begin { .. }
                 | SessionChange::Summary { .. }
-                | SessionChange::Detail { .. } => {}
+                | SessionChange::Detail { .. }
+                | SessionChange::Activity(_) => {}
             }
         }
     }

@@ -130,6 +130,7 @@ impl Altered {
             depth,
             parent,
             worktree,
+            activity: _,
         } = after;
         if (
             id, workspace, harness, model, thinking, name, state, unread, queued,

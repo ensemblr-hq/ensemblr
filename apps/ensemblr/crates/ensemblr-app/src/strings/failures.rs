@@ -57,6 +57,7 @@ pub(crate) fn command(error: &ClientError) -> Option<&'static str> {
 /// What a refusal says: every code, sorted by what it is about.
 fn refused(failure: &Failure) -> String {
     match failure {
+        Failure::Refused => "The Harness refused the request.".to_owned(),
         Failure::Dictation { problem } => {
             crate::strings::dictation::trouble(crate::model::dictation::Trouble::Daemon(*problem))
                 .to_owned()

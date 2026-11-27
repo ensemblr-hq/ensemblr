@@ -113,9 +113,14 @@ pub(crate) const fn answered(answer: ApprovalAnswer) -> &'static str {
 }
 
 /// What a notice says.
-pub(crate) const fn notice(notice: SessionNotice) -> &'static str {
+pub(crate) const fn notice(notice: &SessionNotice) -> &'static str {
     match notice {
         SessionNotice::Compacted => "Context compacted",
+        SessionNotice::GoalSet { .. }
+        | SessionNotice::GoalCleared
+        | SessionNotice::GoalReached
+        | SessionNotice::GoalPaused
+        | SessionNotice::GoalResumed => "",
         SessionNotice::SteerQueued => "Your message waits in the queue: the turn couldn't take it",
         SessionNotice::PlanSubmitted => "Plan submitted for your review",
         SessionNotice::CheckpointFailed { .. } => {
@@ -123,7 +128,7 @@ pub(crate) const fn notice(notice: SessionNotice) -> &'static str {
         }
         SessionNotice::CheckpointRestored { .. } => "Files restored to an earlier checkpoint",
         SessionNotice::LinkedDirectoriesApplied => "Linked directories updated",
-        SessionNotice::ModesChanged { modes, before } => mode_change(modes, before),
+        SessionNotice::ModesChanged { modes, before } => mode_change(*modes, *before),
     }
 }
 
@@ -382,7 +387,7 @@ mod tests {
             plan: false,
             afk: true,
         };
-        let divider = |modes, before| notice(SessionNotice::ModesChanged { modes, before });
+        let divider = |modes, before| notice(&SessionNotice::ModesChanged { modes, before });
         assert_eq!(divider(AFK, OFF), "Switched to AFK");
         assert_eq!(divider(AFK, PLAN), "Switched to AFK · Plan Mode off");
         assert_eq!(divider(PLAN, OFF), "Switched to Plan Mode");

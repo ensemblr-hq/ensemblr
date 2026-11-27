@@ -9,8 +9,8 @@ use ensemblr_core::permission::{ApprovalAnswer, PermissionMode};
 use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{SessionId, ThinkingLevel, WorkspaceId};
 use ensemblr_protocol::{
-    DaemonMetrics, HarnessInfo, NewSession, QuestionAnswer, Request, Response, SessionSummary,
-    SessionView, TimelinePage, TimelinePrompt,
+    BackgroundOutput, DaemonMetrics, GoalChange, HarnessInfo, NewSession, QuestionAnswer, Request,
+    Response, SessionSummary, SessionView, TimelinePage, TimelinePrompt,
 };
 
 use crate::client::{Changed, Client};
@@ -89,6 +89,53 @@ impl Client {
     /// A [`ClientError`] when the daemon can't be reached or refuses.
     pub async fn interrupt_session(&self, session: SessionId) -> Result<(), ClientError> {
         self.done(Request::InterruptSession { session }).await
+    }
+
+    /// Asks `session` to stop its background `task`. Success means the
+    /// request was accepted or the task already ended.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn stop_background(
+        &self,
+        session: SessionId,
+        task: String,
+    ) -> Result<(), ClientError> {
+        self.done(Request::StopBackground { session, task }).await
+    }
+
+    /// Returns the retained output tail for `task` in `session`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached, refuses, or
+    /// returns an unexpected response.
+    pub async fn read_background_output(
+        &self,
+        session: SessionId,
+        task: String,
+    ) -> Result<BackgroundOutput, ClientError> {
+        match self
+            .request(Request::ReadBackgroundOutput { session, task })
+            .await?
+        {
+            Response::BackgroundOutput(output) => Ok(output),
+            _ => Err(ClientError::Unexpected),
+        }
+    }
+
+    /// Applies the user's goal `change` in `session`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ClientError`] when the daemon can't be reached or refuses.
+    pub async fn change_goal(
+        &self,
+        session: SessionId,
+        change: GoalChange,
+    ) -> Result<(), ClientError> {
+        self.done(Request::ChangeGoal { session, change }).await
     }
 
     /// Closes a Session, and says how many queued messages went with it.

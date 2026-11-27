@@ -6,6 +6,7 @@ use ensemblr_core::bundle::GitOid;
 use ensemblr_core::catalogue::Catalogue;
 use ensemblr_core::followup::Disposition;
 
+use crate::activity::BackgroundOutput;
 use crate::agent::AgentResponse;
 use crate::blob::{BlobChunk, BlobStat};
 use crate::chat_tab::ChatTabResponse;
@@ -35,6 +36,8 @@ use crate::upload::UploadStarted;
 pub enum Response {
     /// It's done.
     Done,
+    /// The output tail read for one background task.
+    BackgroundOutput(BackgroundOutput),
     /// The daemon's status.
     Status {
         /// The status.

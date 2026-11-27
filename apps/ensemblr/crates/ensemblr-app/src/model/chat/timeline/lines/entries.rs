@@ -10,7 +10,7 @@ use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::message::{Message, Token};
 use ensemblr_core::permission::{ApprovalAnswer, RefuseReason};
 use ensemblr_core::timeline::{
-    EntryKind, SubagentOutcome, TaskStatus, TimelineEntry, TimelineSeq, TurnFailure,
+    EntryKind, SessionNotice, SubagentOutcome, TaskStatus, TimelineEntry, TimelineSeq, TurnFailure,
 };
 use ensemblr_ui::file_icon::Glyph;
 use ensemblr_ui::timeline::{
@@ -176,8 +176,18 @@ pub(super) fn lines(
                 asks.questions.replies.get(&seq),
             )))
         }
+        EntryKind::Notice {
+            notice:
+                SessionNotice::GoalSet { .. }
+                | SessionNotice::GoalCleared
+                | SessionNotice::GoalReached
+                | SessionNotice::GoalPaused
+                | SessionNotice::GoalResumed,
+        }
+        | EntryKind::Background { .. }
+        | EntryKind::CommandOutput { .. } => Vec::new(),
         EntryKind::Notice { notice } => line(Entry::Notice(Notice {
-            text: words::notice(*notice).into(),
+            text: words::notice(notice).into(),
             action: None,
         })),
         EntryKind::Failure {

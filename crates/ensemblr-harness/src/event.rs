@@ -15,6 +15,7 @@
 
 mod background;
 mod content;
+mod goal;
 mod partial;
 
 use std::time::Duration;
@@ -27,9 +28,11 @@ use crate::permission::{PermissionRequest, PermissionRequestId};
 use crate::question::QuestionRequest;
 
 pub use background::{
-    Background, BackgroundEnded, BackgroundOutcome, BackgroundStarted, starts_subagent,
+    Background, BackgroundEnded, BackgroundKind, BackgroundOutcome, BackgroundOutput,
+    BackgroundStarted, BackgroundStatus, BackgroundTask, TaskUsage, starts_subagent,
 };
 pub use content::{ContentBlock, IMAGE_NOTE, Message, UserContent, image_note, result_image};
+pub use goal::{Goal, GoalChange, GoalStatus};
 pub use partial::{Delta, MessageDelta, StreamEvent};
 
 /// How long a Harness waits for the answer to an [`Event::ToolGate`]
@@ -54,6 +57,8 @@ pub enum Event {
     /// Work Claude Code runs beside the conversation started or ended: a
     /// Subagent, or a shell command left running in the background.
     Background(Background),
+    /// The Harness confirmed its current goal, or confirmed it has none.
+    Goal(Option<Goal>),
     /// A complete assistant message: text, thinking or a tool call.
     Assistant(AssistantMessage),
     /// A user message Claude Code adds to the conversation: a tool result,

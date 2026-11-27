@@ -12,6 +12,7 @@ use ensemblr_core::timeline::TimelineSeq;
 use ensemblr_core::{BoardColumn, ProjectId, SessionId, ThinkingLevel, WorkspaceId, WorktreeId};
 use serde::{Deserialize, Serialize};
 
+use crate::activity::GoalChange;
 use crate::agent::AgentRequest;
 use crate::blob::BlobRequest;
 use crate::chat_tab::ChatTabRequest;
@@ -224,6 +225,27 @@ pub enum Request {
     InterruptSession {
         /// The Session.
         session: SessionId,
+    },
+    /// Stop one background task → `Done`.
+    StopBackground {
+        /// The Session.
+        session: SessionId,
+        /// The Harness's id for the task.
+        task: String,
+    },
+    /// Read one background task's output tail → `BackgroundOutput`.
+    ReadBackgroundOutput {
+        /// The Session.
+        session: SessionId,
+        /// The Harness's id for the task.
+        task: String,
+    },
+    /// Apply the user's requested goal change → `Done`.
+    ChangeGoal {
+        /// The Session.
+        session: SessionId,
+        /// The requested change.
+        change: GoalChange,
     },
     /// Close a Session: its Harness stops and its queue is dropped →
     /// `Closed`.
