@@ -61,6 +61,8 @@ pub(crate) struct AgentRow {
     pub(crate) child: Option<worktrees::Child>,
     /// Its parent Session, when it is a sub-agent.
     pub(crate) parent: Option<SessionId>,
+    /// What its live work says (phase 22).
+    pub(crate) activity: Option<crate::model::activity_marks::Marks>,
 }
 
 /// `workspace`'s rows: its open Sessions and, with `show_closed`, those it
@@ -108,6 +110,7 @@ pub(crate) fn rows(
                 worktree: summary.worktree,
                 child: None,
                 parent: summary.parent,
+                activity: crate::model::activity_marks::Marks::of(&summary.activity),
             }
         })
         .collect()

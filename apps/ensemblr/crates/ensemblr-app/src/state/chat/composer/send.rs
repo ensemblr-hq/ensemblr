@@ -14,7 +14,7 @@
 //! Here too: Stop and the failure rows' recoveries; the queue's strip is
 //! `queue`'s, the model and thinking picker `model_pick`'s.
 
-use ensemblr_client::{ClientError, NewSession, SessionSummary, StartTerminal};
+use ensemblr_client::{ClientError, GoalCapability, NewSession, SessionSummary, StartTerminal};
 use ensemblr_core::SessionId;
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, PromptId};
@@ -41,7 +41,6 @@ impl ComposerState {
         if self.sending {
             return;
         }
-        // The daemon refuses it too; the draft stays to send once it settles.
         if let Some(busy) = self.app.read(cx).standing(self.workspace).busy() {
             self.say(crate::strings::work_state::waits(busy), cx);
             return;
@@ -58,6 +57,7 @@ impl ComposerState {
         if message.is_blank() {
             return;
         }
+        let opens_goal = self.opens_goal(&message, cx);
         let line = shell::command(&message).map(str::to_owned);
         if line.is_none() && shell::is_shell(&message) {
             self.say(words::SHELL_EMPTY, cx);
@@ -73,11 +73,32 @@ impl ComposerState {
             draft.cursor = 0;
         });
         cx.emit(ComposerEvent::Sent);
+        if opens_goal && let Some(timeline) = &self.timeline {
+            timeline.update(cx, |timeline, cx| {
+                timeline.set_activity_popover(
+                    Some(crate::state::chat::activity::ActivityPopover::GoalEditor),
+                    cx,
+                );
+            });
+            cx.notify();
+            return;
+        }
         match line {
             Some(line) => self.run_in_dock(line, how, message, cx),
             None => self.deliver(message, how, cx),
         }
         cx.notify();
+    }
+
+    /// Whether a bare `/goal` in `message` opens the current Session's goal editor.
+    fn opens_goal(&self, message: &Message, cx: &Context<'_, Self>) -> bool {
+        message.text.trim() == "/goal"
+            && message.tokens.is_empty()
+            && message.tray.is_empty()
+            && self.timeline.as_ref().is_some_and(|timeline| {
+                let activity = timeline.read(cx).activity();
+                !activity.stale && activity.capabilities.goal == GoalCapability::Native
+            })
     }
 
     /// Sends `message` as `how` says: a draft tab's opens its Session.

@@ -141,6 +141,11 @@ pub(crate) struct AppState {
     selected_model: Option<Subscription>,
     /// Every Workspace's chat tabs and drafts (phase 8).
     chat: ChatTabs,
+    /// Weak references to Workspace tabs for command availability.
+    activity_tabs: std::collections::HashMap<
+        WorkspaceId,
+        gpui::WeakEntity<crate::state::chat::tabs::TabsModel>,
+    >,
     /// The dock of the Workspace on screen (phase 9, `app/dock.rs`).
     dock: Option<crate::model::dock::DockFacts>,
     /// Linear's accounts, rows and detail (phase 14).

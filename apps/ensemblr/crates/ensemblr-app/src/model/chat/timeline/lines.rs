@@ -13,6 +13,7 @@
 //! only to keep the fold's order.
 
 mod calls;
+mod command_output;
 mod control;
 mod edits;
 mod entries;

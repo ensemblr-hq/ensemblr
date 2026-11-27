@@ -86,7 +86,12 @@ pub(super) fn strip_of(
                 workspace.branch.as_str(),
             ))
         });
-    Some(strip(tabs, summary, (always, worktree), cx))
+    let line = strip(tabs, summary, (always, worktree), cx);
+    Some(crate::ui::chat::activity::over(
+        tabs.read(cx).timeline(),
+        line,
+        cx,
+    ))
 }
 
 /// `summary`'s strip: Promote at the left, the child worktree it works in

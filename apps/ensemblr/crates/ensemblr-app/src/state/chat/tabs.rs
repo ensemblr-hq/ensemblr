@@ -90,6 +90,7 @@ struct Open {
     composer: Option<Entity<ComposerState>>,
     /// The timeline's recorded prompts, whose echoes `AppState` lets go.
     _recorded: Option<Subscription>,
+    _activity: Option<Subscription>,
 }
 
 impl EventEmitter<TabsEvent> for TabsModel {}
@@ -101,6 +102,8 @@ impl TabsModel {
         app: Entity<AppState>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
+        let tabs = cx.entity().downgrade();
+        app.update(cx, |app, _| app.follow_activity(workspace, tabs));
         let subscriptions = vec![cx.observe(&app, |this, _, cx| this.follow(cx))];
         let mut this = Self {
             workspace,
@@ -192,6 +195,7 @@ impl TabsModel {
     /// one's going, in front of any preview tab.
     pub(crate) fn activate(&mut self, key: TabKey, cx: &mut Context<'_, Self>) {
         if self.previews.hide() {
+            self.notify_activity_context(cx);
             cx.notify();
         }
         self.select(key, cx);
@@ -219,7 +223,9 @@ impl TabsModel {
 
     /// Brings `preview` to the front in a preview tab.
     pub(crate) fn open_preview(&mut self, preview: Preview, cx: &mut Context<'_, Self>) {
+        self.close_activity(cx);
         self.previews.open(preview);
+        self.notify_activity_context(cx);
         cx.notify();
     }
 
@@ -232,7 +238,9 @@ impl TabsModel {
 
     /// Brings the `at`th preview tab to the front.
     pub(crate) fn show_preview(&mut self, at: usize, cx: &mut Context<'_, Self>) {
+        self.close_activity(cx);
         self.previews.show(at);
+        self.notify_activity_context(cx);
         cx.notify();
     }
 
@@ -256,7 +264,20 @@ impl TabsModel {
     /// Closes the `at`th preview tab.
     pub(crate) fn close_preview(&mut self, at: usize, cx: &mut Context<'_, Self>) {
         self.previews.close(at);
+        self.notify_activity_context(cx);
         cx.notify();
+    }
+
+    /// Stops tail reads before the chat goes behind another tab.
+    fn close_activity(&self, cx: &mut Context<'_, Self>) {
+        if let Some(timeline) = self.timeline().cloned() {
+            timeline.update(cx, |timeline, cx| timeline.set_activity_popover(None, cx));
+        }
+    }
+
+    /// Refreshes window command availability after the front tab changes.
+    fn notify_activity_context(&self, cx: &mut Context<'_, Self>) {
+        self.app.update(cx, |_, cx| cx.notify());
     }
 
     /// Opens a new draft tab: it has no Session until its first message.

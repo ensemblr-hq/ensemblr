@@ -40,6 +40,7 @@ pub(crate) mod sidebar;
 pub(crate) mod terminals;
 pub(crate) mod tray;
 pub(crate) mod work_state;
+pub(crate) mod activity_marks;
 pub(crate) mod worktree_marks;
 
 #[cfg(test)]

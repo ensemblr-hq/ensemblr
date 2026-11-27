@@ -37,6 +37,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 use crate::model::chat::TabKey;
 use crate::model::chat::previews;
 use crate::model::chat::sub_agent::{self, Kind};
+use crate::model::activity_marks::Marks;
 use crate::model::chat::tabs::{self, Fit, fit, tab_width, tab_width_for};
 use crate::state::app::AppState;
 use crate::state::chat::tabs::TabsModel;
@@ -85,6 +86,9 @@ pub(crate) struct TabFacts {
     /// Auth on you/main--auth"): the fork glyph follows its label. `None`
     /// for a root Session and a draft.
     pub(crate) worktree: Option<SharedString>,
+    /// What its Session's live work says: background tasks and an active goal
+    /// (phase 22).
+    pub(crate) activity: Option<Marks>,
 }
 
 impl TabFacts {
@@ -242,15 +246,17 @@ impl TabStrip {
                 };
                 let unread = summary.is_some_and(SessionSummary::shows_unread);
                 let worktree = summary.and_then(|summary| worktree_line(store, summary));
+                let activity = summary.and_then(|summary| Marks::of(&summary.activity));
                 let glyph_room = if worktree.is_some() {
                     ensemblr_ui::icon_size::META + ensemblr_ui::space::TIGHT
                 } else {
                     0.
-                };
+                } + activity.map_or(0., Marks::width);
                 TabFacts {
                     key: *key,
                     width: measured_width(&label, unread, cx) + glyph_room,
                     worktree,
+                    activity,
                     label: label.into(),
                     mark: if branching {
                         Mark::Working

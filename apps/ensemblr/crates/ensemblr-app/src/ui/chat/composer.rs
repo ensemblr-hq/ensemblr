@@ -48,6 +48,7 @@ use crate::model::chat::{SendKey, TabKey};
 use crate::model::layout::TIMELINE_MAX;
 use crate::state::chat::composer::{ComposerEvent, ComposerState};
 use crate::strings::chat::composer as words;
+use crate::ui::chat::activity;
 use crate::ui::chat::timeline::empty;
 
 /// The space on each side of the composer's column, as the timeline's.
@@ -95,6 +96,8 @@ struct Facts {
     /// The queue waiting, and whether a stop held it.
     queue: Vec<QueuedMessage>,
     parked: bool,
+    /// The activity strip has something to show (phase 22).
+    activity: bool,
     /// `app.dictation.enabled`: the microphone shows.
     dictation: bool,
     /// The chat has no message yet: a draft tab, or a Session whose
@@ -435,6 +438,9 @@ impl ComposerView {
                 .map(|detail| detail.queue.clone())
                 .unwrap_or_default(),
             parked: detail.is_some_and(|detail| detail.queue.iter().any(|queued| queued.parked)),
+            activity: state
+                .timeline()
+                .is_some_and(|timeline| activity::shown(timeline.read(cx))),
             dictation: preferences.dictation,
             fresh: state.timeline().is_none_or(|timeline| {
                 let timeline = timeline.read(cx);
@@ -566,6 +572,14 @@ impl ComposerView {
             .children(parts::tray(&self.state, self.tray_room(), cx))
             .children(crate::ui::agent::files::link_offer(&self.state, cx))
             .children(self.suggestions(cx))
+            .children(
+                self.state
+                    .read(cx)
+                    .timeline()
+                    .cloned()
+                    .filter(|_| self.facts.activity)
+                    .map(activity::bar),
+            )
             .child(
                 v_flex()
                     .relative()

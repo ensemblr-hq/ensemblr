@@ -4,7 +4,10 @@
 
 use ensemblr_core::WorkspaceId;
 use ensemblr_core::permission::PermissionMode;
-use gpui::{AnyWindowHandle, Context, Task};
+use gpui::{AnyWindowHandle, App, Context, Task, WeakEntity};
+
+use crate::command::activity::Facts;
+use crate::state::chat::tabs::TabsModel;
 
 use super::{AppState, changed};
 use crate::model::chat::{ChatTabs, Preferences};
@@ -27,6 +30,28 @@ impl AppState {
     /// 0043); whoever changes which tab is open notifies.
     pub(crate) const fn chat_mut(&mut self) -> &mut ChatTabs {
         &mut self.chat
+    }
+
+    /// Registers the `tabs` of `workspace` for command availability.
+    pub(crate) fn follow_activity(&mut self, workspace: WorkspaceId, tabs: WeakEntity<TabsModel>) {
+        self.activity_tabs
+            .retain(|_, tabs| tabs.upgrade().is_some());
+        self.activity_tabs.insert(workspace, tabs);
+    }
+
+    /// Returns activity command facts from the visible Workspace's front Session.
+    pub(crate) fn focused_activity(&self, cx: &App) -> Facts {
+        self.selected()
+            .and_then(|workspace| {
+                let tabs = self.activity_tabs.get(&workspace)?.upgrade()?;
+                let tabs = tabs.read(cx);
+                let crate::model::chat::TabKey::Session(session) = tabs.front_chat_tab()? else {
+                    return None;
+                };
+                let timeline = tabs.timeline()?.read(cx);
+                (session == timeline.session()).then(|| Facts::of(timeline))
+            })
+            .unwrap_or_default()
     }
 
     /// Takes what `config.json` says about the chat tabs: phase 15's

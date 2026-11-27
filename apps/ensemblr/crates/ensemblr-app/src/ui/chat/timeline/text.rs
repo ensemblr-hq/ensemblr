@@ -215,6 +215,9 @@ pub(super) fn slot(timeline: WeakEntity<SessionTimeline>) -> DrawSlot {
                     let workspace = row::workspace(timeline.read(cx), cx);
                     crate::ui::agent::modes::plan_card(&entry, &timeline, workspace, cx)
                 }
+                EntryKind::Background { id, kind, phase } => {
+                    Some(row::background::draw(id, kind, phase, cx))
+                }
                 EntryKind::PlanDecided { decision } => {
                     crate::ui::agent::modes::plan_decided(*decision, cx)
                 }

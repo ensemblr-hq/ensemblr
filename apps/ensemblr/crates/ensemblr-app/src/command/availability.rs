@@ -41,6 +41,8 @@ pub(crate) enum DisabledReason {
     Connected,
     /// It works in a Workspace's chat tabs, which aren't shown (phase 8).
     NoChatTabs,
+    /// The focused Session cannot perform the activity action now.
+    ActivityUnavailable,
     /// No turn runs in the open chat tab (phase 8).
     NoTurn,
     /// No chat tab of the shown Workspace was closed.

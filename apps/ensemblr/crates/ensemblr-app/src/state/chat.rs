@@ -18,3 +18,4 @@ pub(crate) mod pictures;
 pub(crate) mod render_cache;
 pub(crate) mod tabs;
 pub(crate) mod timeline;
+pub(crate) use timeline::activity;

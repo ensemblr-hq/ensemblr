@@ -10,7 +10,7 @@ use ensemblr_core::attachment::AttachmentKind;
 use ensemblr_core::message::{Message, Token};
 use ensemblr_core::permission::{ApprovalAnswer, RefuseReason};
 use ensemblr_core::timeline::{
-    EntryKind, SessionNotice, SubagentOutcome, TaskStatus, TimelineEntry, TimelineSeq, TurnFailure,
+    EntryKind, SubagentOutcome, TaskStatus, TimelineEntry, TimelineSeq, TurnFailure,
 };
 use ensemblr_ui::file_icon::Glyph;
 use ensemblr_ui::timeline::{
@@ -176,16 +176,19 @@ pub(super) fn lines(
                 asks.questions.replies.get(&seq),
             )))
         }
-        EntryKind::Notice {
-            notice:
-                SessionNotice::GoalSet { .. }
-                | SessionNotice::GoalCleared
-                | SessionNotice::GoalReached
-                | SessionNotice::GoalPaused
-                | SessionNotice::GoalResumed,
+        EntryKind::Background { .. } => vec![Line::new(
+            Source::Entry(seq).id(format!("background-{key}")),
+            Entry::Slot,
+        )],
+        EntryKind::CommandOutput { command, markdown } => line(Entry::Printed(
+            super::command_output::printed(command.as_deref(), markdown, words::COMMAND_OUTPUT),
+        )),
+        EntryKind::Notice { notice } if words::goal_notice(notice).is_some() => {
+            line(Entry::Notice(Notice {
+                text: words::goal_notice(notice).unwrap_or_default().into(),
+                action: None,
+            }))
         }
-        | EntryKind::Background { .. }
-        | EntryKind::CommandOutput { .. } => Vec::new(),
         EntryKind::Notice { notice } => line(Entry::Notice(Notice {
             text: words::notice(notice).into(),
             action: None,

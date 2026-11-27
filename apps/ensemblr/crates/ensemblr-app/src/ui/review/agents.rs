@@ -289,6 +289,36 @@ impl AgentsTab {
             }))
     }
 
+    /// A row's last line, its marks at its end: the live work's, then the
+    /// worktree's. The last line gives way to them, the model line keeps its
+    /// room, and a mark alone still gets a line.
+    fn said_line(
+        row: &AgentRow,
+        last: Option<SharedString>,
+        muted: gpui::Hsla,
+        cx: &App,
+    ) -> Option<gpui::Div> {
+        (last.is_some() || row.child.is_some() || row.activity.is_some()).then(|| {
+            h_flex()
+                .w_full()
+                .pl(px(TEXT_INDENT))
+                .gap_2()
+                .text_small()
+                .text_color(muted)
+                .child(div().flex_1().min_w_0().truncate().children(last))
+                .children(crate::ui::activity_marks::mark(
+                    format!("agent-activity-{}", row.session.uuid()),
+                    row.activity,
+                    cx,
+                ))
+                .children(
+                    row.child
+                        .as_ref()
+                        .map(|child| worktree_mark::mark(child, cx)),
+                )
+        })
+    }
+
     /// A row's pill: the three lines on the fill that says whether it is
     /// the open tab, and the click that opens it.
     fn pill(
@@ -328,22 +358,7 @@ impl AgentsTab {
                 .filter(|line| !line.is_empty())
                 .map(Into::into)
         };
-        // The last line gives way to the worktree mark at its end: the
-        // model line keeps its room, and a mark alone still gets a line.
-        let said = (last.is_some() || row.child.is_some()).then(|| {
-            h_flex()
-                .w_full()
-                .pl(px(TEXT_INDENT))
-                .gap_2()
-                .text_small()
-                .text_color(muted)
-                .child(div().flex_1().min_w_0().truncate().children(last))
-                .children(
-                    row.child
-                        .as_ref()
-                        .map(|child| worktree_mark::mark(child, cx)),
-                )
-        });
+        let said = Self::said_line(row, last, muted, cx);
         let (chat, session, closed) = (self.chat.clone(), row.session, row.closed);
         let menu = row
             .child

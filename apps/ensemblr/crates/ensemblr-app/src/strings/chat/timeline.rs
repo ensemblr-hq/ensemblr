@@ -7,6 +7,7 @@
 use ensemblr_core::HarnessId;
 use ensemblr_core::modes::SessionModes;
 use ensemblr_core::permission::{ApprovalAnswer, AskReason, RefuseReason};
+use ensemblr_core::harness_activity::{BackgroundKind, BackgroundOutcome};
 use ensemblr_core::timeline::{SessionNotice, TurnFailure};
 
 use crate::model::chat::failure::Recovery;
@@ -131,6 +132,57 @@ pub(crate) const fn notice(notice: &SessionNotice) -> &'static str {
         SessionNotice::ModesChanged { modes, before } => mode_change(*modes, *before),
     }
 }
+
+/// What a goal notice says; `None` for any other notice.
+pub(crate) fn goal_notice(notice: &SessionNotice) -> Option<String> {
+    match notice {
+        SessionNotice::GoalSet { objective } => Some(format!("Goal set: {objective}")),
+        SessionNotice::GoalCleared => Some("Goal cleared".to_owned()),
+        SessionNotice::GoalReached => Some("Goal reached".to_owned()),
+        SessionNotice::GoalPaused => Some("Goal paused".to_owned()),
+        SessionNotice::GoalResumed => Some("Goal resumed".to_owned()),
+        _ => None,
+    }
+}
+
+/// What a kind of background work is called, lowercase.
+pub(crate) fn background_kind(kind: &BackgroundKind) -> String {
+    match kind {
+        BackgroundKind::Subagent => "sub-agent".to_owned(),
+        BackgroundKind::Shell => "shell command".to_owned(),
+        BackgroundKind::Monitor => "monitor".to_owned(),
+        BackgroundKind::Workflow => "workflow".to_owned(),
+        BackgroundKind::McpTask => "MCP task".to_owned(),
+        BackgroundKind::Other(name) => format!("task ({name})"),
+    }
+}
+
+/// The line of background work that started.
+pub(crate) fn background_started(kind: &BackgroundKind) -> String {
+    format!("Started a {}", background_kind(kind))
+}
+
+/// How background work ended, as one word.
+pub(crate) fn background_outcome(outcome: &BackgroundOutcome) -> String {
+    match outcome {
+        BackgroundOutcome::Completed => "completed".to_owned(),
+        BackgroundOutcome::Stopped => "stopped".to_owned(),
+        BackgroundOutcome::Failed => "failed".to_owned(),
+        BackgroundOutcome::Other(word) => word.clone(),
+    }
+}
+
+/// The line of background work that ended: its kind and outcome.
+pub(crate) fn background_ended(kind: &BackgroundKind, outcome: &BackgroundOutcome) -> String {
+    format!(
+        "The {} {}",
+        background_kind(kind),
+        background_outcome(outcome)
+    )
+}
+
+/// What a command's output is headed when the Harness names no command.
+pub(crate) const COMMAND_OUTPUT: &str = "Command output";
 
 /// A mode divider: what the change turned on, and the other mode only
 /// when this change turned it off (they exclude each other). An entry

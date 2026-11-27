@@ -23,6 +23,8 @@
 //! `prompts` keeps every prompt of the Session, past the window too, for
 //! the rail, and opens the window at one the rail jumps to.
 
+#[path = "activity.rs"]
+pub(crate) mod activity;
 mod branch;
 mod echoes;
 mod fold;
@@ -148,6 +150,8 @@ pub(crate) struct SessionTimeline {
     /// first view brings its summary.
     known: Option<SessionState>,
     detail: Option<SessionDetail>,
+    activity: activity::ActivityState,
+    activity_brief: ensemblr_client::ActivityBrief,
     rows: Vec<Row>,
     list: ListState,
     live: Vec<LiveView>,
@@ -251,6 +255,11 @@ impl SessionTimeline {
             io: Some(io.clone()),
             _highlights: Some(highlights),
             media: Some(media),
+            activity_brief: known
+                .as_ref()
+                .map_or(ensemblr_client::ActivityBrief::EMPTY, |summary| {
+                    summary.activity.clone()
+                }),
             known: known.map(|summary| summary.state),
             ..Self::empty(session, Vec::new(), Vec::new(), None, tool_calls)
         };
@@ -312,6 +321,8 @@ impl SessionTimeline {
             summary: None,
             known: None,
             detail,
+            activity: activity::ActivityState::default(),
+            activity_brief: ensemblr_client::ActivityBrief::EMPTY,
             rows,
             list,
             live,
@@ -358,6 +369,7 @@ impl SessionTimeline {
             TimelineFeed::Failed(error) => {
                 tracing::warn!(%error, session = %self.session, "the timeline stopped following");
                 self.follow = None;
+                self.activity_disconnected();
             }
             TimelineFeed::PageFailed(error) => {
                 tracing::warn!(%error, session = %self.session, "a timeline page couldn't be read");
@@ -607,6 +619,7 @@ impl SessionTimeline {
     /// heights.
     pub(crate) fn suspend(&mut self, cx: &mut Context<'_, Self>) {
         self.suspended = true;
+        self.set_activity_popover(None, cx);
         self.follow = None;
         self.reading = None;
         self.reading_prompts = None;
