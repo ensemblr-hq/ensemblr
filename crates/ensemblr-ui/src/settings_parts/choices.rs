@@ -451,17 +451,21 @@ fn lines_extra(text: f32, detail: &str) -> u32 {
     (lines(text, detail) * 18).saturating_sub(26)
 }
 
-/// The pixels a [`choice`] in a menu `width` wide, with `lead` before its
-/// title, takes past a menu row: its padding and title, and `detail`'s
-/// lines under it. Counted high, so a menu scrolls before it outgrows the
-/// window.
+/// The pixels a [`choice`] in a menu `width` wide, with `lead` pixels
+/// before its title, takes past a menu row: its padding and title, and
+/// `detail`'s lines under it. Counted high, so a menu scrolls before it
+/// outgrows the window. Returns the pixels past one row.
+///
+/// An empty `detail` is a one-line choice with no padding of its own, which
+/// is exactly a row, so it takes nothing past one. Otherwise the height is
+/// `py_1` (8) and the title's line (20), then `gap_1` (4) and each line of
+/// the detail (18 each).
 #[must_use]
 pub fn choice_extra(width: f32, lead: f32, detail: &str) -> u32 {
-    // py_1 and the title's line; then gap_1 and each line of the detail.
-    let mut height = 8 + 20;
-    if !detail.is_empty() {
-        height += 4 + 18 * lines(text_width(width) - lead, detail);
+    if detail.is_empty() {
+        return 0;
     }
+    let height = 8 + 20 + 4 + 18 * lines(text_width(width) - lead, detail);
     height.saturating_sub(26)
 }
 
@@ -500,6 +504,12 @@ pub fn choice(
 /// A menu item whose detail is a word or two, set on the title's line at
 /// the right in the muted colour, so a list of close choices (thinking
 /// levels) stays one line each.
+///
+/// `width` is the menu's width, which sets how wide the title and detail
+/// column is. `title` is the name and `detail` the word or two beside it.
+/// `checked` draws a check before the title and `disabled` makes the item
+/// unpickable. Returns the element item. It takes no vertical padding, so
+/// the item's own minimum holds it at a row's height.
 pub fn brief_choice(
     width: f32,
     title: impl Into<SharedString>,
@@ -518,7 +528,6 @@ pub fn brief_choice(
         let name = title.clone();
         h_flex()
             .debug_selector(move || format!("choice-{name}"))
-            .py_1()
             .gap(px(CHECK_GAP))
             .child(check.xsmall())
             .child(
@@ -583,6 +592,15 @@ impl std::fmt::Debug for Lead {
 
 /// A [`choice`] whose title follows `lead`, in a column of its own after
 /// the check's. The detail lines up under the title.
+///
+/// `width` is the menu's width. `lead` is what to draw before the title,
+/// if anything. `title` and `detail` are the two lines, `checked` draws the
+/// check and `disabled` makes the item unpickable. Returns the element
+/// item.
+///
+/// An item with nothing to add is one line, not a line and a gap, and takes
+/// a row's height from the item's own minimum with no padding of its own.
+/// Only an item with a `detail` takes `py_1`, which [`choice_extra`] counts.
 pub fn choice_with_lead(
     width: f32,
     lead: Option<Lead>,
@@ -605,7 +623,6 @@ pub fn choice_with_lead(
         let lead = lead.as_ref().map(|lead| (lead.draw)(window, cx));
         v_flex()
             .debug_selector(move || format!("choice-{name}"))
-            .py_1()
             .gap_1()
             .child(
                 h_flex()
@@ -621,9 +638,8 @@ pub fn choice_with_lead(
                             .child(title.clone()),
                     ),
             )
-            // An item with nothing to add is one line, not a line and a gap.
             .when(!detail.is_empty(), |item| {
-                item.child(
+                item.py_1().child(
                     div()
                         .ml(px(indent))
                         .w(px(text))
