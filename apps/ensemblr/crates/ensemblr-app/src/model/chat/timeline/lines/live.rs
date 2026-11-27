@@ -101,9 +101,8 @@ fn doing(kind: Option<&ToolKind>) -> SharedString {
         Some(ToolKind::Web) => words::ON_THE_WEB.into(),
         Some(ToolKind::Mcp { server }) => words::using(server).into(),
         Some(ToolKind::SubAgent) => words::SUBAGENT_AT_WORK.into(),
-        Some(ToolKind::Tasks | ToolKind::Worktree | ToolKind::Other) | None => {
-            words::WORKING.into()
-        }
+        Some(ToolKind::Tasks | ToolKind::Worktree | ToolKind::Control { .. } | ToolKind::Other)
+        | None => words::WORKING.into(),
     }
 }
 

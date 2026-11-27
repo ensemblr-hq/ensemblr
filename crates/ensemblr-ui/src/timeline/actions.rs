@@ -15,6 +15,9 @@ use crate::markdown::Resolver;
 /// An action on a line.
 pub type OnLine = Rc<dyn Fn(&Id, &mut Window, &mut App)>;
 
+/// Focuses the open chat tab whose identifier a call names.
+pub type FocusChatTab = Rc<dyn Fn(&SharedString, &mut Window, &mut App)>;
+
 /// An action on one of a line's choices: an approval's answer, a recovery.
 pub type OnChoice = Rc<dyn Fn(&Id, &SharedString, &mut Window, &mut App)>;
 
@@ -91,6 +94,8 @@ pub struct Actions {
     /// Opens or folds a line: a tool call, thinking, a work line, a
     /// sub-agent, the task list, a long prompt, an approval's Details.
     pub toggle: Option<OnLine>,
+    /// Focuses the chat tab linked in a call.
+    pub focus_chat_tab: Option<FocusChatTab>,
     /// Opens or folds an opened image read's raw Details.
     pub details: Option<OnLine>,
     /// Copies an answer as its Markdown.

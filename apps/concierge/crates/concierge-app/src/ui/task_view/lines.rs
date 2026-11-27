@@ -18,6 +18,7 @@ use gpui::{App, Entity};
 use crate::model::permission::PermissionLine;
 use crate::model::rows::Row;
 use crate::model::timeline::{AnsweredQuestions, Item};
+use crate::model::tool_words::answered_questions;
 use crate::ui::task_view::TaskView;
 
 /// The key of the line the Question card sits in.
@@ -157,31 +158,42 @@ pub(super) const CONTINUE: &str = "Continue";
 
 /// Questions `agent` asked, as the history keeps them.
 fn answered(asked: &AnsweredQuestions, agent: &str) -> Answered {
-    let declined_line = if asked.questions.len() == 1 {
-        format!("You declined to answer {agent}'s question")
+    let count = asked.questions.len();
+    let noun = if count == 1 { "question" } else { "questions" };
+    let title = if asked.declined {
+        format!("You declined to answer {agent}'s {noun}")
     } else {
-        format!("You declined to answer {agent}'s questions")
+        let answered = asked
+            .questions
+            .iter()
+            .filter(|question| question.answer.is_some())
+            .count();
+        answered_questions(answered, count)
     };
     Answered {
+        title: title.into(),
         asked: asked
             .questions
             .iter()
             .map(|question| Asked {
+                header: Some(question.header.trim())
+                    .filter(|header| !header.is_empty())
+                    .map(|header| header.to_owned().into()),
                 question: question.question.clone().into(),
-                answer: question
+                picks: question
                     .answer
                     .as_deref()
-                    .map(|answer| shown_answer(answer).into()),
+                    .map(|answer| vec![shown_answer(answer).into()])
+                    .unwrap_or_default(),
                 notes: question.notes.clone().map(Into::into),
             })
             .collect(),
         declined: asked.declined,
-        declined_line: declined_line.into(),
+        took: None,
     }
 }
 
-/// `answer` as the history shows it: each picked label without the
-/// "(Recommended)" the agent added to it.
+/// Returns the joined `answer` with each option's recommendation marker removed.
 fn shown_answer(answer: &str) -> String {
     answer
         .split(", ")
@@ -210,13 +222,63 @@ fn resolved(line: &PermissionLine) -> Approval {
 
 #[cfg(test)]
 mod tests {
-    use super::shown_answer;
+    use concierge_client::AnsweredQuestion;
 
+    use super::{AnsweredQuestions, answered};
+
+    /// Builds a recorded question with optional answer and room for a header.
+    fn question(header: &str, answer: Option<&str>) -> AnsweredQuestion {
+        AnsweredQuestion {
+            header: header.to_owned(),
+            question: "Which?".to_owned(),
+            answer: answer.map(str::to_owned),
+            notes: None,
+        }
+    }
+
+    /// Each recommendation marker is removed from the one joined answer.
     #[test]
     fn the_recommended_mark_comes_off_each_answer() {
-        assert_eq!(
-            shown_answer("One table (Recommended), Payment status"),
-            "One table, Payment status"
+        let panel = answered(
+            &AnsweredQuestions {
+                questions: vec![question(
+                    "",
+                    Some("One table (Recommended), Payment status (Recommended)"),
+                )],
+                declined: false,
+            },
+            "Claude",
         );
+        assert_eq!(panel.asked[0].picks, ["One table, Payment status"]);
+    }
+
+    /// Concierge counts recorded answers and displays stored text with its original commas.
+    #[test]
+    fn answered_history_uses_headers_whole_picks_and_the_number_answered() {
+        for (answers, title) in [
+            (
+                [Some("Tuesday, if possible (Recommended)"), None],
+                "You answered 1 of 2 questions",
+            ),
+            (
+                [Some("Tuesday, if possible"), Some("Yes")],
+                "You answered 2 questions",
+            ),
+            ([None, None], "You left 2 questions unanswered"),
+        ] {
+            let panel = answered(
+                &AnsweredQuestions {
+                    questions: vec![question("Schedule", answers[0]), question("", answers[1])],
+                    declined: false,
+                },
+                "Claude",
+            );
+            assert_eq!(panel.title, title);
+            assert_eq!(panel.asked[0].header.as_deref(), Some("Schedule"));
+            assert_eq!(panel.asked[1].header, None);
+            if answers[0].is_some() {
+                assert_eq!(panel.asked[0].picks, ["Tuesday, if possible"]);
+            }
+        }
     }
 }

@@ -12,6 +12,7 @@ pub(crate) mod child_worktrees;
 pub(crate) mod commands;
 pub(crate) mod config_diag;
 pub(crate) mod control;
+pub(crate) mod control_calls;
 pub(crate) mod copy;
 pub(crate) mod create_from;
 pub(crate) mod cutover;

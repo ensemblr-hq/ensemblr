@@ -127,21 +127,27 @@ pub enum Questions {
 /// Questions the user answered or declined.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answered {
+    /// What the panel's head says: "You answered 3 questions", or for a
+    /// declined set what happened to it.
+    pub title: SharedString,
     /// Each Question with its answer, in the order they were asked.
     pub asked: Vec<Asked>,
-    /// Whether the user declined them: one line says so.
+    /// Whether the user declined them: the head alone says so.
     pub declined: bool,
-    /// What a declined set says: "You declined to answer Claude's question".
-    pub declined_line: SharedString,
+    /// How long the user took; `None` when it isn't known.
+    pub took: Option<std::time::Duration>,
 }
 
 /// One Question and its answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Asked {
-    /// The Question.
+    /// Its short label, shown as a chip; `None` when it has none.
+    pub header: Option<SharedString>,
+    /// The Question, whole.
     pub question: SharedString,
-    /// What the user answered; `None` for no answer.
-    pub answer: Option<SharedString>,
+    /// What the user picked or wrote, one entry for each pick of a
+    /// multi-select; empty for no answer.
+    pub picks: Vec<SharedString>,
     /// The note they added.
     pub notes: Option<SharedString>,
 }

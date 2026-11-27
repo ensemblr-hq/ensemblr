@@ -291,6 +291,10 @@ async fn a_root_spawns_a_child_waits_for_its_report_follows_up_and_closes_it() {
         .await
         .unwrap();
     assert_eq!(waited["completed"][0]["agentSessionId"], child.to_string());
+    assert_eq!(waited["agentSummary"]["agentSessionId"], child.to_string());
+    assert_eq!(waited["agentSummary"]["settled"], 1);
+    assert_eq!(waited["agentSummary"]["pending"], 0);
+    assert!(waited.to_string().starts_with(r#"{"agentSummary":"#));
     assert_eq!(waited["completed"][0]["lastMessage"], "Hello.");
     assert_eq!(waited["completed"][0]["status"], "idle");
     assert_eq!(waited["timedOut"], false);
@@ -860,7 +864,7 @@ async fn a_questionnaire_waits_for_its_answer_and_one_waits_at_a_time() {
         &world.shared,
         Request::AnswerQuestion {
             session: root,
-            request: shown.request,
+            request: shown.request.clone(),
             answer,
         },
     )
@@ -869,6 +873,7 @@ async fn a_questionnaire_waits_for_its_answer_and_one_waits_at_a_time() {
 
     let answered = timeout(PATIENCE, asking).await.unwrap().unwrap().unwrap();
     assert_eq!(answered["cancelled"], false);
+    assert_eq!(answered["requestId"], shown.request);
     assert_eq!(answered["answers"][0]["picked"], json!(["pest"]));
     assert!(answered["summary"].as_str().unwrap().contains("pest"));
     assert_eq!(world.detail(root).questions, []);

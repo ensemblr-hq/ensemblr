@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use super::{edits, test_runs};
 
+pub(super) mod control;
 mod worktree;
 use crate::model::chat::timeline::window::{SUBAGENT_TOOLS, TODO_WRITE};
 
@@ -36,6 +37,8 @@ pub(crate) enum Status {
     Done(i64),
     /// It failed or was refused, after `ms` milliseconds.
     Failed(i64),
+    /// The user refused approval before the call ran.
+    Refused,
     /// It never returned: its turn ended first.
     Stopped,
 }
@@ -103,7 +106,8 @@ pub(crate) fn is_shown_elsewhere(tool: &str) -> bool {
 }
 
 /// The line of a call of `tool` with `input` in `status`, its result
-/// `output`, opened when `open`; paths shown under `root`.
+/// `output`, opened when `open`. Paths show under `root`, failed tests
+/// give their count, and the view loads pictures from image reads on expansion.
 pub(crate) fn call(
     (tool, input): (&str, &Value),
     status: Status,
@@ -111,19 +115,16 @@ pub(crate) fn call(
     open: bool,
     root: Option<&Path>,
 ) -> ToolCall {
-    let said = said(tool, input, root);
+    let said = base(tool, input, root);
     let tests = output
         .filter(|_| said.call.kind == ToolKind::Shell)
         .and_then(|output| test_runs::read(output.text));
     let (mut state, duration) = state(status, output);
-    // A test run that failed says how many tests did.
     if let (CallState::Failed { reason }, Some(run)) = (&mut state, &tests)
         && run.failed > 0
     {
         *reason = Some(crate::strings::chat::timeline::tests_failed(run.failed).into());
     }
-    // An image read: its line shows the image icon, and the view finds the
-    // picture once the line opens (`ui::chat::timeline`).
     let image = said
         .call
         .file
@@ -140,14 +141,7 @@ pub(crate) fn call(
         let (head, cut) = cut(output.text, OUTPUT_HEAD);
         (SharedString::from(head.to_owned()), cut || output.truncated)
     });
-    let call_line = worktree::refine(
-        said.call,
-        tool,
-        input,
-        &state,
-        output.map(|output| output.text),
-    );
-    ToolCall {
+    let line = ToolCall {
         counts: said.diff.as_deref().map(edits::counts),
         rich: tests
             .map(RichResult::Tests)
@@ -158,8 +152,9 @@ pub(crate) fn call(
         state,
         duration,
         image,
-        ..call_line
-    }
+        ..said.call
+    };
+    control::refine(line, tool, input, output)
 }
 
 /// A call's state and duration from its status and result.
@@ -174,6 +169,7 @@ fn state(status: Status, output: Option<Output<'_>>) -> (CallState, Option<Durat
             },
             took(ms),
         ),
+        Status::Refused => (CallState::Refused, None),
         Status::Stopped => (CallState::Stopped, None),
     }
 }
@@ -211,6 +207,15 @@ pub(crate) struct Said {
 
 /// What a call of `tool` with `input` says, paths shown under `root`.
 pub(crate) fn said(tool: &str, input: &Value, root: Option<&Path>) -> Said {
+    let said = base(tool, input, root);
+    Said {
+        call: control::refine(said.call, tool, input, None),
+        diff: said.diff,
+    }
+}
+
+/// Returns the raw detail and default line of `tool` from `input`, with paths relative to `root`.
+fn base(tool: &str, input: &Value, root: Option<&Path>) -> Said {
     let (kind, verb, target) = words(tool, input);
     let (target, target_full, file) = match target {
         Target::Path { path, range } => {

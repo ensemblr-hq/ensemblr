@@ -303,3 +303,11 @@ fn inline_plain(text: &str) -> String {
     }
     out
 }
+
+/// The tooltip and accessible name for focusing the chat tab called `title`.
+pub(crate) fn focus_tab(title: &str) -> String {
+    format!("Go to {title}")
+}
+
+/// What a Question left unanswered says in an answered-questions panel.
+pub(crate) const NO_ANSWER: &str = "No answer";

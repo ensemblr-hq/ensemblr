@@ -16,7 +16,7 @@ use crate::focus::{Reach as _, Reachable};
 use crate::parts::no_text_selection;
 use crate::state::Fill;
 use crate::status_mark::{self as marks, Shape, Tone};
-use crate::timeline::model::{CallState, Id, ToolKind};
+use crate::timeline::model::{CallState, ControlIcon, Id, ToolKind};
 use crate::timeline::preset::Durations;
 use crate::type_ramp::TypeRamp as _;
 
@@ -97,10 +97,58 @@ pub(super) fn kind_icon(kind: &ToolKind) -> Icon {
         ToolKind::Shell => Icon::new(IconName::SquareTerminal),
         ToolKind::Web => Icon::new(IconName::Globe),
         ToolKind::Mcp { .. } => Drawn::Plug.into(),
+        ToolKind::Control { icon, .. } => control_icon(*icon),
         ToolKind::SubAgent => Icon::new(IconName::Bot),
         ToolKind::Worktree => Icon::default().path("icons/git-fork.svg"),
         ToolKind::Tasks => Icon::new(IconName::CircleCheck),
         ToolKind::Other => Icon::new(IconName::Asterisk),
+    }
+}
+
+/// Returns the glyph for a Control layer operation family, none borrowing
+/// another tool's meaning (no edit pen for naming, no file page for a report,
+/// no brain for models). Split in two so each match stays small.
+///
+/// # Arguments
+/// * `kind` - The family to draw.
+fn control_icon(kind: ControlIcon) -> Icon {
+    let path = conversation_path(kind).unwrap_or_else(|| work_path(kind));
+    Icon::default().path(path)
+}
+
+/// The glyph path of a family about agents and conversation, or `None` for
+/// the work families `work_path` draws.
+fn conversation_path(kind: ControlIcon) -> Option<&'static str> {
+    Some(match kind {
+        ControlIcon::Agent => "icons/bot.svg",
+        ControlIcon::FollowUp => "icons/message-square.svg",
+        ControlIcon::Wait => "icons/timer.svg",
+        ControlIcon::Report => "icons/message-square-text.svg",
+        ControlIcon::Tab => "icons/panel-left.svg",
+        ControlIcon::Naming => "icons/tag.svg",
+        ControlIcon::Question => "icons/message-circle-question-mark.svg",
+        ControlIcon::Plan => "icons/list-checks.svg",
+        ControlIcon::Memory => "icons/sticky-note.svg",
+        ControlIcon::Concierge => "icons/sparkles.svg",
+        _ => return None,
+    })
+}
+
+/// The glyph path of a work family: terminals, queue, git, diff, Linear,
+/// settings and models.
+fn work_path(kind: ControlIcon) -> &'static str {
+    match kind {
+        ControlIcon::Terminal => "icons/terminal.svg",
+        ControlIcon::Queue => "icons/list-ordered.svg",
+        ControlIcon::Workspace => "icons/square-kanban.svg",
+        ControlIcon::Worktree => "icons/git-fork.svg",
+        ControlIcon::Diff => "icons/file-diff.svg",
+        ControlIcon::Review => "icons/message-square-plus.svg",
+        ControlIcon::PullRequest => "icons/git-pull-request.svg",
+        ControlIcon::Linear => "icons/circle-dot.svg",
+        ControlIcon::Settings => "icons/wrench.svg",
+        ControlIcon::Model => "icons/cpu.svg",
+        _ => "icons/bot.svg",
     }
 }
 
