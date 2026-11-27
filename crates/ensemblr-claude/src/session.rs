@@ -26,6 +26,7 @@ use tokio::time;
 use crate::cli::{Cli, OptionalFlags};
 use crate::command::{self, Opening};
 use crate::compact_window::{self, CompactWindow};
+use crate::incoming::Runs;
 use crate::mcp_status;
 use crate::outgoing::{self, Request};
 use crate::tracker::Tracker;
@@ -245,6 +246,7 @@ pub struct CliSession {
     events: mpsc::UnboundedReceiver<Event>,
     pending: Arc<Mutex<Pending>>,
     stdout_reader: JoinHandle<()>,
+    runs: Arc<Mutex<Runs>>,
     requests_sent: u64,
     /// The models and slash commands it offers.
     options: Tracker,
@@ -270,6 +272,7 @@ impl CliSession {
         initialize: Request,
     ) -> Self {
         let pending = Arc::default();
+        let runs = Arc::default();
         let (events, received) = mpsc::unbounded_channel();
         Self {
             session_id,
@@ -279,7 +282,9 @@ impl CliSession {
                 events,
                 Arc::clone(&pending),
                 stdin,
+                Arc::clone(&runs),
             )),
+            runs,
             events: received,
             pending,
             requests_sent: 0,
@@ -306,6 +311,28 @@ impl CliSession {
         timeout: Duration,
     ) -> Result<Value, SessionError> {
         self.send_control(request, timeout)?.await
+    }
+
+    /// Queues `request` for task `id` and returns its detached control reply.
+    /// Hold the run check through enqueueing so stdout cannot record a
+    /// replacement between the check and dispatch.
+    ///
+    /// # Errors
+    ///
+    /// Returns a run-gone error on a `run` mismatch or a transport failure.
+    fn send_background_control(
+        &mut self,
+        id: &str,
+        run: Option<&str>,
+        request: Request,
+    ) -> Result<impl Future<Output = Result<Value, SessionError>> + Send + 'static, SessionError>
+    {
+        let runs = Arc::clone(&self.runs);
+        let current = lock(&runs);
+        if current.get(id) != run {
+            return Err(SessionError::BackgroundRunGone);
+        }
+        self.send_control(request, ACTIVITY_CONTROL_TIMEOUT)
     }
 
     /// Repeats the same initialization to request a fresh membership snapshot.
@@ -445,12 +472,27 @@ impl Session for CliSession {
     ///
     /// Returns other refusals and transport failures.
     async fn stop_background(&mut self, id: &str) -> Result<(), SessionError> {
-        let reply = self
-            .control(
-                Request::StopBackground(id.to_owned()),
-                ACTIVITY_CONTROL_TIMEOUT,
-            )
-            .await;
+        let run = lock(&self.runs).get(id).map(str::to_owned);
+        self.stop_background_run(id, run.as_deref()).await
+    }
+
+    /// Stops task `id` only while the expected Harness `run` owns it.
+    /// A run that already left or was replaced is done.
+    ///
+    /// # Errors
+    ///
+    /// Returns other refusals and transport failures.
+    async fn stop_background_run(
+        &mut self,
+        id: &str,
+        run: Option<&str>,
+    ) -> Result<(), SessionError> {
+        let reply =
+            match self.send_background_control(id, run, Request::StopBackground(id.to_owned())) {
+                Ok(answer) => answer.await,
+                Err(SessionError::BackgroundRunGone) => return Ok(()),
+                Err(error) => return Err(error),
+            };
         if matches!(reply, Err(SessionError::Timeout(_))) && self.support.read_output {
             self.refresh_background();
         }
@@ -466,11 +508,32 @@ impl Session for CliSession {
         &mut self,
         id: &str,
     ) -> Result<PendingBackgroundOutput, SessionError> {
-        let answer = self.send_control(
-            Request::BackgroundOutput(id.to_owned()),
-            ACTIVITY_CONTROL_TIMEOUT,
-        )?;
-        Ok(Box::pin(async move { activity::output(answer.await) }))
+        let run = lock(&self.runs).get(id).map(str::to_owned);
+        self.request_background_output_run(id, run.as_deref())
+    }
+
+    /// Requests a detached output reply for task `id` and Harness `run`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a run-gone error if replaced before dispatch or reply, or a control failure.
+    fn request_background_output_run(
+        &mut self,
+        id: &str,
+        run: Option<&str>,
+    ) -> Result<PendingBackgroundOutput, SessionError> {
+        let answer =
+            self.send_background_control(id, run, Request::BackgroundOutput(id.to_owned()))?;
+        let runs = Arc::clone(&self.runs);
+        let id = id.to_owned();
+        let run = run.map(str::to_owned);
+        Ok(Box::pin(async move {
+            let reply = answer.await;
+            if lock(&runs).get(&id) != run.as_deref() {
+                return Err(SessionError::BackgroundRunGone);
+            }
+            activity::output(reply)
+        }))
     }
 
     /// Reports what the version supports and whether the Session offers /goal.

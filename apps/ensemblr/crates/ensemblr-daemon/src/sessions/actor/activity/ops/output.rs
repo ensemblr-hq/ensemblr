@@ -42,12 +42,16 @@ impl Actor {
             let _gone = done.send(Err(Failure::Unsupported));
             return;
         }
+        let harness_run = row.task.run_id.clone();
         let output = &mut self.activity.output;
         if let Some(read) = output.reads.values_mut().find(|read| read.run == run) {
             read.replies.push(done);
             return;
         }
-        match self.session.request_background_output(&task) {
+        match self
+            .session
+            .request_background_output_run(&task, harness_run.as_deref())
+        {
             Ok(pending) => {
                 let job = output.jobs.spawn(async move {
                     tokio::time::timeout(OUTPUT_TIMEOUT, pending)

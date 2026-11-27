@@ -12,10 +12,15 @@ use serde_json::{Map, Value};
 use super::{Incoming, background, typed_event};
 
 /// Latest observed run id per task. Claude can reuse a task id on resume.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct Runs(HashMap<String, String>);
 
 impl Runs {
+    /// Returns the latest run reported for task `id`, if one was reported.
+    pub(crate) fn get(&self, id: &str) -> Option<&str> {
+        self.0.get(id).map(String::as_str)
+    }
+
     /// Records the run ids in a frame and rejects any frame from an older run.
     /// A snapshot with a stale entry is discarded as a whole to keep membership intact.
     pub(super) fn observe(&mut self, object: &Map<String, Value>) -> bool {

@@ -108,6 +108,17 @@ pub trait Session: Send + Sized {
         id: &str,
     ) -> impl Future<Output = Result<(), SessionError>> + Send;
 
+    /// Stops the task with `id` if its Harness `run` is still current.
+    /// Harnesses with unique task IDs or no run tracking use the task ID alone.
+    fn stop_background_run(
+        &mut self,
+        id: &str,
+        run: Option<&str>,
+    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+        let _ = run;
+        self.stop_background(id)
+    }
+
     /// Returns the retained output tail and its size for the task with `id`.
     fn background_output(
         &mut self,
@@ -130,6 +141,21 @@ pub trait Session: Send + Sized {
         Err(SessionError::Refused(
             "background output is unsupported".to_owned(),
         ))
+    }
+
+    /// Requests a detached output reply for task `id` and its reported Harness `run`.
+    /// The default uses the task ID alone for Harnesses without reusable IDs.
+    ///
+    /// # Errors
+    ///
+    /// Returns a refusal if unsupported or a run-gone error if the run was replaced.
+    fn request_background_output_run(
+        &mut self,
+        id: &str,
+        run: Option<&str>,
+    ) -> Result<PendingBackgroundOutput, SessionError> {
+        let _ = run;
+        self.request_background_output(id)
     }
 
     /// Applies the user's native goal `change`, returning success once accepted.

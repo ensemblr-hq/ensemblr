@@ -44,15 +44,16 @@ pub(super) async fn read_stdout(
     events: mpsc::UnboundedSender<Event>,
     pending: Arc<Mutex<Pending>>,
     stdin: mpsc::WeakUnboundedSender<String>,
+    runs: Arc<Mutex<incoming::Runs>>,
 ) {
     let mut lines = Lines::new(stdout);
-    let mut runs = incoming::Runs::default();
     while let Some(line) = lines.next_line().await {
         let line = line.trim();
         if line.is_empty() {
             continue;
         }
-        let event = match incoming::parse_current(line, &mut runs) {
+        let parsed = incoming::parse_current(line, &mut lock(&runs));
+        let event = match parsed {
             Ok(Some(Incoming::Event(event))) => {
                 track_permissions(&pending, &event);
                 *event

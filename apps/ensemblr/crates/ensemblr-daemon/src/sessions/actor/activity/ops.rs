@@ -143,15 +143,19 @@ impl Actor {
     /// Stops `id` once if the visible `run` still owns it. A missing task is already done, and an unknown
     /// outcome remains visible until the Harness confirms a snapshot.
     async fn stop_background(&mut self, id: &str, run: &str) -> Result<(), Failure> {
-        if self.activity.live_run(id, run).is_none() {
+        let Some(row) = self.activity.live_run(id, run) else {
             return Ok(());
-        }
+        };
+        let harness_run = row.task.run_id.clone();
         self.activity.view.capabilities = self.session.capabilities();
         let Some(previous) = self.activity.begin_stop(id)? else {
             return Ok(());
         };
         self.publish_activity();
-        let result = self.session.stop_background(id).await;
+        let result = self
+            .session
+            .stop_background_run(id, harness_run.as_deref())
+            .await;
         let caps = self.session.capabilities();
         let outcome = if let Err(error) = &result {
             let problem = match error {
@@ -183,6 +187,7 @@ impl Actor {
     ) -> Result<T, Failure> {
         tracing::warn!(session = %self.out.id, %error, "a Harness activity request failed");
         match error {
+            SessionError::BackgroundRunGone => Err(Failure::BackgroundRunGone),
             _ if !supported => Err(Failure::Unsupported),
             SessionError::Refused(_) => Err(Failure::Refused),
             SessionError::Exited | SessionError::Write(_) | SessionError::Wait(_) => {

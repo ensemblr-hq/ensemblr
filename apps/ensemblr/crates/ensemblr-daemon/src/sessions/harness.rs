@@ -197,12 +197,38 @@ impl Session for HarnessSession {
         either!(self, session => session.stop_background(id).await)
     }
 
+    /// Stops task `id` while it still belongs to the expected Harness `run`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a refusal or transport failure from the Harness.
+    async fn stop_background_run(
+        &mut self,
+        id: &str,
+        run: Option<&str>,
+    ) -> Result<(), SessionError> {
+        either!(self, session => session.stop_background_run(id, run).await)
+    }
+
     /// Reads the retained background output for `id` from this Harness.
     fn request_background_output(
         &mut self,
         id: &str,
     ) -> Result<PendingBackgroundOutput, SessionError> {
         either!(self, session => session.request_background_output(id))
+    }
+
+    /// Returns a detached output reply for task `id` and Harness `run`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a run-gone error on replacement or a request failure.
+    fn request_background_output_run(
+        &mut self,
+        id: &str,
+        run: Option<&str>,
+    ) -> Result<PendingBackgroundOutput, SessionError> {
+        either!(self, session => session.request_background_output_run(id, run))
     }
 
     /// Forwards the native goal mutation `change` to this Harness.

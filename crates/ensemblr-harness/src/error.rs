@@ -83,6 +83,9 @@ pub enum SessionError {
     /// Claude Code didn't answer a control request in time.
     #[error("the agent didn't answer within {} seconds", .0.as_secs())]
     Timeout(Duration),
+    /// A replacement now owns the background task ID.
+    #[error("This background run is gone")]
+    BackgroundRunGone,
     /// No permission request with this id is waiting: it was answered
     /// already, or Claude Code withdrew it.
     #[error("This request isn't waiting for an answer anymore ({0})")]
