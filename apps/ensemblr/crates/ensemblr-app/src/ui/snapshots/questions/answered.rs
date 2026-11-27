@@ -99,14 +99,14 @@ fn rows(questions: Vec<QuestionItem>, answers: Vec<Option<String>>, declined: bo
     let mut asked = call(
         3,
         EntryKind::QuestionAsked {
-            request: "ask-3".to_owned(),
+            request: "control-3".to_owned(),
             questions,
         },
     );
     let mut reply = call(
         4,
         EntryKind::QuestionAnswered {
-            request: "ask-3".to_owned(),
+            request: "control-3".to_owned(),
             answers,
             declined,
         },

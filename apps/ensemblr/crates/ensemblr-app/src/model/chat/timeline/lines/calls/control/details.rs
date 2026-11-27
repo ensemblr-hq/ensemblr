@@ -1,11 +1,10 @@
 //! The facts shown after the action on an Ensemblr call line.
 
-use ensemblr_control::Op;
 use ensemblr_ui::timeline::ChatTab;
 use serde_json::Value;
 
 use super::{field, tab};
-use crate::strings::control_calls as words;
+use crate::strings::control_calls::{self as words, Op};
 
 /// The operation and the input and result objects it may name.
 #[derive(Clone, Copy)]
@@ -21,6 +20,11 @@ impl<'a> Facts<'a> {
         self.input.pointer(path).and_then(Value::as_bool) == Some(true)
     }
 
+    /// Whether the result explicitly set the flag at `path` to true.
+    pub(super) fn replied_yes(self, path: &str) -> bool {
+        self.result.pointer(path).and_then(Value::as_bool) == Some(true)
+    }
+
     /// Whether the result explicitly set the flag at `path` to false.
     pub(super) fn replied_no(self, path: &str) -> bool {
         self.result.pointer(path).and_then(Value::as_bool) == Some(false)
@@ -33,11 +37,20 @@ impl<'a> Facts<'a> {
 
     /// Returns the total number of agents in a wait when the wire names the set.
     pub(super) fn agent_count(self) -> Option<usize> {
-        match (len(self.result, "/completed"), len(self.result, "/pending")) {
-            (Some(done), Some(pending)) => Some(done + pending),
+        match self.wait_counts() {
+            (Some(done), Some(pending)) => done.checked_add(pending),
             _ => len(self.input, "/targets"),
         }
         .filter(|count| *count > 0)
+    }
+
+    /// Reads both wait counts from the compact summary or the complete legacy arrays.
+    fn wait_counts(self) -> (Option<usize>, Option<usize>) {
+        let count = |path| usize::try_from(self.result.pointer(path)?.as_u64()?).ok();
+        (
+            count("/agentSummary/settled").or_else(|| len(self.result, "/completed")),
+            count("/agentSummary/pending").or_else(|| len(self.result, "/pending")),
+        )
     }
 
     /// Returns the result of a queued command when it names the job's state.
@@ -62,7 +75,8 @@ impl<'a> Facts<'a> {
             O::SpawnChatTab | O::StartConversation => self.launch_model().map(str::to_owned),
             O::SendFollowUp => field(self.input, "/prompt").map(excerpt),
             O::WaitForAgents => {
-                words::settled(len(self.result, "/completed"), len(self.result, "/pending"))
+                let (settled, pending) = self.wait_counts();
+                words::settled(settled, pending)
             }
             O::GetConversationStatus => field(self.result, "/status").map(humanize),
             O::ReadConversation => count(self.result, "/entries", words::ENTRIES),
@@ -90,6 +104,7 @@ impl<'a> Facts<'a> {
             O::WaitForAgents if self.agent_count() == Some(1) => {
                 field(self.result, "/completed/0/title")
                     .or_else(|| field(self.result, "/pending/0/title"))
+                    .or_else(|| field(self.result, "/agentSummary/title"))
             }
             O::FocusTab => field(self.result, "/title"),
             _ => None,
@@ -101,7 +116,8 @@ impl<'a> Facts<'a> {
         use Op as O;
         match self.op {
             O::WaitForAgents if self.agent_count() == Some(1) => {
-                field(self.result, "/completed/0/agentSessionId")
+                field(self.result, "/agentSummary/agentSessionId")
+                    .or_else(|| field(self.result, "/completed/0/agentSessionId"))
                     .or_else(|| field(self.result, "/pending/0/agentSessionId"))
                     .or_else(|| field(self.input, "/targets/0"))
             }

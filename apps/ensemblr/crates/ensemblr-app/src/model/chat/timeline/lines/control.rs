@@ -1,9 +1,8 @@
 //! Facts the presenter can recover from the open Workspace and its transcript.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use ensemblr_client::SessionState;
-use ensemblr_control::Op;
 use ensemblr_core::SessionId;
 use ensemblr_core::timeline::{EntryKind, TimelineSeq};
 use ensemblr_ui::timeline::{ChatTab, Entry, Line, ToolCall, ToolKind};
@@ -12,6 +11,8 @@ use serde_json::Value;
 use super::calls::{self, control};
 use super::{Row, Source};
 use crate::model::workspaces::Store;
+use crate::strings::chat::tabs;
+use crate::strings::control_calls::Op;
 
 /// Transcript facts collected once when laying out a timeline.
 #[derive(Default)]
@@ -21,19 +22,26 @@ struct Known<'a> {
     launches: HashMap<TimelineSeq, &'a str>,
 }
 
-/// Fills in a call's tab title and availability and the names of its models.
-pub(super) fn complete(lines: &mut [Line], rows: &[Row], store: Option<&Store>) {
+/// Fills the tab and model names on `lines` from `rows` and the `store`, returning the tab IDs.
+pub(super) fn complete(
+    lines: &mut [Line],
+    rows: &[Row],
+    store: Option<&Store>,
+) -> BTreeSet<SessionId> {
     let known = Known::of(rows);
+    let mut tabs = BTreeSet::new();
     for line in lines {
         if let Entry::Tool(call) = &mut line.entry
             && let ToolKind::Control { tab, .. } = &mut call.kind
         {
             if let Some(tab) = tab {
+                tabs.extend(tab.id.parse::<SessionId>());
                 fill_tab(tab, &known, store);
             }
             fill_model(call, Source::of(&line.id), &known);
         }
     }
+    tabs
 }
 
 impl<'a> Known<'a> {
@@ -92,24 +100,38 @@ impl<'a> Known<'a> {
     }
 }
 
-/// Resolves a tab's availability and missing title against the app and transcript.
+/// Whether Session `id` is open and its tab label or last known name, if in the Store.
+pub(super) fn tab_state(id: SessionId, store: Option<&Store>) -> (bool, Option<&str>) {
+    let Some(summary) = store.and_then(|store| store.sessions.get(&id)) else {
+        return (false, None);
+    };
+    if summary.state == SessionState::Closed {
+        (
+            false,
+            summary
+                .name
+                .as_deref()
+                .filter(|name| !name.trim().is_empty()),
+        )
+    } else {
+        (true, Some(tabs::label(Some(summary))))
+    }
+}
+
+/// Looks up `tab`'s live label and falls back to historical titles when closed or unknown.
 fn fill_tab(tab: &mut ChatTab, known: &Known<'_>, store: Option<&Store>) {
-    let summary = tab
+    let (open, label) = tab
         .id
         .parse::<SessionId>()
-        .ok()
-        .and_then(|id| store?.sessions.get(&id));
-    tab.open = summary.is_some_and(|summary| summary.state != SessionState::Closed);
-    if tab.title.is_none() {
-        tab.title = summary
-            .and_then(|summary| {
-                summary
-                    .name
-                    .as_deref()
-                    .filter(|title| !title.trim().is_empty())
-            })
-            .or_else(|| known.titles.get(tab.id.as_ref()).copied())
-            .map(|title| title.to_owned().into());
+        .map_or((false, None), |id| tab_state(id, store));
+    tab.open = open;
+    if open || tab.title.is_none() {
+        let title = if open {
+            label
+        } else {
+            known.titles.get(tab.id.as_ref()).copied().or(label)
+        };
+        tab.title = title.map(|title| title.to_owned().into());
     }
 }
 

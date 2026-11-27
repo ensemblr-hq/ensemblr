@@ -18,6 +18,7 @@ use gpui::{App, Entity};
 use crate::model::permission::PermissionLine;
 use crate::model::rows::Row;
 use crate::model::timeline::{AnsweredQuestions, Item};
+use crate::model::tool_words::answered_questions;
 use crate::ui::task_view::TaskView;
 
 /// The key of the line the Question card sits in.
@@ -162,7 +163,12 @@ fn answered(asked: &AnsweredQuestions, agent: &str) -> Answered {
     let title = if asked.declined {
         format!("You declined to answer {agent}'s {noun}")
     } else {
-        format!("You answered {count} {noun}")
+        let answered = asked
+            .questions
+            .iter()
+            .filter(|question| question.answer.is_some())
+            .count();
+        answered_questions(answered, count)
     };
     Answered {
         title: title.into(),
@@ -170,12 +176,14 @@ fn answered(asked: &AnsweredQuestions, agent: &str) -> Answered {
             .questions
             .iter()
             .map(|question| Asked {
-                header: None,
+                header: Some(question.header.trim())
+                    .filter(|header| !header.is_empty())
+                    .map(|header| header.to_owned().into()),
                 question: question.question.clone().into(),
                 picks: question
                     .answer
                     .as_deref()
-                    .map(|answer| shown_picks(answer).into_iter().map(Into::into).collect())
+                    .map(|answer| vec![plain_label(answer).to_owned().into()])
                     .unwrap_or_default(),
                 notes: question.notes.clone().map(Into::into),
             })
@@ -183,15 +191,6 @@ fn answered(asked: &AnsweredQuestions, agent: &str) -> Answered {
         declined: asked.declined,
         took: None,
     }
-}
-
-/// `answer` as the history shows it, one entry for each pick, without the
-/// "(Recommended)" the agent added to a label.
-fn shown_picks(answer: &str) -> Vec<String> {
-    answer
-        .split(", ")
-        .map(|label| plain_label(label).to_owned())
-        .collect()
 }
 
 /// A permission prompt that ended, as its line. What an "Allowed for the
@@ -214,13 +213,47 @@ fn resolved(line: &PermissionLine) -> Approval {
 
 #[cfg(test)]
 mod tests {
-    use super::shown_picks;
+    use concierge_client::AnsweredQuestion;
 
+    use super::{AnsweredQuestions, answered};
+
+    /// Builds a recorded question with optional answer and room for a header.
+    fn question(header: &str, answer: Option<&str>) -> AnsweredQuestion {
+        AnsweredQuestion {
+            header: header.to_owned(),
+            question: "Which?".to_owned(),
+            answer: answer.map(str::to_owned),
+            notes: None,
+        }
+    }
+
+    /// Concierge counts recorded answers and displays stored text with its original commas.
     #[test]
-    fn the_recommended_mark_comes_off_each_answer() {
-        assert_eq!(
-            shown_picks("One table (Recommended), Payment status"),
-            ["One table", "Payment status"]
-        );
+    fn answered_history_uses_headers_whole_picks_and_the_number_answered() {
+        for (answers, title) in [
+            (
+                [Some("Tuesday, if possible (Recommended)"), None],
+                "You answered 1 of 2 questions",
+            ),
+            (
+                [Some("Tuesday, if possible"), Some("Yes")],
+                "You answered 2 questions",
+            ),
+            ([None, None], "You left 2 questions unanswered"),
+        ] {
+            let panel = answered(
+                &AnsweredQuestions {
+                    questions: vec![question("Schedule", answers[0]), question("", answers[1])],
+                    declined: false,
+                },
+                "Claude",
+            );
+            assert_eq!(panel.title, title);
+            assert_eq!(panel.asked[0].header.as_deref(), Some("Schedule"));
+            assert_eq!(panel.asked[1].header, None);
+            if answers[0].is_some() {
+                assert_eq!(panel.asked[0].picks, ["Tuesday, if possible"]);
+            }
+        }
     }
 }

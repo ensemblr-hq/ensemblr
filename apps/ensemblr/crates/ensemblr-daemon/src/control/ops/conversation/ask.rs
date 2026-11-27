@@ -49,6 +49,7 @@ pub(super) async fn questions(
         .iter()
         .map(|question| question.question.clone())
         .collect();
+    let request_id = request.id.as_str().to_owned();
     let held = sessions::ask(shared, session, request).await.map_err(|_| {
         not_found("Your conversation isn't running, so there is nowhere to ask. Carry on.")
     })?;
@@ -59,11 +60,12 @@ pub(super) async fn questions(
     };
     match questionnaire.answered().await {
         Some(Answered::Replies { replies, answers }) => {
-            Ok(answered(&questions, &replies, &answers))
+            Ok(answered(&request_id, &questions, &replies, &answers))
         }
         Some(Answered::Declined) => Ok(json!({
             "answers": [],
             "cancelled": true,
+            "requestId": request_id,
             "summary": DECLINED,
         })),
         None => Ok(unanswered(WITHDRAWN)),
@@ -105,8 +107,13 @@ fn unanswered(summary: &str) -> Value {
     json!({ "answers": [], "cancelled": false, "summary": summary })
 }
 
-/// The user's answers, and the summary the daemon renders from them.
-fn answered(questions: &[String], replies: &[QuestionReply], answers: &[Option<String>]) -> Value {
+/// Returns the structured `replies` and summary of the joined `answers` to `questions` for `request_id`.
+fn answered(
+    request_id: &str,
+    questions: &[String],
+    replies: &[QuestionReply],
+    answers: &[Option<String>],
+) -> Value {
     let mut lines = Vec::with_capacity(questions.len());
     let mut shown = Vec::with_capacity(questions.len());
     for (index, question) in questions.iter().enumerate() {
@@ -127,6 +134,7 @@ fn answered(questions: &[String], replies: &[QuestionReply], answers: &[Option<S
     json!({
         "answers": shown,
         "cancelled": false,
+        "requestId": request_id,
         "summary": format!("The user answered:\n{}", lines.join("\n")),
     })
 }

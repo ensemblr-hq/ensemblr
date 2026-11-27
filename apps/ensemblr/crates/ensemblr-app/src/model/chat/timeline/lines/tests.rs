@@ -120,7 +120,7 @@ pub(super) fn lines_of(
 }
 
 /// The facts of a settled timeline, git leaving out `ignored`.
-fn facts<'a>(detail: &'a SessionDetail, ignored: &'a HashSet<PathBuf>) -> Facts<'a> {
+pub(super) fn facts<'a>(detail: &'a SessionDetail, ignored: &'a HashSet<PathBuf>) -> Facts<'a> {
     static NONE: std::sync::LazyLock<(HashSet<TimelineSeq>, HashSet<u32>)> =
         std::sync::LazyLock::new(Default::default);
     Facts {
@@ -371,16 +371,18 @@ fn a_diff_summary_leaves_out_the_files_git_ignores() {
     );
 }
 
+/// A known pending approval takes precedence when the Session summary has not arrived.
 #[test]
 fn a_call_that_waits_for_approval_takes_the_diamond_and_its_request_draws_nothing() {
-    let input = json!({"command": "git push"});
+    let tool = "ensemblr_merge_pull_request";
+    let input = json!({"method": "squash"});
     let request = row(
         entry(
             4,
             1,
             EntryKind::ApprovalRequested {
                 request: "r1".to_owned(),
-                tool: "Bash".to_owned(),
+                tool: tool.to_owned(),
                 input: input.clone(),
                 reason: AskReason::default(),
             },
@@ -389,19 +391,19 @@ fn a_call_that_waits_for_approval_takes_the_diamond_and_its_request_draws_nothin
     );
     let rows = [
         prompt(1, 1, false),
-        call(2, 1, "Bash", input, None),
+        call(2, 1, tool, input.clone(), None),
         request,
     ];
     let mut detail = idle_detail();
     detail.approvals.push(PendingApproval {
         request: "r1".to_owned(),
-        tool: "Bash".to_owned(),
-        input: json!({"command": "git push"}),
+        tool: tool.to_owned(),
+        input,
         reason: AskReason::ApprovalRequired,
         parent_call: None,
     });
-    let built = lines_of(&rows, Some(1), &detail, &[]);
-    assert_eq!(kinds(&built), ["prompt", "tool:Bash"]);
+    let built = lines_of(&rows, None, &detail, &[]);
+    assert_eq!(kinds(&built), ["prompt", "tool:Merging pull request"]);
     let Entry::Tool(waiting) = &built.lines[1].entry else {
         unreachable!();
     };

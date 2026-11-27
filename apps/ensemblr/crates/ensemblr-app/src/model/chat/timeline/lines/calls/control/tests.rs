@@ -9,8 +9,11 @@ use super::super::super::calls::{Output, Status, call};
 /// Every public operation has a glyph and a distinct verb in each applicable state.
 #[test]
 fn every_control_tool_has_running_done_and_failed_words_even_without_facts() {
-    let tools: Vec<_> = Op::ALL.into_iter().filter_map(Op::tool).collect();
-    assert_eq!(tools.len(), 54);
+    let mut tools: Vec<_> = Op::ALL.into_iter().filter_map(Op::tool).collect();
+    tools.sort_unstable();
+    let mut presented = super::Op::TOOLS.to_vec();
+    presented.sort_unstable();
+    assert_eq!(presented, tools);
     for tool in tools {
         let input = Value::Null;
         let shown = [Status::Running, Status::Done(10), Status::Failed(10)]
@@ -148,7 +151,7 @@ fn control_line_words_identify_the_object_of_workspace_operations() {
             "ensemblr_start_terminal",
             json!({"kind": "run", "scriptName": "check", "restart": true}),
             json!({"terminalId": "uuid"}),
-            "Restarted terminal",
+            "Started terminal",
             "check",
         ),
         (
@@ -208,4 +211,204 @@ fn a_peer_orchestrator_names_the_tab_and_display_model() {
     assert_eq!(tab.id.as_ref(), "peer-id");
     assert_eq!(tab.title.as_deref(), Some("Check scope"));
     assert!(!tab.open);
+}
+
+/// Completed lines distinguish confirmed actions from attempts.
+#[test]
+fn completed_verbs_and_descriptions_follow_the_reply() {
+    assert_examples([
+        (
+            "ensemblr_start_terminal",
+            json!({"kind": "run", "restart": true}),
+            json!({"restarted": true}),
+            "Restarted terminal",
+            "Run script",
+        ),
+        (
+            "ensemblr_start_review",
+            json!({"title": "Review"}),
+            json!({"reused": true}),
+            "Reused review Session",
+            "Review",
+        ),
+        (
+            "ensemblr_cancel_job",
+            json!({"jobId": "check"}),
+            json!({"job": {"state": "running"}}),
+            "Requested job cancellation",
+            "check",
+        ),
+        (
+            "ensemblr_cancel_job",
+            json!({"jobId": "check"}),
+            json!({"job": {"state": "cancelled"}}),
+            "Cancelled job",
+            "check",
+        ),
+        (
+            "ensemblr_merge_pull_request",
+            json!({"method": "squash"}),
+            json!({"outcome": "failed", "message": "Checks must pass first."}),
+            "Couldn't merge pull request",
+            "Checks must pass first.",
+        ),
+        (
+            "ensemblr_wait_for_agents",
+            json!({}),
+            json!({"completed": [{}], "pending": []}),
+            "Waited for 1 sub-agent",
+            "1 settled",
+        ),
+    ]);
+}
+
+/// A wait cut in a report still reports the bounded summary while opening to the raw preview.
+#[test]
+fn a_truncated_wait_keeps_the_counts_and_link() {
+    use ensemblr_core::timeline::TOOL_OUTPUT_MAX;
+    let output = format!(
+        r#"{{"agentSummary":{{"settled":1,"pending":0,"agentSessionId":"child","title":"Review"}},"completed":[{{"lastMessage":"{}"#,
+        "x".repeat(TOOL_OUTPUT_MAX),
+    );
+    let output = &output[..TOOL_OUTPUT_MAX];
+    let line = call(
+        ("ensemblr_wait_for_agents", &Value::Null),
+        Status::Done(25),
+        Some(Output {
+            text: output,
+            is_error: false,
+            truncated: true,
+        }),
+        true,
+        None,
+    );
+    assert_eq!(line.verb, "Waited for 1 sub-agent");
+    assert_eq!(line.target.as_deref(), Some("1 settled"));
+    let ToolKind::Control { tab: Some(tab), .. } = line.kind else {
+        panic!("expected the child tab");
+    };
+    assert_eq!(tab.id, "child");
+    assert_eq!(tab.title.as_deref(), Some("Review"));
+    assert!(line.output_cut);
+    assert!(output.starts_with(line.output_head.as_deref().unwrap()));
+}
+
+/// A stopped launch reports an attempt.
+#[test]
+fn a_stopped_launch_does_not_claim_to_be_starting() {
+    let line = call(
+        ("ensemblr_start_conversation", &Value::Null),
+        Status::Stopped,
+        None,
+        false,
+        None,
+    );
+    assert_eq!(line.verb, "Stopped trying to start sub-agent");
+    let line = call(
+        ("ensemblr_merge_worktree", &json!({"worktreeId": "Auth"})),
+        Status::Refused,
+        None,
+        false,
+        None,
+    );
+    assert_eq!(line.verb, "Didn't merge worktree Auth");
+    assert_eq!(line.state, CallState::Refused);
+}
+
+/// A launch uses the live tab-strip label and tracks only the tab facts it shows.
+#[test]
+fn a_launch_tracks_the_live_label_of_only_its_destination() {
+    use std::collections::HashSet;
+
+    use ensemblr_client::{SessionState, SessionSummary};
+    use ensemblr_core::timeline::EntryKind;
+    use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
+
+    use crate::model::chat::timeline::lines::tests::{facts, prompt, row};
+    use crate::model::chat::timeline::lines::{Facts, build};
+    use crate::ui::snapshots::chat::fixtures::{entry, idle_detail};
+
+    let id = SessionId::from_uuid(uuid::Uuid::from_u128(24));
+    let other = SessionId::from_uuid(uuid::Uuid::from_u128(26));
+    let workspace = WorkspaceId::from_uuid(uuid::Uuid::from_u128(25));
+    let rows = [
+        prompt(1, 1, false),
+        row(
+            entry(
+                2,
+                1,
+                EntryKind::ToolCall {
+                    call: "launch".to_owned(),
+                    tool: "ensemblr_start_conversation".to_owned(),
+                    input: json!({"title": "Requested title"}),
+                },
+            ),
+            vec![entry(
+                3,
+                1,
+                EntryKind::ToolResult {
+                    call: "launch".to_owned(),
+                    output: json!({"chatTabId": id.to_string()}).to_string(),
+                    is_error: false,
+                    truncated: false,
+                },
+            )],
+        ),
+    ];
+    let detail = idle_detail();
+    let ignored = HashSet::new();
+    let session =
+        |id| SessionSummary::new(id, workspace, HarnessId::Codex, None, SessionState::Idle);
+    let mut store = crate::model::workspaces::Store {
+        sessions: [(id, session(id))].into(),
+        ..Default::default()
+    };
+    let build = |store: &crate::model::workspaces::Store| {
+        build(
+            &rows,
+            &Facts {
+                store: Some(store),
+                running: Some(1),
+                ..facts(&detail, &ignored)
+            },
+        )
+    };
+    let before = build(&store);
+    let digest = before.control_tabs_revision(Some(&store));
+    store.sessions.insert(other, session(other));
+    store.sessions.get_mut(&id).unwrap().last_line = "An unrelated update".to_owned();
+    assert_eq!(before.control_tabs_revision(Some(&store)), digest);
+    assert_session_link(&before, "New chat", true);
+
+    store.sessions.get_mut(&id).unwrap().name = Some("Renamed tab".to_owned());
+    let renamed = build(&store);
+    assert_ne!(renamed.control_tabs_revision(Some(&store)), digest);
+    assert_session_link(&renamed, "Renamed tab", true);
+
+    store.sessions.get_mut(&id).unwrap().state = SessionState::Closed;
+    let closed = build(&store);
+    assert_ne!(closed.control_tabs_revision(Some(&store)), digest);
+    assert_session_link(&closed, "Requested title", false);
+}
+
+/// Checks the label and availability of the one tab linked from `built`.
+fn assert_session_link(
+    built: &crate::model::chat::timeline::lines::Built,
+    title: &str,
+    open: bool,
+) {
+    use ensemblr_ui::timeline::Entry;
+    let tab = built
+        .lines
+        .iter()
+        .find_map(|line| match &line.entry {
+            Entry::Tool(call) => match &call.kind {
+                ToolKind::Control { tab, .. } => tab.as_deref(),
+                _ => None,
+            },
+            _ => None,
+        })
+        .expect("the launch refers to its destination");
+    assert_eq!(tab.title.as_deref(), Some(title));
+    assert_eq!(tab.open, open);
 }

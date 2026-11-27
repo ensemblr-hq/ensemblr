@@ -2,7 +2,7 @@
 //! dismissed or withdrawn, and which `ensemblr_ask_user_question` call the
 //! panel stands in for.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use ensemblr_core::timeline::{EntryKind, QuestionItem, TimelineSeq};
 use ensemblr_ui::timeline::{Answered, Asked, Questions};
@@ -10,23 +10,22 @@ use gpui::SharedString;
 use serde_json::Value;
 
 use super::Facts;
+use super::calls::{self, control};
 use super::turns::millis;
 use crate::model::chat::timeline::rows::EntryRow;
 use crate::strings::chat::timeline as words;
-
-/// The control tool that asks the user Questions, as the last segment of
-/// a call's name reads it.
-const ASK_TOOL: &str = "ensemblr_ask_user_question";
+use crate::strings::control_calls::Op;
 
 /// Questions at `row`: waiting, answered, dismissed, or withdrawn.
 ///
 /// `request` is the request's id, `questions` what was asked, `facts` what
-/// the Session still holds pending.
+/// the Session still holds pending, and `reply` the paired Control reply if it arrived.
 pub(super) fn asked(
     row: &EntryRow,
     request: &str,
     questions: &[QuestionItem],
     facts: &Facts<'_>,
+    reply: Option<&Value>,
 ) -> Questions {
     let answered = answer_of(row);
     let waiting = facts.detail.is_none_or(|detail| {
@@ -46,7 +45,10 @@ pub(super) fn asked(
                 .iter()
                 .enumerate()
                 .map(|(index, question)| {
-                    block(question, answers.get(index).and_then(Option::as_deref))
+                    let answer = answers.get(index).and_then(Option::as_deref);
+                    let structured =
+                        reply.and_then(|reply| reply.get("answers")?.as_array()?.get(index));
+                    block(question, answer, structured)
                 })
                 .collect(),
             declined: false,
@@ -86,86 +88,199 @@ fn took(row: &EntryRow, answered_at: i64) -> Option<std::time::Duration> {
     (span >= 0).then(|| millis(span))
 }
 
-/// `question` with the `answer` the agent got, as its panel block.
-fn block(question: &QuestionItem, answer: Option<&str>) -> Asked {
+/// The panel block for `question`, using its stored `answer` and any structured reply.
+fn block(question: &QuestionItem, answer: Option<&str>, structured: Option<&Value>) -> Asked {
     Asked {
         header: Some(question.header.trim())
             .filter(|header| !header.is_empty())
             .map(|header| SharedString::from(header.to_owned())),
         question: question.question.clone().into(),
         picks: answer
-            .map(|answer| picks(answer, question))
-            .unwrap_or_default()
-            .into_iter()
-            .map(SharedString::from)
-            .collect(),
+            .map(|answer| {
+                let picks = structured
+                    .and_then(|reply| structured_picks(reply, question, answer))
+                    .unwrap_or_else(|| picks(answer, question));
+                picks
+                    .into_iter()
+                    .map(|pick| pick.to_owned().into())
+                    .collect()
+            })
+            .unwrap_or_default(),
         notes: None,
     }
 }
 
-/// The picks an `answer` holds: one for a Question that takes one, and for
-/// a multi-select each option's label that leads the rest, then whatever
-/// the user wrote, as the daemon joined them with ", ".
-fn picks(answer: &str, question: &QuestionItem) -> Vec<String> {
+/// Reads picks and custom text from the reply to `question` when they agree with its stored answer.
+fn structured_picks<'a>(
+    reply: &'a Value,
+    question: &'a QuestionItem,
+    answer: &str,
+) -> Option<Vec<&'a str>> {
+    if reply.get("question")?.as_str()? != question.question {
+        return None;
+    }
+    let picked: HashSet<&str> = reply
+        .get("picked")?
+        .as_array()?
+        .iter()
+        .map(Value::as_str)
+        .collect::<Option<_>>()?;
+    let other = reply
+        .get("other")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty());
+    let picks = question
+        .options
+        .iter()
+        .map(|option| option.label.as_str())
+        .filter(|label| picked.contains(label))
+        .chain(other)
+        .collect::<Vec<_>>();
+    (picks.join(", ") == answer).then_some(picks)
+}
+
+/// Splits a joined multi-select answer only if whole labels in offered order give one parse.
+fn picks<'a>(answer: &'a str, question: &'a QuestionItem) -> Vec<&'a str> {
     if !question.multi_select {
-        return vec![answer.to_owned()];
+        return vec![answer];
     }
-    let mut picks = Vec::new();
-    let mut rest = answer;
-    while !rest.is_empty() {
-        let label = question
-            .options
+    let mut prefixes = HashMap::from([(0, Some(Vec::new()))]);
+    for label in question
+        .options
+        .iter()
+        .map(|option| option.label.as_str())
+        .filter(|label| !label.is_empty())
+    {
+        let next: Vec<_> = prefixes
             .iter()
-            .map(|option| option.label.as_str())
-            .filter(|label| leads(rest, label))
-            .max_by_key(|label| label.len());
-        let Some(label) = label else {
-            picks.push(rest.to_owned());
-            break;
-        };
-        picks.push(label.to_owned());
-        rest = rest
-            .strip_prefix(label)
-            .unwrap_or_default()
-            .trim_start_matches(", ");
+            .filter_map(|(&offset, picks)| {
+                let rest = answer.get(offset..)?.strip_prefix(label)?;
+                let rest = if rest.is_empty() {
+                    rest
+                } else {
+                    rest.strip_prefix(", ").filter(|rest| !rest.is_empty())?
+                };
+                let picks = picks.as_ref().map(|picks| {
+                    let mut picks = Vec::clone(picks);
+                    picks.push(label);
+                    picks
+                });
+                Some((answer.len() - rest.len(), picks))
+            })
+            .collect();
+        for (offset, picks) in next {
+            prefixes
+                .entry(offset)
+                .and_modify(|first| *first = None)
+                .or_insert(picks);
+        }
     }
-    picks
+    prefixes
+        .remove(&answer.len())
+        .flatten()
+        .filter(|picks| !picks.is_empty())
+        .unwrap_or_else(|| vec![answer])
 }
 
-/// Whether `label` is the first item of `rest`, a list joined by ", ".
-fn leads(rest: &str, label: &str) -> bool {
-    rest.strip_prefix(label)
-        .is_some_and(|after| after.is_empty() || after.starts_with(", "))
+/// A turn's answered panels and the exact Control call each one replaces.
+#[derive(Debug, Default)]
+pub(super) struct Pairings {
+    pub(super) hidden: HashSet<TimelineSeq>,
+    pub(super) replies: HashMap<TimelineSeq, Value>,
 }
 
-/// The seqs of the `ensemblr_ask_user_question` calls in `group` whose
-/// Questions were answered or dismissed in a panel of their own: the panel
-/// replaces the call's line.
-pub(super) fn answered_calls(group: &[(usize, &EntryRow)]) -> HashSet<TimelineSeq> {
-    let panels: Vec<Vec<&str>> = group
-        .iter()
-        .filter(|(_, row)| answer_of(row).is_some())
-        .filter_map(|(_, row)| match &row.entry.kind {
-            EntryKind::QuestionAsked { questions, .. } => Some(
-                questions
-                    .iter()
-                    .map(|question| question.question.as_str())
-                    .collect(),
-            ),
-            _ => None,
-        })
-        .collect();
-    group
-        .iter()
-        .filter_map(|(_, row)| match &row.entry.kind {
-            EntryKind::ToolCall { tool, input, .. }
-                if tool.ends_with(ASK_TOOL) && panels.contains(&asked_in(input)) =>
-            {
-                Some(row.entry.seq)
+impl Pairings {
+    /// Pairs each question set in `group` with at most one Control call, skipping `blocked` calls.
+    pub(super) fn of(group: &[(usize, &EntryRow)], blocked: impl Fn(TimelineSeq) -> bool) -> Self {
+        let mut calls: Vec<_> = group
+            .iter()
+            .filter(|(_, row)| !blocked(row.entry.seq))
+            .filter_map(|(_, row)| AskCall::of(row))
+            .collect();
+        let mut paired = Self::default();
+        for (_, row) in group {
+            let EntryKind::QuestionAsked { request, questions } = &row.entry.kind else {
+                continue;
+            };
+            let selected = calls
+                .iter()
+                .position(|call| call.request() == Some(request.as_str()))
+                .or_else(|| {
+                    if request.starts_with("control-") {
+                        calls
+                            .iter()
+                            .rposition(|call| call.precedes(row.entry.seq, questions))
+                    } else {
+                        None
+                    }
+                });
+            if let Some(index) = selected {
+                let call = calls.remove(index);
+                if answer_of(row).is_some() {
+                    paired.hidden.insert(call.seq);
+                    if let Some(reply) = call.reply {
+                        paired.replies.insert(row.entry.seq, reply);
+                    }
+                }
             }
-            _ => None,
+        }
+        paired
+    }
+}
+
+/// A Control call eligible to own a question set, and its reply when one has arrived.
+struct AskCall<'a> {
+    seq: TimelineSeq,
+    input: &'a Value,
+    reply: Option<Value>,
+}
+
+impl<'a> AskCall<'a> {
+    /// Reads an exact Control ask from `row`, excluding failed and unanswered calls.
+    fn of(row: &'a EntryRow) -> Option<Self> {
+        let EntryKind::ToolCall { tool, input, .. } = &row.entry.kind else {
+            return None;
+        };
+        if control::operation(tool) != Some(Op::AskUserQuestion) {
+            return None;
+        }
+        let reply = match calls::result(&row.followers) {
+            Some((_, output)) if output.is_error => return None,
+            Some((_, output)) => control::payload(output.text),
+            None => None,
+        };
+        if let Some(reply) = &reply
+            && (reply.get("ok").and_then(Value::as_bool) == Some(false)
+                || (reply.get("cancelled").and_then(Value::as_bool) == Some(false)
+                    && reply
+                        .get("answers")
+                        .and_then(Value::as_array)
+                        .is_some_and(Vec::is_empty)))
+        {
+            return None;
+        }
+        Some(Self {
+            seq: row.entry.seq,
+            input,
+            reply,
         })
-        .collect()
+    }
+
+    /// Returns the daemon request id if the reply identifies the question set.
+    fn request(&self) -> Option<&str> {
+        self.reply.as_ref()?.get("requestId")?.as_str()
+    }
+
+    /// Whether a legacy call could be the one that asked `questions` before `seq`.
+    fn precedes(&self, seq: TimelineSeq, questions: &[QuestionItem]) -> bool {
+        self.seq < seq
+            && self.request().is_none()
+            && !questions.is_empty()
+            && asked_in(self.input)
+                .into_iter()
+                .eq(questions.iter().map(|question| question.question.as_str()))
+    }
 }
 
 /// The Questions' texts in an `ensemblr_ask_user_question` call's input,

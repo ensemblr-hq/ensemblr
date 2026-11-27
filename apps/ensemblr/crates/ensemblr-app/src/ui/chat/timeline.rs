@@ -103,11 +103,9 @@ impl TimelineView {
         let changed = cx.observe(&timeline, |_, _, cx| cx.notify());
         let summaries = row::app(cx).map(|app| {
             cx.observe(&app, |this, app, cx| {
-                if this.built.has_control_tabs()
-                    && this
-                        .built_from
-                        .is_some_and(|from| from.5 != Some(app.read(cx).store().revision()))
-                {
+                if this.built_from.is_some_and(|from| {
+                    from.5 != this.built.control_tabs_revision(Some(app.read(cx).store()))
+                }) {
                     cx.notify();
                 }
             })
@@ -175,14 +173,13 @@ impl TimelineView {
         let timeline = self.timeline.read(cx);
         let app = row::app(cx);
         let store = app.as_ref().map(|app| app.read(cx).store());
-        let store_revision = store.map(crate::model::workspaces::Store::revision);
         let from = (
             timeline.revision(),
             self.built.timed.then_some(now / 1_000),
             self.pictures.revision,
             self.ignored.revision,
             ensemblr_ui::theme::code_look().revision,
-            store_revision.filter(|_| self.built.has_control_tabs()),
+            self.built.control_tabs_revision(store),
         );
         if self.built_from == Some(from) {
             return;
@@ -202,13 +199,11 @@ impl TimelineView {
             branch: timeline.branch(),
             ignored: self.ignored.files(),
         };
-        let built = lines::build(timeline.rows(), &facts);
+        let mut built = lines::build(timeline.rows(), &facts);
+        let tab_revision = built.control_tabs_revision(store);
         let prompts = rail_prompts(timeline.rows(), timeline.prompts());
         let list = timeline.list().clone();
-        let built = Built {
-            lines: self.pictures.show(built.lines, cx),
-            ..built
-        };
+        built.lines = self.pictures.show(built.lines, cx);
         let relook = self.built_from.is_some_and(|before| before.4 != from.4);
         for (index, range) in built.rows.iter().enumerate() {
             let old = self.built.lines.get(self.built.of_row(index));
@@ -222,7 +217,7 @@ impl TimelineView {
             from.2,
             from.3,
             from.4,
-            store_revision.filter(|_| built.has_control_tabs()),
+            tab_revision,
         ));
         self.built = Rc::new(built);
         self.rail

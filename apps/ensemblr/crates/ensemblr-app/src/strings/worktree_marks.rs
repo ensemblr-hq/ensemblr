@@ -98,3 +98,8 @@ pub(crate) fn discarded(name: &str, snapshot: Option<&str>) -> String {
 pub(crate) fn discarding(name: &str) -> String {
     format!("Discarding {name}")
 }
+
+/// The action a Child worktree call attempted, given its operation's verb and name.
+pub(crate) fn attempt(verb: &str, name: &str) -> String {
+    format!("{verb} worktree {name}")
+}
