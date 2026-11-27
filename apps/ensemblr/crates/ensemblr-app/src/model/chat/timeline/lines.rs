@@ -16,6 +16,7 @@ mod calls;
 mod edits;
 mod entries;
 mod live;
+mod questions;
 mod test_runs;
 mod turns;
 

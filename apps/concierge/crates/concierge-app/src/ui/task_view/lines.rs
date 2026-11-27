@@ -157,37 +157,41 @@ pub(super) const CONTINUE: &str = "Continue";
 
 /// Questions `agent` asked, as the history keeps them.
 fn answered(asked: &AnsweredQuestions, agent: &str) -> Answered {
-    let declined_line = if asked.questions.len() == 1 {
-        format!("You declined to answer {agent}'s question")
+    let count = asked.questions.len();
+    let noun = if count == 1 { "question" } else { "questions" };
+    let title = if asked.declined {
+        format!("You declined to answer {agent}'s {noun}")
     } else {
-        format!("You declined to answer {agent}'s questions")
+        format!("You answered {count} {noun}")
     };
     Answered {
+        title: title.into(),
         asked: asked
             .questions
             .iter()
             .map(|question| Asked {
+                header: None,
                 question: question.question.clone().into(),
-                answer: question
+                picks: question
                     .answer
                     .as_deref()
-                    .map(|answer| shown_answer(answer).into()),
+                    .map(|answer| shown_picks(answer).into_iter().map(Into::into).collect())
+                    .unwrap_or_default(),
                 notes: question.notes.clone().map(Into::into),
             })
             .collect(),
         declined: asked.declined,
-        declined_line: declined_line.into(),
+        took: None,
     }
 }
 
-/// `answer` as the history shows it: each picked label without the
-/// "(Recommended)" the agent added to it.
-fn shown_answer(answer: &str) -> String {
+/// `answer` as the history shows it, one entry for each pick, without the
+/// "(Recommended)" the agent added to a label.
+fn shown_picks(answer: &str) -> Vec<String> {
     answer
         .split(", ")
-        .map(plain_label)
-        .collect::<Vec<_>>()
-        .join(", ")
+        .map(|label| plain_label(label).to_owned())
+        .collect()
 }
 
 /// A permission prompt that ended, as its line. What an "Allowed for the
@@ -210,13 +214,13 @@ fn resolved(line: &PermissionLine) -> Approval {
 
 #[cfg(test)]
 mod tests {
-    use super::shown_answer;
+    use super::shown_picks;
 
     #[test]
     fn the_recommended_mark_comes_off_each_answer() {
         assert_eq!(
-            shown_answer("One table (Recommended), Payment status"),
-            "One table, Payment status"
+            shown_picks("One table (Recommended), Payment status"),
+            ["One table", "Payment status"]
         );
     }
 }
