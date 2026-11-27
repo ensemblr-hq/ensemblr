@@ -3,7 +3,7 @@
 use ensemblr_ui::timeline::ChatTab;
 use serde_json::Value;
 
-use super::{field, tab};
+use super::{field, tab, unanswered_questionnaire};
 use crate::strings::control_calls::{self as words, Op};
 
 /// The operation and the input and result objects it may name.
@@ -176,6 +176,9 @@ impl<'a> Facts<'a> {
             ),
             O::RecallMemory => field(self.input, "/query").map(excerpt),
             O::GetAppSettings | O::UpdateAppSettings => self.settings(),
+            O::AskUserQuestion if unanswered_questionnaire(self.result) => {
+                field(self.result, "/summary").map(str::to_owned)
+            }
             O::AskUserQuestion => count(self.input, "/questions", words::QUESTIONS),
             O::ExitPlanMode => field(self.result, "/planPath").map(str::to_owned),
             _ => self.list_count(),

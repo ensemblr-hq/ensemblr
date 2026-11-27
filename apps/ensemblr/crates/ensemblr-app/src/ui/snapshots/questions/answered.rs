@@ -84,9 +84,45 @@ fn input(questions: &[QuestionItem]) -> serde_json::Value {
     })
 }
 
-/// The rows of a turn that asked `questions` through the control tool and
-/// got `answers`, the user taking 12 seconds.
-fn rows(questions: Vec<QuestionItem>, answers: Vec<Option<String>>, declined: bool) -> Vec<Row> {
+/// Returns the Control reply for `request` with the `picks` per question.
+/// When `declined` is true, the reply records a dismissal.
+fn questionnaire_result(
+    request: &str,
+    questions: &[QuestionItem],
+    picks: &[&[&str]],
+    declined: bool,
+) -> TimelineEntry {
+    let structured: Vec<_> = questions
+        .iter()
+        .zip(picks)
+        .map(|(question, labels)| json!({"question": question.question, "picked": labels}))
+        .collect();
+    fixtures::entry(
+        5,
+        1,
+        EntryKind::ToolResult {
+            call: "call-2".to_owned(),
+            output: json!({
+                "requestId": request,
+                "answers": structured,
+                "cancelled": declined,
+            })
+            .to_string(),
+            is_error: false,
+            truncated: false,
+        },
+    )
+}
+
+/// Returns a turn whose Control questionnaire got these `picks` for its
+/// `questions` after 12 seconds, or was dismissed when `declined` is true.
+fn rows(questions: Vec<QuestionItem>, picks: &[&[&str]], declined: bool) -> Vec<Row> {
+    let request = "control-3";
+    let answers = picks
+        .iter()
+        .map(|labels| (!labels.is_empty()).then(|| labels.join(", ")))
+        .collect();
+    let result = questionnaire_result(request, &questions, picks, declined);
     let call = |seq: u64, kind: EntryKind| fixtures::entry(seq, 1, kind);
     let ask: TimelineEntry = call(
         2,
@@ -99,14 +135,14 @@ fn rows(questions: Vec<QuestionItem>, answers: Vec<Option<String>>, declined: bo
     let mut asked = call(
         3,
         EntryKind::QuestionAsked {
-            request: "control-3".to_owned(),
+            request: request.to_owned(),
             questions,
         },
     );
     let mut reply = call(
         4,
         EntryKind::QuestionAnswered {
-            request: "control-3".to_owned(),
+            request: request.to_owned(),
             answers,
             declined,
         },
@@ -126,10 +162,10 @@ fn rows(questions: Vec<QuestionItem>, answers: Vec<Option<String>>, declined: bo
             1,
             "Fan the store redesign out, then ask me what the reports leave open.",
         ),
-        row(ask, Vec::new()),
+        row(ask, vec![result]),
         row(asked, vec![reply]),
         fixtures::text(
-            5,
+            6,
             1,
             "Thanks. I'll keep the attachments in the store and leave the rollout for now.",
         ),
@@ -139,15 +175,11 @@ fn rows(questions: Vec<QuestionItem>, answers: Vec<Option<String>>, declined: bo
 /// A round of three, the first answered, the second with two picks, the
 /// third left blank.
 fn answered(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    let answers = vec![
-        Some("In the store".to_owned()),
-        Some("just check, Clippy, strict".to_owned()),
-        None,
-    ];
-    timeline::idle_with(rows(round(), answers, false), chrome, window, cx)
+    let picks: &[&[&str]] = &[&["In the store"], &["just check", "Clippy, strict"], &[]];
+    timeline::idle_with(rows(round(), picks, false), chrome, window, cx)
 }
 
 /// A round the user dismissed.
 fn dismissed(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
-    timeline::idle_with(rows(round(), Vec::new(), true), chrome, window, cx)
+    timeline::idle_with(rows(round(), &[], true), chrome, window, cx)
 }

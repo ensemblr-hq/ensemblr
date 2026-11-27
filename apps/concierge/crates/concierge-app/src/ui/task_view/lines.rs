@@ -183,7 +183,7 @@ fn answered(asked: &AnsweredQuestions, agent: &str) -> Answered {
                 picks: question
                     .answer
                     .as_deref()
-                    .map(|answer| vec![plain_label(answer).to_owned().into()])
+                    .map(|answer| vec![shown_answer(answer).into()])
                     .unwrap_or_default(),
                 notes: question.notes.clone().map(Into::into),
             })
@@ -191,6 +191,15 @@ fn answered(asked: &AnsweredQuestions, agent: &str) -> Answered {
         declined: asked.declined,
         took: None,
     }
+}
+
+/// Returns the joined `answer` with each option's recommendation marker removed.
+fn shown_answer(answer: &str) -> String {
+    answer
+        .split(", ")
+        .map(plain_label)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// A permission prompt that ended, as its line. What an "Allowed for the
@@ -225,6 +234,22 @@ mod tests {
             answer: answer.map(str::to_owned),
             notes: None,
         }
+    }
+
+    /// Each recommendation marker is removed from the one joined answer.
+    #[test]
+    fn the_recommended_mark_comes_off_each_answer() {
+        let panel = answered(
+            &AnsweredQuestions {
+                questions: vec![question(
+                    "",
+                    Some("One table (Recommended), Payment status (Recommended)"),
+                )],
+                declined: false,
+            },
+            "Claude",
+        );
+        assert_eq!(panel.asked[0].picks, ["One table, Payment status"]);
     }
 
     /// Concierge counts recorded answers and displays stored text with its original commas.

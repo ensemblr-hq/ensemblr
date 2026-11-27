@@ -23,6 +23,15 @@ pub(in super::super) fn payload(text: &str) -> Option<Value> {
     serde_json::from_str(block.get("text")?.as_str()?).ok()
 }
 
+/// Whether a questionnaire reply records no answers and no dismissal.
+pub(in super::super) fn unanswered_questionnaire(reply: &Value) -> bool {
+    reply.get("cancelled").and_then(Value::as_bool) == Some(false)
+        && reply
+            .get("answers")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty)
+}
+
 /// Reads the bounded wait summary from the start of a clipped daemon JSON reply.
 fn wait_prefix(text: &str) -> Option<Value> {
     let summary = text
@@ -185,15 +194,25 @@ fn verb(action: Action, facts: details::Facts<'_>, state: &CallState) -> String 
         (O::StartReview, CallState::Done) if facts.replied_yes("/reused") => {
             Some(words::REVIEW_REUSED)
         }
-        (O::CancelJob, CallState::Done)
-            if field(facts.result, "/job/state") != Some("cancelled") =>
-        {
-            Some(words::CANCELLATION_REQUESTED)
+        (O::AskUserQuestion, CallState::Done) if unanswered_questionnaire(facts.result) => {
+            Some(words::QUESTIONS_UNANSWERED)
         }
+        (O::CancelJob, CallState::Done) => cancellation_verb(facts.result),
         (O::RunQueued, CallState::Done) => facts.job_verb(),
         _ => None,
     };
     option.map_or_else(|| action.verb(state), str::to_owned)
+}
+
+/// Returns the cancellation outcome from the job state in `result`, or the
+/// default action wording when the job was cancelled.
+fn cancellation_verb(result: &Value) -> Option<&'static str> {
+    match field(result, "/job/state") {
+        Some("running") => Some(words::CANCELLATION_REQUESTED),
+        Some("exited") => Some(words::JOB_ALREADY_FINISHED),
+        Some("cancelled") => None,
+        _ => Some(words::CANCELLATION_STATUS_UNKNOWN),
+    }
 }
 
 /// Makes an unresolved tab reference from the identifier and optional title on the wire.

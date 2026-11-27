@@ -213,6 +213,20 @@ fn a_peer_orchestrator_names_the_tab_and_display_model() {
     assert!(!tab.open);
 }
 
+/// Busy and withdrawn questionnaires show their returned explanations.
+#[test]
+fn unanswered_questionnaires_show_the_summary() {
+    for summary in ["A question is already open.", "The turn ended."] {
+        assert_examples([(
+            "ensemblr_ask_user_question",
+            json!({"questions": [{}]}),
+            json!({"answers": [], "cancelled": false, "summary": summary}),
+            "Questions unanswered",
+            summary,
+        )]);
+    }
+}
+
 /// Completed lines distinguish confirmed actions from attempts.
 #[test]
 fn completed_verbs_and_descriptions_follow_the_reply() {
@@ -243,6 +257,20 @@ fn completed_verbs_and_descriptions_follow_the_reply() {
             json!({"jobId": "check"}),
             json!({"job": {"state": "cancelled"}}),
             "Cancelled job",
+            "check",
+        ),
+        (
+            "ensemblr_cancel_job",
+            json!({"jobId": "check"}),
+            json!({"job": {"state": "exited", "exitCode": 1}}),
+            "Already finished",
+            "check",
+        ),
+        (
+            "ensemblr_cancel_job",
+            json!({"jobId": "check"}),
+            json!({"job": null}),
+            "Cancellation status unknown",
             "check",
         ),
         (
