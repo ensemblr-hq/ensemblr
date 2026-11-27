@@ -43,6 +43,8 @@ pub struct SessionActivity {
 /// A background task and the daemon's latest stop problem, if any.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BackgroundTaskView {
+    /// Opaque token for this run in this Harness attachment.
+    pub run: String,
     /// The last known task details.
     #[serde(flatten)]
     pub task: BackgroundTask,

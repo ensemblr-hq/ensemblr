@@ -95,14 +95,26 @@ impl TabFacts {
     /// How wide it draws: its label's width, or its icon's alone for a
     /// sub-agent's tab that isn't `expanded` (the open tab, or the one being
     /// renamed).
-    pub(crate) const fn drawn_width(&self, expanded: bool) -> f32 {
-        tabs::shown_width(self.kind, expanded, self.width)
+    pub(crate) fn drawn_width(&self, expanded: bool) -> f32 {
+        tabs::shown_width(self.kind, expanded, self.width) + self.icon_marks_room(expanded)
+    }
+
+    /// The room an icon-only tab keeps for its activity marks, so a
+    /// sub-agent's tab still says it has work running: the marks' width, and
+    /// nothing for a tab that shows its label (which carries them).
+    fn icon_marks_room(&self, expanded: bool) -> f32 {
+        if expanded || matches!(self.kind, Kind::Chat) {
+            0.
+        } else {
+            self.activity.map_or(0., Marks::width)
+        }
     }
 
     /// How much of the strip it takes: [`Self::drawn_width`], and the room
     /// of the divider before it.
-    const fn slot_width(&self, expanded: bool) -> f32 {
+    fn slot_width(&self, expanded: bool) -> f32 {
         tabs::slot_width(self.kind, expanded, self.width, self.divider)
+            + self.icon_marks_room(expanded)
     }
 }
 
@@ -473,8 +485,15 @@ impl TabStrip {
         cx.notify();
     }
 
-    /// The "N more" button, its menu dropping under it.
-    fn more_button(&self, count: usize, cx: &Context<'_, Self>) -> impl IntoElement {
+    /// The "N more" button, its menu dropping under it. `hidden` is what the
+    /// chats it hides carry: their marks sit inside the button, after its
+    /// label and before its chevron.
+    fn more_button(
+        &self,
+        count: usize,
+        hidden: Option<Marks>,
+        cx: &Context<'_, Self>,
+    ) -> impl IntoElement {
         let open = self.more.clone();
         Popover::new("chat-tabs-more")
             .appearance(false)
@@ -485,13 +504,19 @@ impl TabStrip {
             // underline of the tab in front.
             .offset(gpui::px(ensemblr_ui::parts::POPOVER_OFFSET))
             .trigger(
-                Inner::label(
-                    "chat-tabs-more-button",
-                    words::more(count),
-                    Some(Icon::new(IconName::ChevronDown)),
-                    tab_strip::CONTROL,
-                )
-                .selector("chat-tabs-more-button"),
+                {
+                    let button = Inner::label(
+                        "chat-tabs-more-button",
+                        words::more(count),
+                        Some(Icon::new(IconName::ChevronDown)),
+                        tab_strip::CONTROL,
+                    )
+                    .selector("chat-tabs-more-button");
+                    match crate::ui::activity_marks::hidden("chat-tabs-more-activity", hidden, cx) {
+                        Some(marks) => button.after_label(marks),
+                        None => button,
+                    }
+                },
             )
             .open(open.is_some())
             .on_open_change(cx.listener(|this, open: &bool, window, cx| {
@@ -665,18 +690,11 @@ impl Render for TabStrip {
             .children(tabs)
             .children(previews)
             .when(!more.is_empty(), |strip| {
-                strip.child(
-                    tab_strip::control_slot().child(
-                        h_flex()
-                            .gap_1()
-                            .children(crate::ui::activity_marks::mark(
-                                "chat-tabs-more-activity",
-                                Marks::sum(self.overflow().iter().filter_map(|tab| tab.activity)),
-                                cx,
-                            ))
-                            .child(self.more_button(more.len(), cx)),
-                    ),
-                )
+                strip.child(tab_strip::control_slot().child(self.more_button(
+                    more.len(),
+                    Marks::sum(self.overflow().iter().filter_map(|tab| tab.activity)),
+                    cx,
+                )))
             })
             .child(
                 tab_strip::control_slot().child(

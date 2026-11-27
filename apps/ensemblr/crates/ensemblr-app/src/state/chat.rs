@@ -12,10 +12,10 @@
 //! - `composer` (C): one tab's composer: the field and its tokens, the
 //!   popups, attachments on their way, sending.
 
+pub(crate) mod activity;
 pub(crate) mod branch;
 pub(crate) mod composer;
 pub(crate) mod pictures;
 pub(crate) mod render_cache;
 pub(crate) mod tabs;
 pub(crate) mod timeline;
-pub(crate) use timeline::activity;

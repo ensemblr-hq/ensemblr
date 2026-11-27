@@ -44,6 +44,8 @@ pub enum Background {
     Progress {
         /// The task's id.
         id: String,
+        /// The Harness run id, when reported.
+        run_id: Option<String>,
         /// Its latest usage, when reported.
         usage: Option<TaskUsage>,
         /// Its latest tool, when reported.
@@ -55,6 +57,8 @@ pub enum Background {
     Updated {
         /// The task's id.
         id: String,
+        /// The Harness run id, when reported.
+        run_id: Option<String>,
         /// Its latest live status, when the patch carries one.
         status: Option<BackgroundStatus>,
         /// Whether the task moved to or from the background.
@@ -73,6 +77,8 @@ pub struct BackgroundStarted {
     /// [`Session::stop_background`](crate::Session::stop_background) takes.
     #[serde(rename = "task_id")]
     pub id: String,
+    /// The Harness run id, when reported.
+    pub run_id: Option<String>,
     /// The tool call that started it: for a Subagent, the `Agent` call
     /// its messages name as their parent.
     #[serde(rename = "tool_use_id")]
@@ -105,6 +111,8 @@ pub struct BackgroundEnded {
     /// Claude Code's id for it, as [`BackgroundStarted::id`].
     #[serde(rename = "task_id")]
     pub id: String,
+    /// The Harness run id, when reported.
+    pub run_id: Option<String>,
     /// The tool call that started it, as [`BackgroundStarted::call`].
     #[serde(rename = "tool_use_id")]
     pub call: Option<String>,

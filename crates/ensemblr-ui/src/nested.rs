@@ -150,6 +150,7 @@ pub struct Inner {
     selected: bool,
     busy: bool,
     on_click: Option<OnClick>,
+    after_label: Option<AnyElement>,
 }
 
 impl Inner {
@@ -182,6 +183,18 @@ impl Inner {
             selected: false,
             busy: false,
             on_click: None,
+            after_label: None,
+        }
+    }
+
+    /// An element between a label's text and its trailing icon: the marks
+    /// "4 more ⌄" carries for the tabs it hides. Only a label has a place
+    /// for it.
+    #[must_use]
+    pub fn after_label(self, element: impl IntoElement) -> Self {
+        Self {
+            after_label: Some(element.into_any_element()),
+            ..self
         }
     }
 
@@ -276,6 +289,7 @@ impl Inner {
             selected,
             busy,
             on_click,
+            after_label,
         } = self;
         let on_click = on_click.filter(|_| !busy);
         let ink = ink.unwrap_or(cx.theme().muted_foreground);
@@ -289,7 +303,7 @@ impl Inner {
         } else {
             frame
         };
-        let visible = faced(frame, face, size, ink, busy);
+        let visible = faced(frame, face, size, ink, busy, after_label);
         let hit = div().id(id).group(group).flex_none();
         let hit = if is_icon {
             hit.absolute()
@@ -370,7 +384,14 @@ fn frame(
 
 /// `frame` showing `face`: an icon (a spinner while `busy`) in a square
 /// box, or a label and its trailing icon.
-fn faced(frame: Stateful<Div>, face: Face, size: f32, ink: Hsla, busy: bool) -> AnyElement {
+fn faced(
+    frame: Stateful<Div>,
+    face: Face,
+    size: f32,
+    ink: Hsla,
+    busy: bool,
+    after_label: Option<AnyElement>,
+) -> AnyElement {
     let glyph = icon(size);
     match face {
         Face::Icon(_) if busy => frame
@@ -391,6 +412,7 @@ fn faced(frame: Stateful<Div>, face: Face, size: f32, ink: Hsla, busy: bool) -> 
             .text_body()
             .whitespace_nowrap()
             .child(label)
+            .children(after_label)
             .children(trailing.map(|icon| icon.size(px(icon_size::META))))
             .into_any_element(),
     }

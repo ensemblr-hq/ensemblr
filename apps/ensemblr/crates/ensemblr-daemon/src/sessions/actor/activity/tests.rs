@@ -14,6 +14,7 @@ use super::{Activity, Update};
 fn started(id: &str) -> Background {
     Background::Started(BackgroundStarted {
         id: id.to_owned(),
+        run_id: None,
         call: None,
         kind: "shell".into(),
         is_backgrounded: None,
@@ -26,6 +27,7 @@ fn started(id: &str) -> Background {
 fn ended(id: &str, outcome: BackgroundOutcome) -> Background {
     Background::Ended(BackgroundEnded {
         id: id.to_owned(),
+        run_id: None,
         call: None,
         outcome,
         summary: String::new(),
@@ -46,6 +48,7 @@ fn progress_folds_into_one_publication_per_second() {
     let progress = |tokens, summary| {
         Event::Background(Background::Progress {
             id: "test".into(),
+            run_id: None,
             usage: Some(TaskUsage {
                 tokens,
                 tool_uses: 1,
@@ -167,6 +170,7 @@ fn snapshot_keeps_live_metadata_for_surviving_tasks() {
     activity.observe(
         &Event::Background(Background::Progress {
             id: "test".into(),
+            run_id: None,
             usage: Some(usage),
             last_tool: Some("Read".into()),
             summary: Some("Reading".into()),
@@ -176,6 +180,7 @@ fn snapshot_keeps_live_metadata_for_surviving_tasks() {
     activity.observe(
         &Event::Background(Background::Updated {
             id: "test".into(),
+            run_id: None,
             status: Some(BackgroundStatus::Paused),
             is_backgrounded: None,
             error: None,
@@ -225,6 +230,7 @@ fn foreground_start_waits_for_background_membership() {
         } else {
             Background::Updated {
                 id: "test".into(),
+                run_id: None,
                 status: None,
                 is_backgrounded: Some(true),
                 error: None,
@@ -255,7 +261,7 @@ fn a_late_end_after_snapshot_removal_keeps_its_shell_kind() {
         unreachable!()
     };
     assert!(matches!(
-        background_end(end.clone(), activity.task_kind("test")),
+        background_end(end.clone(), activity.ending_task(&end), false),
         Change::Entry {
             kind: EntryKind::Background {
                 kind: BackgroundKind::Shell,
@@ -268,8 +274,8 @@ fn a_late_end_after_snapshot_removal_keeps_its_shell_kind() {
             ..
         }
     ));
-    activity.observe(&Event::Background(Background::Ended(end)), now);
-    assert_eq!(activity.task_kind("test"), None);
+    activity.observe(&Event::Background(Background::Ended(end.clone())), now);
+    assert_eq!(activity.ending_task(&end), None);
 }
 
 /// A timed-out stop leaves a retryable row with an unknown outcome after ten seconds.
@@ -317,6 +323,7 @@ fn output_is_available_only_for_shells_and_monitors() {
         activity.observe(
             &Event::Background(Background::Started(BackgroundStarted {
                 id: kind.into(),
+                run_id: None,
                 kind: kind.into(),
                 ..start.clone()
             })),
@@ -327,4 +334,28 @@ fn output_is_available_only_for_shells_and_monitors() {
             has_output
         );
     }
+}
+
+/// A newer run's progress invalidates an old row even before the next snapshot.
+#[test]
+fn replacement_progress_invalidates_the_previous_run() {
+    let mut activity = Activity::new(HarnessId::ClaudeCode, SessionCapabilities::default());
+    let Background::Started(mut start) = started("test") else {
+        unreachable!()
+    };
+    start.run_id = Some("1".to_owned());
+    let now = Instant::now();
+    activity.observe(&Event::Background(Background::Started(start)), now);
+    let token = activity.view.background[0].run.clone();
+    assert!(activity.live_run("test", &token).is_some());
+    let progress = Event::Background(Background::Progress {
+        id: "test".to_owned(),
+        run_id: Some("2".to_owned()),
+        usage: None,
+        last_tool: None,
+        summary: None,
+    });
+    assert_eq!(activity.observe(&progress, now), Update::Immediate);
+    assert!(activity.live_run("test", &token).is_none());
+    assert!(activity.readable_run("test", &token).is_none());
 }

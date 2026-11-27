@@ -337,18 +337,18 @@ async fn session_requests(shared: &Arc<Shared>, request: Request) -> Result<Resp
             prompt_id,
         } => send(shared, session, message, (how, prompt_id)).await,
         Request::InterruptSession { session } => edit::interrupt(shared, session).await,
-        Request::StopBackground { session, task } => {
+        Request::StopBackground { session, task, run } => {
             let commands = activity_target(shared, session)?;
             command(session, &commands, |done| {
-                Command::Activity(actor::activity::ActivityCommand::Stop { task, done })
+                Command::Activity(actor::activity::ActivityCommand::Stop { task, run, done })
             })
             .await?;
             Ok(Response::Done)
         }
-        Request::ReadBackgroundOutput { session, task } => {
+        Request::ReadBackgroundOutput { session, task, run } => {
             let commands = activity_target(shared, session)?;
             command(session, &commands, |done| {
-                Command::Activity(actor::activity::ActivityCommand::Output { task, done })
+                Command::Activity(actor::activity::ActivityCommand::Output { task, run, done })
             })
             .await
             .map(Response::BackgroundOutput)

@@ -22,7 +22,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::approvals::Gate;
 use super::harness::HarnessSession;
-use super::normalize::{Change, Normalizer, background_end as normalize_background_end};
+use super::normalize::{Change, Normalizer};
 use super::{Position, Running, followup};
 use crate::control::ops::conversation;
 use crate::hub::sessions::SessionFeed;
@@ -281,6 +281,7 @@ impl Actor {
                     None => break Ending::Exited,
                 },
                 () = until(self.activity.deadline) => self.publish_activity(),
+                () = until(self.activity.clear_deadline) => self.expire_pending_clear(),
                 () = until(self.activity.stop_deadline()) => self.settle_background_stops(),
                 () = until(self.gate.next_deadline()) => self.refuse_unanswered().await,
                 Some(finished) = self.activity.output.jobs.join_next_with_id() => {
@@ -338,7 +339,9 @@ impl Actor {
         }
         drop(gate);
     }
+}
 
+impl Actor {
     /// Dispatches one daemon `command` while the Session is running.
     async fn command(&mut self, command: Command) {
         match command {
@@ -649,7 +652,10 @@ impl Actor {
             Event::Question(question) => self.question(question).await,
             Event::PermissionCancelled(request) => self.withdrawn(&request).await,
             event => {
-                let kind = self.ending_kind(&event);
+                let ended = match &event {
+                    Event::Background(Background::Ended(end)) => self.background_end(end.clone()),
+                    _ => None,
+                };
                 self.observe_activity(&event).await;
                 if let Event::Background(Background::Started(started)) = &event
                     && started.is_subagent()
@@ -659,9 +665,7 @@ impl Actor {
                 let ends_turn = matches!(event, Event::Result(_));
                 let mut changes = std::mem::take(&mut self.out.changes);
                 match event {
-                    Event::Background(Background::Ended(ended)) => {
-                        changes.push(normalize_background_end(ended, kind));
-                    }
+                    Event::Background(Background::Ended(_)) => changes.extend(ended),
                     event => self.out.normalizer.normalize(event, &mut changes),
                 }
                 for change in changes.drain(..) {

@@ -15,6 +15,9 @@ pub(crate) const STALE_TIP: &str = "Ensemblr lost contact with the Harness. What
 pub(crate) const STALE_BANNER: &str = "Last reported. Ensemblr lost contact with the Harness; the \
     next report replaces these rows.";
 
+/// The lost-contact banner at one line; [`STALE_BANNER`] is its tooltip.
+pub(crate) const STALE_BANNER_SHORT: &str = "Last reported. Contact with the Harness was lost.";
+
 /// The goal trigger's tooltip.
 pub(crate) const GOAL_TIP: &str = "Show the goal";
 
@@ -331,5 +334,32 @@ pub(crate) fn failure(failure: &Failure) -> String {
     }
 }
 
-/// The popover list's keys, in its tooltip and footer.
-pub(crate) const KEYS_HINT: &str = "↑↓ select · ↵ output · ⌫ stop · Esc close";
+/// The popover list's keys for the selected task: ↑↓ and Esc always, ↵
+/// where the task has an output to show, ⌫ where Stop is on, so the hint
+/// never offers what the buttons below have off.
+pub(crate) fn keys_hint(output: bool, stop: bool) -> String {
+    let mut keys = vec!["↑↓ select"];
+    if output {
+        keys.push("↵ output");
+    }
+    if stop {
+        keys.push("⌫ stop");
+    }
+    keys.push("Esc close");
+    keys.join(" · ")
+}
+
+#[cfg(test)]
+mod keys_tests {
+    use super::keys_hint;
+
+    #[test]
+    fn the_keys_name_only_what_the_selected_task_can_do() {
+        assert_eq!(
+            keys_hint(true, true),
+            "↑↓ select · ↵ output · ⌫ stop · Esc close"
+        );
+        assert_eq!(keys_hint(false, false), "↑↓ select · Esc close");
+        assert_eq!(keys_hint(true, false), "↑↓ select · ↵ output · Esc close");
+    }
+}

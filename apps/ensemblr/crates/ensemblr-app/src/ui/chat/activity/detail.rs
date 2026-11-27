@@ -1,5 +1,7 @@
-//! The selected task's detail under the list: what it is, its command, the
-//! tail of its output, Copy and Stop.
+//! The selected task's detail under the list: what it is (its title, kind,
+//! age and tokens on one line that stays at every height), its command,
+//! the tail of its output, and the footer: the reason Stop is off, Copy and
+//! Stop.
 
 use ensemblr_client::{BackgroundTaskView, StopProblem};
 use ensemblr_ui::parts::Dense as _;
@@ -7,8 +9,8 @@ use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, ClipboardItem, InteractiveElement as _, IntoElement, ParentElement as _,
-    ScrollHandle, StatefulInteractiveElement as _, Styled as _, div, point, px,
+    AnyElement, App, ClipboardItem, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, ScrollHandle, StatefulInteractiveElement as _, Styled as _, div, point, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, h_flex, v_flex};
@@ -49,6 +51,10 @@ pub(super) fn detail(
     } else {
         stop_control(view, capabilities, request, held.activity().stale)
     };
+    let cut_note = match &output {
+        OutputView::Text { note, .. } => note.clone(),
+        _ => None,
+    };
     let copy = match &output {
         OutputView::Text { text, .. } => Some(text.clone()),
         _ => None,
@@ -72,8 +78,19 @@ pub(super) fn detail(
                     .child(note),
             )
         })
-        .child(footer(handles, view, stop, copy, cx))
+        .child(footer(handles, view, stop, (copy, cut_note), cx))
         .into_any_element()
+}
+
+/// The selected task's lines of output the detail asks for at most, which
+/// [`super::plan::plan`] reserves room for: the tail's lines while the
+/// output shows, one line for anything else (a sentence, or the button
+/// that opens the output).
+pub(super) fn wanted_lines(view: Option<&BackgroundTaskView>, shown: bool, tail: &str) -> usize {
+    match view {
+        Some(view) if view.task.has_output && shown && !tail.is_empty() => tail.lines().count(),
+        _ => 1,
+    }
 }
 
 /// The ink of a stop's verdict: failed red where the Harness refused or
@@ -96,11 +113,12 @@ pub(super) fn command_of(view: &BackgroundTaskView) -> Option<String> {
         .filter(|command| *command != task_title(&view.task))
 }
 
-/// What runs the task: its kind, age and tokens under the divider. The
-/// title is the selected row's, just above, and isn't said again.
+/// What the selected task is, on one line under the divider: its title,
+/// cut to the room, then its kind, age and tokens. The list's row may be
+/// out of sight; this line says whose output and Stop these are.
 fn meta(view: &BackgroundTaskView, now: u64, cx: &App) -> impl IntoElement {
     let task = &view.task;
-    let line = [
+    let facts = [
         Some(words::kind(&task.kind)),
         elapsed_since(task.started_at, now),
         task.usage
@@ -112,10 +130,29 @@ fn meta(view: &BackgroundTaskView, now: u64, cx: &App) -> impl IntoElement {
     .flatten()
     .collect::<Vec<_>>()
     .join(" · ");
-    div()
-        .text_small()
-        .text_color(cx.theme().muted_foreground)
-        .child(line)
+    h_flex()
+        .id("activity-detail-title")
+        .w_full()
+        .min_w_0()
+        .gap_2()
+        .items_baseline()
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_body()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(cx.theme().foreground)
+                .child(task_title(task)),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_small()
+                .text_color(cx.theme().muted_foreground)
+                .child(facts),
+        )
+        .tip(Tip::new(task_title(task)))
 }
 
 /// The command in mono on the sunken fill, one line, whole in its tooltip.
@@ -173,12 +210,11 @@ fn output_area(handles: &Handles, output: OutputView, plan: Plan, cx: &App) -> A
             .id("activity-output")
             .child(div().h(px(LINE)).child(words::NO_OUTPUT))
             .into_any_element(),
-        OutputView::Text { text, note } => {
+        OutputView::Text { text, .. } => {
             let lines: Vec<&str> = text.lines().collect();
             v_flex()
                 .gap_1()
                 .child(tail_box(handles, &lines, plan, cx))
-                .when_some(note, |column, note| column.child(line(note, muted)))
                 .into_any_element()
         }
     }
@@ -239,44 +275,71 @@ fn sunken(cx: &App, height: f32) -> gpui::Div {
         .text_color(cx.theme().muted_foreground)
 }
 
-/// Copy and Stop, at the right: Copy is neutral; Stop is a ghost button in
-/// failed text, last, and plain `disabled` ink while it is off.
+/// The reason Stop is off that the footer says in words: the ones a pointer
+/// would have to find in a tooltip. Lost contact is said once, by the
+/// banner over the list.
+fn visible_reason(stop: StopControl) -> Option<&'static str> {
+    match stop {
+        StopControl::Off(reason) if reason != words::STALE_OFF => Some(reason),
+        _ => None,
+    }
+}
+
+/// The footer: at its left, the reason Stop is off, or else the note on a
+/// cut tail, cut to the room and whole in its tooltip; then Copy (shown only for a task that has output)
+/// and Stop at the right. Copy is neutral; Stop is a ghost button in failed
+/// text, last, and plain `disabled` ink while it is off.
 fn footer(
     handles: &Handles,
     view: &BackgroundTaskView,
     stop: StopControl,
-    copy: Option<String>,
+    (copy, cut_note): (Option<String>, Option<String>),
     cx: &App,
 ) -> impl IntoElement {
     let id = view.task.id.clone();
+    let run = view.run.clone();
     let timeline = handles.timeline.clone();
+    let reason = visible_reason(stop).map(str::to_owned).or(cut_note);
     let (label, tip, off) = match stop {
         StopControl::Available => (words::STOP, words::STOP_TIP, false),
         StopControl::Stopping => (words::STOPPING, words::STOP_PENDING, true),
         StopControl::Off(reason) => (words::STOP, reason, true),
     };
     h_flex()
-        .justify_end()
         .gap_2()
+        .items_center()
         .text_color(cx.theme().foreground)
         .child(
-            Button::new("activity-copy")
-                .dense()
-                .outline()
-                .icon(IconName::Copy)
-                .label(words::COPY)
-                .disabled(copy.is_none())
-                .tip(Tip::new(if copy.is_some() {
-                    words::COPY_TIP
-                } else {
-                    words::COPY_OFF
-                }))
-                .on_click(move |_, _, cx| {
-                    if let Some(text) = &copy {
-                        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-                    }
-                }),
+            div()
+                .id("activity-stop-reason")
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_small()
+                .text_color(cx.theme().muted_foreground)
+                .children(reason.clone())
+                .when_some(reason, |line, reason| line.tip(Tip::new(reason))),
         )
+        .when(view.task.has_output, |footer| {
+            footer.child(
+                Button::new("activity-copy")
+                    .dense()
+                    .outline()
+                    .icon(IconName::Copy)
+                    .label(words::COPY)
+                    .disabled(copy.is_none())
+                    .tip(Tip::new(if copy.is_some() {
+                        words::COPY_TIP
+                    } else {
+                        words::COPY_OFF
+                    }))
+                    .on_click(move |_, _, cx| {
+                        if let Some(text) = &copy {
+                            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                        }
+                    }),
+            )
+        })
         .child(
             Button::new("activity-stop")
                 .dense()
@@ -288,7 +351,23 @@ fn footer(
                 .disabled(off)
                 .tip(Tip::new(tip))
                 .on_click(move |_, _, cx| {
-                    timeline.update(cx, |timeline, cx| timeline.stop_background(&id, cx));
+                    timeline.update(cx, |timeline, cx| timeline.stop_background(&id, &run, cx));
                 }),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_says_its_reason_in_words_except_lost_contact() {
+        assert_eq!(
+            visible_reason(StopControl::Off(words::NO_STOP_SUBAGENT)),
+            Some(words::NO_STOP_SUBAGENT)
+        );
+        assert_eq!(visible_reason(StopControl::Off(words::STALE_OFF)), None);
+        assert_eq!(visible_reason(StopControl::Available), None);
+        assert_eq!(visible_reason(StopControl::Stopping), None);
+    }
 }

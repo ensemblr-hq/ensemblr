@@ -18,7 +18,9 @@ use ensemblr_ui::snapshots::SIZES;
 use ensemblr_ui::title_bar::Chrome;
 use gpui::{AnyView, App, Entity, Window};
 
-use super::composer::{app_with, chat_window, open_session, session, session_id, three_tabs};
+use super::composer::{
+    app_with, chat_window, open_session, session, session_id, three_tabs, with_marks,
+};
 use super::fixtures::NOW;
 use super::timeline::approval_with_activity;
 use crate::model::chat::TabKey;
@@ -142,8 +144,10 @@ fn task(at: usize) -> BackgroundTaskView {
     let subagent = kind == BackgroundKind::Subagent;
     let shellish = matches!(kind, BackgroundKind::Shell | BackgroundKind::Monitor);
     BackgroundTaskView {
+        run: "run-1".to_owned(),
         task: BackgroundTask {
             id: format!("task-{at}"),
+            run_id: None,
             call: subagent.then(|| format!("call-{at}")),
             kind,
             description: description.to_owned(),
@@ -228,7 +232,11 @@ fn window_with(
     cx: &mut App,
     then: impl FnOnce(&Entity<SessionTimeline>, &mut App),
 ) -> AnyView {
-    let app = app_with(three_tabs(), TabKey::Session(open_session()), None);
+    let app = with_marks(
+        app_with(three_tabs(), TabKey::Session(open_session()), None),
+        open_session(),
+        &activity,
+    );
     let detail = SessionDetail {
         activity,
         ..SessionDetail::default()
@@ -445,9 +453,14 @@ fn subagent_tab(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
     };
     let mut sessions = three_tabs();
     sessions.push(leaf);
-    let app = app_with(sessions, TabKey::Session(session_id(4)), None);
+    let activity = tasks(2, CODEX);
+    let app = with_marks(
+        app_with(sessions, TabKey::Session(session_id(4)), None),
+        session_id(4),
+        &activity,
+    );
     let detail = SessionDetail {
-        activity: tasks(2, CODEX),
+        activity,
         ..SessionDetail::default()
     };
     chat_window(app, Some(detail), chrome, window, cx, |_, _, _, _| {})

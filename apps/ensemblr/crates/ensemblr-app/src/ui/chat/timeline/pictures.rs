@@ -61,7 +61,12 @@ impl Pictures {
         lines
             .into_iter()
             .map(|line| {
-                let Line { id, step, entry } = line;
+                let Line {
+                    id,
+                    step,
+                    compact,
+                    entry,
+                } = line;
                 let entry = match entry {
                     Entry::Tool(mut call) => {
                         if let (Some(image), Some(file)) = (call.image.as_mut(), &call.file) {
@@ -73,7 +78,12 @@ impl Pictures {
                     }
                     entry => entry,
                 };
-                Line { id, step, entry }
+                Line {
+                    id,
+                    step,
+                    compact,
+                    entry,
+                }
             })
             .collect()
     }

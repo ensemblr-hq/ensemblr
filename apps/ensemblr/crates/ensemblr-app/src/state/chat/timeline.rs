@@ -23,14 +23,14 @@
 //! `prompts` keeps every prompt of the Session, past the window too, for
 //! the rail, and opens the window at one the rail jumps to.
 
-#[path = "activity.rs"]
-pub(crate) mod activity;
 mod branch;
 mod echoes;
 mod fold;
 mod prompts;
 mod pump;
 mod scroll;
+
+use super::activity;
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -144,14 +144,14 @@ pub(crate) struct Paging {
 
 /// One on-screen tab's timeline.
 pub(crate) struct SessionTimeline {
-    session: SessionId,
+    pub(super) session: SessionId,
     summary: Option<SessionSummary>,
     /// Where the Session was when the app last heard, until the feed's
     /// first view brings its summary.
     known: Option<SessionState>,
-    detail: Option<SessionDetail>,
-    activity: activity::ActivityState,
-    activity_brief: ensemblr_client::ActivityBrief,
+    pub(super) detail: Option<SessionDetail>,
+    pub(super) activity: activity::ActivityState,
+    pub(super) activity_brief: ensemblr_client::ActivityBrief,
     rows: Vec<Row>,
     list: ListState,
     live: Vec<LiveView>,
@@ -194,9 +194,9 @@ pub(crate) struct SessionTimeline {
     /// while it sits at the bottom, where it opens.
     visible: Option<Range<usize>>,
     /// Its tab is off screen.
-    suspended: bool,
-    client: Option<Client>,
-    io: Option<Io>,
+    pub(super) suspended: bool,
+    pub(super) client: Option<Client>,
+    pub(super) io: Option<Io>,
     follow: Option<Task<()>>,
     asked: Option<Asked>,
     /// A page couldn't be read: the next is asked for when the view moves,

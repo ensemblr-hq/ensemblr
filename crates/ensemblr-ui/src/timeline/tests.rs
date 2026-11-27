@@ -316,6 +316,22 @@ fn prompts_open_turns_and_one_line_entries_stack_flush() {
 }
 
 #[test]
+fn compact_notices_stack_flush_and_keep_the_room_around_the_run() {
+    let notice = |key| line(key, Entry::Slot).as_compact();
+    let (a, b, c) = (notice("a"), notice("b"), notice("c"));
+    let (before, after) = (answer("x"), answer("y"));
+    assert!((gap_above(Some(&before), &a) - BETWEEN).abs() < f32::EPSILON);
+    assert!(gap_above(Some(&a), &b).abs() < f32::EPSILON);
+    assert!(gap_above(Some(&b), &c).abs() < f32::EPSILON);
+    assert!((gap_above(Some(&c), &after) - BETWEEN).abs() < f32::EPSILON);
+    let plain = line("s", Entry::Slot);
+    assert!(
+        (gap_above(Some(&plain), &a) - BETWEEN).abs() < f32::EPSILON,
+        "a plain slot beside a notice keeps the usual room"
+    );
+}
+
+#[test]
 fn an_opened_call_ends_its_run() {
     let mut opened = call("a", CallState::Done);
     if let Entry::Tool(call) = &mut opened.entry {

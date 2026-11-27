@@ -223,14 +223,13 @@ pub(super) fn tally(tasks: &[BackgroundTaskView]) -> (usize, usize) {
     (tasks.len() - paused, paused)
 }
 
-/// The notes under the popover's list that take height of its output
-/// box: the lost-contact banner, a stop's verdict, and the cut tail's
-/// note. The plan keeps them whole.
-pub(super) fn notes_height(stale: bool, stop_note: bool, cut: bool) -> f32 {
-    let banner = if stale { 48. } else { 0. };
+/// The notes in the popover that take height of its output box: the
+/// one-line lost-contact banner and a stop's verdict. The cut tail's note
+/// is not one: it shares the footer's line. The plan keeps them whole.
+pub(super) fn notes_height(stale: bool, stop_note: bool) -> f32 {
+    let banner = if stale { 34. } else { 0. };
     let stop = if stop_note { 26. } else { 0. };
-    let tail = if cut { 22. } else { 0. };
-    banner + stop + tail
+    banner + stop
 }
 
 #[cfg(test)]
@@ -242,6 +241,7 @@ mod tests {
     fn task(id: &str) -> BackgroundTask {
         BackgroundTask {
             id: id.to_owned(),
+            run_id: None,
             call: None,
             kind: BackgroundKind::Shell,
             description: String::new(),
@@ -262,6 +262,7 @@ mod tests {
 
     fn view(task: BackgroundTask) -> BackgroundTaskView {
         BackgroundTaskView {
+            run: "run-1".to_owned(),
             task,
             stop_problem: None,
         }

@@ -127,6 +127,12 @@ pub enum Failure {
     /// The running Harness refused a supported request.
     #[error("the Harness refused the request")]
     Refused,
+    /// The requested background run is no longer readable.
+    #[error("background run is gone")]
+    BackgroundRunGone,
+    /// The Harness did not settle the interrupted turn before the Clear deadline.
+    #[error("the interrupted turn did not finish in time to clear the goal")]
+    GoalClearTimedOut,
     /// Something went wrong inside the daemon; its log says what.
     #[error("internal error")]
     Internal,

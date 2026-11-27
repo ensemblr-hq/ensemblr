@@ -23,6 +23,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ensemblr_client::{ActivityBrief, BackgroundTaskView, GoalView};
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, RenderOnce,
@@ -66,8 +67,9 @@ struct Handles {
     /// The selected task as the list last had it, which stays on show for
     /// the final read of its output after it leaves the list.
     last: Rc<RefCell<Option<BackgroundTaskView>>>,
-    /// The task the list last scrolled to.
-    scrolled: Rc<RefCell<Option<String>>>,
+    /// The task the list last scrolled to, and how many rows tall the list
+    /// was then.
+    scrolled: Rc<RefCell<Option<(String, u32)>>>,
     /// Where the strip's top edge last drew in the window, in px, which
     /// caps how tall a popover may be; zero before the first draw.
     top: Rc<Cell<f32>>,
@@ -96,11 +98,15 @@ struct Facts {
     paused: usize,
     stale: bool,
     popover: Option<ActivityPopover>,
+    /// Whether the strip is drawn small, over an approval or a question
+    /// that takes the composer's place: each trigger is its glyph and
+    /// count, so the user's eye stays on the card.
+    compact: bool,
 }
 
 impl Facts {
-    /// The facts of `timeline` now.
-    fn of(timeline: &Entity<SessionTimeline>, cx: &App) -> Self {
+    /// The facts of `timeline` now, for a strip that is `compact` or not.
+    fn of(timeline: &Entity<SessionTimeline>, compact: bool, cx: &App) -> Self {
         let held = timeline.read(cx);
         let activity = held.activity();
         let (running, paused) = format::tally(&activity.background);
@@ -110,6 +116,7 @@ impl Facts {
             paused,
             stale: activity.stale,
             popover: held.activity_ui().popover,
+            compact,
         }
     }
 
@@ -145,22 +152,31 @@ pub(crate) fn shown(timeline: &SessionTimeline) -> bool {
 
 /// The strip of `timeline`, to draw where [`shown`] says it has something.
 pub(crate) fn bar(timeline: Entity<SessionTimeline>) -> ActivityBar {
-    ActivityBar { timeline }
+    ActivityBar {
+        timeline,
+        compact: false,
+    }
 }
 
 /// `below` with the strip of `timeline` over it, when the strip has
-/// something to show: a sub-agent's read-only strip, or the card that
-/// takes the composer's place.
+/// something to show: a sub-agent's read-only strip (`card` false), or the
+/// approval or question that takes the composer's place (`card` true, where
+/// the strip is compact and right-aligned, so it doesn't pull the eye from
+/// the card).
 pub(crate) fn over(
     timeline: Option<&Entity<SessionTimeline>>,
     below: AnyElement,
+    card: bool,
     cx: &App,
 ) -> AnyElement {
     match timeline.filter(|timeline| shown(timeline.read(cx))) {
         Some(timeline) => v_flex()
             .w_full()
-            .gap_2()
-            .child(bar(timeline.clone()))
+            .when(!card, gpui::Styled::gap_2)
+            .child(ActivityBar {
+                timeline: timeline.clone(),
+                compact: card,
+            })
             .child(below)
             .into_any_element(),
         None => below,
@@ -184,6 +200,15 @@ impl Seen {
             ui: held.activity_ui().clone(),
         }
     }
+
+    /// Whether `timeline` holds something other than what this holds. It
+    /// compares against the timeline's own values in place and clones
+    /// nothing, so a streamed delta that changed none of it costs a compare
+    /// and no copy of the task list or the output tail.
+    fn differs_from(&self, timeline: &Entity<SessionTimeline>, cx: &App) -> bool {
+        let held = timeline.read(cx);
+        *held.activity() != self.activity || *held.activity_ui() != self.ui
+    }
 }
 
 /// The strip's place in a column: it finds or makes the view that keeps
@@ -191,13 +216,21 @@ impl Seen {
 #[derive(IntoElement)]
 pub(crate) struct ActivityBar {
     timeline: Entity<SessionTimeline>,
+    /// Whether the strip draws small, over a card.
+    compact: bool,
 }
 
 impl RenderOnce for ActivityBar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let timeline = self.timeline;
-        window.use_keyed_state(("activity-strip", timeline.entity_id()), cx, |_, cx| {
-            ActivityStrip::new(timeline, cx)
+        let compact = self.compact;
+        let name = if compact {
+            "activity-strip-compact"
+        } else {
+            "activity-strip"
+        };
+        window.use_keyed_state((name, timeline.entity_id()), cx, move |_, cx| {
+            ActivityStrip::new(timeline, compact, cx)
         })
     }
 }
@@ -210,6 +243,8 @@ pub(crate) struct ActivityStrip {
     seen: Seen,
     /// The goal editor, while its popover is in the form.
     editor: Option<Entity<GoalEditor>>,
+    /// Whether it draws small: each trigger its glyph and count.
+    compact: bool,
     /// Whether it drew wide enough for the goal's usage.
     wide: bool,
     _watch: Subscription,
@@ -217,12 +252,11 @@ pub(crate) struct ActivityStrip {
 
 impl ActivityStrip {
     /// The strip of `timeline`.
-    fn new(timeline: Entity<SessionTimeline>, cx: &mut Context<'_, Self>) -> Self {
+    fn new(timeline: Entity<SessionTimeline>, compact: bool, cx: &mut Context<'_, Self>) -> Self {
         let seen = Seen::of(&timeline, cx);
         let watch = cx.observe(&timeline, |this, timeline, cx| {
-            let now = Seen::of(&timeline, cx);
-            if now != this.seen {
-                this.seen = now;
+            if this.seen.differs_from(&timeline, cx) {
+                this.seen = Seen::of(&timeline, cx);
                 cx.notify();
             }
         });
@@ -238,6 +272,7 @@ impl ActivityStrip {
                 top: Rc::default(),
             },
             editor: None,
+            compact,
             wide: false,
             _watch: watch,
         }
@@ -303,7 +338,7 @@ impl ActivityStrip {
 
 impl Render for ActivityStrip {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let facts = Facts::of(&self.handles.timeline, cx);
+        let facts = Facts::of(&self.handles.timeline, self.compact, cx);
         self.sync_editor(facts.popover, window, cx);
         let goal = facts.has_goal().then(|| {
             trigger::goal_half(&self.handles, &facts, self.editor.clone(), self.wide, cx)
@@ -321,6 +356,7 @@ impl Render for ActivityStrip {
             .flex_none()
             .items_center()
             .gap_1()
+            .when(self.compact, gpui::Styled::justify_end)
             .children(goal.into_iter().chain(background))
             .child(Self::gauge(cx))
     }
@@ -361,7 +397,7 @@ mod tests {
         timeline.update(cx, |timeline, cx| {
             timeline.set_activity_popover(Some(ActivityPopover::Background), cx);
         });
-        let facts = cx.read(|cx| Facts::of(&timeline, cx));
+        let facts = cx.read(|cx| Facts::of(&timeline, false, cx));
         assert!(facts.has_background());
         assert_eq!(facts.running, 1);
 
@@ -373,7 +409,7 @@ mod tests {
             },
             cx,
         );
-        let facts = cx.read(|cx| Facts::of(&timeline, cx));
+        let facts = cx.read(|cx| Facts::of(&timeline, false, cx));
         assert_eq!(facts.running + facts.paused, 0);
         assert!(
             facts.has_background(),
@@ -382,7 +418,7 @@ mod tests {
         assert!(cx.read(|cx| shown(timeline.read(cx))));
 
         timeline.update(cx, |timeline, cx| timeline.set_activity_popover(None, cx));
-        let facts = cx.read(|cx| Facts::of(&timeline, cx));
+        let facts = cx.read(|cx| Facts::of(&timeline, false, cx));
         assert!(!facts.has_background(), "closed, the strip lets go of it");
         assert!(!cx.read(|cx| shown(timeline.read(cx))));
     }
@@ -391,7 +427,7 @@ mod tests {
     fn the_strip_draws_again_only_when_what_it_draws_from_changed(cx: &mut TestAppContext) {
         let timeline = timeline(cx);
         deliver(&timeline, tasks(2), cx);
-        let strip = cx.new(|cx| ActivityStrip::new(timeline.clone(), cx));
+        let strip = cx.new(|cx| ActivityStrip::new(timeline.clone(), false, cx));
         let drawn = Rc::new(Cell::new(0_usize));
         let counter = drawn.clone();
         let _watching =

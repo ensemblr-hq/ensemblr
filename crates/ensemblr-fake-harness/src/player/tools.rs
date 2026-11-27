@@ -273,6 +273,7 @@ impl Player {
         }
         self.push(Event::Background(Background::Ended(BackgroundEnded {
             id: agent.id,
+            run_id: None,
             call: Some(agent.call),
             outcome: outcome(subagent.outcome),
             summary: subagent.summary.clone(),
@@ -312,6 +313,7 @@ impl Player {
         );
         self.push(Event::Background(Background::Started(BackgroundStarted {
             id: id.clone(),
+            run_id: None,
             call: Some(call.clone()),
             is_backgrounded: Some(true),
             kind: SUBAGENT_KIND.to_owned(),

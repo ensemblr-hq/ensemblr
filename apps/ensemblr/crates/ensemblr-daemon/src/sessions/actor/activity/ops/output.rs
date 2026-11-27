@@ -21,26 +21,29 @@ pub(in crate::sessions::actor) struct OutputReads {
 
 struct Read {
     task: String,
+    run: String,
     replies: Vec<Reply<BackgroundOutput>>,
 }
 
 impl Actor {
-    /// Starts or joins the read for `task`. The actor is free while it runs.
-    pub(super) fn request_output(&mut self, task: String, done: Reply<BackgroundOutput>) {
+    /// Starts or joins the read for `task` and its visible `run`. The actor is free while it runs.
+    pub(super) fn request_output(
+        &mut self,
+        task: String,
+        run: String,
+        done: Reply<BackgroundOutput>,
+    ) {
+        let Some(row) = self.activity.readable_run(&task, &run) else {
+            let _gone = done.send(Err(Failure::BackgroundRunGone));
+            return;
+        };
         let supported = self.session.capabilities().read_output;
-        if !supported
-            || self
-                .activity
-                .view
-                .background
-                .iter()
-                .any(|row| row.task.id == task && !row.task.has_output)
-        {
+        if !supported || !row.task.has_output {
             let _gone = done.send(Err(Failure::Unsupported));
             return;
         }
         let output = &mut self.activity.output;
-        if let Some(read) = output.reads.values_mut().find(|read| read.task == task) {
+        if let Some(read) = output.reads.values_mut().find(|read| read.run == run) {
             read.replies.push(done);
             return;
         }
@@ -55,6 +58,7 @@ impl Actor {
                     job.id(),
                     Read {
                         task,
+                        run,
                         replies: vec![done],
                     },
                 );
@@ -91,6 +95,11 @@ impl Actor {
             self.publish_activity();
         }
         if let Some(read) = self.activity.output.reads.remove(&id) {
+            let result = if self.activity.readable_run(&read.task, &read.run).is_some() {
+                result
+            } else {
+                Err(Failure::BackgroundRunGone)
+            };
             for done in read.replies {
                 let _gone = done.send(result.clone());
             }

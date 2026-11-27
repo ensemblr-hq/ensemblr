@@ -639,6 +639,7 @@ impl Render for ChatTabsView {
                 Some(crate::ui::chat::activity::over(
                     Some(timeline),
                     card.clone().into_any_element(),
+                    true,
                     cx,
                 ))
             }

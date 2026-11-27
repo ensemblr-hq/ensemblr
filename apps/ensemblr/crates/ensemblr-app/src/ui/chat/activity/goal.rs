@@ -11,7 +11,7 @@ use gpui::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, h_flex, v_flex};
 
 use super::format::goal_usage;
 use super::{GOAL_WIDTH, Handles};
@@ -120,9 +120,17 @@ fn facts(goal: &GoalView, stale: bool, cx: &App) -> impl IntoElement {
                 .text_color(status_ink(&goal.status, cx))
                 .child(match goal.status {
                     GoalStatus::Blocked | GoalStatus::UsageLimited | GoalStatus::BudgetLimited => {
-                        super::trigger::glyph_pill("icons/clock.svg", status, cx)
+                        super::trigger::glyph_words(
+                            Icon::default().path("icons/clock.svg"),
+                            status,
+                            status_ink(&goal.status, cx),
+                        )
                     }
-                    GoalStatus::Paused => super::trigger::glyph_pill("icons/pause.svg", status, cx),
+                    GoalStatus::Paused => super::trigger::glyph_words(
+                        Icon::default().path("icons/pause.svg"),
+                        status,
+                        status_ink(&goal.status, cx),
+                    ),
                     _ => div().child(status).into_any_element(),
                 })
                 .tip(Tip::new(tip)),

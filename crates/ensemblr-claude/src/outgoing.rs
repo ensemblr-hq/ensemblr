@@ -97,18 +97,21 @@ pub(crate) fn control_request(request_id: &str, request: Request) -> String {
             gate,
             per_task_stop,
         } => {
-            let mut body = json!({"subtype": "initialize"});
+            let mut body = Map::from_iter([("subtype".to_owned(), json!("initialize"))]);
             if gate {
-                body["hooks"] = json!({"PreToolUse": [{
-                    "hookCallbackIds": [GATE_CALLBACK],
-                    "timeout": TOOL_GATE_TIMEOUT.as_secs(),
-                    "onFailure": "block",
-                }]});
+                body.insert(
+                    "hooks".to_owned(),
+                    json!({"PreToolUse": [{
+                        "hookCallbackIds": [GATE_CALLBACK],
+                        "timeout": TOOL_GATE_TIMEOUT.as_secs(),
+                        "onFailure": "block",
+                    }]}),
+                );
             }
             if per_task_stop {
-                body["perTaskStopAffordance"] = json!(true);
+                body.insert("perTaskStopAffordance".to_owned(), json!(true));
             }
-            body
+            Value::Object(body)
         }
         Request::Interrupt => json!({"subtype": "interrupt"}),
         Request::SetPermissionMode(mode) => {

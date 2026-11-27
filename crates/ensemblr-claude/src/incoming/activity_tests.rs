@@ -12,6 +12,7 @@ fn background_progress_and_updates_reach_the_session() {
         parse_line(r#"{"type":"system","subtype":"task_progress","task_id":"a","usage":{"total_tokens":12,"tool_uses":3,"duration_ms":45},"last_tool_name":"Read","summary":"Reading"}"#).unwrap(),
         Incoming::event(Event::Background(Background::Progress {
             id: "a".into(),
+            run_id: None,
             usage: Some(ensemblr_harness::TaskUsage { tokens: 12, tool_uses: 3, duration_ms: 45 }),
             last_tool: Some("Read".into()),
             summary: Some("Reading".into()),
@@ -21,6 +22,7 @@ fn background_progress_and_updates_reach_the_session() {
         parse_line(r#"{"type":"system","subtype":"task_updated","task_id":"a","patch":{"status":"paused","error":"Waiting"}}"#).unwrap(),
         Incoming::event(Event::Background(Background::Updated {
             id: "a".into(),
+            run_id: None,
             status: Some(ensemblr_harness::BackgroundStatus::Paused),
             is_backgrounded: None,
             error: Some("Waiting".into()),
@@ -35,8 +37,24 @@ fn background_move_without_a_status_is_kept() {
         parse_line(r#"{"type":"system","subtype":"task_updated","task_id":"a","patch":{"is_backgrounded":true}}"#).unwrap(),
         Incoming::event(Event::Background(Background::Updated {
             id: "a".into(),
+            run_id: None,
             status: None,
             is_backgrounded: Some(true),
+            error: None,
+        })),
+    );
+}
+
+/// A patch without a live status can still announce a replacement run.
+#[test]
+fn a_run_id_survives_a_patch_without_a_membership_change() {
+    assert_eq!(
+        parse_line(r#"{"type":"system","subtype":"task_updated","task_id":"a","run_id":"2","patch":{"status":"completed"}}"#).unwrap(),
+        Incoming::event(Event::Background(Background::Updated {
+            id: "a".into(),
+            run_id: Some("2".into()),
+            status: None,
+            is_backgrounded: None,
             error: None,
         })),
     );

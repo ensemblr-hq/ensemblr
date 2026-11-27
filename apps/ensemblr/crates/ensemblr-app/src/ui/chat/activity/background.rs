@@ -7,6 +7,7 @@ use ensemblr_client::{BackgroundStatus, BackgroundTaskView};
 use ensemblr_ui::icon_size;
 use ensemblr_ui::status_mark::{self, Shape, Tone as MarkTone};
 use ensemblr_ui::theme::{hover_fill, selected_fill};
+use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::base::ScrollbarMode;
 use gpui::prelude::FluentBuilder as _;
@@ -48,23 +49,26 @@ pub(super) fn panel(handles: &Handles, window: &Window, cx: &App) -> AnyElement 
         _ => None,
     };
     let chosen = selected.and_then(|at| tasks.get(at)).or(gone.as_ref());
+    let tail = ui.output.as_ref().map_or("", |output| output.text.as_str());
+    let wanted = detail::wanted_lines(chosen, ui.output_shown, tail);
     let notes = notes_height(
         activity.stale,
         chosen.is_some_and(|view| stop_note(view, ui.stops.get(&view.task.id)).is_some()),
-        ui.output.as_ref().is_some_and(|output| output.truncated),
     );
     let plan = plan::plan(
         room,
         tasks.len(),
         notes,
         chosen.is_some_and(|view| detail::command_of(view).is_some()),
+        wanted,
     );
     scroll_to_selected(handles, selected, chosen_id, plan.list);
+    let keys = keys_for(chosen, activity, ui);
     v_flex()
         .w(px(BACKGROUND_WIDTH))
         .max_h(px(room))
         .gap_2()
-        .child(header(tasks.len(), cx))
+        .child(header(tasks.len(), keys, cx))
         .when(activity.stale, |column| column.child(banner(cx)))
         .when(!tasks.is_empty(), |column| {
             column.child(list(
@@ -91,10 +95,13 @@ pub(super) fn panel(handles: &Handles, window: &Window, cx: &App) -> AnyElement 
         .into_any_element()
 }
 
-/// Brings the selected row into view once per selection: where it was
-/// chosen by a click, or kept from an earlier opening. Rows have one
-/// height, so the offset is worked out, not measured. The keys scroll as
-/// they move.
+/// Brings the selected row whole into view once per selection and per
+/// height of the list: where it was chosen by a click, or kept from an
+/// earlier opening. The height is part of the key because the first draw
+/// of a popover may be taller than the one the window settles on, and an
+/// offset worked out for the taller list leaves the row below the shorter
+/// one. Rows have one height, so the offset is worked out, not measured.
+/// The keys scroll as they move.
 fn scroll_to_selected(
     handles: &Handles,
     selected: Option<usize>,
@@ -103,21 +110,61 @@ fn scroll_to_selected(
 ) {
     let mut scrolled = handles.scrolled.borrow_mut();
     match (selected, id) {
-        (Some(at), Some(id)) if scrolled.as_deref() != Some(id) => {
-            let foot = f32::from(u16::try_from(at + 1).unwrap_or(u16::MAX)) * ROW;
-            let top = (foot - list_height).max(0.);
-            handles
-                .list_scroll
-                .set_offset(gpui::point(px(0.), px(-top)));
-            *scrolled = Some(id.to_owned());
+        (Some(at), Some(id)) => {
+            let seen = (id.to_owned(), list_rows(list_height));
+            if scrolled.as_ref() != Some(&seen) {
+                let top = scroll_top(at, list_height);
+                handles
+                    .list_scroll
+                    .set_offset(gpui::point(px(0.), px(-top)));
+                *scrolled = Some(seen);
+            }
         }
         (None, None) => *scrolled = None,
         _ => {}
     }
 }
 
+/// How far down the list scrolls so the row at `at` ends at the bottom of
+/// a view `list_height` px tall (or the list starts at its top, when the
+/// row is within the first view).
+fn scroll_top(at: usize, list_height: f32) -> f32 {
+    let foot = rows_f32(at + 1) * ROW;
+    (foot - list_height).max(0.)
+}
+
+/// How many whole rows a list `height` px tall shows.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a handful of rows from a non-negative height"
+)]
+fn list_rows(height: f32) -> u32 {
+    (height / ROW).round().max(0.) as u32
+}
+
+/// The keys the list answers for the selected task: ↑ ↓ and Esc always,
+/// ↵ where the task has an output to show, ⌫ where Stop is on.
+fn keys_for(
+    chosen: Option<&BackgroundTaskView>,
+    activity: &crate::model::chat::activity::Activity,
+    ui: &crate::model::chat::activity::ActivityUi,
+) -> String {
+    let Some(view) = chosen else {
+        return words::keys_hint(true, true);
+    };
+    let output = view.task.has_output && activity.capabilities.read_output;
+    let stop = stop_control(
+        view,
+        activity.capabilities,
+        ui.stops.get(&view.task.id),
+        activity.stale,
+    ) == StopControl::Available;
+    words::keys_hint(output, stop)
+}
+
 /// The title and the keys beside it: the title leads, the keys are meta.
-fn header(count: usize, cx: &App) -> impl IntoElement {
+fn header(count: usize, keys: String, cx: &App) -> impl IntoElement {
     h_flex()
         .items_baseline()
         .justify_between()
@@ -133,15 +180,17 @@ fn header(count: usize, cx: &App) -> impl IntoElement {
             div()
                 .text_small()
                 .text_color(cx.theme().muted_foreground)
-                .child(words::KEYS_HINT),
+                .child(keys),
         )
 }
 
 /// The lost-contact banner over the list: a neutral block with a clock,
-/// never a warning hue (design language §2.3).
+/// never a warning hue (design language §2.3). One line, so it leaves the
+/// output its lines at the minimum window; the tooltip says the rest.
 fn banner(cx: &App) -> impl IntoElement {
     h_flex()
-        .items_start()
+        .id("activity-stale-banner")
+        .items_center()
         .gap_2()
         .px_2()
         .py_1()
@@ -153,14 +202,26 @@ fn banner(cx: &App) -> impl IntoElement {
             Icon::default()
                 .path("icons/clock.svg")
                 .size(px(icon_size::META))
-                .mt_1(),
+                .flex_none(),
         )
-        .child(div().min_w_0().flex_1().child(words::STALE_BANNER))
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .truncate()
+                .child(words::STALE_BANNER_SHORT),
+        )
+        .tip(Tip::new(words::STALE_BANNER))
 }
 
+/// What the list keeps for its scrollbar, in px, while it scrolls: the
+/// bar has a gutter of its own, so it never covers a row's age or state.
+const SCROLLBAR_GUTTER: f32 = 12.;
+
 /// The scrolling list, which takes the focus when the popover opens and
-/// answers ↑ ↓ ↵ ⌫. Its bar is always shown, and a fade says there are
-/// rows under the last one in view.
+/// answers ↑ ↓ ↵ ⌫. Its bar is always shown, in a gutter of its own while
+/// there are more rows than the view holds. There is no fade over the last
+/// row: it would wash out the selected row's state.
 fn list(
     handles: &Handles,
     tasks: &[BackgroundTaskView],
@@ -176,9 +237,7 @@ fn list(
             }
         }
     };
-    let more = tasks.len() > plan::LIST_ROWS
-        && handles.list_scroll.offset().y.abs() + px(height) + px(1.)
-            < px(ROW * rows_f32(tasks.len()));
+    let scrolls = ROW * rows_f32(tasks.len()) > height + 1.;
     div()
         .relative()
         .flex_none()
@@ -191,18 +250,12 @@ fn list(
                 .on_key_down(on_key)
                 .size_full()
                 .overflow_y_scroll()
+                .when(scrolls, |list| list.pr(px(SCROLLBAR_GUTTER)))
                 .track_scroll(&handles.list_scroll)
                 .children(tasks.iter().enumerate().map(|(at, view)| {
                     row(handles, at, view, (selected == Some(at), stale), now, cx)
                 })),
         )
-        .when(more, |list| {
-            list.child(
-                ensemblr_ui::chrome::fade_into(cx.theme().popover)
-                    .bottom_0()
-                    .into_any_element(),
-            )
-        })
         .child(
             div().absolute().inset_0().child(
                 Scrollbar::vertical(&handles.list_scroll)
@@ -236,6 +289,7 @@ fn row(
     let muted = cx.theme().muted_foreground;
     let hover = hover_fill(cx);
     let id = task.id.clone();
+    let run = view.run.clone();
     let timeline = handles.timeline.clone();
     let request = handles.timeline.read(cx).activity_ui().stops.get(&task.id);
     let stopping = matches!(
@@ -261,7 +315,7 @@ fn row(
         .when(!selected, |row| row.hover(move |row| row.bg(hover)))
         .on_click(move |_, _, cx| {
             timeline.update(cx, |timeline, cx| {
-                timeline.select_background(&id, cx);
+                timeline.select_background_run(&id, &run, cx);
                 timeline.show_background_output(true, cx);
             });
         })
@@ -310,10 +364,11 @@ fn row(
         )
 }
 
-/// A task's state: a mark and a word, so the list reads at a glance. The
-/// synced working mark turns for Running and for Stopping… (a neutral
-/// pill); Paused has the pause glyph; after contact was lost every mark
-/// is still, a clock, and the word says what was last seen.
+/// A task's state: a mark and a word in secondary ink, so the list reads at
+/// a glance and every state wears the same treatment, never a pill. The
+/// synced working mark turns for Running and for Stopping…; Paused has the
+/// pause glyph; after contact was lost every mark is still, a clock, and
+/// the word says what was last seen.
 fn state_cell(status: BackgroundStatus, stopping: bool, stale: bool, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let word = |text: &'static str| div().text_small().text_color(muted).child(text);
@@ -331,13 +386,19 @@ fn state_cell(status: BackgroundStatus, stopping: bool, stale: bool, cx: &App) -
             .into_any_element();
     }
     if stopping {
-        return ensemblr_ui::pill::frame(ensemblr_ui::pill::Tone::Neutral, cx)
+        return h_flex()
+            .flex_none()
+            .gap_1()
             .child(status_mark::glyph(Shape::Working, status_mark::SIZE, muted))
-            .child(words::state(BackgroundStatus::Stopping))
+            .child(word(words::state(BackgroundStatus::Stopping)))
             .into_any_element();
     }
     match status {
-        BackgroundStatus::Paused => glyph_pill_free("icons/pause.svg", words::state(status), cx),
+        BackgroundStatus::Paused => super::trigger::glyph_words(
+            Icon::default().path("icons/pause.svg"),
+            words::state(status),
+            muted,
+        ),
         _ => h_flex()
             .flex_none()
             .gap_1()
@@ -345,22 +406,6 @@ fn state_cell(status: BackgroundStatus, stopping: bool, stale: bool, cx: &App) -
             .child(word(words::state(status)))
             .into_any_element(),
     }
-}
-
-/// The paused state: the pause glyph before its word, without a pill.
-fn glyph_pill_free(path: &'static str, text: &'static str, cx: &App) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
-    h_flex()
-        .flex_none()
-        .gap_1()
-        .child(
-            Icon::default()
-                .path(path)
-                .size(px(icon_size::META))
-                .text_color(muted),
-        )
-        .child(div().text_small().text_color(muted).child(text))
-        .into_any_element()
 }
 
 /// Handles a key in the list: ↑ and ↓ move the selection, ↵ shows the
@@ -437,6 +482,29 @@ fn stop_selected(timeline: &mut SessionTimeline, cx: &mut gpui::Context<'_, Sess
             ) == StopControl::Available
         });
     if on {
-        timeline.stop_background(&id, cx);
+        timeline.stop_selected_background(&id, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_selected_row_scrolls_to_end_at_the_bottom_of_the_view() {
+        assert_eq!(scroll_top(0, 2. * ROW), 0.);
+        assert_eq!(scroll_top(1, 2. * ROW), 0.);
+        assert_eq!(scroll_top(4, 2. * ROW), 3. * ROW);
+        assert_eq!(scroll_top(6, 5. * ROW), 2. * ROW);
+    }
+
+    #[test]
+    fn a_taller_first_draw_does_not_keep_the_row_out_of_a_shorter_list() {
+        assert_ne!(
+            list_rows(5. * ROW),
+            list_rows(2. * ROW),
+            "the offset is worked out again when the list's height changes"
+        );
+        assert_eq!(list_rows(2. * ROW), list_rows(2. * ROW + 0.4));
     }
 }

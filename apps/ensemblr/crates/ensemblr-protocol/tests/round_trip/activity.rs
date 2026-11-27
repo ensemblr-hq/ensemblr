@@ -20,8 +20,10 @@ pub(super) fn activity() -> SessionActivity {
             elapsed_secs: Some(30),
         }),
         background: vec![BackgroundTaskView {
+            run: "run-1".to_owned(),
             task: BackgroundTask {
                 id: "task-1".to_owned(),
+                run_id: None,
                 call: Some("call-1".to_owned()),
                 kind: BackgroundKind::Shell,
                 description: "Run tests".to_owned(),
@@ -93,6 +95,7 @@ fn activity_requests_and_output_use_the_protocol_type_tag() {
         &Request::StopBackground {
             session: session(),
             task: "task-1".to_owned(),
+            run: "run-1".to_owned(),
         },
         "type",
         "stop_background",
@@ -101,6 +104,7 @@ fn activity_requests_and_output_use_the_protocol_type_tag() {
         &Request::ReadBackgroundOutput {
             session: session(),
             task: "task-1".to_owned(),
+            run: "run-1".to_owned(),
         },
         "type",
         "read_background_output",

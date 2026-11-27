@@ -60,6 +60,7 @@ impl Terminal {
     fn task(&self, can_stop: bool) -> BackgroundTask {
         BackgroundTask {
             id: self.process.clone(),
+            run_id: Some(self.process.clone()),
             call: None,
             kind: BackgroundKind::Shell,
             description: self.command.clone(),
@@ -78,6 +79,7 @@ impl Terminal {
     fn started(&self) -> Event {
         Event::Background(Background::Started(BackgroundStarted {
             id: self.process.clone(),
+            run_id: Some(self.process.clone()),
             call: None,
             kind: "shell".to_owned(),
             is_backgrounded: Some(true),
@@ -90,6 +92,7 @@ impl Terminal {
     fn ended(&self, outcome: BackgroundOutcome) -> Event {
         Event::Background(Background::Ended(BackgroundEnded {
             id: self.process.clone(),
+            run_id: Some(self.process.clone()),
             call: None,
             outcome,
             summary: self.command.clone(),

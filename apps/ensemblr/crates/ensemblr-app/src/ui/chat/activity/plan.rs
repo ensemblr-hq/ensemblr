@@ -3,7 +3,8 @@
 //! its trigger and may reach no higher than the chat tabs' bottom edge, so
 //! the parts give way in a fixed order: the output box down to its floor
 //! of whole lines, then the task list down to its floor of whole rows,
-//! then the command line.
+//! then the command line. The title of the selected task never gives way:
+//! it shares the detail's meta line.
 
 use ensemblr_ui::type_ramp::SMALL;
 
@@ -25,8 +26,9 @@ const LIST_FLOOR: usize = 2;
 /// Lines the output box shows at its tallest.
 const LINES_MAX: usize = 10;
 
-/// Lines the output box keeps while the popover is short of height.
-const LINES_FLOOR: usize = 3;
+/// Lines the output box keeps while the popover is short of height: two,
+/// so the tail still reads as a tail while the command and the title stay.
+const LINES_FLOOR: usize = 2;
 
 /// What the popover takes besides its list and its output box: the
 /// popover's padding and edge, the title line, the detail's rule and
@@ -76,8 +78,11 @@ fn rows_to_px(rows: usize) -> f32 {
 
 /// The shares of `room` px for `tasks` rows, a command line when
 /// `has_command`, and `extra` px of notes (the lost-contact banner, a cut
-/// tail's note, a stop's verdict).
-pub(super) fn plan(room: f32, tasks: usize, extra: f32, has_command: bool) -> Plan {
+/// tail's note, a stop's verdict). `wanted` is how many lines the detail's
+/// output area asks for at most (its tail's lines; a task with no output
+/// box asks for one), so a detail with nothing to show gives its height
+/// back to the list.
+pub(super) fn plan(room: f32, tasks: usize, extra: f32, has_command: bool, wanted: usize) -> Plan {
     let height = |rows: usize, lines: usize, command: bool| {
         CHROME
             + extra
@@ -87,9 +92,10 @@ pub(super) fn plan(room: f32, tasks: usize, extra: f32, has_command: bool) -> Pl
             + if command { COMMAND } else { 0. }
     };
     let mut rows = tasks.min(LIST_ROWS);
-    let mut lines = LINES_MAX;
+    let mut lines = wanted.clamp(1, LINES_MAX);
+    let floor = LINES_FLOOR.min(lines);
     let mut command = has_command;
-    while lines > LINES_FLOOR && height(rows, lines, command) > room {
+    while lines > floor && height(rows, lines, command) > room {
         lines -= 1;
     }
     while rows > tasks.min(LIST_FLOOR) && height(rows, lines, command) > room {
@@ -114,7 +120,7 @@ mod tests {
 
     #[test]
     fn a_tall_window_gives_every_part_its_full_share() {
-        let plan = plan(900., 12, 0., true);
+        let plan = plan(900., 12, 0., true, 40);
         assert_eq!(plan.list, rows_to_px(LIST_ROWS));
         assert_eq!(plan.lines, LINES_MAX);
         assert!(plan.command);
@@ -122,8 +128,14 @@ mod tests {
 
     #[test]
     fn the_output_box_gives_way_before_the_list() {
-        let full = plan(900., 12, 0., true);
-        let short = plan(full.list + 140. + 34. + 8. + lines_to_px(6), 12, 0., true);
+        let full = plan(900., 12, 0., true, 40);
+        let short = plan(
+            full.list + 140. + 34. + 8. + lines_to_px(6),
+            12,
+            0.,
+            true,
+            40,
+        );
         assert_eq!(short.list, full.list);
         assert_eq!(short.lines, 6);
         assert!(short.command);
@@ -132,36 +144,61 @@ mod tests {
     #[test]
     fn the_list_shrinks_to_whole_rows_once_the_output_is_at_its_floor() {
         let room = 140. + 34. + 8. + lines_to_px(LINES_FLOOR) + rows_to_px(3);
-        let plan = plan(room, 12, 0., true);
+        let plan = plan(room, 12, 0., true, 40);
         assert_eq!(plan.lines, LINES_FLOOR);
         assert_eq!(plan.list, rows_to_px(3));
     }
 
     #[test]
+    fn the_command_outlasts_the_output_down_to_two_lines() {
+        let room = CHROME + COMMAND + OUTPUT_PAD + lines_to_px(LINES_FLOOR) + rows_to_px(2);
+        let tight = plan(room, 12, 0., true, 40);
+        assert!(tight.command, "two lines of output fit beside the command");
+        assert_eq!(tight.lines, LINES_FLOOR);
+        assert_eq!(tight.list, rows_to_px(2));
+    }
+
+    #[test]
     fn the_command_goes_last_and_then_the_floor_gives_way() {
-        let tight = plan(140. + 8. + lines_to_px(3) + rows_to_px(2), 12, 0., true);
+        let room = CHROME + OUTPUT_PAD + lines_to_px(LINES_FLOOR) + rows_to_px(2);
+        let tight = plan(room, 12, 0., true, 40);
         assert!(!tight.command);
         assert_eq!(tight.list, rows_to_px(2));
-        assert_eq!(tight.lines, 3);
-        let tiny = plan(100., 12, 0., true);
+        assert_eq!(tight.lines, LINES_FLOOR);
+        let tiny = plan(100., 12, 0., true, 40);
         assert_eq!(tiny.lines, 1);
     }
 
     #[test]
     fn notes_take_their_height_from_the_output_first() {
-        let without = plan(400., 3, 0., false);
-        let with = plan(400., 3, 48., false);
+        let without = plan(400., 3, 0., false, 40);
+        let with = plan(400., 3, 48., false, 40);
         assert!(with.lines < without.lines);
     }
 
     #[test]
+    fn a_detail_with_nothing_to_show_gives_its_height_back_to_the_list() {
+        let room = CHROME + OUTPUT_PAD + lines_to_px(1) + rows_to_px(4);
+        let bare = plan(room, 12, 0., false, 1);
+        assert_eq!(bare.list, rows_to_px(4));
+        let tailed = plan(room, 12, 0., false, 40);
+        assert!(tailed.list < bare.list);
+    }
+
+    #[test]
+    fn a_short_tail_never_asks_for_more_than_its_lines() {
+        let plan = plan(900., 3, 0., true, 3);
+        assert_eq!(plan.lines, 3);
+    }
+
+    #[test]
     fn a_task_less_popover_keeps_no_list() {
-        assert_eq!(plan(300., 0, 0., false).list, 0.);
+        assert_eq!(plan(300., 0, 0., false, 1).list, 0.);
     }
 
     #[test]
     fn an_output_box_is_whole_lines_and_its_padding() {
-        let plan = plan(900., 1, 0., false);
+        let plan = plan(900., 1, 0., false, 40);
         assert_eq!(plan.output_height(2), 2. * LINE + OUTPUT_PAD);
         assert_eq!(plan.output_height(0), LINE + OUTPUT_PAD);
         assert_eq!(plan.output_height(99), 10. * LINE + OUTPUT_PAD);

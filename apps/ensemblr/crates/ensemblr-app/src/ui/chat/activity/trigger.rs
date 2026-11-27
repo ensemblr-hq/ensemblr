@@ -6,7 +6,6 @@
 use ensemblr_client::{GoalStatus, GoalView};
 use ensemblr_ui::icon_size;
 use ensemblr_ui::parts::Dense as _;
-use ensemblr_ui::pill::{self, Tone};
 use ensemblr_ui::theme::selected_fill;
 use ensemblr_ui::tooltip::Tip;
 use ensemblr_ui::tooltip::Tipped as _;
@@ -86,10 +85,20 @@ fn chevron(cx: &App) -> Icon {
 }
 
 /// The goal's one line: its mark, the objective cut to the room, the
-/// status, and the usage when the strip is wide.
+/// status, and the usage when the strip is wide; its mark alone while the
+/// strip is compact.
 fn goal_button(facts: &Facts, wide: bool, open: bool, cx: &App) -> Button {
     let muted = cx.theme().muted_foreground;
     let line = match &facts.goal {
+        Some(goal) if facts.compact => {
+            let ink = if facts.stale {
+                muted
+            } else {
+                status_ink(&goal.status, cx)
+            };
+            mark(ink).into_any_element()
+        }
+        None if facts.compact => mark(muted).into_any_element(),
         Some(goal) => goal_line(goal, facts.stale, wide, cx),
         None => h_flex()
             .gap_2()
@@ -150,21 +159,27 @@ fn goal_line(goal: &GoalView, stale: bool, wide: bool, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// A goal's status in the strip: plain words while it works, a finished
-/// pill once reached, and a neutral pill with a glyph where it stopped
-/// short or waits (design language §2.3: no warning hue). Plain muted
-/// words once contact was lost.
+/// A goal's status in the strip: plain words while it works, and a 12 px
+/// mark before its word where it is reached, waits or stopped short, all in
+/// secondary ink but the reached check (design language §2.3: no warning
+/// hue, and no pill inside the ghost trigger). Plain muted words once
+/// contact was lost.
 fn status_cell(status: &GoalStatus, stale: bool, cx: &App) -> AnyElement {
     let words = words::goal_status(status);
+    let muted = cx.theme().muted_foreground;
     if stale {
         return muted_words(format!("· {words}"), cx);
     }
     match status {
         GoalStatus::Active | GoalStatus::Other(_) => muted_words(format!("· {words}"), cx),
-        GoalStatus::Complete => pill::pill(Tone::Finished, words, cx).into_any_element(),
-        GoalStatus::Paused => glyph_pill("icons/pause.svg", words, cx),
+        GoalStatus::Complete => glyph_words(
+            Icon::new(IconName::Check),
+            words,
+            ensemblr_ui::theme::hues(cx).finished_text,
+        ),
+        GoalStatus::Paused => glyph_words(Icon::default().path("icons/pause.svg"), words, muted),
         GoalStatus::Blocked | GoalStatus::UsageLimited | GoalStatus::BudgetLimited => {
-            glyph_pill("icons/clock.svg", words, cx)
+            glyph_words(Icon::default().path("icons/clock.svg"), words, muted)
         }
     }
 }
@@ -179,19 +194,19 @@ fn muted_words(text: String, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// A neutral pill saying `text` after the glyph at `path`.
-pub(super) fn glyph_pill(
-    path: &'static str,
+/// A 12 px mark and `text` after it, both in `ink`, with no container: the
+/// one treatment of a state in the strip, the list and the goal popover.
+pub(super) fn glyph_words(
+    icon: Icon,
     text: impl Into<gpui::SharedString>,
-    cx: &App,
+    ink: Hsla,
 ) -> AnyElement {
-    pill::frame(Tone::Neutral, cx)
-        .child(
-            Icon::default()
-                .path(path)
-                .size(px(icon_size::META))
-                .text_color(cx.theme().muted_foreground),
-        )
+    h_flex()
+        .flex_none()
+        .gap_1()
+        .text_small()
+        .text_color(ink)
+        .child(icon.size(px(icon_size::META)).text_color(ink))
         .child(text.into())
         .into_any_element()
 }
@@ -205,9 +220,43 @@ pub(super) fn background_half(handles: &Handles, facts: &Facts, cx: &App) -> imp
     let content = handles.clone();
     let muted = cx.theme().muted_foreground;
     let (running, paused) = (facts.running, facts.paused);
-    let (line, tip) = if facts.stale {
+    let (line, tip) = if facts.compact {
+        let count = if facts.stale {
+            None
+        } else {
+            Some((running + paused).to_string())
+        };
+        let glyph = if facts.stale {
+            "icons/clock.svg"
+        } else {
+            "icons/list-checks.svg"
+        };
         (
-            glyph_pill("icons/clock.svg", words::STATUS_UNKNOWN, cx),
+            h_flex()
+                .gap_1()
+                .text_small()
+                .text_color(muted)
+                .child(
+                    Icon::default()
+                        .path(glyph)
+                        .size(px(icon_size::META))
+                        .text_color(muted),
+                )
+                .children(count)
+                .into_any_element(),
+            if facts.stale {
+                words::STALE_TIP.to_owned()
+            } else {
+                words::background_tip(running, paused)
+            },
+        )
+    } else if facts.stale {
+        (
+            glyph_words(
+                Icon::default().path("icons/clock.svg"),
+                words::STATUS_UNKNOWN,
+                muted,
+            ),
             words::STALE_TIP.to_owned(),
         )
     } else {
@@ -234,7 +283,11 @@ pub(super) fn background_half(handles: &Handles, facts: &Facts, cx: &App) -> imp
         .anchor(Anchor::BottomRight)
         .offset(px(ensemblr_ui::parts::POPOVER_OFFSET))
         .track_focus(&handles.list_focus)
-        .trigger_style(StyleRefinement::default().flex_none().ml_auto())
+        .trigger_style(if facts.compact {
+            StyleRefinement::default().flex_none()
+        } else {
+            StyleRefinement::default().flex_none().ml_auto()
+        })
         .trigger(ghost(
             "activity-background-trigger",
             open,

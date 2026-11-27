@@ -15,21 +15,12 @@ impl SessionTimeline {
         output: Option<BackgroundOutput>,
         cx: &mut Context<'_, Self>,
     ) {
+        self.activity.selected_run = self.background_task(task).map(|row| row.run.clone());
         let ui = &mut self.activity.ui;
         ui.popover = Some(ActivityPopover::Background);
         ui.selected = Some(task.to_owned());
         ui.output_shown = true;
         ui.output = output;
         cx.notify();
-    }
-
-    /// Keeps what the tasks `named` were called, as the Started and Ended
-    /// rows name them after the tasks left the list.
-    pub(crate) fn seed_background_titles(&mut self, named: &[(&str, &str)]) {
-        for (id, title) in named {
-            self.activity
-                .titles
-                .insert((*id).to_owned(), (*title).to_owned());
-        }
     }
 }

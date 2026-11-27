@@ -15,7 +15,7 @@ use super::super::{Chromes, Scene};
 use super::activity_strip::{CLAUDE, tasks, with_goal};
 use super::composer::{app_with, chat_window, open_session, session};
 use super::fixtures::{self, prompt, text};
-use super::timeline::{idle_with, idle_with_titles};
+use super::timeline::idle_with;
 use crate::model::chat::TabKey;
 use crate::model::chat::timeline::Row;
 use crate::model::chat::timeline::rows::EntryRow;
@@ -47,12 +47,22 @@ fn row(seq: u64, kind: EntryKind) -> Row {
     }))
 }
 
+/// Returns the fixture description for the background task `id`.
+fn background_title(id: &str) -> String {
+    BACKGROUND_TITLES
+        .iter()
+        .find(|(task, _)| *task == id)
+        .map_or_else(String::new, |(_, title)| (*title).to_owned())
+}
+
 /// A background task's Started row.
 fn started(seq: u64, id: &str, kind: BackgroundKind) -> Row {
     row(
         seq,
         EntryKind::Background {
             id: id.to_owned(),
+            description: background_title(id),
+            run: None,
             kind,
             phase: BackgroundPhase::Started,
         },
@@ -65,6 +75,8 @@ fn ended(seq: u64, id: &str, kind: BackgroundKind, outcome: BackgroundOutcome, s
         seq,
         EntryKind::Background {
             id: id.to_owned(),
+            description: background_title(id),
+            run: None,
             kind,
             phase: BackgroundPhase::Ended {
                 outcome,
@@ -117,7 +129,7 @@ fn background(chrome: Chrome, window: &mut Window, cx: &mut App) -> AnyView {
             "The suite passed; the workflow failed at the lint gate.",
         ),
     ];
-    idle_with_titles(rows, BACKGROUND_TITLES, chrome, window, cx)
+    idle_with(rows, chrome, window, cx)
 }
 
 /// What the background scene's tasks were called.

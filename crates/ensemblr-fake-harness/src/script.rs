@@ -436,6 +436,7 @@ fn step(line: Line, inner: bool) -> Result<Step, String> {
             description,
         } => Step::Background(Background::Started(BackgroundStarted {
             id,
+            run_id: None,
             call: None,
             kind,
             description,
@@ -449,6 +450,7 @@ fn step(line: Line, inner: bool) -> Result<Step, String> {
             summary,
         } => Step::Background(Background::Progress {
             id,
+            run_id: None,
             usage,
             last_tool,
             summary,
@@ -459,6 +461,7 @@ fn step(line: Line, inner: bool) -> Result<Step, String> {
             summary,
         } => Step::Background(Background::Ended(BackgroundEnded {
             id,
+            run_id: None,
             call: None,
             outcome,
             summary,

@@ -313,6 +313,8 @@ tag_fn! {
         Failure::InvalidRequest { .. } => "invalid_request",
         Failure::Unsupported => "unsupported",
         Failure::Refused => "refused",
+        Failure::BackgroundRunGone => "background_run_gone",
+        Failure::GoalClearTimedOut => "goal_clear_timed_out",
         Failure::Internal => "internal",
         Failure::Cutover(_) => "cutover",
         Failure::Dictation { .. } => "dictation",
@@ -393,6 +395,8 @@ fn every_failure_reads_back_as_it_was_written() {
             },
             Failure::Unsupported,
             Failure::Refused,
+            Failure::BackgroundRunGone,
+            Failure::GoalClearTimedOut,
             Failure::Dictation {
                 problem: ensemblr_protocol::DictationProblem::Network,
             },

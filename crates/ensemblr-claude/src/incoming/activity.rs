@@ -61,6 +61,7 @@ impl Runs {
 #[derive(Deserialize)]
 struct Progress {
     task_id: String,
+    run_id: Option<String>,
     usage: Option<Usage>,
     last_tool_name: Option<String>,
     summary: Option<String>,
@@ -76,6 +77,7 @@ struct Usage {
 #[derive(Deserialize)]
 struct Update {
     task_id: String,
+    run_id: Option<String>,
     patch: Patch,
 }
 
@@ -94,6 +96,7 @@ struct Snapshot {
 #[derive(Deserialize)]
 struct SnapshotEntry {
     task_id: String,
+    run_id: Option<String>,
     task_type: String,
     tool_use_id: Option<String>,
     description: String,
@@ -113,6 +116,7 @@ fn task(wire: SnapshotEntry) -> BackgroundTask {
     };
     BackgroundTask {
         id: wire.task_id,
+        run_id: wire.run_id,
         call: wire.tool_use_id,
         has_output: matches!(kind, BackgroundKind::Shell | BackgroundKind::Monitor),
         kind,
@@ -131,6 +135,7 @@ fn task(wire: SnapshotEntry) -> BackgroundTask {
 pub(super) fn progress(object: Map<String, Value>) -> Incoming {
     background(object, |wire: Progress| Background::Progress {
         id: wire.task_id,
+        run_id: wire.run_id,
         usage: wire.usage.map(|usage| TaskUsage {
             tokens: usage.total_tokens,
             tool_uses: usage.tool_uses,
@@ -151,9 +156,10 @@ pub(super) fn updated(object: Map<String, Value>) -> Incoming {
             Some("paused") => Some(BackgroundStatus::Paused),
             _ => None,
         };
-        if status.is_some() || wire.patch.is_backgrounded.is_some() {
+        if status.is_some() || wire.patch.is_backgrounded.is_some() || wire.run_id.is_some() {
             return Incoming::event(Event::Background(Background::Updated {
                 id: wire.task_id,
+                run_id: wire.run_id,
                 status,
                 is_backgrounded: wire.patch.is_backgrounded,
                 error: wire.patch.error,

@@ -57,6 +57,9 @@ pub struct TaskUsage {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct BackgroundTask {
+    /// The Harness run id, when reported.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub run_id: Option<String>,
     /// Its id, scoped to the Session.
     pub id: String,
     /// The tool call that launched it, when known.
@@ -81,6 +84,18 @@ pub struct BackgroundTask {
     pub can_stop: bool,
     /// The Harness offers an output tail for this task.
     pub has_output: bool,
+}
+
+impl BackgroundTask {
+    /// Returns the task's description, or its command when no description was reported.
+    #[must_use]
+    pub fn title(&self) -> Option<&str> {
+        [Some(self.description.as_str()), self.command.as_deref()]
+            .into_iter()
+            .flatten()
+            .map(str::trim)
+            .find(|text| !text.is_empty())
+    }
 }
 
 /// How work beside the conversation ended.

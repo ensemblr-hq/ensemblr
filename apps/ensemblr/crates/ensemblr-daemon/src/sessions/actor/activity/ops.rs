@@ -1,5 +1,7 @@
 //! User activity requests, serialized with the actor's Harness events.
 
+use std::time::Duration;
+
 use ensemblr_core::HarnessId;
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, PromptId};
@@ -7,6 +9,7 @@ use ensemblr_harness::{
     BackgroundOutput, GoalCapability, GoalChange, GoalStatus, Session, SessionError,
 };
 use ensemblr_protocol::{Failure, SessionState, StopProblem};
+use tokio::time::Instant;
 
 use super::{Actor, Reply};
 use crate::sessions::{modes, normalize};
@@ -14,15 +17,20 @@ use crate::sessions::{modes, normalize};
 mod output;
 pub(in crate::sessions::actor) use output::OutputReads;
 
+/// Maximum wait for the interrupted turn to settle before sending a Clear.
+const CLEAR_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// Actor commands issued by the user's activity controls.
 #[derive(Debug)]
 pub(crate) enum ActivityCommand {
     Stop {
         task: String,
+        run: String,
         done: Reply<()>,
     },
     Output {
         task: String,
+        run: String,
         done: Reply<BackgroundOutput>,
     },
     Goal {
@@ -116,10 +124,10 @@ impl Actor {
     /// Answers the user's activity `command` on the live Session.
     pub(in crate::sessions) async fn activity_command(&mut self, command: ActivityCommand) {
         match command {
-            ActivityCommand::Stop { task, done } => {
-                let _gone = done.send(self.stop_background(&task).await);
+            ActivityCommand::Stop { task, run, done } => {
+                let _gone = done.send(self.stop_background(&task, &run).await);
             }
-            ActivityCommand::Output { task, done } => self.request_output(task, done),
+            ActivityCommand::Output { task, run, done } => self.request_output(task, run, done),
             ActivityCommand::Goal {
                 change: GoalChange::Clear,
                 done,
@@ -132,9 +140,12 @@ impl Actor {
         }
     }
 
-    /// Stops `id` once. A missing task is already done, and an unknown
+    /// Stops `id` once if the visible `run` still owns it. A missing task is already done, and an unknown
     /// outcome remains visible until the Harness confirms a snapshot.
-    async fn stop_background(&mut self, id: &str) -> Result<(), Failure> {
+    async fn stop_background(&mut self, id: &str, run: &str) -> Result<(), Failure> {
+        if self.activity.live_run(id, run).is_none() {
+            return Ok(());
+        }
         self.activity.view.capabilities = self.session.capabilities();
         let Some(previous) = self.activity.begin_stop(id)? else {
             return Ok(());
@@ -148,7 +159,7 @@ impl Actor {
                 _ => StopProblem::OutcomeUnknown,
             };
             self.activity
-                .stop_failed(id, problem, previous, tokio::time::Instant::now());
+                .stop_failed(id, problem, previous, Instant::now());
             if matches!(error, SessionError::Timeout(_)) && caps.stop_background {
                 tracing::warn!(session = %self.out.id, task = id, %error, "background stop outcome is unknown");
                 Ok(())
@@ -272,18 +283,28 @@ impl Actor {
 
     /// Holds a Clear's reply until dispatch, interrupting only for the first request.
     pub(in crate::sessions::actor) async fn defer_clear(&mut self, reply: ClearReply) {
-        if self.activity.clear_pending.is_empty()
-            && let Err(error) = self.interrupt_turn().await
-        {
-            reply.finish(Err(error));
-        } else {
-            self.activity.clear_pending.push(reply);
+        if self.activity.clear_pending.is_empty() {
+            if let Err(error) = self.interrupt_turn().await {
+                reply.finish(Err(error));
+                return;
+            }
+            self.activity.clear_deadline = Some(Instant::now() + CLEAR_TIMEOUT);
         }
+        self.activity.clear_pending.push(reply);
     }
 
     /// Dispatches one Clear ahead of the queue and settles every waiting request.
     /// Returns whether the Clear started successfully.
     pub(in crate::sessions) async fn start_pending_clear(&mut self) -> bool {
+        if self
+            .activity
+            .clear_deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            self.expire_pending_clear();
+            return false;
+        }
+        self.activity.clear_deadline = None;
         let pending = std::mem::take(&mut self.activity.clear_pending);
         if pending.is_empty() {
             return false;
@@ -311,9 +332,19 @@ impl Actor {
 
     /// Fails any Clear still waiting when the actor releases its Harness.
     pub(in crate::sessions::actor) fn fail_pending_clear(&mut self) {
-        let failure = Failure::SessionNotRunning {
+        self.finish_pending_clear(&Failure::SessionNotRunning {
             session: self.out.id,
-        };
+        });
+    }
+
+    /// Fails Clears when the interrupted Harness never settles its turn.
+    pub(in crate::sessions::actor) fn expire_pending_clear(&mut self) {
+        self.finish_pending_clear(&Failure::GoalClearTimedOut);
+    }
+
+    /// Settles every pending Clear with the supplied `failure` and disarms the deadline.
+    fn finish_pending_clear(&mut self, failure: &Failure) {
+        self.activity.clear_deadline = None;
         for reply in std::mem::take(&mut self.activity.clear_pending) {
             reply.finish(Err(failure.clone()));
         }

@@ -36,8 +36,8 @@ use ensemblr_core::timeline::{
 };
 use ensemblr_harness::{
     AssistantError, AssistantMessage, Background, BackgroundEnded, BackgroundKind,
-    BackgroundOutcome, ContentBlock, Delta, Event, Init, RateLimit, StreamEvent, SystemMessage,
-    TurnResult, UserMessage, starts_subagent,
+    BackgroundOutcome, BackgroundTask, ContentBlock, Delta, Event, Init, RateLimit, StreamEvent,
+    SystemMessage, TurnResult, UserMessage, starts_subagent,
 };
 use ensemblr_protocol::{ContextUsage, LiveKind, McpServerInfo, SessionState};
 use serde::Deserialize;
@@ -156,20 +156,9 @@ impl Normalizer {
             }
             Event::Assistant(message) => self.assistant(message, out),
             Event::User(message) => user(message, out),
-            Event::Background(Background::Started(started)) => {
-                let kind = background_kind(&started.kind);
-                if kind != BackgroundKind::Subagent {
-                    out.push(entry(
-                        EntryKind::Background {
-                            id: started.id,
-                            kind,
-                            phase: BackgroundPhase::Started,
-                        },
-                        None,
-                    ));
-                }
+            Event::Background(Background::Ended(ended)) => {
+                out.push(background_end(ended, None, false));
             }
-            Event::Background(Background::Ended(ended)) => out.push(background_end(ended, None)),
             Event::CommandOutput(output) => {
                 out.push(entry(command_output(output.command, output.text), None));
             }
@@ -567,16 +556,27 @@ pub(super) fn background_kind(raw: &str) -> BackgroundKind {
     }
 }
 
-/// Creates the lifecycle entry for `ended`, using the registry's kind when known.
-pub(super) fn background_end(ended: BackgroundEnded, known: Option<BackgroundKind>) -> Change {
-    let kind = known.or_else(|| {
-        ended
-            .extra
-            .get("task_type")
-            .and_then(Value::as_str)
-            .map(background_kind)
-    });
-    let entry_kind = match (kind, ended.call) {
+/// Creates the lifecycle entry for `ended`, using the known task and Subagent correlation.
+pub(super) fn background_end(
+    ended: BackgroundEnded,
+    row: Option<&ensemblr_protocol::BackgroundTaskView>,
+    subagent: bool,
+) -> Change {
+    let task = row.map(|row| &row.task);
+    let kind = task
+        .map(|task| task.kind.clone())
+        .or_else(|| subagent.then_some(BackgroundKind::Subagent))
+        .or_else(|| {
+            ended
+                .extra
+                .get("task_type")
+                .and_then(Value::as_str)
+                .map(background_kind)
+        });
+    let call = ended
+        .call
+        .or_else(|| task.and_then(|task| task.call.clone()));
+    let entry_kind = match (kind, call) {
         (Some(BackgroundKind::Subagent), Some(call)) => EntryKind::SubagentEnded {
             call,
             outcome: outcome(&ended.outcome),
@@ -584,7 +584,12 @@ pub(super) fn background_end(ended: BackgroundEnded, known: Option<BackgroundKin
         },
         (kind, _) => EntryKind::Background {
             id: ended.id,
+            description: task
+                .and_then(BackgroundTask::title)
+                .unwrap_or_default()
+                .to_owned(),
             kind: kind.unwrap_or_else(|| BackgroundKind::Other("unknown".to_owned())),
+            run: row.map(|row| row.run.clone()),
             phase: BackgroundPhase::Ended {
                 outcome: ended.outcome,
                 summary: ended.summary,

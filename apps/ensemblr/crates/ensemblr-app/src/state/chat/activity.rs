@@ -8,23 +8,19 @@ use ensemblr_client::{
 };
 use gpui::{Context, Task};
 
-use super::SessionTimeline;
+use super::timeline::SessionTimeline;
 use crate::model::chat::activity::{Activity, can_pause};
 pub(crate) use crate::model::chat::activity::{ActivityPopover, ActivityUi, StopRequest};
 use crate::runtime::Io;
 
 #[cfg(test)]
-#[path = "activity/tests.rs"]
 mod tests;
 
 #[cfg(any(test, feature = "ui-snapshots"))]
-#[path = "activity/scenes.rs"]
 mod scenes;
 
 const OUTPUT_INTERVAL: Duration = Duration::from_secs(1);
 
-/// How many task titles the timeline keeps for its Started and Ended rows.
-const TITLES_KEPT: usize = 256;
 static EMPTY: Activity = Activity {
     goal: None,
     background: Vec::new(),
@@ -44,9 +40,7 @@ pub(super) struct ActivityState {
     poll: Option<Task<()>>,
     output_generation: u64,
     final_read: bool,
-    /// What each task seen running was called, so the rows that say it
-    /// started or ended can name it after it left the list.
-    titles: std::collections::BTreeMap<String, String>,
+    selected_run: Option<String>,
 }
 
 impl SessionTimeline {
@@ -81,20 +75,35 @@ impl SessionTimeline {
         if popover != Some(ActivityPopover::Background) {
             self.reset_output();
             self.activity.ui.selected = None;
+            self.activity.selected_run = None;
         }
         cx.notify();
     }
 
-    /// Selects `task` if it is live and follows its output if the detail was already shown.
+    /// Selects the currently visible run of `task`.
     pub(crate) fn select_background(&mut self, task: &str, cx: &mut Context<'_, Self>) {
-        if self.activity.ui.selected.as_deref() == Some(task)
-            || self.background_task(task).is_none()
+        if let Some(run) = self.background_task(task).map(|row| row.run.clone()) {
+            self.select_background_run(task, &run, cx);
+        }
+    }
+
+    /// Selects `task` and its rendered `run` if that run is still visible.
+    pub(crate) fn select_background_run(
+        &mut self,
+        task: &str,
+        run: &str,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.background_task(task).is_none_or(|row| row.run != run)
+            || (self.activity.ui.selected.as_deref() == Some(task)
+                && self.activity.selected_run.as_deref() == Some(run))
         {
             return;
         }
         let shown = self.activity.ui.output_shown;
         self.reset_output();
         self.activity.ui.selected = Some(task.to_owned());
+        self.activity.selected_run = Some(run.to_owned());
         self.show_background_output(shown, cx);
         cx.notify();
     }
@@ -110,9 +119,10 @@ impl SessionTimeline {
             };
             if self.activity.ui.popover != Some(ActivityPopover::Background)
                 || !self.activity().capabilities.read_output
-                || !self
-                    .background_task(task)
-                    .is_some_and(|row| row.task.has_output)
+                || !self.background_task(task).is_some_and(|row| {
+                    row.task.has_output
+                        && Some(row.run.as_str()) == self.activity.selected_run.as_deref()
+                })
             {
                 return;
             }
@@ -124,12 +134,21 @@ impl SessionTimeline {
         cx.notify();
     }
 
-    /// Requests a stop for `task`, keeping an accepted stop pending until the feed settles it.
-    pub(crate) fn stop_background(&mut self, task: &str, cx: &mut Context<'_, Self>) {
+    /// Requests a stop for the selected run of `task`, when present.
+    pub(crate) fn stop_selected_background(&mut self, task: &str, cx: &mut Context<'_, Self>) {
+        if self.activity.ui.selected.as_deref() == Some(task)
+            && let Some(run) = self.activity.selected_run.clone()
+        {
+            self.stop_background(task, &run, cx);
+        }
+    }
+
+    /// Requests a stop for `task` and its rendered `run`, keeping an accepted stop pending until the feed settles it.
+    pub(crate) fn stop_background(&mut self, task: &str, run: &str, cx: &mut Context<'_, Self>) {
         if self.activity().stale
             || !self.activity().capabilities.stop_background
             || !self.background_task(task).is_some_and(|row| {
-                row.task.can_stop && row.task.status != BackgroundStatus::Stopping
+                row.run == run && row.task.can_stop && row.task.status != BackgroundStatus::Stopping
             })
             || matches!(self.activity.ui.stops.get(task), Some(StopRequest::Pending))
         {
@@ -146,11 +165,17 @@ impl SessionTimeline {
             .insert(task.clone(), StopRequest::Pending);
         cx.notify();
         let request = task.clone();
-        let stopping = io.run(async move { client.stop_background(session, request).await });
+        let run = run.to_owned();
+        let requested_run = run.clone();
+        let stopping = io.run(async move {
+            client
+                .stop_background(session, request, requested_run)
+                .await
+        });
         cx.spawn(async move |this, cx| {
             let result = result_code(stopping.await);
             let _closed = this.update(cx, |timeline, cx| {
-                timeline.finish_stop(&task, result);
+                timeline.finish_stop(&task, &run, result);
                 cx.notify();
             });
         })
@@ -158,8 +183,9 @@ impl SessionTimeline {
     }
 
     /// Records a refused stop if the same task is still awaiting its reply.
-    fn finish_stop(&mut self, task: &str, result: Result<(), Failure>) {
+    fn finish_stop(&mut self, task: &str, run: &str, result: Result<(), Failure>) {
         if let Err(failure) = result
+            && self.background_task(task).is_some_and(|row| row.run == run)
             && matches!(self.activity.ui.stops.get(task), Some(StopRequest::Pending))
         {
             self.activity
@@ -226,43 +252,45 @@ impl SessionTimeline {
 
     /// Accounts for tasks that ended or acquired a stop outcome in the incoming activity.
     pub(super) fn take_activity(&mut self, next: &Activity, cx: &mut Context<'_, Self>) {
-        self.remember_titles(next);
         if !next.stale {
-            if self.activity.ui.output_shown
-                && let Some(task) = self.activity.ui.selected.as_deref()
-                && self.background_task(task).is_some()
-                && !next.background.iter().any(|row| row.task.id == task)
-            {
-                self.activity.final_read = true;
-            }
+            self.take_background_selection(next);
+            let before = self.detail.as_ref();
             self.activity.ui.stops.retain(|task, _| {
-                next.background
-                    .iter()
-                    .any(|row| row.task.id == *task && row.stop_problem.is_none())
+                let previous = before.and_then(|detail| {
+                    detail
+                        .activity
+                        .background
+                        .iter()
+                        .find(|row| row.task.id == *task)
+                });
+                next.background.iter().any(|row| {
+                    row.task.id == *task
+                        && row.stop_problem.is_none()
+                        && previous.is_some_and(|previous| previous.run == row.run)
+                })
             });
         }
         self.poll_output(cx);
     }
 
-    /// Keeps what each task of `next` is called, the oldest ids going once
-    /// more than [`TITLES_KEPT`] are held.
-    fn remember_titles(&mut self, next: &Activity) {
-        for row in &next.background {
-            if let Some(title) = title_of(&row.task) {
-                self.activity.titles.insert(row.task.id.clone(), title);
-            }
-        }
-        while self.activity.titles.len() > TITLES_KEPT {
-            self.activity.titles.pop_first();
-        }
-    }
-
-    /// What the task `id` is called, from the list while it runs and from
-    /// what was kept once it left; `None` when it was never seen.
-    pub(crate) fn background_title(&self, id: &str) -> Option<String> {
-        match self.background_task(id) {
-            Some(row) => title_of(&row.task),
-            None => self.activity.titles.get(id).cloned(),
+    /// Keeps the last tail after its run ends and clears selection when an id is reused.
+    fn take_background_selection(&mut self, next: &Activity) {
+        let (Some(id), Some(run)) = (
+            self.activity.ui.selected.as_deref(),
+            self.activity.selected_run.as_deref(),
+        ) else {
+            return;
+        };
+        let next_row = next.background.iter().find(|row| row.task.id == id);
+        if next_row.is_some_and(|row| row.run != run) {
+            self.reset_output();
+            self.activity.ui.selected = None;
+            self.activity.selected_run = None;
+        } else if self.activity.ui.output_shown
+            && next_row.is_none()
+            && self.background_task(id).is_some_and(|row| row.run == run)
+        {
+            self.activity.final_read = true;
         }
     }
 
@@ -293,18 +321,20 @@ impl SessionTimeline {
     }
 
     /// Returns the task whose visible output can be read now.
-    fn output_target(&self) -> Option<&str> {
+    fn output_target(&self) -> Option<(&str, &str)> {
         let ui = &self.activity.ui;
         let task = ui.selected.as_deref()?;
+        let run = self.activity.selected_run.as_deref()?;
         (ui.output_shown
             && !self.suspended
             && !self.activity().stale
             && self.activity().capabilities.read_output
             && (self.activity.final_read
-                || self
-                    .background_task(task)
-                    .is_some_and(|row| row.task.has_output)))
-        .then_some(task)
+                || self.background_task(task).is_some_and(|row| {
+                    row.task.has_output
+                        && Some(row.run.as_str()) == self.activity.selected_run.as_deref()
+                })))
+        .then_some((task, run))
     }
 
     /// Starts the single poll loop. Keeping it through its cooldown also spaces reads
@@ -315,11 +345,11 @@ impl SessionTimeline {
         }
         let session = self.session;
         self.activity.poll = Some(cx.spawn(async move |this, cx| {
-            while let Ok(Some((client, io, task, generation))) =
+            while let Ok(Some((client, io, (task, run), generation))) =
                 this.update(cx, Self::begin_output_read)
             {
                 let read =
-                    io.run(async move { client.read_background_output(session, task).await });
+                    io.run(async move { client.read_background_output(session, task, run).await });
                 let result = result_code(read.await);
                 if this
                     .update(cx, |timeline, cx| {
@@ -349,26 +379,16 @@ impl SessionTimeline {
     fn begin_output_read(
         &mut self,
         cx: &mut Context<'_, Self>,
-    ) -> Option<(Client, Io, String, u64)> {
-        let task = self.output_target()?.to_owned();
+    ) -> Option<(Client, Io, (String, String), u64)> {
+        let (task, run) = self.output_target()?;
+        let target = (task.to_owned(), run.to_owned());
         let client = self.client.clone()?;
         let io = self.io.clone()?;
         self.activity.final_read = false;
         self.activity.ui.output_pending = true;
         cx.notify();
-        Some((client, io, task, self.activity.output_generation))
+        Some((client, io, target, self.activity.output_generation))
     }
-}
-
-/// What `task` is called: its description, else its command; `None` when
-/// it has neither.
-fn title_of(task: &ensemblr_client::BackgroundTask) -> Option<String> {
-    [Some(&task.description), task.command.as_ref()]
-        .into_iter()
-        .flatten()
-        .map(|text| text.trim())
-        .find(|text| !text.is_empty())
-        .map(str::to_owned)
 }
 
 /// Preserves a daemon refusal code and logs other failures before reducing them to a code.

@@ -58,6 +58,10 @@ pub(crate) fn command(error: &ClientError) -> Option<&'static str> {
 pub(crate) fn refused(failure: &Failure) -> String {
     match failure {
         Failure::Refused => "The Harness refused the request.".to_owned(),
+        Failure::BackgroundRunGone => "This run’s output is no longer available.".to_owned(),
+        Failure::GoalClearTimedOut => {
+            "The interrupted turn didn’t finish in time to clear the goal.".to_owned()
+        }
         Failure::Dictation { problem } => {
             crate::strings::dictation::trouble(crate::model::dictation::Trouble::Daemon(*problem))
                 .to_owned()

@@ -25,33 +25,46 @@ pub(crate) fn mark(
     cx: &App,
 ) -> Option<Stateful<gpui::Div>> {
     let marks = marks?;
-    let id = id.into();
-    Some(
-        h_flex()
-            .id(ElementId::from(id.clone()))
-            .probe(id)
-            .flex_none()
-            .items_center()
-            .gap_1()
-            .text_small()
-            .text_color(ensemblr_ui::ink::meta(cx))
-            .tip(words::tip(marks))
-            .when(marks.tasks > 0, |row| {
-                row.child(
-                    Icon::default()
-                        .path("icons/list-checks.svg")
-                        .size(px(icon_size::META))
-                        .text_color(ensemblr_ui::ink::meta(cx)),
-                )
-                .child(div().child(marks.tasks.to_string()))
-            })
-            .when(marks.goal, |row| {
-                row.child(
-                    Icon::default()
-                        .path("icons/circle-dot.svg")
-                        .size(px(icon_size::META))
-                        .text_color(ensemblr_ui::ink::meta(cx)),
-                )
-            }),
-    )
+    Some(drawn(id.into(), marks, words::tip(marks), cx))
+}
+
+/// The mark of the chats a tab strip hides, in its "N more" button: the
+/// same glyphs, and a tip that says the counts belong to hidden chats.
+pub(crate) fn hidden(
+    id: impl Into<SharedString>,
+    marks: Option<Marks>,
+    cx: &App,
+) -> Option<Stateful<gpui::Div>> {
+    let marks = marks?;
+    Some(drawn(id.into(), marks, words::hidden_tip(marks), cx))
+}
+
+/// `marks` drawn as the row named `id`, with `tip`.
+fn drawn(id: SharedString, marks: Marks, tip: String, cx: &App) -> Stateful<gpui::Div> {
+    h_flex()
+        .id(ElementId::from(id.clone()))
+        .probe(id)
+        .flex_none()
+        .items_center()
+        .gap_1()
+        .text_small()
+        .text_color(ensemblr_ui::ink::meta(cx))
+        .tip(tip)
+        .when(marks.tasks > 0, |row| {
+            row.child(
+                Icon::default()
+                    .path("icons/list-checks.svg")
+                    .size(px(icon_size::META))
+                    .text_color(ensemblr_ui::ink::meta(cx)),
+            )
+            .child(div().child(marks.tasks.to_string()))
+        })
+        .when(marks.goal, |row| {
+            row.child(
+                Icon::default()
+                    .path("icons/circle-dot.svg")
+                    .size(px(icon_size::META))
+                    .text_color(ensemblr_ui::ink::meta(cx)),
+            )
+        })
 }

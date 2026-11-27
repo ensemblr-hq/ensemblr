@@ -4,10 +4,11 @@ use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use ensemblr_core::HarnessId;
-use ensemblr_core::timeline::SessionNotice;
+use ensemblr_core::timeline::{BackgroundPhase, EntryKind, SessionNotice};
 use ensemblr_harness::{
-    AssistantError, Background, BackgroundKind, BackgroundStarted, BackgroundStatus,
-    BackgroundTask, Event, Goal, GoalCapability, GoalStatus, Session, SessionCapabilities,
+    AssistantError, Background, BackgroundEnded, BackgroundKind, BackgroundStarted,
+    BackgroundStatus, BackgroundTask, Event, Goal, GoalCapability, GoalStatus, Session,
+    SessionCapabilities,
 };
 use ensemblr_protocol::{BackgroundTaskView, Failure, SessionActivity, StopProblem};
 use tokio::time::Instant;
@@ -32,12 +33,19 @@ pub(super) struct Activity {
     pub(super) view: SessionActivity,
     pub(super) deadline: Option<Instant>,
     foreground: VecDeque<BackgroundTaskView>,
-    removed: VecDeque<(String, BackgroundKind)>,
+    removed: VecDeque<RemovedTask>,
     uncertain_stops: HashMap<String, (Instant, BackgroundStatus)>,
     clear_pending: Vec<ClearReply>,
+    pub(super) clear_deadline: Option<Instant>,
     pub(super) output: OutputReads,
     /// A sent Claude clear can be confirmed by a null goal.
     pub(super) clear_sent: bool,
+}
+
+/// Retains identity and details for late lifecycle frames and the final output read.
+struct RemovedTask {
+    row: BackgroundTaskView,
+    ended: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -61,6 +69,7 @@ impl Activity {
             removed: VecDeque::new(),
             uncertain_stops: HashMap::new(),
             clear_pending: Vec::new(),
+            clear_deadline: None,
             output: OutputReads::default(),
             clear_sent: false,
         }
@@ -114,15 +123,18 @@ impl Activity {
     /// Folds one background message, replacing the live list on a snapshot.
     fn background(&mut self, event: &Background) -> Update {
         match event {
-            Background::Started(start) => return self.start_task(start),
+            Background::Started(start) => self.start_task(start),
             Background::Progress {
                 id,
+                run_id,
                 usage,
                 last_tool,
                 summary,
             } => {
-                let Some((row, live)) = self.known_task_mut(id) else {
-                    return Update::None;
+                let run = run_id.as_deref();
+                let replaced = self.observe_run(id, run);
+                let Some((row, live)) = self.known_task_mut(id, run) else {
+                    return replaced;
                 };
                 row.task.usage = usage.or(row.task.usage);
                 if let Some(last_tool) = last_tool {
@@ -131,32 +143,63 @@ impl Activity {
                 if let Some(summary) = summary {
                     row.task.summary = Some(summary.clone());
                 }
-                return if live { Update::Progress } else { Update::None };
+                if live { Update::Progress } else { Update::None }
             }
             Background::Updated {
                 id,
+                run_id,
                 status,
                 is_backgrounded,
                 error,
-            } => {
-                return self.update_task(id, *status, *is_backgrounded, error.is_some());
-            }
-            Background::Snapshot(tasks) => return self.reconcile(tasks),
+            } => self.update_task(
+                id,
+                run_id.as_deref(),
+                *status,
+                *is_backgrounded,
+                error.is_some(),
+            ),
+            Background::Snapshot(tasks) => self.reconcile(tasks),
             Background::Ended(end) => {
-                self.view.background.retain(|row| row.task.id != end.id);
-                self.foreground.retain(|row| row.task.id != end.id);
-                self.removed.retain(|(id, _)| id != &end.id);
-                self.uncertain_stops.remove(&end.id);
+                let replaced = self.observe_run(&end.id, end.run_id.as_deref());
+                if self.end_task(end) == Update::Immediate {
+                    Update::Immediate
+                } else {
+                    replaced
+                }
             }
         }
-        Update::Immediate
+    }
+
+    /// Removes the ending run from membership and remembers it for a final read.
+    fn end_task(&mut self, end: &BackgroundEnded) -> Update {
+        let run = end.run_id.as_deref();
+        self.take_foreground(&end.id, run);
+        if let Some(index) = self
+            .view
+            .background
+            .iter()
+            .position(|row| same_run(row, &end.id, run))
+        {
+            let row = self.view.background.remove(index);
+            self.uncertain_stops.remove(&end.id);
+            self.remember_removed(row, true);
+            return Update::Immediate;
+        }
+        if let Some(removed) = self
+            .removed
+            .iter_mut()
+            .find(|removed| same_run(&removed.row, &end.id, run))
+        {
+            removed.ended = true;
+        }
+        Update::None
     }
 
     /// Records a start, keeping foreground metadata until it moves.
     /// Returns the publication policy for the resulting view.
     fn start_task(&mut self, start: &BackgroundStarted) -> Update {
         let mut task = started(start, self.harness, self.view.capabilities);
-        self.removed.retain(|(id, _)| id != &task.id);
+        let replaced_live = self.forget_replaced(&task.id, task.run_id.as_deref());
         if let Some(row) = self.task_mut(&task.id) {
             row.task.call = row.task.call.take().or(task.call);
             row.task.started_at = row.task.started_at.or(task.started_at);
@@ -167,19 +210,52 @@ impl Activity {
                 self.foreground.pop_front();
             }
             self.foreground.push_back(live_row(task));
-            return Update::None;
+            return if replaced_live {
+                Update::Immediate
+            } else {
+                Update::None
+            };
         } else {
-            if let Some(previous) = self.take_foreground(&task.id) {
+            if let Some(previous) = self.take_foreground(&task.id, task.run_id.as_deref()) {
                 task = merge_task(task, &previous.task);
             }
-            self.view.background.push(live_row(task));
+            let row = self.reconcile_task(task, None);
+            self.view.background.push(row);
         }
         Update::Immediate
     }
 
-    /// Removes a foreground task by `id` when it moves or ends.
-    fn take_foreground(&mut self, id: &str) -> Option<BackgroundTaskView> {
-        let index = self.foreground.iter().position(|row| row.task.id == id)?;
+    /// Invalidates older rows when a non-membership frame names a newer run.
+    fn observe_run(&mut self, id: &str, run: Option<&str>) -> Update {
+        if run.is_some() && self.forget_replaced(id, run) {
+            Update::Immediate
+        } else {
+            Update::None
+        }
+    }
+
+    /// Drops superseded runs of `id` so they cannot be stopped or read.
+    ///
+    /// The Claude driver discards older run ids before the frames reach this registry.
+    fn forget_replaced(&mut self, id: &str, run: Option<&str>) -> bool {
+        let replaced =
+            |row: &BackgroundTaskView| row.task.id == id && row.task.run_id.as_deref() != run;
+        let replaced_live = self.view.background.iter().any(replaced);
+        if replaced_live {
+            self.uncertain_stops.remove(id);
+        }
+        self.view.background.retain(|row| !replaced(row));
+        self.foreground.retain(|row| !replaced(row));
+        self.removed.retain(|removed| !replaced(&removed.row));
+        replaced_live
+    }
+
+    /// Removes the foreground run of `id` when it moves or ends.
+    fn take_foreground(&mut self, id: &str, run: Option<&str>) -> Option<BackgroundTaskView> {
+        let index = self
+            .foreground
+            .iter()
+            .position(|row| same_run(row, id, run))?;
         self.foreground.remove(index)
     }
 
@@ -187,14 +263,22 @@ impl Activity {
     fn update_task(
         &mut self,
         id: &str,
+        run: Option<&str>,
         status: Option<BackgroundStatus>,
         is_backgrounded: Option<bool>,
         error: bool,
     ) -> Update {
+        let replaced = self.observe_run(id, run);
+        if status.is_none() && is_backgrounded != Some(true) {
+            return replaced;
+        }
         if is_backgrounded == Some(true)
-            && let Some(row) = self.take_foreground(id)
+            && let Some(row) = self.take_foreground(id, run)
         {
             self.view.background.push(row);
+        }
+        if self.known_task_mut(id, run).is_none() {
+            return replaced;
         }
         let uncertain = self.uncertain_stops.get_mut(id);
         if let Some((_, before_stop)) = uncertain
@@ -203,7 +287,7 @@ impl Activity {
             *before_stop = status;
         }
         let uncertain = self.uncertain_stops.contains_key(id);
-        let Some((row, live)) = self.known_task_mut(id) else {
+        let Some((row, live)) = self.known_task_mut(id, run) else {
             return Update::None;
         };
         if let Some(status) = status
@@ -233,7 +317,12 @@ impl Activity {
             .iter()
             .cloned()
             .map(|task| {
+                self.forget_replaced(&task.id, task.run_id.as_deref());
                 let known = by_id.remove(task.id.as_str());
+                if known.is_some_and(|row| row.task.run_id != task.run_id) {
+                    self.uncertain_stops.remove(&task.id);
+                }
+                let known = known.filter(|row| same_run(row, &task.id, task.run_id.as_deref()));
                 self.reconcile_task(task, known)
             })
             .collect();
@@ -242,27 +331,33 @@ impl Activity {
             .filter(|row| by_id.contains_key(row.task.id.as_str()))
         {
             self.uncertain_stops.remove(&removed.task.id);
-            if self.removed.len() == RECENT_TASKS {
-                self.removed.pop_front();
-            }
-            self.removed
-                .push_back((removed.task.id.clone(), removed.task.kind.clone()));
+            self.remember_removed(removed.clone(), false);
         }
         let update = snapshot_update(&before, &snapshot);
         self.view.background = snapshot;
         update
     }
 
-    /// Merges `task` into its known live or foreground row and settles any uncertain stop.
+    /// Merges `task` into a matching row and settles any uncertain stop for its id.
     fn reconcile_task(
         &mut self,
         task: BackgroundTask,
         known: Option<&BackgroundTaskView>,
     ) -> BackgroundTaskView {
-        let foreground = self.take_foreground(&task.id);
+        let run = task.run_id.as_deref();
+        let foreground = self.take_foreground(&task.id, run);
         let unknown = self.uncertain_stops.remove(&task.id);
-        self.removed.retain(|(id, _)| id != &task.id);
-        let Some(previous) = known.or(foreground.as_ref()) else {
+        let removed = self
+            .removed
+            .iter()
+            .position(|removed| same_run(&removed.row, &task.id, run));
+        let removed = removed
+            .and_then(|index| self.removed.remove(index))
+            .filter(|task| run.is_some() && !task.ended);
+        let Some(previous) = known
+            .or(foreground.as_ref())
+            .or(removed.as_ref().map(|task| &task.row))
+        else {
             return live_row(task);
         };
         let explicit_status = task.status;
@@ -274,20 +369,25 @@ impl Activity {
         }
         BackgroundTaskView {
             task,
+            run: previous.run.clone(),
             stop_problem: previous
                 .stop_problem
                 .filter(|problem| *problem != StopProblem::OutcomeUnknown),
         }
     }
 
-    /// Returns the tracked row for `id` and whether it is visible as background work.
-    fn known_task_mut(&mut self, id: &str) -> Option<(&mut BackgroundTaskView, bool)> {
+    /// Returns the row for `id` and `run`, and whether it is visible.
+    fn known_task_mut(
+        &mut self,
+        id: &str,
+        run: Option<&str>,
+    ) -> Option<(&mut BackgroundTaskView, bool)> {
         self.view
             .background
             .iter_mut()
             .map(|row| (row, true))
             .chain(self.foreground.iter_mut().map(|row| (row, false)))
-            .find(|(row, _)| row.task.id == id)
+            .find(|(row, _)| same_run(row, id, run))
     }
 
     /// Returns the live row for `id`, when the Harness still reports it.
@@ -363,20 +463,49 @@ impl Activity {
         self.uncertain_stops = pending;
     }
 
-    /// Returns the live or recently removed kind for the ending task `id`.
-    fn task_kind(&self, id: &str) -> Option<BackgroundKind> {
+    /// Keeps `row` after removal, with whether it already has an end entry.
+    fn remember_removed(&mut self, row: BackgroundTaskView, ended: bool) {
+        if self.removed.len() == RECENT_TASKS {
+            self.removed.pop_front();
+        }
+        self.removed.push_back(RemovedTask { row, ended });
+    }
+
+    /// Returns the details of `end` before folding it, including foreground Subagents.
+    fn ending_task(&self, end: &BackgroundEnded) -> Option<&BackgroundTaskView> {
+        let matches = |row: &&BackgroundTaskView| same_run(row, &end.id, end.run_id.as_deref());
         self.view
             .background
             .iter()
-            .chain(&self.foreground)
-            .find(|row| row.task.id == id)
-            .map(|row| row.task.kind.clone())
-            .or_else(|| {
+            .chain(
                 self.removed
                     .iter()
-                    .find(|(removed, _)| removed == id)
-                    .map(|(_, kind)| kind.clone())
-            })
+                    .filter(|task| !task.ended)
+                    .map(|task| &task.row),
+            )
+            .chain(self.foreground.iter().filter(|row| {
+                row.task.kind == BackgroundKind::Subagent
+                    && (end.call.is_some() || row.task.call.is_some())
+            }))
+            .find(matches)
+    }
+
+    /// Finds the visible `id` with the supplied daemon run token.
+    fn live_run(&self, id: &str, run: &str) -> Option<&BackgroundTaskView> {
+        self.view
+            .background
+            .iter()
+            .find(|row| row.task.id == id && row.run == run)
+    }
+
+    /// Finds a live or just-ended task that still owns the output for `id`.
+    fn readable_run(&self, id: &str, run: &str) -> Option<&BackgroundTaskView> {
+        self.live_run(id, run).or_else(|| {
+            self.removed
+                .iter()
+                .map(|task| &task.row)
+                .find(|row| row.task.id == id && row.run == run)
+        })
     }
 
     /// Stores the Harness's `goal` and returns the notice for a lifecycle change.
@@ -394,10 +523,16 @@ impl Activity {
     }
 }
 
-/// Wraps a task that has no local stop problem.
+/// Whether `row` is the same Harness task and run as the supplied identifiers.
+fn same_run(row: &BackgroundTaskView, id: &str, run: Option<&str>) -> bool {
+    row.task.id == id && row.task.run_id.as_deref() == run
+}
+
+/// Wraps a task with a token unique to this run and Harness attachment.
 fn live_row(task: BackgroundTask) -> BackgroundTaskView {
     BackgroundTaskView {
         task,
+        run: uuid::Uuid::now_v7().to_string(),
         stop_problem: None,
     }
 }
@@ -406,6 +541,9 @@ fn live_row(task: BackgroundTask) -> BackgroundTaskView {
 /// A snapshot's default Running status carries no transition. Live status
 /// patches report an explicit return to Running.
 fn merge_task(mut task: BackgroundTask, previous: &BackgroundTask) -> BackgroundTask {
+    if task.description.is_empty() {
+        task.description.clone_from(&previous.description);
+    }
     task.call = task.call.or_else(|| previous.call.clone());
     task.started_at = task.started_at.or(previous.started_at);
     task.usage = task.usage.or(previous.usage);
@@ -424,7 +562,7 @@ fn snapshot_update(before: &[BackgroundTaskView], after: &[BackgroundTaskView]) 
         Update::None
     } else if before.len() != after.len()
         || before.iter().zip(after).any(|(old, new)| {
-            old.task.id != new.task.id
+            old.run != new.run
                 || old.task.status != new.task.status
                 || old.task.can_stop != new.task.can_stop
                 || old.task.has_output != new.task.has_output
@@ -451,6 +589,7 @@ fn started(
         capabilities.read_output && matches!(kind, BackgroundKind::Shell | BackgroundKind::Monitor);
     BackgroundTask {
         id: start.id.clone(),
+        run_id: start.run_id.clone(),
         call: start.call.clone(),
         kind,
         description: start.description.clone(),
@@ -498,17 +637,59 @@ fn goal_notice(
 }
 
 impl Actor {
-    /// Looks up the kind of an ending task before its event removes it.
-    pub(super) fn ending_kind(&self, event: &Event) -> Option<BackgroundKind> {
-        let Event::Background(Background::Ended(end)) = event else {
+    /// Builds an Ended entry for known background work or a correlated Subagent.
+    pub(super) fn background_end(&self, end: BackgroundEnded) -> Option<super::Change> {
+        let task = self.activity.ending_task(&end);
+        let subagent = end.call.is_some() && self.gate.subagents.contains_key(&end.id);
+        (task.is_some() || subagent)
+            .then(|| crate::sessions::normalize::background_end(end, task, subagent))
+    }
+
+    /// Returns the tokens already recorded in background history before a membership change.
+    fn recorded_background(&self, event: &Event) -> Option<std::collections::HashSet<String>> {
+        if !matches!(
+            event,
+            Event::Background(
+                Background::Started(_)
+                    | Background::Snapshot(_)
+                    | Background::Updated {
+                        is_backgrounded: Some(true),
+                        ..
+                    }
+            )
+        ) {
             return None;
-        };
-        self.activity.task_kind(&end.id).or_else(|| {
-            self.gate
-                .subagents
-                .contains_key(&end.id)
-                .then_some(BackgroundKind::Subagent)
-        })
+        }
+        Some(
+            self.activity
+                .view
+                .background
+                .iter()
+                .chain(self.activity.removed.iter().map(|removed| &removed.row))
+                .map(|row| row.run.clone())
+                .collect(),
+        )
+    }
+
+    /// Records a Started entry for each newly visible non-Subagent run.
+    async fn record_background_starts(&mut self, recorded: &std::collections::HashSet<String>) {
+        for row in &self.activity.view.background {
+            let task = &row.task;
+            if task.kind != BackgroundKind::Subagent && !recorded.contains(&row.run) {
+                self.out
+                    .record(
+                        EntryKind::Background {
+                            id: task.id.clone(),
+                            kind: task.kind.clone(),
+                            description: task.title().unwrap_or_default().to_owned(),
+                            run: Some(row.run.clone()),
+                            phase: BackgroundPhase::Started,
+                        },
+                        None,
+                    )
+                    .await;
+            }
+        }
     }
 
     /// Publishes stops that have become retryable without a Harness reply.
@@ -529,8 +710,12 @@ impl Actor {
         let caps = self.session.capabilities();
         let capabilities_changed = self.activity.view.capabilities != caps;
         self.activity.view.capabilities = caps;
+        let recorded = self.recorded_background(event);
         let now = Instant::now();
         let update = self.activity.observe(event, now);
+        if let Some(recorded) = recorded {
+            self.record_background_starts(&recorded).await;
+        }
         let (goal_changed, notice) = if let Event::Goal(goal) = event {
             let before = self.activity.view.goal.as_ref();
             let after = goal.as_ref();
@@ -553,9 +738,7 @@ impl Actor {
             self.publish_activity();
         }
         if let Some(notice) = notice {
-            self.out
-                .record(ensemblr_core::timeline::EntryKind::Notice { notice }, None)
-                .await;
+            self.out.record(EntryKind::Notice { notice }, None).await;
         }
     }
 

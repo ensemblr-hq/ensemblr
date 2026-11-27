@@ -176,10 +176,13 @@ pub(super) fn lines(
                 asks.questions.replies.get(&seq),
             )))
         }
-        EntryKind::Background { .. } => vec![Line::new(
-            Source::Entry(seq).id(format!("background-{key}")),
-            Entry::Slot,
-        )],
+        EntryKind::Background { .. } => vec![
+            Line::new(
+                Source::Entry(seq).id(format!("background-{key}")),
+                Entry::Slot,
+            )
+            .as_compact(),
+        ],
         EntryKind::CommandOutput { command, markdown } => {
             let printed = Line::new(
                 Source::Entry(seq).id(key.clone()),
@@ -200,10 +203,7 @@ pub(super) fn lines(
             }
         }
         EntryKind::Notice { notice } if words::goal_notice(notice).is_some() => {
-            vec![Line::new(
-                Source::Entry(seq).id(format!("goal-{key}")),
-                Entry::Slot,
-            )]
+            vec![Line::new(Source::Entry(seq).id(format!("goal-{key}")), Entry::Slot).as_compact()]
         }
         EntryKind::Notice { notice } => line(Entry::Notice(Notice {
             text: words::notice(notice).into(),

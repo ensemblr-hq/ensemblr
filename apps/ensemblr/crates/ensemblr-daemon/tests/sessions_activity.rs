@@ -90,14 +90,21 @@ while IFS= read -r line; do
                 continue
             fi
             reply='{}'
-            printf '%s\n' '{"type":"system","subtype":"task_notification","task_id":"shell","status":"stopped"}' ;;
+            printf '%s\n' '{"type":"system","subtype":"task_notification","task_id":"shell","run_id":"1","status":"stopped"}' ;;
         *'"/goal clear"'*)
             echo clear >>"$here/clears"
             printf '%s\n' "$result"
             continue ;;
         *'"type":"user"'*)
             printf '%s\n' '{"type":"system","subtype":"init","session_id":"s","slash_commands":["goal"]}'
-            printf '%s\n' '{"type":"system","subtype":"task_started","task_id":"shell","task_type":"local_bash","description":"Shell","is_backgrounded":true}'
+            printf '%s\n' '{"type":"system","subtype":"task_started","task_id":"shell","run_id":"1","task_type":"local_bash","description":"Shell","is_backgrounded":true}'
+            if [ -f "$here/activity-test" ]; then
+                (
+                    while [ ! -f "$here/activity-events" ]; do sleep 0.02; done
+                    cat "$here/activity-events"
+                    printf '\n'
+                ) &
+            fi
             continue ;;
         *) reply='{}' ;;
     esac
@@ -106,7 +113,7 @@ while IFS= read -r line; do
     printf '{"type":"control_response","response":{"request_id":"%s","subtype":"success","response":%s}}\n' "$id" "$reply"
     if [ "$refresh" -eq 1 ]; then
         echo refresh >>"$here/refreshes"
-        printf '%s\n' '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"shell","task_type":"local_bash","description":"Shell"}]}'
+        printf '%s\n' '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"shell","run_id":"1","task_type":"local_bash","description":"Shell"}]}'
     fi
 done
 "#;
@@ -199,19 +206,23 @@ async fn entries(daemon: &InProcess, session: SessionId) -> Vec<TimelineEntry> {
     page.entries
 }
 
-/// Waits for the fixture shell's start to be recorded for `session`.
-async fn shell_started(daemon: &InProcess, session: SessionId) {
+/// Returns the visible run token for the fixture shell, waiting for the named run.
+async fn shell_run(daemon: &InProcess, session: SessionId, description: &str) -> String {
     tokio::time::timeout(Duration::from_secs(10), async {
-        while !entries(daemon, session).await.iter().any(|entry| {
-            matches!(
-                &entry.kind, EntryKind::Background { id, .. } if id == "shell"
-            )
-        }) {
+        loop {
+            if let Some(activity) = daemon.session_activity(session)
+                && let Some(row) = activity
+                    .background
+                    .iter()
+                    .find(|row| row.task.id == "shell" && row.task.description == description)
+            {
+                return row.run.clone();
+            }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
-    .unwrap();
+    .unwrap()
 }
 
 /// A new Codex Session with a local-only first command reaches Idle without a turn.
@@ -322,11 +333,12 @@ async fn claude_output_does_not_block_a_stop() {
     let session = start(&daemon, workspace, "claude-code/opus", "work")
         .await
         .id;
-    shell_started(&daemon, session).await;
+    let run = shell_run(&daemon, session, "Shell").await;
     let read = || {
         daemon.request(Request::ReadBackgroundOutput {
             session,
             task: "shell".into(),
+            run: run.clone(),
         })
     };
     let reads = async { tokio::join!(Box::pin(read()), Box::pin(read())) };
@@ -336,6 +348,7 @@ async fn claude_output_does_not_block_a_stop() {
             .request(Request::StopBackground {
                 session,
                 task: "shell".into(),
+                run: run.clone(),
             })
             .await;
         assert_eq!(result, Ok(Response::Done));
@@ -367,16 +380,160 @@ async fn claude_refreshes_membership_after_an_uncertain_stop() {
     let session = start(&daemon, workspace, "claude-code/opus", "work")
         .await
         .id;
-    shell_started(&daemon, session).await;
+    let run = shell_run(&daemon, session, "Shell").await;
     fs::write(bin.join("timeout-stop"), "").unwrap();
     let stop = || {
         daemon.request(Request::StopBackground {
             session,
             task: "shell".into(),
+            run: run.clone(),
         })
     };
     assert_eq!(stop().await, Ok(Response::Done));
     marked(&bin.join("refreshes")).await;
     assert_eq!(fs::read_to_string(bin.join("stops")).unwrap(), "stop\n");
+    daemon.close();
+}
+
+/// A replaced run accepts neither a stale Stop nor a stale output request.
+#[tokio::test]
+async fn an_old_click_cannot_reach_a_replacement_run() {
+    let (fixture, daemon, workspace) = world("claude", CLAUDE).await;
+    let bin = fixture.temp.path().join("bin");
+    fs::write(bin.join("activity-test"), "").unwrap();
+    let session = start(&daemon, workspace, "claude-code/opus", "work")
+        .await
+        .id;
+    let old = shell_run(&daemon, session, "Shell").await;
+    fs::write(bin.join("activity-staged"), r#"{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"shell","run_id":"2","task_type":"local_bash","description":"Replacement"}]}"#).unwrap();
+    fs::rename(bin.join("activity-staged"), bin.join("activity-events")).unwrap();
+    let current = shell_run(&daemon, session, "Replacement").await;
+    assert_ne!(old, current);
+    let activity = daemon.session_activity(session).unwrap();
+    let replacement = activity
+        .background
+        .iter()
+        .find(|row| row.run == current)
+        .unwrap();
+    assert_eq!(replacement.task.started_at, None);
+    let recorded = entries(&daemon, session).await;
+    assert!(recorded.iter().any(|entry| matches!(
+        &entry.kind, EntryKind::Background { run: Some(run), .. } if run == &old
+    )));
+    assert!(recorded.iter().any(|entry| matches!(
+        &entry.kind, EntryKind::Background { run: Some(run), .. } if run == &current
+    )));
+    for (run, expected) in [
+        (old.clone(), Err(Failure::BackgroundRunGone)),
+        (current.clone(), Ok(())),
+    ] {
+        if expected.is_ok() {
+            fs::write(bin.join("release-output"), "").unwrap();
+        }
+        let result = daemon
+            .request(Request::ReadBackgroundOutput {
+                session,
+                task: "shell".into(),
+                run,
+            })
+            .await;
+        assert_eq!(result.map(|_| ()), expected);
+    }
+    assert_eq!(
+        daemon
+            .request(Request::StopBackground {
+                session,
+                task: "shell".into(),
+                run: old
+            })
+            .await,
+        Ok(Response::Done)
+    );
+    assert!(!bin.join("stops").exists());
+    assert_eq!(
+        daemon
+            .request(Request::StopBackground {
+                session,
+                task: "shell".into(),
+                run: current
+            })
+            .await,
+        Ok(Response::Done)
+    );
+    assert!(bin.join("stops").exists());
+    daemon.close();
+}
+
+/// Foreground-only shells leave no background history, while moved shells keep their name.
+#[tokio::test]
+async fn background_history_starts_when_work_joins_background_membership() {
+    let (fixture, daemon, workspace) = world("claude", CLAUDE).await;
+    let bin = fixture.temp.path().join("bin");
+    fs::write(bin.join("activity-test"), "").unwrap();
+    let session = start(&daemon, workspace, "claude-code/opus", "work")
+        .await
+        .id;
+    fs::write(bin.join("activity-staged"), concat!(
+        r#"{"type":"system","subtype":"task_started","task_id":"fg","task_type":"local_bash","description":"Foreground","is_backgrounded":false}"#, "\n",
+        r#"{"type":"system","subtype":"task_notification","task_id":"fg","status":"completed"}"#, "\n",
+        r#"{"type":"system","subtype":"task_started","task_id":"fg-agent","task_type":"local_agent","description":"Foreground agent","is_backgrounded":false}"#, "\n",
+        r#"{"type":"system","subtype":"task_notification","task_id":"fg-agent","status":"completed"}"#, "\n",
+        r#"{"type":"system","subtype":"task_started","task_id":"moved","task_type":"local_bash","description":"Moved shell","is_backgrounded":false}"#, "\n",
+        r#"{"type":"system","subtype":"task_updated","task_id":"moved","patch":{"is_backgrounded":true}}"#, "\n",
+        r#"{"type":"system","subtype":"task_notification","task_id":"moved","status":"completed"}"#,
+    )).unwrap();
+    fs::rename(bin.join("activity-staged"), bin.join("activity-events")).unwrap();
+    let recorded = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let recorded = entries(&daemon, session).await;
+            if recorded.iter().any(|entry| {
+                matches!(&entry.kind, EntryKind::Background {
+                id, phase: ensemblr_core::timeline::BackgroundPhase::Ended { .. }, ..
+            } if id == "moved")
+            }) {
+                break recorded;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        !recorded
+            .iter()
+            .any(|entry| matches!(&entry.kind, EntryKind::Background { id, .. } if id == "fg" || id == "fg-agent"))
+    );
+    let titles: Vec<_> = recorded
+        .iter()
+        .filter_map(|entry| match &entry.kind {
+            EntryKind::Background {
+                id, description, ..
+            } if id == "moved" => Some(description.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(titles, ["Moved shell", "Moved shell"]);
+    daemon.close();
+}
+
+/// An acknowledged interrupt without a Result eventually fails all waiting Clears.
+#[tokio::test]
+async fn claude_clear_expires_without_a_result() {
+    let (fixture, daemon, workspace) = world("claude", CLAUDE).await;
+    let bin = fixture.temp.path().join("bin");
+    let session = start(&daemon, workspace, "claude-code/opus", "work")
+        .await
+        .id;
+    let started = tokio::time::Instant::now();
+    let waiters =
+        async { tokio::join!(clear_goal(&daemon, session), clear_goal(&daemon, session)) };
+    let (first, second) = tokio::time::timeout(Duration::from_secs(40), Box::pin(waiters))
+        .await
+        .unwrap();
+    assert!(started.elapsed() >= Duration::from_secs(30));
+    assert_eq!(first, Err(Failure::GoalClearTimedOut));
+    assert_eq!(first, second);
+    assert!(!bin.join("clears").exists());
+    fs::write(bin.join("release-interrupt"), "").unwrap();
     daemon.close();
 }

@@ -232,6 +232,8 @@ pub enum Request {
         session: SessionId,
         /// The Harness's id for the task.
         task: String,
+        /// The run token supplied with the task.
+        run: String,
     },
     /// Read one background task's output tail → `BackgroundOutput`.
     ReadBackgroundOutput {
@@ -239,6 +241,8 @@ pub enum Request {
         session: SessionId,
         /// The Harness's id for the task.
         task: String,
+        /// The run token supplied with the task.
+        run: String,
     },
     /// Apply the user's requested goal change → `Done`.
     ChangeGoal {

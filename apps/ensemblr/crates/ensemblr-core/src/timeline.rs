@@ -132,6 +132,12 @@ pub enum EntryKind {
         id: String,
         /// What kind of task it was.
         kind: BackgroundKind,
+        /// What the task was doing, if recorded.
+        #[serde(default)]
+        description: String,
+        /// The daemon token for the run, if recorded.
+        #[serde(default)]
+        run: Option<String>,
         /// The lifecycle event.
         phase: BackgroundPhase,
     },

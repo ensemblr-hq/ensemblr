@@ -6,7 +6,7 @@ use ensemblr_client::{
 use gpui::{Entity, TestAppContext};
 use serde_json::json;
 
-use super::super::{
+use super::super::timeline::{
     SessionTimeline, TimelineFeed,
     tests::{feed, timeline, view},
 };
@@ -151,7 +151,9 @@ fn a_stale_session_pauses_reads_and_stop_requests(cx: &mut TestAppContext) {
         timeline.read_with(cx, |timeline, _| timeline.activity_ui().output.is_some())
     });
     activity(&timeline, stale(), cx);
-    timeline.update(cx, |timeline, cx| timeline.stop_background("task-0", cx));
+    timeline.update(cx, |timeline, cx| {
+        timeline.stop_background("task-0", "run-0", cx);
+    });
     next_second(cx);
     assert_eq!(fake.requests("stop_background").len(), 0);
     assert_eq!(fake.requests("read_background_output").len(), 1);
@@ -168,8 +170,8 @@ fn pending_stop_settles_when_the_task_ends(cx: &mut TestAppContext) {
     let runtime = runtime::start().unwrap();
     let timeline = connected_timeline(&fake, &runtime, cx);
     timeline.update(cx, |timeline, cx| {
-        timeline.stop_background("task-0", cx);
-        timeline.stop_background("task-0", cx);
+        timeline.stop_background("task-0", "run-0", cx);
+        timeline.stop_background("task-0", "run-0", cx);
         assert_eq!(
             timeline.activity_ui().stops.get("task-0"),
             Some(&StopRequest::Pending)
@@ -178,7 +180,7 @@ fn pending_stop_settles_when_the_task_ends(cx: &mut TestAppContext) {
     wait_until(cx, |_| fake.requests("stop_background").len() == 1);
     activity(&timeline, tasks(0), cx);
     timeline.update(cx, |timeline, cx| {
-        timeline.stop_background("task-0", cx);
+        timeline.stop_background("task-0", "run-0", cx);
         assert!(timeline.activity_ui().stops.is_empty());
     });
     next_second(cx);
@@ -191,7 +193,9 @@ fn a_refused_stop_survives_unrelated_progress(cx: &mut TestAppContext) {
     let fake = FakeDaemon::start(|_| json!({"err": {"code": "refused"}}));
     let runtime = runtime::start().unwrap();
     let timeline = connected_timeline(&fake, &runtime, cx);
-    timeline.update(cx, |timeline, cx| timeline.stop_background("task-0", cx));
+    timeline.update(cx, |timeline, cx| {
+        timeline.stop_background("task-0", "run-0", cx);
+    });
     let refused = |cx: &mut TestAppContext| {
         timeline.read_with(cx, |timeline, _| {
             timeline.activity_ui().stops.get("task-0")
@@ -315,4 +319,36 @@ fn capability_deltas_hide_and_reveal_goal_commands(cx: &mut TestAppContext) {
             );
         }
     }
+}
+
+/// A replaced run loses its selection and an old click sends no request.
+#[gpui::test]
+fn stale_background_controls_do_not_target_the_replacement(cx: &mut TestAppContext) {
+    let fake = FakeDaemon::start(|_| output_reply(&short_output()));
+    let runtime = runtime::start().unwrap();
+    let timeline = connected_timeline(&fake, &runtime, cx);
+    timeline.update(cx, |timeline, cx| {
+        timeline.set_activity_popover(Some(ActivityPopover::Background), cx);
+        timeline.select_background_run("task-0", "run-0", cx);
+        timeline.show_background_output(true, cx);
+    });
+    wait_until(cx, |_| fake.requests("read_background_output").len() == 1);
+    let mut replacement = tasks(1);
+    replacement.background[0].run = "new-run".to_owned();
+    activity(&timeline, replacement, cx);
+
+    timeline.update(cx, |timeline, cx| {
+        timeline.select_background_run("task-0", "run-0", cx);
+        timeline.show_background_output(true, cx);
+        timeline.stop_background("task-0", "run-0", cx);
+        let state = timeline.activity_ui();
+        assert_eq!(state.selected, None);
+        assert!(state.output.is_none());
+    });
+    next_second(cx);
+    assert_eq!(fake.requests("read_background_output").len(), 1);
+    assert_eq!(
+        fake.requests("stop_background"),
+        [] as [serde_json::Value; 0]
+    );
 }

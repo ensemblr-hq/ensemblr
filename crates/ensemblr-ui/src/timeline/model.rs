@@ -56,6 +56,11 @@ pub struct Line {
     /// Whether it is a step of an opened ledger: a settled turn's work, or a
     /// sub-agent's. Steps sit in under their head, on a guide line.
     pub step: bool,
+    /// Whether it is a notice of a kind that stacks tight with its own
+    /// kind: consecutive compact lines sit flush, one row to the next, and
+    /// the column's usual room goes before and after the run
+    /// ([`super::spacing`]).
+    pub compact: bool,
     /// What it shows.
     pub entry: Entry,
 }
@@ -67,8 +72,17 @@ impl Line {
         Self {
             id,
             step: false,
+            compact: false,
             entry,
         }
+    }
+
+    /// The same line, as a notice that stacks tight with the notices next to
+    /// it.
+    #[must_use]
+    pub const fn as_compact(mut self) -> Self {
+        self.compact = true;
+        self
     }
 
     /// The same line, as a step of an opened ledger.

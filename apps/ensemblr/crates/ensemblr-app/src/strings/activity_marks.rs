@@ -20,6 +20,12 @@ pub(crate) fn tip(marks: Marks) -> String {
     lines.join("\n")
 }
 
+/// The tip of the mark inside "N more": the counts are the hidden chats'
+/// together, so it says so.
+pub(crate) fn hidden_tip(marks: Marks) -> String {
+    format!("In the chats not shown:\n{}", tip(marks))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -32,5 +38,15 @@ mod tests {
             stale: false,
         });
         assert_eq!(tip, "2 background tasks running\nGoal active");
+    }
+
+    #[test]
+    fn the_hidden_tip_says_whose_counts_they_are() {
+        let tip = hidden_tip(Marks {
+            tasks: 3,
+            goal: false,
+            stale: false,
+        });
+        assert_eq!(tip, "In the chats not shown:\n3 background tasks running");
     }
 }

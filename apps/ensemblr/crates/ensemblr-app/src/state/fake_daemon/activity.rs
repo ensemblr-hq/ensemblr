@@ -58,8 +58,10 @@ pub(crate) fn tasks(count: usize) -> Activity {
                 let shell = kind == BackgroundKind::Shell;
                 let subagent = kind == BackgroundKind::Subagent;
                 BackgroundTaskView {
+                    run: format!("run-{index}"),
                     task: BackgroundTask {
                         id: format!("task-{index}"),
+                        run_id: None,
                         call: subagent.then(|| format!("call-{index}")),
                         kind,
                         description: if shell {

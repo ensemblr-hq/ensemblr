@@ -90,6 +90,7 @@ pub(super) fn strip_of(
     Some(crate::ui::chat::activity::over(
         tabs.read(cx).timeline(),
         line,
+        false,
         cx,
     ))
 }

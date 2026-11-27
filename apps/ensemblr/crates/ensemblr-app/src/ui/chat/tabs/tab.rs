@@ -246,6 +246,11 @@ pub(super) fn tab(
                 tab_icon(kind_icon(facts.kind), facts.mark, ink, cx)
             }),
         )
+        .children(crate::ui::activity_marks::mark(
+            format!("chat-tab-activity-{:?}", facts.key),
+            facts.activity.filter(|_| icon_only),
+            cx,
+        ))
         .when(!icon_only, |tab| tab.child(label))
         .when(!editing && facts.closable && !icon_only, |tab| {
             tab.child(close)
