@@ -12,10 +12,10 @@ use std::time::Duration;
 
 use ensemblr_base::{Model, SessionId, ThinkingLevel};
 use ensemblr_harness::{
-    Backend, BranchPoint, Event, Exit, GoalCapability, GroupLedger, HarnessProcess, LoginStatus,
-    PendingBackgroundOutput, PendingMcpStatus, PendingTitle, PermissionDecision, PermissionMode,
-    PermissionRequestId, Session, SessionCapabilities, SessionError, SessionOptions, SessionStart,
-    SpawnSettings, StartError, apply_environment,
+    Backend, BackgroundStop, BranchPoint, Event, Exit, GoalCapability, GroupLedger, HarnessProcess,
+    LoginStatus, PendingBackgroundOutput, PendingMcpStatus, PendingTitle, PermissionDecision,
+    PermissionMode, PermissionRequestId, Session, SessionCapabilities, SessionError,
+    SessionOptions, SessionStart, SpawnSettings, StartError, apply_environment,
 };
 use serde_json::Value;
 use tokio::process::ChildStdout;
@@ -473,11 +473,11 @@ impl Session for CliSession {
     /// Returns other refusals and transport failures.
     async fn stop_background(&mut self, id: &str) -> Result<(), SessionError> {
         let run = lock(&self.runs).get(id).map(str::to_owned);
-        self.stop_background_run(id, run.as_deref()).await
+        self.stop_background_run(id, run.as_deref()).await.map(drop)
     }
 
     /// Stops task `id` only while the expected Harness `run` owns it.
-    /// A run that already left or was replaced is done.
+    /// Reports a missing or replaced run without sending a Stop.
     ///
     /// # Errors
     ///
@@ -486,17 +486,17 @@ impl Session for CliSession {
         &mut self,
         id: &str,
         run: Option<&str>,
-    ) -> Result<(), SessionError> {
+    ) -> Result<BackgroundStop, SessionError> {
         let reply =
             match self.send_background_control(id, run, Request::StopBackground(id.to_owned())) {
                 Ok(answer) => answer.await,
-                Err(SessionError::BackgroundRunGone) => return Ok(()),
+                Err(SessionError::BackgroundRunGone) => return Ok(BackgroundStop::RunGone),
                 Err(error) => return Err(error),
             };
         if matches!(reply, Err(SessionError::Timeout(_))) && self.support.read_output {
             self.refresh_background();
         }
-        activity::stop_result(id, reply)
+        activity::stop_result(id, reply).map(|()| BackgroundStop::Sent)
     }
 
     /// Requests the plain-text tail for task `id`, including after it ends.

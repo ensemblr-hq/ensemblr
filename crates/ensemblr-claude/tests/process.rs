@@ -17,9 +17,9 @@ use std::time::Duration;
 use ensemblr_base::ThinkingLevel;
 use ensemblr_claude::{Cli, CliBackend, CliSession, is_tested, session_not_found};
 use ensemblr_harness::{
-    Backend, BranchPoint, CliVersion, Event, GroupLedger, LoginStatus, McpServerConfig,
-    McpServerState, PermissionDecision, PermissionMode, Registration, Reply, Session, SessionError,
-    SessionStart, SpawnSettings, StartError, Wrapper,
+    Backend, BackgroundStop, BranchPoint, CliVersion, Event, GroupLedger, LoginStatus,
+    McpServerConfig, McpServerState, PermissionDecision, PermissionMode, Registration, Reply,
+    Session, SessionError, SessionStart, SpawnSettings, StartError, Wrapper,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -1241,14 +1241,20 @@ async fn stale_background_controls_do_not_reach_claude() {
         session.request_background_output_run("shell", Some("run-1")),
         Err(SessionError::BackgroundRunGone)
     ));
-    session
-        .stop_background_run("shell", Some("run-1"))
-        .await
-        .unwrap();
-    session
-        .stop_background_run("shell", Some("run-2"))
-        .await
-        .unwrap();
+    assert_eq!(
+        session
+            .stop_background_run("shell", Some("run-1"))
+            .await
+            .unwrap(),
+        BackgroundStop::RunGone
+    );
+    assert_eq!(
+        session
+            .stop_background_run("shell", Some("run-2"))
+            .await
+            .unwrap(),
+        BackgroundStop::Sent
+    );
     let written = fake.stdin();
     let controls = written
         .iter()

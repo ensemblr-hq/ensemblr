@@ -464,6 +464,56 @@ async fn an_old_click_cannot_reach_a_replacement_run() {
     daemon.close();
 }
 
+/// An undecodable replacement retires the stale row when its old Stop arrives.
+#[tokio::test]
+async fn stop_retires_the_old_run_after_an_undecodable_replacement() {
+    let (fixture, daemon, workspace) = world("claude", CLAUDE).await;
+    let bin = fixture.temp.path().join("bin");
+    fs::write(bin.join("activity-test"), "").unwrap();
+    let session = start(&daemon, workspace, "claude-code/opus", "work")
+        .await
+        .id;
+    let run = shell_run(&daemon, session, "Shell").await;
+    let frames = concat!(
+        r#"{"type":"system","subtype":"task_started","task_id":"shell","run_id":"2","task_type":"local_bash","description":[],"is_backgrounded":true}"#,
+        "\n",
+        r#"{"type":"system","subtype":"task_started","task_id":"marker","run_id":"1","task_type":"local_bash","description":"Marker","is_backgrounded":true}"#,
+    );
+    fs::write(bin.join("activity-staged"), frames).unwrap();
+    fs::rename(bin.join("activity-staged"), bin.join("activity-events")).unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if daemon.session_activity(session).is_some_and(|activity| {
+                activity
+                    .background
+                    .iter()
+                    .any(|row| row.task.id == "marker")
+            }) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(shell_run(&daemon, session, "Shell").await, run);
+    assert_eq!(
+        daemon
+            .request(Request::StopBackground {
+                session,
+                task: "shell".into(),
+                run,
+            })
+            .await,
+        Ok(Response::Done)
+    );
+    assert!(!bin.join("stops").exists());
+    let activity = daemon.session_activity(session).unwrap();
+    assert_eq!(activity.background.len(), 1);
+    assert_eq!(activity.background[0].task.id, "marker");
+    daemon.close();
+}
+
 /// Foreground-only shells leave no background history, while moved shells keep their name.
 #[tokio::test]
 async fn background_history_starts_when_work_joins_background_membership() {

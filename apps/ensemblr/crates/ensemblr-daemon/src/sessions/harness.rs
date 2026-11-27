@@ -14,9 +14,10 @@ use ensemblr_codex::{CodexBackend, CodexSession};
 use ensemblr_core::HarnessId;
 use ensemblr_fake_harness::{FakeBackend, FakeSession};
 use ensemblr_harness::{
-    Backend, BranchPoint, Event, Exit, GoalChange, PendingBackgroundOutput, PendingMcpStatus,
-    PendingTitle, PermissionDecision, PermissionMode, PermissionRequestId, Session,
-    SessionCapabilities, SessionError, SessionOptions, SessionStart, SpawnSettings, StartError,
+    Backend, BackgroundStop, BranchPoint, Event, Exit, GoalChange, PendingBackgroundOutput,
+    PendingMcpStatus, PendingTitle, PermissionDecision, PermissionMode, PermissionRequestId,
+    Session, SessionCapabilities, SessionError, SessionOptions, SessionStart, SpawnSettings,
+    StartError,
 };
 use ensemblr_pi::{PiBackend, PiSession};
 
@@ -198,6 +199,7 @@ impl Session for HarnessSession {
     }
 
     /// Stops task `id` while it still belongs to the expected Harness `run`.
+    /// Reports whether it was handled or the run had already gone.
     ///
     /// # Errors
     ///
@@ -206,7 +208,7 @@ impl Session for HarnessSession {
         &mut self,
         id: &str,
         run: Option<&str>,
-    ) -> Result<(), SessionError> {
+    ) -> Result<BackgroundStop, SessionError> {
         either!(self, session => session.stop_background_run(id, run).await)
     }
 

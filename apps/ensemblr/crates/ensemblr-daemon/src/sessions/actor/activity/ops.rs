@@ -6,7 +6,7 @@ use ensemblr_core::HarnessId;
 use ensemblr_core::followup::{Disposition, SendHow};
 use ensemblr_core::message::{Message, PromptId};
 use ensemblr_harness::{
-    BackgroundOutput, GoalCapability, GoalChange, GoalStatus, Session, SessionError,
+    BackgroundOutput, BackgroundStop, GoalCapability, GoalChange, GoalStatus, Session, SessionError,
 };
 use ensemblr_protocol::{Failure, SessionState, StopProblem};
 use tokio::time::Instant;
@@ -171,6 +171,12 @@ impl Actor {
                 self.activity_failure(error, caps.stop_background)
             }
         } else {
+            if matches!(result, Ok(BackgroundStop::RunGone)) {
+                self.activity
+                    .view
+                    .background
+                    .retain(|row| row.task.id != id || row.run != run);
+            }
             Ok(())
         };
         self.activity.view.capabilities = caps;

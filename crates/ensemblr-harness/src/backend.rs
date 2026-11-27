@@ -109,14 +109,16 @@ pub trait Session: Send + Sized {
     ) -> impl Future<Output = Result<(), SessionError>> + Send;
 
     /// Stops the task with `id` if its Harness `run` is still current.
+    /// Reports whether the Stop was handled or the run had already gone.
     /// Harnesses with unique task IDs or no run tracking use the task ID alone.
     fn stop_background_run(
         &mut self,
         id: &str,
         run: Option<&str>,
-    ) -> impl Future<Output = Result<(), SessionError>> + Send {
+    ) -> impl Future<Output = Result<BackgroundStop, SessionError>> + Send {
         let _ = run;
-        self.stop_background(id)
+        let stop = self.stop_background(id);
+        async move { stop.await.map(|()| BackgroundStop::Sent) }
     }
 
     /// Returns the retained output tail and its size for the task with `id`.
@@ -251,6 +253,16 @@ pub trait Session: Send + Sized {
     /// hasn't exited within a short grace. For a `claude` that won't end
     /// its turn.
     fn terminate(self) -> impl Future<Output = Result<Exit, SessionError>> + Send;
+}
+
+/// Outcome of a run-aware Stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackgroundStop {
+    /// The Harness handled the Stop. Lifecycle events settle the row.
+    /// The task-ID fallback also uses this outcome for a successful no-op.
+    Sent,
+    /// The expected run no longer owns the task, so no Stop was sent.
+    RunGone,
 }
 
 /// The pending plain-text tail for one background task.
