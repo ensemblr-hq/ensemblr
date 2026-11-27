@@ -162,3 +162,35 @@ fn the_first_gap_is_reachable_when_only_a_later_sibling_is_visible() {
     assert_eq!(at(&tree, &spans, 3, 10.), None);
     assert_eq!(at(&tree, &spans, 3, 80.), None);
 }
+
+#[test]
+fn a_sub_agent_without_an_open_ancestor_drags_as_a_root() {
+    use crate::model::chat::ChatTabs;
+    use crate::model::chat::tabs::{
+        tests::{session, sub_agent},
+        tree,
+    };
+    use crate::model::workspaces::{Store, testing::workspace_id};
+    use ensemblr_client::SessionState::{Closed, Idle};
+
+    let mut store = Store::default();
+    for summary in [
+        session(1, 1, "", Idle),
+        session(2, 1, "", Closed),
+        sub_agent(3, 2, 1, "", Idle),
+        session(4, 1, "", Idle),
+    ] {
+        store.sessions.insert(summary.id, summary);
+    }
+    let displayed = tree(&store, &ChatTabs::default(), workspace_id(1));
+    let spans = [Some(0. ..70.), Some(70. ..108.), Some(108. ..178.)];
+    assert_eq!(at(&displayed, &spans, 3, 0.), Some(before(1, 0.)));
+    assert_eq!(
+        at(&displayed, &spans, 3, 180.),
+        Some(Landing {
+            before: None,
+            x: 178.,
+            trailing: true,
+        })
+    );
+}

@@ -27,7 +27,7 @@ use crate::workspaces;
 /// Opens `session` in `workspace` with `record`, appending a rank after the
 /// highest open rank if one exists. The opening, rank and `local` commit
 /// together. Returns the rank the new feed must publish. The caller holds
-/// the tab order lock until that feed is visible.
+/// the Session's start lock and the Workspace lock until that feed is visible.
 pub(super) fn record_opened(
     shared: &Shared,
     workspace: WorkspaceId,
@@ -35,7 +35,11 @@ pub(super) fn record_opened(
     record: &SessionRecord,
     local: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
 ) -> Result<String, Failure> {
-    let _held = shared.state.workspace_lock(workspace)?;
+    if super::open::taken(shared, session) {
+        return Err(Failure::InvalidRequest {
+            field: "id".to_owned(),
+        });
+    }
     workspaces::live_worktree(shared, workspace)?;
     let rank = append_rank(shared, workspace);
     let mut events = vec![WorkspaceEvent::SessionOpened {
@@ -80,14 +84,15 @@ fn append_rank(shared: &Shared, workspace: WorkspaceId) -> Option<String> {
 /// # Errors
 ///
 /// `unknown_session` for either; `session_closed`; `invalid_request`
-/// (field `before`) for a Session of another Workspace, or itself.
+/// (field `before`) for a Session of another Workspace, or itself;
+/// `workspace_busy` while another operation holds the Workspace lock.
 pub(crate) fn move_session(
     shared: &Arc<Shared>,
     session: SessionId,
     before: Option<SessionId>,
 ) -> Result<SessionSummary, Failure> {
-    let _order = crate::state::lock(&shared.sessions.tab_order);
     let (workspace, record) = recorded(shared, session)?;
+    let _held = shared.state.workspace_lock(workspace)?;
     if record.closed {
         return Err(Failure::SessionClosed { session });
     }

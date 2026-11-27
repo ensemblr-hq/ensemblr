@@ -12,4 +12,6 @@ The app sends one `MoveSession` before the next sibling, or last. The daemon sti
 
 ## Consequence
 
-An overflowed block counts toward the move even when it has no visible span. Dragging past the visible tabs can place a Session after hidden siblings without opening the overflow menu.
+An overflowed block counts toward the move even when it has no visible span. Dragging past the visible tabs can place a Session after hidden siblings without opening the overflow menu. If the first sibling is hidden, the first
+gap still inserts before it. When the dragged tab is the first visible block,
+the line for that gap sits at the dragged tab's own leading edge.

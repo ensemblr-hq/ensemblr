@@ -303,8 +303,8 @@ fn record_branch(
     id: SessionId,
     picks: bool,
 ) -> Result<Arc<SessionFeed>, Failure> {
-    let _order = crate::state::lock(&shared.sessions.tab_order);
     let (workspace, harness) = (fork.workspace, fork.parent.harness);
+    let _held = shared.state.workspace_lock(workspace)?;
     let resumable = fork.point.is_some();
     let own = HarnessSessionId::from_uuid(id.uuid());
     let record = SessionRecord {

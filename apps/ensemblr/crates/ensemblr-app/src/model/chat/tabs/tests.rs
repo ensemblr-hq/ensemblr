@@ -14,7 +14,8 @@ use crate::model::chat::{ChatTabs, TabKey};
 use crate::model::workspaces::Store;
 use crate::model::workspaces::testing::workspace_id;
 
-fn session(n: u128, workspace: u128, rank: &str, state: SessionState) -> SessionSummary {
+/// Session `n` in `workspace` with the given `rank` and `state`.
+pub(super) fn session(n: u128, workspace: u128, rank: &str, state: SessionState) -> SessionSummary {
     SessionSummary {
         rank: rank.to_owned(),
         ..SessionSummary::new(
@@ -28,7 +29,13 @@ fn session(n: u128, workspace: u128, rank: &str, state: SessionState) -> Session
 }
 
 /// A sub-agent of Session `parent` in Workspace 1, at `depth`.
-fn sub_agent(n: u128, parent: u128, depth: u8, rank: &str, state: SessionState) -> SessionSummary {
+pub(super) fn sub_agent(
+    n: u128,
+    parent: u128,
+    depth: u8,
+    rank: &str,
+    state: SessionState,
+) -> SessionSummary {
     SessionSummary {
         depth,
         parent: Some(SessionId::from_uuid(uuid::Uuid::from_u128(parent))),
@@ -429,28 +436,4 @@ fn each_tab_knows_its_group_and_a_divider_spans_tabs_hidden_between_groups() {
     // A plain chat next to a plain chat, or a tab of the same group: none.
     assert!(!divides((3, false), (5, false)));
     assert!(!divides((0, true), (0, true)));
-}
-
-fn id(n: u128) -> SessionId {
-    SessionId::from_uuid(uuid::Uuid::from_u128(n))
-}
-
-#[test]
-fn a_sub_agent_without_an_open_ancestor_drags_as_a_root() {
-    let workspace = workspace_id(1);
-    let mut store = Store::default();
-    for summary in [
-        session(1, 1, "", SessionState::Idle),
-        session(2, 1, "", SessionState::Closed),
-        sub_agent(3, 2, 1, "", SessionState::Idle),
-    ] {
-        store.sessions.insert(summary.id, summary);
-    }
-    let tree = super::tree(&store, &ChatTabs::default(), workspace);
-    let landing = super::drag::landing(&tree, id(3), 0., |tab| {
-        Some(if tab == id(1) { 0. ..70. } else { 70. ..108. })
-    })
-    .unwrap();
-
-    assert_eq!(landing.before, Some(id(1)));
 }

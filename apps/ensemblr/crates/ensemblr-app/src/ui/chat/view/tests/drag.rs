@@ -1,9 +1,10 @@
-use ensemblr_client::{SessionState, SessionSummary};
+use ensemblr_client::{SessionState, SessionSummary, WorkspacesEvent};
 use gpui::{Modifiers, MouseButton, MouseExitEvent, TestAppContext, point, px};
 use serde_json::json;
 
-use super::{bounds_of, connected, fake, session, session_id, settle, tabs, window};
+use super::{bounds_of, connected, fake, feed, session, session_id, settle, tabs, window};
 use crate::model::chat::TabKey;
+use crate::state::app::Feed;
 use crate::state::fake_daemon::FakeDaemon;
 
 #[gpui::test]
@@ -44,6 +45,19 @@ fn a_manager_drag_from_close_over_plus_moves_once_and_marks_its_sibling_edge(
     let bar = bounds_of("chat-tab-landing", cx);
     assert_eq!(bar.size.width, px(2.));
     assert_eq!(bar.right(), sibling.right());
+
+    let renamed = SessionSummary {
+        name: Some("First root tab".to_owned()),
+        ..session(1, SessionState::Idle, 0)
+    };
+    feed(
+        &app,
+        Feed::Event(WorkspacesEvent::SessionsChanged(vec![renamed])),
+        cx,
+    );
+    let shifted = bounds_of("chat-tab-2", cx);
+    assert_ne!(shifted.right(), sibling.right());
+    assert_eq!(bounds_of("chat-tab-landing", cx).right(), shifted.right());
 
     cx.simulate_event(MouseExitEvent {
         position: point(to.x, px(-1.)),

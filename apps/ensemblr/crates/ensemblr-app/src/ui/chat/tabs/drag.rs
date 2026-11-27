@@ -96,9 +96,9 @@ impl TabStrip {
     }
 
     /// Draws the landing bar at the edge under the pointer, or clears a drag ended elsewhere.
-    pub(super) fn drag_bar(&mut self, window: &Window, cx: &mut Context<'_, Self>) -> Option<Div> {
+    pub(super) fn drag_bar(&mut self, window: &Window, cx: &App) -> Option<Div> {
         if !cx.has_active_drag() {
-            self.track_drag(None, cx);
+            self.dragging = None;
         }
         let landing = self.landing(self.dragging?, window.mouse_position(), cx)?;
         let edge = px(landing.x) - self.bounds.left();

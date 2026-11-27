@@ -502,6 +502,8 @@ impl TabStrip {
 }
 
 /// Keeps the strip's bounds and the tab positions `at` from prepaint.
+/// Changed geometry during an active drag redraws the landing line even
+/// if the pointer stays still.
 fn keep_placed(
     strip: &gpui::WeakEntity<TabStrip>,
     bounds: Bounds<Pixels>,
@@ -514,7 +516,7 @@ fn keep_placed(
         strip.update(cx, |this, cx| {
             this.bounds = bounds;
             this.placed = at;
-            if this.dragging.is_some() {
+            if this.dragging.is_some() && cx.has_active_drag() {
                 cx.notify();
             }
         });

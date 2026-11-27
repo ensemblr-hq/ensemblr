@@ -20,10 +20,12 @@ use ensemblr_core::paths::Places;
 use ensemblr_core::permission::PermissionMode;
 use ensemblr_core::timeline::EntryKind;
 use ensemblr_core::{HarnessId, SessionId, SessionRecord, WorkspaceId};
+use ensemblr_event::Subject;
 use ensemblr_fake_harness::{FakeConfig, Script};
 use ensemblr_policy::Spelling;
 use ensemblr_protocol::{
-    NewSession, NewWorkspace, QuestionAnswer, QuestionReply, Request, Response, SourceRequest,
+    Failure, NewSession, NewWorkspace, QuestionAnswer, QuestionReply, Request, Response,
+    SourceRequest,
 };
 use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
@@ -491,6 +493,74 @@ async fn nobody_waits_on_an_ancestor_or_a_siblings_leaf() {
         Some(Code::DeniedScope),
         "a manager steers only its own"
     );
+    world.close();
+}
+
+/// Holds the start lock until both requests have reached the opening path.
+#[tokio::test]
+async fn duplicate_opens_keep_one_record_one_rank_and_the_first_feed() {
+    let world = world().await;
+    let first = world.root("fake/hello", None, None).await;
+    let second = world.root("fake/hello", None, None).await;
+    sessions::tabs::move_session(&world.shared, second, Some(first)).unwrap();
+
+    let id = SessionId::from_uuid(uuid::Uuid::now_v7());
+    let new = NewSession {
+        prompt_id: None,
+        id: Some(id),
+        workspace: world.workspace,
+        model: Some("fake/hello".to_owned()),
+        thinking: None,
+        prompt: None,
+        modes: None,
+        linked: Vec::new(),
+        worktree: None,
+    };
+    let held = world.shared.sessions.reopening(id).await;
+    let mut original = Box::pin(ops::handle(
+        &world.shared,
+        Request::StartSession(new.clone()),
+    ));
+    let mut duplicate = Box::pin(ops::handle(&world.shared, Request::StartSession(new)));
+    std::future::poll_fn(|cx| {
+        use std::future::Future as _;
+        assert!(original.as_mut().poll(cx).is_pending());
+        assert!(duplicate.as_mut().poll(cx).is_pending());
+        std::task::Poll::Ready(())
+    })
+    .await;
+    drop(held);
+    let Ok(Response::SessionStarted { summary }) = original.await else {
+        panic!("the first open failed");
+    };
+    let first_feed = world.shared.live.hub.session(id).unwrap();
+    assert!(matches!(
+        duplicate.await,
+        Err(Failure::InvalidRequest { field }) if field == "id"
+    ));
+    assert!(Arc::ptr_eq(
+        &first_feed,
+        &world.shared.live.hub.session(id).unwrap()
+    ));
+    assert_eq!(world.record(id).rank, summary.rank);
+
+    let subject = Subject {
+        kind: ensemblr_core::events::WORKSPACE,
+        id: world.workspace.uuid(),
+    };
+    let entries = world.shared.state.store().subject_events(subject).unwrap();
+    let events: Vec<_> = entries
+        .iter()
+        .filter_map(
+            |entry| match serde_json::from_str::<WorkspaceEvent>(&entry.payload).unwrap() {
+                WorkspaceEvent::SessionOpened { session, .. } if session == id => Some(None),
+                WorkspaceEvent::SessionMoved { session, rank } if session == id => Some(Some(rank)),
+                _ => None,
+            },
+        )
+        .collect();
+    assert_ne!(summary.rank, "");
+    assert_eq!(events, [None, Some(summary.rank)]);
     world.close();
 }
 

@@ -101,9 +101,10 @@ pub(super) async fn start(shared: &Arc<Shared>, new: NewSession) -> Result<Respo
 }
 
 /// Opens a Session on the Harness its model runs on and records it, with
-/// its lineage's delegation pinned (ADR 0111); unless `start` is off,
-/// starts the Harness new and sends it its first message. Answers its
-/// feed.
+/// its lineage's delegation pinned (ADR 0111). A Workspace held for a
+/// Move refuses the open (ADR 0194). Holds the Session's start lock from
+/// the duplicate check until its actor is running, or until the feed is
+/// published if its Harness is deferred. Returns the feed.
 ///
 /// # Errors
 ///
@@ -115,7 +116,6 @@ pub(crate) async fn open(
     if let Some(message) = &opened.prompt {
         checked(message)?;
     }
-    // A Workspace held for a Move opens no Session (ADR 0194).
     shared.state.refuse_if_held(opened.workspace)?;
     if let Some(child) = opened.worktree {
         live_child(shared, opened.workspace, child)?;
@@ -131,15 +131,15 @@ pub(crate) async fn open(
     let backend = harnesses
         .backend(harness)
         .ok_or(Failure::HarnessUnavailable { harness })?;
-    let id = match opened.id {
-        Some(id) if taken(shared, id) => {
-            return Err(Failure::InvalidRequest {
-                field: "id".to_owned(),
-            });
-        }
-        Some(id) => id,
-        None => SessionId::from_uuid(uuid::Uuid::now_v7()),
-    };
+    let id = opened
+        .id
+        .unwrap_or_else(|| SessionId::from_uuid(uuid::Uuid::now_v7()));
+    let start_lock = shared.sessions.reopening(id).await;
+    if taken(shared, id) {
+        return Err(Failure::InvalidRequest {
+            field: "id".to_owned(),
+        });
+    }
     crate::links::opened(shared, id, opened.workspace, &opened.linked)?;
     let lineage = pinned(shared, harness, opened.lineage);
     let settings = if opened.start {
@@ -155,14 +155,6 @@ pub(crate) async fn open(
             worktree: opened.worktree,
         };
         Some(launch::settings(shared, opened.workspace, launch)?)
-    } else {
-        None
-    };
-    // Held from before the feed is published until the actor runs, so a
-    // message or mode change that arrives while the Harness starts waits for
-    // it instead of starting a second one.
-    let start_lock = if opened.start {
-        Some(shared.sessions.reopening(id).await)
     } else {
         None
     };
@@ -218,7 +210,7 @@ fn record_opened(
     lineage: Lineage,
     picks: bool,
 ) -> Result<Arc<SessionFeed>, Failure> {
-    let _order = crate::state::lock(&shared.sessions.tab_order);
+    let _held = shared.state.workspace_lock(opened.workspace)?;
     let own = HarnessSessionId::from_uuid(id.uuid());
     let record = SessionRecord {
         thinking: choice.thinking,
@@ -264,7 +256,7 @@ async fn begin(
     shared: &Arc<Shared>,
     first: First,
     feed: &Arc<SessionFeed>,
-    start_lock: Option<tokio::sync::OwnedMutexGuard<()>>,
+    start_lock: tokio::sync::OwnedMutexGuard<()>,
 ) -> Result<(), Failure> {
     let First {
         workspace,
