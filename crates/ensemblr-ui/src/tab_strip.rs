@@ -22,8 +22,8 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, ClickEvent, Div, ElementId, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, RenderOnce, SharedString, Stateful,
+    App, ClickEvent, Div, ElementId, Entity, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, Point, Render, RenderOnce, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled, Window, div, linear_color_stop, linear_gradient, px,
 };
 use gpui_component::{ActiveTheme as _, IconName, h_flex};
@@ -214,6 +214,7 @@ impl Under {
 }
 
 type OnClose = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+type CloseDrag = Box<dyn FnOnce(Stateful<Div>) -> Stateful<Div>>;
 
 /// A tab's ×, laid over its right end: the fade, [`CLOSE_GAP`], then the
 /// ×'s box with the [`nested::inset`] of its parent on every side, the
@@ -231,6 +232,7 @@ pub struct Close {
     corner: Option<Pixels>,
     tip: Tip,
     action: OnClose,
+    drag: Option<CloseDrag>,
 }
 
 impl Close {
@@ -253,6 +255,21 @@ impl Close {
             corner: None,
             tip: tip.into(),
             action: Rc::new(on_close),
+            drag: None,
+        }
+    }
+
+    /// Lets a press in the close control start a drag of `value`, with
+    /// `preview` building the drag view. A click still belongs to the control.
+    #[must_use]
+    pub fn on_drag<T: 'static, R: Render + 'static>(
+        self,
+        value: T,
+        preview: impl Fn(&T, Point<Pixels>, &mut Window, &mut App) -> Entity<R> + 'static,
+    ) -> Self {
+        Self {
+            drag: Some(Box::new(move |hit| hit.on_drag(value, preview))),
+            ..self
         }
     }
 
@@ -297,6 +314,8 @@ fn fade(fill: Hsla) -> gpui::Background {
 }
 
 impl RenderOnce for Close {
+    /// Draws the fade and close control, keeping the visible box inside its
+    /// tab and reserving the larger hit target around it.
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Self {
             id,
@@ -307,21 +326,23 @@ impl RenderOnce for Close {
             corner,
             tip,
             action,
+            drag,
         } = self;
         let focus = window
             .use_keyed_state(id.clone(), cx, |_, cx| cx.focus_handle())
             .read(cx)
             .clone();
-        // Only the keyboard on the × itself shows it: GPUI's `in_focus`
-        // also holds while a region round it has the keyboard.
         let shown = shown || focus.contains_focused(window, cx);
         let size = nested::size(parent);
-        // Set, not shrink-wrapped: the ×'s hit target reaches past its box.
         let solid_width = CLOSE_GAP + size + nested::inset(parent);
         let x = Inner::icon(SharedString::from(format!("{id}-x")), IconName::Close, size)
             .tip(tip)
             .selector(format!("{id}-box"))
-            .on_click(move |event, window, cx| action(event, window, cx));
+            .on_click(move |event, window, cx| action(event, window, cx))
+            .render_with_hit(cx, |hit| match drag {
+                Some(configure) => configure(hit),
+                None => hit,
+            });
         let Under {
             rest,
             hover,

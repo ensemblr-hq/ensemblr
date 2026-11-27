@@ -218,6 +218,7 @@ fn record_opened(
     lineage: Lineage,
     picks: bool,
 ) -> Result<Arc<SessionFeed>, Failure> {
+    let _order = crate::state::lock(&shared.sessions.tab_order);
     let own = HarnessSessionId::from_uuid(id.uuid());
     let record = SessionRecord {
         thinking: choice.thinking,
@@ -228,18 +229,7 @@ fn record_opened(
         name: opened.name.clone(),
         ..SessionRecord::opened(choice.harness, choice.model)
     };
-    let event = WorkspaceEvent::SessionOpened {
-        session: id,
-        harness: choice.harness,
-        model: record.model.clone(),
-        thinking: record.thinking,
-        harness_session: record.harness_session,
-        branch_of: None,
-        modes: record.modes,
-        lineage: record.lineage,
-        worktree: record.worktree,
-    };
-    workspaces::record(shared, opened.workspace, &event, |_| Ok(()))?;
+    let rank = super::tabs::record_opened(shared, opened.workspace, id, &record, |_| Ok(()))?;
     if let Some(name) = &opened.name {
         let named = WorkspaceEvent::SessionRenamed {
             session: id,
@@ -252,6 +242,7 @@ fn record_opened(
     } else {
         SessionState::Idle
     };
+    let record = SessionRecord { rank, ..record };
     let feed = Arc::new(SessionFeed::new(id, opened.workspace, record, state, false));
     shared.live.hub.put_session(Arc::clone(&feed));
     Ok(feed)

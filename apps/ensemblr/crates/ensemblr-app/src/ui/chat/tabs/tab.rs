@@ -1,23 +1,13 @@
-//! One chat tab: its icon, its kind's (a chat's bubble, a Manager's bot, a
-//! Leaf's leaf) that turns into a spinner while the agent works and a glyph
-//! in the needs or failed hue when it waits or failed, and its label (one
-//! weight; the accent's dot while unread), the close button under the
-//! pointer or the keyboard, the 2 px ink line under the open one; a click
-//! opens it, a double click or its menu renames it, a drag moves it
-//! (`MoveSession`): dropped on a tab's first half it lands before that
-//! tab's group, on its second half after it, and a 2 px ink bar on that
-//! edge shows where, only where the drop would move it. A sub-agent's tab
-//! that isn't open is its icon alone, named by its tooltip, with no ×: a
-//! click there opens it. Open, it has a × unless the sub-agent works. It
-//! isn't dragged, and inside its group takes no drop. A tab that starts a
-//! group of its own sets a hairline divider off in the room before it. And
-//! the menus: "N more"'s tabs, and a tab's own Rename and Close, which a
-//! working sub-agent's lacks. A preview tab (phase 10) is its file's name,
-//! italic until kept; a double click keeps it, and a drag moves it among
-//! the preview tabs the same way.
+//! One chat tab: its icon and activity mark, its label and unread dot,
+//! the close button, and the underline on the open tab. A click opens it,
+//! and a double click or its menu renames it. Every Session tab can start
+//! a drag. A root moves with its group, and a sub-agent moves with its
+//! subtree among siblings. A sub-agent's tab shows just its icon until it
+//! is open. A draft tab stays in opening order after the Sessions.
+//! Preview tabs keep their half-tab drop targets and move among previews.
 
-use ensemblr_core::SessionId;
 use ensemblr_core::modes::SessionModes;
+use ensemblr_core::{SessionId, WorkspaceId};
 use ensemblr_ui::focus::{Reach as _, keyboard_within};
 use ensemblr_ui::menu::{Menu, Row};
 use ensemblr_ui::parts::Dense as _;
@@ -27,9 +17,9 @@ use ensemblr_ui::tooltip::{Tip, Tipped as _};
 use ensemblr_ui::type_ramp::TypeRamp as _;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Pixels, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use gpui_component::input::{Escape, Input, InputState};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
@@ -38,7 +28,7 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex};
 use super::{PreviewFacts, TabFacts, TabStrip};
 use crate::model::chat::TabKey;
 use crate::model::chat::sub_agent::Kind;
-use crate::model::chat::tabs::{DIVIDER_HEIGHT, DIVIDER_ROOM, DropTarget, Side};
+use crate::model::chat::tabs::{DIVIDER_HEIGHT, DIVIDER_ROOM};
 use crate::state::chat::tabs::TabsModel;
 use crate::strings::chat::tabs as words;
 use crate::ui::chat::sub_agent::{kind_icon, tree_ink};
@@ -53,7 +43,8 @@ const UNDERLINE: f32 = 2.;
 /// A Session's tab being dragged to another place.
 #[derive(Debug, Clone)]
 pub(super) struct DraggedTab {
-    session: SessionId,
+    pub(super) session: SessionId,
+    pub(super) workspace: WorkspaceId,
     label: SharedString,
 }
 
@@ -93,6 +84,13 @@ fn drag_chip(label: SharedString, cx: &App) -> Div {
         .child(label)
 }
 
+/// A preview tab's leading or trailing drop half.
+#[derive(Clone, Copy)]
+enum Side {
+    Before,
+    After,
+}
+
 /// One half of a tab, `side`, as a drop target for a dragged `T`: a 2 px
 /// ink bar on that half's outer edge, where the tab would land, while
 /// `lands` says a drop there moves it; `dropped` does the move. It lies
@@ -119,23 +117,6 @@ fn drop_half<T: 'static>(
         Side::After => style.border_r(px(UNDERLINE)).border_color(ink),
     })
     .on_drop(move |dragged: &T, _, cx| dropped(dragged, cx))
-}
-
-/// The `side` half of a chat tab that is `target`: a Session's tab dropped
-/// there moves before or after the tab's group (`MoveSession`).
-fn chat_drop(target: DropTarget, side: Side, tabs: &Entity<TabsModel>, cx: &App) -> Div {
-    let tabs = tabs.clone();
-    drop_half(
-        side,
-        move |dragged: &DraggedTab, _| target.landing(dragged.session, side).is_some(),
-        move |dragged: &DraggedTab, cx| {
-            let moved = dragged.session;
-            if let Some(landing) = target.landing(moved, side) {
-                tabs.update(cx, |tabs, cx| tabs.move_tab(moved, landing.before(), cx));
-            }
-        },
-        cx,
-    )
 }
 
 /// The `side` half of the `at`th preview tab: a preview tab dropped there
@@ -171,30 +152,6 @@ pub(super) struct Place {
     pub(super) divider: Option<Pixels>,
 }
 
-/// `element` with the halves a Session's tab that starts a group takes a
-/// drop on, when `drop` says it does: before the group or after it. A drop
-/// always meaning "before" left a tab dropped on its right neighbour where
-/// it was.
-fn drop_halves<E: gpui::ParentElement>(
-    element: E,
-    drop: Option<DropTarget>,
-    corner: bool,
-    tabs: &Entity<TabsModel>,
-    cx: &App,
-) -> E {
-    let Some(target) = drop else {
-        return element;
-    };
-    element
-        .child(
-            // The bar follows the panel's rounded corner, as the tab does.
-            chat_drop(target, Side::Before, tabs, cx).when(corner, |half| {
-                half.rounded_tl(px(ensemblr_ui::chrome::PANEL_RADIUS))
-            }),
-        )
-        .child(chat_drop(target, Side::After, tabs, cx))
-}
-
 /// The modes a tab shows. A sub-agent always runs AFK, so saying so adds
 /// nothing: its tab keeps its bot or leaf icon, untinted, whatever its
 /// root's mode.
@@ -210,7 +167,8 @@ fn shown_modes(kind: Kind, modes: SessionModes) -> SessionModes {
 }
 
 /// The tab of `facts`, the `index`th, at `place`, its name being edited in
-/// `renaming`.
+/// `renaming`. A selected tab keeps its own fill. The close control
+/// appears on expanded, closable tabs outside rename mode.
 pub(super) fn tab(
     index: usize,
     facts: &TabFacts,
@@ -229,7 +187,6 @@ pub(super) fn tab(
     let key = facts.key;
     let group = SharedString::from(format!("chat-tab-{index}"));
     let editing = renaming.is_some();
-    // A sub-agent's tab at rest: its icon alone, named by its tooltip.
     let icon_only = !expanded && facts.kind != Kind::Chat;
     let label = if let Some(input) = renaming {
         rename_field(&input, strip)
@@ -247,10 +204,16 @@ pub(super) fn tab(
     } else {
         element
     };
-    // A mode's tint marks a tab behind; the one in front keeps the shared
-    // fill under its underline.
     let modes = shown_modes(facts.kind, facts.modes);
     let tint = crate::ui::agent::modes::tab_tint(modes, cx).filter(|_| !active);
+    let dragged = match key {
+        TabKey::Session(session) => Some(DraggedTab {
+            session,
+            workspace: tabs.read(cx).workspace(),
+            label: facts.label.clone(),
+        }),
+        TabKey::Draft(_) => None,
+    };
     let close = tab_strip::Close::new(
         SharedString::from(format!("chat-tab-close-{index}")),
         group.clone(),
@@ -261,7 +224,10 @@ pub(super) fn tab(
             move |_, window, cx| super::close::ask_to_close(&tabs, key, window, cx)
         },
     )
-    .shown(focus.keyboard);
+    .shown(focus.keyboard)
+    .when_some(dragged.clone(), |close, dragged| {
+        close.on_drag(dragged, super::drag::start(strip.clone()))
+    });
     let element = element
         .probe(format!("chat-tab-{index}"))
         .debug_selector(move || format!("chat-tab-{index}"))
@@ -281,27 +247,18 @@ pub(super) fn tab(
             }),
         )
         .when(!icon_only, |tab| tab.child(label))
-        // No × over the name being edited, none while a sub-agent works, and
-        // none over a sub-agent's icon alone, where a click opens it.
-        .when(!editing && facts.closable && !icon_only, |tab| tab.child(close))
+        .when(!editing && facts.closable && !icon_only, |tab| {
+            tab.child(close)
+        })
         .when(active, |tab| tab.child(tab_strip::underline(cx)))
-        .when(icon_only, |tab| tab.tip(Tip::new(tip_text(facts, &facts.label))))
-        .when_some(facts.tooltip.clone().filter(|_| !icon_only), |tab, tooltip| {
-            tab.tip(Tip::new(tip_text(facts, &tooltip)))
+        .when(icon_only, |tab| {
+            tab.tip(Tip::new(tip_text(facts, &facts.label)))
         })
-        .on_click({
-            let (tabs, strip) = (tabs.clone(), strip.clone());
-            move |event, window, cx| {
-                if event.click_count() == 2
-                    && let TabKey::Session(session) = key
-                {
-                    let _gone =
-                        strip.update(cx, |strip, cx| strip.start_rename(session, window, cx));
-                } else {
-                    tabs.update(cx, |tabs, cx| tabs.activate(key, cx));
-                }
-            }
-        })
+        .when_some(
+            facts.tooltip.clone().filter(|_| !icon_only),
+            |tab, tooltip| tab.tip(Tip::new(tip_text(facts, &tooltip))),
+        )
+        .on_click(tab_click(key, tabs.clone(), strip.clone()))
         .on_mouse_down(MouseButton::Right, {
             let strip = strip.clone();
             move |event, window, cx| {
@@ -309,20 +266,30 @@ pub(super) fn tab(
                 let _gone = strip.update(cx, |strip, cx| strip.open_tab_menu(key, at, window, cx));
             }
         });
-    let element = drop_halves(element, facts.drop, corner, tabs, cx);
-    // A draft tab, and a sub-agent's tab, which stays under its root, isn't
-    // dragged.
-    let (TabKey::Session(session), Kind::Chat) = (key, facts.kind) else {
-        return element.reachable_by(focus.handle).into_any_element();
-    };
-    let dragged = DraggedTab {
-        session,
-        label: facts.label.clone(),
-    };
     element
-        .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+        .when_some(dragged, |element, dragged| {
+            element.on_drag(dragged, super::drag::start(strip.clone()))
+        })
         .reachable_by(focus.handle)
         .into_any_element()
+}
+
+/// Handles a click on `key`: opens it through `tabs`, or starts renaming
+/// a Session through `strip` on a double click.
+fn tab_click(
+    key: TabKey,
+    tabs: Entity<TabsModel>,
+    strip: WeakEntity<TabStrip>,
+) -> impl Fn(&ClickEvent, &mut Window, &mut App) {
+    move |event, window, cx| {
+        if event.click_count() == 2
+            && let TabKey::Session(session) = key
+        {
+            let _gone = strip.update(cx, |strip, cx| strip.start_rename(session, window, cx));
+        } else {
+            tabs.update(cx, |tabs, cx| tabs.activate(key, cx));
+        }
+    }
 }
 
 /// A tab's keyboard focus: its handle, and whether the keyboard is on it
@@ -569,25 +536,6 @@ pub(super) fn tab_menu(
         row.unavailable(words::CLOSE_WORKING)
     };
     rows.row(row).build(menu, window, cx)
-}
-
-/// The strip's room after its last control: a Session tab dropped there
-/// goes last, the place no tab's own drop reaches.
-pub(super) fn end_drop(tabs: &Entity<TabsModel>, cx: &App) -> impl IntoElement {
-    let ink = cx.theme().foreground;
-    let tabs = tabs.clone();
-    div()
-        .id("chat-tab-end")
-        .flex_1()
-        .min_w_0()
-        .h_full()
-        .drag_over::<DraggedTab>(move |style, _, _, _| {
-            style.border_l(px(UNDERLINE)).border_color(ink)
-        })
-        .on_drop(move |dragged: &DraggedTab, _, cx| {
-            let moved = dragged.session;
-            tabs.update(cx, |tabs, cx| tabs.move_tab(moved, None, cx));
-        })
 }
 
 #[cfg(test)]

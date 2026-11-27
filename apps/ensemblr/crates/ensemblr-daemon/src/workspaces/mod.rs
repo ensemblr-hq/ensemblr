@@ -293,16 +293,30 @@ pub(crate) fn record(
     if opening {
         live_worktree(shared, workspace)?;
     }
+    record_events(shared, workspace, std::slice::from_ref(event), local)
+}
+
+/// Records `events` and `local` for `workspace` in one transaction, then
+/// folds them into the Workspace. An opener must hold its Workspace lock.
+pub(crate) fn record_events(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    events: &[WorkspaceEvent],
+    local: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
+) -> Result<(), Failure> {
     shared
         .state
         .store()
-        .record(events::WORKSPACE, workspace.uuid(), event, local)
+        .record_events(events::WORKSPACE, workspace.uuid(), events, local)
         .map_err(|error| internal(&error))?;
     let mut records = shared.state.records();
-    let folded = records
+    let current = records
         .workspaces
         .get(&workspace)
-        .and_then(|entry| fold_workspace(Some(entry.workspace.clone()), workspace, event));
+        .map(|entry| entry.workspace.clone());
+    let folded = events.iter().fold(current, |record, event| {
+        record.and_then(|record| fold_workspace(Some(record), workspace, event))
+    });
     match folded {
         Some(folded) => {
             if let Some(entry) = records.workspaces.get_mut(&workspace) {

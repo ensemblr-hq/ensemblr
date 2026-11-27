@@ -126,6 +126,65 @@ async fn a_child_spawns_a_leaf_and_the_leaf_may_not_spawn() {
 }
 
 #[tokio::test]
+async fn a_new_sub_agent_opens_after_its_ranked_siblings() {
+    let spawn = control(
+        "start_conversation",
+        &serde_json::json!({"prompt": "Do it.", "model": "fake/hello", "wait": true}),
+    );
+    let script = [
+        spawn.as_str(),
+        spawn.as_str(),
+        r#"{"step":"end"}"#,
+        spawn.as_str(),
+    ]
+    .join("\n");
+    let world = World::new(with(&[("root", &script)]), None).await;
+    let root = world.open("root", "Start two Managers.").await.id;
+    let mut follow = world.follow(root).await;
+    follow.until_idle().await;
+
+    let before = world.client.subscribe_workspaces().await.unwrap();
+    let mut siblings: Vec<_> = before
+        .sessions()
+        .iter()
+        .filter(|summary| summary.parent == Some(root))
+        .map(|summary| summary.id)
+        .collect();
+    siblings.sort_unstable();
+    let [first, second]: [_; 2] = siblings.try_into().unwrap();
+    drop(before);
+    let moved = world.client.move_session(first, None).await.unwrap();
+    assert_ne!(moved.rank, "");
+
+    world
+        .client
+        .send_message(root, "Start one more Manager.")
+        .await
+        .unwrap();
+    follow
+        .until(|view| {
+            view.entries
+                .iter()
+                .filter(|entry| matches!(entry.kind, EntryKind::ToolResult { .. }))
+                .count()
+                == 3
+        })
+        .await;
+    let after = world.client.subscribe_workspaces().await.unwrap();
+    let mut siblings: Vec<_> = after
+        .sessions()
+        .iter()
+        .filter(|summary| summary.parent == Some(root))
+        .collect();
+    siblings.sort_by(|a, b| (&a.rank, a.id).cmp(&(&b.rank, b.id)));
+    let [second_tab, moved_tab, new_tab]: [_; 3] = siblings.try_into().unwrap();
+    assert_eq!((second_tab.id, moved_tab.id), (second, first));
+    assert!(new_tab.rank > moved_tab.rank);
+    drop(after);
+    world.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_questionnaire_is_answered_through_the_client() {
     let ask = control(
         "ask_user_question",

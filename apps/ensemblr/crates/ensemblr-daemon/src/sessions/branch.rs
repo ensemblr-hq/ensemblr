@@ -295,6 +295,7 @@ fn position(fork: &Fork, origin: BranchOrigin) -> Position {
 /// Records the branch `id` of `fork` at `origin`, with the parent's rows
 /// before it, and publishes its feed, `Starting` until its Harness runs.
 /// `picks`: its Harness names its conversation itself, once started.
+/// A fork with history resumes after a restart.
 fn record_branch(
     shared: &Arc<Shared>,
     fork: &Fork,
@@ -302,9 +303,8 @@ fn record_branch(
     id: SessionId,
     picks: bool,
 ) -> Result<Arc<SessionFeed>, Failure> {
+    let _order = crate::state::lock(&shared.sessions.tab_order);
     let (workspace, harness) = (fork.workspace, fork.parent.harness);
-    // A fork holds its history, so a restart resumes it, never starts it
-    // new; a branch at the first prompt holds nothing yet.
     let resumable = fork.point.is_some();
     let own = HarnessSessionId::from_uuid(id.uuid());
     let record = SessionRecord {
@@ -314,19 +314,8 @@ fn record_branch(
         branch_of: Some(origin),
         ..SessionRecord::opened(harness, fork.parent.model.clone())
     };
-    let opened = WorkspaceEvent::SessionOpened {
-        session: id,
-        harness,
-        model: record.model.clone(),
-        thinking: record.thinking,
-        harness_session: record.harness_session,
-        branch_of: record.branch_of,
-        modes: record.modes,
-        lineage: record.lineage,
-        worktree: record.worktree,
-    };
     let tail = fork.point.clone().map(|point| (TAIL, point));
-    workspaces::record(shared, workspace, &opened, |sql| {
+    let rank = super::tabs::record_opened(shared, workspace, id, &record, |sql| {
         copy(sql, origin.session, id, origin.at)?;
         put_point(sql, id, tail.as_ref())
     })?;
@@ -339,6 +328,7 @@ fn record_branch(
         super::edit::read_through(shared, workspace, id, seq)?;
     }
     let state = SessionState::Starting;
+    let record = SessionRecord { rank, ..record };
     let feed = Arc::new(SessionFeed::new(id, workspace, record, state, true));
     shared.live.hub.put_session(Arc::clone(&feed));
     Ok(feed)

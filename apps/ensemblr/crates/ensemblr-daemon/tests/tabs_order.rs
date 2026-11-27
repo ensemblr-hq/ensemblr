@@ -68,6 +68,28 @@ async fn moving_a_session_reorders_the_tabs() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn new_tabs_take_a_rank_only_after_the_workspace_has_ranked_tabs() {
+    let mut world = World::new(fake(50.0), None).await;
+    let first = world.open("hello", "go").await;
+    let second = world.open("hello", "go").await;
+    assert!(first.rank.is_empty() && second.rank.is_empty());
+
+    let moved = world.client.move_session(first.id, None).await.unwrap();
+    let third = world.open("hello", "go").await;
+    assert!(third.rank > moved.rank);
+
+    world.restart(None).await;
+    let summaries = world.client.subscribe_workspaces().await.unwrap();
+    let tabs = [first.id, second.id, third.id];
+    assert_eq!(
+        order(summaries.sessions(), &tabs),
+        [second.id, first.id, third.id]
+    );
+    drop(summaries);
+    world.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_move_before_itself_or_a_closed_tab_is_refused() {
     let world = World::new(fake(50.0), None).await;
     let one = world.open("hello", "go").await.id;

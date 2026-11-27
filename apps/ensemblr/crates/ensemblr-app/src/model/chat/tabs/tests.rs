@@ -5,9 +5,9 @@ use ensemblr_core::timeline::TurnFailure;
 use ensemblr_core::{HarnessId, SessionId};
 
 use super::{
-    DIVIDER_ROOM, Fit, ICON_TAB, Landing, MORE_WIDTH, Side, TAB_MAX, TAB_MIN, after_close,
-    closable, dividers, divides, drop_targets, fit, go_to, groups, joins, order, shown_width,
-    slot_width, step, tab_width, tab_width_for,
+    DIVIDER_ROOM, Fit, ICON_TAB, MORE_WIDTH, TAB_MAX, TAB_MIN, after_close, closable, dividers,
+    divides, fit, go_to, groups, joins, order, shown_width, slot_width, step, tab_width,
+    tab_width_for,
 };
 use crate::model::chat::sub_agent::Kind;
 use crate::model::chat::{ChatTabs, TabKey};
@@ -435,46 +435,22 @@ fn id(n: u128) -> SessionId {
     SessionId::from_uuid(uuid::Uuid::from_u128(n))
 }
 
-/// Chats 1, 2 (with its sub-agent 4) and 3, then a draft tab.
-fn dropped(target: usize, dragged: u128, side: Side) -> Option<Landing> {
-    let order = [key(1), key(2), key(4), key(3), TabKey::Draft(1)];
-    let joined = [false, false, true, false, false];
-    drop_targets(&order, &joined)
-        .get(target)
-        .copied()
-        .flatten()
-        .and_then(|target| target.landing(id(dragged), side))
-}
-
 #[test]
-fn a_tab_dropped_on_the_second_half_of_its_right_neighbour_moves_after_it() {
-    // 1 onto 2's second half: before 3, past 2's whole group.
-    assert_eq!(dropped(1, 1, Side::After), Some(Landing::Before(id(3))));
-    // 1 onto 3's second half: last.
-    assert_eq!(dropped(3, 1, Side::After), Some(Landing::Last));
-    // 3 onto 1's first half: first.
-    assert_eq!(dropped(0, 3, Side::Before), Some(Landing::Before(id(1))));
-}
+fn a_sub_agent_without_an_open_ancestor_drags_as_a_root() {
+    let workspace = workspace_id(1);
+    let mut store = Store::default();
+    for summary in [
+        session(1, 1, "", SessionState::Idle),
+        session(2, 1, "", SessionState::Closed),
+        sub_agent(3, 2, 1, "", SessionState::Idle),
+    ] {
+        store.sessions.insert(summary.id, summary);
+    }
+    let tree = super::tree(&store, &ChatTabs::default(), workspace);
+    let landing = super::drag::landing(&tree, id(3), 0., |tab| {
+        Some(if tab == id(1) { 0. ..70. } else { 70. ..108. })
+    })
+    .unwrap();
 
-#[test]
-fn a_drop_that_leaves_the_tab_where_it_is_moves_nothing() {
-    // On itself, either half.
-    assert_eq!(dropped(1, 2, Side::Before), None);
-    assert_eq!(dropped(1, 2, Side::After), None);
-    // 1 onto 2's first half, or 2 onto 1's second: the gap 1 is already in.
-    assert_eq!(dropped(1, 1, Side::Before), None);
-    assert_eq!(dropped(0, 2, Side::After), None);
-    // 3, the last, onto 2's second half.
-    assert_eq!(dropped(1, 3, Side::After), None);
-}
-
-#[test]
-fn only_a_sessions_tab_that_starts_a_group_takes_a_drop() {
-    let order = [key(1), key(2), key(4), key(3), TabKey::Draft(1)];
-    let joined = [false, false, true, false, false];
-    let targets = drop_targets(&order, &joined);
-    let taking: Vec<bool> = targets.iter().map(Option::is_some).collect();
-    assert_eq!(taking, [true, true, false, true, false]);
-    assert_eq!(dropped(2, 1, Side::Before), None, "a sub-agent's tab");
-    assert_eq!(dropped(4, 1, Side::Before), None, "a draft tab");
+    assert_eq!(landing.before, Some(id(1)));
 }

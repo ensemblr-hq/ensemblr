@@ -4,6 +4,7 @@
 
 mod close;
 mod create_from;
+mod drag;
 mod queue;
 mod sub_agent;
 mod switch;

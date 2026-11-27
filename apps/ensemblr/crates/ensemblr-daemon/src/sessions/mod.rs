@@ -103,6 +103,8 @@ pub(crate) struct Sessions {
     /// Each Session's start lock, held while its Harness starts again;
     /// only the ones held or waited on stay.
     start_locks: Mutex<HashMap<SessionId, Arc<tokio::sync::Mutex<()>>>>,
+    /// Serializes tab rank changes and publication of newly opened tabs.
+    tab_order: Mutex<()>,
     /// What each root's brief said about Child worktrees (ADR 0206).
     pub(crate) child_notes: child_notes::ChildNotes,
 }
@@ -133,6 +135,7 @@ impl Sessions {
             positions: Mutex::default(),
             projects: Mutex::default(),
             start_locks: Mutex::default(),
+            tab_order: Mutex::default(),
             child_notes: child_notes::ChildNotes::default(),
         }
     }

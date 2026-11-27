@@ -6,22 +6,73 @@
 //! `WorkspaceEvent::SessionMoved`, and updates its feed's summary, which
 //! reaches every summaries subscriber.
 //!
-//! Every Session starts with the empty rank, which nothing sorts below, so
-//! a tab moved before one that was never moved gives that one, and any
-//! never-moved tab between them, a rank of its own first, in the order they
-//! had; so do two tabs that share a rank. The Board ranks its cards the
-//! same way (`workspaces::board`).
+//! New Sessions start with the empty rank until a Workspace has an open
+//! ranked tab. Then they take a rank above every open tab. Moving a tab
+//! among equal ranks (including empty ones) gives the intervening tabs
+//! ranks in the order they had, as on the Board (`workspaces::board`).
 
 use std::sync::Arc;
 
 use ensemblr_core::board::rank_between;
 use ensemblr_core::events::WorkspaceEvent;
-use ensemblr_core::{SessionId, WorkspaceId};
+use ensemblr_core::{SessionId, SessionRecord, WorkspaceId};
 use ensemblr_protocol::{Failure, SessionSummary};
+use rusqlite::Transaction;
 
 use super::recorded;
 use crate::shared::Shared;
+use crate::store::StoreError;
 use crate::workspaces;
+
+/// Opens `session` in `workspace` with `record`, appending a rank after the
+/// highest open rank if one exists. The opening, rank and `local` commit
+/// together. Returns the rank the new feed must publish. The caller holds
+/// the tab order lock until that feed is visible.
+pub(super) fn record_opened(
+    shared: &Shared,
+    workspace: WorkspaceId,
+    session: SessionId,
+    record: &SessionRecord,
+    local: impl FnOnce(&Transaction<'_>) -> Result<(), StoreError>,
+) -> Result<String, Failure> {
+    let _held = shared.state.workspace_lock(workspace)?;
+    workspaces::live_worktree(shared, workspace)?;
+    let rank = append_rank(shared, workspace);
+    let mut events = vec![WorkspaceEvent::SessionOpened {
+        session,
+        harness: record.harness,
+        model: record.model.clone(),
+        thinking: record.thinking,
+        harness_session: record.harness_session,
+        branch_of: record.branch_of,
+        modes: record.modes,
+        lineage: record.lineage,
+        worktree: record.worktree,
+    }];
+    if let Some(rank) = &rank {
+        events.push(WorkspaceEvent::SessionMoved {
+            session,
+            rank: rank.clone(),
+        });
+    }
+    workspaces::record_events(shared, workspace, &events, local)?;
+    Ok(rank.unwrap_or_default())
+}
+
+/// Returns the rank after the highest non-empty rank among `workspace`'s
+/// open Sessions, or none before its first reorder.
+fn append_rank(shared: &Shared, workspace: WorkspaceId) -> Option<String> {
+    let records = shared.state.records();
+    let entry = records.workspaces.get(&workspace)?;
+    let highest = entry
+        .workspace
+        .sessions
+        .values()
+        .filter(|record| !record.closed && !record.rank.is_empty())
+        .map(|record| record.rank.as_str())
+        .max()?;
+    Some(rank_between(Some(highest), None))
+}
 
 /// `MoveSession`: puts `session`'s tab before `before`'s, or last → its
 /// summary.
@@ -35,6 +86,7 @@ pub(crate) fn move_session(
     session: SessionId,
     before: Option<SessionId>,
 ) -> Result<SessionSummary, Failure> {
+    let _order = crate::state::lock(&shared.sessions.tab_order);
     let (workspace, record) = recorded(shared, session)?;
     if record.closed {
         return Err(Failure::SessionClosed { session });
