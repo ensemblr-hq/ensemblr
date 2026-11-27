@@ -6,12 +6,11 @@
 use crate::tooltip::{Tip, Tipped as _};
 use gpui::{
     AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, div,
+    StatefulInteractiveElement as _, Styled as _, div,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
-use crate::parts::Dense as _;
+use crate::focus::Reach as _;
 
 use super::{Column, frame, read_image, tool_detail};
 use crate::status_mark::{self as marks, Shape, Tone};
@@ -115,36 +114,43 @@ fn control_words(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> Div {
         )
 }
 
-/// Draws the named tab and lets the user focus it when `tab` is open and `column` can act.
+/// Draws the named tab. An open tab in a column that can act is a link the
+/// user can focus: link ink, underlined on hover, with the keyboard ring and
+/// no button fill, so the link and the row's own hover read as two targets.
+/// A closed or unknown tab is muted ink, so it doesn't look like a dead link.
 fn tab_title(column: &Column, id: &Id, tab: &ChatTab, cx: &App) -> Option<AnyElement> {
     let title = tab.title.clone()?;
     let Some(focus) = column.actions.focus_chat_tab.as_ref().filter(|_| tab.open) else {
-        return Some(div().min_w_0().truncate().child(title).into_any_element());
+        return Some(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_color(cx.theme().muted_foreground)
+                .child(title)
+                .into_any_element(),
+        );
     };
     let focus = focus.clone();
     let tab = tab.id.clone();
     let key = format!("tool-tab-{}", id.key);
     Some(
-        Button::new(SharedString::from(key.clone()))
-            .dense()
-            .ghost()
+        div()
+            .id(SharedString::from(key.clone()))
+            .relative()
             .min_w_0()
-            .overflow_hidden()
-            .accessibility_id(key.clone())
+            .truncate()
+            .rounded_sm()
+            .cursor_pointer()
+            .text_color(cx.theme().link)
+            .hover(|style| style.underline())
             .debug_selector(move || key)
-            .accessibility_label(words::focus_tab(&title))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(cx.theme().link)
-                    .child(title.clone()),
-            )
+            .child(title.clone())
             .tip(Tip::new(words::focus_tab(&title)))
             .on_click(move |_, window, cx| {
                 cx.stop_propagation();
                 focus(&tab, window, cx);
             })
+            .reachable()
             .into_any_element(),
     )
 }

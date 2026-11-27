@@ -18,9 +18,6 @@ use crate::timeline::model::{Answered, Asked, Id, Questions};
 use crate::timeline::words;
 use crate::type_ramp::{self, TypeRamp as _};
 
-/// What a Question left unanswered says.
-const NO_ANSWER: &str = "No answer";
-
 /// `questions` at `id`.
 pub(super) fn questions(column: &Column, id: &Id, questions: &Questions, cx: &App) -> AnyElement {
     match questions {
@@ -45,7 +42,6 @@ fn panel(column: &Column, id: &Id, answered: &Answered, cx: &App) -> AnyElement 
     let key = id.key.clone();
     v_flex()
         .debug_selector(move || format!("answered-{key}"))
-        .mx(px(-frame::INSET))
         .rounded_lg()
         .bg(cx.theme().secondary)
         .child(head(column, id, answered, cx))
@@ -87,7 +83,7 @@ fn block(asked: &Asked, cx: &App) -> AnyElement {
     v_flex()
         .w_full()
         .gap_1()
-        .py_3()
+        .py_2()
         .pl(px(frame::INSET + frame::INDENT))
         .pr(px(frame::INSET))
         .border_t_1()
@@ -123,7 +119,7 @@ fn chip(header: SharedString, cx: &App) -> impl IntoElement {
         .bg(cx.theme().muted)
         .text_small()
         .font_weight(FontWeight::MEDIUM)
-        .text_color(cx.theme().muted_foreground)
+        .text_color(cx.theme().foreground)
         .child(header)
 }
 
@@ -131,15 +127,11 @@ fn chip(header: SharedString, cx: &App) -> impl IntoElement {
 /// "No answer".
 fn answer(asked: &Asked, cx: &App) -> AnyElement {
     if asked.picks.is_empty() {
-        return pick_row(
-            Icon::new(IconName::TriangleAlert)
-                .xsmall()
-                .text_color(cx.theme().warning),
-            div()
-                .italic()
-                .text_color(cx.theme().foreground)
-                .child(NO_ANSWER),
-        );
+        return div()
+            .italic()
+            .text_color(cx.theme().muted_foreground)
+            .child(words::NO_ANSWER)
+            .into_any_element();
     }
     v_flex()
         .gap_1()
