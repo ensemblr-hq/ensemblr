@@ -16,7 +16,7 @@ use crate::focus::{Reach as _, Reachable};
 use crate::parts::no_text_selection;
 use crate::state::Fill;
 use crate::status_mark::{self as marks, Shape, Tone};
-use crate::timeline::model::{CallState, Id, ToolKind};
+use crate::timeline::model::{CallState, ControlIcon, Id, ToolKind};
 use crate::timeline::preset::Durations;
 use crate::type_ramp::TypeRamp as _;
 
@@ -97,10 +97,51 @@ pub(super) fn kind_icon(kind: &ToolKind) -> Icon {
         ToolKind::Shell => Icon::new(IconName::SquareTerminal),
         ToolKind::Web => Icon::new(IconName::Globe),
         ToolKind::Mcp { .. } => Drawn::Plug.into(),
+        ToolKind::Control { icon, .. } => control_icon(*icon),
         ToolKind::SubAgent => Icon::new(IconName::Bot),
         ToolKind::Worktree => Icon::default().path("icons/git-fork.svg"),
         ToolKind::Tasks => Icon::new(IconName::CircleCheck),
         ToolKind::Other => Icon::new(IconName::Asterisk),
+    }
+}
+
+/// The shared icon assets used by Control layer rows.
+const CONTROL_ASSETS: &[(ControlIcon, &str)] = &[
+    (ControlIcon::Agent, "icons/bot.svg"),
+    (ControlIcon::FollowUp, "icons/message-square.svg"),
+    (ControlIcon::Wait, "icons/timer.svg"),
+    (ControlIcon::Tab, "icons/panel-left.svg"),
+    (ControlIcon::Terminal, "icons/terminal.svg"),
+    (ControlIcon::Queue, "icons/list.svg"),
+    (ControlIcon::Workspace, "icons/square-kanban.svg"),
+    (ControlIcon::Worktree, "icons/git-fork.svg"),
+    (ControlIcon::Diff, "icons/file-diff.svg"),
+    (ControlIcon::Review, "icons/message-square-plus.svg"),
+    (ControlIcon::PullRequest, "icons/git-pull-request.svg"),
+    (ControlIcon::Linear, "icons/linear.svg"),
+    (ControlIcon::Settings, "icons/wrench.svg"),
+    (ControlIcon::Memory, "icons/sticky-note.svg"),
+    (ControlIcon::Concierge, "icons/sparkles.svg"),
+    (
+        ControlIcon::Question,
+        "icons/message-circle-question-mark.svg",
+    ),
+    (ControlIcon::Plan, "icons/list-checks.svg"),
+];
+
+/// Returns the existing UI glyph for a Control layer operation family.
+fn control_icon(kind: ControlIcon) -> Icon {
+    match kind {
+        ControlIcon::Report => Icon::new(IconName::FileText),
+        ControlIcon::Naming => Drawn::FilePen.into(),
+        ControlIcon::Model => Drawn::Brain.into(),
+        _ => CONTROL_ASSETS
+            .iter()
+            .find(|(family, _)| *family == kind)
+            .map_or_else(
+                || Icon::new(IconName::Asterisk),
+                |(_, path)| Icon::default().path(*path),
+            ),
     }
 }
 

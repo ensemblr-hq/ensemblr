@@ -2364,6 +2364,7 @@ dependencies = [
  "block2 0.6.2",
  "chrono",
  "ensemblr-client",
+ "ensemblr-control",
  "ensemblr-core",
  "ensemblr-desktop",
  "ensemblr-dictation",

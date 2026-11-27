@@ -28,6 +28,7 @@ ui-snapshots = [
 [dependencies]
 # Every part.
 ensemblr-client.workspace = true
+ensemblr-control.workspace = true
 ensemblr-core.workspace = true
 ensemblr-runtime.workspace = true
 # The composer's microphone; the daemon keeps the model and transcribes

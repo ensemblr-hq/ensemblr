@@ -303,3 +303,8 @@ fn inline_plain(text: &str) -> String {
     }
     out
 }
+
+/// The tooltip and accessible name for focusing the chat tab called `title`.
+pub(crate) fn focus_tab(title: &str) -> String {
+    format!("Go to {title}")
+}

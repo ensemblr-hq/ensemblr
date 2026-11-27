@@ -113,6 +113,7 @@ fn facts<'a>(detail: &'a SessionDetail, ignored: &'a HashSet<PathBuf>) -> Facts<
     static NONE: std::sync::LazyLock<(HashSet<TimelineSeq>, HashSet<u32>)> =
         std::sync::LazyLock::new(Default::default);
     Facts {
+        store: None,
         running: None,
         detail: Some(detail),
         agent: None,
@@ -724,4 +725,58 @@ fn a_session_chip_on_a_sent_prompt_says_its_name_not_its_id() {
     });
 
     assert_eq!(chip.label, Some("Review the diff".into()));
+}
+
+/// Follow-ups resolve to the app's title and link only while their tab is open.
+#[test]
+fn a_follow_up_uses_the_tab_title_even_when_the_tab_closes() {
+    use ensemblr_client::{SessionState, SessionSummary};
+    use ensemblr_core::{HarnessId, SessionId, WorkspaceId};
+    use ensemblr_ui::timeline::ToolKind;
+
+    let id = SessionId::from_uuid(uuid::Uuid::from_u128(24));
+    let workspace = WorkspaceId::from_uuid(uuid::Uuid::from_u128(25));
+    let rows = [
+        prompt(1, 1, false),
+        call(
+            2,
+            1,
+            "ensemblr_send_follow_up",
+            json!({"agentSessionId": id.to_string(), "prompt": "Check the tests."}),
+            Some(false),
+        ),
+    ];
+    let ignored = HashSet::new();
+    let detail = idle_detail();
+    for state in [SessionState::Idle, SessionState::Closed] {
+        let session = SessionSummary {
+            name: Some("Find regressions".to_owned()),
+            ..SessionSummary::new(id, workspace, HarnessId::Codex, None, state)
+        };
+        let store = crate::model::workspaces::Store {
+            sessions: [(id, session)].into(),
+            ..Default::default()
+        };
+        let built = build(
+            &rows,
+            &Facts {
+                store: Some(&store),
+                running: Some(1),
+                ..facts(&detail, &ignored)
+            },
+        );
+        let tab = built
+            .lines
+            .iter()
+            .find_map(|line| match &line.entry {
+                Entry::Tool(call) => match &call.kind {
+                    ToolKind::Control { tab, .. } => tab.as_deref(),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .expect("the follow-up refers to its target");
+        assert_eq!(tab.title.as_deref(), Some("Find regressions"));
+        assert_eq!(tab.open, state == SessionState::Idle);
+    }
 }

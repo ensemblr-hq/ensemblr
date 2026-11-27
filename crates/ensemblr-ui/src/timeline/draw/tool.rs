@@ -8,12 +8,15 @@ use gpui::{
     AnyElement, App, Div, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     Styled as _, div,
 };
+use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+
+use crate::parts::Dense as _;
 
 use super::{Column, frame, read_image, tool_detail};
 use crate::status_mark::{self as marks, Shape, Tone};
 use crate::timeline::actions::FilePlace;
-use crate::timeline::model::{CallState, Id, RichResult, ToolCall};
+use crate::timeline::model::{CallState, ChatTab, Id, RichResult, ToolCall, ToolKind};
 use crate::timeline::preset::{RichResults, ToolLine};
 use crate::timeline::words;
 
@@ -23,7 +26,7 @@ pub(super) fn call(column: &Column, id: &Id, call: &ToolCall, cx: &mut App) -> A
     let mut line = frame::line("tool", id, cx)
         .debug_selector(move || format!("tool-{key}"))
         .child(frame::icon(icon_of(call), cx))
-        .child(words_of(column, call, cx))
+        .child(words_of(column, id, call, cx))
         .children(counts(column, call, cx))
         .child(end(column, call, cx))
         .child(frame::chevron(call.open, cx));
@@ -58,7 +61,10 @@ fn icon_of(call: &ToolCall) -> gpui_component::Icon {
 
 /// The verb and the target: one sentence under the plain preset, the verb
 /// in ink and the target in mono under the technical one.
-fn words_of(column: &Column, call: &ToolCall, cx: &App) -> Div {
+fn words_of(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> Div {
+    if matches!(call.kind, ToolKind::Control { .. } | ToolKind::Worktree) {
+        return control_words(column, id, call, cx);
+    }
     match column.preset.tool_line {
         ToolLine::Plain => {
             let sentence: SharedString = match &call.target {
@@ -83,6 +89,64 @@ fn words_of(column: &Column, call: &ToolCall, cx: &App) -> Div {
                     .map(|target| frame::mono(target, cx).flex_1()),
             ),
     }
+}
+
+/// Draws the control action, optional chat tab, and description in a single ledger row.
+fn control_words(column: &Column, id: &Id, call: &ToolCall, cx: &App) -> Div {
+    let tab = match &call.kind {
+        ToolKind::Control { tab, .. } => tab.as_deref(),
+        _ => None,
+    };
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_2()
+        .child(
+            frame::strong(call.verb.clone(), cx)
+                .flex_shrink_1()
+                .min_w_0()
+                .truncate(),
+        )
+        .children(tab.and_then(|tab| tab_title(column, id, tab, cx)))
+        .children(
+            call.target
+                .clone()
+                .map(|target| div().min_w_0().truncate().child(target)),
+        )
+}
+
+/// Draws the named tab and lets the user focus it when `tab` is open and `column` can act.
+fn tab_title(column: &Column, id: &Id, tab: &ChatTab, cx: &App) -> Option<AnyElement> {
+    let title = tab.title.clone()?;
+    let Some(focus) = column.actions.focus_chat_tab.as_ref().filter(|_| tab.open) else {
+        return Some(div().min_w_0().truncate().child(title).into_any_element());
+    };
+    let focus = focus.clone();
+    let tab = tab.id.clone();
+    let key = format!("tool-tab-{}", id.key);
+    Some(
+        Button::new(SharedString::from(key.clone()))
+            .dense()
+            .ghost()
+            .min_w_0()
+            .overflow_hidden()
+            .accessibility_id(key.clone())
+            .debug_selector(move || key)
+            .accessibility_label(words::focus_tab(&title))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(cx.theme().link)
+                    .child(title.clone()),
+            )
+            .tip(Tip::new(words::focus_tab(&title)))
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                focus(&tab, window, cx);
+            })
+            .into_any_element(),
+    )
 }
 
 /// What a line says before its end: an edit's +/− and a test run's counts,
@@ -139,3 +203,6 @@ fn end(column: &Column, call: &ToolCall, cx: &App) -> Div {
             .children(duration),
     }
 }
+
+#[cfg(test)]
+mod tests;

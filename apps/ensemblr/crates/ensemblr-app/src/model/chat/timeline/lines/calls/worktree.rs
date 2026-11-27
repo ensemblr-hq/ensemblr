@@ -5,10 +5,11 @@
 //! facts come from the call's input and its JSON result; one the result
 //! lacks leaves its words out, so a card never names what it doesn't know.
 
-use ensemblr_ui::timeline::{CallState, ToolCall, ToolKind};
+use ensemblr_control::Op;
+use ensemblr_ui::timeline::CallState;
 use serde_json::Value;
 
-use crate::strings::worktree_marks as words;
+use crate::strings::{control_calls, worktree_marks as words};
 
 /// Which of the three a call is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,13 +22,12 @@ enum Which {
     Discard,
 }
 
-/// Which worktree call `tool` with `input` is, if it is one.
-fn which(tool: &str, input: &Value) -> Option<Which> {
-    let name = tool.rsplit("__").next().unwrap_or(tool);
-    match name {
-        "ensemblr_merge_worktree" => Some(Which::Merge),
-        "ensemblr_discard_worktree" => Some(Which::Discard),
-        "ensemblr_start_conversation" => text(input, &["worktreeName"]).map(|_| Which::Cut),
+/// Returns the worktree operation named by `op` and `input`, if any.
+fn which(op: Op, input: &Value) -> Option<Which> {
+    match op {
+        Op::MergeWorktree => Some(Which::Merge),
+        Op::DiscardWorktree => Some(Which::Discard),
+        Op::StartConversation => text(input, &["worktreeName"]).map(|_| Which::Cut),
         _ => None,
     }
 }
@@ -40,41 +40,26 @@ fn text<'a>(value: &'a Value, names: &[&str]) -> Option<&'a str> {
         .filter(|text| !text.is_empty())
 }
 
-/// `call` of `tool` with `input`, worded as a worktree card when it is
-/// one; `state` is where it stands and `output` its result's text.
-pub(super) fn refine(
-    call: ToolCall,
-    tool: &str,
-    input: &Value,
-    state: &CallState,
-    output: Option<&str>,
-) -> ToolCall {
-    let Some(which) = which(tool, input) else {
-        return call;
-    };
-    let result: Value = output
-        .and_then(|output| serde_json::from_str(output).ok())
-        .unwrap_or(Value::Null);
-    let name = text(&result, &["worktree", "name", "worktreeName"])
+/// Returns the worktree sentence when `op` and `input` name one, using its `state` and `result`.
+pub(super) fn verb(op: Op, input: &Value, state: &CallState, result: &Value) -> Option<String> {
+    let which = which(op, input)?;
+    let name = text(result, &["worktree", "name", "worktreeName"])
         .or_else(|| text(input, &["worktreeName", "worktreeId", "worktree"]))
         .unwrap_or("worktree");
-    let root = text(&result, &["rootBranch", "root_branch"]);
-    let running = matches!(state, CallState::Running);
-    let verb = match (which, state) {
-        (Which::Merge, CallState::Failed { reason }) => refusal(name, &result, reason.as_deref()),
+    let root = text(result, &["rootBranch", "root_branch"]);
+    let running = !matches!(state, CallState::Done | CallState::Failed { .. });
+    Some(match (which, state) {
+        (Which::Merge, CallState::Failed { reason }) => refusal(name, result, reason.as_deref()),
+        (Which::Cut, CallState::Failed { .. }) => format!("{} {name}", control_calls::CUT_FAILED),
+        (Which::Discard, CallState::Failed { .. }) => {
+            format!("{} {name}", control_calls::DISCARD_FAILED)
+        }
         (Which::Cut, _) => words::cut(running, name, root),
         (Which::Merge, _) if running => words::merging(name, root),
-        (Which::Merge, _) => words::merged(name, root, files(&result)),
+        (Which::Merge, _) => words::merged(name, root, files(result)),
         (Which::Discard, _) if running => words::discarding(name),
-        (Which::Discard, _) => words::discarded(name, text(&result, &["snapshotRef", "snapshot"])),
-    };
-    ToolCall {
-        kind: ToolKind::Worktree,
-        verb: verb.into(),
-        target: None,
-        target_full: None,
-        ..call
-    }
+        (Which::Discard, _) => words::discarded(name, text(result, &["snapshotRef", "snapshot"])),
+    })
 }
 
 /// How many files a merge changed, as its result says.

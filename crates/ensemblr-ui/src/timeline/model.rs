@@ -21,8 +21,8 @@ pub use self::changes::{
     Changes, DiffLine, DiffSide, FileDiff, FileLines, FileTile, TileChange, TileKind,
 };
 pub use self::tool::{
-    CallInput, CallState, ImageShown, OUTPUT_HEAD, ReadImage, RichResult, TestRun, ToolCall,
-    ToolKind,
+    CallInput, CallState, ChatTab, ControlIcon, ImageShown, OUTPUT_HEAD, ReadImage, RichResult,
+    TestRun, ToolCall, ToolKind,
 };
 
 /// Who a line is, to the app and to GPUI.

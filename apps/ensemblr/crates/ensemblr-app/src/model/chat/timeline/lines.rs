@@ -13,6 +13,7 @@
 //! only to keep the fold's order.
 
 mod calls;
+mod control;
 mod edits;
 mod entries;
 mod live;
@@ -91,6 +92,8 @@ impl Source {
 /// What the lines read beyond the rows.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Facts<'a> {
+    /// Session titles and availability from the app, when supplied.
+    pub(crate) store: Option<&'a crate::model::workspaces::Store>,
     /// The turn that runs now, if one does.
     pub(crate) running: Option<u32>,
     /// What the Session waits on and offers, once known: until then every
@@ -135,6 +138,14 @@ pub(crate) struct Built {
 }
 
 impl Built {
+    /// Whether any visible line refers to a tab whose title or availability can change.
+    pub(crate) fn has_control_tabs(&self) -> bool {
+        self.lines.iter().any(|line| matches!(
+            &line.entry,
+            Entry::Tool(call) if matches!(call.kind, ensemblr_ui::timeline::ToolKind::Control { tab: Some(_), .. })
+        ))
+    }
+
     /// The lines of row `row`.
     pub(crate) fn of_row(&self, row: usize) -> Range<usize> {
         self.rows.get(row).cloned().unwrap_or(0..0)
@@ -187,6 +198,7 @@ pub(crate) fn build(rows: &[Row], facts: &Facts<'_>) -> Built {
         ..Built::default()
     };
     lay_out(&mut built, placed, rows.len());
+    control::complete(&mut built.lines, rows, facts.store);
     mark_latest(&mut built.lines);
     stack_subagents(&mut built.lines);
     built
